@@ -1,0 +1,6 @@
+{
+  "cmd.app.openGl": "Vista OpenGL",
+  "tip.app.openGl": "Desenha as vistas e a ligação pela placa de vídeo, com a profundidade certa em cada pixel. Desligada, tudo volta ao desenho por software (Skia), mais lento e com faces que se cruzam fora de ordem.",
+  "app.openGl.on": "ligada",
+  "app.openGl.off": "desligada"
+}

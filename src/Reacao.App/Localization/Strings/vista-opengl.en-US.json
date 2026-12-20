@@ -1,0 +1,6 @@
+{
+  "cmd.app.openGl": "OpenGL view",
+  "tip.app.openGl": "Draws the views and the connection on the graphics card, with correct depth at every pixel. Off, everything goes back to software drawing (Skia), slower and with crossing faces out of order.",
+  "app.openGl.on": "on",
+  "app.openGl.off": "off"
+}

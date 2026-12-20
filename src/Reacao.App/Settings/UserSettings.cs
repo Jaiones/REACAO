@@ -38,15 +38,18 @@ public sealed record UserSettings
     /// <summary>Intervalo da cópia automática do projeto com alterações (minutos); 0 desliga.</summary>
     public int AutoSaveMinutes { get; init; } = 5;
 
+    /// <summary>Vistas pela placa de vídeo (OpenGL, ADR 0020, decisão 2); desligado, tudo no Skia.</summary>
+    public bool UseOpenGl { get; init; } = true;
+
     public const int MaxRecentFiles = 8;
 
     // A lista de recentes compara pelo conteúdo, para o registro continuar valendo como valor.
     public bool Equals(UserSettings? other) =>
         other is not null && Theme == other.Theme && Language == other.Language && ShowFutureFeatures == other.ShowFutureFeatures
         && Units == other.Units && OpenSeesPython == other.OpenSeesPython && RecentFiles.SequenceEqual(other.RecentFiles)
-        && AutoSaveMinutes == other.AutoSaveMinutes && OpenFoamPath == other.OpenFoamPath;
+        && AutoSaveMinutes == other.AutoSaveMinutes && OpenFoamPath == other.OpenFoamPath && UseOpenGl == other.UseOpenGl;
 
-    public override int GetHashCode() => HashCode.Combine(Theme, Language, ShowFutureFeatures, Units, OpenSeesPython, RecentFiles.Count, AutoSaveMinutes, OpenFoamPath);
+    public override int GetHashCode() => HashCode.Combine(HashCode.Combine(Theme, Language, ShowFutureFeatures, Units, OpenSeesPython, RecentFiles.Count, AutoSaveMinutes, OpenFoamPath), UseOpenGl);
 }
 
 /// <summary>

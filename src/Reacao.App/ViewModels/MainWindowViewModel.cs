@@ -43,6 +43,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
 
         _l.SetLanguage(_settings.Language);
         _themeHost.Apply(_settings.Theme);
+        Reacao.App.Views.Controls.GpuView.Allowed = _settings.UseOpenGl;
 
         Registry = BuiltInCommands.Create(this);
         Ribbon = new RibbonViewModel(Registry, _l, _settings.ShowFutureFeatures);

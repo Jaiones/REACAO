@@ -1,0 +1,209 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.OpenGL;
+using Avalonia.OpenGL.Controls;
+using Reacao.App.Views.Controls;
+using Reacao.Editor.Scene;
+using static Reacao.App.Views.Controls.GlRenderer;
+
+namespace Reacao.App.Modules.Ligacoes;
+
+/// <summary>
+/// Vista 3D da ligação pela placa de vídeo (ADR 0020, decisão 2): as chapas com profundidade por pixel, arestas e
+/// antisserrilhado, e as barras como eixos grossos. Arrastar com o botão esquerdo ou direito gira, com o do meio
+/// arrasta, a roda aproxima e o duplo clique enquadra. Fica por cima da <see cref="ConnectionPiecesView"/> (Skia), que
+/// volta a aparecer se o OpenGL não sobe ou está desligado nas preferências.
+/// </summary>
+public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICustomHitTest
+{
+    public static readonly StyledProperty<ConnectionPieces?> PiecesProperty =
+        AvaloniaProperty.Register<ConnectionGlView, ConnectionPieces?>(nameof(Pieces));
+
+    private readonly Camera _camera = new();
+    private GlRenderer? _gl;
+    private bool _failed;
+    private bool _needsFit = true;
+    private SceneMesh? _mesh;
+    private ConnectionPieces? _meshOf;
+    private Point? _last;
+    private bool _pan;
+
+    public ConnectionGlView()
+    {
+        _camera.SetOrientation(ViewOrientation.Isometric);
+        Cursor = new Cursor(StandardCursorType.SizeAll);
+        ActualThemeVariantChanged += (_, _) => RequestNextFrameRendering();
+    }
+
+    public ConnectionPieces? Pieces
+    {
+        get => GetValue(PiecesProperty);
+        set => SetValue(PiecesProperty, value);
+    }
+
+    public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == PiecesProperty)
+        {
+            _needsFit = true;
+            RequestNextFrameRendering();
+        }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        GpuView.AllowedChanged += OnAllowedChanged;
+        OnAllowedChanged();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        GpuView.AllowedChanged -= OnAllowedChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnAllowedChanged()
+    {
+        IsVisible = GpuView.Allowed && !_failed;
+        RequestNextFrameRendering();
+    }
+
+    protected override void OnOpenGlInit(GlInterface gl)
+    {
+        base.OnOpenGlInit(gl);
+        try
+        {
+            _gl = new GlRenderer(gl, GlVersion.Type == GlProfileType.OpenGLES);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or EntryPointNotFoundException or ArgumentException)
+        {
+            System.Diagnostics.Trace.WriteLine("Vista OpenGL da ligação desligada: " + ex.Message);
+            _failed = true;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => IsVisible = false);
+        }
+    }
+
+    protected override void OnOpenGlDeinit(GlInterface gl)
+    {
+        _gl?.Dispose();
+        _gl = null;
+        base.OnOpenGlDeinit(gl);
+    }
+
+    protected override void OnOpenGlLost()
+    {
+        _gl = null;
+        base.OnOpenGlLost();
+    }
+
+    private static Vec3 V(Reacao.Core.Model.Vector3 v) => new(v.X, v.Y, v.Z);
+
+    protected override void OnOpenGlRender(GlInterface gl, int fb)
+    {
+        var (w, h) = (Bounds.Width, Bounds.Height);
+        var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var (pw, ph) = ((int)Math.Max(1, Math.Round(w * scaling)), (int)Math.Max(1, Math.Round(h * scaling)));
+        var canvas = Res("R.Canvas", Color.FromRgb(0x14, 0x17, 0x1C));
+        if (_gl is not { } g || w <= 0 || h <= 0)
+            return;
+
+        var pieces = Pieces ?? ConnectionPieces.Empty;
+        if (_mesh is null || !ReferenceEquals(_meshOf, pieces))
+        {
+            _mesh = SceneMesh.FromPolygons(
+                pieces.Plates.SelectMany(s => s.Faces.Where(f => f.Length >= 3).Select(f => (s.Part, (IReadOnlyList<Vec3>)f.Select(V).ToArray()))),
+                pieces.Members.Select((m, i) => new MeshLine(i, LineKind.Member, V(m.From), V(m.To))));
+            _meshOf = pieces;
+        }
+
+        if (_needsFit && !_mesh.Bounds.IsEmpty)
+        {
+            _camera.Fit(_mesh.Bounds, w, h, 0.12);
+            _needsFit = false;
+        }
+
+        var plate = Pack(Res("R.Accent", Colors.IndianRed));
+        var colors = new uint[_mesh.VertexCount];
+        Array.Fill(colors, plate);
+        g.SetMesh(_mesh);
+        g.SetColors(colors);
+
+        var lines = new LineBatch();
+        var steel = Pack(Res("R.Steel", Colors.LightSlateGray));
+        foreach (var l in _mesh.Lines)
+            lines.Add(l.A, l.B, steel, 6);
+
+        var mvp = _camera.ViewProjection(w, h, _mesh.Origin, _mesh.Bounds);
+        var light = (_camera.EyeDirection + _camera.Up * 0.6 - _camera.Right * 0.4).Normalized();
+        g.Render(fb, pw, ph, (float)scaling, mvp, light, canvas, Res("R.SteelEdge", Colors.Black), lines, [], _mesh.Origin);
+    }
+
+    // Mouse
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        var p = e.GetCurrentPoint(this);
+        if (p.Properties.IsMiddleButtonPressed && e.ClickCount == 2 || p.Properties.IsLeftButtonPressed && e.ClickCount == 2)
+        {
+            _needsFit = true;
+            RequestNextFrameRendering();
+            return;
+        }
+
+        _last = p.Position;
+        _pan = p.Properties.IsMiddleButtonPressed;
+        e.Pointer.Capture(this);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (_last is not { } last)
+            return;
+        var p = e.GetPosition(this);
+        var d = p - last;
+        _last = p;
+        if (_pan)
+            _camera.Pan(d.X, d.Y, Bounds.Height);
+        else
+            _camera.Orbit(d.X, d.Y);
+        RequestNextFrameRendering();
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        _last = null;
+        e.Pointer.Capture(null);
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        var at = e.GetPosition(this);
+        _camera.Zoom(Math.Pow(0.85, e.Delta.Y), new Vec2(at.X, at.Y), Bounds.Width, Bounds.Height);
+        RequestNextFrameRendering();
+        e.Handled = true;
+    }
+
+    private Color Res(string key, Color fallback)
+    {
+        if (this.TryFindResource(key, ActualThemeVariant, out var value))
+        {
+            if (value is Color c)
+                return c;
+            if (value is ISolidColorBrush b)
+                return b.Color;
+        }
+
+        return fallback;
+    }
+}
