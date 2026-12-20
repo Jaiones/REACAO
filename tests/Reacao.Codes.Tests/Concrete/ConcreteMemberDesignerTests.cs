@@ -91,6 +91,51 @@ public class ConcreteMemberDesignerTests
         Assert.True(Section(0.9 * asReq).Utilization(1200, total, other) > 1.0);
     }
 
+    private sealed class TwoCombinations(SectionForces[] ultimate, SectionForces[] quasiPermanent) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("QP", false)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? ultimate : quasiPermanent;
+    }
+
+    [Fact]
+    public void SlenderColumnUsesTheDiagramWithCreepFromTheQuasiPermanentCombination()
+    {
+        // Pilar 25 × 25 de 7 m (λ = 97), C30, Nd = 600 kN e 40 kN·m nas pontas; na quase permanente 350 kN e 10 kN·m.
+        var model = Model(0.25, 0.25, MemberRole.Column, 7);
+        var forces = new TwoCombinations([new(0, -600, 0, 0, 0, 40, 0), new(7, -600, 0, 0, 0, 40, 0)],
+            [new(0, -350, 0, 0, 0, 10, 0), new(7, -350, 0, 0, 0, 10, 0)]);
+        Assert.Equal(CheckStatus.NotChecked, Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Status); // sem a QP marcada
+        model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
+
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, forces));
+        var k = Assert.Single(r.Checks);
+        Assert.True(double.IsFinite(k.Utilization));
+        var c = new ConcreteDesignParameters(30);
+        // φ pela Tabela 8.1 (70 %, 2Ac/u = 12,5 cm, 30 dias), Eci do 8.2.8 e ea = θ1·ℓ/2 com θ1 = 1/(100·√ℓ), entre 1/300 e 1/200 (11.3.3.4.2).
+        var ea = 7 / (200 * Math.Sqrt(7));
+        var phi = ConcreteCreep.Coefficient(30, 70, 12.5, 30);
+        var eci = Reacao.Catalogs.Materials.Concrete.FromFck(30).InitialTangentModulus;
+        var ecc = ColumnSecondOrder.CreepEccentricity(10, 350, ea, phi, eci, Math.Pow(0.25, 4) / 12, 7);
+        var eccZ = ColumnSecondOrder.CreepEccentricity(0, 350, ea, phi, eci, Math.Pow(0.25, 4) / 12, 7);
+        var asReq = k.Utilization * 0.04 * 0.0625;
+        RectangularColumnSection Section(double a)
+        {
+            var x = 0.125 - 0.045;
+            return new(0.25, 0.25, [new(-x, -x, a / 8), new(x, -x, a / 8), new(x, x, a / 8), new(-x, x, a / 8),
+                new(0, -x, a / 8), new(0, x, a / 8), new(-x, 0, a / 8), new(x, 0, a / 8)], c);
+        }
+        double Utilization(double a)
+        {
+            var my = ColumnSecondOrder.DesignWithDiagram(Section(a), 7, 600, 40, 40, ecc).MdTotal;
+            var mz = ColumnSecondOrder.DesignWithDiagram(Section(a), 7, 600, 0, 0, eccZ).MdTotal;
+            return Section(a).Utilization(600, my, mz);
+        }
+        Assert.True(Utilization(asReq) <= 1.0 + 1e-9);
+        Assert.True(Utilization(0.95 * asReq) > 1.0);
+        Assert.Equal(phi, k.Trail.Symbols.Single(x => x.Name == "φ").Value, 9);
+        Assert.Equal(ecc, k.Trail.Symbols.Single(x => x.Name == "ecc,y").Value, 9);
+    }
+
     [Fact]
     public void SteelMembersAndOtherSectionsAreNotChecked()
     {

@@ -14,6 +14,12 @@ public static class ConcreteCriteriaKeys
 
     /// <summary>Controle rigoroso de execução (Δc = 5 mm).</summary>
     public const string RigorousControl = "concrete.rigorousControl";
+
+    /// <summary>Umidade média ambiente em %, para a fluência dos pilares esbeltos (Tabela 8.1).</summary>
+    public const string Humidity = "concrete.humidity";
+
+    /// <summary>Idade do concreto ao receber a carga, em dias, para a fluência (Tabela 8.1).</summary>
+    public const string LoadingAge = "concrete.loadingAge";
 }
 
 /// <summary>
@@ -79,6 +85,24 @@ public static class ConcreteCriteriaFields
                     ? "Denominator of the limit for the deflection after the wall or partition is built. Empty: not checked."
                     : "Denominator of the visual acceptability limit for the total deflection. Empty: not checked.",
                 new(Code, Edition, "13.3", "Tabela 13.3")));
+        var humidity = new CriteriaField(
+            ConcreteCriteriaKeys.Humidity,
+            new("Umidade média ambiente", "Mean ambient humidity", null),
+            CriteriaFieldKind.Number,
+            "%",
+            70.0,
+            new("Entra no coeficiente de fluência dos pilares com λ > 90. Padrão 70 %, ao ar livre em geral (Tabela A.1).",
+                "Used in the creep coefficient of columns with λ > 90. Default 70 %, outdoors in general (Table A.1).",
+                new(Code, Edition, "8.2.11 e 15.8.4", "Tabela 8.1")));
+        var loadingAge = new CriteriaField(
+            ConcreteCriteriaKeys.LoadingAge,
+            new("Idade do concreto ao receber a carga", "Concrete age at loading", null),
+            CriteriaFieldKind.Number,
+            "dias",
+            30.0,
+            new("Idade t0 em dias, de 5 a 60, para o coeficiente de fluência dos pilares com λ > 90.",
+                "Age t0 in days, 5 to 60, for the creep coefficient of columns with λ > 90.",
+                new(Code, Edition, "8.2.11", "Tabela 8.1")));
         var checkOnly = new CriteriaField(
             CriteriaKeys.CheckOnly,
             new("Só verificar", "Check only", null),
@@ -91,9 +115,9 @@ public static class ConcreteCriteriaFields
         var common = new[] { exposure, cover, rigorous };
         return role switch
         {
-            MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), checkOnly],
+            MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, checkOnly],
             MemberRole.Beam => [.. common, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
-            _ => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"),
+            _ => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge,
                   Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
         };
     }

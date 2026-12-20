@@ -79,6 +79,7 @@
         <StackPanel Orientation="Horizontal" Spacing="10">
           <Button Content="{l:Tr seismic.elf.fill}" ToolTip.Tip="{l:Tr seismic.elf.fill.tip}" Command="{Binding FillFromModelCommand}" />
           <Button Content="{l:Tr seismic.elf.compute}" Command="{Binding ComputeForcesCommand}" />
+          <Button Content="{l:Tr seismic.elf.generate}" ToolTip.Tip="{l:Tr seismic.elf.generate.tip}" Command="{Binding GenerateCasesCommand}" />
           <TextBlock Text="{Binding ForceError}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" />
         </StackPanel>
         <TextBlock Text="{Binding ForceSummary}" FontSize="12.5" TextWrapping="Wrap" />
