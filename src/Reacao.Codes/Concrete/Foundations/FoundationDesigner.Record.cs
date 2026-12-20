@@ -1,0 +1,191 @@
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Concrete.Foundations;
+
+public static partial class FoundationDesigner
+{
+    /// <summary>
+    /// Verifica uma fundação gravada no modelo (formato 24, ADR 0248) com os quatro tipos: sapata isolada e bloco pelas
+    /// fachadas acima; sapata de divisa e associada pelo equilíbrio de <see cref="AssociatedFootings"/>, com a largura
+    /// adotada contra a necessária (divisa) e a tensão no solo com a resultante fora do centro (associada).
+    /// </summary>
+    /// <param name="loadsAt">Esforços no topo de cada pilar, por nó, já nos eixos a e b da fundação.</param>
+    /// <param name="nodeXY">Posição em planta (X, Y) de cada nó, m; usada na divisa e na associada.</param>
+    public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        var column = f.Columns.Count > 0 ? f.Columns[0] : null;
+        var node = column?.Node ?? 0;
+        if (f.Validate() is { Count: > 0 } errors || column is null)
+            return new(node, null, [], [new(CriteriaIssueKind.Error, "DADOS_INVALIDOS", string.Join(" ", f.Validate()))]);
+        var fck = f.Fck / 1000;
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        // Deslocamento do centro em relação ao primeiro pilar, nos eixos a e b.
+        var (oa, ob) = (f.OffsetX * cos + f.OffsetY * sin, -f.OffsetX * sin + f.OffsetY * cos);
+        var loads = loadsAt(node);
+        switch (f.Kind)
+        {
+            case FoundationKind.Footing:
+                // shortcut: sapata isolada só centrada no pilar; deslocada vira divisa ou associada; tratar a excentricidade quando a tela pedir.
+                if (Math.Abs(oa) > 1e-6 || Math.Abs(ob) > 1e-6)
+                    return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "Sapata isolada fora do centro do pilar: use sapata de divisa ou associada.")]);
+                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value), loads);
+
+            case FoundationKind.PileCap:
+                // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).
+                var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
+                return Regular(piles) is { } polygon
+                    ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
+                        f.PileCapacity!.Value, f.Cover, fck), loads)
+                    : PileCapAnyLayout(node, f, piles, column, fck, loads);
+        }
+
+        // Divisa e associada: direção u do primeiro pilar para o outro (viga alavanca ou segundo pilar).
+        var other = f.Kind == FoundationKind.EdgeFooting ? f.LeverNode!.Value : f.Columns[1].Node;
+        var (p1, p2) = (nodeXY(node), nodeXY(other));
+        var span = Math.Sqrt((p2.X - p1.X) * (p2.X - p1.X) + (p2.Y - p1.Y) * (p2.Y - p1.Y));
+        if (!(span > 0))
+            return new(node, null, [], [new(CriteriaIssueKind.Error, "DADOS_INVALIDOS", "Os dois pilares estão no mesmo ponto.")]);
+        var (ux, uy) = ((p2.X - p1.X) / span, (p2.Y - p1.Y) / span);
+        var alongA = Math.Abs(ux * cos + uy * sin) >= Math.Abs(-ux * sin + uy * cos);
+        var (length, width) = alongA ? (f.A, f.B) : (f.B, f.A);
+        var side = alongA ? column.Ap : column.Bp;
+        var e = Math.Abs(f.OffsetX * ux + f.OffsetY * uy);
+        var soil = f.SoilPressure!.Value;
+        var service = loads.Where(l => !l.Ultimate && l.N > 0).ToList();
+        if (service.Count == 0)
+            return new(node, null, [], [new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado.")]);
+
+        if (f.Kind == FoundationKind.EdgeFooting)
+        {
+            // A borda da sapata fica na divisa: folga = a/2 − ap/2 − e na direção da viga.
+            var gap = length / 2 - side / 2 - e;
+            return new(node, null, [Worst(service.Select(l =>
+            {
+                EdgeFootingResult? r = null;
+                try { r = AssociatedFootings.Edge(l.N, span, length, side, Math.Max(gap, 0), soil); }
+                catch (ArgumentException) { }
+                var u = r is null ? double.PositiveInfinity : r.Width / width;
+                return new MemberCheck("SOLO", "Largura da sapata de divisa", Norm with { Item = "22.6" }, l.Combination, 0, u,
+                    Step("SOLO", "Largura necessária com a reação da viga alavanca", "R1/(σadm·a) ≤ b", u,
+                        Sym("N1", l.N, "kN", "força normal de serviço do pilar de divisa"), Sym("ℓ", span, "m", "vão da viga alavanca"),
+                        Sym("e", r?.Eccentricity ?? double.NaN, "m", "do eixo do pilar ao centro da sapata"),
+                        Sym("R1", r?.EdgeReaction ?? double.NaN, "kN", "reação do solo"), Sym("ΔN", r?.Relief ?? double.NaN, "kN", "alívio no pilar interno"),
+                        Sym("Mviga", r?.BeamMoment ?? double.NaN, "kN·m", "momento da viga alavanca"),
+                        Sym("bnec", r?.Width ?? double.NaN, "m", "largura necessária"), Sym("b", width, "m", "largura adotada")));
+            }))], []);
+        }
+
+        // Associada: pilares nas posições s ao longo de u a partir do centro da sapata.
+        var s1 = -(f.OffsetX * ux + f.OffsetY * uy);
+        var s2 = s1 + span;
+        var loads2 = loadsAt(other);
+        var notes = new List<CriteriaIssue>();
+        var checks = new List<MemberCheck>();
+        var pairs = service.Select(l => (L1: l, L2: loads2.FirstOrDefault(x => !x.Ultimate && x.Combination == l.Combination))).Where(p => p.L2 is { N: > 0 }).ToList();
+        if (pairs.Count == 0)
+            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem a mesma combinação de serviço nos dois pilares: o solo não foi verificado."));
+        else
+            checks.Add(Worst(pairs.Select(p =>
+            {
+                var n = p.L1.N + p.L2!.N;
+                var (m1a, m1b) = p.L1.AtBase(f.H);
+                var (m2a, m2b) = p.L2.AtBase(f.H);
+                // Resultante fora do centro gera momento N·s no plano da dimensão ao longo de u.
+                var mu = p.L1.N * s1 + p.L2.N * s2;
+                var (ma, mb) = alongA ? (m1a + m2a + mu, m1b + m2b) : (m1a + m2a, m1b + m2b + mu);
+                var q = SpreadFooting.SoilPressureBiaxial(n, ma, mb, f.A, f.B);
+                var u = q is { } x ? x.Max / soil : double.PositiveInfinity;
+                return new MemberCheck("SOLO", "Tensão no solo da sapata associada", Norm with { Item = "22.6" }, p.L1.Combination, 0, u,
+                    Step("SOLO", "Tensão máxima no solo com os dois pilares", "σmáx ≤ σadm", u,
+                        Sym("N1", p.L1.N, "kN", "pilar 1"), Sym("N2", p.L2.N, "kN", "pilar 2"), Sym("s1", s1, "m", "pilar 1 a partir do centro"),
+                        Sym("s2", s2, "m", "pilar 2 a partir do centro"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
+                        Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", q?.Max ?? double.NaN, "kPa", "maior tensão"),
+                        Sym("σadm", soil, "kPa", "tensão admissível")));
+            })));
+        return new(node, null, checks, notes);
+    }
+
+    // Polígono regular centrado no pilar (raio e passo iguais): vai para Blévot em PileCapCheck.
+    private static (double Radius, double Start)? Regular((double X, double Y)[] piles)
+    {
+        if (piles.Length < 2) return null;
+        var polar = piles.Select(p => (R: Math.Sqrt(p.X * p.X + p.Y * p.Y), T: Math.Atan2(p.Y, p.X))).OrderBy(p => p.T).ToArray();
+        var step = 2 * Math.PI / piles.Length;
+        var tol = 1e-6 * Math.Max(polar[0].R, 1);
+        for (var i = 0; i < polar.Length; i++)
+        {
+            if (Math.Abs(polar[i].R - polar[0].R) > tol) return null;
+            if (Math.Abs(polar[i].T - polar[0].T - i * step) > 1e-6) return null;
+        }
+
+        return (polar[0].R, polar[0].T);
+    }
+
+    // Bloco com estacas fora de polígono regular: reações com o pilar fora do centroide e bielas de PileCapGeneral.
+    private static MemberCheckResult PileCapAnyLayout(int node, Foundation f, (double X, double Y)[] piles, FoundationColumn column, double fck,
+        IReadOnlyList<FoundationLoad> loads)
+    {
+        var checks = new List<MemberCheck>();
+        var notes = new List<CriteriaIssue>();
+        var (cx, cy) = (piles.Average(p => p.X), piles.Average(p => p.Y));
+        var d = f.H - f.Cover - 0.01;
+        var pileArea = Math.PI * f.PileDiameter!.Value * f.PileDiameter.Value / 4;
+        var concrete = new ConcreteDesignParameters(fck);
+        double[]? Reactions(FoundationLoad l)
+        {
+            var (ma, mb) = l.AtBase(f.H);
+            // N no pilar (origem) e não no centroide: Mx += −N·cy, My += −N·cx.
+            try { return PileCap.Reactions(piles, l.N, mb - l.N * cy, ma - l.N * cx); }
+            catch (ArgumentException) { return null; }
+        }
+
+        var service = loads.Where(l => !l.Ultimate).ToList();
+        if (service.Count == 0)
+            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
+        else
+            checks.Add(Worst(service.Select(l =>
+            {
+                var r = Reactions(l);
+                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / f.PileCapacity!.Value;
+                return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
+                    Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
+                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
+                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"),
+                        Sym("Radm", f.PileCapacity!.Value, "kN", "carga admissível")));
+            })));
+
+        var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+        if (ultimate.Count == 0)
+        {
+            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+            return new(node, null, checks, notes);
+        }
+
+        var results = ultimate.Select(l =>
+        {
+            PileCapGeneralResult? g = null;
+            if (Reactions(l) is { } r)
+                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete); }
+                catch (ArgumentException) { }
+            return (Load: l, G: g);
+        }).ToList();
+        if (results.Any(x => x.G is { AnglesOk: false }))
+            notes.Add(new(CriteriaIssueKind.Error, "ANGULO_BIELA", "Alguma biela fora de tg θ de 0,57 a 2 (22.3.1): mude a altura ou as estacas.", Norm with { Item = "22.3.1" }));
+        MemberCheck General(string id, string title, (FoundationLoad Load, PileCapGeneralResult? G) x, Func<PileCapGeneralResult, double> u)
+        {
+            var value = x.G is { } g ? u(g) : double.PositiveInfinity;
+            var steel = x.G?.TieSteel();
+            return new(id, title, Norm with { Item = "22.7 e 22.3.2" }, x.Load.Combination, 0, value,
+                Step(id, title, "σ ≤ fcd,lim", value,
+                    Sym("Nd", x.Load.N, "kN", "força normal de cálculo"), Sym("tg θmín", x.G?.TanTheta.Min() ?? double.NaN, "", "biela mais abatida"),
+                    Sym("As,x", (steel?.X ?? double.NaN) * 1e4, "cm²", "tirantes na direção de a"),
+                    Sym("As,y", (steel?.Y ?? double.NaN) * 1e4, "cm²", "tirantes na direção de b")));
+        }
+
+        checks.Add(Worst(results.Select(x => General("BIELA_PILAR", "Biela junto ao pilar", x, g => g.StressAtColumn / g.LimitAtColumn))));
+        checks.Add(Worst(results.Select(x => General("BIELA_ESTACA", "Biela junto às estacas", x, g => g.StressAtPile.Max() / g.LimitAtPile))));
+        return new(node, null, checks, notes);
+    }
+}
