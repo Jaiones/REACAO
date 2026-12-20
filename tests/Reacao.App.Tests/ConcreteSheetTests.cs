@@ -65,4 +65,20 @@ public sealed class ConcreteSheetTests : IDisposable
         Assert.Contains(vm.SheetHeader, h => h.Label == "A_s,adot" && h.Value.Contains('φ'));
         Assert.DoesNotContain(vm.SheetHeader, h => h.Label == "L_b,sup");
     }
+
+    [Fact]
+    public async Task Double_click_on_a_beam_opens_the_element_in_the_concrete_module()
+    {
+        _s.Vm.Session.OpenJson(Model());
+        _s.Vm.RunAnalysisNow();
+        Assert.True(_s.Vm.Registry.Run("design.concrete"));
+        await _s.Vm.LastOperation;
+        var vm = _s.Vm.ConcreteChecks!;
+        Assert.Null(_s.Vm.MemberChecks?.OpenElement); // só a tela do concreto
+
+        vm.OpenElement!(3);
+
+        Assert.Equal(0, _s.Vm.ConcreteModule!.TabIndex);
+        Assert.Equal(3, _s.Vm.ConcreteModule.SelectedMember!.Id);
+    }
 }

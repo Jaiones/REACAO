@@ -77,6 +77,9 @@ public sealed partial class MemberChecksViewModel : Document
     /// <summary>Seleciona a barra nas vistas.</summary>
     public Action<int>? SelectMember { get; set; }
 
+    /// <summary>Abre o detalhamento do elemento de concreto (duplo clique nas abas Vigas e Pilares).</summary>
+    public Action<int>? OpenElement { get; set; }
+
     /// <summary>Abre a troca de perfil da barra (só no aço; a janela é do shell).</summary>
     public Func<int, Task>? SwapProfile { get; set; }
 
