@@ -96,7 +96,8 @@ public static class Nbr8800
     /// cantoneira; nulo = o menor entre √(Iy/A) e √(Iz/A).
     /// </param>
     /// <param name="design">Propriedades de projeto já resolvidas (<c>StructuralModel.EffectiveDesign</c>); nulo = as da própria barra.</param>
-    public static SlendernessCheck? Slenderness(Member member, bool? compressed = null, double? minRadius = null, MemberDesign? design = null)
+    /// <param name="length">Comprimento de referência (m), como o da peça (ADR 00197); nulo = o da barra.</param>
+    public static SlendernessCheck? Slenderness(Member member, bool? compressed = null, double? minRadius = null, MemberDesign? design = null, double? length = null)
     {
         ArgumentNullException.ThrowIfNull(member);
         design ??= member.Design ?? MemberDesign.Default;
@@ -113,15 +114,15 @@ public static class Nbr8800
         var s = member.Section;
         var ry = Math.Sqrt(s.InertiaY / s.Area);
         var rz = Math.Sqrt(s.InertiaZ / s.Area);
-        var length = member.Length;
+        var l = length ?? member.Length;
         if (!compression.Value)
         {
             var r = minRadius ?? Math.Min(ry, rz);
-            return new SlendernessCheck(member.Id, false, length / r, TensionLimit, design.Pretensioned, Ref("5.2.8.1"));
+            return new SlendernessCheck(member.Id, false, l / r, TensionLimit, design.Pretensioned, Ref("5.2.8.1"));
         }
 
-        var ly = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
-        var lz = (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length);
+        var ly = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(l);
+        var lz = (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(l);
         var ratio = minRadius is { } rmin ? Math.Max(ly, lz) / rmin : Math.Max(ly / ry, lz / rz);
         return new SlendernessCheck(member.Id, true, ratio, CompressionLimit, false, Ref("5.3.7.1"));
     }
