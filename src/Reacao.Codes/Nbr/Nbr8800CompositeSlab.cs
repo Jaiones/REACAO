@@ -1,0 +1,190 @@
+using Reacao.Codes.Trail;
+using CatalogDeck = Reacao.Catalogs.Slabs.SteelDeck;
+
+namespace Reacao.Codes.Nbr;
+
+/// <summary>
+/// Seção efetiva da fôrma de aço por metro de largura (kN e m), medida a partir da face inferior.
+/// </summary>
+/// <param name="Height">Altura da fôrma h_F (m).</param>
+/// <param name="Thickness">Espessura de projeto t_F (m).</param>
+/// <param name="Area">A_F,ef por metro (m²/m).</param>
+/// <param name="Centroid">e, do centro geométrico à face inferior (m).</param>
+/// <param name="PlasticAxis">e_p, da linha neutra plástica à face inferior (m).</param>
+/// <param name="PlasticModulus">Z por metro (m³/m).</param>
+public sealed record DeckSection(double Height, double Thickness, double Area, double Centroid, double PlasticAxis, double PlasticModulus)
+{
+    /// <summary>
+    /// Pela geometria trapezoidal do catálogo (passo, larguras e altura da nervura), na linha média, sem mossas nem a
+    /// aba de encaixe. Quando o catálogo traz as propriedades da espessura, a área e o centro geométrico são os dele.
+    /// </summary>
+    /// <remarks>shortcut: a altura da linha média é tomada igual à da nervura; para chapas de até 1,25 mm o erro é desprezível.</remarks>
+    public static DeckSection FromCatalog(CatalogDeck deck, double nominalThickness)
+    {
+        ArgumentNullException.ThrowIfNull(deck);
+        if (deck.Pitch is not { } p || deck.TopWidth is not { } top || deck.RibBaseWidth is not { } baseW)
+            throw new NotSupportedException($"Fôrma \"{deck.Designation}\" sem passo e larguras no catálogo: a geometria da seção não é conhecida.");
+        // A espessura de projeto é a nominal sem o revestimento: a maior até a nominal, desde que perto dela.
+        var props = deck.Properties?.Where(x => x.DesignThickness <= nominalThickness && nominalThickness - x.DesignThickness < 0.1).MaxBy(x => x.DesignThickness);
+        var t = (props?.DesignThickness ?? nominalThickness) / 1000;
+        var h = deck.RibHeight / 1000;
+        var n = 1000 / p; // nervuras por metro
+        var topLength = n * top / 1000;
+        var bottomLength = n * (p - baseW) / 1000;
+        var web = Math.Sqrt(Math.Pow((baseW - top) / 2000, 2) + h * h);
+        var webLength = 2 * n * web;
+        var total = topLength + bottomLength + webLength;
+
+        // Linha neutra plástica: metade do comprimento abaixo.
+        var half = total / 2;
+        var ep = bottomLength >= half ? 0 : topLength >= half ? h : (half - bottomLength) / webLength * h;
+        var z = t * (bottomLength * ep + topLength * (h - ep) + webLength / h * (ep * ep + (h - ep) * (h - ep)) / 2);
+        var centroid = (topLength * h + webLength * h / 2) / total;
+        return props is { } q
+            ? new DeckSection(h, t, q.Area / 1e6, q.Centroid / 1000, ep, z)
+            : new DeckSection(h, t, total * t, centroid, ep, z);
+    }
+}
+
+/// <summary>Resultado de uma verificação da laje mista, por metro de largura (kN, kN·m).</summary>
+public sealed record CompositeSlabResult(double Resistance, CalcStep Trail);
+
+/// <summary>
+/// Lajes mistas de aço e concreto, Anexo N da ABNT NBR 8800:2024 (conferido no texto de 2024), por metro de largura:
+/// flecha da fôrma na fase inicial (N.2.2), momento positivo sem armadura adicional (N.3.1.1.2), cisalhamento
+/// longitudinal pelo m-k (N.3.1.2) e cisalhamento vertical (N.3.1.3). A fôrma na fase inicial (N.2.1) segue a
+/// NBR 14762. Unidades: kN e m.
+/// </summary>
+public static class Nbr8800CompositeSlab
+{
+    private static TrailSymbol S(string name, double value, string unit, string meaning) => new(name, value, unit, meaning);
+
+    /// <summary>Flecha máxima da fôrma sob peso próprio e concreto fresco: o menor entre L_F/180 e 20 mm (N.2.2).</summary>
+    public static double InitialDeflectionLimit(double span) => Math.Min(span / 180, 0.020);
+
+    /// <summary>Vão de cisalhamento L_s para carga uniforme: L_F/4 (N.3.1.2.2-a).</summary>
+    public static double UniformShearSpan(double span) => span / 4;
+
+    /// <summary>
+    /// Momento fletor positivo resistente sem armadura adicional (N.3.1.1.2): linha neutra acima da fôrma,
+    /// M_Rd = N_pa·(d_F − 0,5·a); na fôrma, M_Rd = N_cf·y + M_pr.
+    /// </summary>
+    /// <param name="deck">Seção da fôrma.</param>
+    /// <param name="slab">Laje: t_c acima da fôrma, f_ck e η_c (<see cref="CompositeSlab.EtaC"/>).</param>
+    /// <param name="fy">f_y da fôrma (kN/m²).</param>
+    /// <param name="moment">M_Sd por metro (kN·m/m).</param>
+    public static CompositeSlabResult PositiveMoment(DeckSection deck, CompositeSlab slab, double fy, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(deck);
+        ArgumentNullException.ThrowIfNull(slab);
+        Nbr8800.Positive(fy, slab.Thickness, slab.Fck);
+        var fyd = fy / Nbr8800.GammaA1;
+        var fcd = slab.Fck / Nbr8800.GammaC;
+        var eta = slab.EtaC;
+        var tc = slab.Thickness;
+        var ht = tc + deck.Height;
+        var dF = ht - deck.Centroid;
+        var npa = deck.Area * fyd;
+        var ncf = 0.85 * tc * eta * fcd;
+        double resistance;
+        CalcStep root;
+        if (npa <= ncf)
+        {
+            var a = npa / (0.85 * eta * fcd);
+            resistance = npa * (dF - 0.5 * a);
+            root = new CalcStep
+            {
+                Id = "nbr8800.lajemista.momento",
+                Title = "Momento fletor positivo resistente da laje mista: linha neutra acima da fôrma",
+                Formula = "M_Rd = N_pa·(d_F − 0,5·a); N_pa = A_F,ef·f_yFd; a = N_pa/(0,85·η_c·f_cd·b)",
+                Symbols = new[] { S("N_pa", npa, "kN/m", "tração na fôrma"), S("N_cf", ncf, "kN/m", "compressão máxima no concreto acima da fôrma"), S("d_F", dF, "m", "face superior ao centro da fôrma"), S("a", a, "m", "altura do bloco comprimido"), S("η_c", eta, "", "fragilidade do concreto") },
+            };
+        }
+        else
+        {
+            var mpa = deck.PlasticModulus * fyd;
+            var mpr = Math.Min(1.25 * mpa * (1 - ncf / npa), mpa);
+            var y = ht - 0.5 * tc - deck.PlasticAxis + (deck.PlasticAxis - deck.Centroid) * ncf / npa;
+            resistance = ncf * y + mpr;
+            root = new CalcStep
+            {
+                Id = "nbr8800.lajemista.momento",
+                Title = "Momento fletor positivo resistente da laje mista: linha neutra na fôrma",
+                Formula = "M_Rd = N_cf·y + M_pr; M_pr = 1,25·M_pa·(1 − N_cf/N_pa) ≤ M_pa; y = h_t − 0,5·t_c − e_p + (e_p − e)·N_cf/N_pa",
+                Symbols = new[] { S("N_pa", npa, "kN/m", "tração na fôrma"), S("N_cf", ncf, "kN/m", "0,85·b·t_c·η_c·f_cd"), S("M_pa", mpa, "kN·m/m", "plastificação da fôrma"), S("M_pr", mpr, "kN·m/m", "reduzido pela força axial"), S("y", y, "m", "braço") },
+            };
+        }
+
+        root.Value = resistance;
+        root.Unit = "kN·m/m";
+        root.Norm = Nbr8800.Ref("N.3.1.1.2");
+        root.Verdict = moment is { } m ? Nbr8800.Verdict(m, resistance) : null;
+        return new CompositeSlabResult(resistance, root);
+    }
+
+    /// <summary>
+    /// Cortante resistente associada ao cisalhamento longitudinal pelo m-k (N.3.1.2.1), por metro:
+    /// V_ℓ,Rd = b·d_F/γ_sℓ·[m·A_F,ef/(b·L_s) + k]. m, k e γ_sℓ são os do ensaio do fabricante.
+    /// </summary>
+    /// <param name="m">m (kN/m²).</param>
+    /// <param name="k">k (kN/m²).</param>
+    /// <param name="gammaSl">γ_sℓ da norma do ensaio.</param>
+    /// <param name="shearSpan">L_s (m), por exemplo <see cref="UniformShearSpan"/>.</param>
+    public static CompositeSlabResult LongitudinalShear(DeckSection deck, CompositeSlab slab, double m, double k, double gammaSl, double shearSpan, double? shear = null)
+    {
+        ArgumentNullException.ThrowIfNull(deck);
+        ArgumentNullException.ThrowIfNull(slab);
+        Nbr8800.Positive(gammaSl, shearSpan);
+        var dF = slab.Thickness + deck.Height - deck.Centroid;
+        var resistance = dF / gammaSl * (m * deck.Area / shearSpan + k);
+        var step = new CalcStep
+        {
+            Id = "nbr8800.lajemista.longitudinal",
+            Title = "Cortante associada ao cisalhamento longitudinal (m-k)",
+            Formula = "V_ℓ,Rd = b·d_F/γ_sℓ·[m·A_F,ef/(b·L_s) + k]",
+            Symbols = new[] { S("d_F", dF, "m", "face superior ao centro da fôrma"), S("A_F,ef", deck.Area, "m²/m", "área efetiva da fôrma"), S("L_s", shearSpan, "m", "vão de cisalhamento"), S("m", m, "kN/m²", "ensaio"), S("k", k, "kN/m²", "ensaio"), S("γ_sℓ", gammaSl, "", "ponderação do ensaio") },
+            Value = resistance,
+            Unit = "kN/m",
+            Norm = Nbr8800.Ref("N.3.1.2.1"),
+            Verdict = shear is { } v ? Nbr8800.Verdict(v, resistance) : null,
+        };
+        return new CompositeSlabResult(resistance, step);
+    }
+
+    /// <summary>
+    /// Cortante vertical resistente (N.3.1.3), por metro: V_v,Rd = V_v,F,Rd + V_v,c,Rd ≤ V_max, com
+    /// V_v,c,Rd = τ_Rd·k_v·(1,2 + 40·ρ)·A_v/b_n (por metro), τ_Rd = 0,25·f_ctd, f_ctd = η·0,21·f_ck^(2/3)/γ_c e
+    /// V_max = 0,285·√f_ck·A_v/b_n (f_ck em MPa).
+    /// </summary>
+    /// <param name="concreteArea">A_v, área resistente do concreto numa nervura (m²), Figura N.5.</param>
+    /// <param name="ribSpacing">b_n, distância entre nervuras (m).</param>
+    /// <param name="fck">f_ck (kN/m²).</param>
+    /// <param name="deckShear">V_v,F,Rd da fôrma pela NBR 14762 (kN/m); 0 para desprezar.</param>
+    /// <param name="rebarArea">A_s da armadura de tração na área A_v (m²); 0 sem armadura.</param>
+    /// <param name="rebarDepth">d, da face superior ao centro da armadura (m), para k_v quando a armadura se estende além da seção.</param>
+    /// <param name="eta">η de L.1.3.4 (1 no concreto de densidade normal).</param>
+    public static CompositeSlabResult VerticalShear(double concreteArea, double ribSpacing, double fck, double deckShear = 0, double rebarArea = 0, double? rebarDepth = null, double eta = 1.0, double? shear = null)
+    {
+        Nbr8800.Positive(concreteArea, ribSpacing, fck);
+        var fckMpa = fck / 1000;
+        var fctd = eta * 0.21 * Math.Pow(fckMpa, 2.0 / 3) * 1000 / Nbr8800.GammaC;
+        var tau = 0.25 * fctd;
+        var rho = Math.Min(rebarArea / concreteArea, 0.02);
+        var kv = rebarDepth is { } d ? Math.Max(1.6 - d, 1.0) : 1.0;
+        var vc = tau * kv * (1.2 + 40 * rho) * concreteArea / ribSpacing;
+        var vmax = 0.285 * Math.Sqrt(fckMpa) * 1000 * concreteArea / ribSpacing;
+        var resistance = Math.Min(deckShear + vc, vmax);
+        var step = new CalcStep
+        {
+            Id = "nbr8800.lajemista.vertical",
+            Title = "Cortante vertical resistente da laje mista",
+            Formula = "V_v,Rd = V_v,F,Rd + V_v,c,Rd ≤ V_max; V_v,c,Rd = τ_Rd·k_v·(1,2 + 40·ρ)·A_v/b_n; V_max = 0,285·√f_ck·A_v/b_n",
+            Symbols = new[] { S("f_ctd", fctd, "kN/m²", "η·0,21·f_ck^(2/3)/γ_c"), S("τ_Rd", tau, "kN/m²", "0,25·f_ctd"), S("ρ", rho, "", "A_s/A_v ≤ 0,02"), S("k_v", kv, "", "1,6 − d (m) ≥ 1 com armadura ancorada"), S("V_v,c,Rd", vc, "kN/m", "concreto"), S("V_v,F,Rd", deckShear, "kN/m", "fôrma (NBR 14762)"), S("V_max", vmax, "kN/m", "limite") },
+            Value = resistance,
+            Unit = "kN/m",
+            Norm = Nbr8800.Ref("N.3.1.3"),
+            Verdict = shear is { } v ? Nbr8800.Verdict(v, resistance) : null,
+        };
+        return new CompositeSlabResult(resistance, step);
+    }
+}
