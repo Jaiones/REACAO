@@ -36,6 +36,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Tipos de laje no cálculo: rebaixo | O rebaixo ainda não desloca o plano da laje; sai uma nota |
 | Tipos de laje no cálculo: regiões | Região maciça e capitel pegam os elementos pelo centro; a malha não segue o contorno da região |
 | Tipos de laje no cálculo: enchimento | O peso da nervurada é só o do concreto (espessura de membrana); o enchimento entra como carga do usuário |
+| Barra dividida no dimensionamento | Os esforços (`ResultDesignForces`) já cobrem a barra inteira do documento, mas a fachada de normas recebe o modelo de análise: os trechos 2 em diante também são verificados como barras próprias, e o comprimento de flambagem é o do primeiro trecho |
 
 ## Lista de pesquisa — médios
 
@@ -271,6 +272,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Barra cruzando laje ou parede na reserva em Skia | Na vista OpenGL a profundidade é por pixel e a barra não some. Sem OpenGL, as faces laterais vão em trechos de cerca de 40 pixels (no máximo 32), cada um ordenado pela própria profundidade, e uma laje que passa pelo meio da viga ainda cobre a metade de cima da viga de trás (o pintor não corta faces que se cruzam). |
 | Vista 3D da ligação simples | As barras aparecem como eixos (sem o perfil) e os parafusos e soldas não são desenhados; só as chapas têm volume. Sem zoom nem deslocamento: a vista sempre enquadra tudo. |
 | Verificação da ligação pelo modelo | Usa só a combinação última de maior cortante na ponta da viga (sem momento nem axial) e o modelo do último resultado: a ligação mudada depois da análise pede rodar de novo. A lista de operações é só leitura. |
+| Janela de Fundações (parte 1) | Só sapata isolada rígida com pilar centrado; tirantes pela carga centrada (sem o momento) e sem horizontais. Os dados não vão para o arquivo e o nó não se liga ao modelo: mudar o apoio pede trazer as reações de novo. |
 | Túnel virtual guardado no arquivo | "Gerar casos de vento com estes Cp" usa todas as direções guardadas e refaz o caso pelo modelo atual (panos, Vk(h) e a malha marcada na tela): se os panos mudaram depois da rodada, o Cp guardado fica desatualizado sem aviso. A tela não tem como apagar uma direção guardada. |
 
 ## Interface — resultados e ambiente (frente Interface B)
@@ -307,6 +309,7 @@ Linhas movidas sem reescrever na divisão de 19/12/2026; a frente de resultados 
 | Forças horizontais equivalentes na tela (7.2b) | A tela de sismo calcula T, C_s, H, k e a força de cada elevação (NBR 15421, seção 9) e "Gravar como casos de carga" cria quatro casos sísmicos (X e Y, torção acidental ±5 % da largura do pavimento, 9.4.2), com a força de cada pavimento nos nós na proporção do peso e a torção feita por forças na mesma direção (sem diafragma rígido nem momento em torno do eixo vertical). As mesmas forças valem em X e Y (um período só); as combinações não são geradas de novo sozinhas. O C_d/I dos deslocamentos (9.5) fica escrito na descrição do caso e não é aplicado nos resultados. "Preencher pelo modelo" usa as cotas das barras horizontais e lajes como pavimentos (as cotas do telhado inclinado também entram) e soma o peso de cada nó ao pavimento mais próximo, pelas massas da modal (G + ψ·Q configurado) ou, sem elas, pelos casos permanentes, e não pelos 25 % da acidental de armazenamento de 8.7.2; o peso dos nós da malha das cascas passa ao nó do documento mais próximo. O período modal trazido é o do modo 1, sem escolher o modo dominante de cada direção. |
 | Importar e exportar na aba Arquivo | IFC, DXF e CSV abrem como projeto novo, não salvo; juntar a um modelo aberto não é oferecido (no assistente, o CSV entra só em modelo vazio). O DXF lê a seção pelo nome da camada no catálogo e põe A572-50 em todas as barras. Avisos aparecem só os três primeiros na barra de mensagens. O que cada formato não leva está nas linhas da frente Interop. |
 | Exemplo completo (Abrir exemplo) | O comando abre o galpão com mezanino (`galpao-mezanino.reacao`): aço com tirantes nas paredes e na cobertura, laje, parede, vigas e pilares de concreto, panos com vento da NBR 6123 gerado, sismo da NBR 15421, combinações geradas pela NBR 8681, critérios por tipo de barra, imperfeição, cor por caso, uma ligação de aço, eixos e níveis. Não traz madeira, sólidos, perfis do usuário (ficam nas preferências, fora do projeto) nem estudo OpenFOAM. Ele foi montado uma vez com as telas do programa e gravado; não se refaz sozinho quando entra função nova. O galpão simples (`galpao-20x18.reacao`) continua embutido como modelo dos testes. |
+| Tela do concreto em abas | A tela "Verificações de concreto" separa Vigas, Pilares (pelo papel da barra) e Status dos elementos, com os números da trilha do designer. Ainda sem As adotada editável nem reverificação, sem lajes e punção, sem prumada do pilar e sem croqui; o status lista as notas e as verificações que não atendem, sem link para a explicação de cada código. |
 
 ## Normas, critérios e cargas (v0.2)
 
@@ -363,6 +366,9 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 14762: método da largura efetiva | Prática | Na flexão, o MLE (9.2.2 e 9.2.3) vale só para U e Z simples ou enrijecidos pela linha média, com cantos retos e enrijecedor a 90°; as demais seções vão pelo MSE. |
 | NBR 14762: larguras planas | Prática | As larguras planas dos elementos são dado de entrada, sem descontar os raios de dobra. |
 | NBR 14762: Anexo F | Prática | As condições de painel, conectores e traspasse são lembradas na trilha, não verificadas. |
+| Apostila: só barras de aço | Prática | `ApostilaDocument.Build` monta os elementos do resultado da fachada de aço; concreto e ligações entram pelo `ApostilaElement` quando a frente devolver `MemberCheck` com trilha. |
+| Apostila: análise explicada | Média | A análise passo a passo com uma barra de exemplo (ADR 0019, item 4.3) e a verificação cruzada com o OpenSees (item 4.5) ainda não entram no documento. |
+| Apostila: idioma e PDF | Prática | O documento sai só em PT-BR e só em HTML; o PDF fica com a tela (imprimir o HTML). |
 | NBR 8800: fadiga, categoria | Prática | A categoria do detalhe é escolhida pelo usuário: os desenhos da Tabela H.2 não estão no programa. |
 | NBR 8800: fadiga, faixa de tensões | Prática | A faixa de variação de tensões vem da combinação frequente de fadiga, informada pelo usuário. |
 | NBR 8800: forças localizadas | Prática | 5.7 para I e H; k = t_f + raiz é dado de entrada. |
@@ -396,6 +402,9 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Sismo: amortecimento diferente de 5% | Prática | O espectro é o de 5%; a correção para outro amortecimento (6.3) não é oferecida. |
 | Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); a zona sai da Tabela 1 e I, R e C_d das Tabelas 4 e 6 vão nos parâmetros do espectro; o mapa da Figura 1 e a categoria sísmica (7.3) ainda não estão no código. |
 | Sismo: forças horizontais equivalentes | Prática | `EquivalentLateralForce` dá T_a, C_s, H e as forças por elevação (9.1 a 9.3) a partir dos pesos e alturas que o chamador monta; a torção acidental (9.4.2), a amplificação A_x e os deslocamentos C_d/I (9.5) ficam com quem aplica as forças no modelo. Nas zonas 0 e 1 a Tabela 10 não dá C_up e o período modal vale sem limite. |
+| Laje mista: verificações cobertas | Prática | `Nbr8800CompositeSlab` (Anexo N) dá a flecha da fôrma na fase inicial, o momento positivo sem armadura adicional, o m-k e o cortante vertical por metro; punção (N.3.1.4), momento negativo, armadura adicional (N.3.1.1.3), fissuração (N.3.2.1) e flecha da fase final ainda não. |
+| Laje mista: m e k do fabricante | Prática | m, k e γ_sℓ vêm do ensaio do fabricante e são informados por quem verifica; o catálogo não os traz. |
+| Laje mista: seção da fôrma | Prática | e_p e Z da fôrma saem da geometria trapezoidal do catálogo na linha média, sem mossas; a área e o centro geométrico são os do fabricante quando o catálogo os traz. A fôrma na fase inicial (N.2.1, NBR 14762) e V_v,F,Rd ficam com quem chama. |
 
 ## Ponte OpenSees
 
@@ -507,6 +516,8 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras e chapa de extremidade geram as operações supondo a viga em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 | Esforços automáticos | Só as barras da ligação que terminam no nó; pilar contínuo pelo nó (esforços por equilíbrio) e combinações de capacidade ainda não; a verificação por componentes ainda usa só a cortante |
+| Geração automática | Só viga em pilar e viga secundária em principal, com o mesmo tipo pronto em todos os nós; barras inclinadas, emendas e bases ainda não; grupos pelo nome da seção, face e tipo (sem conferir ângulos) |
+| Biblioteca de modelos prontos | Só os três tipos da casa, com os valores iniciais fixos; sem biblioteca do usuário (precisa de formato) e sem atribuição manual das barras |
 | Rigidez da ligação: tipos | S_j,ini só da chapa de extremidade rente, na mesa do pilar, com duas colunas de parafusos; alma do pilar, viga-viga, chapa estendida e ligação genérica ainda não |
 | Rigidez da ligação: linhas | Só a linha de parafusos de cima tracionada; grupo suposto centrado na altura da chapa (o modelo não guarda a posição) |
 | Rigidez da ligação: chapa | Comprimento efetivo da chapa pelo padrão da linha interna (sem o α da Figura 6.11 da EN 1993-1-8), a favor de rigidez menor |

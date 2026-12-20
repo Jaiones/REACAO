@@ -1,0 +1,22 @@
+{
+  "concrete.tab.beams": "Vigas",
+  "concrete.tab.columns": "Pilares",
+  "concrete.tab.status": "Status dos elementos",
+  "concrete.col.md": "Md (kN·m)",
+  "concrete.col.as": "As (cm²)",
+  "concrete.col.vd": "Vd (kN)",
+  "concrete.col.asws": "Asw/s (cm²/m)",
+  "concrete.col.tsd": "Td (kN·m)",
+  "concrete.col.lambda": "λy / λz",
+  "concrete.col.nd": "Nd (kN)",
+  "concrete.col.mdy": "Md,tot,y (kN·m)",
+  "concrete.col.mdz": "Md,tot,z (kN·m)",
+  "concrete.col.kind": "Tipo",
+  "concrete.col.code": "Código",
+  "concrete.col.message": "Mensagem",
+  "concrete.status.kind.Error": "erro",
+  "concrete.status.kind.Fails": "não atende",
+  "concrete.status.kind.Deviation": "desvio",
+  "concrete.status.kind.Note": "nota",
+  "concrete.status.fails": "{0}: aproveitamento {1} na combinação {2}."
+}
