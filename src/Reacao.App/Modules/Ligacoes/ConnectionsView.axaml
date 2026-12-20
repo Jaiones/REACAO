@@ -20,6 +20,10 @@
       <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="ListBox.compact ListBoxItem">
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
   </UserControl.Styles>
   <!-- Leiaute dos programas de ligação (ADR 0163): modos Modelo e Cálculo, faixa de comandos do modo, lista à esquerda,
        propriedades ou resultados no meio e a vista 3D grande à direita. -->
@@ -114,7 +118,8 @@
 
     <Grid ColumnDefinitions="230,Auto,4,*" Margin="10">
       <!-- Ligações do modelo e as operações da escolhida, na ordem. -->
-      <Grid RowDefinitions="Auto,*,Auto,*" Margin="0,0,10,0">
+      <!-- Como no CYPE Connect: a ligação numa lista suspensa e a árvore de operações com o resto da altura. -->
+      <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="0,0,10,0">
         <StackPanel Spacing="6">
           <TextBlock Text="{l:Tr connections.list}" Classes="head" />
           <TextBlock Text="{Binding SelectionHint}" Classes="text2" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasSelected}" />
@@ -122,13 +127,14 @@
           <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
           <TextBlock Text="{l:Tr connections.empty}" Classes="text2" FontSize="12" IsVisible="{Binding !Rows.Count}" />
         </StackPanel>
-        <ListBox Grid.Row="1" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Margin="0,6,0,0">
-          <ListBox.ItemTemplate>
+        <ComboBox Grid.Row="1" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Margin="0,6,0,0" HorizontalAlignment="Stretch"
+                  IsVisible="{Binding Rows.Count}">
+          <ComboBox.ItemTemplate>
             <DataTemplate x:DataType="m:ConnectionRow">
               <TextBlock Text="{Binding Label}" FontSize="12.5" TextWrapping="Wrap" />
             </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
         <DockPanel Grid.Row="2" Margin="0,10,0,4" IsVisible="{Binding HasSelected}">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
             <Button Content="↑" Command="{Binding MoveOperationUpCommand}" Padding="8,2" ToolTip.Tip="{l:Tr connections.op.up}" />
@@ -138,16 +144,15 @@
           <TextBlock Text="{l:Tr connections.tab.operations}" Classes="head" VerticalAlignment="Center" />
         </DockPanel>
         <ListBox Grid.Row="3" ItemsSource="{Binding Operations}" SelectedIndex="{Binding SelectedOperation}" IsVisible="{Binding HasSelected}"
+                 Classes="compact"
                  ToolTip.Tip="{l:Tr connections.operations.hint}">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="m:OperationRow">
-              <DockPanel>
-                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Enabled}" MinWidth="0" Margin="0,0,6,0" VerticalAlignment="Top"
-                          ToolTip.Tip="{l:Tr connections.op.enabled}" />
-                <StackPanel>
-                  <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Text}" FontSize="11.5" Classes="text2" TextWrapping="Wrap" />
-                </StackPanel>
+              <!-- Uma linha por operação, só a caixa e o nome; a descrição fica na dica. -->
+              <DockPanel ToolTip.Tip="{Binding Text}">
+                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Enabled}" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,6,0"
+                          VerticalAlignment="Center" ToolTip.Tip="{l:Tr connections.op.enabled}" />
+                <TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" />
               </DockPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>
@@ -158,20 +163,26 @@
       <DockPanel Grid.Column="1" IsVisible="{Binding IsModelMode}">
         <ScrollViewer IsVisible="{Binding HasOperation}">
           <StackPanel Spacing="6" Margin="4,0,8,8">
-            <TextBlock Text="{l:Tr connections.op.properties}" Classes="head" />
             <ItemsControl ItemsSource="{Binding OperationFields}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:OperationField">
-                  <Grid ColumnDefinitions="150,130" Margin="0,2">
-                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12.5" TextWrapping="Wrap" />
-                    <TextBox Grid.Column="1" Text="{Binding Text}" IsVisible="{Binding IsText}" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedIndex="{Binding Index}" IsVisible="{Binding IsChoice}"
-                              HorizontalAlignment="Stretch" />
-                  </Grid>
+                  <!-- Faixa do grupo (Geral, Geometria, Posição) e a linha: rótulo, valor à direita e unidade, como no CYPE Connect. -->
+                  <StackPanel>
+                    <Border Background="{DynamicResource R.Bg3}" Padding="6,3" Margin="0,8,0,4" IsVisible="{Binding HasHeader}">
+                      <TextBlock Text="{Binding Header}" FontSize="12" FontWeight="SemiBold" />
+                    </Border>
+                    <Grid ColumnDefinitions="140,140,30" Margin="6,1,0,1">
+                      <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12.5" TextWrapping="Wrap" />
+                      <TextBox Grid.Column="1" Text="{Binding Text}" IsVisible="{Binding IsText}" HorizontalContentAlignment="Right" />
+                      <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedIndex="{Binding Index}" IsVisible="{Binding IsChoice}"
+                                HorizontalAlignment="Stretch" />
+                      <TextBlock Grid.Column="2" Text="{Binding Unit}" Classes="text2" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </Grid>
+                  </StackPanel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Text="{l:Tr connections.op.generic.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Text="{l:Tr connections.op.generic.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="316" HorizontalAlignment="Left" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="{l:Tr connections.op.apply}" Command="{Binding ApplyOperationCommand}" Classes="accent" />
               <Button Content="{l:Tr connections.op.back}" Command="{Binding ClearOperationCommand}" />
