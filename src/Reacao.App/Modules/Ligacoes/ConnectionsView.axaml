@@ -187,7 +187,38 @@
         <StackPanel Spacing="8" Margin="4,12,0,8">
           <TextBlock Text="{l:Tr connections.fem.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
           <Button Content="{l:Tr connections.fem.stiffnessButton}" Command="{Binding FemStiffnessCommand}" Classes="accent" HorizontalAlignment="Left" />
+          <TextBlock Text="{l:Tr connections.fem.loadsHint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{l:Tr connections.fem.combination}" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding EndForces}" SelectedItem="{Binding FemRow}" MinWidth="220">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="m:ConnectionForceRow">
+                  <TextBlock Text="{Binding Combination}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Content="{l:Tr connections.fem.stressButton}" Command="{Binding FemStressCommand}" Classes="accent" />
+            <Button Content="{l:Tr connections.fem.plasticButton}" Command="{Binding FemPlasticCommand}" />
+          </StackPanel>
           <SelectableTextBlock Text="{Binding FemResult}" FontSize="12.5" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,90,90" IsVisible="{Binding FemParts.Count}">
+            <TextBlock Text="{l:Tr connections.fem.col.piece}" Classes="text2" FontSize="12" />
+            <TextBlock Grid.Column="1" Text="{l:Tr connections.fem.col.stress}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+            <TextBlock Grid.Column="2" Text="{l:Tr connections.fem.col.value}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          </Grid>
+          <ItemsControl ItemsSource="{Binding FemParts}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="m:FemPartRow">
+                <Grid ColumnDefinitions="*,90,90" Margin="0,1">
+                  <TextBlock Text="{Binding Piece}" FontSize="12.5" TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="1" Text="{Binding Stress}" FontSize="12.5" HorizontalAlignment="Right" />
+                  <TextBlock Grid.Column="2" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding Ok}" />
+                  <TextBlock Grid.Column="2" Text="{Binding Value}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding !Ok}"
+                             Foreground="{DynamicResource R.Danger}" FontWeight="SemiBold" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
       </TabItem>
     </TabControl>
