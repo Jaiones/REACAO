@@ -1,6 +1,8 @@
 using Reacao.Connections.Design;
 using Reacao.Core.Model;
 using Reacao.Solver;
+using MemberEndForces = Reacao.Connections.Design.MemberEndForces;
+using SectionForces = Reacao.Codes.Design.SectionForces;
 
 namespace Reacao.Connections.Model;
 
@@ -51,6 +53,47 @@ public static class ConnectionFem
 {
     private const double SteelE = 200e6;
     private const double SteelG = SteelE / 2.6;
+
+    /// <summary>
+    /// As cargas das barras apoiadas a partir dos esforços de uma combinação (<see cref="ConnectionForces.At"/> ou as
+    /// linhas digitadas na janela): a força e o momento globais que cada barra aplica no nó. A barra que apoia (e a
+    /// continuação do pilar) fica de fora, porque nos elementos finitos ela é presa.
+    /// </summary>
+    public static IReadOnlyList<MemberLoad> LoadsFrom(StructuralModel model, SteelConnection c, IEnumerable<MemberEndForces> ends)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(ends);
+        return ends.Where(e => e.Member == c.SupportedMember)
+            .Select(e => At(model, c.Node, e))
+            .ToList();
+    }
+
+    /// <summary>
+    /// O que a barra aplica no nó. Na face de normal +x do trecho à esquerda da seção, o resto da barra aplica
+    /// (N, −Vy, −Vz) e (T, −My, Mz) nos eixos locais (convenção de <see cref="InternalForces"/>, Martha). No nó inicial
+    /// é isso; no final, o oposto; na barra que passa pelo nó, a diferença entre a seção depois e a de antes.
+    /// </summary>
+    internal static MemberLoad At(StructuralModel model, int node, MemberEndForces e)
+    {
+        var m = model.Members.First(x => x.Id == e.Member);
+        var r = m.LocalAxes();
+        var (x, y, z) = (new Vector3(r[0, 0], r[0, 1], r[0, 2]), new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
+        (Vector3 F, Vector3 M) Face(SectionForces s) =>
+            (x * s.N - y * s.Vy - z * s.Vz, x * s.T - y * s.My + z * s.Mz);
+        var (f, mo) = Face(e.Forces);
+        if (e.After is { } after)
+        {
+            var (fa, ma) = Face(after);
+            (f, mo) = (fa - f, ma - mo);
+        }
+        else if (m.End.Id == node)
+        {
+            (f, mo) = (f * -1, mo * -1);
+        }
+
+        return new MemberLoad(m.Id, f, mo);
+    }
 
     /// <summary>Monta e resolve; <paramref name="meshSize"/> é o lado máximo dos elementos (m) e <paramref name="depths"/> o comprimento do trecho de cada barra, em alturas do perfil (mínimo 0,3 m).</summary>
     public static ConnectionFemResult Analyze(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.025, double depths = 2)
