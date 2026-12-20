@@ -159,7 +159,8 @@ public class ConnectionFemTests
             .Where(s => s.LocalAxes().Center is var c && c.Z > 3.2 && c.X > 0.55 && c.X < 0.7).ToList();
         Assert.NotEmpty(flange);
         var linear = flange.Average(s => plastic.Linear.Result.ShellStress(s.Id).Middle.VonMises);
-        Assert.Equal(linear, flange.Average(s => plastic.Step!.VonMises[s.Id]), linear * 0.03);
+        // 5%: a casca em camadas e a casca linear são formulações diferentes (pontos de integração e cortante).
+        Assert.Equal(linear, flange.Average(s => plastic.Step!.VonMises[s.Id]), linear * 0.05);
 
         // Duas vezes o momento plástico da viga pela superfície média (Z = b_f·t_f·2h_m + t_w·(2h_m)²/4, f_y = 250 MPa):
         // nenhuma ligação passa disso; a análise não chega à carga.

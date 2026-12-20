@@ -62,5 +62,21 @@ public class ConnectionFemChecksTests
         Assert.Equal(v, Math.Abs(vertical), v * 0.02);
         var average = v / sp.Weld.Length / (0.6 * 0.7 * sp.Weld.Leg * sp.Weld.ElectrodeStrength / 1.35);
         Assert.InRange(checks.Single(c => c.Part == 4).Utilization, 0.9 * average, 2 * average);
+
+        // Mola do parafuso (8.8b): o deslocamento entre os dois lados é F/k, k = 1/(d_M16/(8·d²·f_ub) + Σ d_M16/(22,5·t·d·f_u))
+        // (relatório de cálculo do CYPE Connect, 2022, eqs. 1.7 e 1.10; EN 1993-1-8, tabela 6.11), chapa de 9,5 mm em
+        // ASTM A36 (f_u 400 MPa) e alma de 6,3 mm em MR250 (f_u 400 MPa).
+        const double d = 0.016, m16 = 0.016;
+        var k = 1 / (m16 / (8 * d * d * 830e3) + m16 / (22.5 * 0.0095 * d * 400e3) + m16 / (22.5 * 0.0063 * d * 400e3));
+        foreach (var l in fem.BoltLinks)
+        {
+            var m = fem.Mesh.Members.First(x => x.Id == l.Member);
+            var (a, b) = (fem.Result.Displacement(m.Start.Id), fem.Result.Displacement(m.End.Id));
+            var axis = new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, m.End.Z - m.Start.Z).Normalized();
+            var du = new Vector3(b.Ux - a.Ux, b.Uy - a.Uy, b.Uz - a.Uz);
+            var slip = (du - axis * Vector3.Dot(du, axis)).Length;
+            var f = fem.Result.MemberEnd(l.Member);
+            Assert.Equal(Math.Sqrt(f.FyJ * f.FyJ + f.FzJ * f.FzJ) / k, slip, slip * 0.05);
+        }
     }
 }
