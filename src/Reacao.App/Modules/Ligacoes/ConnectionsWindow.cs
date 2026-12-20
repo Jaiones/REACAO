@@ -26,7 +26,13 @@ public static class ConnectionsWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new ConnectionsView { DataContext = vm },
         };
-        window.Closed += (_, _) => _open = null;
+        // A janela principal fica travada com o módulo aberto: nada se move na estrutura enquanto se modela a ligação.
+        owner.IsEnabled = false;
+        window.Closed += (_, _) =>
+        {
+            _open = null;
+            owner.IsEnabled = true;
+        };
         _open = window;
         window.Show(owner);
         return window;

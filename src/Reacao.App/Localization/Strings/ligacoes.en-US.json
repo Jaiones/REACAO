@@ -274,5 +274,8 @@
   "connections.dimensions": "Dimensions and options",
   "connections.opgroup.general": "General",
   "connections.opgroup.geometry": "Geometry",
-  "connections.opgroup.position": "Position"
+  "connections.opgroup.position": "Position",
+  "connections.structure": "Structure",
+  "connections.structure.tip": "Shows the structure in 3D to pick the connection members; the selection is shared with the main window.",
+  "connections.structure.hint": "Select two members meeting at a node (or a supported column, for a base) and click New connection from selection. Drag to orbit; wheel to zoom."
 }
