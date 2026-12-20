@@ -39,6 +39,9 @@ public static partial class BuiltInCommands
         Ready(r, "select.similar", RibbonTab.Model, "selection", "selectSimilar", shell.SelectSameSection, small: true,
             canExecute: () => shell.HasMemberSelection);
         Ready(r, "select.clear", RibbonTab.Model, "selection", "selectClear", shell.Escape, gesture: "Escape", small: true);
+        // Peça à mão (ADR 00197): barras alinhadas verificadas como uma só; a recusa explica o porquê.
+        Ready(r, "model.joinPiece", RibbonTab.Model, "edit", "beam", shell.JoinPiece, small: true, canExecute: () => shell.HasMemberSelection);
+        Ready(r, "model.splitPiece", RibbonTab.Model, "edit", "split", shell.SplitPiece, small: true, canExecute: () => shell.HasPieceSelection);
         Ready(r, "edit.move", RibbonTab.Model, "edit", "move", () => shell.StartTool(ViewModels.ToolMode.Move), small: true,
             canExecute: () => shell.HasSelection);
         Ready(r, "edit.copy", RibbonTab.Model, "edit", "copy", () => shell.StartTool(ViewModels.ToolMode.Copy), small: true,
