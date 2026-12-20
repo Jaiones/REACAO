@@ -2,7 +2,7 @@
   "cmd.model.foundations": "Foundations",
   "tip.model.foundations": "Foundations: opens the module in its own window. Select a supported node to check the spread footing under it.",
   "foundations.title": "Foundations",
-  "foundations.hint": "Rigid spread footing or pile cap with a centered column, or preliminary sizing of edge and combined footings (NBR 6118, 22.6 and 22.7). Sizes in m, fck in MPa, soil in kPa. Data stays in this window; the file does not store foundations yet.",
+  "foundations.hint": "Rigid spread footing or pile cap with a centered column, or preliminary sizing of edge and combined footings (NBR 6118, 22.6 and 22.7). Sizes in m, fck in MPa, soil in kPa. \"Save to file\" stores the foundation in the model, tied to the column nodes; the forces stay in this window.",
   "foundations.node": "Support node",
   "foundations.a": "Side a, along X (m)",
   "foundations.b": "Side b, along Y (m)",
@@ -47,7 +47,7 @@
   "foundations.pair.length": "Footing length along the beam (m)",
   "foundations.pair.span": "Distance between column axes (m)",
   "foundations.edge.gap": "Gap from column face to property line (m)",
-  "foundations.combined.node2": "Second column node",
+  "foundations.combined.node2": "Second column node (the inner one, for an edge footing)",
   "foundations.combined.n2": "Second column N, service (kN)",
   "foundations.error.noService": "Add a service row (not Ultimate) for the preliminary sizing.",
   "foundations.pair.done": "Preliminary sizing with the largest service load of column 1. Reinforcement comes from the footing and beam checks.",
@@ -63,5 +63,13 @@
   "foundations.combined.positive": "Largest moment with tension at the bottom",
   "foundations.combined.negative": "Largest moment with tension on top",
   "foundations.combined.shear": "Largest shear",
-  "foundations.combined.trail": "Combined footing (NBR 6118, 22.6, as an inverted beam)\nN1 = {0}, N2 = {1}, distance = {2}, L = {3}\nCentre on the resultant: start = (N2·distance)/(N1 + N2) − L/2 = {4}\nq = (N1 + N2)/L = {5}\nB = q/σadm = {5}/{6} = {7}\nBeam moments and shears with q upwards and the columns as point loads."
+  "foundations.combined.trail": "Combined footing (NBR 6118, 22.6, as an inverted beam)\nN1 = {0}, N2 = {1}, distance = {2}, L = {3}\nCentre on the resultant: start = (N2·distance)/(N1 + N2) − L/2 = {4}\nq = (N1 + N2)/L = {5}\nB = q/σadm = {5}/{6} = {7}\nBeam moments and shears with q upwards and the columns as point loads.",
+  "foundations.saved.title": "Foundations saved in the file",
+  "foundations.saved.none": "New foundation",
+  "foundations.saved.item": "{0} · {1} · node {2}",
+  "foundations.save": "Save to file",
+  "foundations.delete": "Delete",
+  "foundations.error.node2": "Type another supported node, at another plan position, as the second column node.",
+  "edit.foundation": "save foundation {0}",
+  "edit.removeFoundations": "delete {0} foundation(s)"
 }

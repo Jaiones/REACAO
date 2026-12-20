@@ -16,7 +16,8 @@ public sealed partial class MainWindowViewModel
     {
         if (Foundations is null)
         {
-            Foundations = new FoundationsViewModel(_l, () => LastResults);
+            Foundations = new FoundationsViewModel(_l, () => LastResults, edit => Session.History.Execute(edit));
+            Session.Changed += (_, _) => Foundations.Refresh(Session.Document, Interaction.Selection);
             Interaction.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(InteractionState.Selection))
