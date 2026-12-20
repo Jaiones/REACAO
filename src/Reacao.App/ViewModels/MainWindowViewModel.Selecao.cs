@@ -43,11 +43,14 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        // Fora de ferramenta, Esc sai de tudo: limpa a seleção e tira deformada, diagrama e reações da vista.
+        // Fora de ferramenta, Esc sai de tudo: limpa a seleção, tira deformada, diagrama e reações e, se uma tabela ou
+        // tela ocupa o centro, volta à vista 3D.
         Interaction.Selection = SelectionSet.Empty;
         ResultsView.ShowDeformed = false;
         ResultsView.ShowReactions = false;
         ResultsView.SetQuantity(Reacao.Editor.Results.DiagramQuantity.None);
+        if (Dock.Views?.ActiveDockable is not ViewDocumentViewModel)
+            Dock.ActivateView(Dock.View3D);
     }
 
     public void DeleteSelection()
@@ -86,6 +89,13 @@ public sealed partial class MainWindowViewModel
             if (!t.IsOn)
                 t.IsOn = true;
         }
+    }
+
+    // O seletor do caso ativo só aparece quando as cargas estão à vista ou na aba Cargas (pedido do João, 20/12).
+    private void SyncActiveCase()
+    {
+        if (Dock is not null)
+            Dock.Project.ShowActiveCase = Display.ShowLoads || Ribbon.SelectedTab?.Tab == RibbonTab.Loads;
     }
 
     /// <summary>Caso de carga ativo (chave no documento), ou nulo sem casos.</summary>
@@ -165,6 +175,7 @@ public sealed partial class MainWindowViewModel
         Display.ShowNodeNumbers = On("status.nodeNumbers");
         Display.ShowJoints = On("status.joints");
         Display.ShowLoads = On("status.loads");
+        SyncActiveCase();
         Display.ShowLayerColors = On("status.layerColors");
         Display.ShowPlateMesh = On("status.plateMesh");
         Display.ShowUnderlay = On("status.underlay");
