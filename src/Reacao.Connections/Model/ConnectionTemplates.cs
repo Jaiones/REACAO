@@ -18,6 +18,25 @@ public static class ConnectionTemplates
     /// <summary>Folga entre a ponta da viga cortada e a face do apoio (m).</summary>
     public const double Gap = 0.010;
 
+    /// <summary>
+    /// Chapa retangular de u0..u1 × v0..v1 no plano de <paramref name="at"/>, gravada como retângulo centrado (formato
+    /// 25, para a tela mostrar largura e altura) com a origem levada ao centro.
+    /// </summary>
+    private static PlateOperation Rectangle(int id, double u0, double u1, double v0, double v1, double t, string steel, PartPlacement at)
+    {
+        var (cu, cv) = ((u0 + u1) / 2, (v0 + v1) / 2);
+        // Frame: XY → (x, y), XZ → (x, z), YZ → (y, z); os modelos prontos não giram a chapa no plano.
+        var center = at.Plane switch
+        {
+            PartPlane.XY => at with { X = at.X + cu, Y = at.Y + cv },
+            PartPlane.XZ => at with { X = at.X + cu, Z = at.Z + cv },
+            _ => at with { Y = at.Y + cu, Z = at.Z + cv },
+        };
+        return at.Rotation == 0
+            ? PlateOperation.Rectangle(id, u1 - u0, v1 - v0, t, steel, center)
+            : new PlateOperation(id, new[] { (u0, v0), (u1, v0), (u1, v1), (u0, v1) }, t, steel, at);
+    }
+
     /// <summary>A ligação genérica equivalente; recusa a genérica e tipos sem modelo pronto.</summary>
     public static GenericConnection ToGeneric(StructuralModel model, SteelConnection c)
     {
@@ -42,8 +61,6 @@ public static class ConnectionTemplates
         var b = beam.Id;
         var s = support.Id;
 
-        static PlateOperation Rectangle(int id, double u0, double u1, double v0, double v1, double t, string steel, PartPlacement at) =>
-            new(id, new[] { (u0, v0), (u1, v0), (u1, v1), (u0, v1) }, t, steel, at);
 
         IReadOnlyList<ConnectionOperation> ops = c switch
         {
@@ -85,14 +102,14 @@ public static class ConnectionTemplates
             // dentro da alma, então a chapa começa a tw/2 + t e cresce até tw/2.
             var y = side < 0 ? -tw / 2 : tw / 2 + a.Thickness;
             var onBeam = id++;
-            ops.Add(new PlateOperation(onBeam, new[] { (face + a.Thickness, -h), (face + a.LegOnBeam, -h), (face + a.LegOnBeam, h), (face + a.Thickness, h) }, a.Thickness, a.Steel,
+            ops.Add(Rectangle(onBeam, face + a.Thickness, face + a.LegOnBeam, -h, h, a.Thickness, a.Steel,
                 new PartPlacement(beam, 0, y, 0, PartPlane.XZ)));
             beamLegs.Add(onBeam);
 
             // Aba no apoio: encostada na face, do lado de fora da aba na viga.
             var (u0, u1) = side < 0 ? (-tw / 2 - a.LegOnSupport, -tw / 2) : (tw / 2, tw / 2 + a.LegOnSupport);
             var onSupport = id++;
-            ops.Add(new PlateOperation(onSupport, new[] { (u0, -h), (u1, -h), (u1, h), (u0, h) }, a.Thickness, a.Steel,
+            ops.Add(Rectangle(onSupport, u0, u1, -h, h, a.Thickness, a.Steel,
                 new PartPlacement(beam, face, 0, 0, PartPlane.YZ)));
 
             // Parafusos no apoio: centro da coluna de furos a EndDistance da ponta da aba.
@@ -123,8 +140,7 @@ public static class ConnectionTemplates
         var id = 1;
         var ops = new List<ConnectionOperation>();
 
-        static PlateOperation Centered(int id, ConnectionPlate p, PartPlacement at) =>
-            new(id, new[] { (-p.Width / 2, -p.Height / 2), (p.Width / 2, -p.Height / 2), (p.Width / 2, p.Height / 2), (-p.Width / 2, p.Height / 2) }, p.Thickness, p.Steel, at);
+        static PlateOperation Centered(int id, ConnectionPlate p, PartPlacement at) => PlateOperation.Rectangle(id, p.Width, p.Height, p.Thickness, p.Steel, at);
 
         void Bolted(PlateOperation plate, BoltGroup g, Func<double, PartPlacement> at, params int[] through)
         {
@@ -169,7 +185,7 @@ public static class ConnectionTemplates
         var under = new PartPlacement(c.Column, -c.PlateThickness, 0, 0, PartPlane.YZ);
         var ops = new List<ConnectionOperation>
         {
-            new PlateOperation(1, new[] { (-ly / 2, -lx / 2), (ly / 2, -lx / 2), (ly / 2, lx / 2), (-ly / 2, lx / 2) }, c.PlateThickness, c.PlateSteel, under),
+            PlateOperation.Rectangle(1, ly, lx, c.PlateThickness, c.PlateSteel, under),
             // shortcut: ancoragem de 12·d_b só para o desenho; trocar quando a verificação da ancoragem no concreto entrar.
             new AnchorOperation(2, new BoltGroup(c.AnchorDiameter, c.AnchorSteel, 2, c.Anchors / 2, 2 * arm, c.A2, c.A1, c.A1), under, new[] { 1 }, 12 * c.AnchorDiameter),
             // shortcut: filete de 6 mm em todo o contorno das mesas e da alma; trocar quando a solda da base for verificada.
@@ -178,7 +194,7 @@ public static class ConnectionTemplates
         if (c.ShearLug is { } lug)
         {
             // Dente no plano x–z (normal −y), centrado na alma, descendo da face de baixo da placa.
-            ops.Add(new PlateOperation(4, new[] { (-c.PlateThickness - lug.Depth, -lug.Width / 2), (-c.PlateThickness, -lug.Width / 2), (-c.PlateThickness, lug.Width / 2), (-c.PlateThickness - lug.Depth, lug.Width / 2) },
+            ops.Add(Rectangle(4, -c.PlateThickness - lug.Depth, -c.PlateThickness, -lug.Width / 2, lug.Width / 2,
                 lug.Thickness, c.PlateSteel, new PartPlacement(c.Column, 0, lug.Thickness / 2, 0, PartPlane.XZ)));
             ops.Add(new WeldOperation(5, 4, 1, false, new FilletWeld(0.006, 2 * lug.Width, 485e3)));
         }
