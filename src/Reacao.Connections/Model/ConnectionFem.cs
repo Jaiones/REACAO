@@ -204,21 +204,37 @@ public static partial class ConnectionFem
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        var (beam, axis, inertia, length, _) = BeamBending(model, c, depths);
+        var fem = Analyze(model, c, new[] { new MemberLoad(beam.Id, Vector3.Zero, axis) }, meshSize, depths);
+        var u = fem.Result.Displacement(fem.EndNodes[beam.Id]);
+        var phi = Vector3.Dot(new Vector3(u.Rx, u.Ry, u.Rz), axis) - length / (SteelE * inertia);
+        var s = 1 / Math.Abs(phi);
+        return new FemStiffness(s, Classify(beam, s, inertia));
+    }
+
+    private static Codes.Nbr.ConnectionRigidity Classify(Member beam, double s, double inertia)
+    {
+        var span = (new Vector3(beam.End.X, beam.End.Y, beam.End.Z) - new Vector3(beam.Start.X, beam.Start.Y, beam.Start.Z)).Length;
+        return Codes.Nbr.Nbr8800Connections.Classify(s, SteelE, inertia, span);
+    }
+
+    /// <summary>
+    /// Viga apoiada em flexão no eixo forte, pela superfície média das cascas: eixo do momento (global), I e Z da seção
+    /// média (h_m = (d − t_f)/2) e comprimento do trecho na malha.
+    /// </summary>
+    private static (Member Beam, Vector3 Axis, double Inertia, double Length, double PlasticModulus) BeamBending(StructuralModel model, GenericConnection c, double depths)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
         var beam = model.Members.First(m => m.Id == c.SupportedMember);
         double D(string n) => ConnectionChecks.Dimension(beam, n)
             ?? throw new ArgumentException($"Ligação {c.Id}: a barra {beam.Id} precisa de perfil I de catálogo.");
         var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
         var r = beam.LocalAxes();
         var axis = beam.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[2, 0], r[2, 1], r[2, 2]) : new Vector3(r[1, 0], r[1, 1], r[1, 2]);
-        var fem = Analyze(model, c, new[] { new MemberLoad(beam.Id, Vector3.Zero, axis) }, meshSize, depths);
-        var u = fem.Result.Displacement(fem.EndNodes[beam.Id]);
         var hm = (d - tf) / 2;
         var inertia = tw * Math.Pow(2 * hm, 3) / 12 + 2 * bf * tf * hm * hm;
-        var length = Math.Max(Math.Max(depths * d, 0.3), LoadReach(c, beam.Id));
-        var phi = Vector3.Dot(new Vector3(u.Rx, u.Ry, u.Rz), axis) - length / (SteelE * inertia);
-        var s = 1 / Math.Abs(phi);
-        var span = (new Vector3(beam.End.X, beam.End.Y, beam.End.Z) - new Vector3(beam.Start.X, beam.Start.Y, beam.Start.Z)).Length;
-        return new FemStiffness(s, Codes.Nbr.Nbr8800Connections.Classify(s, SteelE, inertia, span));
+        return (beam, axis, inertia, Math.Max(Math.Max(depths * d, 0.3), LoadReach(c, beam.Id)), bf * tf * 2 * hm + tw * hm * hm);
     }
 
     /// <summary>
@@ -238,7 +254,7 @@ public static partial class ConnectionFem
 
     /// <summary>
     /// Análise elastoplástica (8.6b): a malha e o contato da análise linear (<see cref="Analyze"/>), com as cascas em
-    /// camadas de von Mises elastoplástico perfeito (f_y de cada peça, ν = 0,3, 5 camadas) pela
+    /// camadas de von Mises bilinear (f_y de cada peça, inclinação E/1000 depois do escoamento, ν = 0,3, 5 camadas) pela
     /// <see cref="LayeredShellAnalysis"/>, em <paramref name="steps"/> passos até a carga. Parafusos, soldas e contato
     /// seguem lineares.
     /// </summary>
@@ -247,9 +263,7 @@ public static partial class ConnectionFem
     {
         var linear = Analyze(model, c, loads, meshSize, depths, concreteModulus);
         var fy = linear.Parts.ToDictionary(p => p.Part, p => p.Fy);
-        var sections = linear.Mesh.Shells.ToDictionary(
-            s => s,
-            s => LayeredSection.Uniform(s.Thickness, LayerMaterial.VonMises(SteelE, 0.3, fy[linear.ShellPart[s.Id]]), 5));
+        var sections = Sections(linear);
         try
         {
             var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], sections, new LayeredShellOptions { Steps = steps })[^1];
@@ -264,6 +278,21 @@ public static partial class ConnectionFem
         {
             return new FemPlasticResult(false, Array.Empty<FemPlasticPart>(), e.Message, linear, null);
         }
+    }
+
+    /// <summary>
+    /// Inclinação do trecho plástico do aço na tração uniaxial, E/1000, como no memorial de cálculo do fluxo de
+    /// referência (ADR 0163, 8.8b). O material pede o módulo plástico H, e a inclinação é E·H/(E + H): H = E/999 dá E/1000.
+    /// </summary>
+    public const double Hardening = SteelE / 999;
+
+    /// <summary>Cascas em camadas de von Mises bilinear (f_y de cada peça, <see cref="Hardening"/>, ν = 0,3, 5 camadas).</summary>
+    private static Dictionary<ShellElement, LayeredSection> Sections(ConnectionFemResult linear)
+    {
+        var fy = linear.Parts.ToDictionary(p => p.Part, p => p.Fy);
+        return linear.Mesh.Shells.ToDictionary(
+            s => s,
+            s => LayeredSection.Uniform(s.Thickness, LayerMaterial.VonMises(SteelE, 0.3, fy[linear.ShellPart[s.Id]], Hardening), 5));
     }
 
     /// <summary>Os dois nós de um par de contato retirado se aproximam (penetrariam).</summary>

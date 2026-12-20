@@ -264,4 +264,30 @@ public class ConnectionFemTests
         Assert.NotEmpty(links);
         Assert.All(links, m => Assert.True(12 * m.Section.InertiaY / (m.Length * m.Length) <= m.Section.Area * (1 + 1e-9)));
     }
+
+    [Fact]
+    public void Curva_momento_rotacao_comeca_na_rigidez_inicial_e_amolece_ao_escoar()
+    {
+        // Chapa de extremidade só nos parafusos (sem contato com o pilar), por controle da rotação da ponta até 0,02 rad:
+        // o trecho elástico tem a inclinação de S_j,ini da análise linear (8.6c) e, depois do escoamento (aço com
+        // inclinação E/1000), a rigidez tangente cai. Nenhuma peça chega a 5%: o resistente é o maior momento da curva.
+        var model = Model();
+        var g = Plus(ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2)), new ContactOperation(10, 2, -1, ContactKind.NoContact));
+        var curve = ConnectionFem.MomentRotation(model, g, momentEd: 10, meshSize: 0.1, steps: 10, rotation: 0.02);
+        Assert.Null(curve.Problem);
+        Assert.Equal(11, curve.Points.Count);
+        var p = curve.Points;
+        Assert.Equal(curve.Initial, p[1].Moment / p[1].Rotation, curve.Initial * 0.03);
+        Assert.Equal(curve.Initial, curve.Secant!.Value, curve.Initial * 0.03);
+        Assert.All(p.Skip(1), x => Assert.True(x.Moment > 0));
+        for (var i = 2; i < p.Count; i++)
+        {
+            Assert.True(p[i].Moment > p[i - 1].Moment);
+        }
+
+        var last = (p[^1].Moment - p[^2].Moment) / (p[^1].Rotation - p[^2].Rotation);
+        Assert.True(last < 0.75 * curve.Initial && p[^1].PlasticStrain > 0);
+        Assert.False(curve.ReachedLimit);
+        Assert.Equal(p.Max(x => x.Moment), curve.Resistant);
+    }
 }
