@@ -22,5 +22,6 @@
   "concrete.col.adopted": "Adotada",
   "concrete.bar.auto": "Bitola automática",
   "concrete.bar.layers": "{0} em {1} camadas",
-  "concrete.bar.label": "Bitola da armadura longitudinal"
+  "concrete.bar.label": "Bitola da armadura longitudinal",
+  "concrete.element.tip": "Duplo clique abre o detalhamento do elemento"
 }

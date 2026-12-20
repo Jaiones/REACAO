@@ -22,5 +22,6 @@
   "concrete.col.adopted": "Adopted",
   "concrete.bar.auto": "Automatic bar size",
   "concrete.bar.layers": "{0} in {1} layers",
-  "concrete.bar.label": "Longitudinal bar size"
+  "concrete.bar.label": "Longitudinal bar size",
+  "concrete.element.tip": "Double-click opens the element detailing"
 }

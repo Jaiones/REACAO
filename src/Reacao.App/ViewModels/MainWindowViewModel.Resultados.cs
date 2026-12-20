@@ -73,6 +73,8 @@ public sealed partial class MainWindowViewModel
             };
             if (!checks.IsConcrete)
                 checks.SwapProfile = SwapProfileAsync;
+            else
+                checks.OpenElement = OpenConcreteElement;
             checks.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(MemberChecksViewModel.Colors))
