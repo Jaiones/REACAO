@@ -146,7 +146,7 @@ public abstract record SteelConnection
             throw new ArgumentException($"Ligação {id}: a barra apoiada e a que apoia são a mesma ({supportedMember}).");
         }
 
-        if (supportingMember == 0 && this is not ColumnBaseConnection)
+        if (supportingMember == 0 && this is not (ColumnBaseConnection or GenericConnection))
         {
             throw new ArgumentException($"Ligação {id}: falta a barra que apoia.");
         }

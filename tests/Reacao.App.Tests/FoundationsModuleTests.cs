@@ -103,6 +103,58 @@ public sealed class FoundationsModuleTests : IDisposable
         f.CheckCommand.Execute(null);
         Assert.Equal(_s.L["foundations.error.noLoads"], f.Error);
     }
+
+    // Números de AssociatedFootings (conferidos em AssociatedFootingsTests da frente Concreto); aqui só a ligação da tela.
+    [Fact]
+    public void Edge_and_combined_footings_are_sized_with_the_largest_service_load()
+    {
+        var f = Open();
+        f.AddLoadCommand.Execute(null);
+        f.AddLoadCommand.Execute(null);
+        f.Loads[0].N = "600";
+        f.Loads[1].N = "900";
+        f.Loads[1].Ultimate = true; // a linha última não entra no pré-dimensionamento
+
+        f.Kind = f.Kinds[2];
+        Assert.True(f.IsEdge && f.IsPair && !f.IsCentered);
+        f.A = "1,6";
+        f.Ap = "0,3";
+        f.Gap = "0,05";
+        f.Span = "4,0";
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var e = AssociatedFootings.Edge(600, 4.0, 1.6, 0.3, 0.05, 300);
+        Assert.Equal(e.Width.ToString("0.00", _s.L.Culture) + " m", f.Checks[0].Utilization);
+        Assert.Equal(e.BeamMoment.ToString("0.00", _s.L.Culture) + " kN·m", f.Checks[4].Utilization);
+        Assert.All(f.Checks, c => Assert.Equal(f.Loads[0].Name, c.Combination));
+
+        f.Kind = f.Kinds[3];
+        f.N2 = "800";
+        f.A = "5,0";
+        f.CheckCommand.Execute(null);
+        var c = AssociatedFootings.Combined(600, 0, 800, 4.0, 5.0, 300);
+        Assert.Equal(c.Width.ToString("0.00", _s.L.Culture) + " m", f.Checks[1].Utilization);
+        Assert.Equal(c.MaxNegative.ToString("0.00", _s.L.Culture) + " kN·m", f.Checks[4].Utilization);
+
+        f.A = "3,0"; // não alcança os dois pilares
+        f.CheckCommand.Execute(null);
+        Assert.NotEqual("", f.Error);
+
+        f.Loads.RemoveAt(0);
+        f.CheckCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.error.noService"], f.Error);
+    }
+
+    [Fact]
+    public void Combined_footing_takes_the_second_column_from_the_model()
+    {
+        var f = Open();
+        f.Kind = f.Kinds[3];
+        _s.Vm.RunAnalysisNow();
+        f.Node2 = "4";
+        f.FromModelCommand.Execute(null);
+        Assert.Equal(100, double.Parse(f.N2, _s.L.Culture), 1); // ELS: metade de 40 × 5
+    }
 }
 
 public class FoundationsWindowTests

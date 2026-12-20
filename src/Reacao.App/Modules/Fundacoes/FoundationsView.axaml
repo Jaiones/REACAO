@@ -67,31 +67,41 @@
       </TabItem>
       <TabItem Header="{l:Tr foundations.tab.section}">
         <ScrollViewer>
-          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
+          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
           <TextBlock Grid.Row="0" Text="{l:Tr foundations.a}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding A}" IsVisible="{Binding IsFooting}" />
-          <TextBlock Grid.Row="1" Text="{l:Tr foundations.b}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" />
-          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding B}" IsVisible="{Binding IsFooting}" />
-          <TextBlock Grid.Row="2" Text="{l:Tr foundations.piles}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
-          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Piles}" IsVisible="{Binding IsPileCap}" />
-          <TextBlock Grid.Row="3" Text="{l:Tr foundations.spacing}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
-          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Spacing}" IsVisible="{Binding IsPileCap}" />
-          <TextBlock Grid.Row="4" Text="{l:Tr foundations.pileDiameter}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
-          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding PileDiameter}" IsVisible="{Binding IsPileCap}" />
-          <TextBlock Grid.Row="5" Text="{l:Tr foundations.h}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding H}" />
-          <TextBlock Grid.Row="6" Text="{l:Tr foundations.ap}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Ap}" />
-          <TextBlock Grid.Row="7" Text="{l:Tr foundations.bp}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Bp}" />
-          <TextBlock Grid.Row="8" Text="{l:Tr foundations.cover}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding Cover}" />
-          <TextBlock Grid.Row="9" Text="{l:Tr foundations.fck}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding Fck}" />
-          <TextBlock Grid.Row="10" Text="{l:Tr foundations.soil}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" />
-          <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding Soil}" IsVisible="{Binding IsFooting}" />
-          <TextBlock Grid.Row="11" Text="{l:Tr foundations.pileCapacity}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
-          <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding PileCapacity}" IsVisible="{Binding IsPileCap}" />
+          <TextBlock Grid.Row="1" Text="{l:Tr foundations.pair.length}" VerticalAlignment="Center" IsVisible="{Binding IsPair}" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding A}" IsVisible="{Binding IsPair}" />
+          <TextBlock Grid.Row="2" Text="{l:Tr foundations.b}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding B}" IsVisible="{Binding IsFooting}" />
+          <TextBlock Grid.Row="3" Text="{l:Tr foundations.piles}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Piles}" IsVisible="{Binding IsPileCap}" />
+          <TextBlock Grid.Row="4" Text="{l:Tr foundations.spacing}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Spacing}" IsVisible="{Binding IsPileCap}" />
+          <TextBlock Grid.Row="5" Text="{l:Tr foundations.pileDiameter}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding PileDiameter}" IsVisible="{Binding IsPileCap}" />
+          <TextBlock Grid.Row="6" Text="{l:Tr foundations.pair.span}" VerticalAlignment="Center" IsVisible="{Binding IsPair}" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Span}" IsVisible="{Binding IsPair}" />
+          <TextBlock Grid.Row="7" Text="{l:Tr foundations.edge.gap}" VerticalAlignment="Center" IsVisible="{Binding IsEdge}" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Gap}" IsVisible="{Binding IsEdge}" />
+          <TextBlock Grid.Row="8" Text="{l:Tr foundations.combined.node2}" VerticalAlignment="Center" IsVisible="{Binding IsCombined}" />
+          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding Node2}" IsVisible="{Binding IsCombined}" />
+          <TextBlock Grid.Row="9" Text="{l:Tr foundations.combined.n2}" VerticalAlignment="Center" IsVisible="{Binding IsCombined}" />
+          <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding N2}" IsVisible="{Binding IsCombined}" />
+          <TextBlock Grid.Row="10" Text="{l:Tr foundations.h}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
+          <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding H}" IsVisible="{Binding IsCentered}" />
+          <TextBlock Grid.Row="11" Text="{l:Tr foundations.ap}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding Ap}" />
+          <TextBlock Grid.Row="12" Text="{l:Tr foundations.bp}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
+          <TextBox Grid.Row="12" Grid.Column="1" Text="{Binding Bp}" IsVisible="{Binding IsCentered}" />
+          <TextBlock Grid.Row="13" Text="{l:Tr foundations.cover}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
+          <TextBox Grid.Row="13" Grid.Column="1" Text="{Binding Cover}" IsVisible="{Binding IsCentered}" />
+          <TextBlock Grid.Row="14" Text="{l:Tr foundations.fck}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
+          <TextBox Grid.Row="14" Grid.Column="1" Text="{Binding Fck}" IsVisible="{Binding IsCentered}" />
+          <TextBlock Grid.Row="15" Text="{l:Tr foundations.soil}" VerticalAlignment="Center" IsVisible="{Binding UsesSoil}" />
+          <TextBox Grid.Row="15" Grid.Column="1" Text="{Binding Soil}" IsVisible="{Binding UsesSoil}" />
+          <TextBlock Grid.Row="16" Text="{l:Tr foundations.pileCapacity}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
+          <TextBox Grid.Row="16" Grid.Column="1" Text="{Binding PileCapacity}" IsVisible="{Binding IsPileCap}" />
           </Grid>
         </ScrollViewer>
       </TabItem>

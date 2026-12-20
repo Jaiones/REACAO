@@ -98,5 +98,12 @@
   "connections.forces.col.my": "My (kN·m)",
   "connections.forces.col.mz": "Mz (kN·m)",
   "connections.stiffness": "Use connection stiffness in the analysis",
-  "connections.stiffness.tip": "Each stored connection enters the analysis as a rotational spring at the beam end, by its initial stiffness. Unchecked, the releases set at the ends apply. Run the analysis again after changing it."
+  "connections.stiffness.tip": "Each stored connection enters the analysis as a rotational spring at the beam end, by its initial stiffness. Unchecked, the releases set at the ends apply. Run the analysis again after changing it.",
+  "connections.forces.col.u": "Ratio",
+  "connections.forces.typed": "Typed {0}",
+  "connections.forces.add": "Add forces",
+  "connections.forces.check": "Check with these forces",
+  "connections.forces.hint": "Edit the values or add rows for the supported member; the check uses the web shear (Vz, or Vy for a rotated section) of each row and the row with the highest ratio governs. The other forces are kept for reference until moment and axial checks exist.",
+  "connections.error.noForces": "Bring the forces from the model or add a row for the supported member.",
+  "connections.error.forceRow": "Type numbers in row {0}."
 }

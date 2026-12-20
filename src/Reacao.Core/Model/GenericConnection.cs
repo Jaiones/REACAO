@@ -71,6 +71,7 @@ public sealed record GenericConnection : SteelConnection
     {
         ArgumentNullException.ThrowIfNull(operations);
         var members = new HashSet<int> { supportingMember, supportedMember };
+        members.Remove(0); // apoio na fundação (base como genérica): peças só no pilar
         var seen = new HashSet<int>();
         var plates = new HashSet<int>();
         foreach (var op in operations)
