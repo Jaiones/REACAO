@@ -232,4 +232,23 @@ public class ConnectionFemTests
         Assert.Equal(same, withBlock, 1e-6);
         Assert.True(withBlock > c25);
     }
+
+    [Fact]
+    public void Topo_do_pilar_prolongado_equilibra_o_momento_da_viga()
+    {
+        // Sem o pilar de cima: a chapa de extremidade leva o pilar prolongado (meia altura da chapa) e a chapa de topo.
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string designation) =>
+            new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
+        var n1 = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), n1, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), Profile("VS 450 x 51"), steel));
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
+        var r = ConnectionFem.Analyze(model, g, new[] { new MemberLoad(2, new Vector3(0, 0, -50), new Vector3(0, 30, 0)) }, meshSize: 0.05);
+        Assert.Equal(50, r.Result.Reactions.Sum(x => x.Fz), 1e-6);
+        Assert.Contains(r.Parts, p => p.Part == 7 && p.MaxVonMises > 0);
+        // A malha do pilar chega à borda de cima da chapa.
+        Assert.Equal(3.225, r.ShellPart.Where(x => x.Value == -1).SelectMany(x => r.Mesh.GetShell(x.Key).Nodes).Max(n => n.Z), 1e-9);
+    }
 }

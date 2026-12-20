@@ -10,6 +10,17 @@ namespace Reacao.Connections.Model;
 public static class ConnectionOperations
 {
     /// <summary>
+    /// Ponta da barra na ligação, ao longo dela a partir do nó (m): o corte recua, o prolongamento (formato 28) passa
+    /// do nó e fica negativo. Recortes e enrijecedores medem a partir daqui.
+    /// </summary>
+    public static double Start(GenericConnection g, int member)
+    {
+        ArgumentNullException.ThrowIfNull(g);
+        return g.Operations.OfType<CutOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max()
+            - g.Operations.OfType<ExtendOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+    }
+
+    /// <summary>
     /// Só as operações ligadas. Sai também, em ordem, o que depende de uma peça desligada: parafusos, chumbadores,
     /// soldas, furos e contatos que passam por ela.
     /// </summary>
@@ -89,7 +100,7 @@ public static class ConnectionOperations
             PartFace.Web => (PartPlane.XZ, -1.0, s * tw / 2),
             PartFace.TopFlange => (PartPlane.XY, 1.0, s > 0 ? d / 2 : d / 2 - tf),
             PartFace.BottomFlange => (PartPlane.XY, 1.0, s > 0 ? -d / 2 + tf : -d / 2),
-            _ => (PartPlane.YZ, 1.0, g.Operations.OfType<CutOperation>().Where(o => o.Member == member.Id).Select(o => o.Distance).DefaultIfEmpty(0).Max()),
+            _ => (PartPlane.YZ, 1.0, Start(g, member.Id)),
         };
         if (at.Plane != plane)
         {
