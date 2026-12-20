@@ -282,7 +282,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     }
 
     /// <summary>
-    /// Verificações por barra abertas: faixa de cores do aproveitamento embaixo (as mesmas de
+    /// Verificações por barra abertas: legenda das cores do aproveitamento em cima (as mesmas de
     /// <see cref="MemberChecksViewModel.Bands"/>) e, sobre a barra apontada, o aproveitamento e a verificação que governa.
     /// </summary>
     private void DrawCheckOverlay(DrawingContext ctx, PickHit? hover)
@@ -292,17 +292,17 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var l = Localizer.Instance;
         var white = Brushes.White;
         var bands = MemberChecksViewModel.Bands;
-        const double cell = 54, bh = 18;
+        const double cell = 110, bh = 18;
         var x0 = Math.Max(8, (Bounds.Width - cell * (bands.Length + 1)) / 2);
         var y0 = 14.0; // em cima: embaixo fica a barra de resultados da vista
         var title = new FormattedText(l["checks.legend"], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, Brush("R.Text", Colors.White));
         ctx.DrawText(title, new Point(x0 - title.Width - 8, y0 + (bh - title.Height) / 2));
-        string[] labels = ["0–20 %", "20–40 %", "40–60 %", "60–80 %", "80–100 %", "> 100 %", l["checks.legend.unchecked"]];
+        string[] labels = [l["checks.legend.ok"], l["checks.legend.fails"], l["checks.legend.unchecked"]];
         var x = x0;
         for (var i = 0; i < labels.Length; i++)
         {
             var color = i < bands.Length ? bands[i] : MemberChecksViewModel.Unchecked;
-            var ft = new FormattedText(labels[i], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 9.5, i is 2 ? Brushes.Black : white);
+            var ft = new FormattedText(labels[i], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 9.5, white);
             var rect = new Rect(x, y0, Math.Max(cell, ft.Width + 10), bh);
             ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(color)), rect);
             ctx.DrawText(ft, new Point(rect.X + (rect.Width - ft.Width) / 2, rect.Y + (bh - ft.Height) / 2));

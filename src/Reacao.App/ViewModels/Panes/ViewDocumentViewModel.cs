@@ -110,7 +110,7 @@ public sealed partial class ViewDocumentViewModel : Document
             {
                 if (e.PropertyName is nameof(ResultsDisplay.Overlay) or nameof(ResultsDisplay.WindMap))
                     Invalidate();
-                if (e.PropertyName is nameof(ResultsDisplay.IsActive))
+                if (e.PropertyName is nameof(ResultsDisplay.IsActive) or nameof(ResultsDisplay.DesignView))
                 {
                     OnPropertyChanged(nameof(ShowResultsBar));
                     Invalidate();
@@ -147,7 +147,7 @@ public sealed partial class ViewDocumentViewModel : Document
     public ResultsDisplay? Results { get; }
 
     /// <summary>A barra de resultados (estado, esforço, escala) aparece sobre a vista quando há resultados.</summary>
-    public bool ShowResultsBar => Results?.IsActive ?? false;
+    public bool ShowResultsBar => Results is { IsActive: true, DesignView: false };
 
     /// <summary>Ponto que a ferramenta usaria agora (marcador de atração), ou nulo.</summary>
     [ObservableProperty]
