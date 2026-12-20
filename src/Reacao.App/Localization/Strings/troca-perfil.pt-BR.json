@@ -9,5 +9,6 @@
   "swap.apply": "Trocar",
   "swap.cancel": "Fechar",
   "swap.button": "Trocar perfil…",
-  "swap.done": "Barra {0} trocada para {1}. Calcule de novo para ver o efeito."
+  "swap.done": "Barra {0} trocada para {1}. Calcule de novo para ver o efeito.",
+  "swap.progress": "Verificando… {0} de {1} perfis"
 }

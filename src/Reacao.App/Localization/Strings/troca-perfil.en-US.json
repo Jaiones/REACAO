@@ -9,5 +9,6 @@
   "swap.apply": "Change",
   "swap.cancel": "Close",
   "swap.button": "Change profile…",
-  "swap.done": "Member {0} changed to {1}. Run the analysis again to see the effect."
+  "swap.done": "Member {0} changed to {1}. Run the analysis again to see the effect.",
+  "swap.progress": "Checking… {0} of {1} profiles"
 }
