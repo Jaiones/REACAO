@@ -105,5 +105,10 @@
   "connections.forces.check": "Check with these forces",
   "connections.forces.hint": "Edit the values or add rows for the supported member; the check uses the web shear (Vz, or Vy for a rotated section) of each row and the row with the highest ratio governs. The other forces are kept for reference until moment and axial checks exist.",
   "connections.error.noForces": "Bring the forces from the model or add a row for the supported member.",
-  "connections.error.forceRow": "Type numbers in row {0}."
+  "connections.error.forceRow": "Type numbers in row {0}.",
+  "connections.part.member": "Member {0}",
+  "connections.kind.columnBase": "Column base",
+  "connections.kind.splice": "Splice",
+  "connections.parts.title": "Ratio by piece",
+  "connections.parts.hint": "The 3D view paints each piece by its ratio: green up to 0.70, yellow up to 1.00 and red above."
 }

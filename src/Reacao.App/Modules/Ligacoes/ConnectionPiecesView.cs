@@ -17,6 +17,16 @@ public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnly
 
     /// <summary>Barras com o perfil (<see cref="ConnectionGeometry.Members"/>) e parafusos (<see cref="ConnectionGeometry.Bolts"/>).</summary>
     public IReadOnlyList<PartSolid> Steel { get; init; } = [];
+
+    /// <summary>Aproveitamento por peça da última verificação (Part → U); com ele a vista pinta cada peça pela cor do aproveitamento.</summary>
+    public IReadOnlyDictionary<int, double>? Utilization { get; init; }
+
+    /// <summary>Verde até 0,7, amarelo até 1,0 e vermelho acima: a escala usual dos programas de ligação.</summary>
+    public static Color UtilizationColor(double u) =>
+        u > 1 ? Color.FromRgb(0xD9, 0x48, 0x3B) : u > 0.7 ? Color.FromRgb(0xE8, 0xB4, 0x2E) : Color.FromRgb(0x4C, 0xAF, 0x50);
+
+    /// <summary>A cor da peça: pelo aproveitamento quando houver, senão a do tipo (chapa ou aço).</summary>
+    public Color ColorOf(int part, Color fallback) => Utilization?.TryGetValue(part, out var u) == true ? UtilizationColor(u) : fallback;
 }
 
 /// <summary>
@@ -85,7 +95,7 @@ public sealed class ConnectionPiecesView : Control
             context.DrawLine(member, Screen(View(from)), Screen(View(to)));
 
         var steelColor = (steel as ISolidColorBrush)?.Color ?? Colors.SlateGray;
-        var faces = pieces.Plates.Select(s => (s, plate)).Concat(pieces.Steel.Select(s => (s, steelColor)))
+        var faces = pieces.Plates.Select(s => (s, pieces.ColorOf(s.Part, plate))).Concat(pieces.Steel.Select(s => (s, pieces.ColorOf(s.Part, steelColor))))
             .SelectMany(x => x.s.Faces.Where(f => f.Length >= 3).Select(f => (Face: f.Select(View).ToArray(), Normal: Normal(f), Color: x.Item2)))
             .OrderBy(f => f.Face.Average(p => p.Z));
         foreach (var (face, normal, color) in faces)

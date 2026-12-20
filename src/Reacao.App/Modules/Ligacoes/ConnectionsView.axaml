@@ -105,6 +105,20 @@
           <StackPanel Spacing="8" Margin="4,12,0,8">
             <Button Content="{l:Tr connections.checkModel}" Command="{Binding CheckModelCommand}" Classes="accent" />
             <TextBlock Text="{Binding ModelCheckHeader}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{l:Tr connections.parts.title}" FontSize="13" FontWeight="SemiBold" IsVisible="{Binding PartResults.Count}" />
+            <ItemsControl ItemsSource="{Binding PartResults}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:ConnectionPartRow">
+                  <Grid ColumnDefinitions="*,70" Margin="0,1">
+                    <TextBlock Text="{Binding Piece}" FontSize="12.5" TextWrapping="Wrap" />
+                    <TextBlock Grid.Column="1" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding Ok}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" IsVisible="{Binding !Ok}"
+                               Foreground="{DynamicResource R.Danger}" FontWeight="SemiBold" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{l:Tr connections.parts.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding PartResults.Count}" />
             <ItemsControl ItemsSource="{Binding ModelChecks}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:ConnectionCheckRow">
