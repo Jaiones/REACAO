@@ -143,7 +143,7 @@
   "connections.fem.rigidity.Pinned": "pinned",
   "connections.fem.rigidity.SemiRigid": "semi-rigid",
   "connections.fem.rigidity.Rigid": "rigid",
-  "connections.fem.loadsHint": "Stresses and plastic strain use the forces of the Design tab (from the model or typed) in the chosen combination; the 3D view paints each part by the result.",
+  "connections.fem.loadsHint": "Stresses and plastic strain use the forces of the Loads tab (from the model or typed) in the chosen combination; the 3D view paints each part by the result.",
   "connections.fem.combination": "Combination",
   "connections.fem.stressButton": "Stresses (linear)",
   "connections.fem.plasticButton": "Plastic strain",
@@ -180,5 +180,10 @@
   "connections.results.scale.low": "up to 0.70",
   "connections.results.scale.mid": "0.70 to 1.00",
   "connections.results.scale.high": "above 1.00",
-  "connections.results.scale.selected": "chosen part"
+  "connections.results.scale.selected": "chosen part",
+  "connections.fem.showMesh": "Show the mesh",
+  "connections.fem.deformed": "Deformed",
+  "connections.fem.map.stress": "σ_vM / f_y",
+  "connections.fem.map.plastic": "ε̄p / 5 %",
+  "connections.fem.map.buckling": "Mode 1 (relative displacement)"
 }
