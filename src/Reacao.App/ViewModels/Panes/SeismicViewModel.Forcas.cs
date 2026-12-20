@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.Codes.Seismic;
+using Reacao.Editor.Editing;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
 using Reacao.Solver;
@@ -59,30 +60,11 @@ public sealed partial class SeismicViewModel
             return;
         }
 
-        var (z0, levels) = StoreyBuilder.Levels(model);
-        if (levels.Count == 0)
-        {
-            ForceError = _l["seismic.elf.error.levels"];
-            return;
-        }
-
-        var modal = model.Analysis.Modal;
-        var loads = modal.MassFromLoads.Count > 0
-            ? modal.MassFromLoads.Select(t => (t.Case, t.Factor))
-            : model.LoadCases.Where(c => c.Nature == LoadNature.Permanent).Select(c => (c, 1.0));
-        var weights = new double[levels.Count];
+        double z0;
+        IReadOnlyList<SeismicFloor> floors;
         try
         {
-            foreach (var m in MassSource.FromLoads(model, loads, modal.Gravity))
-            {
-                var z = m.Node.Z;
-                if (z <= z0 + 1e-3)
-                    continue; // na base: vai direto ao apoio
-                var i = Enumerable.Range(0, levels.Count).MinBy(k => Math.Abs(levels[k] - z));
-                // Abaixo da metade do primeiro andar o peso também vai direto à base.
-                if (i > 0 || z >= (z0 + levels[0]) / 2)
-                    weights[i] += m.Mass * modal.Gravity;
-            }
+            (z0, floors) = SeismicLevels.Build(model);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -90,9 +72,15 @@ public sealed partial class SeismicViewModel
             return;
         }
 
+        if (floors.Count == 0)
+        {
+            ForceError = _l["seismic.elf.error.levels"];
+            return;
+        }
+
         var c = _l.Culture;
         Elevations = string.Join(Environment.NewLine,
-            levels.Select((z, k) => $"{(z - z0).ToString("0.###", c)}; {weights[k].ToString("0.#", c)}"));
+            floors.Select(f => $"{(f.Z - z0).ToString("0.###", c)}; {f.Weight.ToString("0.#", c)}"));
         var first = Results?.Invoke().States.Where(s => s.Kind == ResultKind.Mode && s.Mode?.Period is not null)
             .MinBy(s => s.Mode!.Number);
         ModalPeriod = first?.Mode?.Period is { } t ? t.ToString("0.###", c) : "";
@@ -100,7 +88,9 @@ public sealed partial class SeismicViewModel
 
     /// <summary>Calcula T, C_s, H, k e a força de cada elevação com os dados da NBR 15421 da tela.</summary>
     [RelayCommand]
-    private void ComputeForces()
+    private void ComputeForces() => Compute();
+
+    private (EquivalentLateralForces Result, double Ratio)? Compute()
     {
         ForceError = "";
         ForceSummary = "";
@@ -108,7 +98,7 @@ public sealed partial class SeismicViewModel
         if (!TryNumber(GroundAcceleration, out var ag) || ag is <= 0 or > 0.15)
         {
             ForceError = _l["seismic.error.ag"];
-            return;
+            return null;
         }
 
         var levels = new List<SeismicLevel>();
@@ -118,7 +108,7 @@ public sealed partial class SeismicViewModel
             if (parts.Length != 2 || !TryNumber(parts[0], out var h) || !TryNumber(parts[1], out var w) || h <= 0 || w < 0)
             {
                 ForceError = _l["seismic.elf.error.elevations"];
-                return;
+                return null;
             }
 
             levels.Add(new SeismicLevel(h, w));
@@ -130,7 +120,7 @@ public sealed partial class SeismicViewModel
             if (!TryNumber(ModalPeriod, out var tm) || tm <= 0)
             {
                 ForceError = _l["seismic.elf.error.period"];
-                return;
+                return null;
             }
 
             modal = tm;
@@ -139,7 +129,7 @@ public sealed partial class SeismicViewModel
         if (levels.Count == 0)
         {
             ForceError = _l["seismic.elf.error.elevations"];
-            return;
+            return null;
         }
 
         var spectrum = new Nbr15421Spectrum(ag, Site?.Value ?? SiteClass.C)
@@ -157,5 +147,60 @@ public sealed partial class SeismicViewModel
             F(r.BaseShear, "0.##"), F(r.K));
         for (var i = 0; i < levels.Count; i++)
             ForceRows.Add(new SeismicForceRow(F(levels[i].Height, "0.##"), F(levels[i].Weight, "0.#"), F(r.Forces[i], "0.##")));
+        return (r, spectrum.System!.Cd / spectrum.Importance);
+    }
+
+    /// <summary>
+    /// Grava as forças como casos de carga (natureza sísmica), um por direção e sentido da torção acidental (9.4.2):
+    /// "&lt;nome&gt; X +e", "X −e", "Y +e" e "Y −e". As elevações da tela precisam ser as do modelo (Preencher pelo modelo),
+    /// na mesma ordem. O C_d/I dos deslocamentos (9.5) vai na descrição de cada caso.
+    /// </summary>
+    [RelayCommand]
+    private void GenerateCases()
+    {
+        if (Compute() is not { } computed)
+            return;
+        var (model, _, _) = AnalysisRunner.Prepare(_document);
+        if (model is null)
+        {
+            ForceError = _l["seismic.elf.error.model"];
+            return;
+        }
+
+        double z0;
+        IReadOnlyList<SeismicFloor> floors;
+        try
+        {
+            (z0, floors) = SeismicLevels.Build(model, _document.Nodes.Keys.ToHashSet());
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            ForceError = e.Message;
+            return;
+        }
+
+        var heights = ForceRows.Select(r => TryNumber(r.Height, out var h) ? h : double.NaN).ToList();
+        if (floors.Count != heights.Count || floors.Where((f, k) => Math.Abs(f.Z - z0 - heights[k]) > 0.01).Any())
+        {
+            ForceError = _l["seismic.elf.error.match"];
+            return;
+        }
+
+        var (r, ratio) = computed;
+        var c = _l.Culture;
+        var name = Name.Trim().Length > 0 ? Name.Trim() : _l["seismic.default"];
+        var cases = new List<LoadCase>();
+        foreach (var (axis, dir) in new[] { (0, "X"), (1, "Y") })
+        {
+            foreach (var sign in new[] { 1, -1 })
+            {
+                var description = _l.Format("seismic.elf.case.description", r.Period.ToString("0.###", c), r.BaseShear.ToString("0.##", c),
+                    sign > 0 ? "+" : "−", ratio.ToString("0.##", c));
+                cases.Add(SeismicLevels.Case($"{name} {dir} {(sign > 0 ? "+" : "−")}e", floors, r.Forces, axis, sign, description));
+            }
+        }
+
+        _run(SeismicEdits.PutForceCases(cases));
+        ForceSummary += " " + _l.Format("seismic.elf.generated", cases.Count, ratio.ToString("0.##", c));
     }
 }

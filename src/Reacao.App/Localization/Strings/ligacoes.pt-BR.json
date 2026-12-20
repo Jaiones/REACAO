@@ -73,5 +73,18 @@
   "connections.model.fail": "Não atende na combinação {0} (V_Sd = {1} kN): aproveitamento máximo {2}.",
   "connections.error.noResults": "Rode a análise antes de verificar pelas combinações do modelo.",
   "connections.error.noCombinations": "O resultado não tem combinação última. Gere as combinações e rode a análise.",
-  "connections.error.stale": "A ligação mudou depois da análise. Rode a análise de novo."
+  "connections.error.stale": "A ligação mudou depois da análise. Rode a análise de novo.",
+  "connections.forces.title": "Esforços nas pontas das barras no nó",
+  "connections.forces.extremes": "Combinações que dão máximos e mínimos",
+  "connections.forces.all": "Todas as combinações últimas",
+  "connections.forces.col.member": "Barra",
+  "connections.forces.col.combination": "Combinação",
+  "connections.forces.col.n": "N (kN)",
+  "connections.forces.col.vy": "Vy (kN)",
+  "connections.forces.col.vz": "Vz (kN)",
+  "connections.forces.col.t": "T (kN·m)",
+  "connections.forces.col.my": "My (kN·m)",
+  "connections.forces.col.mz": "Mz (kN·m)",
+  "connections.stiffness": "Considerar a rigidez das ligações na análise",
+  "connections.stiffness.tip": "Cada ligação gravada entra no cálculo como mola de rotação na ponta da viga, pela rigidez inicial. Desmarcado, valem as liberações lançadas nas pontas. Rode a análise de novo depois de mudar."
 }

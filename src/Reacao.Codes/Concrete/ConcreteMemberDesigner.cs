@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Design;
@@ -19,7 +20,7 @@ namespace Reacao.Codes.Concrete;
 /// aproximada em cada direção (15.8.3.3.2), armadura simétrica de 8 barras iguais (cantos e meios dos lados).</item>
 /// </list>
 /// fck vem do nome do material (C20 a C90, como o catálogo grava); cobrimento pelo critério de concreto da barra.
-/// shortcut: só seção retangular; flexo-tração em viga fica como nota.
+/// shortcut: T e L só em viga, com a mesa em cima (+z local) e a largura do catálogo como bf; flexo-tração em viga fica como nota.
 /// </summary>
 public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 {
@@ -65,10 +66,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (Fck(m.Material) is not { } fck || fck < 20 || fck > 90)
             return Refuse(m, "CONCRETO_SEM_FCK", $"O nome do concreto \"{m.Material.Name}\" não diz a classe (C20 a C90).");
         if (m.Section.Bounds is not { } bounds || !m.IsPrismatic)
-            return Refuse(m, "SECAO_SEM_DIMENSOES", "A seção não tem as dimensões gravadas (só seções retangulares por enquanto).");
+            return Refuse(m, "SECAO_SEM_DIMENSOES", "A seção não tem as dimensões gravadas (só seções retangulares, T e L).");
         var (b, h) = (bounds.YMax - bounds.YMin, bounds.ZMax - bounds.ZMin);
+        Flange? flange = null;
         if (!(b > 0 && h > 0) || Math.Abs(m.Section.Area - b * h) > 0.01 * b * h)
-            return Refuse(m, "SECAO_NAO_RETANGULAR", "A fachada do concreto verifica só seções retangulares por enquanto.");
+        {
+            // T e L pela designação do catálogo de seções de concreto ("T 20x60 mesa 80x12"), conferida pela área.
+            if (model.EffectiveDesign(m).Role == MemberRole.Column || !ConcreteSections.TryParse(m.Section.Name, out var profile)
+                || profile!.Shape is not (ProfileShape.ConcreteTee or ProfileShape.ConcreteL))
+                return Refuse(m, "SECAO_NAO_RETANGULAR", "A fachada do concreto verifica seções retangulares, e T e L só em vigas, com a designação do catálogo.");
+            var mm = profile.Dimensions;
+            var (bw, ht, bf, hf) = (mm["bw"] / 1000, mm["h"] / 1000, mm["bf"] / 1000, mm["hf"] / 1000);
+            if (Math.Abs(m.Section.Area - (bw * ht + (bf - bw) * hf)) > 0.02 * m.Section.Area)
+                return Refuse(m, "SECAO_NAO_RETANGULAR", $"A área da seção não confere com a designação \"{m.Section.Name}\".");
+            (b, h, flange) = (bw, ht, new Flange(bf, hf, profile.Shape == ProfileShape.ConcreteL));
+        }
         if (combinations.Count == 0)
             return Refuse(m, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
 
@@ -90,28 +102,45 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
         return design.Role == MemberRole.Column
             ? Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces)
-            : Beam(m, b, h, edge, concrete, stations);
+            : Beam(m, b, h, flange, edge, concrete, stations);
     }
 
-    private static MemberCheckResult Beam(Member m, double b, double h, double edge, ConcreteDesignParameters concrete,
+    // Mesa superior de viga T ou L, comprimida pelo My positivo (traciona a face −z, MemberChecks).
+    private sealed record Flange(double Width, double Thickness, bool OneSide);
+
+    private static MemberCheckResult Beam(Member m, double b, double h, Flange? flange, double edge, ConcreteDesignParameters concrete,
         List<(string Combination, SectionForces F)> stations)
     {
         var d = h - edge;
-        var maxAs = 0.04 * b * h;
+        var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
+        var maxAs = 0.04 * ac;
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
 
-        var bending = stations.MaxBy(s => Math.Abs(s.F.My));
-        var md = Math.Abs(bending.F.My);
-        var flex = RectangularBeamFlexure.Design(b, h, d, edge, md, concrete);
-        var asTotal = flex.As + flex.AsCompression;
-        var uFlex = flex.ExceedsMaximum ? Math.Max(asTotal / maxAs, 1.01) : asTotal / maxAs;
-        checks.Add(new MemberCheck("FLEXAO", "Flexão simples", Norm with { Item = "17.2.2 e 17.3.5.2" }, bending.Combination, bending.F.X, uFlex,
-            Step("FLEXAO", "Armadura de flexão", "As + As' ≤ 0,04·Ac", uFlex,
-                Sym("Md", md, "kN·m", "momento de cálculo"), Sym("b", b, "m", "largura"), Sym("h", h, "m", "altura"),
-                Sym("d", d, "m", "altura útil"), Sym("As", flex.As * 1e4, "cm²", "armadura de tração (já com a mínima)"),
-                Sym("As'", flex.AsCompression * 1e4, "cm²", "armadura de compressão"), Sym("As,mín", flex.AsMin * 1e4, "cm²", "armadura mínima"),
-                Sym("x/d", flex.X / d, "", "posição da linha neutra"), Sym("As,máx", maxAs * 1e4, "cm²", "4 % de Ac"))));
+        // Momento positivo comprime a mesa (T ou L); o negativo, a alma (retângulo bw × h).
+        MemberCheck Flexure((string Combination, SectionForces F) at)
+        {
+            var md = Math.Abs(at.F.My);
+            var tee = flange is not null && at.F.My > 0;
+            var flex = tee ? TeeBeamFlexure.Design(flange!.Width, flange.Thickness, b, h, d, edge, md, concrete)
+                : RectangularBeamFlexure.Design(b, h, d, edge, md, concrete);
+            var asTotal = flex.As + flex.AsCompression;
+            var u = flex.ExceedsMaximum ? Math.Max(asTotal / maxAs, 1.01) : asTotal / maxAs;
+            return new MemberCheck("FLEXAO", "Flexão simples", Norm with { Item = tee ? "17.2.2, 14.6.2.2 e 17.3.5.2" : "17.2.2 e 17.3.5.2" }, at.Combination, at.F.X, u,
+                Step("FLEXAO", tee ? "Armadura de flexão (mesa comprimida)" : "Armadura de flexão", "As + As' ≤ 0,04·Ac", u,
+                    Sym("Md", md, "kN·m", "momento de cálculo"), Sym("b", b, "m", flange is null ? "largura" : "largura da alma"), Sym("h", h, "m", "altura"),
+                    Sym("bf", tee ? flange!.Width : double.NaN, "m", "largura da mesa comprimida"),
+                    Sym("hf", tee ? flange!.Thickness : double.NaN, "m", "espessura da mesa"),
+                    Sym("d", d, "m", "altura útil"), Sym("As", flex.As * 1e4, "cm²", "armadura de tração (já com a mínima)"),
+                    Sym("As'", flex.AsCompression * 1e4, "cm²", "armadura de compressão"), Sym("As,mín", flex.AsMin * 1e4, "cm²", "armadura mínima"),
+                    Sym("x/d", flex.X / d, "", "posição da linha neutra"), Sym("As,máx", maxAs * 1e4, "cm²", "4 % de Ac")));
+        }
+
+        var flexures = new[] { stations.MaxBy(s => s.F.My), stations.MinBy(s => s.F.My) }
+            .Where(s => s.F.My != 0 || flange is null).Select(Flexure).ToList();
+        var bending = flexures.Count > 0 ? flexures.MaxBy(k => k.Utilization)! : Flexure(stations[0]);
+        checks.Add(bending);
+        var md = stations.Max(s => Math.Abs(s.F.My));
 
         var shearAt = stations.MaxBy(s => Math.Abs(s.F.Vz));
         var vd = Math.Abs(shearAt.F.Vz);
@@ -129,13 +158,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (tsd > 1e-3)
         {
             // 17.5.1 e 17.7.2.2: seção vazada equivalente, c1 até o eixo da barra do canto, cortante no mesmo ponto.
-            var torsion = BeamTorsion.Design(b, h, edge, tsd, concrete);
+            // T e L: a alma fica com a parte de TSd pela rigidez dos retângulos (17.5.1.4.2).
+            var webTsd = flange is null ? tsd
+                : BeamTorsion.Share(tsd, flange.OneSide ? [(b, h), (flange.Width - b, flange.Thickness)]
+                    : BeamTorsion.TeeRectangles(flange.Width, flange.Thickness, b, h))[0];
+            var torsion = BeamTorsion.Design(b, h, edge, webTsd, concrete);
             var vHere = Math.Abs(twistAt.F.Vz);
             var vRd2 = BeamShear.ModelI(b, d, vHere, concrete).VRd2;
-            var uTorsion = BeamTorsion.StrutUtilization(vHere, vRd2, tsd, torsion.TRd2);
+            var uTorsion = BeamTorsion.StrutUtilization(vHere, vRd2, webTsd, torsion.TRd2);
             checks.Add(new MemberCheck("TORCAO", "Torção com cortante", Norm with { Item = "17.5.1 e 17.7.2.2" }, twistAt.Combination, twistAt.F.X, uTorsion,
                 Step("TORCAO", "Compressão das bielas com torção e cortante", "VSd/VRd2 + TSd/TRd2 ≤ 1", uTorsion,
-                    Sym("TSd", tsd, "kN·m", "torção de cálculo"), Sym("VSd", vHere, "kN", "cortante no mesmo ponto"),
+                    Sym("TSd", webTsd, "kN·m", flange is null ? "torção de cálculo" : $"torção da alma (de {tsd:0.##} kN·m na seção)"), Sym("VSd", vHere, "kN", "cortante no mesmo ponto"),
                     Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
                     Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
                     Sym("A90/s", torsion.A90PerS * 1e4, "cm²/m", "estribo de torção, um ramo (já com a mínima)"),

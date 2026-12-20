@@ -7,7 +7,11 @@ namespace Reacao.Connections.Design;
 /// <param name="Member">Barra.</param>
 /// <param name="Combination">Combinação última.</param>
 /// <param name="Forces">Os seis esforços na ponta, nos eixos locais e na convenção de sinais da barra.</param>
-public sealed record MemberEndForces(int Member, string Combination, SectionForces Forces);
+/// <param name="After">
+/// Só na barra de apoio que passa pelo nó sem terminar nele (pilar contínuo): <paramref name="Forces"/> é a seção logo
+/// antes do nó e esta, logo depois, no sentido da barra. A diferença é o que a ligação transfere à barra (equilíbrio do nó).
+/// </param>
+public sealed record MemberEndForces(int Member, string Combination, SectionForces Forces, SectionForces? After = null);
 
 /// <summary>Como reduzir a lista de combinações de cada barra (ADR 0161).</summary>
 public enum ForceFilter
@@ -30,7 +34,9 @@ public static class ConnectionForces
 {
     /// <summary>
     /// Os esforços nas pontas das barras da ligação (barra apoiada e barra de apoio, a que chegar ao nó), em ordem de
-    /// barra e depois de combinação.
+    /// barra e depois de combinação. A barra de apoio que passa pelo nó sem terminar nele (pilar contínuo) vem com as
+    /// seções logo antes e logo depois do nó (<see cref="MemberEndForces.After"/>), lidas por
+    /// <see cref="IDesignForces.ForcesAt"/>; uma fonte sem essa leitura deixa a barra de fora.
     /// </summary>
     /// <param name="fraction">Para <see cref="ForceFilter.Fraction"/>: de 0 a 1.</param>
     public static IReadOnlyList<MemberEndForces> At(StructuralModel model, IDesignForces forces, SteelConnection c, ForceFilter filter = ForceFilter.Extremes, double fraction = 0.8)
@@ -48,8 +54,21 @@ public static class ConnectionForces
         foreach (var id in new[] { c.SupportedMember, c.SupportingMember }.Distinct().Order())
         {
             var m = model.Members.FirstOrDefault(x => x.Id == id);
-            if (m is null || (m.Start.Id != c.Node && m.End.Id != c.Node))
+            if (m is null)
             {
+                continue;
+            }
+
+            if (m.Start.Id != c.Node && m.End.Id != c.Node)
+            {
+                if (id == c.SupportingMember && Through(model, m, c.Node) is { } x)
+                {
+                    result.AddRange(Filter(ultimate
+                        .Select(name => (Name: name, Before: forces.ForcesAt(id, name, x), After: forces.ForcesAt(id, name, x + Step)))
+                        .Where(f => f.Before is not null && f.After is not null)
+                        .Select(f => new MemberEndForces(id, f.Name, f.Before!, f.After)).ToList(), filter, fraction));
+                }
+
                 continue;
             }
 
@@ -62,6 +81,25 @@ public static class ConnectionForces
         }
 
         return result;
+    }
+
+    /// <summary>Distância (m) da seção logo depois do nó, na barra contínua.</summary>
+    private const double Step = 1e-6;
+
+    /// <summary>Posição (m) do nó ao longo da barra, quando ele cai no eixo entre as pontas; nulo se não cai.</summary>
+    private static double? Through(StructuralModel model, Member m, int nodeId)
+    {
+        if (model.Nodes.FirstOrDefault(n => n.Id == nodeId) is not { } n)
+        {
+            return null;
+        }
+
+        double dx = m.End.X - m.Start.X, dy = m.End.Y - m.Start.Y, dz = m.End.Z - m.Start.Z;
+        double px = n.X - m.Start.X, py = n.Y - m.Start.Y, pz = n.Z - m.Start.Z;
+        var length = m.Length;
+        var x = (px * dx + py * dy + pz * dz) / length;
+        double ox = px - dx * x / length, oy = py - dy * x / length, oz = pz - dz * x / length;
+        return x > Step && x < length - Step && Math.Sqrt(ox * ox + oy * oy + oz * oz) < 1e-6 ? x : null;
     }
 
     private static readonly Func<SectionForces, double>[] Components =
@@ -77,17 +115,21 @@ public static class ConnectionForces
         }
 
         var keep = new HashSet<MemberEndForces>();
-        foreach (var get in Components)
+        foreach (var component in Components)
         {
-            if (filter == ForceFilter.Extremes)
+            // Na barra contínua valem as duas seções, antes e depois do nó.
+            foreach (var get in new Func<MemberEndForces, double>[] { e => component(e.Forces), e => component(e.After ?? e.Forces) })
             {
-                keep.Add(ends.MaxBy(e => get(e.Forces))!);
-                keep.Add(ends.MinBy(e => get(e.Forces))!);
-            }
-            else
-            {
-                var max = ends.Max(e => Math.Abs(get(e.Forces)));
-                keep.UnionWith(ends.Where(e => max > 0 && Math.Abs(get(e.Forces)) >= fraction * max));
+                if (filter == ForceFilter.Extremes)
+                {
+                    keep.Add(ends.MaxBy(get)!);
+                    keep.Add(ends.MinBy(get)!);
+                }
+                else
+                {
+                    var max = ends.Max(e => Math.Abs(get(e)));
+                    keep.UnionWith(ends.Where(e => max > 0 && Math.Abs(get(e)) >= fraction * max));
+                }
             }
         }
 
