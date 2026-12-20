@@ -117,7 +117,7 @@ public sealed class Cholesky
     /// Produto escalar do laço interno da fatoração, com instruções vetoriais (AVX): metade do tempo nas grelhas 3D
     /// de 15 000 a 87 000 incógnitas (estudo com o OpenSees, gap 3).
     /// </summary>
-    private static double Dot(ReadOnlySpan<double> x, ReadOnlySpan<double> y)
+    internal static double Dot(ReadOnlySpan<double> x, ReadOnlySpan<double> y)
     {
         var sum = 0.0;
         var i = 0;
