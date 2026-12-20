@@ -19,7 +19,25 @@ public sealed record FemPart(int Part, double MaxVonMises, double Fy, double Uti
 /// <param name="ShellPart">Peça de cada casca (id da casca → Part).</param>
 /// <param name="EndNodes">Nó mestre da ponta de cada barra carregada (id da barra → id do nó na malha).</param>
 public sealed record ConnectionFemResult(StructuralModel Mesh, AnalysisResult Result, IReadOnlyDictionary<int, int> ShellPart, IReadOnlyList<FemPart> Parts,
-    IReadOnlyDictionary<int, int> EndNodes);
+    IReadOnlyDictionary<int, int> EndNodes)
+{
+    /// <summary>Barras da malha que fazem cada parafuso ou chumbador, uma por plano de corte entre duas peças.</summary>
+    public IReadOnlyList<FemBoltLink> BoltLinks { get; init; } = Array.Empty<FemBoltLink>();
+
+    /// <summary>Elos da malha que fazem cada solda.</summary>
+    public IReadOnlyList<FemWeldLink> WeldLinks { get; init; } = Array.Empty<FemWeldLink>();
+}
+
+/// <summary>Trecho de um parafuso entre duas peças (um plano de corte).</summary>
+/// <param name="Operation">Operação de parafusos ou chumbadores.</param>
+/// <param name="Bolt">Parafuso dentro do grupo (linha·colunas + coluna).</param>
+/// <param name="Member">Barra da malha.</param>
+/// <param name="PartA">Peça de um lado (0 = concreto).</param>
+/// <param name="ThicknessA">Espessura dela onde o parafuso apoia (m; 0 no concreto).</param>
+public sealed record FemBoltLink(int Operation, int Bolt, int Member, int PartA, double ThicknessA, int PartB, double ThicknessB);
+
+/// <summary>Elo de solda: a barra da malha e o ponto médio dele.</summary>
+public sealed record FemWeldLink(int Operation, int Member, Vector3 Point);
 
 /// <summary>Uma peça na análise elastoplástica: maior deformação plástica equivalente e maior von Mises.</summary>
 /// <param name="Ok">ε̄p ≤ 5% (EN 1993-1-5, anexo C, como no CYPE Connect).</param>
@@ -54,7 +72,7 @@ public sealed record FemStiffness(double Initial, Codes.Nbr.ConnectionRigidity R
 /// chumbadores ficam presos.
 /// </para>
 /// </summary>
-public static class ConnectionFem
+public static partial class ConnectionFem
 {
     private const double SteelE = 200e6;
     private const double SteelG = SteelE / 2.6;
@@ -149,7 +167,7 @@ public static class ConnectionFem
             })
             .OrderBy(p => p.Part)
             .ToList();
-        return new ConnectionFemResult(mesh, result, b.ShellPart, parts, b.EndNodes);
+        return new ConnectionFemResult(mesh, result, b.ShellPart, parts, b.EndNodes) { BoltLinks = b.BoltLinks, WeldLinks = b.WeldLinks };
     }
 
     /// <summary>
@@ -241,6 +259,10 @@ public static class ConnectionFem
         private readonly Dictionary<int, (Node Master, Vector3 Node)> _ends = new();
         private readonly HashSet<Node> _tied = new();
         private readonly HashSet<int> _fixed = new();
+        private readonly List<(Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts)> _bolts = new();
+        private readonly Dictionary<(long, long, long), Node> _aux = new();
+
+        private static (long, long, long) Key(Vector3 p) => ((long)Math.Round(p.X * 1e6), (long)Math.Round(p.Y * 1e6), (long)Math.Round(p.Z * 1e6));
         private readonly Dictionary<(long, long, long), Node> _stubNodes = new();
         private readonly Material _steel = new("aço", SteelE, ShearModulus: SteelG);
         private int _node;
@@ -248,6 +270,10 @@ public static class ConnectionFem
         private int _member;
 
         public Dictionary<int, int> ShellPart { get; } = new();
+
+        public List<FemBoltLink> BoltLinks { get; } = new();
+
+        public List<FemWeldLink> WeldLinks { get; } = new();
 
         /// <summary>Barras de contato: id da barra na malha → número do par de contato (estável entre montagens).</summary>
         public Dictionary<int, int> Contacts { get; } = new();
@@ -274,6 +300,7 @@ public static class ConnectionFem
         public (StructuralModel, LoadCase) Build(IReadOnlyList<MemberLoad> loads)
         {
             var bolts = BoltPoints().ToList();
+            _bolts.AddRange(bolts.Select(b => (b.Point, b.Axis, b.Parts)));
             _fixed.Add(c.SupportingMember);
             if (Continuation() is { } through)
             {
@@ -301,9 +328,9 @@ public static class ConnectionFem
                 Bearing();
             }
 
-            foreach (var (op, point, axis, parts, layout) in bolts)
+            foreach (var (op, index, point, axis, parts, layout) in bolts)
             {
-                Bolt(op, point, axis, parts, layout.Diameter);
+                Bolt(op, index, point, axis, parts, layout.Diameter);
             }
 
             var load = new LoadCase("ligação");
@@ -343,7 +370,7 @@ public static class ConnectionFem
         }
 
         /// <summary>Cada parafuso (ou chumbador): ponto no plano da operação, eixo (normal), peças e grupo.</summary>
-        private IEnumerable<(int Op, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> BoltPoints()
+        private IEnumerable<(int Op, int Index, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> BoltPoints()
         {
             foreach (var op in c.Operations)
             {
@@ -374,13 +401,13 @@ public static class ConnectionFem
                     for (var j = 0; j < layout.Columns; j++)
                     {
                         var (u, v) = ((j - (layout.Columns - 1) / 2.0) * layout.Gauge, (i - (layout.Rows - 1) / 2.0) * layout.Pitch);
-                        yield return (op.Id, f.Origin + f.U * u + f.V * v, f.N, resolved, layout);
+                        yield return (op.Id, i * layout.Columns + j, f.Origin + f.U * u + f.V * v, f.N, resolved, layout);
                     }
                 }
             }
         }
 
-        private void Stub(int id, IReadOnlyList<(int Op, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> bolts)
+        private void Stub(int id, IReadOnlyList<(int Op, int Index, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> bolts)
         {
             var m = model.Members.First(x => x.Id == id);
             double D(string n) => ConnectionChecks.Dimension(m, n)
@@ -463,7 +490,7 @@ public static class ConnectionFem
             _ends[id] = (master, new Vector3(node.X, node.Y, node.Z));
         }
 
-        private void Plate(PlateOperation p, IReadOnlyList<(int Op, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> bolts)
+        private void Plate(PlateOperation p, IReadOnlyList<(int Op, int Index, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> bolts)
         {
             var us = p.Outline.Select(q => q.U).Distinct().ToList();
             var vs = p.Outline.Select(q => q.V).Distinct().ToList();
@@ -538,28 +565,34 @@ public static class ConnectionFem
             Tie(w.Part, target);
             Tie(target, w.Part);
 
+            // O pilar contínuo é uma peça só para a solda: as duas barras (senão a chapa só solda na metade de baixo).
+            List<Node> Nodes(int part) => part == -c.SupportingMember ? _fixed.Where(x => x != 0).SelectMany(x => _partNodes.GetValueOrDefault(-x) ?? new List<Node>()).ToList() : _partNodes[part];
+            List<ShellElement> Shells(int part) => part == -c.SupportingMember ? _fixed.Where(x => x != 0).SelectMany(x => _partShells.GetValueOrDefault(-x) ?? new List<ShellElement>()).ToList() : _partShells[part];
+
             void Tie(int from, int to)
             {
-                foreach (var n in _partNodes[from])
+                var (shells, nodes) = (Shells(to), Nodes(to));
+                foreach (var n in Nodes(from))
                 {
                     var p = new Vector3(n.X, n.Y, n.Z);
-                    if (!_partShells[to].Any(s => Touches(s, p, (_partShells[from][0].Thickness + s.Thickness) / 2 + 0.1 * size)))
+                    if (!shells.Any(s => Touches(s, p, (_partShells[from][0].Thickness + s.Thickness) / 2 + 0.1 * size)))
                     {
                         continue;
                     }
 
-                    var other = _partNodes[to].MinBy(x => (new Vector3(x.X, x.Y, x.Z) - p).Length)!;
+                    var other = nodes.MinBy(x => (new Vector3(x.X, x.Y, x.Z) - p).Length)!;
                     if (done.Add((Math.Min(n.Id, other.Id), Math.Max(n.Id, other.Id))))
                     {
                         Link(n, other, 1e-2);
+                        WeldLinks.Add(new FemWeldLink(w.Id, _member, (p + new Vector3(other.X, other.Y, other.Z)) * 0.5));
                     }
                 }
             }
         }
 
-        private void Bolt(int op, Vector3 point, Vector3 axis, IReadOnlyList<int> parts, double diameter)
+        private void Bolt(int op, int index, Vector3 point, Vector3 axis, IReadOnlyList<int> parts, double diameter)
         {
-            var masters = new List<(double S, Node Node)>();
+            var masters = new List<(double S, Node Node, int Part, double T)>();
             foreach (var part in parts)
             {
                 if (part == 0)
@@ -568,7 +601,7 @@ public static class ConnectionFem
                     // tabela 6.11, componente 16; sem graute, arruela e porca).
                     var tip = Add(int.MinValue, point - axis * (8 * diameter));
                     _mesh.AddSupport(new Support(tip, new[] { true, true, true, true, true, true }));
-                    masters.Add((-8 * diameter, tip));
+                    masters.Add((-8 * diameter, tip, 0, 0));
                     continue;
                 }
 
@@ -577,7 +610,11 @@ public static class ConnectionFem
                 // O furo e os nós vizinhos (a cruz da malha em volta): um nó só deixaria a chapa articulada no parafuso.
                 var radius = Math.Max(1.5 * diameter, 1.05 * size);
                 // Só a face da peça mais perto do plano do grupo (a outra mesa do pilar fica de fora) e nós ainda livres.
-                var near = pool.Where(n => Distance(n, point, axis) <= radius && !_tied.Contains(n)).ToList();
+                // Cada nó vai só para o parafuso mais perto da mesma peça, e o nó a meio caminho de dois fica livre: sem isso o
+                // primeiro parafuso leva o anel inteiro, os seguintes as sobras, e o cortante se divide pela ordem da lista.
+                var others = _bolts.Where(o => o.Point != point && o.Parts.Contains(part)).ToList();
+                var near = pool.Where(n => Distance(n, point, axis) <= radius && !_tied.Contains(n)
+                    && !others.Any(o => Distance(n, o.Point, o.Axis) <= Distance(n, point, axis) + 1e-9)).ToList();
                 if (near.Count == 0)
                 {
                     near.Add(pool.Where(n => !_tied.Contains(n)).MinBy(n => Distance(n, point, axis))!);
@@ -589,15 +626,18 @@ public static class ConnectionFem
                 double Axial(Node n) => Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - point, axis);
 
                 var s = ring.Average(n => Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - point, axis));
-                var master = Add(int.MinValue, point + axis * s);
+                // O ponto do contato bem em frente ao furo cai no mesmo lugar do nó mestre: o mesmo nó serve aos dois.
+                var master = _aux.GetValueOrDefault(Key(point + axis * s)) ?? Add(int.MinValue, point + axis * s);
                 _mesh.AddRigidBody($"parafuso {op} em {part}", ring.Prepend(master).ToArray());
-                masters.Add((s, master));
+                masters.Add((s, master, part, _partShells[part].Concat(_fixed.Where(x => part == -c.SupportingMember && x != 0).SelectMany(x => _partShells.GetValueOrDefault(-x) ?? new List<ShellElement>()))
+                    .First(x => x.Nodes.Any(ring.Contains)).Thickness));
             }
 
             masters.Sort((a, b) => a.S.CompareTo(b.S));
             for (var i = 0; i + 1 < masters.Count; i++)
             {
                 Link(masters[i].Node, masters[i + 1].Node, Math.PI * diameter * diameter / 4);
+                BoltLinks.Add(new FemBoltLink(op, index, _member, masters[i].Part, masters[i].T, masters[i + 1].Part, masters[i + 1].T));
             }
         }
 
@@ -638,10 +678,32 @@ public static class ConnectionFem
                         }
 
                         var other = _partNodes[q].MinBy(x => (new Vector3(x.X, x.Y, x.Z) - at).Length)!;
-                        Pairs[++pair] = (n, other);
+                        // A barra de contato vai na normal, até o ponto da outra peça bem em frente, preso ao nó mais
+                        // próximo dela por um elo rígido no plano: inclinada entre malhas que não casam, ela levaria força no
+                        // plano das chapas, um cortante falso que tira carga dos parafusos.
+                        var d = new Vector3(other.X, other.Y, other.Z) - at;
+                        var facingPoint = at + normal * Vector3.Dot(d, normal);
+                        var target = other;
+                        // Quase em frente (desvio até 10% da folga) vai direto; elo curto e grosso estragaria o sistema.
+                        if ((d - normal * Vector3.Dot(d, normal)).Length > 0.1 * Math.Abs(Vector3.Dot(d, normal)))
+                        {
+                            var existing = _mesh.Nodes.FirstOrDefault(x => (new Vector3(x.X, x.Y, x.Z) - facingPoint).Length < 1e-6);
+                            if (existing is not null)
+                            {
+                                target = existing;
+                            }
+                            else
+                            {
+                                target = Add(int.MinValue, facingPoint);
+                                Link(other, target, size * t);
+                                _aux[Key(facingPoint)] = target;
+                            }
+                        }
+
+                        Pairs[++pair] = (n, target);
                         if (!off.Contains(pair))
                         {
-                            Link(n, other, size * t, truss: true);
+                            Link(n, target, size * t, truss: true);
                             Contacts[_member] = pair;
                         }
                     }
