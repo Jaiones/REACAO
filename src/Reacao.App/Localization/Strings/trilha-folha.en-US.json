@@ -16,5 +16,7 @@
   "trail.sheet.col.symbol": "Symbol",
   "trail.sheet.col.meaning": "Meaning",
   "trail.sheet.col.value": "Value",
-  "trail.sheet.col.unit": "Unit"
+  "trail.sheet.col.unit": "Unit",
+  "trail.sheet.code": "Code",
+  "trail.sheet.auto": "automatic"
 }
