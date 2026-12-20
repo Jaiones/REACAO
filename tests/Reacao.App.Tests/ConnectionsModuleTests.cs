@@ -246,6 +246,10 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal("", c.Error);
         Assert.StartsWith(row.Combination + ":", c.FemResult);
         Assert.All(c.FemParts, p => Assert.EndsWith(" %", p.Value));
+
+        await c.FemBucklingCommand.ExecuteAsync(null);
+        Assert.Equal("", c.Error);
+        Assert.StartsWith(row.Combination + ":", c.FemResult);
     }
 
     // Memorial da ligação (ADR 0161): a trilha da última verificação vai para um arquivo de texto.
@@ -329,7 +333,14 @@ public sealed class ConnectionsModuleTests : IDisposable
         c.CheckModelCommand.Execute(null);
         Assert.Equal(_s.L["connections.error.noResults"], c.Error);
 
+        c.FromModelCommand.Execute(null);
+        Assert.Equal(_s.L["connections.error.noResults"], c.Error);
         _s.Vm.RunAnalysisNow();
+        // Aba Cargas: só traz os esforços, sem verificar.
+        c.FromModelCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        Assert.NotEmpty(c.EndForces);
+        Assert.Empty(c.ModelChecks);
         c.CheckModelCommand.Execute(null);
         Assert.Equal("", c.Error);
         var direct = Assert.Single(ConnectionChecks.Run(_s.Vm.LastResults.Model!, new Reacao.Editor.Results.ResultDesignForces(_s.Vm.LastResults)));
