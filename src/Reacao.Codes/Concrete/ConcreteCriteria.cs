@@ -11,9 +11,11 @@ namespace Reacao.Codes.Concrete;
 /// <param name="Exposure">Classe de agressividade ambiental.</param>
 /// <param name="Cover">Cobrimento nominal em m; nulo = Tabela 7.2.</param>
 /// <param name="RigorousControl">Controle rigoroso de execução (Δc = 5 mm, item 7.4.7.4).</param>
-public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, bool RigorousControl)
+/// <param name="Humidity">Umidade média ambiente, %, para a fluência (Tabela 8.1).</param>
+/// <param name="LoadingAge">Idade do concreto ao ser carregado, dias, para a fluência (Tabela 8.1).</param>
+public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, bool RigorousControl, double Humidity = 70, double LoadingAge = 30)
 {
-    /// <summary>Padrões: CAA II, cobrimento da tabela, sem controle rigoroso.</summary>
+    /// <summary>Padrões: CAA II, cobrimento da tabela, sem controle rigoroso, 70 % de umidade e carga aos 30 dias.</summary>
     public static ConcreteCriteria Default { get; } = new(ExposureClass.II, null, false);
 
     /// <summary>Critério efetivo da barra: o do critério com os ajustes da própria barra por cima.</summary>
@@ -42,6 +44,20 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         {
             c = c with { RigorousControl = bool.TryParse(r, out var b) ? b
                 : throw new FormatException($"\"{ConcreteCriteriaKeys.RigorousControl}\" deve ser true ou false, não \"{r}\".") };
+        }
+        if (options.TryGetValue(ConcreteCriteriaKeys.Humidity, out var u))
+        {
+            var humidity = Number(ConcreteCriteriaKeys.Humidity, u);
+            if (!(humidity > 0 && humidity <= 100))
+                throw new FormatException($"\"{ConcreteCriteriaKeys.Humidity}\" deve ficar entre 0 e 100 %.");
+            c = c with { Humidity = humidity };
+        }
+        if (options.TryGetValue(ConcreteCriteriaKeys.LoadingAge, out var t))
+        {
+            var age = Number(ConcreteCriteriaKeys.LoadingAge, t);
+            if (!(age > 0))
+                throw new FormatException($"\"{ConcreteCriteriaKeys.LoadingAge}\" deve ser maior que zero, em dias.");
+            c = c with { LoadingAge = age };
         }
         return c;
     }

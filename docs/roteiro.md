@@ -56,8 +56,8 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
-- [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão, cortante pelo modelo I e torção com a cortante, 17.5.1 e 17.7.2.2) e pilares retangulares com λ ≤ 90 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada, 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
-- [ ] Tela do concreto: seções T, L e circular, pilares com λ > 90 (método geral já em `ColumnSecondOrder`), escolha de bitolas e lajes
+- [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão, cortante pelo modelo I e torção com a cortante, 17.5.1 e 17.7.2.2) e pilares retangulares até λ = 200 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada até 90, pelo diagrama M, N, 1/r até 140 e pelo método geral acima, com a fluência de 15.8.4 pela Tabela 8.1 e a combinação quase permanente; 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
+- [ ] Tela do concreto: seções T, L e circular, escolha de bitolas e lajes
 
 ## Interop: IFC (v0.6, paralela)
 
