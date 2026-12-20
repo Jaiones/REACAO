@@ -49,6 +49,8 @@ public partial class MainWindow : Window
         vm.Files = dialogs;
         vm.ConnectionsRequested -= ShowConnections;
         vm.ConnectionsRequested += ShowConnections;
+        vm.FoundationsRequested -= ShowFoundations;
+        vm.FoundationsRequested += ShowFoundations;
         // F3 liga e desliga o snap, F8 o ortogonal, F7 a grade (como no AutoCAD).
         foreach (var (key, toggle) in new[] { ("F3", "status.snap"), ("F8", "status.ortho"), ("F7", "status.grid") })
             KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(key), Command = new RelayCommand(() => vm.StatusBar.Toggle(toggle)) });
@@ -136,6 +138,8 @@ public partial class MainWindow : Window
 
     // Módulo auxiliar de Ligações (ADR 0100): janela própria, dona desta.
     private void ShowConnections(Modules.Ligacoes.ConnectionsViewModel c) => Modules.Ligacoes.ConnectionsWindow.Show(this, c);
+
+    private void ShowFoundations(Modules.Fundacoes.FoundationsViewModel f) => Modules.Fundacoes.FoundationsWindow.Show(this, f);
 
     private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
     {

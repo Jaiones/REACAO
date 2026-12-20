@@ -188,6 +188,7 @@ public sealed partial class SeismicViewModel : Document
         FactorY = "1";
         FactorZ = "0";
         DirectionRule = DirectionRules[0];
+        ElfSystem = PeriodSystems[^1];
         Damping = "5";
         Error = "";
     }

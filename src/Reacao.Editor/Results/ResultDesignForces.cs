@@ -7,18 +7,22 @@ namespace Reacao.Editor.Results;
 /// <summary>
 /// Esforços das combinações calculadas para o dimensionamento (roteiro 4.1b): a ponte entre o resultado do motor e a
 /// fachada de normas (<see cref="IMemberDesigner"/>). As barras são as do modelo de análise (<see cref="ResultSet.Model"/>);
-/// as seções são as dos diagramas, L/20 e as de mudança do carregamento (antes e logo depois).
+/// as seções são as dos diagramas, L/20 e as de mudança do carregamento (antes e logo depois). Os números e as posições
+/// são os da barra do documento: a barra que o cálculo dividiu (divisões, malha da laje, nó sobre o eixo) é lida pelos
+/// trechos (<see cref="ResultState.Locate"/>).
 /// </summary>
 public sealed class ResultDesignForces : IDesignForces
 {
     private readonly StructuralModel _model;
     private readonly Dictionary<string, ResultState> _states;
     private readonly Dictionary<int, Member> _members;
+    private readonly IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>> _pieces;
 
     public ResultDesignForces(ResultSet set)
     {
         _model = set.Model ?? throw new ArgumentException("Resultado sem modelo de análise.", nameof(set));
         _members = _model.Members.ToDictionary(m => m.Id);
+        _pieces = AnalysisRunner.PiecesOf(_model) ?? new Dictionary<int, IReadOnlyList<PieceSpan>>();
         var combinations = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToList();
         _states = combinations.ToDictionary(s => s.Name);
         Combinations = combinations.Select(s => new DesignCombination(s.Name, IsUltimate(s.Name))).ToList();
@@ -34,14 +38,28 @@ public sealed class ResultDesignForces : IDesignForces
         ? c.Kind is CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional
         : !name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Nós das pontas e comprimento da barra do documento (juntando os trechos da barra dividida no cálculo).</summary>
+    private (Node Start, Node End, double Length)? Span(int memberId)
+    {
+        if (_pieces.TryGetValue(memberId, out var spans) && _members.TryGetValue(spans[0].Member, out var first) && _members.TryGetValue(spans[^1].Member, out var last))
+            return (first.Start, last.End, spans[^1].To);
+        return _members.TryGetValue(memberId, out var m) ? (m.Start, m.End, m.Length) : null;
+    }
+
+    private static SectionForces At(ResultState result, int memberId, double x)
+    {
+        var (piece, at) = result.Locate(memberId, x);
+        var f = result.State!.InternalForcesAt(piece, at);
+        return new SectionForces(x, f.N, f.Vy, f.Vz, f.T, f.My, f.Mz);
+    }
+
     public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
     {
-        if (!_states.TryGetValue(combination, out var result) || !_members.TryGetValue(memberId, out var member))
+        if (!_states.TryGetValue(combination, out var result) || Span(memberId) is not { } span)
             return [];
-        var state = result.State!;
-        var length = member.Length;
+        var length = span.Length;
         var xs = new SortedSet<double>(Enumerable.Range(0, ResultSampler.Divisions + 1).Select(i => length * i / ResultSampler.Divisions));
-        foreach (var b in state.LoadBreakpoints(memberId))
+        foreach (var b in result.LoadBreakpoints(memberId))
         {
             if (b > 0 && b < length)
             {
@@ -50,16 +68,15 @@ public sealed class ResultDesignForces : IDesignForces
             }
         }
 
-        return xs.Select(x => state.InternalForcesAt(memberId, x)).Select(f => new SectionForces(f.X, f.N, f.Vy, f.Vz, f.T, f.My, f.Mz)).ToList();
+        return xs.Select(x => At(result, memberId, x)).ToList();
     }
 
     /// <summary>Esforços numa posição qualquer da barra, para os pontos do Cb (NBR 8800, 5.4.2.3).</summary>
     public SectionForces? ForcesAt(int memberId, string combination, double x)
     {
-        if (!_states.TryGetValue(combination, out var result) || !_members.ContainsKey(memberId))
+        if (!_states.TryGetValue(combination, out var result) || Span(memberId) is null)
             return null;
-        var f = result.State!.InternalForcesAt(memberId, x);
-        return new SectionForces(f.X, f.N, f.Vy, f.Vz, f.T, f.My, f.Mz);
+        return At(result, memberId, x);
     }
 
     /// <summary>
@@ -69,14 +86,16 @@ public sealed class ResultDesignForces : IDesignForces
     /// </summary>
     public double? Deflection(int memberId, string combination)
     {
-        if (!_states.TryGetValue(combination, out var result) || !_members.TryGetValue(memberId, out var member))
+        if (!_states.TryGetValue(combination, out var result) || Span(memberId) is not { } member)
             return null;
-        var chain = _model.DeflectionGroupOf(memberId)?.Members.Select(id => _members.GetValueOrDefault(id)).ToList();
-        var members = chain is not null && chain.All(m => m is not null) ? chain! : [member];
-        var ends = members.SelectMany(m => new[] { m!.Start, m.End }).GroupBy(n => n.Id).Where(g => g.Count() == 1).Select(g => g.First()).ToList();
+        var chain = _model.DeflectionGroupOf(memberId)?.Members.Select(id => (Id: id, Span: Span(id))).ToList();
+        var members = chain is not null && chain.All(m => m.Span is not null)
+            ? chain.Select(m => (m.Id, Span: m.Span!.Value)).ToList()
+            : [(Id: memberId, Span: member)];
+        var ends = members.SelectMany(m => new[] { m.Span.Start, m.Span.End }).GroupBy(n => n.Id).Where(g => g.Count() == 1).Select(g => g.First()).ToList();
         if (ends.Count != 2)
         {
-            members = [member]; // grupo que não forma cadeia: mede só a barra
+            members = [(memberId, member)]; // grupo que não forma cadeia: mede só a barra
             ends = [member.Start, member.End];
         }
 
@@ -89,14 +108,14 @@ public sealed class ResultDesignForces : IDesignForces
         var axis = b - a;
         var span2 = Vec3.Dot(axis, axis);
         var max = 0.0;
-        foreach (var m in members)
+        foreach (var (id, m) in members)
         {
-            var start = new Vec3(m!.Start.X, m.Start.Y, m.Start.Z);
+            var start = new Vec3(m.Start.X, m.Start.Y, m.Start.Z);
             var dir = new Vec3(m.End.X, m.End.Y, m.End.Z) - start;
             for (var i = 0; i <= ResultSampler.Divisions; i++)
             {
                 var t = (double)i / ResultSampler.Divisions;
-                if (ResultSampler.DisplacementAt(result, m.Id, t * m.Length) is not { } u)
+                if (ResultSampler.DisplacementAt(result, id, t * m.Length) is not { } u)
                     return null;
                 var along = Vec3.Dot(start + dir * t - a, axis) / span2;
                 var d = u - (ua.Value * (1 - along) + ub.Value * along);

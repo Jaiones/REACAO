@@ -11,7 +11,7 @@
       <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
     </DockPanel>
     <Grid RowDefinitions="*,6,220">
-      <DataGrid x:Name="CheckGrid" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" x:CompileBindings="False"
+      <DataGrid x:Name="CheckGrid" IsVisible="{Binding !IsConcrete}" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" x:CompileBindings="False"
                 AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
                 FontSize="12" RowHeight="24">
         <DataGrid.Columns>
@@ -24,6 +24,56 @@
           <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="100" />
         </DataGrid.Columns>
       </DataGrid>
+      <TabControl IsVisible="{Binding IsConcrete}">
+          <TabItem Header="{l:Tr concrete.tab.beams}">
+            <DataGrid ItemsSource="{Binding BeamRows}" SelectedItem="{Binding SelectedBeam}" x:CompileBindings="False"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
+                      FontSize="12" RowHeight="24">
+              <DataGrid.Columns>
+              <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="60" />
+              <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="1.2*" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.md}" Binding="{Binding Md}" Width="90" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.as}" Binding="{Binding As}" Width="80" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.vd}" Binding="{Binding Vd}" Width="80" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.asws}" Binding="{Binding AswS}" Width="100" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.tsd}" Binding="{Binding Tsd}" Width="90" />
+              <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="100" />
+              <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" />
+              <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="100" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </TabItem>
+          <TabItem Header="{l:Tr concrete.tab.columns}">
+            <DataGrid ItemsSource="{Binding ColumnRows}" SelectedItem="{Binding SelectedColumn}" x:CompileBindings="False"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
+                      FontSize="12" RowHeight="24">
+              <DataGrid.Columns>
+              <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="60" />
+              <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="1.2*" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.lambda}" Binding="{Binding Lambda}" Width="80" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.nd}" Binding="{Binding Nd}" Width="80" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.mdy}" Binding="{Binding MdY}" Width="110" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.mdz}" Binding="{Binding MdZ}" Width="110" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.as}" Binding="{Binding As}" Width="80" />
+              <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="100" />
+              <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" />
+              <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="100" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </TabItem>
+          <TabItem Header="{l:Tr concrete.tab.status}">
+            <DataGrid ItemsSource="{Binding StatusRows}" SelectedItem="{Binding SelectedStatus}" x:CompileBindings="False"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
+                      FontSize="12" RowHeight="24">
+              <DataGrid.Columns>
+              <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="60" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.kind}" Binding="{Binding Kind}" Width="90" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.code}" Binding="{Binding Code}" Width="170" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.message}" Binding="{Binding Message}" Width="3*" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </TabItem>
+      </TabControl>
       <DockPanel Grid.Row="2">
         <TextBlock DockPanel.Dock="Top" Text="{l:Tr checks.trail}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4" />
         <ScrollViewer HorizontalScrollBarVisibility="Auto">
