@@ -1,0 +1,50 @@
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Foundations;
+using Reacao.Codes.Design;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Fachada das fundações para a janela do módulo: confere que leva os esforços às funções de base, já testadas em
+/// conta fechada (sapata rígida e blocos de Blévot, ABNT NBR 6118:2023, 22.6 e 22.7).
+/// </summary>
+public class FoundationDesignerTests
+{
+    private static readonly FootingData Footing = new(2, 2, 0.6, 0.4, 0.4, 0.05, 30, 300);
+
+    [Fact]
+    public void FootingChecksTheSoilInServiceAndTheStrutsAtUltimate()
+    {
+        var r = FoundationDesigner.Footing(7, Footing, [new("ELS", false, 1000, Ha: 10), new("ELU", true, 1400)]);
+        Assert.Equal(7, r.MemberId);
+        var soil = r.Checks.Single(k => k.Id == "SOLO");
+        // Ha = 10 kN no topo vira Ma = 10·0,6 = 6 kN·m na base, dentro do núcleo: σmáx = N/A·(1 + 6e/a).
+        Assert.Equal(1000 / 4.0 * (1 + 6 * 0.006 / 2) / 300, soil.Utilization, 2);
+        var strut = r.Checks.Single(k => k.Id == "BIELA_PILAR");
+        var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(1400, 2, 2, 0.4, 0.4, 0.54, new ConcreteDesignParameters(30));
+        Assert.Equal(tauSd / tauRd2, strut.Utilization, 9);
+        Assert.Equal(StrutAndTie.TieSteel(SpreadFooting.Tie(1400, 2, 0.4, 0.54)!.Value) * 1e4, strut.Trail.Symbols.Single(s => s.Name == "As,a").Value, 9);
+        Assert.Equal(CheckStatus.Ok, r.Status);
+    }
+
+    [Fact]
+    public void FlexibleFootingIsNotChecked()
+    {
+        var r = FoundationDesigner.Footing(1, Footing with { H = 0.4 }, [new("ELU", true, 1400)]);
+        Assert.Equal(CheckStatus.NotChecked, r.Status);
+        Assert.Contains(r.Notes, n => n.Id == "SAPATA_FLEXIVEL");
+    }
+
+    [Fact]
+    public void PileCapChecksThePilesAndTheStruts()
+    {
+        // Duas estacas a ±0,6 m na direção de a: Ri = N/2 ± Ma·0,6/(2·0,6²).
+        var cap = new PileCapData(2, 0.6, 0, 0.8, 0.4, 0.4, 0.4, 600, 0.05, 30);
+        var r = FoundationDesigner.PileCapCheck(3, cap, [new("ELS", false, 1000, Ma: 100), new("ELU", true, 1400, Ma: 140)]);
+        Assert.Equal((500 + 100 * 0.6 / 0.72) / 600, r.Checks.Single(k => k.Id == "ESTACAS").Utilization, 9);
+        var direct = PileCap.DesignWithMoments(2, 0.6, 0.1, 1400, 0, 140, 0.74, 0.16, Math.PI * 0.04, new ConcreteDesignParameters(30)).Cap;
+        Assert.Equal(direct.StressAtColumn / direct.LimitAtColumn, r.Checks.Single(k => k.Id == "BIELA_PILAR").Utilization, 9);
+        Assert.Equal(direct.StressAtPile / direct.LimitAtPile, r.Checks.Single(k => k.Id == "BIELA_ESTACA").Utilization, 9);
+        Assert.Equal(CheckStatus.Ok, r.Status);
+    }
+}
