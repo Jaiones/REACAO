@@ -78,21 +78,45 @@ public sealed partial class GlobalStabilityViewModel : Document
 
     partial void OnSelectedChanged(StabilityRow? value) => Trail = value?.Trail ?? "";
 
-    public void Show(ResultSet set)
+    [ObservableProperty]
+    private bool _isBusy;
+
+    /// <summary>
+    /// Monta as linhas em segundo plano (com muitas combinações o corte por pavimento leva tempo) e mostra no fim; a
+    /// janela abre na hora com o aviso de cálculo.
+    /// </summary>
+    public async Task ShowAsync(ResultSet set)
     {
         Rows.Clear();
         Trail = "";
         if (set.Model is not { } model)
             return;
-        var forces = new ResultDesignForces(set);
-        var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
-        foreach (var c in forces.Combinations.Where(c => c.Ultimate))
+        IsBusy = true;
+        Message = _l["stability.running"];
+        try
         {
-            foreach (var axis in new[] { 0, 1 })
+            var rows = await Task.Run(() =>
             {
-                if (StoreyBuilder.Build(model, states[c.Name], axis) is { } input)
-                    Rows.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, set.Sway is not null));
-            }
+                var list = new List<StabilityRow>();
+                var forces = new ResultDesignForces(set);
+                var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
+                foreach (var c in forces.Combinations.Where(c => c.Ultimate))
+                {
+                    foreach (var axis in new[] { 0, 1 })
+                    {
+                        if (StoreyBuilder.Build(model, states[c.Name], axis) is { } input)
+                            list.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, set.Sway is not null));
+                    }
+                }
+
+                return list;
+            });
+            foreach (var r in rows)
+                Rows.Add(r);
+        }
+        finally
+        {
+            IsBusy = false;
         }
 
         var imperfection = set.Sway is null ? "" : " " + _l["stability.withImperfection"];

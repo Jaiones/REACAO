@@ -41,12 +41,13 @@ public sealed class GlobalStabilityTests : IDisposable
     }
 
     [Fact]
-    public void Command_shows_gammaZ_alpha_and_B2_of_the_ultimate_combination()
+    public async Task Command_shows_gammaZ_alpha_and_B2_of_the_ultimate_combination()
     {
         _s.Vm.Session.OpenJson(Frame());
         Assert.False(_s.Vm.Registry.Get("analysis.gammaZ").IsEnabled);
         _s.Vm.RunAnalysisNow();
         Assert.True(_s.Vm.Registry.Run("analysis.gammaZ"));
+        await _s.Vm.LastOperation;
 
         var vm = _s.Vm.GlobalStability!;
         var row = Assert.Single(vm.Rows); // só X tem força horizontal
@@ -63,11 +64,11 @@ public sealed class GlobalStabilityTests : IDisposable
     }
 
     [Fact]
-    public void Imperfection_moves_the_nodes_of_the_next_run()
+    public async Task Imperfection_moves_the_nodes_of_the_next_run()
     {
         _s.Vm.Session.OpenJson(Frame());
         _s.Vm.RunAnalysisNow();
-        _s.Vm.OpenGlobalStability();
+        await _s.Vm.OpenGlobalStabilityAsync();
         var before = _s.Vm.GlobalStability!.Rows[0].GammaZ;
 
         _s.Vm.GlobalStability.Imperfection = 1; // h/333 em +X
@@ -78,7 +79,7 @@ public sealed class GlobalStabilityTests : IDisposable
         Assert.Equal(new SwayImperfection(1, 0), _s.Vm.Session.Document.Analysis.Imperfection); // gravada no projeto
         Assert.Equal(6 / GeometricImperfectionRatio, set.Model!.GetNode(5).X, 9);
 
-        _s.Vm.OpenGlobalStability();
+        await _s.Vm.OpenGlobalStabilityAsync();
         Assert.NotEqual(before, _s.Vm.GlobalStability.Rows[0].GammaZ); // o desaprumo soma deslocamento lateral
         Assert.Contains("imperfeição", _s.Vm.GlobalStability.Message);
 
