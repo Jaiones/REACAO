@@ -166,6 +166,50 @@ public sealed class FoundationsModuleTests : IDisposable
 
     // Parte 3b: gravar no arquivo (formato 24, ADR 0248), ligada aos nós dos pilares, com desfazer.
     [Fact]
+    public void Adopted_bars_follow_the_required_area_and_go_to_the_file()
+    {
+        var f = Open();
+        _s.Vm.RunAnalysisNow();
+        f.FromModelCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+
+        // As necessária de cada direção = a maior dos símbolos As,a / As,b das trilhas da fachada (cm²).
+        var loads = f.Loads.Select(l => new FoundationLoad(l.Name, l.Ultimate, P(l.N), P(l.Ma), P(l.Mb), P(l.Ha), P(l.Hb))).ToList();
+        var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300), loads);
+        double Max(string name) => direct.Checks.SelectMany(c => c.Trail.All()).SelectMany(t => t.Symbols).Where(x => x.Name == name).Max(x => x.Value);
+        Assert.Equal(new[] { "a", "b" }, f.Bars.Select(b => b.Position).Order());
+        Assert.Equal(Max("As,a"), f.Bars.Single(b => b.Position == "a").Required!.Value, 9);
+        Assert.Equal(Max("As,b"), f.Bars.Single(b => b.Position == "b").Required!.Value, 9);
+
+        f.SuggestBarsCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.All(f.Bars, b => Assert.True(b.Ok && b.Area >= b.Required));
+
+        var a = f.Bars.Single(b => b.Position == "a");
+        a.Count = "1";
+        a.Diameter = "6,3";
+        Assert.False(a.Ok); // menos que a necessária
+        a.Diameter = "16";
+        a.Count = "10";
+        a.Spacing = "150";
+        f.SaveCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var bars = _s.Vm.Session.Document.Foundations.Single().Bars!;
+        Assert.Equal(("a", 0.016, 10, 0.15), (bars[0].Position, bars[0].Diameter, bars[0].Count, bars[0].Spacing!.Value));
+
+        // Outro nó começa sem barras; voltar ao nó 1 relê as gravadas.
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [4] };
+        Assert.Empty(f.Bars);
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [1] };
+        Assert.Equal("10", f.Bars.Single(b => b.Position == "a").Count);
+
+        f.Bars[0].Count = "x";
+        f.SaveCommand.Execute(null);
+        Assert.Equal(_s.L.Format("foundations.error.bars", f.Bars[0].Position), f.Error);
+    }
+
+    [Fact]
     public void Saves_foundations_in_the_file_and_reopens_them_by_node()
     {
         var f = Open();
