@@ -364,6 +364,8 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal(new[] { -2, -1 }, c.Pieces.Steel.Where(p => p.Part < 0).Select(p => p.Part).Order());
         Assert.Equal(Reacao.Connections.Model.ConnectionGeometry.Bolts(model, generic).Select(b => b.Part), c.Pieces.Steel.Where(p => p.Part > 0).Select(p => p.Part));
         Assert.Contains(c.Pieces.Steel, p => p.Part > 0);
+        // Os cordões de solda aparecem no desenho, um sólido por operação de solda (João, 20/12).
+        Assert.Equal(generic.Operations.OfType<WeldOperation>().Select(w => w.Id).Order(), c.Pieces.Welds.Select(w => w.Part).Distinct().Order());
 
         c.DeleteCommand.Execute(null);
         Assert.Same(ConnectionPieces.Empty, c.Pieces);
