@@ -23,18 +23,182 @@ public enum PartPlane
 /// <param name="Z">No z local.</param>
 /// <param name="Plane">Plano da peça.</param>
 /// <param name="Rotation">Giro no próprio plano (rad), em torno da normal.</param>
-public sealed record PartPlacement(int Member, double X, double Y, double Z, PartPlane Plane, double Rotation = 0);
+public sealed record PartPlacement(int Member, double X, double Y, double Z, PartPlane Plane, double Rotation = 0)
+{
+    /// <summary>Em que a peça encosta (o "Encostada a" do CYPE Connect; formato 25, ADR 0249).</summary>
+    public PartContact Against { get; init; }
+
+    /// <summary>Peça em que encosta, quando <see cref="Against"/> = <see cref="PartContact.Part"/>.</summary>
+    public int? Part { get; init; }
+
+    /// <summary>Face da barra em que encosta; nula = livre.</summary>
+    public PartFace? Face { get; init; }
+
+    /// <summary>Lado da face em que a peça fica (a "Localização").</summary>
+    public PartSide Side { get; init; }
+}
+
+/// <summary>Em que a peça encosta (formato 25).</summary>
+public enum PartContact
+{
+    /// <summary>Solta, só pelos deslocamentos.</summary>
+    Free,
+
+    /// <summary>Numa face da barra de referência.</summary>
+    Member,
+
+    /// <summary>Noutra peça da ligação.</summary>
+    Part,
+}
+
+/// <summary>Face da barra (formato 25).</summary>
+public enum PartFace
+{
+    /// <summary>Mesa de cima.</summary>
+    TopFlange,
+
+    /// <summary>Mesa de baixo.</summary>
+    BottomFlange,
+
+    /// <summary>Alma.</summary>
+    Web,
+
+    /// <summary>Topo da barra (a seção na ponta).</summary>
+    End,
+}
+
+/// <summary>Lado da face (formato 25).</summary>
+public enum PartSide
+{
+    /// <summary>Face anterior (lado positivo da normal).</summary>
+    Front,
+
+    /// <summary>Face posterior.</summary>
+    Back,
+}
+
+/// <summary>Forma da chapa (formato 25).</summary>
+public enum PlateShape
+{
+    /// <summary>Contorno qualquer.</summary>
+    Polygon,
+
+    /// <summary>Retângulo centrado na origem do plano, dado por largura e altura.</summary>
+    Rectangular,
+}
+
+/// <summary>Como o canto da chapa é modificado.</summary>
+public enum CornerKind
+{
+    /// <summary>Chanfro reto.</summary>
+    Chamfer,
+
+    /// <summary>Arredondado.</summary>
+    Fillet,
+}
+
+/// <summary>Canto modificado: vértice do contorno (a partir de 0), tipo e medida (m).</summary>
+public sealed record PlateCorner(int Vertex, CornerKind Kind, double Size);
+
+/// <summary>Relação de contato entre duas peças (formato 25).</summary>
+public enum ContactKind
+{
+    /// <summary>Encostam e transmitem compressão.</summary>
+    Contact,
+
+    /// <summary>Não se tocam no cálculo.</summary>
+    NoContact,
+
+    /// <summary>Soldadas.</summary>
+    Welded,
+}
+
+/// <summary>Esforços da barra que entram no cálculo da ligação (formato 25).</summary>
+[Flags]
+public enum ForceComponents
+{
+    /// <summary>Nenhum.</summary>
+    None = 0,
+
+    /// <summary>Normal.</summary>
+    N = 1,
+
+    /// <summary>Cortante em y.</summary>
+    Vy = 2,
+
+    /// <summary>Cortante em z.</summary>
+    Vz = 4,
+
+    /// <summary>Torção.</summary>
+    Mx = 8,
+
+    /// <summary>Momento em y.</summary>
+    My = 16,
+
+    /// <summary>Momento em z.</summary>
+    Mz = 32,
+
+    /// <summary>Todos.</summary>
+    All = N | Vy | Vz | Mx | My | Mz,
+}
+
+/// <summary>
+/// Modelo de cálculo de uma barra da ligação (formato 25): os esforços que entram e a distância do ponto de aplicação
+/// da carga até o nó (m; 0 = no nó).
+/// </summary>
+public sealed record ConnectionMemberModel(int Member, ForceComponents Forces, double LoadDistance = 0);
 
 /// <summary>Uma operação da ligação genérica, aplicada na ordem da lista.</summary>
 /// <param name="Id">Número, único na ligação.</param>
-public abstract record ConnectionOperation(int Id);
+public abstract record ConnectionOperation(int Id)
+{
+    /// <summary>Nome na árvore de operações (formato 25); nulo = a tela gera.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Ligada; desligada fica no arquivo mas sai do 3D e do cálculo (formato 25).</summary>
+    public bool Enabled { get; init; } = true;
+}
 
 /// <summary>
 /// Chapa (ou enrijecedor) de contorno poligonal, nas coordenadas (u, v) do seu plano (m), com espessura para o lado
 /// positivo da normal.
 /// </summary>
 public sealed record PlateOperation(int Id, IReadOnlyList<(double U, double V)> Outline, double Thickness, string Steel, PartPlacement At)
+    : ConnectionOperation(Id)
+{
+    /// <summary>Forma (formato 25). Na retangular o contorno é o de <see cref="Rectangle"/>.</summary>
+    public PlateShape Shape { get; init; }
+
+    /// <summary>Cantos modificados (formato 25).</summary>
+    public IReadOnlyList<PlateCorner>? Corners { get; init; }
+
+    /// <summary>Largura (extensão em u do contorno, m).</summary>
+    public double Width => Outline.Max(p => p.U) - Outline.Min(p => p.U);
+
+    /// <summary>Altura (extensão em v do contorno, m).</summary>
+    public double Height => Outline.Max(p => p.V) - Outline.Min(p => p.V);
+
+    /// <summary>Chapa retangular de <paramref name="width"/> × <paramref name="height"/> centrada na origem do plano.</summary>
+    public static PlateOperation Rectangle(int id, double width, double height, double thickness, string steel, PartPlacement at) =>
+        new(id, RectangleOutline(width, height), thickness, steel, at) { Shape = PlateShape.Rectangular };
+
+    /// <summary>Contorno do retângulo centrado.</summary>
+    public static IReadOnlyList<(double U, double V)> RectangleOutline(double width, double height) =>
+        [(-width / 2, -height / 2), (width / 2, -height / 2), (width / 2, height / 2), (-width / 2, height / 2)];
+}
+
+/// <summary>
+/// Enrijecedor na alma da barra (formato 25): posição a partir da ponta junto ao nó (m), espessura, chanfro dos cantos
+/// junto às mesas e aço; num lado (<paramref name="Side"/>) ou nos dois.
+/// </summary>
+public sealed record StiffenerOperation(int Id, int Member, double Position, double Thickness, double Chamfer, string Steel, PartSide Side, bool BothSides)
     : ConnectionOperation(Id);
+
+/// <summary>Relação de contato entre duas peças ou barras da ligação (formato 25).</summary>
+public sealed record ContactOperation(int Id, int PartA, int PartB, ContactKind Kind) : ConnectionOperation(Id);
+
+/// <summary>Bloco de concreto sob a base (formato 25): planta a × b, altura e f_ck (kN/m²), centrado no nó.</summary>
+public sealed record ConcreteBlockOperation(int Id, double A, double B, double H, double Fck) : ConnectionOperation(Id);
 
 /// <summary>Grupo de parafusos perpendicular ao plano de <paramref name="At"/>, atravessando as peças listadas.</summary>
 public sealed record BoltOperation(int Id, BoltGroup Layout, PartPlacement At, IReadOnlyList<int> Parts) : ConnectionOperation(Id);
@@ -91,7 +255,38 @@ public sealed record GenericConnection : SteelConnection
                         throw new ArgumentException($"{Where()}: chapa precisa de três vértices, espessura positiva e aço.");
                     }
 
+                    if (p.Shape == PlateShape.Rectangular && !p.Outline.SequenceEqual(PlateOperation.RectangleOutline(p.Width, p.Height)))
+                    {
+                        throw new ArgumentException($"{Where()}: chapa retangular com contorno que não é o retângulo centrado.");
+                    }
+
+                    if (p.Corners?.Any(c => c.Vertex < 0 || c.Vertex >= p.Outline.Count || !(c.Size > 0)) == true)
+                    {
+                        throw new ArgumentException($"{Where()}: canto modificado fora do contorno ou sem medida.");
+                    }
+
                     plates.Add(p.Id);
+                    break;
+                case StiffenerOperation st:
+                    if (!members.Contains(st.Member) || !(st.Thickness > 0) || !(st.Position >= 0) || !(st.Chamfer >= 0) || string.IsNullOrWhiteSpace(st.Steel))
+                    {
+                        throw new ArgumentException($"{Where()}: enrijecedor fora das barras da ligação ou sem espessura, posição, chanfro ou aço.");
+                    }
+
+                    break;
+                case ContactOperation ct:
+                    if (ct.PartA == ct.PartB || new[] { ct.PartA, ct.PartB }.Any(x => !plates.Contains(x) && !members.Contains(x)))
+                    {
+                        throw new ArgumentException($"{Where()}: o contato é entre duas peças já criadas ou barras da ligação.");
+                    }
+
+                    break;
+                case ConcreteBlockOperation cb:
+                    if (!(cb.A > 0) || !(cb.B > 0) || !(cb.H > 0) || !(cb.Fck > 0))
+                    {
+                        throw new ArgumentException($"{Where()}: bloco de concreto sem dimensões ou f_ck.");
+                    }
+
                     break;
                 case BoltOperation b:
                     Placement(b.At, Where());
@@ -158,19 +353,42 @@ public sealed record GenericConnection : SteelConnection
             {
                 throw new ArgumentException($"{where}: a barra {at.Member} não é da ligação.");
             }
+
+            if (at.Against == PartContact.Part ? at.Part is not { } part || !plates.Contains(part) : at.Part is not null)
+            {
+                throw new ArgumentException($"{where}: a peça encosta numa chapa já criada, e só quando \"encostada a\" é peça.");
+            }
         }
     }
+
+    /// <summary>Modelo de cálculo por barra (formato 25); barra sem entrada = todos os esforços, no nó.</summary>
+    public IReadOnlyList<ConnectionMemberModel>? MemberModels
+    {
+        get => memberModels;
+        init
+        {
+            if (value?.Any(m => !(m.LoadDistance >= 0) || (m.Member != SupportingMember && m.Member != SupportedMember)) == true
+                || value?.Select(m => m.Member).Distinct().Count() != value?.Count)
+            {
+                throw new ArgumentException($"Ligação {Id}: modelo de cálculo de barra fora da ligação, repetido ou com distância negativa.");
+            }
+
+            memberModels = value;
+        }
+    }
+
+    private readonly IReadOnlyList<ConnectionMemberModel>? memberModels;
 
     /// <summary>As operações, na ordem em que se aplicam.</summary>
     public IReadOnlyList<ConnectionOperation> Operations { get; }
 
     /// <summary>A ligação com a operação acrescentada no fim.</summary>
     public GenericConnection With(ConnectionOperation op) =>
-        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Append(op).ToList());
+        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Append(op).ToList()) { MemberModels = MemberModels };
 
     /// <summary>
     /// A ligação sem a operação <paramref name="id"/>. Recusa (pelo construtor) se outra operação depende dela.
     /// </summary>
     public GenericConnection Without(int id) =>
-        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Where(o => o.Id != id).ToList());
+        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Where(o => o.Id != id).ToList()) { MemberModels = MemberModels };
 }
