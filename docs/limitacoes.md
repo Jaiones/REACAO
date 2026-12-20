@@ -36,7 +36,6 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Tipos de laje no cálculo: rebaixo | O rebaixo ainda não desloca o plano da laje; sai uma nota |
 | Tipos de laje no cálculo: regiões | Região maciça e capitel pegam os elementos pelo centro; a malha não segue o contorno da região |
 | Tipos de laje no cálculo: enchimento | O peso da nervurada é só o do concreto (espessura de membrana); o enchimento entra como carga do usuário |
-| Barra dividida no dimensionamento | Os esforços (`ResultDesignForces`) já cobrem a barra inteira do documento, mas a fachada de normas recebe o modelo de análise: os trechos 2 em diante também são verificados como barras próprias, e o comprimento de flambagem é o do primeiro trecho |
 
 ## Lista de pesquisa — médios
 
@@ -117,6 +116,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Resolução |
 |---|---|
+| Barra dividida no dimensionamento (Motor, #430) | A aba de verificações e o assistente passam o modelo do documento à fachada de normas: a barra que o cálculo dividiu é verificada inteira, com o comprimento real e os esforços de todos os trechos. |
 | Rotação travada com massa ou rigidez geométrica na modal e na flambagem (roteiro v0.4, item 4.4c) | A trava automática das rotações sem rigidez já valia nas duas análises, mas a inércia de rotação do nó (ou a rigidez geométrica) continuava na direção travada e virava modo espúrio com a rigidez fictícia da trava (0,50 Hz num nó só com treliças e inércia de 0,1). Agora essas parcelas saem da direção travada (M' = P·M·P), como o momento ignorado da estática, com os avisos `MASSA_ROTACAO_TRAVADA` e `GEOMETRICA_ROTACAO_TRAVADA`. Teste: nó com massa preso por três treliças ortogonais confere ωn = √(EA/(L·m)) (Chopra, 4ª ed., seção 2.1) nos três modos, sem modo extra. Modelos sem inércia em rotação travada não mudam. |
 | Elemento de fibras em forças só com cargas nos nós | Carga uniforme no vão (também na carga constante do pushover): os esforços da seção são b(x)·q mais a parcela particular da viga biapoiada, e os nós recebem só as reações dela (Neuenhofer e Filippou, 1997). Exato no regime elástico com um elemento por barra (viga biengastada e balanço em 10⁻⁹); a viga biengastada de aço elastoplástico colapsa em 16·Mp/L² (1%). O cortante além do elástico continua de fora (ver Pendências). |
 | Pushover sem carga constante (estudo com o OpenSees, gap 2) | `FiberFrameOptions.ConstantLoad` e `PushoverOptions.ConstantLoad`: a gravidade é aplicada antes e mantida enquanto o padrão lateral cresce, como o `loadConst` do OpenSees; o fator de carga mede só o padrão. Nas fibras a carga constante é uma etapa por controle de carga (pode plastificar); nas rótulas é a resposta elástica inicial, e a análise recusa (`PUSHOVER_CARGA_CONSTANTE_PLASTIFICA`) se ela já passar do escoamento de alguma rótula. Pilar em balanço com compressão fixa P = 0,5·Np: colapso lateral 0,75·Mp0/L pelas fibras (em forças, 0,02%) e M0·(1 − P/Ny)/L pelas rótulas. |
@@ -270,10 +270,10 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Símbolo de liberação | A vista mostra só rígida, rotulada ou semirrígida (flexão); normal, cortante e torção não têm símbolo. |
 | Nó no cruzamento | Só vale ao lançar com a ferramenta Barra, para barras de pórtico (as de treliça, como diagonais de um X, não se dividem). A divisão usa a do núcleo, que vale para o modelo inteiro: uma barra de pórtico que já tinha nó solto sobre o eixo também se divide nesse passo. |
 | Barra cruzando laje ou parede na reserva em Skia | Na vista OpenGL a profundidade é por pixel e a barra não some. Sem OpenGL, as faces laterais vão em trechos de cerca de 40 pixels (no máximo 32), cada um ordenado pela própria profundidade, e uma laje que passa pelo meio da viga ainda cobre a metade de cima da viga de trás (o pintor não corta faces que se cruzam). |
-| Vista 3D da ligação simples | As barras aparecem como eixos (sem o perfil) e os parafusos e soldas não são desenhados; só as chapas têm volume. Sem zoom nem deslocamento: a vista sempre enquadra tudo. |
+| Vista 3D da ligação | Barras com perfil I de catálogo e parafusos já têm volume; as demais barras aparecem como eixo e as soldas não são desenhadas. Sem OpenGL, o desenho de reserva ordena faces inteiras e uma aba pode atravessar a outra. |
 | Verificação da ligação pelo modelo | Usa só a combinação última de maior cortante na ponta da viga (sem momento nem axial) e o modelo do último resultado: a ligação mudada depois da análise pede rodar de novo. A lista de operações e os esforços nas pontas são só leitura (a verificação ainda usa só a cortante). A caixa da rigidez das ligações vale até fechar o programa, não vai para o arquivo nem para as preferências. |
 | Geração e biblioteca de ligações | Os grupos de ligações iguais só aparecem na sessão em que foram gerados (o arquivo não guarda grupo). A biblioteca verifica com a cortante digitada na aba Cálculo, não com a das combinações. |
-| Janela de Fundações (parte 1) | Só sapata isolada rígida com pilar centrado; tirantes pela carga centrada (sem o momento) e sem horizontais. Os dados não vão para o arquivo e o nó não se liga ao modelo: mudar o apoio pede trazer as reações de novo. |
+| Janela de Fundações | Sapata isolada rígida ou bloco com estacas em polígono regular (4 estacas com lados paralelos a a e b), sempre com pilar centrado. Os dados não vão para o arquivo e o nó não se liga ao modelo: mudar o apoio pede trazer as reações de novo. |
 | Túnel virtual guardado no arquivo | "Gerar casos de vento com estes Cp" usa todas as direções guardadas e refaz o caso pelo modelo atual (panos, Vk(h) e a malha marcada na tela): se os panos mudaram depois da rodada, o Cp guardado fica desatualizado sem aviso. A tela não tem como apagar uma direção guardada. |
 
 ## Interface — resultados e ambiente (frente Interface B)
@@ -368,8 +368,8 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 14762: larguras planas | Prática | As larguras planas dos elementos são dado de entrada, sem descontar os raios de dobra. |
 | NBR 14762: Anexo F | Prática | As condições de painel, conectores e traspasse são lembradas na trilha, não verificadas. |
 | Apostila: só barras de aço | Prática | `ApostilaDocument.Build` monta os elementos do resultado da fachada de aço; concreto e ligações entram pelo `ApostilaElement` quando a frente devolver `MemberCheck` com trilha. |
-| Apostila: análise explicada | Média | A análise passo a passo com uma barra de exemplo (ADR 0019, item 4.3) e a verificação cruzada com o OpenSees (item 4.5) ainda não entram no documento. |
-| Apostila: idioma e PDF | Prática | O documento sai só em PT-BR e só em HTML; o PDF fica com a tela (imprimir o HTML). |
+| Apostila: análise explicada | Prática | A barra de exemplo (ADR 0019, item 4.3) mostra a rigidez local, B, os deslocamentos, f = k_c·u + f_0 e o equilíbrio do caso, com os números do motor (`MemberWalkthroughBuilder`, só análise linear); a montagem do sistema global e a solução não são mostradas termo a termo, f_0 sai como diferença do esforço do motor, e a verificação cruzada com o OpenSees (item 4.5) ainda não entra no documento. |
+| Apostila: idioma e PDF | Prática | O documento sai só em PT-BR (decisão: português basta) e só em HTML; o PDF fica com a tela (imprimir o HTML). |
 | NBR 8800: fadiga, categoria | Prática | A categoria do detalhe é escolhida pelo usuário: os desenhos da Tabela H.2 não estão no programa. |
 | NBR 8800: fadiga, faixa de tensões | Prática | A faixa de variação de tensões vem da combinação frequente de fadiga, informada pelo usuário. |
 | NBR 8800: forças localizadas | Prática | 5.7 para I e H; k = t_f + raiz é dado de entrada. |
@@ -616,7 +616,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 22 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 23 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 

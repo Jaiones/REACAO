@@ -31,10 +31,13 @@ public static class OpenFoamRunner
     /// <summary>Diferença máxima de Cp entre as metades da janela para o resultado contar como estável.</summary>
     public const double StabilityTolerance = 0.02;
 
-    /// <summary>Grava o caso em <paramref name="directory"/>, roda e lê os Cp.</summary>
+    /// <summary>
+    /// Grava o caso em <paramref name="directory"/>, roda e lê os Cp. <paramref name="progress"/> recebe o passo que
+    /// começa (<c>blockMesh</c>, <c>snappyHexMesh</c>, <c>checkMesh</c> ou o solver).
+    /// </summary>
     public static async Task<OpenFoamRun> RunAsync(
         OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, IProgress<string>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(foamCase);
@@ -46,6 +49,7 @@ public static class OpenFoamRunner
         foreach (var step in steps)
         {
             var (file, args) = Command(installation, directory, step, work, first: step == steps[0], last: step == steps[^1]);
+            progress?.Report(step.Split(' ')[0]);
             int code;
             try
             {
@@ -151,9 +155,16 @@ public static class OpenFoamRunner
 
     private static async Task<int> RunProcessAsync(string file, string[] args, CancellationToken token)
     {
-        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var info = new ProcessStartInfo(file)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+        };
         foreach (var a in args) info.ArgumentList.Add(a);
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"Não consegui iniciar {file}.");
+        // Sem console e com a entrada fechada: o wsl.exe aberto por um programa de janela abria um console vazio e ficava
+        // parado esperando a entrada (relato do João, 19/12).
+        process.StandardInput.Close();
         var drain = Task.WhenAll(process.StandardOutput.ReadToEndAsync(token), process.StandardError.ReadToEndAsync(token));
         try
         {
@@ -207,12 +218,17 @@ public static class OpenFoamRunner
 
     private static async Task<string> CaptureAsync(string file, string[] args, Encoding encoding, CancellationToken token)
     {
-        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, StandardOutputEncoding = encoding };
+        var info = new ProcessStartInfo(file)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+            StandardOutputEncoding = encoding,
+        };
         foreach (var a in args) info.ArgumentList.Add(a);
         try
         {
             using var process = Process.Start(info);
             if (process is null) return "";
+            process.StandardInput.Close();
             var text = await process.StandardOutput.ReadToEndAsync(token).ConfigureAwait(false);
             await process.WaitForExitAsync(token).ConfigureAwait(false);
             return text;

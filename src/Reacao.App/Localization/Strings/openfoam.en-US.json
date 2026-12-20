@@ -33,5 +33,6 @@
   "openfoam.apply": "Build wind cases with these Cp",
   "openfoam.apply.tip": "Replaces the generated wind cases with cases using the OpenFOAM Cp in the directions run, with the wind assistant's Cpi. Warns about panels with less load than the NBR 6123 table.",
   "openfoam.applied": "{0} wind case(s) built with the OpenFOAM Cp. Check the warnings below.",
-  "edit.windTunnel": "store the virtual tunnel result"
+  "edit.windTunnel": "store the virtual tunnel result",
+  "openfoam.step": "Step: {0}."
 }

@@ -146,6 +146,11 @@ public abstract record SteelConnection
             throw new ArgumentException($"Ligação {id}: a barra apoiada e a que apoia são a mesma ({supportedMember}).");
         }
 
+        if (supportingMember == 0 && this is not ColumnBaseConnection)
+        {
+            throw new ArgumentException($"Ligação {id}: falta a barra que apoia.");
+        }
+
         if (face == SupportFace.GirderWeb && this is EndPlateConnection)
         {
             throw new ArgumentException($"Ligação {id}: chapa de extremidade só em pilar.");
@@ -243,4 +248,131 @@ public sealed record EndPlateConnection : SteelConnection
 
     /// <summary>Solda da alma da viga na chapa (dois cordões).</summary>
     public FilletWeld WebWeld { get; }
+}
+
+/// <summary>Dente de cisalhamento sob a placa de base (m).</summary>
+/// <param name="Depth">Altura, para dentro do bloco.</param>
+/// <param name="Width">Largura.</param>
+/// <param name="Thickness">Espessura.</param>
+public sealed record ShearLug(double Depth, double Width, double Thickness);
+
+/// <summary>
+/// Base de pilar de perfil I ou H com placa e chumbadores (formato 23, ADR 0247), para o cálculo da NBR 8800 (6.7) no
+/// <c>Reacao.Codes</c>. Só tem uma barra: a que apoia é a fundação (<see cref="SteelConnection.SupportingMember"/> = 0) e
+/// a face não se aplica.
+/// </summary>
+public sealed record ColumnBaseConnection : SteelConnection
+{
+    /// <summary>Cria a base.</summary>
+    /// <param name="type">1 (chumbadores externos) ou 2 (internos).</param>
+    /// <param name="anchors">n_b: 4 a 8 na tipo 1, 4 na tipo 2.</param>
+    /// <param name="anchorDiameter">d_b (m).</param>
+    /// <param name="a1">a_1 (m).</param>
+    /// <param name="a2">a_2 (m).</param>
+    /// <param name="plateThickness">t_p (m).</param>
+    /// <param name="plateSteel">Nome do aço da placa no catálogo.</param>
+    /// <param name="anchorSteel">Nome do aço do chumbador no catálogo.</param>
+    /// <param name="fck">f_ck do bloco (kN/m²).</param>
+    /// <param name="concreteAreaRatio">A_2/A_1 (1 a 4).</param>
+    public ColumnBaseConnection(int id, int node, int column, int type, int anchors, double anchorDiameter, double a1, double a2,
+        double plateThickness, string plateSteel, string anchorSteel, double fck, double concreteAreaRatio = 1)
+        : base(id, node, 0, column, SupportFace.ColumnFlange)
+    {
+        var what = $"Ligação {id}, base de pilar";
+        if (type is not (1 or 2))
+            throw new ArgumentException($"{what}: o tipo é 1 (chumbadores externos) ou 2 (internos).");
+        if (type == 1 ? anchors is < 4 or > 8 : anchors != 4)
+            throw new ArgumentException($"{what}: {anchors} chumbadores; use 4 a 8 na tipo 1 e 4 na tipo 2.");
+        ConnectionPlate.Positive(what, ("diâmetro do chumbador", anchorDiameter), ("a_1", a1), ("a_2", a2), ("espessura da placa", plateThickness), ("f_ck", fck));
+        if (concreteAreaRatio is < 1 or > 4)
+            throw new ArgumentException($"{what}: A_2/A_1 vai de 1 a 4.");
+        ConnectionPlate.Named(what, plateSteel);
+        ConnectionPlate.Named(what, anchorSteel);
+        (Type, Anchors, AnchorDiameter, A1, A2, PlateThickness, PlateSteel, AnchorSteel, Fck, ConcreteAreaRatio) =
+            (type, anchors, anchorDiameter, a1, a2, plateThickness, plateSteel, anchorSteel, fck, concreteAreaRatio);
+    }
+
+    /// <summary>Pilar apoiado na base.</summary>
+    public int Column => SupportedMember;
+
+    /// <summary>1 (chumbadores externos) ou 2 (internos).</summary>
+    public int Type { get; }
+
+    /// <summary>n_b.</summary>
+    public int Anchors { get; }
+
+    /// <summary>d_b (m).</summary>
+    public double AnchorDiameter { get; }
+
+    /// <summary>a_1 (m).</summary>
+    public double A1 { get; }
+
+    /// <summary>a_2 (m).</summary>
+    public double A2 { get; }
+
+    /// <summary>t_p (m).</summary>
+    public double PlateThickness { get; }
+
+    /// <summary>Aço da placa.</summary>
+    public string PlateSteel { get; }
+
+    /// <summary>Aço do chumbador.</summary>
+    public string AnchorSteel { get; }
+
+    /// <summary>f_ck do bloco (kN/m²).</summary>
+    public double Fck { get; }
+
+    /// <summary>A_2/A_1.</summary>
+    public double ConcreteAreaRatio { get; }
+
+    /// <summary>a, da linha de chumbadores mais externa ao eixo da placa (m); nulo = o cálculo deduz da geometria.</summary>
+    public double? AnchorArm { get; init => field = value is null or > 0 ? value : throw new ArgumentException($"Ligação {Id}, base de pilar: o braço a precisa ser positivo."); }
+
+    /// <summary>Dente de cisalhamento; nulo = sem dente.</summary>
+    public ShearLug? ShearLug
+    {
+        get;
+        init
+        {
+            if (value is not null)
+                ConnectionPlate.Positive($"Ligação {Id}, dente", ("altura", value.Depth), ("largura", value.Width), ("espessura", value.Thickness));
+            field = value;
+        }
+    }
+}
+
+/// <summary>
+/// Emenda de viga ou pilar entre duas barras alinhadas no nó (formato 23, ADR 0247): uma chapa por fora de cada mesa e
+/// duas chapas na alma, uma de cada lado, todas parafusadas dos dois lados da junta. A face não se aplica.
+/// </summary>
+public sealed record SpliceConnection : SteelConnection
+{
+    /// <summary>Cria a emenda.</summary>
+    public SpliceConnection(int id, int node, int memberA, int memberB, ConnectionPlate flangePlate, BoltGroup flangeBolts, ConnectionPlate webPlate, BoltGroup webBolts)
+        : base(id, node, memberA, memberB, SupportFace.ColumnFlange)
+    {
+        flangePlate.Validate($"Ligação {id}, chapa da mesa");
+        flangeBolts.Validate($"Ligação {id}, parafusos da mesa");
+        webPlate.Validate($"Ligação {id}, chapa da alma");
+        webBolts.Validate($"Ligação {id}, parafusos da alma");
+        (FlangePlate, FlangeBolts, WebPlate, WebBolts) = (flangePlate, flangeBolts, webPlate, webBolts);
+    }
+
+    /// <summary>Uma das barras.</summary>
+    public int MemberA => SupportingMember;
+
+    /// <summary>A outra barra.</summary>
+    public int MemberB => SupportedMember;
+
+    /// <summary>Chapa de cada mesa, por fora.</summary>
+    public ConnectionPlate FlangePlate { get; }
+
+    /// <summary>Parafusos de cada mesa, de cada lado da junta.</summary>
+    public BoltGroup FlangeBolts { get; }
+
+    /// <summary>Cada uma das duas chapas da alma.</summary>
+    public ConnectionPlate WebPlate { get; }
+
+    /// <summary>Parafusos da alma, de cada lado da junta.</summary>
+    public BoltGroup WebBolts { get; }
 }
