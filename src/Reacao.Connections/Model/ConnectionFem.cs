@@ -489,7 +489,10 @@ public static partial class ConnectionFem
             var copes = c.Operations.OfType<CopeOperation>().Where(o => o.Member == id).ToList();
             bool Coped(double n, double v) => copes.Any(o => n < o.Length && (o.Top ? v > d / 2 - o.Depth : v < o.Depth - d / 2));
             var stiffeners = c.Operations.OfType<StiffenerOperation>().Where(o => o.Member == id).ToList();
-            var along = Lines(0, length, mine.Select(p => p.N).Concat(copes.Select(o => o.Length)).Concat(stiffeners.Select(o => o.Position)));
+            // Chapa de topo rente à ponta (superfície média a meia espessura dela) vai para a própria ponta na malha: a sobra
+            // de meia espessura viraria uma tira fina de cascas que escoa primeiro e trava a análise plástica.
+            double Station(StiffenerOperation o) => o.Position <= o.Thickness / 2 + 1e-9 ? 0 : o.Position;
+            var along = Lines(0, length, mine.Select(p => p.N).Concat(copes.Select(o => o.Length)).Concat(stiffeners.Select(Station)));
             var across = Lines(-bf / 2, bf / 2, mine.Select(p => p.U).Append(0));
             var up = Lines(-hm, hm, mine.Select(p => p.V).Concat(copes.Select(o => o.Top ? d / 2 - o.Depth : o.Depth - d / 2)));
             var nodes = new Dictionary<(int, long, long), Node>();
@@ -540,7 +543,7 @@ public static partial class ConnectionFem
             // shortcut: sem os chanfros dos cantos na malha (só na vista 3D); cortá-los quando a malha do trecho for por triângulos.
             foreach (var o in stiffeners)
             {
-                var k = along.FindIndex(x => Math.Abs(x - o.Position) < 1e-6);
+                var k = along.FindIndex(x => Math.Abs(x - Station(o)) < 1e-6);
                 if (k < 0)
                 {
                     throw new ArgumentException($"Ligação {c.Id}: o enrijecedor {o.Id} fica fora do trecho da barra {id} (posição {o.Position} m).");

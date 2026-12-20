@@ -145,6 +145,25 @@ public class ConnectionFemTests
     }
 
     [Fact]
+    public void Plastica_no_topo_do_pilar_converge_sem_tira_fina_acima_da_chapa_de_topo()
+    {
+        // Regressão: viga no topo do pilar (pilar prolongado e chapa de topo a meia espessura da ponta). A sobra de meia
+        // espessura acima da chapa de topo virava uma tira de cascas de ~5 mm que escoava primeiro (λ ≈ 0,95, ainda com
+        // 0,92·f_y na análise linear) e a análise elastoplástica não convergia; na malha a chapa de topo fica na ponta.
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+        var top = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), top, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, top, model.AddNode(2, 6, 0, 3), Profile("VS 450 x 51"), steel));
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
+        Assert.Contains(g.Operations, o => o is StiffenerOperation);
+        var plastic = ConnectionFem.Plastic(model, g, new[] { new MemberLoad(2, new Vector3(0, 0, -80), new Vector3(0, -40, 0)) }, meshSize: 0.06, steps: 3);
+        Assert.True(plastic.Converged, plastic.Problem);
+        Assert.True(plastic.Ok);
+    }
+
+    [Fact]
     public void Plastica_com_carga_baixa_fica_elastica_e_acima_do_momento_plastico_da_viga_nao_atende()
     {
         var model = Model();
