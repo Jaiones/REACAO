@@ -393,6 +393,9 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Sismo: classe de terreno F | Prática | A classe F volta recusada: a norma pede estudo específico de amplificação no solo. |
 | Sismo: amortecimento diferente de 5% | Prática | O espectro é o de 5%; a correção para outro amortecimento (6.3) não é oferecida. |
 | Sismo: zona e categoria | Prática | O a_g/g é informado direto (Tabela 1); a zona sai da Tabela 1 e I, R e C_d das Tabelas 4 e 6 vão nos parâmetros do espectro; o mapa da Figura 1, a categoria sísmica (7.3) e o método das forças horizontais equivalentes (9) ainda não estão no código. |
+| Laje mista: verificações cobertas | Prática | `Nbr8800CompositeSlab` (Anexo N) dá a flecha da fôrma na fase inicial, o momento positivo sem armadura adicional, o m-k e o cortante vertical por metro; punção (N.3.1.4), momento negativo, armadura adicional (N.3.1.1.3), fissuração (N.3.2.1) e flecha da fase final ainda não. |
+| Laje mista: m e k do fabricante | Prática | m, k e γ_sℓ vêm do ensaio do fabricante e são informados por quem verifica; o catálogo não os traz. |
+| Laje mista: seção da fôrma | Prática | e_p e Z da fôrma saem da geometria trapezoidal do catálogo na linha média, sem mossas; a área e o centro geométrico são os do fabricante quando o catálogo os traz. A fôrma na fase inicial (N.2.1, NBR 14762) e V_v,F,Rd ficam com quem chama. |
 
 ## Ponte OpenSees
 

@@ -266,6 +266,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.7**, Motor (7.2c, parte 1, ADR 00196): caso sísmico com qualquer espectro de projeto (`IDesignSpectrum`), direções com fator e somadas por SRSS ou 100/30, modos por CQC.
 - [x] **v0.7**, Motor (7.2c, parte 2): os casos sísmicos gravados (formato 16) são calculados junto com a análise modal (`AnalysisRunner.RunModal`), um estado `ResultKind.Seismic` por caso, no grupo dos casos; falta a tela de criar o caso sísmico (Interface).
 - [x] **v0.7**, Normas (7.2c): `Nbr15421Spectrum` em `Reacao.Codes.Seismic`, espectro de projeto de 6.3 e Tabela 3 da NBR 15421:2006.
+- [x] **v0.7**, Normas: steel deck pelo Anexo N da NBR 8800:2024 (`Nbr8800CompositeSlab`): flecha da fôrma, momento positivo, m-k e cortante vertical; seção da fôrma pelo catálogo de lajes.
 
 ## v0.2 — concluída (tag `V0.2.0`, 04/12/2026)
 
