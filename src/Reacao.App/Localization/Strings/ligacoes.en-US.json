@@ -209,7 +209,7 @@
   "connections.op.properties": "Operation properties",
   "connections.op.apply": "Apply",
   "connections.op.back": "Connection properties",
-  "connections.op.generic.hint": "Sizes in mm and rotation in degrees. Changing an operation of a ready-made template turns the connection into a generic one.",
+  "connections.op.generic.hint": "Changing an operation of a ready-made template turns the connection into a generic one.",
   "connections.op.toGeneric": "The connection is now generic (a list of operations).",
   "connections.error.opField": "Invalid value in {0}: \"{1}\".",
   "connections.opname.PlateOperation": "PLATE",
@@ -267,5 +267,9 @@
   "connections.opchoice.Front": "Front face",
   "connections.opchoice.Back": "Back face",
   "connections.opchoice.False": "No",
-  "connections.opchoice.True": "Yes"
+  "connections.opchoice.True": "Yes",
+  "connections.dimensions": "Dimensions and options",
+  "connections.opgroup.general": "General",
+  "connections.opgroup.geometry": "Geometry",
+  "connections.opgroup.position": "Position"
 }

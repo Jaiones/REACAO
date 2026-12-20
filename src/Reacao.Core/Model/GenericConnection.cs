@@ -194,13 +194,13 @@ public sealed record PlateOperation(int Id, IReadOnlyList<(double U, double V)> 
 public sealed record StiffenerOperation(int Id, int Member, double Position, double Thickness, double Chamfer, string Steel, PartSide Side, bool BothSides)
     : ConnectionOperation(Id);
 
-/// <summary>Relação de contato entre duas peças ou barras da ligação (formato 25).</summary>
+/// <summary>Relação de contato entre duas peças ou barras da ligação (formato 25; barra como −id desde o 27).</summary>
 public sealed record ContactOperation(int Id, int PartA, int PartB, ContactKind Kind) : ConnectionOperation(Id);
 
 /// <summary>Bloco de concreto sob a base (formato 25): planta a × b, altura e f_ck (kN/m²), centrado no nó.</summary>
 public sealed record ConcreteBlockOperation(int Id, double A, double B, double H, double Fck) : ConnectionOperation(Id);
 
-/// <summary>Grupo de parafusos perpendicular ao plano de <paramref name="At"/>, atravessando as peças listadas.</summary>
+/// <summary>Grupo de parafusos perpendicular ao plano de <paramref name="At"/>, atravessando as peças listadas (chapa pelo número; barra como −id, formato 27).</summary>
 public sealed record BoltOperation(int Id, BoltGroup Layout, PartPlacement At, IReadOnlyList<int> Parts) : ConnectionOperation(Id);
 
 /// <summary>Solda de filete da peça <paramref name="Part"/> na peça ou barra <paramref name="Target"/>.</summary>
@@ -275,7 +275,7 @@ public sealed record GenericConnection : SteelConnection
 
                     break;
                 case ContactOperation ct:
-                    if (ct.PartA == ct.PartB || new[] { ct.PartA, ct.PartB }.Any(x => !plates.Contains(x) && !members.Contains(x)))
+                    if (ct.PartA == ct.PartB || !Known(ct.PartA) || !Known(ct.PartB))
                     {
                         throw new ArgumentException($"{Where()}: o contato é entre duas peças já criadas ou barras da ligação.");
                     }
@@ -290,7 +290,7 @@ public sealed record GenericConnection : SteelConnection
                     break;
                 case BoltOperation b:
                     Placement(b.At, Where());
-                    if (b.Parts.Count == 0 || b.Parts.Any(x => !plates.Contains(x) && !members.Contains(x)))
+                    if (b.Parts.Count == 0 || !b.Parts.All(Known))
                     {
                         throw new ArgumentException($"{Where()}: os parafusos precisam atravessar peças já criadas ou as barras da ligação.");
                     }
@@ -317,7 +317,7 @@ public sealed record GenericConnection : SteelConnection
                     break;
                 case AnchorOperation a:
                     Placement(a.At, Where());
-                    if (a.Parts.Count == 0 || a.Parts.Any(x => !plates.Contains(x) && !members.Contains(x)))
+                    if (a.Parts.Count == 0 || !a.Parts.All(Known))
                     {
                         throw new ArgumentException($"{Where()}: os chumbadores precisam atravessar peças já criadas ou as barras da ligação.");
                     }
@@ -346,6 +346,9 @@ public sealed record GenericConnection : SteelConnection
         }
 
         Operations = operations;
+
+        // Peça: chapa já criada pelo número da operação; barra da ligação como −id (formato 27, ADR 0251).
+        bool Known(int part) => part > 0 ? plates.Contains(part) : members.Contains(-part);
 
         void Placement(PartPlacement at, string where)
         {

@@ -48,6 +48,9 @@ public sealed record DisplayOptions
 
     public bool ShowNodeNumbers { get; init; }
 
+    /// <summary>Pontos dos nós; desligado pelo olho do painel Projeto.</summary>
+    public bool ShowNodes { get; init; } = true;
+
     /// <summary>Símbolos das ligações nas pontas das barras: quadrado engastada, bolinha rotulada, triângulo semirrígida.</summary>
     public bool ShowJoints { get; init; } = true;
 

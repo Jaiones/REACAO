@@ -17,6 +17,7 @@ public static partial class ConnectionFem
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        c = ConnectionOperations.Prepared(model, c);
         ArgumentNullException.ThrowIfNull(linear);
         var checks = new List<PartCheck>();
         if (plastic is { Converged: false })

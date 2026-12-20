@@ -81,6 +81,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     /// <summary>Caso de carga cujas cargas aparecem nas vistas (chave do documento).</summary>
     [ObservableProperty]
     private int? _activeCaseKey;
+
+    /// <summary>Tipos ocultos pelo olho do painel Projeto: "nodes", "members", "supports", "plates", "shells", "panels", "solids".</summary>
+    [ObservableProperty]
+    private IReadOnlySet<string> _hiddenKinds = new HashSet<string>();
 }
 
 /// <summary>Plano escolhido numa planta, elevação ou corte (nulo = tudo).</summary>
@@ -397,7 +401,7 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         var wasEmpty = _scene.IsEmpty;
         _document = document;
-        _scene = SceneModel.Build(document, loadCaseKey: Display.ActiveCaseKey);
+        _scene = SceneModel.Build(document, loadCaseKey: Display.ActiveCaseKey).Without(Display.HiddenKinds);
         if (Isolated is { } only)
         {
             var k = _known;
@@ -442,7 +446,8 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowGrid = Display.ShowGrid,
             ShowProfiles = Display.ShowProfiles,
             ShowSupports = Display.ShowSupports,
-            ShowNodeNumbers = Display.ShowNodeNumbers,
+            ShowNodeNumbers = Display.ShowNodeNumbers && !Display.HiddenKinds.Contains("nodes"),
+            ShowNodes = !Display.HiddenKinds.Contains("nodes"),
             ShowJoints = Display.ShowJoints,
             ShowLoads = Display.ShowLoads,
             ShowLayerColors = Display.ShowLayerColors,
@@ -900,7 +905,7 @@ public sealed partial class ViewDocumentViewModel : Document
 
     private void OnDisplayChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ViewDisplaySettings.ActiveCaseKey))
+        if (e.PropertyName is nameof(ViewDisplaySettings.ActiveCaseKey) or nameof(ViewDisplaySettings.HiddenKinds))
             SetDocument(_document, refit: false);
         else
             Invalidate();

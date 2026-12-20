@@ -95,6 +95,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             }
         };
         Dock.Project.ItemActivated += (_, key) => ActivateProjectItem(key);
+        Dock.Project.HiddenKindsChanged += (_, _) => Display.HiddenKinds = new HashSet<string>(Dock.Project.HiddenKinds);
+        Ribbon.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(RibbonViewModel.SelectedTab))
+                SyncActiveCase();
+        };
+        Display.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ViewDisplaySettings.ShowLoads))
+                SyncActiveCase();
+        };
+        SyncActiveCase();
         Dock.Properties.Tools = Tools;
         Interaction.DynamicInput = new DynamicInputViewModel(_l, Interaction, () => (ActiveView ?? _views.FirstOrDefault())?.WorkPlane,
             (p, plane) => Tools.Point(p, plane), m => Message = m) { Units = () => Units };

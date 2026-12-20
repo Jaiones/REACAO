@@ -90,10 +90,31 @@ public static partial class ConnectionFem
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(ends);
+        var models = (c as GenericConnection)?.MemberModels;
         return ends.Where(e => e.Member == c.SupportedMember)
+            .Select(e => models?.FirstOrDefault(x => x.Member == e.Member) is { } mm
+                ? e with { Forces = Keep(e.Forces, mm.Forces), After = e.After is { } a ? Keep(a, mm.Forces) : null }
+                : e)
             .Select(e => At(model, c.Node, e))
             .ToList();
     }
+
+    /// <summary>Do corte da barra até o ponto de aplicação da carga do modelo de cálculo dela (0 sem modelo).</summary>
+    private static double LoadReach(GenericConnection c, int member) =>
+        c.MemberModels?.FirstOrDefault(x => x.Member == member)?.LoadDistance is { } l and > 0
+            ? l - c.Operations.OfType<CutOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max()
+            : 0;
+
+    /// <summary>Só os esforços do modelo de cálculo da barra (formato 25, como o N-Vy-Mz do fluxo de referência); os outros zeram.</summary>
+    private static SectionForces Keep(SectionForces s, ForceComponents k) => s with
+    {
+        N = k.HasFlag(ForceComponents.N) ? s.N : 0,
+        Vy = k.HasFlag(ForceComponents.Vy) ? s.Vy : 0,
+        Vz = k.HasFlag(ForceComponents.Vz) ? s.Vz : 0,
+        T = k.HasFlag(ForceComponents.Mx) ? s.T : 0,
+        My = k.HasFlag(ForceComponents.My) ? s.My : 0,
+        Mz = k.HasFlag(ForceComponents.Mz) ? s.Mz : 0,
+    };
 
     /// <summary>
     /// O que a barra aplica no nó. Na face de normal +x do trecho à esquerda da seção, o resto da barra aplica
@@ -133,6 +154,8 @@ public static partial class ConnectionFem
         {
             throw new ArgumentException("O tamanho dos elementos, o comprimento das barras e o E do concreto precisam ser positivos.");
         }
+
+        c = ConnectionOperations.Prepared(model, c);
 
         // Contato por conjunto ativo: as barras de contato que tracionam saem; as retiradas cujos nós se aproximam voltam;
         // repete até o conjunto parar de mudar.
@@ -191,7 +214,7 @@ public static partial class ConnectionFem
         var u = fem.Result.Displacement(fem.EndNodes[beam.Id]);
         var hm = (d - tf) / 2;
         var inertia = tw * Math.Pow(2 * hm, 3) / 12 + 2 * bf * tf * hm * hm;
-        var length = Math.Max(depths * d, 0.3);
+        var length = Math.Max(Math.Max(depths * d, 0.3), LoadReach(c, beam.Id));
         var phi = Vector3.Dot(new Vector3(u.Rx, u.Ry, u.Rz), axis) - length / (SteelE * inertia);
         var s = 1 / Math.Abs(phi);
         var span = (new Vector3(beam.End.X, beam.End.Y, beam.End.Z) - new Vector3(beam.Start.X, beam.Start.Y, beam.Start.Z)).Length;
@@ -283,7 +306,9 @@ public static partial class ConnectionFem
 
         public Dictionary<int, int> EndNodes => _ends.ToDictionary(e => e.Key, e => e.Value.Master.Id);
 
-        public double Length(int id) => Math.Max(depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3);
+        /// <summary>Trecho da barra na malha: max(depths·d; 0,3 m), estendido até o ponto de aplicação da carga do modelo de cálculo da barra.</summary>
+        public double Length(int id) => Math.Max(Math.Max(depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3),
+            LoadReach(c, id));
 
         public double Fy(int part)
         {
@@ -386,11 +411,8 @@ public static partial class ConnectionFem
                 }
 
                 var f = ConnectionGeometry.Frame(model, c.Node, at);
-                // Na operação, um número de chapa já criada é a chapa; os demais são barras (−id, como em PartSolid).
-                var plates = c.Operations.TakeWhile(o => o != op).OfType<PlateOperation>().Select(o => o.Id).ToHashSet();
-                // shortcut: a genérica não separa chapa e barra de mesmo número; o primeiro é a chapa e a repetição é a barra.
-                var used = new HashSet<int>();
-                var resolved = parts.Select(x => plates.Contains(x) && used.Add(x) ? x : -x).ToList();
+                // Chapa pelo número da operação; barra como −id, como em PartSolid (formato 27, ADR 0251).
+                var resolved = parts.ToList();
                 if (op is AnchorOperation)
                 {
                     resolved.Add(0);

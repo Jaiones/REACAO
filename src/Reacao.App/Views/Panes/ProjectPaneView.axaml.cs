@@ -11,6 +11,9 @@ namespace Reacao.App.Views.Panes;
 public partial class ProjectPaneView : UserControl
 {
     /// <summary>Botão direito numa vista guardada: renomear, copiar e apagar (tela de 07/12). As outras linhas não têm menu.</summary>
+    /// <summary>Olho apagado quando o tipo está oculto.</summary>
+    public static readonly IValueConverter EyeOpacity = new FuncValueConverter<bool, double>(shown => shown ? 1 : 0.35);
+
     public static readonly IValueConverter ViewMenu = new FuncValueConverter<bool, FlyoutBase?>(saved => saved ? NewViewMenu() : (FlyoutBase?)null);
 
     public ProjectPaneView() => InitializeComponent();

@@ -143,6 +143,31 @@ public sealed class SceneModel
     public bool IsEmpty => Nodes.Count == 0;
 
     /// <summary>
+    /// A cena sem os tipos que o painel Projeto ocultou ("members", "supports", "plates", "shells", "panels", "solids");
+    /// os nós ficam (quem os esconde é a opção do quadro), e as cargas das barras saem com elas.
+    /// </summary>
+    public SceneModel Without(IReadOnlySet<string> kinds)
+    {
+        if (kinds.Count == 0)
+            return this;
+        bool H(string k) => kinds.Contains(k);
+        var noMembers = H("members");
+        return new SceneModel(Nodes, noMembers ? [] : Members, H("supports") ? [] : Supports, H("shells") ? [] : Shells, NodalLoads,
+            noMembers ? [] : MemberLoads)
+        {
+            MemberColors = MemberColors,
+            GridAxes = GridAxes,
+            Levels = Levels,
+            Plates = H("plates") ? [] : Plates,
+            Panels = H("panels") ? [] : Panels,
+            PanelBeamLoads = noMembers ? [] : PanelBeamLoads,
+            PointLoads = noMembers ? [] : PointLoads,
+            SolidFaces = H("solids") ? [] : SolidFaces,
+            FoundationFaces = FoundationFaces,
+        };
+    }
+
+    /// <summary>
     /// Só parte da cena, para a vista 3D de uma seleção (como no CYPE 3D): nós, barras, lajes e panos que passam no
     /// filtro, com os apoios e as cargas deles. Os nós nas pontas das barras mantidas ficam sempre.
     /// </summary>

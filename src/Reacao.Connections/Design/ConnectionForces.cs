@@ -39,7 +39,10 @@ public static class ConnectionForces
     /// <see cref="IDesignForces.ForcesAt"/>; uma fonte sem essa leitura deixa a barra de fora.
     /// </summary>
     /// <param name="fraction">Para <see cref="ForceFilter.Fraction"/>: de 0 a 1.</param>
-    public static IReadOnlyList<MemberEndForces> At(StructuralModel model, IDesignForces forces, SteelConnection c, ForceFilter filter = ForceFilter.Extremes, double fraction = 0.8)
+    /// <param name="minimum">Valor mínimo (kN ou kN·m), como no filtro do fluxo de referência: um esforço cujo maior valor
+    /// absoluto não chega a ele não escolhe combinação, e na fração só entram valores a partir dele.</param>
+    public static IReadOnlyList<MemberEndForces> At(StructuralModel model, IDesignForces forces, SteelConnection c, ForceFilter filter = ForceFilter.Extremes, double fraction = 0.8,
+        double minimum = 0)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
@@ -47,6 +50,11 @@ public static class ConnectionForces
         if (!(fraction is >= 0 and <= 1))
         {
             throw new ArgumentOutOfRangeException(nameof(fraction), "A fração vai de 0 a 1.");
+        }
+
+        if (!(minimum >= 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(minimum), "O valor mínimo não pode ser negativo.");
         }
 
         var ultimate = forces.Combinations.Where(x => x.Ultimate).Select(x => x.Name).ToList();
@@ -66,7 +74,7 @@ public static class ConnectionForces
                     result.AddRange(Filter(ultimate
                         .Select(name => (Name: name, Before: forces.ForcesAt(id, name, x), After: forces.ForcesAt(id, name, x + Step)))
                         .Where(f => f.Before is not null && f.After is not null)
-                        .Select(f => new MemberEndForces(id, f.Name, f.Before!, f.After)).ToList(), filter, fraction));
+                        .Select(f => new MemberEndForces(id, f.Name, f.Before!, f.After)).ToList(), filter, fraction, minimum));
                 }
 
                 continue;
@@ -77,7 +85,7 @@ public static class ConnectionForces
                 .Where(x => x.Stations.Count > 0)
                 .Select(x => new MemberEndForces(id, x.Name, m.Start.Id == c.Node ? x.Stations[0] : x.Stations[^1]))
                 .ToList();
-            result.AddRange(Filter(ends, filter, fraction));
+            result.AddRange(Filter(ends, filter, fraction, minimum));
         }
 
         return result;
@@ -107,7 +115,7 @@ public static class ConnectionForces
         f => f.N, f => f.Vy, f => f.Vz, f => f.T, f => f.My, f => f.Mz,
     };
 
-    private static IEnumerable<MemberEndForces> Filter(List<MemberEndForces> ends, ForceFilter filter, double fraction)
+    private static IEnumerable<MemberEndForces> Filter(List<MemberEndForces> ends, ForceFilter filter, double fraction, double minimum)
     {
         if (filter == ForceFilter.All || ends.Count == 0)
         {
@@ -120,6 +128,12 @@ public static class ConnectionForces
             // Na barra contínua valem as duas seções, antes e depois do nó.
             foreach (var get in new Func<MemberEndForces, double>[] { e => component(e.Forces), e => component(e.After ?? e.Forces) })
             {
+                var max = ends.Max(e => Math.Abs(get(e)));
+                if (minimum > 0 && max < minimum)
+                {
+                    continue;
+                }
+
                 if (filter == ForceFilter.Extremes)
                 {
                     keep.Add(ends.MaxBy(get)!);
@@ -127,8 +141,7 @@ public static class ConnectionForces
                 }
                 else
                 {
-                    var max = ends.Max(e => Math.Abs(get(e)));
-                    keep.UnionWith(ends.Where(e => max > 0 && Math.Abs(get(e)) >= fraction * max));
+                    keep.UnionWith(ends.Where(e => max > 0 && Math.Abs(get(e)) >= Math.Max(fraction * max, minimum)));
                 }
             }
         }

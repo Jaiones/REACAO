@@ -28,7 +28,7 @@ public class Format20Tests
                 new CutOperation(1, 2, 0.15),
                 new PlateOperation(2, rectangle, 0.02, "ASTM A36", new PartPlacement(2, 0.15, 0, 0, PartPlane.YZ, Rotation: 0.5)),
                 new WeldOperation(3, 2, 2, true, new FilletWeld(0.008, 0.4, 485e3)),
-                new BoltOperation(4, new BoltGroup(0.019, "ASTM F3125 A325", 2, 2, 0.3, 0.12, 0.05, 0.04), new PartPlacement(2, 0.15, 0, 0, PartPlane.YZ), [2, 1]),
+                new BoltOperation(4, new BoltGroup(0.019, "ASTM F3125 A325", 2, 2, 0.3, 0.12, 0.05, 0.04), new PartPlacement(2, 0.15, 0, 0, PartPlane.YZ), [2, -1]),
             ]),
         ];
         return m;
@@ -50,7 +50,7 @@ public class Format20Tests
         var plate = (PlateOperation)g.Operations[1];
         Assert.Equal((0.1, 0.2), plate.Outline[2]);
         Assert.Equal(0.5, plate.At.Rotation);
-        Assert.Equal([2, 1], ((BoltOperation)g.Operations[3]).Parts);
+        Assert.Equal([2, -1], ((BoltOperation)g.Operations[3]).Parts);
     }
 
     [Fact]
