@@ -1,0 +1,112 @@
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Detalhamento de viga biapoiada de 6 m com 20 kN/m de cálculo (M = qL²/8 = 90 kN·m, V = qL/2 = 60 kN; Martha,
+/// Análise de Estruturas, 2. ed., 2017, cap. 3), 20 × 50, C30, cobrimento 3 cm. Itens da ABNT NBR 6118:2023 citados
+/// em cada conta.
+/// </summary>
+public class BeamDetailingTests
+{
+    private const double L = 6, Q = 20;
+
+    private static IReadOnlyList<BeamEnvelopePoint> Envelope() =>
+        Enumerable.Range(0, 25).Select(i => L * i / 24).Select(x => new BeamEnvelopePoint(x, Q * x * (L - x) / 2, 0, Q * (L / 2 - x))).ToList();
+
+    private static BeamDetailingResult Detail(AdoptedBars bottom, AdoptedStirrups? stirrups = null) =>
+        BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), bottom, null, stirrups ?? new(0.005, 0.15), new ConcreteDesignParameters(30));
+
+    [Fact]
+    public void ThirdBarIsCutWhereTheShiftedDiagramNoLongerNeedsIt()
+    {
+        var r = Detail(new AdoptedBars(3, 0.016));
+        var d = 0.5 - 0.03 - 0.005 - 0.008;
+        // |V| ≤ Vc = 0,6·fctd·bw·d ≈ 80 kN (17.4.2.2-b): a_ℓ = d (17.4.2.2-c).
+        Assert.Equal(d, r.Shift, 9);
+        Assert.True(r.Ok);
+
+        // Duas barras chegam aos apoios (1/3 de 3, no mínimo 2; 18.3.2.4-c) com ganchos de 90° (8φ e pino de 5φ, Tabela 9.1).
+        var support = r.Bars[0];
+        Assert.Equal((2, true, true), (support.Quantity, support.HookStart, support.HookEnd));
+        Assert.Equal(L - 0.06 + 2 * (Math.PI / 4 * 6 * 0.016 + 8 * 0.016), support.Length, 9);
+
+        // A terceira é necessária onde M decalado > 2 barras: 60x − 10x² = 2·As1·fyd·0,9d.
+        var cap = 2 * Math.PI * 0.016 * 0.016 / 4 * 500_000 / 1.15 * 0.9 * d;
+        var x1 = (60 - Math.Sqrt(3600 - 40 * cap)) / 20;
+        // Fbd = 2,25·fctd (CA-50, boa aderência); ℓb = φ/4·fyd/fbd; nunca chega à capacidade das três: ℓb a partir do meio.
+        var lb = Anchorage.Basic(0.016, new ConcreteDesignParameters(30));
+        var cut = r.Bars.Single(b => b.Role == "cortada");
+        Assert.Equal(Math.Min(x1 - d - 10 * 0.016, L / 2 - lb), cut.Start, 0.02);
+        Assert.Equal(L - cut.Start, cut.End, 0.02);
+        Assert.False(cut.HookStart || cut.HookEnd);
+
+        // Estribos: φ 5 c/ 15 (2,62 cm²/m) ≥ mínima 0,2·fctm/fywk·bw; smáx = 0,6d (V ≤ 0,67·VRd2); 40 estribos de 1,24 m (9.4.6.1).
+        Assert.Equal(40, r.StirrupCount);
+        Assert.Equal(2 * (0.135 + 0.435) + 0.10, r.StirrupLength, 9);
+        Assert.Equal(0.6 * d, r.Checks.Single(c => c.Id == "ESPACAMENTO").Required, 9);
+        Assert.Equal(4, r.Schedule(new(0.005, 0.15)).Count);
+    }
+
+    [Fact]
+    public void ShortSteelOrWideStirrupsFail()
+    {
+        var r = Detail(new AdoptedBars(2, 0.0125), new AdoptedStirrups(0.005, 0.30));
+        Assert.False(r.Checks.Single(c => c.Id == "AS_INFERIOR").Ok);
+        Assert.False(r.Checks.Single(c => c.Id == "ESPACAMENTO").Ok);
+        Assert.False(r.Ok);
+    }
+}
+
+/// <summary>Fachada do detalhamento: escolhe as armaduras pela envoltória e respeita a biblioteca de bitolas do critério.</summary>
+public class ConcreteBeamDetailTests
+{
+    private sealed class Forces(Reacao.Codes.Design.SectionForces[] stations) : Reacao.Codes.Design.IDesignForces
+    {
+        public IReadOnlyList<Reacao.Codes.Design.DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<Reacao.Codes.Design.SectionForces> Stations(int memberId, string combination) => stations;
+    }
+
+    private static (Reacao.Core.Model.StructuralModel Model, Forces Forces) Beam(Dictionary<string, string>? options = null)
+    {
+        var m = new Reacao.Core.Model.StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        if (options is not null)
+            m.SetDesignCriterion(new Reacao.Core.Model.DesignCriterion("Concreto, viga", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete,
+                new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam }) { Options = options });
+        m.AddMember(new Reacao.Core.Model.Member(1, m.GetNode(1), m.GetNode(2),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50)),
+            Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30)))
+        {
+            Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam },
+            Criterion = options is null ? null : new Reacao.Core.Model.CriterionLink("Concreto, viga"),
+        });
+        // q = 20 kN/m de cálculo em 6 m: M = 10x(6 − x), V = 20(3 − x) (My positivo traciona embaixo).
+        var stations = Enumerable.Range(0, 13).Select(i => 0.5 * i).Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 20 * (3 - x), 0, 10 * x * (6 - x), 0)).ToArray();
+        return (m, new Forces(stations));
+    }
+
+    [Fact]
+    public void ChoosesBarsAndStirrupsThatPass()
+    {
+        var (model, forces) = Beam();
+        var r = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        Assert.True(r.Result.Ok, string.Join("; ", r.Result.Checks.Where(c => !c.Ok).Select(c => c.Id)));
+        Assert.Null(r.Top);
+        Assert.Equal(0.03, r.Cover, 9);
+        Assert.Equal(90, r.Envelope.Max(p => p.MPositive), 9);
+        Assert.True(r.Stirrups.Spacing <= 0.6 * (0.5 - 0.03 - 0.005 - 0.01) + 1e-9);
+    }
+
+    [Fact]
+    public void EditedBarsAndTheBarLibraryAreUsed()
+    {
+        var (model, forces) = Beam(new() { [ConcreteCriteriaKeys.BarDiameters] = "20" });
+        Assert.Equal(0.020, ConcreteMemberDesigner.DetailBeam(model, 1, forces)!.Bottom.Diameter, 9);
+        var edited = ConcreteMemberDesigner.DetailBeam(model, 1, forces, bottom: new AdoptedBars(2, 0.010))!;
+        Assert.Equal(new AdoptedBars(2, 0.010), edited.Bottom);
+        Assert.False(edited.Result.Checks.Single(c => c.Id == "AS_INFERIOR").Ok);
+    }
+}
