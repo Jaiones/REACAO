@@ -541,6 +541,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: formato 25 | Chapa encostada noutra peça e em perfil deitado (alma no y local) fica onde os deslocamentos dizem |
 | Ligação genérica: enrijecedor | Na malha, sem os chanfros dos cantos (só na vista 3D); no pilar contínuo só na barra que apoia, porque a outra metade do pilar não é barra da ligação |
 | Ligação genérica: contato | A operação de contato só muda o contato das chapas (sem contato, soldada); barra encostada em barra não tem contato nos elementos finitos |
+| Ligação genérica: curva momento-rotação | Sem o ramo descendente depois do mecanismo (não há comprimento de arco); com o contato chapa-pilar ligado a curva leva minutos na malha de 0,1 m |
 | Ligação genérica: bloco de concreto | O bloco só dá o E_cs pelo f_ck (NBR 6118, 8.2.8, α_E = 1); as medidas dele não entram na rigidez nem há verificação do concreto |
 | Elementos finitos: parafusos (8.8b) | Molas lineares: tração E·A_s/L_b com L_b = pega + d (cabeça, porca e arruelas aproximadas) e cortante 8·d²·f_ub/d_M16 em série com a pressão de contato 22,5·t·d·f_u/d_M16 de cada peça; sem o trecho plástico da tração (bilinear até 5%), sem folga do furo e sem protensão; chumbadores seguem como barra elástica de 8·d |
 | Elementos finitos: tempo | Cada passe do contato refaz a análise linear inteira: com malha de 25 mm (padrão) leva dezenas de segundos; abaixo de 20 mm, minutos |
