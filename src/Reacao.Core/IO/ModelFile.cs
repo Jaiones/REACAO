@@ -91,6 +91,10 @@ namespace Reacao.Core.IO;
 /// estribos e barras do pilar; nulo = automática).
 /// </para>
 /// <para>
+/// Versão 27 (ADR 0251): nas peças de parafusos, chumbadores e contato da ligação genérica a barra entra como −id; a
+/// leitura dos formatos anteriores troca o sinal pela regra do 26 (chapa já criada na primeira vez, senão barra).
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -98,7 +102,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 26;
+    public const int FormatVersion = 27;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -771,6 +775,9 @@ public static class ModelFile
                     }
                 }
 
+                if (file.Format < 27)
+                    foreach (var c in links)
+                        c.SignMemberParts();
                 model.Connections = links.Select(c => c.ToConnection()).ToList();
             }
 
@@ -1371,6 +1378,25 @@ public static class ModelFile
             }
 
             return dto;
+        }
+
+        /// <summary>
+        /// Até o formato 26 a lista de peças usava o mesmo número para chapa e barra: o número de uma chapa já criada,
+        /// na primeira vez, é a chapa; os demais viram barra (−id, formato 27).
+        /// </summary>
+        public void SignMemberParts()
+        {
+            var plates = new HashSet<int>();
+            foreach (var o in Operations ?? [])
+            {
+                if (o.Op == "plate")
+                    plates.Add(o.Id);
+                else if (o.Op is "bolts" or "anchors" or "contact" && o.Parts is { } parts)
+                {
+                    var used = new HashSet<int>();
+                    o.Parts = parts.Select(x => plates.Contains(x) && used.Add(x) ? x : -x).ToArray();
+                }
+            }
         }
 
         /// <summary>Barras a que a ligação se refere, para conferir que existem.</summary>

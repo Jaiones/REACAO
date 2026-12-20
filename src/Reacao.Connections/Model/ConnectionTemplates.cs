@@ -70,7 +70,7 @@ public static class ConnectionTemplates
                 // Chapa encostada num lado da alma (normal −y local: espessura para fora da alma).
                 Rectangle(2, face, face + p.Plate.Width, -p.Plate.Height / 2, p.Plate.Height / 2, p.Plate.Thickness, p.Plate.Steel,
                     new PartPlacement(b, 0, -tw / 2, 0, PartPlane.XZ)),
-                new BoltOperation(3, p.Bolts, new PartPlacement(b, face + p.Plate.Width - p.Bolts.EndDistance - (p.Bolts.Columns - 1) * p.Bolts.Gauge / 2, 0, 0, PartPlane.XZ), new[] { 2, b }),
+                new BoltOperation(3, p.Bolts, new PartPlacement(b, face + p.Plate.Width - p.Bolts.EndDistance - (p.Bolts.Columns - 1) * p.Bolts.Gauge / 2, 0, 0, PartPlane.XZ), new[] { 2, -b }),
                 new WeldOperation(4, 2, s, true, p.Weld),
             },
             EndPlateConnection p => new ConnectionOperation[]
@@ -78,7 +78,7 @@ public static class ConnectionTemplates
                 new CutOperation(1, b, face + p.Plate.Thickness),
                 Rectangle(2, -p.Plate.Width / 2, p.Plate.Width / 2, -p.Plate.Height / 2, p.Plate.Height / 2, p.Plate.Thickness, p.Plate.Steel,
                     new PartPlacement(b, face, 0, 0, PartPlane.YZ)),
-                new BoltOperation(3, p.Bolts, new PartPlacement(b, face, 0, 0, PartPlane.YZ), new[] { 2, s }),
+                new BoltOperation(3, p.Bolts, new PartPlacement(b, face, 0, 0, PartPlane.YZ), new[] { 2, -s }),
                 new WeldOperation(4, 2, b, true, p.FlangeWeld),
                 new WeldOperation(5, 2, b, true, p.WebWeld),
             },
@@ -115,12 +115,12 @@ public static class ConnectionTemplates
             // Parafusos no apoio: centro da coluna de furos a EndDistance da ponta da aba.
             var g = c.SupportBolts;
             var reach = (side < 0 ? u0 : u1) - side * (g.EndDistance + (g.Columns - 1) * g.Gauge / 2);
-            ops.Add(new BoltOperation(id++, g, new PartPlacement(beam, face, reach, 0, PartPlane.YZ), new[] { onSupport, support }));
+            ops.Add(new BoltOperation(id++, g, new PartPlacement(beam, face, reach, 0, PartPlane.YZ), new[] { onSupport, -support }));
         }
 
         var bb = c.BeamBolts;
         var x = face + a.LegOnBeam - bb.EndDistance - (bb.Columns - 1) * bb.Gauge / 2;
-        ops.Add(new BoltOperation(id, bb, new PartPlacement(beam, x, 0, 0, PartPlane.XZ), new[] { beamLegs[0], beam, beamLegs[1] }));
+        ops.Add(new BoltOperation(id, bb, new PartPlacement(beam, x, 0, 0, PartPlane.XZ), new[] { beamLegs[0], -beam, beamLegs[1] }));
         return ops.ToArray();
     }
 
@@ -148,7 +148,7 @@ public static class ConnectionTemplates
             var x = g.EndDistance + (g.Columns - 1) * g.Gauge / 2;
             foreach (var (side, member) in new[] { (1.0, c.MemberA), (-1.0, c.MemberB) })
             {
-                ops.Add(new BoltOperation(id++, g, at(side * x), through.Append(member).ToArray()));
+                ops.Add(new BoltOperation(id++, g, at(side * x), through.Append(-member).ToArray()));
             }
         }
 
