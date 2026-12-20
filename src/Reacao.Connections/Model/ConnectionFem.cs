@@ -330,7 +330,7 @@ public static partial class ConnectionFem
 
             foreach (var (op, index, point, axis, parts, layout) in bolts)
             {
-                Bolt(op, index, point, axis, parts, layout.Diameter);
+                Bolt(op, index, point, axis, parts, layout);
             }
 
             var load = new LoadCase("ligação");
@@ -590,8 +590,9 @@ public static partial class ConnectionFem
             }
         }
 
-        private void Bolt(int op, int index, Vector3 point, Vector3 axis, IReadOnlyList<int> parts, double diameter)
+        private void Bolt(int op, int index, Vector3 point, Vector3 axis, IReadOnlyList<int> parts, BoltGroup layout)
         {
+            var diameter = layout.Diameter;
             var masters = new List<(double S, Node Node, int Part, double T)>();
             foreach (var part in parts)
             {
@@ -634,12 +635,43 @@ public static partial class ConnectionFem
             }
 
             masters.Sort((a, b) => a.S.CompareTo(b.S));
+            var grip = masters.Sum(m => m.T) + diameter;
             for (var i = 0; i + 1 < masters.Count; i++)
             {
-                Link(masters[i].Node, masters[i + 1].Node, Math.PI * diameter * diameter / 4);
+                if (masters[i].Part == 0 || masters[i + 1].Part == 0)
+                {
+                    Link(masters[i].Node, masters[i + 1].Node, Math.PI * diameter * diameter / 4);
+                }
+                else
+                {
+                    // Molas do parafuso como no relatório de cálculo do CYPE Connect (EN 1993-1-8, tabela 6.11; Rugarli,
+                    // Steel Connection Analysis, 2018, 7.5): tração E·A_s/L_b (A_s = 0,75·A_b, L_b = pega + d, cabeça,
+                    // porca e arruelas aproximadas), repartida entre os planos em série; cortante 8·d²·f_ub/d_M16 em
+                    // série com a pressão de contato 22,5·t·d·f_u/d_M16 em cada peça.
+                    const double m16 = 0.016;
+                    var fub = ConnectionMaterials.Bolt(layout.Grade).Fub;
+                    var tension = SteelE * 0.75 * Math.PI * diameter * diameter / 4 / grip * (masters.Count - 1);
+                    double Bearing(int part, double t) => 22.5 * t * diameter * Fu(part) / m16;
+                    var shear = 1 / (m16 / (8 * diameter * diameter * fub) + 1 / Bearing(masters[i].Part, masters[i].T) + 1 / Bearing(masters[i + 1].Part, masters[i + 1].T));
+                    Spring(masters[i].Node, masters[i + 1].Node, tension, shear);
+                }
+
                 BoltLinks.Add(new FemBoltLink(op, index, _member, masters[i].Part, masters[i].T, masters[i + 1].Part, masters[i + 1].T));
             }
         }
+
+        /// <summary>Barra curta com rigidez axial e transversal dadas (kN/m): A = k_a·L/E, I = k_v·L³/(12·E).</summary>
+        private void Spring(Node a, Node b, double axial, double transverse)
+        {
+            var length = Math.Max((new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z)).Length, 1e-4);
+            var inertia = transverse * Math.Pow(length, 3) / (12 * SteelE);
+            _mesh.AddMember(new Member(++_member, a, b, new Section("parafuso", axial * length / SteelE, inertia, inertia, 2 * inertia), _steel));
+        }
+
+        /// <summary>f_u da peça (kN/m²).</summary>
+        private double Fu(int part) => part > 0
+            ? ConnectionMaterials.Steel(c.Operations.OfType<PlateOperation>().First(p => p.Id == part).Steel).Fu
+            : (Catalogs.Materials.SteelGrades.Find(model.Members.First(x => x.Id == -part).Material.Name) ?? Catalogs.Materials.SteelGrades.MR250).Fu;
 
         private void Link(Node a, Node b, double area, bool truss = false)
         {
