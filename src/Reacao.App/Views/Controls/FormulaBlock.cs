@@ -14,7 +14,28 @@ public sealed class FormulaBlock : TextBlock
     public static readonly StyledProperty<string?> FormulaProperty =
         AvaloniaProperty.Register<FormulaBlock, string?>(nameof(Formula));
 
-    static FormulaBlock() => FormulaProperty.Changed.AddClassHandler<FormulaBlock>((b, _) => b.Build());
+    /// <summary>
+    /// Também lê o índice sem chaves das trilhas das normas: <c>M_x,Sd</c> vira M com "x,Sd" abaixo (letras, números e
+    /// vírgulas entre eles).
+    /// </summary>
+    public static readonly StyledProperty<bool> PlainSubscriptsProperty =
+        AvaloniaProperty.Register<FormulaBlock, bool>(nameof(PlainSubscripts));
+
+    static FormulaBlock()
+    {
+        FormulaProperty.Changed.AddClassHandler<FormulaBlock>((b, _) => b.Build());
+        PlainSubscriptsProperty.Changed.AddClassHandler<FormulaBlock>((b, _) => b.Build());
+    }
+
+    public bool PlainSubscripts
+    {
+        get => GetValue(PlainSubscriptsProperty);
+        set => SetValue(PlainSubscriptsProperty, value);
+    }
+
+    /// <summary>Troca <c>X_abc</c> e <c>X_a,bc</c> por <c>X_{abc}</c> e <c>X_{a,bc}</c>; o que já tem chaves fica.</summary>
+    public static string Braced(string formula) =>
+        System.Text.RegularExpressions.Regex.Replace(formula, @"_(?!\{)([\p{L}0-9]+(?:,[\p{L}0-9]+)*)", "_{$1}");
 
     public string? Formula
     {
@@ -60,7 +81,8 @@ public sealed class FormulaBlock : TextBlock
     {
         Inlines ??= [];
         Inlines.Clear();
-        foreach (var (text, sub) in Parse(Formula ?? ""))
+        var formula = Formula ?? "";
+        foreach (var (text, sub) in Parse(PlainSubscripts ? Braced(formula) : formula))
         {
             var run = new Run(text);
             if (sub)

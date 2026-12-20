@@ -22,8 +22,9 @@ public sealed record MemberCheckRow(int Member, string Section, string Code, dou
 /// </summary>
 public sealed partial class MemberChecksViewModel : Document
 {
-    // Faixas de cor (ARGB): atende com folga, perto do limite, não atende, não verificada.
-    public const uint Comfortable = 0xFF3FA34D, Near = 0xFFE0A526, Failing = 0xFFD64545, Unchecked = 0xFF8A8F98;
+    // Faixas de cor do aproveitamento (ARGB), as mesmas da legenda: até 20, 40, 60, 80 e 100 %, acima de 100 % e não verificada.
+    public static readonly uint[] Bands = [0xFF2E9E3E, 0xFF2F7FE0, 0xFFE8D23A, 0xFFF08A24, 0xFFD24CD2, 0xFFD64545];
+    public const uint Unchecked = 0xFF8A8F98;
 
     private readonly Localizer _l;
     private readonly IMemberDesigner _designer;
@@ -122,6 +123,7 @@ public sealed partial class MemberChecksViewModel : Document
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
                 Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
             FillConcrete(model);
+            HoverNotes = Rows.ToDictionary(r => r.Member, HoverOf);
             Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));
             Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok), results.Count(r => r.Status == CheckStatus.Fails),
                 results.Count(r => r.Status == CheckStatus.NotChecked));
@@ -138,9 +140,19 @@ public sealed partial class MemberChecksViewModel : Document
     public static uint ColorOf(MemberCheckResult r) => r.Status switch
     {
         CheckStatus.NotChecked => Unchecked,
-        CheckStatus.Fails => Failing,
-        _ => r.Utilization > 0.9 ? Near : Comfortable,
+        CheckStatus.Fails => Bands[^1],
+        _ => BandOf(r.Utilization),
     };
+
+    /// <summary>Cor da faixa de 20 % do aproveitamento (até 100 %; acima é a última).</summary>
+    public static uint BandOf(double utilization) =>
+        Bands[utilization > 1 ? Bands.Length - 1 : Math.Clamp((int)Math.Ceiling(utilization * 5) - 1, 0, 4)];
+
+    /// <summary>Texto de cada barra ao passar o mouse no 3D: aproveitamento e a verificação que governa.</summary>
+    public IReadOnlyDictionary<int, string> HoverNotes { get; private set; } = new Dictionary<int, string>();
+
+    private string HoverOf(MemberCheckRow row) => _l.Format("checks.hover", row.Member, row.Section,
+        row.Utilization is { } u ? u.ToString("P0", _l.Culture) : row.Status, row.Governing);
 
     private MemberCheckRow RowOf(MemberCheckResult r, string section) => new(
         r.MemberId,

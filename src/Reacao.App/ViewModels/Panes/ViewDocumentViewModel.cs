@@ -55,6 +55,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private IReadOnlyDictionary<int, uint>? _memberColorOverride;
 
+    /// <summary>Texto de cada barra ao passar o mouse (aproveitamento e verificação que governa); nulo sem verificação.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, string>? _memberHoverNotes;
+
     /// <summary>Máscaras DWG ligadas (barra de status) e os segmentos delas no modelo.</summary>
     [ObservableProperty]
     private bool _showUnderlay = true;
@@ -802,6 +806,8 @@ public sealed partial class ViewDocumentViewModel : Document
                 ? _l.Format(panel.Distribution == Reacao.Core.Model.PanelDistribution.OneWay ? "hover.panel.oneWay" : "hover.panel.twoWay",
                     h.Id, PanelEdits.Area(panel).ToString("0.##", _l.Culture))
                 : "";
+        if (h.Kind == PickKind.Member && Display.MemberHoverNotes?.GetValueOrDefault(h.Id) is { } note)
+            return note;
         if (Results is { IsActive: true } r)
         {
             var probe = h.Kind == PickKind.Node ? r.ProbeNode(h.Id) : ProbeX(h.Id) is { } x ? r.ProbeMember(h.Id, x) : null;

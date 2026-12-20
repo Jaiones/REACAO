@@ -74,11 +74,17 @@ public sealed partial class MainWindowViewModel
             checks.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(MemberChecksViewModel.Colors))
+                {
                     Display.MemberColorOverride = checks.Colors;
+                    Display.MemberHoverNotes = checks.Colors is null ? null : checks.HoverNotes;
+                }
             };
         }
 
-        Dock.AddDocument(checks);
+        // Faixa embaixo, na frente das mensagens, com o 3D colorido por aproveitamento em cima.
+        ResultsView.ShowDeformed = false; // a deformada pinta as barras pelo deslocamento e esconderia o aproveitamento
+        Dock.ActivateView(Dock.View3D);
+        Dock.AddBottom(checks);
         await checks.RunAsync(ResultsView.Set, Reacao.Editor.Document.ModelBridge.ToModel(Session.Document));
     }
 
