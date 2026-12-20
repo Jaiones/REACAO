@@ -216,6 +216,38 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal("", c.FemResult);
     }
 
+    // Tensões e deformação plástica (8.6a/b, ADR 0162) com uma linha digitada na tabela de esforços.
+    [Fact]
+    public async Task Runs_stresses_and_plastic_strain_with_the_typed_forces()
+    {
+        var c = Open(1, 2);
+        c.NewKind = c.Kinds.Single(k => k.Value == "endPlate");
+        c.CreateCommand.Execute(null);
+        await c.FemStressCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L["connections.error.noForces"], c.Error);
+
+        c.AddForceCommand.Execute(null);
+        var row = c.EndForces.Single();
+        row.Vz = "80";
+        row.My = "40";
+        row.N = "x";
+        await c.FemStressCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L.Format("connections.error.forceRow", row.Combination), c.Error);
+
+        row.N = "0";
+        await c.FemStressCommand.ExecuteAsync(null);
+        Assert.Equal("", c.Error);
+        Assert.StartsWith(row.Combination + ":", c.FemResult);
+        Assert.NotEmpty(c.FemParts);
+        Assert.Contains(c.FemParts, p => p.Piece == _s.L.Format("connections.part.member", 2));
+        Assert.NotNull(c.Pieces.Utilization);
+
+        await c.FemPlasticCommand.ExecuteAsync(null);
+        Assert.Equal("", c.Error);
+        Assert.StartsWith(row.Combination + ":", c.FemResult);
+        Assert.All(c.FemParts, p => Assert.EndsWith(" %", p.Value));
+    }
+
     // Memorial da ligação (ADR 0161): a trilha da última verificação vai para um arquivo de texto.
     [Fact]
     public async Task Exports_the_memorial_of_the_last_check_as_text()

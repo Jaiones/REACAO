@@ -143,5 +143,16 @@
   "connections.fem.stiffness": "Connection {0}: S_j,ini = {1} kN·m/rad, {2} by NBR 8800 (6.1.2), with the beam span in the model.",
   "connections.fem.rigidity.Pinned": "pinned",
   "connections.fem.rigidity.SemiRigid": "semi-rigid",
-  "connections.fem.rigidity.Rigid": "rigid"
+  "connections.fem.rigidity.Rigid": "rigid",
+  "connections.fem.loadsHint": "Stresses and plastic strain use the forces of the Design tab (from the model or typed) in the chosen combination; the 3D view paints each part by the result.",
+  "connections.fem.combination": "Combination",
+  "connections.fem.stressButton": "Stresses (linear)",
+  "connections.fem.plasticButton": "Plastic strain",
+  "connections.fem.stress": "{0}: largest σ_vM/f_y = {1} (linear elastic analysis).",
+  "connections.fem.plastic.ok": "{0}: OK, largest plastic strain {1} % (limit 5 %).",
+  "connections.fem.plastic.fail": "{0}: not OK, largest plastic strain {1} % exceeds 5 %.",
+  "connections.fem.plastic.mechanism": "{0}: not OK, the connection becomes a mechanism before the full load. {1}",
+  "connections.fem.col.piece": "Part",
+  "connections.fem.col.stress": "σ_vM (MPa)",
+  "connections.fem.col.value": "σ/f_y or ε̄p"
 }
