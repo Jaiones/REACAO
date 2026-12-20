@@ -210,6 +210,12 @@ public sealed partial class CriteriaViewModel : Document
     /// <summary>Abre o painel do OpenSees (documento Motores de cálculo).</summary>
     public Action? OpenEngines { get; set; }
 
+    /// <summary>Abre a janela de configurações do concreto (análise, dimensionamento, detalhamento e biblioteca).</summary>
+    public Action? OpenConcreteSettings { get; set; }
+
+    [RelayCommand]
+    private void ShowConcreteSettings() => OpenConcreteSettings?.Invoke();
+
     /// <summary>Cadastro de perfis do usuário, mostrado na página Perfis do usuário.</summary>
     [ObservableProperty]
     private UserProfilesViewModel? _userProfiles;

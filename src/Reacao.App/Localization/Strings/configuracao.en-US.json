@@ -133,5 +133,6 @@
   "project.view.section": "Section of axis {0}",
   "project.view.rename": "Rename",
   "project.view.copy": "Copy",
-  "project.view.delete": "Delete"
+  "project.view.delete": "Delete",
+  "criteria.concrete.settings": "Concrete settings (analysis, design, detailing and library)…"
 }

@@ -281,6 +281,7 @@
         <StackPanel Margin="20,8,20,20" Spacing="6" MaxWidth="900" HorizontalAlignment="Left">
           <TextBlock Text="{l:Tr concrete.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
           <TextBlock Text="{l:Tr concrete.note}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+          <Button Content="{l:Tr criteria.concrete.settings}" Command="{Binding ShowConcreteSettingsCommand}" Classes="accent" HorizontalAlignment="Left" Margin="0,4,0,0" />
           <TextBlock Text="{l:Tr materials.concrete}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,4" />
           <ItemsControl ItemsSource="{Binding ConcreteMaterials}" ItemTemplate="{StaticResource MaterialRowTemplate}" />
           <TextBlock Text="{l:Tr criteria.design.title.concrete}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,4" />
