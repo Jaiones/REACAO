@@ -195,6 +195,17 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal(parts.Values.Max().ToString("0.00", _s.L.Culture), c.PartResults[0].Utilization);
         Assert.Equal(parts.Keys.Order(), c.Pieces.Utilization!.Keys.Order());
         Assert.Contains(c.PartResults, r => r.Part < 0 && r.Piece == _s.L.Format("connections.part.member", -r.Part));
+
+        // Aba Resultados (ADR 0163): máximos por tipo, e a peça escolhida lista as verificações dela e fica destacada.
+        Assert.Equal(c.PartResults[0].Utilization, c.TypeMaxima.Select(t => t.Utilization).Max());
+        Assert.Contains(c.TypeMaxima, t => t.Title == _s.L["connections.results.type.member"]);
+        var top = c.PartResults[0];
+        c.SelectedPart = top;
+        Assert.Equal(ConnectionParts.ByPart(Only(), direct).Count(p => p.Part == top.Part), c.PartSteps.Count);
+        Assert.Equal(top.Part, c.Pieces.Selected);
+        c.SelectedPart = null;
+        Assert.Empty(c.PartSteps);
+        Assert.Null(c.Pieces.Selected);
     }
 
     // Aba Elementos finitos (8.6a, ADR 0162): a rigidez pela malha (ConnectionFem.RotationalStiffness), fora do fio da tela.
@@ -478,7 +489,8 @@ public class ConnectionsWindowTests
             frame.Save(Path.Combine(shots, "ligacoes.png"), new PngBitmapEncoderOptions());
             vm.Connections.Shear = "120"; // pinta as peças pelo aproveitamento na vista 3D
             vm.Connections.CheckCommand.Execute(null);
-            module.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 1;
+            vm.Connections.SelectedPart = vm.Connections.PartResults[0];
+            module.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 5; // Resultados
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             module.CaptureRenderedFrame()?.Save(Path.Combine(shots, "ligacoes-3d.png"), new PngBitmapEncoderOptions());

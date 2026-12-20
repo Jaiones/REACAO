@@ -236,7 +236,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         ModelChecks.Clear();
-        PartResults.Clear();
+        ClearParts();
         ModelCheckHeader = "";
         CheckResult = "";
         if (Current is not { } c)
@@ -358,7 +358,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Error = "";
         EndForces.Clear();
         ModelChecks.Clear();
-        PartResults.Clear();
+        ClearParts();
         ModelCheckHeader = "";
         Load(Current);
     }
@@ -448,12 +448,43 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>Resultado por peça da última verificação (<see cref="ConnectionParts.ByPart"/>), da mais solicitada para a menos.</summary>
     public ObservableCollection<ConnectionPartRow> PartResults { get; } = [];
 
+    /// <summary>Passos com veredito da última verificação, por peça (<see cref="ConnectionParts.ByPart"/>).</summary>
+    private IReadOnlyList<PartCheck> _partChecks = [];
+
+    /// <summary>Maior aproveitamento por tipo de peça (chapas, parafusos, soldas, barras) da última verificação.</summary>
+    public ObservableCollection<ConnectionCheckRow> TypeMaxima { get; } = [];
+
+    /// <summary>Verificações da peça escolhida na aba Resultados.</summary>
+    public ObservableCollection<ConnectionCheckRow> PartSteps { get; } = [];
+
+    /// <summary>Peça escolhida na aba Resultados: lista as verificações dela e a destaca na vista 3D.</summary>
+    [ObservableProperty]
+    private ConnectionPartRow? _selectedPart;
+
+    partial void OnSelectedPartChanged(ConnectionPartRow? value)
+    {
+        PartSteps.Clear();
+        foreach (var p in value is null ? Enumerable.Empty<PartCheck>() : _partChecks.Where(p => p.Part == value.Part).OrderByDescending(p => p.Utilization))
+            PartSteps.Add(new ConnectionCheckRow(p.Title, p.Utilization.ToString("0.00", _l.Culture), p.Ok));
+        if (Pieces.Selected != value?.Part)
+            Pieces = Pieces with { Selected = value?.Part };
+    }
+
+    private void ClearParts()
+    {
+        SelectedPart = null;
+        PartResults.Clear();
+        TypeMaxima.Clear();
+        _partChecks = [];
+    }
+
     /// <summary>Agrupa os passos da trilha por peça, lista o maior aproveitamento de cada uma e pinta as peças na vista 3D.</summary>
     private void ShowParts(SteelConnection c, CalcStep trail)
     {
-        PartResults.Clear();
+        ClearParts();
         var names = OperationLabels(c);
-        var parts = ConnectionParts.ByPart(c, trail).GroupBy(p => p.Part)
+        _partChecks = ConnectionParts.ByPart(c, trail);
+        var parts = _partChecks.GroupBy(p => p.Part)
             .Select(g => (Part: g.Key, U: g.Max(p => p.Utilization), Ok: g.All(p => p.Ok), Count: g.Count()))
             .OrderByDescending(p => p.U).ToList();
         foreach (var p in parts)
@@ -463,6 +494,31 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         Pieces = Pieces with { Utilization = parts.ToDictionary(p => p.Part, p => p.U) };
+
+        TypeMaxima.Clear();
+        var kinds = PartKinds(c);
+        foreach (var g in parts.GroupBy(p => kinds.GetValueOrDefault(p.Part, p.Part < 0 ? "member" : "plate")).OrderBy(g => g.Key))
+            TypeMaxima.Add(new ConnectionCheckRow(_l["connections.results.type." + g.Key], g.Max(p => p.U).ToString("0.00", _l.Culture), g.All(p => p.Ok)));
+    }
+
+    /// <summary>Tipo de cada peça pelo modelo pronto da ligação: "plate", "bolts", "weld" ou "member" (barra, id negativo).</summary>
+    private Dictionary<int, string> PartKinds(SteelConnection c)
+    {
+        try
+        {
+            var generic = c as GenericConnection ?? ConnectionTemplates.ToGeneric(ModelBridge.ToModel(_document), c);
+            return generic.Operations.ToDictionary(op => op.Id, op => op switch
+            {
+                BoltOperation => "bolts",
+                AnchorOperation => "anchors",
+                WeldOperation => "weld",
+                _ => "plate",
+            });
+        }
+        catch (ArgumentException)
+        {
+            return [];
+        }
     }
 
     private Dictionary<int, string> OperationLabels(SteelConnection c)
@@ -545,7 +601,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         ModelChecks.Clear();
-        PartResults.Clear();
+        ClearParts();
         EndForces.Clear();
         ModelCheckHeader = "";
         if (Current is not { } c)
@@ -780,7 +836,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Error = "";
         CheckResult = "";
-        PartResults.Clear();
+        ClearParts();
         if (Current is not { } c)
             return;
         if (!double.TryParse(Shear.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || v < 0)

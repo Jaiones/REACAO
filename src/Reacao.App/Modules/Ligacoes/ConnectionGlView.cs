@@ -148,6 +148,9 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
             foreach (var gr in _mesh.Groups.Where(gr => used.ContainsKey(gr.Id)))
                 Array.Fill(colors, Pack(ConnectionPieces.UtilizationColor(used[gr.Id])), gr.First, gr.Count);
         }
+
+        foreach (var gr in _mesh.Groups.Where(gr => gr.Id == pieces.Selected))
+            Array.Fill(colors, Pack(ConnectionPieces.SelectedColor), gr.First, gr.Count);
         g.SetMesh(_mesh);
         g.SetColors(colors);
 
