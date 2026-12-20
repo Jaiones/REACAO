@@ -98,4 +98,26 @@ public sealed class ApostilaTests
         Assert.Contains("PFEIL, W.; PFEIL, M.", html);
         Assert.Contains("cap. 3", html);
     }
+
+    /// <summary>A barra de exemplo da análise só entra na apostila, com os passos, as matrizes e a bibliografia do método.</summary>
+    [Fact]
+    public void AnalysisWalkthroughOnlyInTheTutorial()
+    {
+        var (model, beam, _) = Fixture();
+        double[] v = [0, 0, 0, 0, 0, 0, 0, 0, -0.0013333, 0, 0.001, 0];
+        double[] f = [0, 0, 10, 0, -20, 0, 0, 0, -10, 0, 0, 0];
+        var walk = new MemberWalkthrough(1, "P", 2, [200e3, 2e3, 2e3, 1e3], new double[12, 12], new double[12, 12], v, v, f, new double[12], f, false,
+            [0, 0, -10, 0, 0, 0], [0, 0, 10, 0, 0, 0]);
+
+        var technical = ApostilaDocument.Build(model, [beam], ApostilaLevel.Technical) with { Analysis = walk };
+        Assert.DoesNotContain("Análise explicada", technical.ToHtml());
+
+        var tutorial = technical with { Level = ApostilaLevel.Tutorial };
+        var html = tutorial.ToHtml();
+        Assert.Contains("Análise explicada", html);
+        Assert.Contains("f = k_c·u + f_0", html);
+        Assert.Contains("Matriz k (kN, m)", html);
+        Assert.Contains(tutorial.Bibliography, b => b.Id == "logan-2007");
+        Assert.True(html.IndexOf("Análise explicada", StringComparison.Ordinal) < html.IndexOf("Quadro de aproveitamentos", StringComparison.Ordinal));
+    }
 }
