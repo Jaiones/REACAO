@@ -91,6 +91,9 @@ public sealed record MemberCheck(
 {
     /// <summary>Atende quando o aproveitamento não passa de 1.</summary>
     public bool Ok => Utilization <= 1.0;
+
+    /// <summary>Esforços da seção que governa, para o bloco "onde:" da ficha (<see cref="CheckSheet"/>); nulo quando não há.</summary>
+    public SectionForces? Forces { get; init; }
 }
 
 /// <summary>Resultado do dimensionamento de uma barra.</summary>
