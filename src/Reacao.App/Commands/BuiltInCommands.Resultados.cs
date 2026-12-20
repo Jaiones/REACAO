@@ -18,6 +18,7 @@ public static partial class BuiltInCommands
         Ready(r, "results.extremes", RibbonTab.Results, "tools", "extremes", shell.ShowExtremes, canExecute: () => shell.HasResults);
         Ready(r, "design.steel", RibbonTab.Results, "design", "verify", shell.OpenMemberChecks, canExecute: () => shell.HasResults);
         Ready(r, "design.concrete", RibbonTab.Results, "design", "verify", shell.OpenConcreteChecks, canExecute: () => shell.HasResults);
+        Ready(r, "design.concreteElement", RibbonTab.Results, "design", "beam", shell.OpenConcreteModule, canExecute: () => shell.HasResults);
         Plan(r, "design.coldFormed", RibbonTab.Results, "design", "coldFormed", "0.6");
         Plan(r, "design.connections", RibbonTab.Results, "design", "connection", "0.8");
     }

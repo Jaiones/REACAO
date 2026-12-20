@@ -1,0 +1,37 @@
+using Reacao.App.Modules.Concreto;
+using Reacao.Editor.Editing;
+
+namespace Reacao.App.ViewModels;
+
+// Módulo Concreto em janela própria (molde da ADR 0100): configurações do concreto e detalhamento do elemento.
+public sealed partial class MainWindowViewModel
+{
+    /// <summary>Estado da janela do módulo Concreto; criado na primeira abertura e reaproveitado.</summary>
+    public ConcreteModuleViewModel? ConcreteModule { get; private set; }
+
+    /// <summary>A janela principal mostra (ou traz para a frente) a janela do módulo.</summary>
+    public event Action<ConcreteModuleViewModel>? ConcreteModuleRequested;
+
+    public void OpenConcreteSettings() => OpenConcrete(vm => vm.TabIndex = 1);
+
+    public void OpenConcreteModule()
+    {
+        var selected = Interaction?.Selection.Members.FirstOrDefault() ?? 0;
+        OpenConcrete(vm => vm.Show(selected));
+    }
+
+    public void OpenConcreteElement(int memberId) => OpenConcrete(vm => vm.Show(memberId));
+
+    private void OpenConcrete(Action<ConcreteModuleViewModel> show)
+    {
+        if (ConcreteModule is null)
+        {
+            ConcreteModule = new ConcreteModuleViewModel(_l, () => LastResults, edit => Session.History.Execute(edit));
+            Session.Changed += (_, _) => ConcreteModule.Refresh(Session.Document);
+        }
+
+        ConcreteModule.Refresh(Session.Document);
+        show(ConcreteModule);
+        ConcreteModuleRequested?.Invoke(ConcreteModule);
+    }
+}
