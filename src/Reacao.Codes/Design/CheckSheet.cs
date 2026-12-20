@@ -17,13 +17,20 @@ public sealed record SheetSymbol(string Symbol, string SymbolTex, string Meaning
 /// <summary>Linha do quadro de flambagem (valor nulo = automático ou não se aplica).</summary>
 public sealed record SheetBuckling(string Symbol, string Meaning, double? Value, string Unit);
 
+/// <summary>Linha extra do cabeçalho (concreto: f_ck, aço, cobrimento, armadura adotada): número com unidade ou texto.</summary>
+public sealed record SheetDetail(string Symbol, string Meaning, double? Value, string Unit, string? Text = null);
+
 /// <summary>
 /// Cabeçalho da ficha: barra, norma (por exemplo "ABNT NBR 8800:2024"; nula quando não houve verificação), seção,
 /// material, propriedades e flambagem (unidades do núcleo, kN e m).
 /// </summary>
 public sealed record SheetHeader(
     int Member, string? Code, string Section, string Material, int StartNode, int EndNode, double Length,
-    double Area, double InertiaY, double InertiaZ, double TorsionConstant, IReadOnlyList<SheetBuckling> Buckling);
+    double Area, double InertiaY, double InertiaZ, double TorsionConstant, IReadOnlyList<SheetBuckling> Buckling)
+{
+    /// <summary>Linhas próprias do material (vazio no aço); o concreto põe aqui f_ck, aço, cobrimento e armadura adotada.</summary>
+    public IReadOnlyList<SheetDetail> Details { get; init; } = [];
+}
 
 /// <summary>Subpasso de uma verificação, já pronto para mostrar.</summary>
 public sealed record SheetStep(string Title, SheetFormula Formula, double Value, string Unit, NormReference? Norm, int Depth);
