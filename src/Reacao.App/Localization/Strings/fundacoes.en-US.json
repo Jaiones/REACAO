@@ -71,5 +71,16 @@
   "foundations.delete": "Delete",
   "foundations.error.node2": "Type another supported node, at another plan position, as the second column node.",
   "edit.foundation": "save foundation {0}",
-  "edit.removeFoundations": "delete {0} foundation(s)"
+  "edit.removeFoundations": "delete {0} foundation(s)",
+  "foundations.tab.bars": "Reinforcement",
+  "foundations.bars.suggest": "Suggest from required As",
+  "foundations.bars.add": "Add position",
+  "foundations.bars.position": "Position",
+  "foundations.bars.diameter": "φ (mm)",
+  "foundations.bars.count": "Bars",
+  "foundations.bars.spacing": "s (mm)",
+  "foundations.bars.required": "Req. As (cm²)",
+  "foundations.bars.adopted": "Prov. As (cm²)",
+  "foundations.bars.hint": "Position \"a\": bars along a, spread over b; \"b\" the other way; \"tirante\" for pile cap ties. Required As comes from the last check; red means provided is below required. Saved to the file with Save.",
+  "foundations.error.bars": "Type a valid φ, bar count and spacing in position {0}."
 }

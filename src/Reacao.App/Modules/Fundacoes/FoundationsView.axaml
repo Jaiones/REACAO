@@ -112,6 +112,43 @@
           </Grid>
         </ScrollViewer>
       </TabItem>
+      <TabItem Header="{l:Tr foundations.tab.bars}">
+        <ScrollViewer>
+          <StackPanel Spacing="8" Margin="4,12,0,8">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="{l:Tr foundations.bars.suggest}" Command="{Binding SuggestBarsCommand}" />
+              <Button Content="{l:Tr foundations.bars.add}" Command="{Binding AddBarCommand}" />
+            </StackPanel>
+            <Grid ColumnDefinitions="90,80,60,80,90,90,32">
+              <TextBlock Grid.Column="0" Text="{l:Tr foundations.bars.position}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="1" Text="{l:Tr foundations.bars.diameter}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="2" Text="{l:Tr foundations.bars.count}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="3" Text="{l:Tr foundations.bars.spacing}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="4" Text="{l:Tr foundations.bars.required}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+              <TextBlock Grid.Column="5" Text="{l:Tr foundations.bars.adopted}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Bars}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:FootingBarRow">
+                  <Grid ColumnDefinitions="90,80,60,80,90,90,32" Margin="0,2">
+                    <TextBox Grid.Column="0" Text="{Binding Position}" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="1" Text="{Binding Diameter}" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="2" Text="{Binding Count}" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="3" Text="{Binding Spacing}" Margin="0,0,4,0" />
+                    <TextBlock Grid.Column="4" Text="{Binding RequiredText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="5" Text="{Binding Adopted}" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding Ok}" />
+                    <TextBlock Grid.Column="5" Text="{Binding Adopted}" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding !Ok}"
+                               Foreground="{DynamicResource R.Danger}" FontWeight="SemiBold" />
+                    <Button Grid.Column="6" Content="×" Command="{Binding $parent[ItemsControl].((m:FoundationsViewModel)DataContext).RemoveBarCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{l:Tr foundations.bars.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="{l:Tr foundations.tab.calc}">
         <Grid RowDefinitions="Auto,*" Margin="4,12,0,8">
           <ListBox ItemsSource="{Binding Checks}" SelectedItem="{Binding SelectedCheck}">

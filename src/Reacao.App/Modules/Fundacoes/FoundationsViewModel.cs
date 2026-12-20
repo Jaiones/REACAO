@@ -46,6 +46,31 @@ public sealed partial class FootingLoadRow(string name, string n, string ma, str
 public sealed record FootingCheckRow(string Item, string Combination, string Utilization, bool Ok, string Trail);
 
 /// <summary>
+/// Armadura adotada numa posição da fundação (formato 24, FoundationBars): φ e espaçamento em mm na tela; a área adotada
+/// é comparada com a necessária da última verificação.
+/// </summary>
+public sealed partial class FootingBarRow(string position, string diameter, string count, string spacing) : ObservableObject
+{
+    [ObservableProperty] private string _position = position;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Adopted), nameof(Ok))] private string _diameter = diameter;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Adopted), nameof(Ok))] private string _count = count;
+    [ObservableProperty] private string _spacing = spacing;
+
+    /// <summary>As necessária (cm²) da última verificação; nula se ela não deu para esta posição.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(RequiredText), nameof(Ok))] private double? _required;
+
+    public string RequiredText => Required is { } r && double.IsFinite(r) ? r.ToString("0.00", CultureInfo.CurrentCulture) : "—";
+
+    /// <summary>As adotada, cm²: n·π·φ²/4.</summary>
+    public double? Area => FoundationsViewModel.ParseNumber(Diameter) is { } d && int.TryParse(Count.Trim(), out var n) && n > 0 && d > 0
+        ? n * Math.PI * d * d / 4 / 100 : null;
+
+    public string Adopted => Area?.ToString("0.00", CultureInfo.CurrentCulture) ?? "—";
+
+    public bool Ok => Required is not { } r || !double.IsFinite(r) || Area >= r - 1e-9;
+}
+
+/// <summary>
 /// Módulo auxiliar de Fundações (ADR 0131, molde da ADR 0100): sapata isolada rígida ou bloco sobre estacas num nó de
 /// apoio, com os esforços trazidos das reações do último resultado ou digitados, verificados pela fachada
 /// <see cref="FoundationDesigner"/> da frente Concreto (NBR 6118:2023, 22.6 e 22.7): solo ou estacas no serviço,
@@ -128,6 +153,69 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [ObservableProperty]
     private FootingCheckRow? _selectedCheck;
 
+    /// <summary>Armaduras adotadas por posição; vão para o arquivo com "Gravar".</summary>
+    public ObservableCollection<FootingBarRow> Bars { get; } = [];
+
+    [RelayCommand]
+    private void AddBar() => Bars.Add(new FootingBarRow(IsPileCap ? "tirante" : "a", "12,5", "2", ""));
+
+    [RelayCommand]
+    private void RemoveBar(FootingBarRow? row)
+    {
+        if (row is not null)
+            Bars.Remove(row);
+    }
+
+    /// <summary>
+    /// Escolhe as barras de cada posição com As necessária (<c>BarChoice.ForArea</c>): as de "a" se distribuem na
+    /// largura b, as de "b" em a, os tirantes do bloco numa faixa da largura da estaca; o espaçamento sai da largura útil.
+    /// </summary>
+    [RelayCommand]
+    private void SuggestBars()
+    {
+        Error = "";
+        if (Read(A, B, Cover, PileDiameter) is not { } v)
+        {
+            Error = _l["foundations.error.number"];
+            return;
+        }
+
+        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value)))
+        {
+            var width = row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
+            try
+            {
+                var bars = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0);
+                row.Diameter = Num(bars.Diameter * 1000);
+                row.Count = bars.Count.ToString(CultureInfo.InvariantCulture);
+                row.Spacing = row.Position is "a" or "b" && bars.Count > 1 ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
+            }
+            catch (ArgumentException e)
+            {
+                Error = e.Message;
+            }
+        }
+    }
+
+    /// <summary>As necessária por posição, a maior dos símbolos As das trilhas (cm²): "a", "b" ou "tirante".</summary>
+    private void ShowRequired(MemberCheckResult result)
+    {
+        var required = new Dictionary<string, double>();
+        foreach (var sym in result.Checks.SelectMany(c => c.Trail.All()).SelectMany(t => t.Symbols))
+        {
+            var position = sym.Name switch { "As,a" or "As,x" => "a", "As,b" or "As,y" => "b", "As" => "tirante", _ => null };
+            if (position is not null && double.IsFinite(sym.Value))
+                required[position] = Math.Max(required.GetValueOrDefault(position), sym.Value);
+        }
+
+        foreach (var row in Bars)
+            row.Required = required.TryGetValue(row.Position, out var r) ? r : null;
+        foreach (var (position, r) in required.Where(x => Bars.All(b => b.Position != x.Key)))
+            Bars.Add(new FootingBarRow(position, "", "", "") { Required = r });
+    }
+
+    internal static double? ParseNumber(string s) => Parse(s);
+
     /// <summary>Fundações gravadas no documento.</summary>
     public ObservableCollection<Choice<Foundation>> Saved { get; } = [];
 
@@ -161,6 +249,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
             }
 
             SelectedSaved = null;
+            if (Node != node.ToString(CultureInfo.InvariantCulture))
+                Bars.Clear();
             Node = node.ToString(CultureInfo.InvariantCulture);
             return;
         }
@@ -194,6 +284,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
             PileCapacity = Num(f.PileCapacity ?? 0);
         }
 
+        Bars.Clear();
+        foreach (var b in f.Bars ?? [])
+            Bars.Add(new FootingBarRow(b.Position, Num(b.Diameter * 1000), b.Count.ToString(CultureInfo.InvariantCulture), b.Spacing is { } sp ? Num(sp * 1000) : ""));
+
         var other = f.Kind == FoundationKind.CombinedFooting ? f.Columns[1].Node : f.LeverNode;
         Node2 = other?.ToString(CultureInfo.InvariantCulture) ?? "";
         if (other is { } o && _document.Nodes.TryGetValue(first.Node, out var n1) && _document.Nodes.TryGetValue(o, out var n2))
@@ -211,6 +305,20 @@ public sealed partial class FoundationsViewModel : ObservableObject
             return;
         if (Build() is not { } f)
             return;
+        var bars = new List<FoundationBars>();
+        foreach (var row in Bars.Where(r => !string.IsNullOrWhiteSpace(r.Diameter) || !string.IsNullOrWhiteSpace(r.Count)))
+        {
+            if (!(Parse(row.Diameter) is > 0 and var d && int.TryParse(row.Count.Trim(), out var n) && n > 0
+                && (string.IsNullOrWhiteSpace(row.Spacing) || Parse(row.Spacing) > 0)))
+            {
+                Error = _l.Format("foundations.error.bars", row.Position);
+                return;
+            }
+
+            bars.Add(new FoundationBars(row.Position, d / 1000, n, Parse(row.Spacing) is { } sp ? sp / 1000 : null));
+        }
+
+        f = f with { Bars = bars.Count > 0 ? bars : null };
         try
         {
             _run(FoundationEdits.Set(f));
@@ -421,6 +529,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var result = FoundationDesigner.Check(record, n => n == record.Columns[0].Node ? first : second,
             n => _document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0));
 
+        ShowRequired(result);
         foreach (var c in result.Checks)
             Checks.Add(new FootingCheckRow(c.Title, c.Combination, double.IsFinite(c.Utilization) ? c.Utilization.ToString("0.00", _l.Culture) : "∞", c.Ok, c.Trail.ToText()));
         foreach (var n in result.Notes)
