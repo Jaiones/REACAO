@@ -49,10 +49,13 @@ public sealed class ProfileSwapTests : IDisposable
 
         public Task<Section?> PickSectionAsync(string? current, CatalogReference? composite = null) => Task.FromResult<Section?>(null);
 
-        public Task<Section?> PickReplacementAsync(ProfileSwapViewModel swap)
+        public async Task<Section?> PickReplacementAsync(ProfileSwapViewModel swap)
         {
             Seen = swap;
-            return Task.FromResult(swap.Selected?.Section);
+            Assert.True(swap.IsBusy); // a janela abre antes de a família terminar
+            while (swap.IsBusy)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            return swap.Selected?.Section;
         }
     }
 

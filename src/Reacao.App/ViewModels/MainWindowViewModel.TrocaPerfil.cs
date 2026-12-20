@@ -14,13 +14,19 @@ public sealed partial class MainWindowViewModel
         if (!HasResults || !Session.Document.Members.ContainsKey(member))
             return;
         var swap = new ProfileSwapViewModel(_l, member, Session.Document, new ResultDesignForces(ResultsView.Set));
-        if (!await swap.LoadAsync())
+        if (!swap.HasFamily)
         {
-            Message = swap.Message;
+            Message = _l["swap.noCatalog"];
             return;
         }
 
-        if (await Dialogs.PickReplacementAsync(swap) is not { } chosen)
+        // A janela abre na hora e vai se enchendo; fechada antes do fim, a verificação para.
+        using var stop = new CancellationTokenSource();
+        var load = swap.LoadAsync(stop.Token);
+        var chosen = await Dialogs.PickReplacementAsync(swap);
+        await stop.CancelAsync();
+        await load;
+        if (chosen is null)
             return;
         Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.SetMembers([member], new Reacao.Editor.Editing.MemberChanges { Section = chosen }));
         Message = _l.Format("swap.done", member, chosen.Name);
