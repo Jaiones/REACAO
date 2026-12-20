@@ -62,6 +62,11 @@ public static class ConnectionTemplates
         var s = support.Id;
 
 
+        if (c is EndPlateConnection skew && c.Face == SupportFace.ColumnFlange && SkewedEndPlate(model, skew, beam, support, face) is { } skewed)
+        {
+            return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, skewed);
+        }
+
         IReadOnlyList<ConnectionOperation> ops = c switch
         {
             ShearPlateConnection p => new ConnectionOperation[]
@@ -94,6 +99,59 @@ public static class ConnectionTemplates
             _ => throw new ArgumentException($"Ligação {c.Id}: {c.GetType().Name} não tem modelo pronto."),
         };
         return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, ops);
+    }
+
+    /// <summary>
+    /// Chapa de extremidade de viga inclinada (mais de 1° fora da normal da mesa): a chapa fica no plano da mesa do pilar,
+    /// encostada nela e centrada onde o eixo da viga a encontra, com a altura da viga projetada (d/cos θ); os parafusos
+    /// ficam perpendiculares à mesa e a viga termina rente à chapa, cortada pelo plano dela (formato 29). Nulo = viga
+    /// perpendicular à mesa (modelo de sempre).
+    /// </summary>
+    private static ConnectionOperation[]? SkewedEndPlate(StructuralModel model, EndPlateConnection p, Member beam, Member support, double face)
+    {
+        var (b, s) = (beam.Id, support.Id);
+        var local = ConnectionGeometry.Frame(model, p.Node, new PartPlacement(s, 0, 0, 0, PartPlane.XY));
+        // Mesa do pilar: normal no z local (perfil em pé) ou no y local (deitado); a chapa fica no plano da mesa.
+        var lying = support.Section.AxisOnLocalY == SectionAxis.Y;
+        var plane = lying ? PartPlane.XZ : PartPlane.XY;
+        var normal = lying ? local.V * -1 : local.N;
+        var along = ConnectionGeometry.Frame(model, p.Node, new PartPlacement(b, 0, 0, 0, PartPlane.YZ)).N;
+        var cos = Vector3.Dot(along, normal);
+        if (Math.Abs(cos) > Math.Cos(Math.PI / 180) || Math.Abs(cos) < 0.1)
+        {
+            return null;
+        }
+
+        // Ponto em que o eixo da viga fura a face da mesa; a chapa cresce na normal da mesa para fora (do lado da viga).
+        var side = Math.Sign(cos);
+        var hit = along * (face / Math.Abs(cos));
+        var origin = side > 0 ? hit : hit - normal * p.Plate.Thickness;
+        var (x, y, z) = (Vector3.Dot(origin, local.U), Vector3.Dot(origin, local.V), Vector3.Dot(origin, local.N));
+        var height = p.Plate.Height / Math.Abs(cos);
+        var at = new PartPlacement(s, x, y, z, plane);
+        var ops = new List<ConnectionOperation>
+        {
+            // A chapa vem antes do corte que a usa.
+            PlateOperation.Rectangle(1, height, p.Plate.Width, p.Plate.Thickness, p.Plate.Steel, at),
+            new CutOperation(2, b, 0) { Part = 1 },
+            // Grade girada de 90° no plano: colunas na largura da mesa, linhas ao longo do pilar.
+            new BoltOperation(3, p.Bolts with { Pitch = p.Bolts.Pitch / Math.Abs(cos) },
+                new PartPlacement(s, Vector3.Dot(hit, local.U), Vector3.Dot(hit, local.V), Vector3.Dot(hit, local.N), plane, Math.PI / 2), new[] { 1, -s }),
+            new WeldOperation(4, 1, b, true, p.FlangeWeld),
+            new WeldOperation(5, 1, b, true, p.WebWeld),
+        };
+        if (ColumnTop(model, p.Node, support))
+        {
+            // Topo do pilar: o pilar sobe até a borda de cima da chapa (x do pilar aponta para baixo, para dentro dele).
+            var top = height / 2 - x;
+            if (top > 0)
+            {
+                ops.Add(new ExtendOperation(6, s, top));
+                ops.Add(new StiffenerOperation(7, s, p.Plate.Thickness / 2, p.Plate.Thickness, 0, p.Plate.Steel, PartSide.Front, true));
+            }
+        }
+
+        return ops.ToArray();
     }
 
     /// <summary>

@@ -51,7 +51,7 @@ public static class ConnectionGeometry
     /// <summary>Eixos do trecho da barra: origem na ponta (depois dos cortes), u na largura, v na altura, normal ao longo da barra.</summary>
     internal static (Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) MemberFrame(StructuralModel model, GenericConnection c, Member m)
     {
-        var start = ConnectionOperations.Start(c, m.Id);
+        var start = ConnectionOperations.Start(model, c, m.Id);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
         return Frame(model, c.Node, new PartPlacement(m.Id, start, 0, 0, PartPlane.YZ, lying));
     }
@@ -76,7 +76,10 @@ public static class ConnectionGeometry
                 continue;
             }
 
-            var start = ConnectionOperations.Start(c, id);
+            // Pilar contínuo (a outra barra, alinhada e com o mesmo perfil, chega ao nó): o sólido passa do nó até o mesmo
+            // comprimento do outro lado, como uma barra só.
+            var through = id == c.SupportingMember && Continuation(model, c) is not null;
+            var start = through ? -length : ConnectionOperations.Start(model, c, id);
             if (start >= length)
             {
                 continue;
@@ -90,10 +93,30 @@ public static class ConnectionGeometry
             };
             // Perfil deitado: a alma fica no y local.
             var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
-            solids.Add(new PartSolid(-id, Prism(Frame(model, c.Node, new PartPlacement(id, start, 0, 0, PartPlane.YZ, lying)), outline, 0, length - start)));
+            // Ponta de cada vértice (corte pela chapa: plano inclinado), medida do corte no eixo.
+            var ends = ConnectionOperations.Ends(model, c, id);
+            var frame = Frame(model, c.Node, new PartPlacement(id, start, 0, 0, PartPlane.YZ, lying));
+            solids.Add(new PartSolid(-id, Prism(frame, outline, outline.Select(q => through ? 0 : ends(q.Item1, q.Item2) - start).ToArray(), length - start)));
         }
 
         return solids;
+    }
+
+    /// <summary>A outra barra do pilar contínuo: chega ao mesmo nó, alinhada com a que apoia e com a mesma seção.</summary>
+    internal static int? Continuation(StructuralModel model, GenericConnection c)
+    {
+        var support = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+        if (support is null)
+        {
+            return null;
+        }
+
+        Vector3 Away(Member m) => m.Start.Id == c.Node ? new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, m.End.Z - m.Start.Z).Normalized()
+            : new Vector3(m.Start.X - m.End.X, m.Start.Y - m.End.Y, m.Start.Z - m.End.Z).Normalized();
+        var dir = Away(support);
+        return model.Members
+            .Where(m => m.Id != support.Id && m.Id != c.SupportedMember && (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == support.Section.Name)
+            .FirstOrDefault(m => Vector3.Dot(Away(m), dir) < -0.999)?.Id;
     }
 
     /// <summary>
@@ -305,17 +328,21 @@ public static class ConnectionGeometry
         Enumerable.Range(0, sides).Select(k => (u + r * Math.Cos(2 * Math.PI * k / sides), v + r * Math.Sin(2 * Math.PI * k / sides))).ToArray();
 
     /// <summary>Prisma do contorno (anti-horário em u, v) entre as alturas <paramref name="h0"/> e <paramref name="h1"/> da normal.</summary>
-    private static List<Vector3[]> Prism((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, IReadOnlyList<(double U, double V)> outline, double h0, double h1)
+    private static List<Vector3[]> Prism((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, IReadOnlyList<(double U, double V)> outline, double h0, double h1) =>
+        Prism(f, outline, outline.Select(_ => h0).ToArray(), h1);
+
+    /// <summary>Prisma com a face de baixo inclinada: altura de baixo própria em cada vértice (plana se for afim em u, v).</summary>
+    private static List<Vector3[]> Prism((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, IReadOnlyList<(double U, double V)> outline, double[] h0, double h1)
     {
         Vector3 At(double a, double b, double h) => f.Origin + f.U * a + f.V * b + f.N * h;
-        var bottom = outline.Select(q => At(q.U, q.V, h0)).ToArray();
+        var bottom = outline.Select((q, i) => At(q.U, q.V, h0[i])).ToArray();
         var top = outline.Select(q => At(q.U, q.V, h1)).ToArray();
         var faces = new List<Vector3[]> { bottom.Reverse().ToArray(), top };
         for (var i = 0; i < outline.Count; i++)
         {
-            var a = outline[i];
-            var b = outline[(i + 1) % outline.Count];
-            faces.Add(new[] { At(a.U, a.V, h0), At(b.U, b.V, h0), At(b.U, b.V, h1), At(a.U, a.V, h1) });
+            var j = (i + 1) % outline.Count;
+            var (a, b) = (outline[i], outline[j]);
+            faces.Add(new[] { At(a.U, a.V, h0[i]), At(b.U, b.V, h0[j]), At(b.U, b.V, h1), At(a.U, a.V, h1) });
         }
 
         return faces;

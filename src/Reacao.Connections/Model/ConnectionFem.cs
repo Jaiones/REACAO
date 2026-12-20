@@ -100,9 +100,9 @@ public static partial class ConnectionFem
     }
 
     /// <summary>Do corte da barra até o ponto de aplicação da carga do modelo de cálculo dela (0 sem modelo).</summary>
-    private static double LoadReach(GenericConnection c, int member) =>
+    private static double LoadReach(StructuralModel model, GenericConnection c, int member) =>
         c.MemberModels?.FirstOrDefault(x => x.Member == member)?.LoadDistance is { } l and > 0
-            ? l - ConnectionOperations.Start(c, member)
+            ? l - ConnectionOperations.Start(model, c, member)
             : 0;
 
     /// <summary>Só os esforços do modelo de cálculo da barra (formato 25, como o N-Vy-Mz do fluxo de referência); os outros zeram.</summary>
@@ -234,7 +234,7 @@ public static partial class ConnectionFem
         var axis = beam.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[2, 0], r[2, 1], r[2, 2]) : new Vector3(r[1, 0], r[1, 1], r[1, 2]);
         var hm = (d - tf) / 2;
         var inertia = tw * Math.Pow(2 * hm, 3) / 12 + 2 * bf * tf * hm * hm;
-        return (beam, axis, inertia, Math.Max(Math.Max(depths * d, 0.3), LoadReach(c, beam.Id)), bf * tf * 2 * hm + tw * hm * hm);
+        return (beam, axis, inertia, Math.Max(Math.Max(depths * d, 0.3), LoadReach(model, c, beam.Id)), bf * tf * 2 * hm + tw * hm * hm);
     }
 
     /// <summary>
@@ -357,7 +357,7 @@ public static partial class ConnectionFem
         /// <summary>Trecho da barra na malha: max(depths·d; 0,3 m), estendido até o ponto de aplicação da carga do modelo de cálculo da barra.</summary>
         public double Length(int id) => new[]
             {
-                depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3, LoadReach(c, id),
+                depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3, LoadReach(model, c, id),
                 c.Operations.OfType<StiffenerOperation>().Where(x => x.Member == id).Select(x => x.Position + 2 * size).DefaultIfEmpty(0).Max(),
             }.Max();
 
@@ -433,22 +433,7 @@ public static partial class ConnectionFem
             return (_mesh, load);
         }
 
-        /// <summary>A outra barra do pilar contínuo: chega ao mesmo nó, alinhada com a que apoia e com a mesma seção.</summary>
-        private int? Continuation()
-        {
-            var support = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
-            if (support is null)
-            {
-                return null;
-            }
-
-            Vector3 Away(Member m) => m.Start.Id == c.Node ? new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, m.End.Z - m.Start.Z).Normalized()
-                : new Vector3(m.Start.X - m.End.X, m.Start.Y - m.End.Y, m.Start.Z - m.End.Z).Normalized();
-            var dir = Away(support);
-            return model.Members
-                .Where(m => m.Id != support.Id && m.Id != c.SupportedMember && (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == support.Section.Name)
-                .FirstOrDefault(m => Vector3.Dot(Away(m), dir) < -0.999)?.Id;
-        }
+        private int? Continuation() => ConnectionGeometry.Continuation(model, c);
 
         /// <summary>Cada parafuso (ou chumbador): ponto no plano da operação, eixo (normal), peças e grupo.</summary>
         private IEnumerable<(int Op, int Index, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> BoltPoints()
@@ -491,7 +476,8 @@ public static partial class ConnectionFem
             double D(string n) => ConnectionChecks.Dimension(m, n)
                 ?? throw new ArgumentException($"Ligação {c.Id}: a barra {id} precisa de perfil I de catálogo para os elementos finitos.");
             var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
-            var start = ConnectionOperations.Start(c, id);
+            var start = ConnectionOperations.Start(model, c, id);
+            var ends = ConnectionOperations.Ends(model, c, id);
             var length = Length(id);
             var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
             // u = largura (y local), v = altura (z local), n = ao longo da barra.
@@ -513,7 +499,9 @@ public static partial class ConnectionFem
                 if (!nodes.TryGetValue(key, out var n))
                 {
                     // Os trechos das duas barras do pilar contínuo começam na mesma seção: o nó é um só.
-                    var p = f.Origin + f.U * u + f.V * v + f.N * along[k];
+                    // Corte pela chapa (plano inclinado): cada fibra começa na própria ponta, e o desvio some até a ponta de longe.
+                    var off = ends(u, v) - start;
+                    var p = f.Origin + f.U * u + f.V * v + f.N * (along[k] + off * (1 - along[k] / along[^1]));
                     var at = ((long)Math.Round(p.X * 1e6), (long)Math.Round(p.Y * 1e6), (long)Math.Round(p.Z * 1e6));
                     if (!_stubNodes.TryGetValue(at, out n))
                     {

@@ -98,4 +98,23 @@ public class ConnectionGeometrySolidsTests
         Assert.Equal(0.15, x.Min, 1e-9);
         Assert.Equal(0.156, x.Max, 1e-9);
     }
+
+    [Fact]
+    public void No_pilar_continuo_a_solda_corre_a_borda_inteira_da_chapa()
+    {
+        // Pilar que segue acima do nó (barra 4): o sólido do pilar passa do nó, e a borda vertical da chapa de
+        // cisalhamento, que sobe acima do nó, ganha o cordão inteiro, dos dois lados.
+        var model = EndPlate().Model;
+        var column = model.Members.First(m => m.Id == 1);
+        model.AddMember(new Member(4, model.Nodes.First(n => n.Id == 1), model.AddNode(4, 0, 0, 6), column.Section, column.Material));
+        var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
+        var plate = ConnectionGeometry.Plates(model, c).Single();
+        var weld = Assert.Single(ConnectionGeometry.Welds(model, c));
+        // O cordão cobre a borda inteira e dá a volta nas pontas (perna de 6 mm acima e abaixo).
+        Assert.Equal(Span(plate, p => p.Z).Min - 0.006, Span(weld, p => p.Z).Min, 1e-9);
+        Assert.Equal(Span(plate, p => p.Z).Max + 0.006, Span(weld, p => p.Z).Max, 1e-9);
+        var column3d = ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -1);
+        Assert.Equal(3.6, Span(column3d, p => p.Z).Max, 1e-9);
+        Assert.Equal(2.4, Span(column3d, p => p.Z).Min, 1e-9);
+    }
 }

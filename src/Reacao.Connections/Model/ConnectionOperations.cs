@@ -10,14 +10,55 @@ namespace Reacao.Connections.Model;
 public static class ConnectionOperations
 {
     /// <summary>
-    /// Ponta da barra na ligação, ao longo dela a partir do nó (m): o corte recua, o prolongamento (formato 28) passa
-    /// do nó e fica negativo. Recortes e enrijecedores medem a partir daqui.
+    /// Ponta da barra na ligação, ao longo dela a partir do nó (m), no eixo: o corte recua, o prolongamento (formato 28)
+    /// passa do nó e fica negativo. Recortes e enrijecedores medem a partir daqui.
     /// </summary>
-    public static double Start(GenericConnection g, int member)
+    public static double Start(StructuralModel model, GenericConnection g, int member) => Ends(model, g, member)(0, 0);
+
+    /// <summary>
+    /// Ponta de cada fibra (u na largura, v na altura, como no trecho da barra) ao longo da barra a partir do nó (m). O
+    /// corte reto vale para a seção inteira; o corte pela face de uma chapa (formato 29) segue o plano dela, com a folga
+    /// medida na normal: a viga inclinada termina rente à chapa na mesa do pilar.
+    /// </summary>
+    internal static Func<double, double, double> Ends(StructuralModel model, GenericConnection g, int member)
     {
+        ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(g);
-        return g.Operations.OfType<CutOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max()
-            - g.Operations.OfType<ExtendOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+        var extend = g.Operations.OfType<ExtendOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+        var straight = g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part is null).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+        // shortcut: corte por barra (Part < 0) fica como reto, pela folga; seguir a face da mesa da outra barra quando um modelo pronto pedir.
+        var byPlate = g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part > 0)
+            .Select(o => (Cut: o, Plate: g.Operations.OfType<PlateOperation>().FirstOrDefault(p => p.Id == o.Part)))
+            .FirstOrDefault(x => x.Plate is not null);
+        straight = Math.Max(straight, g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part < 0).Select(o => o.Distance).DefaultIfEmpty(0).Max());
+        if (byPlate.Plate is null)
+        {
+            return (_, _) => straight - extend;
+        }
+
+        var m = model.Members.First(x => x.Id == member);
+        var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
+        var axis = ConnectionGeometry.Frame(model, g.Node, new PartPlacement(member, 0, 0, 0, PartPlane.YZ, lying));
+        var plate = ConnectionGeometry.Frame(model, g.Node, byPlate.Plate.At);
+        // A face da chapa voltada para a barra, com a normal apontando para ela.
+        var n = plate.N;
+        var face = plate.Origin;
+        if (Vector3.Dot(axis.N, n) < 0)
+        {
+            n = n * -1;
+        }
+        else
+        {
+            face += plate.N * byPlate.Plate.Thickness;
+        }
+
+        var cos = Vector3.Dot(axis.N, n);
+        if (cos < 1e-6)
+        {
+            throw new ArgumentException($"Ligação {g.Id}: a chapa {byPlate.Plate.Id} do corte {byPlate.Cut.Id} é paralela à barra {member}.");
+        }
+
+        return (u, v) => Math.Max(straight, (Vector3.Dot(face - axis.Origin - axis.U * u - axis.V * v, n) + byPlate.Cut.Distance) / cos) - extend;
     }
 
     /// <summary>
@@ -100,7 +141,7 @@ public static class ConnectionOperations
             PartFace.Web => (PartPlane.XZ, -1.0, s * tw / 2),
             PartFace.TopFlange => (PartPlane.XY, 1.0, s > 0 ? d / 2 : d / 2 - tf),
             PartFace.BottomFlange => (PartPlane.XY, 1.0, s > 0 ? -d / 2 + tf : -d / 2),
-            _ => (PartPlane.YZ, 1.0, Start(g, member.Id)),
+            _ => (PartPlane.YZ, 1.0, Start(model, g, member.Id)),
         };
         if (at.Plane != plane)
         {
