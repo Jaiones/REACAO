@@ -519,6 +519,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: operações | Só chapa poligonal, parafusos, solda de filete e corte reto; enrijecedor, chumbador, recorte de mesa e furo ainda não; sem verificação |
 | Ligação genérica: modelos prontos | Chapa de cisalhamento, cantoneiras, chapa de extremidade, emenda e base geram as operações supondo as barras em pé e o grupo centrado na altura; a genérica não volta para o tipo pronto |
 | Ligação genérica: base de pilar | Placa, chumbadores, solda e dente geram as operações; ancoragem desenhada com 12·d_b e solda de 6 mm em volta do perfil só para a vista, sem verificação |
+| Resultado por peça | `ConnectionParts.ByPart` reparte a trilha pelos títulos dos passos; o chumbador da base não tem passo próprio (vai no veredito geral) e a genérica ainda não tem verificação |
 | Cantoneiras soldadas | Lado do apoio só parafusado; soldado (como em Pfeil 9.10.2) pede mudança no modelo |
 | Esforços automáticos | Só as barras da ligação que terminam no nó; pilar contínuo pelo nó (esforços por equilíbrio) e combinações de capacidade ainda não; a verificação por componentes ainda usa só a cortante |
 | Geração automática | Viga em pilar, viga secundária em principal, base nos apoios com pilar e, se pedido, emenda entre duas barras alinhadas do mesmo perfil; mesmo tipo pronto em todos os nós; barras inclinadas ainda não; grupos pelo nome da seção, face e tipo (sem conferir ângulos) |
