@@ -59,15 +59,15 @@ public class ConnectionFemTests
         Assert.Equal(m * hm / inertia, sigma, m * hm / inertia * 0.03);
     }
 
-    // Base padrão do pilar 1 no nó 3 (z = 0): placa de 25 mm de z = −0,025 a 0; o concreto fica preso a 50 mm abaixo da
-    // placa (z = −0,075) e as pontas dos 4 chumbadores de 19 mm a 8·d = 0,152 m abaixo do plano deles.
+    // Base padrão do pilar 1 no nó 3 (z = 0): placa de 25 mm de z = −0,025 a 0; as molas do concreto ficam presas a 1 m
+    // abaixo da placa e as pontas dos 4 chumbadores de 19 mm a 8·d = 0,152 m abaixo do plano deles.
     private static (double Concrete, double Anchors, ConnectionFemResult Fem) Base(MemberLoad load)
     {
         var model = Model();
         var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ColumnBase(model, 1, 3, 1));
         var r = ConnectionFem.Analyze(model, g, new[] { load }, meshSize: 0.04);
-        var concrete = r.Result.Reactions.Where(x => r.Mesh.GetNode(x.NodeId).Z > -0.1).Sum(x => x.Fz);
-        var anchors = r.Result.Reactions.Where(x => r.Mesh.GetNode(x.NodeId).Z <= -0.1).Sum(x => x.Fz);
+        var concrete = r.Result.Reactions.Where(x => r.Mesh.GetNode(x.NodeId).Z < -0.5).Sum(x => x.Fz);
+        var anchors = r.Result.Reactions.Where(x => r.Mesh.GetNode(x.NodeId).Z >= -0.5).Sum(x => x.Fz);
         return (concrete, anchors, r);
     }
 
@@ -83,9 +83,37 @@ public class ConnectionFemTests
 
         // Arrancamento: o concreto não puxa; só a alavanca nas bordas da placa (fora dos chumbadores) encosta nele.
         (concrete, anchors, fem) = Base(new MemberLoad(1, new Vector3(0, 0, 100), Vector3.Zero));
-        Assert.All(fem.Result.Reactions.Where(x => fem.Mesh.GetNode(x.NodeId).Z > -0.1), x => Assert.True(x.Fz > -1e-9));
+        Assert.All(fem.Result.Reactions.Where(x => fem.Mesh.GetNode(x.NodeId).Z < -0.5), x => Assert.True(x.Fz > -1e-9));
         Assert.InRange(concrete, 0, 5);
         Assert.Equal(-100, concrete + anchors, 1e-6);
+    }
+
+    [Fact]
+    public void Flambagem_da_mesa_do_pilar_comprimido()
+    {
+        // CS 300 × 62 (b_f 300, t_f 9,5, t_w 8 mm) com 1000 kN: σ = P/A, A = 2·0,3·0,0095 + 0,2905·0,008 = 0,00802 m².
+        // Aba da mesa (b = 0,15 m pela superfície média, a = 0,6 m), uma borda livre: σ_cr = k·π²E/(12(1 − ν²))·(t/b)².
+        // A alma e as pontas soldadas prendem em parte a borda e as pontas, então k fica entre a aba apoiada,
+        // k = 0,425 + (b/a)², e a aba engastada na borda longa, k = 1,277 (Timoshenko e Gere, Theory of Elastic
+        // Stability, 2. ed., 9.3 e 9.4).
+        var model = Model();
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ColumnBase(model, 1, 3, 1));
+        MemberLoad Load(double p) => new(1, new Vector3(0, 0, -p), Vector3.Zero);
+        var r = ConnectionFem.Buckling(model, g, new[] { Load(1000) }, modes: 2, meshSize: 0.04);
+        const double b = 0.15, a = 0.6, t = 0.0095, area = 2 * 0.3 * 0.0095 + 0.2905 * 0.008;
+        double Factor(double k) => k * Math.PI * Math.PI * 200e6 / (12 * (1 - 0.3 * 0.3)) * (t / b) * (t / b) / (1000 / area);
+        Assert.Equal(2, r.Buckling.Modes.Count);
+        var first = r.Buckling.Modes[0].Factor;
+        Assert.InRange(first, Factor(0.425 + b * b / (a * a)), Factor(1.277));
+
+        // O modo é da mesa do pilar.
+        var top = r.Buckling.Modes[0].Shape.MaxBy(x => Math.Abs(x.Value.Ux) + Math.Abs(x.Value.Uy) + Math.Abs(x.Value.Uz)).Key;
+        var shell = r.Linear.Mesh.Shells.First(s => s.Nodes.Any(n => n.Id == top));
+        Assert.Equal(-1, r.Linear.ShellPart[shell.Id]);
+
+        // Linear: o dobro da carga, metade do fator.
+        var twice = ConnectionFem.Buckling(model, g, new[] { Load(2000) }, modes: 1, meshSize: 0.04);
+        Assert.Equal(first / 2, twice.Buckling.Modes[0].Factor, first * 1e-6);
     }
 
     [Fact]
@@ -94,9 +122,9 @@ public class ConnectionFemTests
         // Momento de 40 kN·m em torno de y com 100 kN de compressão: e = 0,4 m passa do núcleo, a placa levanta de um lado.
         var (concrete, anchors, fem) = Base(new MemberLoad(1, new Vector3(0, 0, -100), new Vector3(0, 40, 0)));
         Assert.Equal(100, concrete + anchors, 1e-6);
-        var pressed = fem.Result.Reactions.Where(x => fem.Mesh.GetNode(x.NodeId).Z > -0.1 && x.Fz > 1e-9).Select(x => fem.Mesh.GetNode(x.NodeId).X).ToList();
+        var pressed = fem.Result.Reactions.Where(x => fem.Mesh.GetNode(x.NodeId).Z < -0.5 && x.Fz > 1e-9).Select(x => fem.Mesh.GetNode(x.NodeId).X).ToList();
         Assert.NotEmpty(pressed);
-        Assert.True(pressed.Count < fem.Result.Reactions.Count(x => fem.Mesh.GetNode(x.NodeId).Z > -0.1));
+        Assert.True(pressed.Count < fem.Result.Reactions.Count(x => fem.Mesh.GetNode(x.NodeId).Z < -0.5));
         Assert.All(pressed, x => Assert.True(x > 0));
     }
 
