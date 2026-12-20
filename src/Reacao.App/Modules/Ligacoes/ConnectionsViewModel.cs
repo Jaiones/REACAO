@@ -362,8 +362,21 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         SelectionHint = Pair() is { } p ? _l.Format("connections.selection", p.Supported, p.Supporting, p.Node) : _l["connections.selection.none"];
     }
 
+    /// <summary>Vista 3D da estrutura inteira para escolher as barras (um ViewDocumentViewModel da janela principal).</summary>
+    public object? Structure { get; set; }
+
+    /// <summary>Mostra a estrutura em vez da ligação, para escolher as barras da nova ligação.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowConnection3d))]
+    private bool _showStructure;
+
+    public bool ShowConnection3d => HasSelected && !ShowStructure;
+
     partial void OnSelectedChanged(ConnectionRow? value)
     {
+        if (value is not null)
+            ShowStructure = false;
+        OnPropertyChanged(nameof(ShowConnection3d));
         CheckResult = "";
         FemResult = "";
         FemParts.Clear();

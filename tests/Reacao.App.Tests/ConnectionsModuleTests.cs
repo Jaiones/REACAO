@@ -580,7 +580,19 @@ public class ConnectionsWindowTests
         vm.Session.OpenJson(ConnectionsModuleTests.Frame());
         vm.Interaction.Selection = SelectionSet.Empty with { Members = [1, 2] };
         vm.Registry.Run("model.connections");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        // Abre na estrutura em 3D (seleção da janela principal) e trava a principal enquanto aberta (João, 20/12).
+        Assert.True(vm.Connections!.ShowStructure);
+        Assert.False(main.IsEnabled);
+        var shots0 = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(shots0))
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Directory.CreateDirectory(shots0);
+            main.OwnedWindows.Single().CaptureRenderedFrame()?.Save(Path.Combine(shots0, "ligacoes-estrutura.png"), new PngBitmapEncoderOptions());
+        }
         vm.Connections!.CreateCommand.Execute(null);
+        Assert.False(vm.Connections.ShowStructure); // a ligação criada vai para a vista dela
         vm.Registry.Run("model.connections"); // a mesma janela
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 
@@ -622,6 +634,7 @@ public class ConnectionsWindowTests
         if (!string.IsNullOrEmpty(shots))
             module.CaptureRenderedFrame()?.Save(Path.Combine(shots, "ligacoes-medidas.png"), new PngBitmapEncoderOptions());
         module.Close();
+        Assert.True(main.IsEnabled);
         main.Close();
     }
 }
