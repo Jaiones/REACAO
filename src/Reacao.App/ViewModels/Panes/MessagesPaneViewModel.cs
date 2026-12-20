@@ -11,6 +11,14 @@ namespace Reacao.App.ViewModels.Panes;
 /// <summary>Linha de mensagem: gravidade, texto e os elementos citados.</summary>
 public sealed record MessageRow(MessageSeverity Severity, string Text, string Elements, IReadOnlyList<EntityRef> Entities)
 {
+    /// <summary>Código das mensagens agrupadas nesta linha (nulo numa mensagem solta); clicar abre ou fecha o grupo.</summary>
+    public string? GroupCode { get; init; }
+
+    /// <summary>Mensagem de dentro de um grupo aberto, desenhada recuada.</summary>
+    public bool IsChild { get; init; }
+
+    public bool IsGroup => GroupCode is not null;
+
     public bool IsError => Severity == MessageSeverity.Error;
 
     public bool IsWarning => Severity == MessageSeverity.Warning;
@@ -56,9 +64,22 @@ public sealed partial class MessagesPaneViewModel : Tool
         Refresh();
     }
 
+    /// <summary>A partir de quantas mensagens do mesmo código e gravidade elas viram uma linha só.</summary>
+    public const int GroupFrom = 4;
+
+    private readonly HashSet<string> _open = [];
+
     [RelayCommand]
     private void Activate(MessageRow row)
     {
+        if (row.GroupCode is { } code)
+        {
+            if (!_open.Remove(code))
+                _open.Add(code);
+            Refresh();
+            return;
+        }
+
         if (row.HasEntities)
             EntitiesActivated?.Invoke(this, row.Entities);
     }
@@ -68,6 +89,16 @@ public sealed partial class MessagesPaneViewModel : Tool
         "SEM_CASOS" => _l["messages.noCases"],
         _ => m.Text,
     };
+
+    /// <summary>Texto comum do grupo: sem o prefixo do caso ("ELS-R 53: ") e sem a lista do fim (": 41, 43." ou "(64, 65)").</summary>
+    internal static string Stem(string text)
+    {
+        var colon = text.IndexOf(": ", StringComparison.Ordinal);
+        if (colon is > 0 and < 40 && text.IndexOf(": ", colon + 2, StringComparison.Ordinal) > 0)
+            text = text[(colon + 2)..];
+        var cut = text.IndexOfAny([':', '(']);
+        return (cut > 0 ? text[..cut] : text).TrimEnd(' ', '.');
+    }
 
     private string Elements(IReadOnlyList<EntityRef> entities) => string.Join(", ", entities.Take(6).Select(e => e.Kind switch
     {
@@ -87,8 +118,30 @@ public sealed partial class MessagesPaneViewModel : Tool
             MessageSeverity.Ok => 2,
             _ => 3,
         };
-        foreach (var m in _messages.OrderBy(m => Rank(m.Severity)))
-            Rows.Add(new MessageRow(m.Severity, Text(m), Elements(m.Entities), m.Entities));
+        // Observações (nunca erros nem avisos) repetidas por caso ou combinação (por exemplo as barras desligadas de cada ELS) viram uma linha com
+        // a contagem; clicar abre o grupo.
+        foreach (var g in _messages.GroupBy(m => (m.Severity, m.Code)).OrderBy(g => Rank(g.Key.Severity)))
+        {
+            var list = g.ToList();
+            if (list.Count < GroupFrom || g.Key.Severity != MessageSeverity.Note || string.IsNullOrEmpty(g.Key.Code))
+            {
+                foreach (var m in list)
+                    Rows.Add(new MessageRow(m.Severity, Text(m), Elements(m.Entities), m.Entities));
+                continue;
+            }
+
+            var key = $"{g.Key.Severity}:{g.Key.Code}";
+            var open = _open.Contains(key);
+            var entities = list.SelectMany(m => m.Entities).Distinct().OrderBy(e => e.Kind).ThenBy(e => e.Number).ToList();
+            Rows.Add(new MessageRow(g.Key.Severity, _l.Format(open ? "messages.group.open" : "messages.group", Stem(Text(list[0])), list.Count),
+                Elements(entities), entities) { GroupCode = key });
+            if (open)
+            {
+                foreach (var m in list)
+                    Rows.Add(new MessageRow(m.Severity, Text(m), Elements(m.Entities), m.Entities) { IsChild = true });
+            }
+        }
+
         var errors = _messages.Count(m => m.Severity == MessageSeverity.Error);
         var warnings = _messages.Count(m => m.Severity == MessageSeverity.Warning);
         Title = Rows.Count == 0 ? _l["pane.messages"] : _l.Format("pane.messages.count", errors, warnings);
