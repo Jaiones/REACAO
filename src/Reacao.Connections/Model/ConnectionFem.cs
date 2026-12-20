@@ -54,6 +54,9 @@ public static class ConnectionFem
     private const double SteelE = 200e6;
     private const double SteelG = SteelE / 2.6;
 
+    /// <summary>E do concreto do bloco quando não informado (kN/m²): da ordem do E_cs de um C25 (NBR 6118, 8.2.8).</summary>
+    public const double DefaultConcreteModulus = 24e6;
+
     /// <summary>
     /// As cargas das barras apoiadas a partir dos esforços de uma combinação (<see cref="ConnectionForces.At"/> ou as
     /// linhas digitadas na janela): a força e o momento globais que cada barra aplica no nó. A barra que apoia (e a
@@ -96,14 +99,16 @@ public static class ConnectionFem
     }
 
     /// <summary>Monta e resolve; <paramref name="meshSize"/> é o lado máximo dos elementos (m) e <paramref name="depths"/> o comprimento do trecho de cada barra, em alturas do perfil (mínimo 0,3 m).</summary>
-    public static ConnectionFemResult Analyze(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.025, double depths = 2)
+    /// <param name="concreteModulus">E do concreto do bloco (kN/m²), para o apoio da placa de base (só na base de pilar).</param>
+    public static ConnectionFemResult Analyze(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.025, double depths = 2,
+        double concreteModulus = DefaultConcreteModulus)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(loads);
-        if (!(meshSize > 0) || !(depths > 0))
+        if (!(meshSize > 0) || !(depths > 0) || !(concreteModulus > 0))
         {
-            throw new ArgumentException("O tamanho dos elementos e o comprimento das barras precisam ser positivos.");
+            throw new ArgumentException("O tamanho dos elementos, o comprimento das barras e o E do concreto precisam ser positivos.");
         }
 
         // Contato por conjunto ativo: as barras de contato que tracionam saem; as retiradas cujos nós se aproximam voltam;
@@ -114,7 +119,7 @@ public static class ConnectionFem
         AnalysisResult result;
         for (var pass = 0; ; pass++)
         {
-            b = new Builder(model, c, meshSize, depths, off);
+            b = new Builder(model, c, meshSize, depths, off, concreteModulus);
             (mesh, var load) = b.Build(loads);
             result = LinearStaticAnalysis.Run(mesh, load);
             var r = result;
@@ -179,9 +184,10 @@ public static class ConnectionFem
     /// <see cref="LayeredShellAnalysis"/>, em <paramref name="steps"/> passos até a carga. Parafusos, soldas e contato
     /// seguem lineares.
     /// </summary>
-    public static FemPlasticResult Plastic(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.025, double depths = 2, int steps = 10)
+    public static FemPlasticResult Plastic(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.025, double depths = 2, int steps = 10,
+        double concreteModulus = DefaultConcreteModulus)
     {
-        var linear = Analyze(model, c, loads, meshSize, depths);
+        var linear = Analyze(model, c, loads, meshSize, depths, concreteModulus);
         var fy = linear.Parts.ToDictionary(p => p.Part, p => p.Fy);
         var sections = linear.Mesh.Shells.ToDictionary(
             s => s,
@@ -210,7 +216,7 @@ public static class ConnectionFem
         return Vector3.Dot(new Vector3(b.Ux - a.Ux, b.Uy - a.Uy, b.Uz - a.Uz), d) < -1e-12;
     }
 
-    private sealed class Builder(StructuralModel model, GenericConnection c, double size, double depths, ISet<int> off)
+    private sealed class Builder(StructuralModel model, GenericConnection c, double size, double depths, ISet<int> off, double concrete)
     {
         private readonly StructuralModel _mesh = new();
         private readonly Dictionary<int, List<Node>> _partNodes = new();
@@ -273,6 +279,10 @@ public static class ConnectionFem
             }
 
             Contact();
+            if (c.SupportingMember == 0)
+            {
+                Bearing();
+            }
 
             foreach (var (op, point, axis, parts, layout) in bolts)
             {
@@ -499,10 +509,11 @@ public static class ConnectionFem
             {
                 if (part == 0)
                 {
-                    // Chumbador: o nó da ponta no concreto fica preso.
-                    var tip = Add(int.MinValue, point - axis * 0.05);
+                    // Chumbador: o nó da ponta no concreto fica preso, a L_b = 8·d abaixo (comprimento que alonga, EN 1993-1-8,
+                    // tabela 6.11, componente 16; sem graute, arruela e porca).
+                    var tip = Add(int.MinValue, point - axis * (8 * diameter));
                     _mesh.AddSupport(new Support(tip, new[] { true, true, true, true, true, true }));
-                    masters.Add((-0.05, tip));
+                    masters.Add((-8 * diameter, tip));
                     continue;
                 }
 
@@ -581,6 +592,60 @@ public static class ConnectionFem
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Apoio da placa de base no concreto, só compressão: cada nó da placa mais baixa (normal ao longo do pilar) ganha
+        /// uma barra articulada até um nó preso logo abaixo; o <see cref="Analyze"/> retira as que tracionam. Rigidez total
+        /// E_c·√A/1,275 (placa rígida sobre o meio elástico, EN 1993-1-8, tabela 6.11, componente 13), repartida pela
+        /// área de influência de cada nó.
+        /// </summary>
+        private void Bearing()
+        {
+            var column = model.Members.First(m => m.Id == c.SupportedMember);
+            var node = model.Nodes.First(n => n.Id == c.Node);
+            var far = column.Start.Id == c.Node ? column.End : column.Start;
+            var origin = new Vector3(node.X, node.Y, node.Z);
+            var axis = (new Vector3(far.X, far.Y, far.Z) - origin).Normalized();
+            var plates = c.Operations.OfType<PlateOperation>()
+                .Where(p => _partShells.ContainsKey(p.Id) && Math.Abs(Vector3.Dot(_partShells[p.Id][0].LocalAxes().Z, axis)) > 0.99)
+                .ToList();
+            if (plates.Count == 0)
+            {
+                return;
+            }
+
+            // shortcut: toda a área da placa mais baixa na rigidez; a área efetiva do T-stub comprimido (c = t·√(f_y/3f_jd)) quando a 8.6d pedir.
+            var plate = plates.MinBy(p => Vector3.Dot(_partShells[p.Id][0].LocalAxes().Center - origin, axis))!;
+            var shells = _partShells[plate.Id];
+            var share = new Dictionary<Node, double>();
+            foreach (var s in shells)
+            {
+                var (a, b, d) = (P(s.Nodes[0]), P(s.Nodes[1]), P(s.Nodes[3]));
+                var area = Vector3.Cross(b - a, d - a).Length;
+                foreach (var n in s.Nodes)
+                {
+                    share[n] = share.GetValueOrDefault(n) + area / 4;
+                }
+            }
+
+            var total = share.Values.Sum();
+            var stiffness = concrete * Math.Sqrt(total) / 1.275;
+            const double length = 0.05;
+            var pair = Pairs.Count == 0 ? 0 : Pairs.Keys.Max();
+            foreach (var (n, a) in share.OrderBy(x => x.Key.Id))
+            {
+                var ground = Add(int.MinValue, P(n) - axis * (plate.Thickness / 2 + length));
+                _mesh.AddSupport(new Support(ground, new[] { true, true, true, true, true, true }));
+                Pairs[++pair] = (n, ground);
+                if (!off.Contains(pair))
+                {
+                    Link(n, ground, stiffness * a / total * length / SteelE, truss: true);
+                    Contacts[_member] = pair;
+                }
+            }
+
+            static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
         }
 
         private Node Add(int part, Vector3 p)

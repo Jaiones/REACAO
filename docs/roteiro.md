@@ -123,6 +123,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.6a: malha de cascas da ligação e análise linear no solver do Reação, von Mises por peça (`ConnectionFem.Analyze`)
 - [x] 8.6b: análise elastoplástica da ligação com o limite de 5% de deformação plástica por peça (`ConnectionFem.Plastic`, sobre a `LayeredShellAnalysis`)
 - [x] 8.6c: rigidez à rotação pelos elementos finitos e classificação da NBR 8800, 6.1.2 (`ConnectionFem.RotationalStiffness`), com contato entre chapas e pilar contínuo
+- [x] 8.6d parte 1: placa de base apoiada no concreto só por compressão e chumbadores com L_b = 8·d (`ConnectionFem.Analyze`, `concreteModulus`)
 - [ ] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem
 
 ## Ponte OpenFOAM (paralela)
