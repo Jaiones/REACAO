@@ -91,7 +91,8 @@ public sealed record SteelDeck(
     [property: JsonPropertyName("passo")] double? Pitch = null,
     [property: JsonPropertyName("larguraSuperior")] double? TopWidth = null,
     [property: JsonPropertyName("larguraInferior")] double? RibBaseWidth = null,
-    [property: JsonPropertyName("massas")] IReadOnlyList<double>? Masses = null)
+    [property: JsonPropertyName("massas")] IReadOnlyList<double>? Masses = null,
+    [property: JsonPropertyName("propriedades")] IReadOnlyList<DeckProperties>? Properties = null)
 {
     /// <summary>
     /// Comprimento desenvolvido da chapa por metro de largura (linha média, cantos vivos, sem mossas nem a aba de
@@ -101,6 +102,18 @@ public sealed record SteelDeck(
         ? (top + (p - baseW) + 2 * Math.Sqrt(Math.Pow((baseW - top) / 2, 2) + RibHeight * RibHeight)) / p
         : null;
 }
+
+/// <summary>
+/// Propriedades da chapa de steel deck do fabricante, por metro de largura, para uma espessura: espessura de projeto
+/// (sem o revestimento) em mm, área de aço em mm²/m, inércia para deformação em mm⁴/m, módulo resistente efetivo do
+/// fabricante (para resistência) em mm³/m e centro de gravidade em mm a partir da face inferior.
+/// </summary>
+public sealed record DeckProperties(
+    [property: JsonPropertyName("espessuraProjeto")] double DesignThickness,
+    [property: JsonPropertyName("area")] double Area,
+    [property: JsonPropertyName("inercia")] double Inertia,
+    [property: JsonPropertyName("modulo")] double SectionModulus,
+    [property: JsonPropertyName("centroide")] double Centroid);
 
 /// <summary>
 /// Catálogo de componentes de laje (ADR 0132): treliças, vigotas, enchimentos, cubetas, painéis alveolares e steel deck.
@@ -153,6 +166,12 @@ public sealed class SlabCatalog
             Positive(d.Designation, [d.RibHeight, d.CoverWidth, .. d.Thicknesses, d.Thicknesses.Count, .. d.Masses ?? []]);
             if (d.Masses is { } m && m.Count != d.Thicknesses.Count)
                 throw new InvalidDataException($"{d.Designation}: uma massa para cada espessura.");
+            if (d.Properties is { } props)
+            {
+                if (props.Count != d.Thicknesses.Count)
+                    throw new InvalidDataException($"{d.Designation}: uma linha de propriedades para cada espessura.");
+                foreach (var q in props) Positive(d.Designation, q.DesignThickness, q.Area, q.Inertia, q.SectionModulus, q.Centroid);
+            }
             if (d.DevelopedPerMeter is null && (d.Pitch ?? d.TopWidth ?? d.RibBaseWidth) is not null)
                 throw new InvalidDataException($"{d.Designation}: informe passo, larguraSuperior e larguraInferior juntos.");
             if (d.Pitch is { } p && !(d.TopWidth > 0 && d.TopWidth < d.RibBaseWidth && d.RibBaseWidth < p))

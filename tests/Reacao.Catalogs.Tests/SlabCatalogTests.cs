@@ -85,10 +85,37 @@ public class SlabCatalogTests
             var mass = d.Thicknesses[i] * 1e-3 * d.DevelopedPerMeter.Value * 7850;
             Assert.InRange(d.Masses![i] / mass, 1.0, 1.04);
         }
-        Assert.Null(((SteelDeck)SlabCatalog.Embedded.Find("MF-75")!).DevelopedPerMeter);
+        Assert.Null(((SteelDeck)SlabCatalog.Embedded.Find("MBP-SD-75")!).DevelopedPerMeter);
+    }
+
+    [Fact]
+    public void Steel_deck_Metform_propriedades_conferem_com_a_geometria()
+    {
+        // MF-75 (catálogo Metform): nervura de 75 mm, mesa 119, base 155, passo 274 → 1,4316 m de chapa por metro.
+        // Área de aço pela espessura de projeto (0,76 mm): 1088 mm²/m contra 1112 da tabela (mossas, 2 %).
+        var mf75 = (SteelDeck)SlabCatalog.Embedded.Find("MF-75")!;
+        Assert.Equal(1.4316, mf75.DevelopedPerMeter!.Value, 4);
+        for (var i = 0; i < mf75.Thicknesses.Count; i++)
+        {
+            var q = mf75.Properties![i];
+            Assert.InRange(q.Area / (q.DesignThickness * mf75.DevelopedPerMeter.Value * 1000), 1.0, 1.04);
+        }
+
+        // Nervura simétrica (mesas iguais em cima e embaixo): centro de gravidade perto da meia altura (a altura total da
+        // tabela passa um pouco da nominal). O módulo da tabela é o efetivo, abaixo de I / CG (flambagem local).
+        foreach (var name in new[] { "MF-50", "MF-75" })
+        {
+            var d = (SteelDeck)SlabCatalog.Embedded.Find(name)!;
+            Assert.All(d.Properties!, q =>
+            {
+                Assert.InRange(q.Centroid / (d.RibHeight / 2), 0.99, 1.06);
+                Assert.True(q.SectionModulus < q.Inertia / q.Centroid);
+            });
+        }
     }
 
     [Theory]
+    [InlineData("""{"steelDeck": [{"designacao": "D", "alturaNervura": 73, "larguraUtil": 850, "espessuras": [0.8, 0.95], "fabricante": "x", "fonte": "y", "propriedades": [{"espessuraProjeto": 0.76, "area": 1112, "inercia": 1017138, "modulo": 22710, "centroide": 37.49}]}]}""")]
     [InlineData("""{"steelDeck": [{"designacao": "D", "alturaNervura": 73, "larguraUtil": 850, "espessuras": [0.8], "fabricante": "x", "fonte": "y", "passo": 284}]}""")]
     [InlineData("""{"steelDeck": [{"designacao": "D", "alturaNervura": 73, "larguraUtil": 850, "espessuras": [0.8], "fabricante": "x", "fonte": "y", "passo": 284, "larguraSuperior": 170, "larguraInferior": 166}]}""")]
     [InlineData("""{"steelDeck": [{"designacao": "D", "alturaNervura": 73, "larguraUtil": 850, "espessuras": [0.8, 0.95], "fabricante": "x", "fonte": "y", "massas": [8.87]}]}""")]
