@@ -18,6 +18,23 @@ public class RibbonViewModelTests
     }
 
     [Fact]
+    public async Task Starts_locked_on_the_file_tab_until_a_project_is_started()
+    {
+        using var s = new Shell();
+        s.Vm.Ribbon.IsLocked = true;
+        Assert.Equal(RibbonTab.File, s.Vm.Ribbon.SelectedTab!.Tab);
+        Assert.All(s.Vm.Ribbon.Tabs, t => Assert.Equal(t.Tab == RibbonTab.File, t.IsEnabled));
+        Assert.False(s.Vm.Registry.Run("analysis.run"));
+        Assert.False(s.Vm.Ribbon.QuickAccess.Single(b => b.Id == "analysis.run").IsEnabled);
+        Assert.True(s.Vm.Ribbon.Tabs.Single(t => t.Tab == RibbonTab.File).Groups.SelectMany(g => g.Items).Single(b => b.Id == "file.openExample").IsEnabled);
+
+        await s.Vm.OpenExampleAsync();
+        Assert.False(s.Vm.Ribbon.IsLocked);
+        Assert.Equal(RibbonTab.Model, s.Vm.Ribbon.SelectedTab!.Tab);
+        Assert.All(s.Vm.Ribbon.Tabs, t => Assert.True(t.IsEnabled));
+    }
+
+    [Fact]
     public void Selecting_a_tab_moves_the_selection()
     {
         using var s = new Shell();

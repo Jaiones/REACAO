@@ -40,6 +40,7 @@ public sealed partial class MainWindowViewModel
         ExampleName = null;
         _refitViews = true;
         Session.New();
+        Ribbon.IsLocked = false;
     }
 
     /// <summary>Abre um arquivo; sem caminho, pergunta qual.</summary>
@@ -55,6 +56,7 @@ public sealed partial class MainWindowViewModel
             _refitViews = true;
             Session.Open(path);
             ExampleName = null;
+            Ribbon.IsLocked = false;
             RefreshTexts();
             RememberRecent(path);
         }
@@ -79,6 +81,7 @@ public sealed partial class MainWindowViewModel
         ExampleName = _l["example.galpao"];
         _refitViews = true;
         Session.OpenJson(Examples.Read(file));
+        Ribbon.IsLocked = false;
     }
 
     /// <summary>Salva; devolve falso se o usuário cancelou ou se a gravação falhou.</summary>
