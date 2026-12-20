@@ -22,8 +22,8 @@ public sealed record MemberCheckRow(int Member, string Section, string Code, dou
 /// </summary>
 public sealed partial class MemberChecksViewModel : Document
 {
-    // Faixas de cor do aproveitamento (ARGB), as mesmas da legenda: até 20, 40, 60, 80 e 100 %, acima de 100 % e não verificada.
-    public static readonly uint[] Bands = [0xFF2E9E3E, 0xFF2F7FE0, 0xFFE8D23A, 0xFFF08A24, 0xFFD24CD2, 0xFFD64545];
+    // Cores do aproveitamento (ARGB), as mesmas da legenda: atende (até 100 %) e não atende (pedido do João, 20/12: só duas).
+    public static readonly uint[] Bands = [0xFF2E9E3E, 0xFFD64545];
     public const uint Unchecked = 0xFF8A8F98;
 
     private readonly Localizer _l;
@@ -94,6 +94,16 @@ public sealed partial class MemberChecksViewModel : Document
             SelectMember?.Invoke(value.Member);
     }
 
+    /// <summary>Mostra a verificação da barra (clique no desenho); sem linha para ela, nada muda.</summary>
+    public void ShowMember(int member)
+    {
+        if (Rows.FirstOrDefault(r => r.Member == member) is not { } row || row == Selected)
+            return;
+        Selected = row;
+        SelectedBeam = BeamRows.FirstOrDefault(b => b.Row == row) ?? SelectedBeam;
+        SelectedColumn = ColumnRows.FirstOrDefault(c => c.Row == row) ?? SelectedColumn;
+    }
+
     /// <summary>
     /// Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado. As barras são as do
     /// documento (<paramref name="document"/>): a barra que o cálculo dividiu em trechos é verificada inteira, com o
@@ -153,9 +163,8 @@ public sealed partial class MemberChecksViewModel : Document
         _ => BandOf(r.Utilization),
     };
 
-    /// <summary>Cor da faixa de 20 % do aproveitamento (até 100 %; acima é a última).</summary>
-    public static uint BandOf(double utilization) =>
-        Bands[utilization > 1 ? Bands.Length - 1 : Math.Clamp((int)Math.Ceiling(utilization * 5) - 1, 0, 4)];
+    /// <summary>Verde até 100 %, vermelho acima.</summary>
+    public static uint BandOf(double utilization) => Bands[utilization > 1 ? 1 : 0];
 
     /// <summary>Texto de cada barra ao passar o mouse no 3D: aproveitamento e a verificação que governa.</summary>
     public IReadOnlyDictionary<int, string> HoverNotes { get; private set; } = new Dictionary<int, string>();

@@ -17,6 +17,22 @@ public class RibbonViewModelTests
         Assert.Single(s.Vm.Ribbon.Tabs, t => t.IsSelected);
     }
 
+    // Faixa mais limpa (João, 20/12): módulos auxiliares na Análise; seção, liberações e tipo de barra só nas Propriedades;
+    // Desfazer, Refazer e Recursos futuros fora da aba Arquivo, mas ainda pelos atalhos e pela busca.
+    [Fact]
+    public void Ribbon_keeps_modules_in_analysis_and_drops_duplicates()
+    {
+        using var s = new Shell();
+        string[] Ids(RibbonTab tab) => [.. s.Vm.Ribbon.Tabs.Single(t => t.Tab == tab).Groups.SelectMany(g => g.Items).Select(b => b.Id)];
+        Assert.Subset(Ids(RibbonTab.Analysis).ToHashSet(), new HashSet<string> { "model.connections", "model.foundations", "loads.openfoam" });
+        Assert.DoesNotContain("model.connections", Ids(RibbonTab.Model));
+        Assert.DoesNotContain("loads.openfoam", Ids(RibbonTab.Loads));
+        Assert.Empty(Ids(RibbonTab.Model).Intersect(["model.section", "model.releases", "model.memberDesign"]));
+        Assert.Empty(Ids(RibbonTab.File).Intersect(["edit.undo", "edit.redo", "app.futureFeatures"]));
+        Assert.Contains(s.Vm.Ribbon.QuickAccess, b => b.Id == "edit.undo");
+        Assert.True(s.Vm.Registry.Get("app.futureFeatures").IsAvailable);
+    }
+
     [Fact]
     public async Task Starts_locked_on_the_file_tab_until_a_project_is_started()
     {

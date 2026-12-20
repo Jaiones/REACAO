@@ -19,14 +19,16 @@ public static partial class BuiltInCommands
         // O pano é um elemento do modelo (lançado ao lado da laje); as cargas dele ficam nas propriedades do pano.
         Ready(r, "loads.panel", RibbonTab.Model, "surfaces", "panel", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));
         Ready(r, "model.wall", RibbonTab.Model, "surfaces", "wall", () => shell.StartTool(ViewModels.ToolMode.Wall));
-        Ready(r, "model.section", RibbonTab.Model, "attributes", "section", shell.AssignSection, canExecute: () => shell.HasMemberSelection);
-        Ready(r, "model.releases", RibbonTab.Model, "attributes", "release", shell.OpenReleases, canExecute: () => shell.HasMemberSelection);
+        // Seção, liberações e tipo de barra ficam nas Propriedades da barra; aqui só pela busca e pelos atalhos (João, 20/12).
+        Ready(r, "model.section", RibbonTab.Model, "attributes", "section", shell.AssignSection, canExecute: () => shell.HasMemberSelection, ribbon: false);
+        Ready(r, "model.releases", RibbonTab.Model, "attributes", "release", shell.OpenReleases, canExecute: () => shell.HasMemberSelection, ribbon: false);
         r.Register(new AppCommand("model.memberDesign", RibbonTab.Model, "grp.attributes", "cmd.model.memberDesign", "beam", CommandStatus.Ready,
             CommandRegistry.CurrentVersion)
         {
             Execute = shell.OpenMemberDesign,
             TooltipKey = "tip.model.memberDesign",
             CanExecute = () => shell.HasMemberSelection,
+            InRibbon = false,
             // A seta ▾ abre direto em cada aba da janela (avaliação de 05/12, item 10).
             Menu = new[] { ("check", "verify"), ("buckling", "tab.buckling"), ("lateral", "tab.lateral"), ("deflection", "tab.deflection"), ("placement", "section") }
                 .Select((k, i) => new MenuEntry("cmd.model.memberDesign." + k.Item1, () => shell.OpenMemberDesignAt(i), k.Item2)).ToList(),
@@ -51,8 +53,5 @@ public static partial class BuiltInCommands
         // Material e biblioteca (com os perfis do usuário) ficam na aba Configuração.
         Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
         Ready(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", shell.OpenProposals);
-        // Módulos auxiliares em janela própria (ADR 0100).
-        Ready(r, "model.connections", RibbonTab.Model, "modules", "connection", shell.OpenConnections);
-        Ready(r, "model.foundations", RibbonTab.Model, "modules", "foundation", shell.OpenFoundations);
     }
 }

@@ -122,12 +122,12 @@ public sealed class MemberDesignWorkflowTests : IDisposable
     public async Task Ribbon_arrow_opens_the_window_on_each_tab()
     {
         await OpenOn(1);
-        var menu = _s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Model).Groups.SelectMany(g => g.Items)
-            .Single(b => b.Id == "model.memberDesign").MenuItems;
-        Assert.Equal(["Verificação", "Flambagem", "Flambagem lateral", "Flecha limite", "Disposição da seção"], menu.Select(m => m.Label));
-        menu[4].Run.Execute(null);
+        // Fora da faixa do Modelo desde 20/12 (fica nas Propriedades da barra), mas o menu continua no comando.
+        var menu = _s.Vm.Registry.Get("model.memberDesign").Menu;
+        Assert.Equal(["Verificação", "Flambagem", "Flambagem lateral", "Flecha limite", "Disposição da seção"], menu.Select(m => _s.L[m.LabelKey]));
+        menu[4].Run();
         Assert.Equal(4, W.SelectedTab);
-        menu[1].Run.Execute(null);
+        menu[1].Run();
         Assert.Equal(1, W.SelectedTab);
     }
 

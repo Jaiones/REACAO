@@ -102,7 +102,7 @@ public static partial class ConnectionFem
     /// <summary>Do corte da barra até o ponto de aplicação da carga do modelo de cálculo dela (0 sem modelo).</summary>
     private static double LoadReach(GenericConnection c, int member) =>
         c.MemberModels?.FirstOrDefault(x => x.Member == member)?.LoadDistance is { } l and > 0
-            ? l - c.Operations.OfType<CutOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max()
+            ? l - ConnectionOperations.Start(c, member)
             : 0;
 
     /// <summary>Só os esforços do modelo de cálculo da barra (formato 25, como o N-Vy-Mz do fluxo de referência); os outros zeram.</summary>
@@ -274,6 +274,25 @@ public static partial class ConnectionFem
         return Vector3.Dot(new Vector3(b.Ux - a.Ux, b.Uy - a.Uy, b.Uz - a.Uz), d) < -1e-12;
     }
 
+    /// <summary>
+    /// E_cs do concreto (kN/m²) pelo f_ck (kN/m²): E_ci = α_E·5600·√f_ck até C50 (21,5·10³·α_E·(f_ck/10 + 1,25)^⅓ acima) e α_i = 0,8 + 0,2·f_ck/80 ≤ 1, em MPa,
+    /// com α_E = 1 (NBR 6118:2023, 8.2.8).
+    /// </summary>
+    internal static double SecantModulus(double fck)
+    {
+        var mpa = fck / 1000;
+        var eci = mpa <= 50 ? 5600 * Math.Sqrt(mpa) : 21.5e3 * Math.Cbrt(mpa / 10 + 1.25);
+        return Math.Min(0.8 + 0.2 * mpa / 80, 1) * eci * 1000;
+    }
+
+    /// <summary>Aço da chapa ou do enrijecedor de número <paramref name="part"/>.</summary>
+    internal static string PartSteel(GenericConnection c, int part) => c.Operations.First(o => o.Id == part) switch
+    {
+        PlateOperation p => p.Steel,
+        StiffenerOperation s => s.Steel,
+        var o => throw new ArgumentException($"Ligação {c.Id}: a operação {o.Id} não é uma peça de aço."),
+    };
+
     private sealed class Builder(StructuralModel model, GenericConnection c, double size, double depths, ISet<int> off, double concrete)
     {
         private readonly StructuralModel _mesh = new();
@@ -307,14 +326,17 @@ public static partial class ConnectionFem
         public Dictionary<int, int> EndNodes => _ends.ToDictionary(e => e.Key, e => e.Value.Master.Id);
 
         /// <summary>Trecho da barra na malha: max(depths·d; 0,3 m), estendido até o ponto de aplicação da carga do modelo de cálculo da barra.</summary>
-        public double Length(int id) => Math.Max(Math.Max(depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3),
-            LoadReach(c, id));
+        public double Length(int id) => new[]
+            {
+                depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3, LoadReach(c, id),
+                c.Operations.OfType<StiffenerOperation>().Where(x => x.Member == id).Select(x => x.Position + 2 * size).DefaultIfEmpty(0).Max(),
+            }.Max();
 
         public double Fy(int part)
         {
             if (part > 0)
             {
-                return ConnectionMaterials.Steel(c.Operations.OfType<PlateOperation>().First(p => p.Id == part).Steel).Fy;
+                return ConnectionMaterials.Steel(PartSteel(c, part)).Fy;
             }
 
             var m = model.Members.First(x => x.Id == -part);
@@ -344,7 +366,12 @@ public static partial class ConnectionFem
 
             foreach (var w in c.Operations.OfType<WeldOperation>())
             {
-                Weld(w);
+                Weld(w.Id, w.Part, w.TargetIsMember ? -w.Target : w.Target);
+            }
+
+            foreach (var x in c.Operations.OfType<ContactOperation>().Where(x => x.Kind == ContactKind.Welded))
+            {
+                Weld(x.Id, x.PartA, x.PartB);
             }
 
             Contact();
@@ -435,7 +462,7 @@ public static partial class ConnectionFem
             double D(string n) => ConnectionChecks.Dimension(m, n)
                 ?? throw new ArgumentException($"Ligação {c.Id}: a barra {id} precisa de perfil I de catálogo para os elementos finitos.");
             var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
-            var start = c.Operations.OfType<CutOperation>().Where(o => o.Member == id).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+            var start = ConnectionOperations.Start(c, id);
             var length = Length(id);
             var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
             // u = largura (y local), v = altura (z local), n = ao longo da barra.
@@ -446,7 +473,8 @@ public static partial class ConnectionFem
             // perfil: sai a mesa do lado recortado e a alma além da altura.
             var copes = c.Operations.OfType<CopeOperation>().Where(o => o.Member == id).ToList();
             bool Coped(double n, double v) => copes.Any(o => n < o.Length && (o.Top ? v > d / 2 - o.Depth : v < o.Depth - d / 2));
-            var along = Lines(0, length, mine.Select(p => p.N).Concat(copes.Select(o => o.Length)));
+            var stiffeners = c.Operations.OfType<StiffenerOperation>().Where(o => o.Member == id).ToList();
+            var along = Lines(0, length, mine.Select(p => p.N).Concat(copes.Select(o => o.Length)).Concat(stiffeners.Select(o => o.Position)));
             var across = Lines(-bf / 2, bf / 2, mine.Select(p => p.U).Append(0));
             var up = Lines(-hm, hm, mine.Select(p => p.V).Concat(copes.Select(o => o.Top ? d / 2 - o.Depth : o.Depth - d / 2)));
             var nodes = new Dictionary<(int, long, long), Node>();
@@ -487,6 +515,32 @@ public static partial class ConnectionFem
                     for (var i = 0; i + 1 < across.Count; i++)
                     {
                         Quad(-id, tf, At(k, across[i], v), At(k + 1, across[i], v), At(k + 1, across[i + 1], v), At(k, across[i + 1], v));
+                    }
+                }
+            }
+
+            // Enrijecedor pela superfície média: da alma (u = 0) à borda da mesa, entre as mesas, com os nós do perfil.
+            // shortcut: sem os chanfros dos cantos na malha (só na vista 3D); cortá-los quando a malha do trecho for por triângulos.
+            foreach (var o in stiffeners)
+            {
+                var k = along.FindIndex(x => Math.Abs(x - o.Position) < 1e-6);
+                if (k < 0)
+                {
+                    throw new ArgumentException($"Ligação {c.Id}: o enrijecedor {o.Id} fica fora do trecho da barra {id} (posição {o.Position} m).");
+                }
+
+                var own = _partNodes.TryGetValue(o.Id, out var l) ? l : _partNodes[o.Id] = new List<Node>();
+                foreach (var side in o.BothSides ? new[] { 1, -1 } : new[] { o.Side == PartSide.Front ? 1 : -1 })
+                {
+                    var us = across.Where(u => side * u >= -1e-9).ToList();
+                    for (var i = 0; i + 1 < us.Count; i++)
+                    {
+                        for (var j = 0; j + 1 < up.Count; j++)
+                        {
+                            var q = new[] { At(k, us[i], up[j]), At(k, us[i + 1], up[j]), At(k, us[i + 1], up[j + 1]), At(k, us[i], up[j + 1]) };
+                            own.AddRange(q.Except(own));
+                            Quad(o.Id, o.Thickness, q[0], q[1], q[2], q[3]);
+                        }
                     }
                 }
             }
@@ -573,10 +627,9 @@ public static partial class ConnectionFem
         }
 
         /// <summary>Elo rígido de cada nó da chapa que encosta na outra peça (até meia espessura de cada uma) ao nó mais próximo dela.</summary>
-        private void Weld(WeldOperation w)
+        private void Weld(int op, int part, int target)
         {
-            var target = w.TargetIsMember ? -w.Target : w.Target;
-            if (target == 0 || !_partShells.ContainsKey(target) || !_partShells.ContainsKey(w.Part))
+            if (target == 0 || !_partShells.ContainsKey(target) || !_partShells.ContainsKey(part))
             {
                 return;
             }
@@ -584,8 +637,8 @@ public static partial class ConnectionFem
             // Nos dois sentidos: nós da chapa sobre a outra peça e nós da outra peça sobre a chapa (a ponta da viga na chapa
             // de extremidade). Num só sentido a solda some quando nenhuma linha da malha cai sobre a alma.
             var done = new HashSet<(int, int)>();
-            Tie(w.Part, target);
-            Tie(target, w.Part);
+            Tie(part, target);
+            Tie(target, part);
 
             // O pilar contínuo é uma peça só para a solda: as duas barras (senão a chapa só solda na metade de baixo).
             List<Node> Nodes(int part) => part == -c.SupportingMember ? _fixed.Where(x => x != 0).SelectMany(x => _partNodes.GetValueOrDefault(-x) ?? new List<Node>()).ToList() : _partNodes[part];
@@ -606,7 +659,7 @@ public static partial class ConnectionFem
                     if (done.Add((Math.Min(n.Id, other.Id), Math.Max(n.Id, other.Id))))
                     {
                         Link(n, other, 1e-2);
-                        WeldLinks.Add(new FemWeldLink(w.Id, _member, (p + new Vector3(other.X, other.Y, other.Z)) * 0.5));
+                        WeldLinks.Add(new FemWeldLink(op, _member, (p + new Vector3(other.X, other.Y, other.Z)) * 0.5));
                     }
                 }
             }
@@ -692,13 +745,16 @@ public static partial class ConnectionFem
 
         /// <summary>f_u da peça (kN/m²).</summary>
         private double Fu(int part) => part > 0
-            ? ConnectionMaterials.Steel(c.Operations.OfType<PlateOperation>().First(p => p.Id == part).Steel).Fu
+            ? ConnectionMaterials.Steel(PartSteel(c, part)).Fu
             : (Catalogs.Materials.SteelGrades.Find(model.Members.First(x => x.Id == -part).Material.Name) ?? Catalogs.Materials.SteelGrades.MR250).Fu;
 
         private void Link(Node a, Node b, double area, bool truss = false)
         {
             var r = Math.Sqrt(area / Math.PI);
-            var inertia = Math.PI * Math.Pow(r, 4) / 4;
+            // Elo curto: o I do círculo daria 12·E·I/L³ ~ 10¹⁰ e estragaria o pivô das análises; A·L²/12 deixa a rigidez
+            // à flexão igual à axial (E·A/L), ainda rígida diante das cascas.
+            var length = (new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z)).Length;
+            var inertia = Math.Min(Math.PI * Math.Pow(r, 4) / 4, area * length * length / 12);
             _mesh.AddMember(new Member(++_member, a, b, new Section("elo", area, inertia, inertia, 2 * inertia), _steel, truss ? MemberBehavior.Truss : MemberBehavior.Frame));
         }
 
@@ -715,7 +771,7 @@ public static partial class ConnectionFem
             {
                 var t = _partShells[p][0].Thickness;
                 var normal = _partShells[p][0].LocalAxes().Z;
-                foreach (var q in _partShells.Keys.Where(q => q < 0 || q > p))
+                foreach (var q in _partShells.Keys.Where(q => (q < 0 || q > p) && Touching(p, q)))
                 {
                     var facing = _partShells[q].Where(s => Math.Abs(Vector3.Dot(s.LocalAxes().Z, normal)) > 0.99).ToList();
                     if (facing.Count == 0)
@@ -765,6 +821,10 @@ public static partial class ConnectionFem
             }
         }
 
+        /// <summary>O par encosta, salvo quando uma operação de contato diz que não se toca ou que é soldado.</summary>
+        private bool Touching(int a, int b) => c.Operations.OfType<ContactOperation>()
+            .FirstOrDefault(x => (x.PartA == a && x.PartB == b) || (x.PartA == b && x.PartB == a))?.Kind is not (ContactKind.NoContact or ContactKind.Welded);
+
         /// <summary>
         /// Apoio da placa de base no concreto, só compressão: cada nó da placa mais baixa (normal ao longo do pilar) ganha
         /// uma barra articulada até um nó preso abaixo; o <see cref="Analyze"/> retira as que tracionam. Rigidez total
@@ -799,7 +859,9 @@ public static partial class ConnectionFem
             }
 
             var total = share.Values.Sum();
-            var stiffness = concrete * Math.Sqrt(total) / 1.275;
+            // Com o bloco de concreto da ligação, E_cs pelo f_ck (NBR 6118:2023, 8.2.8, α_E = 1 de granito e gnaisse).
+            var ec = c.Operations.OfType<ConcreteBlockOperation>().FirstOrDefault() is { } block ? SecantModulus(block.Fck) : concrete;
+            var stiffness = ec * Math.Sqrt(total) / 1.275;
             // Barra longa e de área pequena (mesma rigidez E·A/L): a rigidez geométrica −N/L, que soltaria a placa de lado na
             // flambagem, fica desprezível.
             const double length = 1;

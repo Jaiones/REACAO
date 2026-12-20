@@ -71,6 +71,7 @@ public sealed class ProfileSwapTests : IDisposable
         _s.Vm.Dialogs = dialogs;
 
         checks.Selected = checks.Rows.Single();
+        var before = checks.Selected.Utilization!.Value;
         await checks.SwapSelectedCommand.ExecuteAsync(null);
 
         var swap = dialogs.Seen!;
@@ -78,13 +79,17 @@ public sealed class ProfileSwapTests : IDisposable
         Assert.Equal(swap.Rows.OrderBy(r => r.MassPerMeter).Select(r => r.Designation), swap.Rows.Select(r => r.Designation));
         var current = Assert.Single(swap.Rows, r => r.IsCurrent);
         Assert.Equal("W 460 x 52,0", current.Designation);
-        Assert.Equal(checks.Rows.Single().Utilization!.Value, current.Utilization!.Value, 3);
+        Assert.Equal(before, current.Utilization!.Value, 3);
         // Abre no mais leve que atende: todos os mais leves que ele não atendem.
         var chosen = swap.Selected!;
         Assert.True(chosen.Ok);
         Assert.All(swap.Rows.TakeWhile(r => r != chosen), r => Assert.False(r.Ok));
 
         Assert.Equal(chosen.Designation, _s.Vm.Session.Document.Members[1].Section.Name);
+        // Depois da troca o cálculo e a verificação são refeitos e a tela mostra a barra com o perfil novo.
+        Assert.Equal(Reacao.App.ViewModels.ResultsState.Available, _s.Vm.Results);
+        Assert.Equal(chosen.Designation, checks.Selected!.Section);
+        Assert.Equal(1, checks.Selected.Member);
         _s.Vm.Session.History.Undo();
         Assert.Equal("W 460 x 52,0", _s.Vm.Session.Document.Members[1].Section.Name);
     }

@@ -61,15 +61,39 @@ public sealed class CheckBarTests : IDisposable
         Assert.Null(_s.Vm.Display.MemberHoverNotes);
     }
 
+    [Fact]
+    public async Task Design_view_hides_results_and_a_click_on_the_member_shows_its_check()
+    {
+        _s.Vm.Session.OpenJson(Beam());
+        _s.Vm.RunAnalysisNow();
+        Assert.True(_s.Vm.Registry.Run("design.steel"));
+        await _s.Vm.LastOperation;
+        var vm = _s.Vm.MemberChecks!;
+        var view = _s.Vm.ActiveView!;
+
+        // Só o dimensionamento no desenho: sem deformada, diagramas nem a barra de resultados.
+        Assert.True(_s.Vm.ResultsView.DesignView);
+        Assert.Null(_s.Vm.ResultsView.Overlay);
+        Assert.False(view.ShowResultsBar);
+        Assert.True(_s.Vm.HasResults);
+
+        Assert.Null(vm.Selected);
+        _s.Vm.Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [1]);
+        Assert.Equal(1, vm.Selected!.Member);
+        Assert.NotEmpty(vm.CheckItems);
+
+        vm.ClearColorsCommand.Execute(null);
+        Assert.False(_s.Vm.ResultsView.DesignView);
+        Assert.True(view.ShowResultsBar);
+    }
+
     [Theory]
     [InlineData(0.0, 0)]
-    [InlineData(0.2, 0)]
-    [InlineData(0.21, 1)]
-    [InlineData(0.55, 2)]
-    [InlineData(0.8, 3)]
-    [InlineData(1.0, 4)]
-    [InlineData(2.87, 5)]
-    public void Color_bands_follow_the_legend_every_20_percent(double utilization, int band) =>
+    [InlineData(0.55, 0)]
+    [InlineData(1.0, 0)]
+    [InlineData(1.001, 1)]
+    [InlineData(2.87, 1)]
+    public void Two_colors_green_passes_red_fails(double utilization, int band) =>
         Assert.Equal(MemberChecksViewModel.Bands[band], MemberChecksViewModel.BandOf(utilization));
 
     [Fact]

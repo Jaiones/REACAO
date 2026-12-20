@@ -2,6 +2,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Xunit;
 
@@ -123,16 +124,39 @@ public class ConnectionGeneratorBaseAndSpliceTests
     }
 
     [Fact]
-    public void No_topo_do_pilar_nao_gera_ligacao_de_alma()
+    public void No_topo_do_pilar_so_gera_chapa_de_extremidade_com_o_pilar_prolongado()
     {
-        // Pilar que termina no nó (nó de pórtico na cobertura): a cantoneira ficaria metade acima do pilar.
+        // Pilar que termina no nó (nó de pórtico na cobertura): com a viga no nível do eixo, a chapa ficaria metade acima
+        // do pilar. Só a chapa de extremidade na mesa, com o pilar subindo até a borda de cima da chapa e chapa de topo.
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
         Section Profile(string designation) =>
             new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
         var top = model.AddNode(1, 0, 0, 6);
         model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), top, Profile("CS 300 x 62"), steel));
-        model.AddMember(new Member(2, top, model.AddNode(2, 10, 0, 7), Profile("VS 450 x 51"), steel));
-        Assert.DoesNotContain(ConnectionGenerator.Generate(model).Connections, c => c.Node == 1);
+        model.AddMember(new Member(2, top, model.AddNode(2, 10, 0, 6), Profile("VS 450 x 51"), steel));
+        var c = Assert.IsType<EndPlateConnection>(Assert.Single(ConnectionGenerator.Generate(model, ConnectionKind.ShearPlate).Connections, x => x.Node == 1));
+        Assert.Equal(SupportFace.ColumnFlange, c.Face);
+
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        Assert.Equal(c.Plate.Height / 2, Assert.Single(g.Operations.OfType<ExtendOperation>()).Distance);
+        Assert.Single(g.Operations.OfType<StiffenerOperation>());
+        // Nada acima do topo do pilar: a chapa de extremidade e a chapa de topo ficam até a ponta prolongada.
+        var columnTop = ConnectionGeometry.Members(model, g).Single(p => p.Part == -1).Faces.SelectMany(f => f).Max(p => p.Z);
+        Assert.Equal(6 + c.Plate.Height / 2, columnTop, 1e-9);
+        Assert.All(ConnectionGeometry.Plates(model, g), p => Assert.True(p.Faces.SelectMany(f => f).Max(q => q.Z) <= columnTop + 1e-9));
+    }
+
+    [Fact]
+    public void No_pe_do_pilar_nao_gera_ligacao()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string designation) =>
+            new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
+        var foot = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, foot, model.AddNode(10, 0, 0, 6), Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, foot, model.AddNode(2, 10, 0, 0), Profile("VS 450 x 51"), steel));
+        Assert.DoesNotContain(ConnectionGenerator.Generate(model, ConnectionKind.EndPlate).Connections, c => c.Node == 1);
     }
 }

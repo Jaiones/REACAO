@@ -99,6 +99,13 @@ public sealed partial class ResultsDisplay : ObservableObject
     [ObservableProperty]
     private bool _isActive;
 
+    /// <summary>
+    /// Verificações abertas (pedido do João, 20/12): o desenho fica só com as cores do dimensionamento, sem deformada,
+    /// diagramas nem a barra de resultados. Os resultados continuam valendo (<see cref="IsActive"/>).
+    /// </summary>
+    [ObservableProperty]
+    private bool _designView;
+
     /// <summary>Esforços no ponto da barra sob o cursor, na barra de status.</summary>
     [ObservableProperty]
     private bool _probe = true;
@@ -187,6 +194,8 @@ public sealed partial class ResultsDisplay : ObservableObject
     partial void OnAmplifyChanged(double value) => Rebuild();
 
     partial void OnIsActiveChanged(bool value) => Rebuild();
+
+    partial void OnDesignViewChanged(bool value) => Rebuild();
 
     /// <summary>Troca os resultados (cálculo novo) e liga a exibição se houver estados.</summary>
     public void SetResults(ResultSet set, ModelDocument document)
@@ -280,7 +289,7 @@ public sealed partial class ResultsDisplay : ObservableObject
     {
         if (_building)
             return;
-        if (!IsActive || Current is not { } state)
+        if (!IsActive || DesignView || Current is not { } state)
         {
             Overlay = null;
             return;
