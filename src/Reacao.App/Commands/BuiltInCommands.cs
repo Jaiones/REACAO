@@ -164,7 +164,8 @@ public static partial class BuiltInCommands
     }
 
     private static void Ready(CommandRegistry r, string id, RibbonTab tab, string group, string icon, Action action,
-        string? gesture = null, bool quick = false, Func<bool>? canExecute = null, Func<string?>? detail = null, bool small = false) =>
+        string? gesture = null, bool quick = false, Func<bool>? canExecute = null, Func<string?>? detail = null, bool small = false,
+        bool ribbon = true) =>
         r.Register(new AppCommand(id, tab, "grp." + group, "cmd." + id, icon, CommandStatus.Ready, CommandRegistry.CurrentVersion)
         {
             Size = small ? CommandSize.Small : CommandSize.Large,
@@ -174,6 +175,7 @@ public static partial class BuiltInCommands
             InQuickAccess = quick,
             CanExecute = canExecute,
             Detail = detail,
+            InRibbon = ribbon,
         });
 
     private static void ViewOnly(CommandRegistry r, string id, string icon, Action action) =>

@@ -15,5 +15,9 @@ public static partial class BuiltInCommands
         Ready(r, "analysis.gammaZ", RibbonTab.Analysis, "stability", "gammaZ", shell.OpenGlobalStability, canExecute: () => shell.HasResults);
         Ready(r, "analysis.engine", RibbonTab.Analysis, "engine", "engine", shell.OpenEngines);
         Ready(r, "analysis.comparison", RibbonTab.Analysis, "engine", "compare", shell.OpenComparison, canExecute: () => shell.HasComparison);
+        // Módulos auxiliares em janela própria (ADR 0100), na Análise com o túnel de vento (João, 20/12).
+        Ready(r, "model.connections", RibbonTab.Analysis, "modules", "connection", shell.OpenConnections);
+        Ready(r, "model.foundations", RibbonTab.Analysis, "modules", "foundation", shell.OpenFoundations);
+        Ready(r, "loads.openfoam", RibbonTab.Analysis, "modules", "tunnel", shell.OpenOpenFoam);
     }
 }
