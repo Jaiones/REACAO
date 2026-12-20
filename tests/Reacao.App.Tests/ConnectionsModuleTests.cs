@@ -220,6 +220,30 @@ public sealed class ConnectionsModuleTests : IDisposable
 
         c.ForceChoice = c.ForceFilters[1];
         Assert.Equal(ConnectionForces.At(model2, forces2, model2.Connections[0], ForceFilter.All).Count, c.EndForces.Count);
+
+        // Esforços editáveis (8.7a): a tabela verifica cada linha da barra apoiada e a maior governa.
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        var worst = verdicts.Max(s => s.Verdict!.Utilization);
+        Assert.Contains(worst.ToString("0.00", _s.L.Culture), c.ModelCheckHeader);
+        Assert.All(c.EndForces.Where(r => r.Member != model2.Connections[0].SupportedMember), r => Assert.Equal("—", r.Utilization));
+
+        c.AddForceCommand.Execute(null);
+        var typed = c.EndForces[^1];
+        Assert.Equal(model2.Connections[0].SupportedMember, typed.Member);
+        typed.Vz = "5000";
+        c.CheckForcesCommand.Execute(null);
+        Assert.False(typed.Ok);
+        Assert.Contains(typed.Combination, c.ModelCheckHeader);
+        var (trail, _) = ConnectionChecks.Check(model2, model2.Connections[0], 5000);
+        Assert.Equal(trail!.ToText(), c.CheckResult);
+
+        typed.Vz = "x";
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal(_s.L.Format("connections.error.forceRow", typed.Combination), c.Error);
+        c.RemoveForceCommand.Execute(typed);
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal("", c.Error);
     }
 
     // 8.4, parte 2b-3: gerar as ligações do modelo (8.7b) e escolher o modelo pronto pela biblioteca (8.7c).
