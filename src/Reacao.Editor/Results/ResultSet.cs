@@ -207,6 +207,12 @@ public static class AnalysisRunner
     /// Passo comum aos motores: monta o modelo do núcleo e confere. Devolve o modelo (nulo se o documento não converte)
     /// e as mensagens; com erro nas mensagens ou sem casos, não há o que calcular.
     /// </summary>
+    /// <summary>
+    /// Leva a rigidez das ligações gravadas ao cálculo como mola (8.3); falso calcula com as liberações que o usuário
+    /// lançou nas pontas. Vale para todos os motores e análises.
+    /// </summary>
+    public static bool UseConnectionStiffness { get; set; } = true;
+
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         StructuralModel model;
@@ -226,6 +232,17 @@ public static class AnalysisRunner
         {
             messages.Add(new ResultMessage(MessageSeverity.Error, "SEM_CASOS", "", []));
             return (model, messages, false);
+        }
+
+        // Ligações gravadas (8.3): a rigidez S_i de cada uma entra como mola na ponta da barra apoiada, antes do modelo de
+        // análise, que leva a mola ao trecho da ponta quando divide a barra.
+        if (UseConnectionStiffness && model.Connections.Count > 0)
+        {
+            var source = model;
+            var springs = Reacao.Connections.Analysis.ConnectionSprings.Apply(source,
+                c => Reacao.Connections.Design.ConnectionStiffness.Initial(source, c).Initial);
+            model = springs.Model;
+            messages.AddRange(springs.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "LIGACAO_RIGIDEZ", n, [])));
         }
 
         // Formato 7: panos de carga, disposição considerada no cálculo e placas-objeto viram entrada do solver no
