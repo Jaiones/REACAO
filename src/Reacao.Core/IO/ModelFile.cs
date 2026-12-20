@@ -87,6 +87,10 @@ namespace Reacao.Core.IO;
 /// "encostada a", face e lado), enrijecedor, relação de contato, bloco de concreto e modelo de cálculo por barra.
 /// </para>
 /// <para>
+/// Versão 26 (ADR 0250): armaduras editadas das barras de concreto (<c>reinforcements</c>: inferior, superior,
+/// estribos e barras do pilar; nulo = automática).
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -94,7 +98,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 25;
+    public const int FormatVersion = 26;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -213,6 +217,7 @@ public static class ModelFile
             SeismicCases = model.SeismicCases.Count == 0 ? null : model.SeismicCases.Select(SeismicDto.From).ToList(),
             WindTunnel = model.WindTunnel.Count == 0 ? null : model.WindTunnel.Select(TunnelDto.From).ToList(),
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.Nodes.Any(n => n.Id == id))).ToList() is { Count: > 0 } foundations ? foundations : null,
+            Reinforcements = model.Reinforcements.Where(r => model.Members.Any(m => m.Id == r.Member)).ToList() is { Count: > 0 } bars ? bars : null,
             Connections = model.Connections
                 .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).All(id => model.Members.Any(m => m.Id == id)))
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
@@ -736,6 +741,21 @@ public static class ModelFile
                 model.Foundations = footings;
             }
 
+            if (file.Reinforcements is { } reinforcements)
+            {
+                if (reinforcements.GroupBy(r => r.Member).FirstOrDefault(g => g.Count() > 1) is { } twiceBars)
+                    throw new InvalidDataException($"A armadura da barra {twiceBars.Key} está repetida.");
+                foreach (var r in reinforcements)
+                {
+                    if (!model.Members.Any(m => m.Id == r.Member))
+                        throw new InvalidDataException($"Armadura: a barra {r.Member} não existe.");
+                    if (r.Validate() is { Count: > 0 } barErrors)
+                        throw new InvalidDataException(barErrors[0]);
+                }
+
+                model.Reinforcements = reinforcements;
+            }
+
             if (file.Connections is { } links)
             {
                 if (links.GroupBy(c => c.Id).FirstOrDefault(g => g.Count() > 1) is { } twice)
@@ -955,6 +975,9 @@ public static class ModelFile
 
         /// <summary>Fundações (formato 24).</summary>
         public List<Foundation>? Foundations { get; set; }
+
+        /// <summary>Armaduras editadas (formato 26).</summary>
+        public List<MemberReinforcement>? Reinforcements { get; set; }
 
         /// <summary>Resultados do túnel virtual (formato 22).</summary>
         public List<TunnelDto>? WindTunnel { get; set; }

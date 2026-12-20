@@ -190,6 +190,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 23 (frente Formato, ADR 0247): base de pilar, emenda e operações furo, chumbadores e recorte da ligação genérica no arquivo
 - [x] Formato 24 (frente Formato, ADR 0248): fundações do módulo Fundações (sapatas isolada, de divisa e associada, blocos sobre estacas, armaduras adotadas) no arquivo
 - [x] Formato 25 (frente Formato, ADR 0249): propriedades por operação da ligação genérica (nome, ligada, chapa retangular, cantos, encostada a), enrijecedor, contato, bloco de concreto e modelo de cálculo por barra
+- [x] Formato 26 (frente Formato, ADR 0250): armaduras editadas das barras de concreto (inferior, superior, estribos e barras do pilar) no arquivo
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces

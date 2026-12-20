@@ -103,6 +103,9 @@ public sealed record ModelDocument
     /// <summary>Fundações (formato 24, ADR 0248).</summary>
     public ImmutableList<Foundation> Foundations { get; init; } = ImmutableList<Foundation>.Empty;
 
+    /// <summary>Armaduras editadas das barras de concreto (formato 26, ADR 0250).</summary>
+    public ImmutableList<MemberReinforcement> Reinforcements { get; init; } = ImmutableList<MemberReinforcement>.Empty;
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = sem vento.</summary>
     public WindSettings? Wind { get; init; }
 
