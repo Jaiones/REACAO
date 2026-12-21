@@ -28,6 +28,17 @@ public class BracingDesignTests
     }
 
     /// <summary>
+    /// SCI P358 (2014), item 6.9, exemplo 4 (emenda de tubo RHS 200 × 100 × 8 à tração, p. 227-230): chapa de 25 mm com
+    /// f_y = 265 MPa, 6 parafusos M24 8.8 (F_t,Rd = 203 kN, furo de 26 mm), p = 90 mm, e₁ = 55 mm, e₂ = 50 mm, γ_M0 = 1,0.
+    /// O livro dá δ = 0,711, K = 8,55, α = 1,374 e F_Rd = 867 kN.
+    /// </summary>
+    [Fact]
+    public void Emenda_de_tubo_retangular_confere_com_o_exemplo_4_do_P358()
+    {
+        Assert.Equal(867, BracingDesign.BoxEndPlate(6, 0.025, 265e3, 0.024, 0.026, 0.090, 0.055, 0.050, 0.008, 203), 1.5);
+    }
+
+    /// <summary>
     /// SCI P358 (2014), item 8.5, passos 1 a 5, conta fechada: chapa 100 × 8 mm com L_tab = 0, cartela 200 × 10 mm com
     /// L_guss = 50 mm, sobreposição de 150 mm, f_y = 250 MPa. I_tab = 4,267e−9, I_lap = 7,29e−8, I_guss = 1,667e−8 m⁴;
     /// β_tab = 0,7966; e = 9 mm; N_tab = 0,1·250e3·0,008²/[(5·1,2·0,009·0,7966 + 0,008)·1,10] = 28,51 kN e
@@ -354,5 +365,29 @@ public class BracingDesignTests
         var result = Assert.Single(ConnectionChecks.Run(model, new Axial(200)));
         Assert.True(result.Trail!.Verdict!.Ok);
         Assert.Contains(result.Trail.All(), s => s.Title == "Chapa de topo à tração");
+    }
+
+    /// <summary>Emenda de tubo retangular gerada no nó, lida de volta com as mesmas medidas e verificada pelo modelo.</summary>
+    [Fact]
+    public void Emenda_de_tubo_retangular_com_chapas_de_topo()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var tube = Profile(ProfileShape.RectangularTube, 150, 250, "h");
+        var mid = model.AddNode(2, 3, 0, 0);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), mid, tube, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 0), tube, steel));
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150), splices: true);
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        var read = BracingTemplates.ReadBoxSplice(model, c)!;
+        var size = BracingDesign.Section(model.Members.First())!;
+        Assert.Equal(BracingDesign.SizeBoxSplice(size.Width, size.Depth, size.Thickness, size.Area, steel.Name, 150), read.Layout);
+        Assert.Equal(2, ConnectionGeometry.Plates(model, c).Count);
+        Assert.Equal(read.Layout.Bolts, ConnectionGeometry.Bolts(model, c).Count);
+        model.Connections = made.Connections;
+        var result = Assert.Single(ConnectionChecks.Run(model, new Axial(150)));
+        Assert.True(result.Trail!.Verdict!.Ok);
+        Assert.Contains(result.Trail.All(), s => s.Title == "Chapa de topo e parafusos (efeito de alavanca)");
     }
 }

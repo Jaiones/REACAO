@@ -47,3 +47,7 @@ No cruzamento em X (só quatro diagonais no nó, em duas retas), as quatro metad
 ## Adendo (21/12): terças na chapa de apoio
 
 Terça com papel de terça e perfil formado a frio (U, U enrijecido, Z, Z enrijecido) que chega a uma barra I quase perpendicular ganha uma chapa de apoio vertical, no plano da alma da terça, soldada na mesa de cima. Duas terças em linha dividem a chapa (a segunda nas barras adicionais). Parafusos comuns (A307) e alma da terça seguem a NBR 14762 10.3 até 4,75 mm, e a NBR 8800 acima disso. A chapa é verificada à flexão fora do plano pela cortante lateral na altura dos parafusos, e a solda leva esse momento como binário entre os dois filetes. A terça continua no eixo do nó, como no modelo de barras, e a chapa e os parafusos ficam acima da mesa.
+
+## Adendo (21/12): emenda de tubo retangular
+
+Duas barras de tubo retangular iguais e em linha num nó sem apoio, com emendas pedidas, ganham chapas de topo com duas linhas de parafusos por fora das faces de altura h (SCI P358 item 6.7). A chapa com os parafusos é conferida pelo T-stub com efeito de alavanca do P358, com f_y/γ_a1; parafusos, tubo e solda seguem a NBR 8800. Como no P358, a solda conta só as duas faces junto aos parafusos, mas vai em todo o contorno.
