@@ -363,4 +363,64 @@ public class ClassicTemplatesTests
         // Articulada: sem cumeeira.
         Assert.DoesNotContain(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections, c => c.Node == 2);
     }
+
+    [Fact]
+    public void Joelho_na_alma_cabe_entre_as_mesas_do_pilar()
+    {
+        var model = Portal();
+        // Viga a 10% chegando pela alma do pilar (eixo y global).
+        model.AddMember(new Member(4, model.GetNode(1), model.AddNode(5, 0, 8, 6.8), model.GetMember(2).Section, model.GetMember(2).Material));
+        var c = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 4, face: SupportFace.ColumnWeb);
+        Assert.Equal(SupportFace.ColumnWeb, c.Face);
+        var end = ConnectionGeometry.Plates(model, c).Single(p => p.Part == c.Operations.OfType<PlateOperation>().First().Id);
+        // Na alma: a chapa fica do lado +y e cabe entre as mesas (d − 2·t_f − 10 mm, CS 300 × 62 com t_f = 16 mm).
+        Assert.True(Span(end, p => p.Y).Min > 0 && Span(end, p => p.Y).Max < 0.15);
+        Assert.True(Span(end, p => p.X).Max - Span(end, p => p.X).Min <= 0.300 - 2 * 0.016 - 0.010 + 1e-9);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(4, new Vector3(0, 0, -40), new Vector3(-80, 0, 0)) }, 0.06);
+        var bolts = c.Operations.OfType<BoltOperation>().Single();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+    }
+
+    /// <summary>Viga quebrada: VS 450 × 51 reta até x = 5 m e depois subindo a 20%.</summary>
+    private static StructuralModel Cranked()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var section = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var knee = model.AddNode(1, 5, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 3), knee, section, steel));
+        model.AddMember(new Member(2, knee, model.AddNode(3, 10, 0, 4), section, steel));
+        return model;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Viga_quebrada_tem_a_junta_no_bissetor(bool welded)
+    {
+        var model = Cranked();
+        var c = ClassicTemplates.MitredJoint(model, 1, 1, 1, 2, welded);
+        var plates = c.Operations.OfType<PlateOperation>().Select(p => ConnectionGeometry.Plates(model, c).Single(x => x.Part == p.Id)).ToList();
+        Assert.Equal(welded ? 1 : 2, plates.Count);
+        // Bissetor de 0° e atan(0,2): o plano sobe para trás: em cima as chapas passam para o lado da viga reta (x < 5), embaixo para o outro.
+        var all = plates.SelectMany(p => p.Faces.SelectMany(f => f)).ToList();
+        Assert.True(all.Where(p => p.Z > 3.2).Min(p => p.X) < 5 && all.Where(p => p.Z < 2.8).Max(p => p.X) > 5);
+        Assert.Equal(1, c.Operations.OfType<CutOperation>().Count(o => o.Part != null && o.Member == 2));
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -40), new Vector3(0, 60, 0)) }, 0.06);
+        Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.Contains(checks, x => x.Part == (welded ? c.Operations.OfType<WeldOperation>().First().Id : c.Operations.OfType<BoltOperation>().Single().Id) && x.Utilization > 0.01);
+    }
+
+    [Fact]
+    public void Gerador_rigido_na_viga_quebrada_poe_a_junta_no_bissetor()
+    {
+        var model = Cranked();
+        var welded = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(true, true)).Connections));
+        Assert.Single(welded.Operations.OfType<PlateOperation>());
+        var bolted = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections));
+        Assert.Equal(2, bolted.Operations.OfType<PlateOperation>().Count());
+    }
 }
