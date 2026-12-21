@@ -220,8 +220,10 @@ public static class PurlinTemplates
         ArgumentNullException.ThrowIfNull(existing);
         var here = model.Members.Where(m => m.Start.Id == node || m.End.Id == node).OrderBy(m => m.Id).ToList();
         var purlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null && !existing.Contains((node, m.Id))).ToList();
+        // No beiral (pilar e tesoura no nó) a terça se apoia na tesoura: a barra mais deitada primeiro.
         var support = here.Where(m => m.Design?.Role != MemberRole.Purlin && ConnectionChecks.Dimension(m, "d") is not null)
-            .FirstOrDefault(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5);
+            .Where(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5 && Math.Abs(Direction(m, node).Z) < 0.9)
+            .OrderBy(m => Math.Abs(Direction(m, node).Z)).FirstOrDefault();
         if (support is null)
         {
             yield break;
