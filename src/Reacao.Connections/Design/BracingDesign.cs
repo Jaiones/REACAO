@@ -256,8 +256,12 @@ public static class BracingDesign
             }
         }
 
-        root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2).Trail
-            .Titled("Solda da cartela no apoio, por cordão (resultante)"));
+        // Sem perna de solda no apoio: chapa central do cruzamento, sem barra de apoio.
+        if (l.SupportWeldLeg > 0)
+        {
+            root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2).Trail
+                .Titled("Solda da cartela no apoio, por cordão (resultante)"));
+        }
         return Parts.Close(root);
     }
 
@@ -606,16 +610,20 @@ public static class BracingDesign
 
                 // Várias diagonais: cada uma como se só ela chegasse à cartela, mais a solda comum com a soma das forças.
                 // shortcut: soma dos máximos de cada diagonal (envoltórias de combinações diferentes, a favor da segurança); somar vetores por combinação se pesar.
-                var root = new CalcStep { Id = Prefix, Title = $"Ligação {c.Id}: cartela com {checks.Count} diagonais" };
+                var root = new CalcStep { Id = Prefix, Title = $"Ligação {c.Id}: {(braces.Any(b => b.Brace.Id == c.SupportingMember) ? "cruzamento" : "cartela")} com {checks.Count} diagonais" };
                 foreach (var (x, brace) in checks.Zip(braces))
                 {
                     (x.Trail.Title, x.Trail.Id) = ($"Diagonal {brace.Brace.Id}", $"{Prefix}.diagonal{brace.Brace.Id}");
                     root.Add(x.Trail);
                 }
 
-                var weld = c.Operations.OfType<WeldOperation>().First(w => w.Enabled && w.TargetIsMember && w.Target == c.SupportingMember);
-                root.Add(Nbr8800Connections.FilletWeld(weld.Weld.Leg, Nbr8800Connections.FilletEffectiveLength(weld.Weld.Length, weld.Weld.Leg), Fw,
-                    force: checks.Sum(x => x.Force) / 2).Trail.Titled("Solda da cartela no apoio, todas as diagonais, por cordão"));
+                var weld = c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == c.SupportingMember);
+                if (weld is not null && braces.All(b => b.Brace.Id != c.SupportingMember))
+                {
+                    root.Add(Nbr8800Connections.FilletWeld(weld.Weld.Leg, Nbr8800Connections.FilletEffectiveLength(weld.Weld.Length, weld.Weld.Leg), Fw,
+                        force: checks.Sum(x => x.Force) / 2).Trail.Titled("Solda da cartela no apoio, todas as diagonais, por cordão"));
+                }
+
                 return (worst.Name.Length > 0 ? worst.Name : null, Parts.Close(root), null);
             }
         }

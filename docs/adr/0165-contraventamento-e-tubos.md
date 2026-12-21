@@ -41,3 +41,5 @@ No tubo parafusado, a escada tenta, para o mesmo número de parafusos, duas chap
 ## Adendo (21/12): várias diagonais numa cartela
 
 Com o formato 31 (`GenericConnection.OtherMembers`), as diagonais que chegam ao mesmo apoio, no mesmo plano e do mesmo lado dele dividem uma cartela. A primeira é a barra apoiada; as outras vão nas barras adicionais. A cartela é o contorno convexo das cartelas de cada diagonal, com a maior espessura e a maior perna de solda, e a solda no apoio cobre a borda toda. Cada diagonal é verificada como se chegasse sozinha, e a solda comum leva a soma das maiores forças de cada diagonal, mesmo que venham de combinações diferentes, o que fica a favor da segurança. Diagonais de lados opostos do apoio continuam com cartelas separadas.
+
+No cruzamento em X (só quatro diagonais no nó, em duas retas), as quatro metades vão numa chapa central sem solda em barra. A primeira diagonal fica como barra de apoio da ligação, a segunda como apoiada e as outras nas barras adicionais. Cada diagonal para fora da faixa ocupada pela outra reta, do eixo à ponta da aba.
