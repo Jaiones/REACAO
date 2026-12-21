@@ -120,7 +120,8 @@ public static class BracingTemplates
         double At(double v) => (p.Face - v * p.Nv) / p.Nu;
         var w = g.GussetWidth / 2;
         // shortcut: a cartela fica do lado −normal do elemento ligado, sem olhar para que lado o catálogo vira a aba de fora; ler o giro da seção quando o desenho pedir.
-        var o = tabbed ? l.Tab / 2 : s.Tube ? -l.Gusset / 2 : -s.Eccentricity - l.Gusset;
+        var sandwich = tabbed && l.Sandwich;
+        var o = sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : s.Tube ? -l.Gusset / 2 : -s.Eccentricity - l.Gusset;
         var ops = new List<ConnectionOperation>
         {
             new CutOperation(1, brace, tabbed ? g.TubeEnd : g.Start) { Name = "Corte da diagonal" },
@@ -131,9 +132,15 @@ public static class BracingTemplates
         if (tabbed)
         {
             var (end, h) = (g.TubeEnd + l.WeldLength, s.Width / 2);
-            ops.Add(new PlateOperation(4, new[] { (g.Start, -h), (end, -h), (end, h), (g.Start, h) }, l.Tab, BracingDesign.Steel, Place(p, brace, 0, 0, -l.Tab / 2))
-                { Name = "Chapa no rasgo do tubo" });
+            var corners = new[] { (g.Start, -h), (end, -h), (end, h), (g.Start, h) };
+            ops.Add(new PlateOperation(4, corners, l.Tab, BracingDesign.Steel, Place(p, brace, 0, 0, sandwich ? l.Gusset / 2 : -l.Tab / 2))
+                { Name = sandwich ? "Chapa no rasgo do tubo (1)" : "Chapa no rasgo do tubo" });
             ops.Add(new WeldOperation(5, 4, brace, true, new FilletWeld(l.WeldLeg, l.WeldLength, BracingDesign.Fw)) { Name = "Solda da chapa no tubo" });
+            if (sandwich)
+            {
+                ops.Add(new PlateOperation(6, corners, l.Tab, BracingDesign.Steel, Place(p, brace, 0, 0, -l.Gusset / 2 - l.Tab)) { Name = "Chapa no rasgo do tubo (2)" });
+                ops.Add(new WeldOperation(7, 6, brace, true, new FilletWeld(l.WeldLeg, l.WeldLength, BracingDesign.Fw)) { Name = "Solda da chapa (2) no tubo" });
+            }
         }
 
         if (l.Welded)
@@ -144,7 +151,7 @@ public static class BracingTemplates
         {
             var center = g.FirstBolt + (l.Bolts - 1) * l.Pitch / 2;
             ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, BracingDesign.Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance),
-                Place(p, brace, center, 0, 0), new[] { 2, tabbed ? 4 : -brace }) { Name = "Parafusos" });
+                Place(p, brace, center, 0, 0), sandwich ? new[] { 4, 2, 6 } : new[] { 2, tabbed ? 4 : -brace }) { Name = "Parafusos" });
         }
 
         return new GenericConnection(id, node, support, brace, SupportFace.ColumnFlange, ops)
@@ -277,13 +284,15 @@ public static class BracingTemplates
         var bolts = ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Contains(gusset.Id));
         var onBrace = welds.FirstOrDefault(w => w.Target == brace.Id);
         var tab = onBrace is not null && onBrace.Part != gusset.Id ? ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == onBrace.Part) : null;
+        // Duas chapas soldadas no tubo e presas pelos mesmos parafusos: sanduíche.
+        var sandwich = tab is not null && bolts is not null && welds.Count(w => w.Target == brace.Id && w.Part != gusset.Id && bolts.Parts.Contains(w.Part)) == 2;
         if ((bolts is null && onBrace is null) || bolts?.Layout.Rows > 1 || (s.Tube && bolts is not null && tab is null) || PlaneOf(model, c.Node, brace, support) is not { } p)
         {
             return null;
         }
 
         var l = bolts is { Layout: var g }
-            ? new BraceLayout(g.Columns, g.Diameter, g.Gauge, g.EndDistance, gusset.Thickness, onBrace?.Weld.Leg ?? 0, onBrace?.Weld.Length ?? 0, onSupport.Weld.Leg, tab?.Thickness ?? 0)
+            ? new BraceLayout(g.Columns, g.Diameter, g.Gauge, g.EndDistance, gusset.Thickness, onBrace?.Weld.Leg ?? 0, onBrace?.Weld.Length ?? 0, onSupport.Weld.Leg, tab?.Thickness ?? 0, sandwich)
             : new BraceLayout(0, 0, 0, 0, gusset.Thickness, onBrace!.Weld.Leg, onBrace.Weld.Length, onSupport.Weld.Leg);
         return new BraceRead(brace, s, l, Geometry(p, s, l));
     }

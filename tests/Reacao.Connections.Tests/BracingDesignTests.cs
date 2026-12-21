@@ -144,6 +144,35 @@ public class BracingDesignTests
         Assert.True(result.Trail!.Verdict!.Ok, string.Join("\n", result.Trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
     }
 
+    /// <summary>
+    /// Tubo entre duas chapas (sanduíche): os parafusos trabalham em corte duplo (NBR 8800:2024, 6.3.3.2, dois planos
+    /// dobram a resistência) e cada chapa leva metade da força. Forma fechada: com a mesma furação, o aproveitamento
+    /// ao corte e o de cada chapa caem à metade dos da chapa única.
+    /// </summary>
+    [Fact]
+    public void Tubo_com_chapas_sanduiche_usa_corte_duplo()
+    {
+        var model = Frame(Profile(ProfileShape.CircularTube, 100, 150, "d"));
+        var single = new BraceLayout(3, 0.016, 0.050, 0.035, 0.0125, 0.006, 0.20, 0.009, 0.0125);
+        double Use(BraceLayout l, string title)
+        {
+            var c = BracingTemplates.Brace(model, 1, 1, 3, 2, l);
+            model.Connections = new[] { c };
+            var trail = Assert.Single(ConnectionChecks.Run(model, new Axial(150))).Trail!;
+            return trail.All().Single(s => s.Title == title).Verdict!.Utilization;
+        }
+
+        var sandwich = single with { Sandwich = true };
+        Assert.Equal(Use(single, "Parafuso, corte simples") / 2, Use(sandwich, "Parafuso, corte duplo"), 6);
+        Assert.Equal(Use(single, "Chapa do tubo à tração") / 2, Use(sandwich, "Cada chapa do tubo à tração"), 6);
+
+        var c = BracingTemplates.Brace(model, 1, 1, 3, 2, sandwich);
+        Assert.Equal(3, c.Operations.OfType<PlateOperation>().Count());
+        Assert.Equal(new[] { 4, 2, 6 }, c.Operations.OfType<BoltOperation>().Single().Parts);
+        Assert.Equal(3, ConnectionGeometry.Plates(model, c).Count);
+        Assert.True(BracingTemplates.Read(model, c)!.Layout.Sandwich);
+    }
+
     [Fact]
     public void Diagonal_marcada_horizontal_e_sem_apoio_e_ignorada()
     {

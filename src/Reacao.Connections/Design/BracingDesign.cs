@@ -53,8 +53,9 @@ public sealed record BraceSection(BraceShape Shape, double Area, double Width, d
 /// <param name="WeldLength">Comprimento de cada cordão desse filete (no tubo, o comprimento do rasgo).</param>
 /// <param name="SupportWeldLeg">Perna do filete duplo da cartela na barra de apoio.</param>
 /// <param name="Tab">Espessura da chapa no rasgo do tubo parafusado; 0 nos outros casos.</param>
+/// <param name="Sandwich">Tubo com duas chapas, uma de cada lado da cartela (parafusos em corte duplo, ligação centrada).</param>
 public sealed record BraceLayout(int Bolts, double Diameter, double Pitch, double EndDistance, double Gusset, double WeldLeg, double WeldLength, double SupportWeldLeg,
-    double Tab = 0)
+    double Tab = 0, bool Sandwich = false)
 {
     /// <summary>Soldada (sem parafusos).</summary>
     public bool Welded => Bolts == 0;
@@ -175,12 +176,14 @@ public static class BracingDesign
         var plate = ConnectionMaterials.Steel(Steel);
         var n = Math.Max(tension, compression);
         var tabbed = s.Tube && !l.Welded;
+        var sandwich = tabbed && l.Sandwich;
+        var tabs = sandwich ? 2 : 1;
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: diagonal na cartela" };
 
         // Diagonal à tração (5.2): área líquida no rasgo do tubo ou na linha de furos; C_t de 5.2.5.
         var hole = l.Welded ? 0 : Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width);
         var slot = (tabbed ? l.Tab : l.Gusset) + 0.002;
-        var net = s.Tube ? s.Area - 2 * s.Thickness * slot : s.Area - hole * s.Thickness;
+        var net = s.Tube ? s.Area - 2 * tabs * s.Thickness * slot : s.Area - hole * s.Thickness;
         var lc = l.Welded || s.Tube ? l.WeldLength : (l.Bolts - 1) * l.Pitch;
         var ct = s.Shape switch
         {
@@ -192,18 +195,19 @@ public static class BracingDesign
 
         if (!l.Welded)
         {
-            // Parafusos em corte simples, força dividida igualmente.
+            // Parafusos em corte simples (duplo com chapas sanduíche), força dividida igualmente.
             var bolt = n / l.Bolts;
             // A linha de furos é a coluna do grupo: o espaçamento ao longo da diagonal entra como gabarito.
             // shortcut: a distância lateral do furo à borda não é conferida (a cartela é mais larga); conferir quando a furação tiver duas linhas.
             var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
-            root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 1, force: bolt).Trail.Titled("Parafuso, corte simples"));
+            root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, tabs, force: bolt).Trail
+                .Titled(sandwich ? "Parafuso, corte duplo" : "Parafuso, corte simples"));
             Parts.Spacing(root, group, Math.Min(l.Gusset, tabbed ? l.Tab : s.Thickness), Prefix);
             var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
             var clear = Math.Min(l.Pitch - std, l.EndDistance - std / 2);
             root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, l.Gusset, plate, force: bolt).Trail.Titled("Pressão de contato na cartela"));
             root.Add(tabbed
-                ? Nbr8800Connections.Bearing(clear, l.Diameter, l.Tab, plate, force: bolt).Trail.Titled("Pressão de contato na chapa do tubo")
+                ? Nbr8800Connections.Bearing(clear, l.Diameter, l.Tab, plate, force: bolt / tabs).Trail.Titled(sandwich ? "Pressão de contato em cada chapa do tubo" : "Pressão de contato na chapa do tubo")
                 : Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt).Trail.Titled("Pressão de contato na diagonal"));
 
             if (s.Shape == BraceShape.Angle)
@@ -217,7 +221,8 @@ public static class BracingDesign
 
             if (tabbed)
             {
-                root.Add(Nbr8800Connections.ElementTension(s.Width * l.Tab, (s.Width - hole) * l.Tab, plate, force: tension).Trail.Titled("Chapa do tubo à tração"));
+                root.Add(Nbr8800Connections.ElementTension(s.Width * l.Tab, (s.Width - hole) * l.Tab, plate, force: tension / tabs).Trail
+                    .Titled(sandwich ? "Cada chapa do tubo à tração" : "Chapa do tubo à tração"));
             }
         }
 
@@ -226,7 +231,8 @@ public static class BracingDesign
         root.Add(Nbr8800Connections.ElementTension(whitmore, whitmore - hole * l.Gusset, plate, force: tension).Trail.Titled("Cartela à tração (largura de Whitmore)"));
 
         // Cartela à compressão.
-        if (s.Tube && l.Welded)
+        // Soldada ou entre duas chapas, a força passa centrada: flambagem da cartela livre na largura de Whitmore.
+        if (s.Tube && (l.Welded || sandwich))
         {
             root.Add(Nbr8800Connections.ElementCompression(whitmore, 0.65 * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
                 .Titled("Cartela à compressão (Whitmore, K = 0,65)"));
@@ -240,8 +246,8 @@ public static class BracingDesign
         // Soldas.
         if (l.Welded || tabbed)
         {
-            var cords = s.Tube ? 4 : 2;
-            var what = tabbed ? "Solda da chapa no rasgo do tubo, por cordão" : s.Tube ? "Solda do tubo na cartela, por cordão" : "Solda da diagonal na cartela, por cordão";
+            var cords = s.Tube ? 4 * tabs : 2;
+            var what = tabbed ? $"Solda da{(sandwich ? "s chapas" : " chapa")} no rasgo do tubo, por cordão" : s.Tube ? "Solda do tubo na cartela, por cordão" : "Solda da diagonal na cartela, por cordão";
             root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(l.WeldLength, l.WeldLeg), Fw, force: n / cords).Trail.Titled(what));
             if (s.Tube)
             {
@@ -500,6 +506,15 @@ public static class BracingDesign
                     foreach (var length in new[] { slot, slot + 0.05, slot + 0.1 })
                     {
                         yield return new BraceLayout(n, d, pitch, end, t, Math.Max(0.006, Nbr8800Connections.MinFilletLeg(Math.Min(t, s.Thickness))), length, SupportLeg(t), t);
+                    }
+                }
+
+                // Com o mesmo número de parafusos, duas chapas (corte duplo, centrada) antes de mais parafusos.
+                foreach (var t in s.Tube ? Thicknesses : [])
+                {
+                    foreach (var length in new[] { slot, slot + 0.05, slot + 0.1 })
+                    {
+                        yield return new BraceLayout(n, d, pitch, end, t, Math.Max(0.006, Nbr8800Connections.MinFilletLeg(Math.Min(t, s.Thickness))), length, SupportLeg(t), t, true);
                     }
                 }
             }
