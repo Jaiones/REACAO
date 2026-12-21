@@ -281,6 +281,44 @@ public class BracingDesignTests
         Assert.True(result.Trail!.Verdict!.Ok);
     }
 
+    /// <summary>
+    /// Contraventamento de cobertura: cantoneira no plano da mesa de cima da viga, parafusada direto nela (item "Direct
+    /// bolt" da lista do Revit). A furação cabe na meia mesa (100 mm): (35 + 50)·sen 45° = 60 mm ≤ 100 − 35 mm. Com força
+    /// grande, a furação não cabe e volta a cartela.
+    /// </summary>
+    [Fact]
+    public void Diagonal_no_plano_da_mesa_e_parafusada_direto()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var beam = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var node = model.AddNode(1, 0, 0, 4);
+        model.AddMember(new Member(1, node, model.AddNode(2, 6, 0, 4), beam, steel));
+        model.AddMember(new Member(2, model.AddNode(3, 6, 6, 4), node, Profile(ProfileShape.Angle, 60, 80, "b"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(30));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.DoesNotContain(c.Operations, o => o is PlateOperation);
+        var bolts = Assert.Single(c.Operations.OfType<BoltOperation>());
+        Assert.Equal(new[] { -1, -2 }, bolts.Parts);
+        var read = BracingTemplates.ReadDirect(model, c);
+        Assert.NotNull(read);
+        Assert.Equal(ConnectionChecks.Dimension(model.Members.First(), "tf"), read.Value.Layout.Gusset);
+
+        // Os parafusos ficam na face de cima da mesa (z = 4 + d/2).
+        var z = ConnectionGeometry.Bolts(model, c).Single().Faces.SelectMany(f => f).Average(v => v.Z);
+        Assert.Equal(4 + ConnectionChecks.Dimension(model.Members.First(), "d")!.Value / 2, z, 1e-6);
+
+        model.Connections = made.Connections;
+        var trail = Assert.Single(ConnectionChecks.Run(model, new Axial(30))).Trail!;
+        Assert.True(trail.Verdict!.Ok);
+        Assert.Contains(trail.All(), s => s.Title == "Pressão de contato na mesa");
+
+        model.Connections = [];
+        var big = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150)).Connections));
+        Assert.Contains(big.Operations, o => o is PlateOperation { Name: "Cartela" });
+    }
+
     [Fact]
     public void Diagonal_marcada_horizontal_e_sem_apoio_e_ignorada()
     {

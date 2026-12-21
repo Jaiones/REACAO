@@ -319,6 +319,79 @@ public static class BracingTemplates
         return h;
     }
 
+    /// <summary>
+    /// A face da mesa do apoio no plano da diagonal (o plano da diagonal paralelo à mesa), para parafusar direto: a
+    /// distância do eixo à face ao longo da normal (com sinal: mesa de cima quando dá), a largura da mesa, a espessura e
+    /// o seno do ângulo entre as barras. Nulo se a mesa não estiver no plano ou o apoio não for I de catálogo.
+    /// </summary>
+    internal static (GussetPlane Plane, double Offset, double Width, double Thickness, double Sin)? FlangeOf(StructuralModel model, int node, Member brace, Member support)
+    {
+        if (PlaneOf(model, node, brace, support) is not { } p
+            || (ConnectionChecks.Dimension(support, "d"), ConnectionChecks.Dimension(support, "bf"), ConnectionChecks.Dimension(support, "tf")) is not ({ } d, { } bf, { } tf))
+        {
+            return null;
+        }
+
+        var f = ConnectionGeometry.Frame(model, node, Place(p, brace.Id, 0, 0, 0));
+        var r = support.LocalAxes();
+        var height = support.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[1, 0], r[1, 1], r[1, 2]) : new Vector3(r[2, 0], r[2, 1], r[2, 2]);
+        var cos = Vector3.Dot(f.N, height);
+        if (Math.Abs(cos) < 0.99)
+        {
+            return null;
+        }
+
+        var side = Math.Abs(f.N.Z) > 0.5 ? Math.Sign(f.N.Z) : 1;
+        var along = Vector3.Dot(Direction(brace, node), Direction(support, node));
+        return (p, side * d / 2, bf, tf, Math.Sqrt(Math.Max(0, 1 - along * along)));
+    }
+
+    /// <summary>Parafusos que cabem na mesa: o último a uma distância à borda da mesa ao menos igual à distância à ponta.</summary>
+    internal static bool FitsFlange(BraceLayout l, double width, double sin) =>
+        (l.EndDistance + (l.Bolts - 1) * l.Pitch) * sin <= width / 2 - l.EndDistance + 1e-9;
+
+    /// <summary>
+    /// Diagonal (cantoneira ou chata) parafusada direto na mesa de <paramref name="support"/>, sem cartela: o primeiro furo
+    /// a uma distância à ponta do nó, a linha de furos no eixo da diagonal, na face da mesa.
+    /// </summary>
+    public static GenericConnection Direct(StructuralModel model, int id, int node, int brace, int support, BraceLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(l);
+        var b = model.Members.FirstOrDefault(m => m.Id == brace) ?? throw new ArgumentException($"Barra {brace} fora do modelo.");
+        var a = model.Members.FirstOrDefault(m => m.Id == support) ?? throw new ArgumentException($"Barra {support} fora do modelo.");
+        var f = FlangeOf(model, node, b, a) ?? throw new ArgumentException($"A mesa da barra {support} não está no plano da diagonal {brace}.");
+        var center = l.EndDistance + (l.Bolts - 1) * l.Pitch / 2;
+        var ops = new ConnectionOperation[]
+        {
+            new BoltOperation(1, new BoltGroup(l.Diameter, BracingDesign.Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance), Place(f.Plane, brace, center, 0, f.Offset),
+                new[] { -support, -brace }) { Name = "Parafusos na mesa" },
+        };
+        return new GenericConnection(id, node, support, brace, SupportFace.ColumnFlange, ops)
+        {
+            MemberModels = new[] { new ConnectionMemberModel(brace, ForceComponents.N) },
+        };
+    }
+
+    /// <summary>A ligação montada por <see cref="Direct"/>: diagonal, seção, medidas (espessura da cartela = da mesa); nula se não for uma.</summary>
+    public static (Member Brace, Member Support, BraceSection Section, BraceLayout Layout)? ReadDirect(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var b = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        var a = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+        if (b is null || a is null || ops.OfType<PlateOperation>().Any() || ops.OfType<BoltOperation>().ToList() is not [var bolts]
+            || !bolts.Parts.Contains(-a.Id) || !bolts.Parts.Contains(-b.Id) || bolts.Layout.Rows != 1
+            || BracingDesign.Section(b) is not { Shape: BraceShape.Angle or BraceShape.Flat } s || ConnectionChecks.Dimension(a, "tf") is not { } tf)
+        {
+            return null;
+        }
+
+        var g = bolts.Layout;
+        return (b, a, s, new BraceLayout(g.Columns, g.Diameter, g.Gauge, g.EndDistance, tf, 0, 0, 0));
+    }
+
     private static (Member Brace, BraceSection Section, GussetPlane Plane) Resolve(StructuralModel model, int node, int brace, int support)
     {
         var b = model.Members.FirstOrDefault(m => m.Id == brace) ?? throw new ArgumentException($"Barra {brace} fora do modelo.");
@@ -613,6 +686,21 @@ public static class BracingTemplates
                 if (choice.Member is null)
                 {
                     continue;
+                }
+
+                // Cantoneira ou chata no plano da mesa do apoio: parafusada direto, se a furação couber na mesa.
+                if (!preference.Welded && BracingDesign.Section(brace) is { Shape: BraceShape.Angle or BraceShape.Flat } bs
+                    && FlangeOf(model, node.Id, brace, choice.Member) is { } flange)
+                {
+                    var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : BracingDesign.GoverningAxial(forces, brace, node.Id);
+                    var direct = BracingDesign.Ladder(bs, false).Where(l => FitsFlange(l, flange.Width, flange.Sin))
+                        .FirstOrDefault(l => BracingDesign.CheckDirect(bs, l, flange.Thickness, choice.Member.Material.Name, brace.Material.Name, tension, compression).Verdict!.Ok);
+                    if (direct is not null)
+                    {
+                        created.Add(Direct(model, next, node.Id, brace.Id, choice.Member.Id, direct));
+                        keys[next++] = $"direta|{brace.Section.Name}|{choice.Member.Section.Name}|{direct}";
+                        continue;
+                    }
                 }
 
                 sized.Add((brace, choice.Member, SizeAt(brace, choice.Plane!)));
