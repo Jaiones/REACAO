@@ -31,7 +31,7 @@ public sealed record ConnectionVerificationRow(int Part, string Piece, string Ut
 public sealed record FemPartRow(string Piece, string Stress, string Value, bool Ok);
 
 /// <summary>Um modelo pronto da biblioteca para a ligação escolhida (8.7c), na ordem da compatibilidade.</summary>
-public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection);
+public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection, string Kind = "shearPlate");
 
 /// <summary>Esforços na ponta de uma barra da ligação numa combinação (kN e kN·m, eixos locais da barra).</summary>
 public sealed partial class ConnectionForceRow(int member, string combination, string n, string vy, string vz, string t, string my, string mz) : ObservableObject
@@ -1067,10 +1067,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         try
         {
             return ConnectionLibrary.Options(ModelBridge.ToModel(_document), c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, shear)
-                .Select(o => new LibraryRow(
-                    _l["connections.kind." + o.Kind switch { ConnectionKind.DoubleAngle => "doubleAngle", ConnectionKind.EndPlate => "endPlate", _ => "shearPlate" }],
-                    o.Fits ? (o.Utilization is { } u ? _l.Format("connections.library.fitsU", u.ToString("0.00", _l.Culture)) : _l["connections.library.fits"]) : o.Reason ?? "",
-                    o.Fits, o.Connection))
+                .Select(o => o.Kind switch { ConnectionKind.DoubleAngle => "doubleAngle", ConnectionKind.EndPlate => "endPlate", _ => "shearPlate" } is var k
+                    ? new LibraryRow(_l["connections.kind." + k],
+                        o.Fits ? (o.Utilization is { } u ? _l.Format("connections.library.fitsU", u.ToString("0.00", _l.Culture)) : _l["connections.library.fits"]) : o.Reason ?? "",
+                        o.Fits, o.Connection, k)
+                    : null!)
                 .ToList();
         }
         catch (ArgumentException)

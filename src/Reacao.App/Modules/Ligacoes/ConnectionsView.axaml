@@ -49,7 +49,17 @@
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <!-- Estrutura em 3D para escolher as barras da ligação (João, 20/12), como a entrada do CYPE Connect. -->
                 <ToggleButton IsChecked="{Binding ShowStructure}" Content="{l:Tr connections.structure}" ToolTip.Tip="{l:Tr connections.structure.tip}" />
-                <ComboBox ItemsSource="{Binding NewKinds}" SelectedItem="{Binding NewKind}" MinWidth="190" />
+                <!-- Cada tipo com o desenho esquemático (João, 21/12): escolher pela figura, não só pelo nome. -->
+                <ComboBox ItemsSource="{Binding NewKinds}" SelectedItem="{Binding NewKind}" MinWidth="220">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <m:ConnectionSketch Kind="{ReflectionBinding Value}" Width="42" Height="33" />
+                        <TextBlock Text="{ReflectionBinding Label}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
                 <Button Content="{l:Tr connections.new}" Command="{Binding CreateCommand}" Classes="accent" />
                 <Button Content="{l:Tr connections.generate}" Command="{Binding GenerateCommand}" ToolTip.Tip="{l:Tr connections.generate.tip}" />
                 <!-- Duas escolhas da geração (João, 21/12): parafusada ou soldada, articulada ou rígida. -->
@@ -228,10 +238,11 @@
             <ItemsControl ItemsSource="{Binding Library}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:LibraryRow">
-                  <Grid ColumnDefinitions="110,*,60" Margin="0,2">
-                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" />
-                    <TextBlock Grid.Column="1" Text="{Binding Status}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Classes="text2" />
-                    <Button Grid.Column="2" Content="{l:Tr connections.library.use}" IsEnabled="{Binding Fits}" HorizontalAlignment="Right"
+                  <Grid ColumnDefinitions="48,110,*,60" Margin="0,2">
+                    <m:ConnectionSketch Kind="{Binding Kind}" Width="42" Height="33" />
+                    <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Margin="4,0,0,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding Status}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Classes="text2" />
+                    <Button Grid.Column="3" Content="{l:Tr connections.library.use}" IsEnabled="{Binding Fits}" HorizontalAlignment="Right"
                             Command="{Binding $parent[ItemsControl].((m:ConnectionsViewModel)DataContext).UseTemplateCommand}" CommandParameter="{Binding}" />
                   </Grid>
                 </DataTemplate>
