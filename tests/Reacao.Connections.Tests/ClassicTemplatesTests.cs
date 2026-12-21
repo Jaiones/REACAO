@@ -296,4 +296,71 @@ public class ClassicTemplatesTests
         Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
         Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == 2); // chumbadores
     }
+
+    private static StructuralModel Portal()
+    {
+        // Pilar CS 300 × 62 até 6 m e duas vigas VS 450 × 51 a 10% até a cumeeira em x = 10 m.
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+        var knee = model.AddNode(1, 0, 0, 6);
+        var ridge = model.AddNode(2, 10, 0, 7);
+        model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), knee, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, knee, ridge, Profile("VS 450 x 51"), steel));
+        model.AddMember(new Member(3, ridge, model.AddNode(4, 20, 0, 6), Profile("VS 450 x 51"), steel));
+        return model;
+    }
+
+    [Fact]
+    public void Joelho_com_misula_tem_a_chapa_na_mesa_do_pilar_e_a_misula_embaixo_da_viga()
+    {
+        var model = Portal();
+        var c = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2);
+        var plates = ConnectionGeometry.Plates(model, c).ToDictionary(p => p.Part);
+        var end = plates[c.Operations.OfType<PlateOperation>().First().Id];
+        // Chapa de 25 mm encostada na mesa do pilar (d/2 = 150 mm), na vertical, do topo da viga ao pé da mísula.
+        Assert.Equal((0.15, 0.175), (Math.Round(Span(end, p => p.X).Min, 6), Math.Round(Span(end, p => p.X).Max, 6)));
+        Assert.True(Span(end, p => p.Z).Max > 6 + 0.015 + H / 2 / Math.Cos(Math.Atan(0.1)));
+        Assert.True(Span(end, p => p.Z).Min < 6 - H / 2 - H);
+        // Pilar no topo: sobe até a borda da chapa e fecha com chapa de topo (que faz as vezes do enrijecedor da mesa de
+        // cima, a 30 mm dela) e ganha o enrijecedor na mesa da mísula.
+        Assert.Equal(Span(end, p => p.Z).Max, Span(ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -1), p => p.Z).Max, 1e-6);
+        Assert.Equal(2, c.Operations.OfType<StiffenerOperation>().Count());
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -60), new Vector3(0, 150, 0)) }, 0.06);
+        Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
+        var bolts = c.Operations.OfType<BoltOperation>().Single();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+        Assert.NotEmpty(ConnectionGeometry.Welds(model, c));
+    }
+
+    [Fact]
+    public void Cumeeira_com_misulas_tem_as_chapas_verticais_encostadas_no_no()
+    {
+        var model = Portal();
+        var c = ClassicTemplates.ApexHaunch(model, 1, 2, 2, 3);
+        var ends = c.Operations.OfType<PlateOperation>().Where(p => p.At.Plane == PartPlane.YZ).Select(p => ConnectionGeometry.Plates(model, c).Single(x => x.Part == p.Id)).ToList();
+        Assert.Equal(2, ends.Count);
+        var spans = ends.Select(e => (Math.Round(Span(e, p => p.X).Min, 6), Math.Round(Span(e, p => p.X).Max, 6))).Order().ToList();
+        Assert.Equal(new[] { (9.98, 10.0), (10.0, 10.02) }, spans);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), new Vector3(0, -60, 0)) }, 0.06);
+        Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
+        var bolts = c.Operations.OfType<BoltOperation>().Single();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+    }
+
+    [Fact]
+    public void Gerador_rigido_no_portico_poe_joelhos_com_misula_e_cumeeira()
+    {
+        var model = Portal();
+        model.AddMember(new Member(4, model.AddNode(5, 20, 0, 0), model.GetNode(4), model.GetMember(1).Section, model.GetMember(1).Material));
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true));
+        // Dois joelhos (vigas inclinadas no topo dos pilares) e a cumeeira.
+        Assert.Equal(3, made.Connections.Count);
+        Assert.Contains(made.Connections, c => c.Node == 2 && c is GenericConnection g && g.Operations.OfType<PlateOperation>().Count(p => p.At.Plane == PartPlane.YZ) == 2);
+        Assert.All(made.Connections.Where(c => c.Node != 2), c => Assert.Contains(((GenericConnection)c).Operations, o => o is PlateOperation { At.Plane: PartPlane.XZ }));
+        // Articulada: sem cumeeira.
+        Assert.DoesNotContain(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections, c => c.Node == 2);
+    }
 }

@@ -372,6 +372,9 @@ public static class ConnectionGeometry
             _ => (y, z, x),
         };
         var (cos, sin) = (Math.Cos(at.Rotation), Math.Sin(at.Rotation));
-        return (origin, u * cos + v * sin, v * cos - u * sin, normal);
+        var (ru, rv) = (u * cos + v * sin, v * cos - u * sin);
+        // Formato 31: o plano gira em torno de u (já girado no plano), v e a normal juntos.
+        var (ct, st) = (Math.Cos(at.Tilt), Math.Sin(at.Tilt));
+        return (origin, ru, rv * ct + normal * st, normal * ct - rv * st);
     }
 }
