@@ -1066,12 +1066,19 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         double? shear = double.TryParse(Shear.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : null;
         try
         {
-            return ConnectionLibrary.Options(ModelBridge.ToModel(_document), c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, shear)
+            var model = ModelBridge.ToModel(_document);
+            // Modelos prontos clássicos (ClassicTemplates, #560): os que servem na face, com o desenho de cada um.
+            var classic = ClassicTemplates.Options(model, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)
+                .Select(o => new LibraryRow(_l["connections.classic." + o.Kind],
+                    _l[o.Rigid ? "connections.classic.rigid" : "connections.classic.pinned"] + " · " + _l[o.Welded ? "connections.classic.welded" : "connections.classic.bolted"],
+                    true, o.Connection, o.Kind.ToString()));
+            return ConnectionLibrary.Options(model, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, shear)
                 .Select(o => o.Kind switch { ConnectionKind.DoubleAngle => "doubleAngle", ConnectionKind.EndPlate => "endPlate", _ => "shearPlate" } is var k
                     ? new LibraryRow(_l["connections.kind." + k],
                         o.Fits ? (o.Utilization is { } u ? _l.Format("connections.library.fitsU", u.ToString("0.00", _l.Culture)) : _l["connections.library.fits"]) : o.Reason ?? "",
                         o.Fits, o.Connection, k)
                     : null!)
+                .Concat(classic)
                 .ToList();
         }
         catch (ArgumentException)
