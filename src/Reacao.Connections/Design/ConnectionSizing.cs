@@ -117,32 +117,39 @@ public static class ConnectionSizing
     /// <param name="make">Monta a ligação para a espessura (m) e o diâmetro (m).</param>
     public static GenericConnection SizeByFem(StructuralModel model, Func<double, double, GenericConnection> make, IReadOnlyList<MemberLoad> loads, double meshSize = 0.05)
     {
-        ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(make);
+        return SizeByFem(model, new[] { 0.020, 0.022, 0.024, 0.027 }.SelectMany(d => new[] { 0.016, 0.019, 0.025, 0.0315 }.Select(t => make(t, d))), loads, meshSize);
+    }
+
+    /// <summary>
+    /// O primeiro degrau de <paramref name="ladder"/> (do mais leve ao mais pesado) que passa na verificação por peça
+    /// pelos elementos finitos (<see cref="ConnectionFem.Check"/>, análise linear, só as peças da ligação: chapas,
+    /// parafusos e soldas); se nenhum passar, o de menor aproveitamento.
+    /// </summary>
+    public static GenericConnection SizeByFem(StructuralModel model, IEnumerable<GenericConnection> ladder, IReadOnlyList<MemberLoad> loads, double meshSize = 0.05)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(loads);
         GenericConnection? best = null;
         var lowest = double.MaxValue;
-        foreach (var d in new[] { 0.020, 0.022, 0.024, 0.027 })
+        foreach (var c in ladder)
         {
-            foreach (var t in new[] { 0.016, 0.019, 0.025, 0.0315 })
+            // As barras são do dimensionamento delas.
+            var checks = ConnectionFem.Check(model, c, ConnectionFem.Analyze(model, c, loads, meshSize)).Where(x => x.Part > 0).ToList();
+            if (checks.All(x => x.Ok))
             {
-                var c = make(t, d);
-                // Só as peças da ligação (chapas, parafusos e soldas); as barras são do dimensionamento delas.
-                var checks = ConnectionFem.Check(model, c, ConnectionFem.Analyze(model, c, loads, meshSize)).Where(x => x.Part > 0).ToList();
-                var worst = checks.Select(x => x.Utilization).DefaultIfEmpty(0).Max();
-                if (checks.All(x => x.Ok))
-                {
-                    return c;
-                }
+                return c;
+            }
 
-                if (worst < lowest)
-                {
-                    (best, lowest) = (c, worst);
-                }
+            var worst = checks.Select(x => x.Utilization).DefaultIfEmpty(0).Max();
+            if (worst < lowest || best is null)
+            {
+                (best, lowest) = (c, worst);
             }
         }
 
-        return best ?? make(0.019, 0.022);
+        return best ?? throw new ArgumentException("Escada de dimensionamento vazia.", nameof(ladder));
     }
 
     /// <summary>

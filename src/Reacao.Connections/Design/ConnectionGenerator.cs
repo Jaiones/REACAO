@@ -69,6 +69,8 @@ public static class ConnectionGenerator
     /// dimensiona cada uma (<see cref="ConnectionSizing"/>): parte dos valores iniciais e sobe espessura e diâmetro dos
     /// parafusos até passar na cortante da combinação última que governa. Sem esforços, ficam os valores iniciais.
     /// No topo do pilar segue a chapa de extremidade; a rígida, que só vai em pilar, vira articulada na viga principal.
+    /// Rígida na mesa do pilar (ADR 0164): chapa de extremidade estendida com parafuso ou viga soldada direto com solda,
+    /// dimensionadas pelos elementos finitos; com esforços, emendas e bases sobem até aguentar o momento.
     /// </summary>
     /// <param name="femMesh">Malha (m) dos elementos finitos que dimensionam as rígidas.</param>
     public static GeneratedConnections GeneratePreferred(StructuralModel model, ConnectionPreference preference, IDesignForces? forces = null, bool splices = false,
@@ -78,8 +80,18 @@ public static class ConnectionGenerator
         ArgumentNullException.ThrowIfNull(preference);
         var made = Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
         {
-            // Rígida parafusada na mesa do pilar: chapa de extremidade estendida, dimensionada pelos elementos finitos.
-            if (preference.Rigid && !preference.Welded && face == SupportFace.ColumnFlange)
+            // Rígida soldada na mesa do pilar contínuo: viga soldada direto, com o filete dimensionado pelos elementos finitos.
+            if (preference.Rigid && preference.Welded && face == SupportFace.ColumnFlange && !top)
+            {
+                var welded = ClassicTemplates.WeldedBeam(model, id, node, support.Id, beam.Id);
+                return forces is null || ConnectionSizing.GoverningLoads(model, forces, welded) is not { } weldLoads
+                    ? welded
+                    : ConnectionSizing.SizeByFem(model, ClassicTemplates.WeldLegs.Select(leg => ClassicTemplates.WeldedBeam(model, id, node, support.Id, beam.Id, leg)), weldLoads, femMesh);
+            }
+
+            // Rígida parafusada na mesa do pilar (e a soldada no topo dele): chapa de extremidade estendida, dimensionada
+            // pelos elementos finitos.
+            if (preference.Rigid && face == SupportFace.ColumnFlange)
             {
                 GenericConnection Make(double t, double d) => ClassicTemplates.ExtendedEndPlate(model, id, node, support.Id, beam.Id, face, t, d);
                 var first = Make(0.019, 0.022);
@@ -100,13 +112,25 @@ public static class ConnectionGenerator
 
             var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V);
             return preference.Welded && c is ShearPlateConnection p && !top ? ConnectionSizing.Welded(model, p) : c;
-        });
+        }).Sized(model, forces);
 
         // Contraventamento com cartela e emendas de tubo (ADR 0165), com números depois das ligações de viga.
         var braces = Model.BracingTemplates.Generate(model, preference, forces, splices, nodes,
             model.Connections.Concat(made.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
         return new GeneratedConnections([.. made.Connections, .. braces.Connections], [.. made.Groups, .. braces.Groups]);
     }
+
+    /// <summary>Com os esforços, emendas e bases engastadas pelo momento (<see cref="SpliceBaseSizing"/>).</summary>
+    private static GeneratedConnections Sized(this GeneratedConnections g, StructuralModel model, IDesignForces? forces) => forces is null ? g
+        : g with
+        {
+            Connections = g.Connections.Select(c => c switch
+            {
+                SpliceConnection s => SpliceBaseSizing.Size(model, forces, s),
+                ColumnBaseConnection b => (SteelConnection)SpliceBaseSizing.Size(model, forces, b),
+                _ => c,
+            }).ToList(),
+        };
 
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
         Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose)

@@ -1,0 +1,117 @@
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Connections.Design;
+
+/// <summary>
+/// Emenda e base engastadas do gerador (ADR 0164, item 6 do catálogo, roteiro 8.9f): sobe os degraus da ligação de
+/// <see cref="ConnectionDefaults"/> até a verificação com momento passar em todas as combinações últimas. A emenda é
+/// verificada por <see cref="SpliceDesign"/> (Pfeil, 8. ed., 9.4.2) e a base por <see cref="ColumnBaseDesign"/> (NBR
+/// 8800, 6.7). Sem degrau que passe, devolve o mais pesado, e a verificação mostra o que falta.
+/// </summary>
+public static class SpliceBaseSizing
+{
+    private static readonly double[] BoltDiameters = { 0.016, 0.020, 0.022, 0.024, 0.027 };
+    private static readonly double[] PlateThicknesses = { 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025, 0.0315, 0.0375 };
+    private static readonly double[] AnchorDiameters = { 0.019, 0.022, 0.025, 0.032 };
+    private static readonly double[] BasePlates = { 0.025, 0.0315, 0.0375, 0.045, 0.050 };
+
+    /// <summary>
+    /// Emenda: para cada diâmetro (mesa e alma juntos, furos a 3·d), mais colunas na alma (até 2), mais linhas na alma
+    /// (até caber entre as mesas), a tala da mesa da espessura da mesa para cima e 2 a 4 colunas de parafusos na mesa.
+    /// </summary>
+    public static SpliceConnection Size(StructuralModel model, IDesignForces forces, SpliceConnection c) =>
+        First(SpliceLadder(model, c), x => SpliceDesign.Governing(model, forces, x) is { Trail.Verdict.Ok: true });
+
+    /// <summary>
+    /// Base tipo 1: 4, 6 e 8 chumbadores (mesma largura da placa), para cada número os diâmetros e para cada diâmetro
+    /// as espessuras da placa.
+    /// </summary>
+    public static ColumnBaseConnection Size(StructuralModel model, IDesignForces forces, ColumnBaseConnection c) =>
+        First(BaseLadder(c), x => Passes(model, forces, x));
+
+    private static T First<T>(IEnumerable<T> ladder, Func<T, bool> ok)
+    {
+        T last = default!;
+        foreach (var x in ladder)
+        {
+            if (ok(x))
+            {
+                return x;
+            }
+
+            last = x;
+        }
+
+        return last;
+    }
+
+    private static bool Passes(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
+        try
+        {
+            return ColumnBaseDesign.Governing(model, forces, c).Check is { Result.Ok: true };
+        }
+        catch (ArgumentException)
+        {
+            return false; // 6.7.2.2-c: a base não cabe; o próximo degrau tenta.
+        }
+    }
+
+    private static IEnumerable<SpliceConnection> SpliceLadder(StructuralModel model, SpliceConnection c)
+    {
+        var fb = c.FlangeBolts;
+        var wb = c.WebBolts;
+        var tf = c.FlangePlate.Thickness;
+        var member = model.Members.FirstOrDefault(m => m.Id == c.MemberA);
+        double? D(string n) => member is null ? null : ConnectionChecks.Dimension(member, n);
+        var clear = (D("d") ?? 0.300) - 2 * (D("tf") ?? 0.0095) - 2 * 0.010; // a tala da alma longe 10 mm de cada mesa
+        foreach (var d in BoltDiameters.Where(x => x >= fb.Diameter - 1e-9))
+        {
+            // 3·d entre furos (NBR 8800, 6.3.9), arredondado a 5 mm.
+            var s = Math.Max(Math.Max(fb.Gauge, wb.Pitch), Math.Ceiling(3 * d / 0.005 - 1e-9) * 0.005);
+            var most = Math.Max(wb.Rows, (int)Math.Floor((clear - 2 * wb.EdgeDistance) / s + 1e-9) + 1);
+            foreach (var webColumns in new[] { wb.Columns, 2 }.Distinct())
+            {
+                for (var rows = wb.Rows; rows <= most; rows++)
+                {
+                    var web = wb with { Diameter = d, Rows = rows, Pitch = s, Columns = webColumns, Gauge = s };
+                    var webPlate = c.WebPlate with
+                    {
+                        Width = 2 * (web.EndDistance + (webColumns - 1) * s + web.EdgeDistance),
+                        Height = 2 * web.EdgeDistance + (rows - 1) * s,
+                    };
+                    foreach (var t in PlateThicknesses.Where(x => x > tf + 1e-9).Prepend(tf))
+                    {
+                        for (var columns = fb.Columns; columns <= 4; columns++)
+                        {
+                            var flange = fb with { Diameter = d, Columns = columns, Gauge = s };
+                            var plate = c.FlangePlate with { Thickness = t, Width = 2 * (flange.EndDistance + (columns - 1) * s + flange.EdgeDistance) };
+                            yield return new SpliceConnection(c.Id, c.Node, c.MemberA, c.MemberB, plate, flange, webPlate, web);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<ColumnBaseConnection> BaseLadder(ColumnBaseConnection c)
+    {
+        var width = (0.5 * c.Anchors - 1) * c.A2 + 2 * c.A1;
+        foreach (var n in new[] { 4, 6, 8 }.Where(x => c.Type == 1 ? x >= c.Anchors : x == 4))
+        {
+            var a2 = c.Type == 1 ? (width - 2 * c.A1) / (0.5 * n - 1) : c.A2;
+            foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9))
+            {
+                foreach (var t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness))
+                {
+                    yield return new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, n, d, c.A1, a2, t, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+                    {
+                        AnchorArm = c.AnchorArm,
+                        ShearLug = c.ShearLug,
+                    };
+                }
+            }
+        }
+    }
+}

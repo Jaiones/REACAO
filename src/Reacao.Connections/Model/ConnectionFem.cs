@@ -358,7 +358,7 @@ public static partial class ConnectionFem
         public double Length(int id) => new[]
             {
                 depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3, LoadReach(model, c, id),
-                c.Operations.OfType<StiffenerOperation>().Where(x => x.Member == id).Select(x => x.Position + 2 * size).DefaultIfEmpty(0).Max(),
+                Stiffeners(id).Select(x => x.Position + 2 * size).DefaultIfEmpty(0).Max(),
             }.Max();
 
         public double Fy(int part)
@@ -435,6 +435,18 @@ public static partial class ConnectionFem
 
         private int? Continuation() => ConnectionGeometry.Continuation(model, c);
 
+        /// <summary>
+        /// Enrijecedores no trecho da barra, com a posição medida da ponta dela: na continuação do pilar entram os de
+        /// posição negativa da barra que apoia (formato 30, ADR 0254), com o sinal trocado.
+        /// </summary>
+        private IEnumerable<StiffenerOperation> Stiffeners(int id)
+        {
+            var through = id != c.SupportingMember && id == Continuation();
+            return c.Operations.OfType<StiffenerOperation>()
+                .Where(o => o.Member == id ? o.Position >= 0 : through && o.Member == c.SupportingMember && o.Position < 0)
+                .Select(o => o.Member == id ? o : o with { Member = id, Position = -o.Position });
+        }
+
         /// <summary>Cada parafuso (ou chumbador): ponto no plano da operação, eixo (normal), peças e grupo.</summary>
         private IEnumerable<(int Op, int Index, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> BoltPoints()
         {
@@ -488,7 +500,7 @@ public static partial class ConnectionFem
             // perfil: sai a mesa do lado recortado e a alma além da altura.
             var copes = c.Operations.OfType<CopeOperation>().Where(o => o.Member == id).ToList();
             bool Coped(double n, double v) => copes.Any(o => n < o.Length && (o.Top ? v > d / 2 - o.Depth : v < o.Depth - d / 2));
-            var stiffeners = c.Operations.OfType<StiffenerOperation>().Where(o => o.Member == id).ToList();
+            var stiffeners = Stiffeners(id).ToList();
             // Chapa de topo rente à ponta (superfície média a meia espessura dela) vai para a própria ponta na malha: a sobra
             // de meia espessura viraria uma tira fina de cascas que escoa primeiro e trava a análise plástica.
             double Station(StiffenerOperation o) => o.Position <= o.Thickness / 2 + 1e-9 ? 0 : o.Position;

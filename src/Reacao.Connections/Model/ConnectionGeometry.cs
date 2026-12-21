@@ -141,8 +141,10 @@ public static class ConnectionGeometry
             }
 
             var ops = pair.ToList();
-            // Direção da altura do perfil da barra do par (para repartir mesas e alma).
-            var member = pair.Key.Target < 0 ? model.Members.First(m => m.Id == -pair.Key.Target) : null;
+            // Direção da altura do perfil da barra do par (para repartir mesas e alma): a barra soldada, se for barra
+            // (formato 30), senão o alvo.
+            var bar = pair.Key.Part < 0 ? pair.Key.Part : pair.Key.Target;
+            var member = bar < 0 ? model.Members.First(m => m.Id == -bar) : null;
             var frame = member is null ? ((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N)?)null : MemberFrame(model, c, member);
             var web = member is null ? 0 : Design.ConnectionChecks.Dimension(member, "tw") ?? 0;
             var faces = ops.ToDictionary(o => o.Id, _ => new List<Vector3[]>());

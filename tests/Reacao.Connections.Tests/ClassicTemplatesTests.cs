@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Reacao.Connections.Tests;
 
-/// <summary>Ligações clássicas montadas como genérica (ADR 0164): chapa de extremidade estendida.</summary>
+/// <summary>Ligações clássicas montadas como genérica (ADR 0164): chapa de extremidade estendida e viga soldada no pilar.</summary>
 public class ClassicTemplatesTests
 {
     // VS 450 × 51: d = 450 mm, b_f = 200 mm, t_f = 9,5 mm; CS 300 × 62: d = 300 mm (ABNT NBR 5884:2013).
@@ -49,9 +49,51 @@ public class ClassicTemplatesTests
         Assert.All(rows, r => Assert.Equal(2, r.Layout.Count));
         Assert.Single(rows, r => r.At.Z > H / 2);
 
-        // Pilar contínuo: só o enrijecedor da mesa de baixo fica na barra de apoio (a de cima está acima do nó).
-        var stiffener = Assert.Single(c.Operations.OfType<StiffenerOperation>());
-        Assert.Equal(H / 2 - Tf / 2, stiffener.Position, 1e-9);
+        // Pilar contínuo: o enrijecedor da mesa de baixo na barra de apoio (desce do nó) e o de cima na continuação, com
+        // posição negativa (formato 30).
+        Assert.Equal(new[] { -(H / 2 - Tf / 2), H / 2 - Tf / 2 }, c.Operations.OfType<StiffenerOperation>().Select(x => x.Position).Order(),
+            new Comparison(1e-9));
+    }
+
+    private sealed class Comparison(double tolerance) : IEqualityComparer<double>
+    {
+        public bool Equals(double a, double b) => Math.Abs(a - b) <= tolerance;
+
+        public int GetHashCode(double obj) => 0;
+    }
+
+    [Fact]
+    public void Viga_soldada_no_pilar_continuo_tem_solda_de_barra_e_enrijecedores_dos_dois_lados_do_no()
+    {
+        var model = ConnectionGeneratorTests.Model();
+        var c = ClassicTemplates.WeldedBeam(model, 1, 1, 1, 2);
+        Assert.All(c.Operations.OfType<WeldOperation>(), w => Assert.Equal(-2, w.Part));
+        Assert.Equal(2, c.Operations.OfType<StiffenerOperation>().Count());
+
+        // A viga acaba na face da mesa do pilar (d/2 = 150 mm) e os cordões aparecem na vista 3D.
+        var beam = ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -2);
+        Assert.Equal(0.15, Span(beam, p => p.X).Min, 1e-9);
+        var welds = ConnectionGeometry.Welds(model, c);
+        Assert.Contains(welds, w => w.Part == 2);
+        Assert.Contains(welds, w => w.Part == 3);
+
+        // Elementos finitos: os dois enrijecedores entram na malha (o de cima na continuação) e a solda liga a viga ao pilar.
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -50), new Vector3(0, -60, 0)) }, 0.06);
+        Assert.Contains(r.Parts, p => p.Part == 4);
+        Assert.Contains(r.Parts, p => p.Part == 5);
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.Contains(checks, x => x.Part == 2);
+        Assert.Contains(checks, x => x.Part == 3);
+
+        // Dimensionamento: o filete sobe com o momento até as soldas e os enrijecedores passarem.
+        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -100), new Vector3(0, -150, 0)) };
+        var sized = ConnectionSizing.SizeByFem(model, ClassicTemplates.WeldLegs.Select(leg => ClassicTemplates.WeldedBeam(model, 1, 1, 1, 2, leg)), loads, 0.06);
+        Assert.True(sized.Operations.OfType<WeldOperation>().First().Weld.Leg > 0.006);
+        Assert.All(ConnectionFem.Check(model, sized, ConnectionFem.Analyze(model, sized, loads, 0.06)).Where(x => x.Part > 0), x => Assert.True(x.Ok, x.Title));
+
+        // O gerador usa este modelo na rígida soldada.
+        var generated = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Welded: true, Rigid: true));
+        Assert.Contains(generated.Connections, x => x is GenericConnection g && g.Operations.OfType<WeldOperation>().Any(w => w.Part == -2));
     }
 
     [Fact]
