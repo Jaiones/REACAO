@@ -24,9 +24,10 @@ public class ConnectionSizingTests
         Assert.Equal(3, bolted.Connections.Count);
         Assert.All(bolted.Connections, c => Assert.IsType<ShearPlateConnection>(c));
 
-        // Rígida: chapa de extremidade no pilar; na viga principal ela não vai e fica a articulada.
+        // Rígida: estendida na mesa do pilar, rente na alma; na viga principal ela não vai e fica a articulada.
         var rigid = ConnectionGenerator.GeneratePreferred(ConnectionGeneratorTests.Model(), new ConnectionPreference(Rigid: true));
-        Assert.All(rigid.Connections.Where(c => c.Face != SupportFace.GirderWeb), c => Assert.IsType<EndPlateConnection>(c));
+        Assert.IsType<GenericConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnFlange));
+        Assert.IsType<EndPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnWeb));
         Assert.IsType<ShearPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.GirderWeb));
 
         // Articulada soldada: a chapa soldada no apoio e na alma da viga, sem parafuso.
@@ -73,7 +74,7 @@ public class ConnectionSizingTests
         Assert.Equal(start.Angles.Thickness, ladder[0].Angles.Thickness);
         Assert.Equal(start.BeamBolts.Diameter, ladder[0].BeamBolts.Diameter);
         Assert.All(ladder, a => Assert.True(a.Angles.Thickness >= start.Angles.Thickness));
-        Assert.Equal(0.025, ladder[^1].BeamBolts.Diameter);
+        Assert.Equal(0.027, ladder[^1].BeamBolts.Diameter);
     }
 
     /// <summary>Cortante (kN) em que a ligação chega ao aproveitamento 1 (aproveitamento linear na cortante).</summary>

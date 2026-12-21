@@ -12,7 +12,7 @@ namespace Reacao.Connections.Design;
 /// </summary>
 public static class ConnectionSizing
 {
-    private static readonly double[] Diameters = { 0.016, 0.019, 0.022, 0.025 };
+    private static readonly double[] Diameters = { 0.016, 0.020, 0.022, 0.024, 0.027 };
     private static readonly double[] Thicknesses = { 0.0095, 0.0125, 0.016, 0.019 };
 
     /// <summary>Os valores iniciais do tipo.</summary>
@@ -105,6 +105,59 @@ public static class ConnectionSizing
             ? new WeldOperation(b.Id, plate, p.SupportedMember, true, p.Weld with { Length = 2 * p.Plate.Height })
             : o).ToList();
         return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops);
+    }
+
+    /// <summary>
+    /// Dimensiona uma ligação genérica pelos elementos finitos (ADR 0164, como no fluxo de referência, ADR 0163): sobe o
+    /// diâmetro dos parafusos (20, 22, 24 e 27 mm, os métricos da NBR 8800, Tabela 14) e, em cada um, a espessura da chapa (16, 19, 25 e 31,5 mm) até a verificação
+    /// por peça (<see cref="ConnectionFem.Check"/>, análise linear) passar em todas as peças da ligação (as barras ficam
+    /// com o dimensionamento delas); se nenhum passar, fica o de menor
+    /// aproveitamento.
+    /// </summary>
+    /// <param name="make">Monta a ligação para a espessura (m) e o diâmetro (m).</param>
+    public static GenericConnection SizeByFem(StructuralModel model, Func<double, double, GenericConnection> make, IReadOnlyList<MemberLoad> loads, double meshSize = 0.05)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(make);
+        ArgumentNullException.ThrowIfNull(loads);
+        GenericConnection? best = null;
+        var lowest = double.MaxValue;
+        foreach (var d in new[] { 0.020, 0.022, 0.024, 0.027 })
+        {
+            foreach (var t in new[] { 0.016, 0.019, 0.025, 0.0315 })
+            {
+                var c = make(t, d);
+                // Só as peças da ligação (chapas, parafusos e soldas); as barras são do dimensionamento delas.
+                var checks = ConnectionFem.Check(model, c, ConnectionFem.Analyze(model, c, loads, meshSize)).Where(x => x.Part > 0).ToList();
+                var worst = checks.Select(x => x.Utilization).DefaultIfEmpty(0).Max();
+                if (checks.All(x => x.Ok))
+                {
+                    return c;
+                }
+
+                if (worst < lowest)
+                {
+                    (best, lowest) = (c, worst);
+                }
+            }
+        }
+
+        return best ?? make(0.019, 0.022);
+    }
+
+    /// <summary>
+    /// As cargas da combinação última de maior momento na ponta da barra apoiada (<see cref="ConnectionForces.At"/>,
+    /// <see cref="ConnectionFem.LoadsFrom"/>); nulo sem combinação.
+    /// </summary>
+    public static IReadOnlyList<MemberLoad>? GoverningLoads(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(c);
+        var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
+        var governing = ends.Where(e => e.Member == c.SupportedMember)
+            .MaxBy(e => Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
+        return governing is null ? null : ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination));
     }
 
     /// <summary>Chave de agrupamento: tipo, espessura e diâmetro (ligações iguais depois do dimensionamento).</summary>

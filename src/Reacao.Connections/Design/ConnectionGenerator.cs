@@ -1,4 +1,5 @@
 using Reacao.Codes.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 
 namespace Reacao.Connections.Design;
@@ -69,13 +70,24 @@ public static class ConnectionGenerator
     /// parafusos até passar na cortante da combinação última que governa. Sem esforços, ficam os valores iniciais.
     /// No topo do pilar segue a chapa de extremidade; a rígida, que só vai em pilar, vira articulada na viga principal.
     /// </summary>
+    /// <param name="femMesh">Malha (m) dos elementos finitos que dimensionam as rígidas.</param>
     public static GeneratedConnections GeneratePreferred(StructuralModel model, ConnectionPreference preference, IDesignForces? forces = null, bool splices = false,
-        IReadOnlySet<int>? nodes = null)
+        IReadOnlySet<int>? nodes = null, double femMesh = 0.05)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(preference);
         var made = Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
         {
+            // Rígida parafusada na mesa do pilar: chapa de extremidade estendida, dimensionada pelos elementos finitos.
+            if (preference.Rigid && !preference.Welded && face == SupportFace.ColumnFlange)
+            {
+                GenericConnection Make(double t, double d) => ClassicTemplates.ExtendedEndPlate(model, id, node, support.Id, beam.Id, face, t, d);
+                var first = Make(0.019, 0.022);
+                return forces is null || ConnectionSizing.GoverningLoads(model, forces, first) is not { } loads
+                    ? first
+                    : ConnectionSizing.SizeByFem(model, Make, loads, femMesh);
+            }
+
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
             ConnectionKind[] kinds = top || (preference.Rigid && face != SupportFace.GirderWeb) ? [ConnectionKind.EndPlate]
                 : preference.Welded ? [ConnectionKind.ShearPlate]
