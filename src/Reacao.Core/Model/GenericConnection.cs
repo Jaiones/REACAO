@@ -36,6 +36,9 @@ public sealed record PartPlacement(int Member, double X, double Y, double Z, Par
 
     /// <summary>Lado da face em que a peça fica (a "Localização").</summary>
     public PartSide Side { get; init; }
+
+    /// <summary>Inclinação do plano da peça (rad) em torno do eixo u, depois do giro no plano (formato 31, ADR 0255).</summary>
+    public double Tilt { get; init; }
 }
 
 /// <summary>Em que a peça encosta (formato 25).</summary>
@@ -244,12 +247,23 @@ public sealed record ExtendOperation(int Id, int Member, double Distance) : Conn
 /// </summary>
 public sealed record GenericConnection : SteelConnection
 {
-    /// <summary>Cria a ligação, conferindo as referências das operações.</summary>
-    public GenericConnection(int id, int node, int supportingMember, int supportedMember, SupportFace face, IReadOnlyList<ConnectionOperation> operations)
+    /// <summary>
+    /// Cria a ligação, conferindo as referências das operações. <paramref name="otherMembers"/> são as demais barras que
+    /// chegam ao nó (diagonais na cartela, terças no traspasse; formato 31, ADR 0255) e valem nas operações como as duas
+    /// principais.
+    /// </summary>
+    public GenericConnection(int id, int node, int supportingMember, int supportedMember, SupportFace face, IReadOnlyList<ConnectionOperation> operations,
+        IReadOnlyList<int>? otherMembers = null)
         : base(id, node, supportingMember, supportedMember, face)
     {
         ArgumentNullException.ThrowIfNull(operations);
         var members = new HashSet<int> { supportingMember, supportedMember };
+        if (otherMembers?.Any(m => m <= 0 || !members.Add(m)) == true)
+        {
+            throw new ArgumentException($"Ligação {id}: barra adicional inválida ou repetida.");
+        }
+
+        OtherMembers = otherMembers is { Count: > 0 } ? otherMembers : null;
         members.Remove(0); // apoio na fundação (base como genérica): peças só no pilar
         var seen = new HashSet<int>();
         var plates = new HashSet<int>();
@@ -387,6 +401,11 @@ public sealed record GenericConnection : SteelConnection
                 throw new ArgumentException($"{where}: a barra {at.Member} não é da ligação.");
             }
 
+            if (!double.IsFinite(at.Tilt))
+            {
+                throw new ArgumentException($"{where}: inclinação da peça inválida.");
+            }
+
             if (at.Against == PartContact.Part ? at.Part is not { } part || !plates.Contains(part) : at.Part is not null)
             {
                 throw new ArgumentException($"{where}: a peça encosta numa chapa já criada, e só quando \"encostada a\" é peça.");
@@ -400,7 +419,7 @@ public sealed record GenericConnection : SteelConnection
         get => memberModels;
         init
         {
-            if (value?.Any(m => !(m.LoadDistance >= 0) || (m.Member != SupportingMember && m.Member != SupportedMember)) == true
+            if (value?.Any(m => !(m.LoadDistance >= 0) || (m.Member != SupportingMember && m.Member != SupportedMember && OtherMembers?.Contains(m.Member) != true)) == true
                 || value?.Select(m => m.Member).Distinct().Count() != value?.Count)
             {
                 throw new ArgumentException($"Ligação {Id}: modelo de cálculo de barra fora da ligação, repetido ou com distância negativa.");
@@ -412,16 +431,19 @@ public sealed record GenericConnection : SteelConnection
 
     private readonly IReadOnlyList<ConnectionMemberModel>? memberModels;
 
+    /// <summary>Demais barras que chegam ao nó, além da apoiada e da que apoia (formato 31, ADR 0255); nula = nenhuma.</summary>
+    public IReadOnlyList<int>? OtherMembers { get; }
+
     /// <summary>As operações, na ordem em que se aplicam.</summary>
     public IReadOnlyList<ConnectionOperation> Operations { get; }
 
     /// <summary>A ligação com a operação acrescentada no fim.</summary>
     public GenericConnection With(ConnectionOperation op) =>
-        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Append(op).ToList()) { MemberModels = MemberModels };
+        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Append(op).ToList(), OtherMembers) { MemberModels = MemberModels };
 
     /// <summary>
     /// A ligação sem a operação <paramref name="id"/>. Recusa (pelo construtor) se outra operação depende dela.
     /// </summary>
     public GenericConnection Without(int id) =>
-        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Where(o => o.Id != id).ToList()) { MemberModels = MemberModels };
+        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Where(o => o.Id != id).ToList(), OtherMembers) { MemberModels = MemberModels };
 }
