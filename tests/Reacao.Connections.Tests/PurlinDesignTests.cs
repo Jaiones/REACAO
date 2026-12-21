@@ -171,6 +171,28 @@ public class PurlinDesignTests
         Assert.Contains(trail.All(), s => s.Title == "Força no parafuso da ponta do transpasse");
     }
 
+    /// <summary>No beiral (pilar e tesoura no mesmo nó) a terça se apoia na tesoura, não no pilar: chapa acima do nó.</summary>
+    [Fact]
+    public void Terca_de_beiral_apoia_na_tesoura_e_nao_no_pilar()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var column = new Section("CS 300 x 62", 0.008, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
+        var rafter = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var knee = model.AddNode(2, 0, 0, 6);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), knee, column, steel));
+        model.AddMember(new Member(2, knee, model.AddNode(3, 10, 0, 7), rafter, steel));
+        model.AddMember(new Member(3, knee, model.AddNode(4, 0, 6, 6), purlin, steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+
+        var c = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), new Shear(2, 4, 0.5)).Connections));
+        Assert.Equal((2, 3), (c.SupportingMember, c.SupportedMember));
+        var plate = ConnectionGeometry.Plates(model, c).Single().Faces.SelectMany(f => f).ToList();
+        Assert.True(plate.Min(x => x.Z) > 6, $"chapa abaixo do nó: {plate.Min(x => x.Z)}");
+    }
+
     private sealed class Moment(double v, double m) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
