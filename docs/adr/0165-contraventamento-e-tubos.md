@@ -29,3 +29,7 @@ O João pediu que o gerador monte e dimensione sozinho as ligações clássicas 
 - Só uma linha de parafusos; a distância lateral do furo à borda da cartela não é conferida.
 - A emenda de tubo retangular não existe ainda (o P358 6.8 trata só do circular).
 - O teste da emenda confere o exemplo 5 do P358 (item 6.9); a flambagem da cartela e o resto ficam com contas fechadas, porque o Tamboli e o Pinheiro estão na pasta do João e não puderam ser lidos daqui.
+
+## Adendo (21/12): placa de base de tubo
+
+Pé de pilar tubular (CHS ou RHS) sozinho num apoio ganha placa de base articulada com quatro chumbadores (`BracingTemplates.TubeBase`), verificada pela área efetiva do SCI P358 cap. 7 (verificações 1 a 4) com a pressão de contato do concreto da NBR 8800 6.6.5 e γ_a1 na espessura (`TubeBaseDesign`). O teste confere os exemplos 3 (RHS) e 4 (CHS) do P358.

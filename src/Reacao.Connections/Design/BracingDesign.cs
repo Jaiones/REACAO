@@ -569,6 +569,12 @@ public static class BracingDesign
                     splice.Layout, tension, c.Id), null);
             }
 
+            if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)
+            {
+                var f = TubeBaseDesign.Governing(forces, tubeBase.Column, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
+            }
+
             if (BracingTemplates.Read(model, c) is { } brace)
             {
                 var (name, tension, compression) = GoverningAxial(forces, brace.Brace, c.Node);
