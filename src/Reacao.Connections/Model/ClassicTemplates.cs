@@ -641,6 +641,30 @@ public static class ClassicTemplates
     }
 
     /// <summary>
+    /// Duas vigas dos dois lados da alma de outra viga (Revit "Double side end plate"; SCI P358, seção 5): cada uma termina
+    /// numa chapa de extremidade (a do modelo pronto da viga A) encostada na alma, e os mesmos parafusos atravessam as duas
+    /// chapas e a alma. A viga B vai em <see cref="GenericConnection.OtherMembers"/> (formato 31).
+    /// </summary>
+    public static GenericConnection DoubleSidedEndPlate(StructuralModel model, int id, int node, int supportingMember, int memberA, int memberB)
+    {
+        var p = Design.ConnectionDefaults.EndPlate(model, id, node, supportingMember, memberA, SupportFace.ColumnWeb);
+        var support = model.Members.First(m => m.Id == supportingMember);
+        var face = Dim(support, "tw") / 2;
+        var t = p.Plate.Thickness;
+        var ops = new List<ConnectionOperation>();
+        foreach (var (b, plate) in new[] { (memberA, 2), (memberB, 7) })
+        {
+            ops.Add(new CutOperation(plate - 1, b, face + t));
+            ops.Add(PlateOperation.Rectangle(plate, p.Plate.Width, p.Plate.Height, t, p.Plate.Steel, new PartPlacement(b, face, 0, 0, PartPlane.YZ)));
+            ops.Add(new WeldOperation(plate + 1, plate, b, true, p.FlangeWeld));
+            ops.Add(new WeldOperation(plate + 2, plate, b, true, p.WebWeld));
+        }
+
+        ops.Add(new BoltOperation(10, p.Bolts, new PartPlacement(memberA, face, 0, 0, PartPlane.YZ), new[] { 2, -supportingMember, 7 }));
+        return new GenericConnection(id, node, supportingMember, memberA, SupportFace.ColumnWeb, ops, new[] { memberB });
+    }
+
+    /// <summary>
     /// Cumeeira com mísulas (Revit "Apex haunch"): as duas vigas inclinadas terminam em chapas verticais encostadas no
     /// nó, cada uma com mísula de chapas por baixo (altura h/2, comprimento 1,5·h), parafusadas entre si.
     /// </summary>

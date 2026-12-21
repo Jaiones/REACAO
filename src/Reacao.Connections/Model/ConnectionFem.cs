@@ -82,7 +82,7 @@ public static partial class ConnectionFem
 
     /// <summary>
     /// As cargas das barras apoiadas a partir dos esforços de uma combinação (<see cref="ConnectionForces.At"/> ou as
-    /// linhas digitadas na janela): a força e o momento globais que cada barra aplica no nó. A barra que apoia (e a
+    /// linhas digitadas na janela): a força e o momento globais que cada barra apoiada (e cada adicional) aplica no nó. A barra que apoia (e a
     /// continuação do pilar) fica de fora, porque nos elementos finitos ela é presa.
     /// </summary>
     public static IReadOnlyList<MemberLoad> LoadsFrom(StructuralModel model, SteelConnection c, IEnumerable<MemberEndForces> ends)
@@ -91,7 +91,8 @@ public static partial class ConnectionFem
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(ends);
         var models = (c as GenericConnection)?.MemberModels;
-        return ends.Where(e => e.Member == c.SupportedMember)
+        var loaded = (c as GenericConnection)?.OtherMembers?.Append(c.SupportedMember).ToHashSet() ?? new HashSet<int> { c.SupportedMember };
+        return ends.Where(e => loaded.Contains(e.Member))
             .Select(e => models?.FirstOrDefault(x => x.Member == e.Member) is { } mm
                 ? e with { Forces = Keep(e.Forces, mm.Forces), After = e.After is { } a ? Keep(a, mm.Forces) : null }
                 : e)
@@ -383,7 +384,9 @@ public static partial class ConnectionFem
                 _fixed.Add(through);
             }
 
-            foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Concat(_fixed).Where(x => x != 0).Distinct())
+            // Barras adicionais (formato 31) entram soltas e carregadas como a apoiada; só as de perfil I de catálogo.
+            var others = (c.OtherMembers ?? []).Where(id => ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d") is not null);
+            foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Concat(_fixed).Concat(others).Where(x => x != 0).Distinct())
             {
                 Stub(id, bolts);
             }

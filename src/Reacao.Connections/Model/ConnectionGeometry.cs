@@ -57,7 +57,7 @@ public static class ConnectionGeometry
     }
 
     /// <summary>
-    /// As barras da ligação como prismas do perfil I (cotas do catálogo), do corte (ou do nó) até
+    /// As barras da ligação (as adicionais do formato 31 também) como prismas do perfil I (cotas do catálogo), do corte (ou do nó) até
     /// <paramref name="length"/> ao longo da barra. Part = −número da barra, para não colidir com as operações. Barra sem
     /// perfil I de catálogo fica de fora.
     /// </summary>
@@ -67,7 +67,7 @@ public static class ConnectionGeometry
         ArgumentNullException.ThrowIfNull(c);
         c = ConnectionOperations.Prepared(model, c);
         var solids = new List<PartSolid>();
-        foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Where(x => x != 0).Distinct())
+        foreach (var id in new[] { c.SupportingMember, c.SupportedMember }.Concat(c.OtherMembers ?? []).Where(x => x != 0).Distinct())
         {
             var m = model.Members.First(x => x.Id == id);
             double? D(string n) => Design.ConnectionChecks.Dimension(m, n);
