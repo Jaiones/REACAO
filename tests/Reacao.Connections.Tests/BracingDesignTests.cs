@@ -173,6 +173,47 @@ public class BracingDesignTests
         Assert.True(BracingTemplates.Read(model, c)!.Layout.Sandwich);
     }
 
+    /// <summary>
+    /// Duas diagonais em V invertido no meio da viga dividem uma cartela (formato 31, barras adicionais). Cada uma é
+    /// verificada como se chegasse sozinha, e a solda comum no apoio leva a soma das forças: (120 + 120)/2 = 120 kN por
+    /// cordão, conta fechada sobre a resistência do filete (NBR 8800:2024, 6.2.5).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Duas_diagonais_no_mesmo_apoio_dividem_a_cartela(bool welded)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var beam = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var angle = Profile(ProfileShape.Angle, 60, 80, "b");
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, beam, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), beam, steel));
+        model.AddMember(new Member(3, model.AddNode(4, 0, 0, 0), mid, angle, steel));
+        model.AddMember(new Member(4, model.AddNode(5, 6, 0, 0), mid, angle, steel));
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: welded), new Axial(120));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal((1, 3), (c.SupportingMember, c.SupportedMember));
+        Assert.Equal(new[] { 4 }, c.OtherMembers);
+        Assert.Single(c.Operations.OfType<PlateOperation>(), p => p.Name == "Cartela");
+        Assert.Equal(2, c.Operations.OfType<CutOperation>().Count());
+        Assert.Equal(2, BracingTemplates.ReadAll(model, c).Count);
+        Assert.NotEmpty(ConnectionGeometry.Plates(model, c));
+        Assert.Equal(welded ? 0 : 2, ConnectionGeometry.Bolts(model, c).Select(b => b.Part).Distinct().Count());
+
+        model.Connections = made.Connections;
+        var trail = Assert.Single(ConnectionChecks.Run(model, new Axial(120))).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        Assert.Equal(new[] { "Diagonal 3", "Diagonal 4" }, trail.Steps.Take(2).Select(s => s.Title));
+        var weld = trail.Steps.Single(s => s.Title == "Solda da cartela no apoio, todas as diagonais, por cordão");
+        Assert.Equal(120 / weld.Value, weld.Verdict!.Utilization, 6);
+
+        // Gerar de novo não repete nenhuma das duas diagonais.
+        Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+    }
+
     [Fact]
     public void Diagonal_marcada_horizontal_e_sem_apoio_e_ignorada()
     {

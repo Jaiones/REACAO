@@ -37,3 +37,7 @@ Pé de pilar tubular (CHS ou RHS) sozinho num apoio ganha placa de base articula
 ## Adendo (21/12): chapas sanduíche
 
 No tubo parafusado, a escada tenta, para o mesmo número de parafusos, duas chapas soldadas no rasgo, uma de cada lado da cartela, antes de aumentar a furação. Os parafusos passam a corte duplo, cada chapa leva metade da força, o rasgo corta o tubo em quatro pontos, e a compressão da cartela, agora centrada, segue a regra do tubo soldado (Whitmore com K = 0,65). A leitura reconhece o sanduíche por duas chapas soldadas no tubo e presas pelos mesmos parafusos.
+
+## Adendo (21/12): várias diagonais numa cartela
+
+Com o formato 31 (`GenericConnection.OtherMembers`), as diagonais que chegam ao mesmo apoio, no mesmo plano e do mesmo lado dele dividem uma cartela. A primeira é a barra apoiada; as outras vão nas barras adicionais. A cartela é o contorno convexo das cartelas de cada diagonal, com a maior espessura e a maior perna de solda, e a solda no apoio cobre a borda toda. Cada diagonal é verificada como se chegasse sozinha, e a solda comum leva a soma das maiores forças de cada diagonal, mesmo que venham de combinações diferentes, o que fica a favor da segurança. Diagonais de lados opostos do apoio continuam com cartelas separadas.
