@@ -266,6 +266,49 @@ public static class BracingDesign
     }
 
     /// <summary>
+    /// Diagonal (cantoneira ou chata) parafusada direto na mesa da barra de apoio, sem cartela: tração com C_t,
+    /// parafusos em corte simples, espaçamentos, pressão de contato na mesa e na diagonal e rasgamento da aba. A
+    /// compressão fica com a barra (a ligação é curta e encostada na mesa).
+    /// </summary>
+    /// <param name="flange">Espessura da mesa do apoio.</param>
+    /// <param name="supportSteel">Aço do apoio.</param>
+    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, string supportSteel, string braceSteel, double tension, double compression, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(l);
+        if (l.Welded || l.Bolts < 2 || !(flange > 0))
+        {
+            throw new ArgumentException("A diagonal direto na mesa precisa de ao menos dois parafusos e da espessura da mesa.");
+        }
+
+        var steel = ConnectionMaterials.Steel(braceSteel);
+        var mesa = ConnectionMaterials.Steel(supportSteel);
+        var n = Math.Max(tension, compression);
+        var root = new CalcStep { Id = $"{Prefix}.direta", Title = $"Ligação {id}: diagonal parafusada direto na mesa" };
+        var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width);
+        var lc = (l.Bolts - 1) * l.Pitch;
+        var ct = s.Shape == BraceShape.Flat ? 1 : Nbr8800Tension.CtOpenSection(s.Eccentricity, lc, s.Width * s.Thickness, s.Area);
+        root.Add(Nbr8800Tension.Resistance(s.Area, s.Area - hole * s.Thickness, Math.Min(ct, 1), steel, tension).Trail.Titled("Diagonal à tração"));
+        var bolt = n / l.Bolts;
+        var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
+        root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 1, force: bolt).Trail.Titled("Parafuso, corte simples"));
+        Parts.Spacing(root, group, Math.Min(flange, s.Thickness), Prefix);
+        var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
+        var clear = Math.Min(l.Pitch - std, l.EndDistance - std / 2);
+        root.Add(Nbr8800Connections.Bearing(l.Pitch - std, l.Diameter, flange, mesa, force: bolt).Trail.Titled("Pressão de contato na mesa"));
+        root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt).Trail.Titled("Pressão de contato na diagonal"));
+        if (s.Shape == BraceShape.Angle)
+        {
+            var gv = (l.EndDistance + (l.Bolts - 1) * l.Pitch) * s.Thickness;
+            var nv = gv - (l.Bolts - 0.5) * hole * s.Thickness;
+            var nt = (s.Width / 2 - hole / 2) * s.Thickness;
+            root.Add(Nbr8800Connections.BlockShear(gv, nv, nt, steel, force: tension).Trail.Titled("Colapso por rasgamento da aba"));
+        }
+
+        return Parts.Close(root);
+    }
+
+    /// <summary>
     /// Resistência da sobreposição excêntrica (chapa da diagonal sobre a cartela) à compressão pelas linhas de
     /// plastificação do SCI P358 (2014) item 8.5, passos 1 a 5, com a cartela apoiada numa borda (k_amp = 1,2):
     /// N_Rd = w·f_y·t²/[(5·k_amp·e·β + t)·γ_a1], e = (t_tab + t_guss)/2, β pela rigidez de cada trecho. Larguras
@@ -626,6 +669,13 @@ public static class BracingDesign
                 }
 
                 return (top.Combination.Length > 0 ? top.Combination : null, Parts.Close(both), null);
+            }
+
+            if (BracingTemplates.ReadDirect(model, c) is { } direct)
+            {
+                var (name, tension, compression) = GoverningAxial(forces, direct.Brace, c.Node);
+                return (name.Length > 0 ? name : null, CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material.Name, direct.Brace.Material.Name,
+                    tension, compression, c.Id), null);
             }
 
             if (BracingTemplates.ReadAll(model, c) is { Count: > 0 } braces)
