@@ -170,21 +170,27 @@ public static class BracingTemplates
         var o0 = GussetOffset(first.Section, first.Layout);
         (double U, double V) InFirst(Vector3 point) => (Vector3.Dot(point - first.Frame.Origin, first.Frame.U), Vector3.Dot(point - first.Frame.Origin, first.Frame.V));
         var corners = new List<(double U, double V)>();
-        var face = new List<(double U, double V)>();
         foreach (var x in items)
         {
             double At(double v) => (x.Plane.Face - v * x.Plane.Nv) / x.Plane.Nu;
             var w = x.Geometry.GussetWidth / 2;
             Vector3 World(double u, double v) => x.Frame.Origin + x.Frame.U * u + x.Frame.V * v;
             corners.AddRange(new[] { World(At(-w), -w), World(x.Geometry.GussetEnd, -w), World(x.Geometry.GussetEnd, w), World(At(w), w) }.Select(InFirst));
-            face.AddRange(new[] { World(At(-w), -w), World(At(w), w) }.Select(InFirst));
         }
 
-        // Comprimento da solda no apoio: extensão dos cantos na face, ao longo da linha da face.
-        var (fu, fv) = (-first.Plane.Nv, first.Plane.Nu);
-        var along = face.Select(c => c.U * fu + c.V * fv).ToList();
-        var weld = along.Max() - along.Min();
         var outline = items.Count == 1 ? corners : Hull(corners);
+
+        // Pé de pilar no apoio: a cartela para no nível do nó, apoiada na placa de base (a placa é de outra ligação).
+        if (support is { } col && model.Supports.Any(x => x.Node.Id == node) && model.Members.First(m => m.Id == col) is var column
+            && Direction(column, node) is var up && up.Z >= Math.Cos(25 * Math.PI / 180))
+        {
+            outline = Clip(outline, Vector3.Dot(up, first.Frame.U), Vector3.Dot(up, first.Frame.V));
+        }
+
+        // Comprimento da solda no apoio: extensão, ao longo da face, dos cantos da cartela que estão nela.
+        var (fu, fv) = (-first.Plane.Nv, first.Plane.Nu);
+        var along = outline.Where(c => Math.Abs(c.U * first.Plane.Nu + c.V * first.Plane.Nv - first.Plane.Face) < 1e-6).Select(c => c.U * fu + c.V * fv).ToList();
+        var weld = along.Count > 1 ? along.Max() - along.Min() : 0;
 
         var ops = new List<ConnectionOperation>();
         int Next() => ops.Count + 1;
@@ -258,6 +264,29 @@ public static class BracingTemplates
     {
         var tabbed = s.Tube && !l.Welded;
         return tabbed && l.Sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : s.Tube ? -l.Gusset / 2 : -s.Eccentricity - l.Gusset;
+    }
+
+    /// <summary>Corta o polígono no semiplano u·a + v·b ≥ 0 (Sutherland–Hodgman com uma aresta).</summary>
+    private static List<(double U, double V)> Clip(IReadOnlyList<(double U, double V)> polygon, double a, double b)
+    {
+        var result = new List<(double U, double V)>();
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var (p, q) = (polygon[i], polygon[(i + 1) % polygon.Count]);
+            var (hp, hq) = (p.U * a + p.V * b, q.U * a + q.V * b);
+            if (hp >= 0)
+            {
+                result.Add(p);
+            }
+
+            if ((hp < 0) != (hq < 0))
+            {
+                var t = hp / (hp - hq);
+                result.Add((p.U + t * (q.U - p.U), p.V + t * (q.V - p.V)));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Contorno convexo (cadeia monótona), no sentido anti-horário.</summary>
@@ -437,7 +466,9 @@ public static class BracingTemplates
         var l = bolts is { Layout: var g }
             ? new BraceLayout(g.Columns, g.Diameter, g.Gauge, g.EndDistance, gusset.Thickness, onBrace?.Weld.Leg ?? 0, onBrace?.Weld.Length ?? 0, onSupport?.Weld.Leg ?? 0, tab?.Thickness ?? 0, sandwich)
             : new BraceLayout(0, 0, 0, 0, gusset.Thickness, onBrace!.Weld.Leg, onBrace.Weld.Length, onSupport?.Weld.Leg ?? 0);
-        return new BraceRead(brace, s, l, Geometry(p, s, l));
+        // A solda no apoio pode ter ficado mais curta (cartela cortada no pé do pilar): vale a da operação.
+        var geometry = Geometry(p, s, l);
+        return new BraceRead(brace, s, l, onSupport is null ? geometry : geometry with { SupportWeld = Math.Min(geometry.SupportWeld, onSupport.Weld.Length) });
     }
 
     /// <summary>A emenda de tubo montada por <see cref="TubeSplice"/>; nula se não for uma.</summary>
