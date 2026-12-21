@@ -659,4 +659,40 @@ public class ConnectionsWindowTests
         Assert.True(main.IsEnabled);
         main.Close();
     }
+
+    // Desenho esquemático de cada tipo na lista (João, 21/12): cada um pinta alguma coisa, e a folha vai para o João.
+    [AvaloniaFact]
+    public void Draws_a_sketch_for_each_connection_kind()
+    {
+        var vm = new ConnectionsViewModel(new Localizer("pt-BR"), _ => { });
+        var list = new StackPanel { Spacing = 8, Margin = new Thickness(16) };
+        Avalonia.Controls.Documents.TextElement.SetForeground(list, Avalonia.Media.Brushes.Black);
+        list.Children.Add(new TextBlock { Text = "Ligações clássicas", FontSize = 16, FontWeight = Avalonia.Media.FontWeight.SemiBold });
+        foreach (var k in vm.NewKinds)
+        {
+            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 14 };
+            row.Children.Add(new Border
+            {
+                BorderBrush = Avalonia.Media.Brushes.LightGray, BorderThickness = new Thickness(1),
+                Child = new ConnectionSketch { Kind = k.Value, Width = 168, Height = 132 },
+            });
+            row.Children.Add(new TextBlock { Text = k.Label, FontSize = 14, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+            list.Children.Add(row);
+        }
+
+        var window = new Window { Content = list, Width = 460, Height = 820, Background = Avalonia.Media.Brushes.White };
+        window.Show();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        var frame = window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        Assert.Equal(5, vm.NewKinds.Count);
+        var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(shots))
+        {
+            Directory.CreateDirectory(shots);
+            frame!.Save(Path.Combine(shots, "ligacoes-tipos.png"), new PngBitmapEncoderOptions());
+        }
+
+        window.Close();
+    }
 }
