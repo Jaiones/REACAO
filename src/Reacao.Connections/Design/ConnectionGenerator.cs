@@ -121,7 +121,7 @@ public static class ConnectionGenerator
 
             var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V);
             return preference.Welded && c is ShearPlateConnection p && !top ? ConnectionSizing.Welded(model, p) : c;
-        }).Sized(model, forces);
+        }).Finished(model, preference, forces);
 
         // Contraventamento com cartela e emendas de tubo (ADR 0165), com números depois das ligações de viga.
         var braces = Model.BracingTemplates.Generate(model, preference, forces, splices, nodes,
@@ -129,17 +129,21 @@ public static class ConnectionGenerator
         return new GeneratedConnections([.. made.Connections, .. braces.Connections], [.. made.Groups, .. braces.Groups]);
     }
 
-    /// <summary>Com os esforços, emendas e bases engastadas pelo momento (<see cref="SpliceBaseSizing"/>).</summary>
-    private static GeneratedConnections Sized(this GeneratedConnections g, StructuralModel model, IDesignForces? forces) => forces is null ? g
-        : g with
+    /// <summary>
+    /// Emendas e bases pela escolha: emenda de viga articulada vira talas só na alma (<see cref="ClassicTemplates.ShearSplice"/>);
+    /// com os esforços, as engastadas sobem pelo momento (<see cref="SpliceBaseSizing"/>).
+    /// </summary>
+    private static GeneratedConnections Finished(this GeneratedConnections g, StructuralModel model, ConnectionPreference preference, IDesignForces? forces) => g with
+    {
+        Connections = g.Connections.Select(c => c switch
         {
-            Connections = g.Connections.Select(c => c switch
-            {
-                SpliceConnection s => SpliceBaseSizing.Size(model, forces, s),
-                ColumnBaseConnection b => (SteelConnection)SpliceBaseSizing.Size(model, forces, b),
-                _ => c,
-            }).ToList(),
-        };
+            SpliceConnection s when !preference.Rigid && Math.Abs(Direction(model.Members.First(m => m.Id == s.MemberA), s.Node).Z) <= Math.Sin(25 * Math.PI / 180) =>
+                ClassicTemplates.ShearSplice(model, s.Id, s.Node, s.MemberA, s.MemberB),
+            SpliceConnection s when forces is not null => SpliceBaseSizing.Size(model, forces, s),
+            ColumnBaseConnection b when forces is not null => (SteelConnection)SpliceBaseSizing.Size(model, forces, b),
+            _ => c,
+        }).ToList(),
+    };
 
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
         Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose)

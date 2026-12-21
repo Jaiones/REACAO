@@ -188,4 +188,55 @@ public class ClassicTemplatesTests
         var sized = ConnectionSizing.SizeByFem(model, ladder, loads, 0.05);
         Assert.All(ConnectionFem.Check(model, sized, ConnectionFem.Analyze(model, sized, loads, 0.05)).Where(x => x.Part > 0), x => Assert.True(x.Ok, x.Title));
     }
+
+    [Fact]
+    public void Biblioteca_classica_na_mesa_do_pilar_continuo_tem_todos_os_tipos()
+    {
+        var model = ConnectionGeneratorTests.Model();
+        Assert.Equal(Enum.GetValues<ClassicKind>().Order(), ClassicTemplates.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange).Select(o => o.Kind).Order());
+        Assert.Equal(new[] { ClassicKind.Tee }, ClassicTemplates.Options(model, 1, 1, 1, 3, SupportFace.ColumnWeb).Select(o => o.Kind));
+    }
+
+    [Theory]
+    [InlineData(ClassicKind.MomentFlangePlates)]
+    [InlineData(ClassicKind.MomentFlangeTees)]
+    [InlineData(ClassicKind.StiffenedSeat)]
+    [InlineData(ClassicKind.SeatTee)]
+    public void Modelo_classico_leva_a_carga_pelos_parafusos_aos_elementos_finitos(ClassicKind kind)
+    {
+        var model = ConnectionGeneratorTests.Model();
+        var option = ClassicTemplates.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange).Single(o => o.Kind == kind);
+        var c = option.Connection;
+        // Rígidas com momento; articuladas só com a cortante.
+        var load = new MemberLoad(2, new Vector3(0, 0, -40), option.Rigid ? new Vector3(0, -40, 0) : Vector3.Zero);
+        var r = ConnectionFem.Analyze(model, c, new[] { load }, 0.06);
+
+        // Toda chapa entra na malha e todo grupo de parafusos trabalha.
+        Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.All(c.Operations.OfType<BoltOperation>(), b => Assert.Contains(checks, x => x.Part == b.Id && x.Utilization > 0.005));
+        // A viga não encosta no pilar: a ponta dela fica na folga.
+        Assert.True(ConnectionOperations.Start(model, c, 2) > 0.15);
+    }
+
+    [Fact]
+    public void Emenda_articulada_de_viga_tem_talas_na_alma_parafusadas_nas_duas_vigas()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var section = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var n1 = model.AddNode(1, 3, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 3), n1, section, steel));
+        model.AddMember(new Member(2, n1, model.AddNode(3, 6, 0, 3), section, steel));
+
+        var c = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), splices: true).Connections));
+        Assert.Equal(2, c.Operations.OfType<PlateOperation>().Count());
+        Assert.IsType<SpliceConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true), splices: true).Connections));
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -60), Vector3.Zero) }, 0.05);
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.Contains(checks, x => x.Part == 5 && x.Utilization > 0.01);
+        Assert.Contains(checks, x => x.Part == 6 && x.Utilization > 0.01);
+        Assert.All(checks.Where(x => x.Part > 0), x => Assert.True(x.Ok, x.Title));
+    }
 }
