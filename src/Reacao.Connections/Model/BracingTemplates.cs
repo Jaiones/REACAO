@@ -533,6 +533,18 @@ public static class BracingTemplates
                 continue;
             }
 
+            // Emenda de terça: só duas terças iguais, em linha, num nó sem apoio.
+            if (!supported.Contains(node.Id) && here.Count == 2 && here.All(m => m.Design?.Role == MemberRole.Purlin && !existing.Contains((node.Id, m.Id)))
+                && PurlinDesign.Section(here[0]) is { } spliced && here[0].Section.Name == here[1].Section.Name
+                && Vector3.Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99)
+            {
+                var layout = forces is null ? PurlinDesign.SpliceLadder(spliced).First()
+                    : PurlinDesign.SizeSplice(spliced, here[0].Material.Name, here.SelectMany(m => PurlinDesign.SpliceForces(forces, m, node.Id)).ToList());
+                created.Add(PurlinTemplates.Splice(model, next, node.Id, here[0].Id, here[1].Id, layout));
+                keys[next++] = $"emenda-terca|{here[0].Section.Name}|{layout}";
+                continue;
+            }
+
             // Terças formadas a frio na mesa do apoio: chapa de apoio para uma ou duas terças em linha.
             foreach (var (_, support, purlins) in PurlinTemplates.Find(model, node.Id, existing))
             {

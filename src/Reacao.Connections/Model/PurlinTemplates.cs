@@ -65,6 +65,68 @@ public static class PurlinTemplates
         };
     }
 
+    /// <summary>
+    /// Emenda de duas terças em linha num nó sem apoio: chapa no plano das almas, centrada no nó, com duas colunas de
+    /// parafusos em cada terça. A primeira terça fica como barra de apoio da ligação.
+    /// </summary>
+    public static GenericConnection Splice(StructuralModel model, int id, int node, int a, int b, PurlinSpliceLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(l);
+        var ma = model.Members.FirstOrDefault(m => m.Id == a) ?? throw new ArgumentException($"Barra {a} fora do modelo.");
+        var mb = model.Members.FirstOrDefault(m => m.Id == b) ?? throw new ArgumentException($"Barra {b} fora do modelo.");
+        var s = PurlinDesign.Section(ma) ?? throw new ArgumentException($"A barra {a} não é terça formada a frio de catálogo.");
+        if (Vector3.Dot(Direction(ma, node), Direction(mb, node)) > -0.99)
+        {
+            throw new ArgumentException($"As terças {a} e {b} não estão em linha.");
+        }
+
+        var plane = ma.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
+        var (w, h) = (l.Length / 2, l.Height / 2);
+        var ops = new List<ConnectionOperation>
+        {
+            new PlateOperation(1, new[] { (-w, -h), (w, -h), (w, h), (-w, h) }, l.Plate, PurlinDesign.Steel, Place(a, plane, 0, 0, -s.Eccentricity - l.Plate))
+                { Name = "Chapa de emenda" },
+        };
+        foreach (var m in new[] { ma, mb })
+        {
+            var pm = m.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
+            ops.Add(new CutOperation(ops.Count + 1, m.Id, PurlinLayout.Gap) { Name = $"Corte da terça {m.Id}" });
+            ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Rows, 2, l.Pitch, l.Pitch, l.EndDistance, l.EndDistance),
+                Place(m.Id, pm, l.Lever, 0, -s.Eccentricity), new[] { 1, -m.Id }) { Name = $"Parafusos da terça {m.Id}" });
+        }
+
+        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops)
+        {
+            MemberModels = new[] { a, b }.Select(x => new ConnectionMemberModel(x, ForceComponents.N | ForceComponents.Vy | ForceComponents.Vz | ForceComponents.My | ForceComponents.Mz)).ToList(),
+        };
+    }
+
+    /// <summary>A emenda montada por <see cref="Splice"/>: as duas terças, a seção e as medidas; nula se não for uma.</summary>
+    public static (Member A, Member B, PurlinSection Section, PurlinSpliceLayout Layout)? ReadSplice(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var a = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+        var b = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        if (a?.Design?.Role != MemberRole.Purlin || b?.Design?.Role != MemberRole.Purlin || PurlinDesign.Section(a) is not { } s)
+        {
+            return null;
+        }
+
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var plates = ops.OfType<PlateOperation>().ToList();
+        var bolts = ops.OfType<BoltOperation>().ToList();
+        if (plates.Count != 1 || ops.OfType<WeldOperation>().Any() || bolts.Count != 2
+            || bolts.Any(x => x.Layout.Columns != 2 || !x.Parts.Contains(plates[0].Id)) || !bolts.Any(x => x.Parts.Contains(-a.Id)) || !bolts.Any(x => x.Parts.Contains(-b.Id)))
+        {
+            return null;
+        }
+
+        var g = bolts[0].Layout;
+        return (a, b, s, new PurlinSpliceLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, plates[0].Thickness));
+    }
+
     /// <summary>Cada terça de uma ligação montada por <see cref="Cleat"/>; vazia se não for uma.</summary>
     public static IReadOnlyList<PurlinRead> Read(StructuralModel model, GenericConnection c)
     {

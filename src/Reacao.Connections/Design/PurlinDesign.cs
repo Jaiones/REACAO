@@ -38,6 +38,27 @@ public sealed record PurlinLayout(int Bolts, double Diameter, double Pitch, doub
 }
 
 /// <summary>
+/// Emenda de terça por chapa na alma, parafusada dos dois lados (m): em cada terça, <paramref name="Rows"/> linhas
+/// verticais por duas colunas.
+/// </summary>
+/// <param name="Rows">Parafusos em cada coluna (na altura).</param>
+/// <param name="Diameter">Diâmetro do parafuso.</param>
+/// <param name="Pitch">Espaçamento vertical e entre as duas colunas.</param>
+/// <param name="EndDistance">Do furo à ponta da terça e à borda da chapa.</param>
+/// <param name="Plate">Espessura da chapa de emenda.</param>
+public sealed record PurlinSpliceLayout(int Rows, double Diameter, double Pitch, double EndDistance, double Plate)
+{
+    /// <summary>Altura da chapa.</summary>
+    public double Height => (Rows - 1) * Pitch + 2 * EndDistance;
+
+    /// <summary>Comprimento da chapa: cobre as duas terças.</summary>
+    public double Length => 2 * (PurlinLayout.Gap + 2 * EndDistance + Pitch);
+
+    /// <summary>Do centro da emenda ao centro do grupo de uma terça.</summary>
+    public double Lever => PurlinLayout.Gap + EndDistance + Pitch / 2;
+}
+
+/// <summary>
 /// Ligação da terça na chapa de apoio (ADR 0165, grupo 7 da lista do Revit). Parafusos e alma da terça pela NBR
 /// 14762:2010 (item 10.3) até 4,75 mm, senão pela NBR 8800:2024 (6.3); chapa e solda pela NBR 8800.
 /// </summary>
@@ -214,6 +235,156 @@ public static class PurlinDesign
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Verifica a emenda para os esforços no nó (kN, kN·m): normal, cortante na alma, momento no plano da alma e
+    /// cortante lateral. Grupo de cada lado pelo método elástico: M_t = M + V·e, com e do centro da emenda ao
+    /// centro do grupo, e a maior força no parafuso do canto. Chapa na seção da emenda: N/N_Rd + M/M_Rd ≤ 1 com
+    /// Z = t·h²/4 (NBR 8800:2024, 5.5.1.2) e cortante 0,6·f_y·A/γ_a1 (5.4.3).
+    /// </summary>
+    public static CalcStep CheckSplice(PurlinSection s, PurlinSpliceLayout l, string purlinSteel, double n, double vWeb, double m, double vLat, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(l);
+        if (l.Rows < 1 || !(l.Diameter > 0) || !(l.Pitch > 0) || !(l.EndDistance > 0) || !(l.Plate > 0))
+        {
+            throw new ArgumentException("Emenda de terça com medida inválida.");
+        }
+
+        (n, vWeb, m, vLat) = (Math.Abs(n), Math.Abs(vWeb), Math.Abs(m), Math.Abs(vLat));
+        var steel = ConnectionMaterials.Steel(purlinSteel);
+        var plate = ConnectionMaterials.Steel(Steel);
+        var bolt = ConnectionMaterials.Bolt(Grade);
+        var root = new CalcStep { Id = $"{Prefix}.emenda", Title = $"Ligação {id}: emenda de terça por chapa na alma" };
+        var count = 2 * l.Rows;
+        var (x, y) = (l.Pitch / 2, (l.Rows - 1) * l.Pitch / 2);
+        var ip = count * x * x + 2 * Enumerable.Range(0, l.Rows).Sum(i => Math.Pow(i * l.Pitch - y, 2));
+        var mt = m + vWeb * l.Lever;
+        var force = Math.Sqrt(Math.Pow(n / count + mt * y / ip, 2) + Math.Pow(vWeb / count + mt * x / ip, 2));
+        var tension = vLat / count;
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.emenda.grupo",
+            Title = "Força no parafuso mais solicitado (método elástico)",
+            Formula = "F = √[(N/n + M_t·y/I_p)² + (V/n + M_t·x/I_p)²], M_t = M + V·e",
+            Value = force,
+            Unit = "kN",
+            Symbols = new[]
+            {
+                new TrailSymbol("M_t", mt, "kN·m", "momento no centro do grupo"), new TrailSymbol("e", l.Lever, "m", "centro da emenda ao grupo"),
+                new TrailSymbol("I_p", ip, "m²", "Σ(x² + y²)"), new TrailSymbol("n", count, "", "parafusos de um lado"),
+            },
+        });
+
+        var vRd = Nbr14762Connections.BoltShear(l.Diameter, bolt.Fub, true, 1, force);
+        root.Add(vRd.Trail.Titled("Parafuso ao corte (NBR 14762)"));
+        if (tension > 0)
+        {
+            var tRd = Nbr14762Connections.BoltTension(l.Diameter, bolt.Fub, tension);
+            root.Add(tRd.Trail.Titled("Parafuso à tração (NBR 14762)"));
+            root.Add(Nbr14762Connections.BoltInteraction(tension, tRd.Resistance, force, vRd.Resistance, structuralBolt: false));
+        }
+
+        if (s.Thickness <= 0.00475 + 1e-12)
+        {
+            root.Add(Nbr14762Connections.Bearing(l.Diameter, s.Thickness, steel, force).Trail.Titled("Esmagamento da alma da terça"));
+            root.Add(Nbr14762Connections.TearOut(s.Thickness, l.EndDistance, steel, force).Trail.Titled("Rasgamento da alma até a ponta da terça"));
+        }
+        else
+        {
+            var std = Nbr14762Connections.Hole(l.Diameter, HoleKind.Standard).Width;
+            root.Add(Nbr8800Connections.Bearing(l.EndDistance - std / 2, l.Diameter, s.Thickness, steel, force: force).Trail.Titled("Pressão de contato na alma da terça"));
+        }
+
+        var hole = Nbr14762Connections.Hole(l.Diameter, HoleKind.Standard).Width;
+        root.Add(Nbr8800Connections.Bearing(l.EndDistance - hole / 2, l.Diameter, l.Plate, plate, force: force).Trail.Titled("Pressão de contato na chapa de emenda"));
+
+        var (h, t) = (l.Height, l.Plate);
+        var nRd = h * t * plate.Fy / Nbr8800.GammaA1;
+        var mRd = t * h * h / 4 * plate.Fy / Nbr8800.GammaA1;
+        var u = n / nRd + m / mRd;
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.emenda.chapa",
+            Title = "Chapa de emenda à força normal e ao momento",
+            Formula = "N/N_Rd + M/M_Rd ≤ 1, N_Rd = h·t·f_y/γ_a1, M_Rd = t·h²/4·f_y/γ_a1",
+            Value = u,
+            Norm = Nbr8800.Ref("5.5.1.2"),
+            Symbols = new[] { new TrailSymbol("N_Rd", nRd, "kN", ""), new TrailSymbol("M_Rd", mRd, "kN·m", ""), new TrailSymbol("h", h, "m", "altura da chapa") },
+            Verdict = new TrailVerdict(u <= 1, u),
+        });
+        var shearRd = 0.6 * plate.Fy * h * t / Nbr8800.GammaA1;
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.emenda.cortante",
+            Title = "Chapa de emenda à cortante",
+            Formula = "V_Rd = 0,6·f_y·h·t/γ_a1",
+            Value = shearRd,
+            Unit = "kN",
+            Norm = Nbr8800.Ref("5.4.3"),
+            Verdict = new TrailVerdict(vWeb <= shearRd, vWeb / shearRd),
+        });
+        return Parts.Close(root);
+    }
+
+    /// <summary>Esforços na ponta da terça em cada combinação última: N, V na alma, M no plano da alma e V lateral.</summary>
+    public static IEnumerable<(string Combination, double N, double VWeb, double M, double VLat)> SpliceForces(IDesignForces forces, Member m, int node)
+    {
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(m);
+        var webOnY = m.Section.AxisOnLocalY == SectionAxis.Y;
+        foreach (var c in forces.Combinations.Where(c => c.Ultimate))
+        {
+            var s = forces.Stations(m.Id, c.Name);
+            if (s.Count > 0)
+            {
+                var f = m.Start.Id == node ? s[0] : s[^1];
+                // Alma em y: cortante V_y e momento M_z no plano dela.
+                yield return webOnY ? (c.Name, f.N, f.Vy, f.Mz, f.Vz) : (c.Name, f.N, f.Vz, f.My, f.Vy);
+            }
+        }
+    }
+
+    /// <summary>Escada da emenda: parafusos de 12 e 16 mm, 2 a 4 por coluna (em 80 % da alma), chapa de 4,75 a 12,5 mm.</summary>
+    public static IEnumerable<PurlinSpliceLayout> SpliceLadder(PurlinSection s)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        foreach (var d in new[] { 0.012, 0.016 })
+        {
+            var pitch = Math.Ceiling(3 * d / 0.005) * 0.005;
+            var end = Math.Ceiling(2 * d / 0.005) * 0.005;
+            for (var rows = 2; rows <= 4 && (rows - 1) * pitch + 2 * end <= 0.8 * s.Depth + 1e-9; rows++)
+            {
+                foreach (var t in new[] { 0.00475, 0.0063, 0.008, 0.0095, 0.0125 })
+                {
+                    yield return new PurlinSpliceLayout(rows, d, pitch, end, t);
+                }
+            }
+        }
+    }
+
+    /// <summary>O primeiro degrau que passa em todas as combinações; senão o de menor aproveitamento máximo.</summary>
+    public static PurlinSpliceLayout SizeSplice(PurlinSection s, string purlinSteel, IReadOnlyList<(string Combination, double N, double VWeb, double M, double VLat)> cases)
+    {
+        ArgumentNullException.ThrowIfNull(cases);
+        PurlinSpliceLayout? best = null;
+        var lowest = double.MaxValue;
+        foreach (var l in SpliceLadder(s))
+        {
+            var worst = cases.Count == 0 ? 0 : cases.Max(f => CheckSplice(s, l, purlinSteel, f.N, f.VWeb, f.M, f.VLat).Verdict!.Utilization);
+            if (worst <= 1)
+            {
+                return l;
+            }
+
+            if (worst < lowest)
+            {
+                (best, lowest) = (l, worst);
+            }
+        }
+
+        return best ?? throw new ArgumentException("A alma da terça é baixa demais para dois parafusos por coluna.");
     }
 
     /// <summary>O primeiro degrau da escada que passa; se nenhum passar, o de menor aproveitamento.</summary>

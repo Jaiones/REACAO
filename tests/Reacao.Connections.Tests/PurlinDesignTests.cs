@@ -83,6 +83,49 @@ public class PurlinDesignTests
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
     }
 
+    /// <summary>
+    /// Emenda por chapa na alma, conta fechada do grupo elástico: 2 × 2 parafusos de 12 mm, passo 40 mm, e = 25 mm.
+    /// I_p = 4·0,02² + 2·(0,02² + 0,02²) = 0,0032 m²; braço 0,010 + 0,025 + 0,020 = 0,055 m; N = 4, V = 3, M = 1:
+    /// M_t = 1 + 3·0,055 = 1,165 kN·m e F = √[(1 + 1,165·0,02/0,0032)² + (0,75 + 1,165·0,02/0,0032)²] = 11,536 kN.
+    /// </summary>
+    [Fact]
+    public void Emenda_de_terca_pelo_grupo_elastico()
+    {
+        var l = new PurlinSpliceLayout(2, 0.012, 0.040, 0.025, 0.0063);
+        Assert.Equal(0.055, l.Lever, 9);
+        var trail = PurlinDesign.CheckSplice(Ue, l, "ASTM A36", 4, 3, 1, 0);
+        Assert.Equal(11.536, trail.All().Single(s => s.Title == "Força no parafuso mais solicitado (método elástico)").Value, 3);
+        var bolt = trail.All().Single(s => s.Title == "Parafuso ao corte (NBR 14762)");
+        Assert.Equal(11.536 / bolt.Value, bolt.Verdict!.Utilization, 3);
+    }
+
+    /// <summary>Duas terças em linha num nó solto viram emenda; a verificação pelo modelo passa.</summary>
+    [Fact]
+    public void Gera_emenda_entre_duas_tercas()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var mid = model.AddNode(2, 0, 3, 4);
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, purlin, steel) { Design = role });
+        model.AddMember(new Member(2, mid, model.AddNode(3, 0, 6, 4), purlin, steel) { Design = role });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Shear(3, 2, 0.2));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.NotNull(PurlinTemplates.ReadSplice(model, c));
+        Assert.Single(ConnectionGeometry.Plates(model, c));
+        Assert.Equal(2, ConnectionGeometry.Bolts(model, c).Count);
+
+        model.Connections = made.Connections;
+        var result = Assert.Single(ConnectionChecks.Run(model, new Shear(3, 2, 0.2)));
+        Assert.True(result.Trail!.Verdict!.Ok, string.Join("\n", result.Trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        Assert.StartsWith("Ligação", result.Trail.Title);
+        Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+    }
+
     private sealed class Shear(double n, double vy, double vz) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
