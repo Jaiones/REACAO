@@ -502,6 +502,25 @@ public static class BracingTemplates
                 continue;
             }
 
+            // Terças formadas a frio na mesa do apoio: chapa de apoio para uma ou duas terças em linha.
+            foreach (var (_, support, purlins) in PurlinTemplates.Find(model, node.Id, existing))
+            {
+                var ps = PurlinDesign.Section(purlins[0])!;
+                PurlinLayout layout;
+                if (forces is null)
+                {
+                    layout = PurlinDesign.Ladder(ps).First();
+                }
+                else
+                {
+                    var f = purlins.Select(p => PurlinDesign.Governing(forces, p, node.Id)).ToList();
+                    layout = PurlinDesign.Size(ps, purlins[0].Material.Name, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat));
+                }
+
+                created.Add(PurlinTemplates.Cleat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), layout));
+                keys[next++] = $"terca|{purlins[0].Section.Name}|{purlins.Count}|{layout}";
+            }
+
             // Pé de pilar tubular (só ele no apoio): placa de base pela área efetiva (P358 cap. 7).
             if (supported.Contains(node.Id) && here.Count == 1 && !taken.Contains(node.Id) && Math.Abs(Direction(here[0], node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
                 && BracingDesign.Section(here[0]) is { Tube: true } column)

@@ -1,0 +1,149 @@
+using Reacao.Codes.Design;
+using Reacao.Connections.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Connections.Model;
+
+/// <summary>A terça, a seção e as medidas de uma ligação montada por <see cref="PurlinTemplates.Cleat"/>.</summary>
+public sealed record PurlinRead(Member Purlin, PurlinSection Section, PurlinLayout Layout);
+
+/// <summary>
+/// Terça na chapa de apoio (cleat) soldada na mesa superior da tesoura ou viga (ADR 0165, itens "Purlin connection" e
+/// "Two purlins" da lista do Revit). Uma ou duas terças em linha dividem a chapa; a segunda vai nas barras adicionais
+/// (formato 31).
+/// </summary>
+public static class PurlinTemplates
+{
+    /// <summary>
+    /// A chapa de apoio na barra <paramref name="support"/> e as terças <paramref name="purlins"/> (uma ou duas em linha),
+    /// cada uma cortada a <see cref="PurlinLayout.Gap"/> do eixo do apoio e parafusada pela alma.
+    /// </summary>
+    // shortcut: a terça fica no eixo do nó como no modelo de barras, e a chapa e os parafusos ficam acima da mesa, onde a terça de verdade se apoia; desenhar a terça deslocada quando a vista pedir.
+    public static GenericConnection Cleat(StructuralModel model, int id, int node, int support, IReadOnlyList<int> purlins, PurlinLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(purlins);
+        ArgumentNullException.ThrowIfNull(l);
+        if (purlins.Count is < 1 or > 2 || purlins.Distinct().Count() != purlins.Count)
+        {
+            throw new ArgumentException("A chapa de apoio recebe uma ou duas terças.");
+        }
+
+        var a = model.Members.FirstOrDefault(m => m.Id == support) ?? throw new ArgumentException($"Barra {support} fora do modelo.");
+        var first = model.Members.FirstOrDefault(m => m.Id == purlins[0]) ?? throw new ArgumentException($"Barra {purlins[0]} fora do modelo.");
+        var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça formada a frio de catálogo.");
+        var (plane, up) = WebPlane(model, node, first, a);
+        var top = (ConnectionChecks.Dimension(a, "d") ?? 0) / 2;
+        var (w, h) = (l.Width / 2, l.Height(s));
+        double V(double height) => up * (top + height);
+        var ops = new List<ConnectionOperation>
+        {
+            new PlateOperation(1, new[] { (-w, V(0)), (w, V(0)), (w, V(h)), (-w, V(h)) }, l.Cleat, PurlinDesign.Steel, Place(first.Id, plane, 0, 0, -s.Eccentricity - l.Cleat))
+                { Name = "Chapa de apoio" },
+            new WeldOperation(2, 1, support, true, new FilletWeld(l.WeldLeg, l.Width, BracingDesign.Fw)) { Name = "Solda da chapa na mesa" },
+        };
+        var dir = Direction(first, node);
+        foreach (var id2 in purlins)
+        {
+            var p = model.Members.FirstOrDefault(m => m.Id == id2) ?? throw new ArgumentException($"Barra {id2} fora do modelo.");
+            if (p.Id != first.Id && Vector3.Dot(Direction(p, node), dir) > -0.99)
+            {
+                throw new ArgumentException($"A terça {p.Id} não está em linha com a {first.Id}.");
+            }
+
+            // A segunda terça vem do outro lado: no referencial dela, u cresce para o lado oposto.
+            var (pp, pu) = WebPlane(model, node, p, a);
+            var u = PurlinLayout.Gap + l.EndDistance;
+            ops.Add(new CutOperation(ops.Count + 1, p.Id, PurlinLayout.Gap) { Name = $"Corte da terça {p.Id}" });
+            ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Bolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
+                Place(p.Id, pp, u, pu * (top + PurlinLayout.BoltHeight(s)), -s.Eccentricity), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
+        }
+
+        return new GenericConnection(id, node, support, purlins[0], SupportFace.ColumnFlange, ops, otherMembers: purlins.Skip(1).ToList())
+        {
+            MemberModels = purlins.Select(p => new ConnectionMemberModel(p, ForceComponents.N | ForceComponents.Vy | ForceComponents.Vz)).ToList(),
+        };
+    }
+
+    /// <summary>Cada terça de uma ligação montada por <see cref="Cleat"/>; vazia se não for uma.</summary>
+    public static IReadOnlyList<PurlinRead> Read(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == c.SupportingMember);
+        var cleat = ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == weld?.Part);
+        if (weld is null || cleat is null)
+        {
+            return [];
+        }
+
+        var reads = new List<PurlinRead>();
+        foreach (var id in new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []))
+        {
+            var p = model.Members.FirstOrDefault(m => m.Id == id);
+            var bolts = ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Contains(cleat.Id) && b.Parts.Contains(-id));
+            if (p is null || p.Design?.Role != MemberRole.Purlin || PurlinDesign.Section(p) is not { } s || bolts is null || bolts.Layout.Columns != 1)
+            {
+                return [];
+            }
+
+            var g = bolts.Layout;
+            reads.Add(new PurlinRead(p, s, new PurlinLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, cleat.Thickness, weld.Weld.Leg)));
+        }
+
+        return reads;
+    }
+
+    /// <summary>
+    /// Terças (papel de terça, U ou Z formado a frio) chegando a uma barra I quase perpendicular: uma chapa por apoio,
+    /// com até duas terças em linha. Pula terças já ligadas.
+    /// </summary>
+    public static IEnumerable<(int Node, int Support, IReadOnlyList<Member> Purlins)> Find(StructuralModel model, int node, ISet<(int Node, int Member)> existing)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(existing);
+        var here = model.Members.Where(m => m.Start.Id == node || m.End.Id == node).OrderBy(m => m.Id).ToList();
+        var purlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null && !existing.Contains((node, m.Id))).ToList();
+        var support = here.Where(m => m.Design?.Role != MemberRole.Purlin && ConnectionChecks.Dimension(m, "d") is not null)
+            .FirstOrDefault(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5);
+        if (support is null)
+        {
+            yield break;
+        }
+
+        while (purlins.Count > 0)
+        {
+            var p = purlins[0];
+            var mate = purlins.Skip(1).FirstOrDefault(q => Vector3.Dot(Direction(q, node), Direction(p, node)) < -0.99 && q.Section.Name == p.Section.Name);
+            var group = mate is null ? new[] { p } : new[] { p, mate };
+            purlins.RemoveAll(group.Contains);
+            yield return (node, support.Id, group);
+        }
+    }
+
+    /// <summary>Plano da alma da terça no referencial dela (XY se a alma vai em y local) e o sinal de "para cima" ao longo de v.</summary>
+    private static (PartPlane Plane, double Up) WebPlane(StructuralModel model, int node, Member purlin, Member support)
+    {
+        var plane = purlin.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
+        var f = ConnectionGeometry.Frame(model, node, new PartPlacement(purlin.Id, 0, 0, 0, plane));
+        var r = support.LocalAxes();
+        var web = support.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[1, 0], r[1, 1], r[1, 2]) : new Vector3(r[2, 0], r[2, 1], r[2, 2]);
+        if (web.Z < 0)
+        {
+            web *= -1;
+        }
+
+        return (plane, Vector3.Dot(f.V, web) >= 0 ? 1 : -1);
+    }
+
+    private static PartPlacement Place(int member, PartPlane plane, double u, double v, double o) =>
+        plane == PartPlane.XY ? new PartPlacement(member, u, v, o, PartPlane.XY) : new PartPlacement(member, u, -o, v, PartPlane.XZ);
+
+    private static Vector3 Direction(Member m, int node)
+    {
+        var (a, b) = m.Start.Id == node ? (m.Start, m.End) : (m.End, m.Start);
+        var d = new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+        return d * (1 / d.Length);
+    }
+}

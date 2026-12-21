@@ -1,0 +1,93 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Connections.Design;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Connections.Tests;
+
+/// <summary>Terça formada a frio na chapa de apoio (lista do Revit, grupo 7; ADR 0165).</summary>
+public class PurlinDesignTests
+{
+    private static readonly PurlinSection Ue = new(0.150, 0.002, 0.018);
+
+    /// <summary>
+    /// Conta fechada. Dois parafusos A307 de 12 mm, N = 6 e V_alma = 8 kN: corte por parafuso √(6² + 8²)/2 = 5 kN.
+    /// Chapa de 6,3 mm, d = 12 mm → e = 25 mm e largura b = 2·(0,010 + 2·0,025) = 0,12 m; V_lat = 1 kN a b_w/2 = 0,075 m:
+    /// M = 0,075 kN·m e M_Rd = 0,12·0,0063²/4·250 MPa/1,10 = 0,2706 kN·m (NBR 8800:2024, 5.4.2.2). Corte do parafuso
+    /// pela NBR 14762:2010, 10.3.7: 0,4·π·0,012²/4·415 MPa/1,35 = 13,91 kN.
+    /// </summary>
+    [Fact]
+    public void Verifica_parafusos_chapa_e_solda_em_conta_fechada()
+    {
+        var l = new PurlinLayout(2, 0.012, 0.040, 0.025, 0.0063, 0.005);
+        Assert.Equal(0.12, l.Width, 9);
+        var trail = PurlinDesign.Check(Ue, l, "ASTM A36", 6, 8, 1);
+        var bolt = trail.All().Single(s => s.Title == "Parafuso ao corte (NBR 14762)");
+        Assert.Equal(13.91, bolt.Value, 2);
+        Assert.Equal(5 / bolt.Value, bolt.Verdict!.Utilization, 6);
+        var plate = trail.All().Single(s => s.Title == "Chapa de apoio à flexão fora do plano");
+        Assert.Equal(0.2706, plate.Value, 4);
+        Assert.Equal(0.075 / 0.2706, plate.Verdict!.Utilization, 3);
+        Assert.True(trail.Verdict!.Ok);
+
+        // Lateral grande: a chapa não passa, e a escada sobe a espessura até passar.
+        Assert.False(PurlinDesign.Check(Ue, l, "ASTM A36", 6, 8, 5).Verdict!.Ok);
+        var sized = PurlinDesign.Size(Ue, "ASTM A36", 6, 8, 5);
+        Assert.True(sized.Cleat > l.Cleat);
+        Assert.True(PurlinDesign.Check(Ue, sized, "ASTM A36", 6, 8, 5).Verdict!.Ok);
+    }
+
+    /// <summary>Duas terças em linha num nó da tesoura dividem a chapa; a verificação pelo modelo passa e gerar de novo não repete.</summary>
+    [Fact]
+    public void Gera_chapa_de_apoio_para_duas_terças_em_linha()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var rafter = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, rafter, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), rafter, steel));
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(3, model.AddNode(4, 3, -5, 4), mid, purlin, steel) { Design = role });
+        model.AddMember(new Member(4, mid, model.AddNode(5, 3, 5, 4), purlin, steel) { Design = role });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Shear(4, 6, 0.5));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal((1, 3), (c.SupportingMember, c.SupportedMember));
+        Assert.Equal(new[] { 4 }, c.OtherMembers);
+        Assert.Equal(2, PurlinTemplates.Read(model, c).Count);
+        Assert.Single(ConnectionGeometry.Plates(model, c));
+        Assert.Equal(2, c.Operations.OfType<BoltOperation>().Count());
+        // Os parafusos passam pela chapa: o centro de cada um cai no retângulo dela (folga de 1 cm na espessura).
+        var plate = ConnectionGeometry.Plates(model, c).Single().Faces.SelectMany(f => f).ToList();
+        foreach (var bolt in ConnectionGeometry.Bolts(model, c))
+        {
+            var v = bolt.Faces.SelectMany(f => f).ToList();
+            var center = new Vector3(v.Average(x => x.X), v.Average(x => x.Y), v.Average(x => x.Z));
+            Assert.InRange(center.X, plate.Min(x => x.X) - 0.01, plate.Max(x => x.X) + 0.01);
+            Assert.InRange(center.Y, plate.Min(x => x.Y) - 0.01, plate.Max(x => x.Y) + 0.01);
+            Assert.InRange(center.Z, plate.Min(x => x.Z) - 0.01, plate.Max(x => x.Z) + 0.01);
+        }
+
+        model.Connections = made.Connections;
+        var trail = Assert.Single(ConnectionChecks.Run(model, new Shear(4, 6, 0.5))).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        Assert.Equal(new[] { "Terça 3", "Terça 4" }, trail.Steps.Select(s => s.Title));
+        Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+    }
+
+    private sealed class Shear(double n, double vy, double vz) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, n, vy, vz, 0, 0, 0), new SectionForces(1, n, -vy, -vz, 0, 0, 0) };
+    }
+}
