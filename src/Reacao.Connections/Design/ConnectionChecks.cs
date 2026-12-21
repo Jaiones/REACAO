@@ -27,7 +27,6 @@ public static class ConnectionChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
-        var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var results = new List<ConnectionCheckResult>();
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
@@ -52,21 +51,27 @@ public static class ConnectionChecks
                 continue;
             }
 
-            var web = beam.Section.AxisOnLocalY == SectionAxis.Y ? (Func<SectionForces, double>)(f => f.Vy) : f => f.Vz;
-            var governing = ultimate
-                .Select(name =>
-                {
-                    var stations = forces.Stations(beam.Id, name);
-                    var end = stations.Count == 0 ? null : beam.Start.Id == c.Node ? stations[0] : stations[^1];
-                    return (Name: name, V: end is null ? 0 : Math.Abs(web(end)));
-                })
-                .DefaultIfEmpty((Name: "", V: 0))
-                .MaxBy(x => x.V);
+            var governing = GoverningShear(model, forces, c, beam);
             var (trail, problem) = Check(model, c, governing.V);
             results.Add(new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem));
         }
 
         return results;
+    }
+
+    /// <summary>Combinação última de maior cortante na alma, na ponta da barra apoiada que fica no nó da ligação.</summary>
+    internal static (string Name, double V) GoverningShear(StructuralModel model, IDesignForces forces, SteelConnection c, Member beam)
+    {
+        var web = beam.Section.AxisOnLocalY == SectionAxis.Y ? (Func<SectionForces, double>)(f => f.Vy) : f => f.Vz;
+        return forces.Combinations.Where(x => x.Ultimate).Select(x => x.Name)
+            .Select(name =>
+            {
+                var stations = forces.Stations(beam.Id, name);
+                var end = stations.Count == 0 ? null : beam.Start.Id == c.Node ? stations[0] : stations[^1];
+                return (Name: name, V: end is null ? 0 : Math.Abs(web(end)));
+            })
+            .DefaultIfEmpty((Name: "", V: 0))
+            .MaxBy(x => x.V);
     }
 
     /// <summary>Verifica a ligação para a cortante dada (kN). Devolve a trilha, ou o motivo de não verificar.</summary>

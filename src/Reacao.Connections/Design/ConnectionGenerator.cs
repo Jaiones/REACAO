@@ -1,3 +1,4 @@
+using Reacao.Codes.Design;
 using Reacao.Core.Model;
 
 namespace Reacao.Connections.Design;
@@ -14,6 +15,13 @@ public enum ConnectionKind
     /// <summary>Chapa de extremidade.</summary>
     EndPlate,
 }
+
+/// <summary>
+/// Escolha do usuário na geração (ADR 0164): parafuso ou solda, articulada ou rígida. Articulada com parafuso: chapa de
+/// cisalhamento ou duas cantoneiras; articulada com solda: chapa de cisalhamento soldada no apoio e na viga; rígida:
+/// chapa de extremidade (no pilar).
+/// </summary>
+public sealed record ConnectionPreference(bool Welded = false, bool Rigid = false);
 
 /// <summary>Ligações geradas e os grupos de ligações iguais.</summary>
 /// <param name="Connections">As ligações novas, com números depois dos que o modelo já usa.</param>
@@ -45,6 +53,47 @@ public static class ConnectionGenerator
         IReadOnlySet<int>? nodes = null)
     {
         ArgumentNullException.ThrowIfNull(model);
+        return Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
+        {
+            // O tipo pedido, se couber na alma da viga; senão o mais leve que cabe; nenhum cabe = sem ligação.
+            var options = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).ToList();
+            var wanted = top ? ConnectionKind.EndPlate : kind == ConnectionKind.EndPlate && face == SupportFace.GirderWeb ? ConnectionKind.ShearPlate : kind;
+            var chosen = top ? options.FirstOrDefault(o => o.Kind == wanted) : options.FirstOrDefault(o => o.Kind == wanted) ?? options.FirstOrDefault();
+            return chosen?.Connection;
+        });
+    }
+
+    /// <summary>
+    /// Gera as ligações que faltam pela escolha do usuário (parafuso ou solda, articulada ou rígida) e, com os esforços,
+    /// dimensiona cada uma (<see cref="ConnectionSizing"/>): parte dos valores iniciais e sobe espessura e diâmetro dos
+    /// parafusos até passar na cortante da combinação última que governa. Sem esforços, ficam os valores iniciais.
+    /// No topo do pilar segue a chapa de extremidade; a rígida, que só vai em pilar, vira articulada na viga principal.
+    /// </summary>
+    public static GeneratedConnections GeneratePreferred(StructuralModel model, ConnectionPreference preference, IDesignForces? forces = null, bool splices = false,
+        IReadOnlySet<int>? nodes = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(preference);
+        return Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
+        {
+            var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
+            ConnectionKind[] kinds = top || (preference.Rigid && face != SupportFace.GirderWeb) ? [ConnectionKind.EndPlate]
+                : preference.Welded ? [ConnectionKind.ShearPlate]
+                : [ConnectionKind.ShearPlate, ConnectionKind.DoubleAngle];
+            var candidates = kinds.Where(fits.Contains).Select(k => ConnectionSizing.Start(model, k, id, node, support.Id, beam.Id, face)).ToList();
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V);
+            return preference.Welded && c is ShearPlateConnection p && !top ? ConnectionSizing.Welded(model, p) : c;
+        });
+    }
+
+    private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
+        Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose)
+    {
         var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
         var existing = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
         var created = new List<SteelConnection>();
@@ -96,17 +145,13 @@ public static class ConnectionGenerator
                     continue;
                 }
 
-                // O tipo pedido, se couber na alma da viga; senão o mais leve que cabe; nenhum cabe = sem ligação.
-                var options = ConnectionLibrary.Options(model, next, node.Id, support.Id, beam.Id, face).Where(o => o.Fits).ToList();
-                var wanted = top ? ConnectionKind.EndPlate : kind == ConnectionKind.EndPlate && face == SupportFace.GirderWeb ? ConnectionKind.ShearPlate : kind;
-                var chosen = top ? options.FirstOrDefault(o => o.Kind == wanted) : options.FirstOrDefault(o => o.Kind == wanted) ?? options.FirstOrDefault();
-                if (chosen?.Connection is not { } c)
+                if (choose(next, node.Id, support, beam, face, top) is not { } c)
                 {
                     continue;
                 }
 
                 created.Add(c);
-                keys[next] = $"{beam.Section.Name}|{support.Section.Name}|{face}|{c.GetType().Name}";
+                keys[next] = $"{beam.Section.Name}|{support.Section.Name}|{face}|{ConnectionSizing.Key(c)}";
                 next++;
             }
         }
