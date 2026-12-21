@@ -66,6 +66,59 @@ public static class PurlinTemplates
     }
 
     /// <summary>
+    /// Duas terças em linha transpassadas sobre o apoio: a chapa de apoio de <see cref="Cleat"/> (os parafusos dela
+    /// atravessam as duas almas), cada terça prolongada L/2 além do nó e, em cada ponta do transpasse, uma linha de
+    /// <paramref name="endBolts"/> parafusos ligando as duas almas.
+    /// </summary>
+    public static GenericConnection Lap(StructuralModel model, int id, int node, int support, int a, int b, PurlinLayout l, double lap, int endBolts)
+    {
+        var cleat = Cleat(model, id, node, support, new[] { a, b }, l);
+        var ma = model.Members.First(m => m.Id == a);
+        var s = PurlinDesign.Section(ma)!;
+        var ops = cleat.Operations.Where(o => o is not CutOperation).Select(o => o is BoltOperation x ? x with { Parts = new[] { 1, -a, -b } } : o).ToList();
+        foreach (var m in new[] { a, b })
+        {
+            var pm = model.Members.First(x => x.Id == m);
+            var plane = pm.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
+            var (_, up) = WebPlane(model, node, pm, model.Members.First(x => x.Id == support));
+            var top = (ConnectionChecks.Dimension(model.Members.First(x => x.Id == support), "d") ?? 0) / 2;
+            ops.Add(new ExtendOperation(ops.Max(o => o.Id) + 1, m, lap / 2) { Name = $"Prolongamento da terça {m}" });
+            // A ponta da terça prolongada fica do outro lado do nó: u = −(L/2 − e) no referencial dela.
+            ops.Add(new BoltOperation(ops.Max(o => o.Id) + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, endBolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
+                Place(m, plane, -(lap / 2 - l.EndDistance), up * (top + PurlinLayout.BoltHeight(s)), -s.Eccentricity), new[] { -a, -b }) { Name = $"Parafusos da ponta da terça {m}" });
+        }
+
+        return new GenericConnection(id, node, support, a, SupportFace.ColumnFlange, ops, otherMembers: new[] { b }) { MemberModels = cleat.MemberModels };
+    }
+
+    /// <summary>O transpasse montado por <see cref="Lap"/>: terças, seção, chapa, comprimento e parafusos por ponta; nulo se não for um.</summary>
+    public static (Member A, Member B, PurlinSection Section, PurlinLayout Cleat, double Lap, int EndBolts)? ReadLap(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var extends = ops.OfType<ExtendOperation>().ToList();
+        var a = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        var b = c.OtherMembers is [var other] ? model.Members.FirstOrDefault(m => m.Id == other) : null;
+        var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == c.SupportingMember);
+        var cleat = ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == weld?.Part);
+        if (a is null || b is null || weld is null || cleat is null || extends.Count != 2 || PurlinDesign.Section(a) is not { } s)
+        {
+            return null;
+        }
+
+        var onCleat = ops.OfType<BoltOperation>().FirstOrDefault(x => x.Parts.Contains(cleat.Id));
+        var ends = ops.OfType<BoltOperation>().FirstOrDefault(x => !x.Parts.Contains(cleat.Id));
+        if (onCleat is null || ends is null)
+        {
+            return null;
+        }
+
+        var g = onCleat.Layout;
+        return (a, b, s, new PurlinLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, cleat.Thickness, weld.Weld.Leg), 2 * extends[0].Distance, ends.Layout.Rows);
+    }
+
+    /// <summary>
     /// Emenda de duas terças em linha num nó sem apoio: chapa no plano das almas, centrada no nó, com duas colunas de
     /// parafusos em cada terça. A primeira terça fica como barra de apoio da ligação.
     /// </summary>

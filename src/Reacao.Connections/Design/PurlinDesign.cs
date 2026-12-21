@@ -387,6 +387,71 @@ public static class PurlinDesign
         return best ?? throw new ArgumentException("A alma da terça é baixa demais para dois parafusos por coluna.");
     }
 
+    /// <summary>
+    /// Transpasse das duas terças sobre o apoio: a chapa de apoio como em <see cref="Check"/> e, em cada ponta do
+    /// transpasse, <paramref name="endBolts"/> parafusos ligando as duas almas. O momento de continuidade no apoio vira
+    /// binário entre as pontas: F = M/(L − 2·e)/n_ponta, em corte simples, com esmagamento e rasgamento da alma.
+    /// </summary>
+    /// <param name="lap">Comprimento do transpasse (L), centrado no apoio.</param>
+    public static CalcStep CheckLap(PurlinSection s, PurlinLayout l, double lap, int endBolts, string purlinSteel, double n, double vWeb, double vLat, double m, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(l);
+        var lever = lap - 2 * l.EndDistance;
+        if (endBolts < 1 || !(lever > l.Width))
+        {
+            throw new ArgumentException("Transpasse curto: as pontas precisam ficar fora da chapa de apoio.");
+        }
+
+        var root = new CalcStep { Id = $"{Prefix}.transpasse", Title = $"Ligação {id}: terças transpassadas sobre o apoio" };
+        var cleat = Check(s, l, purlinSteel, n, vWeb, vLat, id);
+        cleat.Title = "Chapa de apoio";
+        root.Add(cleat);
+        var steel = ConnectionMaterials.Steel(purlinSteel);
+        var bolt = ConnectionMaterials.Bolt(Grade);
+        var force = Math.Abs(m) / lever / endBolts;
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.transpasse.binario",
+            Title = "Força no parafuso da ponta do transpasse",
+            Formula = "F = M/(L − 2·e)/n",
+            Value = force,
+            Unit = "kN",
+            Symbols = new[] { new TrailSymbol("M", Math.Abs(m), "kN·m", "momento no apoio"), new TrailSymbol("L", lap, "m", "transpasse"), new TrailSymbol("n", endBolts, "", "parafusos por ponta") },
+        });
+        root.Add(Nbr14762Connections.BoltShear(l.Diameter, bolt.Fub, true, 1, force).Trail.Titled("Parafuso da ponta ao corte (NBR 14762)"));
+        if (s.Thickness <= 0.00475 + 1e-12)
+        {
+            root.Add(Nbr14762Connections.Bearing(l.Diameter, s.Thickness, steel, force).Trail.Titled("Esmagamento da alma na ponta"));
+            root.Add(Nbr14762Connections.TearOut(s.Thickness, l.EndDistance, steel, force).Trail.Titled("Rasgamento da alma até a ponta"));
+        }
+        else
+        {
+            var std = Nbr14762Connections.Hole(l.Diameter, HoleKind.Standard).Width;
+            root.Add(Nbr8800Connections.Bearing(l.EndDistance - std / 2, l.Diameter, s.Thickness, steel, force: force).Trail.Titled("Pressão de contato na alma na ponta"));
+        }
+
+        return Parts.Close(root);
+    }
+
+    /// <summary>Comprimentos de transpasse tentados (m), do menor para o maior.</summary>
+    public static IReadOnlyList<double> Laps { get; } = new[] { 0.3, 0.45, 0.6, 0.9, 1.2 };
+
+    /// <summary>Transpasse: a chapa de <see cref="Size"/> e o menor comprimento (e 2 ou 3 parafusos por ponta) que passa.</summary>
+    public static (PurlinLayout Cleat, double Lap, int EndBolts) SizeLap(PurlinSection s, string purlinSteel, double n, double vWeb, double vLat, double m)
+    {
+        var cleat = Size(s, purlinSteel, n, vWeb, vLat);
+        var tries = Laps.SelectMany(lap => new[] { 2, 3 }.Select(b => (Lap: lap, Bolts: b))).Where(x => x.Lap - 2 * cleat.EndDistance > cleat.Width).ToList();
+        foreach (var (lap, bolts) in tries)
+        {
+            if (CheckLap(s, cleat, lap, bolts, purlinSteel, n, vWeb, vLat, m).Verdict!.Ok)
+            {
+                return (cleat, lap, bolts);
+            }
+        }
+
+        return (cleat, tries[^1].Lap, tries[^1].Bolts);
+    }
+
     /// <summary>O primeiro degrau da escada que passa; se nenhum passar, o de menor aproveitamento.</summary>
     public static PurlinLayout Size(PurlinSection s, string purlinSteel, double n, double vWeb, double vLat)
     {
