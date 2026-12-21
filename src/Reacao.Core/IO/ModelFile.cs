@@ -107,6 +107,9 @@ namespace Reacao.Core.IO;
 /// soldada direto no pilar; enrijecedor com posição negativa na continuação do pilar.
 /// </para>
 /// <para>
+/// Versão 31 (ADR 0255): peça da ligação em plano inclinado (<c>tilt</c> na posição: giro em torno do eixo u).
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -114,7 +117,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 30;
+    public const int FormatVersion = 31;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -235,7 +238,7 @@ public static class ModelFile
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.Nodes.Any(n => n.Id == id))).ToList() is { Count: > 0 } foundations ? foundations : null,
             Reinforcements = model.Reinforcements.Where(r => model.Members.Any(m => m.Id == r.Member)).ToList() is { Count: > 0 } bars ? bars : null,
             Connections = model.Connections
-                .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).All(id => model.Members.Any(m => m.Id == id)))
+                .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).Concat((c as GenericConnection)?.OtherMembers ?? []).All(id => model.Members.Any(m => m.Id == id)))
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
             LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
@@ -1373,6 +1376,9 @@ public static class ModelFile
         public List<OperationDto>? Operations { get; set; }
         public List<ConnectionMemberModel>? MemberModels { get; set; }
 
+        /// <summary>Demais barras da ligação genérica (formato 31).</summary>
+        public int[]? OtherMembers { get; set; }
+
         public static ConnectionDto From(SteelConnection c)
         {
             var dto = new ConnectionDto { Id = c.Id, Node = c.Node, SupportingMember = c.SupportingMember, SupportedMember = c.SupportedMember, Face = c.Face };
@@ -1388,7 +1394,7 @@ public static class ModelFile
                     (dto.Type, dto.Plate, dto.Bolts, dto.FlangeWeld, dto.WebWeld) = ("endPlate", e.Plate, BoltDto.From(e.Bolts), e.FlangeWeld, e.WebWeld);
                     break;
                 case GenericConnection g:
-                    (dto.Type, dto.Operations, dto.MemberModels) = ("generic", g.Operations.Select(OperationDto.From).ToList(), g.MemberModels?.ToList());
+                    (dto.Type, dto.Operations, dto.MemberModels, dto.OtherMembers) = ("generic", g.Operations.Select(OperationDto.From).ToList(), g.MemberModels?.ToList(), g.OtherMembers?.ToArray());
                     break;
                 case ColumnBaseConnection b:
                     dto = new ConnectionDto
@@ -1437,7 +1443,7 @@ public static class ModelFile
         {
             "columnBase" => [Column ?? 0],
             "splice" => [MemberA ?? 0, MemberB ?? 0],
-            "generic" when SupportingMember == 0 => [SupportedMember ?? 0],
+            "generic" => [.. SupportingMember == 0 ? [] : new[] { SupportingMember ?? 0 }, SupportedMember ?? 0, .. OtherMembers ?? []],
             _ => [SupportingMember ?? 0, SupportedMember ?? 0],
         };
 
@@ -1467,7 +1473,7 @@ public static class ModelFile
                     "endPlate" => new EndPlateConnection(Id, Node, supporting, supported, face,
                         Need(Plate, "plate"), Need(Bolts, "bolts").ToGroup(), Need(FlangeWeld, "flangeWeld"), Need(WebWeld, "webWeld")),
                     "generic" => new GenericConnection(Id, Node, supporting, supported, face,
-                        Need(Operations, "operations").Select(o => o.ToOperation(Id)).ToList()) { MemberModels = MemberModels },
+                        Need(Operations, "operations").Select(o => o.ToOperation(Id)).ToList(), OtherMembers) { MemberModels = MemberModels },
                     _ => throw new InvalidDataException($"Ligação {Id}: tipo \"{Type}\" desconhecido (use shearPlate, doubleAngle, endPlate, generic, columnBase ou splice)."),
                 };
             }
@@ -1655,15 +1661,17 @@ public static class ModelFile
         public int? Part { get; set; }
         public PartFace? Face { get; set; }
         public PartSide? Side { get; set; }
+        public double? Tilt { get; set; }
 
         public static PartAtDto From(PartPlacement a) => new()
         {
             Member = a.Member, X = a.X, Y = a.Y, Z = a.Z, Plane = a.Plane, Rotation = a.Rotation == 0 ? null : a.Rotation,
             Against = a.Against == PartContact.Free ? null : a.Against, Part = a.Part, Face = a.Face, Side = a.Side == PartSide.Front ? null : a.Side,
+            Tilt = a.Tilt == 0 ? null : a.Tilt,
         };
 
         public PartPlacement ToPlacement() =>
-            new(Member, X, Y, Z, Plane, Rotation ?? 0) { Against = Against ?? PartContact.Free, Part = Part, Face = Face, Side = Side ?? PartSide.Front };
+            new(Member, X, Y, Z, Plane, Rotation ?? 0) { Against = Against ?? PartContact.Free, Part = Part, Face = Face, Side = Side ?? PartSide.Front, Tilt = Tilt ?? 0 };
     }
 
     /// <summary>Grupo de parafusos no arquivo: omite espaçamento e gabarito nulos (linha ou coluna única) e a rosca no plano de corte (padrão).</summary>
