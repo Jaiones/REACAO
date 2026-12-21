@@ -52,7 +52,10 @@ public static partial class ConnectionFem
             AnchorOperation a => (a.Layout, true),
             _ => throw new InvalidOperationException(),
         };
-        var material = ConnectionMaterials.Bolt(layout.Grade);
+        // Chumbador em barra de aço de catálogo (a base da biblioteca usa ASTM A36): f_ub = f_u do aço, como parafuso comum.
+        var material = anchor && !ConnectionMaterials.Bolts.Any(x => string.Equals(x.Name, layout.Grade.Trim(), StringComparison.OrdinalIgnoreCase))
+            ? new BoltMaterial(layout.Grade, ConnectionMaterials.Steel(layout.Grade).Fy, ConnectionMaterials.Steel(layout.Grade).Fu, BoltKind.Common)
+            : ConnectionMaterials.Bolt(layout.Grade);
         var forces = links.Select(l =>
         {
             var f = r.MemberEnd(l.Member);
