@@ -30,6 +30,13 @@ public static class ConnectionChecks
         var results = new List<ConnectionCheckResult>();
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
+            // Contraventamento com cartela e emenda de tubo (ADR 0165): pela força axial da diagonal.
+            if (c is GenericConnection generic && BracingDesign.Governing(model, forces, generic) is { } brace)
+            {
+                results.Add(new(c, brace.Combination, 0, brace.Trail, brace.Problem));
+                continue;
+            }
+
             if (c is SpliceConnection splice)
             {
                 var (combination, spliceTrail, why) = SpliceDesign.Governing(model, forces, splice);

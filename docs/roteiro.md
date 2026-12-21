@@ -161,7 +161,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.8c curva momento-rotação (`ConnectionFem.MomentRotation`): controle da rotação da ponta da viga com o pivô por linha do Motor, aço com inclinação E/1000 também na análise plástica, M_j,Rd na deformação plástica de 5%, S_j,ini e secante no M_Ed
 - [x] 8.9a (ADR 0164): gerador pela escolha do usuário (parafuso ou solda, articulada ou rígida) e dimensionamento automático das articuladas pela cortante que governa (`ConnectionGenerator.GeneratePreferred(model, preference, forces)`, `ConnectionSizing`)
 - [x] 8.9b (ADR 0164): chapa de extremidade estendida (rígida com parafuso) como genérica, com enrijecedores do pilar, dimensionada pelos elementos finitos (`ClassicTemplates.ExtendedEndPlate`, `ConnectionSizing.SizeByFem`)
-- [ ] 8.9c–f (ADR 0164): viga soldada no pilar, contraventamento com cartela, tubos, emenda e base engastadas
+- [ ] 8.9c e 8.9f (ADR 0164): viga soldada no pilar, emenda e base engastadas
+- [x] 8.9d e 8.9e (ADR 0165): contraventamento com cartela (cantoneira, U, barra chata; parafusada ou soldada) e tubos (CHS/RHS no rasgo da cartela, emenda CHS com chapas de topo), montados como genérica e dimensionados pela NBR 8800 com a flambagem da cartela do SCI P358 8.5 (`BracingTemplates`, `BracingDesign`); entram no `GeneratePreferred` e no `ConnectionChecks.Run`
 - [ ] 8.8 (ADR 0163, seguir o CYPE Connect): 8.8a verificação de parafusos, soldas e chapas pelos elementos finitos; 8.8b parafuso com molas da EN 1993-1-8 e aço com encruamento E/1000; 8.8c curva momento-rotação; 8.8d cargas (valor mínimo no filtro, modelo por barra, ponto de aplicação, pela resistência da barra); 8.8e listagens (resumo, verificações, forças nos chumbadores); 8.8f operações novas (enrijecedor, perfil adicional, plano de referência, abertura em perfil, chapa frontal, recortar chapa, bloco de concreto)
 - [x] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem; conferência da malha linear no OpenSees (`ConnectionFemBridgeTests`: chapa de extremidade, chapa de cisalhamento e base)
 
@@ -218,6 +219,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 27 (frente Formato, ADR 0251): barra como −id nas peças de parafusos, chumbadores e contato da ligação genérica, com migração
 - [x] Formato 28 (frente Formato, ADR 0252): operação de prolongar a barra ("Ajustar barra") na ligação genérica
 - [x] Formato 29 (frente Formato, ADR 0253): grupos de barras do usuário, peças definidas à mão e corte da ligação pela face de uma peça no arquivo
+- [x] Formato 30 (frente Formato, ADR 0254): solda de barra direto em barra (viga soldada no pilar) e enrijecedor na continuação do pilar
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
