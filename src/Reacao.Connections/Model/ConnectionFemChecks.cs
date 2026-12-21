@@ -34,7 +34,9 @@ public static partial class ConnectionFem
             checks.AddRange(BoltChecks(model, c, linear.Result, bolt.Key.Operation, bolt.Key.Bolt, bolt.ToList()));
         }
 
-        foreach (var weld in linear.WeldLinks.GroupBy(l => l.Operation))
+        // Só as soldas de filete: o contato soldado (as abas de uma cantoneira, por exemplo) não tem cordão a verificar.
+        var fillets = c.Operations.OfType<WeldOperation>().Select(o => o.Id).ToHashSet();
+        foreach (var weld in linear.WeldLinks.Where(l => fillets.Contains(l.Operation)).GroupBy(l => l.Operation))
         {
             checks.Add(WeldCheck(c, linear.Result, weld.Key, weld.ToList()));
         }
