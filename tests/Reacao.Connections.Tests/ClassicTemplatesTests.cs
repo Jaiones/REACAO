@@ -239,4 +239,30 @@ public class ClassicTemplatesTests
         Assert.Contains(checks, x => x.Part == 6 && x.Utilization > 0.01);
         Assert.All(checks.Where(x => x.Part > 0), x => Assert.True(x.Ok, x.Title));
     }
+
+    [Fact]
+    public void Emenda_por_chapas_de_topo_leva_momento_pelos_parafusos_entre_as_chapas()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var section = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var n1 = model.AddNode(1, 3, 0, 3.3);
+        // Viga inclinada (10%), alinhada dos dois lados do nó.
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 3), n1, section, steel));
+        model.AddMember(new Member(2, n1, model.AddNode(3, 6, 0, 3.6), section, steel));
+        var c = ClassicTemplates.EndPlateSplice(model, 1, 1, 1, 2);
+        var plates = ConnectionGeometry.Plates(model, c).ToDictionary(p => p.Part);
+        // As chapas se encostam no nó, perpendiculares à viga.
+        // Medido ao longo da barra 1 a partir do nó: a chapa dela em [0, t], a da barra 2 em [−t, 0].
+        var intoA = new Vector3(-3, 0, -0.3).Normalized();
+        double Along(Vector3 p) => Vector3.Dot(p - new Vector3(3, 0, 3.3), intoA);
+        Assert.Equal((0.0, 0.019), (Math.Round(Span(plates[3], Along).Min, 9), Math.Round(Span(plates[3], Along).Max, 9)));
+        Assert.Equal((-0.019, 0.0), (Math.Round(Span(plates[4], Along).Min, 9), Math.Round(Span(plates[4], Along).Max, 9)));
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -30), new Vector3(0, -40, 0)) }, 0.05);
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.Contains(checks, x => x.Part == 5 && x.Utilization > 0.01);
+        Assert.Contains(r.Parts, p => p.Part == 3);
+        Assert.Contains(r.Parts, p => p.Part == 4);
+    }
 }

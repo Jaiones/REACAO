@@ -439,6 +439,35 @@ public static class ClassicTemplates
         return new GenericConnection(id, node, memberA, memberB, SupportFace.ColumnFlange, ops);
     }
 
+    /// <summary>
+    /// Emenda por chapas de topo (Revit "Front plate splice"; SCI P398, apêndice D): cada viga termina numa chapa
+    /// perpendicular a ela, soldada pelas mesas e pela alma, e as duas chapas se parafusam com a furação da chapa de
+    /// extremidade (duas colunas, as linhas na altura da alma). Serve também para tesoura ou viga inclinada alinhada.
+    /// </summary>
+    /// <param name="thickness">Espessura de cada chapa (m).</param>
+    public static GenericConnection EndPlateSplice(StructuralModel model, int id, int node, int memberA, int memberB,
+        double thickness = 0.019, double bolt = 0.020, string steel = "ASTM A36", string grade = "ASTM F3125 A325")
+    {
+        var (a, _, h, bf, tf, _, _) = Dimensions(model, id, memberB, memberA, SupportFace.ColumnFlange);
+        var bolts = ConnectionDefaults.EndPlate(model, id, node, memberB, memberA).Bolts with { Diameter = bolt, Grade = grade };
+        var width = Math.Max(bf + 0.020, 0.180);
+        var weld = new FilletWeld(thickness > 0.0125 + 1e-9 ? 0.008 : 0.006, 2 * bf, 485e3);
+        var ops = new List<ConnectionOperation>
+        {
+            new CutOperation(1, memberA, thickness),
+            new CutOperation(2, memberB, thickness),
+            // Na barra A, x cresce para dentro dela: a chapa de A em [0, t], a de B em [−t, 0].
+            PlateOperation.Rectangle(3, width, h, thickness, steel, new PartPlacement(a.Id, 0, 0, 0, PartPlane.YZ)),
+            PlateOperation.Rectangle(4, width, h, thickness, steel, new PartPlacement(a.Id, -thickness, 0, 0, PartPlane.YZ)),
+            new BoltOperation(5, bolts, new PartPlacement(a.Id, 0, 0, 0, PartPlane.YZ), new[] { 3, 4 }),
+            new WeldOperation(6, 3, memberA, true, weld),
+            new WeldOperation(7, 3, memberA, true, weld with { Length = 2 * (h - 2 * tf) }),
+            new WeldOperation(8, 4, memberB, true, weld),
+            new WeldOperation(9, 4, memberB, true, weld with { Length = 2 * (h - 2 * tf) }),
+        };
+        return new GenericConnection(id, node, memberA, memberB, SupportFace.ColumnFlange, ops);
+    }
+
     private static (Member Beam, Member Support) Members(StructuralModel model, int id, int supportingMember, int supportedMember) =>
         (model.Members.FirstOrDefault(m => m.Id == supportedMember) ?? throw new ArgumentException($"Ligação {id}: barra {supportedMember} fora do modelo."),
          model.Members.FirstOrDefault(m => m.Id == supportingMember) ?? throw new ArgumentException($"Ligação {id}: barra {supportingMember} fora do modelo."));
