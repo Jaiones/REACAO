@@ -561,15 +561,20 @@ public static class ClassicTemplates
     /// com chapa de topo.
     /// </summary>
     /// <param name="thickness">Espessura da chapa de extremidade (m).</param>
+    /// <param name="face">Mesa do pilar ou alma (Revit "Knee of frame at web with plate haunch and end plate"); na alma a
+    /// chapa cabe entre as mesas do pilar.</param>
     public static GenericConnection HaunchedKnee(StructuralModel model, int id, int node, int supportingMember, int supportedMember,
-        double thickness = 0.025, double bolt = 0.024, string steel = "ASTM A36", string grade = "ASTM F3125 A325")
+        double thickness = 0.025, double bolt = 0.024, string steel = "ASTM A36", string grade = "ASTM F3125 A325", SupportFace face = SupportFace.ColumnFlange)
     {
-        var (beam, support, h, bf, tf, tw, at) = Dimensions(model, id, supportingMember, supportedMember, SupportFace.ColumnFlange);
+        var (beam, support, h, bf, tf, tw, at) = Dimensions(model, id, supportingMember, supportedMember, face);
         var (b, s) = (beam.Id, support.Id);
         var column = ConnectionGeometry.Frame(model, node, new PartPlacement(s, 0, 0, 0, PartPlane.XY));
-        var normal = support.Section.AxisOnLocalY == SectionAxis.Y ? column.V * -1 : column.N;
+        var lying = support.Section.AxisOnLocalY == SectionAxis.Y;
+        // Mesa: normal no z local do pilar em pé; alma: no y local.
+        var normal = face == SupportFace.ColumnWeb ? (lying ? column.N : column.V) : (lying ? column.V * -1 : column.N);
+        double? room = face == SupportFace.ColumnWeb ? Dim(support, "d") - 2 * Dim(support, "tf") - 0.010 : null;
         var ops = new List<ConnectionOperation>();
-        var plate = Haunched(model, node, beam, normal, at, thickness, h, 2 * h, steel, ops);
+        var plate = Haunched(model, node, beam, normal, at, thickness, h, 2 * h, steel, ops, room);
         ops.Add(Rows(ops.Max(o => o.Id) + 1, plate, tf, bolt, grade, bf, new[] { plate.Id, -s }));
 
         // Pilar: posição ao longo dele, do nó (ou da ponta prolongada no topo), dos pontos da chapa.
@@ -593,7 +598,46 @@ public static class ClassicTemplates
             }
         }
 
-        return new GenericConnection(id, node, supportingMember, supportedMember, SupportFace.ColumnFlange, ops);
+        return new GenericConnection(id, node, supportingMember, supportedMember, face, ops);
+    }
+
+    /// <summary>
+    /// Duas vigas que se encontram em ângulo (Revit "Front plate splice" fora do alinhamento e "Cranked beam to beam"):
+    /// o plano da junta é o bissetor. Parafusada: cada viga termina numa chapa encostada no plano, parafusadas entre si.
+    /// Soldada: uma chapa só, centrada no plano, com as duas vigas cortadas por ela e soldadas nela.
+    /// </summary>
+    public static GenericConnection MitredJoint(StructuralModel model, int id, int node, int memberA, int memberB, bool welded = false,
+        double thickness = 0.019, double bolt = 0.020, string steel = "ASTM A36", string grade = "ASTM F3125 A325")
+    {
+        var (a, _, _, bf, tf, _, _) = Dimensions(model, id, memberB, memberA, SupportFace.ColumnFlange);
+        var b = model.Members.First(m => m.Id == memberB);
+        Vector3 Into(Member m) => ConnectionGeometry.Frame(model, node, new PartPlacement(m.Id, 0, 0, 0, PartPlane.YZ)).N;
+        var normal = Into(a) - Into(b);
+        if (normal.Length < 0.05)
+        {
+            throw new ArgumentException($"Ligação {id}: as barras {memberA} e {memberB} voltam uma sobre a outra.");
+        }
+
+        normal = normal.Normalized();
+        var ops = new List<ConnectionOperation>();
+        if (welded)
+        {
+            var plate = Haunched(model, node, a, normal, -thickness / 2, thickness, 0, 0, steel, ops);
+            var next = ops.Max(o => o.Id) + 1;
+            var hb = Dim(b, "d");
+            var weld = new FilletWeld(thickness > 0.0125 + 1e-9 ? 0.008 : 0.006, 2 * Dim(b, "bf"), 485e3);
+            ops.Add(new CutOperation(next, b.Id, 0) { Part = plate.Id });
+            ops.Add(new WeldOperation(next + 1, plate.Id, b.Id, true, weld));
+            ops.Add(new WeldOperation(next + 2, plate.Id, b.Id, true, weld with { Length = 2 * (hb - 2 * Dim(b, "tf")) }));
+        }
+        else
+        {
+            var plateA = Haunched(model, node, a, normal, 0, thickness, 0, 0, steel, ops);
+            var plateB = Haunched(model, node, b, normal * -1, 0, thickness, 0, 0, steel, ops);
+            ops.Add(Rows(ops.Max(o => o.Id) + 1, plateA, tf, bolt, grade, bf, new[] { plateA.Id, plateB.Id }));
+        }
+
+        return new GenericConnection(id, node, memberA, memberB, SupportFace.ColumnFlange, ops);
     }
 
     /// <summary>
@@ -624,7 +668,7 @@ public static class ClassicTemplates
     /// chapa, alma e mesa da mísula e as soldas. A chapa é posta na própria viga, no plano y–z inclinado (formato 31).
     /// </summary>
     private static HaunchPlate Haunched(StructuralModel model, int node, Member beam, Vector3 m, double face, double t, double depth, double length,
-        string steel, List<ConnectionOperation> ops)
+        string steel, List<ConnectionOperation> ops, double? maxWidth = null)
     {
         double D(string n) => ConnectionChecks.Dimension(beam, n) ?? throw new ArgumentException($"A barra {beam.Id} precisa de perfil I de catálogo.");
         var (h, bf, tf, tw) = (D("d"), D("bf"), D("tf"), D("tw"));
@@ -652,9 +696,18 @@ public static class ClassicTemplates
         var next = ops.Select(o => o.Id).DefaultIfEmpty(0).Max() + 1;
         var (plate, web, flange) = (next, next + 1, next + 2);
         var at = new PartPlacement(beam.Id, x0, 0, 0, PartPlane.YZ) { Tilt = tilt };
-        var width = Math.Max(bf + 0.020, 0.180);
+        var width = Math.Min(Math.Max(bf + 0.020, 0.180), maxWidth ?? double.MaxValue);
         ops.Add(new PlateOperation(plate, PlateOperation.RectangleOutline(width, vTop - vBottom).Select(q => (q.U, q.V + (vTop + vBottom) / 2)).ToList(), t, steel, at));
         ops.Add(new CutOperation(next + 3, beam.Id, 0) { Part = plate });
+        var weld = new FilletWeld(t > 0.0125 + 1e-9 ? 0.008 : 0.006, 2 * bf, 485e3);
+        Vector3 P(double x, double z) => X * x + Z * z;
+        if (depth <= 0)
+        {
+            // Sem mísula: só a chapa soldada na viga.
+            ops.Add(new WeldOperation(next + 4, plate, beam.Id, true, weld));
+            ops.Add(new WeldOperation(next + 5, plate, beam.Id, true, weld with { Length = 2 * (h - 2 * tf) }));
+            return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2));
+        }
 
         // Mísula no plano da alma: alma triangular e mesa inclinada do pé da chapa até a mesa de baixo, a 'length' da chapa.
         var xb = Face(-h / 2, face + t);
@@ -668,7 +721,6 @@ public static class ClassicTemplates
         ops.Add(PlateOperation.Rectangle(flange, bf, len, tf, steel,
             new PartPlacement(beam.Id, (B.Item1 + C.Item1) / 2 - n2.X * tf, 0, (B.Item2 + C.Item2) / 2 - n2.Z * tf, PartPlane.XY, Math.PI / 2) { Tilt = beta }));
 
-        var weld = new FilletWeld(t > 0.0125 + 1e-9 ? 0.008 : 0.006, 2 * bf, 485e3);
         var w = next + 4;
         ops.Add(new WeldOperation(w, plate, beam.Id, true, weld));
         ops.Add(new WeldOperation(w + 1, plate, beam.Id, true, weld with { Length = 2 * (h - 2 * tf) }));
@@ -676,7 +728,6 @@ public static class ClassicTemplates
         ops.Add(new WeldOperation(w + 3, flange, plate, false, weld));
         ops.Add(new WeldOperation(w + 4, web, beam.Id, true, weld with { Length = 2 * length }));
         ops.Add(new WeldOperation(w + 5, flange, web, false, weld with { Length = 2 * len }));
-        Vector3 P(double x, double z) => X * x + Z * z;
         return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(bottom + tf / 2, face), bottom + tf / 2));
     }
 

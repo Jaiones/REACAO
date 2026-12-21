@@ -137,7 +137,8 @@ public static class ConnectionGenerator
 
     /// <summary>
     /// Cumeeira do pórtico, na rígida: nó sem pilar e sem apoio onde só chegam duas vigas inclinadas de perfil I de
-    /// catálogo, do mesmo perfil, subindo até ele dos dois lados (<see cref="ClassicTemplates.ApexHaunch"/>).
+    /// catálogo, do mesmo perfil, subindo até ele dos dois lados (<see cref="ClassicTemplates.ApexHaunch"/>). Viga quebrada
+    /// (duas vigas do mesmo perfil com dobra de 1° a 45°, nenhuma a mais de 25°): junta no bissetor (<see cref="ClassicTemplates.MitredJoint"/>).
     /// </summary>
     private static GeneratedConnections Apexes(StructuralModel model, ConnectionPreference preference, IReadOnlySet<int>? nodes,
         IReadOnlyList<SteelConnection> made, int next)
@@ -164,6 +165,12 @@ public static class ConnectionGenerator
             if (Down(a) && Down(b) && a.X * b.X + a.Y * b.Y < 0)
             {
                 created.Add(ClassicTemplates.ApexHaunch(model, next++, node.Id, here[0].Id, here[1].Id));
+            }
+            else if (Dot(a, b) >= -Math.Cos(Math.PI / 180) && Dot(a, b) < -Math.Cos(45 * Math.PI / 180)
+                && Math.Abs(a.Z) <= Math.Sin(25 * Math.PI / 180) && Math.Abs(b.Z) <= Math.Sin(25 * Math.PI / 180))
+            {
+                // Viga quebrada (dobra entre 1° e 45°): junta no bissetor, chapas parafusadas ou chapa única soldada.
+                created.Add(ClassicTemplates.MitredJoint(model, next++, node.Id, here[0].Id, here[1].Id, preference.Welded));
             }
         }
 

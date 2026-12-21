@@ -715,6 +715,10 @@ public static partial class ConnectionFem
 
                 // O pilar contínuo é uma peça só para o parafuso: as duas barras.
                 var pool = part == -c.SupportingMember ? _fixed.Where(x => x != 0).SelectMany(x => _partNodes.GetValueOrDefault(-x) ?? new List<Node>()).ToList() : _partNodes[part];
+                var shells = _partShells[part].Concat(_fixed.Where(x => part == -c.SupportingMember && x != 0).SelectMany(x => _partShells.GetValueOrDefault(-x) ?? new List<ShellElement>())).ToList();
+                // Só nós das cascas da própria peça: os do enrijecedor fora da alma também nascem na barra.
+                var own = shells.SelectMany(x => x.Nodes).ToHashSet();
+                pool = pool.Where(own.Contains).ToList();
                 // O furo e os nós vizinhos (a cruz da malha em volta): um nó só deixaria a chapa articulada no parafuso.
                 var radius = Math.Max(1.5 * diameter, 1.05 * size);
                 // Só a face da peça mais perto do plano do grupo (a outra mesa do pilar fica de fora) e nós ainda livres.
@@ -737,8 +741,7 @@ public static partial class ConnectionFem
                 // O ponto do contato bem em frente ao furo cai no mesmo lugar do nó mestre: o mesmo nó serve aos dois.
                 var master = _aux.GetValueOrDefault(Key(point + axis * s)) ?? Add(int.MinValue, point + axis * s);
                 _mesh.AddRigidBody($"parafuso {op} em {part}", ring.Prepend(master).ToArray());
-                masters.Add((s, master, part, _partShells[part].Concat(_fixed.Where(x => part == -c.SupportingMember && x != 0).SelectMany(x => _partShells.GetValueOrDefault(-x) ?? new List<ShellElement>()))
-                    .First(x => x.Nodes.Any(ring.Contains)).Thickness));
+                masters.Add((s, master, part, shells.First(x => x.Nodes.Any(ring.Contains)).Thickness));
             }
 
             masters.Sort((a, b) => a.S.CompareTo(b.S));
