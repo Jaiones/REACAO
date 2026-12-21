@@ -423,4 +423,38 @@ public class ClassicTemplatesTests
         var bolted = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections));
         Assert.Equal(2, bolted.Operations.OfType<PlateOperation>().Count());
     }
+
+    [Fact]
+    public void Chapas_dos_dois_lados_da_alma_dividem_os_parafusos()
+    {
+        // Viga principal VS 450 × 51 no eixo y; duas VS 300 × 23 chegando pelos dois lados da alma (eixo x).
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+        var node = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, -3, 3), node, Profile("VS 450 x 51"), steel));
+        model.AddMember(new Member(2, model.AddNode(3, 0, 3, 3), node, Profile("VS 450 x 51"), steel));
+        model.AddMember(new Member(3, model.AddNode(4, -5, 0, 3), node, Profile("VS 300 x 23"), steel));
+        model.AddMember(new Member(4, model.AddNode(5, 5, 0, 3), node, Profile("VS 300 x 23"), steel));
+        var c = ClassicTemplates.DoubleSidedEndPlate(model, 1, 1, 1, 3, 4);
+        Assert.Equal(new[] { 4 }, c.OtherMembers);
+
+        // A viga adicional aparece na vista, cortada rente à chapa dela (t_w/2 = 3,15 mm da alma + chapa; VS 450 × 51 com t_w = 6,3 mm).
+        var members = ConnectionGeometry.Members(model, c).ToDictionary(p => p.Part);
+        var t = c.Operations.OfType<PlateOperation>().First().Thickness;
+        Assert.Equal(0.00315 + t, Span(members[-4], p => p.X).Min, 1e-6);
+        Assert.Equal(-0.00315 - t, Span(members[-3], p => p.X).Max, 1e-6);
+
+        // As duas vigas carregadas para baixo.
+        var down = new Vector3(0, 0, -50);
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, down, Vector3.Zero), new MemberLoad(4, down, Vector3.Zero) }, 0.05);
+        Assert.Contains(r.Parts, x => x.Part == c.Operations.OfType<PlateOperation>().Last().Id);
+        var bolts = Assert.Single(c.Operations.OfType<BoltOperation>());
+        double Bolts(ConnectionFemResult x) => ConnectionFem.Check(model, c, x).Where(y => y.Part == bolts.Id).Max(y => y.Utilization);
+        // Só a viga adicional carregada: a carga chega aos parafusos pela chapa dela. Cada plano de corte leva a reação de
+        // uma viga, então o aproveitamento quase não muda com as duas (a alma é que leva as duas no esmagamento).
+        var b = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(4, down, Vector3.Zero) }, 0.05);
+        Assert.True(Bolts(b) > 0.01);
+        Assert.InRange(Bolts(r) / Bolts(b), 0.8, 1.5);
+    }
 }
