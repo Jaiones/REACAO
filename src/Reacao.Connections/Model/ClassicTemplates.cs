@@ -665,6 +665,39 @@ public static class ClassicTemplates
     }
 
     /// <summary>
+    /// Duas vigas dos dois lados da alma de outra viga com cantoneiras duplas (Revit "Double side clip angle"; SCI P358,
+    /// seção 6): as cantoneiras de cada viga são as do modelo pronto dela, e cada grupo de parafusos da alma atravessa a
+    /// aba da viga A, a alma e a aba da viga B que fica em frente. A viga B vai em <see cref="GenericConnection.OtherMembers"/>.
+    /// </summary>
+    public static GenericConnection DoubleSidedClipAngles(StructuralModel model, int id, int node, int supportingMember, int memberA, int memberB)
+    {
+        GenericConnection Side(int b) => ConnectionTemplates.ToGeneric(model,
+            Design.ConnectionDefaults.DoubleAngle(model, id, node, supportingMember, b, SupportFace.ColumnWeb));
+        var a = Side(memberA).Operations.ToList();
+        const int shift = 20;
+        int Shift(int part) => part > 0 ? part + shift : part;
+        var b = Side(memberB).Operations.Select(o => o switch
+        {
+            CutOperation x => (ConnectionOperation)(x with { Id = x.Id + shift }),
+            PlateOperation x => x with { Id = x.Id + shift },
+            BoltOperation x => x with { Id = x.Id + shift, Parts = x.Parts.Select(Shift).ToList() },
+            ContactOperation x => x with { Id = x.Id + shift, PartA = Shift(x.PartA), PartB = Shift(x.PartB) },
+            _ => throw new InvalidOperationException($"Operação {o.GetType().Name} fora do modelo pronto das cantoneiras."),
+        }).ToList();
+
+        // Os grupos da alma da viga B somem: cada um vai para o grupo da viga A mais perto, com a aba dele.
+        Vector3 Center(BoltOperation x) => ConnectionGeometry.Frame(model, node, x.At).Origin;
+        bool OnWeb(BoltOperation x) => x.Parts.Contains(-supportingMember);
+        var bWeb = b.OfType<BoltOperation>().Where(OnWeb).ToList();
+        var ops = a.Select(o => o is BoltOperation x && OnWeb(x)
+            ? x with { Parts = x.Parts.Append(bWeb.MinBy(y => (Center(y) - Center(x)).Length)!.Parts[0]).ToList() }
+            : o).Concat(b.Where(o => o is not BoltOperation x || !OnWeb(x)))
+            .OrderBy(o => o is BoltOperation or ContactOperation) // depois de todas as peças
+            .ToList();
+        return new GenericConnection(id, node, supportingMember, memberA, SupportFace.ColumnWeb, ops, new[] { memberB });
+    }
+
+    /// <summary>
     /// Cumeeira com mísulas (Revit "Apex haunch"): as duas vigas inclinadas terminam em chapas verticais encostadas no
     /// nó, cada uma com mísula de chapas por baixo (altura h/2, comprimento 1,5·h), parafusadas entre si.
     /// </summary>

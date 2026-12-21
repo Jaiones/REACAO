@@ -202,7 +202,14 @@ public static class ConnectionTemplates
 
         var bb = c.BeamBolts;
         var x = face + a.LegOnBeam - bb.EndDistance - (bb.Columns - 1) * bb.Gauge / 2;
-        ops.Add(new BoltOperation(id, bb, new PartPlacement(beam, x, 0, 0, PartPlane.XZ), new[] { beamLegs[0], -beam, beamLegs[1] }));
+        ops.Add(new BoltOperation(id++, bb, new PartPlacement(beam, x, 0, 0, PartPlane.XZ), new[] { beamLegs[0], -beam, beamLegs[1] }));
+        // As duas abas de cada cantoneira são uma peça só: nos elementos finitos ficam unidas no canto (sem isso a aba
+        // no apoio solta da aba na viga e a malha vira mecanismo).
+        foreach (var leg in beamLegs)
+        {
+            ops.Add(new ContactOperation(id++, leg, leg + 1, ContactKind.Welded));
+        }
+
         return ops.ToArray();
     }
 
