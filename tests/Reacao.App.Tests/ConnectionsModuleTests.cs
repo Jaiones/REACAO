@@ -558,10 +558,11 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Empty(_s.Vm.Session.Document.Connections);
         _s.Vm.Interaction.Selection = SelectionSet.Empty;
 
-        // Rígida: chapa de extremidade nos pilares (GeneratePreferred, João 21/12); depois volta à articulada parafusada.
+        // Rígida: chapa de extremidade estendida na mesa do pilar (GeneratePreferred, João 21/12, ADR 0164 item 2);
+        // depois volta à articulada parafusada.
         c.GenerateRigid = true;
         c.GenerateCommand.Execute(null);
-        Assert.All(_s.Vm.Session.Document.Connections, x => Assert.IsType<EndPlateConnection>(x));
+        Assert.All(_s.Vm.Session.Document.Connections, x => Assert.Contains(Assert.IsType<GenericConnection>(x).Operations, o => o is PlateOperation));
         _s.Vm.Session.History.Undo();
         c.GenerateRigid = false;
 
