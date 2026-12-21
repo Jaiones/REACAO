@@ -28,7 +28,7 @@ Nenhum desses textos entra no repositório. As verificações seguem a NBR 8800:
    - rígida: chapa de extremidade, que só vai em pilar; na viga principal fica a articulada.
 
    No topo do pilar continua a chapa de extremidade com o pilar prolongado.
-2. **Dimensionamento automático.** Com os esforços, o gerador pega a cortante da combinação última que governa na ponta da viga e sobe uma escada de degraus a partir dos valores iniciais (`ConnectionSizing`). Para cada diâmetro de parafuso (16, 19, 22 e 25 mm), testa as espessuras da chapa ou da cantoneira (9,5, 12,5, 16 e 19 mm, a partir da inicial), na ordem dos tipos aceitos. Fica o primeiro degrau que passa em `ConnectionChecks`. Se nenhum passar, fica o de menor aproveitamento.
+2. **Dimensionamento automático.** Com os esforços, o gerador pega a cortante da combinação última que governa na ponta da viga e sobe uma escada de degraus a partir dos valores iniciais (`ConnectionSizing`). Para cada diâmetro de parafuso (16, 20, 22, 24 e 27 mm, os métricos da Tabela 14 da NBR 8800), testa as espessuras da chapa ou da cantoneira (9,5, 12,5, 16 e 19 mm, a partir da inicial), na ordem dos tipos aceitos. Fica o primeiro degrau que passa em `ConnectionChecks`. Se nenhum passar, fica o de menor aproveitamento.
 3. **Grupos.** O agrupamento passa a considerar a espessura e o diâmetro: ligações dimensionadas de forma diferente caem em grupos diferentes.
 4. **Próximas famílias.** As próximas entram uma por PR, cada uma com teste num exemplo resolvido do livro de origem. A ordem está no catálogo do projeto (`ligacoes/catalogo-ligacoes-classicas.md`):
    1. chapa de extremidade estendida (P398);
@@ -39,6 +39,6 @@ Nenhum desses textos entra no repositório. As verificações seguem a NBR 8800:
 
 ## Consequências
 
-- A ligação rígida com parafuso é dimensionada só pela cortante. A verificação a momento é feita pelos elementos finitos (`ConnectionFem.Check`) na janela, até a chapa estendida pelo método dos componentes entrar.
+- A ligação rígida com parafuso na mesa do pilar é a chapa de extremidade estendida, montada como genérica (`ClassicTemplates`) e dimensionada pelos elementos finitos lineares na combinação de maior momento, como no fluxo de referência (ADR 0163). O método dos componentes do P398 fica como conferência futura. Na alma do pilar continua a chapa rente, dimensionada pela cortante.
 - Rígida com solda ainda não existe: o formato não tem solda entre duas barras. Por enquanto ela gera a chapa de extremidade.
 - A furação (linhas, passo e distâncias) é a dos valores iniciais. A escada não muda o número de linhas.

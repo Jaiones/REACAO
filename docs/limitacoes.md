@@ -547,7 +547,8 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: contato | A operação de contato só muda o contato das chapas (sem contato, soldada); barra encostada em barra não tem contato nos elementos finitos |
 | Ligação genérica: soldas no 3D | O cordão sai só onde uma aresta de uma peça encosta inteira numa face da outra; peça atravessando a outra (sem corte) não ganha solda; duas soldas entre as mesmas peças repartem as arestas entre mesas e alma |
 | Elementos finitos: chapa de topo | Chapa de topo rente à ponta do pilar (superfície média a até meia espessura da ponta) entra na malha na própria ponta, meia espessura acima do lugar dela |
-| Gerador: dimensionamento | Só pela cortante da combinação que governa; a rígida com parafuso não é dimensionada a momento (fica para os elementos finitos da janela); a escada muda espessura e diâmetro, não o número de linhas de parafuso |
+| Gerador: dimensionamento | Articuladas só pela cortante da combinação que governa; a escada muda espessura e diâmetro, não o número de linhas de parafuso |
+| Gerador: chapa estendida | Dimensionada pelos elementos finitos lineares (malha 50 mm) na combinação de maior momento, sem o método dos componentes (P398) e sem a plástica; no pilar contínuo falta o enrijecedor da mesa de cima até o formato 30; geometria fixa (quatro linhas, uma fora da viga) |
 | Gerador: rígida com solda | Ainda não há solda entre duas barras no formato; a escolha rígida com solda gera a chapa de extremidade |
 | Ligação genérica: viga inclinada | Só a chapa de extremidade na mesa do pilar acompanha a inclinação; chapa de cisalhamento, cantoneiras e ligação na alma do pilar seguem retas |
 | Ligação genérica: corte pela barra | Corte pela face de uma barra (`CutOperation.Part` negativo) ainda é tratado como corte reto na vista 3D e nos elementos finitos |
