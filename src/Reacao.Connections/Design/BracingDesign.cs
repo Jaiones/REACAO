@@ -83,6 +83,23 @@ public sealed record BraceGeometry(double Start, double FirstBolt, double Gusset
 public sealed record TubeSpliceLayout(int Bolts, double Diameter, double Plate, double E1, double E2, double WeldLeg);
 
 /// <summary>
+/// Emenda de tubo retangular com chapas de topo parafusadas (m), como no SCI P358 item 6.7: duas linhas de
+/// <paramref name="Rows"/> parafusos paralelas às faces de altura h, a e₁ da parede; chapa até e₂ além delas e e₂ além
+/// dos parafusos das pontas.
+/// </summary>
+public sealed record BoxSpliceLayout(int Rows, double Diameter, double Pitch, double Plate, double E1, double E2, double WeldLeg)
+{
+    /// <summary>Número de parafusos.</summary>
+    public int Bolts => 2 * Rows;
+
+    /// <summary>Lado da chapa ao longo de h.</summary>
+    public double Height => (Rows - 1) * Pitch + 2 * E2;
+
+    /// <summary>Lado da chapa ao longo de b, para o tubo de largura <paramref name="b"/>.</summary>
+    public double Width(double b) => b + 2 * (E1 + E2);
+}
+
+/// <summary>
 /// Dimensionamento das ligações de contraventamento com cartela e das emendas de tubo (catálogo de ligações clássicas,
 /// itens 4 e 5; ADR 0165), pela NBR 8800:2024. A diagonal (cantoneira, U, barra chata, tubo) leva só força axial e se
 /// liga a uma cartela soldada na barra de apoio por um lado (filete duplo). Verificações:
@@ -446,6 +463,109 @@ public static class BracingDesign
         return Parts.Close(root);
     }
 
+    /// <summary>
+    /// Chapa de topo do tubo retangular com os parafusos (T-stub do SCI P358 item 6.7, verificação 3, com o efeito de alavanca):
+    /// F_Rd = t_p²·(1 + δ·α)·n/K, δ = 1 − d₀/p, K = 4·(e₁ − d/2 + t)/(f_y·p),
+    /// α = (K·F_t,Rd/t_p² − 1)·(e_ef + d/2)/[δ·(e_ef + e₁ + t)] ≥ 0, e_ef = min(e₂; 1,25·e₁). Unidades kN e m.
+    /// </summary>
+    public static double BoxEndPlate(int bolts, double plate, double fy, double d, double hole, double pitch, double e1, double e2, double wall, double boltTension)
+    {
+        var delta = 1 - hole / pitch;
+        var k = 4 * (e1 - d / 2 + wall) / (fy * pitch);
+        var eEff = Math.Min(e2, 1.25 * e1);
+        var alpha = Math.Max(0, (k * boltTension / (plate * plate) - 1) * (eEff + d / 2) / (delta * (eEff + e1 + wall)));
+        return plate * plate * (1 + delta * alpha) * bolts / k;
+    }
+
+    /// <summary>
+    /// Emenda de tubo retangular com chapas de topo à tração (SCI P358 item 6.7, verificações 3 a 5), com as resistências
+    /// da NBR 8800: chapa e parafusos (f_y/γ_a1), parafusos à tração (6.3.3.1), tubo à tração (5.2, C_t = 1) e filete nas
+    /// duas faces de altura h junto aos parafusos (6.2.5; o P358 conta só esse trecho). A compressão passa por contato.
+    /// </summary>
+    public static CalcStep CheckBoxSplice(double h, double b, double t, double area, string tubeSteel, BoxSpliceLayout l, double tension, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(l);
+        if (l.Rows < 2 || !(tension >= 0))
+        {
+            throw new ArgumentException("A emenda de tubo retangular precisa de ao menos 2 parafusos por linha e tração não negativa.");
+        }
+
+        var tube = ConnectionMaterials.Steel(tubeSteel);
+        var plate = ConnectionMaterials.Steel(Steel);
+        var root = new CalcStep { Id = Prefix + ".emenda-tubo", Title = $"Ligação {id}: emenda de tubo retangular com chapas de topo" };
+        root.Add(Nbr8800Tension.Resistance(area, area, 1, tube, tension).Trail.Titled("Tubo à tração"));
+        Parts.Spacing(root, BoxSpliceGroup(l), l.Plate, Prefix + ".emenda-tubo");
+
+        var ft = Nbr8800Connections.BoltTension(l.Diameter, ConnectionMaterials.Bolt(Grade));
+        root.Add(Nbr8800Connections.BoltTension(l.Diameter, ConnectionMaterials.Bolt(Grade), force: tension / l.Bolts).Trail.Titled("Parafuso à tração"));
+        var hole = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
+        var rd = BoxEndPlate(l.Bolts, l.Plate, plate.Fy / Nbr8800.GammaA1, l.Diameter, hole, l.Pitch, l.E1, l.E2, t, ft.Resistance);
+        root.Add(new CalcStep
+        {
+            Id = Prefix + ".emenda-tubo.chapa-parafusos",
+            Title = "Chapa de topo e parafusos (efeito de alavanca)",
+            Formula = "F_Rd = t_p²·(1 + δ·α)·n/K, δ = 1 − d₀/p, K = 4·(e₁ − d/2 + t)·γ_a1/(f_y·p)",
+            Symbols = new[]
+            {
+                new TrailSymbol("t_p", l.Plate, "m", "chapa"), new TrailSymbol("n", l.Bolts, "", "parafusos"), new TrailSymbol("p", l.Pitch, "m", "passo"),
+                new TrailSymbol("e₁", l.E1, "m", "da parede ao parafuso"), new TrailSymbol("F_t,Rd", ft.Resistance, "kN", "6.3.3.1"),
+            },
+            Value = rd,
+            Unit = "kN",
+            Books = new[] { new BookReference("sci-p358", "item 6.7 e exemplo 4 do item 6.9") },
+            Verdict = Verdict(tension, rd),
+        });
+
+        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, 2 * h, Fw, force: tension).Trail.Titled("Solda do tubo na chapa, faces junto aos parafusos"));
+        return Parts.Close(root);
+    }
+
+    /// <summary>Grupo de uma linha de parafusos da emenda retangular, para as distâncias mínimas.</summary>
+    private static BoltGroup BoxSpliceGroup(BoxSpliceLayout l) => new(l.Diameter, Grade, l.Rows, 1, l.Pitch, 0, l.E2, l.E2);
+
+    /// <summary>
+    /// Degraus da emenda de tubo retangular: chapa de 12,5 a 25 mm (a faixa ensaiada do P358 é 12 a 26 mm), e₁ = 2·d_b + 5 mm e
+    /// e₂ = 2·d_b arredondados a 5 mm, passo ≥ 2,7·d_b e chapa cobrindo h.
+    /// </summary>
+    public static IEnumerable<BoxSpliceLayout> BoxSpliceLadder(double h)
+    {
+        foreach (var plate in new[] { 0.0125, 0.016, 0.019, 0.0224, 0.025 })
+        {
+            foreach (var db in new[] { 0.016, 0.020, 0.024, 0.027 })
+            {
+                var e1 = Math.Ceiling((2 * db + 0.005) / 0.005) * 0.005;
+                var e2 = Math.Ceiling(2 * db / 0.005) * 0.005;
+                for (var rows = 2; rows <= 6; rows++)
+                {
+                    var pitch = Math.Ceiling(Math.Max(Nbr8800Connections.MinSpacing(db), (h - 2 * e2) / (rows - 1)) / 0.005 - 1e-9) * 0.005;
+                    yield return new BoxSpliceLayout(rows, db, pitch, plate, e1, e2, 0.008);
+                }
+            }
+        }
+    }
+
+    /// <summary>O primeiro degrau de <see cref="BoxSpliceLadder"/> que passa; senão, o de menor aproveitamento.</summary>
+    public static BoxSpliceLayout SizeBoxSplice(double h, double b, double t, double area, string tubeSteel, double tension)
+    {
+        BoxSpliceLayout? best = null;
+        var lowest = double.MaxValue;
+        foreach (var l in BoxSpliceLadder(h))
+        {
+            var v = CheckBoxSplice(h, b, t, area, tubeSteel, l, tension).Verdict!;
+            if (v.Ok)
+            {
+                return l;
+            }
+
+            if (v.Utilization < lowest)
+            {
+                (best, lowest) = (l, v.Utilization);
+            }
+        }
+
+        return best!;
+    }
+
     /// <summary>Maior tração e maior compressão (kN, positivas) na ponta da barra no nó, nas combinações últimas, e a combinação de maior |N|.</summary>
     public static (string Combination, double Tension, double Compression) GoverningAxial(IDesignForces forces, Member m, int node)
     {
@@ -629,6 +749,13 @@ public static class BracingDesign
                 var (name, tension, _) = GoverningAxial(forces, splice.Tube, c.Node);
                 return (name.Length > 0 ? name : null, CheckSplice(splice.Section.Width, splice.Section.Thickness, splice.Section.Area, splice.Tube.Material.Name,
                     splice.Layout, tension, c.Id), null);
+            }
+
+            if (BracingTemplates.ReadBoxSplice(model, c) is { } box)
+            {
+                var (name, tension, _) = GoverningAxial(forces, box.Tube, c.Node);
+                return (name.Length > 0 ? name : null, CheckBoxSplice(box.Section.Width, box.Section.Depth, box.Section.Thickness, box.Section.Area,
+                    box.Tube.Material.Name, box.Layout, tension, c.Id), null);
             }
 
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)

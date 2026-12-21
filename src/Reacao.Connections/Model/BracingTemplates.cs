@@ -10,6 +10,9 @@ public sealed record BraceRead(Member Brace, BraceSection Section, BraceLayout L
 /// <summary>Emenda de tubo lida de uma ligação genérica.</summary>
 public sealed record SpliceRead(Member Tube, BraceSection Section, TubeSpliceLayout Layout);
 
+/// <summary>A emenda de tubo retangular lida da ligação genérica.</summary>
+public sealed record BoxSpliceRead(Member Tube, BraceSection Section, BoxSpliceLayout Layout);
+
 /// <summary>
 /// Modelos prontos de contraventamento e de tubos (catálogo de ligações clássicas, itens 4 e 5; ADR 0165), montados como
 /// <see cref="GenericConnection"/> sem formato novo:
@@ -439,6 +442,80 @@ public static class BracingTemplates
     }
 
     /// <summary>
+    /// Emenda de tubo retangular no nó (SCI P358 item 6.7): chapas de topo nas pontas de <paramref name="a"/> e <paramref name="b"/>,
+    /// soldadas em todo o contorno, e duas linhas de parafusos por fora das faces de altura h (h no z local; no y, com o
+    /// perfil deitado).
+    /// </summary>
+    public static GenericConnection BoxSplice(StructuralModel model, int id, int node, int a, int b, BoxSpliceLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(l);
+        var tube = model.Members.FirstOrDefault(m => m.Id == a) ?? throw new ArgumentException($"Barra {a} fora do modelo.");
+        if (BracingDesign.Section(tube) is not { Shape: BraceShape.RectangularTube } s)
+        {
+            throw new ArgumentException($"A barra {a} não é tubo retangular de catálogo.");
+        }
+
+        var lying = tube.Section.AxisOnLocalY == SectionAxis.Y;
+        (double Y, double Z) At(double across, double along) => lying ? (along, across) : (across, along);
+        var (w, hh) = (l.Width(s.Depth) / 2, l.Height / 2);
+        var outline = new[] { At(-w, -hh), At(w, -hh), At(w, hh), At(-w, hh) };
+        var weld = new FilletWeld(l.WeldLeg, 2 * (s.Width + s.Depth), BracingDesign.Fw);
+        var ops = new List<ConnectionOperation>
+        {
+            new PlateOperation(1, outline, l.Plate, BracingDesign.Steel, new PartPlacement(a, 0, 0, 0, PartPlane.YZ)) { Name = "Chapa de topo" },
+            new PlateOperation(2, outline, l.Plate, BracingDesign.Steel, new PartPlacement(a, -l.Plate, 0, 0, PartPlane.YZ)) { Name = "Chapa de topo" },
+            new CutOperation(3, a, l.Plate),
+            new CutOperation(4, b, l.Plate),
+            new WeldOperation(5, 1, a, true, weld),
+            new WeldOperation(6, 2, b, true, weld),
+        };
+        var across = s.Depth / 2 + l.E1;
+        foreach (var side in new[] { -1, 1 })
+        {
+            for (var i = 0; i < l.Rows; i++)
+            {
+                var (y, z) = At(side * across, (i - (l.Rows - 1) / 2.0) * l.Pitch);
+                ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, BracingDesign.Grade, 1, 1, 0, 0, l.E2, l.E2),
+                    new PartPlacement(a, 0, y, z, PartPlane.YZ), new[] { 1, 2 }));
+            }
+        }
+
+        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops);
+    }
+
+    /// <summary>A emenda de tubo retangular montada por <see cref="BoxSplice"/>; nula se não for uma.</summary>
+    public static BoxSpliceRead? ReadBoxSplice(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var tube = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+        var other = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        if (tube is null || other is null || BracingDesign.Section(tube) is not { Shape: BraceShape.RectangularTube } s || other.Section.Name != tube.Section.Name)
+        {
+            return null;
+        }
+
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var plates = ops.OfType<PlateOperation>().Where(p => p.At.Plane == PartPlane.YZ).ToList();
+        var bolts = ops.OfType<BoltOperation>().ToList();
+        var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember);
+        if (plates.Count != 2 || bolts.Count < 4 || bolts.Count % 2 != 0 || weld is null || bolts.Any(b => b.Layout.Count != 1 || !plates.All(p => b.Parts.Contains(p.Id))))
+        {
+            return null;
+        }
+
+        var lying = tube.Section.AxisOnLocalY == SectionAxis.Y;
+        double Across(PartPlacement p) => Math.Abs(lying ? p.Z : p.Y);
+        var along = bolts.Select(b => lying ? b.At.Y : b.At.Z).Distinct().Order().ToList();
+        var rows = bolts.Count / 2;
+        var pitch = rows > 1 ? (along[^1] - along[0]) / (rows - 1) : 0;
+        var width = plates[0].Outline.Max(q => Math.Abs(lying ? q.V : q.U));
+        var e1 = Across(bolts[0].At) - s.Depth / 2;
+        return new BoxSpliceRead(tube, s, new BoxSpliceLayout(rows, bolts[0].Layout.Diameter, pitch, plates[0].Thickness, e1, width - Across(bolts[0].At), weld.Weld.Leg));
+    }
+
+    /// <summary>
     /// Placa de base do pilar tubular <paramref name="column"/> (apoio na fundação): placa sob o pilar, quatro chumbadores
     /// nos cantos e filete em todo o contorno do tubo.
     /// </summary>
@@ -603,6 +680,18 @@ public static class BracingTemplates
                 var layout = forces is null ? BracingDesign.SpliceLadder(tube.Width).First() : BracingDesign.SizeSplice(tube.Width, tube.Thickness, tube.Area, here[0].Material.Name, tension);
                 created.Add(TubeSplice(model, next, node.Id, here[0].Id, here[1].Id, layout));
                 keys[next++] = $"emenda-tubo|{here[0].Section.Name}|{layout}";
+                continue;
+            }
+
+            if (splices && here.Count == 2 && !supported.Contains(node.Id) && !taken.Contains(node.Id)
+                && BracingDesign.Section(here[0]) is { Shape: BraceShape.RectangularTube } box && here[0].Section.Name == here[1].Section.Name
+                && Vector3.Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99)
+            {
+                var tension = forces is null ? 0 : BracingDesign.GoverningAxial(forces, here[0], node.Id).Tension;
+                var layout = forces is null ? BracingDesign.BoxSpliceLadder(box.Width).First()
+                    : BracingDesign.SizeBoxSplice(box.Width, box.Depth, box.Thickness, box.Area, here[0].Material.Name, tension);
+                created.Add(BoxSplice(model, next, node.Id, here[0].Id, here[1].Id, layout));
+                keys[next++] = $"emenda-tubo-ret|{here[0].Section.Name}|{layout}";
                 continue;
             }
 
