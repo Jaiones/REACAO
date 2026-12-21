@@ -594,6 +594,15 @@ public static class BracingDesign
                 return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
+            if (PurlinTemplates.ReadSplice(model, c) is { } ps)
+            {
+                // Pior combinação pelo aproveitamento; as duas pontas no nó entram (a segunda confere o mesmo grupo).
+                var worst = new[] { ps.A, ps.B }.SelectMany(m => PurlinDesign.SpliceForces(forces, m, c.Node))
+                    .Select(f => (f.Combination, Trail: PurlinDesign.CheckSplice(ps.Section, ps.Layout, ps.A.Material.Name, f.N, f.VWeb, f.M, f.VLat, c.Id)))
+                    .MaxBy(x => x.Trail.Verdict!.Utilization);
+                return worst.Trail is null ? (null, null, $"Ligação {c.Id}: sem esforços nas terças.") : (worst.Combination, worst.Trail, null);
+            }
+
             if (PurlinTemplates.Read(model, c) is { Count: > 0 } purlins)
             {
                 // shortcut: a solda e a chapa comuns às duas terças são conferidas com os esforços de cada uma, não com a soma; somar quando as duas puxarem para o mesmo lado.
