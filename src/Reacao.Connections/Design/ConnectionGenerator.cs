@@ -107,7 +107,16 @@ public static class ConnectionGenerator
             var candidates = kinds.Where(fits.Contains).Select(k => ConnectionSizing.Start(model, k, id, node, support.Id, beam.Id, face)).ToList();
             if (candidates.Count == 0)
             {
-                return null;
+                // Nada cabe na alma da viga (viga baixa): articulada parafusada na mesa do pilar vira cantoneira de assento.
+                if (preference.Welded || preference.Rigid || top || face != SupportFace.ColumnFlange)
+                {
+                    return null;
+                }
+
+                var seat = ClassicTemplates.SeatedAngle(model, id, node, support.Id, beam.Id);
+                return forces is null || ConnectionSizing.GoverningLoads(model, forces, seat, byShear: true) is not { } seatLoads
+                    ? seat
+                    : ConnectionSizing.SizeByFem(model, new[] { 0.0095, 0.0125, 0.016, 0.019 }.Select(t => ClassicTemplates.SeatedAngle(model, id, node, support.Id, beam.Id, t)), seatLoads, femMesh);
             }
 
             var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V);

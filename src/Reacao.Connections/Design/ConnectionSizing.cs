@@ -156,14 +156,16 @@ public static class ConnectionSizing
     /// As cargas da combinação última de maior momento na ponta da barra apoiada (<see cref="ConnectionForces.At"/>,
     /// <see cref="ConnectionFem.LoadsFrom"/>); nulo sem combinação.
     /// </summary>
-    public static IReadOnlyList<MemberLoad>? GoverningLoads(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c)
+    /// <param name="byShear">Pela maior cortante (articuladas), no lugar do maior momento.</param>
+    public static IReadOnlyList<MemberLoad>? GoverningLoads(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c, bool byShear = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         ArgumentNullException.ThrowIfNull(c);
         var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
         var governing = ends.Where(e => e.Member == c.SupportedMember)
-            .MaxBy(e => Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
+            .MaxBy(e => byShear ? Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz)
+                : Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
         return governing is null ? null : ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination));
     }
 
