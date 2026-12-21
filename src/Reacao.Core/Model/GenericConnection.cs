@@ -189,7 +189,8 @@ public sealed record PlateOperation(int Id, IReadOnlyList<(double U, double V)> 
 
 /// <summary>
 /// Enrijecedor na alma da barra (formato 25): posição a partir da ponta junto ao nó (m), espessura, chanfro dos cantos
-/// junto às mesas e aço; num lado (<paramref name="Side"/>) ou nos dois.
+/// junto às mesas e aço; num lado (<paramref name="Side"/>) ou nos dois. Na barra que apoia, posição negativa passa do
+/// nó para a continuação do pilar, a barra alinhada do outro lado (formato 30, ADR 0254).
 /// </summary>
 public sealed record StiffenerOperation(int Id, int Member, double Position, double Thickness, double Chamfer, string Steel, PartSide Side, bool BothSides)
     : ConnectionOperation(Id);
@@ -205,7 +206,7 @@ public sealed record BoltOperation(int Id, BoltGroup Layout, PartPlacement At, I
 
 /// <summary>Solda de filete da peça <paramref name="Part"/> na peça ou barra <paramref name="Target"/>.</summary>
 /// <param name="Id">Número.</param>
-/// <param name="Part">Peça soldada (número de uma <see cref="PlateOperation"/>).</param>
+/// <param name="Part">Peça soldada: número de uma <see cref="PlateOperation"/> ou barra da ligação como −id (formato 30, ADR 0254).</param>
 /// <param name="Target">Peça ou barra onde a peça é soldada.</param>
 /// <param name="TargetIsMember">O alvo é uma barra do modelo.</param>
 /// <param name="Weld">O cordão.</param>
@@ -282,7 +283,9 @@ public sealed record GenericConnection : SteelConnection
                     plates.Add(p.Id);
                     break;
                 case StiffenerOperation st:
-                    if (!members.Contains(st.Member) || !(st.Thickness > 0) || !(st.Position >= 0) || !(st.Chamfer >= 0) || string.IsNullOrWhiteSpace(st.Steel))
+                    // Posição negativa só na barra que apoia: passa do nó para a continuação do pilar (formato 30).
+                    if (!members.Contains(st.Member) || !(st.Thickness > 0) || !double.IsFinite(st.Position) || (st.Position < 0 && st.Member != supportingMember)
+                        || !(st.Chamfer >= 0) || string.IsNullOrWhiteSpace(st.Steel))
                     {
                         throw new ArgumentException($"{Where()}: enrijecedor fora das barras da ligação ou sem espessura, posição, chanfro ou aço.");
                     }
@@ -316,7 +319,8 @@ public sealed record GenericConnection : SteelConnection
 
                     break;
                 case WeldOperation w:
-                    if (!plates.Contains(w.Part) || (w.TargetIsMember ? !members.Contains(w.Target) : !plates.Contains(w.Target)))
+                    // Peça: chapa já criada ou barra como −id (formato 30); não pode ser o próprio alvo.
+                    if (!Known(w.Part) || (w.TargetIsMember ? !members.Contains(w.Target) || w.Part == -w.Target : !plates.Contains(w.Target) || w.Part == w.Target))
                     {
                         throw new ArgumentException($"{Where()}: a solda precisa ligar uma peça já criada a outra peça ou a uma barra da ligação.");
                     }
