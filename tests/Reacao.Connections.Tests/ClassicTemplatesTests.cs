@@ -424,10 +424,9 @@ public class ClassicTemplatesTests
         Assert.Equal(2, bolted.Operations.OfType<PlateOperation>().Count());
     }
 
-    [Fact]
-    public void Chapas_dos_dois_lados_da_alma_dividem_os_parafusos()
+    /// <summary>Viga principal VS 450 × 51 no eixo y; duas VS 300 × 23 chegando pelos dois lados da alma (eixo x).</summary>
+    private static StructuralModel TwoSides()
     {
-        // Viga principal VS 450 × 51 no eixo y; duas VS 300 × 23 chegando pelos dois lados da alma (eixo x).
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
         Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
@@ -436,6 +435,13 @@ public class ClassicTemplatesTests
         model.AddMember(new Member(2, model.AddNode(3, 0, 3, 3), node, Profile("VS 450 x 51"), steel));
         model.AddMember(new Member(3, model.AddNode(4, -5, 0, 3), node, Profile("VS 300 x 23"), steel));
         model.AddMember(new Member(4, model.AddNode(5, 5, 0, 3), node, Profile("VS 300 x 23"), steel));
+        return model;
+    }
+
+    [Fact]
+    public void Chapas_dos_dois_lados_da_alma_dividem_os_parafusos()
+    {
+        var model = TwoSides();
         var c = ClassicTemplates.DoubleSidedEndPlate(model, 1, 1, 1, 3, 4);
         Assert.Equal(new[] { 4 }, c.OtherMembers);
 
@@ -456,5 +462,33 @@ public class ClassicTemplatesTests
         var b = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(4, down, Vector3.Zero) }, 0.05);
         Assert.True(Bolts(b) > 0.01);
         Assert.InRange(Bolts(r) / Bolts(b), 0.8, 1.5);
+    }
+
+    [Fact]
+    public void Cantoneiras_dos_dois_lados_da_alma_dividem_os_parafusos()
+    {
+        var model = TwoSides();
+        var c = ClassicTemplates.DoubleSidedClipAngles(model, 1, 1, 1, 3, 4);
+        // Dois grupos na alma da viga principal (um por cantoneira), cada um com aba da A, alma e aba da B; um em cada viga.
+        var bolts = c.Operations.OfType<BoltOperation>().ToList();
+        Assert.Equal(2, bolts.Count(b => b.Parts.Contains(-1) && b.Parts.Count == 3));
+        Assert.Single(bolts, b => b.Parts.Contains(-3));
+        Assert.Single(bolts, b => b.Parts.Contains(-4));
+        Assert.Contains(ConnectionGeometry.Members(model, c), p => p.Part == -4);
+
+        var down = new Vector3(0, 0, -40);
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, down, Vector3.Zero), new MemberLoad(4, down, Vector3.Zero) }, 0.05);
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.All(bolts, b => Assert.Contains(checks, x => x.Part == b.Id && x.Utilization > 0.01));
+    }
+
+    [Fact]
+    public void Cantoneiras_duplas_rodam_nos_elementos_finitos_com_as_abas_unidas()
+    {
+        var model = TwoSides();
+        var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.DoubleAngle(model, 1, 1, 1, 3, SupportFace.ColumnWeb));
+        Assert.Equal(2, c.Operations.OfType<ContactOperation>().Count(x => x.Kind == ContactKind.Welded));
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), Vector3.Zero) }, 0.05);
+        Assert.All(c.Operations.OfType<BoltOperation>(), b => Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == b.Id && x.Utilization > 0.01));
     }
 }
