@@ -558,7 +558,14 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Empty(_s.Vm.Session.Document.Connections);
         _s.Vm.Interaction.Selection = SelectionSet.Empty;
 
-        var expected = ConnectionGenerator.Generate(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document));
+        // Rígida: chapa de extremidade nos pilares (GeneratePreferred, João 21/12); depois volta à articulada parafusada.
+        c.GenerateRigid = true;
+        c.GenerateCommand.Execute(null);
+        Assert.All(_s.Vm.Session.Document.Connections, x => Assert.IsType<EndPlateConnection>(x));
+        _s.Vm.Session.History.Undo();
+        c.GenerateRigid = false;
+
+        var expected = ConnectionGenerator.GeneratePreferred(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), new ConnectionPreference());
         c.GenerateCommand.Execute(null);
         Assert.Equal(expected.Connections, _s.Vm.Session.Document.Connections);
         Assert.Equal(2, _s.Vm.Session.Document.Connections.Count); // a viga nos dois pilares

@@ -1000,14 +1000,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [RelayCommand]
     private void Generate() => GenerateAt(null);
 
+    /// <summary>Geração soldada (senão parafusada), como pede a tela de gerar ligações (João, 21/12).</summary>
+    [ObservableProperty]
+    private bool _generateWelded;
+
+    /// <summary>Geração rígida (chapa de extremidade no pilar), senão articulada.</summary>
+    [ObservableProperty]
+    private bool _generateRigid;
+
     private void GenerateAt(IReadOnlySet<int>? nodes)
     {
         Error = "";
-        var kind = NewKind?.Value switch { "doubleAngle" => ConnectionKind.DoubleAngle, "endPlate" => ConnectionKind.EndPlate, _ => ConnectionKind.ShearPlate };
+        // Com o último cálculo, cada ligação sai dimensionada pela cortante da combinação última que governa.
+        var set = _results();
+        Reacao.Codes.Design.IDesignForces? forces = set.Model is null ? null : new ResultDesignForces(set);
         GeneratedConnections made;
         try
         {
-            made = ConnectionGenerator.Generate(ModelBridge.ToModel(_document), kind, nodes: nodes);
+            made = ConnectionGenerator.GeneratePreferred(ModelBridge.ToModel(_document), new ConnectionPreference(GenerateWelded, GenerateRigid), forces,
+                nodes: nodes);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
