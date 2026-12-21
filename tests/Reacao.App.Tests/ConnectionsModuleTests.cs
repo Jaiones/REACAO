@@ -13,6 +13,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
@@ -581,7 +582,11 @@ public sealed class ConnectionsModuleTests : IDisposable
         var first = _s.Vm.Session.Document.Connections[0];
         var options = ConnectionLibrary.Options(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), first.Id, first.Node,
             first.SupportingMember, first.SupportedMember, first.Face);
-        Assert.Equal(options.Select(o => o.Fits), c.Library.Select(r => r.Fits));
+        Assert.Equal(options.Select(o => o.Fits), c.Library.Take(options.Count).Select(r => r.Fits));
+        // Depois deles, os modelos prontos clássicos (#560), com o nome e o desenho de cada tipo.
+        var classic = ClassicTemplates.Options(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), first.Id, first.Node,
+            first.SupportingMember, first.SupportedMember, first.Face);
+        Assert.Equal(classic.Select(o => o.Kind.ToString()), c.Library.Skip(options.Count).Select(r => r.Kind));
         var angles = c.Library.First(r => r.Fits && r.Connection is DoubleAngleConnection);
         c.UseTemplateCommand.Execute(angles);
         Assert.IsType<DoubleAngleConnection>(_s.Vm.Session.Document.Connections[0]);
@@ -668,19 +673,21 @@ public class ConnectionsWindowTests
         var list = new StackPanel { Spacing = 8, Margin = new Thickness(16) };
         Avalonia.Controls.Documents.TextElement.SetForeground(list, Avalonia.Media.Brushes.Black);
         list.Children.Add(new TextBlock { Text = "Ligações clássicas", FontSize = 16, FontWeight = Avalonia.Media.FontWeight.SemiBold });
-        foreach (var k in vm.NewKinds)
+        var kinds = vm.NewKinds.Select(k => (k.Value, k.Label))
+            .Concat(Enum.GetValues<Reacao.Connections.Model.ClassicKind>().Select(k => (k.ToString(), new Localizer("pt-BR")["connections.classic." + k])));
+        foreach (var k in kinds)
         {
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 14 };
             row.Children.Add(new Border
             {
                 BorderBrush = Avalonia.Media.Brushes.LightGray, BorderThickness = new Thickness(1),
-                Child = new ConnectionSketch { Kind = k.Value, Width = 168, Height = 132 },
+                Child = new ConnectionSketch { Kind = k.Item1, Width = 120, Height = 94 },
             });
-            row.Children.Add(new TextBlock { Text = k.Label, FontSize = 14, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = k.Item2, FontSize = 14, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
             list.Children.Add(row);
         }
 
-        var window = new Window { Content = list, Width = 460, Height = 820, Background = Avalonia.Media.Brushes.White };
+        var window = new Window { Content = new WrapPanel { Children = { list } }, Width = 460, Height = 1460, Background = Avalonia.Media.Brushes.White };
         window.Show();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var frame = window.CaptureRenderedFrame();

@@ -93,6 +93,89 @@ public sealed class ConnectionSketch : Control
                 foreach (var x in new[] { 21.0, 24.5, 31.5, 35.0 })
                     Dot(x, 22);
                 break;
+            // Modelos prontos clássicos (ClassicTemplates): mesmo leiaute, pilar à esquerda e viga à direita.
+            case "ExtendedEndPlate":
+                Column(4);
+                Box(Plate, 18, 4, 3, 36);
+                Box(Weld, 21, 12, 1.5, 20);
+                Beam(22.5, 31.5);
+                foreach (var y in new[] { 7.0, 17.0, 27.0, 37.0 })
+                    Dot(19.5, y);
+                break;
+            case "WeldedBeam":
+                Column(4);
+                Beam(19.5, 34.5);
+                Box(Weld, 18, 12, 1.5, 20);
+                break;
+            case "MomentFlangePlates":
+                Column(4);
+                Beam(20, 34);
+                Box(Plate, 19.5, 9, 16, 3);
+                Box(Plate, 19.5, 32, 16, 3);
+                Box(Plate, 19.5, 17, 9, 10);
+                Box(Weld, 18, 9, 1.5, 26);
+                foreach (var x in new[] { 26.0, 32.0 })
+                {
+                    Dot(x, 10.5);
+                    Dot(x, 33.5);
+                }
+
+                Dot(25, 22);
+                break;
+            case "MomentFlangeTees":
+                Column(4);
+                Beam(21, 33);
+                Box(Plate, 18, 2, 2.5, 10);
+                Box(Plate, 20.5, 9, 13, 3);
+                Box(Plate, 18, 32, 2.5, 10);
+                Box(Plate, 20.5, 32, 13, 3);
+                foreach (var x in new[] { 26.0, 31.0 })
+                {
+                    Dot(x, 10.5);
+                    Dot(x, 33.5);
+                }
+
+                Dot(19.2, 5);
+                Dot(19.2, 39);
+                break;
+            case "SeatedAngle":
+                Column(4);
+                Beam(21, 33);
+                Box(Plate, 18, 32, 2.5, 10);
+                Box(Plate, 20.5, 32, 10, 2.5);
+                Box(Plate, 18, 2, 2.5, 10);
+                Box(Plate, 20.5, 9.5, 10, 2.5);
+                Dot(19.2, 38);
+                Dot(19.2, 6);
+                Dot(26, 33.2);
+                Dot(26, 10.7);
+                break;
+            case "StiffenedSeat":
+                Column(4);
+                Beam(21, 33);
+                Box(Plate, 18, 32, 14, 2.5);
+                ctx.DrawGeometry(Plate, Edge, new PolylineGeometry([new Point(18, 34.5), new Point(31, 34.5), new Point(18, 43)], true));
+                Box(Weld, 18, 32, 1.2, 11);
+                Dot(27, 33.2);
+                break;
+            case "SeatTee":
+                Column(4);
+                Beam(22, 32);
+                Box(Plate, 18, 28, 2.5, 14);
+                Box(Plate, 20.5, 32, 12, 3);
+                Dot(19.2, 30);
+                Dot(19.2, 40);
+                Dot(27, 33.5);
+                break;
+            case "Tee":
+                Column(4);
+                Beam(21, 33);
+                Box(Plate, 18, 14, 2.5, 16);
+                Box(Plate, 20.5, 18, 12, 8);
+                Dot(19.2, 17);
+                Dot(19.2, 27);
+                Dot(28, 22);
+                break;
             case "columnBase":
                 Box(Concrete, 6, 34, 44, 9);
                 Box(Plate, 12, 31, 32, 3);
