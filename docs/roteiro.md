@@ -217,6 +217,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 27 (frente Formato, ADR 0251): barra como −id nas peças de parafusos, chumbadores e contato da ligação genérica, com migração
 - [x] Formato 28 (frente Formato, ADR 0252): operação de prolongar a barra ("Ajustar barra") na ligação genérica
 - [x] Formato 29 (frente Formato, ADR 0253): grupos de barras do usuário, peças definidas à mão e corte da ligação pela face de uma peça no arquivo
+- [x] Formato 30 (frente Formato, ADR 0254): solda de barra direto em barra (viga soldada no pilar) e enrijecedor na continuação do pilar
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces

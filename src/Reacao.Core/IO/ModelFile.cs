@@ -103,6 +103,10 @@ namespace Reacao.Core.IO;
 /// (<c>part</c> no <c>cut</c>).
 /// </para>
 /// <para>
+/// Versão 30 (ADR 0254): a solda da ligação genérica aceita barra como peça soldada (<c>part</c> = −id), para a viga
+/// soldada direto no pilar; enrijecedor com posição negativa na continuação do pilar.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -110,7 +114,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 29;
+    public const int FormatVersion = 30;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
