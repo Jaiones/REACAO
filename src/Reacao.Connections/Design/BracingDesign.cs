@@ -594,6 +594,31 @@ public static class BracingDesign
                 return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
+            if (PurlinTemplates.Read(model, c) is { Count: > 0 } purlins)
+            {
+                // shortcut: a solda e a chapa comuns às duas terças são conferidas com os esforços de cada uma, não com a soma; somar quando as duas puxarem para o mesmo lado.
+                var each = purlins.Select(p =>
+                {
+                    var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
+                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material.Name, f.N, f.VWeb, f.VLat, c.Id);
+                    return (f.Combination, Trail: trail);
+                }).ToList();
+                var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
+                if (each.Count == 1)
+                {
+                    return (top.Combination.Length > 0 ? top.Combination : null, top.Trail, null);
+                }
+
+                var both = new CalcStep { Id = "ligacao.terca", Title = $"Ligação {c.Id}: {each.Count} terças na chapa de apoio" };
+                foreach (var (x, p) in each.Zip(purlins))
+                {
+                    (x.Trail.Title, x.Trail.Id) = ($"Terça {p.Purlin.Id}", $"ligacao.terca.{p.Purlin.Id}");
+                    both.Add(x.Trail);
+                }
+
+                return (top.Combination.Length > 0 ? top.Combination : null, Parts.Close(both), null);
+            }
+
             if (BracingTemplates.ReadAll(model, c) is { Count: > 0 } braces)
             {
                 var checks = braces.Select(brace =>
