@@ -405,6 +405,7 @@ public static class ClassicTemplates
             Add(ClassicKind.WeldedBeam, true, true, () => WeldedBeam(model, id, node, supportingMember, supportedMember));
         }
 
+        Add(ClassicKind.HaunchedKnee, true, false, () => HaunchedKnee(model, id, node, supportingMember, supportedMember));
         Add(ClassicKind.MomentFlangePlates, true, false, () => MomentFlangePlates(model, id, node, supportingMember, supportedMember));
         Add(ClassicKind.MomentFlangeTees, true, false, () => MomentFlangeTees(model, id, node, supportingMember, supportedMember));
         return options;
@@ -551,6 +552,147 @@ public static class ClassicTemplates
     private static double Dim(Member m, string n) => ConnectionChecks.Dimension(m, n)
         ?? throw new ArgumentException($"A barra {m.Id} precisa de perfil I de catálogo.");
 
+    /// <summary>
+    /// Joelho de pórtico com mísula e chapa de extremidade (Revit "Knee of frame with plate haunch and end plate"; SCI
+    /// P398, seção 2 e apêndice C): a viga (reta ou inclinada) termina numa chapa no plano da mesa do pilar e ganha por
+    /// baixo uma mísula de chapas (alma triangular e mesa inclinada) com altura igual à da viga e comprimento 2·h. A chapa
+    /// vai do topo da viga ao pé da mísula, com duas colunas de parafusos em linhas a até 120 mm. Enrijecedores do pilar
+    /// na altura da mesa de cima da viga e da mesa da mísula; no topo do pilar, o pilar sobe até a borda da chapa e fecha
+    /// com chapa de topo.
+    /// </summary>
+    /// <param name="thickness">Espessura da chapa de extremidade (m).</param>
+    public static GenericConnection HaunchedKnee(StructuralModel model, int id, int node, int supportingMember, int supportedMember,
+        double thickness = 0.025, double bolt = 0.024, string steel = "ASTM A36", string grade = "ASTM F3125 A325")
+    {
+        var (beam, support, h, bf, tf, tw, at) = Dimensions(model, id, supportingMember, supportedMember, SupportFace.ColumnFlange);
+        var (b, s) = (beam.Id, support.Id);
+        var column = ConnectionGeometry.Frame(model, node, new PartPlacement(s, 0, 0, 0, PartPlane.XY));
+        var normal = support.Section.AxisOnLocalY == SectionAxis.Y ? column.V * -1 : column.N;
+        var ops = new List<ConnectionOperation>();
+        var plate = Haunched(model, node, beam, normal, at, thickness, h, 2 * h, steel, ops);
+        ops.Add(Rows(ops.Max(o => o.Id) + 1, plate, tf, bolt, grade, bf, new[] { plate.Id, -s }));
+
+        // Pilar: posição ao longo dele, do nó (ou da ponta prolongada no topo), dos pontos da chapa.
+        double Along(Vector3 p) => Vector3.Dot(p, column.U);
+        var top = Along(plate.Top);
+        var columnTop = ConnectionTemplates.ColumnTop(model, node, support);
+        var extend = columnTop ? Math.Max(-top, 0) : 0; // a ponta do pilar na borda de cima da chapa
+        var next = ops.Max(o => o.Id) + 1;
+        if (columnTop && extend > 0)
+        {
+            ops.Add(new ExtendOperation(next++, s, extend));
+            ops.Add(new StiffenerOperation(next++, s, thickness / 2, thickness, 0, steel, PartSide.Front, true));
+        }
+
+        foreach (var p in new[] { plate.TopFlange, plate.HaunchFlange })
+        {
+            var position = extend + Along(p);
+            if ((position > thickness || (!columnTop && position < -thickness)) && Math.Abs(position - thickness / 2) > thickness)
+            {
+                ops.Add(new StiffenerOperation(next++, s, position, Math.Max(tf, 0.008), 0.015, steel, PartSide.Front, true));
+            }
+        }
+
+        return new GenericConnection(id, node, supportingMember, supportedMember, SupportFace.ColumnFlange, ops);
+    }
+
+    /// <summary>
+    /// Cumeeira com mísulas (Revit "Apex haunch"): as duas vigas inclinadas terminam em chapas verticais encostadas no
+    /// nó, cada uma com mísula de chapas por baixo (altura h/2, comprimento 1,5·h), parafusadas entre si.
+    /// </summary>
+    public static GenericConnection ApexHaunch(StructuralModel model, int id, int node, int memberA, int memberB,
+        double thickness = 0.020, double bolt = 0.020, string steel = "ASTM A36", string grade = "ASTM F3125 A325")
+    {
+        var (a, _, h, bf, tf, _, _) = Dimensions(model, id, memberB, memberA, SupportFace.ColumnFlange);
+        var b = model.Members.First(m => m.Id == memberB);
+        // Plano vertical pelo nó, normal à direção horizontal da viga A (para dentro dela).
+        var x = ConnectionGeometry.Frame(model, node, new PartPlacement(a.Id, 0, 0, 0, PartPlane.YZ)).N;
+        var m = new Vector3(x.X, x.Y, 0).Normalized();
+        var ops = new List<ConnectionOperation>();
+        var plateA = Haunched(model, node, a, m, 0, thickness, h / 2, 1.5 * h, steel, ops);
+        var plateB = Haunched(model, node, b, m * -1, 0, thickness, h / 2, 1.5 * h, steel, ops);
+        ops.Add(Rows(ops.Max(o => o.Id) + 1, plateA, tf, bolt, grade, bf, new[] { plateA.Id, plateB.Id }));
+        return new GenericConnection(id, node, memberA, memberB, SupportFace.ColumnFlange, ops);
+    }
+
+    /// <summary>Chapa de extremidade com mísula: número, posição no plano da chapa (u na largura, v na altura) e pontos de referência (relativos ao nó).</summary>
+    private sealed record HaunchPlate(int Id, PartPlacement Placement, double VTop, double VBottom, Vector3 Top, Vector3 TopFlange, Vector3 HaunchFlange);
+
+    /// <summary>
+    /// Monta numa viga a chapa de extremidade no plano de normal <paramref name="m"/> (a face do lado do apoio a
+    /// <paramref name="face"/> do nó, a chapa crescendo para a viga) e a mísula embaixo dela: corte da viga pela chapa,
+    /// chapa, alma e mesa da mísula e as soldas. A chapa é posta na própria viga, no plano y–z inclinado (formato 31).
+    /// </summary>
+    private static HaunchPlate Haunched(StructuralModel model, int node, Member beam, Vector3 m, double face, double t, double depth, double length,
+        string steel, List<ConnectionOperation> ops)
+    {
+        double D(string n) => ConnectionChecks.Dimension(beam, n) ?? throw new ArgumentException($"A barra {beam.Id} precisa de perfil I de catálogo.");
+        var (h, bf, tf, tw) = (D("d"), D("bf"), D("tf"), D("tw"));
+        var f = ConnectionGeometry.Frame(model, node, new PartPlacement(beam.Id, 0, 0, 0, PartPlane.XZ));
+        var (X, Z) = (f.U, f.V);
+        if (Vector3.Dot(m, X) < 0)
+        {
+            m = m * -1;
+        }
+
+        var (ca, cc) = (Vector3.Dot(m, X), Vector3.Dot(m, Z));
+        if (ca < 0.1)
+        {
+            throw new ArgumentException($"A barra {beam.Id} fica quase paralela ao plano da chapa.");
+        }
+
+        // No plano y–z da viga, girar em torno de y por γ leva a normal de x para m (cos γ = m·x, sen γ = −m·z).
+        var tilt = Math.Atan2(-cc, ca);
+        var x0 = face / ca;
+        var v = Z * Math.Cos(tilt) + X * Math.Sin(tilt);
+        double Face(double z, double plane) => (plane - z * cc) / ca; // x do ponto da viga na altura z sobre o plano
+        double V(double x, double z) => Vector3.Dot(X * (x - x0) + Z * z, v);
+        var bottom = -h / 2 - depth;
+        var (vTop, vBottom) = (V(Face(h / 2, face), h / 2) + 0.025, V(Face(bottom, face), bottom) - 0.025);
+        var next = ops.Select(o => o.Id).DefaultIfEmpty(0).Max() + 1;
+        var (plate, web, flange) = (next, next + 1, next + 2);
+        var at = new PartPlacement(beam.Id, x0, 0, 0, PartPlane.YZ) { Tilt = tilt };
+        var width = Math.Max(bf + 0.020, 0.180);
+        ops.Add(new PlateOperation(plate, PlateOperation.RectangleOutline(width, vTop - vBottom).Select(q => (q.U, q.V + (vTop + vBottom) / 2)).ToList(), t, steel, at));
+        ops.Add(new CutOperation(next + 3, beam.Id, 0) { Part = plate });
+
+        // Mísula no plano da alma: alma triangular e mesa inclinada do pé da chapa até a mesa de baixo, a 'length' da chapa.
+        var xb = Face(-h / 2, face + t);
+        var (A, B, C) = ((xb, -h / 2), (xb + length, -h / 2), (Face(bottom + tf, face + t), bottom + tf));
+        ops.Add(new PlateOperation(web, new[] { A, C, B }, tw, steel, new PartPlacement(beam.Id, 0, tw / 2, 0, PartPlane.XZ)));
+        // Mesa: no plano x–y girado de 90° (u na largura) e inclinado para seguir C–B, com a face de cima na linha C–B.
+        var (dx, dz) = (B.Item1 - C.Item1, B.Item2 - C.Item2);
+        var len = Math.Sqrt(dx * dx + dz * dz);
+        var beta = -Math.Atan2(dz, dx);
+        var n2 = (X: Math.Sin(beta), Z: Math.Cos(beta));
+        ops.Add(PlateOperation.Rectangle(flange, bf, len, tf, steel,
+            new PartPlacement(beam.Id, (B.Item1 + C.Item1) / 2 - n2.X * tf, 0, (B.Item2 + C.Item2) / 2 - n2.Z * tf, PartPlane.XY, Math.PI / 2) { Tilt = beta }));
+
+        var weld = new FilletWeld(t > 0.0125 + 1e-9 ? 0.008 : 0.006, 2 * bf, 485e3);
+        var w = next + 4;
+        ops.Add(new WeldOperation(w, plate, beam.Id, true, weld));
+        ops.Add(new WeldOperation(w + 1, plate, beam.Id, true, weld with { Length = 2 * (h - 2 * tf) }));
+        ops.Add(new WeldOperation(w + 2, web, plate, false, weld with { Length = 2 * depth }));
+        ops.Add(new WeldOperation(w + 3, flange, plate, false, weld));
+        ops.Add(new WeldOperation(w + 4, web, beam.Id, true, weld with { Length = 2 * length }));
+        ops.Add(new WeldOperation(w + 5, flange, web, false, weld with { Length = 2 * len }));
+        Vector3 P(double x, double z) => X * x + Z * z;
+        return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(bottom + tf / 2, face), bottom + tf / 2));
+    }
+
+    /// <summary>Duas colunas de parafusos na chapa com mísula: da linha logo abaixo da mesa de cima até o pé, a até 120 mm.</summary>
+    private static BoltOperation Rows(int id, HaunchPlate p, double tf, double bolt, string grade, double bf, IReadOnlyList<int> parts)
+    {
+        var (first, last) = (p.VTop - 0.025 - tf - 0.050, p.VBottom + 0.050);
+        var rows = Math.Max(3, (int)Math.Ceiling((first - last) / 0.120 - 1e-9) + 1);
+        var pitch = (first - last) / (rows - 1);
+        var gauge = Math.Min(0.140, bf - 0.050);
+        // O grupo fica centrado na origem do plano: anda em v (na barra, v = z·cos γ + x·sen γ) até o meio das linhas.
+        var dv = (first + last) / 2;
+        var at = p.Placement with { X = p.Placement.X + dv * Math.Sin(p.Placement.Tilt), Z = p.Placement.Z + dv * Math.Cos(p.Placement.Tilt) };
+        return new BoltOperation(id, new BoltGroup(bolt, grade, rows, 2, pitch, gauge, 0.050, 0.040, ThreadsInShearPlane: true), at, parts);
+    }
+
     private static (Member Beam, Member Support) Members(StructuralModel model, int id, int supportingMember, int supportedMember) =>
         (model.Members.FirstOrDefault(m => m.Id == supportedMember) ?? throw new ArgumentException($"Ligação {id}: barra {supportedMember} fora do modelo."),
          model.Members.FirstOrDefault(m => m.Id == supportingMember) ?? throw new ArgumentException($"Ligação {id}: barra {supportingMember} fora do modelo."));
@@ -604,6 +746,9 @@ public enum ClassicKind
 
     /// <summary>Tê parafusado na alma da viga.</summary>
     Tee,
+
+    /// <summary>Joelho de pórtico com mísula e chapa de extremidade.</summary>
+    HaunchedKnee,
 }
 
 /// <summary>Um modelo pronto clássico para a ligação.</summary>

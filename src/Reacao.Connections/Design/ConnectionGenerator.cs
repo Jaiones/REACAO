@@ -93,7 +93,11 @@ public static class ConnectionGenerator
             // pelos elementos finitos.
             if (preference.Rigid && face == SupportFace.ColumnFlange)
             {
-                GenericConnection Make(double t, double d) => ClassicTemplates.ExtendedEndPlate(model, id, node, support.Id, beam.Id, face, t, d);
+                // Viga inclinada (pórtico de galpão): joelho com mísula; reta: chapa estendida.
+                var sloped = Math.Abs(Direction(beam, node).Z) > Math.Sin(Math.PI / 180);
+                GenericConnection Make(double t, double d) => sloped
+                    ? ClassicTemplates.HaunchedKnee(model, id, node, support.Id, beam.Id, t, d)
+                    : ClassicTemplates.ExtendedEndPlate(model, id, node, support.Id, beam.Id, face, t, d);
                 var first = Make(0.019, 0.022);
                 return forces is null || ConnectionSizing.GoverningLoads(model, forces, first) is not { } loads
                     ? first
@@ -126,7 +130,46 @@ public static class ConnectionGenerator
         // Contraventamento com cartela e emendas de tubo (ADR 0165), com números depois das ligações de viga.
         var braces = Model.BracingTemplates.Generate(model, preference, forces, splices, nodes,
             model.Connections.Concat(made.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
-        return new GeneratedConnections([.. made.Connections, .. braces.Connections], [.. made.Groups, .. braces.Groups]);
+        var apexes = Apexes(model, preference, nodes, [.. made.Connections, .. braces.Connections],
+            model.Connections.Concat(made.Connections).Concat(braces.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
+        return new GeneratedConnections([.. made.Connections, .. braces.Connections, .. apexes.Connections], [.. made.Groups, .. braces.Groups, .. apexes.Groups]);
+    }
+
+    /// <summary>
+    /// Cumeeira do pórtico, na rígida: nó sem pilar e sem apoio onde só chegam duas vigas inclinadas de perfil I de
+    /// catálogo, do mesmo perfil, subindo até ele dos dois lados (<see cref="ClassicTemplates.ApexHaunch"/>).
+    /// </summary>
+    private static GeneratedConnections Apexes(StructuralModel model, ConnectionPreference preference, IReadOnlySet<int>? nodes,
+        IReadOnlyList<SteelConnection> made, int next)
+    {
+        var created = new List<SteelConnection>();
+        if (!preference.Rigid)
+        {
+            return new GeneratedConnections(created, []);
+        }
+
+        var taken = model.Connections.Concat(made).Select(c => c.Node).ToHashSet();
+        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        foreach (var node in model.Nodes.Where(n => !taken.Contains(n.Id) && !supported.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
+        {
+            var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
+            if (here.Count != 2 || !here.All(m => Framing(m) && Classic(m)) || here[0].Section.Name != here[1].Section.Name)
+            {
+                continue;
+            }
+
+            // As duas descem do nó (cumeeira), entre 1° e 25°, e vão para lados opostos em planta.
+            var (a, b) = (Direction(here[0], node.Id), Direction(here[1], node.Id));
+            bool Down((double X, double Y, double Z) d) => d.Z < -Math.Sin(Math.PI / 180) && d.Z > -Math.Sin(25 * Math.PI / 180);
+            if (Down(a) && Down(b) && a.X * b.X + a.Y * b.Y < 0)
+            {
+                created.Add(ClassicTemplates.ApexHaunch(model, next++, node.Id, here[0].Id, here[1].Id));
+            }
+        }
+
+        var groups = created.GroupBy(c => model.Members.First(m => m.Id == c.SupportingMember).Section.Name)
+            .Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
+        return new GeneratedConnections(created, groups);
     }
 
     /// <summary>
