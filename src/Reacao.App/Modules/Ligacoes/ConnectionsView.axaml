@@ -52,6 +52,11 @@
                 <ComboBox ItemsSource="{Binding NewKinds}" SelectedItem="{Binding NewKind}" MinWidth="190" />
                 <Button Content="{l:Tr connections.new}" Command="{Binding CreateCommand}" Classes="accent" />
                 <Button Content="{l:Tr connections.generate}" Command="{Binding GenerateCommand}" ToolTip.Tip="{l:Tr connections.generate.tip}" />
+                <!-- Duas escolhas da geração (João, 21/12): parafusada ou soldada, articulada ou rígida. -->
+                <StackPanel VerticalAlignment="Center">
+                  <CheckBox Content="{l:Tr connections.generate.welded}" IsChecked="{Binding GenerateWelded}" />
+                  <CheckBox Content="{l:Tr connections.generate.rigid}" IsChecked="{Binding GenerateRigid}" />
+                </StackPanel>
               </StackPanel>
             </DockPanel>
           </Border>
