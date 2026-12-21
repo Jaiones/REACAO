@@ -74,7 +74,7 @@ public static class ConnectionGenerator
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(preference);
-        return Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
+        var made = Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
         {
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
             ConnectionKind[] kinds = top || (preference.Rigid && face != SupportFace.GirderWeb) ? [ConnectionKind.EndPlate]
@@ -89,6 +89,11 @@ public static class ConnectionGenerator
             var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V);
             return preference.Welded && c is ShearPlateConnection p && !top ? ConnectionSizing.Welded(model, p) : c;
         });
+
+        // Contraventamento com cartela e emendas de tubo (ADR 0165), com números depois das ligações de viga.
+        var braces = Model.BracingTemplates.Generate(model, preference, forces, splices, nodes,
+            model.Connections.Concat(made.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
+        return new GeneratedConnections([.. made.Connections, .. braces.Connections], [.. made.Groups, .. braces.Groups]);
     }
 
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,

@@ -1,0 +1,31 @@
+# ADR 0165 — Contraventamento com cartela e ligações de tubos no gerador
+
+- Estado: aceita
+- Data: 2026-12-21
+- Frente: Ligações (v0.8), itens 4 e 5 do catálogo de ligações clássicas (ADR 0164)
+
+## Contexto
+
+O João pediu que o gerador monte e dimensione sozinho as ligações clássicas de contraventamento e de tubos, com o usuário escolhendo só parafuso ou solda e articulada ou rígida. As referências são o SCI P358 (*Simple joints to Eurocode 3*, 2014), cap. 6.8 (emenda de tubo circular com chapa de topo) e cap. 8 (contraventamento e cartela), e o Tamboli (*Handbook of Structural Steel Connection Design and Details*, 3ª ed.), cap. 2. Nenhum texto desses livros entra no repositório; as verificações são as da NBR 8800:2024.
+
+## Decisão
+
+1. **Sem formato novo.** As ligações são montadas como `GenericConnection` por `BracingTemplates` (corte da diagonal, cartela, soldas, parafusos, chapa no rasgo do tubo, chapas de topo). A verificação lê as operações de volta (`BracingTemplates.Read` e `ReadSplice`): a cartela é a chapa soldada na barra de apoio, a chapa do tubo é a outra chapa soldada na diagonal.
+2. **Tipos.**
+   - Diagonal em cantoneira, U ou barra chata sobreposta à cartela: parafusada (uma linha de parafusos ao longo da diagonal) ou soldada (dois cordões).
+   - Diagonal tubular (CHS ou RHS): soldada, com a cartela no rasgo do tubo (quatro cordões); parafusada, com uma chapa soldada no rasgo e parafusada na cartela.
+   - Emenda de tubo circular: duas chapas de topo e parafusos em círculo (P358 6.8). Na escolha soldada também sai a parafusada, porque o formato não tem solda entre duas barras.
+   - A escolha rígida não se aplica: contraventamento é articulado.
+3. **Cartela.** Fica no plano que contém a diagonal e a barra de apoio, soldada nesta por um lado com filete duplo ao longo da face (P358 8.4: resultante no cordão). O apoio preferido é a viga I, depois o pilar I, depois qualquer barra que não seja diagonal. A largura é a maior entre a peça ligada + 40 mm e a largura de Whitmore.
+4. **Verificações (`BracingDesign.Check`).** Diagonal à tração com C_t (5.2 e 5.2.5); parafusos ao corte, pressão de contato e espaçamentos (6.3); rasgamento da aba da cantoneira (6.5.6); cartela à tração na largura de Whitmore (6.5.3). Cartela à compressão: com sobreposição excêntrica, pelas linhas de plastificação do P358 8.5 (k_amp = 1,2, cartela apoiada numa borda; perfil sobreposto direto com β = 1 só na cartela); concêntrica (tubo com rasgo), como elemento comprimido (6.5.4) com K = 0,65 no comprimento livre (Thornton, como no Tamboli). Filetes (6.2.5) e cisalhamento da parede do tubo junto à solda (6.5.5). Emenda de tubo pelas verificações 2 a 5 do P358 6.8 com as resistências da NBR 8800 (chapa com γ_a1, parafusos por 6.3.3.1).
+5. **Dimensionamento.** Com os esforços, a ligação sobe uma escada: parafusada, diâmetro (16 a 25 mm), número de parafusos (2 a 8), espessura da cartela (8 a 19 mm) e, no tubo, o comprimento do rasgo; soldada, cartela, comprimento dos cordões e perna. Fica o primeiro degrau que passa na tração e na compressão máximas das combinações últimas na ponta da diagonal.
+6. **Ganchos.** `ConnectionGenerator.GeneratePreferred` acrescenta, depois das ligações de viga, as de `BracingTemplates.Generate` (diagonais marcadas como contraventamento ou tirante, ou inclinadas entre 25° e 65°, e emendas de tubo quando pedidas). `ConnectionChecks.Run` manda essas genéricas para `BracingDesign.Governing`.
+
+## Consequências
+
+- O rasgo do tubo não aparece na vista 3D (o formato não tem essa operação) e a chapa no rasgo atravessa o tubo no desenho.
+- A cartela fica do lado de trás do elemento ligado sem olhar para que lado o catálogo vira a aba de fora; no tubo retangular, o lado h fica no plano da cartela.
+- Não se verifica a barra de apoio sob a cartela nem o momento da excentricidade no apoio e no pilar (P358 8.4, figuras 8.8 e 8.9).
+- Só uma linha de parafusos; a distância lateral do furo à borda da cartela não é conferida.
+- A emenda de tubo retangular não existe ainda (o P358 6.8 trata só do circular).
+- O teste da emenda confere o exemplo 5 do P358 (item 6.9); a flambagem da cartela e o resto ficam com contas fechadas, porque o Tamboli e o Pinheiro estão na pasta do João e não puderam ser lidos daqui.
