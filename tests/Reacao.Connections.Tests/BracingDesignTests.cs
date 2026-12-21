@@ -253,6 +253,34 @@ public class BracingDesignTests
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
     }
 
+    /// <summary>
+    /// Diagonal pouco inclinada (marcada) no pé do pilar apoiado: a cartela no pilar para no nível do nó, onde fica a placa de base, e a solda no
+    /// pilar só conta o trecho que sobra (a leitura usa o comprimento da operação).
+    /// </summary>
+    [Fact]
+    public void Cartela_no_pe_do_pilar_para_na_placa_de_base()
+    {
+        var angle = Profile(ProfileShape.Angle, 60, 80, "b");
+        var model = Frame(angle);
+        var foot = model.Nodes.First(n => n.Id == 2);
+        model.AddMember(new Member(4, foot, model.AddNode(5, 6, 0, 1.2), angle, SteelGrades.MR250.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var free = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(60)).Connections.OfType<GenericConnection>().Single(c => c.Node == 2);
+        model.AddSupport(Support.Fixed(foot));
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(60));
+        var c = made.Connections.OfType<GenericConnection>().Single(x => x.Node == 2);
+        Assert.Equal(1, c.SupportingMember);
+
+        var gusset = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 2).Faces.SelectMany(f => f).ToList();
+        Assert.Equal(0, gusset.Min(v => v.Z), 9);
+        double Weld(GenericConnection x) => x.Operations.OfType<WeldOperation>().Single(w => w.Name == "Solda da cartela no apoio").Weld.Length;
+        Assert.True(Weld(c) < Weld(free));
+        Assert.Equal(Weld(c), BracingTemplates.Read(model, c)!.Geometry.SupportWeld, 9);
+
+        model.Connections = made.Connections;
+        var result = Assert.Single(ConnectionChecks.Run(model, new Axial(60)), r => r.Connection.Id == c.Id);
+        Assert.True(result.Trail!.Verdict!.Ok);
+    }
+
     [Fact]
     public void Diagonal_marcada_horizontal_e_sem_apoio_e_ignorada()
     {
