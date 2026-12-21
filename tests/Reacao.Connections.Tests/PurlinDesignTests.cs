@@ -126,6 +126,59 @@ public class PurlinDesignTests
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
     }
 
+    /// <summary>
+    /// Transpasse sobre o apoio, conta fechada: M = 6 kN·m, L = 0,9 m, e = 25 mm, 2 parafusos por ponta:
+    /// F = 6/(0,9 − 0,05)/2 = 3,529 kN no parafuso da ponta.
+    /// </summary>
+    [Fact]
+    public void Transpasse_leva_o_momento_como_binario()
+    {
+        var l = new PurlinLayout(2, 0.012, 0.040, 0.025, 0.008, 0.005);
+        var trail = PurlinDesign.CheckLap(Ue, l, 0.9, 2, "ASTM A36", 2, 4, 0.3, 6);
+        Assert.Equal(3.529, trail.All().Single(s => s.Title == "Força no parafuso da ponta do transpasse").Value, 3);
+        Assert.Contains(trail.Steps, s => s.Title == "Chapa de apoio");
+        Assert.Throws<ArgumentException>(() => PurlinDesign.CheckLap(Ue, l, 0.15, 2, "ASTM A36", 2, 4, 0.3, 6));
+    }
+
+    /// <summary>Terças contínuas no modelo (com momento no apoio) ganham transpasse em vez da chapa simples.</summary>
+    [Fact]
+    public void Tercas_com_momento_no_apoio_ficam_transpassadas()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var rafter = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, rafter, steel));
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(3, model.AddNode(4, 3, -5, 4), mid, purlin, steel) { Design = role });
+        model.AddMember(new Member(4, mid, model.AddNode(5, 3, 5, 4), purlin, steel) { Design = role });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Moment(3, 2));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal(2, c.Operations.OfType<ExtendOperation>().Count());
+        Assert.DoesNotContain(c.Operations, o => o is CutOperation);
+        var read = PurlinTemplates.ReadLap(model, c);
+        Assert.NotNull(read);
+        // Os dois grupos da chapa atravessam as duas almas, e há um grupo em cada ponta do transpasse.
+        Assert.Equal(4, c.Operations.OfType<BoltOperation>().Count(b => b.Parts.Contains(-3) && b.Parts.Contains(-4)));
+
+        model.Connections = made.Connections;
+        var trail = Assert.Single(ConnectionChecks.Run(model, new Moment(3, 2))).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        Assert.Contains(trail.All(), s => s.Title == "Força no parafuso da ponta do transpasse");
+    }
+
+    private sealed class Moment(double v, double m) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, 0, v, 0.2, 0, m, m), new SectionForces(1, 0, -v, -0.2, 0, m, m) };
+    }
+
     private sealed class Shear(double n, double vy, double vz) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };

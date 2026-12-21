@@ -637,6 +637,20 @@ public static class BracingDesign
                 return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
+            if (PurlinTemplates.ReadLap(model, c) is { } lp)
+            {
+                var all = new[] { lp.A, lp.B }.SelectMany(m => PurlinDesign.SpliceForces(forces, m, c.Node)).ToList();
+                if (all.Count == 0)
+                {
+                    return (null, null, $"Ligação {c.Id}: sem esforços nas terças.");
+                }
+
+                // shortcut: envoltória dos máximos de cada esforço nas duas pontas (a favor da segurança); por combinação se pesar.
+                var trail = PurlinDesign.CheckLap(lp.Section, lp.Cleat, lp.Lap, lp.EndBolts, lp.A.Material.Name, all.Max(x => Math.Abs(x.N)), all.Max(x => Math.Abs(x.VWeb)),
+                    all.Max(x => Math.Abs(x.VLat)), all.Max(x => Math.Abs(x.M)), c.Id);
+                return (all.MaxBy(x => Math.Abs(x.M)).Combination, trail, null);
+            }
+
             if (PurlinTemplates.ReadSplice(model, c) is { } ps)
             {
                 // Pior combinação pelo aproveitamento; as duas pontas no nó entram (a segunda confere o mesmo grupo).
