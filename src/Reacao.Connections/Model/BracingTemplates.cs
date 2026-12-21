@@ -199,6 +199,60 @@ public static class BracingTemplates
         return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops);
     }
 
+    /// <summary>
+    /// Placa de base do pilar tubular <paramref name="column"/> (apoio na fundação): placa sob o pilar, quatro chumbadores
+    /// nos cantos e filete em todo o contorno do tubo.
+    /// </summary>
+    public static GenericConnection TubeBase(StructuralModel model, int id, int node, int column, TubeBaseLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(l);
+        var member = model.Members.FirstOrDefault(m => m.Id == column) ?? throw new ArgumentException($"Barra {column} fora do modelo.");
+        if (BracingDesign.Section(member) is not { Tube: true } s)
+        {
+            throw new ArgumentException($"A barra {column} não é tubo de catálogo.");
+        }
+
+        var perimeter = s.Shape == BraceShape.CircularTube ? Math.PI * s.Width : 2 * (s.Width + s.Depth);
+        var under = new PartPlacement(column, -l.Plate, 0, 0, PartPlane.YZ);
+        var ops = new ConnectionOperation[]
+        {
+            PlateOperation.Rectangle(1, l.Width, l.Length, l.Plate, BracingDesign.Steel, under) with { Name = "Placa de base" },
+            new AnchorOperation(2, new BoltGroup(l.Anchor, "ASTM A36", 2, 2, l.Length - 2 * l.Edge, l.Width - 2 * l.Edge, l.Edge, l.Edge), under, new[] { 1 }, 12 * l.Anchor)
+                { Name = "Chumbadores" },
+            new WeldOperation(3, 1, column, true, new FilletWeld(l.WeldLeg, perimeter, BracingDesign.Fw)) { Name = "Solda do tubo na placa" },
+        };
+        return new GenericConnection(id, node, 0, column, SupportFace.ColumnFlange, ops);
+    }
+
+    /// <summary>
+    /// A base de tubo montada por <see cref="TubeBase"/> (e o f_ck padrão de 25 MPa, que o formato não guarda); nula se
+    /// não for uma.
+    /// </summary>
+    public static (Member Column, BraceSection Section, TubeBaseLayout Layout)? ReadTubeBase(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var column = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        if (c.SupportingMember != 0 || column is null || BracingDesign.Section(column) is not { Tube: true } s)
+        {
+            return null;
+        }
+
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var plate = ops.OfType<PlateOperation>().FirstOrDefault(p => p.At.Plane == PartPlane.YZ);
+        var anchors = ops.OfType<AnchorOperation>().FirstOrDefault();
+        var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == column.Id);
+        if (plate is null || anchors is null || weld is null)
+        {
+            return null;
+        }
+
+        // shortcut: f_ck fixo em 25 MPa porque a genérica não guarda o concreto; ler do bloco de concreto quando houver.
+        var fck = ops.OfType<ConcreteBlockOperation>().FirstOrDefault()?.Fck ?? 25e3;
+        return (column, s, new TubeBaseLayout(plate.Height, plate.Width, plate.Thickness, anchors.Layout.Diameter, anchors.Layout.EdgeDistance, weld.Weld.Leg, fck));
+    }
+
     /// <summary>A diagonal, a seção, as dimensões e as medidas de uma ligação montada por <see cref="Brace"/>; nulo se não for uma delas.</summary>
     public static BraceRead? Read(StructuralModel model, GenericConnection c)
     {
@@ -265,7 +319,8 @@ public static class BracingTemplates
     /// Gera as ligações de contraventamento que faltam (ADR 0165): cada ponta de diagonal (cantoneira, U, barra chata ou
     /// tubo de catálogo, marcada como contraventamento ou tirante, ou inclinada entre 25° e 65°) ganha cartela na barra
     /// do nó que não é diagonal (viga I primeiro, depois pilar I, depois qualquer outra). Com <paramref name="splices"/>,
-    /// nó só com dois tubos circulares alinhados do mesmo perfil ganha emenda com chapas de topo. Parafusada ou soldada
+    /// nó só com dois tubos circulares alinhados do mesmo perfil ganha emenda com chapas de topo. Pé de pilar tubular sozinho no apoio ganha placa de base
+    /// (<see cref="TubeBaseDesign"/>). Parafusada ou soldada
     /// pela escolha do usuário; a escolha rígida não se aplica (contraventamento é articulado). Com os esforços, cada
     /// ligação é dimensionada pela tração e pela compressão das combinações últimas.
     /// </summary>
@@ -292,6 +347,16 @@ public static class BracingTemplates
                 var layout = forces is null ? BracingDesign.SpliceLadder(tube.Width).First() : BracingDesign.SizeSplice(tube.Width, tube.Thickness, tube.Area, here[0].Material.Name, tension);
                 created.Add(TubeSplice(model, next, node.Id, here[0].Id, here[1].Id, layout));
                 keys[next++] = $"emenda-tubo|{here[0].Section.Name}|{layout}";
+                continue;
+            }
+
+            // Pé de pilar tubular (só ele no apoio): placa de base pela área efetiva (P358 cap. 7).
+            if (supported.Contains(node.Id) && here.Count == 1 && !taken.Contains(node.Id) && Math.Abs(Direction(here[0], node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
+                && BracingDesign.Section(here[0]) is { Tube: true } column)
+            {
+                var layout = forces is null ? TubeBaseDesign.Ladder(column).First() : TubeBaseDesign.Size(column, TubeBaseDesign.Governing(forces, here[0], node.Id));
+                created.Add(TubeBase(model, next, node.Id, here[0].Id, layout));
+                keys[next++] = $"base-tubo|{here[0].Section.Name}|{layout}";
                 continue;
             }
 
