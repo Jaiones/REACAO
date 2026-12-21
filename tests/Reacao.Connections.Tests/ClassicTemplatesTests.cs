@@ -265,4 +265,35 @@ public class ClassicTemplatesTests
         Assert.Contains(r.Parts, p => p.Part == 3);
         Assert.Contains(r.Parts, p => p.Part == 4);
     }
+
+    [Theory]
+    [InlineData("travessas soldadas")]
+    [InlineData("travessas parafusadas")]
+    [InlineData("canto")]
+    [InlineData("recortada")]
+    public void Variantes_da_placa_de_base_levam_a_carga_ao_concreto(string variant)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var section = new Section("CS 250 x 52", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 250 x 52") };
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3), section, steel));
+        var cb = ConnectionDefaults.ColumnBase(model, 1, 1, 1);
+        var c = variant switch
+        {
+            "travessas soldadas" => ClassicTemplates.BaseWithTraverses(model, cb),
+            "travessas parafusadas" => ClassicTemplates.BaseWithTraverses(model, cb, bolted: true),
+            "canto" => ClassicTemplates.CornerBase(model, cb),
+            _ => ClassicTemplates.CutBase(model, cb),
+        };
+        var plate = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 1);
+        if (variant == "canto")
+        {
+            // O pilar (b_f = 250 mm, em y) fica a 20 mm da borda de +y da placa.
+            Assert.Equal(0.125 + 0.020, Span(plate, p => p.Y).Max, 1e-9);
+        }
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(1, new Vector3(0, 0, -300), new Vector3(0, 20, 0)) }, 0.05);
+        Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == 2); // chumbadores
+    }
 }

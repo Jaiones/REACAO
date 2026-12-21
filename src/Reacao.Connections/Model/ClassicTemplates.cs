@@ -468,6 +468,89 @@ public static class ClassicTemplates
         return new GenericConnection(id, node, memberA, memberB, SupportFace.ColumnFlange, ops);
     }
 
+    /// <summary>
+    /// Placa de base com travessas (Revit "Base plate with traverse, welded/bolted"): a base da biblioteca e duas chapas
+    /// verticais por fora das mesas do pilar, na largura toda da placa, soldadas na placa e soldadas (ou parafusadas,
+    /// duas linhas de dois) nas mesas. As travessas enrijecem a placa e afastam o braço da compressão.
+    /// </summary>
+    /// <param name="height">Altura das travessas (m).</param>
+    /// <param name="thickness">Espessura das travessas (m).</param>
+    /// <param name="bolted">Travessas parafusadas nas mesas, no lugar da solda.</param>
+    public static GenericConnection BaseWithTraverses(StructuralModel model, ColumnBaseConnection c, double height = 0.200, double thickness = 0.016,
+        bool bolted = false, double bolt = 0.020, string grade = "ASTM F3125 A325")
+    {
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var column = model.Members.First(m => m.Id == c.Column);
+        var (d, bf) = (Dim(column, "d"), Dim(column, "bf"));
+        var width = (0.5 * c.Anchors - 1) * c.A2 + 2 * c.A1;
+        var ops = g.Operations.ToList();
+        var next = ops.Max(o => o.Id) + 1;
+        // Perfil em pé: as mesas têm a normal no z local; no plano x–y a chapa cresce em +z.
+        foreach (var up in new[] { 1, -1 })
+        {
+            var plate = next;
+            ops.Add(PlateOperation.Rectangle(plate, height, width, thickness, c.PlateSteel,
+                new PartPlacement(c.Column, height / 2, 0, up > 0 ? d / 2 : -d / 2 - thickness, PartPlane.XY)));
+            ops.Add(new WeldOperation(next + 1, plate, 1, false, new FilletWeld(0.006, 2 * width, 485e3)));
+            ops.Add(bolted
+                ? new BoltOperation(next + 2, new BoltGroup(bolt, grade, 2, 2, Math.Min(0.100, bf - 0.060), height / 2, 0.035, height / 4, ThreadsInShearPlane: true),
+                    new PartPlacement(c.Column, height / 2, 0, up * d / 2, PartPlane.XY), new[] { plate, -c.Column })
+                : new WeldOperation(next + 2, plate, c.Column, true, new FilletWeld(0.006, 2 * height, 485e3)));
+            next += 3;
+        }
+
+        return new GenericConnection(g.Id, g.Node, 0, c.Column, g.Face, ops);
+    }
+
+    /// <summary>
+    /// Placa de base de canto (Revit "Corner base plate"): a mesma placa e os mesmos chumbadores, deslocados para o pilar
+    /// ficar num canto da placa (encostado em duas divisas), a <paramref name="margin"/> das bordas.
+    /// </summary>
+    /// <param name="signY">Lado do canto na largura da mesa (+1 ou −1).</param>
+    /// <param name="signZ">Lado do canto na altura do perfil (+1 ou −1).</param>
+    public static GenericConnection CornerBase(StructuralModel model, ColumnBaseConnection c, int signY = 1, int signZ = 1, double margin = 0.020)
+    {
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var column = model.Members.First(m => m.Id == c.Column);
+        var (d, bf) = (Dim(column, "d"), Dim(column, "bf"));
+        var (lx, ly) = (d + 4 * c.A1, (0.5 * c.Anchors - 1) * c.A2 + 2 * c.A1);
+        // A placa anda até o pilar ficar a margin da borda nos dois sentidos.
+        var (dy, dz) = (-Math.Sign(signY) * Math.Max(ly / 2 - bf / 2 - margin, 0), -Math.Sign(signZ) * Math.Max(lx / 2 - d / 2 - margin, 0));
+        PartPlacement Move(PartPlacement p) => p with { Y = p.Y + dy, Z = p.Z + dz };
+        var ops = g.Operations.Select(o => o switch
+        {
+            PlateOperation p when p.Id == 1 => p with { At = Move(p.At) },
+            AnchorOperation a => a with { At = Move(a.At) },
+            _ => o,
+        }).ToList();
+        return new GenericConnection(g.Id, g.Node, 0, c.Column, g.Face, ops);
+    }
+
+    /// <summary>
+    /// Placa de base recortada (Revit "Base plate cut"): a placa da biblioteca com os quatro cantos chanfrados a 45°
+    /// (sobra o octógono), sem mudar chumbadores nem soldas.
+    /// </summary>
+    /// <param name="chamfer">Cateto do chanfro (m).</param>
+    public static GenericConnection CutBase(StructuralModel model, ColumnBaseConnection c, double chamfer = 0.040)
+    {
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var ops = g.Operations.Select(o => o is PlateOperation { Id: 1 } p ? p with
+        {
+            Outline = Chamfered(p.Width, p.Height, chamfer),
+            Shape = PlateShape.Polygon,
+        } : o).ToList();
+        return new GenericConnection(g.Id, g.Node, 0, c.Column, g.Face, ops);
+    }
+
+    private static IReadOnlyList<(double U, double V)> Chamfered(double w, double h, double k)
+    {
+        var (a, b) = (w / 2, h / 2);
+        return [(-a + k, -b), (a - k, -b), (a, -b + k), (a, b - k), (a - k, b), (-a + k, b), (-a, b - k), (-a, -b + k)];
+    }
+
+    private static double Dim(Member m, string n) => ConnectionChecks.Dimension(m, n)
+        ?? throw new ArgumentException($"A barra {m.Id} precisa de perfil I de catálogo.");
+
     private static (Member Beam, Member Support) Members(StructuralModel model, int id, int supportingMember, int supportedMember) =>
         (model.Members.FirstOrDefault(m => m.Id == supportedMember) ?? throw new ArgumentException($"Ligação {id}: barra {supportedMember} fora do modelo."),
          model.Members.FirstOrDefault(m => m.Id == supportingMember) ?? throw new ArgumentException($"Ligação {id}: barra {supportingMember} fora do modelo."));
