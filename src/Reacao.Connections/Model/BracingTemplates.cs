@@ -70,6 +70,12 @@ public static class BracingTemplates
                 ? support.Section.AxisOnLocalY == SectionAxis.Y ? (h / 2, bf / 2) : (bf / 2, h / 2)
                 : (0, 0);
         var face = Math.Abs(Vector3.Dot(n3, ys)) * hy + Math.Abs(Vector3.Dot(n3, zs)) * hz;
+        // Diagonal como referência (cruzamento): a faixa que ela ocupa na chapa, do eixo à ponta mais longe da aba.
+        if (face == 0 && BracingDesign.Section(support) is { } other)
+        {
+            face = other.Shape == BraceShape.Angle ? Math.Max(other.Eccentricity, other.Width - other.Eccentricity) : other.Width / 2;
+        }
+
         return new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu, nv, face);
     }
 
@@ -122,7 +128,26 @@ public static class BracingTemplates
     /// diagonal, com a maior espessura; a solda no apoio cobre toda a borda. Cada diagonal tem seu corte, chapas e parafusos
     /// ou solda, como em <see cref="Brace"/>.
     /// </summary>
-    public static GenericConnection Gusset(StructuralModel model, int id, int node, int support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces)
+    public static GenericConnection Gusset(StructuralModel model, int id, int node, int support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces) =>
+        Build(model, id, node, support, braces);
+
+    /// <summary>
+    /// Cruzamento em X: as diagonais que chegam ao nó (todas contraventamento) parafusadas ou soldadas numa chapa central,
+    /// sem barra de apoio. Cada diagonal para antes da faixa da diagonal mais perpendicular a ela. A primeira fica como
+    /// barra de apoio da ligação, a segunda como apoiada e as outras nas barras adicionais.
+    /// </summary>
+    public static GenericConnection Crossing(StructuralModel model, int id, int node, IReadOnlyList<(int Brace, BraceLayout Layout)> braces)
+    {
+        ArgumentNullException.ThrowIfNull(braces);
+        if (braces.Count < 3)
+        {
+            throw new ArgumentException("O cruzamento precisa de ao menos três diagonais.");
+        }
+
+        return Build(model, id, node, null, braces);
+    }
+
+    private static GenericConnection Build(StructuralModel model, int id, int node, int? support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(braces);
@@ -131,11 +156,12 @@ public static class BracingTemplates
             throw new ArgumentException("A cartela precisa de ao menos uma diagonal, sem repetir.");
         }
 
-        var (t, leg) = (braces.Max(b => b.Layout.Gusset), braces.Max(b => b.Layout.SupportWeldLeg));
+        var all = braces.Select(b => b.Brace).ToList();
+        var (t, leg) = (braces.Max(b => b.Layout.Gusset), support is null ? 0 : braces.Max(b => b.Layout.SupportWeldLeg));
         var items = braces.Select(b =>
         {
             var l = b.Layout with { Gusset = t, SupportWeldLeg = leg };
-            var (_, s, p) = Resolve(model, node, b.Brace, support);
+            var (_, s, p) = Resolve(model, node, b.Brace, support ?? Reference(model, node, b.Brace, all));
             return (Id: b.Brace, Layout: l, Section: s, Plane: p, Geometry: Geometry(p, s, l), Frame: ConnectionGeometry.Frame(model, node, Place(p, b.Brace, 0, 0, 0)));
         }).ToList();
 
@@ -174,8 +200,11 @@ public static class BracingTemplates
             ops.Add(new CutOperation(Next(), brace, tabbed ? g.TubeEnd : g.Start) { Name = items.Count == 1 ? "Corte da diagonal" : $"Corte da diagonal {brace}" });
             if (ops.Count == 1)
             {
-                ops.Add(new PlateOperation(2, outline, t, BracingDesign.Steel, Place(p, brace, 0, 0, o0)) { Name = "Cartela" });
-                ops.Add(new WeldOperation(3, 2, support, true, new FilletWeld(leg, weld, BracingDesign.Fw)) { Name = "Solda da cartela no apoio" });
+                ops.Add(new PlateOperation(2, outline, t, BracingDesign.Steel, Place(p, brace, 0, 0, o0)) { Name = support is null ? "Chapa central" : "Cartela" });
+                if (support is { } on)
+                {
+                    ops.Add(new WeldOperation(3, 2, on, true, new FilletWeld(leg, weld, BracingDesign.Fw)) { Name = "Solda da cartela no apoio" });
+                }
             }
 
             var parts = new List<int>();
@@ -207,10 +236,20 @@ public static class BracingTemplates
             }
         }
 
-        return new GenericConnection(id, node, support, items[0].Id, SupportFace.ColumnFlange, ops, otherMembers: items.Skip(1).Select(x => x.Id).ToList())
+        var (supporting, rest) = support is { } a ? (a, items) : (items[0].Id, items.Skip(1).ToList());
+        return new GenericConnection(id, node, supporting, rest[0].Id, SupportFace.ColumnFlange, ops, otherMembers: rest.Skip(1).Select(x => x.Id).ToList())
         {
             MemberModels = items.Select(x => new ConnectionMemberModel(x.Id, ForceComponents.N)).ToList(),
         };
+    }
+
+    /// <summary>A diagonal de <paramref name="among"/> mais perpendicular a <paramref name="brace"/> (fora as colineares): a faixa que ela não pode invadir.</summary>
+    private static int Reference(StructuralModel model, int node, int brace, IEnumerable<int> among)
+    {
+        var d = Direction(model.Members.First(m => m.Id == brace), node);
+        return among.Where(x => x != brace).Select(x => (Id: x, Cos: Math.Abs(Vector3.Dot(d, Direction(model.Members.First(m => m.Id == x), node)))))
+            .Where(x => x.Cos < 0.99).OrderBy(x => x.Cos).Select(x => x.Id).DefaultIfEmpty(0).First() is var r and > 0
+            ? r : throw new ArgumentException($"Nenhuma diagonal cruza a barra {brace} no nó {node}.");
     }
 
     /// <summary>Onde a cartela fica ao longo da normal, no empilhamento próprio de cada tipo de diagonal.</summary>
@@ -359,14 +398,17 @@ public static class BracingTemplates
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
-        var reads = new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(b => ReadOne(model, c, b)).ToList();
+        // No cruzamento (Crossing) a barra de apoio também é diagonal cortada.
+        var crossing = c.Operations.OfType<CutOperation>().Any(x => x.Enabled && x.Member == c.SupportingMember);
+        var members = (crossing ? new[] { c.SupportingMember } : []).Append(c.SupportedMember).Concat(c.OtherMembers ?? []).ToList();
+        var reads = members.Select(b => ReadOne(model, c, b, crossing ? members : null)).ToList();
         return reads.All(x => x is not null) ? reads.Select(x => x!).ToList() : [];
     }
 
-    private static BraceRead? ReadOne(StructuralModel model, GenericConnection c, int braceId)
+    private static BraceRead? ReadOne(StructuralModel model, GenericConnection c, int braceId, IReadOnlyList<int>? crossing)
     {
         var brace = model.Members.FirstOrDefault(m => m.Id == braceId);
-        var support = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+        var support = model.Members.FirstOrDefault(m => m.Id == (crossing is null ? c.SupportingMember : Reference(model, c.Node, braceId, crossing)));
         if (brace is null || support is null || BracingDesign.Section(brace) is not { } s)
         {
             return null;
@@ -374,9 +416,10 @@ public static class BracingTemplates
 
         var ops = c.Operations.Where(o => o.Enabled).ToList();
         var welds = ops.OfType<WeldOperation>().Where(w => w.TargetIsMember).ToList();
-        var onSupport = welds.FirstOrDefault(w => w.Target == support.Id);
-        var gusset = ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == onSupport?.Part);
-        if (onSupport is null || gusset is null)
+        var onSupport = crossing is null ? welds.FirstOrDefault(w => w.Target == support.Id) : null;
+        // Sem solda no apoio (cruzamento), a chapa central é a primeira chapa, como Crossing monta.
+        var gusset = crossing is null ? ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == onSupport?.Part) : ops.OfType<PlateOperation>().MinBy(p => p.Id);
+        if ((crossing is null && onSupport is null) || gusset is null)
         {
             return null;
         }
@@ -392,8 +435,8 @@ public static class BracingTemplates
         }
 
         var l = bolts is { Layout: var g }
-            ? new BraceLayout(g.Columns, g.Diameter, g.Gauge, g.EndDistance, gusset.Thickness, onBrace?.Weld.Leg ?? 0, onBrace?.Weld.Length ?? 0, onSupport.Weld.Leg, tab?.Thickness ?? 0, sandwich)
-            : new BraceLayout(0, 0, 0, 0, gusset.Thickness, onBrace!.Weld.Leg, onBrace.Weld.Length, onSupport.Weld.Leg);
+            ? new BraceLayout(g.Columns, g.Diameter, g.Gauge, g.EndDistance, gusset.Thickness, onBrace?.Weld.Leg ?? 0, onBrace?.Weld.Length ?? 0, onSupport?.Weld.Leg ?? 0, tab?.Thickness ?? 0, sandwich)
+            : new BraceLayout(0, 0, 0, 0, gusset.Thickness, onBrace!.Weld.Leg, onBrace.Weld.Length, onSupport?.Weld.Leg ?? 0);
         return new BraceRead(brace, s, l, Geometry(p, s, l));
     }
 
@@ -440,7 +483,7 @@ public static class BracingTemplates
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(preference);
         var next = firstId ?? model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
-        var existing = model.Connections.SelectMany(c => new[] { c.SupportedMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m))).ToHashSet();
+        var existing = model.Connections.SelectMany(c => new[] { c.SupportingMember, c.SupportedMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m))).ToHashSet();
         var taken = model.Connections.Select(c => c.Node).ToHashSet();
         var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
         var created = new List<SteelConnection>();
@@ -470,6 +513,28 @@ public static class BracingTemplates
             }
 
             var braces = here.Where(m => IsBrace(m, node.Id)).ToList();
+            BraceLayout SizeAt(Member brace, GussetPlane plane)
+            {
+                var s = BracingDesign.Section(brace)!;
+                if (forces is null)
+                {
+                    return BracingDesign.Ladder(s, preference.Welded).First();
+                }
+
+                var (_, tension, compression) = BracingDesign.GoverningAxial(forces, brace, node.Id);
+                return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material.Name, tension, compression, preference.Welded);
+            }
+
+            // Cruzamento em X: só quatro diagonais no nó, em duas retas, no mesmo plano.
+            if (!supported.Contains(node.Id) && here.Count == 4 && braces.Count == 4 && !braces.Any(b => existing.Contains((node.Id, b.Id))) && IsCrossing(braces, node.Id))
+            {
+                var ids = braces.Select(b => b.Id).ToList();
+                var x = braces.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
+                created.Add(Crossing(model, next, node.Id, x));
+                keys[next++] = $"cruzamento|{string.Join("|", braces.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
+                continue;
+            }
+
             var sized = new List<(Member Brace, Member Support, BraceLayout Layout)>();
             foreach (var brace in braces)
             {
@@ -488,20 +553,7 @@ public static class BracingTemplates
                     continue;
                 }
 
-                var s = BracingDesign.Section(brace)!;
-                var plane = choice.Plane!;
-                BraceLayout layout;
-                if (forces is null)
-                {
-                    layout = BracingDesign.Ladder(s, preference.Welded).First();
-                }
-                else
-                {
-                    var (_, tension, compression) = BracingDesign.GoverningAxial(forces, brace, node.Id);
-                    layout = BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material.Name, tension, compression, preference.Welded);
-                }
-
-                sized.Add((brace, choice.Member, layout));
+                sized.Add((brace, choice.Member, SizeAt(brace, choice.Plane!)));
             }
 
             // Diagonais no mesmo apoio, no mesmo plano e do mesmo lado dele dividem uma cartela (o sinal da normal diz o lado).
@@ -553,6 +605,21 @@ public static class BracingTemplates
 
         var z = Math.Abs(Direction(m, node).Z);
         return z <= Math.Sin(25 * Math.PI / 180) ? 0 : z >= Math.Cos(25 * Math.PI / 180) ? 1 : 2;
+    }
+
+    /// <summary>Quatro barras em duas retas que se cruzam no nó, todas no mesmo plano.</summary>
+    private static bool IsCrossing(IReadOnlyList<Member> braces, int node)
+    {
+        var d = braces.Select(b => Direction(b, node)).ToList();
+        var other = d.FirstOrDefault(x => Math.Abs(Vector3.Dot(x, d[0])) < 0.99);
+        if (other == default)
+        {
+            return false;
+        }
+
+        var n = Vector3.Cross(d[0], other);
+        n *= 1 / n.Length;
+        return d.All(x => d.Any(y => Vector3.Dot(x, y) < -0.99) && Math.Abs(Vector3.Dot(x, n)) < 0.01);
     }
 
     private static Vector3 Normal(Member brace, Member support, int node)

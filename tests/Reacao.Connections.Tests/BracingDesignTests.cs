@@ -214,6 +214,45 @@ public class BracingDesignTests
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
     }
 
+    /// <summary>
+    /// Cruzamento em X no meio do painel: as quatro metades das diagonais numa chapa central, sem barra de apoio nem solda
+    /// no apoio. Cada diagonal para fora da faixa da outra reta (folga de 15 mm além da aba da cantoneira, do eixo à ponta).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cruzamento_em_X_com_chapa_central(bool welded)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var angle = Profile(ProfileShape.Angle, 60, 80, "b");
+        var center = model.AddNode(5, 3, 0, 2);
+        var corners = new[] { (0.0, 0.0), (6.0, 4.0), (6.0, 0.0), (0.0, 4.0) };
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(i + 1, model.AddNode(i + 1, corners[i].Item1, 0, corners[i].Item2), center, angle, steel));
+        }
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: welded), new Axial(80));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal(new[] { 1, 2, 3, 4 }, new[] { c.SupportingMember, c.SupportedMember }.Concat(c.OtherMembers!).Order());
+        Assert.Single(c.Operations.OfType<PlateOperation>(), p => p.Name == "Chapa central");
+        Assert.DoesNotContain(c.Operations, o => o is WeldOperation { Name: "Solda da cartela no apoio" });
+        Assert.Equal(4, c.Operations.OfType<CutOperation>().Count());
+        var leg = BracingDesign.Section(model.Members.First())!;
+        var half = leg.Width - leg.Eccentricity;
+        Assert.All(c.Operations.OfType<CutOperation>(), cut => Assert.True(cut.Distance > half + BracingTemplates.Gap - 1e-9));
+        Assert.Equal(4, BracingTemplates.ReadAll(model, c).Count);
+        Assert.NotEmpty(ConnectionGeometry.Plates(model, c));
+
+        model.Connections = made.Connections;
+        var trail = Assert.Single(ConnectionChecks.Run(model, new Axial(80))).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        Assert.Equal(4, trail.Steps.Count(s => s.Title.StartsWith("Diagonal ", StringComparison.Ordinal)));
+        Assert.DoesNotContain(trail.All(), s => s.Title.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal));
+        Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+    }
+
     [Fact]
     public void Diagonal_marcada_horizontal_e_sem_apoio_e_ignorada()
     {
