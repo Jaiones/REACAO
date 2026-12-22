@@ -30,8 +30,11 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
   roda em `/tmp/reacao-openfoam/<id>` dentro do Linux. Os `log.*` e o `postProcessing` voltam à pasta do caso a cada
   passo, e a pasta de trabalho é apagada no fim. No WSL isso também evita o `/mnt/c`, que é bem mais lento.
 - O caso grava a pressão média de cada pano a cada iteração (`postProcessing/pano_<n>/0/surfaceFieldValue.dat`).
-- Paralelo e andamento: depois do `checkMesh`, o `decomposePar` divide a malha pelos núcleos físicos (`lscpu`, ou
-  `nproc`), e o solver roda com `mpirun -np <n> ... -parallel`. Com um núcleo, ele roda sozinho. O `log.*` volta à pasta do caso a
+- Paralelo e andamento: logo depois do `blockMesh`, o `decomposePar` divide a malha de fundo pelos núcleos físicos
+  (`lscpu`, ou `nproc`), e o `snappyHexMesh`, o `checkMesh` e o solver rodam com `mpirun -np <n> ... -parallel`. Cada
+  `processor*` recebe o `0/` original: os panos que o snappy cria entram pelo grupo `wall`, e as fronteiras entre
+  processadores pela entrada `"proc.*"`. No galpão de exemplo (150 mil células), a malha caiu de cerca de 30 s para 8 a
+  11 s por direção (22/12/2026). Com um núcleo, ele roda sozinho. O `log.*` volta à pasta do caso a
   cada 5 s, e o `IProgress<OpenFoamProgress>` recebe a etapa, a iteração do solver e a fração da direção (o solver vale
   82% dela). Iterações: 300 na malha grossa, 800 na média e 1200 na fina, sem correção de não ortogonalidade na pressão (`nNonOrthogonalCorrectors 0`). No exemplo `galpao-mezanino`, cada direção leva cerca de 1 min com 4 núcleos (22/12/2026). Antes, com 500 iterações e uma correção, levava 1 min 30 s, e o Cp mudou até 0,01. Nos panos das formas da F.4 (T, U, shed), o Cp de 300 iterações ficou a até 0,01 do de 500. No galpão 40 × 20 × 8 m, malha grossa (188 mil
   células) com 4 núcleos, a v2506 levou 4 min 26 s com 1000 iterações. O Cp das iterações 400 a 500 ficou a até

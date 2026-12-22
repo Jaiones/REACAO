@@ -658,7 +658,9 @@ public static class OpenFoamCaseBuilder
             sb.Append($"    {patches[i]}\n    {{\n        {patches[i + 1]}\n    }}\n");
         }
 
-        sb.Append("    \"(top|lateralMin|lateralMax)\"\n    {\n        type symmetryPlane;\n    }\n}\n");
+        sb.Append("    \"(top|lateralMin|lateralMax)\"\n    {\n        type symmetryPlane;\n    }\n");
+        // Fronteiras entre processadores, quando o 0/ original vai para cada processor depois da malha em paralelo.
+        sb.Append("    \"proc.*\"\n    {\n        type processor;\n        value $internalField;\n    }\n}\n");
         return sb.ToString();
     }
 
