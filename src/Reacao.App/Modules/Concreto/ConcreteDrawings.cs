@@ -89,7 +89,7 @@ public sealed class ConcreteSectionView : Control
 /// abaixo, cada uma com a chamada "quantidade posição φ C=comprimento" e o trecho reto em cm; viga com os apoios, cota do
 /// vão e b × h; faixa de estribos cotada ("n Nk c/s"); estribo desdobrado com as medidas internas; e a envoltória de
 /// momentos (positivo para baixo) para conferir a cobertura.
-/// shortcut: estribo num espaçamento só (o detalhamento ainda não divide faixas) e sem a camada (1c/2c) na chamada.
+/// shortcut: sem a camada (1c/2c) na chamada; ligar quando o RebarPlacement.Layer (PR #917 do Concreto) estiver no main.
 /// </summary>
 public sealed class ConcreteElevationView : Control
 {
@@ -97,11 +97,27 @@ public sealed class ConcreteElevationView : Control
 
     static ConcreteElevationView()
     {
-        AffectsRender<ConcreteElevationView>(DetailProperty);
+        AffectsRender<ConcreteElevationView>(DetailProperty, BandsProperty);
         AffectsMeasure<ConcreteElevationView>(DetailProperty);
     }
 
     public ConcreteBeamDetail? Detail { get => GetValue(DetailProperty); set => SetValue(DetailProperty, value); }
+
+    public static readonly StyledProperty<IReadOnlyList<(double From, double To, double Spacing)>?> BandsProperty =
+        AvaloniaProperty.Register<ConcreteElevationView, IReadOnlyList<(double From, double To, double Spacing)>?>(nameof(Bands));
+
+    /// <summary>Faixas de estribo (ConcreteMemberDesigner.StirrupBands); nulas = o espaçamento do detalhamento na viga toda.</summary>
+    public IReadOnlyList<(double From, double To, double Spacing)>? Bands { get => GetValue(BandsProperty); set => SetValue(BandsProperty, value); }
+
+    /// <summary>Trechos cotados da faixa de estribos ("4 N5 c/13"), com a contagem ⌊(fim − início)/s⌋ ≥ 1 de cada faixa.</summary>
+    public static IReadOnlyList<(double From, double To, string Text)> Zones(ConcreteBeamDetail d, IReadOnlyList<(double From, double To, double Spacing)>? bands)
+    {
+        var mark = $"N{d.Result.Bars.Count + 1}";
+        if (bands is not { Count: > 1 })
+            return [(0, d.Envelope[^1].X, Stirrups(d).Zone)];
+        return [.. bands.Select(b => (b.From, b.To, FormattableString.Invariant(
+            $"{Math.Max(1, (int)Math.Floor((b.To - b.From) / b.Spacing + 1e-9))} {mark} c/{b.Spacing * 100:0.#}")))];
+    }
 
     private const double Row = 30, BeamHeight = 36, Envelope = 110, StirrupWidth = 110;
 
@@ -175,19 +191,20 @@ public sealed class ConcreteElevationView : Control
             context.DrawLine(inside, new Point(X(bottom[i].Start), beamTop + BeamHeight - 4 - i * 3), new Point(X(bottom[i].End), beamTop + BeamHeight - 4 - i * 3));
 
         // Cota do vão com b × h e a faixa de estribos cotada.
-        void Dimension(double yd, string text)
+        void Dimension(double yd, string text, double from, double to)
         {
-            context.DrawLine(line, new Point(X(0), yd), new Point(X(length), yd));
-            context.DrawLine(line, new Point(X(0), yd - 4), new Point(X(0), yd + 4));
-            context.DrawLine(line, new Point(X(length), yd - 4), new Point(X(length), yd + 4));
-            ConcreteSectionView.Text(context, text, new Point(X(length / 2) - 30, yd - 15), gray, 11);
+            context.DrawLine(line, new Point(X(from), yd), new Point(X(to), yd));
+            context.DrawLine(line, new Point(X(from), yd - 4), new Point(X(from), yd + 4));
+            context.DrawLine(line, new Point(X(to), yd - 4), new Point(X(to), yd + 4));
+            ConcreteSectionView.Text(context, text, new Point(X((from + to) / 2) - 26, yd - 15), gray, 11);
         }
 
         y = beamTop + BeamHeight + 26;
-        Dimension(y, FormattableString.Invariant($"{length * 100:0} · {d.Width * 100:0} × {d.Height * 100:0}"));
+        Dimension(y, FormattableString.Invariant($"{length * 100:0} · {d.Width * 100:0} × {d.Height * 100:0}"), 0, length);
         y += 24;
-        var (zone, callout) = Stirrups(d);
-        Dimension(y, zone);
+        var callout = Stirrups(d).Callout;
+        foreach (var (from, to, text) in Zones(d, Bands))
+            Dimension(y, text, from, to);
         y += 14;
 
         for (var i = 0; i < bottom.Count; i++, y += Row)

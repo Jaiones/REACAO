@@ -229,6 +229,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private bool _isBeam;
     [ObservableProperty] private ConcreteBeamDetail? _detail;
 
+    /// <summary>Faixas de estribo pelo cortante (estribo automático); nulo com o estribo editado, que vale na viga toda.</summary>
+    [ObservableProperty] private IReadOnlyList<(double From, double To, double Spacing)>? _stirrupBands;
+
     /// <summary>Pilar: seção e barras para o desenho (8 barras iguais da verificação), sem edição por enquanto.</summary>
     [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle)? _columnSection;
 
@@ -357,6 +360,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             return;
         }
 
+        var member = model.GetMember(item.Id);
+        StirrupBands = saved?.Stirrups is null && System.Text.RegularExpressions.Regex.Match(member.Material.Name, @"^C(\d{2})\b") is { Success: true } fck
+            ? ConcreteMemberDesigner.StirrupBands(detail, member.Length, new ConcreteDesignParameters(double.Parse(fck.Groups[1].Value, CultureInfo.InvariantCulture)))
+            : null;
         Detail = detail;
         string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);
         BottomCount = detail.Bottom.Count.ToString(CultureInfo.InvariantCulture);
