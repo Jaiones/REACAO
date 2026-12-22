@@ -109,6 +109,9 @@ public sealed record ModelDocument
     /// <summary>Armaduras adotadas das lajes (formato 34, ADR 0258).</summary>
     public ImmutableList<SlabReinforcement> SlabReinforcements { get; init; } = ImmutableList<SlabReinforcement>.Empty;
 
+    /// <summary>Perfis do usuário levados no arquivo (formato 37, ADR 0261).</summary>
+    public ImmutableList<ProfileDefinition> ProfileDefinitions { get; init; } = ImmutableList<ProfileDefinition>.Empty;
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = sem vento.</summary>
     public WindSettings? Wind { get; init; }
 

@@ -86,6 +86,9 @@ public sealed class StructuralModel
     /// <summary>Armaduras adotadas das lajes (formato 34, ADR 0258).</summary>
     public IReadOnlyList<SlabReinforcement> SlabReinforcements { get; set; } = Array.Empty<SlabReinforcement>();
 
+    /// <summary>Perfis do usuário levados no arquivo (formato 37, ADR 0261); valem no modelo sobre o cadastro do computador.</summary>
+    public IReadOnlyList<ProfileDefinition> ProfileDefinitions { get; set; } = Array.Empty<ProfileDefinition>();
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
     public WindSettings? Wind { get; set; }
 

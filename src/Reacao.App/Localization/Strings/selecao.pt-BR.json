@@ -2,5 +2,6 @@
   "properties.load": "Carga",
   "properties.header.loads": "CARGAS ({0})",
   "newProject.case.dead": "Peso próprio",
-  "newProject.case.live": "Sobrecarga de uso"
+  "newProject.case.live": "Sobrecarga de uso",
+  "analysis.combinationsGenerated": "Sem combinações no projeto: geradas {0} pela NBR 8681 antes do cálculo (dá para desfazer; veja Cargas > Combinações)."
 }

@@ -1,0 +1,55 @@
+using Reacao.Codes.Concrete.Slabs;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Tensões da laje protendida pela ABNT NBR 6118:2023: ato (17.2.4.3.2), compressão em serviço (17.2.4.4.1) e tração
+/// do ELS-F e ELS-D pelo nível de protensão (17.2.4.4.2 e Tabela 13.4, com a Nota 2 das lajes lisas). Contas à mão por
+/// faixa de 1 m: σ = N/h ± 6M/h².
+/// </summary>
+public sealed class PrestressedSlabStressesTests
+{
+    [Fact]
+    public void Faces_of_a_one_metre_strip()
+    {
+        // N = −1000 kN/m e M = 10 kN·m/m em h = 0,20: N/h = −5000 e 6M/h² = 1500 kN/m².
+        Assert.Equal((-6500.0, -3500.0), PrestressedSlabStresses.Faces(-1000, 10, 0.20));
+    }
+
+    [Fact]
+    public void Transfer_uses_fckj_at_the_age_of_the_jacking()
+    {
+        // C30 aos 7 dias: fckj = 30·e^(0,25·(1 − √4)) = 30·e^−0,25 = 23,36 MPa (12.3.3); compressão até 0,7·fckj e tração
+        // até 1,2·0,3·fckj^(2/3) (8.2.5).
+        var fckj = 30 * Math.Exp(-0.25);
+        Assert.Equal(fckj, PrestressedSlabStresses.Fckj(30, 7), 9);
+        var c = PrestressedSlabStresses.Transfer(-2000, 0, 0.20, 30, 7);
+        Assert.Equal(700 * fckj, c.CompressionLimit, 6);
+        Assert.Equal(1.2 * 300 * Math.Pow(fckj, 2.0 / 3), c.TensionLimit, 6);
+        Assert.Equal(10_000 / (700 * fckj), c.Utilization, 9);
+    }
+
+    [Fact]
+    public void Service_checks_follow_the_prestress_level()
+    {
+        var fctm = 300 * Math.Pow(30, 2.0 / 3);
+        // Limitada: ELS-F na frequente (0,7·1,5·fctm) com 0,6·fck; ELS-D na quase permanente (tração nula) com 0,45·fck.
+        var f = Assert.Single(PrestressedSlabStresses.Service(-500, 5, 0.20, 30, PrestressLevel.Limited, CombinationKind.ServiceFrequent, false));
+        Assert.Equal(18_000.0, f.CompressionLimit, 6);
+        Assert.Equal(1.05 * fctm, f.TensionLimit, 6);
+        var qp = Assert.Single(PrestressedSlabStresses.Service(-500, 5, 0.20, 30, PrestressLevel.Limited, CombinationKind.ServiceQuasiPermanent, false));
+        Assert.Equal(13_500.0, qp.CompressionLimit, 6);
+        Assert.Equal(0.0, qp.TensionLimit);
+        Assert.True(qp.Ok); // −2500 ± 750: tudo comprimido
+        Assert.False(PrestressedSlabStresses.Service(-100, 5, 0.20, 30, PrestressLevel.Limited, CombinationKind.ServiceQuasiPermanent, false).Single().Ok);
+        // Completa: ELS-F na rara e ELS-D na frequente.
+        Assert.Equal(1.05 * fctm, PrestressedSlabStresses.Service(0, 0, 0.2, 30, PrestressLevel.Complete, CombinationKind.ServiceRare, false).Single().TensionLimit, 6);
+        Assert.Equal(0.0, PrestressedSlabStresses.Service(0, 0, 0.2, 30, PrestressLevel.Complete, CombinationKind.ServiceFrequent, false).Single().TensionLimit);
+        // Parcial fora da laje lisa: só o ELS-W, que não é de tensão.
+        Assert.Empty(PrestressedSlabStresses.Service(0, 0, 0.2, 30, PrestressLevel.Partial, CombinationKind.ServiceFrequent, false));
+        // Laje lisa (Nota 2): ELS-F na frequente em qualquer nível.
+        Assert.Equal(1.05 * fctm, PrestressedSlabStresses.Service(0, 0, 0.2, 30, PrestressLevel.Partial, CombinationKind.ServiceFrequent, true).Single().TensionLimit, 6);
+    }
+}
