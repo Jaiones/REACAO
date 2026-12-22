@@ -51,7 +51,7 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 `docs/exemplos/ligacoes-revit.rvtreacao` traz oito ligações de aço para conferir a criação das ligações nativas.
 
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
-- Os apoios e liberações do modelo analítico, e o escoamento e a ruptura do aço nos materiais criados.
+- Os apoios e liberações do modelo analítico.
 - A criação dos tipos de perfil que faltam.
 - O botão "Folha do pilar", que cria a folha de armação de cada pilar selecionado, e a escala menor para pilar alto ou largo.
 - As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
@@ -62,5 +62,5 @@ vistas, os vergalhões e as cotas acompanham o modelo; os desdobramentos, as cha
 As cores e os traços ficam nos estilos de linha "Reação Contorno", "Reação Armadura" e "Reação Nível" e na cota "Reação cm",
 que o projeto pode mudar.
 
-Já conferidos nele: o material que falta criado com as propriedades do Reação e as oito ligações do exemplo. As ligações saem com as
+Já conferidos nele: a folha do pilar, o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações saem com as
 medidas padrão do Revit: acerte chapas e parafusos pelo memorial.
