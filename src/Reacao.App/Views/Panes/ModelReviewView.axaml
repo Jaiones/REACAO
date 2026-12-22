@@ -1,0 +1,28 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.ModelReviewView"
+             x:DataType="p:ModelReviewViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <DockPanel Margin="10,8">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+      <Button Content="{l:Tr review.refresh}" Command="{Binding RefreshCommand}" FontSize="12" />
+      <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </StackPanel>
+    <DataGrid ItemsSource="{Binding Rows}" x:CompileBindings="False"
+              AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
+              FontSize="12">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="{l:Tr review.col.group}" Binding="{Binding Group}" Width="200" />
+        <DataGridTemplateColumn Header="{l:Tr review.col.item}" Width="*">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding Item}" TextWrapping="Wrap" Margin="4,3" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
+  </DockPanel>
+</UserControl>

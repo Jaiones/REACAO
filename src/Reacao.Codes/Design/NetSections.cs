@@ -57,6 +57,16 @@ public sealed record NetSectionData(
             : Math.Clamp(Math.Max(1 - ec / lc, (ConnectedArea ?? 0) / grossArea), 0, 1);
 }
 
+/// <summary>
+/// Travamentos da mesa inferior dados pelas ligações (mão-francesa da terça na tesoura), para a flambagem lateral com
+/// torção: entram como posições de travamento da mesa inferior na peça.
+/// </summary>
+public interface IFlangeBraces
+{
+    /// <summary>Posições x locais (m) da barra em que a mesa inferior é travada (pontas com mão-francesa).</summary>
+    IReadOnlyList<double> BottomBraces(int member);
+}
+
 /// <summary>Fonte dos furos nas pontas das barras (frente Ligações); nulo = ponta sem ligação conhecida.</summary>
 public interface INetSections
 {

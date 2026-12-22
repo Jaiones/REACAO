@@ -101,6 +101,9 @@ public class TimberModelBuiltUpTests
         var joint = Nbr7190Connections.Joint(pin, 2, 4, Nbr7190.Kmod1(TimberLoadClass.Long), Nbr7190.Kmod2(1), 15, 0.0125, 0.06);
         var splice = results.Single(x => x.MemberId == 3);
         Assert.Equal(joint.Verdict!.Utilization, splice.Checks.Single(c => c.Id == "nbr7190.ligacao.pinos").Utilization, 9);
+        // Espaçamentos e bordas (NBR 7190-1, 7.1.10, Tabela 14) não verificados: o arquivo não guarda a posição dos pinos.
+        Assert.Contains(splice.Notes, n => n.Id == "MADEIRA_LIGACAO_ESPACAMENTOS" && n.Reference!.Item == "7.1.10");
+        Assert.Contains(splice.Pending(), n => n.Id == "MADEIRA_LIGACAO_ESPACAMENTOS"); // "atende com pendência"
         Assert.DoesNotContain(results.Single(x => x.MemberId == 1).Checks, c => c.Id.StartsWith("nbr7190.entalhe", StringComparison.Ordinal));
     }
 }

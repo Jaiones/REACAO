@@ -58,12 +58,17 @@ public sealed class DeckSlabChecksTests
         Assert.Contains(result.Checks, c => c.Id == "nbr8800.lajemista.momento");
         Assert.Contains(result.Notes, n => n.Id == "SEM_MK");
 
-        // Faixa de 0,40 m com a parte da capa em casca: M = 1,5·q·b·L²/8 na laje mista.
+        // Faixa de 0,40 m, que leva a flexão inteira (a capa em casca fica só com a membrana): M = 1,5·q·b·L²/8 nas
+        // faixas de dentro. A da borda livre leva também a capa que sobra até o contorno, presa por um binário com a
+        // vizinha: governa e fica acima da conta, e a soma das seis fecha.
         var forces = new ResultDesignForces(set);
-        var analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(model).Model;
-        var factor = SlabChecks.WithTopping(analysis.GetMember(result.MemberId), 0.40, 0.10);
-        var mMax = factor * forces.Stations(result.MemberId, "ELU").Max(s => Math.Abs(s.My));
-        Assert.Equal(1.5 * Q * 0.40 * L * L / 8, mMax, 0.03 * mMax);
+        var built = Reacao.Core.Preprocessing.AnalysisModel.Build(model);
+        double M(int id) => forces.Stations(id, "ELU").Max(s => Math.Abs(s.My));
+        var expected = 1.5 * Q * 0.40 * L * L / 8;
+        var inner = built.PlateRibs[1].Single(id => Math.Abs(built.Model.GetMember(id).Start.Y - 1.0) < 1e-6);
+        Assert.Equal(expected, M(inner), 0.03 * expected);
+        Assert.Equal(6 * expected, built.PlateRibs[1].Sum(M), 0.02 * 6 * expected);
+        Assert.True(M(result.MemberId) >= expected);
 
         // No memorial, a laje mista entra no quadro com a trilha.
         var doc = Reacao.Editor.Reports.ProjectMemorial.Build(model, set, Reacao.Codes.Memorial.ApostilaLevel.Technical);

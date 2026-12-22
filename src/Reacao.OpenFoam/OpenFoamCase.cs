@@ -106,7 +106,9 @@ public static class OpenFoamCaseBuilder
         var warnings = new List<string>();
 
         var all = selected.SelectMany(p => p.Outline).ToList();
-        var origin = new Vector3((all.Min(p => p.X) + all.Max(p => p.X)) / 2, (all.Min(p => p.Y) + all.Max(p => p.Y)) / 2, all.Min(p => p.Z));
+        // O chão é o nó mais baixo do modelo, como no gerador: a cobertura isolada fica no alto, não apoiada no chão.
+        var ground = model.Nodes.Select(n => n.Z).Append(all.Min(p => p.Z)).Min();
+        var origin = new Vector3((all.Min(p => p.X) + all.Max(p => p.X)) / 2, (all.Min(p => p.Y) + all.Max(p => p.Y)) / 2, ground);
         var rad = direction * Math.PI / 180;
         var (cos, sin) = (Math.Cos(rad), Math.Sin(rad));
         // Gira o modelo de −direção em torno da origem: o vento do 5.1c, que sopra para (cos, sin), passa a soprar em +x.

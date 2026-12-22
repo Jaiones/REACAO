@@ -276,8 +276,8 @@ public sealed partial class MainWindowViewModel
         || (_resultsDocument is { } calculated && AnalysisInput(calculated) == AnalysisInput(Session.Document));
 
     /// <summary>
-    /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, dados do projeto e
-    /// registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
+    /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, dados do projeto,
+    /// usos dos pisos da redução de cargas e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
     /// </summary>
     private static Reacao.Editor.Document.ModelDocument AnalysisInput(Reacao.Editor.Document.ModelDocument d)
     {
@@ -293,6 +293,7 @@ public sealed partial class MainWindowViewModel
             LayerAssignments = empty.LayerAssignments,
             Project = empty.Project,
             AssistantLog = empty.AssistantLog,
+            LoadReductionFloors = empty.LoadReductionFloors,
         };
     }
 

@@ -67,16 +67,22 @@ public static class GroupOptimizer
 
     /// <summary>Cálculo padrão: o mesmo do botão Calcular; nulo quando o modelo não calcula.</summary>
     public static IDesignForces? Analyze(ModelDocument document, bool secondOrder = false) =>
-        AnalysisRunner.Run(document, 0, secondOrder: secondOrder) is { Model: not null } set ? new ResultDesignForces(set) : null;
+        AnalysisRunner.Run(document, 0, secondOrder: secondOrder) is { Model: { } model } set
+        // A P-Delta que perde a rigidez numa combinação a deixa de fora: sem ela a troca acharia o perfil leve demais.
+        && (!secondOrder || set.States.Count(s => s.Kind == ResultKind.Combination) >= model.Combinations.Count)
+            ? new ResultDesignForces(set) : null;
 
     /// <summary>Verificação padrão (NBR 8800 ou NBR 14762, com a área líquida das ligações).</summary>
     public static IMemberDesigner Steel(StructuralModel model) => new SteelMemberDesigner(new ConnectionNetSections(model));
 
     public static OptimizeResult Run(ModelDocument document, IReadOnlyList<OptimizeGroup> groups,
         Func<ModelDocument, IDesignForces?>? analyze = null, Func<StructuralModel, IMemberDesigner>? designer = null,
-        int maxAnalyses = 6, IProgress<string>? progress = null, CancellationToken cancellationToken = default, double? driftRatio = null)
+        int maxAnalyses = 6, IProgress<string>? progress = null, CancellationToken cancellationToken = default, double? driftRatio = null,
+        bool secondOrder = false)
     {
-        analyze ??= d => Analyze(d);
+        // Com secondOrder, cada análise é a P-Delta: o perfil mais leve é escolhido com os efeitos de 2ª ordem (a verificação
+        // não os amplifica: ESFORCOS_DA_ANALISE).
+        analyze ??= d => Analyze(d, secondOrder);
         designer ??= Steel;
         var skipped = new List<string>();
         var work = new List<(OptimizeGroup Group, IReadOnlyList<CatalogProfile> Profiles, BendingAxis Axis, CatalogProfile Before)>();
@@ -105,7 +111,9 @@ public static class GroupOptimizer
         // Barra que governa em cada grupo: o perfil candidato é testado nela primeiro e só passa às demais se atender.
         var leads = work.Select(w => w.Group.Members[0]).ToArray();
         // Grupos do pórtico (pilares e vigas em pé): a rigidez deles governa o deslocamento do topo.
-        var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0, Design.Role: MemberRole.Column or MemberRole.Beam })).ToArray();
+        // Só pilares e vigas engastadas nas duas pontas seguram o deslocamento lateral: viga rotulada (mezanino, rolamento) fica fora.
+        var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0 } m && (m.Design?.Role == MemberRole.Column
+            || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
         double? drift = null;
         while (analyses < maxAnalyses)
@@ -187,14 +195,18 @@ public static class GroupOptimizer
         IDesignForces forces, Func<StructuralModel, IMemberDesigner> designer, CancellationToken cancellationToken, IReadOnlyCollection<int>? check = null)
     {
         var model = ModelBridge.ToModel(Apply(current, members, p, axis));
-        var trial = p.ToCoreSection(axis).InertiaY;
-        // A flecha medida é a do perfil calculado: no perfil em teste ela cresce na razão das inércias.
-        var scaled = new ScaledDeflections(forces, members.ToDictionary(id => id, id => current.Members[id].Section.InertiaY / trial));
+        var trial = p.ToCoreSection(axis);
+        // A flecha medida é a do perfil calculado: no perfil em teste ela cresce na razão das inércias (das áreas, na barra
+        // de treliça, que só tem esforço normal).
+        var scaled = new ScaledDeflections(forces, members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
+            ? t.Section.Area / trial.Area
+            : current.Members[id].Section.InertiaY / trial.InertiaY),
+            members.ToDictionary(id => id, id => current.Members[id].Section.InertiaZ / trial.InertiaZ));
         return designer(model).Check(model, scaled, check ?? members, cancellationToken);
     }
 
     /// <summary>Flecha das barras do grupo multiplicada pelo fator de cada uma; o resto passa direto.</summary>
-    private sealed class ScaledDeflections(IDesignForces inner, IReadOnlyDictionary<int, double> factors) : IDesignForces
+    private sealed class ScaledDeflections(IDesignForces inner, IReadOnlyDictionary<int, double> factors, IReadOnlyDictionary<int, double> lateral) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
 
@@ -202,8 +214,16 @@ public static class GroupOptimizer
 
         public SectionForces? ForcesAt(int memberId, string combination, double x) => inner.ForcesAt(memberId, combination, x);
 
+        public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
+
         public double? Deflection(int memberId, string combination) =>
             inner.Deflection(memberId, combination) * (factors.TryGetValue(memberId, out var f) ? f : 1);
+
+        // Na flecha separada, a vertical cresce com I_y e a horizontal com I_z do perfil em teste.
+        public (double Z, double Y)? DeflectionLocal(int memberId, string combination) =>
+            inner.DeflectionLocal(memberId, combination) is { } d
+                ? (d.Z * (factors.TryGetValue(memberId, out var f) ? f : 1), d.Y * (lateral.TryGetValue(memberId, out var g) ? g : 1))
+                : null;
     }
 
     /// <summary>

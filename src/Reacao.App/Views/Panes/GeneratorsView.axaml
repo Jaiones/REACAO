@@ -214,6 +214,42 @@
             <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickGablePostSectionCommand}" Margin="4,0,0,0" FontSize="12" />
           </Grid>
         </StackPanel>
+        <StackPanel Spacing="6" IsVisible="{Binding IsShed}">
+          <CheckBox IsChecked="{Binding ShedCrane}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.crane.enable}" TextWrapping="Wrap" />
+          </CheckBox>
+          <StackPanel Spacing="6" IsVisible="{Binding ShedCrane}">
+          <TextBlock Text="{l:Tr gen.crane.intro}" Classes="text2" FontSize="11.5" TextWrapping="Wrap" />
+          <TextBlock Text="{l:Tr gen.crane.operation}" Classes="mute" FontSize="11.5" />
+          <ComboBox ItemsSource="{Binding CraneOperations}" SelectedItem="{Binding CraneMode}" HorizontalAlignment="Stretch" FontSize="12"
+                    DisplayMemberBinding="{Binding Label}" />
+          <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="{l:Tr gen.crane.height}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="1" Grid.Column="0" Classes="field inspector" Text="{Binding CraneHeightText}" FontSize="12" />
+            <TextBlock Grid.Row="0" Grid.Column="2" Text="{l:Tr gen.crane.wheelSpacing}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="1" Grid.Column="2" Classes="field inspector" Text="{Binding CraneWheelSpacingText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="{l:Tr gen.crane.maxWheel}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="3" Grid.Column="0" Classes="field inspector" Text="{Binding CraneMaxWheelText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Text="{l:Tr gen.crane.minWheel}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="3" Grid.Column="2" Classes="field inspector" Text="{Binding CraneMinWheelText}" FontSize="12" />
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="{l:Tr gen.crane.lifted}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="5" Grid.Column="0" Classes="field inspector" Text="{Binding CraneLiftedText}" FontSize="12" />
+            <TextBlock Grid.Row="4" Grid.Column="2" Text="{l:Tr gen.crane.trolley}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="5" Grid.Column="2" Classes="field inspector" Text="{Binding CraneTrolleyText}" FontSize="12" />
+          </Grid>
+          <TextBlock Text="{l:Tr gen.crane.total}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding CraneIsCab}" />
+          <TextBox Classes="field inspector" Text="{Binding CraneTotalText}" FontSize="12" IsVisible="{Binding CraneIsCab}" />
+          <TextBlock Text="{l:Tr gen.crane.beam}" Classes="mute" FontSize="11.5" />
+          <Grid ColumnDefinitions="*,Auto">
+            <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding CraneSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickCraneSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+          </Grid>
+          </StackPanel>
+        </StackPanel>
         <TextBlock Text="{l:Tr gen.material}" Classes="mute" FontSize="11.5" />
         <ComboBox ItemsSource="{Binding Materials}" SelectedItem="{Binding Material}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
           <ComboBox.ItemTemplate>
