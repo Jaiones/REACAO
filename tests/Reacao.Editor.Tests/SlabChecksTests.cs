@@ -168,7 +168,7 @@ public sealed class SlabChecksTests
     public void One_way_ribbed_slab_gets_each_rib_as_a_tee_beam()
     {
         // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas: M ≈ q·s·L²/8 = 10·0,5·36/8 = 22,5 kN·m
-        // por nervura (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), parte pequena fica na flexão da capa.
+        // por nervura (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), com a parte que a capa em casca leva somada.
         const double L = 6, B = 2;
         var (m, _) = Slab(L, B);
         var system = new SlabSystem(SlabType.Ribbed) { Direction = new Vector3(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
@@ -189,11 +189,12 @@ public sealed class SlabChecksTests
         var row = Assert.Single(SlabChecks.Ribbed(m, set));
         Assert.Null(row.Error);
         Assert.Equal(4, row.Ribs);
-        Assert.InRange(row.MdPositive, 0.8 * 22.5, 1.02 * 22.5);
+        Assert.InRange(row.MdPositive, 0.97 * 22.5, 1.03 * 22.5);
         var concrete = new ConcreteDesignParameters(30);
         Assert.Equal(SlabTypeDesign.RibFlexure(system, row.D, row.MdPositive, concrete).As, row.AsPositive, 12);
-        // A cortante é a da barra da nervura; parte da carga chega ao apoio pela capa em casca, então fica abaixo de q·s·L/2.
-        Assert.InRange(row.Vd, 0.3 * 10 * 0.5 * L / 2, 1.02 * 10 * 0.5 * L / 2);
+        // Cortante da barra da nervura com o fator da capa; parte da carga ainda chega ao apoio pela capa em casca fora
+        // da proporção das inércias, então fica abaixo de q·s·L/2 = 15 kN.
+        Assert.InRange(row.Vd, 0.3 * 10 * 0.5 * L / 2, 1.03 * 10 * 0.5 * L / 2);
         Assert.Equal(SlabTypeDesign.RibShear(system, row.D, row.Vd, row.AsPositive, concrete).Utilization, row.ShearUtilization, 12);
         Assert.True(row.GeometryOk);
         Assert.Empty(SlabChecks.Flexure(m, set)); // a nervurada não entra na aba das maciças

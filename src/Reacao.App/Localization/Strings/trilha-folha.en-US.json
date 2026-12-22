@@ -18,5 +18,6 @@
   "trail.sheet.col.value": "Value",
   "trail.sheet.col.unit": "Unit",
   "trail.sheet.code": "Code",
-  "trail.sheet.auto": "automatic"
+  "trail.sheet.auto": "automatic",
+  "trail.sheet.choose": "Choose a member in the list or in the drawing to see its checks."
 }

@@ -11,8 +11,11 @@ namespace Reacao.Revit;
 /// </summary>
 public static class ColumnSheet
 {
-    private const int ElevationScale = 25;
+    private const int ElevationScale = 20;
     private const int SectionScale = 10;
+
+    /// <summary>Largura da tabela de ferros (mm), a da coluna do carimbo.</summary>
+    private const double TableWidth = 160;
 
     /// <summary>Cria a folha do pilar de número <paramref name="bar"/>; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o primeiro carregado.</param>
@@ -50,85 +53,168 @@ public static class ColumnSheet
             var shown = rebars.Select(doc.GetElement).Cast<Rebar>().ToList();
             foreach (var r in shown)
             {
-                r.SetUnobscuredInView(elevation, true);
-                r.SetUnobscuredInView(section, true);
+                foreach (var view in new View[] { elevation, section, model })
+                    r.SetUnobscuredInView(view, true);
             }
 
+            model.DisplayStyle = DisplayStyle.ShadingWithEdges;
+            using (var glass = new OverrideGraphicSettings())
+                model.SetElementOverrides(column.Id, glass.SetSurfaceTransparency(70));
+
+            // Só a elevação mostra onde a seção corta; nas outras vistas as marcas só esticam o quadro.
+            Hide(section, BuiltInCategory.OST_Sections);
+            Hide(model, BuiltInCategory.OST_Sections);
+            Crop(elevation, [column, .. shown]);
+            Crop(section, [column]);
             doc.Regenerate();
-            Dimensions(doc, elevation, column, [(FamilyInstanceReferenceType.Bottom, FamilyInstanceReferenceType.Top)], warnings);
-            Dimensions(doc, section, column,
-                [(FamilyInstanceReferenceType.Left, FamilyInstanceReferenceType.Right), (FamilyInstanceReferenceType.Front, FamilyInstanceReferenceType.Back)], warnings);
-            Tags(doc, elevation, shown, warnings);
-            Tags(doc, section, shown, warnings);
+            var faces = Faces(column);
+            var frame = column.GetTotalTransform();
+            Dimension(doc, elevation, column, faces, XYZ.BasisZ, "altura", warnings);
+            Dimension(doc, section, column, faces, frame.BasisX, "largura", warnings);
+            Dimension(doc, section, column, faces, frame.BasisY, "comprimento", warnings);
+            Tags(doc, elevation, column, shown, warnings);
+            Tags(doc, section, column, shown, warnings);
 
             var schedule = Schedule(doc, id, $"Pilar {bar} - Tabela de ferros", warnings);
             sheet = AssemblyViewUtils.CreateSheet(doc, id, block.Id);
             (sheet.SheetNumber, sheet.Name) = (number, $"Armação do pilar {bar}");
             doc.Regenerate();
 
-            // shortcut: posições fixas a partir do canto superior esquerdo da folha; medir a área útil do carimbo quando houver mais pilares por folha.
-            var (left, top) = (sheet.Outline.Min.U, sheet.Outline.Max.V);
-            Viewport.Create(doc, sheet.Id, elevation.Id, new XYZ(left + Paper(110), top - Paper(130), 0));
-            Viewport.Create(doc, sheet.Id, section.Id, new XYZ(left + Paper(220), top - Paper(80), 0));
-            Viewport.Create(doc, sheet.Id, model.Id, new XYZ(left + Paper(220), top - Paper(190), 0));
-            ScheduleSheetInstance.Create(doc, sheet.Id, schedule.Id, new XYZ(left + Paper(290), top - Paper(40), 0));
+            // shortcut: margens de 30 e 10 mm e coluna do carimbo de 160 mm à direita, como nas folhas do Dubairro; medir o carimbo quando houver outro.
+            var (left, top) = (sheet.Outline.Min.U + Paper(45), sheet.Outline.Max.V - Paper(25));
+            var tall = Place(doc, sheet, elevation, left, top);
+            var cut = Place(doc, sheet, section, left + tall.Width + Paper(30), top);
+            Place(doc, sheet, model, left + tall.Width + Paper(30), top - cut.Height - Paper(35));
+            ScheduleSheetInstance.Create(doc, sheet.Id, schedule.Id, new XYZ(sheet.Outline.Max.U - Paper(10 + TableWidth + 3), sheet.Outline.Max.V - Paper(20), 0));
         });
 
         all.Assimilate();
         return (sheet!, warnings);
     }
 
-    /// <summary>Uma cota por par de faces, fora do contorno do pilar.</summary>
-    private static void Dimensions(Document doc, View view, FamilyInstance column, (FamilyInstanceReferenceType A, FamilyInstanceReferenceType B)[] pairs, List<string> warnings)
+    private static void Hide(View view, BuiltInCategory category)
     {
-        var box = column.get_BoundingBox(null);
-        var center = (box.Min + box.Max) / 2;
-        var away = Paper(12) * view.Scale;
-        foreach (var (a, b) in pairs)
-        {
-            var references = new ReferenceArray();
-            foreach (var reference in new[] { a, b })
-            {
-                if (column.GetReferences(reference).FirstOrDefault() is { } found)
-                    references.Append(found);
-            }
+        var id = new ElementId(category);
+        if (view.CanCategoryBeHidden(id))
+            view.SetCategoryHidden(id, true);
+    }
 
-            // Direção da cota: altura na elevação; na seção, os eixos da família, que giram com o pilar.
-            var frame = column.GetTotalTransform();
-            var along = a == FamilyInstanceReferenceType.Bottom ? XYZ.BasisZ : a == FamilyInstanceReferenceType.Left ? frame.BasisX : frame.BasisY;
-            var side = along.CrossProduct(view.ViewDirection).Normalize();
-            var half = (Math.Abs(side.X) * (box.Max.X - box.Min.X) + Math.Abs(side.Y) * (box.Max.Y - box.Min.Y)) / 2;
-            var origin = center + side * (half + away);
-            try
+    /// <summary>Recorta a vista em volta dos elementos; cotas e identificadores ficam fora do recorte, visíveis.</summary>
+    private static void Crop(View view, IEnumerable<Element> elements)
+    {
+        var crop = view.CropBox;
+        using var toView = crop.Transform.Inverse;
+        var corners = elements.Select(e => e.get_BoundingBox(null)).Where(b => b is not null)
+            .SelectMany(b => from x in new[] { b.Min.X, b.Max.X } from y in new[] { b.Min.Y, b.Max.Y } from z in new[] { b.Min.Z, b.Max.Z } select toView.OfPoint(new XYZ(x, y, z)))
+            .ToList();
+        var margin = Paper(4) * view.Scale;
+        crop.Min = new XYZ(corners.Min(c => c.X) - margin, corners.Min(c => c.Y) - margin, crop.Min.Z);
+        crop.Max = new XYZ(corners.Max(c => c.X) + margin, corners.Max(c => c.Y) + margin, crop.Max.Z);
+        view.CropBox = crop;
+        (view.CropBoxActive, view.CropBoxVisible) = (true, false);
+        view.get_Parameter(BuiltInParameter.VIEWER_ANNOTATION_CROP_ACTIVE)?.Set(0);
+    }
+
+    /// <summary>Põe a vista na folha com o canto superior esquerdo no ponto e o título embaixo dela; devolve o tamanho.</summary>
+    private static (double Width, double Height) Place(Document doc, ViewSheet sheet, View view, double left, double top)
+    {
+        var viewport = Viewport.Create(doc, sheet.Id, view.Id, new XYZ(left, top, 0));
+        doc.Regenerate();
+        using var box = viewport.GetBoxOutline();
+        var (width, height) = (box.MaximumPoint.X - box.MinimumPoint.X, box.MaximumPoint.Y - box.MinimumPoint.Y);
+        viewport.SetBoxCenter(viewport.GetBoxCenter() + new XYZ(left - box.MinimumPoint.X, top - box.MaximumPoint.Y, 0));
+        viewport.LabelOffset = new XYZ(0, -Paper(6), 0);
+        viewport.LabelLineLength = Math.Max(width, Paper(40));
+        return (width, height);
+    }
+
+    /// <summary>
+    /// Faces planas do pilar no modelo, com a referência da família, que é a que a cota aceita. As famílias de pilar do
+    /// projeto não têm planos de referência esquerda, direita, base e topo.
+    /// </summary>
+    private static List<(XYZ Normal, XYZ Origin, Reference Reference)> Faces(FamilyInstance column)
+    {
+        using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
+        var faces = new List<(XYZ, XYZ, Reference)>();
+        void Add(GeometryElement geometry, Transform at)
+        {
+            foreach (var g in geometry)
             {
-                if (references.Size < 2)
-                    throw new InvalidOperationException("a família não tem essas faces de referência");
-                using var line = Line.CreateBound(origin - along, origin + along);
-                doc.Create.NewDimension(view, line, references);
+                if (g is GeometryInstance instance)
+                    Add(instance.GetSymbolGeometry(), at.Multiply(instance.Transform));
+                else if (g is Solid solid)
+                    faces.AddRange(solid.Faces.OfType<PlanarFace>().Where(f => f.Reference is not null).Select(f => (at.OfVector(f.FaceNormal).Normalize(), at.OfPoint(f.Origin), f.Reference)));
             }
-            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
-            {
-                warnings.Add($"Cota {a}–{b} em {view.Name}: {e.Message}.");
-            }
+        }
+
+        Add(column.get_Geometry(options), Transform.Identity);
+        return faces;
+    }
+
+    /// <summary>Cota entre as duas faces mais afastadas na direção, à esquerda do pilar ou embaixo dele.</summary>
+    private static void Dimension(Document doc, View view, FamilyInstance column, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, XYZ along, string name, List<string> warnings)
+    {
+        var across = faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).OrderBy(f => f.Origin.DotProduct(along)).ToList();
+        var side = along.CrossProduct(view.ViewDirection).Normalize();
+        if (side.DotProduct(view.RightDirection + view.UpDirection) > 0)
+            side = -side;
+        var origin = Beside(view, column, side, 12);
+        try
+        {
+            if (across.Count < 2)
+                throw new InvalidOperationException("o pilar não tem as duas faces planas nessa direção");
+            var references = new ReferenceArray();
+            references.Append(across[0].Reference);
+            references.Append(across[^1].Reference);
+            using var line = Line.CreateBound(origin - along, origin + along);
+            doc.Create.NewDimension(view, line, references);
+        }
+        catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            warnings.Add($"Cota de {name} em {view.Name}: {e.Message}.");
         }
     }
 
-    /// <summary>Um identificador por posição (número do vergalhão), com linha de chamada, em coluna à direita do pilar.</summary>
-    private static void Tags(Document doc, View view, List<Rebar> rebars, List<string> warnings)
+    /// <summary>Ponto no plano da vista, ao lado do pilar, a <paramref name="paper"/> mm do contorno no papel.</summary>
+    private static XYZ Beside(View view, FamilyInstance column, XYZ side, double paper)
     {
-        var row = 0;
-        foreach (var r in rebars.DistinctBy(r => r.get_Parameter(BuiltInParameter.REBAR_NUMBER)?.AsString() ?? r.Id.ToString()))
+        var box = column.get_BoundingBox(null);
+        var size = box.Max - box.Min;
+        var center = (box.Min + box.Max) / 2;
+        var half = (Math.Abs(side.X) * size.X + Math.Abs(side.Y) * size.Y + Math.Abs(side.Z) * size.Z) / 2;
+        var point = center + side * (half + Paper(paper) * view.Scale);
+        return point - view.ViewDirection * (point - view.Origin).DotProduct(view.ViewDirection);
+    }
+
+    /// <summary>Um identificador por posição (N1, N2…), com linha de chamada, em coluna à direita do pilar.</summary>
+    private static void Tags(Document doc, View view, FamilyInstance column, List<Rebar> rebars, List<string> warnings)
+    {
+        var marks = rebars.GroupBy(r => r.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.AsString() ?? r.Id.ToString()).OrderByDescending(g => g.Key, StringComparer.Ordinal).ToList();
+        var start = Beside(view, column, view.RightDirection, 18);
+        for (var row = 0; row < marks.Count; row++)
         {
-            var box = r.get_BoundingBox(null);
-            var at = (box.Min + box.Max) / 2 + view.RightDirection * (Paper(25) * view.Scale) + view.UpDirection * (Paper(8) * view.Scale * row++);
-            try
+            var at = start + view.UpDirection * (Paper(10) * view.Scale * (row - (marks.Count - 1) / 2.0));
+
+            // Desde o Revit 2023 o identificador vai numa barra do conjunto, não no conjunto; a do meio é a mais perto do corte.
+            var bars = marks[row].First().GetSubelements();
+            var error = "o conjunto não tem barras";
+            var done = false;
+            foreach (var bar in bars.OrderBy(b => Math.Abs(bars.IndexOf(b) - bars.Count / 2)))
             {
-                IndependentTag.Create(doc, view.Id, new Reference(r), addLeader: true, TagMode.TM_ADDBY_CATEGORY, TagOrientation.Horizontal, at);
+                try
+                {
+                    IndependentTag.Create(doc, view.Id, bar.GetReference(), addLeader: true, TagMode.TM_ADDBY_CATEGORY, TagOrientation.Horizontal, at);
+                    done = true;
+                    break;
+                }
+                catch (Autodesk.Revit.Exceptions.ApplicationException e)
+                {
+                    error = e.Message;
+                }
             }
-            catch (Autodesk.Revit.Exceptions.ApplicationException e)
-            {
-                warnings.Add($"Identificador do vergalhão em {view.Name}: {e.Message}");
-            }
+
+            if (!done)
+                warnings.Add($"Identificador {marks[row].Key} em {view.Name}: {error}");
         }
     }
 
@@ -139,7 +225,7 @@ public static class ColumnSheet
         var definition = schedule.Definition;
         definition.ClearFields();
         var available = definition.GetSchedulableFields();
-        ScheduleField? Add(BuiltInParameter parameter, string heading)
+        ScheduleField? Add(BuiltInParameter parameter, string heading, double width)
         {
             if (available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) is not { } found)
             {
@@ -149,14 +235,15 @@ public static class ColumnSheet
 
             var field = definition.AddField(found);
             field.ColumnHeading = heading;
+            field.SheetColumnWidth = Paper(width);
             return field;
         }
 
-        var position = Add(BuiltInParameter.REBAR_NUMBER, "Posição");
-        Add(BuiltInParameter.ELEM_TYPE_PARAM, "Aço e bitola");
-        var quantity = Add(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quantidade");
-        Add(BuiltInParameter.REBAR_ELEM_LENGTH, "Comprimento");
-        var total = Add(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Comprimento total");
+        var position = Add(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "Posição", 24);
+        Add(BuiltInParameter.ELEM_TYPE_PARAM, "Aço e bitola", 34);
+        var quantity = Add(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quantidade", 28);
+        Add(BuiltInParameter.REBAR_ELEM_LENGTH, "Comprimento", 32);
+        var total = Add(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Comprimento total", TableWidth - 118);
         foreach (var sum in new[] { quantity, total })
         {
             if (sum is not null && sum.CanTotal())
