@@ -414,8 +414,13 @@ public sealed class AssistantRoutesTests
              {"tipo":"gerar_combinacoes"}]
             """);
         var kp = s.Document.LoadCases.Single(c => c.Name == "P").Key;
+        double Gp(Reacao.Editor.Document.CombinationEntry c) => c.Terms.Where(t => t.CaseKey == kp).Sum(t => t.Factor);
         foreach (var c in s.Document.Combinations)
-            TestContext.Current.TestOutputHelper?.WriteLine($"{c.Name} ({c.Kind}): P × {c.Terms.Where(t => t.CaseKey == kp).Sum(t => t.Factor)}");
+            TestContext.Current.TestOutputHelper?.WriteLine($"{c.Name} ({c.Kind}): P × {Gp(c)}");
+        // γp da NBR 6118:2023, 11.7.1, Tabela 11.1: 1,2 desfavorável e 0,9 favorável nas últimas; 1,0 em serviço (#973).
+        Assert.All(s.Document.Combinations, c => Assert.Contains(Gp(c), c.Kind == Reacao.Core.Model.CombinationKind.UltimateNormal ? new[] { 1.2, 0.9 } : [1.0]));
+        Assert.Contains(s.Document.Combinations, c => Gp(c) == 1.2);
+        Assert.Contains(s.Document.Combinations, c => Gp(c) == 0.9);
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
         try
@@ -427,8 +432,6 @@ public sealed class AssistantRoutesTests
             foreach (var v in concrete.Protendidas)
                 TestContext.Current.TestOutputHelper?.WriteLine($"{v.Verificacao} {v.Combinacao} {v.Direcao}: {v.Aproveitamento} {v.Atende} {v.Detalhe}");
             Assert.NotEmpty(concrete.Protendidas);
-            // Atende, mas com o γ da protensão ainda errado nas ELU (1,5 e 1,0 em vez de 1,2 e 0,9, NBR 6118, Tabela 11.1;
-            // passado à frente Normas): quando corrigir, fixar os fatores aqui.
             Assert.All(concrete.Protendidas, v => Assert.True(v.Atende, v.Verificacao));
             var memorial = ExportTools.Export("memorial", folder, "laje-protendida", path: path);
             var html = File.ReadAllText(memorial.Gravados.Single());
