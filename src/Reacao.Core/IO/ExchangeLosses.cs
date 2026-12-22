@@ -41,7 +41,8 @@ public static class ExchangeLosses
         Part(ExchangeParts.Loads, m.LoadCases.Count, "caso(s) de carga");
         Part(ExchangeParts.Combinations, m.Combinations.Count, "combinação(ões)");
         Part(ExchangeParts.Plates, m.Plates.Count, "placa(s)");
-        Part(ExchangeParts.LoadPanels, m.LoadPanels.Count, "pano(s) de carga");
+        Part(ExchangeParts.LoadPanels, m.LoadPanels.Count,
+            carried.HasFlag(ExchangeParts.Loads) ? "pano(s) de carga (a carga deles vai repartida nas barras)" : "pano(s) de carga");
         Part(ExchangeParts.Shells, m.Shells.Count, "casca(s)");
         Left(m.Solids.Count, "sólido(s)");
         Left(m.Diaphragms.Count + m.EqualConstraints.Count + m.RigidBodies.Count, "vínculo(s) entre nós");

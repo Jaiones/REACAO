@@ -87,6 +87,60 @@ public class ShedAccessoriesTests
     }
 
     /// <summary>
+    /// X de barra redonda na cobertura: duas tesouras W 250 (x = 0 e x = 6, contínuas no nó do meio), uma terça em cada
+    /// linha de nós e as diagonais Ø 12,7 de canto a canto do vão de 6 × 3 m. Cada ponta de diagonal atravessa a alma da
+    /// tesoura (furo, arruela e porca), e a verificação é a da corrente com a alma da viga (rosca pela NBR 8800 6.3.3.1;
+    /// alma sob a arruela por analogia com a NBR 14762 10.5.3.2, 1,5·t·d_w·f_u/2,00, com t_w = 6,1 mm da W 250 × 25,3).
+    /// </summary>
+    [Fact]
+    public void X_de_barra_redonda_na_cobertura_atravessa_a_alma_da_tesoura()
+    {
+        var model = new StructuralModel();
+        var (rafter, purlin, rod) = (S("W 250 x 25,3"), S("Ue 150 x 60 x 20 x 2,25"), S("Redondo 12,70"));
+        var n = new Dictionary<(int, int), Node>();
+        var id = 0;
+        foreach (var x in new[] { 0, 6 })
+        {
+            foreach (var y in new[] { 0, 3, 6 })
+            {
+                n[(x, y)] = model.AddNode(++id, x, y, 6);
+            }
+        }
+
+        var m = 0;
+        foreach (var x in new[] { 0, 6 })
+        {
+            model.AddMember(new Member(++m, n[(x, 0)], n[(x, 3)], rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            model.AddMember(new Member(++m, n[(x, 3)], n[(x, 6)], rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        }
+
+        foreach (var y in new[] { 0, 3, 6 })
+        {
+            model.AddMember(new Member(++m, n[(0, y)], n[(6, y)], purlin, Steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        }
+
+        var tie = new MemberDesign { Role = MemberRole.Tie };
+        model.AddMember(new Member(++m, n[(0, 0)], n[(6, 3)], rod, Steel) { Design = tie, AxialLimit = AxialLimit.TensionOnly });
+        model.AddMember(new Member(++m, n[(6, 0)], n[(0, 3)], rod, Steel) { Design = tie, AxialLimit = AxialLimit.TensionOnly });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(false, false), new Axial(8)).Connections.OfType<GenericConnection>().ToList();
+        var through = made.Where(c => c.Template == nameof(PurlinTemplates.SagRod)).ToList();
+        Assert.Equal(4, through.Count);
+        Assert.All(through, c => Assert.Equal(MemberRole.Beam, model.Members.First(x => x.Id == c.SupportingMember).Design!.Role));
+        Assert.All(through, c => Assert.Equal(-c.SupportingMember, Assert.Single(c.Operations.OfType<HoleOperation>()).Part));
+        // As terças continuam ligadas na tesoura, ao lado das diagonais.
+        Assert.Equal(6, made.Count(c => c.Template == nameof(PurlinTemplates.Cleat)));
+
+        model.Connections = [.. made];
+        var checks = ConnectionChecks.Run(model, new Axial(8)).Where(r => through.Contains(r.Connection)).ToList();
+        Assert.Equal(4, checks.Count);
+        Assert.All(checks, r => Assert.True(r.Trail!.Verdict!.Ok, r.Problem));
+        var web = checks[0].Trail!.All().Single(s => s.Title == "Rasgamento da alma sob a arruela");
+        Assert.Equal(1.5 * 0.0061 * 0.0254 * 400e3 / 2.00, web.Value, 2);
+        Assert.StartsWith($"Ligação {checks[0].Connection.Id}: barras redondas na alma da viga", checks[0].Trail!.Title, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Pilarete de oitão (W 200, girado 90°) que acaba embaixo da viga do pórtico da ponta (W 410, contínua e inclinada):
     /// chapa de cisalhamento soldada na mesa de baixo da viga e parafusada na alma do pilarete, sem cruzar outra chapa.
     /// </summary>

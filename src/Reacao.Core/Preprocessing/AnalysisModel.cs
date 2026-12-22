@@ -89,7 +89,7 @@ public sealed class AnalysisModel
         var notes = new List<string>();
         var lost = new List<string>();
 
-        DistributePanels(copy, panelResolution, tolerance, lost);
+        var orphans = DistributePanels(copy, panelResolution, tolerance, lost);
         ApplyPlacements(copy);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
@@ -99,6 +99,8 @@ public sealed class AnalysisModel
             MeshPlates(copy, plateShells, plateRibs, tolerance, notes);
             SplitMembers(copy, pieces, tolerance, notes);
         }
+
+        PanelsOnPlates(copy, orphans, plateShells, tolerance, lost);
 
         Subdivide(copy, copy.Analysis.MemberDivisions, pieces, tolerance);
 
@@ -110,8 +112,13 @@ public sealed class AnalysisModel
         return new AnalysisModel(copy, plateShells, pieces, plateRibs, notes, lost);
     }
 
-    private static void DistributePanels(StructuralModel model, int resolution, double tolerance, List<string> lost)
+    /// <summary>
+    /// Reparte as cargas dos panos pelas barras; devolve as que não acharam barra nenhuma, para irem à laje do mesmo
+    /// plano (<see cref="PanelsOnPlates"/>).
+    /// </summary>
+    private static List<(LoadCase Case, LoadPanel Panel, PanelLoad Load)> DistributePanels(StructuralModel model, int resolution, double tolerance, List<string> lost)
     {
+        var orphans = new List<(LoadCase, LoadPanel, PanelLoad)>();
         // Um núcleo por pano (as cargas dele em todos os casos usam a mesma grade); as cargas entram na ordem dos casos.
         Dictionary<object, PanelDistributionResult> results;
         try
@@ -147,10 +154,75 @@ public sealed class AnalysisModel
                 }
 
                 var total = Math.Abs(load.Value) * PlaneGeometry.Area(panel.Outline);
-                if (Math.Abs(result.Unassigned) > 1e-9 * Math.Max(1, total))
+                if (result.Loads.Count == 0 && total > 0)
+                {
+                    orphans.Add((c, panel, load));
+                }
+                else if (Math.Abs(result.Unassigned) > 1e-9 * Math.Max(1, total))
                 {
                     lost.Add($"Caso \"{c.Name}\", pano {panel.Id}: {Math.Abs(result.Unassigned):0.###} kN não acharam barra e ficaram fora da análise.");
                 }
+            }
+        }
+
+        return orphans;
+    }
+
+    /// <summary>
+    /// Pano sem barra nenhuma (telhado liso, laje sem vigas internas): a carga vai como pressão para os elementos das
+    /// lajes do mesmo plano cujo centro cai dentro do pano. O que não acha laje continua avisado como carga fora do cálculo.
+    /// </summary>
+    private static void PanelsOnPlates(
+        StructuralModel model, List<(LoadCase Case, LoadPanel Panel, PanelLoad Load)> orphans, Dictionary<int, IReadOnlyList<int>> plateShells,
+        double tolerance, List<string> lost)
+    {
+        var shells = model.Shells.ToDictionary(sh => sh.Id);
+        var cache = new Dictionary<LoadPanel, List<(ShellElement Shell, double Sign)>>(ReferenceEqualityComparer.Instance);
+        foreach (var (c, panel, load) in orphans)
+        {
+            if (!cache.TryGetValue(panel, out var under))
+            {
+                var normal = PlaneGeometry.Normal(panel.Outline);
+                var origin = panel.Outline[0];
+                var u = (panel.Outline[1] - origin).Normalized();
+                var v = Vector3.Cross(normal, u);
+                (double, double) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, v));
+                var polygon = panel.Outline.Select(To2D).ToArray();
+                under = [];
+                foreach (var id in plateShells.Values.SelectMany(ids => ids))
+                {
+                    var shell = shells[id];
+                    var points = shell.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).ToList();
+                    var center = points.Aggregate((a, b) => a + b) * (1.0 / points.Count);
+                    var own = PlaneGeometry.Normal(points);
+                    if (Math.Abs(Vector3.Dot(own, normal)) > 1 - 1e-6 && points.All(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance)
+                        && PanelLoadDistribution.Inside(polygon, To2D(center)))
+                    {
+                        under.Add((shell, Math.Sign(Vector3.Dot(own, normal))));
+                    }
+                }
+
+                cache[panel] = under;
+            }
+
+            var area = PlaneGeometry.Area(panel.Outline);
+            var covered = under.Sum(x => x.Shell.Area);
+            foreach (var (shell, sign) in under)
+            {
+                // Normal do pano → normal do elemento (pode ser a oposta); direção global passa como está.
+                c.Add(load.Direction switch
+                {
+                    LoadDirection.GlobalX => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalX),
+                    LoadDirection.GlobalY => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalY),
+                    LoadDirection.GlobalZ => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalZ),
+                    _ => new ShellPressure(shell, sign * load.Value),
+                });
+            }
+
+            var missing = Math.Abs(load.Value) * Math.Max(0, area - covered);
+            if (missing > 1e-6 * Math.Abs(load.Value) * area)
+            {
+                lost.Add($"Caso \"{c.Name}\", pano {panel.Id}: {missing:0.###} kN não acharam barra nem laje e ficaram fora da análise.");
             }
         }
     }
@@ -485,7 +557,7 @@ public sealed class AnalysisModel
         if (strips)
         {
             // Faixa (40 cm no CYPECAD): retângulo com a inércia da faixa e a área que dá o peso do catálogo.
-            spacing = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
+            spacing = sys.StripWidthIn(plate.Outline);
             // Com capa em casca, a faixa fica com a inércia menos a da capa, que a casca já tem (como na nervura T).
             var inertia = sys.InertiaPerMeter!.Value * spacing - (sys.Topping is > 0 and var hf ? spacing * hf * hf * hf / 12 : 0);
             if (!(inertia > 0))
@@ -598,7 +670,6 @@ public sealed class AnalysisModel
     private static void StripLoads(StructuralModel model, Plate plate, IReadOnlyList<int> strips, List<string> notes)
     {
         var sys = plate.System!;
-        var w = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
         var normal = PlaneGeometry.Normal(plate.Outline);
         var direction = sys.Direction ?? (plate.Outline[1] - plate.Outline[0]);
         var across = Vector3.Cross(normal, (direction - normal * Vector3.Dot(direction, normal)).Normalized());

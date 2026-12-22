@@ -260,4 +260,30 @@ public sealed class DynamicWind
     /// <summary>Combinação dos modos pela raiz quadrada da soma dos quadrados (9.4.4), termo a termo.</summary>
     public static IReadOnlyList<double> Srss(IReadOnlyList<double> mode1, IReadOnlyList<double> mode2) =>
         mode1.Zip(mode2, (a, b) => Math.Sqrt(a * a + b * b)).ToList();
+
+    /// <summary>S3 do conforto humano (9.6.2): período de recorrência de 1 ano.</summary>
+    public const double ComfortS3 = 0.54;
+
+    /// <summary>
+    /// Amplitude máxima de aceleração no modo j a uma altura (9.6.1): a = 4π²·f²·u, com u (m) a amplitude máxima de
+    /// deslocamento ali pela parcela flutuante X̂ calculada com S3 = <see cref="ComfortS3"/>. Resultado em m/s².
+    /// </summary>
+    public static double ComfortAcceleration(double frequency, double displacement)
+    {
+        if (!(frequency > 0)) throw new ArgumentOutOfRangeException(nameof(frequency), "A frequência deve ser positiva.");
+        return 4 * Math.PI * Math.PI * frequency * frequency * Math.Abs(displacement);
+    }
+
+    /// <summary>
+    /// Aceleração-limite do conforto humano (9.6.2, Figura 26, de 0,06 a 1,00 Hz): 0,01·k0·f^−0,445 m/s², k0 = 6,12 em
+    /// escritórios e comércio, 4,08 em residências. Com <paramref name="monitored"/> (edifício acima de 200 m com
+    /// monitoração conhecida dos usuários, 9.6.3 e), 1,15 vez esse valor. Uso misto: confira cada destinação no andar
+    /// de maior aceleração (9.6.3 a).
+    /// </summary>
+    public static double ComfortLimit(double frequency, bool residential, bool monitored = false)
+    {
+        if (!(frequency >= 0.06 && frequency <= 1.0))
+            throw new ArgumentOutOfRangeException(nameof(frequency), "A expressão da 9.6.2 vale de 0,06 Hz a 1,00 Hz; fora disso, leia a Figura 26.");
+        return 0.01 * (residential ? 4.08 : 6.12) * Math.Pow(frequency, -0.445) * (monitored ? 1.15 : 1);
+    }
 }
