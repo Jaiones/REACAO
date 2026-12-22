@@ -15,14 +15,14 @@ namespace Reacao.Mcp.Tests;
 /// </summary>
 public sealed class EndToEndTests
 {
-    private static void Approve(DocumentSession s, string json)
+    internal static void Approve(DocumentSession s, string json)
     {
         var ops = JsonSerializer.Deserialize<ProposalOperation[]>(json, ProposalTools.JsonOptions)!;
         var p = Proposal.Create(s.Document, "e2e", "", ops);
         Assert.True(p.Apply(s.History, [.. Enumerable.Range(0, ops.Length)]), json);
     }
 
-    private static string Save(DocumentSession s)
+    internal static string Save(DocumentSession s)
     {
         var path = Path.Combine(Path.GetTempPath(), $"e2e-{Guid.NewGuid():N}.reacao");
         File.WriteAllText(path, ModelFile.ToJson(ModelBridge.ToModel(s.Document)));
