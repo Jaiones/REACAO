@@ -109,6 +109,22 @@ public class PropertyEditsTests
         Assert.Equal("Q", PropertyEdits.ShortName("Q — sobrecarga"));
     }
 
+    // Os oito casos do vento têm o mesmo nome curto: a tabela mostrava "1,4 Vento" em todos, e editar qualquer fator
+    // trocava o vento da combinação pelo primeiro.
+    [Fact]
+    public void Combination_text_keeps_the_wind_case_when_the_short_names_repeat()
+    {
+        var d = WithCases();
+        foreach (var name in new[] { "Vento 0° Cpi +0.2", "Vento 0° Cpi -0.3", "Vento 90° Cpi +0.2" })
+            d = PropertyEdits.AddLoadCase(name, LoadNature.Variable).Apply(d);
+        var last = d.LoadCases[^1].Key;
+        CombinationTerm[] terms = [new(d.LoadCases[0].Key, 1.25), new(last, 1.4), new(d.LoadCases[1].Key, 1.2)];
+        var text = PropertyEdits.FormatTerms(terms, d.LoadCases, Pt);
+        Assert.Equal("1,25 G + 1,4 Vento 90° Cpi +0.2 + 1,2 Q", text);
+        Assert.Equal(terms, PropertyEdits.ParseTerms(text, d.LoadCases).Terms);
+        Assert.Equal("1,4 Vento", PropertyEdits.ParseTerms("1,25 G + 1,4 Vento", d.LoadCases).Error); // qual deles?
+    }
+
     [Fact]
     public void Editing_a_generated_combination_makes_it_the_users_and_regenerating_keeps_the_users()
     {

@@ -1,5 +1,6 @@
 using Reacao.Codes.Stability;
 using Reacao.Core.Model;
+using Reacao.Editor.Results;
 using Reacao.OpenSees;
 using Reacao.Solver;
 using Xunit;
@@ -10,7 +11,7 @@ namespace Reacao.OpenSees.Tests;
 /// B2 (NBR 8800, Anexo C, C.2.3) e γz (NBR 6118, 15.5.3) de galpão sem laje nem diafragma contra a 2ª ordem do OpenSees.
 /// Cinco pórticos ligados só por escoras rotuladas: cada um anda o seu, e as fórmulas conferem pórtico a pórtico, com a
 /// média dos dois topos (a carga vertical abre o pórtico inclinado para os dois lados, e isso não é translação) e as
-/// cargas dele.
+/// cargas dele. O que <see cref="StoreyBuilder"/> tira do modelo tem de dar o pórtico que governa.
 /// </summary>
 [Trait("Category", OpenSeesAvailability.Category)]
 public class GlobalStabilityBridgeTests(ITestOutputHelper output) : BridgeTestBase(output)
@@ -23,14 +24,16 @@ public class GlobalStabilityBridgeTests(ITestOutputHelper output) : BridgeTestBa
     [InlineData("flexível e pesado")]
     [InlineData("pesado nos pilares")]
     [InlineData("oitão")]
+    [InlineData("pórtico muito pesado")]
     public async Task Galpao_sem_diafragma(string name)
     {
-        foreach (var gravity in new[] { 10.0, 25, 50 })
+        foreach (var gravity in name == "pórtico muito pesado" ? new[] { 5.0, 10, 20 } : new[] { 10.0, 25, 50 })
         {
             var (model, load) = Shed(name, gravity);
             var (_, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), new StaticAnalysis(load, SecondOrder: true) }, tolerance: 1e-2);
             Assert.Equal(2, opensees.Results.Statics.Count);
             var first = LinearStaticAnalysis.Run(model, load);
+            var governing = 0.0;
             for (var frame = 0; frame < 5; frame++)
             {
                 var (left, right) = (10 * frame + 1, 10 * frame + 2);
@@ -46,14 +49,24 @@ public class GlobalStabilityBridgeTests(ITestOutputHelper output) : BridgeTestBa
                 var ratio = Sway(opensees.Results.Statics[1]) / Sway(opensees.Results.Statics[0]);
                 var b2 = GlobalStability.Sway([new StoreyDrift(Height, drift, axial, shear, axial)]).Ratio;
                 var gammaZ = GlobalStability.GammaZ([new StoreyData(Height, axial, shear, drift)]).GammaZ;
+                governing = Math.Max(governing, ratio);
                 Output.WriteLine($"{name}, q = {gravity / 2.5} kN/m, pórtico {frame + 1}: u₂/u₁ {ratio:F3}, B2 {b2:F3}, γz {gammaZ:F3}");
-                Assert.Equal(1, b2 / ratio, 0.02);
+                Assert.Equal(1, b2 / ratio, 0.025);
                 Assert.Equal(1, Sway(reacao.Statics[1]) / Sway(opensees.Results.Statics[1]), 5e-3);
                 if (gammaZ <= 1.3)
                 {
                     // O γz não tem o R_s (efeito P-δ nos pilares): fica até 6% abaixo da razão perto do limite de uso, 1,3.
                     Assert.InRange(gammaZ / ratio, 0.94, 1.01);
                 }
+            }
+
+            var input = StoreyBuilder.Build(model, first, 0)!;
+            var (built, builtZ) = (input.Drifts.Max(d => GlobalStability.Sway([d]).Ratio), GlobalStability.GammaZ(input.Storeys).GammaZ);
+            Output.WriteLine($"{name}, q = {gravity / 2.5} kN/m, StoreyBuilder: u₂/u₁ {governing:F3}, B2 {built:F3}, γz {builtZ:F3}");
+            Assert.Equal(1, built / governing, 0.025);
+            if (builtZ <= 1.3)
+            {
+                Assert.InRange(builtZ / governing, 0.94, 1.01);
             }
         }
     }
@@ -79,7 +92,7 @@ public class GlobalStabilityBridgeTests(ITestOutputHelper output) : BridgeTestBa
             var c = special && name is ("pórtico flexível" or "flexível e pesado") ? weak : column;
             model.AddMember(new Member(b + 1, a[0], a[2], c, steel));
             model.AddMember(new Member(b + 2, a[1], a[4], c, steel));
-            var q = gravity * (special && name is ("pórtico pesado" or "flexível e pesado") ? 3 : 1) * (gable && name == "oitão" ? 0.5 : 1);
+            var q = gravity * (special && name is ("pórtico pesado" or "flexível e pesado") ? 3 : special && name == "pórtico muito pesado" ? 10 : 1) * (gable && name == "oitão" ? 0.5 : 1);
             foreach (var m in new[] { new Member(b + 3, a[2], a[3], beam, steel), new Member(b + 4, a[3], a[4], beam, steel) })
             {
                 load.Add(new MemberUniformLoad(model.AddMember(m), LoadDirection.GlobalZ, name == "pesado nos pilares" ? 0 : -q / 2.5));

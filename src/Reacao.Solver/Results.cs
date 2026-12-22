@@ -106,7 +106,7 @@ public sealed record NodalMass(Reacao.Core.Model.Node Node, double Mass)
 /// <summary>Solver do sistema de equações da análise linear.</summary>
 public enum EquationSolver
 {
-    /// <summary>Fatoração de Cholesky em perfil (padrão): exata, detecta mecanismos.</summary>
+    /// <summary>Fatoração de Cholesky esparsa (padrão): exata, detecta mecanismos.</summary>
     Direct,
 
     /// <summary>Gradientes conjugados precondicionados: memória proporcional à matriz, para modelos muito grandes.</summary>

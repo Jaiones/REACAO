@@ -129,6 +129,8 @@
   "connections.template.MomentBeamToBeam": "Moment beam to beam (through plate and flange plates)",
   "connections.template.WeldedShearPlate": "Shear plate welded to the web",
   "connections.generate.done": "{0} connections generated in {1} groups of equal connections.",
+  "connections.generate.running": "Generating and sizing the connections…",
+  "connections.generate.changed": "The model changed during the generation; nothing was created. Generate again.",
   "connections.generate.none": "All beams already have a connection.",
   "connections.generate.noneAt": "Nothing to generate at the chosen nodes: the beams already have a connection or it is not a classic one (I section, frame member, fitting the support).",
   "connections.row.group": " · group {0}",

@@ -612,6 +612,9 @@ public sealed partial class ToolOptions : ObservableObject
         Section = known;
     }
 
+    /// <summary>As listas foram refeitas: quem mostra as mesmas listas repõe as suas escolhas.</summary>
+    public event Action? Refreshed;
+
     /// <summary>Atualiza as listas pelo documento e pelo idioma, mantendo as escolhas quando possível.</summary>
     public void Refresh(ModelDocument document, Localizer l)
     {
@@ -673,7 +676,7 @@ public sealed partial class ToolOptions : ObservableObject
             SupportTiles.Add(new LoadTile(l["support." + t.ToString().ToLowerInvariant()], t) { IsSelected = !CustomSupport && t == support });
         SupportTiles.Add(new LoadTile(l["support.custom"], "custom") { IsSelected = CustomSupport });
         BuildTiles(l);
-
+        Refreshed?.Invoke();
     }
 
     private static string? MostUsed(ModelDocument d) =>

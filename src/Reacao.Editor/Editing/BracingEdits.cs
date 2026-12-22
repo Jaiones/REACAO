@@ -10,7 +10,7 @@ public sealed record BracingReport(IReadOnlyList<int> Members, int FramedSides);
 /// <summary>
 /// Contraventamento em X (lote C de 05/12, ADR 0037), como o tirante do CYPE 3D: dois cantos opostos de um quadro dão
 /// as duas diagonais, só de tração e do tipo Tirante, com a mesma seção. Os outros dois cantos são os nós que fecham o
-/// paralelogramo; havendo mais de um par, vale o que tem mais lados com barra.
+/// paralelogramo; havendo mais de um par, vale o que tem mais lados com barra e, no empate, o menor.
 /// </summary>
 public static class BracingEdits
 {
@@ -28,13 +28,15 @@ public static class BracingEdits
         private const double Cell = 0.01;
 
         private readonly ILookup<(long, long, long), Node> _at = d.Nodes.Values.ToLookup(n => (Key(n.X), Key(n.Y), Key(n.Z)));
-        private readonly HashSet<(int, int)> _linked = d.Members.Values.Select(m => Pair(m.Start.Id, m.End.Id)).ToHashSet();
+        private readonly ILookup<int, Node> _next = d.Members.Values.SelectMany(m => new[] { (From: m.Start.Id, To: d.Nodes[m.End.Id]), (From: m.End.Id, To: d.Nodes[m.Start.Id]) })
+            .ToLookup(e => e.From, e => e.To);
 
         public (Node B, Node D, int Sides)? Find(Node a, Node c)
         {
             var center = new Vec3(a.X + c.X, a.Y + c.Y, a.Z + c.Z) * 0.5;
             var ac = P(c) - P(a);
             (Node, Node, int)? best = null;
+            var shortest = 0.0;
             foreach (var b in d.Nodes.Values)
             {
                 if (b.Id == a.Id || b.Id == c.Id)
@@ -43,8 +45,10 @@ public static class BracingEdits
                 if (dn is null || b.Id > dn.Id || Vec3.Cross(ac, P(dn) - P(b)).Length <= Tolerance)
                     continue;
                 var sides = new[] { (a, b), (b, c), (c, dn), (dn, a) }.Count(s => Linked(s.Item1, s.Item2));
-                if (best is null || sides > best.Value.Item3)
-                    best = (b, dn, sides);
+                // Com os mesmos lados, o quadro mais curto: com lados de várias barras, o losango de três vãos também fecha.
+                var diagonal = (P(dn) - P(b)).Length;
+                if (best is null || sides > best.Value.Item3 || (sides == best.Value.Item3 && diagonal < shortest - Tolerance))
+                    (best, shortest) = ((b, dn, sides), diagonal);
             }
 
             return best;
@@ -68,11 +72,22 @@ public static class BracingEdits
             return found;
         }
 
-        // Lado entre dois apoios conta como fechado: o CYPE aceita o quadro de três lados que chega aos apoios.
-        private bool Linked(Node p, Node q) =>
-            (d.Supports.ContainsKey(p.Id) && d.Supports.ContainsKey(q.Id)) || _linked.Contains(Pair(p.Id, q.Id));
+        // Lado entre dois apoios conta como fechado: o CYPE aceita o quadro de três lados que chega aos apoios. O lado pode
+        // ter várias barras em linha: o X da cobertura passa por mais de um vão de terça, com o banzo dividido nos nós.
+        private bool Linked(Node p, Node q)
+        {
+            if (d.Supports.ContainsKey(p.Id) && d.Supports.ContainsKey(q.Id))
+                return true;
+            var at = p;
+            while (at is not null && at.Id != q.Id)
+            {
+                var left = P(q) - P(at);
+                at = _next[at.Id].FirstOrDefault(n => Vec3.Cross(left, P(n) - P(at)).Length <= Tolerance * left.Length
+                    && Vec3.Dot(left, P(n) - P(at)) is > 0 and var along && along <= Vec3.Dot(left, left) * (1 + 1e-9));
+            }
 
-        private static (int, int) Pair(int i, int j) => i < j ? (i, j) : (j, i);
+            return at is not null;
+        }
 
         private static long Key(double v) => (long)Math.Floor(v / Cell);
     }
@@ -101,13 +116,20 @@ public static class BracingEdits
     /// <summary>
     /// Conferência dos tirantes (barras só de tração), como o CYPE 3D faz com os "Tie": quadro aberto (menos de
     /// <see cref="MinSides"/> lados), X com uma diagonal só (trabalha num sentido do vento) e X com seções diferentes.
+    /// O tirante perpendicular às barras que liga nas duas pontas (corrente de terça, pendural) não é diagonal e fica de fora.
     /// </summary>
     public static (IReadOnlyList<int> Open, IReadOnlyList<int> Lonely, IReadOnlyList<int> Mismatched) Review(ModelDocument d)
     {
         var ties = d.Members.Values.Where(m => MemberKinds.KindOf(m) == MemberKind.Bracing).ToList();
         List<int> open = [], lonely = [], mismatched = [];
         var frames = new FrameFinder(d);
-        foreach (var t in ties)
+        var bars = d.Members.Values.Except(ties).SelectMany(m => new[] { (Node: m.Start.Id, Bar: m), (Node: m.End.Id, Bar: m) }).ToLookup(e => e.Node, e => e.Bar);
+        bool Square(Member t, Node end) => bars[end.Id].Any() && bars[end.Id].All(b =>
+        {
+            var (u, v) = (P(t.End) - P(t.Start), P(b.End) - P(b.Start));
+            return Math.Abs(Vec3.Dot(u, v)) < 0.02 * u.Length * v.Length;
+        });
+        foreach (var t in ties.Where(t => !(Square(t, t.Start) && Square(t, t.End))))
         {
             if (frames.Find(t.Start, t.End) is not { Sides: >= MinSides } f)
             {

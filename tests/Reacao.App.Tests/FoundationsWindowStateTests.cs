@@ -1,5 +1,6 @@
 using System.Globalization;
 using Reacao.App.Modules.Fundacoes;
+using Reacao.App.ViewModels;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
@@ -83,6 +84,25 @@ public sealed class FoundationsWindowStateTests : IDisposable
         Assert.Equal("2", f.A); // desfazer mostra a fundação de antes
     }
 
+    // Gravar a sapata não muda o que o cálculo lê: os resultados seguem na tela e a modal ainda se junta a eles.
+    [Fact]
+    public async Task Saving_a_foundation_keeps_the_results()
+    {
+        var f = Open();
+        f.FromModelCommand.Execute(null);
+        f.SaveCommand.Execute(null);
+        Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal(ResultsState.Available, _s.Vm.Results);
+        Assert.True(_s.Vm.HasResults);
+
+        var states = _s.Vm.LastResults.States.Count;
+        await _s.Vm.RunModeAnalysisAsync(Reacao.Editor.Results.ResultKind.Buckling);
+        Assert.True(_s.Vm.LastResults.States.Count > states);
+
+        _s.Vm.Session.History.Execute(ModelEdits.MoveNodes([1], 0.5, 0, 0));
+        Assert.Equal(ResultsState.Outdated, _s.Vm.Results);
+    }
+
     [Fact]
     public void Another_kind_starts_without_the_bars_of_the_first()
     {
@@ -120,7 +140,10 @@ public sealed class FoundationsWindowStateTests : IDisposable
         Assert.All(f.Bars, b =>
         {
             Assert.True(b.Ok);
-            Assert.InRange(double.Parse(b.Spacing, _s.L.Culture), 1, 200);
+            Assert.InRange(double.Parse(b.Spacing, _s.L.Culture), 100, 200);
+            // Antes a bitola saía sem olhar o espaçamento (10 φ 25 = 49 cm² para 9,7 necessários).
+            var (phi, n) = (double.Parse(b.Diameter, _s.L.Culture) / 10, int.Parse(b.Count, CultureInfo.InvariantCulture));
+            Assert.InRange(n * Math.PI * phi * phi / 4, b.Required!.Value, Math.Max(1.3 * b.Required!.Value, n * Math.PI * 0.16 + 1e-9));
         });
         // Barras de a se repartem em b = 1,6 m com 5 cm de cobrimento: 1,5/0,2 arredondado para 8 vãos.
         Assert.True(int.Parse(f.Bars.Single(b => b.Position == "a").Count, CultureInfo.InvariantCulture) >= 9);

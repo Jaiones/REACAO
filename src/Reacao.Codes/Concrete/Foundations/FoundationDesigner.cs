@@ -28,6 +28,9 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
     /// </summary>
     // shortcut: sapata sem o tronco de pirâmide (a favor do solo, contra o arrancamento só no chanfro).
     public double Weight { get; init; } = FoundationDesigner.ConcreteUnitWeight * A * B * H;
+
+    /// <summary>Coeficiente de atrito base–solo μ = tg δ; nulo = não informado (o deslizamento fica como nota).</summary>
+    public double? SoilFriction { get; init; }
 }
 
 /// <summary>Bloco rígido com n estacas iguais em polígono regular e pilar centrado. Dimensões em m, cargas em kN.</summary>
@@ -127,17 +130,20 @@ public static partial class FoundationDesigner
         else
             checks.Add(Worst(ultimate.Select(l =>
             {
-                // Com momento, toma-se a pressão máxima em toda a base: Nd,eq = σmáx·a·b (a favor da segurança).
+                // Com momento, toma-se a pressão máxima em toda a base: Nd,eq = σmáx·a·b (a favor da segurança). O peso da
+                // sapata (0,9·W, favorável) segura a base no chão e desce direto ao solo: entra no equilíbrio e sai da
+                // pressão que chega às bielas. Sem ele, o pilar leve de galpão com vento "tombava" sempre.
                 var (ma, mb) = l.AtBase(f.H);
-                var p = SpreadFooting.SoilPressureBiaxial(l.N, ma, mb, f.A, f.B);
-                var ndEq = p is { } q ? Math.Max(l.N, q.Max * f.A * f.B) : double.PositiveInfinity;
+                var w = 0.9 * f.Weight;
+                var p = SpreadFooting.SoilPressureBiaxial(l.N + w, ma, mb, f.A, f.B);
+                var ndEq = p is { } q ? Math.Max(l.N, q.Max * f.A * f.B - w) : double.PositiveInfinity;
                 var (tauSd, tauRd2) = double.IsFinite(ndEq) ? SpreadFooting.ColumnFaceShear(ndEq, f.A, f.B, f.Ap, f.Bp, f.D, concrete) : (double.PositiveInfinity, 1);
                 var ta = double.IsFinite(ndEq) ? SpreadFooting.Tie(ndEq, f.A, f.Ap, f.D) : null;
                 var tb = double.IsFinite(ndEq) ? SpreadFooting.Tie(ndEq, f.B, f.Bp, f.D) : null;
                 var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
                 return new MemberCheck("BIELA_PILAR", "Bielas junto ao pilar e tirantes", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                     Step("BIELA_PILAR", "Compressão diagonal junto ao pilar", "τSd ≤ τRd2", u,
-                        Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("Nd,eq", ndEq, "kN", "σmáx·a·b com os momentos"),
+                        Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("Nd,eq", ndEq, "kN", "σmáx·a·b − 0,9·W, com os momentos"),
                         Sym("d", f.D, "m", "altura útil"), Sym("τSd", tauSd, "kPa", "tensão no contorno do pilar"),
                         Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
                         Sym("As,a", ta is { } x ? StrutAndTie.TieSteel(x) * 1e4 : double.NaN, "cm²", "tirante na direção de a (NaN: biela abatida, tg θ < 0,57)"),
@@ -146,6 +152,8 @@ public static partial class FoundationDesigner
 
         if (Uplift(loads, f.Weight, "a sapata") is { } uplift)
             checks.Add(uplift);
+        if (f.SoilFriction is { } mu && Sliding(loads, f.Weight, mu) is { } sliding)
+            checks.Add(sliding);
         return WithSliding(new(nodeId, null, checks, notes), loads);
     }
 
@@ -218,10 +226,35 @@ public static partial class FoundationDesigner
     // shortcut: sem μ solo-concreto no critério, o deslizamento (NBR 6122) fica como nota; virar verificação quando o critério tiver μ.
     // O tombamento já aparece: resultante fora da base dá aproveitamento infinito no solo ou nas estacas.
     internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
-        r.Notes.Any(n => n.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
+        r.Notes.Any(n => n.Id == "DESLIZAMENTO") || r.Checks.Any(k => k.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
             ? r
             : r with { Notes = [.. r.Notes, new(CriteriaIssueKind.Note, "DESLIZAMENTO",
                 $"Força horizontal na base (até {Math.Sqrt(h.Ha * h.Ha + h.Hb * h.Hb):0.##} kN em {h.Combination}): o deslizamento no solo e o esforço lateral nas estacas não foram verificados (NBR 6122).")] };
+
+    /// <summary>Fator de segurança ao deslizamento usado na prática da NBR 6122 (combinações de serviço).</summary>
+    public const double SlidingSafetyFactor = 1.5;
+
+    /// <summary>
+    /// Deslizamento da base em serviço: FS·H ≤ μ·(N + W), H a resultante de Ha e Hb e W o peso da sapata e do aterro.
+    /// Nulo sem força horizontal; base tracionada (N + W ≤ 0) dá aproveitamento infinito.
+    /// </summary>
+    internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu)
+    {
+        var pushed = loads.Where(l => !l.Ultimate && Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).ToList();
+        if (pushed.Count == 0)
+            return null;
+        return Worst(pushed.Select(l =>
+        {
+            var h = Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb);
+            var resist = mu * (l.N + weight);
+            var u = resist > 0 ? SlidingSafetyFactor * h / resist : double.PositiveInfinity;
+            return new MemberCheck("DESLIZAMENTO", "Deslizamento da base", new NormReference("ABNT NBR 6122", "2019"), l.Combination, 0, u,
+                Step("DESLIZAMENTO", "Deslizamento da base", "FS·H ≤ μ·(N + W)", u,
+                    Sym("H", h, "kN", "força horizontal de serviço"), Sym("N", l.N, "kN", "força normal de serviço"),
+                    Sym("W", weight, "kN", "peso da sapata e do aterro"), Sym("μ", mu, "", "atrito base–solo"),
+                    Sym("FS", SlidingSafetyFactor, "", "fator de segurança")));
+        }));
+    }
 
     private static MemberCheck Worst(IEnumerable<MemberCheck> checks) => checks.MaxBy(k => k.Utilization)!;
 

@@ -1028,10 +1028,28 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>
     /// Gera as ligações que faltam em todos os nós do modelo (<see cref="ConnectionGenerator.Generate"/>), do tipo
-    /// escolhido, num passo do desfazer, e numera os grupos de ligações iguais.
+    /// escolhido, num passo do desfazer, e numera os grupos de ligações iguais. Fora do fio da tela: o dimensionamento
+    /// das rígidas pelos elementos finitos leva segundos num galpão inteiro.
     /// </summary>
     [RelayCommand]
-    private void Generate() => GenerateAt(null);
+    private async Task GenerateAsync()
+    {
+        (Error, Warning, Status) = ("", "", _l["connections.generate.running"]);
+        var start = _document;
+        var make = Maker(null);
+        try
+        {
+            var made = await Task.Run(make);
+            if (ReferenceEquals(start, _document))
+                Finish(made, "connections.generate.none");
+            else
+                (Error, Status) = (_l["connections.generate.changed"], "");
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            (Error, Status) = (e.Message, "");
+        }
+    }
 
     /// <summary>Geração soldada (senão parafusada), como pede a tela de gerar ligações (João, 21/12).</summary>
     [ObservableProperty]
@@ -1041,27 +1059,33 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [ObservableProperty]
     private bool _generateRigid;
 
-    private void GenerateAt(IReadOnlySet<int>? nodes)
+    private void GenerateAt(IReadOnlySet<int> nodes)
     {
         (Error, Warning) = ("", "");
-        // Com o último cálculo, cada ligação sai dimensionada pela cortante da combinação última que governa.
-        var set = _results();
-        Reacao.Codes.Design.IDesignForces? forces = set.Model is null ? null : new ResultDesignForces(set);
-        GeneratedConnections made;
         try
         {
-            made = ConnectionGenerator.GeneratePreferred(ModelBridge.ToModel(_document), new ConnectionPreference(GenerateWelded, GenerateRigid), forces,
-                nodes: nodes);
+            Finish(Maker(nodes)(), "connections.generate.noneAt");
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
             Error = e.Message;
-            return;
         }
+    }
 
+    /// <summary>A geração com o documento, as opções e o resultado de agora, para rodar em qualquer fio.</summary>
+    private Func<GeneratedConnections> Maker(IReadOnlySet<int>? nodes)
+    {
+        // Com o último cálculo, cada ligação sai dimensionada pela cortante da combinação última que governa.
+        var (document, set, preference) = (_document, _results(), new ConnectionPreference(GenerateWelded, GenerateRigid));
+        return () => ConnectionGenerator.GeneratePreferred(ModelBridge.ToModel(document), preference,
+            set.Model is null ? null : new ResultDesignForces(set), nodes: nodes);
+    }
+
+    private void Finish(GeneratedConnections made, string none)
+    {
         if (made.Connections.Count == 0)
         {
-            Status = _l[nodes is null ? "connections.generate.none" : "connections.generate.noneAt"];
+            Status = _l[none];
             return;
         }
 

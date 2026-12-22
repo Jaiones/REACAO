@@ -75,6 +75,7 @@ public sealed class AnalysisModel
     {
         ArgumentNullException.ThrowIfNull(model);
         var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
+        copy.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
         var notes = new List<string>();
 
         DistributePanels(copy, panelResolution, tolerance, notes);

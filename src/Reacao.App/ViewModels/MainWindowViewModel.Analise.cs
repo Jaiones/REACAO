@@ -60,7 +60,8 @@ public sealed partial class MainWindowViewModel
         Ribbon.RefreshState();
         _analysisCancel = new CancellationTokenSource();
         var doc = Session.Document;
-        var version = Session.History.Version;
+        // A versão do cálculo que segue valendo: Append só junta resultados da mesma versão.
+        var version = LastResults.HasResults && ResultsAreCurrent ? LastResults.Version : Session.History.Version;
         StartProgress(_l["status.analysis.mode." + kind]);
         try
         {
@@ -242,6 +243,7 @@ public sealed partial class MainWindowViewModel
     {
         RememberRun(set, doc);
         LastResults = set;
+        _resultsDocument = doc;
         Dock.Messages!.Show(set.Messages);
         ResultsView.SetResults(set, doc);
         if (set.HasResults && ResultsView.Quantity?.Value == Reacao.Editor.Results.DiagramQuantity.None && !ResultsView.ShowDeformed)
@@ -266,7 +268,34 @@ public sealed partial class MainWindowViewModel
         Message = errors + warnings == 0 ? _l.Format("verify.scan.ok", ok) : _l.Format("verify.scan.issues", ok, errors, warnings);
     }
 
-    /// <summary>Resultados valem se foram calculados para a versão atual do documento.</summary>
+    /// <summary>Documento do último cálculo.</summary>
+    private Reacao.Editor.Document.ModelDocument? _resultsDocument;
+
+    private bool ResultsAreCurrent => LastResults.Version == Session.History.Version
+        || (_resultsDocument is { } calculated && AnalysisInput(calculated) == AnalysisInput(Session.Document));
+
+    /// <summary>
+    /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, dados do projeto e
+    /// registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
+    /// </summary>
+    private static Reacao.Editor.Document.ModelDocument AnalysisInput(Reacao.Editor.Document.ModelDocument d)
+    {
+        var empty = Reacao.Editor.Document.ModelDocument.Empty();
+        return d with
+        {
+            Foundations = empty.Foundations,
+            Reinforcements = empty.Reinforcements,
+            SlabReinforcements = empty.SlabReinforcements,
+            Views = empty.Views,
+            Underlays = empty.Underlays,
+            Layers = empty.Layers,
+            LayerAssignments = empty.LayerAssignments,
+            Project = empty.Project,
+            AssistantLog = empty.AssistantLog,
+        };
+    }
+
+    /// <summary>Resultados valem se nada do que o cálculo lê mudou desde então.</summary>
     private void UpdateResultsState()
     {
         if (!LastResults.HasResults)
@@ -276,7 +305,7 @@ public sealed partial class MainWindowViewModel
             return;
         }
 
-        var current = LastResults.Version == Session.History.Version;
+        var current = ResultsAreCurrent;
         Results = current ? ResultsState.Available : ResultsState.Outdated;
         if (current && !ResultsView.IsActive)
             ResultsView.IsActive = true;

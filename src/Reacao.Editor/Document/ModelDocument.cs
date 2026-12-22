@@ -109,6 +109,12 @@ public sealed record ModelDocument
     /// <summary>Armaduras adotadas das lajes (formato 34, ADR 0258).</summary>
     public ImmutableList<SlabReinforcement> SlabReinforcements { get; init; } = ImmutableList<SlabReinforcement>.Empty;
 
+    /// <summary>Peças compostas de madeira (formato 40).</summary>
+    public ImmutableList<MemberTimberBuiltUp> TimberBuiltUps { get; init; } = ImmutableList<MemberTimberBuiltUp>.Empty;
+
+    /// <summary>Ligações de madeira nos nós (formato 40).</summary>
+    public ImmutableList<TimberJoint> TimberJoints { get; init; } = ImmutableList<TimberJoint>.Empty;
+
     /// <summary>Perfis do usuário levados no arquivo (formato 37, ADR 0261).</summary>
     public ImmutableList<ProfileDefinition> ProfileDefinitions { get; init; } = ImmutableList<ProfileDefinition>.Empty;
 
