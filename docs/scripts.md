@@ -65,6 +65,7 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `apoio(pontos, tipo)` | engaste, rotula ou livre nos nós dos pontos |
 | `no`, `mover_no`, `trocar_secao`, `carga_nodal` | as demais operações da proposta |
 | `caso(nome, natureza, peso_proprio)`, `carga_barra(caso, barras, valor, direcao)`, `combinacoes()` | caso de carga, carga distribuída em barras e combinações da NBR 8681 |
+| `pano(contorno, vao, caso, valor)`, `carga_laje(caso, lajes, valor)`, `abertura(contorno)` | pano de carga (recebe o vento gerado), carga por área nas lajes e abertura na laje |
 
 Erros (App fechado, seção desconhecida, nó inexistente) saem como `reacao.ErroReacao`, com o motivo.
 
