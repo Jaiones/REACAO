@@ -150,6 +150,11 @@ def fundacoes():
     return _relatorio("fundacoes")
 
 
+def concreto():
+    """Quantitativo do concreto (volume, fôrma, aço), flexão das lajes e punção, calculados pelo Reação (NBR 6118)."""
+    return _relatorio("concreto")
+
+
 # ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----
 
 def no(x, y, z):
