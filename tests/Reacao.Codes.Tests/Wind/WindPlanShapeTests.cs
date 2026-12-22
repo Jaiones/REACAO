@@ -48,7 +48,7 @@ public class WindPlanShapeTests
         var (left, right) = (Force(model, load, 2), Force(model, load, 4));
         Assert.True(left.X > 0 && right.X < 0);
         Assert.Equal(left.X, -right.X, 9);
-        Assert.Contains(g.Warnings, w => w.StartsWith("Planta não retangular"));
+        Assert.Contains(g.Warnings, w => w.StartsWith("Planta não retangular") && w.Contains("túnel virtual"));
     }
 
     [Fact]
