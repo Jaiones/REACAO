@@ -152,6 +152,78 @@ public sealed class AssistantRoutesTests
     }
 
     /// <summary>
+    /// "Crie um galpão de 15 × 24 m com ponte rolante de 100 kN e dimensione": a ponte vem pelo gerar_galpao com os dados do
+    /// fabricante que o usuário deu (cargas por roda); impacto, força transversal e longitudinal saem da NBR 6120:2019, os
+    /// casos por posição da ponte do gerador e os perfis da troca pelo mais leve. Conferido à mão: o momento da viga de
+    /// rolamento biapoiada com duas rodas P a uma distância a no vão L é o da posição mais desfavorável, P·(2L − a)²/(8L)
+    /// para a ≤ 0,586·L (Pfeil & Pfeil, Estruturas de Aço, 8. ed., cap. de vigas de rolamento: trem de duas cargas).
+    /// </summary>
+    [Fact]
+    public void Galpao_com_ponte_rolante_dimensionado_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_galpao","vao":15,"modulos":[6,6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,
+              "secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88",
+              "material":"MR250","apoio":"engaste",
+              "ponte":{"altura":5,"secaoViga":"W 410 x 46,1","distanciaRodas":2.5,"cargaMaxRoda":60,"cargaMinRoda":20,"cargaIcada":100,"pesoTrole":15,"passo":2}}]
+            """);
+        var runway = s.Document.Members.Values.Where(m => m.Section.Name == "W 410 x 46,1").ToList();
+        Assert.Equal(2 * 4, runway.Count); // dois caminhos, biapoiados em cada módulo
+        var purlins = string.Join(",", s.Document.Members.Values.Where(m => m.Section.Name == "W 150 x 13,0").Select(m => m.Id));
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_barra","caso":"G","barras":[{{purlins}}],"valor":-0.3},
+             {"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{purlins}}],"valor":-0.5},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        TestContext.Current.TestOutputHelper?.WriteLine($"casos {s.Document.LoadCases.Count}, combinações {s.Document.Combinations.Count}");
+
+        // À mão, antes da troca: P = 60 kN com o impacto da ponte de controle pendente, rodas a 2,5 m, vão de 6 m.
+        var impact = Reacao.Codes.Nbr.Nbr6120.Edition2019.Rules.Annexes.CraneVerticalImpact(Reacao.Codes.Nbr.CraneOperation.PendantOrRemote);
+        var (p, a, l) = (60 * (1 + impact), 2.5, 6.0);
+        var hand = p * Math.Pow(2 * l - a, 2) / (8 * l);
+        var d0 = s.Document;
+        var set = Reacao.Editor.Results.AnalysisRunner.Run(d0, 0, TestContext.Current.CancellationToken);
+        var forces = new Reacao.Editor.Results.ResultDesignForces(set);
+        var beam = runway.First(m => m.Start.Y > 5 && m.End.Y < 13); // módulo interno: as rodas não saem do vão
+        var crane = d0.LoadCases.Where(c => c.Name.Contains("Ponte", StringComparison.OrdinalIgnoreCase)).Select(c => c.Key).ToHashSet();
+        // Pelos casos da ponte sozinhos (sem peso próprio), um por posição.
+        var states = set.States.Where(x => x.Kind == Reacao.Editor.Results.ResultKind.Case && crane.Contains(d0.LoadCases.First(c => c.Name == x.Name).Key) && x.State is not null).ToList();
+        var solver = states.Max(st => Enumerable.Range(0, 41).Max(i =>
+        {
+            var (piece, at) = st.Locate(beam.Id, beam.Length * i / 40);
+            var f = st.State!.InternalForcesAt(piece, at);
+            return Math.Max(Math.Abs(f.My), Math.Abs(f.Mz));
+        }));
+        TestContext.Current.TestOutputHelper?.WriteLine($"viga de rolamento: solver {solver:0.0} kN·m, à mão {hand:0.0} kN·m ({states.Count} casos da ponte)");
+        Assert.InRange(solver, 0.97 * hand, 1.0 * hand + 1e-6); // o passo de 2 m pode não pegar a posição exata
+
+        var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        Assert.True(sizing.Apply(s.History, [0]));
+        // Perfis ainda não fixados: a troca termina com "os grupos ainda mudavam" e a viga de rolamento em W 610 x 125,0 com
+        // aproveitamento 0,89, enquanto reacao_verificacoes dá 0,61 para o mesmo perfil (passado à frente Catálogo).
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            var memorial = ExportTools.Export("memorial", folder, "galpao-ponte", path: path, nivel: "resumo");
+            Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
     /// "Crie um prédio de aço de 2 andares com laje mista em Belém e dimensione": gerador do prédio com steel deck, carga nos
     /// pisos pelos panos, fachadas com vento das isopletas, combinações, troca pelo mais leve, verificações, revisão e
     /// memorial. Conferido à mão: as reações do caso G fecham com a carga dos pisos mais o peso próprio, e a secundária

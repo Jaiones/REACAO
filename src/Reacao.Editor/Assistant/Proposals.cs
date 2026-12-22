@@ -576,32 +576,35 @@ public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<doub
 /// </summary>
 public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double AlturaPilar, double AlturaCumeeira, int Tercas,
     string SecaoPilar, string SecaoViga, string SecaoTerca, string SecaoContraventamento, string Material, string Apoio = "engaste",
-    double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+    double X = 0, double Y = 0, double Z = 0, PonteRolante? Ponte = null) : ProposalOperation
 {
-    private static readonly string[] Names = ["pilar", "viga", "terça", "tirante"];
+    private static readonly string[] Names = ["pilar", "viga", "terça", "tirante", "viga de rolamento"];
 
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         Finite("Origem do galpão", X, Y, Z);
         var lines = Lines();
-        var sections = Sections(d).Select(s => s.Name).ToArray();
+        var sections = Sections(d).Select(s => s.Name).Append(Ponte is null ? "" : ResolveSection(d, Ponte.SecaoViga).Name).ToArray();
         var material = Label(ResolveMaterial(d, Material));
         var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
-        return lines.Select(l => new ProposalChange($"{Names[Index(l.Role)]} novo {P(l.Start)} → {P(l.End)} m", "—",
-                $"{sections[Index(l.Role)]}, {material}"))
+        return lines.Select(l => new ProposalChange($"{Names[Index(l)]} novo {P(l.Start)} → {P(l.End)} m", "—",
+                $"{sections[Index(l)]}, {material}"))
             .Concat(GeneratorEdits.ShedBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
+            .Concat(Ponte is { } c ? [new ProposalChange("ponte rolante", "—", c.Describe())] : [])
             .ToList();
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
     {
         var s = Sections(d);
-        return GeneratorEdits.Shed(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas, s[0], s[1], s[2], s[3],
-            ResolveMaterial(d, Material), SetSupportOp.Type(Apoio));
+        return Checked(() => GeneratorEdits.Shed(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas, s[0], s[1], s[2], s[3],
+            ResolveMaterial(d, Material), SetSupportOp.Type(Apoio), crane: Ponte?.ToCrane(ResolveSection(d, Ponte.SecaoViga))));
     }
 
     private Section[] Sections(ModelDocument d) =>
         [ResolveSection(d, SecaoPilar), ResolveSection(d, SecaoViga), ResolveSection(d, SecaoTerca), ResolveSection(d, SecaoContraventamento)];
+
+    private static int Index(GeneratorEdits.ShedLine l) => l.Crane ? 4 : Index(l.Role);
 
     private static int Index(MemberRole role) => role switch
     {
@@ -615,7 +618,8 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
     {
         try
         {
-            return GeneratorEdits.ShedLines(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas);
+            return GeneratorEdits.ShedLines(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas,
+                craneHeight: Ponte?.Altura ?? 0, craneOffset: Ponte?.Afastamento ?? 0.5);
         }
         catch (ArgumentException e)
         {
