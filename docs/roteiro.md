@@ -317,6 +317,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] 10.5, preparação: pacotes NuGet da API (Core, Solver, Catalogs, Codes, Connections; versão em Directory.Build.props) e do cliente Python montados pelo fluxo `Pacotes`; publicar só com tag V1.* e os segredos do João (falta: contas e tokens)
 - [x] Concreto pelo assistente: `reacao_concreto`, pedido `concreto` no canal e `concreto()` no Python, com o quantitativo (C5), a flexão das lajes e a punção da tela NBR 6118
 - [x] Quantitativo das ligações pelo assistente: `reacao_quantitativos` traz chapas, parafusos, chumbadores e solda das ligações gravadas (`ConnectionQuantities`, 5.3a)
+- [x] Assistente de ponta a ponta (galpão e prédio do modelo vazio até as verificações, `EndToEndTests`): propostas `acrescentar_caso`, `acrescentar_carga_barra` e `gerar_combinacoes`; `reacao_verificacoes` lista as 40 barras mais solicitadas com o resumo de todas (prédio de 1.330 barras: de 664 kB para menos de 64 kB) e explica a barra sem esforço
 - [x] Vento pelo assistente no formato 33 (ADR 0257): `gerar_vento` e `vento()` gravam o atrito C_f e a excentricidade de 6.1.4 nos dados do vento
 - [x] Madeira pelo assistente (ADR 0202): `reacao_verificacoes` usa o `TimberMemberDesigner` nas barras de madeira e a proposta `criterio_madeira` grava as classes de carregamento e umidade e a madeira colada
 - [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
