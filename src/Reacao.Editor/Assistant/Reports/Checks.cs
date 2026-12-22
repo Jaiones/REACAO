@@ -36,7 +36,8 @@ public static partial class AssistantReports
             .Select(r => Row(r, members[r.MemberId].Section.Name, detailed: barra is not null, codes.GetValueOrDefault(r.MemberId)))
             .ToList();
         var summary = new ChecksSummary(rows.Count, rows.Count(r => r.Situacao == "atende"), rows.Count(r => r.Situacao == "não atende"),
-            rows.Count(r => r.Situacao == "não verificada"), Math.Max(0, rows.Count - Math.Max(1, limite)));
+            rows.Count(r => r.Situacao == "não verificada"), Math.Max(0, rows.Count - Math.Max(1, limite)),
+            rows.Count(r => r.Situacao == AtendeComPendencia));
         return new ChecksReport(source, rows.Take(Math.Max(1, limite)).ToList(), Messages(result), Resumo: summary, Fora: DesignCoverage.Outside(model));
     }
 
@@ -85,12 +86,21 @@ public static partial class AssistantReports
         section,
         r.Code is { } c ? CodeName(c) : r.Checks.Count > 0 ? code : null,
         r.Checks.Count == 0 ? null : r.Utilization,
-        r.Status switch { CheckStatus.Ok => "atende", CheckStatus.Fails => "não atende", _ => "não verificada" },
+        r.Status switch
+        {
+            CheckStatus.Ok when r.Pending().Count > 0 => AtendeComPendencia, // mesma regra da tela e do memorial (PendingChecks)
+            CheckStatus.Ok => "atende",
+            CheckStatus.Fails => "não atende",
+            _ => "não verificada",
+        },
         r.Governing is { } g ? Check(g, trail: false) : null,
         r.Checks.Count == 0 && r.Notes.Count == 0
             ? ["Sem esforço nas combinações últimas: nada a verificar (por exemplo, barra só de tração desligada na compressão)."]
             : r.Notes.Select(n => n.Reference is null ? n.Message : $"{n.Message} ({n.Reference})").ToList(),
         detailed ? r.Checks.Select(c => Check(c, trail: true)).ToList() : null);
+
+    /// <summary>Atende no que foi verificado, mas uma parte da verificação ficou por fazer: a nota da barra diz qual.</summary>
+    internal const string AtendeComPendencia = "atende com pendência";
 
     private static CheckInfo Check(MemberCheck c, bool trail) =>
         new(c.Title, c.Reference.ToString(), c.Combination, c.X, c.Utilization, trail ? c.Trail.ToText(1) : null);
@@ -108,11 +118,15 @@ public static partial class AssistantReports
 public sealed record ChecksReport(string Arquivo, IReadOnlyList<MemberCheckInfo> Barras, IReadOnlyList<MessageInfo> Mensagens,
     string? Aviso = null, ChecksSummary? Resumo = null, IReadOnlyList<string>? Fora = null);
 
-/// <summary>Contagem de todas as barras verificadas; <c>Omitidas</c> são as que ficaram fora da lista pelo limite.</summary>
-public sealed record ChecksSummary(int Barras, int Atendem, int NaoAtendem, int NaoVerificadas, int Omitidas);
+/// <summary>
+/// Contagem de todas as barras verificadas; <c>Omitidas</c> são as que ficaram fora da lista pelo limite. <c>Atendem</c>
+/// não conta as que atendem com pendência (<c>ComPendencia</c>).
+/// </summary>
+public sealed record ChecksSummary(int Barras, int Atendem, int NaoAtendem, int NaoVerificadas, int Omitidas, int ComPendencia = 0);
 
 /// <summary>
-/// Uma barra: norma, maior aproveitamento (nulo quando não verificada), situação, verificação que governa, notas da norma
+/// Uma barra: norma, maior aproveitamento (nulo quando não verificada), situação (atende, atende com pendência, não atende
+/// ou não verificada), verificação que governa, notas da norma
 /// e, quando se pede uma barra, todas as verificações.
 /// </summary>
 public sealed record MemberCheckInfo(int No, string Secao, string? Norma, double? Aproveitamento, string Situacao, CheckInfo? Governa,

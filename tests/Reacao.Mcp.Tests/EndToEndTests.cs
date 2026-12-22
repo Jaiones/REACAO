@@ -268,7 +268,10 @@ public sealed class EndToEndTests
             Assert.All(q.Nos!.Where(n => n.Fz is not null), n => Assert.Equal(3.75, n.Fz!.Value, 6));
 
             var checks = Timed("verificações", () => DesignTools.Checks(path, limite: 1000));
-            Assert.Equal(new ChecksSummary(25, 25, 0, 0, 0), checks.Resumo);
+            // Todas atendem; as que têm pendência (a tela mostra o mesmo, PendingChecks) não contam como "atende" puro.
+            Assert.Equal(25, checks.Resumo!.Atendem + checks.Resumo.ComPendencia);
+            Assert.Equal((0, 0, 0), (checks.Resumo.NaoAtendem, checks.Resumo.NaoVerificadas, checks.Resumo.Omitidas));
+            Assert.All(checks.Barras.Where(b => b.Situacao == "atende com pendência"), b => Assert.NotEmpty(b.Notas));
             Assert.All(checks.Barras, b => Assert.Equal("NBR 7190", b.Norma));
             // Diagonal comprimida: governa a esbeltez λ = L/i no eixo fraco, fora do plano da tesoura, contra λ = 140
             // (ABNT NBR 7190-1:2022, 6.5.3): L = √((10/6)² + 1,5²) = 2,242 m, i = 0,08/√12 → λ = 97,1 e 97,1/140 = 0,694.

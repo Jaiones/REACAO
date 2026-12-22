@@ -95,14 +95,19 @@ Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verific
 | Caso de carga fora das combinações perdido sem aviso | Motor | `Caso_fora_das_combinacoes` | resolvido: aviso `CASO_FORA_DAS_COMBINACOES` (#818) |
 | Pilar de concreto não marcado, comprimido, verificado só à flexão simples | Concreto | `Pilar_de_concreto_nao_marcado` | resolvido com nota (passa) |
 | Viga de concreto tracionada verificada como flexão simples, sem nota | Concreto | `Viga_de_concreto_tracionada` | resolvido: verificada à flexo-tração (#821) |
-| Viga de concreto em flexão oblíqua | Concreto | `Viga_de_concreto_em_flexao_obliqua` | nota presente (passa); a situação ainda é "atende" |
+| Viga de concreto em flexão oblíqua | Concreto | `Viga_de_concreto_em_flexao_obliqua` | resolvido: a viga sai "não verificada" (#821) |
 | Fundação com `SEM_SERVICO` ou `SEM_ELU` sai "atende"; deslizamento e tombamento da sapata não verificados | Concreto | `FoundationDesignerTests.MissingCombinationsLeaveTheFoundationNotCheckedAndHorizontalForceIsNoted` (Codes) | resolvido (#821): sem combinação a fundação fica não verificada; força horizontal gera a nota `DESLIZAMENTO`; tombamento aparece como aproveitamento infinito do solo (resultante fora da base) |
 | B2 de galpão sem diafragma pela soma do galpão e com a abertura do pórtico pela carga vertical (pórtico mais carregado saía 1,111 contra 1,292 real) | Motor | `StoreyBuilderTests.Heavier_frame_governs_the_B2_without_diaphragm` (Editor) | resolvido: B2 por pórtico (#846) |
 | Chapa de cisalhamento: contato na ponta da viga, alma da viga, garganta mínima e alma do apoio não conferidos (SCI P358) | Ligações | `PlateDesignTests.Chapa_de_cisalhamento_confere_a_ponta_da_viga_do_exemplo_1_do_P358` (Connections) | resolvido (#836) |
 | Ligação articulada de registro com momento de eixo forte na ponta saía "atende" só pela cortante; emenda e base com momento de eixo fraco | Ligações | `Articulada_com_momento_na_ponta_nao_atende` | resolvido (#862) |
 | Laje protendida por faixas: na faixa sem cabo o hiperestático entrava sem perdas progressivas (Md 3,4% baixo) | Concreto/OpenSees | `SlabChecksTests.Long_term_losses_also_reduce_the_hyperstatic_moment_of_strips_without_tendons` (Editor) | aguardando o #841 |
 | Viga mista contava os conectores de meio vão também com o momento máximo no terço | Normas | `SteelMemberDesignerTests.Viga_mista_com_momento_maximo_no_terco_conta_os_conectores_ate_o_terco` (Codes) | resolvido (#838) |
+<<<<<<< HEAD
+| Cumeeira paralela ao lado menor: com vento ao longo da cumeeira a zona IJ da Tabela 7 dava −0,20/−0,40 contra −0,56 a −0,64 no túnel (#848) | Vento | `Cumeeira_paralela_ao_lado_menor_nao_alivia_a_agua` | aguardando o PR da frente Vento (Skip) |
+| Viga de aço só com combinação última: flecha sem verificação e sem nota (a nota `FLECHA_NAO_VERIFICADA` só sai quando há combinação de serviço) | Normas | `Flecha_sem_combinacao_de_servico` | resolvido (#882) |
+=======
 | Cumeeira paralela ao lado menor: com vento ao longo da cumeeira a zona IJ da Tabela 7 dava −0,20/−0,40 contra −0,56 a −0,64 no túnel (#848) | Vento | `Cumeeira_paralela_ao_lado_menor_nao_alivia_a_agua` | resolvido: água inteira com o Ce de EG (#871) |
+>>>>>>> origin/main
 | Lajes, paredes, apoios sem fundação, nós e bases de aço sem ligação fora das verificações de barra | IA | `EndToEndHandTests.Verificacoes_dizem_o_que_ficou_de_fora_das_barras` | resolvido: `Fora` no `reacao_verificacoes` (#817) |
 | Memorial sem os avisos do cálculo e sem dizer o que ficou sem verificar | Interface B | sem teste (aguarda o estado "não verificado" na tela e no memorial) | pendente |
 
