@@ -396,6 +396,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 8800: viga mista, distorção | Prática | Na região negativa, só o λ_dist simplificado (L.6.5.7), com C_dist das Tabelas L.1 a L.3 e (EI)₂ da laje como dado de entrada. |
 | NBR 8800: viga mista, nervuras | Prática | O concreto das nervuras paralelas e da pré-laje é desprezado, a favor da segurança. |
 | NBR 8800: viga mista, flecha | Prática | Fórmula fechada só para a viga biapoiada com carga uniforme. |
+| NBR 8800: viga mista, escorregamento em serviço | Prática | A flecha com I_ef não conta o escorregamento dos conectores: ficou de 4 a 16% abaixo do modelo de fibras no OpenSees com 100 kN/mm por conector. |
 | NBR 8800: viga mista, lajes alveolares e treliças | Prática | Não incluídas. |
 | NBR 8800: ligação mista (Anexo O) | Prática | F_b,Rd dos parafusos e k_r dos conectores são dados de entrada; ε_su da armadura vale 8 % (CA-50) e k_c vale 1,0 (conservador); a contribuição da ligação da alma é desprezada, como O.2.5.1 permite. |
 | NBR 8800: numeração dos anexos | Prática | O PDF de 2024 imprime os títulos dos Anexos E, L e O com numeração diferente da que o texto usa; o código cita a impressa. |
