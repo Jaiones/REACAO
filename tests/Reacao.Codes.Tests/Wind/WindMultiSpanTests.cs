@@ -12,12 +12,12 @@ public class WindMultiSpanTests
 {
     private static Vector3 P(double x, double y, double z) => new(x, y, z);
 
-    private static StructuralModel Walls()
+    private static StructuralModel Walls(double length = 30)
     {
         var m = new StructuralModel();
-        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(30, 0, 0), P(30, 0, 6), P(0, 0, 6)]));
-        m.SetLoadPanel(new LoadPanel(2, [P(30, 0, 0), P(30, 20, 0), P(30, 20, 6), P(30, 0, 6)]));
-        m.SetLoadPanel(new LoadPanel(3, [P(30, 20, 0), P(0, 20, 0), P(0, 20, 6), P(30, 20, 6)]));
+        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(length, 0, 0), P(length, 0, 6), P(0, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(2, [P(length, 0, 0), P(length, 20, 0), P(length, 20, 6), P(length, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(3, [P(length, 20, 0), P(0, 20, 0), P(0, 20, 6), P(length, 20, 6)]));
         m.SetLoadPanel(new LoadPanel(4, [P(0, 20, 0), P(0, 0, 0), P(0, 0, 6), P(0, 20, 6)]));
         return m;
     }
@@ -36,10 +36,10 @@ public class WindMultiSpanTests
     }
 
     // Shed: água de 6 m a 8 m subindo para +X e face vertical de 8 m a 6 m no fim de cada tramo.
-    private static StructuralModel Sawtooth()
+    private static StructuralModel Sawtooth(int spans = 3)
     {
-        var m = Walls();
-        for (var k = 0; k < 3; k++)
+        var m = Walls(10.0 * spans);
+        for (var k = 0; k < spans; k++)
         {
             var x = 10.0 * k;
             m.SetLoadPanel(new LoadPanel(10 + 2 * k, [P(x, 0, 6), P(x + 10, 0, 8), P(x + 10, 20, 8), P(x, 20, 6)]));
@@ -111,5 +111,25 @@ public class WindMultiSpanTests
         var with = Run(m, 0); // vento de −X: α = 180°
         var ce180 = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.VerticalFace, theta, 180).Ce;
         Assert.Equal(ce180["z*"], Ce(m, with, 10, UpOf(m, 10)), 6);
+    }
+
+    /// <summary>
+    /// Shed de dois tramos (20 × 20 m): com só duas águas inclinadas ele também é telhado múltiplo (Tabela 12), não duas
+    /// águas com lanternim e platibanda (achado da ponte OpenFOAM). Vento a 180°: a face vertical de x = 20 é a* e a de
+    /// x = 10, x*.
+    /// </summary>
+    [Fact]
+    public void TwoSpanSawtoothIsMultiSpan()
+    {
+        var m = Sawtooth(2);
+        var theta = Math.Atan(2.0 / 10) * 180 / Math.PI;
+        var ce = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.VerticalFace, theta, 0).Ce;
+        var g = Run(m, 180);
+        Assert.Contains(g.Warnings, w => w.StartsWith("Telhado múltiplo: 2 tramos"));
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("Lanternim") || w.StartsWith("Platibanda") || w.StartsWith("Telhado com a cumeeira"));
+        Assert.Equal(ce["a*"], Ce(m, g, 13, new Vector3(1, 0, 0)), 6);
+        Assert.Equal(ce["b*"], Ce(m, g, 12, UpOf(m, 12)), 6);
+        Assert.Equal(ce["x*"], Ce(m, g, 11, new Vector3(1, 0, 0)), 6);
+        Assert.Equal(ce["z*"], Ce(m, g, 10, UpOf(m, 10)), 6);
     }
 }

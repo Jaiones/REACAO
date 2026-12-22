@@ -70,6 +70,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var notes = result.Notes.ToList();
             if (deflection.Count == 0 && forces.Combinations.Any(c => !c.Ultimate))
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço.", Nbr8800.Ref("Anexo C")));
+            if (result.Code == SteelDesignCode.Nbr8800 && result.Checks.Any(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal))
+                && Profile(member.Section) is var (shapeOf, _) && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
+                notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (flexão local da mesa, escoamento local e enrugamento da alma, flambagem lateral e por compressão da alma) não verificadas pela barra: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
+            if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam)
+                notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
             if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
             {
                 var (vibration, why) = Vibration(model, loaded, member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
@@ -82,8 +87,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         });
     }
 
-    /// <summary>Momento de torção abaixo disto (kN·m) é ruído numérico do modelo, como M_z e V_y residuais.</summary>
-    private const double TorqueNoise = 1e-6;
+    /// <summary>
+    /// Momento de torção até 1 N·m (kN·m) é ruído numérico do modelo 3D (terça presa nas duas pontas sem liberar a torção),
+    /// não esforço de projeto; com 1e-6 qualquer formado a frio de pórtico 3D ficava sem verificação (achado do Catálogo).
+    /// </summary>
+    private const double TorqueNoise = 1e-3;
 
     /// <summary>
     /// Torção (5.5.2): sem ela a barra saía "atende" com qualquer T. Tubos pelo momento resistente de 5.5.2.1 e a
@@ -429,6 +437,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 Add("nbr8800.mista.interacao", "Viga mista: grau de interação", Nbr8800.Ref("L.6.3.1.1.2"), positive, degree);
             if (!mixed.Shored)
                 notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_NAO_ESCORADA", "Construção não escorada: o perfil sozinho com o concreto fresco (antes da cura) e a tensão de serviço da L.6.3.2 ficam com o usuário, porque as combinações não separam a fase de construção.", Nbr8800.Ref("L.6.3.2")));
+            notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", "Viga mista: o cisalhamento longitudinal da laje (armadura transversal), a fissuração do concreto e a flecha com I_ef não são verificados pela barra; o momento negativo e a flecha usam o perfil sozinho.", Nbr8800.Ref("Anexo L")));
         }
 
         double MxRd(string c, double x, bool hogging) =>
@@ -921,6 +930,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             bearing = c > 0 ? c : null;
         }
 
+        var panel = options.TryGetValue(ColdFormedKeys.PanelOnTensionFlange, out var pt) && bool.TryParse(pt, out var pv) && pv;
         if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
             || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido, a cartola e a cantoneira simples, isolados, por enquanto.");
@@ -949,6 +959,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
                 notes,
                 bearing,
+                // Deitado, a mesa de cima não é a da telha: o Anexo F só no perfil em pé.
+                panel && m.Section.AxisOnLocalY != SectionAxis.Y,
                 // C_b pelo diagrama só no perfil em pé e medido na própria barra (no deitado e na peça vale C_b = 1).
                 m.Section.AxisOnLocalY != SectionAxis.Y && Math.Abs(length - m.Length) < 1e-9 ? (c, x) => forces.ForcesAt(m.Id, c, x) : null);
         }
@@ -1119,10 +1131,25 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var angle = shortVertical
                 ? new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, a.A, a.B, a.T, p.Rmin)
                 : new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, a.B, a.A, a.T, p.Rmin);
-            var r = Nbr8800Compression.SingleAngle(angle, length, steel, axialForce: -compression.F.N);
+            // Nó de torre numa das pontas (ligação lida no modelo): comprimento equivalente da treliça espacial.
+            var space = net is not null && new[] { net.At(m.Id, true), net.At(m.Id, false) }.Any(e => e?.SpaceTruss == true);
+            // Perna (pilar) de cantoneira: recebe a força pelas duas abas no nó, sem a excentricidade da aba única; flambagem
+            // por flexão e flexo-torção nos eixos principais (5.3.2 e 5.3.5.3), com o comprimento entre nós.
+            var leg = design.Role == MemberRole.Column;
+            var r = leg
+                ? Nbr8800Compression.Resistance(Nbr8800Compression.AnglePrincipal(angle).Section with { Elements = new[]
+                    {
+                        new PlateElement("aba vertical", angle.VerticalLeg, angle.Thickness, PlateGroup.AL3),
+                        new PlateElement("aba horizontal", angle.HorizontalLeg, angle.Thickness, PlateGroup.AL3),
+                    } }, new UnbracedLengths(length, length, length), steel, axialForce: -compression.F.N)
+                : Nbr8800Compression.SingleAngle(angle, length, steel, spaceTruss: space, axialForce: -compression.F.N);
             nc = r.Resistance;
             Add("nbr8800.compressao", "Compressão", compression, r.Trail);
-            notes.Add(new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida considerada conectada pela aba menor, com o comprimento da barra entre pontos de trabalho (5.3.5.4.2)."));
+            notes.Add(leg
+                ? new(CriteriaIssueKind.Note, "CANTONEIRA_PERNA", "Cantoneira com papel de pilar (perna de torre): carregada pelas duas abas no nó, sem o comprimento equivalente da aba única; flambagem por flexão e flexo-torção nos eixos principais (5.3.2 e 5.3.5.3).")
+                : space
+                ? new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida de treliça espacial (torre), considerada conectada pela aba menor, com a excentricidade da ligação pelo comprimento equivalente de 5.3.5.4.3.")
+                : new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida considerada conectada pela aba menor, com o comprimento da barra entre pontos de trabalho (5.3.5.4.2)."));
         }
         else if (compression.F.N < 0)
         {

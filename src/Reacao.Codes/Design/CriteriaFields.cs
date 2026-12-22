@@ -63,6 +63,9 @@ public static class ColdFormedKeys
 {
     /// <summary>Comprimento de apoio c da terça sobre a mesa (m), para a força concentrada do Anexo D; vazio = apoio pela alma.</summary>
     public const string BearingLength = "coldFormed.bearingLength";
+
+    /// <summary>Telha de aço parafusada na mesa de cima (tracionada na sucção): M_Rd do Anexo F para a mesa de baixo comprimida.</summary>
+    public const string PanelOnTensionFlange = "coldFormed.panelOnTensionFlange";
 }
 
 /// <summary>
@@ -179,6 +182,10 @@ public static class CriteriaFields
                     new("Terça apoiada pela mesa: verifica a força concentrada na alma nas pontas (mínimo 20 mm). Vazio: apoio pela alma (cantoneira parafusada), sem a verificação.",
                         "Purlin bearing on its flange: checks the concentrated force on the web at the ends (20 mm minimum). Empty: web cleat support, not checked.",
                         new NormReference("ABNT NBR 14762", "2010", "Anexo D"))),
+                new(ColdFormedKeys.PanelOnTensionFlange, new("Telha de aço parafusada na mesa de cima", "Steel sheeting screwed to the top flange", null), CriteriaFieldKind.Boolean, string.Empty, false,
+                    new("Na sucção, com a mesa de baixo comprimida e livre, M_Rd = R·W_ef·f_y/γ (Anexo F) em vez da FLT; vale só com as condições de montagem do anexo (telha, parafusos, traspasse).",
+                        "Under suction, with the bottom flange compressed and free, M_Rd = R·W_ef·f_y/γ (Annex F) instead of LTB; only with the annex's erection conditions (sheeting, screws, laps).",
+                        new NormReference("ABNT NBR 14762", "2010", "Anexo F"))),
             ]
             : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");

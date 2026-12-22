@@ -205,6 +205,7 @@ internal static class ColdFormedMemberDesigner
         AddCheck add,
         List<CriteriaIssue> notes,
         double? bearing = null,
+        bool panel = false,
         Func<string, double, SectionForces?>? forcesAt = null)
     {
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
@@ -313,6 +314,31 @@ internal static class ColdFormedMemberDesigner
             var r = Nbr14762Members.Flexure(p.Wx, wc, ml, me, down ? mDistDown : mDist, steel, Math.Abs(mx.F.My));
             // 9.8.4 usa o M_Rd de 9.8.2.1 (início de escoamento da seção efetiva), sem FLT nem distorcional.
             var m0 = Nbr14762Members.Flexure(p.Wx, wc, ml, null, null, steel).Resistance;
+            if (panel && !sagging && hat is null)
+            {
+                // Mesa de baixo comprimida com a telha na de cima (sucção): Anexo F em vez de 9.8.2.2 e 9.8.2.3.
+                var why = PanelOutOfRange(shape, steel, length);
+                if (why is null)
+                {
+                    var rf = PanelFactor(shape);
+                    var step = new CalcStep
+                    {
+                        Id = "nbr14762.flexao.x.painel",
+                        Title = "Flexão em x com a telha na mesa tracionada (mesa de baixo comprimida)",
+                        Formula = "M_Rd = R · W_ef · f_y / γ, com W_ef·f_y/γ de 9.8.2.1",
+                        Symbols = [new("R", rf, "", "Tabela F.1, barra biapoiada"), new("W_ef·f_y/γ", m0, "kN·m", "início de escoamento da seção efetiva")],
+                        Value = rf * m0,
+                        Unit = "kN·m",
+                        Norm = Nbr14762.Ref("Anexo F", "Tabela F.1"),
+                        Comment = "Supõe as condições de montagem do anexo (telha de aço de 0,45 mm ou mais, parafusos a até 300 mm, traspasse ≥ 1,5·b_w, mesas travadas nos apoios). Não vale em balanço nem entre o ponto de inflexão e o apoio interno (F.4).",
+                        Verdict = new TrailVerdict(Math.Abs(mx.F.My) <= rf * m0, Math.Abs(mx.F.My) / (rf * m0)),
+                    };
+                    r = new(step.Value, "Anexo F", step);
+                }
+                else
+                    notes.Add(new(CriteriaIssueKind.Note, "NBR14762_ANEXO_F_FORA", $"Telha na mesa de cima informada, mas o Anexo F não se aplica ({why}): a mesa de baixo comprimida fica com a FLT de 9.8.2.2.", Nbr14762.Ref("Anexo F")));
+            }
+
             if (sagging)
                 (mxRdPos, m0Pos) = (r.Resistance, m0);
             else
@@ -403,6 +429,7 @@ internal static class ColdFormedMemberDesigner
                     if (shape.Webs > 1)
                         step.Comment += $" {shape.Webs} almas: F_Sd e F_Rd por alma.";
                     add("nbr14762.enrugamento", "Força concentrada no apoio", Nbr14762.Ref("Anexo D"), support, step);
+                    notes.Add(new(CriteriaIssueKind.Note, "NBR14762_ENRUGAMENTO_SO_PONTAS", "Força concentrada verificada só nos apoios de extremidade: apoio interno (terça contínua ou com transpasse), cargas concentradas no vão e a interação com o momento não são verificados.", Nbr14762.Ref("Anexo D")));
                 }
                 catch (ArgumentOutOfRangeException e)
                 {
@@ -526,4 +553,27 @@ internal static class ColdFormedMemberDesigner
 
     /// <summary>π²·E/(12·(1 − ν²)·(b_w/t)²), a tensão de flambagem da alma com k = 1 (9.7.2 e 9.8.2.1).</summary>
     private static double Plate(double e, double bw, double t) => Math.PI * Math.PI * e / (12 * (1 - 0.09) * Math.Pow(bw / t, 2));
+
+    /// <summary>Fator R da Tabela F.1 para a barra biapoiada (o das contínuas não cobre o vão entre inflexão e apoio, F.4).</summary>
+    private static double PanelFactor(Shape shape)
+    {
+        var bw = shape.Bw * 1000;
+        var zee = shape.Lateral == LateralBucklingShape.PointSymmetricZ;
+        return bw <= 165 ? 0.70 : bw <= 216 ? 0.65 : zee ? 0.50 : 0.40;
+    }
+
+    /// <summary>Condições de geometria e material do Anexo F (a, b, c, d, e, g, m); nulo quando todas valem.</summary>
+    private static string? PanelOutOfRange(Shape shape, SteelGrade steel, double length)
+    {
+        var (bw, bf, t) = (shape.Bw, shape.Bf, shape.T);
+        var flat = bf - 2 * (shape.InnerRadius + t);
+        return shape.D <= 0 ? "mesa sem enrijecedor de borda"
+            : bw > 0.292 + 1e-9 ? "b_w acima de 292 mm"
+            : bw / t is < 60 or > 170 ? $"b_w/t = {bw / t:0.#} fora de 60 a 170"
+            : bw / bf is < 2.8 or > 4.5 ? $"b_w/b_f = {bw / bf:0.##} fora de 2,8 a 4,5"
+            : flat / t is < 16 or > 43 ? $"b/t da mesa = {flat / t:0.#} fora de 16 a 43"
+            : length >= 10 ? "vão de 10 m ou mais"
+            : steel.Fy > 410e3 + 1e-6 ? "f_y acima de 410 MPa"
+            : null;
+    }
 }

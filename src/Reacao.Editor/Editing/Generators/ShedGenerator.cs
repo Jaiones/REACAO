@@ -241,7 +241,8 @@ public static partial class GeneratorEdits
                 foreach (var span in spans)
                 {
                     var (first, last) = (members[span[0]], members[span[^1]]);
-                    members = members.SetItem(first.Id, first.WithConnections(EndConnection.Pinned, first.ConnectionAtEnd));
+                    // Torção solta numa ponta: a terça biapoiada não leva torção ao pórtico (a NBR 14762 não a verifica).
+                    members = members.SetItem(first.Id, first.WithConnections(new EndConnection(Mx: 0, My: 0, Mz: 0), first.ConnectionAtEnd));
                     last = members[last.Id];
                     members = members.SetItem(last.Id, last.WithConnections(last.ConnectionAtStart, EndConnection.Pinned));
                 }

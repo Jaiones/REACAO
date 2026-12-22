@@ -55,6 +55,66 @@ public static class TubeJointDesign
         return feet.Zip(feet.Skip(1), (a, b) => b.Lo - a.Hi).ToList();
     }
 
+    /// <summary>
+    /// Excentricidade do nó (m, positiva para o lado oposto às diagonais) com que o fabricante afasta os pés até o
+    /// afastamento mínimo <paramref name="need"/>: os eixos das diagonais passam a cruzar a e do eixo do banzo. O
+    /// afastamento cresce linearmente com e; <paramref name="gaps"/> dá os afastamentos para uma excentricidade. Zero se
+    /// os pés já estão afastados o bastante ou se afastar o nó não os separa. Arredondada para cima ao milímetro.
+    /// </summary>
+    internal static double Offset(Func<double, IReadOnlyList<double>> gaps, double need)
+    {
+        var (g0, g1) = (gaps(0), gaps(1));
+        var e = 0.0;
+        for (var i = 0; i < g0.Count; i++)
+        {
+            if (g0[i] >= need)
+            {
+                continue;
+            }
+
+            var rate = g1[i] - g0[i];
+            if (rate <= 1e-9)
+            {
+                return 0;
+            }
+
+            e = Math.Max(e, (need - g0[i]) / rate);
+        }
+
+        return Math.Ceiling(e / 0.001 - 1e-9) * 0.001;
+    }
+
+    /// <summary>Passo do domínio de validade para a excentricidade: −0,55·d₀ ≤ e ≤ 0,25·d₀ (EN 1993-1-8, 5.1.5(5)).</summary>
+    internal static (string Name, double Value, double Min, double Max) EccentricityLimit(double e, double d0, string symbol) => ($"e/{symbol}", e / d0, -0.55, 0.25);
+
+    /// <summary>Comentário do domínio de validade: sobreposição, excentricidade escolhida ou o texto padrão.</summary>
+    internal static string OffsetComment(double e, double d0, double gap, bool overlap, string fallback, string symbol = "d₀") =>
+        overlap ? "As diagonais se sobrepõem no banzo: afaste os nós (excentricidade) ou use diagonais menores."
+        : e > 0.25 * d0 ? $"As diagonais se sobrepõem com os eixos no eixo do banzo; afastá-las exigiria excentricidade de {e * 1000:0} mm, acima de 0,25·{symbol}: use diagonais menores ou banzo maior."
+        : e > 0 ? $"{fallback} Nó com afastamento g = {gap * 1000:0.0} mm: os eixos das diagonais cruzam {e * 1000:0} mm além do eixo do banzo; dentro de −0,55·{symbol} ≤ e ≤ 0,25·{symbol} o momento da excentricidade fica fora do nó (EN 1993-1-8, 5.1.5(5)), mas o banzo comprimido o recebe na verificação da barra."
+        : fallback;
+
+    /// <summary>
+    /// Emenda de topo do banzo no nó, com solda de penetração total: pela NBR 8800, 6.2.5.1 (tabela 8), a solda resiste
+    /// como o metal-base, e a emenda como a seção bruta do banzo, N_Rd = A_g·f_y/γ_a1.
+    /// </summary>
+    public static CalcStep ButtSplice(double area, string steel, double force, int member)
+    {
+        var resist = area * ConnectionMaterials.Steel(steel).Fy / Nbr8800.GammaA1;
+        return new CalcStep
+        {
+            Id = Prefix + ".emenda",
+            Title = $"Emenda do banzo (barra {member}), solda de penetração total",
+            Formula = "N_Rd = A_g·f_y/γ_a1",
+            Symbols = new[] { new TrailSymbol("A_g", area, "m²", "banzo"), new TrailSymbol("N_Sd", force, "kN", "maior tração ou compressão") },
+            Value = resist,
+            Unit = "kN",
+            Norm = new NormReference("NBR 8800", "2008", "6.2.5.1", "Tabela 8"),
+            Comment = "Solda de penetração total: resiste como o metal-base.",
+            Verdict = new TrailVerdict(force <= resist, force / resist),
+        };
+    }
+
     /// <summary>k_g = γ^0,2·(1 + 0,024·γ^1,2/(1 + exp(0,5·g/t₀ − 1,33))), γ = d₀/(2·t₀).</summary>
     public static double Kg(double gamma, double gap, double t0) =>
         Math.Pow(gamma, 0.2) * (1 + 0.024 * Math.Pow(gamma, 1.2) / (1 + Math.Exp(0.5 * gap / t0 - 1.33)));
@@ -87,13 +147,15 @@ public static class TubeJointDesign
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: nó soldado de tubo circular ({(k ? "K/N" : "T/Y")})" };
 
         // Domínio de validade (tabela 7.1).
-        var gap = k ? Gap(d0, braces[0], braces[1]) : double.NaN;
+        var e = k ? Offset(x => [Gap(d0 + 2 * x, braces[0], braces[1])], braces[0].Thickness + braces[1].Thickness) : 0;
+        var gap = k ? Gap(d0 + 2 * e, braces[0], braces[1]) : double.NaN;
         var limits = new List<(string Name, double Value, double Min, double Max)> { ("d₀/t₀", d0 / t0, 10, 50) };
         limits.AddRange(braces.Select(b => ($"d_{b.Member}/d₀", b.Diameter / d0, 0.2, 1.0d)));
         limits.AddRange(braces.Select(b => ($"θ_{b.Member} (°)", b.Angle * 180 / Math.PI, 30d, 90d)));
         if (k)
         {
             limits.Add(("g/(t₁ + t₂)", gap / (braces[0].Thickness + braces[1].Thickness), 1, double.PositiveInfinity));
+            limits.Add(EccentricityLimit(e, d0, "d₀"));
         }
 
         // Aproveitamento: quanto o valor passa do limite (afastamento negativo = sobreposição, fora de qualquer razão).
@@ -105,9 +167,7 @@ public static class TubeJointDesign
             Symbols = limits.Select(x => new TrailSymbol(x.Name, x.Value, "", double.IsPositiveInfinity(x.Max) ? $"≥ {x.Min}" : $"{x.Min} a {x.Max}")).ToArray(),
             Value = worst,
             Norm = Range,
-            Comment = k && gap < braces[0].Thickness + braces[1].Thickness
-                ? "As diagonais se sobrepõem no banzo: afaste os nós (excentricidade) ou use diagonais menores."
-                : "Fora do domínio as equações da tabela 7.2 não valem.",
+            Comment = OffsetComment(e, d0, gap, k && gap < braces[0].Thickness + braces[1].Thickness, "Fora do domínio as equações da tabela 7.2 não valem."),
             Verdict = new TrailVerdict(worst == 0, worst == 0 ? 0 : worst),
         });
 
@@ -190,12 +250,14 @@ public static class TubeJointDesign
         var g = Nbr8800.GammaA1;
         var gamma = d0 / (2 * t0);
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: nó soldado de tubo circular (KT)" };
-        var gaps = Gaps(d0, braces);
         var tmax = braces.Max(b => b.Thickness);
+        var e = Offset(x => Gaps(d0 + 2 * x, braces), 2 * tmax);
+        var gaps = Gaps(d0 + 2 * e, braces);
         var limits = new List<(string Name, double Value, double Min, double Max)> { ("d₀/t₀", d0 / t0, 10d, 50d) };
         limits.AddRange(braces.Select(b => ($"d_{b.Member}/d₀", b.Diameter / d0, 0.2, 1.0)));
         limits.AddRange(braces.Select(b => ($"θ_{b.Member} (°)", b.Angle * 180 / Math.PI, 30d, 90d)));
         limits.AddRange(gaps.Select((x, i) => ($"g_{i + 1}/(2·t_máx)", x / (2 * tmax), 1d, double.PositiveInfinity)));
+        limits.Add(EccentricityLimit(e, d0, "d₀"));
         var worst = limits.Select(x => x.Value < x.Min ? (x.Value <= 0 ? 99 : x.Min / x.Value) : x.Value > x.Max ? x.Value / x.Max : 0).Max();
         root.Add(new CalcStep
         {
@@ -204,7 +266,7 @@ public static class TubeJointDesign
             Symbols = limits.Select(x => new TrailSymbol(x.Name, x.Value, "", double.IsPositiveInfinity(x.Max) ? $"≥ {x.Min}" : $"{x.Min} a {x.Max}")).ToArray(),
             Value = worst,
             Norm = Range,
-            Comment = gaps.Any(x => x < 2 * tmax) ? "As diagonais se sobrepõem ou quase se tocam no banzo: afaste os nós ou use diagonais menores." : "Fora do domínio as equações não valem.",
+            Comment = OffsetComment(e, d0, gaps.Min(), gaps.Any(x => x < 2 * tmax), "Fora do domínio as equações não valem."),
             Verdict = new TrailVerdict(worst == 0, worst),
         });
 

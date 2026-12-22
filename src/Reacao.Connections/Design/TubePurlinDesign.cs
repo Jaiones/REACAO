@@ -55,6 +55,19 @@ public static class TubePurlinDesign
         return Parts.Close(root);
     }
 
+    /// <summary>
+    /// Terça de tubo retangular soldada direto na mesa de viga I: só os dois filetes ao longo da largura da mesa, com a
+    /// resultante de reação, axial e cortante lateral (a mesa da viga não é verificada à flexão local).
+    /// </summary>
+    public static CalcStep CheckOnFlange(TubePurlinLayout l, double reaction, double axial, double lateral, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(l);
+        var root = new CalcStep { Id = "ligacao.terca-tubo", Title = $"Ligação {id}: terça de tubo sobre a mesa da viga" };
+        var force = Math.Sqrt(reaction * reaction + axial * axial + lateral * lateral);
+        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, 2 * l.Contact, BracingDesign.Fw, force: force).Trail.Titled("Solda da terça na mesa"));
+        return Parts.Close(root);
+    }
+
     /// <summary>Filete de 4 a 8 mm, até 1,5 vez a parede da terça: o menor que passa, senão o maior.</summary>
     public static double WeldLeg(double contact, double thickness, double force)
     {

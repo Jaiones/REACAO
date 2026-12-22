@@ -228,9 +228,9 @@ public static partial class SlabChecks
                         }
 
                         // O caso dos cabos vem com as perdas imediatas: hiperestático = caso − isostático imediato, reduzido pelas
-                        // progressivas; o isostático sai do momento e vai para o lado resistente com P∞.
+                        // progressivas (também na faixa por onde nenhum cabo passa); o isostático sai do momento e vai para o lado resistente com P∞.
                         var hyperstatic = caseTotal - cut.Sum(c => c.Factor * c.P * c.E);
-                        var md = total - caseTotal + hyperstatic * (1 - cut.Select(c => c.T.LongTermLosses).DefaultIfEmpty(0).Max());
+                        var md = total - caseTotal + hyperstatic * (1 - plate.Tendons!.Max(t => t.LongTermLosses));
                         foreach (var i in Enumerable.Range(0, cut.Count))
                             cut[i] = cut[i] with { P = cut[i].P * (1 - cut[i].T.LongTermLosses) };
                         var miso = cut.Sum(c => c.P * c.E);

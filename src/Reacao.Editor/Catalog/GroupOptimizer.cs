@@ -119,7 +119,7 @@ public static class GroupOptimizer
                 {
                     var found = profiles.Skip(k).Take(batch).AsParallel().AsOrdered().WithCancellation(cancellationToken)
                         .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
-                        .FirstOrDefault(x => x.Results.Count == group.Members.Count && x.Results.All(r => r.Status == CheckStatus.Ok));
+                        .FirstOrDefault(x => x.Results.Count == group.Members.Count && x.Results.All(Passes));
                     if (found.p is not null)
                         (next[i], ok[i], utilization[i]) = (found.p, true, found.Results.Max(r => r.Utilization));
                 }
@@ -175,6 +175,13 @@ public static class GroupOptimizer
     }
 
     /// <summary>
+    /// Atende, ou não tem esforço em nenhuma combinação (SEM_ESFORCOS: o tirante que nunca traciona, por exemplo), caso em
+    /// que qualquer perfil serve e a barra não segura o grupo.
+    /// </summary>
+    private static bool Passes(MemberCheckResult r) =>
+        r.Status == CheckStatus.Ok || (r.Status == CheckStatus.NotChecked && r.Notes.Count > 0 && r.Notes.All(n => n.Id == "SEM_ESFORCOS"));
+
+    /// <summary>
     /// Mesmo resultado que <see cref="Trial"/> no aceite (todas as barras verificadas), mas o perfil que não atende na barra
     /// que governa é recusado sem verificar as outras. A barra que governa passa a ser a pior da última verificação completa.
     /// </summary>
@@ -185,13 +192,13 @@ public static class GroupOptimizer
         if (members.Count > 1)
         {
             var first = Trial(current, members, p, axis, forces, designer, cancellationToken, [lead]);
-            if (first.Count != 1 || first[0].Status != CheckStatus.Ok)
+            if (first.Count != 1 || !Passes(first[0]))
                 return first;
         }
 
         var all = Trial(current, members, p, axis, forces, designer, cancellationToken);
         if (all.Count > 0)
-            leads[group] = (all.Where(r => r.Status != CheckStatus.Ok).MaxBy(r => r.Utilization) ?? all.MaxBy(r => r.Utilization)!).MemberId;
+            leads[group] = (all.Where(r => !Passes(r)).MaxBy(r => r.Utilization) ?? all.MaxBy(r => r.Utilization)!).MemberId;
         return all;
     }
 
