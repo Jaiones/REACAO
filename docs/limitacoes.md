@@ -37,6 +37,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Tipos de laje no cálculo: regiões | A malha passa pelos cantos das regiões; em malha triangular de contorno torto a região ainda pega os elementos pelo centro. O fator de rigidez da placa (15.7.3) não reduz as nervuras das unidirecionais |
 | Tipos de laje no cálculo: enchimento | O peso da nervurada é só o do concreto (espessura de membrana); o enchimento entra como carga do usuário |
 | Estabilidade global em galpão | Os pavimentos são as cotas de qualquer barra horizontal: as terças de uma cobertura inclinada viram pavimentos (os andares sem cortante ficam fora do B2), e o deslocamento do pavimento é a média de todos os nós da cota, inclusive os do mezanino |
+| Efeito construtivo (`AnalysisSettings.ConstructionSequence`) | Só nos casos permanentes e nas combinações por superposição linear: combinação resolvida como caso único (P-Delta, tirantes, base que descola) carrega o prédio pronto de uma vez (nota `EFEITO_CONSTRUTIVO_SO_LINEAR`). Etapa = pavimento pela cota do nó mais alto de cada barra ou casca (níveis da estabilidade global); sem fluência nem idade do concreto por etapa; modelo com sólidos, diafragma ou corpo rígido é calculado de uma vez (nota `EFEITO_CONSTRUTIVO_IGNORADO`). A opção ainda não é gravada no arquivo nem tem caixa na tela. |
 
 ## Lista de pesquisa — médios
 
