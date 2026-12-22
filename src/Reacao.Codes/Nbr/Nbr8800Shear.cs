@@ -49,6 +49,10 @@ public static class Nbr8800Shear
     public static ShearResult DoubleAngle(BuiltUpSections.Angle a, SteelGrade steel, double? shear = null) =>
         Limited(a.VerticalLeg / a.Thickness, () => Generic(a.VerticalLeg / a.Thickness, 1.2, 2 * a.VerticalLeg * a.Thickness, steel, "5.4.3.4", "V_pl = 0,60 · 2·b·t · f_y", shear));
 
+    /// <summary>Duas cantoneiras em T na direção das abas horizontais (5.4.3.5, como as mesas do I): k_v = 1,2, h = b, A_w = 2·b·t.</summary>
+    public static ShearResult DoubleAngleFlange(BuiltUpSections.Angle a, SteelGrade steel, double? shear = null) =>
+        Generic(a.HorizontalLeg / a.Thickness, 1.2, 2 * a.HorizontalLeg * a.Thickness, steel, "5.4.3.5", "V_pl = 0,60 · 2·b·t · f_y", shear);
+
     /// <summary>
     /// I, H e U em relação ao eixo perpendicular às mesas (5.4.3.5): k_v = 1,2, h = b_f/2 no I e no H e b_f no U,
     /// t_w = t_f, A_w = 2·b_f·t_f.

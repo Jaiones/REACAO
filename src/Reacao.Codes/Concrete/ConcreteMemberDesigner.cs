@@ -118,13 +118,33 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         {
             var md = Math.Abs(at.F.My);
             var tee = flange is not null && at.F.My > 0;
-            var flex = tee ? TeeBeamFlexure.Design(flange!.Width, flange.Thickness, b, h, d, edge, md, concrete)
-                : RectangularBeamFlexure.Design(b, h, d, edge, md, concrete);
+            // Flexo-tração (17.2.2): N de tração no centro da seção, ys = d − h/2 até a armadura tracionada. Grande
+            // excentricidade (e = M/N ≥ ys): flexão com Ms = Md − N·ys e As + N/fyd; pequena: as duas faces tracionadas,
+            // As e As' pelo equilíbrio de momentos em torno de cada uma.
+            var nt = Math.Max(at.F.N, 0);
+            var ys = d - h / 2;
+            BeamFlexureResult flex;
+            if (nt > 0 && md < nt * ys)
+            {
+                var fyd = 500_000 / 1.15;
+                var (near, far) = (nt * (h / 2 - edge + md / nt) / ((d - edge) * fyd), nt * (ys - md / nt) / ((d - edge) * fyd));
+                var plain = RectangularBeamFlexure.Design(b, h, d, edge, 0, concrete);
+                flex = plain with { As = Math.Max(near, plain.AsMin), AsCompression = far, AsRequired = near };
+            }
+            else
+            {
+                var ms = md - nt * ys;
+                flex = tee ? TeeBeamFlexure.Design(flange!.Width, flange.Thickness, b, h, d, edge, ms, concrete)
+                    : RectangularBeamFlexure.Design(b, h, d, edge, ms, concrete);
+                if (nt > 0)
+                    flex = flex with { As = flex.As + nt / (500_000 / 1.15) };
+            }
+
             var asTotal = flex.As + flex.AsCompression;
             var u = flex.ExceedsMaximum ? Math.Max(asTotal / maxAs, 1.01) : asTotal / maxAs;
-            return new MemberCheck("FLEXAO", "Flexão simples", Norm with { Item = tee ? "17.2.2, 14.6.2.2 e 17.3.5.2" : "17.2.2 e 17.3.5.2" }, at.Combination, at.F.X, u,
+            return new MemberCheck("FLEXAO", nt > 0 ? "Flexo-tração" : "Flexão simples", Norm with { Item = tee ? "17.2.2, 14.6.2.2 e 17.3.5.2" : "17.2.2 e 17.3.5.2" }, at.Combination, at.F.X, u,
                 Step("FLEXAO", tee ? "Armadura de flexão (mesa comprimida)" : "Armadura de flexão", "As + As' ≤ 0,04·Ac", u,
-                    Sym("Md", md, "kN·m", "momento de cálculo"), Sym("b", b, "m", flange is null ? "largura" : "largura da alma"), Sym("h", h, "m", "altura"),
+                    Sym("Md", md, "kN·m", "momento de cálculo"), Sym("Nd", nt > 0 ? nt : double.NaN, "kN", "tração de cálculo"), Sym("b", b, "m", flange is null ? "largura" : "largura da alma"), Sym("h", h, "m", "altura"),
                     Sym("bf", tee ? flange!.Width : double.NaN, "m", "largura da mesa comprimida"),
                     Sym("hf", tee ? flange!.Thickness : double.NaN, "m", "espessura da mesa"),
                     Sym("d", d, "m", "altura útil"), Sym("As", flex.As * 1e4, "cm²", "armadura de tração (já com a mínima)"),
@@ -132,8 +152,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("x/d", flex.X / d, "", "posição da linha neutra"), Sym("As,máx", maxAs * 1e4, "cm²", "4 % de Ac"))) { Forces = at.F };
         }
 
-        var flexures = new[] { stations.MaxBy(s => s.F.My), stations.MinBy(s => s.F.My) }
-            .Where(s => s.F.My != 0 || flange is null).Select(Flexure).ToList();
+        var flexures = new[] { stations.MaxBy(s => s.F.My), stations.MinBy(s => s.F.My), stations.MaxBy(s => s.F.N) }
+            .Where(s => s.F.My != 0 || flange is null || s.F.N > 0).Distinct().Select(Flexure).ToList();
         var bending = flexures.Count > 0 ? flexures.MaxBy(k => k.Utilization)! : Flexure(stations[0]);
         checks.Add(bending);
         var md = stations.Max(s => Math.Abs(s.F.My));
@@ -148,7 +168,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
 
         if (stations.Max(s => Math.Abs(s.F.Mz)) > 0.05 * Math.Max(md, 1e-9))
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLEXAO_OBLIQUA_VIGA", "A viga tem momento no plano de menor inércia: a flexão oblíqua de viga ainda não é verificada."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "FLEXAO_OBLIQUA_VIGA", "A viga tem momento no plano de menor inércia: a flexão oblíqua de viga ainda não é verificada (barra não verificada)."));
         var twistAt = stations.MaxBy(s => Math.Abs(s.F.T));
         var tsd = Math.Abs(twistAt.F.T);
         if (tsd > 1e-3)
@@ -174,8 +194,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } deflection)
             checks.Add(deflection);
 
-        if (stations.Max(s => Math.Abs(s.F.N)) > 0.1 * concrete.Fcd * b * h)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "NORMAL_NA_VIGA", "Força normal acima de 10 % de fcd·Ac: marque a barra como pilar para a flexo-compressão."));
+        // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
+        if (-stations.Min(s => s.F.N) > 0.1 * concrete.Fcd * ac)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "NORMAL_NA_VIGA",
+                "Compressão acima de 10 % de fcd·Ac: a flexo-compressão, o momento mínimo e a 2ª ordem não foram verificados (barra não verificada). Marque a barra como pilar."));
         return new MemberCheckResult(m.Id, null, checks, notes);
     }
 

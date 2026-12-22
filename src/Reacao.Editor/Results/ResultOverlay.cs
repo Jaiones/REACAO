@@ -192,7 +192,7 @@ public static class ResultSampler
         System.Collections.Concurrent.ConcurrentDictionary<(int, double), Vec3[]?>> ElasticLines = new();
 
     /// <summary>Deslocamentos reais (m) nos <see cref="DeformedSamples"/> + 1 pontos da barra; nulo sem resultado.</summary>
-    private static Vec3[]? Displacements(ResultState state, int memberId, double length) =>
+    internal static Vec3[]? Displacements(ResultState state, int memberId, double length) =>
         ElasticLines.GetOrCreateValue(state.State!).GetOrAdd((memberId, length), _ =>
         {
             var us = new Vec3[DeformedSamples + 1];

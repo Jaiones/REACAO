@@ -1,0 +1,16 @@
+{
+  "cmd.results.compareRuns": "Compare with previous",
+  "tip.results.compareRuns": "Shows the model's previous and current analyses side by side: member mass, largest displacement and largest utilization (when the checks ran). Useful after swapping profiles.",
+  "runs.title": "Previous × current analysis",
+  "runs.needTwo": "Analyze the model again after a change to have two analyses to compare.",
+  "runs.col.quantity": "Quantity",
+  "runs.col.before": "Previous",
+  "runs.col.after": "Current",
+  "runs.col.change": "Change",
+  "runs.mass": "Member mass (kg)",
+  "runs.displacement": "Largest displacement (mm)",
+  "runs.utilization": "Largest utilization",
+  "runs.atMember": "{0} (member {1}, {2})",
+  "runs.atNode": "{0} (node {1}, {2})",
+  "runs.notChecked": "not checked"
+}

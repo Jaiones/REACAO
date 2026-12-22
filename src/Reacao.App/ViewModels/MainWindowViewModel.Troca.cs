@@ -6,6 +6,8 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Editor.Results;
+using Reacao.Editor.Scene;
+using Reacao.App.Services;
 using Reacao.Interop.Dxf;
 using Reacao.Interop.Ifc;
 using Reacao.Interop.Revit;
@@ -103,10 +105,15 @@ public sealed partial class MainWindowViewModel
             .Concat(update.Warnings.Take(3)));
     }
 
+    /// <summary>Chave do IFC físico (peças com volume, para compatibilizar); grava um .ifc separado do analítico.</summary>
+    public const string PhysicalIfc = "ifc-fisico";
+
     /// <summary>Grava o modelo aberto; os avisos (o que o formato não leva) vão para a barra de mensagens.</summary>
     public async Task ExportModelAsync(string extension, string? path = null)
     {
-        path ??= await Files.PickExchangeSaveAsync(Session.FileName ?? ExampleName ?? _l["title.untitled"], extension);
+        var physical = extension == PhysicalIfc;
+        var name = Session.FileName ?? ExampleName ?? _l["title.untitled"];
+        path ??= await Files.PickExchangeSaveAsync(physical ? Path.GetFileNameWithoutExtension(name) + "-fisico" : name, physical ? "ifc" : extension);
         if (path is null)
             return;
         try
@@ -118,6 +125,14 @@ public sealed partial class MainWindowViewModel
             {
                 var r = IfcExporter.Export(model, Session.FileName ?? ExampleName ?? "Reação");
                 (text, warnings) = (r.Text, r.Warnings);
+            }
+            else if (physical)
+            {
+                var (connections, skipped) = PhysicalConnections.Of(model);
+                var r = IfcPhysicalExporter.Export(model,
+                    s => CatalogOutlineSource.Instance.Find(s)?.Loops.Select(l => new SectionLoop(l.Points, l.IsHole)).ToList(),
+                    Session.FileName ?? ExampleName ?? "Reação", connections);
+                (text, warnings) = (r.Text, skipped > 0 ? [.. r.Warnings, _l.Format("exchange.physical.skipped", skipped)] : r.Warnings);
             }
             else if (extension == "dxf")
             {

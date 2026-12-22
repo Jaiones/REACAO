@@ -880,6 +880,24 @@ public static class BracingDesign
                 return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
+            if (BracingTemplates.ReadTubePurlin(model, c) is { } tp)
+            {
+                var cs = Section(tp.Chord)!;
+                var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == tp.Chord.Section.Name
+                        && BracingTemplates.Angle(m, tp.Chord, c.Node) < 0.01)
+                    .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+                var f = tp.Purlins.Select(p => PurlinDesign.Governing(forces, p, c.Node)).ToList();
+                return (f.OrderByDescending(x => x.VWeb).First().Combination is { Length: > 0 } name ? name : null,
+                    TubePurlinDesign.Check(cs.Width, cs.Thickness, cs.Area, tp.Chord.Material.Name, chordCompression, tp.Layout,
+                        f.Sum(x => x.VWeb), f.Max(x => x.N), f.Sum(x => x.VLat), c.Id), null);
+            }
+
+            if (BracingTemplates.ReadTubeCap(model, c) is { } cap)
+            {
+                var f = TubeBaseDesign.Governing(forces, cap.Post, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null, TubeCapDesign.Check(Section(cap.Column)!, Section(cap.Post)!, cap.Layout, f.Tension, f.Shear, c.Id), null);
+            }
+
             if (BracingTemplates.ReadTubeJoint(model, c) is { } joint)
             {
                 var cs = Section(joint.Chord)!;
@@ -888,9 +906,21 @@ public static class BracingDesign
                         && BracingTemplates.Angle(m, joint.Chord, c.Node) < 0.01)
                     .Max(m => GoverningAxial(forces, m, c.Node).Compression);
                 var webs = joint.Braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
-                var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
-                    BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)).ToList();
                 var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
+                if (cs.Shape == BraceShape.RectangularTube)
+                {
+                    var rhs = webs.Select(x => Section(x.Brace.Brace)! is var ws
+                        ? new RhsBrace(x.Brace.Brace.Id, ws.Width, BracingTemplates.Breadth(ws), ws.Thickness, ws.Shape == BraceShape.CircularTube,
+                            BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), BracingTemplates.Cos(x.Brace.Brace, joint.Chord, c.Node),
+                            x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+                        : null).ToList();
+                    return (name.Length > 0 ? name : null, RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression,
+                        rhs!, joint.Braces[0].Brace.Material.Name, c.Id), null);
+                }
+
+                var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
+                    BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+                    { Lean = BracingTemplates.Cos(x.Brace.Brace, joint.Chord, c.Node) }).ToList();
                 return (name.Length > 0 ? name : null, TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression, tubes,
                     joint.Braces[0].Brace.Material.Name, c.Id), null);
             }
