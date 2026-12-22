@@ -134,6 +134,10 @@ namespace Reacao.Core.IO;
 /// e classe da madeira), que valem no modelo sobre o cadastro do computador.
 /// </para>
 /// <para>
+/// Versão 38 (ADR 0262): aterro sobre a fundação (<c>foundations[].fillHeight</c> em m e <c>fillUnitWeight</c> em kN/m³),
+/// nulos quando não há.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -141,7 +145,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 37;
+    public const int FormatVersion = 38;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";

@@ -286,7 +286,9 @@ public static class PurlinTemplates
         var here = model.Members.Where(m => m.Start.Id == node || m.End.Id == node).OrderBy(m => m.Id).ToList();
         var purlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null && !existing.Contains((node, m.Id))).ToList();
         // No beiral (pilar e tesoura no nó) a terça se apoia na tesoura: a barra mais deitada primeiro.
-        var support = here.Where(m => m.Design?.Role != MemberRole.Purlin && ConnectionChecks.Dimension(m, "d") is not null)
+        // Apoio: perfil I, ou banzo de treliça em cantoneira (simples ou 2L) ou tubo, com a chapa na face de cima.
+        var support = here.Where(m => m.Design?.Role != MemberRole.Purlin
+                && (ConnectionChecks.Dimension(m, "d") is not null || (m.Section.Bounds is not null && BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle } or { Tube: true })))
             // Longarina (terça de fechamento lateral): sem barra deitada, apoia no pilar.
             .Where(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5)
             .OrderBy(m => Math.Abs(Direction(m, node).Z)).FirstOrDefault();
@@ -328,9 +330,17 @@ public static class PurlinTemplates
         }
 
         var web = lying ? y : z;
-        if (web.Z < 0)
+        var flip = web.Z < 0;
+        if (flip)
         {
             web *= -1;
+        }
+
+        // Banzo em cantoneira ou tubo: da linha do eixo à face de cima, pelo retângulo envolvente da seção.
+        if (ConnectionChecks.Dimension(support, "d") is null && support.Section.Bounds is { } b)
+        {
+            var (lo, hi) = lying ? (b.YMin, b.YMax) : (b.ZMin, b.ZMax);
+            d = flip ? -lo : hi;
         }
 
         return (plane, Vector3.Dot(f.V, web) >= 0 ? 1 : -1, d);
