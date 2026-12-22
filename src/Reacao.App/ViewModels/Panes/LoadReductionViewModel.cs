@@ -1,9 +1,12 @@
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
 
 namespace Reacao.App.ViewModels.Panes;
@@ -30,7 +33,8 @@ public sealed record ReducedAxialRow(int Member, string Position, double Floor, 
 /// <summary>
 /// Redução de cargas variáveis nos pilares (4.1c; NBR 6120:2019, 6.12 e Tabela 19): o usuário dá o uso de cada piso e
 /// escolhe o caso variável; a tela mostra, por trecho de pilar, a força normal do caso, o αₙ do piso e a força normal
-/// reduzida (<see cref="Nbr6120Reduction"/>). Só consulta: nada muda no modelo nem nas combinações.
+/// reduzida (<see cref="Nbr6120Reduction"/>). O uso de cada piso fica gravado no projeto (formato 15,
+/// <see cref="ModelDocument.LoadReductionFloors"/>); a força reduzida é só consulta: não muda as combinações.
 /// </summary>
 public sealed partial class LoadReductionViewModel : Document
 {
@@ -56,6 +60,12 @@ public sealed partial class LoadReductionViewModel : Document
 
     public ObservableCollection<ReducedAxialRow> Rows { get; } = [];
 
+    /// <summary>Documento atual, para ler os pisos gravados.</summary>
+    public Func<ModelDocument>? Document { get; init; }
+
+    /// <summary>Executa a edição que grava os pisos (um passo do desfazer por mudança).</summary>
+    public Action<EditCommand>? Run { get; init; }
+
     [ObservableProperty]
     private string? _selectedCase;
 
@@ -69,14 +79,19 @@ public sealed partial class LoadReductionViewModel : Document
         _set = set;
         _stacks = set.Model is { } model ? Nbr6120Reduction.ColumnStacks(model) : [];
         var keep = Floors.ToDictionary(f => f.Elevation);
+        var saved = Document?.Invoke().LoadReductionFloors ?? [];
+        _loading = true;
         Floors.Clear();
         var elevations = _stacks.SelectMany(s => s.FloorElevationsTopDown).Distinct().OrderByDescending(z => z).ToList();
         for (var i = 0; i < elevations.Count; i++)
         {
             var z = elevations[i];
-            Floors.Add(keep.TryGetValue(z, out var old) ? old
-                : new FloorUseRow(z, i == 0 ? _l["reduction.use.roof"] : _l["reduction.use.default"], i != 0, Recalculate));
+            Floors.Add(saved.FirstOrDefault(f => Math.Abs(f.Elevation - z) < 1e-6) is { } file ? new FloorUseRow(z, file.Use, file.Reducible, Changed)
+                : keep.TryGetValue(z, out var old) ? old
+                : new FloorUseRow(z, i == 0 ? _l["reduction.use.roof"] : _l["reduction.use.default"], i != 0, Changed));
         }
+
+        _loading = false;
 
         var previous = SelectedCase;
         Cases.Clear();
@@ -87,6 +102,20 @@ public sealed partial class LoadReductionViewModel : Document
         else
             SelectedCase = Cases.Contains(previous ?? "") ? previous
                 : Cases.FirstOrDefault(c => set.Model?.LoadCases.Any(k => k.Name == c && k.Nature == LoadNature.Variable) == true) ?? Cases.FirstOrDefault();
+    }
+
+    private bool _loading;
+
+    // Mudança feita na tela: grava todos os pisos e refaz a tabela.
+    private void Changed()
+    {
+        if (!_loading && Run is { } run)
+        {
+            var floors = Floors.Select(f => new LoadReductionFloor(f.Elevation, f.Use, f.Reducible)).ToImmutableList();
+            run(new EditCommand("edit.reductionFloors", d => d with { LoadReductionFloors = floors }));
+        }
+
+        Recalculate();
     }
 
     private void Recalculate()
