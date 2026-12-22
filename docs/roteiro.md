@@ -510,6 +510,8 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
 - [x] Espectro, histórico no tempo, grandes deslocamentos e base elástica pelo executável Tcl (roteiro 7.3a a 7.3c): iguais ao Python em 10⁻¹⁰ com o executável simulado; o OpenSees.exe oficial segue sem teste (10.4)
 - [x] Força concentrada e carga no lado de casca pela ponte: cargas nodais equivalentes iguais às do Reação
+- [x] Casca sobre base elástica (radier) pela ponte, em Python e Tcl: molas que somam a matriz consistente de Winkler; a placa livre recalca q/k em 10⁻¹²
+- [x] Aviso quando o OpenSees que rodou é anterior à versão validada (3.8.0): a 3.4 aplica a carga de um trecho na barra inteira, sem avisar (medido no Windows do João)
 - [x] Modal, espectro e histórico no tempo com tirantes e escoras pela ponte (Python e Tcl): a barra trabalha nos dois sentidos, como no Reação; o galpão de exemplo confere em 10⁻⁷
 - [x] Histórico no tempo com carga concentrada ou parcial em barra de Timoshenko, com ligação semirrígida ou de seção variável: os esforços nas pontas saíam sem as forças de engastamento; agora voltam com a função do tempo
 - [x] Espectro com modo de período além do último ponto: a ponte dava resposta nula nesse modo (`-useLast` ignorado pelo OpenSees 3.8); agora vale o último valor, como no Reação

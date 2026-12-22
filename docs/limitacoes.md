@@ -438,7 +438,8 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Casca não é o mesmo elemento | Quadrilátero isotrópico exportado como `ASDShellQ4`: em malha distorcida, 10⁻⁴ nos deslocamentos e períodos e até 2% na divisão da reação entre os nós de um engaste (catálogo, "casca"). Com quadriláteros empenados, 10⁻³ nos deslocamentos e até 3% na rotação em torno da normal. |
 | Casca: triângulo e placa fina | Bloqueiam. |
 | Casca ortotrópica ou com espessuras ou fatores separados | Bloqueia. |
-| Casca com massa consistente, base elástica ou temperatura | Bloqueia. |
+| Casca com massa consistente ou temperatura | Bloqueia. |
+| Casca sobre base elástica (radier) | Exporta molas na normal que somam a mesma matriz consistente do Reação: a base não acrescenta diferença à da casca (radier distorcido: 2·10⁻⁴ nos deslocamentos, 6·10⁻⁴ nas reações, 0,7% na rotação em torno da normal). Base de um só sentido bloqueia. |
 | Tetraedro de 10 nós | Bloqueia: o `TenNodeTetrahedron` do OpenSees 3.8 não passa no teste da placa (deformação constante, medido em 19/12 com todas as ordens dos nós de meio de aresta), difere 1,5% com cargas nodais e falha ao receber massa (`Node::setMass`). O tetraedro de 4 nós é igual em todos os algarismos. |
 | Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
 | Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |

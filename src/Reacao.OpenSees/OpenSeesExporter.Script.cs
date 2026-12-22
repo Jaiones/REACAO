@@ -135,6 +135,12 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("node", new[] { I(ground), D(n.X), D(n.Y), D(n.Z) }, _inclined.ContainsKey(id) ? $"terreno do apoio inclinado do nó {id}" : $"terreno das molas do nó {id}"));
             }
 
+            foreach (var (id, ground) in _shellGround)
+            {
+                var n = _model.GetNode(id);
+                body.Add(new Cmd("node", new[] { I(ground), D(n.X), D(n.Y), D(n.Z) }, $"terreno da base elástica das cascas no nó {id}"));
+            }
+
             if (_solidOnly.Count > 0 || _solidTwin.Count > 0)
             {
                 body.Add(new Remark("Nós de sólidos: três graus de liberdade (translações)"));
@@ -183,7 +189,7 @@ public static partial class OpenSeesExporter
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, Ndf(id)).ToArray()));
             }
 
-            foreach (var ground in _plans.Where(p => p.Foundation is not null).SelectMany(p => p.Foundation!.Value.Grounds))
+            foreach (var ground in _plans.Where(p => p.Foundation is not null).SelectMany(p => p.Foundation!.Value.Grounds).Concat(_shellGround.Values))
             {
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, 6).ToArray()));
             }
@@ -553,6 +559,25 @@ public static partial class OpenSeesExporter
                 foreach (var s in _shellPlans)
                 {
                     body.Add(new Cmd("element", new[] { S("ASDShellQ4"), I(s.Tag) }.Concat(s.Shell.Nodes.Select(n => I(_nodeTag[n.Id]))).Append(I(1000 + s.Section)).ToArray(), $"casca {s.Shell.Id}"));
+                }
+
+                if (_shellGround.Count > 0)
+                {
+                    // Matriz consistente kᵢⱼ = k·∫NᵢNⱼ dA montada por molas: −kᵢⱼ entre cada par de nós e Σⱼkᵢⱼ de cada nó ao terreno.
+                    body.Add(new Remark("Base elástica das cascas: molas na normal que somam a matriz consistente de Winkler (as negativas ligam os nós entre si)"));
+                    foreach (var s in _shellPlans.Where(s => s.Springs.Length > 0))
+                    {
+                        var integrals = ShellShapeIntegrals(s.Shell);
+                        var (x, _, z, _) = s.Shell.LocalAxes();
+                        for (var p = 0; p < ShellPairs.Length; p++)
+                        {
+                            var (i, j) = ShellPairs[p];
+                            var area = i == j ? Enumerable.Range(0, 4).Sum(k => integrals[i, k]) : -integrals[i, j];
+                            var from = i == j ? _shellGround[s.Shell.Nodes[i].Id] : _nodeTag[s.Shell.Nodes[i].Id];
+                            body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(s.Shell.FoundationModulus * area) }));
+                            body.Add(new Cmd("element", new[] { S("zeroLength"), I(s.Springs[p]), I(from), I(_nodeTag[s.Shell.Nodes[j].Id]), S("-mat"), I(material), S("-dir"), I(1), S("-orient"), D(Clean(z.X)), D(Clean(z.Y)), D(Clean(z.Z)), D(Clean(x.X)), D(Clean(x.Y)), D(Clean(x.Z)) }, p == 0 ? $"base da casca {s.Shell.Id}" : null));
+                        }
+                    }
                 }
             }
 
