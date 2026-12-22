@@ -152,7 +152,7 @@ public class MemberWindLoadsTests
     /// <summary>
     /// Torre quadrada (8.5), conferida à mão. Face de barlavento (x = 0): 2 montantes de 4 m, 3 horizontais de 2 m e
     /// 2 diagonais de 2√2 m; Ae = 0,1·19,657 = 1,9657 m² sobre 8 m², φ = 0,2457. Figura 15: Ca = 2,717; Fa = Ca·q·Ae
-    /// = 5,341 kN com q = 1. A 45° (vento na diagonal), Kα = 1,16: Fa = 6,196 kN.
+    /// = 5,341 kN com q = 1. A 45° (vento na diagonal), Kα = 1,16: Fa = 6,196 kN, repartido pela Tabela 30.
     /// </summary>
     [Fact]
     public void Torre_quadrada_conferida_a_mao()
@@ -167,8 +167,17 @@ public class MemberWindLoadsTests
         var w0 = MemberWindLoads.Tower("V", SquareTower(), Nbr6123.Edition2023, TowerSection.Square, _ => 1.0, 0);
         Assert.Equal(ae, w0.ShadowArea, 1e-9);
         Assert.Equal(2.717 * ae, Resultant(w0), 3e-3);
+        // Tabela 30, vento na face: e/h = 2/2 = 1 (patamar 0,3), η = 1,1 − 0,8·0,2457/0,6 = 0,7724; face x = 0 leva
+        // 1/(1 + η) = 0,5642 de Fa e a de trás 0,4358.
+        double Face(MemberWindCase w, double x) => w.Case.UniformLoads.Where(l => l.Member.Start.X == x && l.Member.End.X == x).Sum(l => l.Value * l.Member.Length);
+        Assert.Equal(0.5642 * 2.717 * ae, Face(w0, 0), 3e-3);
+        Assert.Equal(0.4358 * 2.717 * ae, Face(w0, 2), 3e-3);
+        // Na diagonal, Kα = 1,16 e as faces da Tabela 30 (0,20 + 0,20 e 0,15 + 0,15 em n e em t) somam 0,7·√2 = 0,990 de Fa.
         var w45 = MemberWindLoads.Tower("V", SquareTower(), Nbr6123.Edition2023, TowerSection.Square, _ => 1.0, 45);
-        Assert.Equal(1.16 * 2.717 * ae, Resultant(w45), 4e-3);
+        Assert.Equal(0.7 * Math.Sqrt(2) * 1.16 * 2.717 * ae, Resultant(w45), 4e-3);
+        // Fora dos desenhos da tabela, a força vai a todas as barras: resultante Ca·Kα·q·Ae, com Kα = 1,16 de 20° a 45°.
+        var w30 = MemberWindLoads.Tower("V", SquareTower(), Nbr6123.Edition2023, TowerSection.Square, _ => 1.0, 30);
+        Assert.Equal(1.16 * 2.717 * ae, Resultant(w30), 4e-3);
     }
 
     /// <summary>
@@ -313,5 +322,38 @@ public class MemberWindLoadsTests
         var w = MemberWindLoads.IsolatedBars("V", [Bar(1, 0, 0, 0, 0, 0, 4, bare)], Nbr6123.Edition2023, _ => 1.0, 0);
         Assert.Equal(0.1877, Assert.Single(w.Case.UniformLoads).Value, 1e-3);
         Assert.NotNull(MemberWindLoads.ShadowWidth(Bar(1, 0, 0, 0, 0, 0, 4, bare), new Vector3(1, 0, 0)));
+    }
+
+    /// <summary>
+    /// Torre triangular de lado 2 m e 4 m de altura, como a quadrada (face x = 0 de barlavento, vento contra ela): Ae =
+    /// 1,9657 m², φ = 0,2457; Figura 15 (triangular): Ca = 2,9 − 0,9·0,1457/0,3 = 2,4629, Fa = 4,841 kN com q = 1.
+    /// Tabela 30, vento contra a face: a face I leva 0,57·Fa em n; as outras duas, 0,11 em n e 0,19 em t, somam em X
+    /// 2·(0,11·sen 30° + 0,19·cos 30°) = 0,439: resultante 1,009·Fa em X.
+    /// </summary>
+    [Fact]
+    public void Torre_triangular_pela_Tabela_30()
+    {
+        var corners = new[] { (0.0, -1.0), (0.0, 1.0), (Math.Sqrt(3), 0.0) };
+        var list = new List<Member>();
+        var id = 1;
+        for (var k = 0; k < 3; k++)
+        {
+            var (x0, y0) = corners[k];
+            var (x1, y1) = corners[(k + 1) % 3];
+            list.Add(Bar(id++, x0, y0, 0, x0, y0, 4, Square));
+            foreach (var z in new[] { 0.0, 2, 4 }) list.Add(Bar(id++, x0, y0, z, x1, y1, z, Square));
+            list.Add(Bar(id++, x0, y0, 0, x1, y1, 2, Square));
+            list.Add(Bar(id++, x1, y1, 2, x0, y0, 4, Square));
+        }
+        var w = MemberWindLoads.Tower("V", list, Nbr6123.Edition2023, TowerSection.Triangle, _ => 1.0, 0, faceDirection: 180);
+        var fa = 2.4629 * 0.1 * (14 + 4 * Math.Sqrt(2));
+        var fx = w.Case.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalX).Sum(l => l.Value * l.Member.Length);
+        var fy = w.Case.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalY).Sum(l => l.Value * l.Member.Length);
+        Assert.Equal(1.009 * fa, fx, 5e-3);
+        Assert.Equal(0, fy, 1e-9);
+        // Horizontais e diagonais da face I (os montantes são de duas faces): 0,57·Fa na fração 1,1657/1,9657 da sombra.
+        var face1 = w.Case.UniformLoads.Where(l => l.Member.Start.X == 0 && l.Member.End.X == 0 && l.Member.Start.Z != l.Member.End.Z - 4 && l.Direction == LoadDirection.GlobalX)
+            .Sum(l => l.Value * l.Member.Length);
+        Assert.Equal(0.57 * fa * (6 + 4 * Math.Sqrt(2)) / (14 + 4 * Math.Sqrt(2)), face1, 3e-3);
     }
 }

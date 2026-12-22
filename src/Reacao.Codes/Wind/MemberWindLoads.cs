@@ -111,8 +111,10 @@ public static class MemberWindLoads
     /// Torre reticulada de seção quadrada ou triangular equilátera (8.5): Fa = Ca·q·Ae, com Ae a área de sombra da face
     /// de barlavento (barras com as duas pontas nessa face) e φ = Ae/A pelo contorno dela. Ca pela Figura 15 (faces
     /// planas, com Kα na quadrada: 1 + α/125 até 1,16) ou pelas Figuras 16 a 18 (tubo e barra redonda; na quadrada com
-    /// vento oblíquo, linear em α entre a Figura 16, α = 0°, e a 17, α = 45°). A força vai para todas as barras dadas,
-    /// proporcional à área de sombra de cada uma na direção do vento, de modo que a soma é Ca·q·Ae.
+    /// vento oblíquo, linear em α entre a Figura 16, α = 0°, e a 17, α = 45°). Nas direções dos desenhos da Tabela 30
+    /// (quadrada: vento na face ou na diagonal; triangular: contra a face, paralelo a uma face ou contra o vértice), cada
+    /// face leva as componentes n e t da tabela, repartidas pelas barras dela pela sombra (η da Figura 14 com e/h = largura
+    /// da torre pela altura do contorno da face); nas demais, a força vai para todas as barras pela sombra no vento.
     /// <paramref name="faceDirection"/> é a direção em planta (graus) da normal externa de uma das faces. Para torre de
     /// φ variável na altura, chame por trecho.
     /// </summary>
@@ -151,7 +153,47 @@ public static class MemberWindLoads
             var t = Math.Min(alpha, 90 - alpha) / 45;
             return (1 - t) * bars.CircularTower(TowerWind.SquareFace, phi, re) + t * bars.CircularTower(TowerWind.SquareDiagonal, phi, re);
         }
-        foreach (var m in list) Apply(load, warnings, m, pressure, wind, z => Ca(m, z) * ae / all);
+        // Tabela 30: nas direções da tabela, cada face leva a sua parte de Fa (n e t), repartida nas barras dela pela sombra.
+        var faces = section == TowerSection.Square
+            ? alpha < 1 ? TowerWind.SquareFace : Math.Abs(alpha - 45) < 1 ? TowerWind.SquareDiagonal : (TowerWind?)null
+            : alpha < 1 ? TowerWind.TriangleFace : Math.Abs(alpha - 30) < 1 ? TowerWind.TriangleAlongFace : Math.Abs(alpha - 60) < 1 ? TowerWind.TriangleVertex : null;
+        if (faces is null)
+        {
+            warnings.Add("Direção fora dos desenhos da Tabela 30: a força da torre foi repartida por todas as barras pela sombra.");
+            foreach (var m in list) Apply(load, warnings, m, pressure, wind, z => Ca(m, z) * ae / all);
+            return new MemberWindCase(load, ae, warnings);
+        }
+        var width = nodes.Max(D) - nodes.Min(D);
+        var eta = faces == TowerWind.SquareFace ? bars.Shielding(phi, width / contour.Depth) : 0;
+        var (shareN, shareT, _) = bars.TowerFaces(faces.Value, eta);
+        // ordem das faces na tabela = ordem crescente de n·vento (I a barlavento); na quadrada com vento na face, III é a de trás.
+        var order = normals.Select((v, k) => k).OrderBy(k => Vector3.Dot(normals[k], wind)).ToList();
+        if (faces == TowerWind.SquareFace) order = [order[0], order[1], order[3], order[2]];
+        var loaded = new HashSet<Member>();
+        for (var i = 0; i < order.Count; i++)
+        {
+            var nk = normals[order[i]];
+            var en = Vector3.Dot(nk, wind) >= 0 ? nk : nk * -1;
+            var tk = new Vector3(-nk.Y, nk.X, 0);
+            var u = en * shareN[i] + (Vector3.Dot(tk, wind) >= 0 ? tk : tk * -1) * shareT[i];
+            if (u.Length < Tolerance) continue;
+            double Dk(Node p) => p.X * nk.X + p.Y * nk.Y;
+            var frontK = nodes.GroupBy(p => Math.Round(p.Z, 3)).ToDictionary(g => g.Key, g => g.Max(Dk));
+            bool On(Node p) => Dk(p) >= frontK[Math.Round(p.Z, 3)] - 1e-3;
+            var own = list.Where(m => On(m.Start) && On(m.End)).Select(m => (m, w: ShadowWidth(m, nk * -1) ?? 0)).Where(x => x.w > Tolerance).ToList();
+            var area = own.Sum(x => x.w * x.m.Length);
+            foreach (var (m, w) in own)
+            {
+                loaded.Add(m);
+                var zm = (m.StartPoint.Z + m.EndPoint.Z) / 2;
+                var f = u * (Ca(m, zm) * pressure(zm) * w * ae / area);
+                if (Math.Abs(f.X) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, f.X));
+                if (Math.Abs(f.Y) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalY, f.Y));
+            }
+        }
+        warnings.Add($"Tabela 30 ({faces}{(faces == TowerWind.SquareFace ? $", η = {eta:0.###}" : "")}): força repartida pelas faces.");
+        var inner = list.Count(m => !loaded.Contains(m) && (ShadowWidth(m, wind) ?? 0) > Tolerance);
+        if (inner > 0) warnings.Add($"{inner} barra(s) fora das faces (travamentos internos) sem vento: a Tabela 30 dá a força só às faces.");
         return new MemberWindCase(load, ae, warnings);
     }
 
