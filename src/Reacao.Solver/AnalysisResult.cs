@@ -639,6 +639,18 @@ public sealed class AnalysisResult : IResultState
             freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId));
     }
 
+    /// <summary>
+    /// <see cref="DeflectionAt"/> em vários pontos da barra de uma vez (mais rápido que ponto a ponto: a integral até a ponta
+    /// é feita uma vez).
+    /// </summary>
+    public IReadOnlyList<MemberPointDisplacement> DeflectionsAlong(int memberId, IReadOnlyList<double> xs)
+    {
+        var m = _model.GetMember(memberId);
+        var (xy, xz) = FreeCurvature(memberId);
+        return MemberDeflection.Along(m, xs, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
+            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId));
+    }
+
     /// <summary>Curvaturas livres da barra (gradiente de temperatura) nos planos x–y e x–z.</summary>
     internal (double XY, double XZ) FreeCurvature(int memberId) =>
         _loads.TryGetValue(memberId, out var loads) ? (loads.FreeCurvatureXY, loads.FreeCurvatureXZ) : (0, 0);

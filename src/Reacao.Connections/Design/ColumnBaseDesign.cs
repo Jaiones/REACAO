@@ -1,3 +1,4 @@
+using Reacao.Codes.Trail;
 using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
 using Reacao.Connections.Model;
@@ -66,7 +67,7 @@ public static class ColumnBaseDesign
             {
                 var f = e.Forces;
                 var (n, m, v) = (-f.N, Math.Abs(lying ? f.Mz : f.My), Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz));
-                return new ColumnBaseCheck(e.Combination, n, m, v, Nbr8800ColumnBase.Check(b, n, m, v));
+                return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, v, Nbr8800ColumnBase.Check(b, n, m, v)));
             })
             .ToList();
         if (checks.Count == 0)
@@ -75,5 +76,29 @@ public static class ColumnBaseDesign
         }
 
         return (checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).First(), null);
+    }
+
+    /// <summary>Espessura da argamassa sob a placa, e_n de 6.7.2.4 (m).</summary>
+    // shortcut: 25 mm fixos porque o modelo não grava a argamassa; ler da ligação quando o formato tiver o campo.
+    public const double Grout = 0.025;
+
+    /// <summary>
+    /// Com dente de cisalhamento, a cortante que o atrito não leva (6.7.2.3) vai para o dente (6.7.2.4): a base passa se só a
+    /// cortante falhava, o dente resiste a V_Sd e a espessura dele não fica abaixo de t_pv,min.
+    /// </summary>
+    private static ColumnBaseResult WithLug(ColumnBaseConnection c, ColumnBase b, double n, double m, double v, ColumnBaseResult r)
+    {
+        if (r.Ok || c.ShearLug is not { } lug || v <= r.ShearResistance || !Nbr8800ColumnBase.Check(b, n, m, 0).Ok)
+        {
+            return r;
+        }
+
+        var (shear, tmin, _) = Nbr8800ColumnBase.ShearLug(lug.Depth, lug.Width, Grout, c.Fck, ConnectionMaterials.Steel(c.PlateSteel), v, c.PlateThickness);
+        var ok = shear.Trail.Verdict!.Ok && tmin <= lug.Thickness && tmin <= c.PlateThickness;
+        r.Trail.Add(shear.Trail);
+        r.Trail.Verdict = new TrailVerdict(ok, Math.Max(r.Trail.Verdict?.Utilization ?? 0, Math.Max(shear.Trail.Verdict.Utilization, tmin / lug.Thickness)));
+        r.Trail.Comment = ok ? "Cortante no dente de cisalhamento (6.7.2.4); demais condições de 6.7.1.5 atendidas."
+            : $"Dente de cisalhamento insuficiente (6.7.2.4): V_Rd = {shear.Resistance:F1} kN, t_pv,min = {tmin * 1000:F1} mm.";
+        return r with { Ok = ok };
     }
 }

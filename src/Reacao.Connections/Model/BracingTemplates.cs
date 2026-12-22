@@ -73,6 +73,17 @@ public static class BracingTemplates
                 ? support.Section.AxisOnLocalY == SectionAxis.Y ? (h / 2, bf / 2) : (bf / 2, h / 2)
                 : (0, 0);
         var face = Math.Abs(Vector3.Dot(n3, ys)) * hy + Math.Abs(Vector3.Dot(n3, zs)) * hz;
+        // Perfil I com a cartela fora do plano da alma (contravento de cobertura na viga, de parede no pilar): a chapa
+        // passa entre as mesas e é soldada na face da alma; o retângulo envolvente a deixaria solta na ponta das mesas.
+        if (ConnectionChecks.Dimension(support, "tw") is { } tw && ConnectionChecks.Dimension(support, "tf") is not null)
+        {
+            var across = Math.Abs(Vector3.Dot(n3, support.Section.AxisOnLocalY == SectionAxis.Y ? zs : ys));
+            if (across > Math.Sin(15 * Math.PI / 180))
+            {
+                face = tw / 2 / across;
+            }
+        }
+
         // Diagonal como referência (cruzamento): a faixa que ela ocupa na chapa, do eixo à ponta mais longe da aba.
         if (face == 0 && BracingDesign.Section(support) is { } other)
         {
@@ -190,9 +201,11 @@ public static class BracingTemplates
             outline = Clip(outline, Vector3.Dot(up, first.Frame.U), Vector3.Dot(up, first.Frame.V));
         }
 
-        // Comprimento da solda no apoio: extensão, ao longo da face, dos cantos da cartela que estão nela.
+        // Comprimento da solda no apoio: extensão, ao longo da face, dos cantos da cartela que estão nela. Os cantos de outra
+        // diagonal chegam projetados no plano da primeira e podem passar a face por pouco (plano da cobertura levemente
+        // diferente); 2 mm de tolerância.
         var (fu, fv) = (-first.Plane.Nv, first.Plane.Nu);
-        var along = outline.Where(c => Math.Abs(c.U * first.Plane.Nu + c.V * first.Plane.Nv - first.Plane.Face) < 1e-6).Select(c => c.U * fu + c.V * fv).ToList();
+        var along = outline.Where(c => Math.Abs(c.U * first.Plane.Nu + c.V * first.Plane.Nv - first.Plane.Face) < 0.002).Select(c => c.U * fu + c.V * fv).ToList();
         var weld = along.Count > 1 ? along.Max() - along.Min() : 0;
 
         var ops = new List<ConnectionOperation>();
@@ -887,10 +900,13 @@ public static class BracingTemplates
                     continue;
                 }
 
+                // O apoio cujo plano com a diagonal contém outra barra do nó (o painel do contraventamento: pilar e escora na
+                // parede, viga e escora na cobertura) vem antes; senão a diagonal de parede iria para a viga do beiral.
                 var choice = here.Except(braces).Where(m => m.Design?.Role != MemberRole.Purlin)
                     .Select(m => (Member: m, Plane: PlaneOf(model, node.Id, brace, m)))
                     .Where(x => x.Plane is not null)
-                    .OrderBy(x => Rank(x.Member, node.Id))
+                    .OrderByDescending(x => Panel(here, brace, x.Member, node.Id))
+                    .ThenBy(x => Rank(x.Member, node.Id))
                     .FirstOrDefault();
                 if (choice.Member is null)
                 {
@@ -979,6 +995,13 @@ public static class BracingTemplates
         var n = Vector3.Cross(d[0], other);
         n *= 1 / n.Length;
         return d.All(x => d.Any(y => Vector3.Dot(x, y) < -0.99) && Math.Abs(Vector3.Dot(x, n)) < 0.01);
+    }
+
+    /// <summary>Quantas outras barras do nó ficam no plano da diagonal com o apoio (a menos de 5°).</summary>
+    private static int Panel(IReadOnlyList<Member> here, Member brace, Member support, int node)
+    {
+        var n = Normal(brace, support, node);
+        return here.Count(m => m != brace && m != support && Math.Abs(Vector3.Dot(n, Direction(m, node))) < Math.Sin(5 * Math.PI / 180));
     }
 
     private static Vector3 Normal(Member brace, Member support, int node)

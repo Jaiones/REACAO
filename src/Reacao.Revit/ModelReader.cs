@@ -172,6 +172,8 @@ internal static class ModelReader
         return curve.GetEndPoint(0).DistanceTo(start) <= curve.GetEndPoint(1).DistanceTo(start) ? (first, second) : (second, first);
     }
 
+    private static readonly string[] RoundNames = ["redond", "circular", "round"];
+
     private static RevitSection SectionOf(FamilySymbol symbol)
     {
         double Get(BuiltInParameter id, ForgeTypeId unit) =>
@@ -186,9 +188,14 @@ internal static class ModelReader
             StructuralSectionShape.ConcreteRound or StructuralSectionShape.RoundBar => RevitShape.Round,
             _ => RevitShape.Other,
         };
+
+        // Família de concreto sem forma de seção definida ("Concreto-Quadrado-Coluna"): retângulo, ou círculo se o nome diz, pois os dois usam "b".
+        if (shape == RevitShape.Other && Named("b") > 0
+            && symbol.Family.StructuralMaterialType is StructuralMaterialType.Concrete or StructuralMaterialType.PrecastConcrete)
+            shape = RoundNames.Any(n => symbol.FamilyName.Contains(n, StringComparison.OrdinalIgnoreCase)) ? RevitShape.Round : RevitShape.Rectangle;
         var height = shape == RevitShape.Round
             ? First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_DIAMETER, UnitTypeId.Meters), Named("b"), Named("d"))
-            : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT, UnitTypeId.Meters), Named("h"), Named("d"));
+            : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT, UnitTypeId.Meters), Named("h"), Named("d"), shape == RevitShape.Rectangle ? Named("b") : 0);
         return new RevitSection(symbol.Name, symbol.FamilyName, shape,
             shape == RevitShape.Round ? height : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WIDTH, UnitTypeId.Meters), Named("b")),
             height,

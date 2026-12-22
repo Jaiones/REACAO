@@ -237,6 +237,27 @@ def carga_barra(caso, barras, valor, direcao="Z"):
     return {"tipo": "acrescentar_carga_barra", "caso": caso, "barras": list(barras), "valor": valor, "direcao": direcao}
 
 
+def pano(contorno, vao=None, caso=None, valor=0.0):
+    """Pano de carga pelo contorno [[x, y, z], ...] em m; vao [x, y, z] para uma direção. Recebe o vento gerado
+    e, com caso e valor, a carga por área em kN/m² na vertical (peso negativo)."""
+    op = {"tipo": "acrescentar_pano", "contorno": [list(p) for p in contorno]}
+    if vao is not None:
+        op["vao"] = list(vao)
+    if caso is not None:
+        op.update(caso=caso, valor=valor)
+    return op
+
+
+def carga_laje(caso, lajes, valor):
+    """Carga por área em kN/m² nas lajes, na vertical global (peso negativo)."""
+    return {"tipo": "carga_laje", "caso": caso, "lajes": list(lajes), "valor": valor}
+
+
+def abertura(contorno):
+    """Abertura na laje pelo contorno [[x, y, z], ...] em m."""
+    return {"tipo": "abertura", "contorno": [list(p) for p in contorno]}
+
+
 def combinacoes():
     """Combinações pela NBR 8681, como o botão Gerar da tabela: troca as geradas e mantém as do usuário."""
     return {"tipo": "gerar_combinacoes"}

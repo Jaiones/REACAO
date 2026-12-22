@@ -5,7 +5,7 @@
   "edit.timberOptions": "Timber settings",
   "timber.options.title": "NBR 7190-1 settings",
   "timber.options.note": "They apply to every timber criterion of the project and feed the check (Results > Timber NBR 7190).",
-  "timber.options.none": "There is no timber criterion yet: use the button below to create the criteria from the type of the timber members.",
+  "timber.options.none": "There is no timber member with a type yet: add a timber member and choose its type (beam, column…) to save these settings.",
   "timber.options.loadClass": "Load-duration class (k_mod1)",
   "timber.options.loadClass.tip": "That of the leading variable action of the governing combination (NBR 7190-1, 5.8.4.1, Table 4). One class applies to every combination.",
   "timber.options.moisture": "Moisture class (k_mod2)",
