@@ -484,8 +484,10 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             // Consolo em balanço: função genérica, sem flecha de viga e fora do pórtico na troca pelo mais leve.
             (Name: "Galpão · consolos", Ids: brackets, Design: new MemberDesign { Role = MemberRole.Generic }),
         };
+        // Flecha horizontal da viga de rolamento L/400 (ABNT NBR 8800:2024, Tabela C.1), separada da vertical.
+        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = "400" };
         foreach (var c in criteria.Where(c => d.DesignCriteria.All(x => !string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase))))
-            d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design)) };
+            d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design) { Options = c.Ids == runways ? options : null }) };
         foreach (var c in criteria)
             foreach (var id in c.Ids)
                 members = members.SetItem(id, members[id].With(design: c.Design, criterion: (new CriterionLink(c.Name), c.Design)));
