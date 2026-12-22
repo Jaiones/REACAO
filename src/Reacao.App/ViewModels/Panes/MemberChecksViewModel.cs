@@ -131,8 +131,8 @@ public sealed partial class MemberChecksViewModel : Document
             }
 
             // Lajes e punção (só na tela do concreto) saem mesmo sem barras de concreto.
-            var (slabs, punching) = await Task.Run(() => CheckSlabs(set, model));
-            FillSlabs(slabs, punching);
+            var (slabs, ribbed, punching) = await Task.Run(() => CheckSlabs(set, model));
+            FillSlabs(slabs, ribbed, punching);
 
             var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
             if (ids.Count == 0)
