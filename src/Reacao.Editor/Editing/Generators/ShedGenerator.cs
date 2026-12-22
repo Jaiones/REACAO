@@ -14,7 +14,7 @@ public static partial class GeneratorEdits
     /// os pilaretes de oitão (função de pilar, girados para o vento no oitão).
     /// </summary>
     public readonly record struct ShedLine(Vec3 Start, Vec3 End, MemberRole Role, int Piece = -1, bool SagRod = false, bool Girt = false,
-        bool Post = false, bool Mezzanine = false);
+        bool Post = false, bool Mezzanine = false, bool SlottedEnd = false);
 
     /// <summary>
     /// Linhas de um galpão de duas águas (roteiro 5.2b). Pórticos transversais ao longo de X, com vão
@@ -162,7 +162,9 @@ public static partial class GeneratorEdits
                 stations.Add(span);
                 foreach (var z in girts)
                     for (var s = 0; s + 1 < stations.Count; s++)
-                        lines.Add(new(frames[k] + new Vec3(stations[s], 0, z), frames[k] + new Vec3(stations[s + 1], 0, z), MemberRole.Purlin, Girt: true));
+                        // A longarina do oitão chega ao pilar da direita em furo oblongo: não amarra a abertura do pórtico da ponta.
+                        lines.Add(new(frames[k] + new Vec3(stations[s], 0, z), frames[k] + new Vec3(stations[s + 1], 0, z), MemberRole.Purlin, Girt: true,
+                            SlottedEnd: s + 2 == stations.Count));
             }
 
         for (var k = 0; k < bays.Count; k++)
@@ -251,6 +253,8 @@ public static partial class GeneratorEdits
     /// com correntes, viram peças como as terças; os pilares divididos nas longarinas viram uma peça cada. Os pilaretes de
     /// oitão (<paramref name="gableEnds"/>) usam <paramref name="gablePost"/> (sem ela, a do pilar), girados 90° para
     /// o vento no oitão, com o topo em furo oblongo vertical (sem força axial nem momento para a viga). Os pilares e pilaretes divididos nas longarinas ficam travados nelas (K·L do eixo fraco).
+    /// Com <paramref name="steelSheeting"/> (telha de aço parafusada), terças e longarinas ganham o critério "Galpão · terças e
+    /// longarinas", que leva a mesa livre na sucção ao Anexo F da ABNT NBR 14762:2010.
     /// Com <paramref name="simplySupportedPurlins"/>, terças e longarinas ficam biapoiadas em cada módulo (momentos
     /// liberados nas pontas, como na ligação parafusada comum), sem momento negativo sobre os pórticos.
     /// </remarks>
@@ -258,7 +262,7 @@ public static partial class GeneratorEdits
         Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false,
         int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null,
         bool simplySupportedPurlins = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
-        Section? mezzanineBeam = null, Section? mezzanineColumn = null)
+        Section? mezzanineBeam = null, Section? mezzanineColumn = null, bool steelSheeting = false)
     {
         var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts, naves, mezzanineWidth, mezzanineHeight);
         static bool Round(Section s) => Catalog.ProfileFamilies.Of(s)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
@@ -290,6 +294,8 @@ public static partial class GeneratorEdits
                     d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: Math.PI / 2)) };
                 // Topo do pilarete com furo oblongo vertical, o detalhe usual: só leva à viga a reação horizontal do vento,
                 // sem escorar a viga da ponta (que senão desce menos que os pórticos internos e comprime as terças).
+                if (l.SlottedEnd && d.Members.TryGetValue(id, out var slotted))
+                    d = d with { Members = d.Members.SetItem(id, slotted.WithConnections(slotted.ConnectionAtStart, slotted.ConnectionAtEnd with { Fx = 0 })) };
                 if (l.Post && !lines.Any(o => o.Post && o.Start == l.End) && d.Members.TryGetValue(id, out var postTop))
                     d = d with { Members = d.Members.SetItem(id, postTop.WithConnections(postTop.ConnectionAtStart, new EndConnection(Fx: 0, My: 0, Mz: 0))) };
                 if (l.Piece >= 0 && d.Members.ContainsKey(id))
@@ -311,7 +317,7 @@ public static partial class GeneratorEdits
                     // Torção solta numa ponta: a terça biapoiada não leva torção ao pórtico (a NBR 14762 não a verifica).
                     members = members.SetItem(first.Id, first.WithConnections(new EndConnection(Mx: 0, My: 0, Mz: 0), first.ConnectionAtEnd));
                     last = members[last.Id];
-                    members = members.SetItem(last.Id, last.WithConnections(last.ConnectionAtStart, EndConnection.Pinned));
+                    members = members.SetItem(last.Id, last.WithConnections(last.ConnectionAtStart, last.ConnectionAtEnd with { My = 0, Mz = 0 }));
                 }
 
                 d = d with { Members = members };
@@ -341,6 +347,28 @@ public static partial class GeneratorEdits
                     Deflection = new DeflectionLimits { Total = new DeflectionLimit(m.Design.Role == MemberRole.Beam ? 250 : 180) },
                 }));
             d = d with { Members = limited };
+
+            if (steelSheeting)
+            {
+                // Telha de aço parafusada na mesa externa: na sucção, a mesa livre comprimida vai pelo Anexo F da ABNT NBR
+                // 14762:2010 em vez da FLT com L_b da terça inteira (critério com a chave coldFormed.panelOnTensionFlange).
+                const string name = "Galpão · terças e longarinas";
+                if (d.DesignCriteria.All(x => !string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    d = d with
+                    {
+                        DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(name, material.Kind, new MemberDesign
+                        {
+                            Role = MemberRole.Purlin, Deflection = new DeflectionLimits { Total = new DeflectionLimit(180) },
+                        }) { Options = new Dictionary<string, string> { ["coldFormed.panelOnTensionFlange"] = "true" } }),
+                    };
+                var linked = d.Members;
+                foreach (var m in d.Members.Values.Where(m => m.Design?.Role == MemberRole.Purlin && m.Criterion is null))
+                    linked = linked.SetItem(m.Id, m.With(criterion: (new CriterionLink(name)
+                    {
+                        Own = m.Design?.LateralBuckling?.Top?.BracePositions is { Count: > 0 } ? ["lateralBuckling.top"] : null,
+                    }, m.Design)));
+                d = d with { Members = linked };
+            }
 
             if (mezzanineBeams.Count > 0)
             {
