@@ -751,7 +751,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 36 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 37 ("versão mais nova"); não há gravação no formato anterior. |
 | Arquivo danificado não abre em parte | Prática | Arquivo cortado (cópia interrompida) ou com valor estragado é recusado com a linha e a lista onde está o defeito, e aponta a cópia automática do mesmo projeto quando ela existe (Arquivo > Recuperar). O programa não abre a parte íntegra do arquivo: abrir só parte das barras ou das combinações calcularia outro modelo sem que o usuário percebesse. A própria gravação do Reação não deixa arquivo pela metade (temporário e troca). |
 
 ## IA/MCP
