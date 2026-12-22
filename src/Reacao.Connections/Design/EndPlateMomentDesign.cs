@@ -42,15 +42,20 @@ public static class EndPlateMomentDesign
     /// <param name="BoltDiameter">Diâmetro do parafuso (m), para a rigidez; zero = d_w/1,65.</param>
     /// <param name="CompressionWeld">Perna da solda da mesa comprimida (m); nula = a da mesa tracionada.</param>
     /// <param name="Column">Pilar; nulo na cumeeira (chapa contra chapa igual, só o lado da viga conta).</param>
+    /// <param name="BoltShear">F_v,Rd de um parafuso (kN), para a cortante; zero = não verifica.</param>
+    /// <param name="BeamArea">Área da viga (m²), para o limite de 5% de N_pl,Rd de 6.2.7.1(2); zero = não verifica a normal.</param>
     public sealed record Joint(double Depth, double BeamWidth, double BeamFlange, double BeamWeb, double BeamFy, double BeamMoment,
         double PlateWidth, double PlateThickness, double PlateFy, double Extension, double Below, double FlangeWeld, double WebWeld,
         double Gauge, double BoltTension, double HeadWidth, IReadOnlyList<double> Rows, ColumnSide? Column,
-        double GammaM0 = Nbr8800.GammaA1, double GammaM1 = Nbr8800.GammaA1, double? CompressionWeld = null, double BoltDiameter = 0);
+        double GammaM0 = Nbr8800.GammaA1, double GammaM1 = Nbr8800.GammaA1, double? CompressionWeld = null, double BoltDiameter = 0,
+        double BoltShear = 0, double BeamArea = 0);
 
     /// <summary>Forças efetivas das linhas tracionadas (de cima para baixo), braços até o centro da mesa comprimida, compressão e M_j,Rd (kN·m).</summary>
     /// <param name="Stiffness">Rigidez inicial S_j,ini (kN·m/rad, E = 200 GPa), 6.3.1 com μ = 1.</param>
+    /// <param name="Tension">N_j,Rd à tração (kN): as linhas tracionadas deste lado, antes do corte do equilíbrio.</param>
+    /// <param name="Shear">V_j,Rd (kN): as linhas fora da tração com F_v,Rd e as tracionadas com 0,4/1,4 dele (Tabela 3.4).</param>
     public sealed record Result(IReadOnlyList<double> RowForces, IReadOnlyList<double> Levers, double Compression, double Moment, CalcStep Trail,
-        double Stiffness = double.NaN);
+        double Stiffness = double.NaN, double Tension = double.NaN, double Shear = double.NaN);
 
     /// <summary>T equivalente: comprimentos efetivos não circular (nc) e circular (cp), m, n, e soma das trações dos parafusos.</summary>
     private readonly record struct TStub(double Nc, double Cp, double M, double N, double Ew, double T, double Fy, double Bolts);
@@ -116,7 +121,9 @@ public static class EndPlateMomentDesign
     }
 
     /// <summary>Calcula M_j,Rd e monta a trilha; com <paramref name="moment"/> (M_Sd, kN·m) põe o veredito.</summary>
-    public static Result Resistance(Joint j, double? moment = null)
+    /// <param name="axial">N_Sd da viga (kN, tração positiva), com o momento.</param>
+    /// <param name="shear">V_Sd da viga (kN), com o momento.</param>
+    public static Result Resistance(Joint j, double? moment = null, double axial = 0, double shear = 0)
     {
         ArgumentNullException.ThrowIfNull(j);
         var rows = j.Rows.Where(y => y < j.Depth / 2).OrderBy(y => y).ToArray();
@@ -362,6 +369,7 @@ public static class EndPlateMomentDesign
         });
 
         // Equilíbrio: corta das linhas de baixo para cima até Σ F_tr,Rd ≤ F_c,Rd.
+        var tension = forces.Sum();
         var excess = forces.Sum() - fc.F;
         for (var r = n - 1; r >= 0 && excess > 0; r--)
         {
@@ -384,6 +392,50 @@ public static class EndPlateMomentDesign
             Verdict = moment is { } m ? new TrailVerdict(Math.Abs(m) <= mj, Math.Abs(m) / mj) : null,
         };
         root.Add(resistance);
+
+        // Cortante: linhas fora da zona tracionada com F_v,Rd; as tracionadas com F_v,Rd·0,4/1,4 (Tabela 3.4 com F_t = F_t,Rd).
+        var shearRd = double.NaN;
+        if (j.BoltShear > 0)
+        {
+            var pulled = forces.Count(f => f > 1e-9);
+            shearRd = 2 * j.BoltShear * (j.Rows.Count - pulled + pulled * 0.4 / 1.4);
+            root.Add(new CalcStep
+            {
+                Id = $"{Prefix}.cortante",
+                Title = "Cortante nos parafusos: V_j,Rd",
+                Formula = "V_j,Rd = 2·F_v,Rd·(n_livres + n_tracionadas·0,4/1,4)",
+                Symbols = new[] { new TrailSymbol("F_v,Rd", j.BoltShear, "kN", "um parafuso"), new TrailSymbol("n", pulled, "", "linhas tracionadas") },
+                Value = shearRd,
+                Unit = "kN",
+                Norm = new NormReference("EN 1993-1-8", "2005", "Tabela 3.4"),
+                Verdict = moment is null ? null : new TrailVerdict(Math.Abs(shear) <= shearRd, Math.Abs(shear) / shearRd),
+            });
+        }
+
+        // Normal: acima de 5% de N_pl,Rd da viga soma-se ao momento (6.2.7.1(2) e (3)). shortcut: N_j,Rd à tração só com as
+        // linhas deste lado e à compressão 2·F_c,Rd (a favor da segurança); calcular os dois lados juntos se apertar.
+        if (j.BeamArea > 0 && moment is { } mm)
+        {
+            var npl = j.BeamArea * j.BeamFy / j.GammaM0;
+            var njRd = axial >= 0 ? tension : 2 * fc.F;
+            var relevant = Math.Abs(axial) > 0.05 * npl;
+            var u = relevant ? Math.Abs(mm) / mj + Math.Abs(axial) / njRd : Math.Abs(mm) / mj;
+            root.Add(new CalcStep
+            {
+                Id = $"{Prefix}.normal",
+                Title = relevant ? "Momento com normal: M/M_j,Rd + N/N_j,Rd" : "Normal abaixo de 5% de N_pl,Rd: dispensada",
+                Formula = "M_Sd/M_j,Rd + N_Sd/N_j,Rd ≤ 1",
+                Symbols = new[]
+                {
+                    new TrailSymbol("N_Sd", axial, "kN", "tração positiva"), new TrailSymbol("N_pl,Rd", npl, "kN", "viga"),
+                    new TrailSymbol("N_j,Rd", njRd, "kN", axial >= 0 ? "linhas tracionadas" : "2·F_c,Rd"),
+                },
+                Value = u,
+                Norm = new NormReference("EN 1993-1-8", "2005", "6.2.7.1(3)"),
+                Verdict = new TrailVerdict(u <= 1, u),
+            });
+        }
+
         // Rigidez inicial (6.3, Tabela 6.11): por linha k_eff,r = 1/Σ(1/k_i,r) com a alma do pilar à tração (k₃), a mesa
         // do pilar (k₄), a chapa (k₅) e os parafusos (k₁₀); depois z_eq, k_eq (6.3.3.1) e S = E·z_eq²/Σ(1/k) com o painel
         // (k₁) e a alma comprimida (k₂). Enrijecedor tira k₂ e o k₃ das linhas junto dele; sem pilar (cumeeira), a outra
@@ -437,7 +489,7 @@ public static class EndPlateMomentDesign
             }
         }
 
-        return new Result(forces, levers, fc.F, mj, Parts.Close(root), e * zeq * zeq / flexibility);
+        return new Result(forces, levers, fc.F, mj, Parts.Close(root), e * zeq * zeq / flexibility, tension, shearRd);
     }
 
     /// <summary>
@@ -537,9 +589,9 @@ public static class EndPlateMomentDesign
         var worst = forces.Combinations.Where(x => x.Ultimate)
             .Select(x => (x.Name, Stations: forces.Stations(beam.Id, x.Name)))
             .Where(x => x.Stations.Count > 0)
-            .Select(x => (x.Name, M: (beam.Start.Id == g.Node ? x.Stations[0] : x.Stations[^1]).My))
-            .Select(x => (x.Name, x.M, Side: Side(x.M < 0)))
-            .Select(x => (x.Name, x.M, x.Side, U: x.Side.R is { } r ? Math.Abs(x.M) / r.Moment : double.PositiveInfinity))
+            .Select(x => (x.Name, F: beam.Start.Id == g.Node ? x.Stations[0] : x.Stations[^1]))
+            .Select(x => (x.Name, M: x.F.My, x.F.N, V: x.F.Vz, Side: Side(x.F.My < 0)))
+            .Select(x => (x.Name, x.M, x.N, x.V, x.Side, U: x.Side.R is { } r ? Utilization(r, x.M, x.N, x.V) : double.PositiveInfinity))
             .DefaultIfEmpty()
             .MaxBy(x => x.U);
         if (worst.Name is null)
@@ -561,10 +613,15 @@ public static class EndPlateMomentDesign
             };
         }
 
-        var step = Resistance(From(model, g, worst.M < 0), worst.M).Trail;
+        var step = Resistance(From(model, g, worst.M < 0), worst.M, worst.N, worst.V).Trail;
         step.Title = $"Momento resistente pelo método dos componentes ({worst.Name}, {tension}, M_Sd = {Math.Abs(worst.M):F1} kN·m)";
         return step;
     }
+
+    /// <summary>Maior aproveitamento de <paramref name="r"/> com o momento, a normal (somada acima de 5% de N_pl, a favor: sempre) e a cortante.</summary>
+    private static double Utilization(Result r, double m, double n, double v) => Math.Max(
+        Math.Abs(m) / r.Moment + (n == 0 ? 0 : Math.Abs(n) / (n > 0 ? r.Tension : 2 * r.Compression)),
+        double.IsNaN(r.Shear) ? 0 : Math.Abs(v) / r.Shear);
 
     /// <summary>
     /// Lê a ligação para <see cref="Resistance"/>: a chapa de extremidade da viga (a primeira chapa no plano y–z dela), as
@@ -633,6 +690,8 @@ public static class EndPlateMomentDesign
         var rows = rowsV.Select(v => topTension ? vTop - v : v - vBottom).ToList();
         return new Joint(depth, bf, tf, tw, beamSteel.Fy, zx * beamSteel.Fy / Nbr8800.GammaA1, width, plate.Thickness, steel.Fy,
             topTension ? maxV - vTop : vBottom - minV, topTension ? vBottom - minV : maxV - vTop, welds.Max(), welds.Min(),
-            layout.Gauge, bolt, 1.65 * layout.Diameter, rows, column, BoltDiameter: layout.Diameter); // d_w ≈ 1,65·d (cabeça sextavada, nos cantos)
+            layout.Gauge, bolt, 1.65 * layout.Diameter, rows, column, BoltDiameter: layout.Diameter,
+            BoltShear: Nbr8800Connections.BoltShear(layout.Diameter, ConnectionMaterials.Bolt(layout.Grade), layout.ThreadsInShearPlane).Resistance,
+            BeamArea: 2 * bf * tf + (h - 2 * tf) * tw); // d_w ≈ 1,65·d (cabeça sextavada, nos cantos)
     }
 }

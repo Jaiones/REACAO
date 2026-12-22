@@ -1,0 +1,20 @@
+{
+  "cmd.analysis.review": "Revisar modelo",
+  "tip.analysis.review": "Calcula o modelo e lista o que se perde ou fica sem verificar: cargas sem destino, nós soltos, panos sem vento, partes fora das verificações, barras não verificadas ou com pendência. É a mesma revisão do assistente.",
+  "review.title": "Revisão do modelo",
+  "review.refresh": "Revisar de novo",
+  "review.running": "Calculando e verificando o modelo...",
+  "review.clean": "Nada a apontar: nenhuma carga perdida, nó solto, pano sem vento nem verificação omitida.",
+  "review.summary": "{0} ponto(s) a conferir antes de entregar.",
+  "review.members": "Barras {0}",
+  "review.col.group": "Grupo",
+  "review.col.item": "O que conferir",
+  "review.group.lost": "Carga sem destino",
+  "review.group.loose": "Nó solto ou parte sem apoio",
+  "review.group.wind": "Pano sem vento",
+  "review.group.notice": "Verificações não rodaram",
+  "review.group.outside": "Fora das verificações",
+  "review.group.notChecked": "Barra não verificada",
+  "review.group.pending": "Atende com pendência",
+  "review.group.other": "Outra mensagem"
+}
