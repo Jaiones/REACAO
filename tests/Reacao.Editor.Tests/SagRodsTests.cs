@@ -20,9 +20,9 @@ public sealed class SagRodsTests
 {
     private static Section S(string designation) => ProfileCatalogs.FindAll(designation).First().ToCoreSection();
 
-    private static ModelDocument Shed(int sagRods) => GeneratorEdits.Shed(new Vec3(0, 0, 0), 20, [6, 6, 6], 6, 7.5, 2,
+    private static ModelDocument Shed(int sagRods, int girtSpaces = 0) => GeneratorEdits.Shed(new Vec3(0, 0, 0), 20, [6, 6, 6], 6, 7.5, 2,
         S("W 360 x 32,9"), S("W 410 x 46,1"), S("U 152 x 12,2"), S("L 50,80 x 4,76"), SteelGrades.A572Grade50.ToCoreMaterial(), SupportType.Pinned,
-        sagRods: sagRods, sagRod: S("Redondo 12,70")).Apply(ModelDocument.Empty());
+        sagRods: sagRods, sagRod: S("Redondo 12,70"), girtSpaces: girtSpaces).Apply(ModelDocument.Empty());
 
     // Compressão de 1 kN constante em todas as barras, só para medir a esbeltez.
     private sealed class Axial(ModelDocument d) : IDesignForces
@@ -63,6 +63,31 @@ public sealed class SagRodsTests
         double rx = Math.Sqrt(u.Ix / u.Area), ry = Math.Sqrt(u.Iy / u.Area);
         Assert.Equal(Math.Max(6 / rx, 6 / ry) / 200, Slenderness(without, purlin), 3);
         Assert.Equal(Math.Max(6 / rx, 2 / ry) / 200, Slenderness(with, part), 3); // eixo forte pela terça, fraco pelas correntes
+    }
 
+    [Fact]
+    public void Longarinas_dividem_os_pilares_e_recebem_correntes()
+    {
+        var plain = Shed(0);
+        var shed = Shed(2, girtSpaces: 3); // longarinas a 2 m e 4 m (a de 6 m é a terça do beiral)
+
+        var girts = shed.Members.Values.Where(m => m.Design?.Role == MemberRole.Purlin && m.RollAngle != 0).ToList();
+        Assert.Equal(3 * 2 * 2 * 3, girts.Count); // 3 módulos × 2 paredes × 2 alturas × 3 partes
+        Assert.All(girts, g => Assert.Equal(Math.PI / 2, g.RollAngle));
+        Assert.Equal(new[] { 2.0, 4.0 }, girts.Select(g => g.Start.Z).Distinct().Order());
+
+        // Correntes verticais 2→4→6 m em cada linha: 3 módulos × 2 paredes × 2 linhas × 2 trechos.
+        var wallRods = shed.Members.Values.Where(m => m.Section.Name == "Redondo 12,70" && m.Start.X == m.End.X && m.Start.Y == m.End.Y).ToList();
+        Assert.Equal(3 * 2 * 2 * 2, wallRods.Count);
+
+        // Pilar dividido em 3 partes, unidas numa peça: 8 pilares, 15 terças e 12 longarinas.
+        var columns = shed.Members.Values.Where(m => m.Design?.Role == MemberRole.Column).ToList();
+        Assert.Equal(8 * 3, columns.Count);
+        Assert.Equal(8 + 15 + 12, shed.Pieces.Count);
+        Assert.All(columns, c => Assert.Contains(shed.Pieces, p => p.Members.Contains(c.Id)));
+
+        // Os apoios ficam só nos pés dos pilares, como sem longarinas.
+        Assert.Equal(plain.Supports.Count, shed.Supports.Count);
+        Assert.All(shed.Supports.Keys, id => Assert.Equal(0.0, shed.Nodes[id].Z));
     }
 }

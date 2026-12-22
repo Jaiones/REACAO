@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Slabs;
 using Reacao.Core.Model;
 using Xunit;
@@ -51,5 +52,29 @@ public sealed class PrestressedSlabStressesTests
         Assert.Empty(PrestressedSlabStresses.Service(0, 0, 0.2, 30, PrestressLevel.Partial, CombinationKind.ServiceFrequent, false));
         // Laje lisa (Nota 2): ELS-F na frequente em qualquer nível.
         Assert.Equal(1.05 * fctm, PrestressedSlabStresses.Service(0, 0, 0.2, 30, PrestressLevel.Partial, CombinationKind.ServiceFrequent, true).Single().TensionLimit, 6);
+    }
+
+    [Fact]
+    public void Unbonded_tendons_and_passive_steel_close_the_ultimate_moment()
+    {
+        // b = 1, d = 0,13, dp = 0,14, Ap = 4 cm², σp∞ = 1200 MPa, C30 (NBR 6118:2023, 17.2.2 c): ρp = 0,0004/0,14,
+        // Δσp = 70 + 30/(300·ρp) = 105 MPa (vão/dp > 35); σpd = 1305/1,15 MPa. Bloco: σc = 0,85·30/1,4 MPa, λ = 0,8.
+        var c30 = new ConcreteDesignParameters(30);
+        var rho = 0.0004 / 0.14;
+        Assert.Equal(1000 * (70 + 30 / (300 * rho)), PrestressedSlabFlexure.UnbondedIncrease(30, 0.0004, 1, 0.14, 40), 9);
+        Assert.Equal(1000 * 420, PrestressedSlabFlexure.UnbondedIncrease(30, 1e-6, 1, 0.14, 20), 9);
+        var sigmaPd = PrestressedSlabFlexure.SigmaPd(false, 1_200_000, 105_000, 1_710_000);
+        Assert.Equal(1_305_000 / 1.15, sigmaPd, 6);
+
+        // Md = 80 kN·m: Ap·σpd·(dp − y/2) não basta; σc·b·y·(d − y/2) = 80 − Ap·σpd·0,01 dá y e As = (σc·b·y − Ap·σpd)/fyd.
+        var sc = 0.85 * 30_000 / 1.4;
+        var tp = 0.0004 * sigmaPd;
+        var y = 0.13 - Math.Sqrt(0.13 * 0.13 - 2 * (80 - tp * 0.01) / sc);
+        var r = PrestressedSlabFlexure.Design(80, 1, 0.13, 0.14, 0.0004, sigmaPd, c30);
+        Assert.Equal((sc * y - tp) / (500_000 / 1.15), r.As, 9);
+        Assert.Equal(y / 0.8 / 0.13, r.XOverD, 9);
+        Assert.True(r.Ok);
+        Assert.Equal(0, PrestressedSlabFlexure.Design(30, 1, 0.13, 0.14, 0.0004, sigmaPd, c30).As);
+        Assert.False(PrestressedSlabFlexure.Design(400, 1, 0.13, 0.14, 0.0004, sigmaPd, c30).Ok);
     }
 }

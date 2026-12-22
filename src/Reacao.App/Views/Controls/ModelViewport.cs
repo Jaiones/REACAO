@@ -162,6 +162,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawSectionMarks(ctx, f); // por cima das barras, como anotação
         DrawOutline(ctx);
         DrawMeasure(ctx);
+        DrawFlagged(ctx);
         DrawSnap(ctx);
         DrawBand(ctx);
         DrawCheckOverlay(ctx, hover);
@@ -890,6 +891,30 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     }
 
     /// <summary>Cota da última medida: linha com traços nas pontas e o comprimento no meio.</summary>
+    /// <summary>Elementos da mensagem escolhida: barras com traço grosso e nós com anel, laranja no aviso e vermelho no erro.</summary>
+    private void DrawFlagged(DrawingContext ctx)
+    {
+        if (_vm!.Interaction.Flagged is not { } f)
+            return;
+        var color = f.IsError ? Res("R.Danger", Colors.Red) : Res("R.Warn", Colors.Orange);
+        var pen = new Pen(new SolidColorBrush(color, 0.6), 10) { LineCap = PenLineCap.Round }; // largo: a seleção azul fica no meio
+        var (w, h) = (Bounds.Width, Bounds.Height);
+        foreach (var (a, b) in f.Segments)
+        {
+            var (pa, pb) = (_vm.Camera.Project(a, w, h), _vm.Camera.Project(b, w, h));
+            if (pa.Visible && pb.Visible)
+                ctx.DrawLine(pen, P(pa.Screen), P(pb.Screen));
+        }
+
+        var ring = new Pen(new SolidColorBrush(color), 2.2);
+        foreach (var p in f.Points)
+        {
+            var pp = _vm.Camera.Project(p, w, h);
+            if (pp.Visible)
+                ctx.DrawEllipse(null, ring, P(pp.Screen), 9, 9);
+        }
+    }
+
     private void DrawMeasure(DrawingContext ctx)
     {
         if (_vm!.Interaction.Measured is not var (a, b))
