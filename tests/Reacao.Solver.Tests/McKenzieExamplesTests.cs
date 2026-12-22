@@ -13,7 +13,7 @@ namespace Reacao.Solver.Tests;
 /// de momentos truncada); quando a diferença vem disso, o teste confere a solução exata da mesma conta e mostra o
 /// valor impresso. Unidades: kN e m. Os exemplos sem EI numérico usam EI = 1 (o resultado sai multiplicado por EI).
 /// </summary>
-public class McKenzieExamplesTests
+public partial class McKenzieExamplesTests
 {
     private readonly ITestOutputHelper _out;
 
