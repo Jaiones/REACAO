@@ -40,15 +40,17 @@ public static class GroupOptimizer
 {
     /// <summary>
     /// Grupos pelo tipo da barra (pilar, viga, terça...) e pela família do perfil: barras do mesmo tipo em famílias
-    /// diferentes (W e U, por exemplo) ficam em grupos separados. Barras sem perfil de catálogo ficam de fora.
+    /// diferentes (W e U, por exemplo) ficam em grupos separados. Barras giradas em torno do eixo (pilarete de oitão,
+    /// longarina) ficam separadas das em pé. Barras sem perfil de catálogo ficam de fora.
     /// </summary>
     public static IReadOnlyList<OptimizeGroup> ByRole(ModelDocument document) => document.Members.Values
         .Select(m => (m, Family: ProfileFamilies.Of(m.Section)))
         .Where(x => x.Family is not null)
         .GroupBy(x => (Role: x.m.Design?.Role ?? MemberRole.Generic, x.Family!.Value.Current.Family, x.Family.Value.Axis,
             // Sem tipo, cada seção atual é um grupo: pilar e viga do mesmo W não viram um perfil só.
-            Section: (x.m.Design?.Role ?? MemberRole.Generic) == MemberRole.Generic ? x.m.Section.Name : null, x.m.Section.Profile?.Arrangement))
-        .Select(g => new OptimizeGroup(g.Key.Section ?? $"{g.Key.Role} · {g.Key.Family}", g.Select(x => x.m.Id).ToList()))
+            Section: (x.m.Design?.Role ?? MemberRole.Generic) == MemberRole.Generic ? x.m.Section.Name : null, x.m.Section.Profile?.Arrangement,
+            Rolled: x.m.RollAngle != 0))
+        .Select(g => new OptimizeGroup((g.Key.Section ?? $"{g.Key.Role} · {g.Key.Family}") + (g.Key.Rolled ? " · girado" : ""), g.Select(x => x.m.Id).ToList()))
         .ToList();
 
     /// <summary>Grupos de barras definidos pelo usuário (formato 29).</summary>
