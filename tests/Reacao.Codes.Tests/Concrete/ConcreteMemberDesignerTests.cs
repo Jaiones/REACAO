@@ -52,6 +52,24 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void SavedReinforcementBelowTheRequiredFails()
+    {
+        // A viga do teste acima com a armadura editada (formato 26): 2 φ10 embaixo contra a As de 120 kN·m falha; 4 φ16
+        // (8,04 cm²) atende. Antes, as verificações só comparavam a necessária com a máxima e a barra saía "atende".
+        var forces = new Forces([new(0, 0, 0, 150, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -150, 0, 0, 0)]);
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        var need = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 120, new ConcreteDesignParameters(30)).As;
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(2, 0.010) }];
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, forces));
+        Assert.Equal(need / (2 * Math.PI * 0.01 * 0.01 / 4), r.Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization, 9);
+        Assert.Equal(CheckStatus.Fails, r.Status);
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(4, 0.016) }];
+        Assert.Equal(CheckStatus.Ok, Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Status);
+        model.Reinforcements = [];
+        Assert.DoesNotContain(Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Checks, k => k.Id == "ARMADURA_ADOTADA");
+    }
+
+    [Fact]
     public void TeeBeamUsesTheFlangeForPositiveMomentAndTheWebForNegative()
     {
         // T 20x60 mesa 80x12 do catálogo, C30: M+ = 200 kN·m com a mesa comprimida, M− = −150 kN·m no retângulo 20 × 60.

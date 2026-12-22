@@ -26,6 +26,22 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void SavedMeshBelowTheTieFails()
+    {
+        // Sapata 2 × 2 × 0,6, Nd = 1400: tirante T = Nd·(a − ap)/(8d) (22.6, modelo de bielas). Malha gravada de 4 φ8 em a
+        // contra As,a: falha; sem barra em b, a direção b fica com a escolha automática.
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000), new("ELU", true, 1400)];
+        var plain = FoundationDesigner.Check(f, _ => loads, At);
+        Assert.DoesNotContain(plain.Checks, k => k.Id == "ARMADURA_ADOTADA");
+        var need = plain.Checks.Single(k => k.Id == "BIELA_PILAR").Trail.Symbols.Single(s => s.Name == "As,a").Value / 1e4;
+        var r = FoundationDesigner.Check(f with { Bars = [new("a", 0.008, 4)] }, _ => loads, At);
+        Assert.Equal(need / (4 * Math.PI * 0.008 * 0.008 / 4), r.Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization, 9);
+        Assert.Equal(CheckStatus.Fails, r.Status);
+        Assert.Equal(CheckStatus.Ok, FoundationDesigner.Check(f with { Bars = [new("a", 0.0125, 12)] }, _ => loads, At).Status);
+    }
+
+    [Fact]
     public void SoilFrictionFromTheFileChecksTheSliding()
     {
         // Formato 42: μ gravado na fundação. FS·H ≤ μ·(N + W): H = 50 kN (30, 40), N = 1000, W = 25·2·2·0,6 = 60 kN.

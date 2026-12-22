@@ -16,7 +16,34 @@ public static partial class FoundationDesigner
     {
         ArgumentNullException.ThrowIfNull(f);
         var result = CheckRecord(f, loadsAt, nodeXY);
-        return f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result;
+        return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result);
+    }
+
+    /// <summary>
+    /// Malha gravada da sapata contra os tirantes do modelo de bielas (As,a e As,b da verificação junto ao pilar): sem
+    /// isso, a sapata com menos aço que o cálculo pede saía "atende". shortcut: bloco sobre estacas fica de fora (o
+    /// tirante é por lado entre estacas, e a gravação é por direção); entra quando a tela gravar por tirante.
+    /// </summary>
+    private static MemberCheckResult WithBars(Foundation f, MemberCheckResult result)
+    {
+        if (f.Bars is not { Count: > 0 } bars || result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == "As,a")) is not { } tie)
+            return result;
+        double Have(string position) => bars.Where(b => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase))
+            .Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4);
+        double Need(string name) => (tie.Trail.Symbols.First(s => s.Name == name).Value is var v && double.IsFinite(v) ? v : 0) / 1e4;
+        var (ua, ub) = (Ratio(Need("As,a"), Have("a")), Ratio(Need("As,b"), Have("b")));
+        if (ua is null && ub is null)
+            return result;
+        var u = Math.Max(ua ?? 0, ub ?? 0);
+        var a = (ua ?? 0) >= (ub ?? 0);
+        var check = new MemberCheck("ARMADURA_ADOTADA", "Malha gravada", Norm with { Item = "22.6.4.1.1" }, tie.Combination, 0, u,
+            Step("ARMADURA_ADOTADA", $"Malha gravada contra o tirante em {(a ? "a" : "b")}", "As,nec ≤ As,adot", u,
+                Sym("As,nec", Need(a ? "As,a" : "As,b") * 1e4, "cm²", "tirante do modelo de bielas"),
+                Sym("As,adot", Have(a ? "a" : "b") * 1e4, "cm²", "barras gravadas na direção")));
+        return result with { Checks = [.. result.Checks, check] };
+
+        // Direção sem barra gravada fica de fora (escolha automática).
+        static double? Ratio(double need, double have) => have > 0 ? need / have : null;
     }
 
     private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY)

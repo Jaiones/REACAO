@@ -96,9 +96,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
-        return design.Role == MemberRole.Column
+        var result = design.Role == MemberRole.Column
             ? Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle)
             : Beam(m, b, h, flange, edge, concrete, stations, model, forces, criteria);
+        return WithAdopted(model, m, result);
     }
 
     // Mesa superior de viga T ou L, comprimida pelo My positivo (traciona a face −z, MemberChecks).
