@@ -392,7 +392,7 @@ public static partial class ConnectionFem
 
             var m = model.Members.First(x => x.Id == -part);
             // shortcut: aço da barra pelo nome do material; sem catálogo, f_y de 250 MPa (MR250), até a barra guardar o aço.
-            return Catalogs.Materials.SteelGrades.Find(m.Material.Name)?.Fy ?? 250e3;
+            return Catalogs.Materials.SteelGrades.Of(m.Material)?.Fy ?? 250e3;
         }
 
         public (StructuralModel, LoadCase) Build(IReadOnlyList<MemberLoad> loads)
@@ -811,7 +811,7 @@ public static partial class ConnectionFem
         /// <summary>f_u da peça (kN/m²).</summary>
         private double Fu(int part) => part > 0
             ? ConnectionMaterials.Steel(PartSteel(c, part)).Fu
-            : (Catalogs.Materials.SteelGrades.Find(model.Members.First(x => x.Id == -part).Material.Name) ?? Catalogs.Materials.SteelGrades.MR250).Fu;
+            : (Catalogs.Materials.SteelGrades.Of(model.Members.First(x => x.Id == -part).Material) ?? Catalogs.Materials.SteelGrades.MR250).Fu;
 
         private void Link(Node a, Node b, double area, bool truss = false)
         {
