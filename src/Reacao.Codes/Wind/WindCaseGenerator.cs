@@ -16,7 +16,17 @@ public sealed record WindNeighbor(Vector3 Side, double Gap, double Height);
 
 // A abertura dominante (6.3.2.2) é a WindDominantOpening do Core (formato 36, ADR 0260).
 
-public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double DynamicPressure, IReadOnlyList<string> Warnings, WindMemorial? Memorial = null);
+public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double DynamicPressure, IReadOnlyList<string> Warnings, WindMemorial? Memorial = null,
+    IReadOnlyList<WindLocalPressure>? LocalPressures = null);
+
+/// <summary>
+/// Pressão local de um pano para telhas, vedações e fixações (Cpe médio das Tabelas 6 e 7), separada dos casos do pórtico.
+/// <paramref name="Zone"/> é a faixa que governa ("geral" fora das faixas: o menor Ce do pano nas duas direções),
+/// <paramref name="Suction"/> a sucção q·(Cpe − Cpi máximo), negativa (para fora), e <paramref name="Pressure"/> a
+/// sobrepressão q·(Ce máximo − Cpi mínimo), positiva quando empurra para dentro; q com 0,92·S3 (Nota da Tabela 4) no
+/// topo do pano. Valores em kN/m².
+/// </summary>
+public sealed record WindLocalPressure(int Panel, string Zone, double Cpe, double Suction, double Pressure);
 
 /// <summary>Uma cota do perfil de velocidades: z acima da base (m), S2, Vk (m/s) e q (kN/m²).</summary>
 public sealed record WindProfilePoint(double Z, double S2, double Vk, double Q);
@@ -289,6 +299,64 @@ public static class WindCaseGenerator
             : lanterns.Any(l => l.Panel == i.Panel) ? i.Normal * Math.Sign(Vector3.Dot(i.Normal, i.Center - center))
             : multi?.Outward.GetValueOrDefault(i.Panel) ?? Up(i.Normal));
 
+        var local = LocalPressures();
+        IReadOnlyList<WindLocalPressure> LocalPressures()
+        {
+            // Pressões locais (Cpe médio): paredes pela Nota 4 da Tabela 6, faixa de min(0,2b; h) junto às arestas
+            // verticais; telhado de duas águas pela figura da Tabela 7: oitões (hachurado), cantos do beiral até x
+            // (tracejado), beirais (listrado) e cumeeira (pontilhado), faixas de y = min(h; 0,15b). Faixa sem valor na
+            // tabela, ou ponto fora das faixas, fica com o menor Ce do pano nas duas direções.
+            var s3c = code.S3Cladding(s3Group).Value;
+            double QClad(double z) => code.DynamicPressure(code.CharacteristicSpeed(v0, s1, classS2(Math.Max(z - z0, Tolerance)), s3c));
+            var openCpi = opening is null ? [] : code.Coefficients.InternalPressure(Permeability.DominantOpeningWindward, opening.Ratio);
+            var (cpiHi, cpiLo) = (cpi.Concat(openCpi).Max(), cpi.Min());
+            var wallAll = new[] { wallCe.A1B1, wallCe.A2B2, wallCe.C0, wallCe.D0, wallCe.A90, wallCe.B90, wallCe.C1D1, wallCe.C2D2, wallCe.A3B3 ?? wallCe.A2B2 };
+            var wallStrip = Math.Min(0.2 * b, eave);
+            var twoSlope = roofCe is not null && multi is null && !oneSlope;
+            if (roofs.Count > 0 && !twoSlope)
+                warnings.Add("Pressões locais da cobertura só no telhado de duas águas ou plano (Tabela 7): " + (multi is not null ? "telhado múltiplo" : oneSlope ? "uma água (Tabela 8)" : "telhado fora das tabelas") + " fica com o menor Ce geral.");
+            var (y, xs) = (Math.Min(eave, 0.15 * rb), Math.Min(Math.Max(rb / 3, ra / 4), 2 * eave));
+            var (u0, u1, v0r, v1r) = roofAlongX ? (x0, x1, y0, y1) : (y0, y1, x0, x1);
+            var list = new List<WindLocalPressure>();
+            foreach (var (panel, normal, _) in info)
+            {
+                var isWall = wallSet.Contains(panel);
+                if (!isWall && !roofs.Any(r => r.Panel == panel)) continue;   // platibanda e lanternim: fora
+                var general = isWall ? wallAll.Min() : roofCe?.Ce.Values.Min() ?? double.NaN;
+                if (double.IsNaN(general)) continue;
+                var top = panel.Outline.Max(p => p.Z);
+                (double Cpe, string Zone) At(Vector3 p)
+                {
+                    var best = (general, "geral");
+                    void Try(bool inside, string key, IReadOnlyDictionary<string, double>? table, double? value = null)
+                    {
+                        var v = value ?? (table is not null && table.TryGetValue(key, out var t) ? t : (double?)null);
+                        if (inside && v is { } c && c < best.Item1) best = (c, key);
+                    }
+                    if (isWall)
+                    {
+                        var along = Math.Abs(normal.X) > 0.5 ? Math.Min(p.Y - y0, y1 - p.Y) : Math.Min(p.X - x0, x1 - p.X);
+                        Try(along <= wallStrip + 1e-6, "aresta", null, wallCe.LocalMean);
+                    }
+                    else if (twoSlope)
+                    {
+                        var (pu, pv) = roofAlongX ? (p.X, p.Y) : (p.Y, p.X);
+                        var (du, dv) = (Math.Min(pu - u0, u1 - pu), Math.Min(pv - v0r, v1r - pv));
+                        Try(du <= y + 1e-6, "hachurado", roofCe!.LocalMean);
+                        Try(dv <= y + 1e-6 && du <= xs + 1e-6, "tracejado", roofCe.LocalMean);
+                        Try(dv <= y + 1e-6, "listrado", roofCe.LocalMean);
+                        Try(theta >= 0.5 && Math.Abs(pv - (v0r + v1r) / 2) <= y + 1e-6, "pontilhado", roofCe.LocalMean);
+                    }
+                    return best;
+                }
+                var worst = SamplePoints(panel.Outline).Select(At).MinBy(t => t.Cpe);
+                var q = isWall ? QClad(top) : QClad(zTop);
+                var max = isWall ? wallAll.Max() : roofCe!.Ce.Values.Max();
+                list.Add(new WindLocalPressure(panel.Id, worst.Zone, worst.Cpe, q * (worst.Cpe - cpiHi), q * (max - cpiLo)));
+            }
+            return list;
+        }
+
         var cases = new List<WindCase>();
         var qMax = 0.0;
         foreach (var direction in directions)
@@ -498,7 +566,7 @@ public static class WindCaseGenerator
 
         var memorial = new WindMemorial($"{code.Designation}:{code.Edition}", v0, s1, category.ToString(), cls.ToString(), s3Group, s3,
             eave, height, a, b, cpi, profile, trace);
-        return new WindGeneration(cases, qMax, warnings, memorial);
+        return new WindGeneration(cases, qMax, warnings, memorial, local);
     }
 
     /// <summary>Cotas do perfil do memorial: de 5 em 5 m (10 m acima de 50 m), mais a parede (h) e o topo.</summary>
@@ -783,6 +851,20 @@ public static class WindCaseGenerator
     }
 
     private const int Subdivisions = 12;
+
+    /// <summary>Vértices e pontos internos (os mesmos da média na área) do contorno.</summary>
+    private static IEnumerable<Vector3> SamplePoints(IReadOnlyList<Vector3> outline)
+    {
+        foreach (var p in outline) yield return p;
+        for (var t = 1; t + 1 < outline.Count; t++)
+        {
+            var (p0, e1, e2) = (outline[0], outline[t] - outline[0], outline[t + 1] - outline[0]);
+            const int n = 2 * Subdivisions;   // passo fino: a faixa local mais estreita não escapa entre dois pontos
+            for (var i = 0; i <= n; i++)
+                for (var j = 0; i + j <= n; j++)
+                    yield return p0 + e1 * ((double)i / n) + e2 * ((double)j / n);
+        }
+    }
 
     private static Vector3 Centroid(IReadOnlyList<Vector3> outline) =>
         outline.Aggregate(Vector3.Zero, (sum, p) => sum + p) * (1.0 / outline.Count);
