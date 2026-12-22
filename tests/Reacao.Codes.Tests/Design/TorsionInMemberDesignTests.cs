@@ -123,26 +123,20 @@ public class TorsionInMemberDesignTests
     }
 
     [Fact]
-    public void Viga_sem_limite_de_flecha_usa_L_350_e_barra_generica_avisa()
+    public void Viga_sem_limite_de_flecha_avisa_que_a_flecha_nao_foi_verificada()
     {
-        // Tabela C.1 da NBR 8800:2024: viga de piso L/350. Vão de 3 m, flecha de 10 mm: 0,010/(3/350).
+        // Sem limite no critério a flecha não é inventada (o exemplo completo tem vigas sem limite): a barra recebe a nota,
+        // e a viga também a de vibração.
         var w = ProfileCatalogs.Gerdau.TryFind("W 200 x 26,6", out var p) ? p : throw new InvalidOperationException();
-        MemberCheckResult Run(MemberRole role)
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), w.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
         {
-            var model = new StructuralModel();
-            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), w.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
-            {
-                Design = new MemberDesign { Role = role, LateralBuckling = new() { Top = new() { UnbracedLength = 3 }, Bottom = new() { UnbracedLength = 3 } } },
-            });
-            return Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 0, 0, 1, 0, 0, 0), new(1.5, 0, 0, 0, 0, 1, 0)], 0.010)));
-        }
+            Design = new MemberDesign { Role = MemberRole.Beam, LateralBuckling = new() { Top = new() { UnbracedLength = 3 }, Bottom = new() { UnbracedLength = 3 } } },
+        });
+        var beam = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 0, 0, 1, 0, 0, 0), new(1.5, 0, 0, 0, 0, 1, 0)], 0.010)));
 
-        var beam = Run(MemberRole.Beam);
-        Assert.Equal(0.010 / (3.0 / 350), beam.Checks.Single(c => c.Id == "nbr8800.flecha.total").Utilization, 9);
+        Assert.DoesNotContain(beam.Checks, c => c.Id == "nbr8800.flecha.total");
+        Assert.Contains(beam.Notes, n => n.Id == "FLECHA_NAO_VERIFICADA");
         Assert.Contains(beam.Notes, n => n.Id == "VIBRACAO_NAO_VERIFICADA");
-
-        var generic = Run(MemberRole.Generic);
-        Assert.DoesNotContain(generic.Checks, c => c.Id == "nbr8800.flecha.total");
-        Assert.Contains(generic.Notes, n => n.Id == "FLECHA_NAO_VERIFICADA");
     }
 }

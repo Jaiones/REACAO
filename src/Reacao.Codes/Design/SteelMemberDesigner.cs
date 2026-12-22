@@ -66,7 +66,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var deflection = Deflection(model, member, forces, piece).ToList();
             var notes = result.Notes.ToList();
             if (deflection.Count == 0 && forces.Combinations.Any(c => !c.Ultimate))
-                notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite nos critérios da barra (nem papel de viga ou terça) ou sem a flecha da combinação de serviço.", Nbr8800.Ref("Anexo C")));
+                notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço.", Nbr8800.Ref("Anexo C")));
             if (model.EffectiveDesign(member).Role == MemberRole.Beam)
                 notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", "Vibração do piso não verificada pela fachada (frequência e aceleração da NBR 8800); confira à parte nas vigas de piso."));
             return result with { Checks = result.Checks.Concat(deflection).ToList(), Notes = notes };
@@ -803,16 +803,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     {
         var group = model.DeflectionGroupOf(m.Id);
         var design = model.EffectiveDesign(m);
-        // Sem limite nos critérios, a viga e a terça usam o padrão da Tabela C.1 pelo papel (L/350 e L/180), como os
-        // campos de critério mostram; antes a flecha simplesmente não aparecia.
-        var fallback = design.Role switch
-        {
-            MemberRole.Beam => new DeflectionLimit(350),
-            MemberRole.Purlin => new DeflectionLimit(180),
-            _ => null,
-        };
-        var limit = design.Deflection?.Total ?? group?.Limits.Total ?? fallback;
-        var byRole = design.Deflection?.Total is null && group?.Limits.Total is null && fallback is not null;
+        var limit = design.Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : piece?.Length ?? m.Length;
         var where = group is not null ? $" do grupo \"{group.Name}\"" : piece is not null ? $" da peça \"{piece.Name}\"" : string.Empty;
         if (limit?.Allowed(span) is not { } allowed)
@@ -840,7 +831,6 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             Unit = "m",
             Norm = reference,
             Verdict = new TrailVerdict(Math.Abs(d) <= allowed, Math.Abs(d) / allowed),
-            Comment = byRole ? $"Sem limite nos critérios: L/{fallback!.Ratio:0} da Tabela C.1 pelo papel da barra." : null,
         };
         yield return new MemberCheck("nbr8800.flecha.total", "Flecha total", reference, worst.Name, m.Length / 2, Math.Abs(d) / allowed, trail);
     }

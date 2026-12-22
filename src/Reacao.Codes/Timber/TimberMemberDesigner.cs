@@ -247,7 +247,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
         var deflection = Deflection(model, m, forces, criteria, length);
         if (deflection is null && forces.Combinations.Any(c => !c.Ultimate))
-            notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite nos critérios da barra (nem papel de viga ou terça) ou sem a flecha da combinação de serviço.", Nbr7190.Ref("8.2")));
+            notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (Tabela 21 como guia) ou sem a flecha da combinação de serviço.", Nbr7190.Ref("8.2")));
         if (deflection is not null)
         {
             checks.Add(deflection);
@@ -264,11 +264,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
     private static MemberCheck? Deflection(StructuralModel model, Member m, IDesignForces forces, TimberCriteria criteria, double length)
     {
         var group = model.DeflectionGroupOf(m.Id);
-        var role = model.EffectiveDesign(m).Role;
         // Sem limite nos critérios, viga e terça usam L/300, o lado mais rigoroso da faixa de δ_fin da Tabela 21 (L/150 a L/300).
-        var fallback = role is MemberRole.Beam or MemberRole.Purlin ? new DeflectionLimit(300) : null;
-        var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total ?? fallback;
-        var byRole = model.EffectiveDesign(m).Deflection?.Total is null && group?.Limits.Total is null && fallback is not null;
+        var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : length;
         if (limit?.Allowed(span) is not { } allowed)
             return null;
@@ -298,7 +295,6 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             Unit = "m",
             Norm = reference,
             Verdict = new TrailVerdict(fin <= allowed, fin / allowed),
-            Comment = byRole ? "Sem limite nos critérios: L/300, o mais rigoroso da faixa da Tabela 21 para vigas; ajuste no critério." : null,
         };
         return new MemberCheck("nbr7190.flecha.final", "Flecha final", reference, worst.Name, m.Length / 2, fin / allowed, trail);
     }
