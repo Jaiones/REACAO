@@ -108,6 +108,30 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Empty(_s.Vm.Session.Document.LoadPanels);
     }
 
+    // Linhas de corrente (pedido da frente Catálogo, GeneratorEdits.Shed com sagRods): campo vazio ou 0 = sem correntes.
+    [Fact]
+    public void Shed_with_sag_rods_asks_for_their_section_and_generates_them()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.False(g.HasSagRods);
+
+        g.ShedSagRodsText = "x";
+        Assert.False(g.CanGenerate);
+        g.ShedSagRodsText = "1";
+        Assert.True(g.HasSagRods);
+        Assert.NotNull(g.SagRodSection);
+        var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1);
+        var rods = lines.Count(l => l.SagRod);
+        Assert.True(rods > 0);
+        Assert.EndsWith($"Mais {rods} barras de corrente (só tração).", g.Summary, StringComparison.Ordinal);
+
+        Assert.True(g.Generate());
+        Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+    }
+
     [Fact]
     public async Task Invalid_input_blocks_generate_and_says_why()
     {
