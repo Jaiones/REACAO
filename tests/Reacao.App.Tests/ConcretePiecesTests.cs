@@ -1,0 +1,64 @@
+using Reacao.App.Localization;
+using Reacao.App.Modules.Concreto;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Walls;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+// Aba Muro, consolo e furo do módulo Concreto: a tela só lê os campos (cm e m) e chama RetainingWall, Corbel e
+// BeamHoles (contas e fontes em RetainingWallTests, CorbelTests e BeamHoleTests). Os valores padrão dos campos são os
+// exemplos do contrato da frente Concreto.
+public sealed class ConcretePiecesTests
+{
+    private static string N(double v, string f = "0.##") => v.ToString(f, new System.Globalization.CultureInfo("pt-BR"));
+
+    [Fact]
+    public void Retaining_wall_shows_safety_factors_and_stem_steel()
+    {
+        var vm = new ConcreteModuleViewModel(new Localizer());
+        vm.DesignWallCommand.Execute(null);
+        var r = RetainingWall.Check(new(3, 0.25, 0.6, 1.4, 0.4), new(18, 30, 0.5, 200, 10), new ConcreteDesignParameters(25));
+        Assert.Contains($"Tombamento FS = {N(r.Overturning)}", vm.WallResult, StringComparison.Ordinal);
+        Assert.Contains($"As = {N(r.StemSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Corbel_and_gerber_use_the_strut_and_tie_model_and_long_corbel_is_redirected()
+    {
+        var vm = new ConcreteModuleViewModel(new Localizer()) { CalcFck = "30" };
+        vm.DesignCorbelCommand.Execute(null);
+        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30));
+        Assert.StartsWith($"Tirante {N(r.Tie)} kN", vm.CorbelResult, StringComparison.Ordinal);
+        Assert.Contains("suspensão = 0 cm²", vm.CorbelResult, StringComparison.Ordinal);
+
+        vm.CorbelGerber = true;
+        vm.DesignCorbelCommand.Execute(null);
+        var g = Corbel.Gerber(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30));
+        Assert.Contains($"suspensão = {N(g.Suspension * 1e4)} cm²", vm.CorbelResult, StringComparison.Ordinal);
+
+        vm.CorbelA = "60";
+        vm.DesignCorbelCommand.Execute(null);
+        Assert.StartsWith("a > d", vm.CorbelResult, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Hole_lists_the_conditions_not_met()
+    {
+        var vm = new ConcreteModuleViewModel(new Localizer());
+        vm.CheckHoleCommand.Execute(null);
+        Assert.StartsWith("Dispensa a verificação", vm.HoleResult, StringComparison.Ordinal); // 10 cm, a 1,5 m ≥ 2h = 1,2 m
+
+        vm.HoleSize = "15";
+        vm.HoleToSupport = "0,8";
+        vm.CheckHoleCommand.Execute(null);
+        Assert.Equal("Verifique a seção remanescente e detalhe o reforço. Condições não cumpridas: a) zona tracionada e a 2h do apoio; b) até 12 cm e h/3.",
+            vm.HoleResult);
+
+        vm.HoleToFace = "5";
+        vm.HoleCover = "3";
+        vm.CheckHoleCommand.Execute(null);
+        Assert.StartsWith("Furo perto demais", vm.HoleResult, StringComparison.Ordinal); // mínimo 2·3 = 6 cm
+    }
+}
