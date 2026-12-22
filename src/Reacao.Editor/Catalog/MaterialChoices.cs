@@ -42,7 +42,7 @@ public static class MaterialChoices
     {
         CatalogProfile? profile = null;
         if (section.Profile is { } r)
-            ProfileCatalogs.All.FirstOrDefault(c => c.Name == r.Catalog)?.TryFind(r.Designation, out profile);
+            ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog)?.TryFind(r.Designation, out profile);
         // Seção de concreto paramétrica: sem catálogo, a designação traz as cotas.
         if (profile is null && !ConcreteSections.TryParse(section.Name, out profile) || profile is null)
             return null;

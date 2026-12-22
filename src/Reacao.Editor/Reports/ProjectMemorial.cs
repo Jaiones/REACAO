@@ -306,6 +306,7 @@ public static class ProjectMemorial
         var flexure = SlabChecks.Flexure(model, set);
         var ribbed = SlabChecks.Ribbed(model, set);
         var punching = SlabChecks.PunchingChecks(model, set);
+        var service = flexure.Count == 0 ? [] : SlabChecks.Serviceability(model, set);
         if (flexure.Count == 0 && ribbed.Count == 0 && punching.Count == 0)
             return null;
         static string Cm2(double m2) => N(m2 * 1e4, "0.00");
@@ -320,6 +321,21 @@ public static class ProjectMemorial
                     r.Error ?? "atende"]).ToList())
             {
                 Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (service.Count > 0)
+        {
+            tables.Add(new MemorialTable("Lajes maciças: flecha (17.3.2.1, Tabela 13.3) e abertura de fissuras (17.3.3.2, Tabela 13.4)",
+                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Branson", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
+                service.Select(r => (IReadOnlyList<string>)(r.Error is { } e
+                    ? [string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, "", "", "", "", "", "", "", "", e]
+                    : [string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
+                        N(r.CreepFactor), $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
+                        $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
+                        $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
+            {
+                Failing = service.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });
         }
 

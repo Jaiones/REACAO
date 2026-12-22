@@ -60,5 +60,6 @@
   "windtools.tower.TriangleVertex": "Triangular, vento contra o vértice entre I e II",
   "windtools.tower.line": "Face {0}: n = {1} kN, t = {2} kN",
   "windtools.error.cable": "Dados inválidos: diâmetro, cota e r'/d positivos, ângulo de 0° a 90°.",
-  "windtools.error.tower": "Dados inválidos: Fa positiva e η numérico."
+  "windtools.error.tower": "Dados inválidos: Fa positiva e η numérico.",
+  "edit.windWithCombinations": "gerar os casos de vento e refazer as combinações"
 }

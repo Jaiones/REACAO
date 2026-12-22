@@ -178,6 +178,9 @@ public sealed record RevitRebar(int Bar, string Mark, bool Stirrup, double Diame
 public sealed record RevitConnection(int Number, string Type, IReadOnlyList<int> Bars, RevitPoint Point, IReadOnlyDictionary<string, double> Values,
     IReadOnlyDictionary<string, string> Texts)
 {
+    /// <summary>Identificador do tipo no Revit, igual em todos os idiomas.</summary>
+    public Guid TypeId { get; init; }
+
     internal bool IsValid => Type is { Length: > 0 } && Bars is { Count: > 0 } && Point is not null && Values is not null && Texts is not null;
 }
 

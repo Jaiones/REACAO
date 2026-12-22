@@ -304,6 +304,9 @@ public sealed class UserProfileRegistry
         Profiles = profiles;
         _catalog = null;
         _library = null;
+        // A verificação, a troca de perfil e as ligações acham o perfil gravado na seção pelos catálogos de Reacao.Catalogs.
+        if (ReferenceEquals(this, Shared))
+            ProfileCatalogs.User = Catalog;
         Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }

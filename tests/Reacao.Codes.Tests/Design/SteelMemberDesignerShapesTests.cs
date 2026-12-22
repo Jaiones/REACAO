@@ -63,8 +63,10 @@ public class SteelMemberDesignerShapesTests
         var profile = Find("L 50,80 x 4,76");
         var q = profile.Properties;
 
-        var tie = Check(profile.ToCoreSection(), [new(0, 30, 0, 0, 0, 0, 0), new(3, 30, 0, 0, 0, 0, 0)], 3);
+        var tie = Check(profile.ToCoreSection(), [new(0, 30, 0, 0, 0, 0, 0), new(2.5, 30, 0, 0, 0, 0, 0)], 2.5);
         Assert.Equal(30 / (q.Area * 250e3 / 1.10), tie.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        // Esbeltez (5.2.8.1) com o raio de giração mínimo, do eixo principal menor, e não com os eixos paralelos às abas.
+        Assert.Equal(2.5 / q.Rmin, tie.Checks.Single(c => c.Id == "nbr8800.esbeltez").Trail.Value, 9);
         Assert.Equal(CheckStatus.Ok, tie.Status);
 
         var strut = Check(profile.ToCoreSection(), [new(0, -10, 0, 0, 0, 0, 0), new(2, -10, 0, 0, 0, 0, 0)], 2);
