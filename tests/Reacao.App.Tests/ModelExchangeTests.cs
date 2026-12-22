@@ -49,6 +49,23 @@ public sealed class ModelExchangeTests : IDisposable
     }
 
     [Fact]
+    public async Task Physical_ifc_writes_every_member_with_its_catalog_profile()
+    {
+        await _s.Vm.OpenExampleAsync();
+        Assert.True(_s.Vm.Registry.Get("file.exportIfcPhysical").IsEnabled);
+        var path = Path.Combine(_dir, "galpao-fisico.ifc");
+        await _s.Vm.ExportModelAsync("ifc-fisico", path);
+        Assert.Empty(_d.Errors);
+        Assert.StartsWith("Gravado galpao-fisico.ifc", _s.Vm.Message);
+        var db = new GeometryGym.Ifc.DatabaseIfc(path);
+        var pieces = db.OfType<GeometryGym.Ifc.IfcBuiltElement>().ToList();
+        Assert.Equal(_s.Vm.Session.Document.Members.Count, pieces.Count(e => e is GeometryGym.Ifc.IfcBeam or GeometryGym.Ifc.IfcColumn or GeometryGym.Ifc.IfcMember));
+        // Perfil de catálogo: contorno real (mais de 4 vértices), não o retângulo dos limites.
+        Assert.All(pieces, e => Assert.True(((GeometryGym.Ifc.IfcPolyline)((GeometryGym.Ifc.IfcArbitraryClosedProfileDef)
+            ((GeometryGym.Ifc.IfcExtrudedAreaSolid)e.Representation.Representations[0].Items.First()).SweptArea).OuterCurve).Points.Count > 5));
+    }
+
+    [Fact]
     public async Task Update_from_revit_keeps_the_loads_and_is_one_undo_step()
     {
         await _s.Vm.OpenExampleAsync();
