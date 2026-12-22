@@ -14,6 +14,12 @@ public sealed record RailPostLayout(double Side, double Plate, double Diameter, 
 {
     /// <summary>Distância entre as duas linhas de parafusos (braço do binário).</summary>
     public double Lever => Side - 2 * Edge;
+
+    /// <summary>Montante soldado direto na mesa, sem placa nem parafusos (lado nulo).</summary>
+    public bool Welded => Side == 0;
+
+    /// <summary>Montante soldado direto na mesa com filete de perna <paramref name="leg"/>.</summary>
+    public static RailPostLayout Weld(double leg) => new(0, 0, 0, 0, leg);
 }
 
 /// <summary>Esforços na base do montante: maiores tração, cortante e momento das combinações últimas (kN, kN·m).</summary>
@@ -39,6 +45,13 @@ public static class RailingDesign
         if (!s.Tube || !(flange > 0) || !(tension >= 0) || !(shear >= 0) || !(moment >= 0))
         {
             throw new ArgumentException("O montante é tubo, a mesa tem espessura e os esforços entram positivos.");
+        }
+
+        if (l.Welded)
+        {
+            var direct = new CalcStep { Id = Prefix, Title = $"Ligação {id}: montante de guarda-corpo soldado na viga" };
+            direct.Add(WeldCheck(s, l.WeldLeg, tension, shear, moment, "Solda do montante na mesa, por metro"));
+            return Parts.Close(direct);
         }
 
         var arm = Arm(s, l);
@@ -83,12 +96,18 @@ public static class RailingDesign
             Verdict = new TrailVerdict(msd <= mrd, msd / mrd),
         });
 
-        // Solda em volta do montante como linha: força por metro f = √[(N/P + M/S)² + (V/P)²].
+        root.Add(WeldCheck(s, l.WeldLeg, tension, shear, moment, "Solda do montante na placa, por metro"));
+        return Parts.Close(root);
+    }
+
+    // Solda em volta do montante como linha: força por metro f = √[(N/P + M/S)² + (V/P)²].
+    // shortcut: perímetro e módulo do tubo cortado reto; no banzo inclinado o contorno é uma elipse maior (a favor da segurança).
+    private static CalcStep WeldCheck(BraceSection s, double leg, double tension, double shear, double moment, string title)
+    {
         var (perimeter, modulus) = WeldLine(s);
         var normal = tension / perimeter + moment / modulus;
         var f = Math.Sqrt(normal * normal + Math.Pow(shear / perimeter, 2));
-        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, 1, BracingDesign.Fw, force: f).Trail.Titled("Solda do montante na placa, por metro"));
-        return Parts.Close(root);
+        return Nbr8800Connections.FilletWeld(leg, 1, BracingDesign.Fw, force: f).Trail.Titled(title);
     }
 
     /// <summary>Do parafuso à face do montante, na direção da flexão (lado maior do tubo retangular).</summary>
@@ -138,12 +157,13 @@ public static class RailingDesign
     }
 
     /// <summary>O primeiro degrau que passa; senão, o de menor aproveitamento.</summary>
-    public static RailPostLayout Size(BraceSection s, double flange, string beamSteel, RailPostForces f)
+    /// <param name="welded">Soldado direto na mesa: só a perna do filete muda (5, 6 e 8 mm).</param>
+    public static RailPostLayout Size(BraceSection s, double flange, string beamSteel, RailPostForces f, bool welded = false)
     {
         ArgumentNullException.ThrowIfNull(f);
         RailPostLayout? best = null;
         var lowest = double.MaxValue;
-        foreach (var l in Ladder(s))
+        foreach (var l in welded ? new[] { 0.005, 0.006, 0.008 }.Select(RailPostLayout.Weld) : Ladder(s))
         {
             var v = Check(s, l, flange, beamSteel, f.Tension, f.Shear, f.Moment).Verdict!;
             if (v.Ok)
