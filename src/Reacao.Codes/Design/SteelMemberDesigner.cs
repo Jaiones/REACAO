@@ -103,7 +103,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
             }
 
-            if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam)
+            var fatigue = result.Code == SteelDesignCode.Nbr8800 ? Fatigue(model, member, forces, piece?.Length ?? member.Length) : null;
+            if (fatigue is not null)
+                deflection.Add(fatigue);
+            else if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam)
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
             if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
             {
@@ -341,6 +344,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             inner.Stations(memberId, combination).Select(Clip).ToList();
 
         public double? Deflection(int memberId, string combination) => inner.Deflection(memberId, combination);
+
+        public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => inner.DeflectionLocal(memberId, combination);
+
+        public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
 
         public SectionForces? ForcesAt(int memberId, string combination, double x) =>
             inner.ForcesAt(memberId, combination, x) is { } f ? Clip(f) : null;
@@ -1071,37 +1078,99 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var limit = design.Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : piece?.Length ?? m.Length;
         var where = group is not null ? $" do grupo \"{group.Name}\"" : piece is not null ? $" da peça \"{piece.Name}\"" : string.Empty;
-        if (limit?.Allowed(span) is not { } allowed)
-            yield break;
-        var worst = forces.Combinations.Where(c => !c.Ultimate)
-            .Select(c => (c.Name, D: forces.Deflection(m.Id, c.Name)))
-            .Where(t => t.D is not null)
-            .DefaultIfEmpty()
-            .MaxBy(t => Math.Abs(t.D ?? 0));
-        if (worst.D is not { } d)
-            yield break;
-        var steelOnly = d;
-        d *= mixed?.Factor ?? 1;
+        var service = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToList();
+        // Viga de rolamento (Tabela C.1): com o limite horizontal no critério, a flecha se separa nos eixos locais, z contra
+        // o limite total (vertical) e y contra L/n_h (horizontal).
+        var options = model.EffectiveDesignOptions(m);
+        var lateral = options.TryGetValue(DeflectionKeys.HorizontalRatio, out var hv) && double.TryParse(hv, NumberStyles.Float, CultureInfo.InvariantCulture, out var nh) && nh > 0 ? nh : (double?)null;
+        var split = lateral is not null && service.Any(c => forces.DeflectionLocal(m.Id, c) is not null);
         var reference = Nbr8800.Ref("Anexo C", "Tabela C.1");
-        var trail = new CalcStep
+
+        MemberCheck? Make(string id, string title, Func<string, double?> read, double allowed, string symbol, string meaning, bool scaled)
         {
-            Id = "nbr8800.flecha.total",
-            Title = "Flecha total",
-            Formula = mixed is null ? "δ ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : "δ = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
-            Symbols = new[]
+            var worst = service.Select(c => (Name: c, D: read(c))).Where(t => t.D is not null).DefaultIfEmpty().MaxBy(t => Math.Abs(t.D ?? 0));
+            if (worst.D is not { } d)
+                return null;
+            var steelOnly = d;
+            d *= scaled ? mixed?.Factor ?? 1 : 1;
+            var composite = scaled ? mixed : null;
+            var trail = new CalcStep
             {
-                new TrailSymbol("δ", Math.Abs(d), "m", (mixed is null ? "flecha em relação à reta entre as pontas" : "flecha da viga mista") + where),
-                new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
-                new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
-            }.Concat(mixed is { } x
-                ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha do modelo, perfil sozinho"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
-                : []).ToArray(),
-            Value = Math.Abs(d),
-            Unit = "m",
-            Norm = reference,
-            Verdict = new TrailVerdict(Math.Abs(d) <= allowed, Math.Abs(d) / allowed),
+                Id = id,
+                Title = title,
+                Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
+                Symbols = new[]
+                {
+                    new TrailSymbol(symbol, Math.Abs(d), "m", (composite is null ? meaning : "flecha da viga mista") + where),
+                    new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
+                    new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
+                }.Concat(composite is { } x
+                    ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha do modelo, perfil sozinho"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
+                    : []).ToArray(),
+                Value = Math.Abs(d),
+                Unit = "m",
+                Norm = reference,
+                Verdict = new TrailVerdict(Math.Abs(d) <= allowed, Math.Abs(d) / allowed),
+            };
+            return new MemberCheck(id, title, reference, worst.Name, m.Length / 2, Math.Abs(d) / allowed, trail);
+        }
+
+        if (limit?.Allowed(span) is { } allowed
+            && (split
+                ? Make("nbr8800.flecha.total", "Flecha vertical", c => forces.DeflectionLocal(m.Id, c)?.Z, allowed, "δ_v", "flecha no eixo local z, em relação à reta entre as pontas", true)
+                : Make("nbr8800.flecha.total", "Flecha total", c => forces.Deflection(m.Id, c), allowed, "δ", "flecha em relação à reta entre as pontas", true)) is { } total)
+            yield return total;
+        if (split && Make("nbr8800.flecha.horizontal", "Flecha horizontal", c => forces.DeflectionLocal(m.Id, c)?.Y, span / lateral!.Value, "δ_h", "flecha no eixo local y, em relação à reta entre as pontas", false) is { } horizontal)
+            yield return horizontal;
+    }
+
+    /// <summary>
+    /// Fadiga do metal-base (Anexo H) com a categoria, os ciclos e os grupos de cargas alternativas do critério. Os casos
+    /// de cada grupo (posições da ponte) entram com ψ_1 = 1 (H.6.1), um de cada vez: a faixa num canto da seção é o maior
+    /// σ menos o menor entre os casos e o estado sem eles (zero), com σ = N/A ± M_x/W_x ± M_y/W_y (H.7.3), amostrada em L/20.
+    /// Nula sem as chaves ou sem os esforços dos casos.
+    /// </summary>
+    private static MemberCheck? Fatigue(StructuralModel model, Member m, IDesignForces forces, double length)
+    {
+        var options = model.EffectiveDesignOptions(m);
+        if (!options.TryGetValue(FatigueKeys.Category, out var cat) || string.IsNullOrWhiteSpace(cat)
+            || !options.TryGetValue(FatigueKeys.Cycles, out var cy) || !double.TryParse(cy, NumberStyles.Float, CultureInfo.InvariantCulture, out var cycles) || cycles <= 0
+            || !options.TryGetValue(FatigueKeys.LoadGroups, out var gs) || string.IsNullOrWhiteSpace(gs))
+            return null;
+        FatigueCategory? category = cat.Trim().ToUpperInvariant() switch
+        {
+            "A" => FatigueCategory.A, "B" => FatigueCategory.B, "B'" => FatigueCategory.BPrime, "C" => FatigueCategory.C,
+            "D" => FatigueCategory.D, "E" => FatigueCategory.E, "E'" => FatigueCategory.EPrime, _ => null,
         };
-        yield return new MemberCheck("nbr8800.flecha.total", "Flecha total", reference, worst.Name, m.Length / 2, Math.Abs(d) / allowed, trail);
+        var names = gs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var cases = model.LoadGroups.Where(g => names.Contains(g.Name, StringComparer.OrdinalIgnoreCase)).SelectMany(g => g.Cases).Select(c => c.Name).Distinct().ToList();
+        if (category is not { } c || cases.Count == 0 || Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade
+            || profile.Properties is not { Area: > 0, Wx: > 0, Wy: > 0 } p)
+            return null;
+        var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
+        var (worst, at, x0) = (0.0, string.Empty, 0.0);
+        for (var i = 0; i <= 20; i++)
+        {
+            var x = length * i / 20;
+            var states = cases.Select(n => (Name: n, F: forces.CaseForcesAt(m.Id, n, x))).Where(t => t.F is not null).ToList();
+            if (states.Count == 0)
+                continue;
+            foreach (var (sx, sy) in new[] { (1, 1), (1, -1), (-1, 1), (-1, -1) })
+            {
+                double Sigma(SectionForces f) => f.N / p.Area + sx * (lying ? f.Mz : f.My) / p.Wx + sy * (lying ? f.My : f.Mz) / p.Wy;
+                var sigmas = states.Select(t => (t.Name, S: Sigma(t.F!))).ToList();
+                var hi = sigmas.MaxBy(t => t.S);
+                var range = Math.Max(0, hi.S) - Math.Min(0, sigmas.Min(t => t.S));
+                if (range > worst)
+                    (worst, at, x0) = (range, hi.Name, x);
+            }
+        }
+
+        if (at.Length == 0)
+            return null;
+        var step = Nbr8800Fatigue.Check(worst, c, cycles, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus));
+        step.Comment = $"Faixa no canto mais solicitado da seção, entre {cases.Count} casos alternativos ({string.Join(", ", names)}) e o estado sem eles; ψ_1 = 1 (H.6.1).";
+        return new MemberCheck("nbr8800.fadiga", step.Title, step.Norm!, at, x0, step.Verdict!.Utilization, step);
     }
 
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); U, Z, cartola e cantoneira simples em pé.</summary>
