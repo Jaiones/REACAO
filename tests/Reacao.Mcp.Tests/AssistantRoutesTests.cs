@@ -482,9 +482,10 @@ public sealed class AssistantRoutesTests
         Assert.True(sizing.Apply(s.History, [0]));
 
         var d = s.Document;
-        // Números fixados (22/12/2026, depois da correção da laje em uma direção): o verificador escolhe estes perfis.
+        // Números fixados (22/12/2026, depois da correção da laje em uma direção e da fase de construção da viga não
+        // escorada, L.5.1.2: o perfil sozinho leva a laje fresca, por isso as vigas sobem): o verificador escolhe estes perfis.
         string Profile(string group) => d.Members.Values.First(m => m.Criterion?.Name == group).Section.Name;
-        Assert.Equal(("HP 200 x 53,0", "W 310 x 28,3", "W 310 x 21,0"), (Profile("Prédio · pilares"), Profile("Prédio · vigas principais"), Profile("Prédio · vigas secundárias")));
+        Assert.Equal(("HP 200 x 53,0", "W 530 x 72,0", "W 360 x 32,9"), (Profile("Prédio · pilares"), Profile("Prédio · vigas principais"), Profile("Prédio · vigas secundárias")));
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
         try

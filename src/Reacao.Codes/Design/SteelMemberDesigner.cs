@@ -612,11 +612,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 var w = 1.25 * own + (1.4 * fresh + 1.5 * construction) * (mixed.LeftWidth + mixed.RightWidth);
                 var moment = w * length * length / 8;
                 var braced = slab.Kind == SlabKind.DeckPerpendicular;
-                var stage = cap.Major(braced ? 0 : length, braced ? 1.0 : 12.5 / 11, moment, false).Trail;
+                // Sem a fôrma travando, valem os travamentos da mesa de cima do critério (vigas secundárias na principal).
+                var topFlange = design.LateralBuckling?.Top;
+                var lb = braced ? 0 : topFlange is not null && (topFlange.UnbracedLength is not null || topFlange.BracePositions is { Count: > 0 }) ? Math.Min(topFlange.Segments(length).Max(), length) : length;
+                var stage = cap.Major(lb, braced || lb < length - 1e-9 ? 1.0 : 12.5 / 11, moment, false).Trail;
                 stage.Id = "nbr8800.mista.construcao";
                 stage.Title = "Viga mista não escorada: perfil sozinho na construção";
                 var sag = 5 * (own + fresh * (mixed.LeftWidth + mixed.RightWidth)) * Math.Pow(length, 4) / (384 * grade.ElasticModulus * profile.Properties.Ix);
-                stage.Comment = $"Biapoiada, q_d = 1,25·g_a + (1,4·25·(t_c + h_F/2) + 1,5·q_c)·b = {w:0.##} kN/m com q_c = {construction:0.##} kN/m², M_Sd = q_d·L²/8; L_b = {(braced ? "0 (fôrma de aço travando a mesa)" : "L")}. Flecha do concreto fresco no perfil sozinho: {sag * 1000:0.#} mm (L/{length / sag:0}), para a contraflecha.";
+                stage.Comment = $"Biapoiada, q_d = 1,25·g_a + (1,4·25·(t_c + h_F/2) + 1,5·q_c)·b = {w:0.##} kN/m com q_c = {construction:0.##} kN/m², M_Sd = q_d·L²/8; L_b = {(braced ? "0 (fôrma de aço travando a mesa)" : $"{lb:0.##} m")}. Flecha do concreto fresco no perfil sozinho: {sag * 1000:0.#} mm (L/{length / sag:0}), para a contraflecha.";
                 Add("nbr8800.mista.construcao", stage.Title, Nbr8800.Ref("L.5.1.2"), (positive.C, positive.F with { My = moment }), stage);
             }
             notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", "Viga mista: o cisalhamento longitudinal da laje (armadura transversal), e a fissuração do concreto não são verificados pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
