@@ -412,6 +412,13 @@ public static class FrameBuilder
             return d.Length < 0.2 * s ? new Vec2(0, 0) : d * (1 / d.Length);
         }
 
+        foreach (var x in scene.Imposed)
+        {
+            if (!inRange(x.At) || camera.Project(x.At, width, height) is not { Visible: true } p)
+                continue;
+            labels.Add(new LoadLabelPrim(p.Screen + new Vec2(0, -8), x.Value, x.NodeId is not null) { Imposed = (x.Symbol, x.Unit), Row = x.Row });
+        }
+
         foreach (var l in scene.NodalLoads)
         {
             if (!inRange(l.At))

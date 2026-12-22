@@ -232,8 +232,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
 | Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
 | Cargas em cascas pela tela | Só a pressão. |
-| Desenho de recalques | Não são desenhados na vista. |
-| Desenho de temperatura e alongamento | Não são desenhados na vista. |
+| Desenho de temperatura, alongamento e recalque | Aparecem como texto no meio da barra ou no nó (ΔT, ∇T, Δℓ, δ, θ), em °C, mm e rad fixos, sem a unidade de exibição; não têm seta nem se selecionam pela vista (saem pelas Tabelas). |
 | Posições absolutas da carga em barra | Valem só para as barras em que cabem; as outras são puladas. |
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
 | Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
@@ -634,7 +633,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | z0 por categoria | Turbulência de entrada com z0 = 0,005; 0,07; 0,3; 1,0 e 2,5 m nas categorias I a V, correspondência do Reação com a classificação de Wieringa (1992), a conferir na F.4. |
 | Perfil não homogêneo no terreno | O terreno usa função de parede lisa (`nutkWallFunction`); o perfil da entrada se deforma até a edificação. Medir e, se preciso, trocar por parede rugosa na F.4. |
 | Foundation 12 a 14 não rodadas aqui | A ADR pede ≥ 12, mas só a 11 tem imagem pública. Os dicionários seguem a 11 (`foamRun`, `insidePoint`, `boundaryData` sem cabeçalho) e foram conferidos contra a fonte da 14 (`level` no refinamento por região, `cutPlane`, `surfaceFieldValue`, `timeVaryingMappedFixedValue`). |
-| Planta em L só conferida plana | O galpão em L com cobertura plana foi rodado (benchmarks.md); T, U e telhados múltiplos usam o mesmo STL por pano, mas não foram rodados. Pano com furo não existe no modelo. |
+| Formas conferidas | L, T e U com cobertura plana e telhados múltiplos (duas águas e shed, três tramos) rodados contra o gerador (benchmarks.md); outras formas e coberturas inclinadas em planta côncava não. Pano com furo não existe no modelo. |
 | Validação só contra a norma | F.4 parte 1: prisma contra as Tabelas 6 e 7 da NBR 6123:2023 (benchmarks.md). Faltam ensaios de túnel publicados (cubo de Silsoe, base TPU), que pedem os dados dos artigos. |
 | Barlavento acima da norma | No prisma, Cp médio a barlavento de 0,15 a 0,4 acima do Ce da Tabela 6 (a favor da segurança); falta saber quanto é malha e quanto é o perfil de turbulência da entrada. |
 | Campos do escoamento reduzidos no arquivo | O `.reacao` guarda no máximo 3000 pontos por plano e nas faces da edificação (um a cada k, na ordem das faces). Fica mais denso perto da edificação, mas pode deixar buracos longe dela. O campo completo só existe enquanto a pasta do caso existir. |
@@ -717,7 +716,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 34 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 35 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 
