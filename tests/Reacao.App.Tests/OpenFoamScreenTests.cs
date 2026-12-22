@@ -23,6 +23,8 @@ public sealed class OpenFoamScreenTests : IDisposable
     {
         public List<double> Ran { get; } = [];
 
+        public List<int> EndTimes { get; } = [];
+
         public bool AllStable { get; init; }
 
         public Task<OpenFoamInstallation?> LocateAsync(string? configured, CancellationToken cancellationToken = default) =>
@@ -32,6 +34,9 @@ public sealed class OpenFoamScreenTests : IDisposable
             CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null)
         {
             Ran.Add(foamCase.Direction);
+            EndTimes.Add(OpenFoamRunner.EndTime(foamCase));
+            // Resíduo do solver como o runner informa: duas iterações, para o gráfico.
+            progress?.Report(new OpenFoamProgress(foamCase.Solver, 0.5, "x") { Residuals = [(1, 1.0), (250, 0.01)] });
             var cps = foamCase.Panels.Select(p => new PanelPressureCoefficient(p, foamCase.Direction, p == 1 ? 0.77 : -0.4, 0.01)).ToList();
             return Task.FromResult(new OpenFoamRun(cps, AllStable || foamCase.Direction == 0, ["média"]));
         }
@@ -66,6 +71,25 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.False(f.Results.Last().Stable);
         Assert.Contains("v2506", f.InstallationText);
         Assert.Equal("/opt/of", _s.Store.Load().OpenFoamPath); // caminho é da máquina, vai para as preferências
+    }
+
+    // Ideias do manual do RWIND (João, 20/12): mais iterações quando o Cp ainda varia e o gráfico do resíduo.
+    [Fact]
+    public async Task Chosen_iterations_reach_the_case_and_residuals_reach_the_chart()
+    {
+        var bridge = new FakeBridge();
+        _s.Vm.OpenFoamBridge = bridge;
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        f.Iterations = f.IterationChoices.Single(c => c.Value == 2000);
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Equal([2000, 2000], bridge.EndTimes);
+        await Task.Delay(100, TestContext.Current.CancellationToken); // Progress<T> entrega no contexto da tela
+        Assert.True(f.HasResiduals);
+        // Resíduo 0,01 a 2/5 da altura (escala log de 1 a 1e-5); iteração 1000 de 2000 no meio da largura.
+        Assert.Equal(new Avalonia.Point(240, 48), Reacao.App.ViewModels.Panes.OpenFoamViewModel.ResidualPoint(1000, 0.01, 2000));
     }
 
     [Fact]

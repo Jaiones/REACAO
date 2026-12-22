@@ -160,6 +160,27 @@ public class OpenFoamRunnerTests
         Assert.True(OpenFoamRunner.StandardError(drift) > OpenFoamRunner.StabilityTolerance);
     }
 
+    /// <summary>
+    /// Primeira solução da pressão de cada iteração, nas duas linhas (o trecho imita os logs da v2506 e da Foundation 14;
+    /// com nNonOrthogonalCorrectors 1 a pressão é resolvida duas vezes por iteração).
+    /// </summary>
+    [Fact]
+    public void Reads_the_pressure_residual_of_each_iteration()
+    {
+        const string log = """
+            Time = 1
+
+            smoothSolver:  Solving for Ux, Initial residual = 1, Final residual = 0.05, No Iterations 1
+            GAMG:  Solving for p, Initial residual = 1, Final residual = 0.079235032, No Iterations 4
+            GAMG:  Solving for p, Initial residual = 0.31, Final residual = 0.01, No Iterations 4
+            Time = 2s
+
+            GAMG:  Solving for p, Initial residual = 2.4803296e-03, Final residual = 0.0001, No Iterations 2
+            Time = 3
+            """;
+        Assert.Equal([(1, 1.0), (2, 0.0024803296)], OpenFoamRunner.PressureResiduals(log).ToList());
+    }
+
     [Fact]
     public void Reads_iterations_for_the_progress()
     {
