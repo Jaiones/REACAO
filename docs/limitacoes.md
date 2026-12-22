@@ -533,7 +533,7 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Fundações, ligações, armaduras, vento e sismo | Não vão no IFC; a exportação avisa o que ficou só no `.reacao`, com a contagem. O IFC não tem fundação no modelo analítico; a `IfcFooting` física levaria só a forma, sem os dados de projeto |
 | Tipo e resistência do material | Vão em `Pset_ReacaoMaterial` (`Kind`, `Fy`, `Fu`); arquivo de outro programa volta sem tipo e sem f_y/f_u |
 | IFC de arquitetura | Recusado com o número de elementos físicos e o motivo (falta o modelo analítico); arquivo cortado é recusado antes da leitura, porque a GeometryGym fica em laço com a última instrução sem ";" |
-| Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
+| Modelo físico | **Arquivo > Exportar IFC físico** grava um arquivo à parte, só de ida: barras como `IfcColumn`/`IfcBeam`/`IfcMember` extrudadas com o contorno do catálogo (seção digitada: retângulo equivalente da tela), lajes e paredes extrudadas na espessura com aberturas, sapatas e blocos como caixa a × b × h sob o pilar, com nome e material. Nervuras, vigotas, regiões, mísulas, excentricidade do ponto de inserção, cortes nas pontas, chapas e parafusos das ligações e estacas não são desenhados (lajes com tipo ou regiões avisam). Não volta para o Reação: para importar, use o analítico |
 
 ## Testes e desempenho
 

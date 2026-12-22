@@ -20,5 +20,7 @@
   "exchange.import.dxf": "Importar DXF",
   "exchange.export.dxf": "Exportar DXF",
   "exchange.csv.lost": "O CSV não leva excentricidades, mísulas, critérios de projeto, sólidos, nem aberturas, tipo de laje, regiões e cabos das placas (o .reacao guarda tudo).",
-  "exchange.dxf.lost": "O DXF leva só o fio das barras e a seção pelo nome da camada: material, giro, ligações das pontas, apoios e cargas ficam fora."
+  "exchange.dxf.lost": "O DXF leva só o fio das barras e a seção pelo nome da camada: material, giro, ligações das pontas, apoios e cargas ficam fora.",
+  "cmd.file.exportIfcPhysical": "Exportar IFC físico",
+  "tip.file.exportIfcPhysical": "Grava as peças com volume (barras com o perfil real, lajes, paredes e fundações, com material e nome) num IFC separado, para compatibilizar com arquitetura e instalações."
 }
