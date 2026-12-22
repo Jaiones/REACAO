@@ -70,7 +70,7 @@ public static partial class ProjectMemorial
 
         var chapters = new List<MemorialChapter>();
         if (Wind(document) is { } wind)
-            chapters.Add(wind);
+            chapters.Add(wind with { Tables = [.. wind.Tables, .. WindTrace(document)] });
         if (WindTunnel(document) is { } tunnel)
             chapters.Add(tunnel);
         if (Seismic(document) is { } seismic)

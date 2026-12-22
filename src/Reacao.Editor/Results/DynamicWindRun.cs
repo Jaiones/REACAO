@@ -14,6 +14,21 @@ public sealed record DynamicWindRunResult(DynamicWindCase Wind, int Mode, double
     /// se combinam pela raiz da soma dos quadrados (9.4.4), não os casos.
     /// </summary>
     public DynamicWindRunResult? Second { get; init; }
+
+    /// <summary>Conforto humano do 1º modo (9.6); nulo quando não se calcula (frequência fora de 0,06 a 1 Hz ou erro).</summary>
+    public WindComfort? Comfort { get; init; }
+}
+
+/// <summary>
+/// Conforto humano (NBR 6123:2023, 9.6): deslocamento máximo <paramref name="Displacement"/> (m) no topo pela parcela
+/// flutuante do 1º modo com S3 = 0,54, aceleração a = 4π²·f²·u (m/s²) e os limites da Figura 26 para escritórios e
+/// comércio e para residências.
+/// </summary>
+public sealed record WindComfort(double Displacement, double Acceleration, double OfficeLimit, double ResidentialLimit)
+{
+    public bool OfficeOk => Acceleration <= OfficeLimit;
+
+    public bool ResidentialOk => Acceleration <= ResidentialLimit;
 }
 
 /// <summary>
@@ -68,7 +83,50 @@ public static class DynamicWindRun
             }
         }
 
-        return new DynamicWindRunResult(wind, mode.Number, mode.Frequency, mode.MassRatio[axis]) { Second = second };
+        return new DynamicWindRunResult(wind, mode.Number, mode.Frequency, mode.MassRatio[axis])
+        {
+            Second = second,
+            Comfort = Comfort(model, code, direction, masses, amplitude, mode.Frequency, v0, s1, category, zeta, ca, width),
+        };
+    }
+
+    /// <summary>
+    /// 9.6: o caso do 1º modo refeito com S3 = <see cref="DynamicWind.ComfortS3"/>, só com a parcela flutuante de cada
+    /// cota (a força de cada nó na proporção flutuante/total da cota dele), resolvido na análise linear; u é o maior
+    /// deslocamento na direção do vento entre os nós mais altos.
+    /// </summary>
+    internal static WindComfort? Comfort(StructuralModel model, DynamicWind code, double direction, IReadOnlyDictionary<int, double> masses,
+        IReadOnlyDictionary<int, double> amplitude, double frequency, double v0, double s1, TerrainCategory category, double zeta, double ca, double? width)
+    {
+        if (!(frequency >= 0.06 && frequency <= 1.0))
+            return null;
+        try
+        {
+            var wind = code.AlongWindCase(model, direction, masses, amplitude, frequency, v0, s1, DynamicWind.ComfortS3, category, zeta, ca, width);
+            var fluctuating = new LoadCase("conforto");
+            foreach (var l in wind.Case.NodalLoads)
+            {
+                var level = wind.Levels.MinBy(v => Math.Abs(v.Z - l.Node.Z));
+                var total = level.Mean + level.Fluctuating;
+                var share = total != 0 ? level.Fluctuating / total : 0;
+                fluctuating.Add(new NodalLoad(l.Node, Fx: l.Fx * share, Fy: l.Fy * share));
+            }
+
+            var result = LinearStaticAnalysis.Run(model, fluctuating);
+            var top = model.Nodes.Max(n => n.Z);
+            var axis = Math.Abs(Math.Round(Math.Cos(direction * Math.PI / 180))) > 0 ? 0 : 1;
+            var u = model.Nodes.Where(n => n.Z > top - 1e-3).Max(n =>
+            {
+                var d = result.Displacement(n.Id);
+                return Math.Abs(axis == 0 ? d.Ux : d.Uy);
+            });
+            return new WindComfort(u, DynamicWind.ComfortAcceleration(frequency, u), DynamicWind.ComfortLimit(frequency, residential: false),
+                DynamicWind.ComfortLimit(frequency, residential: true));
+        }
+        catch (ArgumentException)
+        {
+            return null; // vento de 1 ano fora das curvas do ξ: sem a conta de conforto
+        }
     }
 
     private static double Distance(Node a, Node b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
