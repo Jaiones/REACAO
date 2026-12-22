@@ -912,6 +912,28 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Building_generator_renders_the_sketch_and_the_3d_building_with_panels()
+    {
+        // Manual, capítulo 11 (primeiro projeto): o prédio pelo gerador, com os panos de carga.
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "space");
+        (g.SpansText, g.SpansYText, g.HeightsText) = ("3x6", "2x5", "3x3");
+        Dispatch();
+        Assert.Contains("Vãos ao longo de Y (m)", Texts(w));
+        Capture(w, "gerador-predio");
+        Assert.True(g.Generate());
+        Assert.NotEmpty(vm.Session.Document.LoadPanels);
+        vm.Dock.ActivateView(vm.Dock.View3D);
+        vm.ActiveView = vm.Dock.View3D;
+        vm.Registry.Run("view.zoomFit");
+        Dispatch();
+        Capture(w, "gerador-predio-3d");
+    }
+
+    [AvaloniaFact]
     public void Lines_mode_shows_dashed_ties_and_joint_symbols_on_nodes_and_the_behavior_help()
     {
         // Tela de 07/12: tirante tracejado, ligação em cima do nó, "Ligação no nó" e explicação de como a barra trabalha.
