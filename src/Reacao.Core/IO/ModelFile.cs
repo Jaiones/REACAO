@@ -110,6 +110,10 @@ namespace Reacao.Core.IO;
 /// Versão 31 (ADR 0255): peça da ligação em plano inclinado (<c>tilt</c> na posição: giro em torno do eixo u).
 /// </para>
 /// <para>
+/// Versão 32 (ADR 0256): perfil adicional (<c>profile</c>), plano de referência (<c>plane</c>), prolongamento até uma
+/// peça (<c>part</c> no <c>extend</c>) e abertura no perfil (<c>hole</c> na barra −id, com <c>width</c>/<c>height</c> e <c>face</c>), modelo pronto de origem da ligação genérica (<c>template</c>).
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -117,7 +121,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 31;
+    public const int FormatVersion = 32;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1379,6 +1383,9 @@ public static class ModelFile
         /// <summary>Demais barras da ligação genérica (formato 31).</summary>
         public int[]? OtherMembers { get; set; }
 
+        /// <summary>Modelo pronto de origem da ligação genérica (formato 32).</summary>
+        public string? Template { get; set; }
+
         public static ConnectionDto From(SteelConnection c)
         {
             var dto = new ConnectionDto { Id = c.Id, Node = c.Node, SupportingMember = c.SupportingMember, SupportedMember = c.SupportedMember, Face = c.Face };
@@ -1394,7 +1401,7 @@ public static class ModelFile
                     (dto.Type, dto.Plate, dto.Bolts, dto.FlangeWeld, dto.WebWeld) = ("endPlate", e.Plate, BoltDto.From(e.Bolts), e.FlangeWeld, e.WebWeld);
                     break;
                 case GenericConnection g:
-                    (dto.Type, dto.Operations, dto.MemberModels, dto.OtherMembers) = ("generic", g.Operations.Select(OperationDto.From).ToList(), g.MemberModels?.ToList(), g.OtherMembers?.ToArray());
+                    (dto.Type, dto.Operations, dto.MemberModels, dto.OtherMembers, dto.Template) = ("generic", g.Operations.Select(OperationDto.From).ToList(), g.MemberModels?.ToList(), g.OtherMembers?.ToArray(), g.Template);
                     break;
                 case ColumnBaseConnection b:
                     dto = new ConnectionDto
@@ -1473,7 +1480,7 @@ public static class ModelFile
                     "endPlate" => new EndPlateConnection(Id, Node, supporting, supported, face,
                         Need(Plate, "plate"), Need(Bolts, "bolts").ToGroup(), Need(FlangeWeld, "flangeWeld"), Need(WebWeld, "webWeld")),
                     "generic" => new GenericConnection(Id, Node, supporting, supported, face,
-                        Need(Operations, "operations").Select(o => o.ToOperation(Id)).ToList(), OtherMembers) { MemberModels = MemberModels },
+                        Need(Operations, "operations").Select(o => o.ToOperation(Id)).ToList(), OtherMembers) { MemberModels = MemberModels, Template = Template },
                     _ => throw new InvalidDataException($"Ligação {Id}: tipo \"{Type}\" desconhecido (use shearPlate, doubleAngle, endPlate, generic, columnBase ou splice)."),
                 };
             }
@@ -1591,6 +1598,8 @@ public static class ModelFile
         public double? B { get; set; }
         public double? H { get; set; }
         public double? Fck { get; set; }
+        public string? Profile { get; set; }
+        public PartFace? Face { get; set; }
 
         public static OperationDto From(ConnectionOperation o)
         {
@@ -1609,8 +1618,11 @@ public static class ModelFile
             BoltOperation b => new() { Op = "bolts", Id = b.Id, Layout = BoltDto.From(b.Layout), At = PartAtDto.From(b.At), Parts = b.Parts.ToArray() },
             WeldOperation w => new() { Op = "weld", Id = w.Id, Part = w.Part, Target = w.Target, TargetIsMember = w.TargetIsMember ? true : null, Weld = w.Weld },
             CutOperation c => new() { Op = "cut", Id = c.Id, Member = c.Member, Distance = c.Distance, Part = c.Part },
-            ExtendOperation e => new() { Op = "extend", Id = e.Id, Member = e.Member, Distance = e.Distance },
-            HoleOperation h => new() { Op = "hole", Id = h.Id, Part = h.Part, U = h.U, V = h.V, Diameter = h.Diameter },
+            ExtendOperation e => new() { Op = "extend", Id = e.Id, Member = e.Member, Distance = e.Distance, Part = e.Part },
+            HoleOperation { Width: not null } h => new() { Op = "hole", Id = h.Id, Part = h.Part, U = h.U, V = h.V, Width = h.Width, Height = h.Height, Face = h.Face },
+            HoleOperation h => new() { Op = "hole", Id = h.Id, Part = h.Part, U = h.U, V = h.V, Diameter = h.Diameter, Face = h.Face },
+            ProfileOperation pr => new() { Op = "profile", Id = pr.Id, Profile = pr.Profile, Steel = pr.Steel, Length = pr.Length, At = PartAtDto.From(pr.At) },
+            ReferencePlaneOperation rp => new() { Op = "plane", Id = rp.Id, At = PartAtDto.From(rp.At) },
             AnchorOperation a => new() { Op = "anchors", Id = a.Id, Layout = BoltDto.From(a.Layout), At = PartAtDto.From(a.At), Parts = a.Parts.ToArray(), Embedment = a.Embedment },
             CopeOperation r => new() { Op = "cope", Id = r.Id, Member = r.Member, Length = r.Length, Depth = r.Depth, Top = r.Top ? true : null },
             _ => throw new NotSupportedException($"Operação {o.Id}: tipo {o.GetType().Name} sem forma no arquivo."),
@@ -1640,11 +1652,15 @@ public static class ModelFile
                 "bolts" => new BoltOperation(Id, Need(Layout, "layout").ToGroup(), Need(At, "at").ToPlacement(), Need(Parts, "parts")),
                 "weld" => new WeldOperation(Id, Value(Part, "part"), Value(Target, "target"), TargetIsMember ?? false, Need(Weld, "weld")),
                 "cut" => new CutOperation(Id, Value(Member, "member"), Value(Distance, "distance")) { Part = Part },
-                "extend" => new ExtendOperation(Id, Value(Member, "member"), Value(Distance, "distance")),
-                "hole" => new HoleOperation(Id, Value(Part, "part"), Value(U, "u"), Value(V, "v"), Value(Diameter, "diameter")),
+                "extend" => new ExtendOperation(Id, Value(Member, "member"), Value(Distance, "distance")) { Part = Part },
+                "hole" when Width is not null || Height is not null => new HoleOperation(Id, Value(Part, "part"), Value(U, "u"), Value(V, "v"), 0)
+                    { Width = Value(Width, "width"), Height = Value(Height, "height"), Face = Face },
+                "hole" => new HoleOperation(Id, Value(Part, "part"), Value(U, "u"), Value(V, "v"), Value(Diameter, "diameter")) { Face = Face },
+                "profile" => new ProfileOperation(Id, Need(Profile, "profile"), Need(Steel, "steel"), Value(Length, "length"), Need(At, "at").ToPlacement()),
+                "plane" => new ReferencePlaneOperation(Id, Need(At, "at").ToPlacement()),
                 "anchors" => new AnchorOperation(Id, Need(Layout, "layout").ToGroup(), Need(At, "at").ToPlacement(), Need(Parts, "parts"), Value(Embedment, "embedment")),
                 "cope" => new CopeOperation(Id, Value(Member, "member"), Value(Length, "length"), Value(Depth, "depth"), Top ?? false),
-                _ => throw new InvalidDataException($"Ligação {connection}, operação {Id}: \"{Op}\" desconhecida (use plate, bolts, weld, cut, hole, anchors, cope, stiffener, contact, concrete ou extend)."),
+                _ => throw new InvalidDataException($"Ligação {connection}, operação {Id}: \"{Op}\" desconhecida (use plate, bolts, weld, cut, hole, anchors, cope, stiffener, contact, concrete, extend, profile ou plane)."),
             };
         }
     }
