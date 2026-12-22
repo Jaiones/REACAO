@@ -53,6 +53,7 @@ public static class ColumnSheet
             (sheet.SheetNumber, sheet.Name) = (number, $"Armação do pilar {bar}");
             // Sem regenerar, a folha nova ainda não tem contorno.
             doc.Regenerate();
+            Try(warnings, "Total de barras por posição", () => BarTotals.Prepare(doc));
             Draw(doc, sheet, assembly.Id, bar, column, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
         });
 
@@ -76,6 +77,8 @@ public static class ColumnSheet
             var view = AssemblyViewUtils.CreateDetailSection(doc, assembly, from);
             (view.Name, view.Scale, view.DetailLevel) = ($"Pilar {bar} - {name}", scale, ViewDetailLevel.Fine);
             view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(name.ToUpperInvariant());
+            if (from != AssemblyDetailViewOrientation.HorizontalDetail)
+                Approach(doc, view, corners, warnings);
             Paint(doc, view, column, level);
             foreach (var r in rebars)
                 r.SetUnobscuredInView(view, true);
@@ -130,7 +133,7 @@ public static class ColumnSheet
 
         // Vista H com os níveis à esquerda e as barras longitudinais à direita; Vista B com as faixas de estribo.
         var half = Width(sideH) / 2;
-        var center = next + 22 + half;
+        var center = next + 30 + half;
         var foot = Middle(corners) is var m ? new XYZ(m.X, m.Y, bottom) : XYZ.Zero;
         Place(doc, sheet, sideH, foot, center, down, "H");
         Elevations(doc, sideH, corners, faces, warnings);
@@ -182,10 +185,41 @@ public static class ColumnSheet
         foreach (var face in new[] { flat[0], flat[^1] })
         {
             var origin = new XYZ(edge.X, edge.Y, face.Origin.Z);
-            var end = origin - view.RightDirection * (Paper(8) * view.Scale);
-            Try(warnings, "Cota de nível", () => doc.Create.NewSpotElevation(view, face.Reference, origin, end, end, origin, true));
+            // O Revit escreve do fim da chamada para o pilar: 18 mm deixam o texto fora dele.
+            var end = origin - view.RightDirection * (Paper(18) * view.Scale);
+            Try(warnings, "Cota de nível", () =>
+            {
+                var spot = doc.Create.NewSpotElevation(view, face.Reference, origin, end, end, origin, true);
+                spot.ChangeTypeId(LevelStyle(doc, spot.GetTypeId()));
+            });
         }
     }
+
+    /// <summary>Cota de nível em metros com dois decimais, copiada da padrão do projeto na primeira vez.</summary>
+    private static ElementId LevelStyle(Document doc, ElementId source)
+    {
+        const string Name = "Reação nível m";
+        using var collector = new FilteredElementCollector(doc);
+        if (collector.OfClass(typeof(SpotDimensionType)).FirstOrDefault(t => t.Name == Name) is { } ready)
+            return ready.Id;
+        var style = (SpotDimensionType)((SpotDimensionType)doc.GetElement(source)).Duplicate(Name);
+        using var meters = new FormatOptions(UnitTypeId.Meters) { Accuracy = 0.01 };
+        style.SetUnitsFormatOptions(meters);
+        return style.Id;
+    }
+
+    /// <summary>O Revit cria a vista a metros do pilar; aproximada, a marca dela aparece na seção.</summary>
+    private static void Approach(Document doc, View view, List<XYZ> corners, List<string> warnings) =>
+        Try(warnings, $"Marca de {view.Name}", () =>
+        {
+            doc.Regenerate();
+            using var collector = new FilteredElementCollector(doc);
+            var viewer = collector.OfCategory(BuiltInCategory.OST_Viewers).FirstOrDefault(e => e.Name == view.Name)
+                ?? throw new InvalidOperationException("o Revit não criou a marca da vista");
+            var front = corners.Max(p => p.DotProduct(view.ViewDirection)) + Paper(8) * SectionScale;
+            ElementTransformUtils.MoveElement(doc, viewer.Id, view.ViewDirection * (front - view.Origin.DotProduct(view.ViewDirection)));
+            doc.Regenerate();
+        });
 
     /// <summary>Concreto cinza e armadura azul.</summary>
     private static void Paint(Document doc, View view, FamilyInstance column, ViewDetailLevel rebar)

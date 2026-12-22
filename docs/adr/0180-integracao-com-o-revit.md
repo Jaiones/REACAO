@@ -43,7 +43,7 @@ Três fatos definiram o desenho:
    família certa, com as cotas do perfil (`RevitTypeRecipe`), ou listado se ela não existe, sem trocar por parecido.
 8. **Torção solta nas duas pontas** (o "Pinned" do Revit) fica presa no início, porque a barra giraria no próprio eixo.
 9. **O add-in entra no SardoAddin** (decisão do João, 22/12/2026), o add-in de Revit que ele já tem. A `Reacao.Revit.dll`
-   é uma biblioteca que qualquer add-in do Revit 2026 carrega: `ReacaoRibbon.AddTo(painel)` põe os dois botões no painel
+   é uma biblioteca que qualquer add-in do Revit 2026 carrega: `ReacaoRibbon.AddTo(painel, application.ActiveAddInId)` põe os botões no painel
    dele, e os comandos e a lógica não dependem do `App` nem do `Reacao.addin`. Esses dois só servem ao uso avulso. O
    número da barra gravado no elemento é o mesmo nos dois casos.
 

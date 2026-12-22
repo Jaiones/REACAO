@@ -16,7 +16,7 @@ Quem já tem um add-in do Revit 2026, como o SardoAddin, não precisa do `Reacao
 
 1. Referencie `src/Reacao.Revit/Reacao.Revit.csproj` (ou a `Reacao.Revit.dll`) no projeto dele, em .NET 8, e entregue a
    DLL na mesma pasta.
-2. No `OnStartup`, chame `Reacao.Revit.ReacaoRibbon.AddTo(painel)` com o painel onde os botões devem aparecer.
+2. No `OnStartup`, chame `Reacao.Revit.ReacaoRibbon.AddTo(painel, application.ActiveAddInId)` com o painel onde os botões devem aparecer.
 3. Remova o `Reacao.addin` avulso, se estiver instalado, para os botões não aparecerem duas vezes.
 
 Antes de entregar esse add-in a terceiros, veja a parte de licença da ADR 0180.
