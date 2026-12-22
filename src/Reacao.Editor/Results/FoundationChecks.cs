@@ -21,41 +21,59 @@ public static class FoundationChecks
         if (model.Foundations.Count == 0)
             return [];
         var forces = new ResultDesignForces(set);
-        var list = new List<FoundationCheck>();
-        foreach (var f in model.Foundations.OrderBy(f => f.Id))
-        {
-            var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-            IReadOnlyList<FoundationLoad> LoadsAt(int node)
-            {
-                var loads = new List<FoundationLoad>();
-                foreach (var c in forces.Combinations)
-                {
-                    if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
-                        continue;
-                    SupportReaction r;
-                    try
-                    {
-                        r = state.Reaction(node);
-                    }
-                    catch (KeyNotFoundException)
-                    {
-                        continue;
-                    }
+        return model.Foundations.OrderBy(f => f.Id)
+            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, FoundationDesigner.Check(f, Loads(f, set, forces), XY(model))))
+            .ToList();
+    }
 
-                    // O pilar age na fundação com o oposto da reação (ver FoundationsViewModel), girado para a e b.
-                    double ma = -r.My, mb = r.Mx, ha = -r.Fx, hb = -r.Fy;
-                    loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
-                        ha * cos + hb * sin, -ha * sin + hb * cos));
+    /// <summary>
+    /// Ajuste automático, como opção da tela: as sapatas isoladas que não atendem, com as dimensões antes e depois de
+    /// <see cref="FoundationDesigner.Resize"/>. Nada é gravado; a tela grava <see cref="FootingResize.After"/> se o usuário aceitar.
+    /// </summary>
+    public static IReadOnlyList<FootingResize> Resize(StructuralModel model, ResultSet set)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(set);
+        var forces = new ResultDesignForces(set);
+        return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null)
+            .OrderBy(f => f.Id)
+            .Select(f => (f, loads: Loads(f, set, forces)))
+            .Where(x => FoundationDesigner.Check(x.f, x.loads, XY(model)).Status == CheckStatus.Fails)
+            .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model)))
+            .ToList();
+    }
+
+    private static Func<int, (double X, double Y)> XY(StructuralModel model) =>
+        n => model.Nodes.FirstOrDefault(x => x.Id == n) is { } p ? (p.X, p.Y) : (0, 0);
+
+    private static Func<int, IReadOnlyList<FoundationLoad>> Loads(Foundation f, ResultSet set, ResultDesignForces forces)
+    {
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        return node =>
+        {
+            var loads = new List<FoundationLoad>();
+            foreach (var c in forces.Combinations)
+            {
+                if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
+                    continue;
+                SupportReaction r;
+                try
+                {
+                    r = state.Reaction(node);
+                }
+                catch (KeyNotFoundException)
+                {
+                    continue;
                 }
 
-                return loads;
+                // O pilar age na fundação com o oposto da reação (ver FoundationsViewModel), girado para a e b.
+                double ma = -r.My, mb = r.Mx, ha = -r.Fx, hb = -r.Fy;
+                loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
+                    ha * cos + hb * sin, -ha * sin + hb * cos));
             }
 
-            var result = FoundationDesigner.Check(f, LoadsAt, n => model.Nodes.FirstOrDefault(x => x.Id == n) is { } p ? (p.X, p.Y) : (0, 0));
-            list.Add(new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, result));
-        }
-
-        return list;
+            return loads;
+        };
     }
 
     /// <summary>Tipo da fundação por extenso.</summary>

@@ -127,4 +127,21 @@ public sealed class IfcLaterFeaturesTests
             Assert.Contains("incompleto", e.Message);
         }
     }
+
+    [Fact]
+    public void Step_comments_and_spaced_header_keywords_are_read()
+    {
+        // A ISO 10303-21 aceita /* comentários */ e "FILE_SCHEMA ((...))"; os exemplos da buildingSMART vêm assim.
+        var (model, _) = IfcRoundTripTests.SpaceFrame();
+        var text = IfcExporter.Export(model).Text;
+        var commented = text.Replace("FILE_SCHEMA(", "FILE_SCHEMA (", StringComparison.Ordinal)
+            .Replace("DATA;", "DATA;\n/* entidades */", StringComparison.Ordinal)
+            .Replace("HEADER;", "HEADER;\n/* cabeçalho com ' apóstrofo */", StringComparison.Ordinal);
+        var back = IfcImporter.Import(commented).Model;
+        Assert.Equal(model.Nodes.Count, back.Nodes.Count);
+        Assert.Equal(model.Members.Count, back.Members.Count);
+
+        // Dentro de texto, /* não é comentário; '' é o apóstrofo escapado.
+        Assert.Equal("#1=X('a /* b */ c','d''e');", IfcImporter.WithoutComments("#1=X('a /* b */ c','d''e');/* fora */"));
+    }
 }

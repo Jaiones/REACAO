@@ -100,6 +100,8 @@ public class MaterialTests
         Assert.Equal(15, SteelGrades.All.Count);
         Assert.Null(SteelGrades.Find("aço inexistente"));
         Assert.Same(SteelGrades.A572Grade50, SteelGrades.Find("astm a572 grau 50"));
+        Assert.Same(SteelGrades.A572Grade50, SteelGrades.Find("A572-50")); // como o assistente sugere
+        Assert.Same(SteelGrades.A36, SteelGrades.Find("A36"));
     }
 
     [Theory]

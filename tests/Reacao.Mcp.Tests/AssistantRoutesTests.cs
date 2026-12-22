@@ -133,6 +133,92 @@ public sealed class AssistantRoutesTests
     }
 
     /// <summary>
+    /// "Crie um prédio de aço de 2 andares com laje mista em Belém e dimensione": gerador do prédio com steel deck, carga nos
+    /// pisos pelos panos, fachadas com vento das isopletas, combinações, troca pelo mais leve, verificações, revisão e
+    /// memorial. Conferido à mão: as reações do caso G fecham com a carga dos pisos mais o peso próprio, e a secundária
+    /// (biapoiada, área de influência a = 8/3 m) leva M = w·L²/8 (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3,
+    /// viga biapoiada com carga uniforme). Esta é a carga que saía baixa antes da correção da laje em uma direção (ADR 00199).
+    /// </summary>
+    [Fact]
+    public void Predio_de_aco_com_laje_mista_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_predio_aco","vaosX":[8,8],"vaosY":[9],"alturas":[3.5,3.5],"secaoPilar":"HP 310 x 110,0",
+              "secaoViga":"W 460 x 60,0","secaoSecundaria":"W 360 x 51,0","secaoContraventamento":"W 200 x 26,6","material":"A572-50",
+              "laje":{"alturaForma":0.075,"espessuraCapa":0.075,"fck":25}}]
+            """);
+        Assert.Equal(2 * 2, s.Document.LoadPanels.Count);
+        Assert.Contains(s.Document.DesignCriteria, c => c.Name == "Prédio · vigas secundárias" && c.Options!["composite.slab.kind"] == "2");
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"carga_pano","caso":"G","valor":-3.5},
+             {"tipo":"carga_pano","caso":"Q","valor":-3},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[16,0,0],[16,0,7],[0,0,7]]},
+             {"tipo":"acrescentar_pano","contorno":[[0,9,0],[16,9,0],[16,9,7],[0,9,7]]},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[0,9,0],[0,9,7],[0,0,7]]},
+             {"tipo":"acrescentar_pano","contorno":[[16,0,0],[16,9,0],[16,9,7],[16,0,7]]},
+             {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0],"categoria":"IV","grupoS3":2,"direcoes":[0,90]},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        // Os panos de fachada ficam sem a carga dos pisos.
+        var g = s.Document.LoadCases.Single(c => c.Name == "G");
+        Assert.Equal(4, g.Loads.OfType<Reacao.Core.Model.PanelLoad>().Count());
+
+        var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+        var mass = sizing.Changes[0].Single(c => c.Alvo == "massa de aço dos grupos");
+        TestContext.Current.TestOutputHelper?.WriteLine($"massa: {mass.Antes} → {mass.Depois}; " + string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        Assert.True(sizing.Apply(s.History, [0]));
+
+        var d = s.Document;
+        // Números fixados (22/12/2026, depois da correção da laje em uma direção): o verificador escolhe estes perfis.
+        string Profile(string group) => d.Members.Values.First(m => m.Criterion?.Name == group).Section.Name;
+        Assert.Equal(("HP 200 x 53,0", "W 310 x 28,3", "W 310 x 21,0"), (Profile("Prédio · pilares"), Profile("Prédio · vigas principais"), Profile("Prédio · vigas secundárias")));
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            // Equilíbrio do caso G: pisos (3,5 kN/m² em 16 × 9 m, 2 pisos) mais o peso próprio das barras.
+            var selfWeight = d.Members.Values.Sum(m => m.Material.UnitWeight * m.Section.Area * m.Length);
+            var r = ReadTools.Results(path, "G");
+            Assert.Equal(3.5 * 16 * 9 * 2 + selfWeight, r.SomaReacoes![2], 1e-6 * r.SomaReacoes[2]);
+
+            // Secundária do 1º piso em x = 8/3: M = w·L²/8 na combinação última só com G e Q de maior carga.
+            var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 0, TestContext.Current.CancellationToken);
+            var forces = new Reacao.Editor.Results.ResultDesignForces(set);
+            var (kg, kq) = (g.Key, d.LoadCases.Single(c => c.Name == "Q").Key);
+            var secondary = d.Members.Values.Single(m => m.Criterion?.Name == "Prédio · vigas secundárias" && Math.Abs(m.Start.X - 8.0 / 3) < 1e-3 && Math.Abs(m.Start.Z - 3.5) < 1e-3);
+            var a = 8.0 / 3;
+            double W(Reacao.Editor.Document.CombinationEntry c) =>
+                c.Terms.Sum(t => t.CaseKey == kg ? t.Factor * (3.5 * a + secondary.Material.UnitWeight * secondary.Section.Area) : t.CaseKey == kq ? t.Factor * 3 * a : 0);
+            var combo = d.Combinations.Where(c => c.Kind == Reacao.Core.Model.CombinationKind.UltimateNormal && c.Terms.All(t => t.CaseKey == kg || t.CaseKey == kq))
+                .MaxBy(W)!;
+            var hand = W(combo) * 9 * 9 / 8;
+            var solver = forces.Stations(secondary.Id, combo.Name).Max(f => Math.Max(Math.Abs(f.My), Math.Abs(f.Mz)));
+            TestContext.Current.TestOutputHelper?.WriteLine($"secundária {secondary.Id} ({secondary.Section.Name}), {combo.Name}: solver {solver:0.0} kN·m, à mão {hand:0.0} kN·m");
+            Assert.Equal(hand, solver, 0.03 * hand);
+
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            // As vigas mistas atendem com pendência (cisalhamento longitudinal da laje e fase de construção ficam com o projetista).
+            Assert.Contains(checks.Barras, b => b.Notas.Any(n => n.Contains("mista", StringComparison.OrdinalIgnoreCase)));
+            var review = DesignTools.Review(path);
+            Assert.Empty(review.CargasSemDestino);
+            Assert.Empty(review.PanosSemVento);
+            var memorial = ExportTools.Export("memorial", folder, "predio-aco", path: path, nivel: "resumo");
+            Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
     /// Vento nas barras pelo assistente (vento_barras): os pilares de um pórtico, como barras isoladas, recebem um caso por
     /// direção no grupo "Vento nas barras", com as mesmas cargas da chamada da tela (MemberWindLoads.IsolatedBars com a
     /// pressão do vento do projeto); sem vento definido, a proposta é recusada com o motivo.
