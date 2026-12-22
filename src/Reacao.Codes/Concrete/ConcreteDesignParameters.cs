@@ -67,6 +67,8 @@ public sealed record ConcreteDesignParameters
         if (strain > EpsCu + 1e-12)
             throw new ArgumentOutOfRangeException(nameof(strain), strain, "Encurtamento acima de εcu: ruptura do concreto.");
         var peak = 0.85 * EtaC * Fcd;
-        return strain >= EpsC2 ? peak : peak * (1 - Math.Pow(1 - strain / EpsC2, N));
+        if (strain >= EpsC2) return peak;
+        var r = 1 - strain / EpsC2;
+        return peak * (1 - (FckMPa <= 50 ? r * r : Math.Pow(r, N))); // expoente 2 até C50: sem Pow, que pesava nas fibras
     }
 }

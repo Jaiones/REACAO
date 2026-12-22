@@ -94,14 +94,24 @@ public static class IfcExporter
             members[m.Id] = member;
         }
 
+        var cases = new Dictionary<LoadCase, IfcStructuralLoadCase>(ReferenceEqualityComparer.Instance);
         foreach (var c in model.LoadCases)
         {
-            ExportCase(db, analysis, c, nodes, members, warnings);
+            cases[c] = ExportCase(db, analysis, c, nodes, members, warnings);
         }
 
-        if (model.Combinations.Count > 0)
+        // Combinação = grupo LOAD_COMBINATION com os casos ligados por IfcRelAssignsToGroupByFactor, um por termo (na ordem).
+        foreach (var combination in model.Combinations)
         {
-            warnings.Add($"{model.Combinations.Count} combinação(ões) de carga: não exportadas (só os casos).");
+            var group = new IfcStructuralLoadGroup(analysis, combination.Name, IfcLoadGroupTypeEnum.LOAD_COMBINATION)
+            {
+                Purpose = combination.Kind.ToString(),
+                Description = combination.Description ?? "",
+            };
+            foreach (var (c, factor) in combination.Terms)
+            {
+                _ = new IfcRelAssignsToGroupByFactor(new[] { cases[c] }, group, factor);
+            }
         }
 
         if (model.Shells.Count > 0 || model.Solids.Count > 0)
@@ -140,7 +150,7 @@ public static class IfcExporter
         }
     }
 
-    private static void ExportCase(
+    private static IfcStructuralLoadCase ExportCase(
         DatabaseIfc db,
         IfcStructuralAnalysisModel analysis,
         LoadCase c,
@@ -219,6 +229,8 @@ public static class IfcExporter
         {
             warnings.Add($"Caso \"{c.Name}\": {others} carga(s) sem equivalente exportado (momento distribuído, alongamento imposto, recalque, cargas de casca, sólido, placa ou pano).");
         }
+
+        return lc;
     }
 
     /// <summary>Componentes da carga numa direção e se ela é global (true) ou local (false).</summary>

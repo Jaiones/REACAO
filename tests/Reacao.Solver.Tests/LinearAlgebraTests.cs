@@ -251,4 +251,44 @@ public class LinearAlgebraTests
         Assert.Null(GeneralizedEigen.SolveLargest(chol, b, 1.0, count, maxIterations: 2));
         Assert.Throws<InvalidOperationException>(() => GeneralizedEigen.EnsureDenseFallback(GeneralizedEigen.DenseFallbackLimit + 1, "análise modal"));
     }
+
+    /// <summary>
+    /// Matriz grande, fatorada por blocos em vários núcleos: a solução conhecida volta, e o pivô nulo é acusado na
+    /// mesma incógnita. Laplaciano de uma grade n × n (cinco pontos), positivo definido.
+    /// </summary>
+    [Fact]
+    public void Cholesky_por_blocos_em_paralelo_devolve_a_solucao_conhecida()
+    {
+        const int side = 60;
+        const int size = side * side;
+        static SparseMatrix Grid(int? loose)
+        {
+            var k = new SparseMatrix(size);
+            for (var i = 0; i < size; i++)
+            {
+                k[i, i] = i == loose ? 0 : 4 + 0.001 * i;
+                foreach (var j in new[] { i % side < side - 1 ? i + 1 : -1, i + side })
+                {
+                    if (j > 0 && j < size && i != loose && j != loose)
+                    {
+                        k[i, j] = k[j, i] = -1;
+                    }
+                }
+            }
+
+            return k;
+        }
+
+        var matrix = Grid(null);
+        var expected = Enumerable.Range(0, size).Select(i => Math.Sin(i)).ToArray();
+        var rhs = Enumerable.Range(0, size).Select(i => matrix.Row(i).Sum(c => c.Value * expected[c.Key])).ToArray();
+        var x = Cholesky.TryFactor(matrix, out _)!.Solve(rhs);
+        for (var i = 0; i < size; i++)
+        {
+            Assert.Equal(expected[i], x[i], 10);
+        }
+
+        Assert.Null(Cholesky.TryFactor(Grid(loose: 1234), out var failed));
+        Assert.Equal(1234, failed);
+    }
 }

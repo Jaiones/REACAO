@@ -278,4 +278,27 @@ public class ColdFormedMemberDesignerTests
         Assert.Equal(8 / expected, compression.Utilization, 6);
         Assert.Empty(r.Notes.Where(n => n.Kind == CriteriaIssueKind.Error));
     }
+
+    /// <summary>
+    /// Terça Z com M_z (9.8.2 em torno do eixo vertical): sem FLT, porque fletida em torno do eixo de menor inércia a
+    /// barra não flamba lateralmente; M_ℓ e M_dist das faixas finitas. O M_Rd não passa do escoamento da seção bruta,
+    /// W_y·f_y/1,10, e a 9.9 soma as duas flexões.
+    /// </summary>
+    [Theory]
+    [InlineData(ProfileShape.ColdFormedZ)]
+    [InlineData(ProfileShape.ColdFormedLippedZ)]
+    public void Terca_Z_com_M_z_verifica_a_flexao_em_y(ProfileShape shape)
+    {
+        var profile = Largest(shape);
+        var p = profile.Properties;
+        var forces = new Forces([new(0, 0, 0, 1.5, 0, 0, 0), new(3, 0, 0, 0, 0, 2.25, 0.2), new(6, 0, 0, -1.5, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(profile), forces));
+
+        var x = r.Checks.Single(c => c.Id == "nbr14762.flexao.x");
+        var y = r.Checks.Single(c => c.Id == "nbr14762.flexao.y");
+        Assert.InRange(0.2 / y.Utilization, 0.01, p.Wy * A572.Fy / 1.10 + 1e-9);
+        Assert.Equal(x.Utilization + y.Utilization, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
+    }
 }

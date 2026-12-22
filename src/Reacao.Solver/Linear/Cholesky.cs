@@ -15,6 +15,13 @@ public sealed class Cholesky
     /// <summary>Abaixo deste tamanho a ordem natural é mantida (o ganho não compensa e o pivô acusado num mecanismo fica o mesmo).</summary>
     private const int ReorderFrom = 400;
 
+    /// <summary>A partir deste tamanho a fatoração usa os núcleos do processador; abaixo, repartir custa mais que a conta.</summary>
+    private const int ParallelFrom = 3000;
+
+    private const int ParallelBlock = 96;
+    private const int ParallelGroup = 12;
+    private const int ParallelColumns = 16;
+
     private readonly double[][] _rows; // linha i: colunas first[i]..i, na ordem permutada
     private readonly int[] _first;
     private readonly int[] _order;     // posição permutada -> índice original
@@ -27,6 +34,9 @@ public sealed class Cholesky
         _order = order;
         _n = order.Length;
     }
+
+    /// <summary>Coeficientes guardados no perfil.</summary>
+    internal long Stored => _rows.Sum(r => (long)r.Length);
 
     /// <summary>
     /// Fatora a matriz. Retorna <c>null</c> e o índice do primeiro pivô nulo ou negativo quando a matriz
@@ -81,31 +91,57 @@ public sealed class Cholesky
             rows[i] = row;
         }
 
-        for (var i = 0; i < n; i++)
+        // Linha i: coeficientes de L nas colunas from..to−1 (to ≤ i), que só dependem das linhas anteriores a "to".
+        void Eliminate(int i, int from, int to)
         {
             var row = rows[i];
             var fi = first[i];
-            for (var j = fi; j <= i; j++)
+            for (var j = Math.Max(fi, from); j < to; j++)
             {
                 var other = rows[j];
                 var fj = first[j];
                 var k0 = Math.Max(fi, fj);
-                var s = row[j - fi] - Dot(row.AsSpan(k0 - fi, j - k0), other.AsSpan(k0 - fj, j - k0));
+                row[j - fi] = (row[j - fi] - Dot(row.AsSpan(k0 - fi, j - k0), other.AsSpan(k0 - fj, j - k0))) / other[j - fj];
+            }
+        }
 
-                if (j < i)
+        // Por blocos de linhas: a parte à esquerda do bloco é independente linha a linha e sai em paralelo; o resto, em
+        // ordem. As contas são as mesmas da ordem natural, com o mesmo arredondamento.
+        var block = n >= ParallelFrom ? ParallelBlock : n;
+        for (var start = 0; start < n; start += block)
+        {
+            var end = Math.Min(start + block, n);
+            var done = start;
+            if (start > 0)
+            {
+                Parallel.For(0, (end - start + ParallelGroup - 1) / ParallelGroup, g =>
                 {
-                    row[j - fi] = s / other[j - fj];
-                }
-                else
-                {
-                    if (s <= tolerance)
+                    // O grupo de linhas passa junto por poucas colunas de cada vez: as linhas lidas ficam na memória
+                    // cache do núcleo e servem ao grupo inteiro (ler o perfil todo a cada linha era o que limitava).
+                    var (from, to) = (done + g * ParallelGroup, Math.Min(done + (g + 1) * ParallelGroup, end));
+                    for (var c = first.AsSpan(from, to - from).ToArray().Min(); c < done; c += ParallelColumns)
                     {
-                        failedIndex = order[i];
-                        return null;
+                        for (var i = from; i < to; i++)
+                        {
+                            Eliminate(i, c, Math.Min(c + ParallelColumns, done));
+                        }
                     }
+                });
+            }
 
-                    row[j - fi] = Math.Sqrt(s);
+            for (var i = start; i < end; i++)
+            {
+                Eliminate(i, done, i);
+                var row = rows[i];
+                var head = row.AsSpan(0, i - first[i]);
+                var s = row[^1] - Dot(head, head);
+                if (s <= tolerance)
+                {
+                    failedIndex = order[i];
+                    return null;
                 }
+
+                row[^1] = Math.Sqrt(s);
             }
         }
 
@@ -125,13 +161,23 @@ public sealed class Cholesky
         {
             var vx = MemoryMarshal.Cast<double, Vector<double>>(x);
             var vy = MemoryMarshal.Cast<double, Vector<double>>(y);
-            var acc = Vector<double>.Zero;
-            for (var v = 0; v < vx.Length; v++)
+            // Quatro somas em paralelo: uma só espera a latência de cada soma antes da próxima.
+            Vector<double> a0 = default, a1 = default, a2 = default, a3 = default;
+            var v = 0;
+            for (; v + 4 <= vx.Length; v += 4)
             {
-                acc += vx[v] * vy[v];
+                a0 += vx[v] * vy[v];
+                a1 += vx[v + 1] * vy[v + 1];
+                a2 += vx[v + 2] * vy[v + 2];
+                a3 += vx[v + 3] * vy[v + 3];
             }
 
-            sum = Vector.Sum(acc);
+            for (; v < vx.Length; v++)
+            {
+                a0 += vx[v] * vy[v];
+            }
+
+            sum = Vector.Sum(a0 + a1 + (a2 + a3));
             i = vx.Length * Vector<double>.Count;
         }
 
@@ -141,6 +187,22 @@ public sealed class Cholesky
         }
 
         return sum;
+    }
+
+    /// <summary>y −= f·x, com instruções vetoriais.</summary>
+    private static void SubtractScaled(Span<double> y, ReadOnlySpan<double> x, double f)
+    {
+        var vy = MemoryMarshal.Cast<double, Vector<double>>(y);
+        var vx = MemoryMarshal.Cast<double, Vector<double>>(x);
+        for (var v = 0; v < vy.Length; v++)
+        {
+            vy[v] -= vx[v] * f;
+        }
+
+        for (var i = vy.Length * Vector<double>.Count; i < y.Length; i++)
+        {
+            y[i] -= x[i] * f;
+        }
     }
 
     /// <summary>Ordem de eliminação usada na fatoração em perfil (Cuthill-McKee invertida nas matrizes grandes).</summary>
@@ -196,13 +258,7 @@ public sealed class Cholesky
         {
             var row = _rows[i];
             var fi = _first[i];
-            var s = b[_order[i]];
-            for (var k = fi; k < i; k++)
-            {
-                s -= row[k - fi] * y[k];
-            }
-
-            y[i] = s / row[i - fi];
+            y[i] = (b[_order[i]] - Dot(row.AsSpan(0, i - fi), y.AsSpan(fi, i - fi))) / row[i - fi];
         }
 
         return y;
@@ -218,10 +274,7 @@ public sealed class Cholesky
             var fi = _first[i];
             z[i] /= row[i - fi];
             var zi = z[i];
-            for (var k = fi; k < i; k++)
-            {
-                z[k] -= row[k - fi] * zi;
-            }
+            SubtractScaled(z.AsSpan(fi, i - fi), row.AsSpan(0, i - fi), zi);
         }
 
         var x = new double[_n];

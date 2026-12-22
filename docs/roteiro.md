@@ -98,6 +98,7 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
 - [x] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2 (PR #348)
 - [x] Robustez da troca (frente Formato, 22/12): ida e volta de IFC, CSV e DXF com os dois exemplos e um pórtico de 47 mil barras; leitura do IFC de 7 min para 8 s e do CSV de 21 s para 0,4 s (busca de nó direta); o CSV passou a levar peso próprio, casos sem carga, tirante/escora e liberações e molas nas pontas; a tela avisa o que o CSV e o DXF não levam e o manual tem a tabela por formato (`ExchangeRobustnessTests`)
+- [x] Robustez da troca, parte 2: combinações no CSV e no IFC (`IfcStructuralLoadGroup` com fator por caso), cascas, placas e panos com suas cargas no CSV; desfazer solta os passos antigos com a memória apertada; Arquivo > Recuperar abre a cópia automática deixada por uma queda
 
 ## Revit (v1.0, paralela)
 
@@ -166,6 +167,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Nome e desenho dos modelos prontos gerados pela chave `GenericConnection.Template` (Interface A, formato 32, 22/12): cumeeira, viga quebrada, ligações dos dois lados da alma, emendas, bases, cartela, X, diagonal direta, tubos e terças; sem chave conhecida, "Genérica"
 - [x] Cota do Medir (Interface A, 22/12): a última medida fica desenhada na vista, com traços nas pontas e o comprimento, até trocar de ferramenta
 - [x] Temperatura, alongamento e recalque desenhados na vista (Interface A, 22/12): valor escrito no meio da barra ou no nó, empilhado quando há mais de um (`SceneModel.Imposed`)
+- [x] Gerador de galpão na tela (Interface A, 22/12, achado do teste de usuário novo): a galeria de Geradores passa a escolher entre Pórtico plano e Galpão; o galpão (vão, módulos, pilar, cumeeira, trechos entre terças, seções de pilar, cobertura, terça e tirante) usa `GeneratorEdits.Shed`, com esboço do pórtico e um passo do desfazer
 - [x] Calculadoras de vento na tela (Interface A, 22/12): abas "Mudança de rugosidade (5.5)" (S2 a x metros da mudança, com Vk e q do vento do projeto) e "Vórtices, seção circular (Seção 10)" (esbeltez, Vcr, dispensa pela velocidade média no topo, deslocamento de pico e FL) em Cálculos avulsos, sobre `Nbr6123.S2AfterRoughnessChange` e `VortexShedding` da frente Vento
 - [x] Fios, cabos e torres na tela de vento (Interface A, 22/12): abas "Fios e cabos (8.2, Tabela 29)" (Ca pelo Reynolds, força por metro com sen²α, q do projeto ou digitado) e "Torre: força nas faces (Tabela 30)" em Cálculos avulsos, sobre `MemberWind` da frente Vento (#659)
 - [x] Momento nodal desenhado na vista (Interface A, 22/12): seta de ponta dupla saindo do nó pelo vetor do momento (regra da mão direita), com o valor na unidade de momento; selecionável como as outras cargas
@@ -217,7 +219,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Cartela comum para várias diagonais no mesmo apoio, plano e lado (`BracingTemplates.Gusset`, formato 31 com `OtherMembers`): contorno convexo das cartelas, cada diagonal verificada sozinha e a solda no apoio com a soma das forças; itens "Gusset plate" de 2 a 4 diagonais da lista do Revit
 - [x] Cruzamento em X com chapa central (`BracingTemplates.Crossing`): quatro diagonais em duas retas no mesmo plano, cada uma parando fora da faixa da outra; sem barra de apoio
 - [x] Terça formada a frio (U, U enrijecido, Z) na chapa de apoio soldada na mesa da tesoura, uma ou duas terças em linha (`PurlinTemplates.Cleat`, `PurlinDesign`): parafusos e alma pela NBR 14762 10.3, chapa e solda pela NBR 8800; itens "Purlin connection" e "Two purlins" da lista do Revit
-- [x] Terças formadas a frio na verificação (NBR 14762): U simples, Z simples, Z enrijecido, cartola e cantoneira simples (só axial) além do U enrijecido, M_z no U e na cartola, com k_ℓ pelas faixas finitas fora das Tabelas 9 e 12; na cartola, M_e pelo Anexo E (C_s pelo sinal do momento) e cortante nas duas almas
+- [x] Terças formadas a frio na verificação (NBR 14762): U simples, Z simples, Z enrijecido, cartola e cantoneira simples (só axial) além do U enrijecido, M_z no U, na cartola e no Z, com k_ℓ pelas faixas finitas fora das Tabelas 9 e 12; na cartola, M_e pelo Anexo E (C_s pelo sinal do momento) e cortante nas duas almas
 - [x] Cartela no pé do pilar apoiado cortada no nível do nó, sobre a placa de base, com a solda no pilar só no trecho que sobra; item "Gusset plate to column and base plate" (sem a solda na placa, que é de outra ligação)
 - [x] Emenda de terça por chapa na alma (`PurlinTemplates.Splice`, `PurlinDesign.CheckSplice`): duas colunas de parafusos em cada terça, grupo pelo método elástico, chapa a N + M; item "Purlin splice plate" da lista do Revit
 - [x] Diagonal (cantoneira ou chata) parafusada direto na mesa do apoio quando o plano da diagonal é o da mesa e a furação cabe nela (`BracingTemplates.Direct`, `BracingDesign.CheckDirect`); senão, cartela; item "Direct bolt" da lista do Revit
@@ -235,6 +237,16 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.8 (ADR 0163, seguir o CYPE Connect): 8.8a verificação pelos elementos finitos (#495); 8.8b molas do parafuso da EN 1993-1-8 (#498); 8.8c curva momento-rotação (#536); 8.8d cargas (#522, #525); 8.8e listagens (#523); 8.8f em parte: enrijecedor e bloco de concreto (#527), barras adicionais (#561, #570), chapas recortadas (#488)
 - [ ] 8.8f, o que falta das operações novas: plano de referência, abertura em perfil, chapa frontal
 - [x] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem; conferência da malha linear no OpenSees (`ConnectionFemBridgeTests`: chapa de extremidade, chapa de cisalhamento e base)
+
+## Testes e desempenho (paralela)
+
+Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e com modelos gerados: um galpão de 30 × 120 m (735 nós, 1.510 barras) e um prédio de concreto de 8 pavimentos com lajes (270 nós, 632 barras). Tempos numa máquina de 4 núcleos.
+
+- [x] Casos e combinações em paralelo, com as fatorações repartidas entre eles (`LinearStaticAnalysis.FactorCache`), e Cholesky por blocos: exemplo completo (246 combinações com tirantes) de 15 s para 5 s na linear e de 48 s para 9 s no P-Delta
+- [x] Modal e flambagem sem fatorar a mesma matriz duas vezes e com os vetores em paralelo: modal do prédio de mais de 60 s para 17 s
+- [x] Verificação das barras em paralelo e pilar de concreto pela aresta da envoltória na direção do momento: prédio de mais de 4 min para 11 s
+- [x] Telas sem busca quadrática: Verificar modelo do galpão de 2,9 s para 0,4 s, árvore do projeto a cada edição, tabelas de resultado e troca de estado
+- [ ] Trazer o memorial e o P-Delta do prédio para poucos segundos
 
 ## Ponte OpenFOAM (paralela)
 
@@ -303,6 +315,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
 - [x] Assistente de vento na tela (5.1d, Interface A): aba Cargas › Vento NBR 6123 com edição, V0, S1, categoria, classe, grupo do S3, Cpi e direções; gerar grava os dados e troca os casos gerados antes num passo do desfazer, guardando a chave do caso de mesma direção e Cpi (as combinações continuam valendo)
 - [x] Tela de vento mais guiada (5.1d, Interface A): mapa do Brasil (estados do Natural Earth, domínio público) para marcar o local, S1 pela situação do terreno (plano, vale protegido ou talude com z, d e θ, calculado pelo `Nbr6123.S1Slope`), Cpi pela situação das aberturas, e figura desenhada no programa com texto de ajuda para cada categoria, classe, S1 e Cpi; isopletas da frente Vento desenhadas no mapa e o clique preenche o V0 (edição de 2023)
+- [x] Vento conferido contra livros (frente Vento, 22/12): galpão de duas águas do Pinheiro até as cargas no pórtico e treliça Howe de Calil e Molina até os esforços nas barras (`WindTextbookTests`, docs/benchmarks.md); corrigida a altura h do gerador, que tomava o topo do oitão; gerador 17× mais rápido em modelo grande (6016 panos e 16 casos: 27 s → 1,6 s)
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60
 - [x] Seção digitada fora do catálogo desenhada como o retângulo de mesma área e mesma I_y, em vez de linha (Interface A); as paramétricas seguem pela forma
 - [x] Mover e copiar lajes, panos e cascas com as cargas deles (5.4b, Interface A): no espelho a ordem dos vértices se inverte para a normal e as pressões ficarem do mesmo lado, e a carga de borda troca começo e fim
@@ -699,3 +712,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 5.3a, ligações: `ConnectionQuantities` soma as ligações gravadas no modelo (chapas e enrijecedores por espessura e aço com massa, parafusos e chumbadores por diâmetro e classe, solda por perna com volume e massa) e lista as que não se leem
 - [x] Conferência geral do catálogo antes da v1.0: propriedades recalculadas pela geometria contra todas as tabelas do repositório e a base inteira de cantoneiras da AISC; nenhum erro de transcrição; desvios sistemáticos explicados em catalogos.md e limitacoes.md
 - [x] Perfis nativos no Revit, parte do Catálogo: `RevitTypeMap` acha o perfil pelo nome do tipo (variações de escrita e designação em polegadas) e pelas cotas, e dá os parâmetros para criar o tipo. Os nomes dos parâmetros das famílias do template do João entram quando a frente Revit terminar de ler o template
+- [x] Eficiência do catálogo (22/12): a troca de perfil no galpão com mezanino caiu de 3 a 6 s para 0,5 a 1 s (M_Rd guardado por L_b e C_b na verificação do aço, esforços agrupados por combinação), e a busca da janela de perfis acha o nome escrito de outro jeito (W 310x38,70, W12X26) com a chave guardada por perfil

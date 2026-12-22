@@ -20,16 +20,13 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        var results = new List<MemberCheckResult>();
-        foreach (var m in model.Members.Where(m => m.Material.Kind == MaterialKind.Timber && (memberIds is null || memberIds.Contains(m.Id))).OrderBy(m => m.Id))
+        var timber = model.Members.Where(m => m.Material.Kind == MaterialKind.Timber && (memberIds is null || memberIds.Contains(m.Id))).Select(m => m.Id).ToList();
+        return MemberChecksRunner.Each(model, timber, cancellationToken, m =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var piece = DesignPiece.Of(model, m, out var pieceNote);
             var r = CheckMember(model, m, forces, ultimate, piece?.Length ?? m.Length);
-            results.Add(pieceNote is null ? r : r with { Notes = r.Notes.Append(pieceNote).ToList() });
-        }
-
-        return results;
+            return pieceNote is null ? r : r with { Notes = r.Notes.Append(pieceNote).ToList() };
+        });
     }
 
     private static MemberCheckResult Refuse(Member m, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
