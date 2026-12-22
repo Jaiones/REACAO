@@ -46,8 +46,8 @@ public class DeflectionsAlongTests
     }
 
     /// <summary>
-    /// A varredura de 4 pontos de Gauss por trecho é exata na barra prismática com carga concentrada, parcial e triangular:
-    /// a flecha de cada ponto satisfaz EI·w″ = M(x), aqui conferida pela dupla integral numérica de M com 20 000 passos.
+    /// A varredura de 4 pontos de Gauss por trecho é exata na barra prismática com carga concentrada e trapezoidal parcial:
+    /// a flecha de cada ponto satisfaz EI·w″ = M(x), aqui conferida pela dupla integral numérica de M com 60 000 passos.
     /// </summary>
     [Fact]
     public void Cargas_com_quebras_dao_a_dupla_integral_do_momento()
@@ -63,7 +63,7 @@ public class DeflectionsAlongTests
             .Add(new MemberDistributedLoad(m, LoadDirection.GlobalZ, -5, -20, 2.3, 4.9)));
         var r = LinearStaticAnalysis.Run(model, lc);
 
-        const int n = 20000;
+        const int n = 60000;
         var h = L / n;
         double[] slope = new double[n + 1], w = new double[n + 1];
         for (var i = 0; i < n; i++)

@@ -505,7 +505,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, lc.Name, false, 1.0, ModelBridge.LoadsOf(lc))
                 {
                     Nature = lc.Nature,
-                    PsiClass = "viga-de-rolamento", // NBR 8681:2025, Tabela 6: ψ₀ = 1,0, acima dos 0,8 adotados sem classe
+                    PsiClass = Reacao.Codes.Nbr.Nbr8681.CraneRunwayPsi, // NBR 8681:2025, Tabela 6: ψ₀ = 1,0, acima dos 0,8 adotados sem classe
                 }),
                 NextLoadCaseKey = d.NextLoadCaseKey + 1,
             };
