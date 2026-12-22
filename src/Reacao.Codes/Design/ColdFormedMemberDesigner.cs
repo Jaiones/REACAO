@@ -8,8 +8,9 @@ using Reacao.Core.Model;
 namespace Reacao.Codes.Design;
 
 /// <summary>
-/// Parte da fachada para perfis formados a frio pela NBR 14762:2010 (roteiro 4.1a). Primeira parte: U enrijecido de
-/// catálogo, em pé, pelo método da seção efetiva. Tração (9.6), compressão com a distorcional (9.7), flexão em x
+/// Parte da fachada para perfis formados a frio pela NBR 14762:2010 (roteiro 4.1a): U simples, U enrijecido, Z simples
+/// e Z enrijecido de catálogo, em pé, pelo método da seção efetiva. No Z a flexão é em torno do eixo perpendicular à
+/// alma (carga no plano da alma, M_e de 9.8.2.2 para seção ponto-simétrica). Tração (9.6), compressão com a distorcional (9.7), flexão em x
 /// (9.8.2), cortante (9.8.3), momento com cortante (9.8.4) e flexão composta (9.9). N_dist e M_dist saem das faixas
 /// finitas (ADR 0054), guardadas por perfil; k_ℓ sai das Tabelas 9 e 12.
 /// </summary>
@@ -22,8 +23,42 @@ internal static class ColdFormedMemberDesigner
 
     internal delegate void AddCheck(string id, string title, NormReference reference, (string C, SectionForces F) at, CalcStep trail);
 
+    /// <summary>
+    /// Perfil formado a frio que a fachada verifica: cotas nominais (b_w, b_f, D, t), casos das Tabelas 9 e 12, forma da
+    /// FLT (9.8.2.2), seção para a compressão e a linha média para as faixas finitas.
+    /// </summary>
+    internal sealed record Shape(string Name, string Key, double Bw, double Bf, double D, double T, double InnerRadius,
+        LocalBucklingCase Local, FlexuralLocalCase FlexLocal, LateralBucklingShape Lateral, CompressionSection Section, Func<StripSection> Strips);
+
+    /// <summary>U simples, U enrijecido, Z simples e Z enrijecido; nulo para os demais.</summary>
+    internal static Shape? ShapeOf(ColdFormedSectionBase section, SectionProperties p)
+    {
+        // U: eixo x (horizontal) é o de simetria; o centro de cisalhamento fica do lado da alma.
+        CompressionSection Channel() => new(p.Area, p.Ix, p.Iy, p.J, p.Cw ?? 0, SectionSymmetry.MonoX, X0: (p.ShearCenterX ?? p.CentroidX) - p.CentroidX);
+        // Z: ponto-simétrico, centro de cisalhamento no centroide; flambagem pelos eixos principais.
+        CompressionSection Zee() => new(p.Area, p.I1, p.I2, p.J, p.Cw ?? 0);
+        var key = $"{section.Name}|{section.T}|{section.InnerRadius}";
+        return section switch
+        {
+            ColdFormedLippedChannelSection u => new("U enrijecido", key + $"|{u.Bw}|{u.Bf}|{u.D}", u.Bw, u.Bf, u.D, u.T, u.InnerRadius,
+                LocalBucklingCase.LippedChannelZOrHat, FlexuralLocalCase.LippedChannelOrZ, LateralBucklingShape.Symmetric, Channel(),
+                () => StripSection.LippedChannel(u.Bw - u.T, u.Bf - u.T, u.D - u.T / 2, u.T)),
+            ColdFormedChannelSection u => new("U simples", key + $"|{u.Bw}|{u.Bf}", u.Bw, u.Bf, 0, u.T, u.InnerRadius,
+                LocalBucklingCase.PlainChannelOrZ, FlexuralLocalCase.PlainChannelOrZ, LateralBucklingShape.Symmetric, Channel(),
+                () => StripSection.LippedChannel(u.Bw - u.T, u.Bf - u.T / 2, 0, u.T)),
+            ColdFormedLippedZSection z => new("Z enrijecido", key + $"|{z.Bw}|{z.TopFlange}|{z.BottomFlange}|{z.TopLip}|{z.BottomLip}|{z.LipAngleDegrees}",
+                z.Bw, Math.Min(z.TopFlange, z.BottomFlange), Math.Min(z.TopLip, z.BottomLip), z.T, z.InnerRadius,
+                LocalBucklingCase.LippedChannelZOrHat, FlexuralLocalCase.LippedChannelOrZ, LateralBucklingShape.PointSymmetricZ, Zee(),
+                () => StripSection.LippedZ(z.Bw - z.T, z.TopFlange - z.T, z.BottomFlange - z.T, z.TopLip - z.T / 2, z.BottomLip - z.T / 2, z.LipAngleDegrees, z.T)),
+            ColdFormedZSection z => new("Z simples", key + $"|{z.Bw}|{z.TopFlange}|{z.BottomFlange}", z.Bw, Math.Min(z.TopFlange, z.BottomFlange), 0, z.T, z.InnerRadius,
+                LocalBucklingCase.PlainChannelOrZ, FlexuralLocalCase.PlainChannelOrZ, LateralBucklingShape.PointSymmetricZ, Zee(),
+                () => StripSection.LippedZ(z.Bw - z.T, z.TopFlange - z.T / 2, z.BottomFlange - z.T / 2, 0, 0, 90, z.T)),
+            _ => null,
+        };
+    }
+
     internal static void Check(
-        ColdFormedLippedChannelSection ue,
+        Shape shape,
         SectionProperties p,
         SteelGrade steel,
         MemberDesign design,
@@ -33,14 +68,14 @@ internal static class ColdFormedMemberDesigner
         List<CriteriaIssue> notes)
     {
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
-        var (bw, bf, d, t) = (ue.Bw, ue.Bf, ue.D, ue.T);
-        // Eixo x (horizontal) é o de simetria do U em pé; o centro de cisalhamento fica do lado da alma.
-        var section = new CompressionSection(p.Area, p.Ix, p.Iy, p.J, p.Cw ?? 0, SectionSymmetry.MonoX,
-            X0: (p.ShearCenterX ?? p.CentroidX) - p.CentroidX);
-        var key = $"{ue.Name}|{bw}|{bf}|{d}|{t}";
-        var (nDist, mDist) = StripCache.GetOrAdd(key, _ =>
+        var (bw, bf, d, t) = (shape.Bw, shape.Bf, shape.D, shape.T);
+        var section = shape.Section;
+        var (nDist, mDist) = StripCache.GetOrAdd(shape.Key, _ =>
         {
-            var strips = StripSection.LippedChannel(bw - t, bf - t, d - t / 2, t);
+            // Sem enrijecedor de borda não há modo distorcional (9.7.3 e 9.8.2.3 valem para elementos com enrijecedor).
+            if (shape.D <= 0)
+                return (null, null);
+            var strips = shape.Strips();
             var n = FiniteStrip.DistortionalForce(strips, MinHalfWave, MaxHalfWave, steel.E).Value;
             var m = FiniteStrip.BendingMoments(strips, MinHalfWave, MaxHalfWave, steel.E).Value;
             return (double.IsNaN(n) ? null : n, double.IsNaN(m) ? null : m);
@@ -56,12 +91,13 @@ internal static class ColdFormedMemberDesigner
             nt = step.Value;
             add("nbr14762.tracao", "Tração", Nbr14762.Ref("9.6"), tension, step);
             add("nbr14762.esbeltez.tracao", "Esbeltez da barra tracionada", Nbr14762.Ref("9.6"), tension,
-                Nbr14762.TensionSlenderness(length, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)));
+                Nbr14762.TensionSlenderness(length, p.Rmin));
         }
 
         if (compression.F.N < 0 && !design.SkipBuckling)
         {
-            var kl = Nbr14762.LocalCoefficient(LocalBucklingCase.LippedChannelZOrHat, bf / bw, d / bw);
+            var kl = TableOrStrips(() => Nbr14762.LocalCoefficient(shape.Local, bf / bw, d / bw),
+                () => FiniteStrip.Signature(shape.Strips(), MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t), "9");
             var lengths = new UnbracedLengths(
                 (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length),
                 (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length),
@@ -83,18 +119,19 @@ internal static class ColdFormedMemberDesigner
         {
             var lb = new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
                 .Select(f => (f ?? new FlangeBracing()).Segments(length).Max()).Max();
-            var klf = Nbr14762Members.LocalCoefficient(FlexuralLocalCase.LippedChannelOrZ, bf / bw, d / bw);
+            var klf = TableOrStrips(() => Nbr14762Members.LocalCoefficient(shape.FlexLocal, bf / bw, d / bw),
+                () => FiniteStrip.Signature(shape.Strips().BendingAboutX().Section, MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t), "12");
             var ml = Nbr14762Members.LocalMoment(klf, bw, t, p.Wx, steel.E);
-            var me = Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, LateralBucklingShape.Symmetric, design.LateralBuckling?.Cb ?? 1.0);
+            var me = Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, shape.Lateral, design.LateralBuckling?.Cb ?? 1.0);
             var r = Nbr14762Members.Flexure(p.Wx, p.Wx, ml, me, mDist, steel, Math.Abs(mx.F.My));
             mxRd = r.Resistance;
             add("nbr14762.flexao.x", "Flexão em x", Nbr14762.Ref("9.8.2"), mx, r.Trail);
         }
 
         if (all.Any(a => a.F.Mz != 0))
-            notes.Add(new(CriteriaIssueKind.Error, "NBR14762_FLEXAO_Y", "Flexão em torno do eixo de menor inércia do U enrijecido ainda não verificada pela fachada.", Nbr14762.Ref("9.8.2")));
+            notes.Add(new(CriteriaIssueKind.Error, "NBR14762_FLEXAO_Y", $"Flexão em torno do eixo de menor inércia do {shape.Name} ainda não verificada pela fachada.", Nbr14762.Ref("9.8.2")));
 
-        var webFlat = bw - 2 * (t + ue.InnerRadius);
+        var webFlat = bw - 2 * (t + shape.InnerRadius);
         var vx = Max(f => Math.Abs(f.Vz));
         double? vRd = null;
         if (vx.F.Vz != 0)
@@ -105,7 +142,7 @@ internal static class ColdFormedMemberDesigner
         }
 
         if (all.Any(a => a.F.Vy != 0))
-            notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CORTANTE_Y", "Cortante nas mesas do U enrijecido ainda não verificado pela fachada.", Nbr14762.Ref("9.8.3")));
+            notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CORTANTE_Y", $"Cortante nas mesas do {shape.Name} ainda não verificado pela fachada.", Nbr14762.Ref("9.8.3")));
 
         // Momento com cortante (9.8.4) e flexão composta (9.9): o maior valor entre as seções.
         CalcStep? worstMv = null, worstNm = null;
@@ -132,6 +169,26 @@ internal static class ColdFormedMemberDesigner
             add("nbr14762.momento-cortante", "Momento e cortante", Nbr14762.Ref("9.8.4"), atMv, worstMv);
         if (worstNm is not null)
             add("nbr14762.interacao", "Força axial e flexão", Nbr14762.Ref("9.9"), atNm, worstNm);
+        // k_ℓ pela tabela ou, fora dos intervalos dela, pela análise de estabilidade elástica que a norma admite
+        // (faixas finitas): k_ℓ = σ_ℓ/[π²·E/(12·(1 − ν²)·(b_w/t)²)], com σ_ℓ no primeiro mínimo da curva de assinatura.
+        double TableOrStrips(Func<double> table, Func<double?> strips, string number)
+        {
+            try
+            {
+                return table();
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                if (strips() is not { } k || double.IsNaN(k))
+                    throw;
+                notes.Add(new(CriteriaIssueKind.Note, $"NBR14762_KL_FAIXAS_{number}", $"Proporções fora da Tabela {number}: k_ℓ pelas faixas finitas (mínimo local da curva de assinatura), {k:0.00}.", Nbr14762.Ref("9.7.2 e 9.8.2.1")));
+                return k;
+            }
+        }
+
         notes.Add(new(CriteriaIssueKind.Note, "NBR14762_KL_NOMINAL", "k_ℓ das Tabelas 9 e 12 com as cotas nominais do catálogo (b_w, b_f e D).", Nbr14762.Ref("9.7.2")));
     }
+
+    /// <summary>π²·E/(12·(1 − ν²)·(b_w/t)²), a tensão de flambagem da alma com k = 1 (9.7.2 e 9.8.2.1).</summary>
+    private static double Plate(double e, double bw, double t) => Math.PI * Math.PI * e / (12 * (1 - 0.09) * Math.Pow(bw / t, 2));
 }
