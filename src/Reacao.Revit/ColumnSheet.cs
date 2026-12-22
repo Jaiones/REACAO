@@ -71,7 +71,7 @@ public static class ColumnSheet
         var rise = Math.Max(0, ends.Select(p => p.Z).DefaultIfEmpty(top).Max() - top);
 
         var tall = ScaleFor(top - bottom + rise, sheetHeight - 100, ElevationScale, 50, 75, 100);
-        View Detail(AssemblyDetailViewOrientation from, string name, int scale, ViewDetailLevel level, IEnumerable<XYZ> crop)
+        View Detail(AssemblyDetailViewOrientation from, string name, int scale, ViewDetailLevel level, IEnumerable<XYZ> crop, double margin = 1)
         {
             var view = AssemblyViewUtils.CreateDetailSection(doc, assembly, from);
             (view.Name, view.Scale, view.DetailLevel) = ($"Pilar {bar} - {name}", scale, ViewDetailLevel.Fine);
@@ -79,15 +79,17 @@ public static class ColumnSheet
             Paint(doc, view, column, level);
             foreach (var r in rebars)
                 r.SetUnobscuredInView(view, true);
-            Crop(view, crop);
+            Crop(view, crop, margin);
             return view;
         }
 
         // Nas elevações o nível baixo desenha cada vergalhão como uma linha; na seção o fino mostra a bitola.
         var sideH = Detail(AssemblyDetailViewOrientation.ElevationRight, "Vista H", tall, ViewDetailLevel.Coarse, [.. corners, .. ends]);
         var sideB = Detail(AssemblyDetailViewOrientation.ElevationFront, "Vista B", tall, ViewDetailLevel.Coarse, [.. corners, .. ends]);
+        // Só há elementos da montagem na vista: a folga do recorte serve às marcas das Vistas H e B.
+        const double SectionMargin = 14;
         var size = Math.Max(Extent(corners, XYZ.BasisX), Extent(corners, XYZ.BasisY));
-        var section = Detail(AssemblyDetailViewOrientation.HorizontalDetail, "Seção", ScaleFor(size, 120, SectionScale, 25, 50), ViewDetailLevel.Fine, corners);
+        var section = Detail(AssemblyDetailViewOrientation.HorizontalDetail, "Seção", ScaleFor(size, 120, SectionScale, 25, 50), ViewDetailLevel.Fine, corners, SectionMargin);
         foreach (var view in new[] { sideH, sideB })
         {
             // Só a seção mostra onde ficam as Vistas H e B.
@@ -98,7 +100,7 @@ public static class ColumnSheet
 
         doc.Regenerate();
 
-        const double Left = 45;
+        const double Left = 50;
         double PaperOf(double feet, View view) => Millimeters(feet) / view.Scale;
         double Width(View view) => PaperOf(Extent(corners, view.RightDirection), view);
         var up = sheetHeight - 45 - PaperOf(rise, sideH);
@@ -111,7 +113,7 @@ public static class ColumnSheet
         // Seção com as cotas em cima e à esquerda; à direita, o detalhe de dobra de cada estribo e grampo.
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
         var x = Left + 14 + wide / 2;
-        Place(doc, sheet, section, Middle(corners), x, up - 20 - high / 2, "A");
+        Place(doc, sheet, section, Middle(corners), x, up - 20 - high / 2, "A", SectionMargin);
         Dimension(doc, section, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
         Dimension(doc, section, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
         var next = x + wide / 2 + 14;
@@ -121,7 +123,7 @@ public static class ColumnSheet
             var width1 = Math.Max(ShapeColumn, PaperOf(Extent(axis, section.RightDirection), section) + 16);
             var at = InPlane(section, Middle(corners)) + section.RightDirection * (Paper(next + width1 / 2 - x) * section.Scale);
             Bend(doc, section, shape.First(), details, at, warnings);
-            var under = at - section.UpDirection * (Extent(axis, section.UpDirection) / 2 + Paper(9) * section.Scale);
+            var under = at - section.UpDirection * (Extent(axis, section.UpDirection) / 2 + Paper(13) * section.Scale);
             Tag(doc, section, [.. shape], tag, under, TagOrientation.Horizontal, warnings);
             next += width1;
         }
@@ -175,7 +177,8 @@ public static class ColumnSheet
         var flat = faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).OrderBy(f => f.Origin.Z).ToList();
         if (flat.Count < 2)
             return;
-        var edge = InPlane(view, Middle(corners)) - view.RightDirection * (Extent(corners, view.RightDirection) / 2);
+        // O ponto tem de cair na própria face, não no plano da vista, que passa fora do pilar.
+        var edge = Middle(corners) - view.RightDirection * (Extent(corners, view.RightDirection) / 2 - Paper(0.5) * view.Scale);
         foreach (var face in new[] { flat[0], flat[^1] })
         {
             var origin = new XYZ(edge.X, edge.Y, face.Origin.Z);
@@ -225,7 +228,7 @@ public static class ColumnSheet
                     DimensionLineDirection = XYZ.BasisZ,
                     DimensionPlaneNormal = view.ViewDirection,
                     DimensionLineOrigin = origin,
-                    TagHeadPosition = new XYZ(origin.X, origin.Y, (from + to) / 2) + view.RightDirection * (Paper(5) * view.Scale),
+                    TagHeadPosition = new XYZ(origin.X, origin.Y, (from + to) / 2) + view.RightDirection * (Paper(8) * view.Scale),
                 };
                 options.SetElementsToDimension([set.Id]);
                 var annotation = MultiReferenceAnnotation.Create(doc, view.Id, options);
@@ -322,12 +325,12 @@ public static class ColumnSheet
     private static int ScaleFor(double feet, double millimeters, params int[] scales) => scales.FirstOrDefault(s => feet / s <= Paper(millimeters), scales[^1]);
 
     /// <summary>Recorta a vista em volta dos pontos; as cotas ficam fora do recorte, visíveis.</summary>
-    private static void Crop(View view, IEnumerable<XYZ> points)
+    private static void Crop(View view, IEnumerable<XYZ> points, double millimeters)
     {
         var crop = view.CropBox;
         using var toView = crop.Transform.Inverse;
         var inside = points.Select(toView.OfPoint).ToList();
-        var margin = Paper(1) * view.Scale;
+        var margin = Paper(millimeters) * view.Scale;
         crop.Min = new XYZ(inside.Min(c => c.X) - margin, inside.Min(c => c.Y) - margin, crop.Min.Z);
         crop.Max = new XYZ(inside.Max(c => c.X) + margin, inside.Max(c => c.Y) + margin, crop.Max.Z);
         view.CropBox = crop;
@@ -336,14 +339,14 @@ public static class ColumnSheet
     }
 
     /// <summary>Põe a vista na folha com o ponto do modelo no ponto do papel (mm); a marca vai no título e na seta da vista na seção.</summary>
-    private static void Place(Document doc, ViewSheet sheet, View view, XYZ model, double x, double y, string mark)
+    private static void Place(Document doc, ViewSheet sheet, View view, XYZ model, double x, double y, string mark, double margin = 1)
     {
         var target = new XYZ(sheet.Outline.Min.U + Paper(x), sheet.Outline.Min.V + Paper(y), 0);
         var viewport = Viewport.Create(doc, sheet.Id, view.Id, target);
         doc.Regenerate();
         var now = viewport.GetProjectionToSheetTransform().OfPoint(view.GetModelToProjectionTransforms()[0].GetModelToProjectionTransform().OfPoint(model));
         viewport.SetBoxCenter(viewport.GetBoxCenter() + new XYZ(target.X - now.X, target.Y - now.Y, 0));
-        viewport.LabelOffset = new XYZ(0, -Paper(12), 0);
+        viewport.LabelOffset = new XYZ(Paper(margin), Paper(margin - 13), 0);
         viewport.LabelLineLength = Paper(24);
         viewport.get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.Set(mark);
     }
