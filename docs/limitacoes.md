@@ -435,11 +435,10 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 
 | Item | Situação |
 | --- | --- |
-| Casca não é o mesmo elemento | Quadrilátero isotrópico exportado como `ASDShellQ4`: em malha distorcida, 10⁻⁴ nos deslocamentos e períodos e até 2% na divisão da reação entre os nós de um engaste (catálogo, "casca"). |
+| Casca não é o mesmo elemento | Quadrilátero isotrópico exportado como `ASDShellQ4`: em malha distorcida, 10⁻⁴ nos deslocamentos e períodos e até 2% na divisão da reação entre os nós de um engaste (catálogo, "casca"). Com quadriláteros empenados, 10⁻³ nos deslocamentos e até 3% na rotação em torno da normal. |
 | Casca: triângulo e placa fina | Bloqueiam. |
 | Casca ortotrópica ou com espessuras ou fatores separados | Bloqueia. |
 | Casca com massa consistente, base elástica ou temperatura | Bloqueia. |
-| Casca com carga concentrada ou de borda | Bloqueia. |
 | Tetraedro de 10 nós | Bloqueia: o `TenNodeTetrahedron` do OpenSees 3.8 não passa no teste da placa (deformação constante, medido em 19/12 com todas as ordens dos nós de meio de aresta), difere 1,5% com cargas nodais e falha ao receber massa (`Node::setMass`). O tetraedro de 4 nós é igual em todos os algarismos. |
 | Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
 | Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |
@@ -471,7 +470,6 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Base elástica em barra pela ponte: molas concentradas | O OpenSees não tem barra sobre base de Winkler; a ponte a leva em 128 trechos com molas nos nós. Difere do Reação de 10⁻⁵ a 5·10⁻⁴ (discretização, explicada na diferença `base-elastica`); os diagramas ao longo da barra não são comparados. |
 | Base elástica em barra pela ponte fora da estática de 1ª ordem | Bloqueia: 2ª ordem, grandes deslocamentos, flambagem, modal, espectro e histórico no tempo não foram medidos com as molas. |
 | Base elástica pela ponte de um lado só, com rigidez negativa, ou em barra com rótula, ligação, cortante, trecho rígido ou seção variável | Bloqueia. |
-| Escora (só compressão) em 2ª ordem | Bloqueia: sem a rigidez geométrica que falta ao OpenSees, desestabiliza. |
 | Flambagem com barras de um só sentido | Bloqueia. Modal, espectro e histórico no tempo passam: como no Reação, são lineares e a barra trabalha nos dois sentidos. |
 | Carga concentrada ou em trecho no tirante; barra de pórtico de um só sentido | Bloqueiam. |
 | Apoio inclinado por penalidade | Molas de penalidade (10¹⁰ × a maior rigidez de referência) nos eixos do apoio; reação recalculada pelo equilíbrio. Desvio da ordem de 10⁻¹⁰, com aviso. |

@@ -59,10 +59,10 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Reação | OpenSees | Observações |
 | --- | --- | --- |
 | Casca quadrilátera isotrópica | `section('ElasticMembranePlateSection', tag, E, ν, t, ρ)` + `element('ASDShellQ4', tag, n1, n2, n3, n4, sec)` | Não é o mesmo elemento: ver "casca" em [diferencas-de-formulacao.md](diferencas-de-formulacao.md) (desvio esperado da ordem de 10⁻⁴; reações no engaste até 2%). |
-| Pressão, carga por área em eixos globais ou locais, variação nodal, peso próprio da casca | Cargas nodais equivalentes calculadas pelo Reação (integração exata, as mesmas do Reação) e `load(nó, …)` | |
+| Pressão, carga por área em eixos globais ou locais, variação nodal, peso próprio, força concentrada e carga no lado da casca | Cargas nodais equivalentes calculadas pelo Reação (integração exata, as mesmas do Reação) e `load(nó, …)` | |
 | Massa da casca (concentrada) | ρ·t·A/4 em cada nó, só nas translações, com `ops.mass` | Massa consistente da casca **bloqueia**. |
 | Triângulo; placa fina (Kirchhoff); material ortotrópico; espessuras ou fatores separados; casca sobre base elástica | **Bloqueia** | O OpenSees não tem elemento igual. |
-| Temperatura, carga concentrada ou de borda na casca | **Bloqueia** | |
+| Temperatura na casca | **Bloqueia** | |
 | Tetraedro de 4 nós | `nDMaterial('ElasticIsotropic', tag, E, ν, ρ)` + `element('FourNodeTetrahedron', tag, n1, n2, n3, n4, mat)` | Mesma ordem de nós e o mesmo elemento: coincide em todos os algarismos. Nó só de sólidos tem `-ndf 3`; nó comum a sólido e barra ganha um gêmeo de 3 graus ligado por `equalDOF 1 2 3`. |
 | Carga de face e peso próprio do sólido; massa | Cargas nodais equivalentes (V/4 e A/3 por nó) e `ops.mass` com V·ρ/4 | |
 | Hexaedro de 8 nós | `element('SSPbrick', tag, n1, …, n8, mat)` com o mesmo `ElasticIsotropic` (densidade nula); massa (HRZ) e peso próprio (∫Nᵢ dV) do Reação levados aos nós por Gauss 2 × 2 × 2 | Aproximação: o hexaedro do Reação tem modos incompatíveis e o SSPbrick é de um ponto, estabilizado (diferença `hexaedro`). Balanço regular e distorcido: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (`UnblockedBridgeTests`). `stdBrick` e `bbarBrick` ficam 16% a 22% longe. Carga de face ou pressão em hexaedro **bloqueia**. |
