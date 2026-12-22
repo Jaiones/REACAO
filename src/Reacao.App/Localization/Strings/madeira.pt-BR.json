@@ -5,7 +5,7 @@
   "edit.timberOptions": "Opções da madeira",
   "timber.options.title": "Opções da NBR 7190-1",
   "timber.options.note": "Valem para todos os critérios de madeira do projeto e entram na verificação (Resultados > Madeira NBR 7190).",
-  "timber.options.none": "Ainda não há critério de madeira: use o botão abaixo para criar os critérios pelo tipo das barras de madeira.",
+  "timber.options.none": "Não há barra de madeira com tipo definido: lance uma barra de madeira e escolha o tipo dela (viga, pilar…) para gravar estas opções.",
   "timber.options.loadClass": "Classe de carregamento (k_mod1)",
   "timber.options.loadClass.tip": "A da ação variável principal da combinação mais desfavorável (NBR 7190-1, 5.8.4.1, Tabela 4). Uma só classe vale para todas as combinações.",
   "timber.options.moisture": "Classe de umidade (k_mod2)",

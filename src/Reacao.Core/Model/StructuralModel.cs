@@ -880,6 +880,12 @@ public sealed class StructuralModel
 
     public Member GetMember(int id) => _members[id];
 
+    /// <summary>O nó pelo número, ou nulo (busca direta, sem percorrer a lista).</summary>
+    public Node? FindNode(int id) => _nodes.GetValueOrDefault(id);
+
+    /// <summary>A barra pelo número, ou nula (busca direta, sem percorrer a lista).</summary>
+    public Member? FindMember(int id) => _members.GetValueOrDefault(id);
+
     public Support? GetSupport(int nodeId) => _supports.TryGetValue(nodeId, out var s) ? s : null;
 
     /// <summary>Verifica a consistência do modelo antes do cálculo.</summary>

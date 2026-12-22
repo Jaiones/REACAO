@@ -46,6 +46,11 @@ Três fatos definiram o desenho:
    dele, e os comandos e a lógica não dependem do `App` nem do `Reacao.addin`. Esses dois só servem ao uso avulso. O
    número da barra gravado no elemento é o mesmo nos dois casos.
 
+10. **Detalhamento como elemento do Revit** (decisão do João, 22/12/2026). O Reação não desenha pranchas; o add-in monta no
+    Revit a folha do pilar com o que é do próprio Revit: montagem, vistas, cotas, identificadores e tabela de ferros
+    (`ColumnSheet`). A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá. O primeiro pilar de
+    exemplo precisa da aprovação do João antes de virar padrão.
+
 ## Licença ao entrar em outro add-in
 
 O Reação é AGPL-3.0-or-later (ADR 0002). Isto é a leitura técnica da licença, sem revisão jurídica:

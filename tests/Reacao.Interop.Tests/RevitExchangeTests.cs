@@ -305,7 +305,11 @@ public class RevitExchangeTests
         Assert.Equal(["N1", "N2"], read.Rebars.Select(r => r.Mark));
         Assert.Equal((20, 0.15, 4), (read.Rebars[1].Count, read.Rebars[1].Spacing, read.Rebars[1].Points.Count));
 
-        foreach (var bad in new[] { bar with { Diameter = 0 }, bar with { Points = [new(0, 0, 0)] }, stirrup with { Spacing = 0 }, stirrup with { Points = [new(0, 0, 0), new(1, 0, 0)] } })
+        // Grampo: estribo aberto de dois pontos, com gancho nas pontas.
+        var tie = stirrup with { Points = [new(0, 0, 0), new(0.2, 0, 0)] };
+        Assert.Equal(2, RevitPackage.FromJson((Frame() with { Rebars = [tie] }).ToJson()).Rebars[0].Points.Count);
+
+        foreach (var bad in new[] { bar with { Diameter = 0 }, bar with { Points = [new(0, 0, 0)] }, stirrup with { Spacing = 0 }, stirrup with { Points = [new(0, 0, 0)] } })
             Assert.Throws<InvalidDataException>(() => RevitPackage.FromJson((Frame() with { Rebars = [bad] }).ToJson()));
     }
 }

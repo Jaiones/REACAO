@@ -354,7 +354,7 @@
           <ItemsControl ItemsSource="{Binding TimberCriteria}" ItemTemplate="{StaticResource CriterionRowTemplate}" />
           <TextBlock Text="{l:Tr timber.options.title}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,4" />
           <TextBlock Text="{l:Tr timber.options.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-          <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" IsEnabled="{Binding HasTimberCriteria}">
+          <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" IsEnabled="{Binding CanEditTimber}">
             <TextBlock Text="{l:Tr timber.options.loadClass}" VerticalAlignment="Center" FontSize="12.5" />
             <ComboBox Grid.Column="1" ItemsSource="{Binding TimberLoadClasses}" SelectedIndex="{Binding TimberLoadClass}" MinWidth="260"
                       ToolTip.Tip="{l:Tr timber.options.loadClass.tip}" />
@@ -365,7 +365,7 @@
                       ToolTip.Tip="{l:Tr timber.options.glued.tip}" />
           </Grid>
           <TextBlock Text="{l:Tr timber.options.none}" Classes="text2" FontSize="12" TextWrapping="Wrap"
-                     IsVisible="{Binding !HasTimberCriteria}" />
+                     IsVisible="{Binding !CanEditTimber}" />
           <Button Content="{Binding LinkTimberByRoleLabel}" Command="{Binding LinkTimberByRoleCommand}" FontSize="12"
                   Margin="0,6,0,0" ToolTip.Tip="{l:Tr criteria.design.byRole.tip}" />
           <TextBlock Text="{Binding CriterionError}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
