@@ -20,7 +20,7 @@ public sealed class UnderlayTools
     [McpServerTool(Name = "reacao_ler_mascara", ReadOnly = true, Idempotent = true)]
     [Description("Lê a máscara DWG/DXF do modelo (a planta de fundo). Sem camadas: só o resumo de cada máscara e de cada camada (quantas linhas e textos). " +
         "Com camadas (\"*\" para todas): as linhas e os textos dessas camadas, em metros do modelo (x, y; a cota z é a da máscara), opcionalmente só dentro de uma região. " +
-        "Também devolve os contornos fechados isolados (pilares, furos) com forma, centro e medidas, para lançar pilar no centro sem deduzir. " +
+        "Também devolve os contornos fechados (pilares, furos, mesmo encostados em outras linhas da camada) com forma, centro e medidas, para lançar pilar no centro sem deduzir. " +
         "Use os pontos em acrescentar_barra, definir_apoio etc.; a proposta continua passando pela aprovação na tela. Diga ao usuário de qual camada vieram os pontos.")]
     public static IReadOnlyList<UnderlayInfo> ReadUnderlay(
         [Description(ReadTools.PathHelp)] string? path = null,
@@ -108,9 +108,10 @@ public sealed class UnderlayTools
     internal readonly record struct Contour(string Layer, string Shape, Vec2 Center, double Width, double Height, double? Diameter);
 
     /// <summary>
-    /// Laços fechados isolados de cada camada (pilar, furo, círculo): linhas unidas pelas pontas coincidentes, em que cada
-    /// ponto toca exatamente duas linhas. Laço que encosta em outras linhas (cruzamento, parede contínua) fica de fora.
-    /// Centro pelo centroide de área (fórmula do polígono), não pela média dos vértices.
+    /// Contornos fechados de cada camada (pilar, furo, círculo): as faces internas do desenho, com as linhas unidas pelas
+    /// pontas coincidentes. Cada face é percorrida virando sempre para a próxima linha no sentido horário em cada ponto
+    /// (faces de um grafo plano), então o contorno que encosta numa parede ou num eixo da mesma camada também sai; a
+    /// linha solta que só encosta fica fora. Centro pelo centroide de área (fórmula do polígono).
     /// </summary>
     internal static IEnumerable<Contour> Contours(IEnumerable<DwgLine> segments)
     {
@@ -123,7 +124,7 @@ public sealed class UnderlayTools
             foreach (var s in layer)
             {
                 var (a, b) = (Key(s.A), Key(s.B));
-                if (a == b)
+                if (a == b || (next.TryGetValue(a, out var known) && known.Contains(b)))
                     continue;
                 points[a] = s.A;
                 points[b] = s.B;
@@ -131,31 +132,43 @@ public sealed class UnderlayTools
                 (next.TryGetValue(b, out var lb) ? lb : next[b] = []).Add(a);
             }
 
-            var seen = new HashSet<(double, double)>();
-            foreach (var start in next.Keys)
-            {
-                if (!seen.Add(start) || next[start].Count != 2)
-                    continue;
-                var loop = new List<Vec2> { points[start] };
-                var (prev, at) = (start, next[start][0]);
-                var closed = false;
-                while (next[at].Count == 2 && seen.Add(at))
-                {
-                    loop.Add(points[at]);
-                    var to = next[at][0] == prev ? next[at][1] : next[at][0];
-                    (prev, at) = (at, to);
-                    if (at == start)
-                    {
-                        closed = true;
-                        break;
-                    }
-                }
+            double Angle((double, double) from, (double, double) to) => Math.Atan2(to.Item2 - from.Item2, to.Item1 - from.Item1);
+            foreach (var (k, list) in next)
+                list.Sort((x, y) => Angle(k, x).CompareTo(Angle(k, y)));
 
-                if (closed && loop.Count >= 3 && Describe(layer.Key, loop) is { } c)
-                    yield return c;
+            var used = new HashSet<((double, double), (double, double))>();
+            foreach (var (start, list) in next)
+            {
+                foreach (var first in list)
+                {
+                    if (!used.Add((start, first)))
+                        continue;
+                    var face = new List<(double, double)> { start };
+                    var (prev, at) = (start, first);
+                    while (at != start && face.Count <= next.Count)
+                    {
+                        face.Add(at);
+                        // Próxima linha: a primeira no sentido horário a partir da que chegou (anterior na ordem por ângulo).
+                        var around = next[at];
+                        var to = around[(around.IndexOf(prev) - 1 + around.Count) % around.Count];
+                        if (!used.Add((at, to)))
+                            break;
+                        (prev, at) = (at, to);
+                    }
+
+                    // Face interna fechada e simples: anti-horária (a externa sai horária) e sem passar duas vezes no mesmo ponto.
+                    if (at != start || face.Count < 3 || face.Distinct().Count() != face.Count)
+                        continue;
+                    var loop = face.Select(f => points[f]).ToList();
+                    if (SignedArea(loop) > 0 && Describe(layer.Key, loop) is { } c)
+                        yield return c;
+                }
             }
         }
     }
+
+    private static double SignedArea(List<Vec2> v) =>
+        Enumerable.Range(0, v.Count).Sum(i => v[i].X * v[(i + 1) % v.Count].Y - v[(i + 1) % v.Count].X * v[i].Y) / 2;
 
     private static Contour? Describe(string layer, List<Vec2> v)
     {
@@ -195,7 +208,7 @@ public sealed record UnderlayInfo(int Mascara, string Arquivo, double Escala, do
     IReadOnlyList<ContourInfo>? Contornos = null);
 
 /// <summary>
-/// Contorno fechado isolado (pilar, furo): forma (retangulo, circulo, poligono), centro em m do modelo, largura e altura
+/// Contorno fechado (pilar, furo): forma (retangulo, circulo, poligono), centro em m do modelo, largura e altura
 /// em X e Y (m) e, no círculo, o diâmetro (m). Medidas da planta pela escala da máscara: geometria, não cálculo.
 /// </summary>
 public sealed record ContourInfo(string Camada, string Forma, double X, double Y, double Largura, double Altura, double? Diametro);
