@@ -152,6 +152,14 @@ public static class WindCaseGenerator
         var q = QAt(classS2, zTop);
         warnings.Add($"q = {q:0.###} kN/m² no topo ({height:0.##} m), categoria {category}, classe {cls}; nas paredes q varia com a cota. Pano que cruza zonas de Ce ou faixas de altura recebe a média na área (a resultante se conserva; divida o pano para ver o pico local).");
 
+        // 9.1: com T1 > 1 s vale o vento dinâmico, que o gerador não aplica. T1 pelas expressões da Tabela 31.
+        if (code.Raw.Dinamico is not null)
+        {
+            var slow = new DynamicWind(code).BuildingTypes.Where(t => t.Period is not null && t.Period(height) > code.Raw.Dinamico.Limites.PeriodoSemEfeito).ToList();
+            if (slow.Count > 0)
+                warnings.Add($"Altura de {height:0.#} m: pela Tabela 31, T1 passa de {code.Raw.Dinamico.Limites.PeriodoSemEfeito:0.#} s em {string.Join("; ", slow.Select(t => $"{t.Description.ToLowerInvariant()} ({t.Period!(height):0.##} s)"))}. Nesses casos vale o vento dinâmico (Seção 9), que estes casos estáticos não incluem.");
+        }
+
         var wallCe = code.Coefficients.Walls(eave, b, a);
         var theta = roofs.Count == 0 ? 0 : roofs.Max(r => Math.Acos(Math.Min(1, Math.Abs(r.Normal.Z))) * 180 / Math.PI);
         RoofCoefficients? roofCe = null;
@@ -161,8 +169,17 @@ public static class WindCaseGenerator
             walls = walls.Except(multi.Raised).ToList();
             roofs = roofs.Concat(multi.Raised).ToList();
         }
-        var parapets = multi is null ? aboveRoof : [];
-        walls = walls.Except(parapets).ToList();
+        // Sem telhado múltiplo, a parede acima da cobertura no contorno da planta é platibanda; dentro da planta, é face
+        // vertical de lanternim, que fica com o Ce da zona do telhado onde está (a norma só traz o Cpe médio, Nota 2 da
+        // Tabela 7) e com o Cpi, porque o lanternim é aberto para dentro.
+        bool OnEdge(Vector3 n, Vector3 c) => Math.Abs(n.X) > 0.5
+            ? Math.Min(Math.Abs(c.X - x0), Math.Abs(c.X - x1)) < 1e-3
+            : Math.Min(Math.Abs(c.Y - y0), Math.Abs(c.Y - y1)) < 1e-3;
+        var parapets = multi is null ? aboveRoof.Where(i => OnEdge(i.Normal, i.Center)).ToList() : [];
+        var lanterns = multi is null ? aboveRoof.Except(parapets).ToList() : [];
+        walls = walls.Except(parapets).Except(lanterns).ToList();
+        if (lanterns.Count > 0)
+            warnings.Add($"Lanternim: {lanterns.Count} face(s) vertical(is) acima da cobertura, dentro da planta, com o Ce da zona do telhado onde estão; o Cpe médio −2,0 da cobertura do lanternim (Nota 2 da Tabela 7) é só para telhas e fixações e não entra.");
         if (parapets.Count > 0)
             warnings.Add($"Platibanda: {parapets.Count} pano(s) acima da cobertura recebem a força de muro (7.1, Tabela 23) com q no topo, sem Cpi, no sentido do vento; a de sotavento também (sem abrigo, a favor da segurança) e a paralela ao vento não recebe. Os Cpe médios junto à platibanda não entram.");
         var ridgeOk = multi is null && roofs.All(r => Math.Abs(Horizontal(Up(r.Normal), longAlongX).Along) < 0.05);
@@ -209,6 +226,7 @@ public static class WindCaseGenerator
             throw new ArgumentException($"A abertura dominante precisa estar num pano de parede (pano {opening.Panel}).", nameof(opening));
         var outwardOf = info.ToDictionary(i => i.Panel, i => wallSet.Contains(i.Panel)
             ? Outward(i.Normal, i.Center)
+            : lanterns.Any(l => l.Panel == i.Panel) ? i.Normal * Math.Sign(Vector3.Dot(i.Normal, i.Center - center))
             : multi?.Outward.GetValueOrDefault(i.Panel) ?? Up(i.Normal));
 
         var cases = new List<WindCase>();
@@ -479,6 +497,9 @@ public static class WindCaseGenerator
             int Planes(List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> side) =>
                 side.Select(r => Math.Round(Vector3.Dot(outward[r.Panel], r.Center), 2)).Distinct().Count();
             var spans = Planes(minus);
+            // Os tramos alternam as águas ao longo do corte; lanternim (duas águas para o mesmo lado em seguida) não é tramo.
+            var order = all.OrderBy(r => Vector3.Dot(r.Center, across)).Select(r => minus.Contains(r)).ToList();
+            if (order.Where((m, i) => i == 0 || m != order[i - 1]).Count() != 2 * spans) return null;
             if (spans < 2 || Planes(plus) != spans) return null;
             var (tMinus, tPlus) = (minus.Select(Theta).ToList(), plus.Select(Theta).ToList());
             if (tMinus.Max() - tMinus.Min() > 0.5 || tPlus.Max() - tPlus.Min() > 0.5)
