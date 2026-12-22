@@ -102,6 +102,14 @@ public sealed class ConnectionSketch : Control
                 foreach (var y in new[] { 7.0, 17.0, 27.0, 37.0 })
                     Dot(19.5, y);
                 break;
+            case "HaunchedKnee":
+                Column(4);
+                Box(Plate, 18, 6, 3, 36);
+                Beam(21, 33);
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(21, 32), new Point(21, 41), new Point(44, 32)], true)); // mísula
+                foreach (var y in new[] { 9.0, 17.0, 27.0, 38.0 })
+                    Dot(19.5, y);
+                break;
             case "WeldedBeam":
                 Column(4);
                 Beam(19.5, 34.5);
