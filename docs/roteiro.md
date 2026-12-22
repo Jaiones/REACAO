@@ -280,6 +280,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 31 (frente Formato, ADR 0255): peça da ligação em plano inclinado (tilt) e barras adicionais na ligação genérica (cartela com diagonais, traspasse de terças)
 - [x] Formato 32 (frente Formato, ADR 0256): perfil adicional (mísula, console), plano de referência, prolongar barra até a peça e abertura no perfil (rasgo para chapa passante)
 - [x] Formato 33 (frente Formato, ADR 0257): fator da rigidez à flexão da placa (NBR 6118 15.7.3), coeficiente de atrito e excentricidade do vento
+- [x] Formato 34 (frente Formato, ADR 0258): armaduras adotadas das lajes (malhas inferior e superior em x e y locais)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
