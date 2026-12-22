@@ -14,6 +14,12 @@ public sealed record WindCase(LoadCase Case, double Direction, double Cpi);
 /// </summary>
 public sealed record WindNeighbor(Vector3 Side, double Gap, double Height);
 
+/// <summary>
+/// Abertura dominante (6.3.2.2) no pano de parede <paramref name="Panel"/>, com <paramref name="Ratio"/> = área da abertura
+/// dominante / soma das áreas das outras aberturas. O Cpi passa a depender da direção do vento.
+/// </summary>
+public sealed record WindDominantOpening(int Panel, double Ratio);
+
 public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double DynamicPressure, IReadOnlyList<string> Warnings);
 
 /// <summary>
@@ -55,12 +61,14 @@ public static class WindCaseGenerator
     public static WindGeneration Generate(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
         int s3Group, IReadOnlyList<double> cpi, IReadOnlyList<double>? directions = null, IReadOnlyList<int>? panels = null,
-        IReadOnlyList<WindNeighbor>? neighbors = null, double friction = 0, bool eccentric = false)
+        IReadOnlyList<WindNeighbor>? neighbors = null, double friction = 0, bool eccentric = false,
+        WindDominantOpening? opening = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
         if (!(friction >= 0)) throw new ArgumentOutOfRangeException(nameof(friction), "O coeficiente de atrito não pode ser negativo.");
         if (cpi is null || cpi.Count == 0) throw new ArgumentException("Informe ao menos um Cpi.", nameof(cpi));
+        if (opening is not null && !(opening.Ratio > 0)) throw new ArgumentOutOfRangeException(nameof(opening), "A razão de áreas da abertura dominante deve ser positiva.");
         directions ??= [0, 90, 180, 270];
         if (directions.Any(d => Math.Abs(Math.IEEERemainder(d, 90)) > Tolerance))
             throw new ArgumentException("Só direções múltiplas de 90°: a planta retangular segue as Tabelas 6 e 7.", nameof(directions));
@@ -201,6 +209,8 @@ public static class WindCaseGenerator
 
         // Face externa de cada pano, uma vez só: a paridade da planta percorre todas as paredes.
         var wallSet = walls.Select(i => i.Panel).ToHashSet();
+        if (opening is not null && !wallSet.Any(p => p.Id == opening.Panel))
+            throw new ArgumentException($"A abertura dominante precisa estar num pano de parede (pano {opening.Panel}).", nameof(opening));
         var outwardOf = info.ToDictionary(i => i.Panel, i => wallSet.Contains(i.Panel)
             ? Outward(i.Normal, i.Center)
             : multi?.Outward.GetValueOrDefault(i.Panel) ?? Up(i.Normal));
@@ -332,7 +342,24 @@ public static class WindCaseGenerator
 
             var terms = found.OfType<(LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)>().ToList();
 
-            foreach (var (c, side) in cpi.SelectMany(c => (eccentric ? new[] { 1, -1 } : [0]).Select(side => (c, side))))
+            // Abertura dominante (6.3.2.2): a barlavento, Cpi pela razão de áreas; paralela ao vento na faixa de alta sucção
+            // (A1, B1, C1, D1), pela outra tabela de razões; nos demais casos, o Ce médio da face onde ela está.
+            var cpiHere = cpi;
+            if (opening is not null)
+            {
+                var o = terms.Single(t => t.Panel.Id == opening.Panel);
+                var s = Vector3.Dot(o.Centroid, w) - start;
+                var highSuction = Math.Abs(o.Facing) < 0.5 && s <= (alpha0 ? x : Math.Min(2 * eave, b / 2));
+                var c = o.Facing < -0.5 ? code.Coefficients.InternalPressure(Permeability.DominantOpeningWindward, opening.Ratio)[0]
+                    : highSuction ? code.Coefficients.InternalPressure(Permeability.DominantOpeningHighSuction, opening.Ratio)[0]
+                    : Math.Round(o.S0 / o.S2, 3);
+                cpiHere = [c];
+                warnings.Add($"Vento a {direction:0}°: abertura dominante no pano {opening.Panel} "
+                    + (o.Facing < -0.5 ? "a barlavento" : highSuction ? "em zona de alta sucção" : o.Facing > 0.5 ? "a sotavento" : "em face paralela ao vento")
+                    + $", Cpi = {c:0.0##} (6.3.2.2).");
+            }
+
+            foreach (var (c, side) in cpiHere.SelectMany(c => (eccentric ? new[] { 1, -1 } : [0]).Select(side => (c, side))))
             {
                 var tag = side == 0 ? "" : side > 0 ? " e+" : " e−";
                 var (thrust, arm) = (0.0, 0.0);
@@ -357,7 +384,7 @@ public static class WindCaseGenerator
 
                 cases.Add(new WindCase(load, direction, c));
                 // Pano é carga uniforme: a fachada inteira num pano só perde a variação e a torção.
-                if (side > 0 && c == cpi[0] && Math.Abs(thrust) > Tolerance && Math.Abs(arm / thrust) < 0.9 * e)
+                if (side > 0 && c == cpiHere[0] && Math.Abs(thrust) > Tolerance && Math.Abs(arm / thrust) < 0.9 * e)
                     warnings.Add($"Vento a {direction:0}°: a excentricidade obtida é {arm / thrust:0.##} m de {e:0.##} m pedidos; divida as fachadas de barlavento e sotavento em mais panos na largura.");
             }
         }
