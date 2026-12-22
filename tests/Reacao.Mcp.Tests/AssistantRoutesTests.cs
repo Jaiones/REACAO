@@ -37,7 +37,7 @@ public sealed class AssistantRoutesTests
              {"tipo":"acrescentar_pano","contorno":[[20,0,0],[20,40,0],[20,40,6],[20,0,6]]},
              {"tipo":"acrescentar_pano","contorno":[[0,0,6],[0,40,6],[10,40,8],[10,0,8]],"vao":[1,0,0.2]},
              {"tipo":"acrescentar_pano","contorno":[[10,0,8],[10,40,8],[20,40,6],[20,0,6]],"vao":[1,0,-0.2]},
-             {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0.2,-0.3]},
+             {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0.2,-0.3],"direcoes":[0,90]},
              {"tipo":"gerar_combinacoes"}]
             """);
         Assert.Equal(Reacao.Codes.Nbr.Nbr6123.Edition2023.BasicSpeedAt(Lon, Lat), s.Document.Wind!.V0);
