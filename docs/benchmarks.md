@@ -982,8 +982,6 @@ Placa, P-Delta, flambagem, grandes deslocamentos, histórico no tempo, pushover 
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
 - FM-2D (Elkady): os pórticos CBF, EBF e o de concreto saem do gerador em MATLAB (ou do aplicativo web); falta
   exportar os .tcl.
-- Pórticos de Ziemian e Ziemian (2021, Data in Brief): só o Frame 13 está completo no artigo; os demais dependem dos
-  dados do Mendeley.
 
 ## Soluções fechadas dos recursos não lineares da segunda rodada (ADR 0012, decisões 70 a 77)
 
@@ -1439,3 +1437,44 @@ Fonte: PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático de Aco
 | Interação | 0,81 | 0,77 | o livro somou as parcelas sem o 8/9 de 5.5.1.2-a); com ele dá 0,77 |
 
 Sem achado contra a segurança. A torção combinada não tem exemplo publicado no acervo; a interação de 5.5.2.2 dos tubos segue conferida com contas à mão (`TorsionInMemberDesignTests`).
+
+## Pórticos de aço em 2ª ordem (Ziemian e Ziemian, 22 pórticos)
+
+Fonte: ZIEMIAN, R. D.; ZIEMIAN, C. W. Benchmark Frames for Structural Analysis. Mendeley Data v1,
+doi:10.17632/39sjhchwtx.1 (CC BY 4.0); artigo em *Data in Brief* 39, 2021, 107564. Os 22 pórticos entraram no
+repositório convertidos das planilhas (`tests/Reacao.Solver.Tests/Data/Ziemian/frameN.json`, com a fonte citada):
+geometria já com o desaprumo, cargas fatoradas nos nós, E reduzido (0,8E), ligações rotuladas, pilares apoiados e
+barras no eixo de menor inércia (pórticos 8 e 10). Referências da direção RIGHT: LA (1ª ordem), WC (2ª ordem elástica do
+MASTAN2, 4 elementos por barra) e α_cr. Teste: `ZiemianBenchmarkTests` (um caso por pórtico, 18 s no total).
+
+Diferença máxima nos deslocamentos laterais e nos momentos de projeto (em % de Mp); grandes deslocamentos com cada
+elemento dividido em 2.
+
+| Pórtico | 1ª ordem | P-Delta contra WC | Grandes desl. contra WC | α_cr (ref.) | α_cr Reação |
+|---|---|---|---|---|---|
+| 1 | 0,000 / 0,000 | 0,35 / 0,05 | 0,07 / 0,03 | 7,857 | 7,858 |
+| 2 (duas águas) | 0,001 / 0,000 | 1,76 / 0,26 | 0,08 / 0,02 | 6,024 | 6,026 |
+| 3 | 0,14 / 0,02 | 1,17 / 0,37 | 0,22 / 0,06 | 1,387 | 1,387 |
+| 4 (pilares apoiados) | 0,07 / **5,8** | 3,71 / 4,13 | 1,57 / 3,63 | 1,191 | 1,191 |
+| 5 | 0,001 / 0,001 | 1,64 / 0,20 | 0,13 / 0,03 | 3,408 | 3,400 |
+| 6 | 0,001 / 0,001 | 3,31 / 0,45 | 0,21 / 0,03 | 5,727 | 5,729 |
+| 7 (contraventado) | 0,000 / 0,000 | 0,57 / 0,06 | 0,05 / 0,00 | 6,354 | 6,353 |
+| 8 (eixo menor) | 0,004 / 0,001 | 0,53 / 0,11 | 0,12 / 0,01 | 3,434 | **2,358** |
+| 9 | 0,001 / 0,002 | 2,70 / 0,08 | 0,22 / 0,05 | 2,616 | 2,617 |
+| 10 (eixo menor) | 0,000 / 0,001 | 3,34 / 0,27 | 0,48 / 0,15 | 1,306 | 1,306 |
+| 11 a 22 | até 0,003 / 0,002 | até 0,66 / 0,22 | até 0,21 / 0,13 | — | até 0,10 % de diferença |
+
+Achados:
+
+- **Grandes deslocamentos com uma divisão por elemento fica abaixo do WC** nos pórticos perto da carga crítica
+  (α_cr de 1,2 a 1,4): até 3,3 % no deslocamento (pórtico 10) e 1,3 % (pórtico 3), contra a segurança. Com 2 divisões
+  cai para 0,5 %. Com 8 divisões o resultado convergido fica 1,7 % acima do WC, ou seja, o próprio WC (4 elementos por
+  barra) está um pouco abaixo do exato. Avisado ao Motor.
+- **P-Delta** fica a até 3,4 % do WC, para mais ou para menos conforme o nó (pórtico 6: +0,4 % no andar de baixo e
+  −3,3 % no de cima; pórtico 2: −1,8 %). Os momentos ficam a menos de 0,5 % de Mp, fora o pórtico 4.
+- **Pórtico 4** (um vão com 10 pilares apoiados nas pontas): os deslocamentos de 1ª ordem batem (0,07 %), mas os
+  momentos de 1ª ordem diferem até 5,8 % de Mp, com o mesmo desvio de 92 kip·in nos dois pilares. Causa não achada.
+- **Pórtico 8:** o resumo do conjunto dá α_cr = 3,434, número redondo fora do padrão dos outros 21; o Reação dá 2,358,
+  e os deslocamentos de 2ª ordem batem com o WC a 0,5 %, o que indica que a referência é que está errada.
+- **Pórticos 5 a 8:** o Px da planilha de modelo tem o sinal trocado em relação aos resultados. Com o sinal trocado,
+  o LA bate a 0,004 %. A correção está anotada em cada arquivo.

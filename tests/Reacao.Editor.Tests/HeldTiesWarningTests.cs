@@ -1,0 +1,27 @@
+using Reacao.Codes.Memorial;
+using Reacao.Editor.Document;
+using Reacao.Editor.Reports;
+using Reacao.Editor.Results;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+/// <summary>
+/// Galpão gerado em 2ª ordem: as correntes de terça frouxas que a P-Delta mantém ligadas dão ao modelo um travamento que
+/// a obra precisa ter. O aviso vai para as pendências do memorial e do resumo, não fica só numa nota do resultado.
+/// </summary>
+public sealed class HeldTiesWarningTests
+{
+    [Fact]
+    public void Correntes_mantidas_na_2a_ordem_viram_pendencia()
+    {
+        var doc = ShedSweepTests.Shed(25, 6, 5, 8, 0.10, 0.6);
+        var set = AnalysisRunner.Run(doc, 0, TestContext.Current.CancellationToken, secondOrder: true);
+        var held = Assert.Single(set.Messages, m => m.Code == "PDELTA_TIRANTES_MANTIDOS" && m.Text.StartsWith("ELU 01", StringComparison.Ordinal));
+        Assert.Equal(MessageSeverity.Warning, held.Severity);
+        Assert.Contains("confira", held.Text, StringComparison.Ordinal);
+
+        var memorial = ProjectMemorial.Build(ModelBridge.ToModel(doc), set, ApostilaLevel.Technical);
+        Assert.Contains(memorial.Outside, line => line.Contains("ficaram ligadas na 2ª ordem", StringComparison.Ordinal));
+    }
+}
