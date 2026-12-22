@@ -48,6 +48,8 @@ public sealed class SagRodsTests
         var rods = with.Members.Values.Where(m => m.Section.Name == "Redondo 12,70").ToList();
         Assert.Equal(3 * 2 * 4, rods.Count); // 2 linhas por módulo, 4 trechos de beiral a beiral
         Assert.All(rods, r => Assert.Equal(AxialLimit.TensionOnly, r.AxialLimit));
+        Assert.All(rods, r => Assert.True(r.Design!.Pretensioned)); // barra redonda apertada: sem o limite de 300
+        Assert.All(with.Members.Values.Where(m => m.Section.Name == "L 50,80 x 4,76"), m => Assert.False(m.Design?.Pretensioned ?? false));
         Assert.Equal(with.Members.Count, without.Members.Count + 3 * 5 * 2 + rods.Count);
 
         var u = ProfileCatalogs.FindAll("U 152 x 12,2").First().Properties;
@@ -92,26 +94,34 @@ public sealed class SagRodsTests
     }
 
     [Fact]
-    public void Oitoes_ganham_pilaretes_e_longarinas()
+    public void Oitoes_ganham_pilaretes_pares_fora_da_cumeeira()
     {
         var side = Shed(2, girtSpaces: 3);
         var shed = Shed(2, girtSpaces: 3, gableEnds: true);
 
-        // Pilaretes nas 3 divisões internas de cada oitão (x = 5, 10 e 15 m), divididos nas longarinas de 2 e 4 m.
+        // Sem número dado: o menor par com vão até o maior módulo (6 m) num vão de 20 m são 4 pilaretes, a cada 4 m;
+        // nenhum sob a cumeeira (x = 10 m), divididos nas longarinas de 2 e 4 m.
         var posts = shed.Members.Values.Where(m => m.Design?.Role == MemberRole.Column && m.RollAngle != 0).ToList();
-        Assert.Equal(2 * 3 * 3, posts.Count);
-        Assert.Equal(new[] { 5.0, 10.0, 15.0 }, posts.Select(p => p.Start.X).Distinct().Order());
-        var top = posts.Where(p => p.Start.X == 10.0 && p.Start.Y == 0).Max(p => p.End.Z);
-        Assert.Equal(7.5, top, 9); // o do meio chega à cumeeira
+        Assert.Equal(2 * 4 * 3, posts.Count);
+        Assert.Equal(new[] { 4.0, 8.0, 12.0, 16.0 }, posts.Select(p => p.Start.X).Distinct().Order());
 
-        // Longarinas do oitão: 2 alturas × 4 vãos × 2 oitões, de pilar a pilarete, sem correntes.
+        // O topo fica na viga do pórtico da ponta, que se divide ali: 6 + 1,5 × (1 − 2/10) = 7,2 m em x = 8 m.
+        var top = posts.Where(p => p.Start.X == 8.0 && p.Start.Y == 0).MaxBy(p => p.End.Z)!;
+        Assert.Equal(7.2, top.End.Z, 9);
+        Assert.Contains(shed.Members.Values, m => m.Design?.Role == MemberRole.Beam && (m.Start.Id == top.End.Id || m.End.Id == top.End.Id));
+
+        // Longarinas do oitão: 2 alturas × 5 vãos de 4 m × 2 oitões, de pilar a pilarete, sem correntes.
         var gableGirts = shed.Members.Values.Where(m => m.RollAngle != 0 && m.Design?.Role == MemberRole.Purlin && m.Start.Y == m.End.Y).ToList();
-        Assert.Equal(16, gableGirts.Count);
-        Assert.All(gableGirts, g => Assert.Equal(5.0, g.Length, 9));
+        Assert.Equal(20, gableGirts.Count);
+        Assert.All(gableGirts, g => Assert.Equal(4.0, g.Length, 9));
 
-        Assert.Equal(side.Pieces.Count + 6, shed.Pieces.Count);
-        Assert.Equal(side.Supports.Count + 6, shed.Supports.Count); // apoio no pé de cada pilarete
+        Assert.Equal(side.Pieces.Count + 8, shed.Pieces.Count);
+        Assert.Equal(side.Supports.Count + 8, shed.Supports.Count); // apoio no pé de cada pilarete
         Assert.All(shed.Supports.Keys, id => Assert.Equal(0.0, shed.Nodes[id].Z));
+
+        // Número ímpar poria um pilarete sob a cumeeira: recusado com aviso.
+        var e = Assert.Throws<ArgumentException>(() => GeneratorEdits.ShedLines(new Vec3(0, 0, 0), 20, [6, 6, 6], 6, 7.5, 2, gableEnds: true, gablePosts: 3));
+        Assert.Contains("cumeeira", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]

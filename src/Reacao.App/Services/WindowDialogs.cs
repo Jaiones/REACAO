@@ -162,6 +162,57 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         return chosen;
     }
 
+    public async Task<bool> ConfirmGroupOptimizationAsync(ViewModels.Panes.GroupOptimizeViewModel optimize)
+    {
+        var ok = false;
+        var view = new Views.Panes.GroupOptimizeView { DataContext = optimize };
+        var window = new Window
+        {
+            Title = Localization.Localizer.Instance["optgroups.title"],
+            Width = 860,
+            Height = 520,
+            MinWidth = 560,
+            MinHeight = 320,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = view,
+        };
+        view.Accepted += (_, _) =>
+        {
+            ok = true;
+            window.Close();
+        };
+        view.Cancelled += (_, _) => window.Close();
+        await window.ShowDialog(owner);
+        return ok;
+    }
+
+    public async Task ShowRunComparisonAsync(string title, IReadOnlyList<ViewModels.RunComparisonRow> rows)
+    {
+        var l = Localizer.Instance;
+        var grid = new DataGrid
+        {
+            ItemsSource = rows,
+            AutoGenerateColumns = false,
+            IsReadOnly = true,
+            GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
+            FontSize = 12,
+            Margin = new Thickness(12),
+        };
+        foreach (var (header, path) in new[] { ("runs.col.quantity", "Quantity"), ("runs.col.before", "Before"), ("runs.col.after", "After"), ("runs.col.change", "Change") })
+            grid.Columns.Add(new DataGridTextColumn { Header = l[header], Binding = new Avalonia.Data.Binding(path), Width = DataGridLength.Auto });
+        var window = new Window
+        {
+            Title = title,
+            Width = 640,
+            Height = 220,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = grid,
+        };
+        await window.ShowDialog(owner);
+    }
+
     private static Window Build(string title, string message, params (string Text, bool Primary, Action OnClick)[] buttons)
     {
         var window = new Window

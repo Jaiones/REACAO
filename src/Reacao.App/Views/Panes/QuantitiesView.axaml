@@ -25,6 +25,18 @@
           </DataGrid.Columns>
         </DataGrid>
       </TabItem>
+      <TabItem Header="{l:Tr quantities.tab.pieces}">
+        <DataGrid ItemsSource="{Binding Pieces}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr quantities.col.section}" Binding="{Binding Name}" Width="1.4*" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.material}" Binding="{Binding A}" Width="*" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.pieceLength}" Binding="{Binding B}" Width="130" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.count}" Binding="{Binding C}" Width="70" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.mass}" Binding="{Binding D}" Width="100" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
       <TabItem Header="{l:Tr quantities.tab.connections}">
         <ScrollViewer>
           <StackPanel Spacing="10">

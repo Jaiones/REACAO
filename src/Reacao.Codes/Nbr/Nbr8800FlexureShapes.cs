@@ -396,6 +396,45 @@ public static class Nbr8800FlexureShapes
         return Finish(root, states, cap / Nbr8800.GammaA1, moment);
     }
 
+    /// <summary>
+    /// Dupla cantoneira em T fletida em relação ao eixo de simetria (a alma do T). A norma não traz o caso: as abas
+    /// horizontais fazem o papel da mesa do I no eixo de menor inércia (Tabela D.1, FLM com λ = b/t da aba horizontal,
+    /// laminado), M_pl = Z·f_y com Z = 2·A·(a/2 + x̄) e o teto 1,5·W·f_y. Quando esse eixo é o de maior inércia da composta,
+    /// soma-se a FLT pela curva da AISC 360-22 F10 com M_cr = π/L_b·√(E·I_x·G·J) (empenamento desprezado, C_b = 1).
+    /// </summary>
+    /// <param name="a">Cantoneira (aba horizontal = mesa do T).</param>
+    /// <param name="gap">Espessura da chapa entre as cantoneiras.</param>
+    /// <param name="g">Aço.</param>
+    /// <param name="unbracedLength">L_b (m) para a FLT.</param>
+    /// <param name="moment">M_Sd (kN·m).</param>
+    public static FlexureResult DoubleAngleMinorAxis(BuiltUpSections.Angle a, double gap, SteelGrade g, double unbracedLength, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        var fy = g.Fy;
+        var sr = ResidualStressRatio * fy;
+        var section = BuiltUpSections.DoubleAngleT(a, gap);
+        var w = section.Iy / (a.HorizontalLeg + gap / 2);
+        var z = 2 * a.Area * (gap / 2 + a.Xc);
+        var lam = a.HorizontalLeg / a.Thickness;
+        var root = Root("Momento fletor resistente de cálculo, dupla cantoneira em T em relação ao eixo de simetria", "Tabela D.1");
+        var states = new List<FlexureLimitState>
+        {
+            State("FLM", lam, 0.38 * g.RootEOverFy, 0.83 * Math.Sqrt(g.E / (fy - sr)), z * fy, (fy - sr) * w, 0.69 * g.E * w / (lam * lam),
+                "D.2.8-f)", root, "Flambagem local da aba horizontal", "λ = b/t da aba horizontal, laminado"),
+        };
+        if (section.Iy > section.Ix && unbracedLength > 0)
+        {
+            var mcr = Math.PI / unbracedLength * Math.Sqrt(g.E * section.Ix * g.G * section.J);
+            var ratio = fy * w / mcr;
+            var nominal = ratio <= 1 ? Math.Min((1.92 - 1.17 * Math.Sqrt(ratio)) * fy * w, 1.5 * fy * w) : (0.92 - 0.17 / ratio) * mcr;
+            states.Add(Custom("FLT", nominal, "AISC 360-22 F10", root, "Flambagem lateral com torção em torno do eixo de menor inércia",
+                "M_cr = π/L_b·√(E·I_x·G·J)", S("M_cr", mcr, "kN·m", "momento crítico")));
+        }
+
+        root.Comment = "Por analogia com a mesa do I fletido em relação ao eixo de menor inércia; as abas verticais ficam na linha neutra.";
+        return Finish(root, states, 1.5 * w * fy / Nbr8800.GammaA1, moment);
+    }
+
     private static FlexureLimitState TeeLateral(double depth, double iy, double j, double ry, double w, double mpl, SteelGrade g, double lb, bool stemTipCompressed, bool doubleAngle, CalcStep root)
     {
         var fy = g.Fy;

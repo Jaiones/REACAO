@@ -26,12 +26,16 @@ public static partial class GeneratorEdits
     /// cada terça se divide nas correntes e as correntes ligam as terças vizinhas de beiral a beiral. Com
     /// <paramref name="girtSpaces"/> trechos por parede lateral, há uma longarina em cada divisão da altura do pilar (a de
     /// cima é a terça do beiral), dividida nas correntes como as terças, com correntes verticais da primeira longarina
-    /// até o beiral. Com <paramref name="gableEnds"/>, os oitões ganham pilaretes nas divisões das terças (da base à
-    /// viga do pórtico da ponta) e longarinas nas mesmas alturas das laterais, de pilar a pilarete, sem correntes.
+    /// até o beiral. Com <paramref name="gableEnds"/>, os oitões ganham <paramref name="gablePosts"/> pilaretes igualmente
+    /// espaçados, da base à viga do pórtico da ponta (que se divide no topo de cada um), e longarinas nas mesmas alturas das
+    /// laterais, de pilar a pilarete, sem correntes. O número de pilaretes é par, para nenhum cair sob a cumeeira (a junta
+    /// das vigas fica livre); 0 escolhe o menor par com vão entre pilaretes até o maior módulo.
     /// </summary>
     public static IReadOnlyList<ShedLine> ShedLines(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
-        int sagRods = 0, int girtSpaces = 0, bool gableEnds = false)
+        int sagRods = 0, int girtSpaces = 0, bool gableEnds = false, int gablePosts = 0)
     {
+        if (gableEnds && (gablePosts < 0 || gablePosts % 2 == 1))
+            throw new ArgumentException("O número de pilaretes do oitão precisa ser par: com número ímpar, um pilarete cai sob a cumeeira e interfere na junta das vigas.");
         if (sagRods < 0)
             throw new ArgumentException("O número de linhas de corrente não pode ser negativo.");
         if (girtSpaces < 0)
@@ -80,16 +84,18 @@ public static partial class GeneratorEdits
         if (gableEnds)
             foreach (var k in new[] { 0, frames.Count - 1 })
             {
+                var posts = gablePosts > 0 ? gablePosts : 2 * (int)Math.Ceiling((span / bays.Max() - 1) / 2);
                 var stations = new List<double> { 0 };
-                for (var i = 1; i < 2 * n; i++)
+                for (var i = 1; i <= posts; i++)
                 {
-                    var top = roofs[k][i];
-                    var foot = new Vec3(top.X, top.Y, frames[k].Z);
+                    var x = span * i / (posts + 1);
+                    var foot = frames[k] + new Vec3(x, 0, 0);
+                    var top = foot + new Vec3(0, 0, eave + (ridge - eave) * (1 - Math.Abs(x - span / 2) / (span / 2)));
                     var heights = girts.Select(z => foot + new Vec3(0, 0, z)).Prepend(foot).Append(top).ToList();
                     for (var h = 0; h + 1 < heights.Count; h++)
                         lines.Add(new(heights[h], heights[h + 1], MemberRole.Column, girts.Count > 0 ? piece : -1, Post: true));
                     piece++;
-                    stations.Add(top.X - frames[k].X);
+                    stations.Add(x);
                 }
 
                 stations.Add(span);
@@ -190,9 +196,10 @@ public static partial class GeneratorEdits
     public static EditCommand Shed(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
         Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false,
         int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null,
-        bool simplySupportedPurlins = false)
+        bool simplySupportedPurlins = false, int gablePosts = 0)
     {
-        var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds);
+        var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts);
+        static bool Round(Section s) => Catalog.ProfileFamilies.Of(s)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
         return new EditCommand("edit.generateShed", d =>
         {
             var pieces = new Dictionary<int, List<int>>();
@@ -209,7 +216,11 @@ public static partial class GeneratorEdits
                     _ => brace,
                 };
                 var id = d.NextMemberId;
-                d = DrawEdits.AddMember(l.Start, l.End, section, material, MemberKinds.ForRole(l.Role), l.Role).Apply(d);
+                // O topo do pilarete cai no meio da viga do pórtico da ponta: ela se divide ali.
+                d = DrawEdits.AddMember(l.Start, l.End, section, material, MemberKinds.ForRole(l.Role), l.Role, nodeAtCrossings: l.Post).Apply(d);
+                // Corrente e X de barra redonda são montados apertados: fora do limite de esbeltez 300 (NBR 8800, 5.2.8.1).
+                if (l.Role == MemberRole.Tie && Round(section) && d.Members.TryGetValue(id, out var tie))
+                    d = d with { Members = d.Members.SetItem(id, tie.With(design: (tie.Design ?? new MemberDesign { Role = MemberRole.Tie }) with { Pretensioned = true })) };
                 if ((l.Girt || l.Post) && d.Members.TryGetValue(id, out var added))
                     d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: Math.PI / 2)) };
                 if (l.Piece >= 0 && d.Members.ContainsKey(id))
