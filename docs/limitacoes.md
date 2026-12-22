@@ -42,7 +42,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Limite |
 |---|---|
-| Elemento de fibras em forças: cortante só elástico | A lei de cortante pediria a deformação de cortante na compatibilidade da seção, com V(x) não linear sob carga no vão (formulação nova, fica para o roteiro). |
+| Cortante não linear nas fibras sem interação com a flexão | A lei V×γ da seção (também no elemento em forças, com V(x) de equilíbrio sob carga no vão) é somada às fibras sem acoplamento (agregador de seção); a interação momento-cortante (campo de compressão modificado) não é modelada. |
 | Elemento de fibras em forças: só deslocamentos pequenos | A análise de grandes deslocamentos continua com o elemento de fibras em deslocamentos. |
 | Elemento de fibras em forças: rótula física | A rótula física (`HingeLength`) exige um elemento por barra. |
 | Elemento de fibras em forças: cargas no vão | Só a carga uniforme, como no elemento em deslocamentos. |
