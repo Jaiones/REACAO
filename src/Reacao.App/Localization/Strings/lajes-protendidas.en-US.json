@@ -1,0 +1,6 @@
+{
+  "slabPrestress.title": "Prestressed slabs: face stresses at transfer (17.2.4.3.2) and in service (17.2.4.4), worst point per situation; tension positive, MPa.",
+  "slabPrestress.col.situation": "Situation",
+  "slabPrestress.col.stresses": "σ top / bottom",
+  "slabPrestress.col.limits": "Comp. / tension limit"
+}

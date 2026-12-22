@@ -163,7 +163,7 @@ public class ClassicTemplatesTests
         var n1 = model.AddNode(1, 0, 0, 3);
         model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, column, steel));
         model.AddMember(new Member(7, n1, model.AddNode(11, 0, 0, 6), column, steel));
-        model.AddMember(new Member(2, n1, model.AddNode(2, 4, 0, 3), beam, steel));
+        model.AddMember(new Member(2, n1, model.AddNode(2, 4, 0, 3), beam, steel) { ConnectionAtStart = EndConnection.Pinned });
         Assert.DoesNotContain(ConnectionLibrary.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange), o => o.Fits);
 
         var c = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections));
@@ -233,9 +233,11 @@ public class ClassicTemplatesTests
         model.AddMember(new Member(1, model.AddNode(2, 0, 0, 3), n1, section, steel));
         model.AddMember(new Member(2, n1, model.AddNode(3, 6, 0, 3), section, steel));
 
-        var c = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), splices: true).Connections));
+        // Contínua no cálculo: emenda rígida mesmo com a escolha articulada (as liberações decidem).
+        Assert.IsType<SpliceConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), splices: true).Connections));
+        model.ReplaceMember(model.GetMember(2).WithConnections(EndConnection.Pinned, EndConnection.Rigid));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true), splices: true).Connections));
         Assert.Equal(2, c.Operations.OfType<PlateOperation>().Count());
-        Assert.IsType<SpliceConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true), splices: true).Connections));
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -60), Vector3.Zero) }, 0.05);
         var checks = ConnectionFem.Check(model, c, r);
@@ -364,8 +366,37 @@ public class ClassicTemplatesTests
         Assert.Equal(3, made.Connections.Count);
         Assert.Contains(made.Connections, c => c.Node == 2 && c is GenericConnection g && g.Operations.OfType<PlateOperation>().Count(p => p.At.Plane == PartPlane.YZ) == 2);
         Assert.All(made.Connections.Where(c => c.Node != 2), c => Assert.Contains(((GenericConnection)c).Operations, o => o is PlateOperation { At.Plane: PartPlane.XZ }));
-        // Articulada: sem cumeeira.
-        Assert.DoesNotContain(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections, c => c.Node == 2);
+        // As pontas contínuas decidem: a escolha articulada dá o mesmo pórtico rígido.
+        Assert.Equal(made.Connections.Select(c => c.GetType()), ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections.Select(c => c.GetType()));
+        // Vigas rotuladas nos joelhos e na cumeeira: articuladas, sem cumeeira, mesmo com a escolha rígida.
+        model.ReplaceMember(model.GetMember(2).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        model.ReplaceMember(model.GetMember(3).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        var pinned = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections;
+        Assert.Equal(2, pinned.Count);
+        Assert.DoesNotContain(pinned, c => c.Node == 2);
+        Assert.Empty(ConnectionGenerator.Mismatches(model, pinned));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Topo_do_pilar_com_viga_nas_duas_mesas_tem_uma_chapa_de_topo_so(bool continuous)
+    {
+        // Pilar de cobertura com viga dos dois lados: as duas ligações prolongam o pilar, a chapa de topo é só da primeira.
+        var model = Top();
+        var beam = model.GetMember(2);
+        var other = new Member(3, model.AddNode(4, -6, 0, 3), model.GetNode(1), beam.Section, beam.Material);
+        model.AddMember(continuous ? other : other.WithConnections(EndConnection.Rigid, EndConnection.Pinned));
+        if (!continuous)
+        {
+            model.ReplaceMember(beam.WithConnections(EndConnection.Pinned, EndConnection.Rigid));
+        }
+
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections;
+        Assert.Equal(2, made.Count);
+        var all = made.Select(c => c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c)).ToList();
+        Assert.All(all, g => Assert.Contains(g.Operations, o => o is ExtendOperation { Member: 1 }));
+        Assert.Single(all.SelectMany(g => g.Operations.OfType<StiffenerOperation>().Where(st => st.Member == 1 && Math.Abs(st.Position - st.Thickness / 2) < 1e-9)));
     }
 
     [Fact]
@@ -374,11 +405,16 @@ public class ClassicTemplatesTests
         var model = Portal();
         model.AddMember(new Member(4, model.AddNode(5, 20, 0, 0), model.GetNode(4), model.GetMember(1).Section, model.GetMember(1).Material));
 
-        // Pórtico contínuo gerado rígido: nada contradiz.
-        Assert.Empty(ConnectionGenerator.Mismatches(model, ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections));
+        // Pórtico contínuo gerado (o gerador segue as pontas): nada contradiz.
+        Assert.Empty(ConnectionGenerator.Mismatches(model, ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections));
 
-        // Gerado articulado: as vigas contínuas nos joelhos ficam com ligação articulada e a cumeeira sem ligação.
-        var pinned = ConnectionGenerator.Mismatches(model, ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections);
+        // Ligações geradas com as vigas rotuladas e depois as vigas voltam a ser contínuas: as dos joelhos ficam
+        // articuladas e a cumeeira sem ligação.
+        var hinged = Portal();
+        hinged.AddMember(new Member(4, hinged.AddNode(5, 20, 0, 0), hinged.GetNode(4), hinged.GetMember(1).Section, hinged.GetMember(1).Material));
+        hinged.ReplaceMember(hinged.GetMember(2).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        hinged.ReplaceMember(hinged.GetMember(3).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        var pinned = ConnectionGenerator.Mismatches(model, ConnectionGenerator.GeneratePreferred(hinged, new ConnectionPreference()).Connections);
         Assert.Equal(new[] { (1, 2), (4, 3) }, pinned.Where(x => x.Kind == ConnectionMismatchKind.PinnedOnContinuousEnd).Select(x => (x.Node, x.Member)).Order());
         Assert.Equal(new[] { 2, 3 }, pinned.Where(x => x.Kind == ConnectionMismatchKind.ContinuousWithoutConnection && x.Node == 2).Select(x => x.Member).Order());
 

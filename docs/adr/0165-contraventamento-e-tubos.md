@@ -90,3 +90,14 @@ No galpão de 30 × 72 m (259 ligações) e no galpão com mezanino (56), a gera
 - O pilar é a barra que fica no nó. Por isso a viga que encosta na mesa dele não recua a cartela que vai no pilar.
 - O U laminado (NBR 15980) entra como terça na chapa de apoio. A alma e as abas são tratadas como retângulos, sem os raios. A alma é verificada pela NBR 8800 qualquer que seja a espessura (`PurlinSection.HotRolled`).
 - No exemplo do galpão com mezanino, as terças U 152 passam a ter papel de terça, com o critério "Aço, terça". Antes eram vigas.
+
+## Adendo (22/12): treliça em cantoneira dupla e base que cresce em planta
+
+Gerar e revisar um galpão treliçado, um prédio de aço com X e chevron e uma cobertura em tubos levou a estas mudanças:
+- **Cantoneira dupla.** A 2L costas com costas (perfil composto `DoubleTee`) passa a ser uma forma própria, `BraceShape.DoubleAngle`. A cartela fica entre as duas cantoneiras e a ligação é centrada. Os parafusos trabalham em corte duplo. A pressão de contato e o rasgamento são verificados em cada cantoneira, com metade da força. A cartela comprimida é tratada como elemento centrado, com K = 0,65. As outras disposições compostas ficam sem cartela; antes eram lidas como uma cantoneira só.
+- **Banzo em 2L.** A cartela da treliça, no plano das abas verticais, entra entre as cantoneiras até o eixo do banzo. Fora desse plano, como no contravento da cobertura, ela fica na face do banzo.
+- **Banzo que chega ao pilar.** O banzo de cantoneira que termina no nó, sem continuar do outro lado, vai para a cartela como uma diagonal.
+- **Terça sobre banzo de cantoneira.** A terça também apoia em banzo de cantoneira. A chapa de apoio vai na face de cima, pelo retângulo envolvente da seção.
+- **Base de pilar.** A escada da base passa a aumentar a placa em planta (a_1 até +100 mm) depois de esgotar chumbadores e espessuras. É o que resolve o contato no concreto (NBR 8800, 6.7.1.5-d). O aproveitamento da base agora inclui σ_c/σ_c,Rd; antes, uma base reprovada pelo contato aparecia com 0,69.
+
+O galpão treliçado (180 ligações) sai sem interferência e com todas as verificações passando. No prédio, sobram dois casos do topo de pilar da cobertura, passados à frente de Ligações: as chapas de topo duplicadas das duas vigas e a viga perpendicular sem ligação. A cobertura em tubos ainda não tem nó soldado de tubo em tubo (próximo item).
