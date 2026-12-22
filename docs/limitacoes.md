@@ -408,7 +408,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 8800: presilhas | Prática | A presilha é verificada pela quantidade, pelo espaçamento e pelas ligações de extremidade; nenhuma das normas dá força para dimensioná-la. |
 | NBR 8800: barra composta fora de 5.3.6.2 | Prática | A flambagem sai do modelo de cisalhamento de Timoshenko e Gere (ADR 0054), para presilhas e treliçados simples; outros arranjos pedem análise externa (`ResistanceFromNe`). |
 | NBR 8800: cantoneira de abas desiguais | Prática | As propriedades principais saem das chapas, sem o raio da raiz. |
-| NBR 8800: viga mista, perfil | Prática | Perfil I duplamente simétrico (Anexo L). |
+| NBR 8800: viga mista, perfil | Prática | Perfil I duplamente simétrico (Anexo L). Na esbeltez da barra comprimida só conta o eixo forte: a mesa presa à laje pelos conectores impede o eixo fraco, e um N pequeno de resíduo do modelo não reprova a viga. |
 | NBR 8800: viga mista, distorção | Prática | Na região negativa, só o λ_dist simplificado (L.6.5.7), com C_dist das Tabelas L.1 a L.3 e (EI)₂ da laje como dado de entrada. |
 | NBR 8800: viga mista, nervuras | Prática | O concreto das nervuras paralelas e da pré-laje é desprezado, a favor da segurança. |
 | NBR 8800: viga mista, flecha | Prática | Fórmula fechada só para a viga biapoiada com carga uniforme. Na verificação pela barra, a flecha do modelo (perfil sozinho) é multiplicada por I_a/I_ef,ℓ em toda a combinação de serviço (nota `VIGA_MISTA_FLECHA`), a favor da segurança; a fase de construção não escorada fica com o usuário, e a laje modelada em cascas junto com a viga conta a rigidez duas vezes. Na peça, o momento máximo e os conectores que contam (L.6.3.1.1.2) são medidos no diagrama da peça inteira. |

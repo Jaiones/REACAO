@@ -193,6 +193,34 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_mista_com_compressao_residual_nao_reprova_na_esbeltez_do_eixo_fraco()
+    {
+        // NBR 8800:2024, 5.3.4 e Anexo L: W 460 x 52 mista, 9 m. Sem a laje, L/r_y = 9/0,0306 ≈ 294 > 200 reprovaria a
+        // barra por um N = −2 kN de resíduo do modelo; a mesa presa à laje impede o eixo fraco e só conta
+        // L/r_x = 9/0,1838 ≈ 49 (achado do prédio de aço com laje mista, thread Testes).
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("viga de piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "20", [CompositeBeamKeys.BeamSpacing] = "2.8",
+                    [CompositeBeamKeys.StudCount] = "31", [CompositeBeamKeys.StudDiameter] = "0.0159",
+                },
+            },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, -2, 0, 136, 0, 0, 0), new(4.5, -2, 0, 0, 0, 306, 0), new(9, -2, 0, -136, 0, 0, 0)] }, new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var slender = r.Checks.Single(c => c.Id == "nbr8800.esbeltez");
+        var rx = Math.Sqrt(W460.Properties.Ix / W460.Properties.Area);
+        Assert.Equal(9 / rx / 200, slender.Utilization, 6);
+    }
+
+    [Fact]
     public void Viga_de_piso_com_massa_do_piso_verifica_a_vibracao_pelo_caminhar()
     {
         // NBR 8800:2024, Anexo I (I.2.2 a I.2.4, Tabela I.1, modo A; I.1.7 com E_c = 38 GPa), contas à mão: W 460 x 52
