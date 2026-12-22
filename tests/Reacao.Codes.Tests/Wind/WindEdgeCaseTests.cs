@@ -209,7 +209,7 @@ public class WindEdgeCaseTests
     /// θ = 10°), que a Tabela 7 não cobre: o gerador aplica a tabela com as zonas pelo vão e pela cumeeira e avisa.
     /// Na mão, h/b = 6/20 = 0,3 (linha h/b ≤ 1/2, θ = 10°): EFI −1,2, GHJ −0,4, EG −0,8, FH −0,6; Nota 3 com a/b = 1,5:
     /// IJ = −0,4. Vento a 0° (ao longo da cumeeira): x = min(máx(30/3; 20/4); 2·6) = 10 m de EG e o resto (a/2 = 10 m)
-    /// em IJ, média −0,6 em cada água. Vento a 90°: água de barlavento −1,2 e de sotavento −0,4.
+    /// em IJ, que com a cumeeira curta leva o Ce da EG (túnel virtual: −0,57 contra −0,4 da tabela); média −0,8 em cada água. Vento a 90°: água de barlavento −1,2 e de sotavento −0,4.
     /// </summary>
     [Fact]
     public void Cumeeira_paralela_ao_lado_menor_usa_a_Tabela_7_pelo_vao()
@@ -226,8 +226,8 @@ public class WindEdgeCaseTests
         var q = g.DynamicPressure;
         Assert.Contains(g.Warnings, w => w.StartsWith("Telhado com a cumeeira paralela ao lado menor"));
         var at0 = g.Cases.Single(c => c.Direction == 0);
-        Assert.Equal(0.6 * q, Math.Abs(Load(at0, 5)), 3);
-        Assert.Equal(0.6 * q, Math.Abs(Load(at0, 6)), 3);
+        Assert.Equal(0.8 * q, Math.Abs(Load(at0, 5)), 3);
+        Assert.Equal(0.8 * q, Math.Abs(Load(at0, 6)), 3);
         var at90 = g.Cases.Single(c => c.Direction == 90);
         Assert.Equal(0.4 * q, Math.Abs(Load(at90, 6)), 3);
         Assert.Equal(1.2 * q, Math.Abs(Load(at90, 5)), 3);
