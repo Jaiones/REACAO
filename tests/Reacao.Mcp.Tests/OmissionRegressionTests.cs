@@ -14,7 +14,6 @@ namespace Reacao.Mcp.Tests;
 public sealed class OmissionRegressionTests
 {
     // Casos ligados à espera da correção da frente dona: tirar o Skip quando o PR dela entrar no main.
-    private const string EsperaNormas = "Aguarda a correção da frente Normas (torção, KL/r > 200, flecha sem limite)";
     private const string EsperaMotor = "Aguarda o aviso CASO_FORA_DAS_COMBINACOES da frente Motor";
 
     /// <summary>Balanço de 3 m no eixo X a z = 3, engastado, com G (peso próprio), Q na ponta e combinações geradas.</summary>
@@ -56,7 +55,7 @@ public sealed class OmissionRegressionTests
     }
 
     // Torção ignorada (frente Normas): W 200 com T ≈ 5,6 kN·m saía "atende 0,06".
-    [Theory(Skip = EsperaNormas)]
+    [Theory]
     [InlineData("W 200 x 26,6", "MR250")]
     [InlineData("U 152 x 12,2", "MR250")]
     [InlineData("Ue 200 x 75 x 25 x 3,00", "ZAR 250")]
@@ -65,7 +64,7 @@ public sealed class OmissionRegressionTests
         NotSilent(section, material, "\"fx\":0,\"fy\":0,\"fz\":-0.5,\"mx\":4,\"my\":0,\"mz\":0", "torç");
 
     // Formado a frio com KL/r > 200 (frente Normas): saía "atende 0,20".
-    [Fact(Skip = EsperaNormas)]
+    [Fact]
     public void Esbeltez_do_formado_a_frio() =>
         NotSilent("Ue 100 x 50 x 17 x 2,00", "ZAR 250", "\"fx\":-0.3,\"fy\":0,\"fz\":0", "esbeltez", length: 10, selfWeight: false);
 
@@ -85,7 +84,7 @@ public sealed class OmissionRegressionTests
         NotSilent("Ret 20x40", "C30", "\"fx\":0,\"fy\":5,\"fz\":-10", "oblíqua");
 
     // Flecha sem limite nos critérios (frente Normas): aço sem verificação nem nota de flecha.
-    [Fact(Skip = EsperaNormas)]
+    [Fact]
     public void Flecha_do_aco_sem_limite() =>
         NotSilent("W 200 x 26,6", "MR250", "\"fx\":0,\"fy\":0,\"fz\":-10", "flecha");
 

@@ -79,6 +79,17 @@ public class SteelMemberDesignerDoubleAngleTests
         Assert.Equal(50 / expected, r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
     }
 
+    // Sem o espaçamento, o aviso diz o que falta, não que a disposição não é verificada.
+    [Theory]
+    [InlineData(CompositeConnection.BattenPlates, "presilhas")]
+    [InlineData(CompositeConnection.IntermittentWeld, "soldas")]
+    public void Sem_o_espacamento_o_aviso_diz_o_que_falta(CompositeConnection connection, string missing)
+    {
+        var r = Check(connection, [new(0, -50, 0, 0, 0, 0, 0)]);
+        var note = Assert.Single(r.Notes, n => n.Id == "COMPOSTA_SEM_ESPACAMENTO");
+        Assert.Contains(missing, note.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Momento_positivo_comprime_a_ponta_das_abas_verticais()
     {

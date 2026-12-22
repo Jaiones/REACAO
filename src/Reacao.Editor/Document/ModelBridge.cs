@@ -72,6 +72,8 @@ public static class ModelBridge
             Foundations = model.Foundations.ToImmutableList(),
             Reinforcements = model.Reinforcements.ToImmutableList(),
             SlabReinforcements = model.SlabReinforcements.ToImmutableList(),
+            TimberBuiltUps = model.TimberBuiltUps.ToImmutableList(),
+            TimberJoints = model.TimberJoints.ToImmutableList(),
             ProfileDefinitions = model.ProfileDefinitions.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
             Analysis = model.Analysis with
@@ -217,6 +219,8 @@ public static class ModelBridge
         model.Foundations = doc.Foundations;
         model.Reinforcements = doc.Reinforcements;
         model.SlabReinforcements = doc.SlabReinforcements;
+        model.TimberBuiltUps = doc.TimberBuiltUps;
+        model.TimberJoints = doc.TimberJoints;
         model.ProfileDefinitions = doc.ProfileDefinitions;
         model.LoadReductionFloors = doc.LoadReductionFloors;
         var cases = doc.AnalysisCases;

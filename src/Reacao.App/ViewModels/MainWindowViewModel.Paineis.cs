@@ -112,8 +112,13 @@ public sealed partial class MainWindowViewModel
     /// <summary>Geradores paramétricos: o pórtico plano gera como um passo do desfazer (issue #121).</summary>
     public void OpenGenerators()
     {
-        Generators ??= new GeneratorsViewModel(_l, Tools.Options.Sections, Tools.Options.Materials, edit => Session.History.Execute(edit),
-            Dock.Properties.PickSection);
+        if (Generators is null)
+        {
+            Generators = new GeneratorsViewModel(_l, Tools.Options.Sections, Tools.Options.Materials, edit => Session.History.Execute(edit),
+                Dock.Properties.PickSection);
+            Tools.Options.Refreshed += Generators.Refresh;
+        }
+
         Generators.Refresh();
         Dock.AddDocument(Generators);
     }

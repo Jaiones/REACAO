@@ -4,35 +4,50 @@ using System.Runtime.InteropServices;
 namespace Reacao.Solver.Linear;
 
 /// <summary>
-/// Fatoração de Cholesky (K = L·Lᵀ) para matrizes simétricas positivas definidas, em perfil (skyline): cada linha
-/// guarda só do primeiro coeficiente não nulo até a diagonal, e o preenchimento fica dentro desse perfil.
-/// Em sistemas grandes as incógnitas são renumeradas pelo algoritmo de Cuthill-McKee invertido, que reduz o perfil
-/// (George e Liu, Computer Solution of Large Sparse Positive Definite Systems, cap. 4). O custo cai de n³ para
-/// cerca de n·b², com b a largura média do perfil. A montagem entrega a matriz já esparsa.
+/// Fatoração de Cholesky (K = L·Lᵀ) para matrizes simétricas positivas definidas, esparsa e multifrontal: as incógnitas
+/// com a mesma estrutura formam um bloco denso (frente), cada frente soma as contribuições das que dependem dela e passa
+/// adiante a sua (Duff e Reid, The Multifrontal Solution of Indefinite Sparse Symmetric Linear Equations, ACM TOMS 9(3),
+/// 1983; Davis, Direct Methods for Sparse Linear Systems, 2006, cap. 4). Em sistemas grandes a ordem de eliminação é a
+/// de grau mínimo (<see cref="MinimumDegree"/>).
 /// </summary>
 public sealed class Cholesky
 {
     /// <summary>Abaixo deste tamanho a ordem natural é mantida (o ganho não compensa e o pivô acusado num mecanismo fica o mesmo).</summary>
     private const int ReorderFrom = 400;
 
-    /// <summary>A partir deste tamanho a fatoração usa os núcleos do processador; abaixo, repartir custa mais que a conta.</summary>
-    private const int ParallelFrom = 3000;
+    /// <summary>Contas (multiplicações) a partir das quais vale repartir entre os núcleos.</summary>
+    private const double ParallelWork = 3e7;
 
-    private const int ParallelBlock = 96;
-    private const int ParallelGroup = 12;
-    private const int ParallelColumns = 16;
+    /// <summary>Lado dos blocos das contas densas: três deles cabem na memória cache do núcleo.</summary>
+    private const int Tile = 64;
 
-    private readonly double[][] _rows; // linha i: colunas first[i]..i, na ordem permutada
-    private readonly int[] _first;
+    private readonly Front[] _fronts;  // em pós-ordem: quem contribui vem antes de quem recebe
     private readonly int[] _order;     // posição permutada -> índice original
     private readonly int _n;
 
-    private Cholesky(double[][] rows, int[] first, int[] order)
+    private Cholesky(Front[] fronts, int[] order)
     {
-        _rows = rows;
-        _first = first;
+        _fronts = fronts;
         _order = order;
         _n = order.Length;
+    }
+
+    /// <summary>Colunas First..First+Width−1 e as linhas abaixo delas com coeficientes, em um bloco denso por linhas.</summary>
+    private sealed class Front(int first, int width, int[] below)
+    {
+        public int First => first;
+        public int Width => width;
+
+        /// <summary>Linhas abaixo do bloco diagonal (posição permutada, em ordem crescente).</summary>
+        public int[] Below => below;
+
+        /// <summary>(Width + Below) linhas de Width coeficientes de L.</summary>
+        public double[] L { get; } = new double[(long)width * (width + below.Length)];
+
+        /// <summary>Contribuição para as frentes seguintes (triângulo inferior por linhas), até ser somada.</summary>
+        public double[]? Update { get; set; }
+
+        public Span<double> Row(int i) => L.AsSpan(i * width, width);
     }
 
     /// <summary>
@@ -45,8 +60,8 @@ public sealed class Cholesky
     /// <summary>Ordem da matriz fatorada.</summary>
     internal int Size => _n;
 
-    /// <summary>Coeficientes guardados no perfil.</summary>
-    internal long Stored => _rows.Sum(r => (long)r.Length);
+    /// <summary>Coeficientes guardados.</summary>
+    internal long Stored => _fronts.Sum(f => (long)f.L.Length);
 
     /// <summary>
     /// Fatora a matriz. Retorna <c>null</c> e o índice do primeiro pivô nulo ou negativo quando a matriz
@@ -56,113 +71,548 @@ public sealed class Cholesky
         TryFactor(SparseMatrix.FromDense(a), out failedIndex, relativeTolerance);
 
     /// <summary>Fatora uma matriz esparsa simétrica (todos os coeficientes guardados, não só um triângulo).</summary>
-    internal static Cholesky? TryFactor(SparseMatrix a, out int failedIndex, double relativeTolerance = 1e-12)
+    /// <param name="like">
+    /// Fatoração de uma matriz com quase os mesmos coeficientes não nulos (a iteração anterior): a ordem de eliminação
+    /// dela serve e poupa a procura, que nas malhas custa mais do que a própria fatoração.
+    /// </param>
+    internal static Cholesky? TryFactor(SparseMatrix a, out int failedIndex, double relativeTolerance = 1e-12, Cholesky? like = null)
     {
         var n = a.Size;
-        var order = n >= ReorderFrom ? ReverseCuthillMcKee(a) : Enumerable.Range(0, n).ToArray();
-        var position = new int[n];
+        var neighbors = Neighbors(a);
+        var elimination = n < ReorderFrom ? Enumerable.Range(0, n).ToArray()
+            : like?.Size == n ? like._order : MinimumDegree.Order(neighbors);
+        var post = PostOrder(EliminationTree(neighbors, elimination));
+        var order = Array.ConvertAll(post, i => elimination[i]);
+        var position = Invert(order);
+        var parent = EliminationTree(neighbors, order);
+        var fronts = Symbolic(neighbors, order, position, parent, out var frontOf);
+
+        var diagonal = new double[n];
+        var maxDiagonal = 0.0;
         for (var i = 0; i < n; i++)
+        {
+            diagonal[i] = a[order[i], order[i]];
+            maxDiagonal = Math.Max(maxDiagonal, Math.Abs(diagonal[i]));
+        }
+
+        var tolerance = relativeTolerance * Math.Max(maxDiagonal, double.Epsilon);
+        var children = new List<int>[fronts.Length];
+        var work = new double[fronts.Length]; // contas da frente e de todas as que contribuem para ela
+        var top = new int[fronts.Length];     // frente que recebe a contribuição (−1 = nenhuma)
+        for (var s = 0; s < fronts.Length; s++)
+        {
+            var f = fronts[s];
+            double rows = f.Width + f.Below.Length;
+            work[s] += f.Width * rows * rows / 2;
+            top[s] = f.Below.Length > 0 ? frontOf[f.Below[0]] : -1;
+            if (top[s] >= 0)
+            {
+                work[top[s]] += work[s];
+                (children[top[s]] ??= new List<int>()).Add(s);
+            }
+        }
+
+        // Pivô que falhou (posição na ordem de eliminação; n = nenhum) e o pior de cada frente. Quem recebe de uma frente
+        // que falhou não é calculado; as outras seguem, para acusar sempre o primeiro da ordem.
+        var failed = new int[fronts.Length];
+        var worst = new (double Ratio, int Index)[fronts.Length];
+        void Factor(int s, bool parallel)
+        {
+            var f = fronts[s];
+            failed[s] = n;
+            worst[s] = (1, -1);
+            foreach (var c in children[s] ?? [])
+            {
+                if (failed[c] < n)
+                {
+                    failed[s] = Math.Min(failed[s], failed[c]);
+                }
+            }
+
+            if (failed[s] < n)
+            {
+                return;
+            }
+
+            Assemble(f, a, order, position);
+            f.Update = new double[(long)f.Below.Length * (f.Below.Length + 1) / 2];
+            foreach (var c in children[s] ?? [])
+            {
+                Extend(fronts[c], f, parallel);
+                fronts[c].Update = null;
+            }
+
+            var bad = Eliminate(f, diagonal, tolerance, ref worst[s], parallel);
+            if (bad >= 0)
+            {
+                failed[s] = post[bad];
+            }
+        }
+
+        var total = 0.0;
+        for (var s = 0; s < fronts.Length; s++)
+        {
+            total += top[s] < 0 ? work[s] : 0;
+        }
+
+        if (total < ParallelWork)
+        {
+            for (var s = 0; s < fronts.Length; s++)
+            {
+                Factor(s, false);
+            }
+        }
+        else
+        {
+            // Ramos independentes da árvore em paralelo (um ramo é uma faixa contígua da pós-ordem); o tronco, que junta
+            // os ramos, sai em ordem com as contas de cada frente repartidas.
+            var share = total / (8 * Environment.ProcessorCount);
+            var branches = new List<(int From, int To)>();
+            var trunk = new List<int>();
+            var from = 0;
+            for (var s = 0; s < fronts.Length; s++)
+            {
+                if (work[s] > share)
+                {
+                    trunk.Add(s);
+                    from = s + 1;
+                }
+                else if (top[s] < 0 || work[top[s]] > share)
+                {
+                    branches.Add((from, s));
+                    from = s + 1;
+                }
+            }
+
+            Parallel.ForEach(branches.OrderByDescending(b => work[b.To]), b =>
+            {
+                for (var s = b.From; s <= b.To; s++)
+                {
+                    Factor(s, false);
+                }
+            });
+            foreach (var s in trunk)
+            {
+                double rows = fronts[s].Width + fronts[s].Below.Length;
+                Factor(s, fronts[s].Width * rows * rows / 2 > ParallelWork);
+            }
+        }
+
+        var first = failed.DefaultIfEmpty(n).Min();
+        if (first < n)
+        {
+            failedIndex = elimination[first];
+            return null;
+        }
+
+        failedIndex = -1;
+        (double Ratio, int Index) weakest = (1, -1);
+        foreach (var w in worst)
+        {
+            weakest = w.Ratio < weakest.Ratio ? (w.Ratio, order[w.Index]) : weakest;
+        }
+
+        return new Cholesky(fronts, order) { WorstPivot = weakest };
+    }
+
+    /// <summary>
+    /// Vizinhas de cada incógnita. O arredondamento da montagem às vezes zera só um dos lados do par (k_ij = 0 e
+    /// k_ji = 1e-12): basta um deles para os dois serem vizinhos, senão a árvore de eliminação e as frentes discordam.
+    /// </summary>
+    private static int[][] Neighbors(SparseMatrix a)
+    {
+        var lists = new List<int>[a.Size];
+        for (var i = 0; i < a.Size; i++)
+        {
+            lists[i] = new List<int>(a.Row(i).Count);
+        }
+
+        for (var i = 0; i < a.Size; i++)
+        {
+            foreach (var (j, value) in a.Row(i))
+            {
+                if (j != i && value != 0.0)
+                {
+                    lists[i].Add(j);
+                    if (a[j, i] == 0.0)
+                    {
+                        lists[j].Add(i);
+                    }
+                }
+            }
+        }
+
+        return Array.ConvertAll(lists, l => l.ToArray());
+    }
+
+    private static int[] Invert(int[] order)
+    {
+        var position = new int[order.Length];
+        for (var i = 0; i < order.Length; i++)
         {
             position[order[i]] = i;
         }
 
-        var maxDiagonal = 0.0;
-        for (var i = 0; i < n; i++)
-        {
-            maxDiagonal = Math.Max(maxDiagonal, Math.Abs(a[i, i]));
-        }
+        return position;
+    }
 
-        var tolerance = relativeTolerance * Math.Max(maxDiagonal, double.Epsilon);
-        var (worst, worstIndex) = (1.0, -1);
-        var first = new int[n];
-        var rows = new double[n][];
-        for (var i = 0; i < n; i++)
+    /// <summary>Árvore de eliminação (Liu, The Role of Elimination Trees in Sparse Factorization, 1990): pai de cada coluna, −1 na raiz.</summary>
+    private static int[] EliminationTree(int[][] neighbors, int[] order)
+    {
+        var position = Invert(order);
+        var parent = new int[order.Length];
+        var ancestor = new int[order.Length];
+        for (var i = 0; i < order.Length; i++)
         {
-            var source = a.Row(order[i]);
-            var start = i;
-            foreach (var (column, value) in source)
+            parent[i] = ancestor[i] = -1;
+            foreach (var neighbor in neighbors[order[i]])
             {
-                if (value != 0.0 && position[column] < start)
+                for (var k = position[neighbor]; k >= 0 && k < i;)
                 {
-                    start = position[column];
-                }
-            }
-
-            first[i] = start;
-            var row = new double[i - start + 1];
-            foreach (var (column, value) in source)
-            {
-                var j = position[column];
-                if (j <= i && j >= start)
-                {
-                    row[j - start] = value;
-                }
-            }
-
-            rows[i] = row;
-        }
-
-        // Linha i: coeficientes de L nas colunas from..to−1 (to ≤ i), que só dependem das linhas anteriores a "to".
-        void Eliminate(int i, int from, int to)
-        {
-            var row = rows[i];
-            var fi = first[i];
-            for (var j = Math.Max(fi, from); j < to; j++)
-            {
-                var other = rows[j];
-                var fj = first[j];
-                var k0 = Math.Max(fi, fj);
-                row[j - fi] = (row[j - fi] - Dot(row.AsSpan(k0 - fi, j - k0), other.AsSpan(k0 - fj, j - k0))) / other[j - fj];
-            }
-        }
-
-        // Por blocos de linhas: a parte à esquerda do bloco é independente linha a linha e sai em paralelo; o resto, em
-        // ordem. As contas são as mesmas da ordem natural, com o mesmo arredondamento.
-        var block = n >= ParallelFrom ? ParallelBlock : n;
-        for (var start = 0; start < n; start += block)
-        {
-            var end = Math.Min(start + block, n);
-            var done = start;
-            if (start > 0)
-            {
-                Parallel.For(0, (end - start + ParallelGroup - 1) / ParallelGroup, g =>
-                {
-                    // O grupo de linhas passa junto por poucas colunas de cada vez: as linhas lidas ficam na memória
-                    // cache do núcleo e servem ao grupo inteiro (ler o perfil todo a cada linha era o que limitava).
-                    var (from, to) = (done + g * ParallelGroup, Math.Min(done + (g + 1) * ParallelGroup, end));
-                    for (var c = first.AsSpan(from, to - from).ToArray().Min(); c < done; c += ParallelColumns)
+                    var up = ancestor[k];
+                    ancestor[k] = i;
+                    if (up < 0)
                     {
-                        for (var i = from; i < to; i++)
-                        {
-                            Eliminate(i, c, Math.Min(c + ParallelColumns, done));
-                        }
+                        parent[k] = i;
                     }
-                });
+
+                    k = up;
+                }
+            }
+        }
+
+        return parent;
+    }
+
+    /// <summary>Pós-ordem da árvore: cada ramo numa faixa contígua, filhos antes do pai.</summary>
+    private static int[] PostOrder(int[] parent)
+    {
+        var n = parent.Length;
+        var head = new int[n + 1]; // último lugar: as raízes
+        var sibling = new int[n];
+        Array.Fill(head, -1);
+        for (var i = n - 1; i >= 0; i--)
+        {
+            var p = parent[i] < 0 ? n : parent[i];
+            sibling[i] = head[p];
+            head[p] = i;
+        }
+
+        var result = new int[n];
+        var count = 0;
+        var stack = new Stack<int>();
+        for (var root = head[n]; root >= 0; root = sibling[root])
+        {
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var i = stack.Peek();
+                if (head[i] >= 0)
+                {
+                    stack.Push(head[i]);
+                    head[i] = sibling[head[i]];
+                }
+                else
+                {
+                    result[count++] = stack.Pop();
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Reparte as colunas em frentes e acha as linhas de cada uma.</summary>
+    private static Front[] Symbolic(int[][] neighbors, int[] order, int[] position, int[] parent, out int[] frontOf)
+    {
+        var n = order.Length;
+        var count = new int[n]; // coeficientes de L por coluna, com a diagonal
+        var seen = new int[n];
+        for (var i = 0; i < n; i++)
+        {
+            count[i] = 1;
+            seen[i] = i;
+            foreach (var neighbor in neighbors[order[i]])
+            {
+                for (var k = position[neighbor]; k < i && seen[k] != i; k = parent[k])
+                {
+                    count[k]++;
+                    seen[k] = i;
+                }
+            }
+        }
+
+        // Colunas em cadeia ficam na mesma frente quando os zeros guardados a mais são poucos: contas densas em blocos
+        // maiores saem mais rápido do que muitas frentes pequenas.
+        var starts = new List<int>();
+        long real = 0;
+        for (var i = 0; i < n; i++)
+        {
+            if (starts.Count > 0 && parent[i - 1] == i)
+            {
+                long width = i - starts[^1] + 1;
+                var stored = width * (width + 1) / 2 + width * (count[i] - 1);
+                if (stored <= 1.15 * (real + count[i]) + 64)
+                {
+                    real += count[i];
+                    continue;
+                }
             }
 
+            starts.Add(i);
+            real = count[i];
+        }
+
+        frontOf = new int[n];
+        var fronts = new Front[starts.Count];
+        var incoming = new List<int>[fronts.Length];
+        Array.Fill(seen, -1);
+        for (var s = 0; s < fronts.Length; s++)
+        {
+            var end = s + 1 < fronts.Length ? starts[s + 1] : n;
+            var below = new List<int>();
+            void Take(int row)
+            {
+                if (row >= end && seen[row] != s)
+                {
+                    seen[row] = s;
+                    below.Add(row);
+                }
+            }
+
+            for (var i = starts[s]; i < end; i++)
+            {
+                frontOf[i] = s;
+                foreach (var neighbor in neighbors[order[i]])
+                {
+                    Take(position[neighbor]);
+                }
+            }
+
+            foreach (var c in incoming[s] ?? [])
+            {
+                foreach (var row in fronts[c].Below)
+                {
+                    Take(row);
+                }
+            }
+
+            below.Sort();
+            fronts[s] = new Front(starts[s], end - starts[s], below.ToArray());
+            if (below.Count > 0)
+            {
+                var receiver = starts.BinarySearch(below[0]);
+                receiver = receiver < 0 ? ~receiver - 1 : receiver;
+                (incoming[receiver] ??= new List<int>()).Add(s);
+            }
+        }
+
+        return fronts;
+    }
+
+    /// <summary>Coeficientes da matriz nas colunas da frente.</summary>
+    private static void Assemble(Front f, SparseMatrix a, int[] order, int[] position)
+    {
+        for (var c = 0; c < f.Width; c++)
+        {
+            foreach (var (column, value) in a.Row(order[f.First + c]))
+            {
+                var row = position[column] - f.First;
+                if (row >= c && value != 0.0)
+                {
+                    f.Row(row < f.Width ? row : f.Width + Array.BinarySearch(f.Below, position[column]))[c] = value;
+                }
+            }
+        }
+    }
+
+    /// <summary>Soma a contribuição de uma frente na que a recebe.</summary>
+    private static void Extend(Front child, Front f, bool parallel)
+    {
+        var rows = child.Below;
+        var local = new int[rows.Length];
+        for (int i = 0, k = 0; i < rows.Length; i++)
+        {
+            if (rows[i] < f.First + f.Width)
+            {
+                local[i] = rows[i] - f.First;
+                continue;
+            }
+
+            while (f.Below[k] != rows[i])
+            {
+                k++;
+            }
+
+            local[i] = f.Width + k;
+        }
+
+        var inside = Array.FindIndex(local, r => r >= f.Width);
+        inside = inside < 0 ? local.Length : inside;
+        For(rows.Length, parallel && rows.Length > 4 * Tile, i =>
+        {
+            var source = child.Update.AsSpan((int)((long)i * (i + 1) / 2), i + 1);
+            var panel = f.Row(local[i]);
+            var split = Math.Min(inside, i + 1);
+            for (var j = 0; j < split; j++)
+            {
+                panel[local[j]] += source[j];
+            }
+
+            if (i >= inside)
+            {
+                var r = local[i] - f.Width;
+                var target = f.Update.AsSpan((int)((long)r * (r + 1) / 2), r + 1);
+                for (var j = split; j <= i; j++)
+                {
+                    target[local[j] - f.Width] += source[j];
+                }
+            }
+        });
+    }
+
+    /// <summary>Elimina as colunas da frente e desconta a contribuição delas nas linhas de baixo. Devolve a coluna do pivô que falhou ou −1.</summary>
+    private static int Eliminate(Front f, double[] diagonal, double tolerance, ref (double Ratio, int Index) worst, bool parallel)
+    {
+        var (width, m) = (f.Width, f.Below.Length);
+        for (var start = 0; start < width; start += Tile)
+        {
+            var end = Math.Min(start + Tile, width);
             for (var i = start; i < end; i++)
             {
-                Eliminate(i, done, i);
-                var row = rows[i];
-                var head = row.AsSpan(0, i - first[i]);
-                var s = row[^1] - Dot(head, head);
-                if (s <= tolerance)
+                var row = f.Row(i);
+                Reduce(f, row, start, i);
+                var head = row[start..i];
+                var s = row[i] - Dot(head, head);
+                if (!(s > tolerance))
                 {
-                    failedIndex = order[i];
-                    return null;
+                    return f.First + i;
                 }
 
-                if (s < worst * row[^1])
+                if (s < worst.Ratio * diagonal[f.First + i])
                 {
-                    (worst, worstIndex) = (s / row[^1], order[i]);
+                    worst = (s / diagonal[f.First + i], f.First + i);
                 }
 
-                row[^1] = Math.Sqrt(s);
+                row[i] = Math.Sqrt(s);
             }
+
+            // Linhas abaixo do bloco e, em seguida, o desconto do bloco nas colunas que faltam da própria frente.
+            var tiles = (width + m - end + Tile - 1) / Tile;
+            For(tiles, parallel, t =>
+            {
+                for (var i = end + t * Tile; i < Math.Min(end + (t + 1) * Tile, width + m); i++)
+                {
+                    Reduce(f, f.Row(i), start, end);
+                }
+            });
+            For(tiles, parallel, t =>
+            {
+                var (from, to) = (end + t * Tile, Math.Min(end + (t + 1) * Tile, width + m));
+                for (var c = end; c < Math.Min(to, width); c += Tile)
+                {
+                    for (var i = from; i < to; i++)
+                    {
+                        var stop = Math.Min(Math.Min(c + Tile, width), i + 1);
+                        SubtractDots(f, i, start, end - start, c, stop, f.Row(i)[c..Math.Max(c, stop)]);
+                    }
+                }
+            });
         }
 
-        failedIndex = -1;
-        return new Cholesky(rows, first, order) { WorstPivot = (worst, worstIndex) };
+        // Contribuição para as frentes seguintes: −L₂·L₂ᵀ.
+        For((m + Tile - 1) / Tile, parallel, t =>
+        {
+            var (from, to) = (t * Tile, Math.Min((t + 1) * Tile, m));
+            for (var start = 0; start < width; start += Tile)
+            {
+                var length = Math.Min(Tile, width - start);
+                for (var c = 0; c < to; c += Tile)
+                {
+                    for (var i = from; i < to; i++)
+                    {
+                        var stop = Math.Min(c + Tile, i + 1);
+                        if (stop > c)
+                        {
+                            SubtractDots(f, width + i, start, length, width + c, width + stop,
+                                f.Update.AsSpan((int)((long)i * (i + 1) / 2) + c, stop - c));
+                        }
+                    }
+                }
+            }
+        });
+        return -1;
+    }
+
+    /// <summary>Substituição direta da linha no bloco diagonal, colunas from..to−1.</summary>
+    private static void Reduce(Front f, Span<double> row, int from, int to)
+    {
+        for (var j = from; j < to; j++)
+        {
+            var other = f.Row(j);
+            row[j] = (row[j] - Dot(row[from..j], other[from..j])) / other[j];
+        }
+    }
+
+    /// <summary>target[j] −= L(i, trecho)·L(j, trecho) para j de from a to−1.</summary>
+    private static void SubtractDots(Front f, int i, int start, int length, int from, int to, Span<double> target)
+    {
+        var x = f.Row(i).Slice(start, length);
+        var j = from;
+        for (; j + 4 <= to; j += 4)
+        {
+            Dot4(x, f.L.AsSpan(j * f.Width + start), f.Width, target[(j - from)..]);
+        }
+
+        for (; j < to; j++)
+        {
+            target[j - from] -= Dot(x, f.Row(j).Slice(start, length));
+        }
+    }
+
+    /// <summary>Quatro produtos escalares de uma vez (linhas seguidas de y, a cada <paramref name="stride"/>), descontados de target.</summary>
+    private static void Dot4(ReadOnlySpan<double> x, ReadOnlySpan<double> y, int stride, Span<double> target)
+    {
+        Vector<double> a0 = default, a1 = default, a2 = default, a3 = default;
+        var i = 0;
+        ref var px = ref MemoryMarshal.GetReference(x);
+        ref var py = ref MemoryMarshal.GetReference(y);
+        for (; i + Vector<double>.Count <= x.Length; i += Vector<double>.Count)
+        {
+            var v = Vector.LoadUnsafe(ref px, (nuint)i);
+            a0 = Vector.FusedMultiplyAdd(v, Vector.LoadUnsafe(ref py, (nuint)i), a0);
+            a1 = Vector.FusedMultiplyAdd(v, Vector.LoadUnsafe(ref py, (nuint)(i + stride)), a1);
+            a2 = Vector.FusedMultiplyAdd(v, Vector.LoadUnsafe(ref py, (nuint)(i + 2 * stride)), a2);
+            a3 = Vector.FusedMultiplyAdd(v, Vector.LoadUnsafe(ref py, (nuint)(i + 3 * stride)), a3);
+        }
+
+        var (s0, s1, s2, s3) = (Vector.Sum(a0), Vector.Sum(a1), Vector.Sum(a2), Vector.Sum(a3));
+        for (; i < x.Length; i++)
+        {
+            s0 += x[i] * y[i];
+            s1 += x[i] * y[i + stride];
+            s2 += x[i] * y[i + 2 * stride];
+            s3 += x[i] * y[i + 3 * stride];
+        }
+
+        target[0] -= s0;
+        target[1] -= s1;
+        target[2] -= s2;
+        target[3] -= s3;
+    }
+
+    private static void For(int count, bool parallel, Action<int> body)
+    {
+        if (parallel && count > 1)
+        {
+            Parallel.For(0, count, body);
+            return;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            body(i);
+        }
     }
 
     /// <summary>
@@ -221,7 +671,7 @@ public sealed class Cholesky
         }
     }
 
-    /// <summary>Ordem de eliminação usada na fatoração em perfil (Cuthill-McKee invertida nas matrizes grandes).</summary>
+    /// <summary>Ordem de eliminação das fatorações em perfil, <see cref="SkylineLdl"/> e <see cref="ComplexSkyline"/> (Cuthill-McKee invertida nas matrizes grandes).</summary>
     internal static int[] Ordering(SparseMatrix a) =>
         a.Size >= ReorderFrom ? ReverseCuthillMcKee(a) : Enumerable.Range(0, a.Size).ToArray();
 
@@ -272,9 +722,22 @@ public sealed class Cholesky
         var y = new double[_n];
         for (var i = 0; i < _n; i++)
         {
-            var row = _rows[i];
-            var fi = _first[i];
-            y[i] = (b[_order[i]] - Dot(row.AsSpan(0, i - fi), y.AsSpan(fi, i - fi))) / row[i - fi];
+            y[i] = b[_order[i]];
+        }
+
+        foreach (var f in _fronts)
+        {
+            var own = y.AsSpan(f.First, f.Width);
+            for (var i = 0; i < f.Width; i++)
+            {
+                var row = f.Row(i);
+                own[i] = (own[i] - Dot(row[..i], own[..i])) / row[i];
+            }
+
+            for (var i = 0; i < f.Below.Length; i++)
+            {
+                y[f.Below[i]] -= Dot(f.Row(f.Width + i), own);
+            }
         }
 
         return y;
@@ -284,13 +747,21 @@ public sealed class Cholesky
     public double[] BackSolve(double[] y)
     {
         var z = (double[])y.Clone();
-        for (var i = _n - 1; i >= 0; i--)
+        for (var s = _fronts.Length - 1; s >= 0; s--)
         {
-            var row = _rows[i];
-            var fi = _first[i];
-            z[i] /= row[i - fi];
-            var zi = z[i];
-            SubtractScaled(z.AsSpan(fi, i - fi), row.AsSpan(0, i - fi), zi);
+            var f = _fronts[s];
+            var own = z.AsSpan(f.First, f.Width);
+            for (var i = 0; i < f.Below.Length; i++)
+            {
+                SubtractScaled(own, f.Row(f.Width + i), z[f.Below[i]]);
+            }
+
+            for (var i = f.Width - 1; i >= 0; i--)
+            {
+                var row = f.Row(i);
+                own[i] /= row[i];
+                SubtractScaled(own[..i], row[..i], own[i]);
+            }
         }
 
         var x = new double[_n];

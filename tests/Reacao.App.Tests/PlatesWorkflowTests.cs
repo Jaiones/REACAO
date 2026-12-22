@@ -78,6 +78,18 @@ public sealed class PlatesWorkflowTests : IDisposable
         Assert.Equal((plate.Id, -2.5, ShellLoadDirection.GlobalZ), (pressure.Plate, pressure.Value, pressure.Direction));
         Assert.Equal("2,5 kN/m² · ↓ −Z (gravidade)", Assert.Single(Loads().Rows).Text);
 
+        // A ferramenta "Carga em placa" (teste de usuário novo, 22/12): clicar na laje carrega a laje inteira, num passo.
+        _s.Vm.Interaction.Selection = SelectionSet.Empty;
+        _s.Vm.Registry.Run("loads.surface");
+        _s.Vm.Tools.Options.SurfaceLoad = -1.5;
+        _s.Vm.Tools.Pick(SelectionSet.Of(plates: [plate.Id]));
+        Assert.Equal("Pressão em 1 laje(s) inteira(s).", _s.Vm.Tools.Message);
+        Assert.Equal(2, _s.Vm.Session.Document.LoadCases.Single(c => c.Key == _s.Vm.ActiveCaseKey).Loads.OfType<PlatePressure>().Count());
+        _s.Vm.Registry.Run("edit.undo");
+        _s.Vm.Escape();
+        Assert.Single(_s.Vm.Session.Document.LoadCases.Single(c => c.Key == _s.Vm.ActiveCaseKey).Loads.OfType<PlatePressure>());
+        _s.Vm.Interaction.Selection = SelectionSet.Of(plates: [plate.Id]);
+
         // Malha mais fina pelo inspetor: mais elementos no cálculo, ainda um objeto só.
         var meshField = p.Fields.OfType<TextField>().Single(f => f.Label == "Malha até (m)");
         meshField.Text = "1,5";

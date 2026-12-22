@@ -51,13 +51,14 @@ public static class WaterTankWall
     /// <summary>
     /// Menor armadura por metro (m²/m) que atende o ELU (Md = γf·M) e deixa wk ≤ <paramref name="crackLimit"/> com o
     /// momento de serviço (17.3.3.2, estádio II com αe = 15, barras de φ <paramref name="diameter"/>), em passos de 1 %.
+    /// <paramref name="ultimateMoment"/> nulo = γf·M da água (11.4.1.3); dê o valor quando há outras ações (peso do fundo).
     /// </summary>
     public static (double As, double Wk, double SteelStress) Steel(double serviceMoment, double t, double d, double diameter,
-        ConcreteDesignParameters concrete, double crackLimit = DefaultCrackLimit)
+        ConcreteDesignParameters concrete, double crackLimit = DefaultCrackLimit, double? ultimateMoment = null)
     {
-        if (!(t > 0 && d > 0 && d < t && diameter > 0 && crackLimit > 0 && serviceMoment >= 0))
-            throw new ArgumentException("Exige espessura, d < t, φ e limite maiores que zero e momento não negativo.");
-        var uls = RectangularBeamFlexure.Design(1, t, d, t - d, WaterGammaF * serviceMoment, concrete).As;
+        if (!(t > 0 && d > 0 && d < t && diameter > 0 && crackLimit > 0 && serviceMoment >= 0 && !(ultimateMoment < 0)))
+            throw new ArgumentException("Exige espessura, d < t, φ e limite maiores que zero e momentos não negativos.");
+        var uls = RectangularBeamFlexure.Design(1, t, d, t - d, ultimateMoment ?? WaterGammaF * serviceMoment, concrete).As;
         var acr = Math.Min(t - d + 7.5 * diameter, t / 2);
         var steel = uls;
         for (var i = 0; i < 2000; i++, steel *= 1.01)
