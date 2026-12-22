@@ -7,11 +7,16 @@ using Reacao.Core.Model;
 
 namespace Reacao.Connections.Design;
 
-/// <summary>Terça formada a frio (U, U enrijecido, Z ou Z enrijecido) pelo perfil de catálogo (m).</summary>
-/// <param name="Depth">Altura da alma, b_w.</param>
-/// <param name="Thickness">Espessura, t.</param>
+/// <summary>Terça formada a frio (U, U enrijecido, Z ou Z enrijecido) ou U laminado, pelo perfil de catálogo (m).</summary>
+/// <param name="Depth">Altura da alma, b_w (no laminado, d).</param>
+/// <param name="Thickness">Espessura da alma, t (no laminado, t_w).</param>
 /// <param name="Eccentricity">Da face externa da alma ao centroide, na normal da alma.</param>
-public sealed record PurlinSection(double Depth, double Thickness, double Eccentricity);
+/// <param name="HotRolled">Laminado: a alma vai pela NBR 8800 qualquer que seja a espessura.</param>
+public sealed record PurlinSection(double Depth, double Thickness, double Eccentricity, bool HotRolled = false)
+{
+    /// <summary>Alma verificada pela NBR 14762 (formado a frio até 4,75 mm); senão pela NBR 8800.</summary>
+    public bool ThinWall => !HotRolled && Thickness <= 0.00475 + 1e-12;
+}
 
 /// <summary>
 /// Chapa de apoio (cleat) soldada na mesa superior da tesoura ou viga, com a alma da terça parafusada nela (m).
@@ -98,6 +103,9 @@ public static class PurlinDesign
             ProfileShape.ColdFormedChannel or ProfileShape.ColdFormedLippedChannel =>
                 new(d, t, (d * t * t / 2 + 2 * (bf - t) * t * (t + (bf - t) / 2)) / (d * t + 2 * (bf - t) * t)),
             ProfileShape.ColdFormedZ or ProfileShape.ColdFormedLippedZ => new(d, t, t / 2),
+            // U laminado: alma e abas como retângulos (t_f médio), sem os raios.
+            ProfileShape.TaperedFlangeChannel when (D("d"), D("tw"), D("tf")) is var (h, tw, tf) =>
+                new(h, tw, (h * tw * tw / 2 + 2 * (bf - tw) * tf * (tw + (bf - tw) / 2)) / (h * tw + 2 * (bf - tw) * tf), true),
             _ => null,
         };
     }
@@ -128,7 +136,7 @@ public static class PurlinDesign
         {
             var f = Math.Sqrt(n * n + vWeb * vWeb + vLat * vLat);
             var lw = PurlinLayout.WebWeld(s);
-            root.Add((s.Thickness <= 0.00475 + 1e-12
+            root.Add((s.ThinWall
                     ? Nbr14762Connections.FilletWeld(lw, s.Thickness, steel, BracingDesign.Fw, s.Thickness, true, f)
                     : Nbr8800Connections.FilletWeld(s.Thickness, lw, BracingDesign.Fw, force: f)).Trail
                 .Titled("Solda da terça na chapa de apoio"));
@@ -138,7 +146,7 @@ public static class PurlinDesign
         var tension = l.Welded ? 0 : vLat / l.Bolts;
 
         // Parafusos e alma da terça.
-        if (!l.Welded && s.Thickness <= 0.00475 + 1e-12)
+        if (!l.Welded && s.ThinWall)
         {
             var vRd = Nbr14762Connections.BoltShear(l.Diameter, bolt.Fub, true, 1, shear);
             root.Add(vRd.Trail.Titled("Parafuso ao corte (NBR 14762)"));
@@ -320,7 +328,7 @@ public static class PurlinDesign
             root.Add(Nbr14762Connections.BoltInteraction(tension, tRd.Resistance, force, vRd.Resistance, structuralBolt: false));
         }
 
-        if (s.Thickness <= 0.00475 + 1e-12)
+        if (s.ThinWall)
         {
             root.Add(Nbr14762Connections.Bearing(l.Diameter, s.Thickness, steel, force).Trail.Titled("Esmagamento da alma da terça"));
             root.Add(Nbr14762Connections.TearOut(s.Thickness, l.EndDistance, steel, force).Trail.Titled("Rasgamento da alma até a ponta da terça"));
@@ -453,7 +461,7 @@ public static class PurlinDesign
             Symbols = new[] { new TrailSymbol("M", Math.Abs(m), "kN·m", "momento no apoio"), new TrailSymbol("L", lap, "m", "transpasse"), new TrailSymbol("n", endBolts, "", "parafusos por ponta") },
         });
         root.Add(Nbr14762Connections.BoltShear(l.Diameter, bolt.Fub, true, 1, force).Trail.Titled("Parafuso da ponta ao corte (NBR 14762)"));
-        if (s.Thickness <= 0.00475 + 1e-12)
+        if (s.ThinWall)
         {
             root.Add(Nbr14762Connections.Bearing(l.Diameter, s.Thickness, steel, force).Trail.Titled("Esmagamento da alma na ponta"));
             root.Add(Nbr14762Connections.TearOut(s.Thickness, l.EndDistance, steel, force).Trail.Titled("Rasgamento da alma até a ponta"));

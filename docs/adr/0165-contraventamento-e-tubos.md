@@ -82,3 +82,11 @@ Gerar o galpão de 30 × 72 m e conferir as chapas de ligações vizinhas levou 
 - `ConnectionInterference.Find` confere, nó a nó, cada par de chapas de ligações diferentes pelo teorema do eixo separador (normais das faces e produtos das arestas, cada corpo convexo separado). Encosto abaixo de 1 mm não conta. `ConnectionChecks.Run` acrescenta o passo "Interferência", que reprova as duas ligações e diz qual peça cruza qual.
 
 No galpão de 30 × 72 m (259 ligações) e no galpão com mezanino (56), a geração sai sem interferência e todas as verificações passam.
+
+## Adendo (22/12): escora de beiral em tubo e terça de U laminado
+
+- Um tubo deitado que não é pilar nem terça, num nó onde chega diagonal de contraventamento, é tratado como escora. Ele vai para a cartela como as diagonais, só com esforço normal. É o caso da escora de beiral.
+- Quando a diagonal ou a escora fica quase perpendicular a um apoio que termina na face de outra barra, esse apoio é recusado, porque a cartela cairia dentro da outra barra. A escora de beiral, por exemplo, não vai para a viga que encosta no pilar.
+- O pilar é a barra que fica no nó. Por isso a viga que encosta na mesa dele não recua a cartela que vai no pilar.
+- O U laminado (NBR 15980) entra como terça na chapa de apoio. A alma e as abas são tratadas como retângulos, sem os raios. A alma é verificada pela NBR 8800 qualquer que seja a espessura (`PurlinSection.HotRolled`).
+- No exemplo do galpão com mezanino, as terças U 152 passam a ter papel de terça, com o critério "Aço, terça". Antes eram vigas.
