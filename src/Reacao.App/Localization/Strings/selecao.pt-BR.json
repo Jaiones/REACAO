@@ -1,4 +1,6 @@
 {
   "properties.load": "Carga",
-  "properties.header.loads": "CARGAS ({0})"
+  "properties.header.loads": "CARGAS ({0})",
+  "newProject.case.dead": "Peso próprio",
+  "newProject.case.live": "Sobrecarga de uso"
 }
