@@ -713,7 +713,6 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Alumínio sem material | Prática | Os perfis de alumínio da Aluminum Association existem, mas o catálogo não tem material de alumínio (E, G, α); a barra fica com o material escolhido à mão, e não há verificação de alumínio. |
 | Folhosas da Tabela 3 da NBR 7190-1 | Prática | O catálogo traz as folhosas da Tabela 2 (D20 a D60, corpos de prova) e as coníferas da Tabela 3. As folhosas da Tabela 3 (D18 a D70, peças estruturais) ficam de fora porque D30, D40, D50 e D60 repetem nomes da Tabela 2 com outros valores. |
 | Aços de tubos e de chapas finas | Prática | Entraram os ZAR da NBR 7008-1 (230 a 400). Faltam os aços de tubo (ASTM A500, VMB) e de chapa fina laminada (CF da NBR 6649 e 6650, NBR 5004), sem fonte conferida. |
-| Parafusos e solda | Prática | Os valores de f_yb e f_ub dos parafusos e o f_w do metal da solda estão nas Ligações (Tabela A.3 da NBR 8800); não foram conferidos de novo contra a edição de 2024, cujo PDF é imagem. |
 
 ## Catálogo: conferência das propriedades (22/12/2026)
 
