@@ -1158,6 +1158,18 @@
     ],
     "intervalo": { "item": "A.2", "fator": 7.5, "dimensaoMinima": 80 }
   },
+  "murosEPlacas": {
+    "item": "7.1",
+    "tabela": "Tabela 23",
+    "afastamentoElevado": 0.25,
+    "bidimensionalSemPlacas": 60,
+    "bidimensionalComPlacas": 10,
+    "linhas": [
+      { "lSobreH": 1, "e": 0.4, "alphaObliquo": 40, "elevado": { "cf90": 1.15, "cfObliquo": 1.8 }, "noSolo": { "cf90": 1.1, "cfObliquo": 1.5 } },
+      { "lSobreH": 10, "e": 0.3, "alphaObliquo": 50, "elevado": { "cf90": 1.3, "cfObliquo": 1.6 }, "noSolo": { "cf90": 1.2, "cfObliquo": 1.5 } },
+      { "lSobreH": 60, "e": 0.5, "elevado": { "cf90": 2.0 }, "noSolo": { "cf90": 1.2 } }
+    ]
+  },
   "vizinhanca": {
     "item": "6.4.4",
     "paredes": { "sSobreD": [1.0, 3.0], "fv": [1.3, 1.0] },
