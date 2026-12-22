@@ -151,6 +151,16 @@ public class SteelMemberDesignerCompositeTests
             new CompositeData { OpeningHeight = 400, FinalDepth = 650 }, new() { ["OpeningHeight"] = 400, ["FinalDepth"] = 650 });
         var circle = new CastellatedSection(0.65, i.Bf, i.Tf, i.Tw, OpeningShape.Circular, 0.4, 0.4, 0, 0.5);
         Assert.Equal(20 / CastellatedBeam.LateralTorsional(circle, A572, 4).Resistance, Flexure(Check(cellular)), 9);
+
+        // Passo e trecho reto gravados (mm): a_0 = 120 mm e passo 500 mm; corte a 60°, c = h_o/(2·√3).
+        var given = Composite("W 460 x 52,0", CompositeArrangement.Castellated, CompositeConnection.None,
+            new CompositeData { OpeningHeight = 300, OpeningPitch = 500, OpeningTopLength = 120 },
+            new() { ["OpeningHeight"] = 300, ["OpeningPitch"] = 500, ["OpeningTopLength"] = 120 });
+        var c = 0.3 / (2 * Math.Sqrt(3));
+        var stored = new CastellatedSection(i.D + 0.15, i.Bf, i.Tf, i.Tw, OpeningShape.Hexagonal, 0.3, 0.12 + 2 * c, 0.12, 0.5);
+        var g = Check(given);
+        Assert.Equal(Span.Max(f => CastellatedBeam.Check(stored, A572, new OpeningForces(f.My, f.Vz)).Utilization), g.Checks.Single(x => x.Id == "alveolar").Utilization, 9);
+        Assert.DoesNotContain(g.Notes, n => n.Id == "ALVEOLAR_GEOMETRIA_ADOTADA");
     }
 
     [Fact]

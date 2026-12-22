@@ -232,7 +232,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             // Posição das aberturas desconhecida: cada estação é verificada como se houvesse uma abertura nela.
             var (at, trail) = all.Select(t => (t, openings(steel, t.F))).MaxBy(x => x.Item2.Value);
             Add("alveolar", "Viga alveolar nas aberturas", Nbr8800.Ref("F.2"), at, trail);
-            notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", composite.OpeningsNote!, Nbr8800.Ref("F.2")));
+            if (composite.OpeningsNote is { } adopted)
+                notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", adopted + " Seção líquida nos tês (ADR 0053).", Nbr8800.Ref("F.2")));
         }
 
         // Interação nas seções com força axial e momento, ou momentos nos dois eixos; vale o maior valor.
@@ -447,16 +448,26 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
             case (CompositeArrangement.Castellated or CompositeArrangement.Cellular, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI:
             {
-                // O arquivo não grava o passo nem o trecho reto: castelada com hexágono regular (60°, a_0 = h_o/√3,
-                // passo √3·h_o) e celular com passo 1,25·D (montante de 0,25·D). Detalhe nas notas.
+                // Passo e trecho reto do arquivo (mm; 0 = não informado). Sem eles: hexágono regular na castelada (60°,
+                // a_0 = h_o/√3, passo 2·(a_0 + c)) e passo 1,25·D na celular. O corte é sempre a 60°.
                 var ho = Mm(nameof(CompositeData.OpeningHeight));
                 var hex = arrangement == CompositeArrangement.Castellated;
                 var dg = hex ? i.D + ho / 2 : Mm(nameof(CompositeData.FinalDepth));
                 if (ho <= 0 || dg <= ho)
                     return null;
+                var (givenPitch, givenTop) = (Mm(nameof(CompositeData.OpeningPitch)), Mm(nameof(CompositeData.OpeningTopLength)));
+                var c = ho / (2 * Math.Sqrt(3));
+                var a0 = givenTop > 0 ? givenTop : ho / Math.Sqrt(3);
+                var openingLength = hex ? a0 + 2 * c : ho;
+                var pitch = givenPitch > 0 ? givenPitch : hex ? 2 * (a0 + c) : 1.25 * ho;
+                if (pitch <= openingLength)
+                    return null;
                 var cs = hex
-                    ? new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Hexagonal, ho, 2 * ho / Math.Sqrt(3), ho / Math.Sqrt(3), Math.Sqrt(3) * ho)
-                    : new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Circular, ho, ho, 0, 1.25 * ho);
+                    ? new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Hexagonal, ho, openingLength, a0, pitch)
+                    : new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Circular, ho, ho, 0, pitch);
+                var adopted = givenPitch > 0 && (!hex || givenTop > 0) ? null
+                    : hex ? $"Castelada: {(givenTop > 0 ? "" : "trecho reto a_0 = h_o/√3 e ")}{(givenPitch > 0 ? "" : "passo 2·(a_0 + c) ")}adotados (hexágono de 60°), com h_o = {ho * 1e3:0} mm."
+                    : $"Celular sem passo no arquivo: D = {ho * 1e3:0} mm e passo 1,25·D (montante de 0,25·D).";
                 var net = cs.NetSection();
                 var compression = new CompressionSection(net.Area, net.Ix, net.Iy, net.J, net.Cw)
                 {
@@ -469,9 +480,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(net, steel, v))), net.Area, false)
                 {
                     Openings = (steel, f) => CastellatedBeam.Check(cs, steel, new OpeningForces(f.My, f.Vz)).Trail,
-                    OpeningsNote = hex
-                        ? $"Castelada sem passo no arquivo: hexágono regular de 60° com h_o = {ho * 1e3:0} mm, a_0 = h_o/√3 e passo √3·h_o; seção líquida nos tês (ADR 0053)."
-                        : $"Celular sem passo no arquivo: D = {ho * 1e3:0} mm e passo 1,25·D (montante de 0,25·D, a favor da segurança); seção líquida nos tês (ADR 0053).",
+                    OpeningsNote = adopted,
                 };
             }
 
