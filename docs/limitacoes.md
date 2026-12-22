@@ -689,6 +689,9 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Registro como texto | Prática | O registro gravado (formato 8) guarda a diferença como texto da tela (alvo, antes, depois), não as operações: serve para auditoria, não para refazer a proposta. |
 | Registro sem recusadas | Por decisão | Propostas recusadas, desatualizadas ou desfeitas antes de salvar ficam fora do arquivo (ADR 0092, revisão de 08/12): o registro mostra o que mudou no modelo salvo, e o arquivo pode ser compartilhado; elas ficam no registro da sessão. |
 | Validação pública parcial | Prática | O pacote `tests/Reacao.Benchmarks` (roteiro 10.3) cobre 10 casos estáticos, modais e de flambagem de barras; os demais casos de `docs/benchmarks.md` (cascas, sólidos, não linear) seguem só nos testes do motor, e a linha do OpenSees só aparece onde ele está instalado. |
+| Instaladores sem assinatura digital | Sem dados | O Windows (SmartScreen) e o macOS (Gatekeeper) avisam na primeira abertura; tirar o aviso exige certificado pago em nome do João (roteiro 10.4). |
+| Instaladores: ícone e duplo clique | Interface | O programa não tem ícone próprio e não abre o `.reacao` pelo duplo clique, porque o App ainda não lê o arquivo passado na linha de comando. |
+| Instaladores: sem Linux e sem Windows ARM | Prática | Só há instalador para Windows x64 e macOS; no Linux o programa roda pelo código. |
 | Texto e voz | Inerente | Dependem do cliente de IA (ADR 0093): a transcrição é a dele, e as regras mandadas ao cliente orientam, mas não garantem; a garantia é a aprovação na tela. |
 | Croqui e foto | Inerente | Quem lê é o cliente de IA (ADR 0095), só com cotas escritas e confirmadas; o servidor lê só desenhos que estejam como máscara do modelo (DWG, DXF e PDF vetorial). |
 | Escala do PDF | Prática | A escala do PDF vetorial vem da calibração feita pelo usuário na máscara. |
