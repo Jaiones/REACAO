@@ -33,6 +33,27 @@ public class StairAndTankTests
     }
 
     [Fact]
+    public void Stair_flight_service_deflection_and_cracks()
+    {
+        // O mesmo lance, ψ1 = 0,4 e ψ2 = 0,3: Mqp = (g + 0,3·3)·ℓ²/8 e Mfreq = (g + 0,4·3)·ℓ²/8, g = laje + degraus +
+        // revestimento; Ecs do C25 com granito = 0,8625·5600·√25 MPa (8.2.8). Flecha do biapoiado 5·M·ℓ²/(48·EI) com a
+        // rigidez de Branson e (1 + αf), αf = 2 − ξ(1 mês) (17.3.2.1.2); fissura pelo 17.3.3.2 com φ 10.
+        var segments = new[] { new StairSegment(3.6, 0.175, 0.28) };
+        var cos = 0.28 / Math.Sqrt(0.28 * 0.28 + 0.175 * 0.175);
+        var g = 25 * 0.12 / cos + 25 * 0.175 / 2 + 1;
+        var (mqp, mfr) = ((g + 0.9) * 3.6 * 3.6 / 8, (g + 1.2) * 3.6 * 3.6 / 8);
+        var ecs = 0.8625 * 5600 * 5 * 1000;
+        var steel = Stair.Design(segments, 0.12, 1, 3, C25).Main.As;
+        var s = Stair.Service(segments, 0.12, 1, 3, C25, ecs, steel, 0.010);
+        var ei = BeamDeflection.Stiffness(1, 0.12, 0.09, steel, mqp, C25, ecs).EI;
+        Assert.Equal(5 * mqp * 3.6 * 3.6 / (48 * ei) * (1 + 2 - 0.68 * 0.996 * 1), s.Deflection, 9);
+        Assert.Equal(3.6 / 250, s.DeflectionLimit, 12);
+        var sigma = BeamCracking.SteelStress(1, 0.09, steel, mfr);
+        Assert.Equal(BeamCracking.Width(0.010, sigma, steel / 0.06, C25).Wk, s.CrackWidth, 12);
+        Assert.Equal(s.Deflection <= 3.6 / 250 && s.CrackWidth <= 0.3e-3, s.Ok);
+    }
+
+    [Fact]
     public void Tank_wall_strip_under_triangular_water_pressure()
     {
         // H = 2 m de água: balanço M = 10·8/6, V = 10·4/2; engastada e apoiada M = 10·8/15, V = 2·10·4/5, positivo 10·8/(15√5).
