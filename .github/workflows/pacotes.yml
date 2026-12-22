@@ -1,0 +1,53 @@
+name: Pacotes
+
+# Roteiro 10.5: monta os pacotes NuGet da API (Core, Solver, Catalogs, Codes, Connections) e o do cliente Python.
+# Manual (workflow_dispatch) só monta e guarda como artefato. Publicar só com tag V1.* (decisão do João: publicar a
+# partir da v1.0) e com os segredos NUGET_API_KEY e PYPI_API_TOKEN cadastrados no repositório.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["V1.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  pacotes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Versão
+        id: versao
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/V* ]]; then echo "v=${GITHUB_REF_NAME#V}" >> "$GITHUB_OUTPUT"; fi
+      - name: NuGet
+        run: dotnet pack -c Release -o pacotes ${{ steps.versao.outputs.v && format('-p:Version={0}', steps.versao.outputs.v) || '' }}
+      - name: Python
+        shell: bash
+        run: |
+          if [ -n "${{ steps.versao.outputs.v }}" ]; then sed -i "s/^version = .*/version = \"${{ steps.versao.outputs.v }}\"/" scripts/python/pyproject.toml; fi
+          pip install build twine
+          python -m build scripts/python -o pacotes
+          twine check pacotes/*.whl pacotes/*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacotes
+          path: pacotes/
+      - name: Publicar no NuGet
+        if: startsWith(github.ref, 'refs/tags/V1.')
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push "pacotes/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Publicar no PyPI
+        if: startsWith(github.ref, 'refs/tags/V1.')
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: twine upload pacotes/*.whl pacotes/*.tar.gz

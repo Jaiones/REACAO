@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Normas do Reação: verificações NBR 8800, NBR 6118, NBR 6123, NBR 15421 e outras sobre os esforços do solver.</Description>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
     <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
