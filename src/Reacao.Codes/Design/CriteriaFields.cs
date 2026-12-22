@@ -58,6 +58,13 @@ public static class CriteriaKeys
     public const string CheckOnly = "checkOnly";
 }
 
+/// <summary>Chaves das opções do critério só para formados a frio (NBR 14762), fora dos campos de <see cref="MemberDesign"/>.</summary>
+public static class ColdFormedKeys
+{
+    /// <summary>Comprimento de apoio c da terça sobre a mesa (m), para a força concentrada do Anexo D; vazio = apoio pela alma.</summary>
+    public const string BearingLength = "coldFormed.bearingLength";
+}
+
 /// <summary>
 /// Campos de critério de cada norma de aço por tipo de barra (roteiro 4.2b). Só o contrato e os padrões: guardar os
 /// critérios no arquivo é da frente Formato (formato 14), e a herança barra → critério é do editor. Os padrões de
@@ -154,13 +161,22 @@ public static class CriteriaFields
                     new("Construção escorada: muda o grau mínimo de interação.", "Shored construction: changes the minimum degree of interaction.", annexL)),
             ]
             : [];
+        CriteriaField[] bearing = code == SteelDesignCode.Nbr14762
+            ?
+            [
+                new(ColdFormedKeys.BearingLength, new("Apoio sobre a mesa: comprimento c (m)", "Bearing on the flange: length c (m)", null), CriteriaFieldKind.Number, "m", null,
+                    new("Terça apoiada pela mesa: verifica a força concentrada na alma nas pontas (mínimo 20 mm). Vazio: apoio pela alma (cantoneira parafusada), sem a verificação.",
+                        "Purlin bearing on its flange: checks the concentrated force on the web at the ends (20 mm minimum). Empty: web cleat support, not checked.",
+                        new NormReference("ABNT NBR 14762", "2010", "Anexo D"))),
+            ]
+            : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");
         var bz = Buckling(CriteriaKeys.BucklingZ, "z");
         return role switch
         {
             MemberRole.Column => [by, bz, skip, cb, checkOnly],
-            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, checkOnly],
-            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
+            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, checkOnly],
+            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, checkOnly],
             MemberRole.Brace => [by, bz, skip, checkOnly],
             MemberRole.Tie => [pretensioned, checkOnly],
             _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, checkOnly],
