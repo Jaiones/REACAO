@@ -737,7 +737,9 @@ public sealed partial class ToolRunner : ObservableObject
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
     public static ElementKinds PickKinds(ToolMode t) => t switch
     {
-        ToolMode.Support or ToolMode.NodalLoad or ToolMode.ShellLoad => ElementKinds.Nodes,
+        ToolMode.Support or ToolMode.NodalLoad => ElementKinds.Nodes,
+        // Laje (placa) só vira cascas no cálculo: a carga vai na laje inteira; cascas soltas pelos nós.
+        ToolMode.ShellLoad => ElementKinds.Nodes | ElementKinds.Plates,
         ToolMode.MemberLoad => ElementKinds.Members,
         _ => ElementKinds.All,
     };
@@ -1009,8 +1011,21 @@ public sealed partial class ToolRunner : ObservableObject
                 break;
             case ToolMode.ShellLoad when _activeCase() is { } key:
                 var shells = PlateEdits.ShellsWithin(_session.Document, picked.Nodes.ToHashSet());
-                _session.History.Execute(PlateEdits.AddPressure(key, shells, Options.SurfaceLoad,
-                    Options.SurfaceNormal ? Core.Model.ShellLoadDirection.LocalZ : Core.Model.ShellLoadDirection.GlobalZ));
+                var direction = Options.SurfaceNormal ? Core.Model.ShellLoadDirection.LocalZ : Core.Model.ShellLoadDirection.GlobalZ;
+                if (picked.Plates.Count > 0)
+                {
+                    var edit = PlateEdits.AddPressure(key, shells, Options.SurfaceLoad, direction);
+                    var plates = picked.Plates.ToList();
+                    _session.History.Execute(edit with
+                    {
+                        Apply = d => plates.Aggregate(shells.Count > 0 ? edit.Apply(d) : d,
+                            (doc, p) => PlateEdits.AddPlatePressure(p, key, Options.SurfaceLoad, direction).Apply(doc)),
+                    });
+                    Message = _l.Format("tool.shellLoad.plates", plates.Count);
+                    break;
+                }
+
+                _session.History.Execute(PlateEdits.AddPressure(key, shells, Options.SurfaceLoad, direction));
                 Message = shells.Count == 0 ? _l["tool.shellLoad.none"] : _l.Format("tool.shellLoad.done", shells.Count);
                 break;
             case ToolMode.NodalLoad when _activeCase() is { } key && Options.Prescribed:
