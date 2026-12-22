@@ -28,7 +28,7 @@ public static partial class GeneratorEdits
     /// Linhas de uma treliça plana (roteiro 5.2c) no plano vertical que passa pela origem, ao longo de X (ou de Y): vão
     /// <paramref name="span"/> em <paramref name="panels"/> painéis iguais (número par), banzo inferior reto e superior
     /// com altura <paramref name="endHeight"/> nos apoios e <paramref name="midHeight"/> no meio. Alturas iguais dão
-    /// banzos paralelos; a do meio maior dá o banzo curvo; a dos apoios nula dá a treliça triangular. Medidas em m.
+    /// banzos paralelos; a do meio maior dá o banzo curvo (parábola); a dos apoios nula dá a treliça triangular, em duas águas retas. Medidas em m.
     /// </summary>
     public static IReadOnlyList<TrussLine> TrussLines(Vec3 origin, TrussPattern pattern, double span, int panels, double endHeight,
         double midHeight, bool alongY = false)
@@ -47,6 +47,9 @@ public static partial class GeneratorEdits
         Vec3 Top(int i)
         {
             var t = (double)i / n;
+            // Triangular (apoio nulo): duas águas retas; a parábola seria o funicular das cargas nos nós e zeraria as diagonais.
+            if (endHeight <= DrawEdits.MergeTolerance)
+                return At(span * t, midHeight * (1 - Math.Abs(2 * t - 1)));
             return At(span * t, endHeight + (midHeight - endHeight) * 4 * t * (1 - t));
         }
 
