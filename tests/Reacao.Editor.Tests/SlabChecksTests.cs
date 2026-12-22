@@ -69,6 +69,43 @@ public sealed class SlabChecksTests
         Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx <= 0 && x.Mx > -1.0));
     }
 
+    [Fact]
+    public void Service_deflection_and_cracks_of_a_one_way_slab()
+    {
+        // Laje biapoiada de 4 m com as bordas y = 0 e y = B livres: a maior flecha é a da borda livre, que flete como viga
+        // (sem a restrição de Poisson da flexão cilíndrica), 5·q·L⁴/(384·E·I) com I = h³/12 por metro (Timoshenko e
+        // Woinowsky-Krieger, 2. ed., 1959, cap. 1; no meio seria D = E·h³/(12(1 − ν²)), 4 % menor). A correção por Branson, a fluência e wk são as funções já conferidas de
+        // BeamDeflection e BeamCracking com a malha adotada; limite ℓ/250 (Tabela 13.3) e 0,3 mm na CAA II (Tabela 13.4).
+        const double L = 4, B = 4;
+        var (m, q) = Slab(L, B);
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            foreach (var x in new[] { 0.0, L })
+            {
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [x == 0, true, true, false, false, false]));
+            }
+        }
+
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        m.AddCombination(new LoadCombination("QP", [(q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+
+        var set = Run(m);
+        var row = Assert.Single(SlabChecks.Serviceability(m, set));
+        Assert.Null(row.Error);
+        var beam = 5 * 0.4 * Q * Math.Pow(L, 4) / (384 * E * H * H * H / 12);
+        Assert.Equal(beam, row.ElasticDeflection, 0.03 * beam);
+        Assert.InRange(row.MaQuasiPermanent, 0.95 * 0.4 * Q * L * L / 8, 1.02 * 0.4 * Q * L * L / 8);
+        Assert.True(row.StiffnessFactor >= 1);
+        Assert.Equal(row.ElasticDeflection * row.StiffnessFactor * (1 + row.CreepFactor), row.Deflection, 12);
+        Assert.Equal((L / 250, 0.0003), (row.DeflectionLimit, row.WkLimit));
+        Assert.True(row.Wk >= 0 && row.Wk < 0.001);
+    }
+
     // Laje lisa 4 × 4 m apoiada nos cantos, com um pilar 30 × 30 de 3 m no centro.
     private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null)
     {
