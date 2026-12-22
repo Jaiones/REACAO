@@ -141,4 +141,4 @@ Conferido num galpão completo do gerador (20 × 24 m, 2 correntes por módulo, 
 - **Chapa de apoio da terça sobre outra chapa.** Quando a chapa de apoio cruza o topo do pilar do joelho ou a chapa de extremidade da cumeeira e não sobra distância à borda abaixo dos parafusos, a chapa e os parafusos sobem juntos. Antes a ligação ficava como estava e acusava interferência.
 - **Terça de tubo retangular sobre viga I.** A terça de tubo retangular que se apoia na mesa de uma viga I é soldada direto nela (`TubePurlin`), com dois filetes ao longo da largura da mesa. Antes, ligação desse tipo só existia sobre banzo de tubo circular, e as terças de tubo do exemplo do mezanino ficavam sem ligação.
 - **Exemplo do galpão 20 × 18.** Os perfis U 152 passam a ter o papel de terça. Antes eram tratados como viga e ficavam sem ligação.
-
+- **Cartela com várias diagonais.** Antes de montar a envoltória, os cantos são arredondados a 1 nm. Cantos na mesma face vindos de diagonais diferentes diferiam no último dígito, e a cadeia monótona perdia o canto de baixo. No beiral do mezanino, isso deixava 4 mm de solda da cartela no pilar; agora são 156 mm.

@@ -159,4 +159,26 @@ public class ShedAccessoriesTests
         Assert.Contains(trail.All(), s => s.Title == "Solda da terça na mesa");
         Assert.True(trail.Verdict!.Ok);
     }
+
+    /// <summary>
+    /// Beiral do exemplo do mezanino: escora de tubo e diagonal da parede na mesma cartela, no pilar que acaba no nó. Os
+    /// cantos da cartela na face do pilar vêm das duas diagonais e diferem no último dígito; a envoltória perdia o canto
+    /// de baixo e a solda no pilar ficava com 4 mm. A face vai de −81 a +74 mm (155,6 mm).
+    /// </summary>
+    [Fact]
+    public void Cartela_com_escora_e_diagonal_no_beiral_tem_a_solda_inteira_no_pilar()
+    {
+        var m = new StructuralModel();
+        var node = m.AddNode(16, 0, 12, 6);
+        m.AddMember(new Member(13, m.AddNode(1, 0, 12, 0), node, S("W 360 x 51,0"), Steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        m.AddMember(new Member(15, node, m.AddNode(2, 5, 12, 6.9), S("W 410 x 46,1"), Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        m.AddMember(new Member(27, node, m.AddNode(4, 0, 18, 6), S("Tubo 100 x 100 x 4,75"), Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        m.AddMember(new Member(43, m.AddNode(5, 0, 18, 0), node, S("L 63,50 x 4,76"), Steel) { Design = new MemberDesign { Role = MemberRole.Tie } });
+
+        var c = Assert.Single(BracingTemplates.Generate(m, new ConnectionPreference(false, false), new Axial(30)).Connections.OfType<GenericConnection>());
+        Assert.Equal(new[] { 43 }, c.OtherMembers);
+        Assert.Equal(0.1556, c.Operations.OfType<WeldOperation>().First().Weld.Length, 4);
+        m.Connections = [c];
+        Assert.True(ConnectionChecks.Run(m, new Axial(30)).Single().Trail!.Verdict!.Ok);
+    }
 }

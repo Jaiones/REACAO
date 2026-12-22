@@ -414,7 +414,9 @@ public static class BracingTemplates
     /// <summary>Contorno convexo (cadeia monótona), no sentido anti-horário.</summary>
     private static List<(double U, double V)> Hull(IEnumerable<(double U, double V)> points)
     {
-        var p = points.Distinct().OrderBy(x => x.U).ThenBy(x => x.V).ToList();
+        // Arredondado a 1 nm: cantos na mesma face vindos de diagonais diferentes diferem no último dígito, e a cadeia
+        // monótona trocava a ordem deles e perdia o canto de baixo (solda da cartela de 4 mm no pilar).
+        var p = points.Select(x => (U: Math.Round(x.U, 9), V: Math.Round(x.V, 9))).Distinct().OrderBy(x => x.U).ThenBy(x => x.V).ToList();
         if (p.Count < 3)
         {
             return p;
