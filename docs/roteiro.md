@@ -120,7 +120,7 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 - [x] Tipos de perfil que faltam no projeto do Revit: o pacote leva a família e os parâmetros (`RevitTypeRecipe`) e o add-in cria o tipo (`FamilyTypes`); falta conferir no Revit
 - [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa (vão no pacote com o identificador do tipo, `RevitJoints` e `RevitConnections.Guids`, e o add-in as cria, `ConnectionWriter`; oito tipos testados no Revit 2026; faltam testar os outros, as medidas das chapas e parafusos e a volta do Revit para o Reação)
 - [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo (já vai no pacote, `RevitRebars`, e o add-in cria o Rebar; pilar testado no Revit 2026, falta a viga)
-- [ ] 10.1f: detalhamento nativo na base do projeto do João, começando pela folha do pilar (`ColumnSheet`: seção 1:20 com estribos desdobrados, vistas H e B em 1:25, barra por fora, faixas e níveis, no padrão que o João mandou); padrão aprovado pelo João em 22/12/2026; falta a folha da viga
+- [ ] 10.1f: detalhamento nativo na base do projeto do João, começando pela folha do pilar (`ColumnSheet`), só com elementos do Revit ligados ao modelo (montagem, detalhe de dobra, etiqueta, cota e nível; nada de linha ou texto solto); a folha acompanha a mudança da armadura e da altura, conferido no Revit 2026 em 22/12/2026; falta a folha da viga
 - [x] Teste das barras dentro do Revit 2026 (22/12, cópia do exemplo da Autodesk, 1.014 barras)
 
 ## Ligações (v0.8, paralela)
@@ -239,6 +239,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Nó soldado de treliça em tubo circular (K/N e T/Y, EN 1993-1-8 tabela 7.2), banzo de tubo na cartela do pilar e terça sobre tubo (ADR 0165)
 - [x] Canto de tesoura em tubo, montante de ponta sobre chapa de topo do pilar, terça de tubo retangular soldada no banzo circular e nó KT (ADR 0165)
 - [x] Nós de treliça em tubo quadrado e retangular (EN 1993-1-8, tabelas 7.8, 7.10 e 7.11), com diagonal retangular ou circular (ADR 0165)
+- [x] Ligações do galpão completo do gerador: linha de corrente na alma da terça e da longarina, topo do pilarete de oitão, junta da cumeeira com terças no nó (ADR 0165)
 - [x] Placa de base de pilar tubular (CHS e RHS) no gerador, pela área efetiva do SCI P358 cap. 7 com o concreto da NBR 8800 6.6.5 (`TubeBaseDesign`, `BracingTemplates.TubeBase`); item "Tube base plate" da lista do Revit
 - [x] Tubo entre duas chapas (sanduíche) na cartela: parafusos em corte duplo, cada chapa com metade da força, cartela centrada (`BraceLayout.Sandwich`); item "Sandwich plates" da lista do Revit
 - [x] Cartela comum para várias diagonais no mesmo apoio, plano e lado (`BracingTemplates.Gusset`, formato 31 com `OtherMembers`): contorno convexo das cartelas, cada diagonal verificada sozinha e a solda no apoio com a soma das forças; itens "Gusset plate" de 2 a 4 diagonais da lista do Revit
@@ -364,6 +365,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] IFC físico para compatibilização (frente Formato, 22/12): barras com o perfil real, lajes, paredes e fundações como sólidos com nome e material, em arquivo separado do analítico; conferido no IfcOpenShell
 - [x] IFC físico completo (frente Formato, 22/12): ligações (chapas, parafusos, chumbadores, soldas e cortes das barras), nervuras, capitéis, rebaixos e estacas; galpão com 60 ligações em 1,7 MB e 0,3 s
 - [x] Formato 39 (frente Formato, 22/12, ADR 0263): efeito construtivo gravado em `analysis.constructionSequence`
+- [x] Formato 40 (frente Formato, 22/12, ADR 0264): peças compostas (`timberBuiltUps`) e ligações de madeira (`timberJoints`) para a NBR 7190-1:2022; a verificação por barra usa os dois registros (`TimberBuiltUpDesign`: viga pelo método γ, coluna de peças afastadas, pinos e entalhe no nó)
 - [x] DXF do modelo (frente Formato, 22/12): nome de camada sem vírgula nem crase (o AutoCAD recusa); vírgula decimal vira ponto e o catálogo acha o perfil na volta; acentos conferidos (DXF 2018 em UTF-8)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
@@ -373,6 +375,8 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Vento conferido contra livros (frente Vento, 22/12): galpão de duas águas do Pinheiro até as cargas no pórtico e treliça Howe de Calil e Molina até os esforços nas barras (`WindTextbookTests`, docs/benchmarks.md); corrigida a altura h do gerador, que tomava o topo do oitão; gerador 17× mais rápido em modelo grande (6016 panos e 16 casos: 27 s → 1,6 s)
 - [x] Casos de borda do gerador de vento (frente Vento, 22/12): platibanda com a força de muro da Tabela 23, sem Cpi e fora da altura h; uma água com pé-direito desigual conferida à mão (`WindEdgeCaseTests`). abertura dominante com Cpi por direção (`WindDominantOpening`, lida do arquivo pelo formato 36; tela pela Interface A); cumeeira paralela ao lado menor pela Tabela 7 com as zonas pelo vão, com aviso; lanternim (deixou de ser lido como telhado múltiplo), cobertura isolada de duas águas e aviso de vento dinâmico em edifício alto conferidos à mão
 - [x] Reticulados e torres de barras circulares (frente Vento, 22/12): Figuras 13, 16, 17 e 18 da NBR 6123:2023 lidas do gráfico (`MemberWind.CircularPlaneLattice`, `CircularTower`)
+- [x] Vento direto nas barras de treliças paralelas e torres (frente Vento, 22/12): `MemberWindLoads.PlaneLattices` (φ, Figuras 12/13, proteção η da Figura 14) e `MemberWindLoads.Tower` (face de barlavento, Figuras 15 a 18, Kα no vento diagonal), com exemplos conferidos à mão
+- [x] Vento em barras isoladas pela forma do perfil e em estrutura sem fechamento (frente Vento, 22/12): `MemberWindLoads.IsolatedBars` (Tabelas 26 a 28), galpão em montagem pelos pórticos
 - [x] Caso de vento dinâmico pela análise modal (frente Vento, 22/12): `DynamicWind.AlongWindCase`, 1º modo pelo modelo discreto (9.4) com a forma e as massas do Motor, conferido à mão (`DynamicWindTests`); falta pôr na tela
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60
 - [x] Seção digitada fora do catálogo desenhada como o retângulo de mesma área e mesma I_y, em vez de linha (Interface A); as paramétricas seguem pela forma
@@ -719,6 +723,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Cargas móveis em várias faixas (presença simultânea; um só veículo com carga distribuída nas demais faixas)
 - [x] SAP2000 2-014 (gradiente de temperatura em placa anular)
 - [x] Flambagem lateral com torção: momento crítico elástico com empenamento, contenções e altura da carga (ADR 0009)
+- [x] Vibração de piso pelo caminhar (NBR 8800:2024, Anexo I, avaliação simplificada, modo das vigas secundárias) na verificação por barra da viga de piso, com as chaves `vibration.*` do critério (`Nbr8800Vibration`)
 - [x] Arquivo de modelo `.reacao` (JSON versionado; ADR 0009)
 - [x] Malha de triângulos para painel de contorno qualquer (Delaunay), com aberturas e pontos obrigatórios
 - [x] Protensão em laje (cabo sobre linha de nós, com atrito) e reação por metro em linha de apoio
@@ -727,6 +732,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
 - [x] Fatoração esparsa multifrontal com ordem de grau mínimo no lugar do perfil (22/12): P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s
+- [x] P-Delta de prédio com lajes: refinamento aceita o piso do arredondamento e cargas das cascas guardadas entre iterações (22/12; 8 combinações do prédio de concreto de 8 pavimentos de 57 s para 37 s)
 - [x] Armazenamento esparso da montagem e da redução
 - [x] Galpão completo do gerador com todas as ligações, do modelo ao memorial (22/12; 436 barras, 314 ligações, cerca de 1 min): ligação genérica verificada na janela depois da análise (o resultado leva as mesmas ligações do documento), geração fora do fio da tela (parava 9 s) e sem aviso falso nas diagonais e correntes
 - [x] CI: um teste que segura 5 min sozinho derruba a execução com o nome dele, e o que passa de 2 min vira aviso no PR
@@ -801,6 +807,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Perfis nativos no Revit, parte do Catálogo: `RevitTypeMap` acha o perfil pelo nome do tipo (variações de escrita e designação em polegadas) e pelas cotas, e dá os parâmetros para criar o tipo. Os nomes dos parâmetros das famílias do template do João entram quando a frente Revit terminar de ler o template
 - [x] Eficiência do catálogo (22/12): a troca de perfil no galpão com mezanino caiu de 3 a 6 s para 0,5 a 1 s (M_Rd guardado por L_b e C_b na verificação do aço, esforços agrupados por combinação), e a busca da janela de perfis acha o nome escrito de outro jeito (W 310x38,70, W12X26) com a chave guardada por perfil
 - [x] Formado a frio em pé (22/12, pedido do Catálogo): C_b pelo diagrama em cada trecho destravado da mesa comprimida (NBR 14762, 9.8.2.2), como no aço laminado; antes era C_b = 1 com o maior trecho
+- [x] Terças formadas a frio apoiadas pela mesa (22/12): força concentrada na alma pelo Anexo D da NBR 14762 com o comprimento de apoio do critério; barra redonda pré-tensionada fora do limite de 300 com a condição na nota `BARRA_PRETENSIONADA` (5.2.8.1)
 - [x] Perfis que o usuário cria conferidos (22/12): o perfil cadastrado por cotas passa a ser verificado pela norma, ligado às ligações e oferecido na troca (`ProfileCatalogs.User`); a troca de uma composta (dupla cantoneira, duplo U, I com chapas) oferece a família na mesma disposição, com a massa das peças; seção fora do alcance da norma no meio da verificação fica sem verificação, com o motivo, em vez de derrubar a tela
 - [x] Materiais conferidos (22/12): aços NBR 7007 e ASTM e madeiras da NBR 7190-1 (Tabelas 2 e 3) batem com a norma; entram os aços zincados ZAR 230 a 400 (NBR 7008-1) das terças, o G médio da madeira (5.8.7 e Tabela 3), madeiras e todos os concretos na lista de materiais das barras, e o material passa a acompanhar o perfil escolhido (madeira, concreto ou aço)
 - [x] Seções antigas ou importadas ligadas ao catálogo ao abrir (22/12): `CatalogLink` acha o perfil pelo nome (com as variações de escrita) e só liga se a área e a maior inércia conferem; a barra de mensagens diz o que ligou e o que ficou sem par. Vale para .reacao, exemplos, IFC, DXF, CSV e Revit; a atualização pelo Revit ainda não passa por aqui
@@ -808,3 +815,8 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Troca pelo mais leve no modelo inteiro, parte do núcleo (22/12): `GroupOptimizer` agrupa as barras pelo tipo (pilar, viga, terça...) e pela família, ou pelos grupos do usuário; cada grupo fica com o perfil mais leve da família que atende a todas as barras, com a estrutura calculada de novo até nenhum grupo mudar; a proposta traz a massa antes e depois e entra num passo de desfazer (todos os grupos ou só os escolhidos). A tela é da Interface B
 - [x] Troca pelo perfil mais leve conferida em todas as famílias (22/12): laminados, tubos e T em até 0,5 s; nos formados a frio as faixas finitas passaram de Jacobi a Lanczos (maior autovalor, sem montar a matriz), e a troca no U enrijecido caiu de 86 s para 3,3 s e no Z de 21 s para 1,2 s, com os mesmos resultados
 - [x] Lista de material do aço e da madeira (22/12): peças iguais por seção, material e comprimento (peça em cadeia conta como uma), massa de aço das barras e das ligações, taxa em kg/m² pela área em planta, na tela do Quantitativo e no CSV; conferida à mão no galpão 20×18 (0,5 % acima da massa nominal do catálogo, 18,6 kg/m²)
+- [x] Linhas de corrente no gerador de galpão (22/12): opção de linhas por módulo; as terças se dividem nas correntes e viram uma peça cada (K·L do eixo forte e flecha pela terça inteira), com a mesa superior travada nas correntes (K·L do eixo fraco e L_b); correntes em barra redonda só à tração. Tela do gerador com a Interface A; verificação da barra redonda com a Normas
+- [x] Longarinas de fechamento lateral no gerador de galpão (22/12): trechos por parede, longarinas deitadas divididas nas correntes e unidas em peça, correntes verticais até o beiral; pilares divididos nas longarinas viram uma peça
+- [x] Oitões no gerador de galpão (22/12): pilaretes nas divisões das terças, girados para o vento no oitão e unidos em peça, e longarinas de pilar a pilarete
+- [x] Gerador de galpão (22/12): terças e longarinas biapoiadas como opção; pilares e pilaretes travados nas longarinas
+- [x] Pilaretes de oitão (22/12): número par e simétrico, nenhum sob a cumeeira (pedido da frente de contraventamentos); por padrão, o menor par com vão até o maior módulo; a viga da ponta se divide no topo de cada um

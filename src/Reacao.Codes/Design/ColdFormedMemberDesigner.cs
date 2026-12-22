@@ -204,6 +204,7 @@ internal static class ColdFormedMemberDesigner
         IReadOnlyList<(string Combination, SectionForces F)> all,
         AddCheck add,
         List<CriteriaIssue> notes,
+        double? bearing = null,
         Func<string, double, SectionForces?>? forcesAt = null)
     {
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
@@ -384,6 +385,32 @@ internal static class ColdFormedMemberDesigner
             if (shape.Webs > 1)
                 step.Comment = $"{shape.Webs} almas iguais: V_Sd e V_Rd por alma.";
             add("nbr14762.cortante", "Cortante na alma", Nbr14762.Ref("9.8.3"), vx, step);
+        }
+
+        // Força concentrada nas pontas (Anexo D): só com a terça apoiada pela mesa (c informado); a reação é o V_z da ponta.
+        var tol = 1e-6 * length;
+        var ends = all.Where(a => a.F.X <= tol || a.F.X >= length - tol).ToList();
+        if (ends.Count > 0 && ends.MaxBy(a => Math.Abs(a.F.Vz)) is var support && support.F.Vz != 0)
+        {
+            if (bearing is { } c)
+            {
+                var kind = shape.Hat is not null ? Nbr14762Members.CripplingSection.Hat
+                    : shape.Lateral == LateralBucklingShape.PointSymmetricZ ? (d > 0 ? Nbr14762Members.CripplingSection.LippedZee : Nbr14762Members.CripplingSection.Zee)
+                    : d > 0 ? Nbr14762Members.CripplingSection.LippedChannel : Nbr14762Members.CripplingSection.Channel;
+                try
+                {
+                    var step = Nbr14762Members.WebCrippling(kind, webFlat, t, shape.InnerRadius, c, steel, Math.Abs(support.F.Vz) / shape.Webs);
+                    if (shape.Webs > 1)
+                        step.Comment += $" {shape.Webs} almas: F_Sd e F_Rd por alma.";
+                    add("nbr14762.enrugamento", "Força concentrada no apoio", Nbr14762.Ref("Anexo D"), support, step);
+                }
+                catch (ArgumentOutOfRangeException e)
+                {
+                    notes.Add(new(CriteriaIssueKind.Error, "NBR14762_ENRUGAMENTO_FORA", $"Força concentrada no apoio: {e.Message.Split(" (Parameter")[0]} Use enrijecedor ou apoio pela alma.", Nbr14762.Ref("Anexo D")));
+                }
+            }
+            else
+                notes.Add(new(CriteriaIssueKind.Note, "NBR14762_APOIO_PELA_ALMA", "Força concentrada nas pontas (Anexo D) não verificada: a barra é tomada como apoiada pela alma (cantoneira parafusada). Se apoiar pela mesa, informe o comprimento de apoio c no critério.", Nbr14762.Ref("Anexo D")));
         }
 
         // V_y (paralelo às mesas): a NBR 14762 só trata a alma, então cada mesa é tomada como alma pelas expressões de

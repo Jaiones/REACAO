@@ -73,3 +73,19 @@ public sealed record CompositeBeamCriteria(CompositeSlab Slab, double BeamSpacin
             spacing, new StudConnector(Get(CompositeBeamKeys.StudDiameter, 0.019), Get(CompositeBeamKeys.StudFu, 415) * 1000, rg, rp), (int)count, shored);
     }
 }
+
+/// <summary>Chaves da vibração de piso (Anexo I da NBR 8800:2024), lidas pela fachada de aço nas vigas de piso.</summary>
+public static class VibrationKeys
+{
+    /// <summary>Massa do piso na combinação frequente (kg/m²). Vazio: vibração não verificada.</summary>
+    public const string FloorMass = "vibration.floorMass";
+
+    /// <summary>Largura do piso na direção das vigas principais, n_p·L_p (m).</summary>
+    public const string FloorWidth = "vibration.floorWidth";
+
+    /// <summary>Razão de amortecimento crítico β (Tabela I.2).</summary>
+    public const string Damping = "vibration.damping";
+
+    /// <summary>Aceleração de pico-limite (m/s², Tabela I.3).</summary>
+    public const string PeakLimit = "vibration.peakLimit";
+}
