@@ -16,7 +16,7 @@ public class SlabCatalogTests
         Assert.Equal(22, c.LatticeGirders.Count);
         Assert.Equal(18, c.RibForms.Count);
         Assert.Equal(12, c.HollowCorePanels.Count);
-        Assert.Equal(5, c.SteelDecks.Count);
+        Assert.Equal(6, c.SteelDecks.Count);
         // Enchimentos genéricos do Gibi de Lajes Treliçadas (Gerdau, p. 7): lajota 7 alturas x 3 larguras, EPS idem.
         Assert.Equal(42, c.FillerBlocks.Count);
         Assert.Equal(250, c.FillerBlocks.Single(b => b.Designation == "EPS H25 47x100").Height);
@@ -93,6 +93,22 @@ public class SlabCatalogTests
     }
 
     [Fact]
+    public void Steel_deck_MBP_do_site()
+    {
+        // MBP-SD-67 (desenho em mbp.com.br, 22/12/2026): passo 300, mesa 122, base 185, nervura 67 →
+        // por passo 122 + (300 − 185) + 2·√(31,5² + 67²) = 385,07 mm, ou 1,2836 m de chapa por metro.
+        var sd67 = (SteelDeck)SlabCatalog.Embedded.Find("MBP-SD-67")!;
+        Assert.Equal(1.2836, sd67.DevelopedPerMeter!.Value, 4);
+
+        // MBP-SD-50: tabela de propriedades físicas do site, sem o centro geométrico.
+        var sd50 = (SteelDeck)SlabCatalog.Embedded.Find("MBP-SD-50")!;
+        var props = sd50.Properties!;
+        Assert.Equal([912.0, 1092, 1452], props.Select(q => q.Area));
+        Assert.Equal(432545, props[0].Inertia);
+        Assert.All(props, q => Assert.Null(q.Centroid));
+    }
+
+    [Fact]
     public void Steel_deck_Metform_propriedades_conferem_com_a_geometria()
     {
         // MF-75 (catálogo Metform): nervura de 75 mm, mesa 119, base 155, passo 274 → 1,4316 m de chapa por metro.
@@ -112,8 +128,8 @@ public class SlabCatalogTests
             var d = (SteelDeck)SlabCatalog.Embedded.Find(name)!;
             Assert.All(d.Properties!, q =>
             {
-                Assert.InRange(q.Centroid / (d.RibHeight / 2), 0.99, 1.06);
-                Assert.True(q.SectionModulus < q.Inertia / q.Centroid);
+                Assert.InRange(q.Centroid!.Value / (d.RibHeight / 2), 0.99, 1.06);
+                Assert.True(q.SectionModulus < q.Inertia / q.Centroid.Value);
             });
         }
     }

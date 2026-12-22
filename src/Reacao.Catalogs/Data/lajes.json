@@ -1401,7 +1401,47 @@
     1.25
    ],
    "fabricante": "Metalúrgica Barra do Piraí",
-   "fonte": "Metalúrgica Barra do Piraí, folder Steel Deck V3 (api.aecweb.com.br/cls/catalogos/20206/34402/Folder-Steel-Deck-V3.pdf): largura útil e espessuras; altura da nervura pela designação"
+   "fonte": "Metalúrgica Barra do Piraí, página do produto (mbp.com.br/produto/steel-deck-50x915/, consultada em 22/12/2026): tabela de propriedades físicas por metro de largura (o centro geométrico não é dado). As tabelas de cargas não foram copiadas",
+   "massas": [
+    8.39,
+    9.97,
+    13.11
+   ],
+   "propriedades": [
+    {
+     "espessuraProjeto": 0.76,
+     "area": 912,
+     "inercia": 432545,
+     "modulo": 14314
+    },
+    {
+     "espessuraProjeto": 0.91,
+     "area": 1092,
+     "inercia": 539615,
+     "modulo": 18350
+    },
+    {
+     "espessuraProjeto": 1.21,
+     "area": 1452,
+     "inercia": 748807,
+     "modulo": 27048
+    }
+   ]
+  },
+  {
+   "designacao": "MBP-SD-67",
+   "alturaNervura": 67,
+   "larguraUtil": 900,
+   "espessuras": [
+    0.8,
+    0.95,
+    1.25
+   ],
+   "fabricante": "Metalúrgica Barra do Piraí",
+   "fonte": "Metalúrgica Barra do Piraí, página do produto (mbp.com.br/produto/steel-deck-mbp-sd-67-900/, consultada em 22/12/2026): desenho da chapa (passo 300, mesa superior 122, base da nervura 185, almas a 115°); massas e propriedades não publicadas",
+   "passo": 300,
+   "larguraSuperior": 122,
+   "larguraInferior": 185
   },
   {
    "designacao": "MBP-SD-75",
@@ -1413,7 +1453,7 @@
     1.25
    ],
    "fabricante": "Metalúrgica Barra do Piraí",
-   "fonte": "Metalúrgica Barra do Piraí, folder Steel Deck V3 (api.aecweb.com.br/cls/catalogos/20206/34402/Folder-Steel-Deck-V3.pdf): largura útil e espessuras; altura da nervura pela designação"
+   "fonte": "Metalúrgica Barra do Piraí, folder Steel Deck V3 (api.aecweb.com.br/cls/catalogos/20206/34402/Folder-Steel-Deck-V3.pdf): largura útil e espessuras; altura da nervura pela designação; a página atual do fabricante não lista mais a 75/795 (a 67/900 aparece no lugar)"
   },
   {
    "designacao": "MF-50",
