@@ -803,7 +803,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
-        if (all.Any(t => t.F.N < 0 || t.F.My != 0 || t.F.Mz != 0 || t.F.Vy != 0 || t.F.Vz != 0 || t.F.T != 0))
+        // Na barra só de tração (corrente gerada) o N < 0 já veio zerado, e o peso próprio no vão dá M e V pequenos: a
+        // flexão entra na interação com a tração; o cortante do peso próprio é desprezado.
+        var tensionOnly = m.AxialLimit == AxialLimit.TensionOnly;
+        if (all.Any(t => t.F.N < 0 || (!tensionOnly && (t.F.My != 0 || t.F.Mz != 0 || t.F.Vy != 0 || t.F.Vz != 0)) || t.F.T != 0))
             return Refuse(m, SteelDesignCode.Nbr8800, "BARRA_REDONDA_SO_TRACAO", $"Barra redonda \"{profile.Designation}\" com compressão, flexão ou cortante: a fachada verifica a barra redonda só à tração (marque a barra como só de tração).");
 
         var area = profile.Properties.Area;
@@ -841,6 +844,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         {
             new(CriteriaIssueKind.Note, "BARRA_REDONDA_ROSCA", "Barra redonda verificada também como barra rosqueada nas pontas (6.3.3.1), com o diâmetro nominal do perfil.", Nbr8800.Ref("6.3.3.1")),
         };
+        static double Moment(SectionForces f) => Math.Sqrt(f.My * f.My + f.Mz * f.Mz);
+        if (all.Any(t => Moment(t.F) != 0))
+        {
+            var bent = all.MaxBy(t => Moment(t.F));
+            var flexure = Nbr8800FlexureShapes.SolidCircle(d, steel, Moment(bent.F));
+            Add("nbr8800.flexao", "Flexão (peso próprio)", bent, flexure.Trail);
+            var worst = all.Where(t => Moment(t.F) != 0)
+                .Select(t => (At: t, Step: Nbr8800Combined.Interaction(t.F.N, gross, Moment(t.F), flexure.Resistance)))
+                .MaxBy(x => x.Step.Value);
+            Add("nbr8800.interacao", "Tração e flexão", worst.At, worst.Step);
+            notes.Add(new(CriteriaIssueKind.Note, "BARRA_REDONDA_PESO_PROPRIO", "Barra redonda só de tração com a flexão do peso próprio no vão: interação com a tração na seção bruta (5.5.1.2); o cortante é desprezado.", Nbr8800.Ref("5.5.1.2")));
+        }
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
     }
 
