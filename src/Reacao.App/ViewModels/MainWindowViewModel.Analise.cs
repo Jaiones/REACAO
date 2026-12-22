@@ -102,6 +102,7 @@ public sealed partial class MainWindowViewModel
         IsRunning = true;
         Ribbon.RefreshState();
         _analysisCancel = new CancellationTokenSource();
+        var combined = GenerateMissingCombinations();
         var doc = Session.Document;
         var version = Session.History.Version;
         // Sem contexto de interface (testes), o aviso de progresso chega numa thread qualquer e podia sobrescrever o resumo
@@ -132,6 +133,8 @@ public sealed partial class MainWindowViewModel
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
+                if (combined > 0 && set.HasResults)
+                    Message += " " + _l.Format("analysis.combinationsGenerated", combined);
                 return;
             }
 
@@ -169,6 +172,23 @@ public sealed partial class MainWindowViewModel
             _analysisCancel = null;
             Ribbon.RefreshState();
         }
+    }
+
+    /// <summary>
+    /// Teste de usuário novo (22/12): quem calcula sem nenhuma combinação não consegue verificar as barras ("calcule com
+    /// pelo menos uma combinação última"). Sem combinação alguma e com casos de natureza definida, Calcular gera as da
+    /// NBR 8681 antes, num passo do desfazer. Devolve quantas gerou.
+    /// </summary>
+    private int GenerateMissingCombinations()
+    {
+        var d = Session.Document;
+        if (d.Combinations.Count > 0 || !d.LoadCases.Any(c => c.Nature != Reacao.Core.Model.LoadNature.Unspecified))
+            return 0;
+        var (entries, _, failed) = Reacao.Editor.Editing.CombinationEdits.Nbr8681(d);
+        if (failed || entries.Count == 0)
+            return 0;
+        Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.ReplaceGenerated(entries));
+        return entries.Count;
     }
 
     /// <summary>Última comparação dos motores (documento criado na primeira comparação).</summary>

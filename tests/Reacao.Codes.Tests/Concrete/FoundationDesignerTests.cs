@@ -13,13 +13,29 @@ public class FoundationDesignerTests
     private static readonly FootingData Footing = new(2, 2, 0.6, 0.4, 0.4, 0.05, 30, 300);
 
     [Fact]
+    public void ColumnPullingTheFootingIsCheckedAgainstItsWeight()
+    {
+        // Pilar tracionado no ELU (Nd = −40 kN): equilíbrio com 0,9·W = 0,9·60 = 54 kN (NBR 8681, 5.1.4.2), aproveitamento 40/54.
+        // Em serviço N = −80 kN supera o peso (60 kN): a base toda descola e o solo sai infinito, em vez de sumir.
+        var r = FoundationDesigner.Footing(1, Footing, [new("ELS", false, -80), new("ELU", true, -40)]);
+        Assert.Equal(40 / 54.0, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
+        Assert.True(double.IsPositiveInfinity(r.Checks.Single(k => k.Id == "SOLO").Utilization));
+        Assert.Equal(CheckStatus.Fails, r.Status);
+
+        var cap = new PileCapData(2, 0.6, 0, 0.8, 0.4, 0.4, 0.4, 600, 0.05, 30);
+        var pulled = FoundationDesigner.PileCapCheck(1, cap, [new("ELS", false, 100), new("ELU", true, -5.3), new("ELU2", true, 140)]);
+        Assert.Contains(pulled.Notes, n => n.Id == "ARRANCAMENTO" && n.Kind == CriteriaIssueKind.Error && n.Message.Contains("ELU"));
+    }
+
+    [Fact]
     public void FootingChecksTheSoilInServiceAndTheStrutsAtUltimate()
     {
         var r = FoundationDesigner.Footing(7, Footing, [new("ELS", false, 1000, Ha: 10), new("ELU", true, 1400)]);
         Assert.Equal(7, r.MemberId);
         var soil = r.Checks.Single(k => k.Id == "SOLO");
-        // Ha = 10 kN no topo vira Ma = 10·0,6 = 6 kN·m na base, dentro do núcleo: σmáx = N/A·(1 + 6e/a).
-        Assert.Equal(1000 / 4.0 * (1 + 6 * 0.006 / 2) / 300, soil.Utilization, 2);
+        // Ha = 10 kN no topo vira Ma = 10·0,6 = 6 kN·m na base; com o peso W = 25·2·2·0,6 = 60 kN, N = 1060 e e = 6/1060,
+        // dentro do núcleo: σmáx = N/A·(1 + 6e/a).
+        Assert.Equal(1060 / 4.0 * (1 + 6 * (6 / 1060.0) / 2) / 300, soil.Utilization, 5);
         var strut = r.Checks.Single(k => k.Id == "BIELA_PILAR");
         var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(1400, 2, 2, 0.4, 0.4, 0.54, new ConcreteDesignParameters(30));
         Assert.Equal(tauSd / tauRd2, strut.Utilization, 9);

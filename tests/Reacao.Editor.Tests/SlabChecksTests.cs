@@ -106,6 +106,49 @@ public sealed class SlabChecksTests
         Assert.True(row.Wk >= 0 && row.Wk < 0.001);
     }
 
+    [Fact]
+    public void Prestressed_slab_stresses_at_transfer_and_in_service()
+    {
+        // Faixa biapoiada de 4 m, h = 0,16: G = peso próprio (25·0,16 = 4 kN/m²), P = carga equivalente dos cabos (4 kN/m²
+        // para cima, aqui dada à mão; o cabo do registro só marca o caso, com força desprezível). Ato: 1,1·P + G = 0,4 kN/m²
+        // para cima, M = −0,4·16/8 = −0,8 kN·m/m. Quase permanente G + P com 25 % de perdas progressivas: 4 − 3 = 1 kN/m²
+        // para baixo, M = 2 kN·m/m. σ = ±6M/h² (NBR 6118:2023, 17.2.4.3.2 e 17.2.4.4).
+        const double L = 4, B = 2;
+        var (m, _) = Slab(L, B);
+        m.SetPlate(m.Plates.Single() with
+        {
+            Tendons = [new SlabTendon("C1", [new(0, 1, 0), new(L, 1, 0)], [0, 0], 1e-6, "P")
+                { LongTermLosses = 0.25, Prestressing = PrestressLevel.Limited, TransferAge = 7 }],
+        });
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            foreach (var x in new[] { 0.0, L })
+            {
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [x == 0, true, true, false, false, false]));
+            }
+        }
+
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        var g = new LoadCase("G", includeSelfWeight: true);
+        var p = new LoadCase("P");
+        p.Add(new PlatePressure(1, 4));
+        m.AddLoadCase(g);
+        m.AddLoadCase(p);
+        m.AddCombination(new LoadCombination("QP", [(g, 1.0), (p, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+
+        var rows = SlabChecks.Prestressed(m, Run(m));
+        var transfer = rows.Single(r => r.Combination == "ato");
+        Assert.Equal(6 * 0.8 / (H * H), transfer.Check.Top, 0.05 * 6 * 0.8 / (H * H)); // topo tracionado no meio do vão
+        var service = rows.Single(r => r.Combination == "QP");
+        Assert.Equal(6 * 2.0 / (H * H), service.Check.Bottom, 0.05 * 6 * 2.0 / (H * H));
+        Assert.Equal(0.45 * 30_000, service.Check.CompressionLimit, 6); // laje sem viga: lisa, ELS-F só na frequente
+        Assert.True(transfer.Ok && service.Ok);
+    }
+
     // Laje lisa 4 × 4 m apoiada nos cantos, com um pilar 30 × 30 de 3 m no centro.
     private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null)
     {

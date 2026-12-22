@@ -755,22 +755,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
         Fields.Add(Field("properties.haunch.endDepth", h => h.End.Depth, "cm", 10, v => HaunchEdits.Set(ids, endDepth: v)));
     }
 
-    /// <summary>Materiais oferecidos: os em uso e os aços e concretos usuais do catálogo.</summary>
-    public static IReadOnlyList<Material> MaterialChoices(ModelDocument document)
-    {
-        var list = document.MaterialsInUse.ToList();
-        void Add(Material m)
-        {
-            if (list.All(x => x.Name != m.Name))
-                list.Add(m);
-        }
-
-        foreach (var g in new[] { SteelGrades.A572Grade50, SteelGrades.A36, SteelGrades.MR250, SteelGrades.AR350 })
-            Add(g.ToCoreMaterial());
-        foreach (var fck in new[] { 25.0, 30, 35, 40 })
-            Add(Concrete.FromFck(fck).ToCoreMaterial());
-        return list;
-    }
+    /// <summary>Materiais oferecidos para as barras (<see cref="Reacao.Editor.Catalog.MaterialChoices"/>).</summary>
+    public static IReadOnlyList<Material> MaterialChoices(ModelDocument document) => Reacao.Editor.Catalog.MaterialChoices.For(document);
 
     private void Refresh()
     {

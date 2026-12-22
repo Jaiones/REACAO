@@ -75,9 +75,30 @@ public static class SteelGrades
     /// <summary>ASTM A992: fy = 345 MPa, fu = 450 MPa.</summary>
     public static SteelGrade A992 { get; } = new("ASTM A992", "ASTM A992", 345 * MPa, 450 * MPa);
 
-    /// <summary>Todos os aços da biblioteca.</summary>
+    /// <summary>ABNT NBR 7008-1 ZAR 230 (chapa zincada dos perfis formados a frio): fy = 230 MPa, fu = 310 MPa.</summary>
+    public static SteelGrade ZAR230 { get; } = new("ZAR 230", "ABNT NBR 7008-1", 230 * MPa, 310 * MPa);
+
+    /// <summary>ABNT NBR 7008-1 ZAR 250 (chapa zincada dos perfis formados a frio): fy = 250 MPa, fu = 360 MPa.</summary>
+    public static SteelGrade ZAR250 { get; } = new("ZAR 250", "ABNT NBR 7008-1", 250 * MPa, 360 * MPa);
+
+    /// <summary>ABNT NBR 7008-1 ZAR 280 (chapa zincada dos perfis formados a frio): fy = 280 MPa, fu = 380 MPa.</summary>
+    public static SteelGrade ZAR280 { get; } = new("ZAR 280", "ABNT NBR 7008-1", 280 * MPa, 380 * MPa);
+
+    /// <summary>ABNT NBR 7008-1 ZAR 320 (chapa zincada dos perfis formados a frio): fy = 320 MPa, fu = 390 MPa.</summary>
+    public static SteelGrade ZAR320 { get; } = new("ZAR 320", "ABNT NBR 7008-1", 320 * MPa, 390 * MPa);
+
+    /// <summary>ABNT NBR 7008-1 ZAR 345 (chapa zincada dos perfis formados a frio): fy = 345 MPa, fu = 430 MPa.</summary>
+    public static SteelGrade ZAR345 { get; } = new("ZAR 345", "ABNT NBR 7008-1", 345 * MPa, 430 * MPa);
+
+    /// <summary>ABNT NBR 7008-1 ZAR 400 (chapa zincada dos perfis formados a frio): fy = 400 MPa, fu = 450 MPa.</summary>
+    public static SteelGrade ZAR400 { get; } = new("ZAR 400", "ABNT NBR 7008-1", 400 * MPa, 450 * MPa);
+
+    /// <summary>
+    /// Todos os aços da biblioteca. O ZAR 550 fica de fora: fu/fy = 1,04 não atende a relação mínima 1,08 que a
+    /// ABNT NBR 14762 pede aos aços estruturais.
+    /// </summary>
     public static IReadOnlyList<SteelGrade> All { get; } =
-        new[] { BR190, MR250, AR350, AR350COR, AR415, A36, A572Grade50, A572Grade60, A992 };
+        new[] { BR190, MR250, AR350, AR350COR, AR415, A36, A572Grade50, A572Grade60, A992, ZAR230, ZAR250, ZAR280, ZAR320, ZAR345, ZAR400 };
 
     /// <summary>Procura pelo nome, ignorando maiúsculas e espaços.</summary>
     public static SteelGrade? Find(string name)

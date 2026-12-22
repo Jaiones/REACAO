@@ -104,7 +104,8 @@ public class PurlinDesignTests
         var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
         var eave = model.AddNode(2, 0, 0, 8);
         model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), eave, Of("W 410 x 46,1"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
-        model.AddMember(new Member(2, eave, model.AddNode(3, 3, 0, 8.3), Of("W 410 x 46,1"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        // Tesoura rotulada no pilar: chapa de extremidade articulada (contínua sairia joelho rígido, ADR 0166).
+        model.AddMember(new Member(2, eave, model.AddNode(3, 3, 0, 8.3), Of("W 410 x 46,1"), steel) { Design = new MemberDesign { Role = MemberRole.Beam }, ConnectionAtStart = EndConnection.Pinned });
         model.AddMember(new Member(3, eave, model.AddNode(4, 0, 6, 8), purlin, steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
 
         var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), new Shear(4, 6, 0.5));
