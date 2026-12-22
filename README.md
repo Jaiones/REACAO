@@ -86,6 +86,8 @@ Para abrir a interface:
 dotnet run --project src/Reacao.App
 ```
 
+Os instaladores para Windows e macOS, e como gerá-los, estão em [docs/instaladores.md](docs/instaladores.md).
+
 ## Validação
 
 Todo motor de cálculo entra com testes contra soluções fechadas e exemplos resolvidos de livros (Hibbeler, Martha, Gere). A lista está em [docs/benchmarks.md](docs/benchmarks.md).

@@ -41,7 +41,8 @@ public static class OpenFoamRunner
     /// oscilar; o que importa é a média, e o erro dela sai das médias de <see cref="Batches"/> lotes seguidos da janela
     /// (médias por lotes): uma oscilação em torno de um valor fixo dá erro pequeno, uma média que ainda anda dá erro grande.
     /// </summary>
-    public const double StabilityTolerance = 0.02;
+    /// A tolerância é a ordem da diferença de Cp entre as malhas grossa e média no prisma da F.4 (benchmarks.md).
+    public const double StabilityTolerance = 0.03;
 
     /// <summary>Lotes da janela nas médias por lotes.</summary>
     public const int Batches = 5;

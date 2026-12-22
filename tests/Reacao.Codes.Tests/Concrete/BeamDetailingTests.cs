@@ -128,4 +128,30 @@ public class ConcreteBeamDetailTests
         var saved = ConcreteMemberDesigner.Quantities(model, forces);
         Assert.Contains(saved.Summary, l => Math.Abs(l.Diameter - 0.016) < 1e-9);
     }
+
+    [Fact]
+    public void ModelQuantitiesIncludeSlabsAndFoundations()
+    {
+        var (model, forces) = Beam();
+        var c30 = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Vector3 V(double x, double y) => new(x, y, 3);
+        // Laje 4 × 5 com abertura 1 × 1 e 12 cm: (20 − 1)·0,12 = 2,28 m³ e 19 m² de fôrma.
+        model.SetPlate(new Reacao.Core.Model.Plate(1, [V(0, 0), V(4, 0), V(4, 5), V(0, 5)], 0.12, c30, 0.5)
+            { Openings = [[V(1, 1), V(2, 1), V(2, 2), V(1, 2)]] });
+        // Sapata 2 × 1,5 × 0,5 com cobrimento 5 cm: 1,5 m³, fôrma 2·(2 + 1,5)·0,5 = 3,5 m²;
+        // 10 φ 12,5 em "a" com 2 − 0,1 = 1,9 m e 8 φ 12,5 em "b" com 1,5 − 0,1 = 1,4 m.
+        model.Foundations = [new Reacao.Core.Model.Foundation(1, Reacao.Core.Model.FoundationKind.Footing, [new(1, 0.2, 0.2)], 2, 1.5, 0.5, 0.05, 30_000)
+            { Bars = [new("a", 0.0125, 10), new("b", 0.0125, 8)] }];
+
+        var q = ConcreteMemberDesigner.Quantities(model, forces);
+        var slab = Assert.Single(q.Slabs);
+        Assert.Equal(2.28, slab.Volume, 9);
+        Assert.Equal(19, slab.Formwork, 9);
+        var footing = Assert.Single(q.Foundations);
+        Assert.Equal(1.5, footing.Volume, 9);
+        Assert.Equal(3.5, footing.Formwork, 9);
+        Assert.Equal([1.9, 1.4], footing.Marks.Select(m => Math.Round(m.Length, 9)));
+        Assert.Equal(0.6 + 2.28 + 1.5, q.Volume, 9);
+        Assert.Equal(q.Members[0].SteelMass + footing.SteelMass, q.SteelMass, 9);
+    }
 }

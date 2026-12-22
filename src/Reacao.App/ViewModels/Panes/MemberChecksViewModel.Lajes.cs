@@ -7,6 +7,10 @@ namespace Reacao.App.ViewModels.Panes;
 /// <summary>Laje maciça: momentos de cálculo (kN·m/m) e armaduras adotadas (cm²/m) por face e direção, já formatados.</summary>
 public sealed record SlabRow(string Slab, string Thickness, string MdBottom, string MdTop, string AsBottom, string AsTop, string AsMin, string Status);
 
+/// <summary>Nervurada, treliçada ou vigota: a nervura mais solicitada, por nervura (kN·m, kN, cm²), já formatada.</summary>
+public sealed record RibbedRow(string Slab, string Type, string Ribs, string MdPositive, string AsPositive, string MdNegative, string AsNegative,
+    string Vd, string Shear, string Status);
+
 /// <summary>Punção num pilar sob a laje: τ nos contornos C e C' e a armadura de punção por contorno, já formatados.</summary>
 public sealed record PunchingCheckRow(int Member, string Slab, string Position, string Fsd, string TauC, string TauC1, string Asw,
     double Utilization, string Combination, string Status);
@@ -18,13 +22,20 @@ public sealed partial class MemberChecksViewModel
 
     public ObservableCollection<PunchingCheckRow> PunchingRows { get; } = [];
 
-    private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<PunchingRow> Punching) CheckSlabs(ResultSet set, StructuralModel model) =>
-        IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.PunchingChecks(model, set)) : ([], []);
+    public ObservableCollection<RibbedRow> RibbedRows { get; } = [];
 
-    private void FillSlabs(IReadOnlyList<SlabFlexureRow> slabs, IReadOnlyList<PunchingRow> punching)
+    /// <summary>A tabela das nervuradas só aparece quando o modelo tem alguma.</summary>
+    public bool HasRibbed => RibbedRows.Count > 0;
+
+    private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching) CheckSlabs(
+        ResultSet set, StructuralModel model) =>
+        IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set)) : ([], [], []);
+
+    private void FillSlabs(IReadOnlyList<SlabFlexureRow> slabs, IReadOnlyList<RibbedSlabRow> ribbed, IReadOnlyList<PunchingRow> punching)
     {
         SlabRows.Clear();
         PunchingRows.Clear();
+        RibbedRows.Clear();
         var c = _l.Culture;
         string N(double v, string f = "0.##") => v.ToString(f, c);
         string Cm(double m2) => N(m2 * 1e4, "0.00");
@@ -38,11 +49,28 @@ public sealed partial class MemberChecksViewModel
                 : new SlabRow(names[s.Plate], N(s.Thickness * 100, "0.#"), "", "", "", "", "", s.Error!));
         }
 
+        foreach (var r in ribbed)
+        {
+            var name = string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name;
+            var type = _l["slab.type." + r.Type];
+            if (r.Error is not null)
+            {
+                RibbedRows.Add(new RibbedRow(name, type, "", "", "", "", "", "", "", r.Error));
+                continue;
+            }
+
+            var status = !r.GeometryOk ? _l["slab.ribbed.geometry"] : r.Ok ? _l["checks.status.Ok"] : _l["checks.status.Fails"];
+            var shear = r.AswPerS is { } asw ? $"{r.ShearUtilization.ToString("P0", c)} · Asw/s {N(asw * 1e4, "0.00")}" : r.ShearUtilization.ToString("P0", c);
+            RibbedRows.Add(new RibbedRow(name, type, r.Ribs > 0 ? r.Ribs.ToString(c) : _l["slab.ribbed.shell"], N(r.MdPositive), Cm(r.AsPositive),
+                N(-r.MdNegative), r.AsNegative > 0 ? Cm(r.AsNegative) : "", N(r.Vd), shear, status));
+        }
+
+        OnPropertyChanged(nameof(HasRibbed));
         foreach (var p in punching.OrderByDescending(p => p.Utilization))
         {
             var r = p.Result;
             var status = !r.CrushingOk ? _l["checks.status.Fails"] : r.NeedsReinforcement ? _l["slab.punching.needsSteel"] : _l["checks.status.Ok"];
-            PunchingRows.Add(new PunchingCheckRow(p.Column, names.GetValueOrDefault(p.Plate, $"L{p.Plate}"), _l["slab.punching." + p.Position],
+            PunchingRows.Add(new PunchingCheckRow(p.Column, names.GetValueOrDefault(p.Plate, $"L{p.Plate}"), _l["slab.punching." + p.Position] + (p.Case == PunchingCase.Plain ? "" : " · " + _l["slab.punching." + p.Case]),
                 N(p.Fsd, "0.#"), $"{N(r.TauSdC / 1000, "0.00")} / {N(r.TauRd2 / 1000, "0.00")}", $"{N(r.TauSdC1 / 1000, "0.00")} / {N(r.TauRd1 / 1000, "0.00")}",
                 r.NeedsReinforcement ? Cm(r.AswRequired) : "", Math.Round(p.Utilization, 3), p.Combination, status));
         }

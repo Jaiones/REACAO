@@ -57,6 +57,14 @@ public class SpectrumBridgeTests : BridgeTestBase
         Assert.Contains(report.Summaries, s => s.Analysis == "Espectro X" && s.Quantity == ComparedQuantity.EndMoment);
     }
 
+    /// <summary>Modos com período além do último ponto do espectro: vale o último valor, como no Reação.</summary>
+    [Fact]
+    public async Task Periodo_alem_do_ultimo_ponto()
+    {
+        var spectrum = new ResponseSpectrum(new[] { 0.001, 0.002 }, new[] { 2.5, 1.5 }, 9.81);
+        await AssertAgreesAsync(PlaneFrame(), new EngineAnalysis[] { new SpectrumRequest(3, spectrum, GroundDirection.X, Options: new ModalOptions { Mass = MassFormulation.Lumped }) }, tolerance: 1e-9);
+    }
+
     /// <summary>
     /// Pórtico espacial com barras inclinadas, giro de seção e balanço, massa consistente (tubo, em que J é o momento
     /// polar), movimento da base em Y e seis modos.
@@ -108,17 +116,17 @@ public class SpectrumExportTests
     }
 
     [Fact]
-    public void Script_tem_o_espectro_e_bloqueia_no_Tcl()
+    public void Script_tem_o_espectro_em_Python_e_em_Tcl()
     {
         var model = SpectrumBridgeTests.PlaneFrame();
         var analyses = new EngineAnalysis[] { new SpectrumRequest(3, SpectrumBridgeTests.Spectrum, GroundDirection.X) };
         var python = OpenSeesExporter.Export(model, analyses);
         Assert.True(python.Supported);
-        Assert.Contains("lambda: _espectro(0, \"Espectro X\", 3, massas_0, [0.0, 0.1, 0.5, 2.0, 4.0], [2.5, 2.5, 2.5, 0.625, 0.3], 9.81, 1)", python.Script);
+        Assert.Contains("lambda: _espectro(0, \"Espectro X\", 3, massas_0, [0.0, 0.1, 0.5, 2.0, 4.0, 1000004.0], [2.5, 2.5, 2.5, 0.625, 0.3, 0.3], 9.81, 1)", python.Script);
         Assert.Contains("def massas_0():", python.Script);
 
         var tcl = OpenSeesExporter.Export(model, analyses, ScriptLanguage.Tcl);
-        Assert.False(tcl.Supported);
-        Assert.Contains(tcl.Blocking, d => d.Code == BridgeDiagnostics.NoEquivalent && d.Message.Contains("Tcl"));
+        Assert.True(tcl.Supported);
+        Assert.Contains("lappend ANALISES [list espectro 0 \"Espectro X\" 3 massas_0 {0.0 0.1 0.5 2.0 4.0 1000004.0} {2.5 2.5 2.5 0.625 0.3 0.3} 9.81 1]", tcl.Script);
     }
 }

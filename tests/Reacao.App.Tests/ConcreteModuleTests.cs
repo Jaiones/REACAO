@@ -120,6 +120,36 @@ public sealed class ConcreteModuleTests : IDisposable
     }
 
     [Fact]
+    public void Column_with_storey_above_gets_lap_length()
+    {
+        // Dois lances de 3 m de 25 × 25 com 100 kN no topo: só o de baixo leva espera (traspasse comprimido, 9.5.2.3).
+        var c30 = Concrete.FromFck(30).ToCoreMaterial();
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 0, 0, 3);
+        m.AddNode(3, 0, 0, 6);
+        foreach (var (id, a, b) in new[] { (1, 1, 2), (2, 2, 3) })
+            m.AddMember(new Member(id, m.GetNode(a), m.GetNode(b), new RectangleSection(0.25, 0.25).ToCoreSection(), c30)
+                { Design = new MemberDesign { Role = MemberRole.Column } });
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, true, true]));
+        var q = new LoadCase("Q");
+        q.Add(new NodalLoad(m.GetNode(3), Fz: -100));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
+        _s.Vm.RunAnalysisNow();
+        var model = ModelBridge.ToModel(_s.Vm.Session.Document);
+        var forces = new Reacao.Editor.Results.ResultDesignForces(_s.Vm.LastResults);
+
+        var lower = Reacao.Codes.Concrete.ConcreteMemberDesigner.DetailColumn(model, 1, forces)!;
+        var upper = Reacao.Codes.Concrete.ConcreteMemberDesigner.DetailColumn(model, 2, forces)!;
+        Assert.True(lower.Lap >= Math.Max(15 * lower.Bars.Diameter, 0.2));
+        Assert.Equal(0, upper.Lap);
+        var quantities = Reacao.Codes.Concrete.ConcreteMemberDesigner.Quantities(model, forces, TestContext.Current.CancellationToken);
+        Assert.Equal(3 + lower.Lap, quantities.Members[0].Marks[0].Length, 9);
+    }
+
+    [Fact]
     public void Settings_are_written_to_concrete_criteria()
     {
         _s.Vm.Session.OpenJson(Model());

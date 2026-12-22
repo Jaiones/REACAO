@@ -275,8 +275,34 @@ public sealed class Nbr6123
         public AnnexAData? AnexoA { get; set; }
         public AnnexBData? AnexoB { get; set; }
         public NeighborData? Vizinhanca { get; set; }
+        public PlateData? MurosEPlacas { get; set; }
         public Wind.MemberWindData? Barras { get; set; }
         public Wind.IsolatedRoofData? CoberturasIsoladas { get; set; }
+    }
+
+    internal sealed class PlateData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public double AfastamentoElevado { get; set; }
+        public double BidimensionalSemPlacas { get; set; }
+        public double BidimensionalComPlacas { get; set; }
+        public List<PlateRow> Linhas { get; set; } = new();
+    }
+
+    internal sealed class PlateRow
+    {
+        public double LSobreH { get; set; }
+        public double E { get; set; }
+        public double? AlphaObliquo { get; set; }
+        public PlateCf Elevado { get; set; } = new();
+        public PlateCf NoSolo { get; set; } = new();
+    }
+
+    internal sealed class PlateCf
+    {
+        public double Cf90 { get; set; }
+        public double? CfObliquo { get; set; }
     }
 
     internal sealed class AnnexAData
