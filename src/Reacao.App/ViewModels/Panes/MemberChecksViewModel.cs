@@ -169,13 +169,14 @@ public sealed partial class MemberChecksViewModel : Document
             FillDeck(deck);
             FillService(service);
             FillPrestress(prestress);
+            _slabStatus = SlabStatus(slabs, ribbed, punching, deck, service, prestress);
             _foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
 
             var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
             if (ids.Count == 0)
             {
                 FillConcrete(model); // as fundações aparecem no status mesmo sem barras de concreto
-                Message = _l["checks.noMembers"];
+                Message = _l["checks.noMembers"] + OtherElements();
                 Colors = null;
                 return;
             }
@@ -191,7 +192,7 @@ public sealed partial class MemberChecksViewModel : Document
             var pending = results.Count(r => r.Pending().Count > 0);
             Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok) - pending, results.Count(r => r.Status == CheckStatus.Fails),
                 results.Count(r => r.Status == CheckStatus.NotChecked))
-                + (pending > 0 ? " " + _l.Format("checks.summaryPending", pending) : "");
+                + (pending > 0 ? " " + _l.Format("checks.summaryPending", pending) : "") + OtherElements();
         }
         finally
         {

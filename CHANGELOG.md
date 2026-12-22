@@ -22,6 +22,9 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Janela de Ligações: verifica também as ligações genéricas depois da análise, e gerar as ligações do modelo inteiro não para mais a tela.
 - Diagonais que cruzam longarinas e correntes entre terças não geram mais avisos falsos na verificação do modelo.
 - Prédios com lajes calculam muito mais rápido: no de 8 pavimentos o P-Delta passou de 177 s para 22 s, a flambagem de 34 s para 6 s e a modal de 17 s para 7 s.
+- Prédio de concreto com lajes: análise até três vezes mais rápida, e a punção do pilar interno com várias lajes em volta sai como pilar interno (antes, como quatro cantos).
+- Verificações, tabelas e memorial não usam mais o cálculo antigo depois de uma edição: a tela aberta diz "desatualizado" e o memorial pede para calcular de novo.
+- Avisos novos: carga de pano que ficou fora do cálculo e lajes sobrepostas.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).
 - Troca de perfil pela família do catálogo, com nova análise e verificação.

@@ -32,5 +32,12 @@
   "slab.type.Lattice": "treliçada",
   "slab.type.PrecastJoist": "vigota",
   "slab.punching.Capital": "capitel",
-  "slab.punching.Openings": "aberturas"
+  "slab.punching.Openings": "aberturas",
+  "concrete.status.other": "Lajes, punção e fundações: {0} a rever (aba Status dos elementos).",
+  "slab.status.punching": "Punção: a biela junto ao pilar não resiste",
+  "slab.status.punchingSteel": "Punção: pede armadura",
+  "slab.status.flexure": "Flexão da nervura não atende.",
+  "slab.status.shear": "Cortante da nervura não atende.",
+  "slab.status.deflection": "Flecha acima do limite.",
+  "slab.status.crack": "Abertura de fissura acima do limite."
 }
