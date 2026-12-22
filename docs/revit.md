@@ -72,6 +72,11 @@ horizontal; os pilares de apoio não aparecem, porque a vista mostra só a monta
 é uma viga de 20 × 50 cm com dois vãos de 6 m, com carga só de demonstração. Conferido no Revit 2026 em cópias de teste: as barras ficam a menos de 1 mm do pacote, e
 mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
 
+Sapatas e blocos sobre estacas gravados no Reação vão ao Revit como laje de fundação, com a espessura e o concreto deles, e as
+estacas usam a família de estaca do projeto. A armadura adotada vai junto; as esperas do pilar, só com o modelo calculado. A folha
+traz planta com as malhas anotadas, cortes A-A e B-B com as barras destacadas e tabela de ferros. O exemplo
+`docs/exemplos/fundacao-revit.rvtreacao` tem uma sapata e um bloco de duas estacas, com carga só de demonstração.
+
 Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
 
