@@ -131,8 +131,8 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - **FM-2D (Elkady), CBF:** falta exportar o .tcl do gerador em MATLAB (ou do aplicativo web) para comparar como nos SMF.
 - **FM-2D (Elkady), EBF:** idem.
 - **FM-2D (Elkady), concreto:** idem.
-- **Ziemian e Ziemian (2021):** pórticos de aço para 2ª ordem; só o Frame 13 está completo no artigo, os demais
-  dependem dos dados do Mendeley.
+- **Ziemian e Ziemian (2021):** pórticos de aço para 2ª ordem; o Frame 13 está conferido (`ZiemianBenchmarkTests`,
+  dados do Mendeley); os outros 49 pórticos e as análises inelásticas (GMNIA) ficam para depois.
 
 ## Resolvidas recentemente
 
