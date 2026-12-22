@@ -52,12 +52,18 @@ public class ColumnRebarsTests
         });
 
         var s = r.Bars.Single(b => b.Kind == RebarKind.Stirrup);
-        // Polígono pelo eixo: (b − 2c − φt) × (h − 2c − φt); 21 estribos (⌊3/0,15⌋ + 1) subindo em z.
+        // 6 barras em 20 × 40: a do meio de cada face de 40 fica a (0,40 − 2(c + φt + φ/2))/2 do canto, mais que
+        // 20φt = 10 cm: um grampo (18.2.4) atravessa os 20 cm, de lado a lado do estribo, em cada estribo.
+        var tie = r.Bars.Single(b => b.Kind == RebarKind.Tie);
+        Assert.Equal(0.20 - 2 * cover - 0.005, (tie.Points[1] - tie.Points[0]).Length, 9);
+        Assert.Equal((s.Count, 135.0), (tie.Count, tie.HookAngle));
+        // Polígono pelo eixo: (b − 2c − φt) × (h − 2c − φt); 20 estribos (⌊3/0,15⌋), o primeiro a s/2 do pé, subindo em z.
         Assert.Equal(4, s.Points.Count);
         var sides = Enumerable.Range(0, 4).Select(i => (s.Points[(i + 1) % 4] - s.Points[i]).Length).Order().ToList();
         Assert.Equal(0.20 - 2 * cover - 0.005, sides[0], 9);
         Assert.Equal(0.40 - 2 * cover - 0.005, sides[3], 9);
-        Assert.Equal((21, 0.15, 1.0), (s.Count, s.Spacing, s.Direction.Z));
+        Assert.Equal((20, 0.15, 1.0), (s.Count, s.Spacing, s.Direction.Z));
+        Assert.Equal(0.075, s.Points[0].Z, 9);
         Assert.Equal((135, 0.05, 0.015, "CA-60"), (s.HookAngle, s.HookLength, Math.Round(s.BendDiameter, 9), s.Steel));
         Assert.All(longitudinal, b => Assert.Equal("CA-50", b.Steel));
     }
@@ -73,7 +79,7 @@ public class ColumnRebarsTests
             b => Assert.Equal(radius, Math.Sqrt(Math.Pow(b.Points[0].X - 2, 2) + Math.Pow(b.Points[0].Y - 5, 2)), 9));
         var hoop = r.Bars.Single(b => b.Kind == RebarKind.Stirrup);
         Assert.Equal(0.20 - r.Cover - 0.0025, hoop.Radius, 9);
-        Assert.Equal(new Vector3(2, 5, 0), hoop.Points.Single());
+        Assert.Equal(new Vector3(2, 5, 0.075), hoop.Points.Single()); // primeiro a s/2 do pé
     }
 
     [Fact]
@@ -132,5 +138,38 @@ public class ColumnRebarsTests
         Assert.Equal((6, 0.48 / 5), (t.Count, t.Spacing));
         Assert.Equal(-0.24, t.Points[1].Y, 9);
         Assert.Equal(3.0 - 0.10 - 0.016, (t.Points[2] - t.Points[1]).Length, 9);
+    }
+
+    [Fact]
+    public void Two_storey_column_offsets_the_lap_and_ties_the_middle_bars()
+    {
+        // Pedido do Revit: pilar 30 × 30 de dois lances de 3 m, 8 φ12,5 e φ5 c/15. As barras do meio das faces ficam a
+        // (0,30 − 2(c + 0,005) − 0,0125)/2 do canto; com c = 3 cm, 10,9 cm > 20φt = 10 cm: grampo nas duas direções.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.AddNode(2, 0, 0, 3);
+        model.AddNode(3, 0, 0, 6);
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        foreach (var (id, a, b) in new[] { (1, 1, 2), (2, 2, 3) })
+            model.AddMember(new Member(id, model.GetNode(a), model.GetNode(b), new RectangleSection(0.30, 0.30).ToCoreSection(), c30)
+                { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.Reinforcements = [.. new[] { 1, 2 }.Select(i => new MemberReinforcement(i) { Longitudinal = new BarSet(8, 0.0125), Stirrups = new StirrupSet(0.005, 0.15) })];
+        var lower = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!;
+        var upper = ConcreteMemberDesigner.ColumnRebars(model, 2, new Forces())!;
+        Assert.Equal(2, lower.Bars.Count(b => b.Kind == RebarKind.Tie));
+
+        // Estribos: 20 por lance, de 7,5 cm a 2,925 m; o do lance de cima começa em 3,075 m (nenhum no nó).
+        var s1 = lower.Bars.Single(b => b.Kind == RebarKind.Stirrup);
+        var s2 = upper.Bars.Single(b => b.Kind == RebarKind.Stirrup);
+        Assert.Equal(2.925, s1.Points[0].Z + (s1.Count - 1) * s1.Spacing, 9);
+        Assert.Equal(3.075, s2.Points[0].Z, 9);
+
+        // Espera: dobra 1:6 de um φ para dentro e segue ao lado da barra de cima (entre eixos = φ, por contato).
+        var bar = lower.Bars.First(b => b.Kind == RebarKind.Longitudinal);
+        Assert.Equal(4, bar.Points.Count);
+        Assert.Equal(3 - 6 * 0.0125, bar.Points[1].Z, 9);
+        var above = upper.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Select(b => b.Points[0]).ToList();
+        var gap = above.Min(p => Math.Sqrt(Math.Pow(p.X - bar.Points[2].X, 2) + Math.Pow(p.Y - bar.Points[2].Y, 2)));
+        Assert.Equal(0.0125, gap, 9);
     }
 }
