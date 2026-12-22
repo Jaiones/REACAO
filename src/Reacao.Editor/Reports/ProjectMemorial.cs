@@ -70,13 +70,13 @@ public static partial class ProjectMemorial
 
         var chapters = new List<MemorialChapter>();
         if (Wind(document) is { } wind)
-            chapters.Add(wind);
+            chapters.Add(wind with { Tables = [.. wind.Tables, .. WindTrace(document)] });
         if (WindTunnel(document) is { } tunnel)
             chapters.Add(tunnel);
         if (Seismic(document) is { } seismic)
             chapters.Add(seismic);
         if (ultimate && Slabs(document, set) is { } slabs)
-            chapters.Add(slabs);
+            chapters.Add(slabs with { Tables = [.. slabs.Tables, .. PrestressDesign(document, set)] });
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
         if (ultimate && Stability(set, forces) is { } stability)

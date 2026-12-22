@@ -25,5 +25,9 @@
   "dynwind.col.total": "Total (kN)",
   "edit.dynamicWindCase": "save the dynamic wind case",
   "dynwind.second": "2nd mode (mode {0}): f2 = {1} Hz, {2} of the mass; ξ2 = {3}; total force {4} kN. The two cases are not added: 9.4.4 combines the effects (forces and displacements) by the square root of the sum of squares.",
-  "dynwind.noSecond": "No 2nd bending mode in this direction (or outside Figure 25): only the 1st-mode case."
+  "dynwind.noSecond": "No 2nd bending mode in this direction (or outside Figure 25): only the 1st-mode case.",
+  "dynwind.comfort": "Comfort (9.6, S3 = 0.54): u = {0} mm at the top from the fluctuating part, a = {1} m/s²; limit {2} m/s² for offices and shops ({3}) and {4} m/s² for dwellings ({5}).",
+  "dynwind.comfort.ok": "passes",
+  "dynwind.comfort.fails": "fails",
+  "dynwind.noComfort": "Comfort (9.6) not computed: the Figure 26 expression holds from 0.06 to 1.00 Hz, or the 1-year wind falls outside the ξ curves."
 }

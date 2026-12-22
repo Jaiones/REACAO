@@ -170,6 +170,12 @@ public sealed partial class MemberChecksViewModel : Document
             FillService(service);
             FillPrestress(prestress);
             _slabStatus = SlabStatus(slabs, ribbed, punching, deck, service, prestress);
+            if (IsConcrete)
+            {
+                var (ultimate, cracking) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set)));
+                FillPrestressDesign(ultimate, cracking);
+                _slabStatus = [.. _slabStatus, .. PrestressDesignStatus(ultimate, cracking)];
+            }
             _foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
 
             var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
