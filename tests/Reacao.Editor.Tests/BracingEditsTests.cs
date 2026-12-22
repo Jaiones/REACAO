@@ -72,6 +72,29 @@ public sealed class BracingEditsTests
         Assert.Throws<InvalidOperationException>(() => BracingEdits.AddX(new Vec3(0, 0, 0), new Vec3(3, 0, 2), Rod, SampleModels.Steel).Apply(h.Current));
     }
 
+    // X da cobertura de um galpão treliçado: o quadro passa por dois vãos de terça e o banzo tem um nó no meio do lado.
+    [Fact]
+    public void A_side_made_of_bars_in_line_closes_the_frame()
+    {
+        var h = Frames();
+        foreach (var y in new double[] { 20, 25 })
+        {
+            h.Execute(DrawEdits.AddMember(new Vec3(0, y, 7), new Vec3(2.5, y, 7.25), SampleModels.W, SampleModels.Steel));
+            h.Execute(DrawEdits.AddMember(new Vec3(2.5, y, 7.25), new Vec3(5, y, 7.5), SampleModels.W, SampleModels.Steel));
+        }
+
+        h.Execute(DrawEdits.AddMember(new Vec3(5, 20, 7.5), new Vec3(5, 25, 7.5), SampleModels.W, SampleModels.Steel));
+        BracingReport? report = null;
+        h.Execute(BracingEdits.AddX(new Vec3(0, 20, 7), new Vec3(5, 25, 7.5), Rod, SampleModels.Steel, r => report = r));
+        Assert.Equal(3, report!.FramedSides);
+        Assert.Equal(Expect([], [], []), Lists(BracingEdits.Review(h.Current)));
+
+        // Lado em linha mas que não chega ao canto não fecha.
+        var half = h.Current.Members.Values.Single(m => m.Start.X == 2.5 && m.Start.Y == 25).Id;
+        h.Execute(ModelEdits.DeleteMembers([half]));
+        Assert.Equal(2, BracingEdits.Review(h.Current).Open.Count);
+    }
+
     [Fact]
     public void Review_finds_open_frames_lonely_and_mismatched_ties()
     {

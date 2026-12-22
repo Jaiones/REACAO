@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Profiles;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
@@ -199,20 +201,56 @@ public sealed partial class GeneratorsViewModel : Document
         }
     }
 
-    /// <summary>Escolhas padrão pelas listas: pilar e viga do maior perfil W, o primeiro material.</summary>
+    // A lista da ferramenta Barra é esvaziada e refeita a cada mudança do modelo, e a caixa de escolha perde o item: a
+    // última escolha de cada campo fica guardada aqui e volta pelo nome.
+    private readonly Dictionary<string, Section> _chosen = [];
+    private Material? _chosenMaterial;
+
+    partial void OnColumnSectionChanged(Section? value) => Remember(nameof(ColumnSection), value);
+    partial void OnBeamSectionChanged(Section? value) => Remember(nameof(BeamSection), value);
+    partial void OnPurlinSectionChanged(Section? value) => Remember(nameof(PurlinSection), value);
+    partial void OnBraceSectionChanged(Section? value) => Remember(nameof(BraceSection), value);
+
+    private void Remember(string field, Section? value)
+    {
+        if (value is not null)
+            _chosen[field] = value;
+    }
+
+    /// <summary>Material de concreto com perfil de aço (ou o contrário) troca pilar e viga pelo padrão do material.</summary>
+    partial void OnMaterialChanged(Material? value)
+    {
+        if (value is null || value.Name == _chosenMaterial?.Name)
+            return;
+        _chosenMaterial = value;
+        ColumnSection = Suited(ColumnSection, "Ret 20×40");
+        BeamSection = Suited(BeamSection, "Ret 20×50");
+    }
+
+    private Section? Suited(Section? section, string concrete)
+    {
+        var isConcrete = Material?.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete;
+        if (section is null || isConcrete == ConcreteSections.TryParse(section.Name, out _))
+            return section;
+        if (!isConcrete)
+            return DefaultSection();
+        // Só o perfil do catálogo de aço é trocado; seção do usuário fica.
+        return ProfileCatalogs.FindAll(section.Name).Any() && ConcreteSections.TryParse(concrete, out var p) ? Add(p!.ToCoreSection()) : section;
+    }
+
+    private Section? DefaultSection() => Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
+
+    /// <summary>Repõe as escolhas nas listas; sem escolha, os padrões: pilar e viga do maior perfil W, o primeiro material.</summary>
     public void Refresh()
     {
-        if (ColumnSection is null || !Sections.Contains(ColumnSection))
-            ColumnSection = Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
-        if (BeamSection is null || !Sections.Contains(BeamSection))
-            BeamSection = Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
-        if (PurlinSection is null || !Sections.Contains(PurlinSection))
-            PurlinSection = Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
-        if (BraceSection is null || !Sections.Contains(BraceSection))
-            BraceSection = Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
-        if (Material is null || !Materials.Contains(Material))
-            Material = Materials.FirstOrDefault();
+        ColumnSection = Kept(nameof(ColumnSection)) ?? DefaultSection();
+        BeamSection = Kept(nameof(BeamSection)) ?? DefaultSection();
+        PurlinSection = Kept(nameof(PurlinSection)) ?? Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
+        BraceSection = Kept(nameof(BraceSection)) ?? Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
+        Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
     }
+
+    private Section? Kept(string field) => _chosen.TryGetValue(field, out var s) ? Add(s) : null;
 
     /// <summary>Gera o pórtico no modelo: um passo do desfazer ("gerar pórtico (N barras)").</summary>
     [RelayCommand]

@@ -269,7 +269,12 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Exemplo completo redimensionado: pilares W 360 x 51,0, terças em tubo 100 x 100 x 4,75 e tirantes L 63,50 x 4,76 montados com pré-tensão; as 63 barras de aço atendem (antes, 39 reprovavam)
 - [x] Janela de Fundações: trocar de nó não leva as reações do nó anterior, editar o modelo não apaga o que foi digitado, tabela com 246 combinações de 5,5 s para 0,6 s e barras sugeridas a no máximo 20 cm
 - [x] Verificar modelo e a análise avisam quando um pano escolhido para o vento fica sem pressão em todos os casos gerados (telhado fora das tabelas da norma)
-- [ ] Trazer o memorial e o P-Delta do prédio para poucos segundos
+- [x] Prédio de concreto de 4 pavimentos do zero ao memorial: "Gerar" não esvazia mais as escolhas da janela, material de concreto traz seção de concreto, gravar fundação, armadura ou vista não esconde os resultados, e as barras sugeridas da sapata têm a menor área entre 10 e 20 cm
+- [x] Galpão treliçado (20 × 30 m, 310 barras) do zero ao memorial: verificação das terças de chapa dobrada de mais de 4 minutos para 3 s (curva das faixas finitas uma vez por perfil e só o maior autovalor), panos lançados de 11 s para 1 s, X da cobertura sobre mais de um vão de terça
+- [x] Sapata com arrancamento e momento: pressão no solo com solução fechada para qualquer excentricidade (a janela caía com "não convergiu") e o peso da sapata segura a base na verificação das bielas
+- [x] Combinações com o nome inteiro dos casos de vento: a tabela mostrava "Vento" nos oito, e editar um fator trocava o vento pelo primeiro
+- [x] Diagonal rotulada em dupla cantoneira verificada (M_z de 1e-16 da análise recusava a barra)
+- [ ] Trazer o P-Delta do prédio para poucos segundos
 
 ## Ponte OpenFOAM (paralela)
 

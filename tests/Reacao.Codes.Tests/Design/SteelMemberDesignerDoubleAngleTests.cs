@@ -79,6 +79,27 @@ public class SteelMemberDesignerDoubleAngleTests
         Assert.Equal(50 / expected, r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
     }
 
+    // Sem o espaçamento, o aviso diz o que falta, não que a disposição não é verificada.
+    [Theory]
+    [InlineData(CompositeConnection.BattenPlates, "presilhas")]
+    [InlineData(CompositeConnection.IntermittentWeld, "soldas")]
+    public void Sem_o_espacamento_o_aviso_diz_o_que_falta(CompositeConnection connection, string missing)
+    {
+        var r = Check(connection, [new(0, -50, 0, 0, 0, 0, 0)]);
+        var note = Assert.Single(r.Notes, n => n.Id == "COMPOSTA_SEM_ESPACAMENTO");
+        Assert.Contains(missing, note.Message, StringComparison.Ordinal);
+    }
+
+    // A análise devolve M_z de 1e-16 na diagonal rotulada: é ruído de conta, e a barra tem que ser verificada.
+    [Fact]
+    public void Ruido_da_analise_no_outro_eixo_nao_impede_a_verificacao()
+    {
+        var r = Check(CompositeConnection.Welded, [new(0, -50, 1e-15, 0, 0, 0, 3e-16), new(2, -50, 0, 0, 0, 0, 0)]);
+        Assert.Contains(r.Checks, c => c.Id == "nbr8800.compressao");
+        r = Check(CompositeConnection.Welded, [new(0, -50, 0, 0, 0, 0, 0.01), new(2, -50, 0, 0, 0, 0, 0)]);
+        Assert.Contains(r.Notes, n => n.Id == "T_EIXO_DA_ALMA");
+    }
+
     [Fact]
     public void Momento_positivo_comprime_a_ponta_das_abas_verticais()
     {

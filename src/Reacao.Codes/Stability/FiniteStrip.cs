@@ -425,7 +425,7 @@ public static class FiniteStrip
         return r;
     }
 
-    // K·d = λ·Kg·d: Cholesky de K, C = L⁻¹·Kg·L⁻ᵀ, Jacobi; λ = 1/μ_max.
+    // K·d = λ·Kg·d: Cholesky de K, C = L⁻¹·Kg·L⁻ᵀ; λ = 1/μ_max.
     private static double SmallestPositive(double[,] k, double[,] kg)
     {
         var n = k.GetLength(0);
@@ -463,55 +463,76 @@ public static class FiniteStrip
                 cm[i, col] = v / l[i, i];
             }
 
-        var mu = JacobiEigenvalues(cm).Max();
+        var mu = LargestEigenvalue(cm);
         if (mu <= 0) throw new InvalidOperationException("Sem flambagem sob compressão.");
         return 1 / mu;
     }
 
-    private static double[] JacobiEigenvalues(double[,] input)
+    /// <summary>
+    /// Maior autovalor de uma matriz simétrica (destruída): tridiagonal por reflexões de Householder e bisseção com a
+    /// sequência de Sturm (Golub e Van Loan, Matrix Computations, 8.3 e 8.4). Só o maior interessa à tensão crítica.
+    /// </summary>
+    internal static double LargestEigenvalue(double[,] a)
     {
-        var n = input.GetLength(0);
-        var a = (double[,])input.Clone();
+        var n = a.GetLength(0);
         for (var i = 0; i < n; i++)
             for (var j = i + 1; j < n; j++)
                 a[i, j] = a[j, i] = (a[i, j] + a[j, i]) / 2;
-        for (var sweep = 0; sweep < 100; sweep++)
+        var d = new double[n];
+        var e = new double[n]; // e[i] liga i a i + 1
+        var v = new double[n];
+        var w = new double[n];
+        for (var k = 0; k < n - 1; k++)
         {
-            double off = 0, diag = 0;
-            for (var i = 0; i < n; i++)
+            d[k] = a[k, k];
+            double norm = 0;
+            for (var i = k + 1; i < n; i++) norm += a[i, k] * a[i, k];
+            norm = Math.Sqrt(norm);
+            if (norm == 0) continue;
+            var alpha = a[k + 1, k] > 0 ? -norm : norm;
+            e[k] = alpha;
+            for (var i = k + 1; i < n; i++) v[i] = a[i, k];
+            v[k + 1] -= alpha;
+            double vv = 0;
+            for (var i = k + 1; i < n; i++) vv += v[i] * v[i];
+            double vw = 0;
+            for (var i = k + 1; i < n; i++)
             {
-                diag += a[i, i] * a[i, i];
-                for (var j = i + 1; j < n; j++) off += a[i, j] * a[i, j];
+                double sum = 0;
+                for (var j = k + 1; j < n; j++) sum += a[i, j] * v[j];
+                w[i] = 2 * sum / vv;
+                vw += v[i] * w[i];
             }
 
-            if (off <= 1e-24 * diag) break;
-            for (var p = 0; p < n - 1; p++)
-                for (var q = p + 1; q < n; q++)
-                {
-                    if (Math.Abs(a[p, q]) < 1e-300) continue;
-                    var theta = (a[q, q] - a[p, p]) / (2 * a[p, q]);
-                    var tt = Math.Sign(theta) / (Math.Abs(theta) + Math.Sqrt(theta * theta + 1));
-                    if (theta == 0) tt = 1;
-                    var c = 1 / Math.Sqrt(tt * tt + 1);
-                    var s = tt * c;
-                    for (var r = 0; r < n; r++)
-                    {
-                        var arp = a[r, p];
-                        var arq = a[r, q];
-                        a[r, p] = c * arp - s * arq;
-                        a[r, q] = s * arp + c * arq;
-                    }
-
-                    for (var r = 0; r < n; r++)
-                    {
-                        var apr = a[p, r];
-                        var aqr = a[q, r];
-                        a[p, r] = c * apr - s * aqr;
-                        a[q, r] = s * apr + c * aqr;
-                    }
-                }
+            // A ← H·A·H com w ← w − (vᵀw/vᵀv)·v.
+            for (var i = k + 1; i < n; i++) w[i] -= vw / vv * v[i];
+            for (var i = k + 1; i < n; i++)
+                for (var j = k + 1; j < n; j++)
+                    a[i, j] -= v[i] * w[j] + w[i] * v[j];
         }
 
-        return Enumerable.Range(0, n).Select(i => a[i, i]).ToArray();
+        d[n - 1] = a[n - 1, n - 1];
+        double lo = double.NegativeInfinity, hi = double.NegativeInfinity;
+        for (var i = 0; i < n; i++)
+        {
+            lo = Math.Max(lo, d[i]);
+            hi = Math.Max(hi, d[i] + Math.Abs(e[i]) + (i > 0 ? Math.Abs(e[i - 1]) : 0));
+        }
+
+        while (true)
+        {
+            var mid = lo + (hi - lo) / 2;
+            if (mid <= lo || mid >= hi) return hi;
+            if (Below(mid)) hi = mid;
+            else lo = mid;
+        }
+
+        // Todos os autovalores abaixo de x: todos os pivôs de T − x·I são negativos.
+        bool Below(double x)
+        {
+            var q = d[0] - x;
+            for (var i = 1; q < 0 && i < n; i++) q = d[i] - x - e[i - 1] * e[i - 1] / q;
+            return q < 0;
+        }
     }
 }

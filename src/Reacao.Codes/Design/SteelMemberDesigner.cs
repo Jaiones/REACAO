@@ -108,6 +108,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return WithPiece(ColdFormed(m, profile, grade, design, forces, combinations, length), piece);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var composite = CompositeOf(m.Section, profile, family);
+        if (composite is null && m.Section.Profile is { Connection: nameof(CompositeConnection.BattenPlates) or nameof(CompositeConnection.IntermittentWeld) } loose
+            && !(loose.Data?.GetValueOrDefault(loose.Connection == nameof(CompositeConnection.BattenPlates) ? nameof(CompositeData.BattenSpacing) : nameof(CompositeData.WeldSpacing)) > 0))
+            return Refuse(m, SteelDesignCode.Nbr8800, "COMPOSTA_SEM_ESPACAMENTO", $"Perfil \"{profile.Designation}\" composto sem o espaçamento das {(loose.Connection == nameof(CompositeConnection.BattenPlates) ? "presilhas" : "soldas")}: informe-o na seção (ABNT NBR 8800:2024, 5.3.6).");
         if (m.Section.Profile?.Arrangement is not null && composite is null)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, dois I em caixão ou em cruz, I com chapas laterais, I com platabandas e alveolares, laminados e de peças iguais, por enquanto.");
         if (composite is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
@@ -148,6 +151,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
+        // Diagonal de treliça rotulada traz M_z de 1e-16 da conta da análise: abaixo de 1e-6 kN·m (1 N·mm) não é flexão.
+        if (composite is { MajorAxisOnly: true })
+            all = all.Select(t => Math.Abs(t.F.Mz) <= 1e-6 && Math.Abs(t.F.Vy) <= 1e-6 ? t with { F = t.F with { Mz = 0, Vy = 0 } } : t).ToList();
         if (composite is { MajorAxisOnly: true } && all.Any(t => t.F.Mz != 0 || t.F.Vy != 0))
             return Refuse(m, SteelDesignCode.Nbr8800, "T_EIXO_DA_ALMA", $"Perfil \"{profile.Designation}\" com M_z ou V_y (em torno do eixo da alma): a fachada verifica a dupla cantoneira em T só fletida em torno do eixo paralelo à mesa.");
 

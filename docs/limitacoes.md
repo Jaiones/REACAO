@@ -534,6 +534,8 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | P-Delta em modelo com laje | Cada iteração de cada combinação fatora uma matriz nova: o prédio de 8 pavimentos (10 combinações) leva quase 3 minutos. Com mais de mil elementos de casca as combinações saem uma de cada vez, para caber na memória |
 | Memória em modelo grande | O cálculo em paralelo guarda mais matrizes ao mesmo tempo: o prédio de 8 pavimentos chega a 1,4 GB na análise linear e a 1,9 GB no P-Delta |
 | Fatorações guardadas | Até 32, ou 400 MB ao todo; modelo grande com muitos conjuntos de tirantes frouxos volta a fatorar |
+| Banzo de treliça em dupla cantoneira | Com flexão lateral (M_z, em torno do eixo da alma) a barra não é verificada: num galpão treliçado são os banzos inteiros |
+| Gerador de treliça | Ainda não existe: o pórtico treliçado se desenha à mão e se repete com a matriz |
 | Prumadas da redução da NBR 6120 | Pilar é a barra de pórtico com desvio de até 1% da altura, ligada nó a nó: pilar que muda de posição num piso começa outra prumada |
 
 ## Revit (ADR 0180)

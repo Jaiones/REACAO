@@ -43,6 +43,22 @@ public class FoundationDesignerTests
         Assert.Equal(CheckStatus.Ok, r.Status);
     }
 
+    // Pilar leve de galpão com vento: N = 20 kN e Ma = 30 kN·m. Sem o peso, e = 1,5 m sai da base de 2 m e a biela dava
+    // infinito. Com 0,9·W = 54 kN, e = 30/74 = 0,405 m > a/6: σmáx = 2·74/(3·2·(1 − 0,405)) e Nd,eq = σmáx·4 − 54.
+    [Fact]
+    public void TheFootingWeightHoldsTheBaseUnderALightColumnWithWind()
+    {
+        var r = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 20, Ma: 30)]);
+        var strut = r.Checks.Single(k => k.Id == "BIELA_PILAR");
+        var equivalent = 2 * 74 / (3 * 2 * (1 - 30 / 74.0)) * 4 - 54;
+        Assert.Equal(equivalent, strut.Trail.Symbols.Single(s => s.Name == "Nd,eq").Value, 9);
+        Assert.Equal(CheckStatus.Ok, r.Status);
+
+        // Tombamento de verdade (e > a/2 com o peso) segue infinito.
+        var over = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 20, Ma: 80)]);
+        Assert.True(double.IsPositiveInfinity(over.Checks.Single(k => k.Id == "BIELA_PILAR").Utilization));
+    }
+
     [Fact]
     public void FlexibleFootingIsNotChecked()
     {

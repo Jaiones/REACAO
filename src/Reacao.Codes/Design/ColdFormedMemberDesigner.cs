@@ -19,6 +19,12 @@ internal static class ColdFormedMemberDesigner
 {
     private static readonly ConcurrentDictionary<string, (double? NDist, double? MDist, double? MDistDown)> StripCache = new();
 
+    // A curva só depende do perfil e do tipo de flexão: as terças iguais de um galpão a calculam uma vez.
+    private static readonly ConcurrentDictionary<(string Shape, string Bending), SignatureCurve> Curves = new();
+
+    private static SignatureCurve Curve(Shape shape, string bending, Func<StripSection> strips, double e) =>
+        Curves.GetOrAdd((shape.Key, bending), _ => FiniteStrip.Signature(strips(), MinHalfWave, MaxHalfWave, e: e));
+
     /// <summary>Faixa de meias ondas da curva de assinatura (m).</summary>
     private const double MinHalfWave = 0.02, MaxHalfWave = 3.0;
 
@@ -244,7 +250,7 @@ internal static class ColdFormedMemberDesigner
             else
             {
                 var kl = TableOrStrips(() => Nbr14762.LocalCoefficient(shape.Local, bf / bw, d / bw),
-                    () => FiniteStrip.Signature(shape.Strips(), MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t), "9");
+                    () => Curve(shape, "N", shape.Strips, steel.E).Local?.CriticalStress / Plate(steel.E, bw, t), "9");
                 mse = new EffectiveSectionData(kl, bw, t);
             }
 
@@ -286,7 +292,7 @@ internal static class ColdFormedMemberDesigner
             var down = sagging == false;
             var strips = down ? shape.Hat!.Value.StripsDown : shape.Strips;
             var wc = sagging is null ? p.Wx : down ? p.Ix / p.CentroidY : p.Ix / (p.Height - p.CentroidY);
-            double? StripK() => FiniteStrip.Signature(strips().BendingAboutX().Section, MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t);
+            double? StripK() => Curve(shape, down ? "Mx-" : "Mx", () => strips().BendingAboutX().Section, steel.E).Local?.CriticalStress / Plate(steel.E, bw, t);
             var klf = TableOrStrips(shape.FlexLocal is { } fl ? () => Nbr14762Members.LocalCoefficient(fl, bf / bw, d / bw) : null, StripK, "12");
             var ml = Nbr14762Members.LocalMoment(klf, bw, t, wc, steel.E);
             var me = shape.Hat is { } hat
@@ -392,7 +398,7 @@ internal static class ColdFormedMemberDesigner
             foreach (var right in new[] { true, false })
             {
                 var (bent, wcStrip) = shape.Strips().BendingAboutZ(right);
-                var sig = FiniteStrip.Signature(bent, MinHalfWave, MaxHalfWave, e: steel.E);
+                var sig = Curve(shape, right ? "Mz+" : "Mz-", () => bent, steel.E);
                 if (sig.Local is not { } local)
                 {
                     notes.Add(new(CriteriaIssueKind.Error, "NBR14762_FLEXAO_Y", $"M_z no {shape.Name}: as faixas finitas não dão mínimo local para M_ℓ; flexão em torno do eixo de menor inércia não verificada.", Nbr14762.Ref("9.8.2.1")));
