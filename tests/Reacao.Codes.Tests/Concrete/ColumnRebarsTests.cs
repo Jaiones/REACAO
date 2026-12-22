@@ -173,6 +173,23 @@ public class ColumnRebarsTests
     }
 
     [Fact]
+    public void Pile_cap_tie_that_does_not_fit_the_strip_goes_to_a_second_layer()
+    {
+        // 16 φ16 na faixa de 1,2·0,40 = 0,48 m: folga livre max(2 cm, φ, 1,2·19 mm) = 2,28 cm (18.3.2.2), cabem
+        // ⌊(0,48 + 0,0228)/(0,016 + 0,0228)⌋ = 12 na primeira camada; as 4 restantes ficam φ + folga = 3,88 cm acima.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.Foundations = [new Foundation(1, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], 3.0, 1.0, 0.8, 0.05, 25_000)
+        {
+            Piles = [new FoundationPile(-1, 0), new FoundationPile(1, 0)], PileDiameter = 0.40, PileCapacity = 800,
+            Bars = [new FoundationBars("tirante", 0.016, 16)],
+        }];
+        var ties = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars.Where(b => b.Mark == "F1.1").ToList();
+        Assert.Equal([(12, 1), (4, 2)], ties.Select(b => (b.Count, b.Layer)));
+        Assert.Equal(0.016 + 0.0228, ties[1].Points[1].Z - ties[0].Points[1].Z, 9);
+    }
+
+    [Fact]
     public void Two_storey_column_offsets_the_lap_and_ties_the_middle_bars()
     {
         // Pedido do Revit: pilar 30 × 30 de dois lances de 3 m, 8 φ12,5 e φ5 c/15. As barras do meio das faces ficam a
