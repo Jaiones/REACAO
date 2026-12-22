@@ -1,0 +1,103 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
+using AngleSection = Reacao.Catalogs.Sections.AngleSection;
+using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
+using CompositeConnection = Reacao.Catalogs.Profiles.CompositeConnection;
+
+namespace Reacao.Codes.Tests.Design;
+
+/// <summary>
+/// Dupla cantoneira laminada em T na fachada (NBR 8800:2024: 5.3.5.2 e 5.3.6 na compressão, D.2.4 na flexão, 5.4.3.4
+/// no cortante). No catálogo, as abas horizontais ficam embaixo: M_y &gt; 0 comprime a face +z, que é a ponta das abas
+/// verticais. A fachada monta a seção e chama as funções da norma, que têm testes próprios.
+/// </summary>
+public class SteelMemberDesignerDoubleAngleTests
+{
+    private const double Gap = 0.008;
+
+    private static readonly CodeSteel A36 = new(250e3, 400e3, 200e6, 77e6);
+
+    private static readonly (ProfileCatalog Catalog, CatalogProfile Profile) L = ProfileCatalogs.All
+        .SelectMany(c => c.Profiles.Select(p => (Catalog: c, Profile: p)))
+        .First(t => t.Profile.Shape == ProfileShape.Angle && t.Catalog.Family(t.Profile.Family).Fabrication == Fabrication.Rolled
+            && t.Profile.Section is AngleSection { A: > 0.06 and < 0.08 } a && a.A == a.B);
+
+    private static readonly BuiltUpSections.Angle Angle = Make();
+
+    private static BuiltUpSections.Angle Make()
+    {
+        var p = L.Profile.Properties;
+        var a = (AngleSection)L.Profile.Section;
+        return new(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, a.A, a.B, a.T, p.Rmin);
+    }
+
+    private sealed class Forces(SectionForces[] stations) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
+    }
+
+    private static MemberCheckResult Check(CompositeConnection connection, SectionForces[] stations, Dictionary<string, double>? extra = null, double length = 2)
+    {
+        var data = new Dictionary<string, double> { ["Separation"] = Gap };
+        foreach (var kv in extra ?? [])
+            data[kv.Key] = kv.Value;
+        var section = L.Profile.ToCoreSection() with
+        {
+            Area = 2 * L.Profile.Properties.Area,
+            Profile = new CatalogReference(L.Catalog.Name, L.Profile.Designation) { Arrangement = "DoubleTee", Connection = connection.ToString(), Data = data },
+        };
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, length, 0, 0);
+        var design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = length }, Bottom = new() { UnbracedLength = length } } };
+        model.AddMember(new Member(1, a, b, section, SteelGrades.A36.ToCoreMaterial()) { Design = design });
+        return Assert.Single(new SteelMemberDesigner().Check(model, new Forces(stations)));
+    }
+
+    [Fact]
+    public void Soldada_continua_comprime_como_uma_peca()
+    {
+        var r = Check(CompositeConnection.Welded, [new(0, -50, 0, 0, 0, 0, 0), new(2, -50, 0, 0, 0, 0, 0)]);
+
+        var expected = Nbr8800Compression.Resistance(BuiltUpSections.DoubleAngleT(Angle, Gap), new UnbracedLengths(2, 2, 2), A36).Resistance;
+        Assert.Equal(50 / expected, r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
+    }
+
+    [Fact]
+    public void Com_presilhas_vale_a_barra_composta()
+    {
+        var r = Check(CompositeConnection.BattenPlates, [new(0, -50, 0, 0, 0, 0, 0), new(2, -50, 0, 0, 0, 0, 0)], new() { ["BattenSpacing"] = 0.5 });
+
+        var builtUp = new BuiltUpMember(BuiltUpKind.TwoAnglesT, BuiltUpConnection.WeldedOrPretensioned, 0.5, Angle.MinRadius, 3);
+        var expected = Nbr8800Compression.Resistance(BuiltUpSections.DoubleAngleT(Angle, Gap), new UnbracedLengths(2, 2, 2), A36, builtUp).Resistance;
+        Assert.Equal(50 / expected, r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
+    }
+
+    [Fact]
+    public void Momento_positivo_comprime_a_ponta_das_abas_verticais()
+    {
+        // Premissa da fachada: no catálogo, as abas horizontais (a mesa do T) ficam embaixo.
+        var composite = new CompositeSection(L.Profile, CompositeArrangement.DoubleTee, CompositeConnection.Welded, new CompositeData { Separation = Gap }).Properties;
+        Assert.True(composite.CentroidY < composite.Height / 2);
+
+        var r = Check(CompositeConnection.Welded, [new(0, 0, 0, 1, 0, 0, 0), new(1, 0, 0, 0, 0, 0.5, 0), new(2, 0, 0, -1, 0, 0, 0)]);
+
+        var flexure = r.Checks.Single(c => c.Id == "nbr8800.flexao.x");
+        Assert.Equal(0.5 / Nbr8800FlexureShapes.DoubleAngle(Angle, Gap, A36, 2, stemTipCompressed: true).Resistance, flexure.Utilization, 9);
+        Assert.Equal(1 / Nbr8800Shear.DoubleAngle(Angle, A36).Resistance, r.Checks.Single(c => c.Id == "nbr8800.cortante.abas").Utilization, 9);
+    }
+
+    [Fact]
+    public void Ligacao_generica_ou_outra_disposicao_volta_nao_verificada()
+    {
+        var r = Check(CompositeConnection.Generic, [new(0, -50, 0, 0, 0, 0, 0)]);
+
+        Assert.Contains(r.Notes, n => n.Id == "SECAO_PENDENTE");
+    }
+}
