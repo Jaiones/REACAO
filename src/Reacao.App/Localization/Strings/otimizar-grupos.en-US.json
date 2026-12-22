@@ -30,5 +30,6 @@
   "optgroups.drift.over": "Top drift exceeds the H/{1} limit ({0}): frame stiffness governs.",
   "optgroups.firstOrder": "The swap ran a first-order analysis: check the model with the P-Delta analysis before accepting.",
   "optgroups.secondOrder": "Second order (P-Delta)",
-  "optgroups.secondOrder.tip": "Each analysis of the swap runs P-Delta, so the lightest section is chosen with second-order effects. Slower."
+  "optgroups.secondOrder.tip": "Each analysis of the swap runs P-Delta, so the lightest section is chosen with second-order effects. Slower.",
+  "optgroups.connectionsLost": "Connections {0} passed and fail with the new profiles (the swap only checks members): check the connections before accepting."
 }

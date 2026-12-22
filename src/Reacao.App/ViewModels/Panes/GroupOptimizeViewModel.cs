@@ -134,7 +134,8 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
                     ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))
                     : "")
                 // shortcut: a troca da tela roda em 1ª ordem (a P-Delta do galpão gerado perde combinações), ligar secondOrder quando o Motor resolver.
-                + " " + _l["optgroups.firstOrder"];
+                + " " + _l["optgroups.firstOrder"]
+                + (result.ConnectionsLost.Count > 0 ? " " + _l.Format("optgroups.connectionsLost", string.Join(", ", result.ConnectionsLost)) : "");
         }
         catch (OperationCanceledException)
         {

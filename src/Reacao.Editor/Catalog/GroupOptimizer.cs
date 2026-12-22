@@ -32,6 +32,12 @@ public sealed record OptimizeResult(IReadOnlyList<GroupChoice> Groups, int Analy
     /// </summary>
     public double? Drift { get; init; }
 
+    /// <summary>
+    /// Ligações do modelo que atendiam antes da troca e não atendem com os perfis propostos (ids). A troca olha só as
+    /// barras: num nó soldado de tubos quem governa costuma ser a parede do banzo, então o aviso pede conferir os nós.
+    /// </summary>
+    public IReadOnlyList<int> ConnectionsLost { get; init; } = [];
+
     public double MassBefore => Groups.Sum(g => g.MassBefore);
 
     public double MassAfter => Groups.Sum(g => g.MassAfter);
@@ -116,6 +122,7 @@ public static class GroupOptimizer
             || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
         double? drift = null;
+        IDesignForces? firstForces = null;
         while (analyses < maxAnalyses)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -125,6 +132,7 @@ public static class GroupOptimizer
             if (raw is null)
                 break;
             var forces = new CachedDesignForces(raw);
+            firstForces ??= forces;
             var model = ModelBridge.ToModel(current);
             drift = driftRatio is { } n ? Drift(model, raw, n) : null;
             for (var i = 0; i < work.Count; i++)
@@ -176,7 +184,12 @@ public static class GroupOptimizer
                 Mass(document, w.Group.Members), Mass(current, w.Group.Members), utilization[i], true) { Section = chosen[i].ToCoreSection(w.Axis) }
             : new GroupChoice(w.Group.Name, w.Group.Members, MixedName(document, w.Group), MixedName(document, w.Group),
                 Mass(document, w.Group.Members), Mass(document, w.Group.Members), 0, false) { Section = document.Members[w.Group.Members[0]].Section }).ToList();
-        return new OptimizeResult(choices, analyses, converged, Accept(choices.Where(g => g.Ok && g.Before != g.After).ToList()), skipped) { Drift = drift };
+        var changed = choices.Where(g => g.Ok && g.Before != g.After).ToList();
+        var edit = Accept(changed);
+        return new OptimizeResult(choices, analyses, converged, edit, skipped)
+        {
+            Drift = drift, ConnectionsLost = changed.Count > 0 ? ConnectionsLost(document, edit, firstForces, analyze) : [],
+        };
     }
 
     /// <summary>
@@ -260,6 +273,22 @@ public static class GroupOptimizer
     /// Atende, ou não tem esforço em nenhuma combinação (SEM_ESFORCOS: o tirante que nunca traciona, por exemplo), caso em
     /// que qualquer perfil serve e a barra não segura o grupo.
     /// </summary>
+    // Ligações que atendiam com os perfis de antes e não atendem com os propostos (uma análise a mais, só com ligações).
+    private static IReadOnlyList<int> ConnectionsLost(ModelDocument before, EditCommand edit, IDesignForces? beforeForces,
+        Func<ModelDocument, IDesignForces?> analyze)
+    {
+        if (before.Connections.Count == 0 || beforeForces is null)
+            return [];
+        var after = edit.Apply(before);
+        if (analyze(after) is not { } afterForces)
+            return [];
+        static HashSet<int> Failing(ModelDocument d, IDesignForces f) => ConnectionChecks.Run(ModelBridge.ToModel(d), f)
+            .Where(r => r.Trail?.All().Select(s => s.Verdict).OfType<Reacao.Codes.Trail.TrailVerdict>().Any(v => !v.Ok) == true)
+            .Select(r => r.Connection.Id).ToHashSet();
+        var was = Failing(before, beforeForces);
+        return Failing(after, afterForces).Where(id => !was.Contains(id)).Order().ToList();
+    }
+
     private static bool Passes(MemberCheckResult r) =>
         r.Status == CheckStatus.Ok || (r.Status == CheckStatus.NotChecked && r.Notes.Count > 0 && r.Notes.All(n => n.Id == "SEM_ESFORCOS"));
 

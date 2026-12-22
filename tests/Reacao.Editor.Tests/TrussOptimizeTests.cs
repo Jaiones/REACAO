@@ -83,4 +83,22 @@ public sealed class TrussOptimizeTests(ITestOutputHelper output)
             Assert.All(h.Current.DeflectionGroups[0].Members, id => Assert.Contains(results.Single(x => x.MemberId == id).Checks, c => c.Id.Contains("flecha")));
         }
     }
+
+    [Fact]
+    public void Troca_avisa_os_nos_soldados_que_deixam_de_atender()
+    {
+        // Achado da IA: a troca só olha as barras e afina o banzo de tubo; nos nós soldados quem governa é a parede do banzo
+        // (RhsJointDesign), e eles passam a reprovar. A troca não os resolve, mas devolve quais deixaram de atender.
+        var doc = Truss(TrussPattern.Pratt, "Tubo 100 x 100 x 6,35", "Tubo 60 x 60 x 3,00");
+        var joints = Reacao.Connections.Design.ConnectionGenerator.GeneratePreferred(ModelBridge.ToModel(doc), new Reacao.Connections.Design.ConnectionPreference(Welded: true));
+        Assert.NotEmpty(joints.Connections);
+        doc = ConnectionEdits.AddAll(joints.Connections).Apply(doc);
+
+        var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, cancellationToken: TestContext.Current.CancellationToken);
+        foreach (var g in r.Groups)
+            output.WriteLine($"{g.Name}: {g.Before} -> {g.After}");
+        output.WriteLine($"ligações que deixaram de atender: {string.Join(", ", r.ConnectionsLost)}");
+        Assert.NotEmpty(r.ConnectionsLost);
+        Assert.All(r.ConnectionsLost, id => Assert.Contains(doc.Connections, c => c.Id == id));
+    }
 }
