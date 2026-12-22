@@ -33,7 +33,7 @@ public static class ReacaoExchange
             notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
         var rebuilt = RebarWriter.Existing(doc, RebarHost.Of(doc, package)).Count;
         if (rebuilt > 0)
-            notes.Add($"{rebuilt} conjunto(s) de armadura que o Reação já tinha criado serão refeitos. Armadura lançada por você no Revit não muda.");
+            notes.Add($"{rebuilt} conjunto(s) de armadura que o Reação já tinha criado serão atualizados. Armadura lançada por você no Revit não muda.");
         var known = ModelReader.Slabs(doc).Where(ModelReader.IsFoundation).Select(f => BarNumbers.Of(f)!.Value).ToHashSet();
         if (package.Slabs.Where(s => known.Contains(s.Number)).Select(s => s.Number).ToList() is { Count: > 0 } again)
             notes.Add($"Fundações que já estão no projeto e serão postas de acordo com o pacote: {string.Join(", ", again)}.");

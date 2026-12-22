@@ -26,17 +26,20 @@ internal sealed record RebarHost(string Name, Element? Element, IReadOnlyList<Re
 }
 
 /// <summary>
-/// Cria as armaduras do pacote como Rebar nativo em cada elemento. As que o Reação criou antes nele são refeitas; as lançadas
-/// à mão ficam. Precisa de transação aberta.
+/// Cria as armaduras do pacote como Rebar nativo em cada elemento. As que o Reação criou antes nele são ajustadas no lugar,
+/// porque detalhes de dobra, etiquetas e a montagem da folha morrem com o vergalhão apagado; só a que não se ajusta é refeita. As
+/// lançadas à mão ficam. Precisa de transação aberta.
 /// </summary>
 internal sealed class RebarWriter(Document doc)
 {
+    /// <summary>Quanto a barra pode ficar fora do lugar do pacote antes de ser refeita (m): o Revit encosta a do pilar na dobra do estribo.</summary>
+    private const double Tolerance = 0.020;
+
     private readonly List<string> _warnings = [];
     private readonly List<(string Host, RevitRebar Source, Rebar Rebar, XYZ Axis)> _held = [];
 
     public void Apply(IReadOnlyList<RebarHost> targets)
     {
-        doc.Delete(Existing(doc, targets));
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(RebarBarType)).Cast<RebarBarType>().ToList();
         using var hookCollector = new FilteredElementCollector(doc);
@@ -57,7 +60,9 @@ internal sealed class RebarWriter(Document doc)
                 continue;
             }
 
-            var created = new List<(RevitRebar Source, Rebar Rebar)>();
+            var old = Existing(doc, [host.Id]).Select(doc.GetElement).Cast<Rebar>().ToList();
+            var (kept, created) = (new List<(RevitRebar Source, Rebar Rebar)>(), new List<(RevitRebar Source, Rebar Rebar)>());
+            var pending = new List<(RevitRebar Source, RebarBarType Type, RebarHookType? Hook)>();
             foreach (var r in target.Rebars)
             {
                 if (TypeOf(types, r) is not { } type)
@@ -71,11 +76,35 @@ internal sealed class RebarWriter(Document doc)
                 var hook = r.HookAngle > 0 ? hooks.FirstOrDefault(h => Math.Abs(h.HookAngle - r.HookAngle) < 0.01) : null;
                 if (r.HookAngle > 0 && hook is null)
                     noHook.Add($"{r.HookAngle * 180 / Math.PI:0}°");
+                if (Nearest(old, r) is { } rebar && Adjust(rebar, r, type))
+                {
+                    old.Remove(rebar);
+                    kept.Add((r, rebar));
+                }
+
+                pending.Add((r, type, hook));
+            }
+
+            Hold(target, kept);
+            if (kept.Count > 0)
+                doc.Regenerate();
+            var moved = kept.Where(k => Distance(k.Rebar, k.Source) > ModelReader.ToFeet(Tolerance)).ToList();
+            kept = kept.Except(moved).ToList();
+            var gone = old.Concat(moved.Select(m => m.Rebar)).ToList();
+            doc.Delete(gone.Select(r => r.Id).ToList());
+            foreach (var (r, type, hook) in pending.Where(p => !kept.Exists(k => ReferenceEquals(k.Source, p.Source))))
+            {
                 if (Create(r, host, target.Name, type, hook) is { } rebar)
                     created.Add((r, rebar));
             }
 
             Hold(target, created);
+            _held.RemoveAll(h => !h.Rebar.IsValidObject);
+            if (doc.GetElement(host.AssemblyInstanceId) is AssemblyInstance assembly && created.Count > 0)
+            {
+                assembly.AddMemberIds(created.Select(c => c.Rebar.Id).ToList());
+                _warnings.Add($"Folha da {target.Name}: refaça os detalhes de dobra e as etiquetas de {string.Join(", ", created.Select(c => c.Source.Mark).Distinct())}; as outras posições acompanharam.");
+            }
         }
 
         if (noType.Count > 0)
@@ -131,6 +160,56 @@ internal sealed class RebarWriter(Document doc)
         return Plain(type.Name).Contains(Plain(r.Steel), StringComparison.Ordinal);
     }
 
+    /// <summary>O vergalhão da mesma posição e do mesmo jeito (estribo ou barra) mais perto do lugar pedido.</summary>
+    private static Rebar? Nearest(List<Rebar> old, RevitRebar r) =>
+        old.Where(o => RebarSheet.MarkOf(o) == r.Mark && RebarSheet.IsTransverse(o) == r.Stirrup).MinBy(o => Distance(o, r));
+
+    /// <summary>Bitola, quantidade e espaçamento no vergalhão que já existe; as pontas ficam para <see cref="Hold"/>.</summary>
+    private static bool Adjust(Rebar rebar, RevitRebar r, RebarBarType type)
+    {
+        try
+        {
+            if (rebar.GetTypeId() != type.Id)
+                rebar.ChangeTypeId(type.Id);
+            using var layout = rebar.GetShapeDrivenAccessor();
+            var spacing = ModelReader.ToFeet(r.Spacing);
+            if (r.Count == 1 && rebar.NumberOfBarPositions > 1)
+                layout.SetLayoutAsSingle();
+            else if (r.Count > 1 && (rebar.NumberOfBarPositions != r.Count || Math.Abs(rebar.MaxSpacing - spacing) > 1e-6))
+                layout.SetLayoutAsNumberWithSpacing(r.Count, spacing, layout.BarsOnNormalSide, includeFirstBar: true, includeLastBar: true);
+            Label(rebar, r);
+            return true;
+        }
+        catch (Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Maior distância entre os vértices da primeira barra do conjunto e os do pacote, em pés.</summary>
+    private static double Distance(Rebar rebar, RevitRebar source)
+    {
+        var curves = rebar.GetShapeDrivenAccessor().ComputeDrivingCurves();
+        var wanted = source.Points.Select(ModelWriter.Feet).ToList();
+        if (source.Radius > 0)
+        {
+            return curves.OfType<Arc>().FirstOrDefault() is { } arc
+                ? Math.Max(arc.Center.DistanceTo(wanted[0]), Math.Abs(arc.Radius - ModelReader.ToFeet(source.Radius))) : double.MaxValue;
+        }
+
+        var here = curves.SelectMany(c => new[] { c.GetEndPoint(0), c.GetEndPoint(1) }).ToList();
+        return Math.Max(wanted.Max(w => here.Min(w.DistanceTo)), here.Max(h => wanted.Min(h.DistanceTo)));
+    }
+
+    private static void Label(Rebar rebar, RevitRebar r)
+    {
+        BarNumbers.Set(rebar, r.Bar);
+        // A etiqueta da viga lê a camada dos Comentários.
+        rebar.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(r.Layer > 0 ? $"({r.Layer}c)" : "");
+        // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
+        rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.Set(r.Mark);
+    }
+
     private Rebar? Create(RevitRebar r, Element host, string name, RebarBarType type, RebarHookType? hook)
     {
         var points = r.Points.Select(ModelWriter.Feet).ToList();
@@ -153,12 +232,7 @@ internal sealed class RebarWriter(Document doc)
 
         if (r.Count > 1)
             rebar.GetShapeDrivenAccessor().SetLayoutAsNumberWithSpacing(r.Count, ModelReader.ToFeet(r.Spacing), barsOnNormalSide: true, includeFirstBar: true, includeLastBar: true);
-        BarNumbers.Set(rebar, r.Bar);
-        // A etiqueta da viga lê a camada dos Comentários.
-        rebar.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(r.Layer > 0 ? $"({r.Layer}c)" : "");
-
-        // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
-        rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.Set(r.Mark);
+        Label(rebar, r);
         return rebar;
     }
 
