@@ -171,7 +171,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("Asl", torsion.Asl * 1e4, "cm²", "armadura longitudinal de torção no perímetro (já com a mínima)"))) { Forces = twistAt.F });
         }
 
-        if (flange is null && BeamDeflectionCheck(m, b, h, d, edge, concrete, stations, model, forces, criteria) is { } deflection)
+        if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } deflection)
             checks.Add(deflection);
 
         if (stations.Max(s => Math.Abs(s.F.N)) > 0.1 * concrete.Fcd * b * h)
@@ -179,10 +179,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return new MemberCheckResult(m.Id, null, checks, notes);
     }
 
-    // Flecha total da viga retangular (17.3.2.1): elástica do cálculo na quase permanente, corrigida pela rigidez de
-    // Branson (ponderada na contínua, Figura 17.3) e pela fluência; As de cada trecho é a do ELU (com a mínima).
-    // shortcut: viga T e L ainda sem flecha; o trecho negativo é 0,15·ℓ fixo, como a norma admite.
-    private static MemberCheck? BeamDeflectionCheck(Member m, double b, double h, double d, double edge, ConcreteDesignParameters concrete,
+    // Flecha total da viga retangular, T ou L (17.3.2.1): elástica do cálculo na quase permanente, corrigida pela rigidez de
+    // Branson (ponderada na contínua, Figura 17.3) e pela fluência; As de cada trecho é a do ELU (com a mínima). Na T e na L
+    // o vão tem a mesa comprimida e os apoios, a alma.
+    // shortcut: o trecho negativo é 0,15·ℓ fixo, como a norma admite.
+    private static MemberCheck? BeamDeflectionCheck(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
         List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria)
     {
         var available = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToHashSet();
@@ -193,14 +194,22 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (service.Count == 0)
             return null;
         var (L, ecs) = (m.Length, m.Material.ElasticModulus);
-        double AsFor(double mdSign) =>
-            RectangularBeamFlexure.Design(b, h, d, edge, Math.Abs(stations.Where(s => Math.Sign(s.F.My) == mdSign).Select(s => s.F.My).DefaultIfEmpty(0).MaxBy(Math.Abs)), concrete).As;
-        EquivalentStiffness Stiff(double ma, double As) => BeamDeflection.Stiffness(b, h, d, As, ma, concrete, ecs);
+        double AsFor(double mdSign)
+        {
+            var md = Math.Abs(stations.Where(s => Math.Sign(s.F.My) == mdSign).Select(s => s.F.My).DefaultIfEmpty(0).MaxBy(Math.Abs));
+            return flange is not null && mdSign > 0
+                ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, edge, md, concrete).As
+                : RectangularBeamFlexure.Design(b, h, d, edge, md, concrete).As;
+        }
+
+        EquivalentStiffness Stiff(double ma, double As, bool positive) => flange is null
+            ? BeamDeflection.Stiffness(b, h, d, As, ma, concrete, ecs)
+            : BeamDeflection.TeeStiffness(flange.Width, flange.Thickness, b, h, d, As, ma, concrete, ecs, positive);
         var (m1, m2, m0) = (service[0].My, service[^1].My, service.Max(s => s.My));
-        var span = Stiff(Math.Max(m0, 0), AsFor(1));
+        var span = Stiff(Math.Max(m0, 0), AsFor(1), true);
         var (a1, a2) = (m1 < 0 ? 0.15 * L : 0, m2 < 0 ? 0.15 * L : 0);
-        var left = a1 > 0 ? Stiff(m1, AsFor(-1)) : span;
-        var right = a2 > 0 ? Stiff(m2, AsFor(-1)) : span;
+        var left = a1 > 0 ? Stiff(m1, AsFor(-1), false) : span;
+        var right = a2 > 0 ? Stiff(m2, AsFor(-1), false) : span;
         var ei = BeamDeflection.WeightedStiffness(L, left.EI, a1, span.EI, right.EI, a2);
         var factor = ecs * span.Ic / ei;
         var creep = BeamDeflection.CreepFactor(criteria.LoadingAge / 30.0);
