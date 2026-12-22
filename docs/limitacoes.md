@@ -752,6 +752,16 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | --- | --- | --- |
 | Área em planta da taxa de aço | Prática | A taxa kg/m² usa o contorno convexo das barras em planta: num prédio em L conta o canto vazio, e num prédio de vários andares conta a área de um pavimento só. |
 | Comprimento das peças | Prática | A peça vale pelo comprimento deformável da barra (nó a nó, menos os trechos rígidos), sem folga de corte nem o recorte da ligação. |
+## Catálogo: linhas de corrente no gerador de galpão (22/12/2026)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Verificação das correntes | Média | As correntes (barra redonda, só tração) entram no modelo e na análise, mas a fachada de aço ainda não verifica a barra redonda (SECAO_PENDENTE); pedido à Normas. |
+| Travamento só na mesa superior | Prática | As correntes travam a mesa superior da terça (L_b e K·L do eixo fraco). Na sucção do vento a mesa inferior fica comprimida e destravada; com o L_b informado à mão ou com linha de corrente também na mesa inferior. |
+| Longarinas e oitões no gerador | Prática | O gerador põe longarinas (deitadas, giro de 90°) nas paredes laterais e, com a opção de oitões, pilaretes e longarinas de pilar a pilarete só até a altura do beiral e sem correntes (o triângulo do oitão fica sem longarina). A mesa marcada como travada nas correntes é a de cima da seção deitada, sem ligar ao lado do pano. |
+| Topo do pilarete de oitão | Prática | O gerador solta a força axial e os momentos no topo do pilarete (furo oblongo vertical): ele só leva à viga a reação horizontal do vento. Com o pilarete escorando a viga da ponta, o pórtico do oitão desce menos que os internos e as terças do 1º módulo ficam comprimidas na gravidade; quem quiser esse apoio muda a ligação à mão. |
+| Mesa travada no pilar | Prática | Nos pilares e pilaretes divididos nas longarinas, os travamentos entram na mesa "de cima" do critério (Top); qual mesa é a externa depende do giro e não é conferido. |
+| Travamentos na coordenada da peça | Prática | As posições das correntes ficam em metros a partir do início da terça (a peça), não de cada parte; editar o critério de uma parte à mão recusa posições maiores que a parte. |
 
 ## Catálogo: componentes de laje (ADR 0132)
 
