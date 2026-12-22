@@ -66,6 +66,44 @@ public class ColdFormedMemberDesignerTests
         Assert.True(p.Wx > 0);
     }
 
+    private sealed class ParabolicForces(double q, double span) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [.. Enumerable.Range(0, 7).Select(i => ForcesAt(memberId, combination, i * span / 6)!)];
+
+        public SectionForces? ForcesAt(int memberId, string combination, double x) =>
+            new(x, 0, 0, q * (span / 2 - x), 0, q * x * (span - x) / 2, 0);
+    }
+
+    [Fact]
+    public void C_b_da_terca_sai_do_diagrama_do_trecho_destravado()
+    {
+        // Biapoiada com carga uniforme e sem travamento: nos quartos M = 3/4, 1 e 3/4 de M_máx, então
+        // C_b = 12,5/(2,5 + 3·0,75 + 4 + 3·0,75) = 12,5/11 ≈ 1,14 (9.8.2.2, conta à mão pela fórmula da norma).
+        StructuralModel Free(double? cb)
+        {
+            var model = new StructuralModel();
+            var a = model.AddNode(1, 0, 0, 0);
+            var b = model.AddNode(2, 6, 0, 0);
+            model.AddMember(new Member(1, a, b, Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = cb is null ? null : new() { Cb = cb } },
+            });
+            return model;
+        }
+        var forces = new ParabolicForces(0.3, 6);
+        double U(StructuralModel model, IDesignForces f) =>
+            new SteelMemberDesigner().Check(model, f).Single().Checks.Single(c => c.Id == "nbr14762.flexao.x").Utilization;
+
+        var byDiagram = U(Free(null), forces);
+        var stations = new Forces([.. forces.Stations(1, "ELU")]);
+
+        Assert.Equal(U(Free(12.5 / 11), stations), byDiagram, 9);
+        Assert.True(byDiagram < U(Free(null), stations));
+    }
+
     [Fact]
     public void Terca_em_aco_zincado_ZAR_345_e_verificada_com_o_fy_do_ZAR()
     {

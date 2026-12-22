@@ -197,7 +197,8 @@ internal static class ColdFormedMemberDesigner
         double length,
         IReadOnlyList<(string Combination, SectionForces F)> all,
         AddCheck add,
-        List<CriteriaIssue> notes)
+        List<CriteriaIssue> notes,
+        Func<string, double, SectionForces?>? forcesAt = null)
     {
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
         var (bw, bf, d, t) = (shape.Bw, shape.Bf, shape.D, shape.T);
@@ -283,7 +284,8 @@ internal static class ColdFormedMemberDesigner
             var group = all.Where(a => sagging ? a.F.My > 0 : a.F.My < 0).ToList();
             if (group.Count == 0)
                 continue;
-            var lb = Lb(sagging ? design.LateralBuckling?.Top : design.LateralBuckling?.Bottom);
+            var flange = sagging ? design.LateralBuckling?.Top : design.LateralBuckling?.Bottom;
+            var lb = Lb(flange);
             var mx = group.MaxBy(a => Math.Abs(a.F.My));
             var hat = shape.Hat;
             var down = hat is not null && !sagging;
@@ -292,9 +294,12 @@ internal static class ColdFormedMemberDesigner
             double? StripK() => FiniteStrip.Signature(strips().BendingAboutX().Section, MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t);
             var klf = TableOrStrips(shape.FlexLocal is { } fl ? () => Nbr14762Members.LocalCoefficient(fl, bf / bw, d / bw) : null, StripK, "12");
             var ml = Nbr14762Members.LocalMoment(klf, bw, t, wc, steel.E);
+            var cb = design.LateralBuckling?.Cb ?? 1.0;
+            if (hat is null)
+                (lb, cb, mx) = GoverningSegment(flange, sagging, group, lb, cb, ml, wc, mDist);
             var me = hat is { } h
                 ? Nbr14762Members.MonosymmetricLateralMoment(section, lb, lb, steel, h.J, h.ShearCenterAbove == !down)
-                : Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, shape.Lateral, design.LateralBuckling?.Cb ?? 1.0);
+                : Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, shape.Lateral, cb);
             var r = Nbr14762Members.Flexure(p.Wx, wc, ml, me, down ? mDistDown : mDist, steel, Math.Abs(mx.F.My));
             if (sagging)
                 mxRdPos = r.Resistance;
@@ -305,6 +310,39 @@ internal static class ColdFormedMemberDesigner
                     Nbr14762.Ref("9.8.2 e Anexo E"), mx, r.Trail);
             else if (single is null || (r.Trail.Verdict?.Utilization ?? 0) > (single.Value.Trail.Verdict?.Utilization ?? 0))
                 single = (lb, r.Trail, mx);
+        }
+
+        // C_b por trecho destravado da mesa comprimida (9.8.2.2), pelo diagrama nos quartos do trecho, como no aço laminado:
+        // vale o trecho e a combinação de maior M_Sd/M_Rd. Sem as posições dos travamentos ou sem os esforços nos quartos,
+        // fica o maior L_b com C_b = 1 (ou o C_b informado), a favor da segurança.
+        (double Lb, double Cb, (string C, SectionForces F) At) GoverningSegment(FlangeBracing? flange, bool sagging,
+            List<(string Combination, SectionForces F)> group, double lbMax, double cbGiven, double ml, double wc, double? md)
+        {
+            var fallback = (lbMax, cbGiven, (group.MaxBy(a => Math.Abs(a.F.My)).Combination, group.MaxBy(a => Math.Abs(a.F.My)).F));
+            if (forcesAt is null || flange?.UnbracedLength is not null)
+                return fallback;
+            var start = 0.0;
+            var segments = (flange ?? new FlangeBracing()).Segments(length).Select(l => (A: (start += l) - l, B: start, L: l)).ToList();
+            var resistance = new Dictionary<(double, double), double>();
+            double Rd(double l, double c) => resistance.TryGetValue((l, c), out var v) ? v
+                : resistance[(l, c)] = Nbr14762Members.Flexure(p.Wx, wc, ml, Nbr14762Members.ElasticLateralMoment(section, l, l, steel, shape.Lateral, c), md, steel, null).Resistance;
+            (double U, double Lb, double Cb, (string, SectionForces) At)? best = null;
+            foreach (var (a, b, l) in segments)
+                foreach (var c in group.Select(g => g.Combination).Distinct())
+                {
+                    var inside = group.Where(g => g.Combination == c && g.F.X >= a - 1e-9 && g.F.X <= b + 1e-9).ToList();
+                    if (inside.Count == 0)
+                        continue;
+                    var peak = inside.MaxBy(g => Math.Abs(g.F.My));
+                    var q = new[] { 0.25, 0.5, 0.75 }.Select(k => forcesAt(c, a + k * l)).ToList();
+                    var cb = design.LateralBuckling?.Cb ?? (q.All(f => f is not null)
+                        ? Math.Min(3.0, Nbr8800Flexure.Cb(q.Select(f => Math.Abs(f!.My)).Append(Math.Abs(peak.F.My)).Max(), q[0]!.My, q[1]!.My, q[2]!.My))
+                        : 1.0);
+                    var u = Math.Abs(peak.F.My) / Rd(l, cb);
+                    if (best is null || u > best.Value.U)
+                        best = (u, l, cb, (c, peak.F));
+                }
+            return best is { } x ? (x.Lb, x.Cb, x.At) : fallback;
         }
 
         // U e Z: um só registro de flexão em x, o sentido que governa.

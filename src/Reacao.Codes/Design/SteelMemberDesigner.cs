@@ -757,7 +757,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         {
             ColdFormedMemberDesigner.Check(shape, profile.Properties, steel, design, length, all,
                 (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
-                notes);
+                notes,
+                // C_b pelo diagrama só no perfil em pé e medido na própria barra (no deitado e na peça vale C_b = 1).
+                m.Section.AxisOnLocalY != SectionAxis.Y && Math.Abs(length - m.Length) < 1e-9 ? (c, x) => forces.ForcesAt(m.Id, c, x) : null);
         }
         catch (ArgumentOutOfRangeException e)
         {
