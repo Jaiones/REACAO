@@ -59,3 +59,49 @@ public static class PrestressedSlabFlexure
         return new(sigmaPd, Math.Max(0, (sc * b * y - tp) / fyd), xd, xd > limit ? "x/d acima do limite (14.6.4.3)" : null);
     }
 }
+
+/// <summary>
+/// Abertura de fissuras da protensão parcial (ELS-W, Tabela 13.4: wk ≤ 0,2 mm na frequente) com a armadura passiva: o
+/// cabo não aderente entra como força externa, então a seção retangular trabalha à flexo-compressão no estádio II, αe = 15
+/// (17.3.3.2), e σs vai ao <see cref="Beams.BeamCracking.Width"/>.
+/// </summary>
+public static class PrestressedSlabCracking
+{
+    private const double AlphaE = 15;
+
+    /// <summary>Limite de wk da protensão parcial, m (Tabela 13.4).</summary>
+    public const double PartialLimit = 0.2e-3;
+
+    /// <summary>
+    /// σs da armadura passiva no estádio II com força normal, kN/m²: N (compressão negativa) no meio da altura e M ≥ 0
+    /// tracionando a face da armadura. Linha neutra x pelo equilíbrio de N e de M em torno do meio da altura, com
+    /// σs = αe·σc·(d − x)/x. Zero quando a armadura fica comprimida ou a seção bruta não tem tração.
+    /// </summary>
+    public static double SteelStress(double b, double h, double d, double As, double n, double m)
+    {
+        if (!(b > 0 && h > 0 && d > 0 && d < h && As > 0))
+            throw new ArgumentException("Exige b, h e As maiores que zero e d < h.");
+        if (n / (b * h) + 6 * m / (b * h * h) <= 0)
+            return 0;
+        // Com σc = 1: Fc = b·x/2 (compressão), Fs = αe·As·(d − x)/x (tração).
+        double Fc(double x) => b * x / 2;
+        double Fs(double x) => AlphaE * As * (d - x) / x;
+        double F(double x) => m * (Fs(x) - Fc(x)) - n * (Fc(x) * (h / 2 - x / 3) + Fs(x) * (d - h / 2));
+        if (F(d) > 0)
+            return 0;
+        double lo = 1e-9 * d, hi = d;
+        for (var i = 0; i < 200 && hi - lo > 1e-12; i++)
+        {
+            var mid = (lo + hi) / 2;
+            if (F(mid) > 0)
+                lo = mid;
+            else
+                hi = mid;
+        }
+
+        var xn = (lo + hi) / 2;
+        // σc pelo momento (vale também com N = 0).
+        var sigmaC = m / (Fc(xn) * (h / 2 - xn / 3) + Fs(xn) * (d - h / 2));
+        return AlphaE * sigmaC * (d - xn) / xn;
+    }
+}
