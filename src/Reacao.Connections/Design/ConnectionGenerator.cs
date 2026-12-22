@@ -201,6 +201,14 @@ public static class ConnectionGenerator
         braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, beams) : c)] };
         var apexes = Apexes(model, preference, nodes, [.. made.Connections, .. braces.Connections],
             model.Connections.Concat(made.Connections).Concat(braces.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1, forces, femMesh);
+        // Na cumeeira a mísula já trava a mesa inferior e ocupa o lugar da mão-francesa: ela sai.
+        var apexNodes = apexes.Connections.Select(c => c.Node).ToHashSet();
+        var dropped = braces.Connections.Where(c => c is GenericConnection { Template: nameof(Model.PurlinTemplates.FlyBrace) } && apexNodes.Contains(c.Node)).Select(c => c.Id).ToHashSet();
+        braces = braces with
+        {
+            Connections = [.. braces.Connections.Where(c => !dropped.Contains(c.Id))],
+            Groups = [.. braces.Groups.Select(g => (IReadOnlyList<int>)[.. g.Where(id => !dropped.Contains(id))]).Where(g => g.Count > 0)],
+        };
         // A chapa de extremidade da cumeeira sai acima das mesas: a chapa de apoio da terça da cumeeira sobe sobre ela.
         braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, apexes.Connections) : c)] };
         IReadOnlyList<SteelConnection> before = [.. made.Connections, .. braces.Connections, .. apexes.Connections];

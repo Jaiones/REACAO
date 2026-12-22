@@ -450,7 +450,19 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Cada trecho é da mesa que ele trava: os da mesa superior valem para M_y > 0 (mesa superior comprimida) e os da
         // inferior para M_y < 0. Correntes só na mesa de cima não ajudam na sucção, e a mesa de baixo destravada não
         // pesa na gravidade.
-        var segments = new[] { (Top: true, F: design.LateralBuckling?.Top), (Top: false, F: design.LateralBuckling?.Bottom) }
+        // Mão-francesa nas ligações: trava a mesa inferior nos nós de dentro da peça (nas pontas da barra, já é trecho).
+        var flyBraces = net is IFlangeBraces fb && piece is not null && design.LateralBuckling?.Bottom?.UnbracedLength is null
+            ? piece.Parts.SelectMany(p => fb.BottomBraces(p.Id).Select(x => p.Offset + (p.Reversed ? p.Length - x : x)))
+                .Where(x => x > 1e-6 && x < length - 1e-6).Select(x => Math.Round(x, 6)).Distinct().ToList()
+            : [];
+        var bottom = flyBraces.Count == 0 ? design.LateralBuckling?.Bottom
+            : (design.LateralBuckling?.Bottom ?? new FlangeBracing()) with
+            {
+                BracePositions = (design.LateralBuckling?.Bottom?.BracePositions ?? []).Concat(flyBraces).Distinct().Order().ToList(),
+            };
+        if (flyBraces.Count > 0)
+            notes.Add(new(CriteriaIssueKind.Note, "MAO_FRANCESA", $"Mesa inferior travada pelas mãos-francesas das ligações em {string.Join("; ", flyBraces.Select(x => x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))} m da peça.", Aisc360.Ref("Apêndice 6, 6.3.2a")));
+        var segments = new[] { (Top: true, F: design.LateralBuckling?.Top), (Top: false, F: bottom) }
             .SelectMany(t =>
             {
                 var f = t.F;

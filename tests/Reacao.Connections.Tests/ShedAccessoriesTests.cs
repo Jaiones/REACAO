@@ -141,6 +141,29 @@ public class ShedAccessoriesTests
     }
 
     /// <summary>
+    /// X de barra redonda na parede lateral: pilares W 310 em x = 0 (alma no plano do pórtico, normal em Y), em y = 0 e
+    /// y = 6, de 6 m, com as diagonais Ø 12,7 no plano da parede. No pé e no topo, a barra atravessa a alma do pilar.
+    /// </summary>
+    [Fact]
+    public void X_de_barra_redonda_na_parede_atravessa_a_alma_do_pilar()
+    {
+        var model = new StructuralModel();
+        var (column, rod) = (S("W 310 x 38,7"), S("Redondo 12,70"));
+        var (a0, a1, b0, b1) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 6), model.AddNode(3, 0, 6, 0), model.AddNode(4, 0, 6, 6));
+        var col = new MemberDesign { Role = MemberRole.Column };
+        model.AddMember(new Member(1, a0, a1, column, Steel) { Design = col });
+        model.AddMember(new Member(2, b0, b1, column, Steel) { Design = col });
+        var tie = new MemberDesign { Role = MemberRole.Tie };
+        model.AddMember(new Member(3, a0, b1, rod, Steel) { Design = tie, AxialLimit = AxialLimit.TensionOnly });
+        model.AddMember(new Member(4, b0, a1, rod, Steel) { Design = tie, AxialLimit = AxialLimit.TensionOnly });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(false, false), new Axial(8)).Connections.OfType<GenericConnection>()
+            .Where(c => c.Template == nameof(PurlinTemplates.SagRod)).ToList();
+        Assert.Equal(4, made.Count);
+        Assert.All(made, c => Assert.Equal(MemberRole.Column, model.Members.First(x => x.Id == c.SupportingMember).Design!.Role));
+    }
+
+    /// <summary>
     /// Pilarete de oitão (W 200, girado 90°) que acaba embaixo da viga do pórtico da ponta (W 410, contínua e inclinada):
     /// chapa de cisalhamento soldada na mesa de baixo da viga e parafusada na alma do pilarete, sem cruzar outra chapa.
     /// </summary>

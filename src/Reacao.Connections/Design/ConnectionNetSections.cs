@@ -11,8 +11,15 @@ namespace Reacao.Connections.Design;
 /// ℓ_c entre o primeiro e o último parafuso e, quando só a alma ou só as mesas do perfil I são ligadas, e_c do meio
 /// perfil (U ou T) e A_c. Furo padrão (Tab. 14), porque o modelo não grava furo alargado nem alongado.
 /// </summary>
-public sealed class ConnectionNetSections(StructuralModel model) : INetSections
+public sealed class ConnectionNetSections(StructuralModel model) : INetSections, IFlangeBraces
 {
+    /// <inheritdoc/>
+    public IReadOnlyList<double> BottomBraces(int member) =>
+        model.Members.FirstOrDefault(x => x.Id == member) is not { } m ? []
+            : model.Connections.OfType<GenericConnection>()
+                .Where(c => c.Template == nameof(PurlinTemplates.FlyBrace) && c.SupportingMember == member && (c.Node == m.Start.Id || c.Node == m.End.Id))
+                .Select(c => c.Node == m.Start.Id ? 0.0 : m.Length).Distinct().ToList();
+
     /// <inheritdoc/>
     public NetSectionData? At(int member, bool atStart)
     {
