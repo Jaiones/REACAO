@@ -11,7 +11,14 @@ public sealed record MemorialSection(string Name, double Area, double InertiaY, 
 /// <summary>Resumo do modelo para o memorial.</summary>
 public sealed record MemorialModel(
     ModelSpace Space, int Nodes, int Members, int Shells, int Solids, int Supports,
-    IReadOnlyList<MemorialMaterial> Materials, IReadOnlyList<MemorialSection> Sections);
+    IReadOnlyList<MemorialMaterial> Materials, IReadOnlyList<MemorialSection> Sections)
+{
+    /// <summary>Lajes e paredes.</summary>
+    public int Plates { get; init; }
+
+    /// <summary>Panos de carga.</summary>
+    public int Panels { get; init; }
+}
 
 /// <summary>Norma citada no memorial.</summary>
 public sealed record MemorialCode(string Id, string Designation, string Edition, string Title, DataStatus Status, string DataSource);
@@ -137,7 +144,8 @@ public static class MemorialBuilder
                 model.Members.Count(x => x.SectionProfile().Any(st => st.Section.Equals(s)))))
             .ToList();
         var summary = new MemorialModel(
-            model.Space, model.Nodes.Count, model.Members.Count, model.Shells.Count, model.Solids.Count, model.Supports.Count, materials, sections);
+            model.Space, model.Nodes.Count, model.Members.Count, model.Shells.Count, model.Solids.Count, model.Supports.Count, materials, sections)
+        { Plates = model.Plates.Count, Panels = model.LoadPanels.Count };
 
         var issues = new List<CriteriaIssue>();
         if (defaults)
@@ -215,5 +223,6 @@ public static class MemorialBuilder
         c.NodalLoads.Count + c.UniformLoads.Count + c.DistributedLoads.Count + c.PointLoads.Count + c.PointMoments.Count
         + c.DistributedMoments.Count + c.SupportDisplacements.Count + c.TemperatureLoads.Count + c.Elongations.Count
         + c.ShellPressures.Count + c.ShellTemperatures.Count + c.ShellPointLoads.Count + c.ShellEdgeLoads.Count
-        + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count;
+        + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
+        + c.PlatePressures.Count + c.PanelLoads.Count;
 }
