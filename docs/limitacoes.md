@@ -232,8 +232,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
 | Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
 | Cargas em cascas pela tela | Só a pressão. |
-| Desenho de recalques | Não são desenhados na vista. |
-| Desenho de temperatura e alongamento | Não são desenhados na vista. |
+| Desenho de temperatura, alongamento e recalque | Aparecem como texto no meio da barra ou no nó (ΔT, ∇T, Δℓ, δ, θ), em °C, mm e rad fixos, sem a unidade de exibição; não têm seta nem se selecionam pela vista (saem pelas Tabelas). |
 | Posições absolutas da carga em barra | Valem só para as barras em que cabem; as outras são puladas. |
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
 | Unidade da carga do pano | Sempre kN/m², sem unidade de exibição. |
