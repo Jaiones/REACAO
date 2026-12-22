@@ -460,6 +460,12 @@ public static class WindCaseGenerator
                     + $", Cpi = {c:0.0##} (6.3.2.2) aberta; fechada, os Cpi informados.");
             }
 
+            // A carga de cada pano é afim no Cpi (q·(Ce − Cpi)): um Cpi entre o menor e o maior é média ponderada dos dois
+            // casos extremos e nunca governa a envoltória de uma análise linear. Ficam só os extremos.
+            var extremes = new[] { cpiHere.Max(), cpiHere.Min() }.Distinct().ToList();
+            if (extremes.Count < cpiHere.Distinct().Count())
+                warnings.Add($"Vento a {direction:0}°: Cpi {string.Join("; ", cpiHere.Except(extremes).Select(x => x.ToString("0.0#")))} fica entre {extremes.Max():0.0#} e {extremes.Min():0.0#} e não gera caso (nunca governa na análise linear; com tirantes ou não linearidade, informe só os Cpi que quer).");
+            cpiHere = extremes;
             foreach (var (c, side) in cpiHere.SelectMany(c => (eccentric ? new[] { 1, -1 } : [0]).Select(side => (c, side))))
             {
                 var tag = side == 0 ? "" : side > 0 ? " e+" : " e−";
