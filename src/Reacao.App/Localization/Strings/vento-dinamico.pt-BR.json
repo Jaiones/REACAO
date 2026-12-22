@@ -25,5 +25,9 @@
   "dynwind.col.total": "Total (kN)",
   "edit.dynamicWindCase": "gravar o caso de vento dinâmico",
   "dynwind.second": "2º modo (modo {0}): f2 = {1} Hz, {2} da massa; ξ2 = {3}; força total {4} kN. Os dois casos não se somam: a 9.4.4 combina os efeitos (esforços e deslocamentos) pela raiz da soma dos quadrados.",
-  "dynwind.noSecond": "Sem 2º modo de flexão nesta direção (ou fora da Figura 25): só o caso do 1º modo."
+  "dynwind.noSecond": "Sem 2º modo de flexão nesta direção (ou fora da Figura 25): só o caso do 1º modo.",
+  "dynwind.comfort": "Conforto (9.6, S3 = 0,54): u = {0} mm no topo pela parcela flutuante, a = {1} m/s²; limite {2} m/s² em escritórios e comércio ({3}) e {4} m/s² em residências ({5}).",
+  "dynwind.comfort.ok": "atende",
+  "dynwind.comfort.fails": "não atende",
+  "dynwind.noComfort": "Conforto (9.6) não calculado: a expressão da Figura 26 vale de 0,06 a 1,00 Hz, ou o vento de 1 ano fica fora das curvas do ξ."
 }

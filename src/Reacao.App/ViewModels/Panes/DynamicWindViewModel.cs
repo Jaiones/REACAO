@@ -161,6 +161,11 @@ public sealed partial class DynamicWindViewModel : Document
             ? _l.Format("dynwind.second", s.Mode, s.Frequency.ToString("0.###", c), s.MassRatio.ToString("P0", c), s.Wind.Xi.ToString("0.###", c),
                 s.Wind.Levels.Sum(l => l.Mean + l.Fluctuating).ToString("0.#", c))
             : _l["dynwind.noSecond"]);
+        Summary += " " + (_result.Comfort is { } k
+            ? _l.Format("dynwind.comfort", (k.Displacement * 1000).ToString("0.#", c), k.Acceleration.ToString("0.000", c),
+                k.OfficeLimit.ToString("0.000", c), _l[k.OfficeOk ? "dynwind.comfort.ok" : "dynwind.comfort.fails"],
+                k.ResidentialLimit.ToString("0.000", c), _l[k.ResidentialOk ? "dynwind.comfort.ok" : "dynwind.comfort.fails"])
+            : _l["dynwind.noComfort"]);
     }
 
     /// <summary>Grava o caso calculado no modelo (substitui o caso de mesmo nome).</summary>

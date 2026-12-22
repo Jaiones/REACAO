@@ -98,6 +98,74 @@ public static class PurlinTemplates
     }
 
     /// <summary>
+    /// Mão-francesa (<see cref="FlyBraceDesign"/>): em cada terça <paramref name="purlins"/> que apoia na tesoura
+    /// <paramref name="rafter"/> (viga I), uma cantoneira a 45° no plano da alma da terça, aparafusada nela à altura do eixo
+    /// e, embaixo, numa chapa soldada na alma e na mesa inferior da tesoura, do lado da terça.
+    /// </summary>
+    // shortcut: a cantoneira fica no plano do eixo da terça (a vista a cruza com a alma); afastar pela espessura da alma
+    // quando a terça for desenhada na face de cima da tesoura.
+    public static GenericConnection FlyBrace(StructuralModel model, int id, int node, int rafter, IReadOnlyList<int> purlins, FlyBraceLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(purlins);
+        ArgumentNullException.ThrowIfNull(l);
+        var r = model.Members.FirstOrDefault(m => m.Id == rafter) ?? throw new ArgumentException($"Barra {rafter} fora do modelo.");
+        var (inner, outer, low, reach) = FlyGeometry(r).Geometry ?? throw new ArgumentException("A mão-francesa precisa de tesoura em perfil I de catálogo.");
+        var ops = new List<ConnectionOperation>();
+        var axes = r.LocalAxes();
+        var ry = new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]);
+        foreach (var p in purlins)
+        {
+            var purlin = model.Members.First(m => m.Id == p);
+            var side = Vector3.Dot(BracingTemplates.Away(purlin, node), ry) >= 0 ? 1.0 : -1.0;
+            var at = (inner + outer) / 2;
+            var plate = ops.Count + 1;
+            ops.Add(new PlateOperation(plate, [(side * inner, low), (side * outer, low), (side * outer, low + 0.08), (side * inner, low + 0.08)],
+                FlyBraceLayout.Fin, BracingDesign.Steel, new PartPlacement(rafter, -FlyBraceLayout.Fin / 2, 0, 0, PartPlane.YZ)) { Name = "Chapa da mão-francesa" });
+            ops.Add(new WeldOperation(ops.Count + 1, plate, rafter, true, new FilletWeld(0.005, outer - inner + 0.08, BracingDesign.Fw)) { Name = "Solda da chapa na tesoura" });
+            var angle = ops.Count + 1;
+            ops.Add(new ProfileOperation(angle, l.Angle, BracingDesign.Steel, reach * Math.Sqrt(2), new PartPlacement(p, at + reach, 0, 0, PartPlane.XZ, -0.75 * Math.PI)) { Name = "Mão-francesa" });
+            var group = new BoltGroup(l.Bolt, BracingDesign.Grade, 1, 1, 0, 0, l.Edge, l.Edge);
+            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at + reach, 0, 0, PartPlane.XZ), [angle, -p]) { Name = "Parafuso na terça" });
+            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at, 0, low + 0.04, PartPlane.XZ), [angle, plate]) { Name = "Parafuso na chapa" });
+        }
+
+        return new GenericConnection(id, node, rafter, purlins[0], SupportFace.ColumnWeb, ops, purlins.Skip(1).ToList()) { Template = nameof(FlyBrace) };
+    }
+
+    /// <summary>
+    /// Medidas da mão-francesa na tesoura <paramref name="rafter"/> (m): faixa lateral da chapa (t_w/2 a b_f/2), face de
+    /// cima da mesa inferior (−(d/2 − t_f)) e projeção horizontal a da cantoneira a 45° (até 40 mm acima dela); e h_o = d − t_f.
+    /// </summary>
+    internal static ((double Inner, double Outer, double Low, double Reach)? Geometry, double H0) FlyGeometry(Member rafter)
+    {
+        if (ConnectionChecks.Dimension(rafter, "d") is not { } d || ConnectionChecks.Dimension(rafter, "bf") is not { } bf
+            || ConnectionChecks.Dimension(rafter, "tw") is not { } tw || ConnectionChecks.Dimension(rafter, "tf") is not { } tf)
+        {
+            return (null, 0);
+        }
+
+        var h = d / 2 - tf;
+        return ((tw / 2, bf / 2, -h, h - 0.04), d - tf);
+    }
+
+    /// <summary>Tesoura, terças, cantoneira e medidas de uma <see cref="FlyBrace"/>; nulo para outra ligação.</summary>
+    public static (Member Rafter, IReadOnlyList<Member> Purlins, FlyBraceLayout Layout, double Length, double Reach, double H0)? ReadFlyBrace(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (c.Template != nameof(FlyBrace) || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } rafter
+            || FlyGeometry(rafter) is not ({ }, var h0)
+            || c.Operations.OfType<ProfileOperation>().FirstOrDefault() is not { } angle || c.Operations.OfType<BoltOperation>().FirstOrDefault() is not { } bolt)
+        {
+            return null;
+        }
+
+        var purlins = new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(i => model.Members.FirstOrDefault(m => m.Id == i)).OfType<Member>().ToList();
+        return (rafter, purlins, new FlyBraceLayout(angle.Profile, bolt.Layout.Diameter), angle.Length, angle.Length / Math.Sqrt(2), h0);
+    }
+
+    /// <summary>
     /// A barra atravessada (terça, ou viga I no X de barra redonda da cobertura), a espessura da alma dela e as barras
     /// redondas de uma <see cref="SagRod"/>; nulo para outra ligação.
     /// </summary>

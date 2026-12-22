@@ -73,8 +73,9 @@ public class WindMultiSpanTests
         var ce = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.Symmetric, theta, 0).Ce;
         var g = Run(m, 0);
         var expected = new[] { "a*", "b*", "c*", "d*", "x*", "z*" };
+        // A água de barlavento das naves seguintes (c*, x*) leva ao menos b* (túnel virtual, ADR 0120).
         for (var i = 0; i < 6; i++)
-            Assert.Equal(ce[expected[i]], Ce(m, g, 10 + i, UpOf(m, 10 + i)), 6);
+            Assert.Equal(i is 2 or 4 ? Math.Min(ce[expected[i]], ce["b*"]) : ce[expected[i]], Ce(m, g, 10 + i, UpOf(m, 10 + i)), 6);
         Assert.Contains(g.Warnings, w => w.StartsWith("Telhado múltiplo: 3 tramos") && w.Contains("túnel virtual"));
 
         // Vento a 180°: a* passa a ser a água de x = 25 a 30, voltada para +X.
@@ -83,7 +84,7 @@ public class WindMultiSpanTests
         Assert.Equal(ce["z*"], Ce(m, back, 10, UpOf(m, 10)), 6);
     }
 
-    /// <summary>α = 90°: b1 até h = 6 m da borda de barlavento, b2 até 12 m, b3 no resto: média (6·b1 + 6·b2 + 8·b3)/20.</summary>
+    /// <summary>α = 90°: b1 até h = 6 m da borda de barlavento, b2 no resto (b3 sobe para b2 pelo túnel virtual): média (6·b1 + 14·b2)/20.</summary>
     [Fact]
     public void SymmetricAlongRidgesUsesEdgeStrips()
     {
@@ -91,7 +92,26 @@ public class WindMultiSpanTests
         var ce = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.Symmetric, 20, 90).Ce;
         var g = Run(m, 90);
         // A média na área é por pontos de integração: o degrau entre faixas dá erro da ordem de 0,01.
-        Assert.Equal((6 * ce["b1"] + 6 * ce["b2"] + 8 * ce["b3"]) / 20, Ce(m, g, 12, UpOf(m, 12)), 0.015);
+        Assert.Equal((6 * ce["b1"] + 14 * ce["b2"]) / 20, Ce(m, g, 12, UpOf(m, 12)), 0.015);
+    }
+
+    /// <summary>
+    /// Duas naves de duas águas, 20 × 20 m, calha a 6 m, cumeeira a 8 m (Ponte OpenFOAM, malhas grossa e média): a 0° a
+    /// 1ª água da 2ª nave deu −0,48 / −0,53 e a 90° todas as águas −0,59 a −0,64. O gerador fica no lado seguro.
+    /// </summary>
+    [Fact]
+    public void TwoSymmetricSpansStayOnTheSafeSideOfTheTunnel()
+    {
+        var m = Walls(20);
+        for (var k = 0; k < 2; k++)
+        {
+            var x = 10.0 * k;
+            m.SetLoadPanel(new LoadPanel(10 + 2 * k, [P(x, 0, 6), P(x + 5, 0, 8), P(x + 5, 20, 8), P(x, 20, 6)]));
+            m.SetLoadPanel(new LoadPanel(11 + 2 * k, [P(x + 5, 0, 8), P(x + 10, 0, 6), P(x + 10, 20, 6), P(x + 5, 20, 8)]));
+        }
+        Assert.True(Ce(m, Run(m, 0), 12, UpOf(m, 12)) <= -0.53);
+        var along = Run(m, 90);
+        for (var p = 10; p <= 13; p++) Assert.True(Ce(m, along, p, UpOf(m, p)) <= -0.64);
     }
 
     /// <summary>Shed (Tabela 12): vento a 180° bate nas faces verticais (α = 0°), e a* é o tramo de x = 20 a 30.</summary>
