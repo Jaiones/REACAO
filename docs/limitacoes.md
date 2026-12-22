@@ -71,6 +71,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Fissura girante: a história de cada eixo segue a ordem das tensões principais (prática corrente; teste de Willam
   confere).
 - Atrito da protensão avaliado no ponto médio de cada trecho do cabo: precisão que melhora com a discretização.
+- Pós-tração da laje: o cabo é a poligonal pelos pontos do traçado (dar pontos suficientes na parábola); laje por faixas sem capa e cabo no rebaixo ficam fora do cálculo, com nota; as perdas progressivas não entram no caso do cabo (ficam com o Concreto).
 - Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
   quadrilátero, lineares no triângulo).
 - Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
