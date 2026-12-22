@@ -32,8 +32,7 @@ public static class PurlinTemplates
         var a = model.Members.FirstOrDefault(m => m.Id == support) ?? throw new ArgumentException($"Barra {support} fora do modelo.");
         var first = model.Members.FirstOrDefault(m => m.Id == purlins[0]) ?? throw new ArgumentException($"Barra {purlins[0]} fora do modelo.");
         var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça formada a frio de catálogo.");
-        var (plane, up) = WebPlane(model, node, first, a);
-        var top = (ConnectionChecks.Dimension(a, "d") ?? 0) / 2;
+        var (plane, up, top) = WebPlane(model, node, first, a);
         var (w, h) = (l.Width / 2, l.Height(s));
         double V(double height) => up * (top + height);
         var ops = new List<ConnectionOperation>
@@ -52,7 +51,7 @@ public static class PurlinTemplates
             }
 
             // A segunda terça vem do outro lado: no referencial dela, u cresce para o lado oposto.
-            var (pp, pu) = WebPlane(model, node, p, a);
+            var (pp, pu, _) = WebPlane(model, node, p, a);
             var u = PurlinLayout.Gap + l.EndDistance;
             ops.Add(new CutOperation(ops.Count + 1, p.Id, PurlinLayout.Gap) { Name = $"Corte da terça {p.Id}" });
             ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Bolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
@@ -80,8 +79,7 @@ public static class PurlinTemplates
         {
             var pm = model.Members.First(x => x.Id == m);
             var plane = pm.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
-            var (_, up) = WebPlane(model, node, pm, model.Members.First(x => x.Id == support));
-            var top = (ConnectionChecks.Dimension(model.Members.First(x => x.Id == support), "d") ?? 0) / 2;
+            var (_, up, top) = WebPlane(model, node, pm, model.Members.First(x => x.Id == support));
             ops.Add(new ExtendOperation(ops.Max(o => o.Id) + 1, m, lap / 2) { Name = $"Prolongamento da terça {m}" });
             // A ponta da terça prolongada fica do outro lado do nó: u = −(L/2 − e) no referencial dela.
             ops.Add(new BoltOperation(ops.Max(o => o.Id) + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, endBolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
@@ -222,7 +220,8 @@ public static class PurlinTemplates
         var purlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null && !existing.Contains((node, m.Id))).ToList();
         // No beiral (pilar e tesoura no nó) a terça se apoia na tesoura: a barra mais deitada primeiro.
         var support = here.Where(m => m.Design?.Role != MemberRole.Purlin && ConnectionChecks.Dimension(m, "d") is not null)
-            .Where(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5 && Math.Abs(Direction(m, node).Z) < 0.9)
+            // Longarina (terça de fechamento lateral): sem barra deitada, apoia no pilar.
+            .Where(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5)
             .OrderBy(m => Math.Abs(Direction(m, node).Z)).FirstOrDefault();
         if (support is null)
         {
@@ -239,19 +238,35 @@ public static class PurlinTemplates
         }
     }
 
-    /// <summary>Plano da alma da terça no referencial dela (XY se a alma vai em y local) e o sinal de "para cima" ao longo de v.</summary>
-    private static (PartPlane Plane, double Up) WebPlane(StructuralModel model, int node, Member purlin, Member support)
+    /// <summary>
+    /// Plano da alma da terça no referencial dela (XY se a alma vai em y local), o sinal de "para fora" ao longo de v e a
+    /// distância do eixo do apoio à face onde a chapa é soldada. Na tesoura, para cima e d/2. No pilar (longarina), para
+    /// o lado de fora do modelo (longe do centro dos nós) e a meia dimensão da seção na direção da alma da longarina.
+    /// </summary>
+    private static (PartPlane Plane, double Up, double Top) WebPlane(StructuralModel model, int node, Member purlin, Member support)
     {
         var plane = purlin.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
         var f = ConnectionGeometry.Frame(model, node, new PartPlacement(purlin.Id, 0, 0, 0, plane));
         var r = support.LocalAxes();
-        var web = support.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[1, 0], r[1, 1], r[1, 2]) : new Vector3(r[2, 0], r[2, 1], r[2, 2]);
+        var (y, z) = (new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
+        var lying = support.Section.AxisOnLocalY == SectionAxis.Y;
+        var (d, bf) = ((ConnectionChecks.Dimension(support, "d") ?? 0) / 2, (ConnectionChecks.Dimension(support, "bf") ?? 0) / 2);
+        if (Math.Abs(Direction(support, node).Z) > 0.9)
+        {
+            var n = model.Nodes.First(x => x.Id == node);
+            var center = new Vector3((float)model.Nodes.Average(x => x.X), (float)model.Nodes.Average(x => x.Y), (float)model.Nodes.Average(x => x.Z));
+            var outward = new Vector3((float)n.X, (float)n.Y, (float)n.Z) - center;
+            var (hy, hz) = lying ? (d, bf) : (bf, d);
+            return (plane, Vector3.Dot(f.V, outward) >= 0 ? 1 : -1, Math.Abs(Vector3.Dot(f.V, y)) * hy + Math.Abs(Vector3.Dot(f.V, z)) * hz);
+        }
+
+        var web = lying ? y : z;
         if (web.Z < 0)
         {
             web *= -1;
         }
 
-        return (plane, Vector3.Dot(f.V, web) >= 0 ? 1 : -1);
+        return (plane, Vector3.Dot(f.V, web) >= 0 ? 1 : -1, d);
     }
 
     private static PartPlacement Place(int member, PartPlane plane, double u, double v, double o) =>
