@@ -128,6 +128,9 @@ internal sealed partial class ModelWriter
             free = $"{name} ({i})";
         var type = (FloorType)source.Duplicate(free);
         using var structure = CompoundStructure.CreateSingleLayerCompoundStructure(MaterialFunctionAssignment.Structure, thickness, material.Id);
+        // Laje só aceita camada sem acabamento de borda, e a estrutura nova vem com o das paredes.
+        structure.EndCap = EndCapCondition.NoEndCap;
+        structure.StructuralMaterialIndex = 0;
         type.SetCompoundStructure(structure);
         return type;
     }
