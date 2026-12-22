@@ -129,12 +129,37 @@ public static class CriteriaFields
             new("Verifica o perfil sem trocá-lo por outro no dimensionamento.",
                 "Checks the section without replacing it during design.", null));
 
+        var annexL = Nbr8800.Ref("Anexo L");
+        CriteriaField Mixed(string key, string pt, string en, string unit, object? value, string helpPt, string helpEn) =>
+            new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, annexL));
+        CriteriaField[] composite = code == SteelDesignCode.Nbr8800
+            ?
+            [
+                Mixed(CompositeBeamKeys.SlabThickness, "Viga mista: espessura da laje t_c (m)", "Composite beam: slab thickness t_c (m)", "m", null,
+                    "Vazio: viga de aço só. Na laje com fôrma de aço, a espessura acima da fôrma. O momento positivo passa a ser resistido pela seção mista.",
+                    "Empty: steel beam only. With steel deck, the thickness above the deck. Positive moment is then resisted by the composite section."),
+                Mixed(CompositeBeamKeys.Fck, "Viga mista: f_ck da laje (MPa)", "Composite beam: slab f_ck (MPa)", "MPa", 25.0,
+                    "Resistência do concreto da laje; E_c é o secante da NBR 6118.", "Slab concrete strength; E_c is the NBR 6118 secant modulus."),
+                Mixed(CompositeBeamKeys.SlabKind, "Viga mista: laje (1 maciça, 2 e 3 steel deck)", "Composite beam: slab (1 solid, 2 and 3 steel deck)", string.Empty, 1.0,
+                    "1 maciça; 2 fôrma de aço com nervuras perpendiculares à viga; 3 paralelas.", "1 solid; 2 steel deck with ribs perpendicular to the beam; 3 parallel."),
+                Mixed(CompositeBeamKeys.FormHeight, "Viga mista: altura da fôrma h_F (m)", "Composite beam: deck height h_F (m)", "m", null,
+                    "Só com fôrma de aço.", "Steel deck only."),
+                Mixed(CompositeBeamKeys.BeamSpacing, "Viga mista: distância às vigas vizinhas (m)", "Composite beam: spacing to adjacent beams (m)", "m", null,
+                    "Largura efetiva: de cada lado, o menor entre L/8 e metade desta distância.", "Effective width: on each side, the lesser of L/8 and half this spacing."),
+                Mixed(CompositeBeamKeys.StudCount, "Viga mista: conectores do apoio ao meio do vão (igualmente espaçados)", "Composite beam: studs from support to midspan (evenly spaced)", string.Empty, null,
+                    "Conectores pino com cabeça entre o apoio e a seção de momento máximo.", "Headed studs between the support and the maximum moment section."),
+                Mixed(CompositeBeamKeys.StudDiameter, "Viga mista: diâmetro do conector (m)", "Composite beam: stud diameter (m)", "m", 0.019,
+                    "Diâmetro do fuste do conector.", "Stud shank diameter."),
+                new(CompositeBeamKeys.Shored, new("Viga mista: escorada", "Composite beam: shored", null), CriteriaFieldKind.Boolean, string.Empty, false,
+                    new("Construção escorada: muda o grau mínimo de interação.", "Shored construction: changes the minimum degree of interaction.", annexL)),
+            ]
+            : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");
         var bz = Buckling(CriteriaKeys.BucklingZ, "z");
         return role switch
         {
             MemberRole.Column => [by, bz, skip, cb, checkOnly],
-            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
+            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, checkOnly],
             MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
             MemberRole.Brace => [by, bz, skip, checkOnly],
             MemberRole.Tie => [pretensioned, checkOnly],
