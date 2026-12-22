@@ -311,7 +311,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var tension = Max(f => f.N);
         var compression = Max(f => -f.N);
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design, length: length) is { Exempt: false } sl)
+        // Na viga mista a mesa presa à laje pelos conectores impede a flambagem em torno do eixo fraco (L.1): só o eixo forte conta.
+        var slenderDesign = mixed is not null ? design with { BucklingZ = BucklingAxis.WithLength(0) } : design;
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: slenderDesign, length: length) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
