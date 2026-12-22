@@ -19,6 +19,17 @@ public static class ReinforcementEdits
             return d with { Reinforcements = list };
         }, value.Member);
 
+    /// <summary>
+    /// Grava a padronização por grupo (ConcreteMemberDesigner.Standardize): as armaduras das barras e as fundações do
+    /// resultado trocam as que existiam com o mesmo número.
+    /// </summary>
+    public static EditCommand Standardize(IReadOnlyList<MemberReinforcement> members, IReadOnlyList<Foundation> foundations) =>
+        new("edit.standardize", d => d with
+        {
+            Reinforcements = d.Reinforcements.RemoveAll(r => members.Any(m => m.Member == r.Member)).AddRange(members),
+            Foundations = [.. d.Foundations.Select(f => foundations.FirstOrDefault(n => n.Id == f.Id) ?? f)],
+        }, members.Count + foundations.Count);
+
     /// <summary>Volta a barra à escolha automática.</summary>
     public static EditCommand Clear(int member) => Set(new MemberReinforcement(member));
 
