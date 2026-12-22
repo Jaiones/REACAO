@@ -181,12 +181,16 @@ public static class RevitExchange
             used.Add(m);
         }
 
+        var slabs = model.Plates.Where(IsSolidSlab).ToList();
         var ignored = new (int Count, string Name)[]
         {
-            (model.Plates.Count, "placas"), (model.Shells.Count, "cascas"), (model.Solids.Count, "sólidos"), (model.LoadCases.Count, "casos de carga"),
+            (model.Plates.Count - slabs.Count, "placas (só vão as lajes maciças de concreto na horizontal)"), (model.Shells.Count, "cascas"), (model.Solids.Count, "sólidos"), (model.LoadCases.Count, "casos de carga"),
         };
         if (ignored.Any(i => i.Count > 0))
             warnings.Add($"Não vão para o Revit: {string.Join(", ", ignored.Where(i => i.Count > 0).Select(i => $"{i.Count} {i.Name}"))}.");
+
+        if (slabs.Where(p => p.Regions is { Count: > 0 }).Select(p => p.Id).ToList() is { Count: > 0 } regions)
+            warnings.Add($"Capitéis, rebaixos e regiões maciças não vão para o Revit; lajes: {string.Join(", ", regions)}.");
 
         var concrete = new Dictionary<int, Material>();
         foreach (var f in model.Foundations)
@@ -203,14 +207,24 @@ public static class RevitExchange
                 Levels = model.Levels.Select(l => new RevitLevel(l.Name, l.Elevation)).ToList(),
                 Grids = model.GridAxes.Select(g => new RevitGrid(g.Name, g.StartX, g.StartY, g.EndX, g.EndY)).ToList(),
                 Sections = used.DistinctBy(m => NameOf(m.Section)).Select(m => SectionTo(m.Section)).ToList(),
-                Materials = used.Select(m => m.Material).Concat(concrete.Values).DistinctBy(m => m.Name).Select(MaterialTo).ToList(),
+                Materials = used.Select(m => m.Material).Concat(concrete.Values).Concat(slabs.Select(p => p.Material)).DistinctBy(m => m.Name).Select(MaterialTo).ToList(),
                 Bars = bars,
-                Slabs = model.Foundations.Select(f => SlabOf(model, f, concrete[f.Id].Name)).ToList(),
+                Slabs = [.. model.Foundations.Select(f => SlabOf(model, f, concrete[f.Id].Name)), .. slabs.Select(SlabOf)],
                 Supports = model.Supports.Select(s => new RevitSupport(PointOf(s.Node), s.Fixes)).ToList(),
                 LastNumber = model.Members.Select(m => m.Id).DefaultIfEmpty(0).Max(),
                 Warnings = warnings,
             },
             warnings);
+    }
+
+    private static bool IsSolidSlab(Plate p) => p is { Kind: PlateKind.Slab, System: null or { Type: SlabType.Solid } }
+        && p.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && p.Outline.All(q => Math.Abs(q.Z - p.Outline[0].Z) < 1e-3);
+
+    /// <summary>A placa do modelo é o plano médio, como no IFC.</summary>
+    private static RevitSlab SlabOf(Plate p)
+    {
+        List<RevitPoint> Top(IReadOnlyList<Vector3> loop) => loop.Select(q => new RevitPoint(q.X, q.Y, p.Outline[0].Z + p.Thickness / 2)).ToList();
+        return new RevitSlab(p.Id, Foundation: false, Top(p.Outline), p.Thickness, p.Material.Name) { Openings = (p.Openings ?? []).Select(Top).ToList() };
     }
 
     private static RevitSlab SlabOf(StructuralModel model, Foundation f, string material)

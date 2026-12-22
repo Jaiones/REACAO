@@ -117,4 +117,31 @@ public class RevitRebarsTests
         Assert.Contains(package.Warnings, w => w.Contains("sem armadura adotada") && w.Contains('7'));
         Assert.Throws<InvalidDataException>(() => RevitPackage.FromJson((package with { Slabs = [slab, slab] }).ToJson()));
     }
+
+    [Fact]
+    public void Slabs_of_a_floor_share_the_marks_of_equal_bars()
+    {
+        // Duas lajes de 4 × 3 m lado a lado, a segunda com abertura, no plano médio z = 3; e uma parede, que não vai.
+        var concrete = Concrete.FromFck(25).ToCoreMaterial();
+        static Vector3[] Box(double x, double y, double lx, double ly) => [new(x, y, 3), new(x + lx, y, 3), new(x + lx, y + ly, 3), new(x, y + ly, 3)];
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, Box(0, 0, 4, 3), 0.12, concrete, 0.5));
+        model.SetPlate(new Plate(2, Box(4, 0, 4, 3), 0.12, concrete, 0.5) { Openings = [Box(5, 1, 1, 1)] });
+        model.SetPlate(new Plate(3, [new(0, 0, 0), new(4, 0, 0), new(4, 0, 3), new(0, 0, 3)], 0.15, concrete, 0.5) { Kind = PlateKind.Wall });
+        SlabBars mesh = new(0.008, 0.15);
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = mesh, BottomY = mesh }, new SlabReinforcement(2) { BottomX = mesh, BottomY = mesh }];
+
+        var package = RevitPackage.FromJson(RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).ToJson());
+        Assert.Equal([1, 2], package.Slabs.Select(s => s.Number));
+        Assert.All(package.Slabs, s => Assert.Equal((false, 0.12, 3.06), (s.Foundation, s.Thickness, Math.Round(s.Outline[0].Z, 9))));
+        Assert.Equal(4, Assert.Single(package.Slabs[1].Openings).Count);
+        Assert.Contains(package.Warnings, w => w.Contains("1 placas"));
+
+        // N1 = 4,08 m em x e N2 = 3,08 m em y, iguais nas duas lajes; as cortadas na abertura e os reforços ganham outras posições.
+        string[] MarksOf(int slab) => package.Slabs[slab].Rebars.Select(r => r.Mark).Distinct().ToArray();
+        Assert.Equal(["N1", "N2"], MarksOf(0));
+        Assert.True(MarksOf(1).Length > 3 && MarksOf(1).Contains("N1") && MarksOf(1).Contains("N2"));
+        Assert.All(package.Slabs.SelectMany(s => s.Rebars).GroupBy(r => r.Mark),
+            g => Assert.Single(g.Select(r => Math.Round(r.Points[0].DistanceTo(r.Points[^1]), 2)).Distinct()));
+    }
 }

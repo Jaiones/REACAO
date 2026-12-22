@@ -192,8 +192,12 @@ public sealed record RevitSlab(int Number, bool Foundation, IReadOnlyList<RevitP
 
     public double PileDiameter { get; init; }
 
+    /// <summary>Aberturas da laje: contornos na face de cima, como o dela.</summary>
+    public IReadOnlyList<IReadOnlyList<RevitPoint>> Openings { get; init; } = [];
+
     internal bool IsValid => Number >= 1 && Outline is { Count: >= 3 } && Outline.All(p => p is not null) && Thickness > 0 && Material is not null
-        && Rebars is not null && Rebars.All(r => r is { IsValid: true }) && Piles is not null && Piles.All(p => p is not null) && (Piles.Count == 0 || PileDiameter > 0);
+        && Rebars is not null && Rebars.All(r => r is { IsValid: true }) && Piles is not null && Piles.All(p => p is not null) && (Piles.Count == 0 || PileDiameter > 0)
+        && Openings is not null && Openings.All(o => o is { Count: >= 3 } && o.All(p => p is not null));
 }
 
 /// <summary>Ligação padrão do Revit (Structural Connection). Medidas em m, com as chaves neutras de RevitConnections ("plate.thickness").</summary>
@@ -239,7 +243,7 @@ public sealed record RevitPackage
     /// <summary>Armaduras das barras de concreto; só no pacote que sai do Reação.</summary>
     public IReadOnlyList<RevitRebar> Rebars { get; init; } = [];
 
-    /// <summary>Fundações, com a armadura delas; só no pacote que sai do Reação.</summary>
+    /// <summary>Lajes maciças e fundações, com a armadura delas; só no pacote que sai do Reação.</summary>
     public IReadOnlyList<RevitSlab> Slabs { get; init; } = [];
 
     public IReadOnlyList<RevitConnection> Connections { get; init; } = [];
@@ -291,9 +295,9 @@ public sealed record RevitPackage
         if (p.Rebars.Any(r => r is not { IsValid: true }))
             throw new InvalidDataException("O pacote do Revit tem armadura incompleta.");
         if (p.Slabs.Any(s => s is not { IsValid: true }))
-            throw new InvalidDataException("O pacote do Revit tem fundação incompleta.");
+            throw new InvalidDataException("O pacote do Revit tem laje ou fundação incompleta.");
         if (p.Slabs.GroupBy(s => (s.Foundation, s.Number)).FirstOrDefault(g => g.Count() > 1) is { } twice)
-            throw new InvalidDataException($"O pacote do Revit tem mais de uma fundação com o número {twice.Key.Number}.");
+            throw new InvalidDataException($"O pacote do Revit tem mais de uma {(twice.Key.Foundation ? "fundação" : "laje")} com o número {twice.Key.Number}.");
         if (p.Connections.Any(c => c is not { IsValid: true }))
             throw new InvalidDataException("O pacote do Revit tem ligação incompleta.");
         if (p.Bars.GroupBy(b => b.Id).FirstOrDefault(g => g.Count() > 1) is { } repeated)
