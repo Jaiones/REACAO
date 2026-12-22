@@ -697,6 +697,9 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Inércia mínima das cantoneiras AISC | Prática | A AISC não publica o raio da ponta: com r2 = r1/2 (como nas outras cantoneiras laminadas), Iz fica até 3,7 % acima da tabela nas abas finas, e A, Ix e Iy ficam dentro de 3 % (teste com as 76). Com r2 = 0, Iz chegava a 8,8 % acima. |
 | Famílias sem tabela de propriedades no repositório | Prática | Z simples Comiaço e o complemento do CYPE (U Midas, Ue ArcelorMittal, Z enrijecido, tubos e cantoneira); a pasta do João não traz o catálogo da Comiaço nem o folder da MBP (conferido em 22/12/2026). Essas famílias são conferidas só pela geometria e pela massa. As tabelas completas estão nos catálogos da pasta do João ou na biblioteca do CYPE. |
 
+| Tipos do template do Revit fora do catálogo | Prática | Sem perfil no catálogo: U190x50x2.65, ▢ C150x70x30x3.00, ▢ C150x70x35x4.75 e Z250x85x25x4.75 (bitolas fora da NBR 6355 e das séries cadastradas) e W14x109, W18x86, W18x119, W30x235, W36x232, C8x11.5 e HSS6x6x5/8 (séries americanas não cadastradas). Falta o RevitExchange criá-los como perfil do usuário pelas cotas do Revit. |
+| Caixão de C do template do Revit | Prática | No caixão de C do template a altura D não é a altura do perfil (300 mm no C150); `TemplateFamilies` não preenche esse parâmetro. |
+
 ## Formato do arquivo (frente Formato)
 
 Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões nas ADRs 0057 e 0058.
