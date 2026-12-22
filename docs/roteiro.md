@@ -257,6 +257,8 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Verificação do aço com o desaprumo h/333 ligado: a seção da ponta caía fora do trecho destravado e a flexão usava Cb = 1 (aproveitamento até 67% maior que o certo); com a barra dividida no cálculo, a verificação parava com erro
 - [x] Redução de cargas da NBR 6120 com o desaprumo ligado: a tela não achava os pilares; o caso proposto passa a ser o variável
 - [x] Tabelas de todas as telas com cabeçalhos e textos inteiros, abas dos painéis no tamanho do texto, motivo da ligação não verificada por extenso
+- [x] Flambagem do exemplo completo de 49 s para 2 s: fatores quase iguais (barras repetidas) resolvidos com um subespaço mais largo, sem cair na solução completa
+- [x] Memorial: cargas de laje e de pano entram na contagem de cada caso (o vento saía com 0 cargas), e o resumo traz lajes, paredes e panos
 - [ ] Trazer o memorial e o P-Delta do prédio para poucos segundos
 
 ## Ponte OpenFOAM (paralela)

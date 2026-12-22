@@ -66,6 +66,9 @@ public sealed class ProjectMemorialTests
 
         var doc = ProjectMemorial.Build(model, set, ApostilaLevel.Technical);
 
+        Assert.All(doc.Data.Cases, c => Assert.Equal(1, c.LoadCount)); // a carga de laje conta (saía "0 cargas")
+        Assert.Contains("1 laje ou parede", doc.ToHtml(), StringComparison.Ordinal);
+
         var columns = doc.Elements.Where(e => e.Group == ProjectMemorial.ConcreteGroup).ToList();
         Assert.Equal(9, columns.Count);
         Assert.All(columns, e => Assert.NotEmpty(e.Checks));
