@@ -77,7 +77,8 @@ internal sealed class RebarWriter(Document doc)
     {
         var points = r.Points.Select(ModelWriter.Feet).ToList();
         var direction = new XYZ(r.Direction.X, r.Direction.Y, r.Direction.Z).Normalize();
-        var normal = r.Stirrup ? direction : Perpendicular(points[1] - points[0]);
+        // O Revit repete o conjunto ao longo da normal.
+        var normal = r.Stirrup || r.Count > 1 ? direction : PlaneOf(points);
         var curves = Curves(r, points, direction);
         // O gancho dobra para dentro: à esquerda no polígono anti-horário visto da normal.
         var side = r.Stirrup && r.Radius == 0 && Turn(points, normal) < 0 ? RebarTerminationOrientation.Right : RebarTerminationOrientation.Left;
@@ -117,6 +118,19 @@ internal sealed class RebarWriter(Document doc)
         for (var i = 1; i < points.Count - 1; i++)
             area += (points[i] - points[0]).CrossProduct(points[i + 1] - points[0]);
         return area.DotProduct(normal);
+    }
+
+    /// <summary>Normal do plano da barra: a da primeira dobra ou, na barra reta, qualquer perpendicular.</summary>
+    private static XYZ PlaneOf(List<XYZ> points)
+    {
+        var first = points[1] - points[0];
+        for (var i = 1; i + 1 < points.Count; i++)
+        {
+            if (first.Normalize().CrossProduct((points[i + 1] - points[i]).Normalize()) is var n && n.GetLength() > 1e-3)
+                return n.Normalize();
+        }
+
+        return Perpendicular(first);
     }
 
     private static XYZ Perpendicular(XYZ v)
