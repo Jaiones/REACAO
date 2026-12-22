@@ -59,6 +59,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private IReadOnlyDictionary<int, string>? _memberHoverNotes;
 
+    /// <summary>Cor de cada nó com ligação pelo aproveitamento da verificação (aba Ligações); nula sem marcas.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, uint>? _nodeColorOverride;
+
     /// <summary>Máscaras DWG ligadas (barra de status) e os segmentos delas no modelo.</summary>
     [ObservableProperty]
     private bool _showUnderlay = true;
