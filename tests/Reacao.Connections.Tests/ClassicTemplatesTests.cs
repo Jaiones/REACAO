@@ -542,4 +542,31 @@ public class ClassicTemplatesTests
         var checks = ConnectionFem.Check(model, c, r);
         Assert.All(c.Operations.OfType<BoltOperation>(), b => Assert.Contains(checks, x => x.Part == b.Id && x.Utilization > 0.01));
     }
+
+    [Fact]
+    public void Banzo_de_escada_na_alma_tem_chapa_vertical_e_recorte_na_mesa()
+    {
+        var model = TwoSides();
+        // Banzo VS 300 × 23 subindo a 35° pelo lado −x da alma da VS 450 × 51.
+        var rise = Math.Tan(35 * Math.PI / 180);
+        model.AddMember(new Member(5, model.AddNode(6, -3, 0, 3 + 3 * rise), model.GetNode(1), model.GetMember(3).Section, model.GetMember(3).Material));
+        var c = ClassicTemplates.StairEndPlate(model, 1, 1, 1, 5);
+        Assert.Equal(nameof(ClassicTemplates.StairEndPlate), c.Template);
+        var plate = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 1);
+        var t = c.Operations.OfType<PlateOperation>().Single().Thickness;
+        // Chapa vertical encostada na face −x da alma (t_w/2 = 3,15 mm), com a altura do banzo cortado na vertical.
+        Assert.Equal((-0.00315 - t, -0.00315), (Math.Round(Span(plate, q => q.X).Min, 6), Math.Round(Span(plate, q => q.X).Max, 6)));
+        Assert.True(Span(plate, q => q.Z).Max - Span(plate, q => q.Z).Min > 0.3 * 0.75 / Math.Cos(35 * Math.PI / 180));
+        // O banzo sobe se afastando da viga: a face de cima passa pela mesa de cima dentro de b_f/2 e é recortada; a de
+        // baixo fica acima da mesa de baixo.
+        Assert.Equal(new[] { true }, c.Operations.OfType<CopeOperation>().Where(o => o.Member == 5).Select(o => o.Top));
+
+        // O gerador põe a mesma ligação no banzo (e nada a mais, porque as vigas horizontais não têm apoio).
+        var made = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections, x => x.SupportedMember == 5));
+        Assert.Equal(nameof(ClassicTemplates.StairEndPlate), made.Template);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(5, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        var bolts = c.Operations.OfType<BoltOperation>().Single();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+    }
 }

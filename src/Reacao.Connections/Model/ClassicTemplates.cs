@@ -849,6 +849,82 @@ public static class ClassicTemplates
     }
 
     /// <summary>
+    /// Banzo de escada na alma de viga (Revit "Stair end plate with cope"): o banzo inclinado termina numa chapa de
+    /// extremidade encostada na alma da viga, centrada onde o eixo dele a fura, com a altura do banzo cortado na vertical
+    /// (h/cos φ); o banzo é cortado pela chapa e recortado onde passaria pelas mesas da viga (até 10 mm além da ponta da
+    /// mesa e 10 mm abaixo dela). Chapa e parafusos dos valores iniciais da chapa de extremidade.
+    /// </summary>
+    public static GenericConnection StairEndPlate(StructuralModel model, int id, int node, int supportingMember, int supportedMember)
+    {
+        var (beam, girder, h, _, _, _, at) = Dimensions(model, id, supportingMember, supportedMember, SupportFace.ColumnWeb);
+        var (b, s) = (beam.Id, girder.Id);
+        if (girder.Section.AxisOnLocalY == SectionAxis.Y)
+        {
+            throw new ArgumentException($"Ligação {id}: a viga {s} precisa estar em pé.");
+        }
+
+        var p = ConnectionDefaults.EndPlate(model, id, node, s, b);
+        var gf = ConnectionGeometry.Frame(model, node, new PartPlacement(s, 0, 0, 0, PartPlane.XY));
+        var bf0 = ConnectionGeometry.Frame(model, node, new PartPlacement(b, 0, 0, 0, PartPlane.XY));
+        var (axis, zs) = (bf0.U, bf0.N);
+        var n = Vector3.Dot(axis, gf.V) >= 0 ? gf.V : gf.V * -1;
+        var cos = Vector3.Dot(axis, n);
+        var vertical = Math.Abs(Vector3.Dot(zs, gf.N));
+        if (cos < 0.1 || vertical < 0.3)
+        {
+            throw new ArgumentException($"Ligação {id}: o banzo {b} chega quase paralelo à alma ou inclinado demais.");
+        }
+
+        var t = p.Plate.Thickness;
+        var hit = axis * (at / cos);
+        var (x, z) = (Vector3.Dot(hit, gf.U), Vector3.Dot(hit, gf.N));
+        // Plano x–z da viga (normal −y local): do lado +y a chapa fica em at + t, crescendo para at.
+        var y = Vector3.Dot(n, gf.V) > 0 ? at + t : -at;
+        var height = p.Plate.Height / vertical;
+        var ops = new List<ConnectionOperation>
+        {
+            PlateOperation.Rectangle(1, p.Plate.Width, height, t, p.Plate.Steel, new PartPlacement(s, x, y, z, PartPlane.XZ)),
+            new CutOperation(2, b, 0) { Part = 1 },
+            new BoltOperation(3, p.Bolts with { Pitch = p.Bolts.Pitch / vertical }, new PartPlacement(s, x, y, z, PartPlane.XZ), new[] { 1, -s }),
+            new WeldOperation(4, 1, b, true, p.FlangeWeld),
+            new WeldOperation(5, 1, b, true, p.WebWeld),
+        };
+
+        // Recortes: cada face do banzo (±h/2 no z local), entre a ponta e o ponto 10 mm além da ponta da mesa da viga,
+        // contra a face de dentro da mesa do mesmo lado (10 mm de folga). Ponta = eixo na face de fora da chapa.
+        var (gd, gbf, gtf) = (Dim(girder, "d"), Dim(girder, "bf"), Dim(girder, "tf"));
+        var tip = (at + t) / cos;
+        var limit = gd / 2 - gtf - 0.010;
+        foreach (var side in new[] { 1, -1 })
+        {
+            var face = zs * (side * h / 2);
+            var end = (gbf / 2 + 0.010 - Vector3.Dot(face, n)) / cos;
+            if (end <= tip)
+            {
+                continue;
+            }
+
+            double Z(double along) => Vector3.Dot(axis * along + face, gf.N);
+            var up = Math.Sign(Vector3.Dot(zs, gf.N) * side);
+            var excess = Math.Max(up * Z(tip), up * Z(end)) - limit;
+            if (excess <= 0)
+            {
+                continue;
+            }
+
+            var depth = excess / vertical;
+            if (depth >= h - 2 * Dim(beam, "tf"))
+            {
+                throw new ArgumentException($"Ligação {id}: o banzo {b} passaria por inteiro pela mesa da viga {s}.");
+            }
+
+            ops.Add(new CopeOperation(ops.Count + 1, b, end - tip, depth, side > 0));
+        }
+
+        return new GenericConnection(id, node, s, b, SupportFace.ColumnWeb, ops) { Template = nameof(StairEndPlate) };
+    }
+
+    /// <summary>
     /// Cumeeira com mísulas (Revit "Apex haunch"): as duas vigas inclinadas terminam em chapas verticais encostadas no
     /// nó, cada uma com mísula de chapas por baixo (altura h/2, comprimento 1,5·h), parafusadas entre si.
     /// </summary>
