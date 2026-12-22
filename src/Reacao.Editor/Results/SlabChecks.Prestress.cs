@@ -132,6 +132,16 @@ public static partial class SlabChecks
     /// shortcut: casca entra inteira na faixa do seu centro; vão/dp tomado acima de 35 (o Δσp menor); cascas alinhadas aos
     /// eixos globais; cabos sem área ou com traçado oblíquo ficam de fora.
     /// </summary>
+    /// <summary>Vão entre as linhas de apoio que cercam a estação; ∞ fora delas (balanço ou sem pilares), o que dá o
+    /// acréscimo menor de 17.2.2 c, a favor da segurança.</summary>
+    internal static double SpanAt(IReadOnlyList<double> supports, double station)
+    {
+        for (var i = 0; i + 1 < supports.Count; i++)
+            if (station >= supports[i] - 1e-9 && station <= supports[i + 1] + 1e-9)
+                return supports[i + 1] - supports[i];
+        return double.PositiveInfinity;
+    }
+
     public static IReadOnlyList<PrestressedUltimateRow> PrestressedUltimate(StructuralModel document, ResultSet set)
     {
         var rows = new List<PrestressedUltimateRow>();
@@ -161,6 +171,9 @@ public static partial class SlabChecks
                     .Select(n => direction == 'x' ? n.Y : n.X).ToList();
                 var across = shells.SelectMany(s => s.Nodes).Select(n => direction == 'x' ? n.Y : n.X).ToList();
                 var bands = Strips(lines, across.Min(), across.Max());
+                // Linhas de pilares na direção do vão: ℓ de cada estação é a distância entre as linhas que a cercam (17.2.2 c).
+                var supports = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m)))
+                    .Select(n => Math.Round(direction == 'x' ? n.X : n.Y, 6)).Distinct().Order().ToList();
                 foreach (var combination in ultimate)
                 {
                     if (set.States.FirstOrDefault(s => s.Name == combination && s.Kind == ResultKind.Combination)?.State is not { } state)
@@ -215,9 +228,9 @@ public static partial class SlabChecks
                         }
 
                         // O caso dos cabos vem com as perdas imediatas: hiperestático = caso − isostático imediato, reduzido pelas
-                        // progressivas; o isostático sai do momento e vai para o lado resistente com P∞.
+                        // progressivas (também na faixa por onde nenhum cabo passa); o isostático sai do momento e vai para o lado resistente com P∞.
                         var hyperstatic = caseTotal - cut.Sum(c => c.Factor * c.P * c.E);
-                        var md = total - caseTotal + hyperstatic * (1 - cut.Select(c => c.T.LongTermLosses).DefaultIfEmpty(0).Max());
+                        var md = total - caseTotal + hyperstatic * (1 - plate.Tendons!.Max(t => t.LongTermLosses));
                         foreach (var i in Enumerable.Range(0, cut.Count))
                             cut[i] = cut[i] with { P = cut[i].P * (1 - cut[i].T.LongTermLosses) };
                         var miso = cut.Sum(c => c.P * c.E);
@@ -238,7 +251,7 @@ public static partial class SlabChecks
                                 var fpyk = t0.Fpyk ?? 0.9 * (t0.Fptk ?? 1_900_000); // CP-190 RB quando não informado
                                 var sigmaPInf = active.Sum(c => c.P) / ap;
                                 sigmaPd = PrestressedSlabFlexure.SigmaPd(t0.Bonded, sigmaPInf,
-                                    PrestressedSlabFlexure.UnbondedIncrease(fck, ap, width, dp, double.PositiveInfinity), fpyk);
+                                    PrestressedSlabFlexure.UnbondedIncrease(fck, ap, width, dp, SpanAt(supports, station) / dp), fpyk);
                             }
 
                             var r = PrestressedSlabFlexure.Design(m, width, d, dp, ap, sigmaPd, concrete);

@@ -66,6 +66,14 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Equal(12, d.Supports.Count);
         Assert.Equal(3 * 2 * 3 + 2 * (3 + 2) * 3, d.LoadPanels.Count); // pisos e cobertura por vão, fachadas por vão e pavimento
 
+        // Sem vento gravado (V0 vazio não abre de novo); a tela do vento põe só o envelope: os 2 pisos internos ficam fora.
+        Assert.Null(d.Wind);
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        _s.Vm.Wind!.V0 = "30";
+        _s.Vm.Wind.GenerateCommand.Execute(null);
+        Assert.Equal(d.LoadPanels.Count - 3 * 2 * 2, _s.Vm.Session.Document.Wind!.Panels!.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
         g.SpansYText = "2x";
         Assert.False(g.CanGenerate);
         Assert.StartsWith("Vãos ao longo de Y (m): ", g.Summary, StringComparison.Ordinal);
@@ -106,6 +114,57 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.Members);
         Assert.Empty(_s.Vm.Session.Document.LoadPanels);
+    }
+
+    // Linhas de corrente (pedido da frente Catálogo, GeneratorEdits.Shed com sagRods): campo vazio ou 0 = sem correntes.
+    [Fact]
+    public void Shed_with_sag_rods_and_girts_asks_for_their_sections_and_generates_them()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.False(g.HasSagRods);
+
+        g.ShedSagRodsText = "x";
+        Assert.False(g.CanGenerate);
+        g.ShedSagRodsText = "1";
+        Assert.True(g.HasSagRods);
+        Assert.NotNull(g.SagRodSection);
+        var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1);
+        var rods = lines.Count(l => l.SagRod);
+        Assert.True(rods > 0);
+        Assert.EndsWith($"Mais {rods} barras de corrente (só tração).", g.Summary, StringComparison.Ordinal);
+
+        Assert.True(g.Generate());
+        Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
+        // Longarinas: 3 trechos por parede dão duas linhas (1/3 e 2/3 da altura), com a seção da terça por padrão.
+        g.ShedGirtsText = "3";
+        Assert.True(g.HasGirts);
+        Assert.Equal(g.PurlinSection, g.GirtSection);
+        lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3);
+        Assert.Contains($"Mais {lines.Count(l => l.Girt)} longarinas de fechamento.", g.Summary, StringComparison.Ordinal);
+        Assert.True(g.Generate());
+        Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
+        // Pilaretes nos oitões, com a seção do pilar por padrão; terças biapoiadas já vêm marcadas.
+        Assert.True(g.ShedSimplePurlins);
+        g.ShedGableEnds = true;
+        Assert.Equal(g.ColumnSection, g.GablePostSection);
+        lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3, gableEnds: true);
+        Assert.Contains($"Mais {lines.Count(l => l.Post)} pilaretes nos oitões.", g.Summary, StringComparison.Ordinal);
+        g.ShedGablePostsText = "3"; // ímpar: o pilarete do meio cairia sob a cumeeira
+        Assert.False(g.CanGenerate);
+        g.ShedGablePostsText = "0";
+        Assert.True(g.Generate());
+        // Mesmo resultado do Editor (as longarinas do oitão se dividem nos pilaretes ao unir os nós).
+        var expected = GeneratorEdits.Shed(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, g.ColumnSection!, g.BeamSection!, g.PurlinSection!,
+            g.BraceSection!, g.Material!, SupportType.Fixed, true, 1, g.SagRodSection, 3, g.GirtSection, true, g.GablePostSection, true)
+            .Apply(Reacao.Editor.Document.ModelDocument.Empty());
+        Assert.Equal(expected.Members.Count, _s.Vm.Session.Document.Members.Count);
     }
 
     // Teste de usuário novo (22/12): a treliça só existia pelo assistente; agora está na galeria, com tesoura triangular.

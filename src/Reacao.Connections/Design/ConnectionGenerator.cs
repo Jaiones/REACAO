@@ -194,6 +194,8 @@ public static class ConnectionGenerator
         braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, beams) : c)] };
         var apexes = Apexes(model, preference, nodes, [.. made.Connections, .. braces.Connections],
             model.Connections.Concat(made.Connections).Concat(braces.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
+        // A chapa de extremidade da cumeeira sai acima das mesas: a chapa de apoio da terça da cumeeira sobe sobre ela.
+        braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, apexes.Connections) : c)] };
         IReadOnlyList<SteelConnection> before = [.. made.Connections, .. braces.Connections, .. apexes.Connections];
         var stairs = Stairs(model, nodes, before, model.Connections.Concat(before).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
         return new GeneratedConnections([.. before, .. stairs.Connections], [.. made.Groups, .. braces.Groups, .. apexes.Groups, .. stairs.Groups]);
@@ -247,12 +249,16 @@ public static class ConnectionGenerator
         IReadOnlyList<SteelConnection> made, int next)
     {
         var created = new List<SteelConnection>();
-        var taken = model.Connections.Concat(made).Select(c => c.Node).ToHashSet();
+        // Nó já ocupado por uma ligação entre duas vigas do pórtico; a chapa de apoio de terça ou a cartela no nó não contam.
+        bool Beam(int id) => model.Members.FirstOrDefault(m => m.Id == id) is { } m && Framing(m) && m.Design?.Role != MemberRole.Column;
+        var taken = model.Connections.Concat(made).Where(c => Beam(c.SupportingMember) && Beam(c.SupportedMember)).Select(c => c.Node).ToHashSet();
         var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
         foreach (var node in model.Nodes.Where(n => !taken.Contains(n.Id) && !supported.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
         {
-            var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
-            if (here.Count != 2 || !here.All(m => Framing(m) && Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name)
+            // Terças, diagonais, correntes e o pilarete de oitão sob a cumeeira têm ligação própria: só as vigas contam.
+            var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m) && m.Design?.Role != MemberRole.Column)
+                .OrderBy(m => m.Id).ToList();
+            if (here.Count != 2 || !here.All(m => Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name)
             {
                 continue;
             }
@@ -395,29 +401,41 @@ public static class ConnectionGenerator
     }
 
     /// <summary>
-    /// Topo do pilar com viga nas duas mesas: a chapa de topo é uma só, a da primeira ligação do nó (achado da thread de
-    /// contraventamentos, 22/12: as duas tampas se cruzavam); as outras ficam só com o pilar prolongado.
+    /// Pilar com viga nas duas mesas: os enrijecedores do pilar (e a chapa de topo) são os mesmos para as duas ligações, e
+    /// ficam só na primeira do nó (achados da thread de contraventamentos, 22/12: tampas e enrijecedores repetidos se
+    /// cruzavam). Repetido = no mesmo pilar, a menos de meia espessura de cada um, medido do nó.
     /// </summary>
     private static List<SteelConnection> SharedCaps(StructuralModel model, List<SteelConnection> created)
     {
-        bool Top(SteelConnection c) => c.Face == SupportFace.ColumnFlange && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } s
-            && Model.ConnectionTemplates.ColumnTop(model, c.Node, s);
-        bool Cap(ConnectionOperation o, int support) => o is StiffenerOperation st && st.Member == support && Math.Abs(st.Position - st.Thickness / 2) < 1e-9;
-        var capped = model.Connections.Where(Top).Select(c => c.Node).ToHashSet();
+        GenericConnection? Generic(SteelConnection c) => c.Face != SupportFace.ColumnFlange ? null
+            : c as GenericConnection ?? (c is EndPlateConnection ? Model.ConnectionTemplates.ToGeneric(model, c) : null);
+        // Posição do enrijecedor medida do nó (a ponta prolongada sobe o zero dele).
+        static IEnumerable<(StiffenerOperation Op, double At)> Stiffeners(GenericConnection g) =>
+            g.Operations.OfType<StiffenerOperation>().Where(o => o.Member == g.SupportingMember)
+                .Select(o => (o, o.Position - g.Operations.OfType<ExtendOperation>().Where(e => e.Member == g.SupportingMember).Sum(e => e.Distance)));
+        var placed = new List<(int Node, int Member, double At, double Thickness)>();
+        foreach (var g in model.Connections.Select(Generic).OfType<GenericConnection>())
+        {
+            placed.AddRange(Stiffeners(g).Select(x => (g.Node, g.SupportingMember, x.At, x.Op.Thickness)));
+        }
+
         return [.. created.Select(c =>
         {
-            if (!Top(c) || capped.Add(c.Node))
+            if (Generic(c) is not { } g)
             {
                 return c;
             }
 
-            var g = c as GenericConnection ?? Model.ConnectionTemplates.ToGeneric(model, c);
-            return g.Operations.Any(o => Cap(o, c.SupportingMember)) ? new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !Cap(o, c.SupportingMember))], g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template } : c;
+            var repeated = Stiffeners(g).Where(x => placed.Any(p => p.Node == g.Node && p.Member == g.SupportingMember
+                && Math.Abs(p.At - x.At) < (p.Thickness + x.Op.Thickness) / 2)).Select(x => x.Op).ToHashSet();
+            placed.AddRange(Stiffeners(g).Where(x => !repeated.Contains(x.Op)).Select(x => (g.Node, g.SupportingMember, x.At, x.Op.Thickness)));
+            return repeated.Count == 0 ? c : new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face,
+                [.. g.Operations.Where(o => !(o is StiffenerOperation st && repeated.Contains(st)))], g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template };
         })];
     }
 
     /// <summary>Modelos prontos que transmitem momento (os outros, e as ligações por registro fora a emenda, são articulados).</summary>
-    private static readonly HashSet<string> RigidTemplates =
+    internal static readonly HashSet<string> RigidTemplates =
     [
         nameof(ClassicTemplates.ExtendedEndPlate), nameof(ClassicTemplates.WeldedBeam), nameof(ClassicTemplates.MomentFlangePlates),
         nameof(ClassicTemplates.MomentFlangeTees), nameof(ClassicTemplates.HaunchedKnee), nameof(ClassicTemplates.ApexHaunch),

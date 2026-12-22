@@ -511,7 +511,8 @@ public sealed class ConnectionsModuleTests : IDisposable
         // Esforços editáveis (8.7a): a tabela verifica cada linha da barra apoiada e a maior governa.
         c.CheckForcesCommand.Execute(null);
         Assert.Equal("", c.Error);
-        var worst = verdicts.Max(s => s.Verdict!.Utilization);
+        // A tabela verifica cada linha pela cortante; o passo do momento na articulada (ponta engastada) é só do Run.
+        var worst = verdicts.Where(s => s.Id != "ligacao.momento-na-articulada" && s != direct.Trail).Max(s => s.Verdict!.Utilization);
         Assert.Contains(worst.ToString("0.00", _s.L.Culture), c.ModelCheckHeader);
         Assert.All(c.EndForces.Where(r => r.Member != model2.Connections[0].SupportedMember), r => Assert.Equal("—", r.Utilization));
 
@@ -535,7 +536,7 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     // 8.4, parte 2b-3: gerar as ligações do modelo (8.7b) e escolher o modelo pronto pela biblioteca (8.7c).
     [Fact]
-    public void Generates_all_connections_in_one_step_and_picks_templates_from_the_library()
+    public async Task Generates_all_connections_in_one_step_and_picks_templates_from_the_library()
     {
         var model = ModelFile.FromJson(Frame());
         var n4 = model.AddNode(4, 6, 0, 0);
@@ -562,13 +563,13 @@ public sealed class ConnectionsModuleTests : IDisposable
         // Rígida: chapa de extremidade estendida na mesa do pilar (GeneratePreferred, João 21/12, ADR 0164 item 2);
         // depois volta à articulada parafusada.
         c.GenerateRigid = true;
-        c.GenerateCommand.Execute(null);
+        await c.GenerateCommand.ExecuteAsync(null);
         Assert.All(_s.Vm.Session.Document.Connections, x => Assert.Contains(Assert.IsType<GenericConnection>(x).Operations, o => o is PlateOperation));
         _s.Vm.Session.History.Undo();
         c.GenerateRigid = false;
 
         var expected = ConnectionGenerator.GeneratePreferred(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), new ConnectionPreference());
-        c.GenerateCommand.Execute(null);
+        await c.GenerateCommand.ExecuteAsync(null);
         // A viga é contínua nos pilares: sai rígida mesmo com a escolha articulada (ADR 0166).
         static string Shape(SteelConnection x) => $"{x.Node}:{x.SupportedMember}:{(x as GenericConnection)?.Template}";
         Assert.Equal(expected.Connections.Select(Shape), _s.Vm.Session.Document.Connections.Select(Shape));
@@ -580,7 +581,7 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Empty(ConnectionGenerator.Mismatches(after, after.Connections));
         Assert.Equal("", c.Warning);
         Assert.All(c.Rows, r => Assert.Contains(_s.L.Format("connections.row.group", 1).Trim(), r.Label));
-        c.GenerateCommand.Execute(null);
+        await c.GenerateCommand.ExecuteAsync(null);
         Assert.Equal(_s.L["connections.generate.none"], c.Status);
         _s.Vm.Session.History.Undo(); // um passo só
         Assert.Empty(_s.Vm.Session.Document.Connections);

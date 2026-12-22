@@ -121,8 +121,13 @@ public class ConcreteBeamDetailTests
         var row = Assert.Single(auto.Members);
         Assert.Equal(0.6, row.Volume, 9);
         Assert.Equal(7.2, row.Formwork, 9);
-        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
-        Assert.Equal(detail.Result.Schedule(detail.Stirrups).Sum(m => m.Mass), auto.SteelMass, 9);
+        // A lista de ferros sai das mesmas barras que vão para o Revit: comprimento e massa totais iguais aos da geometria.
+        var rebars = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!;
+        var length = rebars.Bars.Sum(b => Math.Max(1, b.Count) * ConcreteMemberDesigner.BarLength(b));
+        var mass = rebars.Bars.Sum(b => Math.Max(1, b.Count) * ConcreteMemberDesigner.BarLength(b) * Math.PI * b.Diameter * b.Diameter / 4 * 7850);
+        Assert.Equal(length, row.Marks.Sum(m => m.TotalLength), 2);
+        Assert.Equal(mass, auto.SteelMass, 1);
+        Assert.Equal(rebars.Bars.Sum(b => Math.Max(1, b.Count)), row.Marks.Sum(m => m.Quantity));
         Assert.Equal(auto.SteelMass / 0.6, auto.Rate, 9);
 
         // Armadura gravada no arquivo (formato 26) entra no lugar da automática.
@@ -141,7 +146,8 @@ public class ConcreteBeamDetailTests
         model.SetPlate(new Reacao.Core.Model.Plate(1, [V(0, 0), V(4, 0), V(4, 5), V(0, 5)], 0.12, c30, 0.5)
             { Openings = [[V(1, 1), V(2, 1), V(2, 2), V(1, 2)]] });
         // Sapata 2 × 1,5 × 0,5 com cobrimento 5 cm: 1,5 m³, fôrma 2·(2 + 1,5)·0,5 = 3,5 m²;
-        // 10 φ 12,5 em "a" com 2 − 0,1 = 1,9 m e 8 φ 12,5 em "b" com 1,5 − 0,1 = 1,4 m.
+        // 10 φ 12,5 em "a" e 8 φ 12,5 em "b", como vão para o Revit: face a face menos cobrimentos e φ, mais dois ganchos
+        // de 90° de perna D/2 + φ/2 + 8φ (D = 5φ, Tabela 9.1).
         model.Foundations = [new Reacao.Core.Model.Foundation(1, Reacao.Core.Model.FoundationKind.Footing, [new(1, 0.2, 0.2)], 2, 1.5, 0.5, 0.05, 30_000)
             { Bars = [new("a", 0.0125, 10), new("b", 0.0125, 8)] }];
 
@@ -152,7 +158,9 @@ public class ConcreteBeamDetailTests
         var footing = Assert.Single(q.Foundations);
         Assert.Equal(1.5, footing.Volume, 9);
         Assert.Equal(3.5, footing.Formwork, 9);
-        Assert.Equal([1.9, 1.4], footing.Marks.Select(m => Math.Round(m.Length, 9)));
+        var leg = 2.5 * 0.0125 + 0.0125 / 2 + 8 * 0.0125;
+        Assert.Equal([Math.Round(1.9 - 0.0125 + 2 * leg, 3), Math.Round(1.4 - 0.0125 + 2 * leg, 3)], footing.Marks.Select(m => m.Length));
+        Assert.Equal([10, 8], footing.Marks.Select(m => m.Quantity));
         Assert.Equal(0.6 + 2.28 + 1.5, q.Volume, 9);
         Assert.Equal(q.Members[0].SteelMass + footing.SteelMass, q.SteelMass, 9);
     }
@@ -199,5 +207,72 @@ public class ConcreteBeamDetailTests
         var b = ConcreteMemberDesigner.BeamRebars(top, 1, forces)!;
         Assert.All(b.Bars.SelectMany(x => x.Points), p => Assert.InRange(p.Z, -0.50, 0));
         Assert.Equal(a.Bars[0].Points[^1].Z - 0.25, b.Bars[0].Points[^1].Z, 9);
+    }
+
+    [Fact]
+    public void BeamRebarsSplitTheStirrupsInBandsByTheShear()
+    {
+        // Mesma viga com 3 vezes a carga (V = 60(3 − x)): o meio pede menos estribo que as pontas. Cada faixa atende o
+        // maior cortante dela pelo modelo I (17.4.2.2) e as faixas cobrem a viga inteira.
+        var (model, _) = Beam();
+        var forces = new Forces(Enumerable.Range(0, 13).Select(i => 0.5 * i)
+            .Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 60 * (3 - x), 0, 30 * x * (6 - x), 0)).ToArray());
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        var bands = ConcreteMemberDesigner.StirrupBands(detail, 6, new ConcreteDesignParameters(30));
+        Assert.Equal(3, bands.Count);
+        Assert.Equal((0.0, 6.0), (bands[0].From, bands[^1].To));
+        Assert.Equal(bands[0].To, bands[1].From, 12);
+        Assert.Equal(detail.Stirrups.Spacing, bands[0].Spacing, 12);
+        Assert.True(bands[1].Spacing > bands[0].Spacing);
+        var t = detail.Stirrups.Diameter;
+        var d = 0.50 - detail.Cover - t - 0.01;
+        foreach (var (from, to, s) in bands)
+        {
+            var v = detail.Envelope.Where(p => p.X >= from - 1e-9 && p.X <= to + 1e-9).Max(p => Math.Abs(p.V));
+            var need = Reacao.Codes.Concrete.Beams.BeamShear.ModelI(0.20, d, v, new ConcreteDesignParameters(30)).AswPerS;
+            Assert.True(2 * Math.PI * t * t / 4 / s >= need - 1e-9, $"{from}-{to} s={s}");
+        }
+
+        var stirrups = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup).ToList();
+        Assert.Equal(bands.Select(b => b.Spacing), stirrups.Select(b => b.Spacing));
+        Assert.All(stirrups, b => Assert.Equal(stirrups[0].Mark, b.Mark));
+    }
+
+    [Fact]
+    public void ContinuousBeamBarsPassTheInnerSupportAndDeepBeamGetsSkinBars()
+    {
+        // Duas vigas 20 × 70 alinhadas (0–6 e 6–12 m): no nó do meio as barras que chegam a ele passam sem gancho e
+        // entram ℓb no vizinho (18.3.2.4.1, emenda sobre o apoio); h > 60 cm leva pele nas duas faces (17.3.5.2.3).
+        var m = new Reacao.Core.Model.StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddNode(3, 12, 0, 0);
+        Reacao.Core.Model.Member Beam(int id, int a, int b) => new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.70)),
+            Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30)))
+        { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam } };
+        m.AddMember(Beam(1, 1, 2));
+        m.AddMember(Beam(2, 2, 3));
+        var stations = Enumerable.Range(0, 13).Select(i => 0.5 * i)
+            .Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 20 * (3 - x), 0, 10 * x * (6 - x), 0)).ToArray();
+        var r = ConcreteMemberDesigner.BeamRebars(m, 1, new Forces(stations))!;
+        var longitudinal = r.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && b.Diameter > 0.0081).ToList();
+        var through = longitudinal.Where(b => b.Points.Max(p => p.X) > 6).ToList();
+        Assert.NotEmpty(through);
+        foreach (var bar in through)
+        {
+            var lb = Anchorage.Basic(bar.Diameter, new ConcreteDesignParameters(30), 500_000, goodBond: bar.Points[0].Z < 0);
+            Assert.Equal(6 + lb, bar.Points.Max(p => p.X), 9);
+            Assert.Equal(bar.Points[^1].Z, bar.Points[^2].Z, 9); // sem gancho na ponta do apoio interno
+        }
+
+        // Ponta de fora (nó 1, extremidade): continua com gancho nas barras de baixo que chegam ao apoio.
+        Assert.Contains(longitudinal, b => b.Points[0].Z > b.Points[1].Z + 1e-6);
+
+        var skin = r.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && Math.Abs(b.Diameter - 0.008) < 1e-9
+            && Math.Abs(b.Points[0].Z) < 0.20).ToList();
+        Assert.True(skin.Count >= 2 && skin.Count % 2 == 0);
+        var perFace = skin.Count / 2 * Math.PI * 0.008 * 0.008 / 4;
+        Assert.True(perFace >= 0.001 * 0.20 * 0.70 - 1e-12);
     }
 }

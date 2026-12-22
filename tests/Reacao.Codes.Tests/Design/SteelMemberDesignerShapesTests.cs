@@ -135,4 +135,27 @@ public class SteelMemberDesignerShapesTests
         var plain = Check(profile.ToCoreSection(), [new(0.75, 1, 0, 0, 0, 0.002, 0)], 1.5);
         Assert.Contains(plain.Notes, n => n.Id == "BARRA_REDONDA_SO_TRACAO");
     }
+    [Fact]
+    public void Barra_redonda_pre_tensionada_fica_fora_do_limite_de_300_com_a_condicao_na_nota()
+    {
+        // NBR 8800:2024, 5.2.8.1: o limite L/r ≤ 300 não vale para a barra redonda montada com pré-tensão. Barra de 8 m
+        // com r = d/4 passa de 300 sem a marca e fica dispensada com ela.
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => q.Properties.Area)!;
+        MemberCheckResult Run(bool pretensioned)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 8, 0, 0), profile.ToCoreSection(), SteelGrades.A36.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Pretensioned = pretensioned },
+                AxialLimit = AxialLimit.TensionOnly,
+            });
+            return Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 1, 0, 0, 0, 0, 0), new(8, 1, 0, 0, 0, 0, 0)])));
+        }
+
+        Assert.True(Run(false).Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization > 1);
+        var tight = Run(true);
+        Assert.DoesNotContain(tight.Checks, c => c.Id == "nbr8800.esbeltez");
+        Assert.Contains(tight.Notes, n => n.Id == "BARRA_PRETENSIONADA");
+    }
 }
+

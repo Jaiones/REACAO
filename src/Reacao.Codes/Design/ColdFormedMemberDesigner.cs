@@ -19,6 +19,12 @@ internal static class ColdFormedMemberDesigner
 {
     private static readonly ConcurrentDictionary<string, (double? NDist, double? MDist, double? MDistDown)> StripCache = new();
 
+    // A curva só depende do perfil e do tipo de flexão: as terças iguais de um galpão a calculam uma vez.
+    private static readonly ConcurrentDictionary<(string Shape, string Bending), SignatureCurve> Curves = new();
+
+    private static SignatureCurve Curve(Shape shape, string bending, Func<StripSection> strips, double e) =>
+        Curves.GetOrAdd((shape.Key, bending), _ => FiniteStrip.Signature(strips(), MinHalfWave, MaxHalfWave, e: e));
+
     /// <summary>Faixa de meias ondas da curva de assinatura (m).</summary>
     private const double MinHalfWave = 0.02, MaxHalfWave = 3.0;
 
@@ -197,7 +203,9 @@ internal static class ColdFormedMemberDesigner
         double length,
         IReadOnlyList<(string Combination, SectionForces F)> all,
         AddCheck add,
-        List<CriteriaIssue> notes)
+        List<CriteriaIssue> notes,
+        double? bearing = null,
+        Func<string, double, SectionForces?>? forcesAt = null)
     {
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
         var (bw, bf, d, t) = (shape.Bw, shape.Bf, shape.D, shape.T);
@@ -244,13 +252,16 @@ internal static class ColdFormedMemberDesigner
             else
             {
                 var kl = TableOrStrips(() => Nbr14762.LocalCoefficient(shape.Local, bf / bw, d / bw),
-                    () => FiniteStrip.Signature(shape.Strips(), MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t), "9");
+                    () => Curve(shape, "N", shape.Strips, steel.E).Local?.CriticalStress / Plate(steel.E, bw, t), "9");
                 mse = new EffectiveSectionData(kl, bw, t);
             }
 
             var r = Nbr14762.Compression(section, lengths, steel, axialForce: -compression.F.N, mse: mse);
             nc = r.Resistance;
             add("nbr14762.compressao", "Compressão", Nbr14762.Ref("9.7.2"), compression, r.Trail);
+            // O limite KL/r ≤ 200 entra no status, não só na trilha da compressão.
+            if (r.Trail.Steps.FirstOrDefault(c => c.Id == "nbr14762.compressao.esbeltez") is { } slender)
+                add("nbr14762.esbeltez.compressao", "Esbeltez da barra comprimida", Nbr14762.Ref("9.7.4"), compression, slender);
             if (nDist is { } nd)
             {
                 var dist = Nbr14762.Distortional(p.Area, nd, steel, -compression.F.N);
@@ -274,7 +285,7 @@ internal static class ColdFormedMemberDesigner
 
         // Flexão em x. U e Z são simétricos em relação ao eixo x: um só valor. Na cartola, cada sinal do momento comprime
         // um lado (positivo: a mesa no alto; negativo: as abas), com W_c, k_ℓ, M_dist e C_s próprios.
-        double? mxRdPos = null, mxRdNeg = null;
+        double? mxRdPos = null, mxRdNeg = null, m0Pos = null, m0Neg = null;
         // L_b da mesa comprimida: M_y > 0 comprime a mesa de cima (trechos de LateralBuckling.Top), M_y < 0 a de baixo.
         double Lb(FlangeBracing? f) => (f ?? new FlangeBracing()).Segments(length).Max();
         (double Lb, CalcStep Trail, (string C, SectionForces F) At)? single = null;
@@ -283,28 +294,67 @@ internal static class ColdFormedMemberDesigner
             var group = all.Where(a => sagging ? a.F.My > 0 : a.F.My < 0).ToList();
             if (group.Count == 0)
                 continue;
-            var lb = Lb(sagging ? design.LateralBuckling?.Top : design.LateralBuckling?.Bottom);
+            var flange = sagging ? design.LateralBuckling?.Top : design.LateralBuckling?.Bottom;
+            var lb = Lb(flange);
             var mx = group.MaxBy(a => Math.Abs(a.F.My));
             var hat = shape.Hat;
             var down = hat is not null && !sagging;
             var strips = down ? hat!.Value.StripsDown : shape.Strips;
             var wc = hat is null ? p.Wx : down ? p.Ix / p.CentroidY : p.Ix / (p.Height - p.CentroidY);
-            double? StripK() => FiniteStrip.Signature(strips().BendingAboutX().Section, MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t);
+            double? StripK() => Curve(shape, down ? "Mx-" : "Mx", () => strips().BendingAboutX().Section, steel.E).Local?.CriticalStress / Plate(steel.E, bw, t);
             var klf = TableOrStrips(shape.FlexLocal is { } fl ? () => Nbr14762Members.LocalCoefficient(fl, bf / bw, d / bw) : null, StripK, "12");
             var ml = Nbr14762Members.LocalMoment(klf, bw, t, wc, steel.E);
+            var cb = design.LateralBuckling?.Cb ?? 1.0;
+            if (hat is null)
+                (lb, cb, mx) = GoverningSegment(flange, sagging, group, lb, cb, ml, wc, mDist);
             var me = hat is { } h
                 ? Nbr14762Members.MonosymmetricLateralMoment(section, lb, lb, steel, h.J, h.ShearCenterAbove == !down)
-                : Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, shape.Lateral, design.LateralBuckling?.Cb ?? 1.0);
+                : Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, shape.Lateral, cb);
             var r = Nbr14762Members.Flexure(p.Wx, wc, ml, me, down ? mDistDown : mDist, steel, Math.Abs(mx.F.My));
+            // 9.8.4 usa o M_Rd de 9.8.2.1 (início de escoamento da seção efetiva), sem FLT nem distorcional.
+            var m0 = Nbr14762Members.Flexure(p.Wx, wc, ml, null, null, steel).Resistance;
             if (sagging)
-                mxRdPos = r.Resistance;
+                (mxRdPos, m0Pos) = (r.Resistance, m0);
             else
-                mxRdNeg = r.Resistance;
+                (mxRdNeg, m0Neg) = (r.Resistance, m0);
             if (hat is not null)
                 add(down ? "nbr14762.flexao.x.negativo" : "nbr14762.flexao.x", down ? "Flexão em x (abas comprimidas)" : "Flexão em x (mesa comprimida)",
                     Nbr14762.Ref("9.8.2 e Anexo E"), mx, r.Trail);
             else if (single is null || (r.Trail.Verdict?.Utilization ?? 0) > (single.Value.Trail.Verdict?.Utilization ?? 0))
                 single = (lb, r.Trail, mx);
+        }
+
+        // C_b por trecho destravado da mesa comprimida (9.8.2.2), pelo diagrama nos quartos do trecho, como no aço laminado:
+        // vale o trecho e a combinação de maior M_Sd/M_Rd. Sem as posições dos travamentos ou sem os esforços nos quartos,
+        // fica o maior L_b com C_b = 1 (ou o C_b informado), a favor da segurança.
+        (double Lb, double Cb, (string C, SectionForces F) At) GoverningSegment(FlangeBracing? flange, bool sagging,
+            List<(string Combination, SectionForces F)> group, double lbMax, double cbGiven, double ml, double wc, double? md)
+        {
+            var fallback = (lbMax, cbGiven, (group.MaxBy(a => Math.Abs(a.F.My)).Combination, group.MaxBy(a => Math.Abs(a.F.My)).F));
+            if (forcesAt is null || flange?.UnbracedLength is not null)
+                return fallback;
+            var start = 0.0;
+            var segments = (flange ?? new FlangeBracing()).Segments(length).Select(l => (A: (start += l) - l, B: start, L: l)).ToList();
+            var resistance = new Dictionary<(double, double), double>();
+            double Rd(double l, double c) => resistance.TryGetValue((l, c), out var v) ? v
+                : resistance[(l, c)] = Nbr14762Members.Flexure(p.Wx, wc, ml, Nbr14762Members.ElasticLateralMoment(section, l, l, steel, shape.Lateral, c), md, steel, null).Resistance;
+            (double U, double Lb, double Cb, (string, SectionForces) At)? best = null;
+            foreach (var (a, b, l) in segments)
+                foreach (var c in group.Select(g => g.Combination).Distinct())
+                {
+                    var inside = group.Where(g => g.Combination == c && g.F.X >= a - 1e-9 && g.F.X <= b + 1e-9).ToList();
+                    if (inside.Count == 0)
+                        continue;
+                    var peak = inside.MaxBy(g => Math.Abs(g.F.My));
+                    var q = new[] { 0.25, 0.5, 0.75 }.Select(k => forcesAt(c, a + k * l)).ToList();
+                    var cb = design.LateralBuckling?.Cb ?? (q.All(f => f is not null)
+                        ? Math.Min(3.0, Nbr8800Flexure.Cb(q.Select(f => Math.Abs(f!.My)).Append(Math.Abs(peak.F.My)).Max(), q[0]!.My, q[1]!.My, q[2]!.My))
+                        : 1.0);
+                    var u = Math.Abs(peak.F.My) / Rd(l, cb);
+                    if (best is null || u > best.Value.U)
+                        best = (u, l, cb, (c, peak.F));
+                }
+            return best is { } x ? (x.Lb, x.Cb, x.At) : fallback;
         }
 
         // U e Z: um só registro de flexão em x, o sentido que governa.
@@ -337,6 +387,33 @@ internal static class ColdFormedMemberDesigner
             add("nbr14762.cortante", "Cortante na alma", Nbr14762.Ref("9.8.3"), vx, step);
         }
 
+        // Força concentrada nas pontas (Anexo D): só com a terça apoiada pela mesa (c informado); a reação é o V_z da ponta.
+        var tol = 1e-6 * length;
+        var ends = all.Where(a => a.F.X <= tol || a.F.X >= length - tol).ToList();
+        if (ends.Count > 0 && ends.MaxBy(a => Math.Abs(a.F.Vz)) is var support && support.F.Vz != 0)
+        {
+            if (bearing is { } c)
+            {
+                var kind = shape.Hat is not null ? Nbr14762Members.CripplingSection.Hat
+                    : shape.Lateral == LateralBucklingShape.PointSymmetricZ ? (d > 0 ? Nbr14762Members.CripplingSection.LippedZee : Nbr14762Members.CripplingSection.Zee)
+                    : d > 0 ? Nbr14762Members.CripplingSection.LippedChannel : Nbr14762Members.CripplingSection.Channel;
+                try
+                {
+                    var step = Nbr14762Members.WebCrippling(kind, webFlat, t, shape.InnerRadius, c, steel, Math.Abs(support.F.Vz) / shape.Webs);
+                    if (shape.Webs > 1)
+                        step.Comment += $" {shape.Webs} almas: F_Sd e F_Rd por alma.";
+                    add("nbr14762.enrugamento", "Força concentrada no apoio", Nbr14762.Ref("Anexo D"), support, step);
+                    notes.Add(new(CriteriaIssueKind.Note, "NBR14762_ENRUGAMENTO_SO_PONTAS", "Força concentrada verificada só nos apoios de extremidade: apoio interno (terça contínua ou com transpasse), cargas concentradas no vão e a interação com o momento não são verificados.", Nbr14762.Ref("Anexo D")));
+                }
+                catch (ArgumentOutOfRangeException e)
+                {
+                    notes.Add(new(CriteriaIssueKind.Error, "NBR14762_ENRUGAMENTO_FORA", $"Força concentrada no apoio: {e.Message.Split(" (Parameter")[0]} Use enrijecedor ou apoio pela alma.", Nbr14762.Ref("Anexo D")));
+                }
+            }
+            else
+                notes.Add(new(CriteriaIssueKind.Note, "NBR14762_APOIO_PELA_ALMA", "Força concentrada nas pontas (Anexo D) não verificada: a barra é tomada como apoiada pela alma (cantoneira parafusada). Se apoiar pela mesa, informe o comprimento de apoio c no critério.", Nbr14762.Ref("Anexo D")));
+        }
+
         // V_y (paralelo às mesas): a NBR 14762 só trata a alma, então cada mesa é tomada como alma pelas expressões de
         // 9.8.3. Mesa entre duas almas (cartola): k_v = 5 e só a mesa larga resiste (abas desprezadas). Mesa com uma borda
         // livre ou só com o enrijecedor de borda (U, Z): k_v = 1,2, como no cortante do eixo de menor inércia da AISC 360-22
@@ -361,7 +438,7 @@ internal static class ColdFormedMemberDesigner
         (string C, SectionForces F) atMv = default, atNm = default;
         foreach (var (c, f) in all)
         {
-            if (MxRd(f.My) is { } mr && vRd is { } vr && f.My != 0 && f.Vz != 0)
+            if ((f.My >= 0 ? m0Pos : m0Neg) is { } mr && vRd is { } vr && f.My != 0 && f.Vz != 0)
             {
                 var s = Nbr14762Members.MomentShear(Math.Abs(f.My), mr, Math.Abs(f.Vz), vr);
                 if (worstMv is null || s.Value > worstMv.Value)
@@ -399,7 +476,7 @@ internal static class ColdFormedMemberDesigner
             foreach (var right in new[] { true, false })
             {
                 var (bent, wcStrip) = shape.Strips().BendingAboutZ(right);
-                var sig = FiniteStrip.Signature(bent, MinHalfWave, MaxHalfWave, e: steel.E);
+                var sig = Curve(shape, right ? "Mz+" : "Mz-", () => bent, steel.E);
                 if (sig.Local is not { } local)
                 {
                     notes.Add(new(CriteriaIssueKind.Error, "NBR14762_FLEXAO_Y", $"M_z no {shape.Name}: as faixas finitas não dão mínimo local para M_ℓ; flexão em torno do eixo de menor inércia não verificada.", Nbr14762.Ref("9.8.2.1")));

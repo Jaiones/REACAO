@@ -96,9 +96,8 @@ public class LayeredShellTests
     /// nula, momento nulo e γxz constante. No regime elástico w = P·L/(κ·G·b·t) com κ = 5/6 (Reddy, Theory and
     /// Analysis of Elastic Plates and Shells, 2ª ed., §6.2); com von Mises perfeitamente plástico cada camada escoa
     /// em τ = fy/√3 (cisalhamento puro, Chen e Han, Plasticity for Structural Engineers, cap. 5). A distorção das
-    /// camadas segue o perfil parabólico φ = 1,25·(1 − 4z²/t²) de Reddy, e a cortante é o conjugado ∫τ·φ dz, logo
-    /// com todas as camadas escoadas V = (fy/√3)·b·∫φ dz = (5/6)·b·t·fy/√3: abaixo da área cheia b·t·fy/√3, a favor
-    /// da segurança. Sem τxz no critério as camadas ficariam elásticas e a força cresceria sem limite.
+    /// camadas é κ·γ, igual em todas, e a cortante é ∫τ dz, logo com a seção escoada V = b·t·fy/√3, a área cheia
+    /// (como o LayeredShell do OpenSees). Sem τxz no critério as camadas ficariam elásticas e a força cresceria sem limite.
     /// </summary>
     [Fact]
     public void Cortante_transversal_escoa_as_camadas_de_von_Mises()
@@ -124,8 +123,8 @@ public class LayeredShellTests
             new LayeredShellOptions { Steps = 100, ControlNode = tip, ControlComponent = 2, TargetDisplacement = -0.1 * length });
         var elastic = length / (5.0 / 6 * g * width * t);
         Near(steps[0].LoadFactor * elastic, -steps[0].Displacements[tip.Id].Uz, relative: 1e-3);
-        var plastic = 5.0 / 6 * width * t * fy / Math.Sqrt(3);
-        _out.WriteLine($"V = {steps[^1].LoadFactor:F3} ((5/6)·b·t·fy/√3 = {plastic:F3})");
+        var plastic = width * t * fy / Math.Sqrt(3);
+        _out.WriteLine($"V = {steps[^1].LoadFactor:F3} (b·t·fy/√3 = {plastic:F3})");
         Near(plastic, steps[^1].LoadFactor, relative: 5e-3);
     }
 
@@ -158,6 +157,37 @@ public class LayeredShellTests
         var steps = LayeredShellAnalysis.Run(model, lc, sections, new LayeredShellOptions { Steps = 6, StopAtFailure = true });
         Assert.InRange(steps.Count, 1, 5);
         Assert.All(steps, s => Assert.True(s.LoadFactor * 1.5 * collapse <= 1.02 * collapse));
+    }
+
+    /// <summary>
+    /// A mesma faixa com 1,5 vez a carga de colapso e <see cref="LayeredShellOptions.StopAtPlasticStrain"/>: a análise
+    /// para no primeiro trecho convergido em que a deformação plástica passa do limite, abaixo da carga toda, em vez de
+    /// rastejar até não convergir.
+    /// </summary>
+    [Fact]
+    public void Para_quando_a_deformacao_plastica_passa_do_limite()
+    {
+        const double e = 200e6, fy = 250e3, t = 0.02, length = 1.0, width = 0.2;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(model, V(0, 0, 0), V(length, 0, 0), V(length, width, 0), V(0, width, 0), 10, 1, new PanelProperties(t, Iso(e, 0)));
+        foreach (var node in mesh.Nodes)
+        {
+            var root = node.X == 0;
+            model.AddSupport(Fix(node, true, true, root, true, root, true));
+        }
+
+        var collapse = 2 / Math.Sqrt(3) * fy * t * t / 4 * width / length;
+        var lc = new LoadCase("P");
+        foreach (var node in mesh.Edge(1))
+        {
+            lc.Add(new NodalLoad(node, Fz: -0.75 * collapse));
+        }
+
+        var sections = mesh.Shells.ToDictionary(s => s, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, 0, fy, e / 999), 20));
+        var steps = LayeredShellAnalysis.Run(model, lc, sections, new LayeredShellOptions { Steps = 6, StopAtPlasticStrain = 0.01 });
+        Assert.True(steps[^1].LoadFactor < 1);
+        Assert.True(steps[^1].PlasticStrain.Values.Max() > 0.01);
+        Assert.All(steps.SkipLast(1), s => Assert.True(s.PlasticStrain.Values.DefaultIfEmpty(0).Max() <= 0.01));
     }
 
     /// <summary>

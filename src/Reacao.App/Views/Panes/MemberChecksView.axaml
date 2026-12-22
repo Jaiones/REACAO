@@ -13,6 +13,9 @@
               IsVisible="{Binding !IsConcrete}" />
       <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
     </DockPanel>
+    <!-- O que ainda não foi verificado, em cima, em laranja (mesma cor de "atende com pendência" no 3D). -->
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Pendencies}" IsVisible="{Binding Pendencies, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+               Foreground="#E08A1E" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
     <!-- Faixa de baixo (pedido do João, 20/12): lista à esquerda, verificações da barra no meio e a conta à direita; o 3D,
          em cima, fica com as cores do aproveitamento. -->
     <Grid ColumnDefinitions="*,6,220,8,*">

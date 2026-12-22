@@ -238,7 +238,7 @@ public sealed partial class WindViewModel : Document
         {
             Edition = Edition?.Value ?? "NBR6123:2023", V0 = v0, S1 = s1, Category = Category?.Value ?? "II",
             BuildingClass = BuildingClass?.Value, S3Group = S3Group?.Value ?? 2, Cpi = cpi, Directions = directions,
-            Panels = _document.Wind?.Panels, // 0,04 é o padrão: fica nulo para o arquivo não mudar à toa.
+            Panels = _document.Wind?.Panels ?? WindEdits.EnvelopePanels(_document), // 0,04 é o padrão: fica nulo para o arquivo não mudar à toa.
             Friction = Friction is { } f && Math.Abs(f.Value - WindCaseGenerator.DefaultFriction) > 1e-9 ? f.Value : null, Eccentric = Eccentric,
             DominantOpening = opening,
         };

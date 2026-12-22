@@ -1,0 +1,91 @@
+using System.Globalization;
+using Reacao.Codes.Nbr;
+
+namespace Reacao.Codes.Design;
+
+/// <summary>Chaves do critério de viga mista (opções do critério, formato 14), lidas pela fachada de aço.</summary>
+public static class CompositeBeamKeys
+{
+    /// <summary>Espessura t_c da laje (m): total na maciça, acima da fôrma com steel deck. Vazio ou 0 = viga de aço só.</summary>
+    public const string SlabThickness = "composite.slab.thickness";
+
+    /// <summary>f_ck do concreto da laje (MPa).</summary>
+    public const string Fck = "composite.slab.fck";
+
+    /// <summary>Tipo de laje: 1 maciça, 2 fôrma de aço com nervuras perpendiculares à viga, 3 paralelas.</summary>
+    public const string SlabKind = "composite.slab.kind";
+
+    /// <summary>Altura h_F da fôrma de aço (m).</summary>
+    public const string FormHeight = "composite.slab.formHeight";
+
+    /// <summary>Distância entre a viga e as vizinhas (m), para a largura efetiva; vale metade de cada lado.</summary>
+    public const string BeamSpacing = "composite.beamSpacing";
+
+    /// <summary>Diâmetro do conector pino com cabeça (m).</summary>
+    public const string StudDiameter = "composite.stud.diameter";
+
+    /// <summary>f_u do aço do conector (MPa).</summary>
+    public const string StudFu = "composite.stud.fu";
+
+    /// <summary>Conectores entre o apoio e o meio do vão.</summary>
+    public const string StudCount = "composite.stud.count";
+
+    /// <summary>Construção escorada.</summary>
+    public const string Shored = "composite.shored";
+}
+
+/// <summary>Viga mista informada no critério da barra (NBR 8800:2024, Anexo L).</summary>
+public sealed record CompositeBeamCriteria(CompositeSlab Slab, double BeamSpacing, StudConnector Stud, int StudCount, bool Shored)
+{
+    /// <summary>Lê as chaves <c>composite.*</c>; nulo sem espessura de laje. Valor inválido gera <see cref="FormatException"/> com a chave.</summary>
+    public static CompositeBeamCriteria? FromOptions(IReadOnlyDictionary<string, string> options)
+    {
+        double Get(string key, double fallback) => options.TryGetValue(key, out var t) && !string.IsNullOrWhiteSpace(t)
+            ? double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0 && !double.IsInfinity(v)
+                ? v
+                : throw new FormatException($"\"{key}\" deve ser um número positivo, não \"{t}\".")
+            : fallback;
+        var tc = Get(CompositeBeamKeys.SlabThickness, 0);
+        if (tc == 0)
+            return null;
+        var kind = Get(CompositeBeamKeys.SlabKind, 1) switch
+        {
+            1 => SlabKind.Solid,
+            2 => SlabKind.DeckPerpendicular,
+            3 => SlabKind.DeckParallel,
+            var k => throw new FormatException($"\"{CompositeBeamKeys.SlabKind}\" deve ser 1 (maciça), 2 ou 3 (fôrma de aço), não \"{k}\"."),
+        };
+        var hf = Get(CompositeBeamKeys.FormHeight, 0);
+        if (kind != SlabKind.Solid && hf == 0)
+            throw new FormatException($"\"{CompositeBeamKeys.FormHeight}\": a laje com fôrma de aço precisa da altura da fôrma.");
+        var spacing = Get(CompositeBeamKeys.BeamSpacing, 0);
+        if (spacing == 0)
+            throw new FormatException($"\"{CompositeBeamKeys.BeamSpacing}\": a viga mista precisa da distância às vigas vizinhas.");
+        var count = Get(CompositeBeamKeys.StudCount, 0);
+        if (count < 1 || count != Math.Floor(count))
+            throw new FormatException($"\"{CompositeBeamKeys.StudCount}\": informe o número inteiro de conectores entre o apoio e o meio do vão.");
+        var shored = options.TryGetValue(CompositeBeamKeys.Shored, out var s) && !string.IsNullOrWhiteSpace(s)
+            ? bool.TryParse(s, out var b) ? b : throw new FormatException($"\"{CompositeBeamKeys.Shored}\" deve ser true ou false, não \"{s}\".")
+            : false;
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(Get(CompositeBeamKeys.Fck, 25));
+        var (rg, rp) = StudConnector.DeckFactors(kind);
+        return new(new CompositeSlab(tc, concrete.Fck, concrete.SecantModulus, kind == SlabKind.Solid ? 0 : hf, kind),
+            spacing, new StudConnector(Get(CompositeBeamKeys.StudDiameter, 0.019), Get(CompositeBeamKeys.StudFu, 415) * 1000, rg, rp), (int)count, shored);
+    }
+}
+
+/// <summary>Chaves da vibração de piso (Anexo I da NBR 8800:2024), lidas pela fachada de aço nas vigas de piso.</summary>
+public static class VibrationKeys
+{
+    /// <summary>Massa do piso na combinação frequente (kg/m²). Vazio: vibração não verificada.</summary>
+    public const string FloorMass = "vibration.floorMass";
+
+    /// <summary>Largura do piso na direção das vigas principais, n_p·L_p (m).</summary>
+    public const string FloorWidth = "vibration.floorWidth";
+
+    /// <summary>Razão de amortecimento crítico β (Tabela I.2).</summary>
+    public const string Damping = "vibration.damping";
+
+    /// <summary>Aceleração de pico-limite (m/s², Tabela I.3).</summary>
+    public const string PeakLimit = "vibration.peakLimit";
+}

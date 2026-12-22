@@ -43,6 +43,22 @@ public class FoundationDesignerTests
         Assert.Equal(CheckStatus.Ok, r.Status);
     }
 
+    // Pilar leve de galpão com vento: N = 20 kN e Ma = 30 kN·m. Sem o peso, e = 1,5 m sai da base de 2 m e a biela dava
+    // infinito. Com 0,9·W = 54 kN, e = 30/74 = 0,405 m > a/6: σmáx = 2·74/(3·2·(1 − 0,405)) e Nd,eq = σmáx·4 − 54.
+    [Fact]
+    public void TheFootingWeightHoldsTheBaseUnderALightColumnWithWind()
+    {
+        var r = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 20, Ma: 30), new("ELS", false, 15, Ma: 20)]);
+        var strut = r.Checks.Single(k => k.Id == "BIELA_PILAR");
+        var equivalent = 2 * 74 / (3 * 2 * (1 - 30 / 74.0)) * 4 - 54;
+        Assert.Equal(equivalent, strut.Trail.Symbols.Single(s => s.Name == "Nd,eq").Value, 9);
+        Assert.Equal(CheckStatus.Ok, r.Status);
+
+        // Tombamento de verdade (e > a/2 com o peso) segue infinito.
+        var over = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 20, Ma: 80)]);
+        Assert.True(double.IsPositiveInfinity(over.Checks.Single(k => k.Id == "BIELA_PILAR").Utilization));
+    }
+
     [Fact]
     public void MissingCombinationsLeaveTheFoundationNotCheckedAndHorizontalForceIsNoted()
     {
@@ -61,6 +77,17 @@ public class FoundationDesignerTests
         var pushed = FoundationDesigner.Footing(1, Footing, [new("ELS", false, 1000, Ha: 30, Hb: 40), new("ELU", true, 1400, Ha: 6)]);
         var sliding = Assert.Single(pushed.Notes, n => n.Id == "DESLIZAMENTO");
         Assert.Contains("50 kN em ELS", sliding.Message);
+    }
+
+    [Fact]
+    public void SlidingIsCheckedWhenTheSoilFrictionIsGiven()
+    {
+        // FS·H ≤ μ·(N + W) em serviço: H = 50 kN (30, 40), N = 200, W = 60, μ = 0,5 → 1,5·50/(0,5·260) = 75/130.
+        var r = FoundationDesigner.Footing(1, Footing with { SoilFriction = 0.5 }, [new("ELS", false, 200, Ha: 30, Hb: 40), new("ELU", true, 280)]);
+        Assert.Equal(75 / 130.0, r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
+        // Sem μ, nota.
+        Assert.Contains(FoundationDesigner.Footing(1, Footing, [new("ELS", false, 200, Ha: 30, Hb: 40), new("ELU", true, 280)]).Notes, n => n.Id == "DESLIZAMENTO");
     }
 
     [Fact]

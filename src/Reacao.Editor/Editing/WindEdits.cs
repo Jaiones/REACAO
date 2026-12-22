@@ -10,6 +10,21 @@ namespace Reacao.Editor.Editing;
 /// </summary>
 public static class WindEdits
 {
+    /// <summary>
+    /// Panos do envelope para o vento: todos menos os pisos internos (panos horizontais abaixo do mais alto). Nulo
+    /// quando não há piso interno (vale para todos, como antes). Pedido do teste de usuário novo: o prédio gerado tem
+    /// panos de piso, que o gerador de vento tomaria por cobertura.
+    /// </summary>
+    public static IReadOnlyList<int>? EnvelopePanels(ModelDocument d)
+    {
+        const double tol = 1e-6;
+        if (d.LoadPanels.Count == 0)
+            return null;
+        var top = d.LoadPanels.Values.SelectMany(p => p.Outline).Max(v => v.Z);
+        bool Interior(LoadPanel p) => p.Outline.All(v => Math.Abs(v.Z - p.Outline[0].Z) < tol) && p.Outline[0].Z < top - tol;
+        return d.LoadPanels.Values.Any(Interior) ? d.LoadPanels.Values.Where(p => !Interior(p)).Select(p => p.Id).Order().ToList() : null;
+    }
+
     /// <summary>Troca os dados de vento do projeto (nulo = sem vento). Os casos já gerados ficam.</summary>
     public static EditCommand Set(WindSettings? wind) =>
         new("edit.setWind", d => Equals(d.Wind, wind) ? d : d with { Wind = wind });

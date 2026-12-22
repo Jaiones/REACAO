@@ -138,6 +138,13 @@ namespace Reacao.Core.IO;
 /// nulos quando não há.
 /// </para>
 /// <para>
+/// Versão 39 (ADR 0263): efeito construtivo na análise (<c>analysis.constructionSequence</c>), omitido quando é falso.
+/// </para>
+/// <para>
+/// Versão 40 (ADR 0264): peças compostas de madeira (<c>timberBuiltUps</c>, por barra) e ligações de madeira nos nós
+/// (<c>timberJoints</c>: pinos ou entalhe), para a NBR 7190-1:2022.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -145,7 +152,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 38;
+    public const int FormatVersion = 40;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -266,6 +273,9 @@ public static class ModelFile
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.Nodes.Any(n => n.Id == id))).ToList() is { Count: > 0 } foundations ? foundations : null,
             Reinforcements = model.Reinforcements.Where(r => model.Members.Any(m => m.Id == r.Member)).ToList() is { Count: > 0 } bars ? bars : null,
             SlabReinforcements = model.SlabReinforcements.Where(r => model.Plates.Any(p => p.Id == r.Plate)).ToList() is { Count: > 0 } meshes ? meshes : null,
+            TimberBuiltUps = model.TimberBuiltUps.Where(t => model.Members.Any(m => m.Id == t.Member)).ToList() is { Count: > 0 } builtUps ? builtUps : null,
+            TimberJoints = model.TimberJoints.Where(j => model.Nodes.Any(n => n.Id == j.Node) && j.Members.All(id => model.Members.Any(m => m.Id == id)))
+                .ToList() is { Count: > 0 } joints ? joints : null,
             Profiles = model.ProfileDefinitions.Count == 0 ? null : model.ProfileDefinitions.ToList(),
             Connections = model.Connections
                 .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).Concat((c as GenericConnection)?.OtherMembers ?? []).All(id => model.Members.Any(m => m.Id == id)))
@@ -858,6 +868,38 @@ public static class ModelFile
                 model.SlabReinforcements = slabBars;
             }
 
+            if (file.TimberBuiltUps is { } builtUps)
+            {
+                if (builtUps.GroupBy(t => t.Member).FirstOrDefault(g => g.Count() > 1) is { } twiceBuiltUp)
+                    throw new InvalidDataException($"A peça composta da barra {twiceBuiltUp.Key} está repetida.");
+                foreach (var t in builtUps)
+                {
+                    if (!model.Members.Any(m => m.Id == t.Member))
+                        throw new InvalidDataException($"Peça composta de madeira: a barra {t.Member} não existe.");
+                    if (t.Validate() is { Count: > 0 } builtUpErrors)
+                        throw new InvalidDataException(builtUpErrors[0]);
+                }
+
+                model.TimberBuiltUps = builtUps;
+            }
+
+            if (file.TimberJoints is { } timberJoints)
+            {
+                if (timberJoints.GroupBy(j => j.Id).FirstOrDefault(g => g.Count() > 1) is { } twiceJoint)
+                    throw new InvalidDataException($"A ligação de madeira {twiceJoint.Key} está repetida.");
+                foreach (var j in timberJoints)
+                {
+                    if (!model.Nodes.Any(n => n.Id == j.Node))
+                        throw new InvalidDataException($"Ligação de madeira {j.Id}: o nó {j.Node} não existe.");
+                    if (j.Members?.FirstOrDefault(id => !model.Members.Any(m => m.Id == id)) is { } missing && missing != 0)
+                        throw new InvalidDataException($"Ligação de madeira {j.Id}: a barra {missing} não existe.");
+                    if (j.Validate() is { Count: > 0 } jointErrors)
+                        throw new InvalidDataException(jointErrors[0]);
+                }
+
+                model.TimberJoints = timberJoints;
+            }
+
             if (file.Profiles is { } profiles)
             {
                 if (profiles.GroupBy(x => x.Designation).FirstOrDefault(g => g.Count() > 1) is { } twiceProfile)
@@ -1155,6 +1197,12 @@ public static class ModelFile
         /// <summary>Armaduras adotadas das lajes (formato 34).</summary>
         public List<SlabReinforcement>? SlabReinforcements { get; set; }
 
+        /// <summary>Peças compostas de madeira (formato 40).</summary>
+        public List<MemberTimberBuiltUp>? TimberBuiltUps { get; set; }
+
+        /// <summary>Ligações de madeira (formato 40).</summary>
+        public List<TimberJoint>? TimberJoints { get; set; }
+
         /// <summary>Perfis do usuário usados no modelo (formato 37).</summary>
         public List<ProfileDefinition>? Profiles { get; set; }
 
@@ -1386,6 +1434,9 @@ public static class ModelFile
         /// <summary>Imperfeição geométrica por desaprumo (formato 16).</summary>
         public SwayImperfection? Imperfection { get; set; }
 
+        /// <summary>Efeito construtivo (formato 39); omitido quando é falso.</summary>
+        public bool? ConstructionSequence { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -1432,6 +1483,7 @@ public static class ModelFile
                 },
                 MemberDivisions = a.MemberDivisions == defaults.MemberDivisions ? null : a.MemberDivisions,
                 Imperfection = a.Imperfection,
+                ConstructionSequence = a.ConstructionSequence ? true : null,
             };
         }
 
@@ -1440,7 +1492,10 @@ public static class ModelFile
             LoadCase CaseAt(int i) => i >= 0 && i < model.LoadCases.Count
                 ? model.LoadCases[i]
                 : throw new InvalidDataException($"As configurações de análise apontam para o caso {i}, que não existe.");
-            var settings = new AnalysisSettings { Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection };
+            var settings = new AnalysisSettings
+            {
+                Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection, ConstructionSequence = ConstructionSequence ?? false,
+            };
             if (PDelta is { } p)
             {
                 settings = settings with { PDelta = p };

@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
@@ -110,8 +111,10 @@ public static class MemberWindLoads
     /// Torre reticulada de seção quadrada ou triangular equilátera (8.5): Fa = Ca·q·Ae, com Ae a área de sombra da face
     /// de barlavento (barras com as duas pontas nessa face) e φ = Ae/A pelo contorno dela. Ca pela Figura 15 (faces
     /// planas, com Kα na quadrada: 1 + α/125 até 1,16) ou pelas Figuras 16 a 18 (tubo e barra redonda; na quadrada com
-    /// vento oblíquo, linear em α entre a Figura 16, α = 0°, e a 17, α = 45°). A força vai para todas as barras dadas,
-    /// proporcional à área de sombra de cada uma na direção do vento, de modo que a soma é Ca·q·Ae.
+    /// vento oblíquo, linear em α entre a Figura 16, α = 0°, e a 17, α = 45°). Nas direções dos desenhos da Tabela 30
+    /// (quadrada: vento na face ou na diagonal; triangular: contra a face, paralelo a uma face ou contra o vértice), cada
+    /// face leva as componentes n e t da tabela, repartidas pelas barras dela pela sombra (η da Figura 14 com e/h = largura
+    /// da torre pela altura do contorno da face); nas demais, a força vai para todas as barras pela sombra no vento.
     /// <paramref name="faceDirection"/> é a direção em planta (graus) da normal externa de uma das faces. Para torre de
     /// φ variável na altura, chame por trecho.
     /// </summary>
@@ -145,12 +148,52 @@ public static class MemberWindLoads
         double Ca(Member m, double z)
         {
             if (!IsCircular(m.Section)) return bars.Tower(section, phi) * kAlpha;
-            var re = bars.Reynolds(Math.Sqrt(pressure(z) / code.DynamicPressure(1)), m.Section.Bounds!.YMax - m.Section.Bounds.YMin);
+            var re = bars.Reynolds(Math.Sqrt(pressure(z) / code.DynamicPressure(1)), BoundsOf(m.Section)!.YMax - BoundsOf(m.Section)!.YMin);
             if (section == TowerSection.Triangle) return bars.CircularTower(TowerWind.TriangleFace, phi, re);
             var t = Math.Min(alpha, 90 - alpha) / 45;
             return (1 - t) * bars.CircularTower(TowerWind.SquareFace, phi, re) + t * bars.CircularTower(TowerWind.SquareDiagonal, phi, re);
         }
-        foreach (var m in list) Apply(load, warnings, m, pressure, wind, z => Ca(m, z) * ae / all);
+        // Tabela 30: nas direções da tabela, cada face leva a sua parte de Fa (n e t), repartida nas barras dela pela sombra.
+        var faces = section == TowerSection.Square
+            ? alpha < 1 ? TowerWind.SquareFace : Math.Abs(alpha - 45) < 1 ? TowerWind.SquareDiagonal : (TowerWind?)null
+            : alpha < 1 ? TowerWind.TriangleFace : Math.Abs(alpha - 30) < 1 ? TowerWind.TriangleAlongFace : Math.Abs(alpha - 60) < 1 ? TowerWind.TriangleVertex : null;
+        if (faces is null)
+        {
+            warnings.Add("Direção fora dos desenhos da Tabela 30: a força da torre foi repartida por todas as barras pela sombra.");
+            foreach (var m in list) Apply(load, warnings, m, pressure, wind, z => Ca(m, z) * ae / all);
+            return new MemberWindCase(load, ae, warnings);
+        }
+        var width = nodes.Max(D) - nodes.Min(D);
+        var eta = faces == TowerWind.SquareFace ? bars.Shielding(phi, width / contour.Depth) : 0;
+        var (shareN, shareT, _) = bars.TowerFaces(faces.Value, eta);
+        // ordem das faces na tabela = ordem crescente de n·vento (I a barlavento); na quadrada com vento na face, III é a de trás.
+        var order = normals.Select((v, k) => k).OrderBy(k => Vector3.Dot(normals[k], wind)).ToList();
+        if (faces == TowerWind.SquareFace) order = [order[0], order[1], order[3], order[2]];
+        var loaded = new HashSet<Member>();
+        for (var i = 0; i < order.Count; i++)
+        {
+            var nk = normals[order[i]];
+            var en = Vector3.Dot(nk, wind) >= 0 ? nk : nk * -1;
+            var tk = new Vector3(-nk.Y, nk.X, 0);
+            var u = en * shareN[i] + (Vector3.Dot(tk, wind) >= 0 ? tk : tk * -1) * shareT[i];
+            if (u.Length < Tolerance) continue;
+            double Dk(Node p) => p.X * nk.X + p.Y * nk.Y;
+            var frontK = nodes.GroupBy(p => Math.Round(p.Z, 3)).ToDictionary(g => g.Key, g => g.Max(Dk));
+            bool On(Node p) => Dk(p) >= frontK[Math.Round(p.Z, 3)] - 1e-3;
+            var own = list.Where(m => On(m.Start) && On(m.End)).Select(m => (m, w: ShadowWidth(m, nk * -1) ?? 0)).Where(x => x.w > Tolerance).ToList();
+            var area = own.Sum(x => x.w * x.m.Length);
+            foreach (var (m, w) in own)
+            {
+                loaded.Add(m);
+                var zm = (m.StartPoint.Z + m.EndPoint.Z) / 2;
+                var f = u * (Ca(m, zm) * pressure(zm) * w * ae / area);
+                if (Math.Abs(f.X) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, f.X));
+                if (Math.Abs(f.Y) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalY, f.Y));
+            }
+        }
+        warnings.Add($"Tabela 30 ({faces}{(faces == TowerWind.SquareFace ? $", η = {eta:0.###}" : "")}): força repartida pelas faces.");
+        var inner = list.Count(m => !loaded.Contains(m) && (ShadowWidth(m, wind) ?? 0) > Tolerance);
+        if (inner > 0) warnings.Add($"{inner} barra(s) fora das faces (travamentos internos) sem vento: a Tabela 30 dá a força só às faces.");
         return new MemberWindCase(load, ae, warnings);
     }
 
@@ -159,7 +202,9 @@ public static class MemberWindLoads
     /// forma do perfil e pelo ângulo do vento no plano da seção, ou Ca da Tabela 27 (tubo e barra redonda, Re pela
     /// cota da barra). Formas: I e H entre as colunas de mesas 0,48c e c pela razão bf/d (c = d), U pela coluna de abas
     /// 0,43c, tubo retangular, chapa e seção sem perfil (retângulo envolvente) entre chapa 0,1c, retângulo 0,5c e quadrado
-    /// pela razão dos lados (c = lado maior). Cantoneira, T, trilho, Z e cartola ficam sem vento, com aviso. A Tabela 26
+    /// pela razão dos lados (c = lado maior), T pela coluna de alma 1,1c, cantoneira pela coluna de abas iguais com o vértice
+    /// a sotavento (c = aba maior; abas desiguais com aviso). Z, cartola e trilho, que a tabela não traz, levam Ca = 2,1 na
+    /// largura projetada, sem força lateral, com aviso. A Tabela 26
     /// vale para vento perpendicular à barra; com o vento a α do eixo, usa-se a componente normal (fator sen²α, como nos
     /// cabos da 8.2). K da Tabela 28 por ℓ/c; o padrão de dois extremos obstruídos dá K = 1 (a favor da segurança).
     /// </summary>
@@ -176,7 +221,7 @@ public static class MemberWindLoads
         var area = 0.0;
         foreach (var m in list)
         {
-            if (m.Section.Bounds is not { } b)
+            if (BoundsOf(m.Section) is not { } b)
             {
                 warnings.Add($"Barra {m.Id} sem vento: a seção \"{m.Section.Name}\" não tem dimensões.");
                 continue;
@@ -203,45 +248,9 @@ public static class MemberWindLoads
             }
             else
             {
-                // eixos da figura da Tabela 26 no plano da seção: Y ao longo de c, X perpendicular.
-                var upright = m.Section.AxisOnLocalY != SectionAxis.Y;
-                (Vector3 X, Vector3 Y, double C, double Ratio, int Family) f;
-                switch (shape)
-                {
-                    case ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI:
-                        f = upright ? (ly, lz, wz, wy / wz, 1) : (lz, ly, wy, wz / wy, 1);
-                        break;
-                    case ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel or ProfileShape.ColdFormedLippedChannel:
-                        // abertura do U para o lado das abas (o mais longe do centroide); na figura o vento a 0° entra na abertura.
-                        var (web, depth, wide, lo, hi) = upright ? (ly, lz, wz, b.YMin, b.YMax) : (lz, ly, wy, b.ZMin, b.ZMax);
-                        f = (hi > -lo ? web * -1 : web, depth, wide, 0, 2);
-                        break;
-                    case null or ProfileShape.FlatBar or ProfileShape.RectangularTube:
-                        f = wz >= wy ? (ly, lz, wz, wy / wz, 0) : (lz, ly, wy, wz / wy, 0);
-                        break;
-                    default:
-                        warnings.Add($"Barra {m.Id} sem vento: a forma {shape} não tem coluna na Tabela 26 neste cálculo.");
-                        continue;
-                }
-                var (ux, uy) = (Vector3.Dot(normal, f.X) / sin, Vector3.Dot(normal, f.Y) / sin);
-                double cx, cy;
-                if (f.Family == 2)
-                {
-                    var a = Math.Atan2(Math.Abs(uy), ux) * 180 / Math.PI;
-                    (cx, cy, _) = bars.FlatBar(FlatBarShape.Channel, a);
-                    cy *= Math.Sign(uy);
-                }
-                else
-                {
-                    var a = Math.Atan2(Math.Abs(uy), Math.Abs(ux)) * 180 / Math.PI;
-                    (cx, cy) = f.Family == 1
-                        ? Blend(bars, a, f.Ratio, (0.48, FlatBarShape.NarrowI), (1.0, FlatBarShape.WideI))
-                        : Blend(bars, a, f.Ratio, (0.1, FlatBarShape.Plate), (0.5, FlatBarShape.Rectangle), (1.0, FlatBarShape.Square));
-                    (cx, cy) = (cx * Math.Sign(ux), cy * Math.Sign(uy));
-                }
-                c = f.C;
-                var k = bars.Reduction(BarSection.FlatFaces, m.Length / c, obstructedEnds);
-                force = (f.X * cx + f.Y * cy) * (q * k * c);
+                var n = normal * (1 / sin);
+                (force, c) = FlatFaced(bars, m, b, ly, lz, n, Shape(m.Section), warnings);
+                force *= q * bars.Reduction(BarSection.FlatFaces, m.Length / c, obstructedEnds);
             }
             if (Math.Abs(force.X) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, force.X));
             if (Math.Abs(force.Y) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalY, force.Y));
@@ -251,9 +260,87 @@ public static class MemberWindLoads
         return new MemberWindCase(load, area, warnings);
     }
 
-    private static ProfileShape? Shape(Section section) =>
-        section.Profile is { } reference && ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is { } catalog
-            && catalog.TryFind(reference.Designation, out var profile) ? profile.Shape : null;
+    // Força por unidade de q·K (Tabela 26) numa barra de faces planas, com a direção n do vento no plano da seção, e a
+    // dimensão c. Eixos da figura da tabela no plano da seção: Y ao longo de c, X perpendicular.
+    private static (Vector3 Force, double C) FlatFaced(MemberWind bars, Member m, SectionBounds b, Vector3 ly, Vector3 lz, Vector3 n, ProfileShape? shape, List<string> warnings)
+    {
+        var (wy, wz) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
+        var upright = m.Section.AxisOnLocalY != SectionAxis.Y;
+        // eixo da altura da seção (y do perfil), da largura, e o lado do eixo da altura para onde a seção mais se estende.
+        var (depth, width, d, bw, far) = upright ? (lz, ly, wz, wy, b.ZMax > -b.ZMin) : (ly, lz, wy, wz, b.YMax > -b.YMin);
+        switch (shape)
+        {
+            case ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI:
+                return Symmetric(width, depth, d, bw / d, (0.48, FlatBarShape.NarrowI), (1.0, FlatBarShape.WideI));
+            case ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel or ProfileShape.ColdFormedLippedChannel:
+            {
+                // abertura do U para o lado das abas (o mais longe do centroide); na figura o vento a 0° entra na abertura.
+                var open = upright ? b.YMax > -b.YMin : b.ZMax > -b.ZMin;
+                return Mirrored(FlatBarShape.Channel, open ? width * -1 : width, depth, d);
+            }
+            case ProfileShape.Tee:
+                // na figura a mesa (largura c) fica a barlavento a 0° e a alma de 1,1c segue o vento; X vai da mesa à ponta da alma.
+                return Mirrored(FlatBarShape.Tee, far ? depth : depth * -1, width, Math.Max(bw, d / 1.1));
+            case ProfileShape.Angle or ProfileShape.ColdFormedAngle:
+            {
+                // abas a partir do canto da seção mais perto do centroide; figura da cantoneira de abas iguais com o vértice a
+                // sotavento a 0°: X e Y normais às abas, para fora; α de 0° a 180° para o lado da aba "de cima".
+                var ea = ly * (b.YMax > -b.YMin ? 1 : -1);
+                var eb = lz * (b.ZMax > -b.ZMin ? 1 : -1);
+                var xp = (ea + eb) * (-1 / Math.Sqrt(2));
+                var yd = n - xp * Vector3.Dot(n, xp);
+                var (up, low) = yd.Length < Tolerance || Vector3.Dot(ea, yd) > 0 ? (ea, eb) : (eb, ea);
+                var (cx, cy, _) = bars.FlatBar(FlatBarShape.AngleApex, Math.Atan2(yd.Length, Vector3.Dot(n, xp)) * 180 / Math.PI);
+                var c = Math.Max(wy, wz);
+                if (Math.Min(wy, wz) < 0.9 * c)
+                    warnings.Add($"Barra {m.Id}: cantoneira de abas desiguais com a coluna de abas iguais da Tabela 26 e c = aba maior (aproximação a favor da segurança).");
+                return ((up * -cx + low * -cy) * c, c);
+            }
+            case null or ProfileShape.FlatBar or ProfileShape.RectangularTube:
+                return wz >= wy
+                    ? Symmetric(ly, lz, wz, wy / wz, (0.1, FlatBarShape.Plate), (0.5, FlatBarShape.Rectangle), (1.0, FlatBarShape.Square))
+                    : Symmetric(lz, ly, wy, wz / wy, (0.1, FlatBarShape.Plate), (0.5, FlatBarShape.Rectangle), (1.0, FlatBarShape.Square));
+            default:
+            {
+                // forma sem coluna na tabela (Z, cartola, trilho): arrasto com o maior Cx de 0° da Tabela 26 na largura projetada.
+                var p = wy * Math.Abs(Vector3.Dot(n, lz)) + wz * Math.Abs(Vector3.Dot(n, ly));
+                warnings.Add($"Barra {m.Id}: a forma {shape} não está na Tabela 26; usado Ca = 2,1 na largura projetada, sem força lateral (a favor da segurança).");
+                return (n * (2.1 * p), Math.Max(p, Tolerance));
+            }
+        }
+
+        // simétrica nos dois eixos: Tabela 26 de 0° a 90°, sinais pelo quadrante; colunas vizinhas pela razão de forma.
+        (Vector3, double) Symmetric(Vector3 fx, Vector3 fy, double c, double ratio, params (double, FlatBarShape)[] columns)
+        {
+            var (ux, uy) = (Vector3.Dot(n, fx), Vector3.Dot(n, fy));
+            var (cx, cy) = Blend(bars, Math.Atan2(Math.Abs(uy), Math.Abs(ux)) * 180 / Math.PI, ratio, columns);
+            return ((fx * (cx * Math.Sign(ux)) + fy * (cy * Math.Sign(uy))) * c, c);
+        }
+
+        // simétrica em torno do eixo X da figura: Tabela 26 de 0° a 180°, Cy com o sinal do lado do vento.
+        (Vector3, double) Mirrored(FlatBarShape column, Vector3 fx, Vector3 fy, double c)
+        {
+            var (ux, uy) = (Vector3.Dot(n, fx), Vector3.Dot(n, fy));
+            var (cx, cy, _) = bars.FlatBar(column, Math.Atan2(Math.Abs(uy), ux) * 180 / Math.PI);
+            return ((fx * cx + fy * (cy * Math.Sign(uy))) * c, c);
+        }
+    }
+
+    private static ProfileShape? Shape(Section section) => Profile(section)?.Shape;
+
+    // Perfil do catálogo pela referência da seção ou, se ela não tiver (arquivos antigos), pelo nome como designação.
+    private static CatalogProfile? Profile(Section section)
+    {
+        if (section.Profile is { } reference)
+            return ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is { } catalog && catalog.TryFind(reference.Designation, out var p) ? p : null;
+        foreach (var c in ProfileCatalogs.All)
+            if (c.TryFind(section.Name, out var p)) return p;
+        return null;
+    }
+
+    // Retângulo envolvente nos eixos locais: o da seção ou, sem ele, o do perfil do catálogo na mesma posição (em pé ou deitado).
+    private static SectionBounds? BoundsOf(Section section) =>
+        section.Bounds ?? Profile(section)?.ToCoreSection(section.AxisOnLocalY == SectionAxis.Y ? BendingAxis.Y : BendingAxis.X).Bounds;
 
     // Cx e Cy (Tabela 26) entre colunas vizinhas pela razão de forma, linear; fora da faixa vale a coluna da ponta.
     private static (double Cx, double Cy) Blend(MemberWind bars, double alpha, double ratio, params (double Ratio, FlatBarShape Shape)[] columns)
@@ -276,7 +363,7 @@ public static class MemberWindLoads
     // Ca da barra no reticulado plano: Figura 12 ou 13 conforme a seção, vezes η.
     private static double Apply(LoadCase load, List<string> warnings, Member m, MemberWind bars, Nbr6123 code, double phi, double eta, Func<double, double> pressure, Vector3 wind) =>
         Apply(load, warnings, m, pressure, wind, z => eta * (IsCircular(m.Section)
-            ? bars.CircularPlaneLattice(phi, bars.Reynolds(Math.Sqrt(pressure(z) / code.DynamicPressure(1)), m.Section.Bounds!.YMax - m.Section.Bounds.YMin))
+            ? bars.CircularPlaneLattice(phi, bars.Reynolds(Math.Sqrt(pressure(z) / code.DynamicPressure(1)), BoundsOf(m.Section)!.YMax - BoundsOf(m.Section)!.YMin))
             : bars.PlaneLattice(phi)));
 
     // Carga Ca(z)·q(z)·c·sen α por metro na direção do vento, com z no meio da barra; devolve a área de sombra.
@@ -327,7 +414,7 @@ public static class MemberWindLoads
     public static double? ShadowWidth(Member member, Vector3 wind)
     {
         ArgumentNullException.ThrowIfNull(member);
-        if (member.Section.Bounds is not { } b) return null;
+        if (BoundsOf(member.Section) is not { } b) return null;
         var r = member.LocalAxes();
         var x = new Vector3(r[0, 0], r[0, 1], r[0, 2]);
         var y = new Vector3(r[1, 0], r[1, 1], r[1, 2]);

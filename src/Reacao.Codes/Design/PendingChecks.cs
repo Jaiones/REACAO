@@ -1,0 +1,31 @@
+namespace Reacao.Codes.Design;
+
+/// <summary>
+/// "Atende com pendência": a barra atende no que foi verificado, mas uma parte da verificação que a norma pede não foi
+/// feita (sem combinação de serviço, flexão oblíqua de viga, normal alta em viga de concreto, flambagem desligada...). A
+/// regra é uma só para a tela, o 3D, o memorial e o assistente; a nota que dá a pendência continua em
+/// <see cref="MemberCheckResult.Notes"/>. Uma verificação que não existe de todo é erro (não verificada), não pendência.
+/// </summary>
+public static class PendingChecks
+{
+    /// <summary>Códigos das notas que deixam parte da verificação por fazer.</summary>
+    public static readonly IReadOnlySet<string> Codes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "SEM_SERVICO", // flecha, solo ou estacas sem combinação de serviço
+        "SEM_ELU", // bielas e tirantes sem combinação última
+        "FLEXAO_OBLIQUA_VIGA",
+        "NORMAL_NA_VIGA", // viga de concreto com normal alta, sem flexo-compressão
+        "SEM_MK", // laje mista sem cisalhamento longitudinal
+        "MADEIRA_APOIO_MINIMO", // compressão normal às fibras sem o comprimento de apoio
+        "FLAMBAGEM_DESLIGADA",
+        "TRACAO_SEM_FUROS", // área líquida igual à bruta: furos das ligações não conferidos
+        "DESLIZAMENTO", // fundação com força horizontal sem o atrito do solo
+        "CORTANTE_PILAR_CIRCULAR",
+    };
+
+    public static bool IsPending(CriteriaIssue note) => note.Kind == CriteriaIssueKind.Note && Codes.Contains(note.Id);
+
+    /// <summary>Notas de pendência de um resultado que atende; vazio quando não atende ou não foi verificado.</summary>
+    public static IReadOnlyList<CriteriaIssue> Pending(this MemberCheckResult result) =>
+        result.Status == CheckStatus.Ok ? result.Notes.Where(IsPending).ToList() : [];
+}

@@ -31,6 +31,9 @@ public static class StoreyBuilder
 {
     private const double Tolerance = 1e-3;
 
+    /// <summary>Pilares com a coordenada perpendicular à direção estudada a menos disto são do mesmo pórtico (m).</summary>
+    private const double FrameTolerance = 0.05;
+
     /// <summary>
     /// Cota da base e cotas dos pavimentos acima dela, de baixo para cima. Pavimento é onde há diafragma (casca plana)
     /// ou uma cota escolhida (nível do modelo) com nós. Sem nenhum dos dois, valem as cotas das barras horizontais que
@@ -101,17 +104,8 @@ public static class StoreyBuilder
             // de baixo faz na de cima sai do esforço interno na cota do corte.
             foreach (var m in model.Members.Where(m => Math.Min(m.Start.Z, m.End.Z) < zb - Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance))
             {
-                var (a, b) = (m.StartPoint, m.EndPoint);
-                var t = (zb - a.Z) / (b.Z - a.Z);
-                if (t is <= 0 or >= 1)
-                    continue; // shortcut: corte dentro do trecho rígido fica de fora; tratar se aparecer barra com offset vertical
-                var f = state.InternalForcesAt(m.Id, t * m.Length);
-                var axes = m.LocalAxes();
-                // Força da parte inicial sobre a final, em eixos locais (normal positiva = tração).
-                double[] local = [-f.N, f.Vy, f.Vz];
-                var up = b.Z > a.Z ? 1.0 : -1.0;
-                double G(int j) => up * (local[0] * axes[0, j] + local[1] * axes[1, j] + local[2] * axes[2, j]);
-                r = new Resultant(r.Fx + G(0), r.Fy + G(1), r.Fz + G(2), r.Mx, r.My, r.Mz);
+                if (Across(state, m, zb, inside: true) is { } g)
+                    r = new Resultant(r.Fx + g[0], r.Fy + g[1], r.Fz + g[2], r.Mx, r.My, r.Mz);
             }
 
             // Pórtico: o andar não tem diagonal (barra inclinada que nasce no pavimento de baixo); senão, contraventado.
@@ -174,6 +168,102 @@ public static class StoreyBuilder
             return Math.Max(mean, each);
         }
 
+        // Sem pavimento rígido, um B2 por pórtico (pilares na mesma coordenada perpendicular à direção estudada): Δh é a
+        // média dos topos do pórtico (o maior topo pegaria a abertura do pórtico pela carga vertical, que não é
+        // deslocabilidade) e ΣN_Sd e ΣH_Sd são só dos pilares e diagonais dele; governa o maior B2. Com as somas do
+        // galpão inteiro, um pórtico mais carregado que os outros sairia contra a segurança (conferido com a 2ª ordem
+        // do OpenSees num galpão de 5 pórticos: até 1,5% da razão u₂/u₁).
+        double Perpendicular(Node node) => axis == 0 ? node.Y : node.X;
+        var frames = columns.Where(c => Math.Abs(Perpendicular(c.Start) - Perpendicular(c.End)) < FrameTolerance)
+            .Select(c => Perpendicular(c.Start)).Order().Aggregate(new List<double>(), (list, y) =>
+            {
+                if (list.Count == 0 || y - list[^1] > FrameTolerance)
+                    list.Add(y);
+                return list;
+            });
+        var lower = columns.Select(c => c.Start.Z < c.End.Z ? c.Start.Id : c.End.Id).ToHashSet();
+        var lineTops = columns.Select(c => c.Start.Z > c.End.Z ? c.Start : c.End).Where(n => !lower.Contains(n.Id)).DistinctBy(n => n.Id).ToList();
+        // Compressão e cortante (com o sinal da direção) que passam pelo corte na cota zb só pelas barras do pórtico y.
+        (double N, double H, List<Member> Crossing) FrameCut(double y, double zb)
+        {
+            bool InFrame(Member m) => Math.Abs(Perpendicular(m.Start) - y) < FrameTolerance && Math.Abs(Perpendicular(m.End) - y) < FrameTolerance;
+            var crossing = model.Members.Where(m => InFrame(m) && Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance).ToList();
+            double fz = 0, fh = 0;
+            foreach (var m in crossing)
+            {
+                if (Across(state, m, zb, inside: false) is not { } g)
+                    continue;
+                fz += g[2];
+                fh += axis == 0 ? -g[0] : -g[1];
+            }
+
+            return (fz, sign * fh, crossing);
+        }
+
+        List<StoreyDrift> FrameDrifts(int i, double storeyShear)
+        {
+            var (zb, zt) = (below[i], below[i + 1]);
+            var result = new List<StoreyDrift>();
+            foreach (var y in frames)
+            {
+                var (fz, fh, crossing) = FrameCut(y, zb);
+
+                // Cada linha de pilares do pórtico que vai do corte até o pavimento de cima (também a que passa por ele
+                // sem nó), descida a partir do topo dela.
+                var each = lineTops.Where(t => t.Z > zt - Tolerance && Math.Abs(Perpendicular(t) - y) < FrameTolerance)
+                    .Select(t => Foot(t, zt) is { } top && Foot(t, zb) is { } foot ? sign * (top - foot) : (double?)null)
+                    .Where(d => d is not null).Select(d => d!.Value).ToList();
+                // Pórtico que quase não leva cortante no andar (o vento é de outro pórtico) fica de fora: dividir por ΣH ≈ 0
+                // daria um B2 sem sentido.
+                if (each.Count == 0 || !(fh > 0.01 * Math.Abs(storeyShear)))
+                    continue;
+                var braced = crossing.Any(m => Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Inclined(m));
+                result.Add(new StoreyDrift(zt - zb, Math.Max(0, each.Average()), Math.Max(0, fz), fh, braced ? 0 : Math.Max(0, fz)));
+            }
+
+            return result;
+        }
+
+        // γz por pórtico, com a mesma ideia do B2: sem nenhum pavimento rígido, cada pórtico tem as cargas, as forças e o
+        // deslocamento médio dos seus topos, e vale o de maior ΔM/M₁. Com as somas do galpão e o maior topo, um pórtico
+        // bem mais carregado que os outros escaparia (contra a segurança). Nulo com algum pavimento rígido ou sem pórtico.
+        (List<StoreyData> Storeys, double Top)? FrameGammaZ()
+        {
+            if (below.Skip(1).Any(Rigid))
+                return null;
+            (List<StoreyData>, double)? best = null;
+            var worst = double.NegativeInfinity;
+            var total = levels.Select((z, i) => sign * (cuts[i].H - (i + 1 < cuts.Count ? cuts[i + 1].H : 0)) * (z - z0)).Sum();
+            foreach (var y in frames)
+            {
+                var lines = lineTops.Where(t => Math.Abs(Perpendicular(t) - y) < FrameTolerance).ToList();
+                double? U(double z)
+                {
+                    var at = lines.Where(t => t.Z > z - Tolerance).Select(t => Foot(t, z)).ToList();
+                    return at.Count > 0 && at.All(v => v is not null) ? sign * at.Average(v => v!.Value) : null;
+                }
+
+                var cut = below.Take(levels.Count).Select(z => FrameCut(y, z)).ToList();
+                var list = new List<StoreyData>();
+                for (var i = 0; i < levels.Count; i++)
+                {
+                    if (U(levels[i]) is not { } ui)
+                        break;
+                    var (nAbove, hAbove) = i + 1 < cut.Count ? (cut[i + 1].N, cut[i + 1].H) : (0, 0);
+                    list.Add(new StoreyData(levels[i] - z0, cut[i].N - nAbove, cut[i].H - hAbove, ui));
+                }
+
+                var m1 = list.Sum(st => st.HorizontalForce * st.Elevation);
+                if (list.Count < levels.Count || !(m1 > 0.01 * total))
+                    continue;
+                var ratio = list.Sum(st => st.VerticalLoad * st.Displacement) / m1;
+                if (ratio > worst)
+                    (worst, best) = (ratio, (list, list[^1].Displacement));
+            }
+
+            return best;
+        }
+
         var u = below.Select(Level).ToList();
         var storeys = new List<StoreyData>();
         var drifts = new List<StoreyDrift>();
@@ -184,11 +274,34 @@ public static class StoreyBuilder
             storeys.Add(new StoreyData(levels[i] - z0, n - nAbove, sign * (h - hAbove), u[i + 1]));
             // Andar sem cortante (os pavimentos das terças numa cobertura inclinada, com o vento na outra direção) não tem
             // B2 (C.2.3 divide por ΣH_Sd): fica de fora da classificação.
-            if (sign * h > 1e-8 * Math.Max(1, Math.Abs(n)))
+            var own = Rigid(below[i + 1]) ? [] : FrameDrifts(i, h);
+            if (own.Count > 0)
+                drifts.AddRange(own);
+            else if (sign * h > 1e-8 * Math.Max(1, Math.Abs(n)))
                 drifts.Add(new StoreyDrift(below[i + 1] - below[i], Math.Max(0, Drift(i)), Math.Max(0, n), sign * h, frame ? Math.Max(0, n) : 0));
         }
 
+        if (FrameGammaZ() is { } governing)
+            return new StoreyInput(governing.Storeys, drifts, levels[^1] - z0, governing.Top, cuts[0].N, sign * cuts[0].H);
         return new StoreyInput(storeys, drifts, levels[^1] - z0, u[^1], cuts[0].N, sign * cuts[0].H);
+    }
+
+    /// <summary>
+    /// Força global que a parte da barra abaixo da cota <paramref name="z"/> faz na parte de cima, pelo esforço interno.
+    /// Com <paramref name="inside"/>, só corte estritamente dentro do trecho deformável; senão também nas pontas.
+    /// </summary>
+    private static double[]? Across(IResultState state, Member m, double z, bool inside)
+    {
+        var (a, b) = (m.StartPoint, m.EndPoint);
+        var t = (z - a.Z) / (b.Z - a.Z);
+        if (inside ? t is <= 0 or >= 1 : t is < -1e-9 or > 1 + 1e-9)
+            return null; // shortcut: corte dentro do trecho rígido fica de fora; tratar se aparecer barra com offset vertical
+        var f = state.InternalForcesAt(m.Id, Math.Clamp(t, 0, 1) * m.Length);
+        var axes = m.LocalAxes();
+        // Força da parte inicial sobre a final, em eixos locais (normal positiva = tração).
+        double[] local = [-f.N, f.Vy, f.Vz];
+        var up = b.Z > a.Z ? 1.0 : -1.0;
+        return [.. Enumerable.Range(0, 3).Select(j => up * (local[0] * axes[0, j] + local[1] * axes[1, j] + local[2] * axes[2, j]))];
     }
 
     /// <summary>Pilar: barra mais em pé que deitada (o eixo a menos de ~45° da vertical).</summary>

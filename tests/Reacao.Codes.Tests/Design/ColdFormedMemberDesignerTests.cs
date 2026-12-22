@@ -66,6 +66,94 @@ public class ColdFormedMemberDesignerTests
         Assert.True(p.Wx > 0);
     }
 
+    private sealed class ParabolicForces(double q, double span) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [.. Enumerable.Range(0, 7).Select(i => ForcesAt(memberId, combination, i * span / 6)!)];
+
+        public SectionForces? ForcesAt(int memberId, string combination, double x) =>
+            new(x, 0, 0, q * (span / 2 - x), 0, q * x * (span - x) / 2, 0);
+    }
+
+    [Fact]
+    public void C_b_da_terca_sai_do_diagrama_do_trecho_destravado()
+    {
+        // Biapoiada com carga uniforme e sem travamento: nos quartos M = 3/4, 1 e 3/4 de M_máx, então
+        // C_b = 12,5/(2,5 + 3·0,75 + 4 + 3·0,75) = 12,5/11 ≈ 1,14 (9.8.2.2, conta à mão pela fórmula da norma).
+        StructuralModel Free(double? cb)
+        {
+            var model = new StructuralModel();
+            var a = model.AddNode(1, 0, 0, 0);
+            var b = model.AddNode(2, 6, 0, 0);
+            model.AddMember(new Member(1, a, b, Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = cb is null ? null : new() { Cb = cb } },
+            });
+            return model;
+        }
+        var forces = new ParabolicForces(0.3, 6);
+        double U(StructuralModel model, IDesignForces f) =>
+            new SteelMemberDesigner().Check(model, f).Single().Checks.Single(c => c.Id == "nbr14762.flexao.x").Utilization;
+
+        var byDiagram = U(Free(null), forces);
+        var stations = new Forces([.. forces.Stations(1, "ELU")]);
+
+        Assert.Equal(U(Free(12.5 / 11), stations), byDiagram, 9);
+        Assert.True(byDiagram < U(Free(null), stations));
+    }
+
+    [Fact]
+    public void Momento_com_cortante_usa_o_M_Rd_sem_flambagem_lateral()
+    {
+        // 9.8.4 da NBR 14762:2010 usa o M_Rd de 9.8.2.1 (escoamento da seção efetiva): com a FLT governando a flexão, a
+        // interação fica abaixo de (M/M_Rd,FLT)² + (V/V_Rd)² (achado da thread de testes no galpão).
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Purlin },
+        });
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(1, 0, 0, 4, 0, 6, 0), new(3, 0, 0, 0, 0, 8, 0)])));
+
+        var flexure = r.Checks.Single(c => c.Id == "nbr14762.flexao.x").Trail.Verdict!.Utilization;
+        var ue = (ColdFormedLippedChannelSection)Ue.Section;
+        var vrd = Nbr14762Members.Shear(ue.Bw - 2 * (ue.T + ue.InnerRadius), ue.T, A572).Value;
+        var withLateral = Math.Pow(6 * flexure / 8, 2) + Math.Pow(4 / vrd, 2);
+        Assert.True(r.Checks.Single(c => c.Id == "nbr14762.momento-cortante").Utilization < withLateral);
+    }
+
+    [Fact]
+    public void Terca_apoiada_pela_mesa_verifica_a_forca_concentrada_na_alma()
+    {
+        // Anexo D da NBR 14762:2010, Tabela D.2 (U enrijecido, mesa não conectada, uma mesa carregada, força de
+        // extremidade: C = 4,3, C_r = 0,14, C_c = 0,35, C_h = 0,02), conta à mão com c = 50 mm e reação de 3 kN.
+        StructuralModel Model(string? bearing)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } },
+                Criterion = bearing is null ? null : new CriterionLink("terça") { Options = new Dictionary<string, string> { [ColdFormedKeys.BearingLength] = bearing } },
+            });
+            return model;
+        }
+        var forces = new Forces([new(0, 0, 0, 3, 0, 0, 0), new(3, 0, 0, 0, 0, 4.5, 0), new(6, 0, 0, -3, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Model("0.05"), forces));
+
+        var ue = (ColdFormedLippedChannelSection)Ue.Section;
+        var t = ue.T;
+        var h = ue.Bw - 2 * (t + ue.InnerRadius);
+        var frd = 4.3 * t * t * 345e3 * (1 - 0.14 * Math.Sqrt(ue.InnerRadius / t)) * (1 + 0.35 * Math.Sqrt(0.05 / t)) * (1 - 0.02 * Math.Sqrt(h / t)) / 1.35;
+        Assert.Equal(3 / frd, r.Checks.Single(c => c.Id == "nbr14762.enrugamento").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "NBR14762_ENRUGAMENTO_SO_PONTAS");
+
+        var web = Assert.Single(new SteelMemberDesigner().Check(Model(null), forces));
+        Assert.DoesNotContain(web.Checks, c => c.Id == "nbr14762.enrugamento");
+        Assert.Contains(web.Notes, n => n.Id == "NBR14762_APOIO_PELA_ALMA");
+    }
+
     [Fact]
     public void Terca_em_aco_zincado_ZAR_345_e_verificada_com_o_fy_do_ZAR()
     {

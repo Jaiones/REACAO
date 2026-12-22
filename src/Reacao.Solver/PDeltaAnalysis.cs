@@ -96,7 +96,7 @@ public static class PDeltaAnalysis
         // A rigidez muda pouco entre a 1ª ordem e as iterações (só a geométrica): a fatoração anterior (a dos casos
         // lineares, quando vem no cache) resolve a seguinte por refinamento iterativo, e só se fatora de novo quando
         // ele não converge depressa.
-        Linear.Cholesky? nearby = null;
+        Linear.Cholesky? nearby = null, ordering = null;
         AnalysisResult result;
         if (limited.Count == 0 && !oneSided)
         {
@@ -148,11 +148,11 @@ public static class PDeltaAnalysis
                 var options = new LinearStaticAnalysis.SolveOptions
                 {
                     AxialForces = axial, Inactive = inactive, HalvePairs = true, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
-                    FoundationContact = contact, LiftedShells = lifted, Case = data, Nearby = nearby,
+                    FoundationContact = contact, LiftedShells = lifted, Case = data, Nearby = nearby, Ordering = ordering,
                 };
                 result = LinearStaticAnalysis.RunOnce(model, loadCase, options, out var snapshot);
                 refined = nearby is not null && ReferenceEquals(options.Nearby, nearby);
-                nearby = options.Nearby;
+                ordering = nearby = options.Nearby;
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
                 if (!nextInactive.SetEquals(inactive))
                 {
