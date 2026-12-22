@@ -55,6 +55,7 @@ public static class SpreadFooting
         if (!(n > 0 && a > 0 && b > 0 && cells >= 10)) throw new ArgumentException("Exige N, a e b maiores que zero.");
         var (ea, eb) = (Math.Abs(ma) / n, Math.Abs(mb) / n);
         if (ea >= a / 2 || eb >= b / 2) return null;
+        if (SoilPressure(n, ma, mb, a, b) is { } whole) return (whole.Max, 1); // toda a base em contato: solução fechada
         var (dx, dy) = (a / cells, b / cells);
         var dA = dx * dy;
         var target = new[] { n, n * ea, n * eb };
@@ -82,7 +83,7 @@ public static class SpreadFooting
             for (var i = 0; i < cells; i++)
             for (var j = 0; j < cells; j++)
             {
-                double[] v = [1, -a / 2 + (i + 0.5) * dx, -b / 2 + (j + 0.5) * dy];
+                ReadOnlySpan<double> v = [1, -a / 2 + (i + 0.5) * dx, -b / 2 + (j + 0.5) * dy];
                 var sigma = p[0] + p[1] * v[1] + p[2] * v[2];
                 if (sigma <= 0) continue;
                 contact++;

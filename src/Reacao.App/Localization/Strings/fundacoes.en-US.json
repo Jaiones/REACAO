@@ -49,6 +49,7 @@
   "foundations.edge.gap": "Gap from column face to property line (m)",
   "foundations.combined.node2": "Second column node (the inner one, for an edge footing)",
   "foundations.combined.n2": "Second column N, service (kN)",
+  "foundations.note.oldResults": "The reactions in this table come from an earlier analysis. Bring them from the model again.",
   "foundations.error.noService": "Add a service row (not Ultimate) for the preliminary sizing.",
   "foundations.pair.done": "Preliminary sizing with the largest service load of column 1. Reinforcement comes from the footing and beam checks.",
   "foundations.edge.width": "Footing width b",
