@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reacao.OpenSees\Reacao.OpenSees.csproj" />
     <ProjectReference Include="..\..\src\Reacao.Connections\Reacao.Connections.csproj" />
+    <ProjectReference Include="..\..\src\Reacao.Editor\Reacao.Editor.csproj" />
   </ItemGroup>
 
   <!-- Mesmos dados dos testes do motor (pórticos SMF convertidos e referências de Gu e Huang), sem duplicar arquivos. -->
@@ -29,6 +30,7 @@
     <None Include="..\Reacao.Solver.Tests\Data\OpenSeesSMF\*.json" Link="Data\OpenSeesSMF\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Tcl\opensees_tcl.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\Reacao.App\Examples\galpao-20x18.reacao" Link="Modelos\galpao-20x18.reacao" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Reacao.App\Examples\galpao-mezanino.reacao" Link="Modelos\galpao-mezanino.reacao" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Reacao.Solver.Tests\Data\GuHuang\referencias.json" Link="Data\GuHuang\referencias.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -438,21 +438,25 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | --- | --- |
 | Casca não é o mesmo elemento | Quadrilátero isotrópico exportado como `ASDShellQ4`: em malha distorcida, 10⁻⁴ nos deslocamentos e períodos e até 2% na divisão da reação entre os nós de um engaste (catálogo, "casca"). Com quadriláteros empenados, 10⁻³ nos deslocamentos e até 3% na rotação em torno da normal. |
 | Casca: triângulo e placa fina | Bloqueiam. |
-| Casca ortotrópica ou com espessuras ou fatores separados | Bloqueia. |
+| Casca ortotrópica ou com fator de rigidez nulo pela ponte | Bloqueia. Espessura de flexão diferente da de membrana (laje nervurada) e fatores de rigidez passam. |
+| 2ª ordem de laje fletida: sem o efeito de membrana | O P-Delta do Reação é linearizado: a laje que flete não estica no próprio plano. A casca corrotacional do OpenSees tem esse efeito, que cresce com flecha/espessura: num pavimento de 8 × 6 m, com flecha de 14% da espessura a diferença é 0,2% nos deslocamentos, e com 28%, 3%, com força normal nas vigas de borda que o Reação não dá. Com a carga nos pilares os dois coincidem em 2·10⁻⁴. |
 | Casca com massa consistente ou temperatura | Bloqueia. |
 | Casca sobre base elástica (radier) | Exporta molas na normal que somam a mesma matriz consistente do Reação: a base não acrescenta diferença à da casca (radier distorcido: 2·10⁻⁴ nos deslocamentos, 6·10⁻⁴ nas reações, 0,7% na rotação em torno da normal). Base de um só sentido bloqueia. |
 | Tetraedro de 10 nós | Bloqueia: o `TenNodeTetrahedron` do OpenSees 3.8 não passa no teste da placa (deformação constante, medido em 19/12 com todas as ordens dos nós de meio de aresta), difere 1,5% com cargas nodais e falha ao receber massa (`Node::setMass`). O tetraedro de 4 nós é igual em todos os algarismos. |
 | Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
 | Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |
 | Sólidos com temperatura, restrição, apoio inclinado ou momento em nó só de sólidos | Bloqueia. |
-| Flambagem com carga concentrada ou em trecho na barra | Os fatores coincidem com os do Reação nas barras contínuas (`ElasticTimoshenkoBeam` com `-geomNonlinear`). A barra com carga concentrada ou em trecho vai com o `dispBeamColumnNL`, que tem um acoplamento axial-flexão (∝ E·A·v′) que a flambagem linear não tem: com uma barra por lado pode dar fatores a mais; divida as barras. Com área de cisalhamento, até 5·10⁻³ nos modos superiores com uma barra por lado (catálogo, "flambagem"). |
-| Flambagem com rótula, mola ou cortante | A barra fica com a Kg só da corda. |
-| Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
+| Flambagem e 2ª ordem pela ponte com área de cisalhamento | A rigidez geométrica do OpenSees tem a distorção por cortante e a do Reação não: até 5·10⁻³ nos modos superiores com uma barra por lado (catálogo, "flambagem" e "segunda-ordem"). |
+| Flambagem e 2ª ordem pela ponte com rótula ou mola | A barra fica com a Kg só da corda: divida as barras comprimidas. |
+| Flambagem com seção variável ou sólidos, com barra de um só sentido, ou com casca em nó dependente de restrição | Bloqueia. |
+| 2ª ordem pela ponte com OpenSees anterior à 3.8 | O `-geomNonlinear` não existe e as barras contínuas ficam na 1ª ordem; o resultado sai com o aviso `OPENSEES_VERSAO_ANTIGA`. |
+| Barra com cortante e trecho rígido pela ponte, com ligação geral ou em nó dependente de restrição | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
 | Grandes deslocamentos pela ponte: só o esforço normal das barras | `LargeDisplacementRequest` compara deslocamentos, reações e o esforço normal (nas pontas como −N e N); os demais esforços do Reação nessa análise estão nos eixos da barra deformada e não vão à comparação. |
 | Grandes deslocamentos pela ponte com carga de barra em barra com nó duplicado, ligação geral ou seção variável | Bloqueia: a carga de barra vai aos nós pelas forças de engastamento na geometria inicial (como no Reação), e nessas barras a ponta está num nó auxiliar. Nas demais barras, peso próprio e cargas de barra passam (galpão do ELU 02 e pórtico com rótula: iguais em 10⁻⁵ e 10⁻⁷). |
 | Grandes deslocamentos pela ponte com casca, sólido, barra de Timoshenko ou apoio inclinado | Bloqueia. |
 | Grandes deslocamentos pela ponte: Newton em passos iguais | O OpenSees usa `LoadControl` com passos fixos; o Reação divide o passo quando não converge e o OpenSees não. Um caso que só fecha com passo menor falha no OpenSees; aumentar os passos resolve. |
+| Cabos pela ponte | Vão como `CatenaryCable` só em grandes deslocamentos, com os mesmos cabos em todas as análises do pedido; misturar com outra análise bloqueia. |
 | Espectro de resposta ou histórico no tempo com apoio inclinado | Bloqueia: a reação do apoio inclinado é recalculada tirando as molas de penalidade, o que desfaz o modelo antes do modo seguinte. |
 | Histórico no tempo pela ponte com massa consistente das barras | Bloqueia: o esforço de extremidade do OpenSees inclui a inércia da massa consistente do elemento, e o do Reação é K·u. Com massa concentrada passa (a massa vai aos nós), igual ao Reação em 10⁻¹³. |
 | Histórico no tempo pela ponte com excitação diferente de zero em t = 0 | Bloqueia (degrau de carga, carga constante sem função, aceleração da base que não parte de zero ou função que começa depois de t = 0): o Newmark do OpenSees parte de aceleração nula, e o Reação calcula a aceleração inicial da força em t = 0. |
@@ -463,15 +467,15 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Momentos, temperatura e variação de comprimento imposta em barra fora da estática de 1ª ordem | Bloqueiam (2ª ordem, flambagem, grandes deslocamentos e histórico no tempo). Na estática de 1ª ordem vão aos nós pelas forças de engastamento e voltam às pontas no resultado; conferem com o Reação em 10⁻⁹. |
 | Momentos, temperatura e variação de comprimento imposta em treliça, barra de um só sentido, seção variável, base elástica, ligação semirrígida com rótula ou nó duplicado | Bloqueiam. |
 | Rótula num eixo só em barra fora dos eixos globais, com carga concentrada ou parcial | Bloqueia. A rótula com carga concentrada ou parcial vai por nó duplicado e `equalDOF` (o OpenSees 3.8 não libera os momentos de engastamento dessas cargas). |
-| Cortante ou ligação semirrígida com carga concentrada ou parcial em 2ª ordem ou flambagem | Bloqueia: a carga nodal equivalente perde o efeito da carga na barra. Na 1ª ordem passa pelas forças de engastamento calculadas pela ponte. |
 | Liberação de translação ou mola de translação com análise modal | Bloqueia: o Reação condensa o grau, e o nó duplicado da ponte levaria massa. |
 | Massa consistente em barra com liberação ou mola de força normal, cortante ou torção | Bloqueia. |
 | Ponta liberada ou com mola em nó dependente de restrição | Bloqueia. |
 | Grau rígido de ponta por penalidade | Liberações de força normal, cortante ou torção vão por nó duplicado e `zeroLength`; os graus rígidos usam mola de penalidade, com aviso (diferença abaixo de 2·10⁻⁸). |
 | Seção variável em 2ª ordem, flambagem ou com trecho rígido | Bloqueia. Na 1ª ordem e na modal passa (cadeia de elementos formulados em forças com os pontos de integração do Reação, igual em 10⁻⁹). |
 | Base elástica em barra pela ponte: molas concentradas | O OpenSees não tem barra sobre base de Winkler; a ponte a leva em 128 trechos com molas nos nós. Difere do Reação de 10⁻⁵ a 5·10⁻⁴ (discretização, explicada na diferença `base-elastica`); os diagramas ao longo da barra não são comparados. |
-| Base elástica em barra pela ponte fora da estática de 1ª ordem | Bloqueia: 2ª ordem, grandes deslocamentos, flambagem, modal, espectro e histórico no tempo não foram medidos com as molas. |
-| Base elástica pela ponte de um lado só, com rigidez negativa, ou em barra com rótula, ligação, cortante, trecho rígido ou seção variável | Bloqueia. |
+| Base elástica em barra pela ponte: análises | Passa na 1ª e na 2ª ordem, na flambagem, na modal e no espectro com massa concentrada. Bloqueia em grandes deslocamentos, no histórico no tempo e com massa consistente. |
+| Flambagem da barra sobre base elástica no Reação | A rigidez geométrica é a cúbica da barra sem a base. Com uma barra só, a carga crítica de uma barra de 10 m sai 40% abaixo da fechada, a favor da segurança (fator 1,22 contra 2,06; Timoshenko e Gere, art. 2.10); com quatro, 0,5%. O programa já divide em 4 na flambagem; em malha própria, divida a barra. A 2ª ordem bate com o OpenSees em 2·10⁻⁴ com qualquer divisão. |
+| Base elástica pela ponte de um lado só, com rigidez negativa, ou em barra com rótula, ligação, trecho rígido, seção variável, ou cortante com carga concentrada ou em trecho | Bloqueia. |
 | Flambagem com barras de um só sentido | Bloqueia. Modal, espectro e histórico no tempo passam: como no Reação, são lineares e a barra trabalha nos dois sentidos. |
 | Carga concentrada ou em trecho no tirante; barra de pórtico de um só sentido | Bloqueiam. |
 | Apoio inclinado por penalidade | Molas de penalidade (10¹⁰ × a maior rigidez de referência) nos eixos do apoio; reação recalculada pelo equilíbrio. Desvio da ordem de 10⁻¹⁰, com aviso. |
