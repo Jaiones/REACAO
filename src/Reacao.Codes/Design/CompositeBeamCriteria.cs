@@ -90,9 +90,21 @@ public static class VibrationKeys
     public const string PeakLimit = "vibration.peakLimit";
 }
 
-/// <summary>Chave do pilar misto de tubo preenchido (Anexo M da NBR 8800:2024).</summary>
+/// <summary>Chaves do pilar misto (Anexo M da NBR 8800:2024): tubo preenchido ou perfil I totalmente revestido.</summary>
 public static class CompositeColumnKeys
 {
-    /// <summary>f_ck do concreto de enchimento do tubo (MPa). Vazio: tubo de aço só.</summary>
+    /// <summary>f_ck do concreto de enchimento do tubo ou do revestimento do I (MPa). Vazio: perfil de aço só.</summary>
     public const string Fck = "compositeColumn.fck";
+
+    /// <summary>I revestido: largura b_c do concreto, paralela às mesas (mm).</summary>
+    public const string Width = "compositeColumn.width";
+
+    /// <summary>I revestido: altura h_c do concreto, paralela à alma (mm).</summary>
+    public const string Height = "compositeColumn.height";
+
+    /// <summary>I revestido: diâmetro das 4 barras CA-50 de canto (mm).</summary>
+    public const string BarDiameter = "compositeColumn.barDiameter";
+
+    /// <summary>I revestido: distância do eixo das barras de canto às faces do concreto (mm).</summary>
+    public const string BarCover = "compositeColumn.barCover";
 }

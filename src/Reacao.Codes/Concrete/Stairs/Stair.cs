@@ -16,6 +16,12 @@ public sealed record StairFlight(double Alpha, double Load, double Md, double Vd
     public bool ShearOk => Vd <= VRd1;
 }
 
+/// <summary>Serviço do lance: flecha total e limite (m), abertura de fissuras e limite (m).</summary>
+public sealed record StairService(double Deflection, double DeflectionLimit, double CrackWidth, double CrackLimit)
+{
+    public bool Ok => Deflection <= DeflectionLimit && CrackWidth <= CrackLimit;
+}
+
 /// <summary>Trecho do vão da escada na horizontal: lance (espelho e piso) ou patamar (espelho zero).</summary>
 /// <param name="Length">Comprimento horizontal do trecho, m.</param>
 /// <param name="Riser">Espelho e, m; zero no patamar.</param>
@@ -68,6 +74,19 @@ public static class Stair
         if (segments is not { Count: > 0 } || segments.Any(s => !(s.Length > 0 && s.Riser >= 0 && (s.IsLanding || s.Tread > 0)))
             || !(h > edge && edge > 0 && finish >= 0 && live >= 0))
             throw new ArgumentException("Exige trechos de comprimento maior que zero (lance com piso), h > cobrimento e cargas não negativas.");
+        var (loads, moment, ra, rb) = Bending(segments, h, finish, live);
+        var alpha = segments.Max(s => s.IsLanding ? 0 : Math.Atan(s.Riser / s.Tread));
+        var md = gammaF * moment;
+        var vd = gammaF * Math.Max(ra, rb);
+        var d = h - edge;
+        var main = RectangularBeamFlexure.Design(1, h, d, edge, md, concrete);
+        var distribution = SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveOneWaySecondary, h, d, concrete, mainSteel: main.As);
+        return new StairFlight(alpha, loads.Max(), md, vd, main, distribution, SlabShear.VRd1(1, d, main.As, concrete));
+    }
+
+    // Cargas por trecho (kN/m² de projeção), momento máximo (onde a cortante zera) e reações, com a carga de uso dada.
+    private static (double[] Loads, double Moment, double Ra, double Rb) Bending(IReadOnlyList<StairSegment> segments, double h, double finish, double live)
+    {
         var loads = segments.Select(s => s.IsLanding
             ? ConcreteUnitWeight * h + finish + live
             : ConcreteUnitWeight * h / Math.Cos(Math.Atan(s.Riser / s.Tread)) + ConcreteUnitWeight * s.Riser / 2 + finish + live).ToArray();
@@ -97,12 +116,33 @@ public static class Stair
             shear -= loads[i] * l;
         }
 
-        var alpha = segments.Max(s => s.IsLanding ? 0 : Math.Atan(s.Riser / s.Tread));
-        var md = gammaF * moment;
-        var vd = gammaF * Math.Max(ra, rb);
+        return (loads, moment, ra, rb);
+    }
+
+    /// <summary>
+    /// Estados-limites de serviço do lance (laje armada numa direção, faixa de 1 m) com a armadura adotada: flecha na
+    /// combinação quase permanente (g + ψ2·q) pela rigidez de Branson (17.3.2.1.1), δ = 5·M·ℓ²/(48·EI) do vão biapoiado
+    /// na horizontal, vezes (1 + αf) com carga aos t0 meses (17.3.2.1.2), contra ℓ/250 (Tabela 13.3); abertura de
+    /// fissuras na frequente (g + ψ1·q) por 17.3.3.2 contra o limite dado (Tabela 13.4). ψ padrão de edifício residencial
+    /// (Tabela 11.2): ψ1 = 0,4 e ψ2 = 0,3.
+    /// </summary>
+    /// <param name="ecs">Módulo secante Ecs, kN/m².</param>
+    /// <param name="steel">Armadura principal adotada, m²/m.</param>
+    /// <param name="diameter">φ da armadura principal, m.</param>
+    public static StairService Service(IReadOnlyList<StairSegment> segments, double h, double finish, double live,
+        ConcreteDesignParameters concrete, double ecs, double steel, double diameter, double edge = 0.03,
+        double psi1 = 0.4, double psi2 = 0.3, double crackLimit = 0.3e-3, double t0Months = 1)
+    {
+        if (!(ecs > 0 && steel > 0 && diameter > 0 && h > edge))
+            throw new ArgumentException("Exige Ecs, armadura e φ maiores que zero e h maior que a borda.");
+        var span = segments.Sum(x => x.Length);
         var d = h - edge;
-        var main = RectangularBeamFlexure.Design(1, h, d, edge, md, concrete);
-        var distribution = SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveOneWaySecondary, h, d, concrete, mainSteel: main.As);
-        return new StairFlight(alpha, loads.Max(), md, vd, main, distribution, SlabShear.VRd1(1, d, main.As, concrete));
+        var mqp = Bending(segments, h, finish, psi2 * live).Moment;
+        var mfr = Bending(segments, h, finish, psi1 * live).Moment;
+        var stiffness = BeamDeflection.Stiffness(1, h, d, steel, mqp, concrete, ecs);
+        var deflection = 5 * mqp * span * span / (48 * stiffness.EI) * (1 + BeamDeflection.CreepFactor(t0Months));
+        var sigma = BeamCracking.SteelStress(1, d, steel, mfr);
+        var crack = BeamCracking.Width(diameter, sigma, steel / Math.Min(edge + 7.5 * diameter, h / 2), concrete).Wk;
+        return new StairService(deflection, span / 250, crack, crackLimit);
     }
 }

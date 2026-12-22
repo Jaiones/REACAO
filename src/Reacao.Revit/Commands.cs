@@ -67,46 +67,48 @@ public sealed class ReceiveCommand : IExternalCommand
     }
 }
 
-/// <summary>Cria uma folha de armação para cada pilar selecionado que já recebeu armadura do Reação.</summary>
+/// <summary>Cria uma folha de armação para cada pilar ou viga selecionado que já recebeu armadura do Reação.</summary>
 [Transaction(TransactionMode.Manual)]
 public sealed class ColumnSheetCommand : IExternalCommand
 {
-    private const string Title = "Folha do pilar";
+    private const string Title = "Folha de armação";
 
     public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
         var ui = commandData.Application.ActiveUIDocument;
         var doc = ui.Document;
-        var bars = ui.Selection.GetElementIds().Select(doc.GetElement).Select(ColumnSheet.NumberOf).OfType<int>().Distinct().OrderBy(n => n).ToList();
+        var bars = ui.Selection.GetElementIds().Select(doc.GetElement).Select(e => (Column: ColumnSheet.NumberOf(e), Beam: BeamSheet.NumberOf(e)))
+            .Where(b => (b.Column ?? b.Beam) is not null).Distinct().OrderBy(b => b.Column ?? b.Beam).ToList();
         if (bars.Count == 0)
         {
-            Messages.Show(Title, "Selecione um ou mais pilares.", "Servem os pilares que vieram do Reação com armadura.", []);
+            Messages.Show(Title, "Selecione um ou mais pilares ou vigas.", "Servem os que vieram do Reação com armadura.", []);
             return Result.Cancelled;
         }
 
         using var collector = new FilteredElementCollector(doc);
         var numbers = collector.OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(s => s.SheetNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var (notes, last, created) = (new List<string>(), (ViewSheet?)null, 0);
-        foreach (var bar in bars)
+        foreach (var (column, beam) in bars)
         {
-            var number = $"ARM-P{bar}";
+            var code = column is null ? $"ARM-V{beam}" : $"ARM-P{column}";
+            var number = code;
             for (var i = 2; !numbers.Add(number); i++)
-                number = $"ARM-P{bar}-{i}";
+                number = $"{code}-{i}";
             try
             {
-                (last, var warnings) = ColumnSheet.Create(doc, bar, number);
+                (last, var warnings) = column is { } c ? ColumnSheet.Create(doc, c, number) : BeamSheet.Create(doc, beam!.Value, number);
                 created++;
                 notes.AddRange(warnings.Where(w => !notes.Contains(w)));
             }
             catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
             {
-                notes.Add($"Pilar {bar}: {e.Message}");
+                notes.Add(e.Message);
             }
         }
 
         if (last is not null)
             ui.RequestViewChange(last);
-        Messages.Show(Title, $"{created} folha(s) criada(s).", $"{bars.Count} pilar(es) selecionado(s).", notes);
+        Messages.Show(Title, $"{created} folha(s) criada(s).", $"{bars.Count} peça(s) selecionada(s).", notes);
         return created > 0 ? Result.Succeeded : Result.Failed;
     }
 }

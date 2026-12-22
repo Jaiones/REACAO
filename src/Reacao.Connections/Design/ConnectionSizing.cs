@@ -50,7 +50,34 @@ public static class ConnectionSizing
             }
         }
 
+        // Nenhum degrau passa (pressão de contato na alma fina da viga): mais uma linha de parafusos, enquanto a chapa ou a
+        // cantoneira couber na alma (até 0,8 da altura livre entre as mesas).
+        if (best is not null && kinds.Count > 0 && Taller(model, best) is { } taller)
+        {
+            return Size(model, [taller], shear) is var t && ConnectionChecks.Check(model, t, shear).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
+        }
+
         return best ?? kinds[0];
+    }
+
+    /// <summary>A ligação com mais uma linha de parafusos e a peça mais comprida, se ainda couber na alma da viga; nulo senão.</summary>
+    private static SteelConnection? Taller(StructuralModel model, SteelConnection c)
+    {
+        var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        if (beam is null || ConnectionChecks.Dimension(beam, "d") is not { } d || ConnectionChecks.Dimension(beam, "tf") is not { } tf)
+        {
+            return null;
+        }
+
+        bool Fits(BoltGroup g) => g.Rows * g.Pitch + 2 * g.EdgeDistance <= 0.8 * (d - 2 * tf) + 1e-9;
+        return c switch
+        {
+            ShearPlateConnection p when Fits(p.Bolts) => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                p.Plate with { Height = p.Plate.Height + p.Bolts.Pitch }, p.Bolts with { Rows = p.Bolts.Rows + 1 }, p.Weld with { Length = p.Weld.Length + p.Bolts.Pitch }),
+            DoubleAngleConnection a when Fits(a.BeamBolts) => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
+                a.Angles with { Length = a.Angles.Length + a.BeamBolts.Pitch }, a.BeamBolts with { Rows = a.BeamBolts.Rows + 1 }, a.SupportBolts with { Rows = a.SupportBolts.Rows + 1 }),
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -205,6 +232,32 @@ public static class ConnectionSizing
             .MaxBy(e => byShear ? Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz)
                 : Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
         return governing is null ? null : ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination));
+    }
+
+    /// <summary>
+    /// As cargas das combinações últimas de maior momento, maior cortante e maior normal na ponta da barra apoiada, sem
+    /// repetir combinação; vazio sem combinação.
+    /// </summary>
+    public static IReadOnlyList<(string Combination, IReadOnlyList<MemberLoad> Loads)> GoverningLoadSets(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(c);
+        var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
+        var mine = ends.Where(e => e.Member == c.SupportedMember).ToList();
+        if (mine.Count == 0)
+        {
+            return [];
+        }
+
+        var picks = new[]
+        {
+            mine.MaxBy(e => Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz))!,
+            mine.MaxBy(e => Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz))!,
+            mine.MaxBy(e => Math.Abs(e.Forces.N))!,
+        };
+        return [.. picks.Select(p => p.Combination).Distinct()
+            .Select(name => (name, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name))))];
     }
 
     /// <summary>Chave de agrupamento: tipo, espessura e diâmetro (ligações iguais depois do dimensionamento).</summary>
