@@ -58,7 +58,7 @@ public class SteelMemberDesignerShapesTests
     }
 
     [Fact]
-    public void Cantoneira_tirante_e_escora_e_recusa_com_momento()
+    public void Cantoneira_tirante_escora_e_com_momento_pela_AISC()
     {
         var profile = Find("L 50,80 x 4,76");
         var q = profile.Properties;
@@ -74,8 +74,9 @@ public class SteelMemberDesignerShapesTests
         Assert.Contains(strut.Notes, n => n.Id == "CANTONEIRA_UMA_ABA");
 
         var bent = Check(profile.ToCoreSection(), [new(0, 10, 0, 0, 0, 0.1, 0)], 3);
-        Assert.Equal("CANTONEIRA_FLEXAO", bent.Notes.Single(n => n.Kind == CriteriaIssueKind.Error).Id);
-        Assert.Equal(CheckStatus.NotChecked, bent.Status);
+        // Com momento, a flexão vai pela AISC 360-22, F10 (decisão do João em 22/12; Aisc360SingleAngleTests).
+        Assert.Contains(bent.Notes, n => n.Id == "CANTONEIRA_FLEXAO_AISC");
+        Assert.Contains(bent.Checks, c => c.Id.StartsWith("aisc360.flexao", StringComparison.Ordinal));
     }
 
     [Fact]

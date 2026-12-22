@@ -1,5 +1,6 @@
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Aisc;
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
 using Reacao.Core.Model;
@@ -10,6 +11,7 @@ using RectangularTubeSection = Reacao.Catalogs.Sections.RectangularTubeSection;
 using TaperedChannelSection = Reacao.Catalogs.Sections.TaperedChannelSection;
 using CatalogI = Reacao.Catalogs.Sections.ISection;
 using CatalogTee = Reacao.Catalogs.Sections.TeeSection;
+using CompositeConnection = Reacao.Catalogs.Profiles.CompositeConnection;
 using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
 
 namespace Reacao.Codes.Design;
@@ -73,15 +75,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (family.Fabrication == Fabrication.ColdFormed && !tube)
             return WithPiece(ColdFormed(m, profile, grade, design, forces, combinations, length), piece);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
-        if (m.Section.Profile?.Arrangement is not null)
-            return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada ainda não verifica perfis compostos.");
-        if (profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
+        var doubleAngle = DoubleAngleTee(m.Section, profile, family);
+        if (m.Section.Profile?.Arrangement is not null && doubleAngle is null)
+            return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica só a dupla cantoneira laminada em T, de cantoneiras iguais, por enquanto.");
+        if (doubleAngle is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
             return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net), piece);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
         Capacities cap;
         try
         {
-            if (Build(profile, family, steel, lying, length) is not { } built)
+            if ((doubleAngle is { } da ? (lying ? null : da.Capacities(steel, length)) : Build(profile, family, steel, lying, length)) is not { } built)
                 return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas, U laminado, T em pé, cantoneira simples e tubos circulares e retangulares por enquanto.");
             cap = built;
         }
@@ -113,8 +116,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (all.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas.");
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
-        if (profile.Section is CatalogTee && all.Any(t => t.F.Mz != 0 || t.F.Vy != 0))
-            return Refuse(m, SteelDesignCode.Nbr8800, "T_EIXO_DA_ALMA", $"Perfil \"{profile.Designation}\" com M_z ou V_y (em torno do eixo da alma): a fachada verifica o T só fletido em torno do eixo paralelo à mesa.");
+        if ((profile.Section is CatalogTee || doubleAngle is not null) && all.Any(t => t.F.Mz != 0 || t.F.Vy != 0))
+            return Refuse(m, SteelDesignCode.Nbr8800, "T_EIXO_DA_ALMA", $"Perfil \"{profile.Designation}\" com M_z ou V_y (em torno do eixo da alma): a fachada verifica o T e a dupla cantoneira em T só fletidos em torno do eixo paralelo à mesa.");
 
         var checks = new List<MemberCheck>();
         void Add(string id, string title, NormReference reference, (string C, SectionForces F) at, CalcStep trail)
@@ -144,7 +147,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double? nt = null;
         if (tension.F.N > 0)
         {
-            var r = Tension(m, p.Area, net, steel, tension.F.N, notes);
+            var r = Tension(m, doubleAngle is null ? p.Area : 2 * p.Area, net, steel, tension.F.N, notes);
             nt = r.Resistance;
             Add("nbr8800.tracao", "Tração", Nbr8800.Ref("5.2.2"), tension, r.Trail);
         }
@@ -152,7 +155,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double? nc = null;
         if (compression.F.N < 0 && !design.SkipBuckling)
         {
-            var r = Nbr8800Compression.Resistance(cap.Compression, new UnbracedLengths(lx, ly, length), steel, axialForce: -compression.F.N);
+            var r = Nbr8800Compression.Resistance(cap.Compression, new UnbracedLengths(lx, ly, length), steel, cap.BuiltUp?.Invoke(length), -compression.F.N);
             nc = r.Resistance;
             Add("nbr8800.compressao", "Compressão", Nbr8800.Ref("5.3.2"), compression, r.Trail);
         }
@@ -257,7 +260,59 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         Func<double, double, double?, bool, FlexureResult> Major,
         Func<double?, FlexureResult> Minor,
         ShearCheck ShearZ,
-        ShearCheck ShearY);
+        ShearCheck ShearY)
+    {
+        /// <summary>Barra composta (5.3.6) pelo comprimento; nulo nas seções simples.</summary>
+        public Func<double, BuiltUpMember>? BuiltUp { get; init; }
+    }
+
+    /// <summary>
+    /// Dupla cantoneira laminada em T, de cantoneiras iguais (catálogo: abas horizontais embaixo, mesa no −z local).
+    /// </summary>
+    private sealed record DoubleAngleT(BuiltUpSections.Angle Angle, double Gap, CompositeConnection Connection, double? Spacing)
+    {
+        public Capacities Capacities(CodeSteel steel, double length)
+        {
+            var a = Angle;
+            // Abas verticais para cima: M_y > 0 comprime as pontas delas (D.2.4).
+            return new(BuiltUpSections.DoubleAngleT(a, Gap),
+                (lb, _, m, hogging) => Nbr8800FlexureShapes.DoubleAngle(a, Gap, steel, lb, !hogging, m),
+                _ => throw new NotSupportedException("dupla cantoneira fletida em torno do eixo de simetria."),
+                new("nbr8800.cortante.abas", "Cortante nas abas verticais", v => Nbr8800Shear.DoubleAngle(a, steel, v)),
+                new("nbr8800.cortante.mesa", "Cortante nas abas horizontais", _ => throw new NotSupportedException("cortante nas abas horizontais.")))
+            {
+                // Ligadas continuamente trabalham como uma peça; com presilhas ou solda intermitente valem 5.3.6.1 a 5.3.6.3.
+                BuiltUp = Spacing is { } l
+                    ? L => new BuiltUpMember(BuiltUpKind.TwoAnglesT, BuiltUpConnection.WeldedOrPretensioned, l, a.MinRadius, Math.Max(0, (int)Math.Ceiling(L / l - 1e-9) - 1))
+                    : null,
+            };
+        }
+    }
+
+    /// <summary>Dupla cantoneira em T que a fachada verifica, ou nulo (outra disposição, cantoneiras diferentes, ligação genérica).</summary>
+    private static DoubleAngleT? DoubleAngleTee(Section section, CatalogProfile profile, ProfileFamily family)
+    {
+        if (section.Profile is not { Arrangement: nameof(CompositeArrangement.DoubleTee) } r || profile.Section is not AngleSection angle
+            || family.Fabrication != Fabrication.Rolled || r.Second is not null && r.Second != r.Designation
+            || !Enum.TryParse<CompositeConnection>(r.Connection, out var connection))
+            return null;
+        double D(string key) => r.Data?.TryGetValue(key, out var v) == true ? v : 0;
+        double? spacing = connection switch
+        {
+            CompositeConnection.Welded => null,
+            CompositeConnection.BattenPlates when D(nameof(CompositeData.BattenSpacing)) > 0 => D(nameof(CompositeData.BattenSpacing)),
+            CompositeConnection.IntermittentWeld when D(nameof(CompositeData.WeldSpacing)) > 0 => D(nameof(CompositeData.WeldSpacing)),
+            _ => -1,
+        };
+        if (spacing < 0)
+            return null;
+        var p = profile.Properties;
+        var swap = D(nameof(CompositeData.SwapLegs)) != 0;
+        var a = swap
+            ? new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, angle.B, angle.A, angle.T, p.Rmin)
+            : new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, angle.A, angle.B, angle.T, p.Rmin);
+        return new DoubleAngleT(a, D(nameof(CompositeData.Separation)), connection, spacing);
+    }
 
     /// <summary>Monta as resistências da seção; nulo quando a fachada ainda não verifica a seção nessa disposição.</summary>
     private static Capacities? Build(CatalogProfile profile, ProfileFamily family, CodeSteel steel, bool lying, double length)
@@ -466,19 +521,20 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var notes = new List<CriteriaIssue>();
         if (byName)
             notes.Add(ByName(profile));
-        var bending = all.Where(t => t.F.My != 0 || t.F.Mz != 0).ToList();
-        if (bending.Count > 0)
+        var p = profile.Properties;
+        var bending = all.Any(t => t.F.My != 0 || t.F.Mz != 0);
+        if (bending && (p.W1 is null || p.W2 is null))
         {
-            notes.Add(new(CriteriaIssueKind.Error, "CANTONEIRA_FLEXAO", "Cantoneira simples com momento fletor: a fachada só verifica a cantoneira com força axial (barra de treliça ou tirante)."));
+            notes.Add(new(CriteriaIssueKind.Error, "CANTONEIRA_FLEXAO", "Cantoneira simples com momento fletor e sem o contorno no catálogo para os módulos nos eixos principais."));
             return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, Array.Empty<MemberCheck>(), notes);
         }
 
-        var p = profile.Properties;
         var checks = new List<MemberCheck>();
         void Add(string id, string title, (string C, SectionForces F) at, CalcStep trail) =>
             checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail) { Forces = at.F });
         var tension = all.MaxBy(t => t.F.N);
         var compression = all.MinBy(t => t.F.N);
+        double? nt = null, nc = null;
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
         if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design, length: length) is { Exempt: false } sl)
         {
@@ -497,7 +553,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         if (tension.F.N > 0)
         {
-            Add("nbr8800.tracao", "Tração", tension, Tension(m, p.Area, net, steel, tension.F.N, notes).Trail);
+            var r = Tension(m, p.Area, net, steel, tension.F.N, notes);
+            nt = r.Resistance;
+            Add("nbr8800.tracao", "Tração", tension, r.Trail);
         }
 
         if (compression.F.N < 0 && !design.SkipBuckling)
@@ -507,7 +565,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var angle = shortVertical
                 ? new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, a.A, a.B, a.T, p.Rmin)
                 : new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, a.B, a.A, a.T, p.Rmin);
-            Add("nbr8800.compressao", "Compressão", compression, Nbr8800Compression.SingleAngle(angle, length, steel, axialForce: -compression.F.N).Trail);
+            var r = Nbr8800Compression.SingleAngle(angle, length, steel, axialForce: -compression.F.N);
+            nc = r.Resistance;
+            Add("nbr8800.compressao", "Compressão", compression, r.Trail);
             notes.Add(new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida considerada conectada pela aba menor, com o comprimento da barra entre pontos de trabalho (5.3.5.4.2)."));
         }
         else if (compression.F.N < 0)
@@ -515,7 +575,56 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             notes.Add(new(CriteriaIssueKind.Note, "FLAMBAGEM_DESLIGADA", "Flambagem por compressão desligada na barra: compressão não verificada."));
         }
 
+        if (bending)
+            AngleBending(m, profile, a, steel, design, length, all, nt, nc, Add, notes);
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
+    }
+
+    /// <summary>
+    /// Flexão da cantoneira simples nos eixos principais pela AISC 360-22, F10 (a NBR 8800:2024 não a trata), e interação
+    /// com a força axial por 5.5.1.2 nos eixos principais. L_b é o maior trecho destravado e C_b = 1.
+    /// </summary>
+    private static void AngleBending(Member m, CatalogProfile profile, AngleSection a, CodeSteel steel, MemberDesign design, double length,
+        List<(string C, SectionForces F)> all, double? nt, double? nc, Action<string, string, (string C, SectionForces F), CalcStep> add, List<CriteriaIssue> notes)
+    {
+        var p = profile.Properties;
+        var props = new SingleAngleProperties(p.Area, p.Rmin, a.T, Math.Max(a.A, a.B), Math.Min(a.A, a.B), p.W1!.Value, p.W2!.Value, p.BetaW ?? 0);
+        var lb = new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
+            .Select(f => f?.UnbracedLength ?? (f ?? new FlangeBracing()).Segments(length).Max()).Max();
+        var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
+        var (cos, sin) = (Math.Cos(p.PrincipalAngle), Math.Sin(p.PrincipalAngle));
+        // M_y local é o momento em torno do x do perfil em pé (do y deitado); gira para os eixos principais.
+        (double M1, double M2) Principal(SectionForces f)
+        {
+            var (mx, my) = lying ? (f.Mz, f.My) : (f.My, f.Mz);
+            return (mx * cos + my * sin, -mx * sin + my * cos);
+        }
+
+        var major = Aisc360SingleAngle.Major(props, steel, lb);
+        var minor = Aisc360SingleAngle.Minor(props, steel);
+        var m1 = all.MaxBy(t => Math.Abs(Principal(t.F).M1));
+        var m2 = all.MaxBy(t => Math.Abs(Principal(t.F).M2));
+        if (Principal(m1.F).M1 != 0)
+            add("aisc360.flexao.maior", "Flexão no eixo principal maior", m1, Aisc360SingleAngle.Major(props, steel, lb, moment: Math.Abs(Principal(m1.F).M1)).Trail);
+        if (Principal(m2.F).M2 != 0)
+            add("aisc360.flexao.menor", "Flexão no eixo principal menor", m2, Aisc360SingleAngle.Minor(props, steel, Math.Abs(Principal(m2.F).M2)).Trail);
+
+        CalcStep? worst = null;
+        (string C, SectionForces F) worstAt = default;
+        foreach (var t in all)
+        {
+            var nRd = t.F.N >= 0 ? nt : nc;
+            if (t.F.N != 0 && nRd is null)
+                continue;
+            var (q1, q2) = Principal(t.F);
+            var step = Nbr8800Combined.Interaction(t.F.N, nRd ?? 1.0, q1, major.Resistance, q2, minor.Resistance);
+            if (worst is null || step.Value > worst.Value)
+                (worst, worstAt) = (step, t);
+        }
+
+        if (worst is not null)
+            add("nbr8800.interacao", "Força axial e flexão", worstAt, worst);
+        notes.Add(new(CriteriaIssueKind.Note, "CANTONEIRA_FLEXAO_AISC", "Flexão da cantoneira simples pela AISC 360-22, F10, nos eixos principais (a NBR 8800:2024 não trata o caso), com γ_a1 da NBR, C_b = 1 e β_w com o sinal desfavorável; interação por 5.5.1.2 nos eixos principais.", Aisc360.Ref("F10")));
     }
 
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)
