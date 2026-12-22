@@ -86,9 +86,11 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
   uni-los numa peça (ADR 00197; peça no arquivo desde o formato 29 e a flecha já mede pela peça; K·L, Lb e o vão L/n pela peça e a tela em
   andamento nas frentes).
-- Análise plástica das ligações: o passo é dividido no máximo até 1/8 (não 1/64) e o Newton desiste após 8 iterações sem
-  melhora; o que não converge sai como "inconclusivo", não como "não atende". Na chapa de extremidade de 2·Mp o Newton
-  diverge já a ~0,4·Mp da viga (causa a investigar contra o OpenSees: contato, malha ou passo inicial).
+- Análise plástica das ligações: o passo é dividido no máximo até 1/8 e o Newton desiste após 8 iterações sem melhora;
+  a análise para no primeiro trecho convergido em que alguma peça passa de 5% (não atende, com o fator em que parou), e
+  o que não converge antes disso sai como "inconclusivo". Na chapa de extremidade de 9,5 mm a chapa e a mesa do pilar
+  viram mecanismo entre 80 e 95 kN·m (~30% do Mp da viga) também no OpenSees: é perda real de rigidez, não contato nem
+  malha; acima disso só o encruamento E/1000 segura.
 - Cascas em camadas com controle de deslocamento: não há comprimento de arco; num patamar em que o fator de carga
   dispara (mecanismo), o passo é rejeitado (tolerância pelo fator do início do passo) e, com `StopAtFailure`, a análise
   devolve a curva até ali. Malhas com elos muito rígidos pedem `PivotPerRow`.
@@ -402,6 +404,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 8800: viga mista, flecha | Prática | Fórmula fechada só para a viga biapoiada com carga uniforme. |
 | NBR 8800: viga mista, escorregamento em serviço | Prática | A flecha com I_ef não conta o escorregamento dos conectores: ficou de 4 a 16% abaixo do modelo de fibras no OpenSees com 100 kN/mm por conector. |
 | NBR 8800: viga mista, lajes alveolares e treliças | Prática | Não incluídas. |
+| Dimensionamento por barra: viga mista | Prática | Pelo critério da barra (chaves `composite.*`): laje, distância às vigas e conectores são informados, não lidos das lajes do modelo; só I ou H laminado ou soldado em pé, simples. O momento positivo vai para a seção mista biapoiada (L.6.3.1.1, vão = comprimento da barra ou da peça); o negativo fica no perfil, sem a armadura da laje. Construção não escorada: a fase de concreto fresco e a tensão de serviço (L.6.3.2) ficam com o usuário (nota `VIGA_MISTA_NAO_ESCORADA`); a flecha segue com a do modelo. |
 | NBR 8800: ligação mista (Anexo O) | Prática | F_b,Rd dos parafusos e k_r dos conectores são dados de entrada; ε_su da armadura vale 8 % (CA-50) e k_c vale 1,0 (conservador); a contribuição da ligação da alma é desprezada, como O.2.5.1 permite. |
 | NBR 8800: numeração dos anexos | Prática | O PDF de 2024 imprime os títulos dos Anexos E, L e O com numeração diferente da que o texto usa; o código cita a impressa. |
 | NBR 14762: método da largura efetiva | Prática | Na flexão, o MLE (9.2.2 e 9.2.3) vale só para U e Z simples ou enrijecidos pela linha média, com cantos retos e enrijecedor a 90°; as demais seções vão pelo MSE. |
@@ -593,7 +596,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
 | Tipos | Viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade), base de pilar e emenda com talas |
 | Verificação montada | Cantoneiras de alma, chapa de cisalhamento e chapa de extremidade, só à cortante; ligação genérica ainda não |
-| Chapa de cisalhamento: solda | A solda no apoio leva só V (a excentricidade fica com os parafusos); sem a regra de ductilidade da espessura da chapa |
+| Chapa de cisalhamento: solda e vizinhança | A solda no apoio leva só V (a excentricidade fica com os parafusos); a garganta ≥ 0,5·t_p (0,6 acima de 300 MPa) segue o SCI P358 e a solda padrão cresce com a chapa. Alma da viga sem recorte (sem rasgamento de viga recortada); contato na alma da viga com a menor distância entre o furo seguinte e a ponta da viga, sem separar as direções vertical e horizontal; alma do apoio (cisalhamento local e punção) só em alma de pilar ou de viga, não na mesa |
 | Chapa de extremidade: momento | Só a cortante, pelos cordões da alma; momento, solda das mesas, tração nos parafusos e efeito alavanca ainda não |
 | Chapa de extremidade: borda lateral | A distância do furo à borda lateral sai da largura da chapa; a `EndDistance` do grupo é ignorada |
 | Cantoneiras: esforços | Só a cortante; força normal na viga ainda não |
