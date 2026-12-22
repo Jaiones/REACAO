@@ -100,7 +100,8 @@ public static partial class ProjectMemorial
         {
             var q = ConcreteMemberDesigner.Quantities(document, forces);
             rows.Add(["Concreto", N(q.Volume, "0.##") + " m³", N(q.Formwork, "0.#") + " m² de fôrma", "—"]);
-            rows.Add(["Armadura do concreto", N(q.SteelMass, "0") + " kg", N(q.Volume, "0.##") + " m³", N(q.Rate, "0") + " kg/m³"]);
+            if (q.SteelMass > 0) // sem peça detalhada não há taxa
+                rows.Add(["Armadura do concreto", N(q.SteelMass, "0") + " kg", N(q.Volume, "0.##") + " m³", N(q.Rate, "0") + " kg/m³"]);
         }
 
         return rows.Count == 0 ? null : new MemorialChapter("Quantitativos e taxas",
