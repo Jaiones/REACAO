@@ -817,6 +817,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Viga mista com a inércia efetiva da seção mista na análise (ADR 00198; 22/12)
 - [x] P-Delta mantém ligados os tirantes frouxos que travam a flambagem (correntes de terça do galpão gerado; 22/12)
 - [x] P-Delta divide as barras de pórtico em 2 trechos quando o projeto tem uma (P-δ dentro da barra; Ziemian; 22/12)
+- [x] Carga concentrada no steel deck com capa repartida pelas faixas na largura efetiva (EN 1994-1-1 9.4.3; 22/12)
 - [x] Problemas publicados que faltavam: placa torcida em malha distorcida, placa esconsa de Morley, flambagem por cisalhamento, tirante só de tração em P-Delta (22/12)
 - [x] Alveolar e steel deck com capa como faixas biapoiadas de viga a viga, capa só de membrana: secundária do prédio de aço com 79 de 81 kN·m (ADR 00199; 22/12)
 - [x] Fatoração esparsa multifrontal com ordem de grau mínimo no lugar do perfil (22/12): P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s
