@@ -523,6 +523,8 @@ public static class WindCaseGenerator
                 // Portão aberto e fechado: além do Cpi da abertura, os Cpi informados valem com ela fechada, e o pior dos
                 // dois sai da combinação (a favor da segurança, porque o portão pode estar de um jeito ou de outro na tempestade).
                 cpiHere = [c, .. cpi.Where(x => Math.Abs(x - c) > 1e-9)];
+                if (o.Facing < -0.5 && opening.Ratio >= 6)
+                    warnings.Add($"Vento a {direction:0}°: abertura dominante a barlavento com razão {opening.Ratio:0.#} (face praticamente aberta): no túnel virtual, o galpão com o oitão aberto deu sucção líquida 9% a 15% maior que q·(Ce − Cpi) com Cpi = {c:0.0#} nas laterais e na cobertura; confira pelo túnel virtual OpenFOAM.");
                 warnings.Add($"Vento a {direction:0}°: abertura dominante no pano {opening.Panel} "
                     + (o.Facing < -0.5 ? "a barlavento" : highSuction ? "em zona de alta sucção" : o.Facing > 0.5 ? "a sotavento" : "em face paralela ao vento")
                     + $", Cpi = {c:0.0##} (6.3.2.2) aberta; fechada, os Cpi informados.");
@@ -617,7 +619,11 @@ public static class WindCaseGenerator
             if (Math.Abs(Vector3.Dot(wind, Across)) < 0.5)
             {
                 var along = Vector3.Dot(point, wind) - Range(wind).Min;
-                return Code.Coefficients.MultiSpan(Type, Theta, 90).Ce[along <= Gutter ? "b1" : along <= 2 * Gutter ? "b2" : "b3"];
+                var strips = Code.Coefficients.MultiSpan(Type, Theta, 90).Ce;
+                var ce90 = strips[along <= Gutter ? "b1" : along <= 2 * Gutter ? "b2" : "b3"];
+                // Túnel virtual (duas e três naves simétricas): −0,59 a −0,64 em todas as águas contra −0,49 da média das
+                // faixas; b3 sobe para b2 (a favor da segurança, ADR 0120).
+                return Type == MultiSpanRoof.Symmetric ? Math.Min(ce90, strips["b2"]) : ce90;
             }
             // Simétrico: a* é o tramo de barlavento. Assimétrico: a* é o tramo para onde olham as águas íngremes, com
             // α = 0° quando o vento bate nelas e 180° no sentido contrário.
@@ -625,7 +631,11 @@ public static class WindCaseGenerator
             var (lo, hi) = Range(u);
             var k = Math.Clamp((int)Math.Floor((Vector3.Dot(point, u) - lo) / ((hi - lo) / Spans)), 0, Spans - 1);
             var (first, second) = k == 0 ? ("a*", "b*") : k == Spans - 1 ? ("x*", "z*") : k == 1 ? ("c*", "d*") : ("m*", "n*");
-            return Code.Coefficients.MultiSpan(Type, Theta, alpha).Ce[Vector3.Dot(outward, u) < 0 ? first : second];
+            var table = Code.Coefficients.MultiSpan(Type, Theta, alpha).Ce;
+            var ce = table[Vector3.Dot(outward, u) < 0 ? first : second];
+            // Túnel virtual (duas naves simétricas, θ ≈ 11°): a água de barlavento das naves seguintes deu −0,48 a −0,53
+            // contra −0,28 da tabela; leva ao menos o Ce de b* (a favor da segurança, ADR 0120).
+            return Type == MultiSpanRoof.Symmetric && k > 0 && Vector3.Dot(outward, u) < 0 ? Math.Min(ce, table["b*"]) : ce;
         }
 
         private (double Min, double Max) Range(Vector3 u)
@@ -735,6 +745,7 @@ public static class WindCaseGenerator
         var s3 = code.S3(s3Group).Value;
         var q = code.DynamicPressure(code.CharacteristicSpeed(v0, s1, code.S2(category, cls, Math.Max(zTop - ground, Tolerance)).Value, s3));
         warnings.Add($"Cobertura isolada (7.2, sem paredes): q = {q:0.###} kN/m² no topo ({zTop - ground:0.##} m acima do nó mais baixo), categoria {category}, classe {cls}; Cpi não se aplica.");
+        warnings.Add("Cobertura isolada: a Tabela 25 vale para o espaço livre embaixo. Material estocado, máquinas ou fechamento parcial sob a cobertura (obstrução, que a NBR 6123 não trata) podem dobrar o levantamento: no túnel virtual, um bloco junto ao beiral de sotavento deu 1,2 a 1,3 na água de barlavento contra 0,63 da tabela. Com obstrução prevista, confira pelo túnel virtual OpenFOAM.");
         if (!oneSlope && !gable)
         {
             warnings.Add("Cobertura isolada sem vento: só uma água ou duas águas simétricas com a cumeeira em cima (Tabelas 24 e 25).");
