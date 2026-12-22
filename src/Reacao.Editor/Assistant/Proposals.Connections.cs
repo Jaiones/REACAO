@@ -111,3 +111,77 @@ public sealed record ConnectionOp(string Ligacao, int No, int Apoio, int Apoiada
 
     private static string Weld(FilletWeld w) => $"filete {F(w.Leg * 1000)} mm × {F(w.Length * 1000)} mm, f_w {F(w.ElectrodeStrength / 1000)} MPa";
 }
+
+/// <summary>
+/// Põe um modelo pronto da biblioteca de Ligações (ADR 0161 e 0164), com os valores iniciais dele pelos perfis, como o
+/// botão da lista na janela: com <c>Ligacao</c>, troca essa ligação (mesmo nó, barras e face); sem ela, acrescenta uma
+/// no nó <c>No</c> entre <c>Apoio</c> e <c>Apoiada</c> na <c>Face</c>. <c>Modelo</c> pelo nome de <see cref="Names"/>;
+/// o que não serve no nó é recusado com a lista dos que servem.
+/// </summary>
+public sealed record ConnectionTemplateOp(string Modelo, int? Ligacao = null, int No = 0, int Apoio = 0, int Apoiada = 0, string Face = "mesa")
+    : ProposalOperation
+{
+    /// <summary>Nomes da proposta para os modelos prontos.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>
+    {
+        ["chapa_cisalhamento"] = nameof(Reacao.Connections.Design.ConnectionKind.ShearPlate),
+        ["cantoneiras"] = nameof(Reacao.Connections.Design.ConnectionKind.DoubleAngle),
+        ["chapa_extremidade"] = nameof(Reacao.Connections.Design.ConnectionKind.EndPlate),
+        ["chapa_extremidade_estendida"] = nameof(ClassicKind.ExtendedEndPlate),
+        ["viga_soldada"] = nameof(ClassicKind.WeldedBeam),
+        ["chapas_mesas"] = nameof(ClassicKind.MomentFlangePlates),
+        ["tes_mesas"] = nameof(ClassicKind.MomentFlangeTees),
+        ["cantoneira_assento"] = nameof(ClassicKind.SeatedAngle),
+        ["assento_enrijecido"] = nameof(ClassicKind.StiffenedSeat),
+        ["te_assento"] = nameof(ClassicKind.SeatTee),
+        ["te"] = nameof(ClassicKind.Tee),
+        ["joelho"] = nameof(ClassicKind.HaunchedKnee),
+    };
+
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (old, c) = Build(d);
+        return [new ProposalChange($"ligação {c.Id} no nó {c.Node}", old is null ? "—" : GenerateConnectionsOp.Kind(old),
+            $"modelo pronto {Plain(Modelo)}: barra {c.SupportedMember} na barra {c.SupportingMember}")];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (old, c) = Build(d);
+        return old is null ? ConnectionEdits.Add(c) : ConnectionEdits.Replace(c);
+    }
+
+    private (SteelConnection? Old, SteelConnection New) Build(ModelDocument d)
+    {
+        var old = Ligacao is { } wanted
+            ? d.Connections.FirstOrDefault(x => x.Id == wanted) ?? throw new ProposalException($"A ligação {wanted} não existe.")
+            : null;
+        var (id, node, support, beam) = old is null ? (ConnectionEdits.NextId(d), No, Apoio, Apoiada) : (old.Id, old.Node, old.SupportingMember, old.SupportedMember);
+        if (old is null && ConnectionEdits.Problem(d, node, support, beam) is { } problem)
+            throw new ProposalException(problem);
+        var face = old?.Face ?? Plain(Face) switch
+        {
+            "mesa" or "mesa do pilar" => SupportFace.ColumnFlange,
+            "alma" or "alma do pilar" => SupportFace.ColumnWeb,
+            "viga" or "alma da viga" => SupportFace.GirderWeb,
+            _ => throw new ProposalException($"Face \"{Face}\" desconhecida: use mesa, alma ou viga."),
+        };
+        if (!Names.TryGetValue(Plain(Modelo).Replace(' ', '_'), out var kind))
+            throw new ProposalException($"Modelo \"{Modelo}\" desconhecido: use {string.Join(", ", Names.Keys)}.");
+
+        var model = ModelBridge.ToModel(d);
+        var options = Reacao.Connections.Design.ConnectionLibrary.Options(model, id, node, support, beam, face)
+            .Where(o => o.Fits && o.Connection is not null).Select(o => (Kind: o.Kind.ToString(), o.Connection!))
+            .Concat(ClassicTemplates.Options(model, id, node, support, beam, face).Select(o => (Kind: o.Kind.ToString(), (SteelConnection)o.Connection)))
+            .ToList();
+        var chosen = options.FirstOrDefault(o => o.Kind == kind).Item2;
+        if (chosen is null)
+        {
+            var fits = Names.Where(n => options.Any(o => o.Kind == n.Value)).Select(n => n.Key).ToList();
+            throw new ProposalException($"O modelo {Plain(Modelo)} não serve nessa ligação" +
+                (fits.Count == 0 ? " e nenhum modelo pronto serve (as barras precisam de perfil I de catálogo)." : $"; servem: {string.Join(", ", fits)}."));
+        }
+
+        return (old, chosen);
+    }
+}

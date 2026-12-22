@@ -3,6 +3,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
 using Reacao.Catalogs.Materials;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Assistant;
@@ -82,5 +83,31 @@ public sealed class MemberGroupProposalTests
 
         Assert.Throws<ProposalException>(() => new GenerateConnectionsOp().Describe(s.Document)); // nada mais a gerar
         Assert.Throws<ProposalException>(() => new GenerateConnectionsOp(Nos: [99]).Describe(s.Document));
+    }
+
+    [Fact]
+    public void Modelo_pronto_pelo_nome_e_o_mesmo_da_lista_da_janela()
+    {
+        var s = Session();
+        // Viga 2 na mesa do pilar 1 (nó 1): a chapa estendida é a de ClassicTemplates.Options, com os valores iniciais.
+        var expected = ClassicTemplates.Options(ModelBridge.ToModel(s.Document), 1, 1, 1, 2, SupportFace.ColumnFlange)
+            .Single(o => o.Kind == ClassicKind.ExtendedEndPlate).Connection;
+        var p = Proposal.Create(s.Document, "t", "", [new ConnectionTemplateOp("chapa_extremidade_estendida", No: 1, Apoio: 1, Apoiada: 2)]);
+        Assert.True(p.Apply(s.History, [0]));
+        var made = Assert.IsType<GenericConnection>(s.Document.Connections.Single());
+        // Operações com listas dentro: compara pelo texto do registro.
+        Assert.Equal(((GenericConnection)expected).Operations.Select(o => o.ToString()), made.Operations.Select(o => o.ToString()));
+
+        // Trocar pela cantoneira de assento: mesma ligação, outro modelo.
+        p = Proposal.Create(s.Document, "t", "", [new ConnectionTemplateOp("cantoneira assento", Ligacao: 1)]);
+        Assert.Equal("genérica com " + ((GenericConnection)expected).Operations.Count + " operações", p.Changes.Single().Single().Antes);
+        Assert.True(p.Apply(s.History, [0]));
+        Assert.NotEqual(((GenericConnection)expected).Operations.Select(o => o.ToString()),
+            Assert.IsType<GenericConnection>(Assert.Single(s.Document.Connections)).Operations.Select(o => o.ToString()));
+
+        var e = Assert.Throws<ProposalException>(() => new ConnectionTemplateOp("joelho", Ligacao: 7).Describe(s.Document));
+        Assert.Contains("não existe", e.Message);
+        // A viga na alma da outra viga não leva modelo rígido de pilar.
+        Assert.Throws<ProposalException>(() => new ConnectionTemplateOp("viga_soldada", No: 2, Apoio: 3, Apoiada: 2, Face: "viga").Describe(s.Document));
     }
 }
