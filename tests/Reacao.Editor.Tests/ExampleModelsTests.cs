@@ -82,6 +82,83 @@ public sealed class ExampleModelsTests(ITestOutputHelper output)
     [Fact]
     public void Galpao_com_ponte_rolante_sai_do_gerador_igual_ao_exemplo() => Matches("galpao-ponte-rolante.reacao", CraneShed);
 
+    /// <summary>
+    /// Prédio de aço de 5 pavimentos (3 × 8 m por 2 × 9 m) com laje mista MF-75, saído do gerador com as cargas e as
+    /// combinações do SteelBuildingTests (cargas de teste, não de projeto).
+    /// </summary>
+    internal static ModelDocument SteelDeckBuilding(CancellationToken cancellationToken) =>
+        CriteriaEdits.SetProject(new ProjectInfo
+        {
+            Work = "Prédio de aço de 5 pavimentos com laje mista (exemplo)",
+            Location = "Belém-PA",
+            Description = "Exemplo do Reação montado pelo gerador de prédio de aço: pilares contínuos, vigas rotuladas, secundárias mistas "
+                + "com steel deck MF-75 e conectores, contraventamento em X nos vãos do meio e diafragma em cada piso. Cargas de teste: "
+                + "3,5 kN/m² de permanente, 3,0 kN/m² de uso e vento de 0,6 kN/m² nos pilares da fachada.",
+        }).Apply(SteelBuildingTests.Building());
+
+    /// <summary>
+    /// Prédio de concreto de 3 pavimentos (2 × 5 m por 2 × 4 m, pé-direito 3 m) saído do gerador de pórtico espacial:
+    /// pilares 20 × 40 e vigas 20 × 50 de C30 engastados na base, panos de carga nos pisos (laje e revestimento 4,0 kN/m²,
+    /// uso 2,0 kN/m², NBR 6120 Tabela 10 para escritórios), vento de 0,6 kN/m² com coeficiente 1,2 nos pilares da
+    /// fachada, combinações da NBR 8681 e sapatas sob os pilares (σ_adm = 250 kPa, μ = 0,5). Cargas de teste, não de projeto.
+    /// </summary>
+    internal static ModelDocument ConcreteBuilding(CancellationToken cancellationToken)
+    {
+        double[] spansX = [5, 5], spansY = [4, 4], heights = [3, 3, 3];
+        var c30 = Concrete.FromFck(30).ToCoreMaterial();
+        var doc = GeneratorEdits.SpaceFrame(new Vec3(0, 0, 0), spansX, spansY, heights, new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.40).ToCoreSection(),
+            new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50).ToCoreSection(), c30, SupportType.Fixed, loadPanels: true).Apply(ModelDocument.Empty());
+        doc = CriteriaEdits.SetProject(new ProjectInfo
+        {
+            Work = "Prédio de concreto de 3 pavimentos (exemplo)",
+            Location = "Belém-PA",
+            Description = "Exemplo do Reação montado pelo gerador de pórtico espacial: pilares e vigas de concreto C30, panos de carga nos "
+                + "pisos, vento nos pilares da fachada, combinações da NBR 8681 e sapatas. Abra o módulo Concreto para o detalhamento, "
+                + "o quantitativo e a padronização das armaduras, e o módulo Fundações para as sapatas. Cargas de teste.",
+        }).Apply(doc);
+
+        doc = PropertyEdits.AddLoadCase("G — permanente", LoadNature.Permanent).Apply(doc);
+        var g = doc.LoadCases[^1].Key;
+        doc = PropertyEdits.UpdateLoadCase(g, c => c with { IncludeSelfWeight = true }).Apply(doc);
+        doc = PropertyEdits.AddLoadCase("Q — uso", LoadNature.Variable).Apply(doc);
+        var q = doc.LoadCases[^1].Key;
+        var panels = doc.LoadPanels.Keys.ToList();
+        doc = PanelEdits.SetLoad(panels, g, -4.0).Apply(doc);
+        doc = PanelEdits.SetLoad(panels, q, -2.0).Apply(doc);
+        var columns = doc.Members.Values.Where(m => m.Design?.Role == MemberRole.Column).ToList();
+        double Trib(double v, double[] spans)
+        {
+            var edges = new List<double> { 0 };
+            foreach (var s in spans) edges.Add(edges[^1] + s);
+            var i = edges.FindIndex(e => Math.Abs(e - v) < 1e-6);
+            return ((i > 0 ? spans[i - 1] : 0) + (i < spans.Length ? spans[i] : 0)) / 2;
+        }
+
+        foreach (var (name, x, dir) in new[] { ("Vento X", true, LoadDirection.GlobalX), ("Vento Y", false, LoadDirection.GlobalY) })
+        {
+            doc = PropertyEdits.AddLoadCase(name, LoadNature.Variable).Apply(doc);
+            var key = doc.LoadCases[^1].Key;
+            foreach (var c in columns.Where(c => Math.Abs(x ? c.Start.X : c.Start.Y) < 1e-6))
+                doc = DrawEdits.AddMemberLoads(key, [c.Id], dir, 1.2 * 0.6 * Trib(x ? c.Start.Y : c.Start.X, x ? spansY : spansX)).Apply(doc);
+        }
+
+        var (entries, notes, failed) = CombinationEdits.Nbr8681(doc);
+        Assert.False(failed, string.Join(" | ", notes));
+        doc = PropertyEdits.ReplaceGenerated(entries).Apply(doc);
+
+        var id = 1;
+        foreach (var n in doc.Supports.Keys.Order())
+            doc = FoundationEdits.Set(new Foundation(id++, FoundationKind.Footing, [new(n, 0.20, 0.40)], 1.8, 1.8, 0.6, 0.05, 30_000) { SoilPressure = 250, SoilFriction = 0.5, Bars = [new("a", 0.010, 12), new("b", 0.010, 12)] })
+                .Apply(doc);
+        return doc;
+    }
+
+    [Fact]
+    public void Predio_de_concreto_sai_do_gerador_igual_ao_exemplo() => Matches("predio-concreto.reacao", ConcreteBuilding);
+
+    [Fact]
+    public void Predio_de_aco_com_laje_mista_sai_do_gerador_igual_ao_exemplo() => Matches("predio-aco-laje-mista.reacao", SteelDeckBuilding);
+
     private void Matches(string name, Func<CancellationToken, ModelDocument> build)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();

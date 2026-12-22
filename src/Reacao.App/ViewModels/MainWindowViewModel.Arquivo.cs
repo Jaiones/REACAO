@@ -105,6 +105,8 @@ public sealed partial class MainWindowViewModel
     [
         (FullExample, "example.mezzanine"),
         ("galpao-ponte-rolante.reacao", "example.crane"),
+        ("predio-aco-laje-mista.reacao", "example.steelDeck"),
+        ("predio-concreto.reacao", "example.concrete"),
     ];
 
     public IReadOnlyList<(string Label, string File)> ExampleFiles => [.. ExampleList.Select(e => (_l[e.Key], e.File))];

@@ -368,5 +368,7 @@
   "start.locked": "Start a new project, open a file or the example from the File tab.",
   "project.eye.tip": "Show or hide in the views (display only; the model does not change)",
   "example.mezzanine": "Example — warehouse 20 × 18 m with mezzanine",
-  "example.crane": "Example — warehouse 20 × 24 m with overhead crane"
+  "example.crane": "Example — warehouse 20 × 24 m with overhead crane",
+  "example.steelDeck": "Example — 5-storey steel building with composite deck",
+  "example.concrete": "Example — 3-storey concrete building"
 }

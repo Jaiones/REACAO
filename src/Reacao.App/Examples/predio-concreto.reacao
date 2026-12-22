@@ -1,0 +1,4247 @@
+{
+  "program": "Rea\u00E7\u00E3o",
+  "format": 43,
+  "space": "Space",
+  "materials": [
+    {
+      "name": "C30",
+      "elasticModulus": 26838405.317753144,
+      "unitWeight": 25,
+      "shearModulus": 11182668.882397143,
+      "thermalExpansion": 1E-05,
+      "massDensity": 2.5492905324448207,
+      "kind": "CastInPlaceConcrete"
+    }
+  ],
+  "sections": [
+    {
+      "name": "Ret\u00E2ngulo 0,2 x 0,4",
+      "area": 0.08000000000000002,
+      "inertiaY": 0.001066666666666667,
+      "inertiaZ": 0.00026666666666666673,
+      "torsionConstant": 0.0007317813672007607,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 0,
+      "axisOnLocalY": "X",
+      "bounds": {
+        "yMin": -0.1,
+        "yMax": 0.1,
+        "zMin": -0.2,
+        "zMax": 0.2
+      }
+    },
+    {
+      "name": "Ret\u00E2ngulo 0,2 x 0,5",
+      "area": 0.1,
+      "inertiaY": 0.0020833333333333333,
+      "inertiaZ": 0.00033333333333333343,
+      "torsionConstant": 0.0009974602992508796,
+      "shearAreaY": 0,
+      "shearAreaZ": 0,
+      "warpingConstant": 0,
+      "axisOnLocalY": "X",
+      "bounds": {
+        "yMin": -0.1,
+        "yMax": 0.1,
+        "zMin": -0.25,
+        "zMax": 0.25
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": 2,
+      "x": 0,
+      "y": 0,
+      "z": 3
+    },
+    {
+      "id": 3,
+      "x": 5,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": 4,
+      "x": 5,
+      "y": 0,
+      "z": 3
+    },
+    {
+      "id": 5,
+      "x": 10,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "id": 6,
+      "x": 10,
+      "y": 0,
+      "z": 3
+    },
+    {
+      "id": 7,
+      "x": 0,
+      "y": 4,
+      "z": 0
+    },
+    {
+      "id": 8,
+      "x": 0,
+      "y": 4,
+      "z": 3
+    },
+    {
+      "id": 9,
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    {
+      "id": 10,
+      "x": 5,
+      "y": 4,
+      "z": 3
+    },
+    {
+      "id": 11,
+      "x": 10,
+      "y": 4,
+      "z": 0
+    },
+    {
+      "id": 12,
+      "x": 10,
+      "y": 4,
+      "z": 3
+    },
+    {
+      "id": 13,
+      "x": 0,
+      "y": 8,
+      "z": 0
+    },
+    {
+      "id": 14,
+      "x": 0,
+      "y": 8,
+      "z": 3
+    },
+    {
+      "id": 15,
+      "x": 5,
+      "y": 8,
+      "z": 0
+    },
+    {
+      "id": 16,
+      "x": 5,
+      "y": 8,
+      "z": 3
+    },
+    {
+      "id": 17,
+      "x": 10,
+      "y": 8,
+      "z": 0
+    },
+    {
+      "id": 18,
+      "x": 10,
+      "y": 8,
+      "z": 3
+    },
+    {
+      "id": 19,
+      "x": 0,
+      "y": 0,
+      "z": 6
+    },
+    {
+      "id": 20,
+      "x": 5,
+      "y": 0,
+      "z": 6
+    },
+    {
+      "id": 21,
+      "x": 10,
+      "y": 0,
+      "z": 6
+    },
+    {
+      "id": 22,
+      "x": 0,
+      "y": 4,
+      "z": 6
+    },
+    {
+      "id": 23,
+      "x": 5,
+      "y": 4,
+      "z": 6
+    },
+    {
+      "id": 24,
+      "x": 10,
+      "y": 4,
+      "z": 6
+    },
+    {
+      "id": 25,
+      "x": 0,
+      "y": 8,
+      "z": 6
+    },
+    {
+      "id": 26,
+      "x": 5,
+      "y": 8,
+      "z": 6
+    },
+    {
+      "id": 27,
+      "x": 10,
+      "y": 8,
+      "z": 6
+    },
+    {
+      "id": 28,
+      "x": 0,
+      "y": 0,
+      "z": 9
+    },
+    {
+      "id": 29,
+      "x": 5,
+      "y": 0,
+      "z": 9
+    },
+    {
+      "id": 30,
+      "x": 10,
+      "y": 0,
+      "z": 9
+    },
+    {
+      "id": 31,
+      "x": 0,
+      "y": 4,
+      "z": 9
+    },
+    {
+      "id": 32,
+      "x": 5,
+      "y": 4,
+      "z": 9
+    },
+    {
+      "id": 33,
+      "x": 10,
+      "y": 4,
+      "z": 9
+    },
+    {
+      "id": 34,
+      "x": 0,
+      "y": 8,
+      "z": 9
+    },
+    {
+      "id": 35,
+      "x": 5,
+      "y": 8,
+      "z": 9
+    },
+    {
+      "id": 36,
+      "x": 10,
+      "y": 8,
+      "z": 9
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "start": 1,
+      "end": 2,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 2,
+      "start": 3,
+      "end": 4,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 3,
+      "start": 5,
+      "end": 6,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 4,
+      "start": 7,
+      "end": 8,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 5,
+      "start": 9,
+      "end": 10,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 6,
+      "start": 11,
+      "end": 12,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 7,
+      "start": 13,
+      "end": 14,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 8,
+      "start": 15,
+      "end": 16,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 9,
+      "start": 17,
+      "end": 18,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 10,
+      "start": 2,
+      "end": 4,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 11,
+      "start": 4,
+      "end": 6,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 12,
+      "start": 8,
+      "end": 10,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 13,
+      "start": 10,
+      "end": 12,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 14,
+      "start": 14,
+      "end": 16,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 15,
+      "start": 16,
+      "end": 18,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 16,
+      "start": 2,
+      "end": 8,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 17,
+      "start": 8,
+      "end": 14,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 18,
+      "start": 4,
+      "end": 10,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 19,
+      "start": 10,
+      "end": 16,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 20,
+      "start": 6,
+      "end": 12,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 21,
+      "start": 12,
+      "end": 18,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 22,
+      "start": 2,
+      "end": 19,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 23,
+      "start": 4,
+      "end": 20,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 24,
+      "start": 6,
+      "end": 21,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 25,
+      "start": 8,
+      "end": 22,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 26,
+      "start": 10,
+      "end": 23,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 27,
+      "start": 12,
+      "end": 24,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 28,
+      "start": 14,
+      "end": 25,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 29,
+      "start": 16,
+      "end": 26,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 30,
+      "start": 18,
+      "end": 27,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 31,
+      "start": 19,
+      "end": 20,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 32,
+      "start": 20,
+      "end": 21,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 33,
+      "start": 22,
+      "end": 23,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 34,
+      "start": 23,
+      "end": 24,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 35,
+      "start": 25,
+      "end": 26,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 36,
+      "start": 26,
+      "end": 27,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 37,
+      "start": 19,
+      "end": 22,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 38,
+      "start": 22,
+      "end": 25,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 39,
+      "start": 20,
+      "end": 23,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 40,
+      "start": 23,
+      "end": 26,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 41,
+      "start": 21,
+      "end": 24,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 42,
+      "start": 24,
+      "end": 27,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 43,
+      "start": 19,
+      "end": 28,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 44,
+      "start": 20,
+      "end": 29,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 45,
+      "start": 21,
+      "end": 30,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 46,
+      "start": 22,
+      "end": 31,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 47,
+      "start": 23,
+      "end": 32,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 48,
+      "start": 24,
+      "end": 33,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 49,
+      "start": 25,
+      "end": 34,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 50,
+      "start": 26,
+      "end": 35,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 51,
+      "start": 27,
+      "end": 36,
+      "section": 0,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Column"
+      }
+    },
+    {
+      "id": 52,
+      "start": 28,
+      "end": 29,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 53,
+      "start": 29,
+      "end": 30,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 54,
+      "start": 31,
+      "end": 32,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 55,
+      "start": 32,
+      "end": 33,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 56,
+      "start": 34,
+      "end": 35,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 57,
+      "start": 35,
+      "end": 36,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 58,
+      "start": 28,
+      "end": 31,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 59,
+      "start": 31,
+      "end": 34,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 60,
+      "start": 29,
+      "end": 32,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 61,
+      "start": 32,
+      "end": 35,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 62,
+      "start": 30,
+      "end": 33,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    },
+    {
+      "id": 63,
+      "start": 33,
+      "end": 36,
+      "section": 1,
+      "material": 0,
+      "behavior": "Frame",
+      "rollAngle": 0,
+      "warpingRestraint": "None",
+      "inertiaVariation": "Linear",
+      "axialLimit": "None",
+      "design": {
+        "role": "Beam"
+      }
+    }
+  ],
+  "supports": [
+    {
+      "node": 1,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 3,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 5,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 7,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 9,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 11,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 13,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 15,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "node": 17,
+      "fixes": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "shells": [],
+  "solids": [],
+  "diaphragms": [],
+  "rigidBodies": [],
+  "equalConstraints": [],
+  "combinations": [
+    {
+      "name": "ELU-N 1",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 uso \u002B 1,2\u00B7Vento X \u002B 1,2\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 2",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 uso \u002B 1,5\u00B7Vento X \u002B 1,2\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 3",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 uso \u002B 1,2\u00B7Vento X \u002B 1,5\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 4",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 uso \u002B 1,2\u00B7Vento X"
+    },
+    {
+      "name": "ELU-N 5",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 uso \u002B 1,5\u00B7Vento X"
+    },
+    {
+      "name": "ELU-N 6",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 uso \u002B 1,2\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 7",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 uso \u002B 1,5\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 8",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Vento X \u002B 1,2\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 9",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,2\u00B7Vento X \u002B 1,5\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 10",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 uso"
+    },
+    {
+      "name": "ELU-N 11",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Vento X"
+    },
+    {
+      "name": "ELU-N 12",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        },
+        {
+          "case": 3,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente \u002B 1,5\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 13",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1.35
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1,35\u00B7G \u2014 permanente"
+    },
+    {
+      "name": "ELU-N 14",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 uso \u002B 1,2\u00B7Vento X \u002B 1,2\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 15",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 uso \u002B 1,5\u00B7Vento X \u002B 1,2\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 16",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 uso \u002B 1,2\u00B7Vento X \u002B 1,5\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 17",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 uso \u002B 1,2\u00B7Vento X"
+    },
+    {
+      "name": "ELU-N 18",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 uso \u002B 1,5\u00B7Vento X"
+    },
+    {
+      "name": "ELU-N 19",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 uso \u002B 1,2\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 20",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Q \u2014 uso \u002B 1,5\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 21",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        },
+        {
+          "case": 3,
+          "factor": 1.2000000000000002
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Vento X \u002B 1,2\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 22",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.2000000000000002
+        },
+        {
+          "case": 3,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,2\u00B7Vento X \u002B 1,5\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 23",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Q \u2014 uso"
+    },
+    {
+      "name": "ELU-N 24",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Vento X"
+    },
+    {
+      "name": "ELU-N 25",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 1.5
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente \u002B 1,5\u00B7Vento Y"
+    },
+    {
+      "name": "ELU-N 26",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        }
+      ],
+      "kind": "UltimateNormal",
+      "description": "1\u00B7G \u2014 permanente"
+    },
+    {
+      "name": "ELS-QP 1",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 uso \u002B 0,6\u00B7Vento X \u002B 0,6\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-QP 2",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 uso \u002B 0,6\u00B7Vento X"
+    },
+    {
+      "name": "ELS-QP 3",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 uso \u002B 0,6\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-QP 4",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Vento X \u002B 0,6\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-QP 5",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 uso"
+    },
+    {
+      "name": "ELS-QP 6",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Vento X"
+    },
+    {
+      "name": "ELS-QP 7",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-QP 8",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceQuasiPermanent",
+      "description": "1\u00B7G \u2014 permanente"
+    },
+    {
+      "name": "ELS-F 1",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 uso \u002B 0,6\u00B7Vento X \u002B 0,6\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-F 2",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 uso \u002B 0,7\u00B7Vento X \u002B 0,6\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-F 3",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 uso \u002B 0,6\u00B7Vento X \u002B 0,7\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-F 4",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 uso \u002B 0,6\u00B7Vento X"
+    },
+    {
+      "name": "ELS-F 5",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 uso \u002B 0,7\u00B7Vento X"
+    },
+    {
+      "name": "ELS-F 6",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 uso \u002B 0,6\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-F 7",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Q \u2014 uso \u002B 0,7\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-F 8",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 0.6
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Vento X \u002B 0,6\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-F 9",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.6
+        },
+        {
+          "case": 3,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,6\u00B7Vento X \u002B 0,7\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-F 10",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 uso"
+    },
+    {
+      "name": "ELS-F 11",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Vento X"
+    },
+    {
+      "name": "ELS-F 12",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceFrequent",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-R 1",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 uso \u002B 0,7\u00B7Vento X \u002B 0,7\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-R 2",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 uso \u002B 1\u00B7Vento X \u002B 0,7\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-R 3",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 uso \u002B 0,7\u00B7Vento X \u002B 1\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-R 4",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 uso \u002B 0,7\u00B7Vento X"
+    },
+    {
+      "name": "ELS-R 5",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 2,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 uso \u002B 1\u00B7Vento X"
+    },
+    {
+      "name": "ELS-R 6",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 uso \u002B 0,7\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-R 7",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Q \u2014 uso \u002B 1\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-R 8",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 0.7
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento X \u002B 0,7\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-R 9",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 0.7
+        },
+        {
+          "case": 3,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 0,7\u00B7Vento X \u002B 1\u00B7Vento Y"
+    },
+    {
+      "name": "ELS-R 10",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 1,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Q \u2014 uso"
+    },
+    {
+      "name": "ELS-R 11",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 2,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento X"
+    },
+    {
+      "name": "ELS-R 12",
+      "terms": [
+        {
+          "case": 0,
+          "factor": 1
+        },
+        {
+          "case": 3,
+          "factor": 1
+        }
+      ],
+      "kind": "ServiceRare",
+      "description": "1\u00B7G \u2014 permanente \u002B 1\u00B7Vento Y"
+    }
+  ],
+  "loadCases": [
+    {
+      "name": "G \u2014 permanente",
+      "includeSelfWeight": true,
+      "selfWeightFactor": 1,
+      "nature": "Permanent",
+      "occurrence": "Normal",
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 2,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 3,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 4,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 5,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 6,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 7,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 8,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 9,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 10,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 11,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 12,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 13,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 14,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 15,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 16,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 17,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 18,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 19,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 20,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 21,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 22,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 23,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 24,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 25,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 26,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 27,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 28,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 29,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 30,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 31,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 32,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 33,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 34,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 35,
+          "value": -4,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 36,
+          "value": -4,
+          "direction": "GlobalZ"
+        }
+      ]
+    },
+    {
+      "name": "Q \u2014 uso",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Variable",
+      "occurrence": "Normal",
+      "nodalLoads": [],
+      "uniformLoads": [],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": [],
+      "panelLoads": [
+        {
+          "panel": 1,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 2,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 3,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 4,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 5,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 6,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 7,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 8,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 9,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 10,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 11,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 12,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 13,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 14,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 15,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 16,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 17,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 18,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 19,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 20,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 21,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 22,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 23,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 24,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 25,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 26,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 27,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 28,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 29,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 30,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 31,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 32,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 33,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 34,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 35,
+          "value": -2,
+          "direction": "GlobalZ"
+        },
+        {
+          "panel": 36,
+          "value": -2,
+          "direction": "GlobalZ"
+        }
+      ]
+    },
+    {
+      "name": "Vento X",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Variable",
+      "occurrence": "Normal",
+      "nodalLoads": [],
+      "uniformLoads": [
+        {
+          "member": 1,
+          "direction": "GlobalX",
+          "value": 1.44,
+          "projected": false
+        },
+        {
+          "member": 4,
+          "direction": "GlobalX",
+          "value": 2.88,
+          "projected": false
+        },
+        {
+          "member": 7,
+          "direction": "GlobalX",
+          "value": 1.44,
+          "projected": false
+        },
+        {
+          "member": 22,
+          "direction": "GlobalX",
+          "value": 1.44,
+          "projected": false
+        },
+        {
+          "member": 25,
+          "direction": "GlobalX",
+          "value": 2.88,
+          "projected": false
+        },
+        {
+          "member": 28,
+          "direction": "GlobalX",
+          "value": 1.44,
+          "projected": false
+        },
+        {
+          "member": 43,
+          "direction": "GlobalX",
+          "value": 1.44,
+          "projected": false
+        },
+        {
+          "member": 46,
+          "direction": "GlobalX",
+          "value": 2.88,
+          "projected": false
+        },
+        {
+          "member": 49,
+          "direction": "GlobalX",
+          "value": 1.44,
+          "projected": false
+        }
+      ],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": []
+    },
+    {
+      "name": "Vento Y",
+      "includeSelfWeight": false,
+      "selfWeightFactor": 1,
+      "nature": "Variable",
+      "occurrence": "Normal",
+      "nodalLoads": [],
+      "uniformLoads": [
+        {
+          "member": 1,
+          "direction": "GlobalY",
+          "value": 1.7999999999999998,
+          "projected": false
+        },
+        {
+          "member": 2,
+          "direction": "GlobalY",
+          "value": 3.5999999999999996,
+          "projected": false
+        },
+        {
+          "member": 3,
+          "direction": "GlobalY",
+          "value": 1.7999999999999998,
+          "projected": false
+        },
+        {
+          "member": 22,
+          "direction": "GlobalY",
+          "value": 1.7999999999999998,
+          "projected": false
+        },
+        {
+          "member": 23,
+          "direction": "GlobalY",
+          "value": 3.5999999999999996,
+          "projected": false
+        },
+        {
+          "member": 24,
+          "direction": "GlobalY",
+          "value": 1.7999999999999998,
+          "projected": false
+        },
+        {
+          "member": 43,
+          "direction": "GlobalY",
+          "value": 1.7999999999999998,
+          "projected": false
+        },
+        {
+          "member": 44,
+          "direction": "GlobalY",
+          "value": 3.5999999999999996,
+          "projected": false
+        },
+        {
+          "member": 45,
+          "direction": "GlobalY",
+          "value": 1.7999999999999998,
+          "projected": false
+        }
+      ],
+      "distributedLoads": [],
+      "pointLoads": [],
+      "pointMoments": [],
+      "distributedMoments": [],
+      "supportDisplacements": [],
+      "temperatureLoads": [],
+      "elongations": [],
+      "shellPressures": [],
+      "shellTemperatures": [],
+      "shellPointLoads": [],
+      "shellEdgeLoads": [],
+      "solidFaceLoads": [],
+      "solidTemperatures": [],
+      "solidPressures": []
+    }
+  ],
+  "loadGroups": [],
+  "project": {
+    "work": "Pr\u00E9dio de concreto de 3 pavimentos (exemplo)",
+    "client": "",
+    "location": "Bel\u00E9m-PA",
+    "engineer": "",
+    "registration": "",
+    "revision": "",
+    "date": "",
+    "description": "Exemplo do Rea\u00E7\u00E3o montado pelo gerador de p\u00F3rtico espacial: pilares e vigas de concreto C30, panos de carga nos pisos, vento nos pilares da fachada, combina\u00E7\u00F5es da NBR 8681 e sapatas. Abra o m\u00F3dulo Concreto para o detalhamento, o quantitativo e a padroniza\u00E7\u00E3o das armaduras, e o m\u00F3dulo Funda\u00E7\u00F5es para as sapatas. Cargas de teste."
+  },
+  "foundations": [
+    {
+      "id": 1,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 1,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        1
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 3,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        3
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 5,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        5
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 7,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        7
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 9,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        9
+      ]
+    },
+    {
+      "id": 6,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 11,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        11
+      ]
+    },
+    {
+      "id": 7,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 13,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        13
+      ]
+    },
+    {
+      "id": 8,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 15,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        15
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "Footing",
+      "columns": [
+        {
+          "node": 17,
+          "ap": 0.2,
+          "bp": 0.4
+        }
+      ],
+      "a": 1.8,
+      "b": 1.8,
+      "h": 0.6,
+      "cover": 0.05,
+      "fck": 30000,
+      "rotation": 0,
+      "offsetX": 0,
+      "offsetY": 0,
+      "soilPressure": 250,
+      "soilFriction": 0.5,
+      "isSloped": false,
+      "bars": [
+        {
+          "position": "a",
+          "diameter": 0.01,
+          "count": 12
+        },
+        {
+          "position": "b",
+          "diameter": 0.01,
+          "count": 12
+        }
+      ],
+      "nodes": [
+        17
+      ]
+    }
+  ],
+  "loadPanels": [
+    {
+      "id": 1,
+      "outline": [
+        [
+          0,
+          0,
+          3
+        ],
+        [
+          5,
+          0,
+          3
+        ],
+        [
+          5,
+          4,
+          3
+        ],
+        [
+          0,
+          4,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 2,
+      "outline": [
+        [
+          5,
+          0,
+          3
+        ],
+        [
+          10,
+          0,
+          3
+        ],
+        [
+          10,
+          4,
+          3
+        ],
+        [
+          5,
+          4,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 3,
+      "outline": [
+        [
+          0,
+          4,
+          3
+        ],
+        [
+          5,
+          4,
+          3
+        ],
+        [
+          5,
+          8,
+          3
+        ],
+        [
+          0,
+          8,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 4,
+      "outline": [
+        [
+          5,
+          4,
+          3
+        ],
+        [
+          10,
+          4,
+          3
+        ],
+        [
+          10,
+          8,
+          3
+        ],
+        [
+          5,
+          8,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 5,
+      "outline": [
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          5,
+          0,
+          6
+        ],
+        [
+          5,
+          4,
+          6
+        ],
+        [
+          0,
+          4,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 6,
+      "outline": [
+        [
+          5,
+          0,
+          6
+        ],
+        [
+          10,
+          0,
+          6
+        ],
+        [
+          10,
+          4,
+          6
+        ],
+        [
+          5,
+          4,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 7,
+      "outline": [
+        [
+          0,
+          4,
+          6
+        ],
+        [
+          5,
+          4,
+          6
+        ],
+        [
+          5,
+          8,
+          6
+        ],
+        [
+          0,
+          8,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 8,
+      "outline": [
+        [
+          5,
+          4,
+          6
+        ],
+        [
+          10,
+          4,
+          6
+        ],
+        [
+          10,
+          8,
+          6
+        ],
+        [
+          5,
+          8,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 9,
+      "outline": [
+        [
+          0,
+          0,
+          9
+        ],
+        [
+          5,
+          0,
+          9
+        ],
+        [
+          5,
+          4,
+          9
+        ],
+        [
+          0,
+          4,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 10,
+      "outline": [
+        [
+          5,
+          0,
+          9
+        ],
+        [
+          10,
+          0,
+          9
+        ],
+        [
+          10,
+          4,
+          9
+        ],
+        [
+          5,
+          4,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 11,
+      "outline": [
+        [
+          0,
+          4,
+          9
+        ],
+        [
+          5,
+          4,
+          9
+        ],
+        [
+          5,
+          8,
+          9
+        ],
+        [
+          0,
+          8,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 12,
+      "outline": [
+        [
+          5,
+          4,
+          9
+        ],
+        [
+          10,
+          4,
+          9
+        ],
+        [
+          10,
+          8,
+          9
+        ],
+        [
+          5,
+          8,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 13,
+      "outline": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          3
+        ],
+        [
+          0,
+          0,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 14,
+      "outline": [
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          10,
+          0,
+          0
+        ],
+        [
+          10,
+          0,
+          3
+        ],
+        [
+          5,
+          0,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 15,
+      "outline": [
+        [
+          0,
+          8,
+          0
+        ],
+        [
+          5,
+          8,
+          0
+        ],
+        [
+          5,
+          8,
+          3
+        ],
+        [
+          0,
+          8,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 16,
+      "outline": [
+        [
+          5,
+          8,
+          0
+        ],
+        [
+          10,
+          8,
+          0
+        ],
+        [
+          10,
+          8,
+          3
+        ],
+        [
+          5,
+          8,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 17,
+      "outline": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          4,
+          0
+        ],
+        [
+          0,
+          4,
+          3
+        ],
+        [
+          0,
+          0,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 18,
+      "outline": [
+        [
+          0,
+          4,
+          0
+        ],
+        [
+          0,
+          8,
+          0
+        ],
+        [
+          0,
+          8,
+          3
+        ],
+        [
+          0,
+          4,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 19,
+      "outline": [
+        [
+          10,
+          0,
+          0
+        ],
+        [
+          10,
+          4,
+          0
+        ],
+        [
+          10,
+          4,
+          3
+        ],
+        [
+          10,
+          0,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 20,
+      "outline": [
+        [
+          10,
+          4,
+          0
+        ],
+        [
+          10,
+          8,
+          0
+        ],
+        [
+          10,
+          8,
+          3
+        ],
+        [
+          10,
+          4,
+          3
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 21,
+      "outline": [
+        [
+          0,
+          0,
+          3
+        ],
+        [
+          5,
+          0,
+          3
+        ],
+        [
+          5,
+          0,
+          6
+        ],
+        [
+          0,
+          0,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 22,
+      "outline": [
+        [
+          5,
+          0,
+          3
+        ],
+        [
+          10,
+          0,
+          3
+        ],
+        [
+          10,
+          0,
+          6
+        ],
+        [
+          5,
+          0,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 23,
+      "outline": [
+        [
+          0,
+          8,
+          3
+        ],
+        [
+          5,
+          8,
+          3
+        ],
+        [
+          5,
+          8,
+          6
+        ],
+        [
+          0,
+          8,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 24,
+      "outline": [
+        [
+          5,
+          8,
+          3
+        ],
+        [
+          10,
+          8,
+          3
+        ],
+        [
+          10,
+          8,
+          6
+        ],
+        [
+          5,
+          8,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 25,
+      "outline": [
+        [
+          0,
+          0,
+          3
+        ],
+        [
+          0,
+          4,
+          3
+        ],
+        [
+          0,
+          4,
+          6
+        ],
+        [
+          0,
+          0,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 26,
+      "outline": [
+        [
+          0,
+          4,
+          3
+        ],
+        [
+          0,
+          8,
+          3
+        ],
+        [
+          0,
+          8,
+          6
+        ],
+        [
+          0,
+          4,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 27,
+      "outline": [
+        [
+          10,
+          0,
+          3
+        ],
+        [
+          10,
+          4,
+          3
+        ],
+        [
+          10,
+          4,
+          6
+        ],
+        [
+          10,
+          0,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 28,
+      "outline": [
+        [
+          10,
+          4,
+          3
+        ],
+        [
+          10,
+          8,
+          3
+        ],
+        [
+          10,
+          8,
+          6
+        ],
+        [
+          10,
+          4,
+          6
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 29,
+      "outline": [
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          5,
+          0,
+          6
+        ],
+        [
+          5,
+          0,
+          9
+        ],
+        [
+          0,
+          0,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 30,
+      "outline": [
+        [
+          5,
+          0,
+          6
+        ],
+        [
+          10,
+          0,
+          6
+        ],
+        [
+          10,
+          0,
+          9
+        ],
+        [
+          5,
+          0,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 31,
+      "outline": [
+        [
+          0,
+          8,
+          6
+        ],
+        [
+          5,
+          8,
+          6
+        ],
+        [
+          5,
+          8,
+          9
+        ],
+        [
+          0,
+          8,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 32,
+      "outline": [
+        [
+          5,
+          8,
+          6
+        ],
+        [
+          10,
+          8,
+          6
+        ],
+        [
+          10,
+          8,
+          9
+        ],
+        [
+          5,
+          8,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 33,
+      "outline": [
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          0,
+          4,
+          6
+        ],
+        [
+          0,
+          4,
+          9
+        ],
+        [
+          0,
+          0,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 34,
+      "outline": [
+        [
+          0,
+          4,
+          6
+        ],
+        [
+          0,
+          8,
+          6
+        ],
+        [
+          0,
+          8,
+          9
+        ],
+        [
+          0,
+          4,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 35,
+      "outline": [
+        [
+          10,
+          0,
+          6
+        ],
+        [
+          10,
+          4,
+          6
+        ],
+        [
+          10,
+          4,
+          9
+        ],
+        [
+          10,
+          0,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    },
+    {
+      "id": 36,
+      "outline": [
+        [
+          10,
+          4,
+          6
+        ],
+        [
+          10,
+          8,
+          6
+        ],
+        [
+          10,
+          8,
+          9
+        ],
+        [
+          10,
+          4,
+          9
+        ]
+      ],
+      "distribution": "TwoWay"
+    }
+  ]
+}
