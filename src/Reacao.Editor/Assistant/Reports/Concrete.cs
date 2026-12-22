@@ -17,7 +17,9 @@ public static partial class AssistantReports
         if (set.Model is null)
             return new ConcreteReport(source, [], null, [], [], Messages(set), "O modelo não foi calculado: veja as mensagens.");
         var model = ModelBridge.ToModel(document);
-        var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set));
+        var flexure = SlabChecks.Flexure(model, set);
+        var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set),
+            slabSteel: flexure.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)), slabMoments: SlabChecks.Moments(model, set));
         static double R(double v, int digits = 3) => Math.Round(v, digits);
         static double Cm2(double m2) => Math.Round(m2 * 1e4, 2);
 
@@ -25,7 +27,7 @@ public static partial class AssistantReports
             m.Marks.Count > 0)).ToList();
         var total = members.Count == 0 ? null : new ConcreteTotal(R(q.Volume), R(q.Formwork), R(q.SteelMass, 1), R(q.Rate, 1),
             [.. q.Summary.Select(l => new BarTotal(Math.Round(l.Diameter * 1000, 1), R(l.Length, 2), R(l.Mass, 1)))]);
-        var slabs = SlabChecks.Flexure(model, set).Select(s => new SlabInfo(s.Plate, s.Name, R(s.Thickness * 1000, 1),
+        var slabs = flexure.Select(s => new SlabInfo(s.Plate, s.Name, R(s.Thickness * 1000, 1),
             R(s.MdBottomX, 2), R(s.MdBottomY, 2), R(s.MdTopX, 2), R(s.MdTopY, 2),
             Cm2(s.AsBottomX), Cm2(s.AsBottomY), Cm2(s.AsTopX), Cm2(s.AsTopY), Cm2(s.AsMinBottom), Cm2(s.AsMinTop), s.Error)
         {

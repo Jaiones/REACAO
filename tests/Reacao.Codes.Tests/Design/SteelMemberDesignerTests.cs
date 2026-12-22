@@ -91,6 +91,40 @@ public class SteelMemberDesignerTests
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
     }
 
+    /// <summary>
+    /// Rigidez da viga mista na análise: I_ef/I_a com o I_ef de curta duração da mesma conta da verificação
+    /// (NBR 8800:2024, L.5.2.2.1). Sem o critério, ou com o perfil deitado, fica a rigidez do perfil.
+    /// </summary>
+    [Fact]
+    public void Viga_mista_da_a_rigidez_da_secao_mista_para_a_analise()
+    {
+        var model = new StructuralModel();
+        var options = new Dictionary<string, string>
+        {
+            [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "20", [CompositeBeamKeys.BeamSpacing] = "2.8",
+            [CompositeBeamKeys.StudCount] = "31", [CompositeBeamKeys.StudDiameter] = "0.0159",
+        };
+        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Criterion = new CriterionLink("viga de piso") { Options = options },
+        });
+        var expected = Nbr8800CompositeBeam.Resistance(new CompositeBeam(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6),
+            new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.0159, 415e3), 31, false)).EffectiveInertia / W460.Properties.Ix;
+
+        var factor = SteelMemberDesigner.CompositeBendingFactor(model, beam);
+        Assert.NotNull(factor);
+        Assert.Equal(expected, factor!.Value, 3);
+        Assert.InRange(factor.Value, 1.5, 5);
+
+        var plain = model.AddMember(new Member(2, model.GetNode(2), model.AddNode(3, 18, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial()));
+        Assert.Null(SteelMemberDesigner.CompositeBendingFactor(model, plain));
+        var lying = model.AddMember(new Member(3, model.GetNode(3), model.AddNode(4, 27, 0, 0), W460.ToCoreSection() with { AxisOnLocalY = SectionAxis.Y }, SteelGrades.MR250.ToCoreMaterial())
+        {
+            Criterion = new CriterionLink("viga de piso") { Options = options },
+        });
+        Assert.Null(SteelMemberDesigner.CompositeBendingFactor(model, lying));
+    }
+
     [Fact]
     public void Viga_mista_com_momento_maximo_no_terco_conta_os_conectores_ate_o_terco()
     {
@@ -193,6 +227,34 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_mista_com_compressao_residual_nao_reprova_na_esbeltez_do_eixo_fraco()
+    {
+        // NBR 8800:2024, 5.3.4 e Anexo L: W 460 x 52 mista, 9 m. Sem a laje, L/r_y = 9/0,0306 ≈ 294 > 200 reprovaria a
+        // barra por um N = −2 kN de resíduo do modelo; a mesa presa à laje impede o eixo fraco e só conta
+        // L/r_x = 9/0,1838 ≈ 49 (achado do prédio de aço com laje mista, thread Testes).
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("viga de piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "20", [CompositeBeamKeys.BeamSpacing] = "2.8",
+                    [CompositeBeamKeys.StudCount] = "31", [CompositeBeamKeys.StudDiameter] = "0.0159",
+                },
+            },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, -2, 0, 136, 0, 0, 0), new(4.5, -2, 0, 0, 0, 306, 0), new(9, -2, 0, -136, 0, 0, 0)] }, new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var slender = r.Checks.Single(c => c.Id == "nbr8800.esbeltez");
+        var rx = Math.Sqrt(W460.Properties.Ix / W460.Properties.Area);
+        Assert.Equal(9 / rx / 200, slender.Utilization, 6);
+    }
+
+    [Fact]
     public void Viga_de_piso_com_massa_do_piso_verifica_a_vibracao_pelo_caminhar()
     {
         // NBR 8800:2024, Anexo I (I.2.2 a I.2.4, Tabela I.1, modo A; I.1.7 com E_c = 38 GPa), contas à mão: W 460 x 52
@@ -230,6 +292,36 @@ public class SteelMemberDesignerTests
         Assert.Equal(ap, check.Trail.Value, 6);
         Assert.Equal(Math.Max(ap / 0.05, 3 / f0), check.Utilization, 6);
         Assert.DoesNotContain(r.Notes, n => n.Id == "VIBRACAO_NAO_VERIFICADA");
+    }
+
+    [Fact]
+    public void Massa_do_piso_da_vibracao_sai_dos_casos_do_modelo()
+    {
+        // NBR 8800:2024, I.1.5: combinação frequente com ψ = 0,1 na sobrecarga. G = 7 kN/m e Q = 8,4 kN/m na viga, vigas a
+        // 2,8 m: (7 + 0,1·8,4)/2,8 = 2,8 kN/m², m = 2800/9,81 = 285,4 kg/m² (conta à mão).
+        var model = new StructuralModel();
+        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.BeamSpacing] = "2.8", [CompositeBeamKeys.StudCount] = "20",
+                    [VibrationKeys.FloorWidth] = "27",
+                },
+            },
+        });
+        model.AddLoadCase(new LoadCase("G") { Nature = LoadNature.Permanent }).Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -7));
+        model.AddLoadCase(new LoadCase("Q") { Nature = LoadNature.Variable }).Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -8.4));
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 50, 0, 0, 0), new(4.5, 0, 0, 0, 0, 100, 0), new(9, 0, 0, -50, 0, 0, 0)] },
+            new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var delta = Assert.Single(r.Checks, c => c.Id == "nbr8800.vibracao").Trail.Find("nbr8800.vibracao.delta")!;
+        Assert.Equal(2800 / 9.81, delta.Symbols.Single(s => s.Name == "m").Value, 6);
+        Assert.Contains("casos do modelo", delta.Comment);
     }
 
     [Fact]

@@ -332,7 +332,12 @@ public sealed class Member
     public SectionPlacement? Placement { get; init; }
 
     /// <summary>Cópia da barra com outras ligações nas pontas (o resto igual).</summary>
-    public Member WithConnections(EndConnection atStart, EndConnection atEnd) =>
+    public Member WithConnections(EndConnection atStart, EndConnection atEnd) => Copy(atStart, atEnd, Modifiers);
+
+    /// <summary>Cópia da barra com outros fatores de rigidez (o resto igual).</summary>
+    public Member WithModifiers(StiffnessModifiers? modifiers) => Copy(ConnectionAtStart, ConnectionAtEnd, modifiers);
+
+    private Member Copy(EndConnection atStart, EndConnection atEnd, StiffnessModifiers? modifiers) =>
         new(Id, Start, End, Section, Material, Behavior)
         {
             RollAngle = RollAngle,
@@ -345,7 +350,7 @@ public sealed class Member
             SectionStations = SectionStations,
             InertiaVariation = InertiaVariation,
             AxialLimit = AxialLimit,
-            Modifiers = Modifiers,
+            Modifiers = modifiers,
             Foundation = Foundation,
             Design = Design,
             Criterion = Criterion,

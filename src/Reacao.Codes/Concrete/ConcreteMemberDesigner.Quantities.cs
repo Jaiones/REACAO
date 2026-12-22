@@ -166,15 +166,19 @@ public sealed partial class ConcreteMemberDesigner
     /// fôrma da alma (fundo e lados na viga, contorno no pilar, sem descontar encontros) e a lista de ferros do
     /// detalhamento. Barra que não se detalha entra só com volume e fôrma.
     /// </summary>
-    public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default)
+    /// <param name="slabSteel">Armadura de flexão exigida por laje (m²/m), para a laje sem armadura gravada entrar com a malha
+    /// automática, como na tela das lajes; sem ela, só as lajes gravadas têm barras.</param>
+    /// <param name="slabMoments">Momentos das lajes, para os negativos sobre os apoios, como na tela das lajes.</param>
+    public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default,
+        IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? slabSteel = null,
+        IReadOnlyList<SlabMoment>? slabMoments = null)
     {
-        var list = new List<ConcreteMemberQuantity>();
-        foreach (var m in model.Members.Where(m => IsConcrete(m.Material)).OrderBy(m => m.Id))
+        // Em paralelo como as verificações (MemberChecksRunner): o detalhe de cada pilar refaz a verificação dele.
+        ConcreteMemberQuantity? Member(Member m)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var diameter = CircleOf(m);
             if ((diameter is { } dd ? (dd, dd) : WebOf(m)) is not var (b, h))
-                continue;
+                return null;
             var section = diameter is null ? b * h : Math.PI * b * b / 4;
             var role = model.EffectiveDesign(m).Role;
             IReadOnlyList<BarMark> marks = [];
@@ -192,14 +196,27 @@ public sealed partial class ConcreteMemberDesigner
                     marks = ScheduleOf(d);
             }
 
-            list.Add(new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks));
+            return new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks);
         }
 
-        // Lajes: área do contorno menos as aberturas × espessura; fôrma do fundo; barras gravadas como vão para o Revit.
+        List<ConcreteMemberQuantity> list;
+        try
+        {
+            list = [.. model.Members.Where(m => IsConcrete(m.Material)).OrderBy(m => m.Id).ToList()
+                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(Member).OfType<ConcreteMemberQuantity>()];
+        }
+        catch (AggregateException e)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+            throw;
+        }
+
+        // Lajes: área do contorno menos as aberturas × espessura; fôrma do fundo; barras gravadas ou automáticas como vão para o Revit.
         var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
-            return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, SlabRebars(model, p.Id) is { } r ? ScheduleOf(r) : []);
+            return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, SlabRebars(model, p.Id,
+                slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments) is { } r ? ScheduleOf(r) : []);
         }).ToList();
 
         // Fundações: bloco a × b × h, fôrma das faces laterais e as mesmas barras que vão para o Revit (sem as esperas,

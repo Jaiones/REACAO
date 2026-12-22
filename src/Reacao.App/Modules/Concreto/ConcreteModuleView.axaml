@@ -180,6 +180,16 @@
             <Button Content="{l:Tr concreteModule.quantity.compute}" Command="{Binding ComputeQuantitiesCommand}" Classes="accent" />
             <TextBlock Text="{Binding QuantityText}" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
           </StackPanel>
+          <ItemsControl ItemsSource="{Binding Rates}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="m:RateRow">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <TextBlock Text="⚠" IsVisible="{Binding Unusual}" Foreground="{DynamicResource R.Danger}" FontSize="12" />
+                  <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <Grid ColumnDefinitions="60,90,90,90,90" Margin="0,6,0,0">
             <TextBlock Text="{l:Tr concreteModule.quantity.member}" Classes="text2" FontSize="12" />
             <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.quantity.kind}" Classes="text2" FontSize="12" />

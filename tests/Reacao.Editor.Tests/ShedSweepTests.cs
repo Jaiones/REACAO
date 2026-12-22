@@ -39,7 +39,7 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         var doc = GeneratorEdits.Shed(new Vec3(0, 0, 0), span, Enumerable.Repeat(bay, bays).ToList(), eave, ridge, purlinSpaces,
             S("W 310 x 38,7"), S("W 310 x 32,7"), S("Ue 150 x 60 x 20 x 2,00"), S("Redondo 12,70"), SteelGrades.A572Grade50.ToCoreMaterial(), SupportType.Pinned,
             sagRods: bay > 6.5 ? 2 : 1, sagRod: S("Redondo 12,70"), girtSpaces: girtSpaces, girt: S("Ue 150 x 60 x 20 x 2,00"), gableEnds: true,
-            gablePost: S("W 200 x 15,0"), simplySupportedPurlins: true, naves: naves,
+            gablePost: S("W 200 x 15,0"), simplySupportedPurlins: true, naves: naves, steelSheeting: true,
             mezzanineWidth: mezzanineWidth, mezzanineHeight: mezzanineHeight, mezzanineBeam: S("W 310 x 32,7"), mezzanineColumn: S("W 200 x 15,0")).Apply(ModelDocument.Empty());
         var m = ModelBridge.ToModel(doc);
         bool Purlin(Member x) => x.Design?.Role == MemberRole.Purlin && x.RollAngle == 0;

@@ -21,7 +21,7 @@ namespace Reacao.Editor.Reports;
 /// elemento, com os resultados do último cálculo. São barras de aço, concreto e madeira, ligações e fundações, com o
 /// vento, o sismo, as lajes e a punção em capítulos. Nenhuma conta é nova: cada parte chama a verificação da sua tela.
 /// </summary>
-public static class ProjectMemorial
+public static partial class ProjectMemorial
 {
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -70,15 +70,19 @@ public static class ProjectMemorial
 
         var chapters = new List<MemorialChapter>();
         if (Wind(document) is { } wind)
-            chapters.Add(wind);
+            chapters.Add(wind with { Tables = [.. wind.Tables, .. WindTrace(document)] });
         if (WindTunnel(document) is { } tunnel)
             chapters.Add(tunnel);
         if (Seismic(document) is { } seismic)
             chapters.Add(seismic);
         if (ultimate && Slabs(document, set) is { } slabs)
-            chapters.Add(slabs);
+            chapters.Add(slabs with { Tables = [.. slabs.Tables, .. PrestressDesign(document, set)] });
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
+        if (ultimate && Stability(set, forces) is { } stability)
+            chapters.Add(stability);
+        if (Rates(document, ultimate ? forces : null) is { } rates)
+            chapters.Add(rates);
 
         // Avisos e erros do cálculo (carga que ficou fora, pano sem vento, caso fora das combinações) vão para as pendências.
         // O que as verificações não cobrem é a mesma lista do assistente (DesignCoverage).
@@ -133,6 +137,7 @@ public static class ProjectMemorial
                 yield return new ApostilaElement(name, null, [], [new(CriteriaIssueKind.Error, "LIGACAO", r.Problem ?? "Ligação não verificada.")])
                 {
                     Group = ConnectionGroup,
+                    Node = c.Node,
                 };
                 continue;
             }
@@ -145,7 +150,7 @@ public static class ProjectMemorial
             var norm = governing?.Norm ?? r.Trail.Norm ?? new NormReference("ABNT NBR 8800", "2024");
             var check = new MemberCheck(r.Trail.Id, governing?.Title ?? r.Trail.Title, norm, r.Combination ?? "", 0,
                 governing?.Verdict?.Utilization ?? 0, r.Trail);
-            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup, Figure = Figure(model, c) };
+            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup, Figure = Figure(model, c), Node = c.Node };
         }
     }
 
@@ -190,6 +195,8 @@ public static class ProjectMemorial
         {
             Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m)",
             Group = FoundationGroup,
+            Member = null,
+            Node = r.Node,
         });
 
     /// <summary>Vento da NBR 6123: os dados do projeto e a pressão dinâmica no topo, com S1, S2 e S3 citados.</summary>

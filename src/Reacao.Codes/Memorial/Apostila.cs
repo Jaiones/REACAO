@@ -35,6 +35,12 @@ public sealed record ApostilaElement(string Name, string? Code, IReadOnlyList<Me
     /// <summary>Figura do elemento em SVG inline, gerada pelo programa (ligação); vai antes das verificações por extenso.</summary>
     public string? Figure { get; init; }
 
+    /// <summary>Barra do modelo a que o elemento se refere (para levar a tela até ela); nula nos outros.</summary>
+    public int? Member { get; init; }
+
+    /// <summary>Nó do modelo do elemento (ligação, fundação); nulo nos outros.</summary>
+    public int? Node { get; init; }
+
     /// <summary>Verificação de maior aproveitamento; nula sem verificações.</summary>
     public MemberCheck? Governing => Checks.MaxBy(c => c.Utilization);
 
@@ -58,7 +64,10 @@ public sealed record ApostilaElement(string Name, string? Code, IReadOnlyList<Me
             _ => result.Checks.FirstOrDefault()?.Reference.Code,
         },
         result.Checks,
-        result.Notes);
+        result.Notes)
+    {
+        Member = result.MemberId,
+    };
 }
 
 /// <summary>Tabela pronta de um capítulo do memorial (textos já formatados por quem monta o capítulo).</summary>

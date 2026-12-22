@@ -55,8 +55,8 @@ public static class EndPlateMomentDesign
     /// <summary>T equivalente: comprimentos efetivos não circular (nc) e circular (cp), m, n, e soma das trações dos parafusos.</summary>
     private readonly record struct TStub(double Nc, double Cp, double M, double N, double Ew, double T, double Fy, double Bolts);
 
-    /// <summary>Menor dos três modos da Tabela 6.2 (kN) e o ℓ_eff do modo que governa (para a alma tracionada).</summary>
-    private static (double F, double Length) Resist(TStub s, double gammaM0)
+    /// <summary>Menor dos três modos da Tabela 6.2 (kN), o ℓ_eff do modo que governa (para a alma tracionada) e o modo (1, 2 ou 3).</summary>
+    private static (double F, double Length, int Mode) Resist(TStub s, double gammaM0)
     {
         var l1 = Math.Min(s.Nc, s.Cp);
         var mpl1 = 0.25 * l1 * s.T * s.T * s.Fy / gammaM0;
@@ -64,8 +64,11 @@ public static class EndPlateMomentDesign
         var f1 = (8 * s.N - 2 * s.Ew) * mpl1 / (2 * s.M * s.N - s.Ew * (s.M + s.N));
         var f2 = (2 * mpl2 + s.N * s.Bolts) / (s.M + s.N);
         var f3 = s.Bolts;
-        return f1 <= f2 && f1 <= f3 ? (f1, l1) : (Math.Min(f2, f3), s.Nc);
+        return f1 <= f2 && f1 <= f3 ? (f1, l1, 1) : f2 <= f3 ? (f2, s.Nc, 2) : (f3, s.Nc, 3);
     }
+
+    /// <summary>Nomes dos modos de ruptura do T equivalente (Tabela 6.2), pelo número.</summary>
+    private static readonly string[] Modes = { "", "modo 1 (escoamento da chapa)", "modo 2 (parafusos com escoamento da chapa)", "modo 3 (ruptura dos parafusos)" };
 
     /// <summary>α da Figura 6.11 pelas expressões do SCI P398, apêndice G (entre 4,45 e 8).</summary>
     internal static double Alpha(double lambda1, double lambda2)
@@ -264,7 +267,7 @@ public static class EndPlateMomentDesign
         {
             var parts = new List<(string Name, double F)>();
             var plate = Resist(PlateAlone(r), j.GammaM0);
-            parts.Add(("chapa à flexão", plate.F));
+            parts.Add(($"chapa à flexão, {Modes[plate.Mode]}", plate.F));
             if (rows[r] > j.BeamFlange)
             {
                 parts.Add(("alma da viga à tração", plate.Length * j.BeamWeb * j.BeamFy / j.GammaM0));
@@ -273,7 +276,7 @@ public static class EndPlateMomentDesign
             if (c is not null)
             {
                 var flange = Resist(ColumnAlone(r), j.GammaM0);
-                parts.Add(("mesa do pilar à flexão", flange.F));
+                parts.Add(($"mesa do pilar à flexão, {Modes[flange.Mode]}", flange.F));
                 if (!adjacent[r])
                 {
                     parts.Add(("alma do pilar à tração", Web(flange.Length)));
@@ -283,14 +286,14 @@ public static class EndPlateMomentDesign
                 {
                     var g = Resist(ColumnGroup(i, r), j.GammaM0);
                     var above = forces.Skip(i).Take(r - i).Sum();
-                    parts.Add(($"pilar com as linhas {i + 1} a {r + 1}", Math.Min(g.F, Web(g.Length)) - above));
+                    parts.Add(($"pilar com as linhas {i + 1} a {r + 1}, {Modes[g.Mode]}", Math.Min(g.F, Web(g.Length)) - above));
                 }
             }
 
             for (var i = r - 1; i >= 0 && rows[i] > j.BeamFlange && rows[r] > j.BeamFlange; i--)
             {
                 var g = Resist(PlateGroup(i, r), j.GammaM0);
-                parts.Add(($"chapa com as linhas {i + 1} a {r + 1}", g.F - forces.Skip(i).Take(r - i).Sum()));
+                parts.Add(($"chapa com as linhas {i + 1} a {r + 1}, {Modes[g.Mode]}", g.F - forces.Skip(i).Take(r - i).Sum()));
             }
 
             // 6.2.7.2(9): linha de cima acima de 1,9·F_t,Rd limita as de baixo pela distribuição triangular.
@@ -307,7 +310,7 @@ public static class EndPlateMomentDesign
             root.Add(new CalcStep
             {
                 Id = $"{Prefix}.linha{r + 1}",
-                Title = $"Linha {r + 1} tracionada: F_tr,Rd",
+                Title = $"Linha {r + 1} tracionada (h = {levers[r] * 1000:F0} mm): F_tr,Rd",
                 Formula = "menor resistência da linha sozinha e em grupo, menos as linhas de cima",
                 Symbols = parts.Select(p => new TrailSymbol("F", p.F, "kN", p.Name)).ToArray(),
                 Value = forces[r],
@@ -367,6 +370,7 @@ public static class EndPlateMomentDesign
             excess -= cut;
         }
 
+        root.Add(Assembly(j));
         var mj = forces.Zip(levers, (f, h) => f * h).Sum();
         var resistance = new CalcStep
         {
@@ -435,6 +439,53 @@ public static class EndPlateMomentDesign
 
         return new Result(forces, levers, fc.F, mj, Parts.Close(root), e * zeq * zeq / flexibility);
     }
+
+    /// <summary>
+    /// Limites de montagem da chapa: espaçamento entre linhas e o gabarito (NBR 8800, 6.3.9), distância às bordas
+    /// (6.3.11, Tabela 16) e folga da arruela até o pé das soldas das mesas e da alma (metade do diâmetro externo da
+    /// arruela da ISO 7089), para a porca assentar e a chave girar.
+    /// </summary>
+    private static CalcStep Assembly(Joint j)
+    {
+        var d = j.BoltDiameter > 0 ? j.BoltDiameter : j.HeadWidth / 1.65;
+        var all = j.Rows.OrderBy(y => y).ToArray();
+        var minS = Nbr8800Connections.MinSpacing(d);
+        var minE = Nbr8800Connections.MinEdgeDistance(d);
+        var washer = Washer(d) / 2;
+        var step = new CalcStep { Id = $"{Prefix}.montagem", Title = "Montagem: espaçamentos, bordas e folga da arruela" };
+        var pitch = all.Zip(all.Skip(1), (a, b) => b - a).DefaultIfEmpty(double.PositiveInfinity).Min();
+        if (all.Length > 1)
+        {
+            step.Add(Parts.Geometry($"{Prefix}.montagem", "espacamento", "Menor distância entre linhas", "p ≥ 2,7·d_b", pitch, minS, true, "6.3.9"));
+        }
+
+        step.Add(Parts.Geometry($"{Prefix}.montagem", "gabarito", "Gabarito", "g ≥ 2,7·d_b", j.Gauge, minS, true, "6.3.9"));
+        var edge = Math.Min(Math.Min(j.Extension + all[0], j.Depth + j.Below - all[^1]), (j.PlateWidth - j.Gauge) / 2);
+        step.Add(Parts.Geometry($"{Prefix}.montagem", "borda", "Menor distância do furo à borda da chapa", "e ≥ e_mín (Tabela 16)", edge, minE, true, "6.3.11"));
+        // Do eixo do parafuso ao pé da solda mais próxima: mesas (tracionada, comprimida ou da mísula) e alma.
+        var weldB = j.CompressionWeld ?? j.FlangeWeld;
+        var clear = all.Select(y => y < 0 ? -y - j.FlangeWeld
+                : y > j.Depth ? y - j.Depth - weldB
+                : Math.Min(y - j.BeamFlange - j.FlangeWeld, j.Depth - j.BeamFlange - y - weldB))
+            .Append((j.Gauge - j.BeamWeb) / 2 - j.WebWeld)
+            .Min();
+        step.Add(new CalcStep
+        {
+            Id = $"{Prefix}.montagem.arruela",
+            Title = "Folga da arruela até o pé da solda",
+            Formula = "c ≥ d_arruela/2 (ISO 7089)",
+            Symbols = new[] { new TrailSymbol("mínimo", washer, "m", "limite") },
+            Value = clear,
+            Unit = "m",
+            Verdict = new TrailVerdict(clear >= washer - 1e-9, washer / Math.Max(clear, 1e-9)),
+        });
+        return step;
+    }
+
+    /// <summary>Diâmetro externo da arruela lisa da ISO 7089 (m); fora da tabela, 2·d.</summary>
+    internal static double Washer(double d) =>
+        new (double D, double W)[] { (0.012, 0.024), (0.016, 0.030), (0.020, 0.037), (0.022, 0.039), (0.024, 0.044), (0.027, 0.050), (0.030, 0.056), (0.036, 0.066) }
+            .Where(x => Math.Abs(x.D - d) < 5e-4).Select(x => x.W).DefaultIfEmpty(2 * d).First();
 
     /// <summary>Modelos prontos verificados aqui, além dos elementos finitos.</summary>
     internal static readonly string[] Templates =
