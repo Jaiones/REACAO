@@ -90,13 +90,14 @@ public class MemberLoadsBridgeTests : BridgeTestBase
         Assert.False(report.IsEmpty);
     }
 
-    /// <summary>Na 2ª ordem a carga nodal equivalente perderia o efeito da carga na barra: segue bloqueada.</summary>
-    [Fact]
-    public void Timoshenko_com_carga_concentrada_em_2a_ordem_bloqueia()
+    /// <summary>Na 2ª ordem as mesmas cargas seguem pelas forças de engastamento, como no Reação. Resta a diferença da Kg (cortante e corda: catálogo, "segunda-ordem").</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cargas_na_barra_em_2a_ordem(bool semiRigid)
     {
-        var (model, load) = DeepBeam(space: true);
-        var export = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) });
-        Assert.Contains(export.Blocking, d => (string?)d["recurso"] == "carga concentrada em barra com deformação por cortante, em 2ª ordem ou flambagem (caso \"cargas\")");
+        var (model, load) = semiRigid ? SemiRigid(space: true) : DeepBeam(space: true);
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }, tolerance: 2e-3);
     }
 
     internal static (StructuralModel, LoadCase) DeepBeam(bool space)

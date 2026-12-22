@@ -22,7 +22,7 @@ public sealed class MemberChecksTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private static string Beam()
+    internal static string Beam()
     {
         var profile = ProfileCatalogs.Gerdau.TryFind("W 460 x 52,0", out var p) ? p : throw new InvalidOperationException();
         var m = new StructuralModel();

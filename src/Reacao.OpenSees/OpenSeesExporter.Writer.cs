@@ -20,10 +20,10 @@ public static partial class OpenSeesExporter
                 switch (_analyses[i])
                 {
                     case StaticAnalysis s:
-                        loads[i] = LoadBody(s.LoadCase);
+                        loads[i] = LoadBody(s.LoadCase, geometric: s.SecondOrder);
                         break;
                     case BucklingRequest b:
-                        loads[i] = LoadBody(b.LoadCase);
+                        loads[i] = LoadBody(b.LoadCase, geometric: true);
                         break;
                     case LargeDisplacementRequest ld:
                         loads[i] = LoadBody(ld.LoadCase, nodalOnly: true);
@@ -112,6 +112,16 @@ public static partial class OpenSeesExporter
             Line($"MASSA = {{{string.Join(", ", MassTable().Select(x => $"{x.Index}: ({Py(x.Material)}, {Py(x.Consistent)})"))}}}");
             Line("# Forças de engastamento das cargas levadas aos nós (eixos locais), somadas às pontas das barras no resultado.");
             Line($"ENGASTAMENTO = {{{string.Join(", ", FixedEndTable().Select(x => $"{x.Index}: {{{string.Join(", ", x.Members.Select(b => $"'{b.Member}': [{string.Join(", ", b.Forces.Select(F))}]"))}}}"))}}}");
+            Line("# Cascas da flambagem: (nós, coordenadas, seção, normal z, w, r), com rotação no plano = soma de w·u e giro do nó r.");
+            Line("CASCAS = [");
+            foreach (var s in BucklingShellTable())
+            {
+                string V(double[] v) => $"({string.Join(", ", v.Select(F))})";
+                string M(double[][] m) => $"({string.Join(", ", m.Select(V))})";
+                Line($"    (({string.Join(", ", s.Nodes)}), {M(s.Points)}, {V(s.Section)}, {V(s.Z)}, {M(s.W)}, {M(s.R)}),");
+            }
+
+            Line("]");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "RESTRICOES = 'Lagrange'" : "RESTRICOES = 'Transformation'");
@@ -242,6 +252,16 @@ public static partial class OpenSeesExporter
             Line($"set MASSA [dict create {string.Join(" ", MassTable().Select(x => $"{x.Index} {{{(x.Material ? 1 : 0)} {(x.Consistent ? 1 : 0)}}}"))}]");
             Line("# Forças de engastamento das cargas levadas aos nós (eixos locais), somadas às pontas das barras no resultado.");
             Line($"set ENGASTAMENTO [dict create {string.Join(" ", FixedEndTable().Select(x => $"{x.Index} {{{string.Join(" ", x.Members.Select(b => $"{b.Member} {{{string.Join(" ", b.Forces.Select(F))}}}"))}}}"))}]");
+            Line("# Cascas da flambagem: {nós, coordenadas, {E nu t}, normal z, w, r}, com rotação no plano = soma de w·u e giro do nó r.");
+            Line("set CASCAS {");
+            foreach (var s in BucklingShellTable())
+            {
+                string V(double[] v) => $"{{{string.Join(" ", v.Select(F))}}}";
+                string M(double[][] m) => $"{{{string.Join(" ", m.Select(V))}}}";
+                Line($"    {{{{{string.Join(" ", s.Nodes)}}} {M(s.Points)} {V(s.Section)} {V(s.Z)} {M(s.W)} {M(s.R)}}}");
+            }
+
+            Line("}");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "set RESTRICOES Lagrange" : "set RESTRICOES Transformation");

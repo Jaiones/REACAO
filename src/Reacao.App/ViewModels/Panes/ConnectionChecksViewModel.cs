@@ -41,6 +41,10 @@ public sealed partial class ConnectionChecksViewModel : Document
     [ObservableProperty]
     private bool _isBusy;
 
+    /// <summary>Cor de cada nó com ligação, nas cores da verificação das barras; nula antes de verificar.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, uint>? _nodeColors;
+
     /// <summary>Seleciona o nó da ligação nas vistas.</summary>
     public Action<int>? SelectNode { get; set; }
 
@@ -57,6 +61,7 @@ public sealed partial class ConnectionChecksViewModel : Document
     public async Task RunAsync(ResultSet set)
     {
         Rows.Clear();
+        NodeColors = null;
         if (set.Model is not { } model)
             return;
         if (model.Connections.Count == 0)
@@ -78,6 +83,9 @@ public sealed partial class ConnectionChecksViewModel : Document
         {
             var results = await Task.Run(() => ConnectionChecks.Run(model, forces));
             var lines = results.Select(Line).OrderByDescending(r => r.Utilization ?? -1).ToList();
+            // Nó com mais de uma ligação fica com a pior (a lista já vem da pior para a melhor).
+            NodeColors = lines.GroupBy(r => r.Node).ToDictionary(g => g.Key, g => g.First().Utilization is { } u
+                ? MemberChecksViewModel.BandOf(u) : MemberChecksViewModel.Unchecked);
             foreach (var line in lines)
                 Rows.Add(line);
             Message = _l.Format("checks.summary", lines.Count(r => r.Utilization <= 1), lines.Count(r => r.Utilization > 1),
@@ -94,7 +102,7 @@ public sealed partial class ConnectionChecksViewModel : Document
         var c = r.Connection;
         var kind = _l["connections.kind." + Modules.Ligacoes.ConnectionsViewModel.KindOf(c)];
         if (r.Problem is not null || r.Trail is null)
-            return new(c.Id, kind, c.Node, "", "", null, r.Problem ?? _l["checks.status.NotChecked"], "");
+            return new(c.Id, kind, c.Node, "", "", null, _l["checks.status.NotChecked"], r.Problem ?? "");
         var verdicts = r.Trail.All().Select(s => s.Verdict).OfType<TrailVerdict>().ToList();
         double? u = verdicts.Count == 0 ? null : Math.Round(verdicts.Max(v => v.Utilization), 3);
         var ok = verdicts.All(v => v.Ok);
