@@ -93,10 +93,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
         // como o concreto Cxx no ConcreteMemberDesigner.
-        if (m.Material.Kind != MaterialKind.Steel && !(m.Material.Kind == MaterialKind.Unspecified && SteelGrades.Find(m.Material.Name) is not null))
+        if (m.Material.Kind != MaterialKind.Steel && !(m.Material.Kind == MaterialKind.Unspecified && SteelGrades.Of(m.Material) is not null))
             return Refuse(m, null, "MATERIAL_NAO_ACO", $"O material \"{m.Material.Name}\" não é aço; a fachada só dimensiona aço por enquanto.");
-        if (SteelGrades.Find(m.Material.Name) is not { } grade)
-            return Refuse(m, SteelDesignCode.Nbr8800, "ACO_SEM_FY", $"O aço \"{m.Material.Name}\" não está no catálogo de aços: sem f_y e f_u.");
+        if (SteelGrades.Of(m.Material) is not { } grade)
+            return Refuse(m, SteelDesignCode.Nbr8800, "ACO_SEM_FY", $"O aço \"{m.Material.Name}\" não está no catálogo de aços e o material não traz f_y e f_u.");
         if (!m.IsPrismatic)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_VARIAVEL", "Barra de seção variável: use o Anexo G (Nbr8800Tapered) à parte.");
         if (Profile(m.Section) is not { } found)

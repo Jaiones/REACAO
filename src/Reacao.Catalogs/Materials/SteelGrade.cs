@@ -100,6 +100,25 @@ public static class SteelGrades
     public static IReadOnlyList<SteelGrade> All { get; } =
         new[] { BR190, MR250, AR350, AR350COR, AR415, A36, A572Grade50, A572Grade60, A992, ZAR230, ZAR250, ZAR280, ZAR320, ZAR345, ZAR400 };
 
+    /// <summary>
+    /// Aço do material da barra (formato 37, ADR 0261): o f_y e o f_u que o usuário digitou valem sobre os do catálogo,
+    /// com E e G do material quando informados; sem f_y no material, o aço do catálogo pelo nome. Nulo quando o nome não
+    /// está no catálogo e o material não traz f_y e f_u.
+    /// </summary>
+    public static SteelGrade? Of(Reacao.Core.Model.Material material)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        var catalog = Find(material.Name);
+        if (material.Fy is not > 0 || (material.Fu ?? catalog?.Fu) is not { } fu || fu <= 0)
+            return catalog;
+        var grade = (catalog ?? new SteelGrade(material.Name, "usuário", 0, 0)) with { Fy = material.Fy.Value, Fu = fu };
+        if (material.ElasticModulus > 0)
+            grade = grade with { ElasticModulus = material.ElasticModulus };
+        if (material.ShearModulus > 0)
+            grade = grade with { ShearModulus = material.ShearModulus };
+        return grade;
+    }
+
     /// <summary>Procura pelo nome, ignorando maiúsculas e espaços.</summary>
     public static SteelGrade? Find(string name)
     {
