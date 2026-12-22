@@ -366,5 +366,7 @@
   "status.crossNodes.tip": "Ligado: a barra lançada que cruza ou encosta no meio de outra barra de pórtico cria um nó ali e divide as duas. Barras de treliça (como as diagonais de um X) não se dividem.",
   "tip.model.generators": "Gera um pórtico plano por vãos e alturas, com esboço ao vivo; entra como um passo do desfazer.",
   "start.locked": "Comece um projeto novo, abra um arquivo ou o exemplo na aba Arquivo.",
-  "project.eye.tip": "Mostrar ou ocultar nas vistas (só a tela; o modelo não muda)"
+  "project.eye.tip": "Mostrar ou ocultar nas vistas (só a tela; o modelo não muda)",
+  "example.mezzanine": "Exemplo — galpão 20 × 18 m com mezanino",
+  "example.crane": "Exemplo — galpão 20 × 24 m com ponte rolante"
 }

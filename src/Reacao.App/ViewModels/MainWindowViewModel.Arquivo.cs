@@ -100,6 +100,17 @@ public sealed partial class MainWindowViewModel
     /// <summary>Exemplo do comando Abrir exemplo: o galpão com mezanino, com as funções do programa em uso.</summary>
     public const string FullExample = "galpao-mezanino.reacao";
 
+    /// <summary>Exemplos da lista do comando Abrir exemplo, cada um com a chave do nome: um por tipo de obra.</summary>
+    public static readonly IReadOnlyList<(string File, string Key)> ExampleList =
+    [
+        (FullExample, "example.mezzanine"),
+        ("galpao-ponte-rolante.reacao", "example.crane"),
+    ];
+
+    public IReadOnlyList<(string Label, string File)> ExampleFiles => [.. ExampleList.Select(e => (_l[e.Key], e.File))];
+
+    public void OpenExampleFile(string file) => Track(OpenExampleAsync(file));
+
     /// <summary>
     /// Abre um exemplo embutido, como projeto ainda não salvo. Sem nome, o galpão simples (só aço), que os testes usam
     /// como modelo de referência.
@@ -108,7 +119,7 @@ public sealed partial class MainWindowViewModel
     {
         if (!await ConfirmDiscardAsync())
             return;
-        ExampleName = _l["example.galpao"];
+        ExampleName = _l[ExampleList.FirstOrDefault(e => e.File == file).Key ?? "example.galpao"];
         _refitViews = true;
         Session.OpenJson(Examples.Read(file));
         Ribbon.IsLocked = false;

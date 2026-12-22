@@ -17,6 +17,7 @@ public static partial class BuiltInCommands
         Ready(r, "file.save", RibbonTab.File, "project", "save", shell.SaveProject, gesture: "Ctrl+S", quick: true);
         Ready(r, "file.saveAs", RibbonTab.File, "project", "saveAs", shell.SaveProjectAs, gesture: "Ctrl+Shift+S");
         Ready(r, "file.openExample", RibbonTab.File, "project", "example", shell.OpenExample);
+        r.Replace(r.Get("file.openExample") with { DynamicMenu = () => shell.ExampleFiles.Select(e => (e.Label, (Action)(() => shell.OpenExampleFile(e.File)))).ToList() });
         // Fora da faixa (João, 20/12): Desfazer e Refazer ficam no acesso rápido e em Ctrl+Z/Ctrl+Y; Recursos futuros, na busca.
         Ready(r, "edit.undo", RibbonTab.File, "history", "undo", shell.Undo, gesture: "Ctrl+Z", quick: true, ribbon: false,
             canExecute: () => shell.CanUndo, detail: () => shell.UndoDetail);
