@@ -53,6 +53,8 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `unir_peca(barras, nome)` | barras alinhadas viram uma peça verificada como um elemento só |
 | `gerar_ligacoes(soldada, rigida, nos, emendas)` | ligações clássicas que faltam, pelo gerador da janela de Ligações |
 | `modelo_ligacao(modelo, ligacao, no, apoio, apoiada, face)` | modelo pronto da biblioteca de Ligações pelo nome |
+| `fundacao(elemento, pilares, a, b, altura, fck, **dados)` | sapata, divisa, associada ou bloco sobre estacas, como a janela de Fundações grava |
+| `armadura(barra, inferior, superior, longitudinal, estribos)` | armadura adotada da viga ou do pilar de concreto |
 | `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30, ou "C30 pré-moldado") ou madeira com o G do engenheiro ("D30 G=750 MPa"). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
 | `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()`, `trocar_secao()`, `alterar_barras()` e nas seções de pilar e viga de `portico()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |

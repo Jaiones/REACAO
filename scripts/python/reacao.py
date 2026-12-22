@@ -368,3 +368,22 @@ def modelo_ligacao(modelo, ligacao=None, no=0, apoio=0, apoiada=0, face="mesa"):
     if ligacao is not None:
         op["ligacao"] = ligacao
     return op
+
+
+def fundacao(elemento, pilares, a, b, altura, fck, **dados):
+    """Fundação (formato 24): elemento = "sapata", "divisa", "associada" ou "bloco"; pilares = [{"no", "ap", "bp"}];
+    medidas em m, fck em MPa. Os demais dados por nome: solo (kPa), cobrimento, rotacao (graus), deslocamento [x, y],
+    noAlavanca, estacas [[x, y], ...], diametroEstaca, cargaEstaca (kN), aco, fundacao (número, para trocar)."""
+    op = {"tipo": "fundacao", "elemento": elemento, "pilares": list(pilares), "a": a, "b": b, "altura": altura, "fck": fck}
+    op.update(dados)
+    return op
+
+
+def armadura(barra, inferior=None, superior=None, longitudinal=None, estribos=None):
+    """Armadura adotada da barra de concreto (formato 26): barras {"quantidade", "diametro"} e estribos
+    {"diametro", "espacamento", "ramos"}, em m. Sem nada, volta à escolha automática."""
+    op = {"tipo": "armadura", "barra": barra}
+    for nome, valor in (("inferior", inferior), ("superior", superior), ("longitudinal", longitudinal), ("estribos", estribos)):
+        if valor is not None:
+            op[nome] = valor
+    return op
