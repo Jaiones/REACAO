@@ -263,15 +263,38 @@ public sealed class SlabChecksTests
         Assert.True(column.Md / column.Width > middle.Max(r => r.Md / r.Width));
     }
 
+    [Fact]
+    public void Long_term_losses_also_reduce_the_hyperstatic_moment_of_strips_without_tendons()
+    {
+        // Pela faixa central não passa cabo: todo o momento do caso P nela é hiperestático e cai com as perdas progressivas.
+        // Com perdas de 40 %, Md anda 40 % do caminho entre o valor sem perdas e o da laje sem cabo.
+        double Middle(double force, double losses)
+        {
+            var m = FlatSlab(p => p with
+            {
+                Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(1, 2, 0), new(2, 2, 0), new(3, 2, 0), new(4, 2, 0)], [0, -0.05, 0.05, -0.05, 0], force, "P")
+                    { Friction = 0, Wobble = 0, Area = 1e-4, LongTermLosses = losses }],
+            });
+            m.AddCombination("ELU P", (m.LoadCases.Single(c => c.Name == "Q"), 1.0), (m.AddLoadCase(new LoadCase("P")), 1.0));
+            var rows = SlabChecks.PrestressedUltimate(m, Run(m)).Where(r => r.Direction == 'x' && r.Combination == "ELU P" && r.Strip == "central" && r.Top).ToList();
+            Assert.Single(rows.Select(r => r.Station > 2 ? 4 - r.Station : r.Station).Distinct());
+            return rows[0].Md;
+        }
+
+        var (bare, full) = (Middle(1e-6, 0), Middle(100, 0));
+        Assert.True(Math.Abs(bare - full) > 0.02 * bare);
+        Assert.Equal(full + 0.4 * (bare - full), Middle(100, 0.4), 6);
+    }
+
     // Laje lisa 4 × 4 m apoiada nos cantos, com um pilar 30 × 30 de 3 m no centro.
-    private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null)
+    private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null, int corners = 4)
     {
         const double L = 4;
         var (m, _) = Slab(L, L);
         if (change is not null)
             m.SetPlate(change(m.Plates.Single()));
         var id = 1;
-        foreach (var (x, y) in new[] { (0.0, 0.0), (L, 0.0), (L, L), (0.0, L) })
+        foreach (var (x, y) in new[] { (0.0, 0.0), (L, 0.0), (L, L), (0.0, L) }.Take(corners))
             m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [true, true, true, false, false, false]));
         var top = m.AddNode(10, L / 2, L / 2, 0);
         var bottom = m.AddNode(11, L / 2, L / 2, -3);
@@ -300,6 +323,33 @@ public sealed class SlabChecksTests
         Assert.InRange(row.Fsd, 0.2 * Q * L * L, Q * L * L); // o pilar central leva parte dos 160 kN
         Assert.True(row.Result.TauSdC > 0 && row.Result.TauRd1 > 0);
         Assert.Equal(Math.Max(row.Result.TauSdC / row.Result.TauRd2, row.Result.TauSdC1 / row.Result.TauRd1), row.Utilization, 9);
+    }
+
+    // A mesma laje lisa em quadrados de 2 × 2 m que se encontram no pilar: contorno crítico de pilar interno, uma linha só,
+    // e quase a mesma força da laje inteira (a malha muda um pouco). Sem um dos quadrados sobra 270° de laje: borda.
+    [Theory]
+    [InlineData(4, PunchingPosition.Interior)]
+    [InlineData(3, PunchingPosition.Edge)]
+    [InlineData(2, PunchingPosition.Edge)]
+    [InlineData(1, PunchingPosition.Corner)]
+    public void Plates_that_meet_at_the_column_are_one_slab(int plates, PunchingPosition expected)
+    {
+        var whole = FlatSlab();
+        var m = FlatSlab(p => p with { Outline = [new(0, 0, 0), new(2, 0, 0), new(2, 2, 0), new(0, 2, 0)] }, corners: plates);
+        foreach (var (id, x, y) in new[] { (2, 2.0, 0.0), (3, 2.0, 2.0), (4, 0.0, 2.0) }.Take(plates - 1))
+        {
+            m.SetPlate(m.Plates.First() with { Id = id, Name = $"L{id}", Outline = [new(x, y, 0), new(x + 2, y, 0), new(x + 2, y + 2, 0), new(x, y + 2, 0)] });
+            m.LoadCases[0].Add(new PlatePressure(id, -Q));
+        }
+
+        var row = Assert.Single(SlabChecks.PunchingChecks(m, Run(m)));
+        Assert.Equal(expected, row.Position);
+        if (plates == 4)
+        {
+            var one = Assert.Single(SlabChecks.PunchingChecks(whole, Run(whole)));
+            Assert.InRange(row.Fsd / one.Fsd, 0.95, 1.05);
+            Assert.InRange(row.Utilization / one.Utilization, 0.9, 1.1);
+        }
     }
 
     [Fact]

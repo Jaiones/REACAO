@@ -2,6 +2,7 @@
   "results.none": "Sem resultados",
   "results.available": "Resultados: disponíveis",
   "results.outdated": "Resultados: desatualizados",
+  "results.pane.outdated": "desatualizado",
   "tables.title": "Tabelas",
   "tables.tab.nodes": "Nós",
   "tables.tab.members": "Barras",

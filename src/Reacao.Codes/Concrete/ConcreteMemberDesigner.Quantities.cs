@@ -48,6 +48,51 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
 
     /// <summary>Taxa de aço (kg/m³) das peças com barras.</summary>
     public double Rate => BarSchedule.Rate(All.SelectMany(e => e.Marks), All.Where(e => e.Marks.Count > 0).Sum(e => e.Volume));
+
+    /// <summary>
+    /// Faixas usuais de taxa de aço por tipo de peça, kg/m³: valores indicativos da prática de projeto de prédios comuns
+    /// (não são da norma), só para avisar resultado fora do comum. Ajuste com <c>with</c> se o tipo de obra pedir.
+    /// </summary>
+    public IReadOnlyDictionary<string, (double Low, double High)> Ranges { get; init; } = new Dictionary<string, (double, double)>
+    {
+        ["Vigas"] = (60, 160),
+        ["Pilares"] = (80, 220),
+        ["Lajes"] = (40, 110),
+        ["Fundações"] = (25, 100),
+    };
+
+    /// <summary>Taxa de aço por tipo de peça (só as com barras) e o aviso quando sai da faixa usual de <see cref="Ranges"/>.</summary>
+    public IReadOnlyList<SteelRate> Rates
+    {
+        get
+        {
+            var groups = new (string Kind, IEnumerable<(double Volume, IReadOnlyList<BarMark> Marks)> Items)[]
+            {
+                ("Vigas", Members.Where(m => m.Role != MemberRole.Column).Select(m => (m.Volume, m.Marks))),
+                ("Pilares", Members.Where(m => m.Role == MemberRole.Column).Select(m => (m.Volume, m.Marks))),
+                ("Lajes", Slabs.Select(e => (e.Volume, e.Marks))),
+                ("Fundações", Foundations.Select(e => (e.Volume, e.Marks))),
+            };
+            var list = new List<SteelRate>();
+            foreach (var (kind, items) in groups)
+            {
+                var with = items.Where(e => e.Marks.Count > 0).ToList();
+                var volume = with.Sum(e => e.Volume);
+                if (volume <= 0)
+                    continue;
+                var (low, high) = Ranges.TryGetValue(kind, out var r) ? r : (0, double.PositiveInfinity);
+                list.Add(new SteelRate(kind, with.SelectMany(e => e.Marks).Sum(m => m.Mass) / volume, low, high));
+            }
+
+            return list;
+        }
+    }
+}
+
+/// <summary>Taxa de aço de um tipo de peça, kg/m³, com a faixa usual; <see cref="Unusual"/> pede conferência.</summary>
+public sealed record SteelRate(string Kind, double Rate, double Low, double High)
+{
+    public bool Unusual => Rate < Low || Rate > High;
 }
 
 public sealed partial class ConcreteMemberDesigner
@@ -121,51 +166,63 @@ public sealed partial class ConcreteMemberDesigner
     /// fôrma da alma (fundo e lados na viga, contorno no pilar, sem descontar encontros) e a lista de ferros do
     /// detalhamento. Barra que não se detalha entra só com volume e fôrma.
     /// </summary>
-    public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default)
+    /// <param name="slabSteel">Armadura de flexão exigida por laje (m²/m), para a laje sem armadura gravada entrar com a malha
+    /// automática, como na tela das lajes; sem ela, só as lajes gravadas têm barras.</param>
+    /// <param name="slabMoments">Momentos das lajes, para os negativos sobre os apoios, como na tela das lajes.</param>
+    public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default,
+        IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? slabSteel = null,
+        IReadOnlyList<SlabMoment>? slabMoments = null)
     {
-        var list = new List<ConcreteMemberQuantity>();
-        foreach (var m in model.Members.Where(m => IsConcrete(m.Material)).OrderBy(m => m.Id))
+        // Em paralelo como as verificações (MemberChecksRunner): o detalhe de cada pilar refaz a verificação dele.
+        ConcreteMemberQuantity? Member(Member m)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var diameter = CircleOf(m);
             if ((diameter is { } dd ? (dd, dd) : WebOf(m)) is not var (b, h))
-                continue;
+                return null;
             var section = diameter is null ? b * h : Math.PI * b * b / 4;
             var role = model.EffectiveDesign(m).Role;
-            var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
-            AdoptedBars? Bars(BarSet? s) => s is null ? null : new AdoptedBars(s.Count, s.Diameter);
-            var stirrups = saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null;
             IReadOnlyList<BarMark> marks = [];
             double formwork;
             if (role == MemberRole.Column)
             {
                 formwork = (diameter is null ? 2 * (b + h) : Math.PI * b) * m.Length;
-                if (DetailColumn(model, m.Id, forces, Bars(saved?.Longitudinal), stirrups) is { } c)
-                    marks = ColumnDetailing.Schedule(m.Length, b, h, c.Cover, c.Bars, c.Stirrups, c.Lap, c.Circle);
+                if (ColumnRebars(model, m.Id, forces) is { } c)
+                    marks = ScheduleOf(c);
             }
             else
             {
                 formwork = (b + 2 * h) * m.Length;
-                if (DetailBeam(model, m.Id, forces, Bars(saved?.Bottom), Bars(saved?.Top), stirrups) is { } d)
-                    marks = d.Result.Schedule(d.Stirrups);
+                if (BeamRebars(model, m.Id, forces) is { } d)
+                    marks = ScheduleOf(d);
             }
 
-            list.Add(new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks));
+            return new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks);
         }
 
-        // Lajes: área do contorno menos as aberturas × espessura; fôrma do fundo. Sem barras (a armadura vem das cascas).
+        List<ConcreteMemberQuantity> list;
+        try
+        {
+            list = [.. model.Members.Where(m => IsConcrete(m.Material)).OrderBy(m => m.Id).ToList()
+                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(Member).OfType<ConcreteMemberQuantity>()];
+        }
+        catch (AggregateException e)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+            throw;
+        }
+
+        // Lajes: área do contorno menos as aberturas × espessura; fôrma do fundo; barras gravadas ou automáticas como vão para o Revit.
         var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
-            return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, []);
+            return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, SlabRebars(model, p.Id,
+                slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments) is { } r ? ScheduleOf(r) : []);
         }).ToList();
 
-        // Fundações: bloco a × b × h, fôrma das faces laterais e as barras gravadas na direção de a ou de b.
-        // shortcut: barras retas de face a face menos cobrimentos, sem ganchos nem estacas; entram com o detalhamento das fundações.
+        // Fundações: bloco a × b × h, fôrma das faces laterais e as mesmas barras que vão para o Revit (sem as esperas,
+        // que são do pilar).
         var foundations = model.Foundations.OrderBy(f => f.Id).Select(f => new ConcreteElementQuantity(f.Id, f.A * f.B * f.H,
-            2 * (f.A + f.B) * f.H,
-            (f.Bars ?? []).Select((bar, i) => new BarMark($"F{f.Id}.{i + 1}", bar.Diameter, bar.Count,
-                (bar.Position.Trim().Equals("b", StringComparison.OrdinalIgnoreCase) ? f.B : f.A) - 2 * f.Cover)).ToList())).ToList();
+            2 * (f.A + f.B) * f.H, FoundationRebars(model, f.Id) is { } r ? ScheduleOf(r) : [])).ToList();
 
         return new ConcreteQuantities(list) { Slabs = slabs, Foundations = foundations };
     }

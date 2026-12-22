@@ -18,6 +18,26 @@ public class BracingDesignTests
     /// f_y = 265 MPa, e₁ = 53,5 mm, e₂ = 50 mm, 8 parafusos M24 8.8 (F_t,Rd = 203 kN), γ_M0 = 1,0. O livro dá f₃ = 6,19,
     /// chapa 1030 kN e chapa com parafusos 1061 kN.
     /// </summary>
+    /// <summary>
+    /// Cartela comprimida soldada numa borda, na largura de Whitmore, com K = 1,2 (elemento comprimido, NBR 8800:2024
+    /// 6.5.4 com 5.3): conferida com o colapso no OpenSees da ponte do Reação (cascas J2, grandes deslocamentos, desvio
+    /// inicial livre/200, f_y/1,1), em quatro cartelas de diagonal tubular (espessura, comprimento livre, largura de
+    /// Whitmore, colapso): 8 mm, 140, 270 mm, 348 kN; 8 mm, 177, 390 mm, 462 kN; 8 mm, 213, 520 mm, 495 kN;
+    /// 12,5 mm, 213, 290 mm, 673 kN. Com o A36 da cartela fica de 6% abaixo a 7% acima; com K = 0,65 passava até 56% acima.
+    /// </summary>
+    [Theory]
+    [InlineData(0.008, 0.140, 0.270, 348)]
+    [InlineData(0.008, 0.177, 0.390, 462)]
+    [InlineData(0.008, 0.213, 0.520, 495)]
+    [InlineData(0.0125, 0.213, 0.290, 673)]
+    public void Cartela_comprimida_com_K_1_2_confere_com_o_OpenSees(double t, double free, double width, double collapse)
+    {
+        var steel = ConnectionMaterials.Steel(BracingDesign.Steel);
+        var rd = Nbr8800Connections.ElementCompression(width * t, BracingDesign.WhitmoreK * free, t / Math.Sqrt(12), steel).Resistance;
+        Assert.InRange(rd / collapse, 0.90, 1.07);
+        Assert.True(Nbr8800Connections.ElementCompression(width * t, 0.65 * free, t / Math.Sqrt(12), steel).Resistance / collapse > 1.08);
+    }
+
     [Fact]
     public void Emenda_de_tubo_confere_com_o_exemplo_5_do_P358()
     {

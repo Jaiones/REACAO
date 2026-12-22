@@ -139,7 +139,12 @@ public static class ConnectionGenerator
             }
 
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
-            ConnectionKind[] kinds = top || (rigid && face != SupportFace.GirderWeb) ? [ConnectionKind.EndPlate]
+            // Na alma do pilar, com viga rígida na mesa do mesmo nó, os enrijecedores dela passariam pela chapa de
+            // extremidade rente (que também não engasta na alma): chapa de cisalhamento entre os enrijecedores.
+            var stiffened = face == SupportFace.ColumnWeb && model.Members.Any(b => b != beam && (b.Start.Id == node || b.End.Id == node)
+                && Classic(b) && Math.Abs(Direction(b, node).Z) <= Math.Sin(25 * Math.PI / 180)
+                && Face(support, Direction(b, node)) == SupportFace.ColumnFlange && Rigid(b, node, preference.Rigid));
+            ConnectionKind[] kinds = top || (rigid && face != SupportFace.GirderWeb && !stiffened) ? [ConnectionKind.EndPlate]
                 : preference.Welded ? [ConnectionKind.ShearPlate]
                 : [ConnectionKind.ShearPlate, ConnectionKind.DoubleAngle];
             var candidates = kinds.Where(fits.Contains).Select(k => ConnectionSizing.Start(model, k, id, node, support.Id, beam.Id, face)).ToList();
@@ -172,7 +177,9 @@ public static class ConnectionGenerator
                     .SelectMany(g =>
                     {
                         var lead = g.MaxBy(x => x.Value.Weight).Value;
-                        var rung = ConnectionSizing.Rung(model, [.. Enumerable.Range(0, lead.Rungs).Select(lead.Rung)], lead.Loads, femMesh, width);
+                        // A norma (método dos componentes e montagem) filtra antes dos elementos finitos.
+                        var rung = ConnectionSizing.Rung(model, [.. Enumerable.Range(0, lead.Rungs).Select(lead.Rung)], lead.Loads, femMesh, width,
+                            forces is null ? null : c => ConnectionSizing.NormUtilization(model, forces, c));
                         return g.Select(x => (x.Key, rung));
                     })
                     .ToDictionary(x => x.Key, x => x.rung);
@@ -193,7 +200,9 @@ public static class ConnectionGenerator
         IReadOnlyList<SteelConnection> beams = [.. model.Connections, .. made.Connections];
         braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, beams) : c)] };
         var apexes = Apexes(model, preference, nodes, [.. made.Connections, .. braces.Connections],
-            model.Connections.Concat(made.Connections).Concat(braces.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
+            model.Connections.Concat(made.Connections).Concat(braces.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1, forces, femMesh);
+        // A chapa de extremidade da cumeeira sai acima das mesas: a chapa de apoio da terça da cumeeira sobe sobre ela.
+        braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, apexes.Connections) : c)] };
         IReadOnlyList<SteelConnection> before = [.. made.Connections, .. braces.Connections, .. apexes.Connections];
         var stairs = Stairs(model, nodes, before, model.Connections.Concat(before).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
         return new GeneratedConnections([.. before, .. stairs.Connections], [.. made.Groups, .. braces.Groups, .. apexes.Groups, .. stairs.Groups]);
@@ -244,15 +253,19 @@ public static class ConnectionGenerator
     /// (duas vigas do mesmo perfil com dobra de 1° a 45°, nenhuma a mais de 25°): junta no bissetor (<see cref="ClassicTemplates.MitredJoint"/>).
     /// </summary>
     private static GeneratedConnections Apexes(StructuralModel model, ConnectionPreference preference, IReadOnlySet<int>? nodes,
-        IReadOnlyList<SteelConnection> made, int next)
+        IReadOnlyList<SteelConnection> made, int next, IDesignForces? forces = null, double femMesh = 0.05)
     {
         var created = new List<SteelConnection>();
-        var taken = model.Connections.Concat(made).Select(c => c.Node).ToHashSet();
+        // Nó já ocupado por uma ligação entre duas vigas do pórtico; a chapa de apoio de terça ou a cartela no nó não contam.
+        bool Beam(int id) => model.Members.FirstOrDefault(m => m.Id == id) is { } m && Framing(m) && m.Design?.Role != MemberRole.Column;
+        var taken = model.Connections.Concat(made).Where(c => Beam(c.SupportingMember) && Beam(c.SupportedMember)).Select(c => c.Node).ToHashSet();
         var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
         foreach (var node in model.Nodes.Where(n => !taken.Contains(n.Id) && !supported.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
         {
-            var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
-            if (here.Count != 2 || !here.All(m => Framing(m) && Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name)
+            // Terças, diagonais, correntes e o pilarete de oitão sob a cumeeira têm ligação própria: só as vigas contam.
+            var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m) && m.Design?.Role != MemberRole.Column)
+                .OrderBy(m => m.Id).ToList();
+            if (here.Count != 2 || !here.All(m => Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name)
             {
                 continue;
             }
@@ -274,6 +287,29 @@ public static class ConnectionGenerator
 
         var groups = created.GroupBy(c => model.Members.First(m => m.Id == c.SupportingMember).Section.Name)
             .Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
+        if (forces is not null)
+        {
+            // Cumeeiras com mísula do mesmo perfil saem iguais: a escada (norma antes, elementos finitos depois) roda na de
+            // maior momento do grupo e as outras pegam o mesmo degrau.
+            var sized = groups.AsParallel().SelectMany(ids =>
+            {
+                var apex = created.Where(c => ids.Contains(c.Id)).OfType<GenericConnection>().Where(c => c.Template == nameof(ClassicTemplates.ApexHaunch)).ToList();
+                var loads = apex.Select(c => (c, Loads: ConnectionSizing.GoverningLoads(model, forces, c))).Where(x => x.Loads is not null).ToList();
+                if (loads.Count == 0)
+                {
+                    return [];
+                }
+
+                var lead = loads.MaxBy(x => x.Loads!.Sum(l => l.Moment.Length))!;
+                GenericConnection Make(GenericConnection c, int i) =>
+                    ClassicTemplates.ApexHaunch(model, c.Id, c.Node, c.SupportingMember, c.SupportedMember, ConnectionSizing.PlateRungs[i].Thickness, ConnectionSizing.PlateRungs[i].Diameter);
+                var rung = ConnectionSizing.Rung(model, [.. Enumerable.Range(0, ConnectionSizing.PlateRungs.Length).Select(i => Make(lead.c, i))], lead.Loads!, femMesh, 1,
+                    c => ConnectionSizing.NormUtilization(model, forces, c));
+                return apex.Select(c => (SteelConnection)Make(c, rung));
+            }).ToDictionary(c => c.Id);
+            created = [.. created.Select(c => sized.GetValueOrDefault(c.Id, c))];
+        }
+
         return new GeneratedConnections(created, groups);
     }
 
@@ -331,7 +367,17 @@ public static class ConnectionGenerator
                     top = !columns.Any(c => Direction(c, node.Id).Z > 0);
                     if (top && face != SupportFace.ColumnFlange)
                     {
-                        continue;
+                        // Na alma só quando uma viga na mesa, ao menos tão alta, prolonga o pilar até acima desta: a
+                        // ligação de alma fica sob a chapa de topo, como num nó intermediário.
+                        var s = support;
+                        var depth = ConnectionChecks.Dimension(beam, "d");
+                        if (depth is null || !beams.Any(b => b != beam && Classic(b) && Face(s, Direction(b, node.Id)) == SupportFace.ColumnFlange
+                            && Fits(b, s, SupportFace.ColumnFlange) && ConnectionChecks.Dimension(b, "d") >= depth - 1e-9))
+                        {
+                            continue;
+                        }
+
+                        top = false;
                     }
                 }
                 else

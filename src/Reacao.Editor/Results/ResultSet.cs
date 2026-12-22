@@ -189,6 +189,20 @@ public static class AnalysisRunner
     public static IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>>? PiecesOf(StructuralModel model) =>
         Pieces.TryGetValue(model, out var p) ? p : null;
 
+    /// <summary>
+    /// Memória da máquina acima de 3/4 da disponível (conferida depois de uma coleta): o cálculo não começa outro
+    /// caso ou combinação enquanto houver um rodando. Trocável nos testes.
+    /// </summary>
+    internal static Func<bool> MemoryTight { get; set; } = () =>
+    {
+        var info = GC.GetGCMemoryInfo();
+        if (info.MemoryLoadBytes < 0.75 * info.TotalAvailableMemoryBytes)
+            return false;
+        GC.Collect();
+        info = GC.GetGCMemoryInfo();
+        return info.MemoryLoadBytes >= 0.75 * info.TotalAvailableMemoryBytes;
+    };
+
     /// <summary>Só a verificação do modelo, sem calcular.</summary>
     public static IReadOnlyList<ResultMessage> Verify(ModelDocument document)
     {
@@ -204,7 +218,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -281,6 +295,7 @@ public static class AnalysisRunner
             }
 
             messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
+            messages.AddRange(analysis.LostLoads.Select(n => new ResultMessage(MessageSeverity.Warning, "CARGA_FORA_DO_CALCULO", n, [])));
             if (analysis.MemberPieces.Count > 0)
             {
                 // Os resultados das barras divididas são lidos pelos trechos (ResultState.Locate): a tela continua
@@ -331,15 +346,25 @@ public static class AnalysisRunner
         var total = model.LoadCases.Count + model.Combinations.Count;
         var done = 0;
         var gate = new object();
-        // Casos e combinações são independentes entre si: resolvidos em paralelo e juntados na ordem do modelo.
+        // Casos e combinações são independentes entre si: resolvidos em paralelo e juntados na ordem do modelo. Cada
+        // um guarda a própria fatoração enquanto roda: com a memória apertada, o próximo espera um terminar (lotes).
+        var batch = new MemoryGate(MemoryTight);
         void ForEach(int from, int to, Func<int, string> name, Action<int> solve) =>
             Parallel.For(from, to, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
             {
-                lock (gate)
-                    progress?.Report(new AnalysisProgress(done, total, name(i)));
-                solve(i);
-                lock (gate)
-                    done++;
+                batch.Enter();
+                try
+                {
+                    lock (gate)
+                        progress?.Report(new AnalysisProgress(done, total, name(i)));
+                    solve(i);
+                    lock (gate)
+                        done++;
+                }
+                finally
+                {
+                    batch.Exit();
+                }
             });
 
         // Casos e combinações do mesmo modelo repetem a matriz (toda ela, ou por conjunto de barras desligadas): o
@@ -578,5 +603,32 @@ public static class AnalysisRunner
     {
         var d = e.GetDiagnostic();
         return new ResultMessage(MessageSeverity.Error, d.Code, $"{state}: {d.Message}", d.Entities);
+    }
+}
+
+/// <summary>Deixa entrar um trabalho de cada vez enquanto <paramref name="tight"/> disser que a memória está apertada.</summary>
+internal sealed class MemoryGate(Func<bool> tight)
+{
+    private int _running;
+
+    public int Running => Volatile.Read(ref _running);
+
+    public void Enter()
+    {
+        lock (this)
+        {
+            while (_running > 0 && tight())
+                Monitor.Wait(this, 1000);
+            _running++;
+        }
+    }
+
+    public void Exit()
+    {
+        lock (this)
+        {
+            _running--;
+            Monitor.PulseAll(this);
+        }
     }
 }

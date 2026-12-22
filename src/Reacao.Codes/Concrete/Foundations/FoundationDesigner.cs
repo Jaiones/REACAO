@@ -223,7 +223,7 @@ public static partial class FoundationDesigner
             ? new(CriteriaIssueKind.Error, "ARRANCAMENTO", $"A combinação {w.Combination} traciona o pilar (Nd = {w.N:0.##} kN): as estacas trabalham à tração e o bloco não foi verificado nela.")
             : null;
 
-    // shortcut: sem μ solo-concreto no critério, o deslizamento (NBR 6122) fica como nota; virar verificação quando o critério tiver μ.
+    // shortcut: sem μ na fundação (formato 42), e na divisa, associada e bloco, o deslizamento (NBR 6122) fica como nota; virar verificação quando essas fachadas usarem μ.
     // O tombamento já aparece: resultante fora da base dá aproveitamento infinito no solo ou nas estacas.
     internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
         r.Notes.Any(n => n.Id == "DESLIZAMENTO") || r.Checks.Any(k => k.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h

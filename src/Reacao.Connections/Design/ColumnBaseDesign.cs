@@ -62,14 +62,24 @@ public static class ColumnBaseDesign
         }
 
         var lying = model.Members.First(m => m.Id == c.Column).Section.AxisOnLocalY == SectionAxis.Y;
-        var checks = ConnectionForces.At(model, forces, c, ForceFilter.All)
-            .Select(e =>
-            {
-                var f = e.Forces;
-                var (n, m, v) = (-f.N, Math.Abs(lying ? f.Mz : f.My), Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz));
-                return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, v, Nbr8800ColumnBase.Check(b, n, m, v)));
-            })
-            .ToList();
+        List<ColumnBaseCheck> checks;
+        try
+        {
+            checks = ConnectionForces.At(model, forces, c, ForceFilter.All)
+                .Select(e =>
+                {
+                    var f = e.Forces;
+                    var (n, m, v) = (-f.N, Math.Abs(lying ? f.Mz : f.My), Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz));
+                    return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, v, Nbr8800ColumnBase.Check(b, n, m, v)));
+                })
+                .ToList();
+        }
+        catch (ArgumentException e)
+        {
+            // Combinação que a 6.7 não cobre (sem força axial): a base fica não verificada, sem derrubar as outras ligações.
+            return (null, $"Ligação {c.Id}: {e.Message}");
+        }
+
         if (checks.Count == 0)
         {
             return (null, $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}.");

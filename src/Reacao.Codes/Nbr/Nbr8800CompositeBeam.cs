@@ -276,7 +276,7 @@ public static class Nbr8800CompositeBeam
             Id = "nbr8800.mista.ief",
             Title = "Momento de inércia efetivo (cargas de curta duração)",
             Formula = "I_ef = I_a + √(ΣQ_Rd / F_hd) · (I_tr − I_a)",
-            Symbols = new[] { S("I_a", s.Ix, "m⁴", "perfil isolado"), S("I_tr", itr, "m⁴", "seção homogeneizada com α_E = E/E_c, sem concreto tracionado"), S("α_E", alphaE, "", "razão modular") },
+            Symbols = new[] { S("I_a", s.Ix, "m⁴", "perfil isolado"), S("I_tr", itr, "m⁴", "seção homogeneizada com α_E = E/E_c, sem concreto tracionado"), S("α_E", alphaE, "", "razão modular"), S("I_ef,ℓ", iefLong, "m⁴", "ações permanentes e quase permanentes (α_E triplicado, L.5.2.1)") },
             Value = ief,
             Unit = "m⁴",
             Norm = Nbr8800.Ref("L.5.2.2.1"),

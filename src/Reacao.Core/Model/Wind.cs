@@ -106,3 +106,60 @@ public sealed record WindCaseOrigin(double Direction, double Cpi);
 /// <param name="Use">Código estável do uso (linha da Tabela 10) ou texto do usuário; nunca o rótulo traduzido da tela.</param>
 /// <param name="Reducible">Falso para piso inteiramente ocupado por carga não redutível.</param>
 public sealed record LoadReductionFloor(double Elevation, string Use, bool Reducible);
+
+/// <summary>
+/// Edificação vizinha (formato 41, ADR 0265): bloco prismático com o contorno da base e a altura. O gerador de vento tira
+/// dela o lado e o afastamento (NBR 6123 6.4.4) e o túnel virtual a põe como sólido, sem Cp.
+/// </summary>
+/// <param name="Footprint">Contorno da base (m), anti-horário visto de cima, polígono simples, todos os pontos no mesmo z (o terreno).</param>
+/// <param name="Height">Altura acima da base (m).</param>
+public sealed record NeighborBuilding(IReadOnlyList<Vector3> Footprint, double Height)
+{
+    public bool Equals(NeighborBuilding? other) =>
+        other is not null && Height == other.Height && Footprint.SequenceEqual(other.Footprint);
+
+    public override int GetHashCode() => HashCode.Combine(Height, Footprint.Count);
+
+    /// <summary>Confere os valores; devolve os problemas (vazio quando está certo).</summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var errors = new List<string>();
+        var p = Footprint ?? [];
+        if (!(Height > 0 && double.IsFinite(Height)))
+            errors.Add("Edificação vizinha: a altura precisa ser maior que zero.");
+        if (p.Count < 3 || p.Any(v => !double.IsFinite(v.X) || !double.IsFinite(v.Y) || !double.IsFinite(v.Z)))
+        {
+            errors.Add("Edificação vizinha: o contorno precisa de ao menos 3 pontos válidos.");
+            return errors;
+        }
+
+        if (p.Any(v => Math.Abs(v.Z - p[0].Z) > 1e-6))
+            errors.Add("Edificação vizinha: os pontos do contorno precisam estar no mesmo z (o terreno).");
+        var area = 0.0;
+        for (var i = 0; i < p.Count; i++)
+            area += p[i].X * p[(i + 1) % p.Count].Y - p[(i + 1) % p.Count].X * p[i].Y;
+        if (area <= 0)
+            errors.Add("Edificação vizinha: o contorno precisa ser anti-horário visto de cima.");
+        else if (!Simple(p))
+            errors.Add("Edificação vizinha: o contorno se cruza.");
+        return errors;
+    }
+
+    // Arestas não vizinhas não se tocam.
+    private static bool Simple(IReadOnlyList<Vector3> p)
+    {
+        static double Cross(Vector3 o, Vector3 a, Vector3 b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        var n = p.Count;
+        for (var i = 0; i < n; i++)
+        for (var j = i + 1; j < n; j++)
+        {
+            if (j == i + 1 || (i == 0 && j == n - 1))
+                continue;
+            var (a, b, c, d) = (p[i], p[(i + 1) % n], p[j], p[(j + 1) % n]);
+            if (Math.Sign(Cross(a, b, c)) * Math.Sign(Cross(a, b, d)) <= 0 && Math.Sign(Cross(c, d, a)) * Math.Sign(Cross(c, d, b)) <= 0)
+                return false;
+        }
+
+        return true;
+    }
+}

@@ -17,7 +17,7 @@ O João pediu que o gerador monte e dimensione sozinho as ligações clássicas 
    - Emenda de tubo circular: duas chapas de topo e parafusos em círculo (P358 6.8). Na escolha soldada também sai a parafusada, porque o formato não tem solda entre duas barras.
    - A escolha rígida não se aplica: contraventamento é articulado.
 3. **Cartela.** Fica no plano que contém a diagonal e a barra de apoio, soldada nesta por um lado com filete duplo ao longo da face (P358 8.4: resultante no cordão). O apoio preferido é a viga I, depois o pilar I, depois qualquer barra que não seja diagonal. A largura é a maior entre a peça ligada + 40 mm e a largura de Whitmore.
-4. **Verificações (`BracingDesign.Check`).** Diagonal à tração com C_t (5.2 e 5.2.5); parafusos ao corte, pressão de contato e espaçamentos (6.3); rasgamento da aba da cantoneira (6.5.6); cartela à tração na largura de Whitmore (6.5.3). Cartela à compressão: com sobreposição excêntrica, pelas linhas de plastificação do P358 8.5 (k_amp = 1,2, cartela apoiada numa borda; perfil sobreposto direto com β = 1 só na cartela); concêntrica (tubo com rasgo), como elemento comprimido (6.5.4) com K = 0,65 no comprimento livre (Thornton, como no Tamboli). Filetes (6.2.5) e cisalhamento da parede do tubo junto à solda (6.5.5). Emenda de tubo pelas verificações 2 a 5 do P358 6.8 com as resistências da NBR 8800 (chapa com γ_a1, parafusos por 6.3.3.1).
+4. **Verificações (`BracingDesign.Check`).** Diagonal à tração com C_t (5.2 e 5.2.5); parafusos ao corte, pressão de contato e espaçamentos (6.3); rasgamento da aba da cantoneira (6.5.6); cartela à tração na largura de Whitmore (6.5.3). Cartela à compressão: com sobreposição excêntrica, pelas linhas de plastificação do P358 8.5 (k_amp = 1,2, cartela apoiada numa borda; perfil sobreposto direto com β = 1 só na cartela); concêntrica (tubo com rasgo), como elemento comprimido (6.5.4) com K = 1,2 no comprimento livre (ver o adendo da cartela comprimida). Filetes (6.2.5) e cisalhamento da parede do tubo junto à solda (6.5.5). Emenda de tubo pelas verificações 2 a 5 do P358 6.8 com as resistências da NBR 8800 (chapa com γ_a1, parafusos por 6.3.3.1).
 5. **Dimensionamento.** Com os esforços, a ligação sobe uma escada: parafusada, diâmetro (16 a 25 mm), número de parafusos (2 a 8), espessura da cartela (8 a 19 mm) e, no tubo, o comprimento do rasgo; soldada, cartela, comprimento dos cordões e perna. Fica o primeiro degrau que passa na tração e na compressão máximas das combinações últimas na ponta da diagonal.
 6. **Ganchos.** `ConnectionGenerator.GeneratePreferred` acrescenta, depois das ligações de viga, as de `BracingTemplates.Generate` (diagonais marcadas como contraventamento ou tirante, ou inclinadas entre 25° e 65°, e emendas de tubo quando pedidas). `ConnectionChecks.Run` manda essas genéricas para `BracingDesign.Governing`.
 
@@ -36,7 +36,7 @@ Pé de pilar tubular (CHS ou RHS) sozinho num apoio ganha placa de base articula
 
 ## Adendo (21/12): chapas sanduíche
 
-No tubo parafusado, a escada tenta, para o mesmo número de parafusos, duas chapas soldadas no rasgo, uma de cada lado da cartela, antes de aumentar a furação. Os parafusos passam a corte duplo, cada chapa leva metade da força, o rasgo corta o tubo em quatro pontos, e a compressão da cartela, agora centrada, segue a regra do tubo soldado (Whitmore com K = 0,65). A leitura reconhece o sanduíche por duas chapas soldadas no tubo e presas pelos mesmos parafusos.
+No tubo parafusado, a escada tenta, para o mesmo número de parafusos, duas chapas soldadas no rasgo, uma de cada lado da cartela, antes de aumentar a furação. Os parafusos passam a corte duplo, cada chapa leva metade da força, o rasgo corta o tubo em quatro pontos, e a compressão da cartela, agora centrada, segue a regra do tubo soldado (Whitmore, K = 1,2 desde o adendo da cartela comprimida). A leitura reconhece o sanduíche por duas chapas soldadas no tubo e presas pelos mesmos parafusos.
 
 ## Adendo (21/12): várias diagonais numa cartela
 
@@ -94,7 +94,7 @@ No galpão de 30 × 72 m (259 ligações) e no galpão com mezanino (56), a gera
 ## Adendo (22/12): treliça em cantoneira dupla e base que cresce em planta
 
 Gerar e revisar um galpão treliçado, um prédio de aço com X e chevron e uma cobertura em tubos levou a estas mudanças:
-- **Cantoneira dupla.** A 2L costas com costas (perfil composto `DoubleTee`) passa a ser uma forma própria, `BraceShape.DoubleAngle`. A cartela fica entre as duas cantoneiras e a ligação é centrada. Os parafusos trabalham em corte duplo. A pressão de contato e o rasgamento são verificados em cada cantoneira, com metade da força. A cartela comprimida é tratada como elemento centrado, com K = 0,65. As outras disposições compostas ficam sem cartela; antes eram lidas como uma cantoneira só.
+- **Cantoneira dupla.** A 2L costas com costas (perfil composto `DoubleTee`) passa a ser uma forma própria, `BraceShape.DoubleAngle`. A cartela fica entre as duas cantoneiras e a ligação é centrada. Os parafusos trabalham em corte duplo. A pressão de contato e o rasgamento são verificados em cada cantoneira, com metade da força. A cartela comprimida é tratada como elemento centrado (K = 1,2 desde o adendo da cartela comprimida). As outras disposições compostas ficam sem cartela; antes eram lidas como uma cantoneira só.
 - **Banzo em 2L.** A cartela da treliça, no plano das abas verticais, entra entre as cantoneiras até o eixo do banzo. Fora desse plano, como no contravento da cobertura, ela fica na face do banzo.
 - **Banzo que chega ao pilar.** O banzo de cantoneira que termina no nó, sem continuar do outro lado, vai para a cartela como uma diagonal.
 - **Terça sobre banzo de cantoneira.** A terça também apoia em banzo de cantoneira. A chapa de apoio vai na face de cima, pelo retângulo envolvente da seção.
@@ -128,3 +128,47 @@ Resultado na cobertura em tubos (3 tesouras Warren de 15 m, 66 ligações): tudo
   - Diagonal circular: b = h = d, e as resistências são multiplicadas por π/4, menos o cisalhamento do banzo.
   - Nó KT em banzo retangular: sai reprovado com o motivo, porque ainda não é verificado.
 - **Solda.** O filete em volta do pé da diagonal retangular tem 2·h/sen θ + 2·b.
+
+## Adendo (22/12): linhas de corrente, pilarete de oitão e cumeeira com terças
+
+Conferido num galpão completo do gerador (20 × 24 m, 2 correntes por módulo, longarinas em 3 trechos e oitões com pilaretes).
+
+- **Linha de corrente** (`PurlinTemplates.SagRod`, `SagRodDesign`). Barra redonda de catálogo que chega a uma terça ou longarina, quase perpendicular a ela. A ligação é um furo na alma (d + 1,5 mm) com porca e arruela de cada lado. A terça contínua no nó vai nas barras adicionais. A verificação confere:
+  - cada barra à tração na rosca (NBR 8800:2024, 6.3.3.1, com o limite A_b·f_y/γ_a1);
+  - a alma ao rasgamento sob a arruela de 2·d, pela maior tração (NBR 14762:2010, 10.5.3.2, por analogia com o parafuso com arruela, γ = 2,00).
+- **Topo do pilarete de oitão.** Pilar I que acaba embaixo de duas vigas do pórtico, seja na viga contínua ou na cumeeira. Leva a chapa de cisalhamento clássica: soldada na mesa de baixo da viga, parafusada na alma do pilarete e verificada pelo cortante na alma (o vento no oitão). O pilarete não recebe carga vertical da viga: na prática os furos são oblongos.
+- **Cumeeira com terças ou diagonais no nó.** A junta das vigas (mísula na cumeeira ou junta no bissetor) passa a sair também quando há terças, diagonais, correntes ou pilarete no nó. Só uma ligação entre duas vigas ocupa o nó.
+- **Chapa de apoio da terça sobre outra chapa.** Quando a chapa de apoio cruza o topo do pilar do joelho ou a chapa de extremidade da cumeeira e não sobra distância à borda abaixo dos parafusos, a chapa e os parafusos sobem juntos. Antes a ligação ficava como estava e acusava interferência.
+- **Terça de tubo retangular sobre viga I.** A terça de tubo retangular que se apoia na mesa de uma viga I é soldada direto nela (`TubePurlin`), com dois filetes ao longo da largura da mesa. Antes, ligação desse tipo só existia sobre banzo de tubo circular, e as terças de tubo do exemplo do mezanino ficavam sem ligação.
+- **Exemplo do galpão 20 × 18.** Os perfis U 152 passam a ter o papel de terça. Antes eram tratados como viga e ficavam sem ligação.
+- **Cartela com várias diagonais.** Antes de montar a envoltória, os cantos são arredondados a 1 nm. Cantos na mesma face vindos de diagonais diferentes diferiam no último dígito, e a cadeia monótona perdia o canto de baixo. No beiral do mezanino, isso deixava 4 mm de solda da cartela no pilar; agora são 156 mm.
+
+## Adendo (22/12): treliças Howe, Pratt e Warren ligadas por completo
+
+Conferido nas treliças do gerador (16 m, 8 painéis, 2 m no meio, alturas de 0 e 1 m no apoio), em 2L 63,5 × 6,35 com diagonais L 50,8 × 4,76, tubo Ø 114,3 com Ø 60,3 e tubo 100 × 100 com 50 × 50, apoiadas no topo de pilares W 250 de 6 m. Todas as barras saem ligadas, sem colisão, e a treliça de cantoneiras passa em todas as verificações.
+
+- **Barra de treliça na cartela.** Barra rotulada (comportamento de treliça) que termina no nó vai para a cartela como diagonal, seja qual for a inclinação; antes, o montante vertical e a diagonal rasa ficavam de fora. A cartela aceita diagonal a partir de 10° do apoio (antes 15°).
+- **Banzo com dobra.** O banzo segue contínuo no nó com até 20° de dobra (banzo curvo ou poligonal das treliças com alturas diferentes). Acima disso, as duas pontas vão para a cartela.
+- **Chapa de nó.** Nó sem barra de apoio, com duas ou mais barras no mesmo plano (canto da treliça: ponta do banzo, montante e diagonal), sai como o cruzamento (`Crossing`): cada barra na chapa central, parada antes da faixa da barra mais perpendicular a ela.
+- **Apoio no pilar.** O montante de ponta em linha com o pilar (tubo, cantoneira ou 2L sobre pilar tubular ou I) assenta na chapa de topo (`TubeCap`, agora também com pilar I e montante de cantoneira: filete em volta do perfil I e das abas). O banzo e a diagonal do nó vão para a cartela na face do pilar.
+- **Afastamento pelo nó excêntrico.** Diagonais de tubo que se sobrepõem com os eixos no eixo do banzo são afastadas até o afastamento mínimo (t₁ + t₂ no circular; também 0,5·(1 − β)·b₀ no retangular). Os eixos passam a cruzar a uma distância e do eixo do banzo, arredondada ao milímetro, e o domínio de validade confere −0,55·d₀ ≤ e ≤ 0,25·d₀ (EN 1993-1-8, 5.1.5(5)). Antes o nó reprovava com 99.
+- **Nó KT em tubo retangular.** Pela EN 1993-1-8, tabela 7.13: a resistência do nó K com (b₁ + b₂ + b₃ + h₁ + h₂ + h₃)/(6·b₀), as componentes normais de mesmo sinal somadas contra cada diagonal, e o maior afastamento. Antes reprovava sem verificação.
+- **Emenda dos banzos** (`BracingTemplates.ChordSplices`, com a opção de emendas). A linha de banzo de tubo, cantoneira ou 2L que passa de 12 m é dividida em ⌈L/12⌉ peças iguais, com a emenda no nó mais perto de cada divisão. Em cantoneira, as duas pontas vão para a chapa de nó. Em tubo, a outra ponta é soldada de topo no banzo, com penetração total, e verificada pela seção bruta (NBR 8800, 6.2.5.1, tabela 8).
+- **O que ainda reprova.** Na treliça de tubo, diagonal com menos de 30° do banzo (perto do apoio da treliça baixa) e afastamento que pediria e acima de 0,25·h₀ (diagonais 50 × 50 em banzo 100 × 100, que pedem 25 mm de afastamento). As duas reprovam com o motivo escrito.
+
+## Adendo (22/12): torre treliçada de cantoneiras
+
+Conferido numa torre quadrada de 2 m × 12 m (6 painéis), pernas L 101,6 × 7,94 com o vértice no canto e as abas para dentro, horizontais e diagonais L 50,8 × 4,76, contraventamento em X e em K, vento nos nós.
+
+- **Chapa de nó na perna.** A perna de cantoneira simples (papel de pilar) não é mais diagonal, e a chapa não é mais soldada na ponta da aba. Em cada face de cada nó, a chapa encosta na face interna da aba que está no plano dela e é aparafusada nessa aba por uma linha de parafusos ao longo da perna (`BracingTemplates.LegLap`, operação "Parafusos da chapa na perna"). No topo e no pé, onde a perna termina, a linha entra na perna. A chapa começa depois da espessura da outra aba e da chapa da outra face, com 2 mm de folga, e por isso as duas chapas do nó não se tocam.
+- **Parafusos na perna.** São dimensionados pela maior resultante, no plano da chapa, das forças das barras da face, com cada barra tracionada ou comprimida (`BracingDesign.Resultant`). Usam diâmetro de 16 a 25 mm que caiba na metade da faixa livre da aba, de 2 a 8 parafusos, passo 3d e borda 2d. São verificados ao corte simples, no espaçamento e na pressão de contato na chapa e na aba da perna (NBR 8800, 6.3.3.2 e 6.3.3.3).
+- **Excentricidade nas barras.** Com a ligação gravada, o nó com barras em mais de um plano marca a diagonal como de treliça espacial (`NetSectionData.SpaceTruss`). A cantoneira comprimida usa então o comprimento equivalente de 5.3.5.4.3, que é como a NBR 8800 leva em conta a excentricidade da ligação por uma aba. A perna (cantoneira com papel de pilar) recebe a força pelas duas abas e é verificada à flambagem por flexão e flexo-torção nos eixos principais (5.3.2 e 5.3.5.3), com o comprimento entre nós. A perna tracionada desconta um furo de cada face na área líquida.
+
+## Adendo (22/12): cartela comprimida com K = 1,2
+
+A cartela comprimida centrada (tubo soldado, sanduíche, cantoneira dupla e diagonal I emendada) era verificada na largura de Whitmore com K = 0,65, o valor de Thornton para cartela presa nas duas bordas. A cartela daqui é soldada numa borda só, e a ponta desloca de lado junto com a diagonal. A ponte com o OpenSees (cascas J2, grandes deslocamentos, desvio inicial livre/200) deu colapsos de 7% a 56% abaixo do que o K = 0,65 permitia. Passa a valer K = 1,2 (`BracingDesign.WhitmoreK`), o mesmo k_amp do P358 8.5 usado na sobreposição excêntrica, que fica de 6% abaixo a 7% acima do OpenSees nas quatro cartelas conferidas (ASTM A36). Com o apoio inclinado o erro do 0,65 era menor (até 15%), mas o K = 1,2 vale para todas.
+
+## Adendo (22/12): X de barra redonda na cobertura
+
+A barra redonda que chega inclinada ao nó de uma viga I (tesoura), sem seguir a direção dela, atravessa a alma dessa viga por um furo (d + 1,5 mm) e fecha com arruela (biselada do lado inclinado) e porca. Usa o mesmo modelo pronto da linha de corrente (`PurlinTemplates.SagRod`), agora com a viga como barra atravessada. A verificação também é a da corrente: tração na rosca (NBR 8800, 6.3.3.1) e alma sob a arruela, com a tração inteira contra a alma, a favor da segurança. A corrente, paralela à tesoura, continua na terça. O esticador fica no meio da barra, fora do nó, e não é gerado.
+
