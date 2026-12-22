@@ -16,7 +16,7 @@ using NodeDisplacement = Reacao.Solver.NodeDisplacement;
 namespace Reacao.App.Modules.Ligacoes;
 
 /// <summary>Ligação na lista da janela.</summary>
-public sealed record ConnectionRow(int Id, string Label);
+public sealed record ConnectionRow(int Id, string Label, string Kind = "generic");
 
 /// <summary>Aproveitamento de uma peça da ligação (o maior dos passos dela) e quantas verificações entraram.</summary>
 public sealed record ConnectionPartRow(int Part, string Piece, string Utilization, bool Ok, int Count);
@@ -366,8 +366,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var keep = Selected?.Id;
         Rows.Clear();
         foreach (var c in d.Connections.OrderBy(c => c.Id))
-            Rows.Add(new ConnectionRow(c.Id, _l.Format("connections.row", c.Id, c.Node, _l["connections.kind." + KindOf(c)], c.SupportedMember, c.SupportingMember)
-                + (_groups.TryGetValue(c.Id, out var g) ? _l.Format("connections.row.group", g) : "")));
+            Rows.Add(new ConnectionRow(c.Id, _l.Format("connections.row", c.Id, c.Node, KindName(c), c.SupportedMember, c.SupportingMember)
+                + (_groups.TryGetValue(c.Id, out var g) ? _l.Format("connections.row.group", g) : ""), SketchOf(c)));
         Selected = Rows.FirstOrDefault(r => r.Id == keep) ?? Rows.FirstOrDefault();
         SelectionHint = Pair() is { } p ? _l.Format("connections.selection", p.Supported, p.Supporting, p.Node)
             : selection.Nodes.Count > 0 ? _l.Format("connections.selection.nodes", string.Join(", ", selection.Nodes))
@@ -911,6 +911,14 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>Quanto de cada barra aparece na vista 3D, a partir do nó (m).</summary>
     private const double StubLength = 0.6;
+
+    /// <summary>Chave do desenho: o modelo pronto de origem da genérica (formato 32), senão o tipo.</summary>
+    internal static string SketchOf(SteelConnection c) => c is GenericConnection { Template: { } t } ? t : KindOf(c);
+
+    /// <summary>Nome de tela do tipo: o do modelo pronto de origem, quando a janela o conhece; senão o do tipo.</summary>
+    private string KindName(SteelConnection c) =>
+        c is GenericConnection { Template: { } t } && (_l.Has("connections.template." + t) ? "connections.template." + t : "connections.classic." + t) is var key && _l.Has(key)
+            ? _l[key] : _l["connections.kind." + KindOf(c)];
 
     internal static string KindOf(SteelConnection c) => c switch
     {

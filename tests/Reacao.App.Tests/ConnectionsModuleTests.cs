@@ -589,6 +589,14 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal(classic.Select(o => o.Kind.ToString()), c.Library.Skip(options.Count).Select(r => r.Kind));
         Assert.All(c.Library, r => Assert.DoesNotContain("connections.", r.Label)); // todo tipo tem nome de tela
 
+        // Genérica com o modelo pronto de origem (formato 32): nome e desenho dele na lista de ligações.
+        var gen = (GenericConnection)c.Library.Skip(options.Count).First().Connection!;
+        _s.Vm.Session.History.Execute(ConnectionEdits.Replace(gen with { Template = "ApexHaunch" }));
+        var tagged = Assert.Single(c.Rows, r => r.Id == gen.Id);
+        Assert.Equal("ApexHaunch", tagged.Kind);
+        Assert.Contains(_s.L["connections.template.ApexHaunch"], tagged.Label);
+        _s.Vm.Session.History.Undo();
+
         // Genérica: modelo de cálculo por barra (esforços e distância da carga), gravado com Aplicar.
         c.UseTemplateCommand.Execute(c.Library.Skip(options.Count).First());
         var supported = _s.Vm.Session.Document.Connections[0].SupportedMember;
@@ -682,16 +690,24 @@ public class ConnectionsWindowTests
         main.Close();
     }
 
+    // Chaves dos modelos prontos gerados (GenericConnection.Template, formato 32) que a janela nomeia e desenha.
+    internal static readonly string[] Templates =
+    [
+        "ApexHaunch", "MitredJoint", "DoubleSidedEndPlate", "DoubleSidedClipAngles", "ShearSplice", "EndPlateSplice", "BaseWithTraverses",
+        "CornerBase", "CutBase", "Brace", "Gusset", "Crossing", "Direct", "TubeSplice", "BoxSplice", "TubeBase", "Cleat", "Lap", "Splice",
+    ];
+
     // Desenho esquemático de cada tipo na lista (João, 21/12): cada um pinta alguma coisa, e a folha vai para o João.
     [AvaloniaFact]
     public void Draws_a_sketch_for_each_connection_kind()
     {
         var vm = new ConnectionsViewModel(new Localizer("pt-BR"), _ => { });
-        var list = new StackPanel { Spacing = 8, Margin = new Thickness(16) };
+        var list = new WrapPanel { Orientation = Avalonia.Layout.Orientation.Vertical, Margin = new Thickness(16), MaxHeight = 1600 };
         Avalonia.Controls.Documents.TextElement.SetForeground(list, Avalonia.Media.Brushes.Black);
         list.Children.Add(new TextBlock { Text = "Ligações clássicas", FontSize = 16, FontWeight = Avalonia.Media.FontWeight.SemiBold });
         var kinds = vm.NewKinds.Select(k => (k.Value, k.Label))
-            .Concat(Enum.GetValues<Reacao.Connections.Model.ClassicKind>().Select(k => (k.ToString(), new Localizer("pt-BR")["connections.classic." + k])));
+            .Concat(Enum.GetValues<Reacao.Connections.Model.ClassicKind>().Select(k => (k.ToString(), new Localizer("pt-BR")["connections.classic." + k])))
+            .Concat(Templates.Select(k => (k, new Localizer("pt-BR")["connections.template." + k])));
         foreach (var k in kinds)
         {
             var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 14 };
@@ -701,10 +717,12 @@ public class ConnectionsWindowTests
                 Child = new ConnectionSketch { Kind = k.Item1, Width = 120, Height = 94 },
             });
             row.Children.Add(new TextBlock { Text = k.Item2, FontSize = 14, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+            row.Margin = new Thickness(0, 0, 24, 8);
+            row.Width = 420;
             list.Children.Add(row);
         }
 
-        var window = new Window { Content = new WrapPanel { Children = { list } }, Width = 460, Height = 1580, Background = Avalonia.Media.Brushes.White };
+        var window = new Window { Content = list, Width = 1380, Height = 1640, Background = Avalonia.Media.Brushes.White };
         window.Show();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var frame = window.CaptureRenderedFrame();
