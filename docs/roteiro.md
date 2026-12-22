@@ -302,6 +302,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.4, parte 2c: galpão em L contra o gerador (planta côncava, benchmarks.md)
 - [x] F.4, parte 2d: plantas em T e U e telhados múltiplos (duas águas e shed) contra o gerador (benchmarks.md)
 - [x] F.4, parte 2e: platibanda e marquise como panos soltos (espessura na malha, Cp líquido sem Cpi) contra o gerador, malhas grossa e média (benchmarks.md)
+- [x] F.4, parte 2f: duas águas com a cumeeira paralela ao lado menor (20 × 30, 20 × 40 e 15 × 45 m) contra o gerador, malhas grossa e média; zona IJ contra a segurança, gerador ajustado pela frente Vento (benchmarks.md)
 - [x] F.4, parte 2b: cubo de Silsoe contra o único valor aberto (Gough et al. 2019, CC BY); a base TPU não tem licença aberta
 - [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
