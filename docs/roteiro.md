@@ -330,6 +330,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 33 (frente Formato, ADR 0257): fator da rigidez à flexão da placa (NBR 6118 15.7.3), coeficiente de atrito e excentricidade do vento
 - [x] Formato 34 (frente Formato, ADR 0258): armaduras adotadas das lajes (malhas inferior e superior em x e y locais)
 - [x] Formato 35 (frente Formato, ADR 0259): cabos de pós-tração da laje (traçado, excentricidades, força, caso, perdas e aço), pedido do Motor e do Concreto
+- [x] Pós-tração da laje no Motor: os cabos do formato 35 viram cargas equivalentes nos nós da malha (a malha passa pelos pontos do traçado), com atrito, ondulação, cravação (precisa da área), encurtamento elástico e macaco nas duas pontas; caso inexistente vira nota
 - [x] Arquivos antigos (frente Formato, 22/12): os dois exemplos abertos como formatos 1 a 35, calculados e verificados; nomes de perfis, catálogos e aços conferem (o parafuso "ASTM A325" ficou com o #707); corrigido o aço sem tipo no arquivo (exemplo do galpão), que a fachada da NBR 8800 recusava: agora vale o nome do catálogo de aços
 - [x] Arquivo danificado (frente Formato, 22/12): recusa em português com linha e lista do defeito (cortado, valor inválido, lista nula, referência que não existe); abrir aponta a cópia automática do mesmo projeto
 - [x] Formato 36 (frente Formato, ADR 0260): abertura dominante do vento (pano e razão de áreas, NBR 6123 6.3.2.2), pedido do Vento; tela pela Interface A
