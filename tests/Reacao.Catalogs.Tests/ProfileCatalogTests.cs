@@ -128,6 +128,8 @@ public class ProfileCatalogTests
             Rel(tab["ry"] * 1e-2, calc.Ry, 0.006, p, "ry");
             Rel(tab["It"] * 1e-8, calc.J, 0.005, p, "It");   // El Darwish e Johnston (1965)
             Rel(tab["Cw"] * 1e-12, calc.Cw!.Value, 0.008, p, "Cw");
+            // Área de pintura: perímetro externo do contorno (tabela em m²/m, duas casas).
+            Rel(tab["u"], Quantities.Quantities.OuterPerimeter(calc.Contour!), 0.008, p, "u");
             // A massa nominal da designação difere um pouco de A·7850 kg/m³.
             Rel(tab["massa"], p.MassPerMeter, 0.035, p, "massa");
         }
@@ -451,6 +453,51 @@ public class ProfileCatalogTests
             Rel(table[name]["J"] * 1e-8, p.Properties.J, 0.02, p, "J");
             Rel(table[name]["Cw"] * 1e-12, p.Properties.Cw!.Value, 0.012, p, "Cw");
         }
+    }
+
+    [Fact]
+    public void Europa_J_e_Cw_contra_a_tabela_em_todos_os_perfis()
+    {
+        // Auditoria de 22/12/2026, mesma tabela do teste acima. Mesas paralelas (El Darwish e Johnston; Cw = Iy·h0²/4):
+        // até 2 %, menos os casos registrados em docs/limitacoes.md ("J e Cw dos perfis europeus").
+        var table = TestData.Table("europa-en-tabela.json");
+        var jOutside = new Dictionary<string, double>
+        {
+            // HE AA de mesa fina: a tabela fica acima também da solução numérica de Prandtl.
+            ["HE 340 AA"] = 0.04, ["HE 360 AA"] = 0.06,
+            // Tabela com J de outro raio de concordância (como no Ix do teste acima).
+            ["HL 1100 A"] = 0.07, ["HL 1100 B"] = 0.06, ["HL 1100 M"] = 0.05,
+        };
+        var cwOutside = new Dictionary<string, double>
+        {
+            ["IPE A 80"] = 0.04, ["IPE AA 80"] = 0.04, // tabela com dois algarismos (90 cm⁶)
+            // Na tabela o HE 900 M repete o Cw do HE 800 M (27 780 000 cm⁶); Iy·h0²/4 dá 25,7 % mais.
+            ["HE 900 M"] = 0.26,
+        };
+        var checkedCount = 0;
+        foreach (var p in ProfileCatalogs.European.Profiles)
+        {
+            if (!table.TryGetValue(p.Designation, out var tab) || !tab.ContainsKey("J")) continue;
+            var q = p.Properties;
+            var d = p.Designation;
+            var (jErr, cwErr) = (q.J / (tab["J"] * 1e-8) - 1, q.Cw!.Value / (tab["Cw"] * 1e-12) - 1);
+            if (d.StartsWith("IPN") || d.StartsWith("UPN") || d.StartsWith("UPE") || d.StartsWith("PFC"))
+            {
+                // U e mesa inclinada: J sem a concordância fica de 9 % a 23 % abaixo da tabela (a solução de Prandtl
+                // com malha fina fecha com ela dentro de 6 %), e Cw do U fica até 16 % acima. Registrado, sem fonte
+                // para a correção; o teste só segura a faixa.
+                Assert.InRange(jErr, -0.24, 0.0);
+                Assert.InRange(cwErr, -0.04, 0.16);
+            }
+            else
+            {
+                var inconsistent = d.StartsWith("UB 610 x") || d.StartsWith("UB 686 x 254");
+                Assert.True(Math.Abs(jErr) <= (inconsistent ? 0.12 : jOutside.GetValueOrDefault(d, 0.02)), $"{d}, J: {jErr:P1}");
+                Assert.True(Math.Abs(cwErr) <= cwOutside.GetValueOrDefault(d, 0.02), $"{d}, Cw: {cwErr:P1}");
+            }
+            checkedCount++;
+        }
+        Assert.True(checkedCount > 600, $"{checkedCount} perfis conferidos");
     }
 
     [Fact]
