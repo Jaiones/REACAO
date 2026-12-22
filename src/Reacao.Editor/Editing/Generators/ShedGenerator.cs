@@ -163,7 +163,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         {
             foreach (var right in new[] { false, true })
             {
-                var wall = right ? rightWall : leftWall;
+                // Pilar sem parede (fila do meio entre naves) se divide nas longarinas do oitão, nos pórticos das pontas.
+                var wall = (right ? rightWall : leftWall) || gableEnds && (k == 0 || k == frames.Count - 1);
                 // O pilar da esquerda se divide também na viga do mezanino; os dois, no consolo da ponte rolante.
                 var heights = (wall ? girts : []).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
                     .Distinct().Order().Prepend(0.0).Append(eave).ToList();
