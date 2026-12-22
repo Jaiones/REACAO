@@ -24,11 +24,16 @@ public static partial class ProjectMemorial
         var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
         var rows = new List<IReadOnlyList<string>>();
         var failing = new HashSet<int>();
-        foreach (var c in forces.Combinations.Where(c => c.Ultimate && states.ContainsKey(c.Name)))
+        // Os pavimentos de cada combinação e direção saem em paralelo (uma por vez levava ~4 s no prédio de 8 pavimentos).
+        var built = forces.Combinations.Where(c => c.Ultimate && states.ContainsKey(c.Name))
+            .SelectMany(c => new[] { 0, 1 }.Select(axis => (c, axis))).AsParallel().AsOrdered()
+            .Select(p => (p.c, p.axis, Input: StoreyBuilder.Build(model, states[p.c.Name], p.axis))).ToList();
+        foreach (var group in built.GroupBy(b => b.c))
         {
-            foreach (var axis in new[] { 0, 1 })
+            var c = group.Key;
+            foreach (var (_, axis, built1) in group)
             {
-                if (StoreyBuilder.Build(model, states[c.Name], axis) is not { } input)
+                if (built1 is not { } input)
                     continue;
                 string gz = "—", gzClass = "—", b2 = "—", sway = "—";
                 var notes = new List<string>();

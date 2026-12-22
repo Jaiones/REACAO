@@ -119,7 +119,14 @@ public class ColumnRebarsTests
             Assert.Equal(-0.5 + 0.05 + 0.0125 + 0.010 + 0.006, x.Points[1].Z, 9);
             Assert.Equal(lap, x.Points[2].Z, 3);
             Assert.Equal(0, x.Points[0].Z - x.Points[1].Z, 9); // pé horizontal
+            var foot = x.Points[0] - x.Points[1];
+            Assert.True(Math.Abs(foot.X) < 1e-9 || Math.Abs(foot.Y) < 1e-9); // paralelo a a ou a b, nunca na diagonal
         });
+
+        // Estribos do arranque: os do pilar (φ5 c/15) do topo da malha + 5 cm (−0,5 + 0,0725 + 0,05 = −0,3775) até o nó: ⌊0,3775/0,15⌋ + 1 = 3.
+        var ties = withStarters.Bars.Single(x => x.Mark == "F1.T");
+        Assert.Equal((RebarKind.Stirrup, 0.005, 3, 0.15, 1.0), (ties.Kind, ties.Diameter, ties.Count, ties.Spacing, ties.Direction.Z));
+        Assert.Equal(-0.5 + 0.0725 + 0.05, ties.Points[0].Z, 9);
     }
 
     [Fact]
@@ -140,20 +147,46 @@ public class ColumnRebarsTests
         Assert.Equal(-0.24, t.Points[1].Y, 9);
         Assert.Equal(3.0 - 0.10 - 0.016, (t.Points[2] - t.Points[1]).Length, 9);
 
-        // Estacas numa linha (22.7.4.1.5): estribos laterais φ8 c/20 e barras superiores ao longo de a, com quantidades
-        // de prática. Laterais de c + φ16 + φ8/2 = 0,070 a 0,8 − 0,05 − 0,004 = 0,746: ⌊0,676/0,2⌋ + 1 = 4 voltas,
-        // retângulo de 3 − 2·0,054 = 2,892 por 1 − 0,108 = 0,892. Superior: 1/5 de 6 φ16 = 2,41 cm² → 4 φ10, a
-        // z = 0,8 − 0,05 − 0,008 − 0,005 = 0,737 acima do fundo, largura livre 1 − 2·0,058 − 0,01 = 0,874.
+        // Estacas numa linha (22.7.4.1.5): estribos verticais φ6,3 c/15 por fora, estribos laterais φ8 c/20 e barras
+        // superiores ao longo de a, com quantidades de prática, um φ6,3 para dentro. Verticais de 0,05315 a 3 − 0,05315:
+        // ⌊2,8937/0,15⌋ + 1 = 20, retângulo 0,8937 × 0,6937. Laterais de c + 0,0063 + φ16 + φ8/2 = 0,0763 a
+        // 0,8 − 0,05 − 0,0063 − 0,004 = 0,7397: ⌊0,6634/0,2⌋ + 1 = 4 voltas, retângulo de 3 − 2·0,0603 = 2,8794 por
+        // 1 − 0,1206 = 0,8794. Superior: 1/5 de 6 φ16 = 2,41 cm² → 4 φ10, a z = 0,737 − 0,0063 = 0,7307 acima do fundo,
+        // largura livre 1 − 2·0,0643 − 0,01 = 0,8614.
+        var vertical = bars.Single(b => b.Mark == "F1.V");
+        Assert.Equal((RebarKind.Stirrup, 0.0063, 20, 1.0), (vertical.Kind, vertical.Diameter, vertical.Count, vertical.Direction.X));
+        Assert.Equal(2.8937 / 19, vertical.Spacing, 9);
+        Assert.Equal(0.8937, (vertical.Points[1] - vertical.Points[0]).Length, 9);
+        Assert.Equal(0.6937, (vertical.Points[2] - vertical.Points[1]).Length, 9);
+        Assert.True(t.Points[1].Z > vertical.Points[0].Z + 0.0063 / 2 + 0.016 / 2 - 1e-9); // tirante sobre o estribo
         var lateral = bars.Single(b => b.Mark == "F1.L");
         Assert.Equal((RebarKind.Stirrup, 4, 0.20), (lateral.Kind, lateral.Count, lateral.Spacing));
-        Assert.Equal(0.070, lateral.Points[0].Z + 0.8, 9);
-        Assert.Equal(2.892, (lateral.Points[1] - lateral.Points[0]).Length, 9);
-        Assert.Equal(0.892, (lateral.Points[2] - lateral.Points[1]).Length, 9);
+        Assert.Equal(0.0763, lateral.Points[0].Z + 0.8, 9);
+        Assert.Equal(2.8794, (lateral.Points[1] - lateral.Points[0]).Length, 9);
+        Assert.Equal(0.8794, (lateral.Points[2] - lateral.Points[1]).Length, 9);
         var top = bars.Single(b => b.Mark == "F1.S");
-        Assert.Equal((4, 0.874 / 3), (top.Count, top.Spacing));
-        Assert.Equal(0.737, top.Points[1].Z + 0.8, 9);
+        Assert.Equal(4, top.Count);
+        Assert.Equal(0.8614 / 3, top.Spacing, 9);
+        Assert.Equal(0.7307, top.Points[1].Z + 0.8, 9);
         Assert.True(top.Points[0].Z < top.Points[1].Z);
         Assert.Equal(3.0 - 2 * 0.058 - 0.010, (top.Points[2] - top.Points[1]).Length, 9);
+    }
+
+    [Fact]
+    public void Pile_cap_tie_that_does_not_fit_the_strip_goes_to_a_second_layer()
+    {
+        // 16 φ16 na faixa de 1,2·0,40 = 0,48 m: folga livre max(2 cm, φ, 1,2·19 mm) = 2,28 cm (18.3.2.2), cabem
+        // ⌊(0,48 + 0,0228)/(0,016 + 0,0228)⌋ = 12 na primeira camada; as 4 restantes ficam φ + folga = 3,88 cm acima.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.Foundations = [new Foundation(1, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], 3.0, 1.0, 0.8, 0.05, 25_000)
+        {
+            Piles = [new FoundationPile(-1, 0), new FoundationPile(1, 0)], PileDiameter = 0.40, PileCapacity = 800,
+            Bars = [new FoundationBars("tirante", 0.016, 16)],
+        }];
+        var ties = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars.Where(b => b.Mark == "F1.1").ToList();
+        Assert.Equal([(12, 1), (4, 2)], ties.Select(b => (b.Count, b.Layer)));
+        Assert.Equal(0.016 + 0.0228, ties[1].Points[1].Z - ties[0].Points[1].Z, 9);
     }
 
     [Fact]

@@ -153,6 +153,10 @@ namespace Reacao.Core.IO;
 /// informado.
 /// </para>
 /// <para>
+/// Versão 43 (ADR 0267): sapata piramidal (<c>foundations[].edgeHeight</c>, altura na borda, e <c>topMargin</c>, folga do
+/// topo em volta do pilar); sem eles, a sapata tem altura constante.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -160,7 +164,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 42;
+    public const int FormatVersion = 43;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";

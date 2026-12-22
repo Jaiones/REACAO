@@ -37,7 +37,7 @@ nos três formatos.
 **Arquivo > Exportar IFC físico** grava outro arquivo (`<nome>-fisico.ifc`), para compatibilizar com arquitetura e
 instalações: cada barra vira pilar, viga ou barra inclinada com o perfil real do catálogo, cortada onde a ligação
 corta; as lajes e paredes viram sólidos na espessura (com aberturas, nervuras, capitéis e rebaixos); as sapatas e
-blocos viram caixas sob o pilar, com as estacas; e cada ligação vira um conjunto com as chapas, os parafusos, os
+blocos viram caixas sob o pilar (a sapata piramidal sai com a rampa até o topo sobre o pilar), com as estacas; e cada ligação vira um conjunto com as chapas, os parafusos, os
 chumbadores e as soldas. Cada peça leva nome e material. As estacas saem só com o primeiro metro, porque o modelo não
 guarda o comprimento delas. Ele não leva cargas nem apoios e não volta para o Reação; para trocar o modelo de cálculo, use o IFC normal.
 
