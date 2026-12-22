@@ -731,6 +731,12 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Compostas fora da troca por grupo | Prática | Grupos de perfis compostos (dupla cantoneira, duplo U, I com chapas) e grupos que misturam famílias ficam de fora e são listados; a troca de uma barra já cobre a composta. |
 | Busca dentro da família | Prática | O perfil vem da família do catálogo do atual (W fica W, U fica U). Trocar de família, por exemplo de cantoneira para barra redonda, fica com o usuário. |
 | Tempo no modelo grande | Prática | Cada grupo testa a família do mais leve ao mais pesado, em lotes paralelos, a cada cálculo; o galpão com mezanino (77 barras) leva cerca de 50 s, a maior parte na família das cantoneiras. |
+## Catálogo: lista de material (22/12/2026)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Área em planta da taxa de aço | Prática | A taxa kg/m² usa o contorno convexo das barras em planta: num prédio em L conta o canto vazio, e num prédio de vários andares conta a área de um pavimento só. |
+| Comprimento das peças | Prática | A peça vale pelo comprimento deformável da barra (nó a nó, menos os trechos rígidos), sem folga de corte nem o recorte da ligação. |
 
 ## Catálogo: componentes de laje (ADR 0132)
 

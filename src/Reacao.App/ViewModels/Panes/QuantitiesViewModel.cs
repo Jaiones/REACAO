@@ -22,6 +22,8 @@ public sealed partial class QuantitiesViewModel : Document
     private readonly Localizer _l;
     private IReadOnlyList<QuantityLine> _members = [];
     private ConnectionTakeoff _connections = new([], [], [], []);
+    private IReadOnlyList<PieceLine> _pieces = [];
+    private double _steelMass, _planArea;
 
     public QuantitiesViewModel(Localizer l)
     {
@@ -34,6 +36,9 @@ public sealed partial class QuantitiesViewModel : Document
     }
 
     public ObservableCollection<QuantityRow> Members { get; } = [];
+
+    /// <summary>Peças iguais: seção, material, comprimento, quantidade e massa.</summary>
+    public ObservableCollection<QuantityRow> Pieces { get; } = [];
 
     public ObservableCollection<QuantityRow> Plates { get; } = [];
 
@@ -51,6 +56,9 @@ public sealed partial class QuantitiesViewModel : Document
     {
         _members = Quantities.Of(model.Members);
         _connections = ConnectionQuantities.Of(model);
+        _pieces = Quantities.Pieces(model.Members, model.Pieces.Select(p => p.Members));
+        _steelMass = Quantities.SteelMass(model.Members);
+        _planArea = Quantities.PlanArea(model.Members);
         var c = _l.Culture;
         string N(double v, string f = "0.##") => v.ToString(f, c);
         Members.Clear();
@@ -59,6 +67,10 @@ public sealed partial class QuantitiesViewModel : Document
                 q.PaintArea is { } p ? N(p) : ""));
         Members.Add(new QuantityRow(_l["quantities.total"], "", _members.Sum(q => q.Count).ToString(c), N(_members.Sum(q => q.Length)),
             N(_members.Sum(q => q.Volume), "0.###"), N(_members.Sum(q => q.Mass), "0.#"), N(_members.Sum(q => q.PaintArea ?? 0))));
+
+        Pieces.Clear();
+        foreach (var p in _pieces)
+            Pieces.Add(new QuantityRow(p.Section, p.Material, N(p.Length, "0.000"), p.Count.ToString(c), N(p.Mass, "0.#"), "", ""));
 
         Plates.Clear();
         foreach (var p in _connections.Plates)
@@ -72,11 +84,14 @@ public sealed partial class QuantitiesViewModel : Document
             Welds.Add(new QuantityRow(N(w.Leg * 1000, "0.#"), N(w.Length), N(w.Mass, "0.##"), "", "", "", ""));
 
         Message = _l.Format("quantities.summary", N(_members.Sum(q => q.Mass), "0"), N(_connections.SteelMass, "0"), _connections.Bolts.Sum(b => b.Count))
+            + (_planArea > 0 && _steelMass + _connections.SteelMass > 0
+                ? " " + _l.Format("quantities.rate", N(_steelMass + _connections.SteelMass, "0"), N(_planArea, "0.#"), N((_steelMass + _connections.SteelMass) / _planArea, "0.0"))
+                : "")
             + (_connections.Skipped.Count == 0 ? "" : " " + _l.Format("quantities.skipped", string.Join(", ", _connections.Skipped.Select(s => s.Connection))));
     }
 
     /// <summary>O CSV das tabelas, como sai no Exportar.</summary>
-    public string Csv() => QuantitiesCsv.Write(_members, _connections);
+    public string Csv() => QuantitiesCsv.Write(_members, _connections, _pieces, _steelMass, _planArea);
 
     [RelayCommand]
     private async Task Export()
