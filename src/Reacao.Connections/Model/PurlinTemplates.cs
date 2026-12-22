@@ -72,10 +72,51 @@ public static class PurlinTemplates
     }
 
     /// <summary>
+    /// Linha de corrente: as barras redondas <paramref name="rods"/> passam por um furo na alma da terça
+    /// <paramref name="purlin"/> (diâmetro da barra + 1,5 mm, no eixo do nó) e fecham com porca e arruela. As outras
+    /// partes da terça contínua no nó vão em <paramref name="others"/>.
+    /// </summary>
+    // shortcut: porcas e arruelas não viram peça (o formato não tem porca); o furo é só dado e a vista não o recorta.
+    public static GenericConnection SagRod(StructuralModel model, int id, int node, int purlin, IReadOnlyList<int> rods, IReadOnlyList<int>? others = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(rods);
+        if (rods.Count == 0)
+        {
+            throw new ArgumentException("A linha de corrente precisa de ao menos uma barra.");
+        }
+
+        var d = rods.Select(r => model.Members.FirstOrDefault(m => m.Id == r) is { } m ? SagRodDesign.Diameter(m) : null).Max()
+            ?? throw new ArgumentException("As correntes precisam ser barras redondas de catálogo.");
+        var ops = new ConnectionOperation[] { new HoleOperation(1, -purlin, 0, 0, d + 0.0015) { Name = "Furo da corrente" } };
+        return new GenericConnection(id, node, purlin, rods[0], SupportFace.ColumnWeb, ops, [.. rods.Skip(1), .. others ?? []])
+        {
+            MemberModels = rods.Select(r => new ConnectionMemberModel(r, ForceComponents.N)).ToList(),
+            Template = nameof(SagRod),
+        };
+    }
+
+    /// <summary>A terça, a seção dela e as correntes de uma <see cref="SagRod"/>; nulo para outra ligação.</summary>
+    public static (Member Purlin, PurlinSection Section, IReadOnlyList<Member> Rods, double Diameter)? ReadSagRod(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (c.Template != nameof(SagRod) || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } purlin
+            || PurlinDesign.Section(purlin) is not { } s)
+        {
+            return null;
+        }
+
+        var rods = new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(i => model.Members.FirstOrDefault(m => m.Id == i))
+            .Where(m => m is not null && SagRodDesign.Diameter(m) is not null).Select(m => m!).ToList();
+        return rods.Count == 0 ? null : (purlin, s, rods, rods.Max(r => SagRodDesign.Diameter(r)!.Value));
+    }
+
+    /// <summary>
     /// A chapa de apoio de <see cref="Cleat"/> ou <see cref="Lap"/> que cruza uma chapa de outra ligação do nó (a chapa de
     /// topo do pilar no beiral, mais alta que a mesa da tesoura): a base sobe até a face de cima dessa chapa, onde é soldada.
-    /// Os parafusos ficam onde estão; se não sobra a distância à borda abaixo deles, devolve a ligação como estava (a
-    /// verificação acusa a interferência).
+    /// Os parafusos ficam onde estão; se não sobra a distância à borda abaixo deles, a chapa e os parafusos sobem juntos o
+    /// que falta.
     /// </summary>
     // shortcut: a verificação segue com o braço da altura cheia (BoltHeight) e a solda no apoio, a favor da segurança; ler a base subida quando a chapa curta pesar.
     public static GenericConnection Clear(StructuralModel model, GenericConnection c, IEnumerable<SteelConnection> others)
@@ -111,14 +152,22 @@ public static class PurlinTemplates
         var lowest = c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(plate.Id))
             .Select(b => Math.Abs(b.At.Plane == PartPlane.XY ? b.At.Y : b.At.Z) - (b.Layout.Rows - 1) * b.Layout.Pitch / 2 - b.Layout.EndDistance)
             .DefaultIfEmpty(up * (top + bottom) / 2).Min();
-        if (need > lowest)
+        // Sem a distância à borda (topo de pilar do joelho, chapa de extremidade da cumeeira): a chapa e os parafusos sobem
+        // juntos, a terça apoiada em cima da outra chapa.
+        // shortcut: a verificação segue com o braço BoltHeight, sem a subida (alguns centímetros); somar a subida ao braço da cortante lateral se pesar.
+        var lift = Math.Max(0, need - lowest);
+        var raised = plate with { Outline = [.. plate.Outline.Select(q => q.V == bottom ? (q.U, up * need) : q.V == top ? (q.U, top + up * lift) : q)] };
+        ConnectionOperation Lift(ConnectionOperation o) => o switch
         {
-            return c;
-        }
-
-        var raised = plate with { Outline = [.. plate.Outline.Select(q => q.V == bottom ? (q.U, up * need) : q)] };
+            _ when o.Id == plate.Id => raised,
+            BoltOperation b when lift > 0 && b.Parts.Contains(plate.Id) => b with
+            {
+                At = b.At.Plane == PartPlane.XY ? b.At with { Y = b.At.Y + Math.Sign(b.At.Y) * lift } : b.At with { Z = b.At.Z + Math.Sign(b.At.Z) * lift },
+            },
+            _ => o,
+        };
         return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face,
-            [.. c.Operations.Select(o => o.Id == plate.Id ? raised : o)], c.OtherMembers) { MemberModels = c.MemberModels, Template = c.Template };
+            [.. c.Operations.Select(Lift)], c.OtherMembers) { MemberModels = c.MemberModels, Template = c.Template };
     }
 
     /// <summary>

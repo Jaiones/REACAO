@@ -40,6 +40,27 @@ public sealed class OtherAnalysesTests
         Assert.All(lost, name => Assert.Contains(second.Messages, m => m.Severity == MessageSeverity.Error && m.Text.StartsWith(name)));
     }
 
+    /// <summary>Com a memória apertada, o próximo caso ou combinação só entra quando o que está rodando sai.</summary>
+    [Fact]
+    public async Task With_tight_memory_the_next_job_waits_for_the_running_one()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var gate = new MemoryGate(() => true);
+        gate.Enter();
+        var second = Task.Run(gate.Enter, token);
+        await Task.Delay(300, token);
+        Assert.False(second.IsCompleted);
+        gate.Exit();
+        await second.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal(1, gate.Running);
+
+        // Com memória sobrando, entram juntos.
+        var free = new MemoryGate(() => false);
+        free.Enter();
+        await Task.Run(free.Enter, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal(2, free.Running);
+    }
+
     [Fact]
     public void Modal_gives_one_state_per_mode_with_frequency_and_a_drawn_shape()
     {

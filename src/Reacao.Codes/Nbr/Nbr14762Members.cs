@@ -323,6 +323,67 @@ public static class Nbr14762Members
         };
     }
 
+    /// <summary>Perfil do Anexo D para os coeficientes de F_Rd.</summary>
+    public enum CripplingSection
+    {
+        /// <summary>U simples (Tabela D.2, sem enrijecedor de borda).</summary>
+        Channel,
+
+        /// <summary>U enrijecido (Tabela D.2, com enrijecedor de borda).</summary>
+        LippedChannel,
+
+        /// <summary>Z simples (Tabela D.3, sem enrijecedor de borda).</summary>
+        Zee,
+
+        /// <summary>Z enrijecido (Tabela D.3, com enrijecedor de borda).</summary>
+        LippedZee,
+
+        /// <summary>Cartola (Tabela D.4), duas almas.</summary>
+        Hat,
+    }
+
+    /// <summary>
+    /// Força concentrada resistente de uma alma sem enrijecedor transversal (Anexo D), no caso de apoio de extremidade
+    /// com uma mesa carregada e mesa não conectada ao apoio (o menor C das tabelas para U e Z enrijecidos):
+    /// F_Rd = C·t²·f_y·sen θ·(1 − C_r·√(r_i/t))·(1 + C_c·√(c/t))·(1 − C_h·√(h/t))/γ, γ = 1,35, com θ = 90°. Fora dos
+    /// limites de r_i/t, h/t, c/t e c/h da tabela lança <see cref="ArgumentOutOfRangeException"/>.
+    /// </summary>
+    /// <param name="webFlat">h, parte plana da alma (m).</param>
+    /// <param name="bearing">c, comprimento de apoio (m); vale no mínimo 20 mm.</param>
+    /// <param name="force">F_Sd por alma (kN), para a conclusão.</param>
+    public static CalcStep WebCrippling(CripplingSection section, double webFlat, double thickness, double innerRadius, double bearing, SteelGrade steel, double? force = null)
+    {
+        Nbr8800.Positive(webFlat, thickness);
+        var (c, cr, cc, ch, riMax, table) = section switch
+        {
+            CripplingSection.LippedChannel => (4.3, 0.14, 0.35, 0.02, 5.0, "D.2"),
+            CripplingSection.Channel => (4.6, 0.40, 0.60, 0.03, 2.0, "D.2"),
+            CripplingSection.LippedZee => (5.7, 0.09, 0.02, 0.001, 5.0, "D.3"),
+            CripplingSection.Zee => (4.6, 0.40, 0.60, 0.03, 2.0, "D.3"),
+            _ => (4.0, 0.25, 0.68, 0.04, 4.0, "D.4"),
+        };
+        var t = thickness;
+        var cl = Math.Max(bearing, 0.020);
+        var (rt, ht, ct) = (innerRadius / t, webFlat / t, cl / t);
+        if (rt > riMax + 1e-9 || ht > 200 + 1e-9 || ct > (section == CripplingSection.Hat ? 200 : 210) + 1e-9 || cl / webFlat > 2 + 1e-9)
+            throw new ArgumentOutOfRangeException(nameof(bearing), $"Fora dos limites da Tabela {table} (r_i/t = {rt:0.##}, h/t = {ht:0.#}, c/t = {ct:0.#}, c/h = {cl / webFlat:0.##}).");
+        var frd = c * t * t * steel.Fy * (1 - cr * Math.Sqrt(rt)) * (1 + cc * Math.Sqrt(ct)) * (1 - ch * Math.Sqrt(ht)) / 1.35;
+        return new CalcStep
+        {
+            Id = "nbr14762.enrugamento",
+            Title = "Força concentrada no apoio (alma sem enrijecedor)",
+            Formula = "F_Rd = C·t²·f_y·sen θ·(1 − C_r·√(r_i/t))·(1 + C_c·√(c/t))·(1 − C_h·√(h/t))/1,35",
+            Symbols = [S("C", c, "", "coeficiente"), S("C_r", cr, "", "raio de dobramento"), S("C_c", cc, "", "comprimento de apoio"), S("C_h", ch, "", "esbeltez da alma"),
+                S("c", cl, "m", "comprimento de apoio (mínimo 20 mm)"), S("h/t", ht, "", "esbeltez da alma"), S("r_i/t", rt, "", "raio interno sobre a espessura"),
+                S("θ", 90, "°", "alma perpendicular ao apoio")],
+            Value = frd,
+            Unit = "kN",
+            Norm = Nbr14762.Ref("Anexo D", "Tabela " + table),
+            Comment = "Apoio de extremidade, uma mesa carregada, mesa não conectada ao apoio (a favor da segurança quando a mesa é parafusada).",
+            Verdict = force is { } f ? Nbr8800.Verdict(f, frd) : null,
+        };
+    }
+
     /// <summary>
     /// Momento e cortante combinados (9.8.4): sem enrijecedores, (M/M_Rd)² + (V/V_Rd)² ≤ 1; com enrijecedores, quando
     /// M/M_Rd &gt; 0,5 e V/V_Rd &gt; 0,7, 0,6·M/M_Rd + V/V_Rd ≤ 1,3.

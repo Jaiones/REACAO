@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
@@ -137,6 +138,11 @@ public sealed partial class ConcreteMemberDesigner
         var list = new List<RebarPlacement>();
         var aggregate = 0.019;
         try { aggregate = ConcreteCriteria.For(model, m).Aggregate; } catch (FormatException) { }
+        var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
+        // Apoio intermediário (outra viga de concreto alinhada no nó): as barras que chegam a ele passam sem gancho e
+        // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio
+        // (18.3.2.4.1: contínuas ou emendadas sobre o apoio quando pode haver momento positivo, como com vento).
+        var (continuesStart, continuesEnd) = (ContinuesAt(model, m, m.Start), ContinuesAt(model, m, m.End));
         foreach (var bar in detail.Result.Bars)
         {
             var phi = bar.Diameter;
@@ -152,22 +158,101 @@ public sealed partial class ConcreteMemberDesigner
                 var y = c + t + phi / 2 + (inLayer == 1 ? free / 2 : free * k / (inLayer - 1));
                 var z = bar.Bottom ? c + t + phi / 2 + layer * (phi + gap) : h - c - t - phi / 2;
                 var points = new List<Vector3>();
-                if (bar.HookStart) points.Add(At(bar.Start, y, z + up * leg));
-                points.Add(At(bar.Start, y, z));
-                points.Add(At(bar.End, y, z));
-                if (bar.HookEnd) points.Add(At(bar.End, y, z + up * leg));
+                var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bar.Bottom);
+                var (passStart, passEnd) = (bar.HookStart && continuesStart, bar.HookEnd && continuesEnd);
+                if (bar.HookStart && !passStart) points.Add(At(bar.Start, y, z + up * leg));
+                points.Add(At(passStart ? -lb : bar.Start, y, z));
+                points.Add(At(passEnd ? m.Length + lb : bar.End, y, z));
+                if (bar.HookEnd && !passEnd) points.Add(At(bar.End, y, z + up * leg));
                 list.Add(new RebarPlacement(bar.Mark, RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi)));
             }
         }
 
-        var s = detail.Stirrups.Spacing;
-        var n = detail.Result.StirrupCount;
-        var x0 = Math.Max(0, (m.Length - (n - 1) * s) / 2);
+        // Armadura de pele (17.3.5.2.3 e 18.3.5) acima de 60 cm: 0,10 % da alma por face, até 5 cm²/m, barras a até
+        // d/3 e 20 cm entre as camadas de cima e de baixo, retas de ponta a ponta.
+        if (h > 0.60 + 1e-9)
+        {
+            const double skin = 0.008;
+            var (z0, z1) = (c + t + 0.02, h - c - t - 0.02);
+            var pitch = Math.Min((h - c - t) / 3, 0.20);
+            var area = Math.Min(0.001 * b * h, 5e-4 * h);
+            var count = Math.Max((int)Math.Ceiling(area / (Math.PI * skin * skin / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
+            var skinMark = $"N{detail.Result.Bars.Count + 2}";
+            for (var i = 1; i <= count; i++)
+            {
+                var z = z0 + (z1 - z0) * i / (count + 1);
+                foreach (var y in new[] { c + t + skin / 2, b - c - t - skin / 2 })
+                    list.Add(new RebarPlacement(skinMark, RebarKind.Longitudinal, skin, [At(c, y, z), At(m.Length - c, y, z)], 0, 0,
+                        BeamDetailing.MandrelDiameter(skin)));
+            }
+        }
+
         var e = c + t / 2;
-        list.Add(new RebarPlacement($"N{detail.Result.Bars.Count + 1}", RebarKind.Stirrup, t,
-            [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
-            (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
+        var mark = $"N{detail.Result.Bars.Count + 1}";
+        // Estribo gravado: um conjunto só, como na lista de ferros; automático: faixas pelo cortante.
+        IReadOnlyList<(double From, double To, double Spacing)> bands = saved?.Stirrups is null && Fck(m.Material) is { } fck
+            ? StirrupBands(detail, m.Length, new ConcreteDesignParameters(fck))
+            : [(0, m.Length, detail.Stirrups.Spacing)];
+        foreach (var (from, to, s) in bands)
+        {
+            // Um conjunto por faixa, centrado nela; a faixa única guarda a contagem do detalhamento.
+            var n = bands.Count == 1 ? detail.Result.StirrupCount : Math.Max(1, (int)Math.Floor((to - from) / s + 1e-9));
+            var x0 = from + Math.Max(0, (to - from - (n - 1) * s) / 2);
+            list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
+                [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
+                (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
+        }
+
         return new MemberRebars(memberId, c, list);
+    }
+
+    // Outra viga de concreto (não pilar) no mesmo nó e na mesma direção: o nó é apoio intermediário de viga contínua.
+    private static bool ContinuesAt(StructuralModel model, Member m, Node node)
+    {
+        var dir = (m.EndPoint - m.StartPoint).Normalized();
+        return model.Members.Any(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material)
+            && model.EffectiveDesign(o).Role != MemberRole.Column
+            && Math.Abs(Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) - 1) < 1e-6);
+    }
+
+    /// <summary>
+    /// Faixas de estribo da viga para o detalhamento: nas pontas o espaçamento do detalhamento (cortante máximo) e no
+    /// meio o que basta para o maior cortante do trecho central (L/4 a 3L/4), pelo modelo I (17.4.2.2) com o smáx do
+    /// 18.3.3.2, em cm inteiros. A faixa da ponta vai até a última seção que pede menos que o espaçamento do meio, mais d
+    /// (fissura inclinada). Uma faixa só quando o meio não ganha nada.
+    /// shortcut: a lista de ferros conta os estribos com o espaçamento único (a favor da segurança); levar as faixas para
+    /// a lista quando a tela de vigas mostrar faixas.
+    /// </summary>
+    public static IReadOnlyList<(double From, double To, double Spacing)> StirrupBands(ConcreteBeamDetail detail, double length,
+        ConcreteDesignParameters concrete)
+    {
+        var (b, t) = (detail.Width, detail.Stirrups.Diameter);
+        var d = detail.Height - detail.Cover - t - 0.01;
+        var legs = Math.Max(2, detail.Stirrups.Legs);
+        double SpacingFor(double v)
+        {
+            var shear = BeamShear.ModelI(b, d, Math.Abs(v), concrete);
+            var sMax = Math.Abs(v) <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
+            var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / shear.AswPerS);
+            return Math.Max(Math.Floor(s * 100 + 1e-9) / 100, 0.05);
+        }
+
+        var end = detail.Stirrups.Spacing;
+        var whole = new List<(double, double, double)> { (0, length, end) };
+        var middle = detail.Envelope.Where(p => p.X >= length / 4 - 1e-9 && p.X <= 3 * length / 4 + 1e-9).ToList();
+        if (middle.Count == 0)
+            return whole;
+        var mid = middle.Min(p => SpacingFor(p.V));
+        if (mid <= end + 1e-9)
+            return whole;
+        var denser = detail.Envelope.Where(p => SpacingFor(p.V) < mid - 1e-9).ToList();
+        var left = Math.Min(denser.Where(p => p.X < length / 2).Select(p => p.X + d).DefaultIfEmpty(0).Max(), length / 2);
+        var right = Math.Max(denser.Where(p => p.X > length / 2).Select(p => p.X - d).DefaultIfEmpty(length).Min(), length / 2);
+        var bands = new List<(double, double, double)>();
+        if (left > 1e-9) bands.Add((0, left, end));
+        if (right - left > 1e-9) bands.Add((left, right, mid));
+        if (length - right > 1e-9) bands.Add((right, length, end));
+        return bands;
     }
 
     /// <summary>
