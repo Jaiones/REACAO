@@ -1,6 +1,7 @@
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Sections;
 using Reacao.Core.Model;
 using Reacao.Interop.Revit;
 using Reacao.Solver;
@@ -286,10 +287,22 @@ public class RevitExchangeTests
         Assert.Null(square.RecipeFor(onlyB, false));
     }
 
-    private static RevitSection SectionInRevit(string profile)
+    [Fact]
+    public void Section_typed_in_reacao_goes_with_its_shape()
+    {
+        // Pilar de exemplo no Revit do João: "Retângulo 0,3 x 0,3" não achava o tipo "300 x 300mm".
+        Assert.True(SectionInRevit(new RectangleSection(0.30, 0.30).ToCoreSection()).Matches(new RevitSection("300 x 300mm", "Concreto-Quadrado-Coluna", RevitShape.Rectangle, 0.30, 0.30)));
+        Assert.Equal(RevitShape.Rectangle, SectionInRevit(new RectangleSection(0.30, 0.45).ToCoreSection()).Shape);
+        Assert.Equal(RevitShape.Round, SectionInRevit(new CircleSection(0.40).ToCoreSection()).Shape);
+        Assert.Equal(RevitShape.Other, SectionInRevit(new CircularTubeSection(0.40, 0.01).ToCoreSection()).Shape);
+    }
+
+    private static RevitSection SectionInRevit(string profile) => SectionInRevit(ProfileCatalogs.FindAll(profile).First().ToCoreSection());
+
+    private static RevitSection SectionInRevit(Section section)
     {
         var model = new StructuralModel();
-        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), ProfileCatalogs.FindAll(profile).First().ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()));
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), section, SteelGrades.A572Grade50.ToCoreMaterial()));
         return RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()).Sections[0];
     }
 

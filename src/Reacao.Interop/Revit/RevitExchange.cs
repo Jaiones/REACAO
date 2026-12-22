@@ -433,6 +433,13 @@ public static class RevitExchange
         };
         var flat = s.AxisOnLocalY == SectionAxis.Y;
         var (y, z) = s.Bounds is { } b ? (b.YMax - b.YMin, b.ZMax - b.ZMin) : (0, 0);
+
+        // Seção digitada ("Retângulo 0,3 x 0,3") não está no catálogo: a área e a inércia dizem se é cheia.
+        bool Is(double value, double expected) => expected > 0 && Math.Abs(value / expected - 1) < 1e-3;
+        if (profile is null && Is(s.Area, y * z) && Is(s.InertiaY, y * z * z * z / 12) && Is(s.InertiaZ, z * y * y * y / 12))
+            shape = RevitShape.Rectangle;
+        else if (profile is null && Is(y, z) && Is(s.Area, Math.PI * z * z / 4) && Is(s.InertiaY, Math.PI * z * z * z * z / 64))
+            shape = RevitShape.Round;
         return new RevitSection(NameOf(s), "", shape, flat ? z : y, flat ? y : z, s.Area, flat ? s.InertiaZ : s.InertiaY, flat ? s.InertiaY : s.InertiaZ,
             s.TorsionConstant, s.WarpingConstant) { Alias = profile?.Alias ?? "", Recipes = RecipesOf(s) };
     }
