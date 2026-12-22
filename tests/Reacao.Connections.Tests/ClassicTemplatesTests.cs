@@ -334,7 +334,9 @@ public class ClassicTemplatesTests
 
         var (two, three) = (Welds(2), Welds(3));
         Assert.NotEmpty(two);
-        Assert.All(two, w => Assert.InRange(w.Value / three[w.Key], 0.9, 1.1));
+        // Só as soldas que trabalham: com a alma e a mesa da mísula mais grossas (22/12), as delas ficam abaixo de 6% e a
+        // razão entre números tão pequenos não diz nada.
+        Assert.All(two.Where(w => three[w.Key] > 0.1), w => Assert.InRange(w.Value / three[w.Key], 0.9, 1.1));
     }
 
     [Fact]
@@ -376,6 +378,21 @@ public class ClassicTemplatesTests
         Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
         var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
         Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
+    }
+
+    [Fact]
+    public void Cumeeira_de_chapa_fina_solda_a_mesa_de_cima_na_malha()
+    {
+        // Achado da ponte OpenSees (22/12): chapa de 12,5 mm e viga a 10%, malha de 25 mm. A fileira de nós da mesa de cima
+        // mais perto da chapa ficava a 15,7 mm do plano médio dela, além da tolerância de 13,5 mm, e a mesa ficava sem solda.
+        var model = Portal();
+        var c = ClassicTemplates.ApexHaunch(model, 1, 2, 2, 3, thickness: 0.0125);
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), new Vector3(0, -60, 0)) }, 0.025);
+        // Solda chapa–mesas de cada lado (op. 5 na viga 2 e op. 15 na viga 3): elos junto à mesa de cima (z ≈ 7 + 0,225 m).
+        foreach (var op in new[] { 5, 15 })
+        {
+            Assert.Contains(r.WeldLinks, w => w.Operation == op && w.Point.Z > 7.17);
+        }
     }
 
     [Fact]

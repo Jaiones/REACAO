@@ -28,6 +28,12 @@ public sealed record PrestressedUltimateRow(int Plate, string Name, string Combi
     public bool Ok => Result.Ok;
 
     public double AsPerMeter => Result.As / Width;
+
+    /// <summary>Vão entre as linhas de apoio da estação (m; ∞ em balanço), o ℓ de ℓ/dp do 17.2.2 c.</summary>
+    public double Span { get; init; } = double.PositiveInfinity;
+
+    /// <summary>Altura útil dos cabos do lado tracionado (m); sem cabo, a da passiva.</summary>
+    public double Dp { get; init; }
 }
 
 /// <summary>
@@ -38,6 +44,12 @@ public sealed record PrestressedCrackRow(int Plate, string Name, string Combinat
     double From, double To, bool Top, double N, double M, double As, double SteelStress, double Wk, double WkLimit)
 {
     public bool Ok => Wk <= WkLimit + 1e-12;
+
+    /// <summary>φ da passiva usado no wk (m): o da camada adotada ou 10 mm.</summary>
+    public double Diameter { get; init; }
+
+    /// <summary>Espaçamento da camada adotada (m); nulo = passiva do ELU (sem malha gravada).</summary>
+    public double? Spacing { get; init; }
 }
 
 public static partial class SlabChecks
@@ -129,7 +141,7 @@ public static partial class SlabChecks
     /// hiperestático, caso − γp·Σ P·e, reduzido pelas perdas progressivas, e o isostático passa para o lado resistente e a seção é dimensionada pelo <see cref="PrestressedSlabFlexure"/> com os cabos do
     /// lado tracionado. Os momentos das cascas já trazem a concentração junto aos pilares, então não se usam as
     /// porcentagens do 14.7.8 (que são do pórtico múltiplo). Pior estação por laje, direção, faixa, face e combinação última.
-    /// shortcut: casca entra inteira na faixa do seu centro; vão/dp tomado acima de 35 (o Δσp menor); cascas alinhadas aos
+    /// shortcut: casca entra inteira na faixa do seu centro; ℓ/dp pelo vão entre apoios da estação (∞ em balanço); cascas alinhadas aos
     /// eixos globais; cabos sem área ou com traçado oblíquo ficam de fora.
     /// </summary>
     /// <summary>Vão entre as linhas de apoio que cercam a estação; ∞ fora delas (balanço ou sem pilares), o que dá o
@@ -244,6 +256,7 @@ public static partial class SlabChecks
                             var ap = active.Sum(c => c.T.Area!.Value);
                             var d = h - cover - Bar / 2;
                             var dp = ap > 0 ? active.Sum(c => c.T.Area!.Value * (h / 2 + Math.Abs(c.E))) / ap : d;
+                            var span = SpanAt(supports, station);
                             double sigmaPd = 0;
                             if (ap > 0)
                             {
@@ -251,12 +264,12 @@ public static partial class SlabChecks
                                 var fpyk = t0.Fpyk ?? 0.9 * (t0.Fptk ?? 1_900_000); // CP-190 RB quando não informado
                                 var sigmaPInf = active.Sum(c => c.P) / ap;
                                 sigmaPd = PrestressedSlabFlexure.SigmaPd(t0.Bonded, sigmaPInf,
-                                    PrestressedSlabFlexure.UnbondedIncrease(fck, ap, width, dp, SpanAt(supports, station) / dp), fpyk);
+                                    PrestressedSlabFlexure.UnbondedIncrease(fck, ap, width, dp, span / dp), fpyk);
                             }
 
                             var r = PrestressedSlabFlexure.Design(m, width, d, dp, ap, sigmaPd, concrete);
                             var row = new PrestressedUltimateRow(plate.Id, plate.Name ?? "", combination, direction, station, width, top, m, miso, ap, r,
-                                band.Kind, band.From, band.To);
+                                band.Kind, band.From, band.To) { Span = span, Dp = dp };
                             var same = rows.FindIndex(x => x.Plate == plate.Id && x.Direction == direction && x.Top == top && x.Combination == combination
                                 && x.From == band.From && x.To == band.To);
                             if (same < 0)
@@ -368,7 +381,7 @@ public static partial class SlabChecks
                             var acr = Math.Min(h - d + 7.5 * phi, h / 2) * width;
                             var wk = sigma <= 0 ? 0 : double.IsFinite(sigma) ? BeamCracking.Width(phi, sigma, steel / acr, concrete).Wk : double.PositiveInfinity;
                             var row = new PrestressedCrackRow(plate.Id, plate.Name ?? "", combination.Name, direction, station, band.Strip, band.From, band.To,
-                                top, n, face, steel, sigma, wk, PrestressedSlabCracking.PartialLimit);
+                                top, n, face, steel, sigma, wk, PrestressedSlabCracking.PartialLimit) { Diameter = phi, Spacing = layer?.Spacing };
                             var index = rows.FindIndex(x => x.Plate == plate.Id && x.Direction == direction && x.From == band.From && x.To == band.To
                                 && x.Top == top && x.Combination == combination.Name);
                             if (index < 0)

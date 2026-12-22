@@ -83,5 +83,10 @@
   "foundations.bars.required": "As nec. (cm²)",
   "foundations.bars.adopted": "As adot. (cm²)",
   "foundations.bars.hint": "Posição \"a\": barras na direção de a, distribuídas em b; \"b\" o contrário; \"tirante\" no bloco. A As necessária vem da última verificação; em vermelho, adotada menor que a necessária. Vai para o arquivo com Gravar.",
-  "foundations.error.bars": "Digite φ, número de barras e espaçamento válidos na posição {0}."
+  "foundations.error.bars": "Digite φ, número de barras e espaçamento válidos na posição {0}.",
+  "foundations.fillHeight": "Aterro sobre a fundação (m)",
+  "foundations.fillWeight": "Peso do aterro (kN/m³)",
+  "foundations.optional": "opcional",
+  "foundations.soilFriction": "Atrito base–solo μ = tg δ",
+  "foundations.soilFriction.hint": "Com μ informado, a sapata é verificada ao deslizamento em serviço (FS 1,5). Vazio: sem verificação."
 }

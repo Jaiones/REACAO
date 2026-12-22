@@ -310,6 +310,28 @@ public class Nbr8681Tests
         Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, r, p }, 1.0, 0, 0.9));
     }
 
+    /// <summary>
+    /// Caso dos cabos de uma laje protendida sem classe de γ: entra como protensão, 1,2 desfavorável e 0,9 favorável
+    /// (NBR 8681, 5.1.4.1, Tabela 3; NBR 6118:2023, 11.7.1, Tabela 11.1), e 1,0 em serviço. Pedido da frente IA.
+    /// </summary>
+    [Fact]
+    public void TendonCaseIsPrestressing()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Families] = "elu-normal,els-quase-permanente";
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "sim";
+        var g = Case(model, "G", LoadNature.Permanent, "pp-moldada-no-local");
+        var p = model.AddLoadCase(new LoadCase("P") { Nature = LoadNature.Permanent });
+        model.SetPlate(new Plate(1, [new(0, 0, 3), new(8, 0, 3), new(8, 8, 3), new(0, 8, 3)], 0.20, new Material("C35", 32e6, 0.2, 25), 0.5)
+        {
+            Tendons = [new SlabTendon("C1", [new(0, 4, 3), new(4, 4, 3), new(8, 4, 3)], [0, -0.06, 0], 150, "P")],
+        });
+        var set = Code.Generate(model, criteria).Combinations;
+        Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, p }, 1.35, 1.2));
+        Assert.True(Has(set, CombinationKind.UltimateNormal, new[] { g, p }, 1.0, 0.9));
+        Assert.True(Has(set, CombinationKind.ServiceQuasiPermanent, new[] { g, p }, 1.0, 1.0));
+    }
+
     /// <summary>Os três níveis do perfil: o básico só aceita as opções gerais; trocar coeficiente exige o especialista e fica registrado como desvio.</summary>
     [Fact]
     public void CriteriaLevelsAndDeviations()

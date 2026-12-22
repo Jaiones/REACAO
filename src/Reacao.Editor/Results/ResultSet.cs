@@ -347,7 +347,16 @@ public static class AnalysisRunner
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
         bool secondOrder = false)
     {
+        // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
+        // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
+        // pórtico vão em 2 trechos; o documento não muda.
+        var divided = secondOrder && document.Analysis.MemberDivisions < SecondOrderDivisions;
+        if (divided)
+            document = document with { Analysis = document.Analysis with { MemberDivisions = SecondOrderDivisions } };
         var (prepared, messages, canRun) = Prepare(document);
+        if (divided)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "SEGUNDA_ORDEM_DIVISOES",
+                $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -608,12 +617,15 @@ public static class AnalysisRunner
     /// <summary>Trechos mínimos de cada barra de pórtico na flambagem.</summary>
     public const int BucklingDivisions = 4;
 
+    /// <summary>Trechos mínimos de cada barra de pórtico nas combinações em 2ª ordem (P-Delta).</summary>
+    public const int SecondOrderDivisions = 2;
+
     private static ResultMessage ToMessage(ModelIssue i) => new(
         i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,
         i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
-        new(d.Code == "MAL_CONDICIONADO" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);
+        new(d.Code is "MAL_CONDICIONADO" or "PDELTA_TIRANTES_MANTIDOS" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);
 
     private const string SeismicNote =
         "espectro de resposta com os modos calculados (CQC nos modos; direções somadas pela regra do caso). Valores são máximos prováveis, sem sinal.";

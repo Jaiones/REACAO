@@ -21,6 +21,8 @@ builder.Services
     .WithTools<ModalTools>()
     .WithTools<CsvTools>()
     .WithTools<ConnectionTools>()
+    .WithTools<ConcreteTools>()
+    .WithTools<FoundationTools>()
     .WithTools<ExportTools>();
 
 await builder.Build().RunAsync();

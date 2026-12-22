@@ -2,8 +2,6 @@ using System.ComponentModel;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Reacao.Editor.Assistant;
-using Reacao.Editor.Results;
-using Reacao.Editor.Scene;
 
 namespace Reacao.Mcp.Tools;
 
@@ -36,8 +34,9 @@ public sealed class ProposalTools
         "gerar_galpao {vao (ao longo de X), modulos (ao longo de Y), alturaPilar, alturaCumeeira, tercas (trechos por água), secaoPilar, secaoViga, secaoTerca, secaoContraventamento, material, apoio, x,y,z}: pórticos de duas águas, terças e contraventamento em X nos módulos das pontas; " +
         "gerar_trelica {modelo: pratt|howe|warren, vao, paineis (par; na warren cada painel é meio módulo), alturaApoio, alturaMeio (igual: banzos paralelos; maior: banzo curvo; alturaApoio 0: triangular), secaoBanzo, secaoDiagonal, material, direcao: X|Y, x,y,z}: barras rotuladas, rótula fixa no início e móvel no fim (num modelo espacial, a treliça e o pórtico planos ficam sem travamento fora do plano e o cálculo acusa mecanismo: trave com barras ou apoios, ou peça ao usuário um modelo plano); " +
         "gerar_portico_espacial {vaosX, vaosY, alturas, secaoPilar, secaoViga, material, apoio, x,y,z}: pilares em cada cruzamento de eixos e vigas nas duas direções em cada nível; " +
+        "gerar_predio_aco {vaosX, vaosY, alturas, secaoPilar, secaoViga (principais em X e vigas em Y), secaoSecundaria, secaoContraventamento, material, apoio (padrão rotula), secundarias (por vão, padrão 2), vaosContraventadosX, vaosContraventadosY (índices dos vãos com X nas fachadas; padrão o do meio), laje {alturaForma, espessuraCapa (m), fck (MPa), diametroPino, fuPino, espacamentoPinos} para viga mista, x,y,z}: prédio de aço com vigas rotuladas, diafragma e um pano de carga por vão em cada piso, apoiado nas secundárias; carga_pano {caso, valor (kN/m² em Z, negativo para baixo), panos (ids; sem eles, todos os panos horizontais)}; " +
         "gerar_grelha {vaosX, vaosY, secaoViga, material, apoio (padrão rotula, em todo o contorno), x,y,z}: vigas nas duas direções no nível z; " +
-        "gerar_vento {v0 (m/s), cpi (lista, ex. [0.2, -0.3]), opcionais s1 (1), categoria I a V (II), classe A|B|C (automática), grupoS3 1 a 5 (2), direcoes em graus múltiplos de 90 ([0,90,180,270]), panos (todos), edicao (NBR6123:2023), atrito (C_f das superfícies paralelas ao vento; omitido = padrão do gerador, 0 desliga), excentricidade (true gera também os casos com a excentricidade de 6.1.4)}: grava os dados do vento e gera um caso por direção e Cpi sobre os panos de carga, pela NBR 6123; a pressão de cada pano sai do gerador, nunca calcule. Os dados (V0, S1, categoria, grupo, Cpi) são do engenheiro: pergunte o que faltar; " +
+        "gerar_vento {v0 (m/s; 0 para ler das isopletas com latitude e longitude em graus, do local que o usuário deu: o V0 lido aparece na diferença para ele conferir), cpi (lista, ex. [0.2, -0.3]), opcionais s1 (1), categoria I a V (II), classe A|B|C (automática), grupoS3 1 a 5 (2), direcoes em graus múltiplos de 90 ([0,90,180,270]), panos (todos), edicao (NBR6123:2023), atrito (C_f das superfícies paralelas ao vento; omitido = padrão do gerador, 0 desliga), excentricidade (true gera também os casos com a excentricidade de 6.1.4)}: grava os dados do vento e gera um caso por direção e Cpi sobre os panos de carga, pela NBR 6123; a pressão de cada pano sai do gerador, nunca calcule. Os dados (V0, S1, categoria, grupo, Cpi) são do engenheiro: pergunte o que faltar; " +
         "definir_imperfeicao {direcao +X|-X|+Y|-Y|nenhuma, razao (333 = h/333)}: imperfeição geométrica por desaprumo do cálculo; " +
         "acrescentar_caso_sismico {nome, espectro de um destes jeitos: NBR 15421 por agG (ag/g da zona, até 0.15), classeTerreno A a E, categoria de utilização 1 a 3 (1) e sistema da Tabela 6 (ex. portico-aco-usual, portico-concreto-usual, trelica-aco-usual; dele saem R e Cd); ou espectroDe (nome de outro caso sísmico do modelo); ou periodos (s) e aceleracoes (m/s²) que o usuário informar; opcionais fatorX (1), fatorY (1), fatorZ (0), direcoes srss|percent30 (srss), amortecimento (0.05)}: caso de espectro de resposta; a aceleração sai da norma, com escala I/R. Zona, classe, categoria e sistema são do engenheiro: pergunte o que faltar e nunca invente pontos do espectro; " +
         "importar_csv {csv: o texto no formato de reacao_csv, que o usuário deu}: nós, barras, apoios e cargas entram num modelo vazio (sem nós nem casos); não monte nem altere números do CSV; " +
@@ -51,6 +50,9 @@ public sealed class ProposalTools
         "modelo_ligacao {modelo chapa_cisalhamento|cantoneiras|chapa_extremidade|chapa_extremidade_estendida|viga_soldada|chapas_mesas|tes_mesas|cantoneira_assento|assento_enrijecido|te_assento|te|joelho, ligacao (número, para trocar a existente) ou no, apoio, apoiada e face mesa|alma|viga}: modelo pronto da biblioteca de Ligações com os valores iniciais dele; o que não serve é recusado com a lista dos que servem; " +
         "fundacao {elemento sapata|divisa|associada|bloco, pilares [{no (nó com apoio), ap, bp}], a, b, altura, cobrimento (0.05) em m, fck em MPa, solo (tensão admissível, kPa; sapatas), rotacao (graus do eixo a a partir de +X), deslocamento [x,y] do centro em relação ao primeiro pilar, noAlavanca (divisa), estacas [[x,y],...] do centro do bloco, diametroEstaca (m), cargaEstaca (kN), aco, fundacao (número, para trocar)}: grava a fundação como a janela de Fundações; " +
         "armadura {barra (de concreto), inferior e superior (viga) ou longitudinal (pilar) {quantidade, diametro em m}, estribos {diametro, espacamento em m, ramos}}: armadura adotada; o que faltar fica automático; sem nada, volta toda à automática. As medidas são do usuário: pergunte o que faltar e nunca invente; " +
+        "dimensionar_aco {grupos tipo|usuario (tipo)}: troca cada grupo de barras de aço pelo perfil mais leve da família do catálogo que atende, pelo verificador do Reação, com o cálculo refeito até os grupos pararem de mudar (o botão Mais leve por grupo); a diferença traz perfil e massa antes e depois e os grupos que nenhum perfil atende; um passo só de desfazer; " +
+        "vento_dinamico {edificacao, ca, direcao 0|90|180|270 (0), largura?}: caso de vento dinâmico da NBR 6123:2023 (9.4, método discreto) pelo mesmo cálculo da tela Carregamentos > Vento dinâmico, com V0, S1, S3 e categoria do vento do projeto (exige vento definido) e a modal com as massas da configuração ou dos casos permanentes; edificacao é o id da Tabela 31 (concreto-aporticado, concreto-com-cortinas, torre-concreto-variavel, torre-concreto-uniforme, edificio-aco-soldado, torre-aco-uniforme, madeira), de onde sai ζ; ca é o coeficiente de arrasto, que o usuário informa (não invente); a diferença traz modo, frequência, ξ, forças por cota e avisos; só um modo, sem resposta transversal, e as combinações não mudam. " +
+        "vento_barras {barras, arranjo trelicas|torre_quadrada|torre_triangular|isoladas (trelicas), direcoes em graus ([0, 90])}: vento direto nas barras (NBR 6123, Seção 8) pelo mesmo cálculo da tela de cálculos do vento, com a pressão do vento do projeto (exige vento definido); um caso por direção no grupo alternativo Vento nas barras; a diferença traz área de sombra e avisos (cantoneira, T, Z e cartola têm limites na norma). " +
         "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está.")]
     public static ProposalReply Propose(
         McpServer server,
@@ -90,47 +92,8 @@ public sealed class ProposalTools
             throw new McpException(e.Message);
         }
 
-        var now = AnalysisRunner.Run(document, version: 0);
-        var then = AnalysisRunner.Run(proposal.Preview, version: 0);
-        var nowScene = SceneModel.Build(document);
-        var thenScene = SceneModel.Build(proposal.Preview);
-        var current = now.States.ToDictionary(ReadTools.DisplayName, s => Peaks(s, now, nowScene));
-        var states = then.States.Select(s =>
-        {
-            var name = ReadTools.DisplayName(s);
-            return new StateComparison(name, s.Kind.ToString(), current.GetValueOrDefault(name), Peaks(s, then, thenScene));
-        }).ToList();
+        var (then, states) = AssistantReports.Compare(document, proposal.Preview);
         return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then));
-    }
-
-    /// <summary>
-    /// Maiores valores absolutos de um estado, todos do solver: deslocamento pela mesma regra de reacao_resultados;
-    /// esforços pela amostragem dos diagramas da tela (seções da malha e mudanças de carga); reação como a resultante
-    /// das forças em cada apoio (na envoltória, com o maior valor absoluto de cada componente).
-    /// </summary>
-    internal static Peaks Peaks(ResultState state, ResultSet result, SceneModel scene)
-    {
-        if (result.Model is null || (state.State is null && !state.IsEnvelope))
-            return new Peaks(0, 0, 0, 0, 0);
-        double Max(params DiagramQuantity[] quantities) => quantities
-            .SelectMany(q => ResultSampler.Sample(scene, state, q))
-            .SelectMany(m => m.Max.Concat(m.Min))
-            .Select(Math.Abs).DefaultIfEmpty(0).Max();
-        double Reaction(int node)
-        {
-            if (state.IsEnvelope)
-            {
-                var (max, min) = state.Envelope!.Reaction(node);
-                double A(double a, double b) => Math.Max(Math.Abs(a), Math.Abs(b));
-                return Math.Sqrt(Math.Pow(A(max.Fx, min.Fx), 2) + Math.Pow(A(max.Fy, min.Fy), 2) + Math.Pow(A(max.Fz, min.Fz), 2));
-            }
-
-            var r = state.State!.Reaction(node);
-            return Math.Sqrt(r.Fx * r.Fx + r.Fy * r.Fy + r.Fz * r.Fz);
-        }
-
-        return new Peaks(ReadTools.MaxDisplacement(state, result.Model), Max(DiagramQuantity.N), Max(DiagramQuantity.Vy, DiagramQuantity.Vz),
-            Max(DiagramQuantity.My, DiagramQuantity.Mz), result.Model.Supports.Select(sup => Reaction(sup.Node.Id)).DefaultIfEmpty(0).Max());
     }
 
     private static ChannelResponse Send(ChannelRequest request)
@@ -146,15 +109,6 @@ public sealed record ProposalReply(string Id, string Situacao, IReadOnlyList<IRe
 
 /// <summary>Resposta de <c>reacao_situacao_proposta</c>.</summary>
 public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyList<int> Aplicadas);
-
-/// <summary>Maiores valores de um estado no modelo atual e no proposto; o atual é nulo se o estado não existe hoje.</summary>
-public sealed record StateComparison(string Nome, string Tipo, Peaks? Atual, Peaks Proposto);
-
-/// <summary>
-/// Maiores valores absolutos de um estado: deslocamento (m), esforço normal e cortante (kN), momento fletor (kN·m) nas
-/// barras e reação resultante num apoio (kN). Do solver; a IA só repete.
-/// </summary>
-public sealed record Peaks(double Deslocamento, double Normal, double Cortante, double Momento, double Reacao);
 
 /// <summary>Resposta de <c>reacao_analisar_proposta</c>: a diferença das operações e a comparação feita pelo solver.</summary>
 public sealed record ProposalAnalysis(string Arquivo, string Motor, string Versao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes,

@@ -1,3 +1,4 @@
+using Reacao.Codes.Nbr;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
@@ -82,5 +83,33 @@ public class FlyBraceTests
     {
         var made = BracingTemplates.Generate(Shed(), new ConnectionPreference(false, false), new Hogging(20)).Connections.OfType<GenericConnection>();
         Assert.DoesNotContain(made, c => c.Template == nameof(PurlinTemplates.FlyBrace));
+    }
+
+    /// <summary>
+    /// O parafuso fica no eixo da alma da terça, a d/2 da mesa: o l_f do rasgamento na alma (NBR 8800:2024 6.3.3.3) é
+    /// d/2 − d_furo/2, e não a borda da cantoneira. Ue 150 × 2,25 e parafuso de 16 mm.
+    /// </summary>
+    [Fact]
+    public void Rasgamento_na_alma_da_terca_usa_a_distancia_ate_a_mesa()
+    {
+        var l = new FlyBraceLayout("L 50,80 x 4,76", 0.016);
+        var step = FlyBraceDesign.Check(l, 0.5, 0.35, 0.246, 20, 4, 0.00225, "MR250", purlinDepth: 0.150).All()
+            .Single(s => s.Title == "Pressão de contato na alma da terça");
+        var force = 0.02 * 20 / 0.246 * 0.5 / 0.35;
+        var hole = Nbr8800Connections.Hole(0.016, HoleKind.Standard).Width;
+        var direct = Nbr8800Connections.Bearing(0.075 - hole / 2, 0.016, 0.00225, ConnectionMaterials.Steel("MR250"), force: force).Trail;
+        Assert.Equal(direct.Verdict!.Utilization, step.Verdict!.Utilization, 12);
+    }
+
+    /// <summary>Com diagonal de cantoneira no nó, a cartela dela ocupa a mesa inferior: a mão-francesa não sai ali.</summary>
+    [Fact]
+    public void Sem_mao_francesa_onde_chega_diagonal_de_cartela()
+    {
+        var model = Shed();
+        var far = model.AddNode(30, 6, 0, 6);
+        model.AddMember(new Member(30, model.Nodes.Single(n => n.Id == 2), far, S("L 50,80 x 4,76"), Steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(false, false), new Hogging(-20)).Connections.OfType<GenericConnection>();
+        // Sem a diagonal o mesmo nó tem mão-francesa (Mao_francesa_sai_onde_a_mesa_inferior_comprime_e_trava_a_peca).
+        Assert.DoesNotContain(made, c => c.Template == nameof(PurlinTemplates.FlyBrace) && c.Node == 2);
     }
 }

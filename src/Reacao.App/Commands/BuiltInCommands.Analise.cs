@@ -7,6 +7,7 @@ public static partial class BuiltInCommands
     {
         // Análise
         Ready(r, "analysis.verify", RibbonTab.Analysis, "check", "verify", shell.VerifyModel);
+        Ready(r, "analysis.review", RibbonTab.Analysis, "check", "check", shell.OpenModelReview);
         Ready(r, "analysis.run", RibbonTab.Analysis, "run", "run", shell.RunAnalysis, gesture: "F5", quick: true,
             canExecute: () => shell.CanRunAnalysis, detail: () => shell.EngineLabel);
         Ready(r, "analysis.modal", RibbonTab.Analysis, "run", "modal", shell.RunModal, canExecute: () => shell.CanRunAnalysis);

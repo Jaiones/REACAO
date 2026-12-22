@@ -1,4 +1,5 @@
 using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Slabs;
 
 namespace Reacao.Codes.Concrete.Walls;
 
@@ -29,11 +30,21 @@ public sealed record RetainingSoil(double UnitWeight, double FrictionAngle, doub
 /// <param name="ToeSteel">Armadura inferior da ponta, m²/m.</param>
 /// <param name="HeelMd">Momento de cálculo do talão na face do fuste (positivo traciona em cima), kN·m/m.</param>
 /// <param name="HeelSteel">Armadura do talão na face tracionada, m²/m.</param>
+/// <param name="StemVd">Força cortante de cálculo no pé do fuste, kN/m.</param>
+/// <param name="StemVRd1">Resistência ao cortante sem estribos do fuste com a armadura de flexão (19.4.1), kN/m.</param>
+/// <param name="ToeVd">Cortante de cálculo da ponta na face do fuste, kN/m (0 sem ponta).</param>
+/// <param name="ToeVRd1">VRd1 da ponta, kN/m.</param>
+/// <param name="HeelVd">Cortante de cálculo do talão na face do fuste, kN/m (0 sem talão).</param>
+/// <param name="HeelVRd1">VRd1 do talão, kN/m.</param>
 public sealed record RetainingWallResult(double Ka, double Overturning, double Sliding, double MaxPressure, double StemMd, double StemSteel,
-    double ToeMd = 0, double ToeSteel = 0, double HeelMd = 0, double HeelSteel = 0)
+    double ToeMd = 0, double ToeSteel = 0, double HeelMd = 0, double HeelSteel = 0,
+    double StemVd = 0, double StemVRd1 = 0, double ToeVd = 0, double ToeVRd1 = 0, double HeelVd = 0, double HeelVRd1 = 0)
 {
     /// <summary>Tombamento ≥ 2,0 e deslizamento ≥ 1,5 (prática da NBR 11682); a pressão fica com quem chama.</summary>
     public bool StabilityOk => Overturning >= 2.0 && Sliding >= 1.5;
+
+    /// <summary>Fuste, ponta e talão dispensam estribos: VSd ≤ VRd1 em cada um (19.4.1); senão a espessura deve crescer.</summary>
+    public bool ShearOk => StemVd <= StemVRd1 && ToeVd <= ToeVRd1 + 1e-12 && HeelVd <= HeelVRd1 + 1e-12;
 }
 
 /// <summary>
@@ -45,7 +56,8 @@ public sealed record RetainingWallResult(double Ka, double Overturning, double S
 /// Fatores mínimos de prática (ABNT NBR 11682, muros): 2,0 ao tombamento e 1,5 ao deslizamento; ficam no critério.
 /// Ponta e talão como balanços engastados nas faces do fuste, com a pressão linear da base (a mesma da estabilidade) e
 /// os pesos: a ponta sob a pressão menos o peso dela; o talão sob terra, sobrecarga e peso dele menos a pressão.
-/// Momentos de serviço × γf, flexão pelo 17.2.2 com d = espessura − cobrimento − 5 mm.
+/// Momentos de serviço × γf, flexão pelo 17.2.2 com d = espessura − cobrimento − 5 mm. Cortante na face do fuste
+/// (a favor da segurança, sem reduzir a d da face) contra o VRd1 de lajes sem estribos (19.4.1) com a armadura de flexão.
 /// shortcut: a terra à frente (empuxo passivo) não entra, e a pressão da base é a da estabilidade (sem a sobrecarga
 /// sobre o talão); trocar pela combinação própria quando a tela de muros pedir.
 /// </summary>
@@ -104,6 +116,12 @@ public static class RetainingWall
         var heel = gammaF * Integral(back, g.Width, x => (gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x)) * (x - back));
         var db = hb - cover - 0.005;
         double Slab(double moment) => moment == 0 ? 0 : RectangularBeamFlexure.Design(1, hb, db, hb - db, Math.Abs(moment), concrete).As;
-        return new RetainingWallResult(ka, mr / mo, soil.BaseFriction * v / (pa + pq), pressure, md, steel, toe, Slab(toe), heel, Slab(heel));
+        var stemVd = gammaF * (ka * gs * g.Height * g.Height / 2 + ka * q * g.Height);
+        var toeVd = gammaF * Math.Abs(Integral(0, g.Toe, x => Sigma(x) - ConcreteUnitWeight * hb));
+        var heelVd = gammaF * Math.Abs(Integral(back, g.Width, x => gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x)));
+        var (toeAs, heelAs) = (Slab(toe), Slab(heel));
+        return new RetainingWallResult(ka, mr / mo, soil.BaseFriction * v / (pa + pq), pressure, md, steel, toe, toeAs, heel, heelAs,
+            stemVd, SlabShear.VRd1(1, d, steel, concrete), toeVd, g.Toe > 0 ? SlabShear.VRd1(1, db, toeAs, concrete) : 0,
+            heelVd, g.Heel > 0 ? SlabShear.VRd1(1, db, heelAs, concrete) : 0);
     }
 }

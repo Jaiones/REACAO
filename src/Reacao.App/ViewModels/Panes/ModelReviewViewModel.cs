@@ -1,0 +1,85 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Mvvm.Controls;
+using Reacao.App.Localization;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Document;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>Um item da revisão: o grupo (cargas sem destino, nós soltos...) e o texto.</summary>
+public sealed record ReviewRow(string Group, string Item);
+
+/// <summary>
+/// Revisão do modelo na tela: a mesma lista do <c>reacao_revisar_modelo</c> do assistente
+/// (<see cref="AssistantReports.Review"/>), para o engenheiro ver sem o assistente o que se perde ou fica sem verificar:
+/// cargas sem destino, nós soltos, panos sem vento, verificações omitidas e as demais mensagens. Só consulta.
+/// </summary>
+public sealed partial class ModelReviewViewModel : Document
+{
+    private readonly Localizer _l;
+    private readonly Func<ModelDocument> _document;
+
+    public ModelReviewViewModel(Localizer l, Func<ModelDocument> document)
+    {
+        _l = l;
+        _document = document;
+        Id = "ModelReview";
+        CanClose = true;
+        CanFloat = true;
+        Title = l["review.title"];
+        l.LanguageChanged += (_, _) => Title = _l["review.title"];
+    }
+
+    public ObservableCollection<ReviewRow> Rows { get; } = [];
+
+    [ObservableProperty]
+    private string _message = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefreshCommand))]
+    private bool _isBusy;
+
+    /// <summary>Revisão mais recente (para os testes e para quem quiser o relatório inteiro).</summary>
+    public ReviewReport? Report { get; private set; }
+
+    /// <summary>Calcula o modelo e roda as verificações fora da tela; o documento é o de agora.</summary>
+    public async Task RunAsync()
+    {
+        IsBusy = true;
+        Message = _l["review.running"];
+        try
+        {
+            var document = _document();
+            var report = await Task.Run(() => AssistantReports.Review(document, ""));
+            Report = report;
+            Rows.Clear();
+            void Add(string group, IEnumerable<string> items)
+            {
+                foreach (var item in items)
+                    Rows.Add(new ReviewRow(_l["review.group." + group], item));
+            }
+
+            Add("lost", report.CargasSemDestino.Select(m => m.Texto));
+            Add("loose", report.NosSoltos.Select(m => m.Texto));
+            Add("wind", report.PanosSemVento);
+            var omitted = report.VerificacoesOmitidas;
+            Add("notice", omitted.Aviso is { } a ? [a] : []);
+            Add("outside", omitted.Fora);
+            Add("notChecked", omitted.BarrasNaoVerificadas.Count == 0 ? [] : [_l.Format("review.members", string.Join(", ", omitted.BarrasNaoVerificadas))]);
+            Add("pending", omitted.BarrasComPendencia);
+            Add("other", report.OutrasMensagens.Select(m => m.Texto));
+            Message = report.Limpo ? _l["review.clean"] : _l.Format("review.summary", Rows.Count);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private bool CanRefresh => !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanRefresh))]
+    private Task Refresh() => RunAsync();
+}

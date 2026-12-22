@@ -201,7 +201,7 @@ public sealed partial class GeneratorsViewModel : Document
                 return [];
             try
             {
-                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH);
+                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH, CraneHeight);
             }
             catch (ArgumentException)
             {
@@ -260,7 +260,7 @@ public sealed partial class GeneratorsViewModel : Document
         : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1));
 
     public bool CanGenerate => Lines.Count > 0 && (IsTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
-        && (!IsShed || (PurlinSection is not null && BraceSection is not null)) && (!IsTruss || BraceSection is not null)
+        && (!IsShed || (PurlinSection is not null && BraceSection is not null && (!ShedCrane || CraneInput is not null))) && (!IsTruss || BraceSection is not null)
         && (!IsSteel || (PurlinSection is not null && BraceSection is not null));
 
     /// <summary>Barras do prédio de aço, aplicando o gerador num documento vazio (não há lista de linhas dele).</summary>
@@ -319,8 +319,9 @@ public sealed partial class GeneratorsViewModel : Document
         var i = ShedInput!.Value;
         try
         {
-            GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH);
-            return null;
+            GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH,
+                CraneHeight);
+            return ShedCrane && CraneInput is null ? L["gen.crane.invalid"] : null;
         }
         catch (ArgumentException e)
         {
@@ -393,6 +394,8 @@ public sealed partial class GeneratorsViewModel : Document
             ?? Sections.FirstOrDefault(s => s.Name.StartsWith("Redondo", StringComparison.OrdinalIgnoreCase)) ?? BraceSection;
         GirtSection = Kept(nameof(GirtSection)) ?? PurlinSection;
         GablePostSection = Kept(nameof(GablePostSection)) ?? ColumnSection;
+        CraneSection = Kept(nameof(CraneSection)) ?? BeamSection;
+        CraneMode ??= CraneOperations[0];
         Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
     }
 
@@ -418,7 +421,7 @@ public sealed partial class GeneratorsViewModel : Document
                 var n = ShedLines.Count;
                 var done = _execute(GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
                     PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection, i.Girts, GirtSection,
-                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting));
+                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput));
                 (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n), false) : ("", false);
                 return done;
             }

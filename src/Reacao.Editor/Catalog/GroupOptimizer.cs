@@ -111,7 +111,9 @@ public static class GroupOptimizer
         // Barra que governa em cada grupo: o perfil candidato é testado nela primeiro e só passa às demais se atender.
         var leads = work.Select(w => w.Group.Members[0]).ToArray();
         // Grupos do pórtico (pilares e vigas em pé): a rigidez deles governa o deslocamento do topo.
-        var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0, Design.Role: MemberRole.Column or MemberRole.Beam })).ToArray();
+        // Só pilares e vigas engastadas nas duas pontas seguram o deslocamento lateral: viga rotulada (mezanino, rolamento) fica fora.
+        var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0 } m && (m.Design?.Role == MemberRole.Column
+            || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
         double? drift = null;
         while (analyses < maxAnalyses)
@@ -198,12 +200,13 @@ public static class GroupOptimizer
         // de treliça, que só tem esforço normal).
         var scaled = new ScaledDeflections(forces, members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
             ? t.Section.Area / trial.Area
-            : current.Members[id].Section.InertiaY / trial.InertiaY));
+            : current.Members[id].Section.InertiaY / trial.InertiaY),
+            members.ToDictionary(id => id, id => current.Members[id].Section.InertiaZ / trial.InertiaZ));
         return designer(model).Check(model, scaled, check ?? members, cancellationToken);
     }
 
     /// <summary>Flecha das barras do grupo multiplicada pelo fator de cada uma; o resto passa direto.</summary>
-    private sealed class ScaledDeflections(IDesignForces inner, IReadOnlyDictionary<int, double> factors) : IDesignForces
+    private sealed class ScaledDeflections(IDesignForces inner, IReadOnlyDictionary<int, double> factors, IReadOnlyDictionary<int, double> lateral) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
 
@@ -211,8 +214,16 @@ public static class GroupOptimizer
 
         public SectionForces? ForcesAt(int memberId, string combination, double x) => inner.ForcesAt(memberId, combination, x);
 
+        public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
+
         public double? Deflection(int memberId, string combination) =>
             inner.Deflection(memberId, combination) * (factors.TryGetValue(memberId, out var f) ? f : 1);
+
+        // Na flecha separada, a vertical cresce com I_y e a horizontal com I_z do perfil em teste.
+        public (double Z, double Y)? DeflectionLocal(int memberId, string combination) =>
+            inner.DeflectionLocal(memberId, combination) is { } d
+                ? (d.Z * (factors.TryGetValue(memberId, out var f) ? f : 1), d.Y * (lateral.TryGetValue(memberId, out var g) ? g : 1))
+                : null;
     }
 
     /// <summary>

@@ -50,7 +50,34 @@ public static class ConnectionSizing
             }
         }
 
+        // Nenhum degrau passa (pressão de contato na alma fina da viga): mais uma linha de parafusos, enquanto a chapa ou a
+        // cantoneira couber na alma (até 0,8 da altura livre entre as mesas).
+        if (best is not null && kinds.Count > 0 && Taller(model, best) is { } taller)
+        {
+            return Size(model, [taller], shear) is var t && ConnectionChecks.Check(model, t, shear).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
+        }
+
         return best ?? kinds[0];
+    }
+
+    /// <summary>A ligação com mais uma linha de parafusos e a peça mais comprida, se ainda couber na alma da viga; nulo senão.</summary>
+    private static SteelConnection? Taller(StructuralModel model, SteelConnection c)
+    {
+        var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        if (beam is null || ConnectionChecks.Dimension(beam, "d") is not { } d || ConnectionChecks.Dimension(beam, "tf") is not { } tf)
+        {
+            return null;
+        }
+
+        bool Fits(BoltGroup g) => g.Rows * g.Pitch + 2 * g.EdgeDistance <= 0.8 * (d - 2 * tf) + 1e-9;
+        return c switch
+        {
+            ShearPlateConnection p when Fits(p.Bolts) => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                p.Plate with { Height = p.Plate.Height + p.Bolts.Pitch }, p.Bolts with { Rows = p.Bolts.Rows + 1 }, p.Weld with { Length = p.Weld.Length + p.Bolts.Pitch }),
+            DoubleAngleConnection a when Fits(a.BeamBolts) => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
+                a.Angles with { Length = a.Angles.Length + a.BeamBolts.Pitch }, a.BeamBolts with { Rows = a.BeamBolts.Rows + 1 }, a.SupportBolts with { Rows = a.SupportBolts.Rows + 1 }),
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -140,8 +167,9 @@ public static class ConnectionSizing
     /// <summary>O degrau de <see cref="SizeByFem(StructuralModel, IEnumerable{GenericConnection}, IReadOnlyList{MemberLoad}, double)"/>, pelo número.</summary>
     /// <param name="width">Degraus analisados ao mesmo tempo (em paralelo) depois do primeiro; o resultado é o mesmo da subida um a um.</param>
     /// <param name="norm">Aproveitamento pela norma (método dos componentes, montagem); o degrau acima de 1 cai sem rodar os elementos finitos.</param>
+    /// <param name="also">Outras combinações que governam (<see cref="GoverningLoadSets"/>): o degrau passa em todas, como na verificação.</param>
     internal static int Rung(StructuralModel model, IReadOnlyList<GenericConnection> ladder, IReadOnlyList<MemberLoad> loads, double meshSize, int width = 1,
-        Func<GenericConnection, double>? norm = null)
+        Func<GenericConnection, double>? norm = null, IReadOnlyList<IReadOnlyList<MemberLoad>>? also = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(ladder);
@@ -155,7 +183,7 @@ public static class ConnectionSizing
             var batch = Enumerable.Range(start, Math.Min(step, ladder.Count - start)).AsParallel().AsOrdered()
                 .Select(i => (Norm: norm?.Invoke(ladder[i]) ?? 0, Index: i))
                 .Select(x => (x.Norm, Fem: x.Norm > 1 ? null
-                    : ConnectionFem.Check(model, ladder[x.Index], ConnectionFem.Analyze(model, ladder[x.Index], loads, meshSize)).Where(p => p.Part > 0).ToList()))
+                    : new[] { loads }.Concat(also ?? []).SelectMany(l => ConnectionFem.Check(model, ladder[x.Index], ConnectionFem.Analyze(model, ladder[x.Index], l, meshSize))).Where(p => p.Part > 0).ToList()))
                 .ToList();
             for (var k = 0; k < batch.Count; k++)
             {
@@ -175,7 +203,7 @@ public static class ConnectionSizing
         // Nenhum degrau passa na norma (painel ou alma do pilar, que a chapa não resolve): a escada só pelos elementos finitos.
         if (norm is not null && ladder.Count > 0 && ladder.All(g => norm(g) > 1))
         {
-            return Rung(model, ladder, loads, meshSize, width);
+            return Rung(model, ladder, loads, meshSize, width, also: also);
         }
 
         return best >= 0 ? best : throw new ArgumentException("Escada de dimensionamento vazia.", nameof(ladder));
@@ -205,6 +233,32 @@ public static class ConnectionSizing
             .MaxBy(e => byShear ? Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz)
                 : Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
         return governing is null ? null : ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination));
+    }
+
+    /// <summary>
+    /// As cargas das combinações últimas de maior momento, maior cortante e maior normal na ponta da barra apoiada, sem
+    /// repetir combinação; vazio sem combinação.
+    /// </summary>
+    public static IReadOnlyList<(string Combination, IReadOnlyList<MemberLoad> Loads)> GoverningLoadSets(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(c);
+        var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
+        var mine = ends.Where(e => e.Member == c.SupportedMember).ToList();
+        if (mine.Count == 0)
+        {
+            return [];
+        }
+
+        var picks = new[]
+        {
+            mine.MaxBy(e => Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz))!,
+            mine.MaxBy(e => Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz))!,
+            mine.MaxBy(e => Math.Abs(e.Forces.N))!,
+        };
+        return [.. picks.Select(p => p.Combination).Distinct()
+            .Select(name => (name, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name))))];
     }
 
     /// <summary>Chave de agrupamento: tipo, espessura e diâmetro (ligações iguais depois do dimensionamento).</summary>

@@ -286,7 +286,13 @@ public sealed class AnalysisModel
             {
                 notes.Add($"Placa {plate.Id}: o fator de rigidez {plate.StiffnessFactor:0.##} vale só na capa; as nervuras ficam com a rigidez inteira.");
             }
-            var properties = new PanelProperties(membrane, plate.Material) { BendingThickness = bending, MaterialDirection = plate.LocalAxisX };
+            // Alveolar e steel deck: a capa fica com 1/1000 da flexão e da cortante, só para não soltar os nós; a cortante
+            // inteira prendia o giro da viga ao lado da viga-mestra e tirava dela 1/4 da carga (ADR 00199).
+            var properties = new PanelProperties(membrane, plate.Material)
+            {
+                BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
+                Modifiers = ribs is not null && plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck ? new ShellModifiers(Bending: 0.001, Shear: 0.001) : null,
+            };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
                 ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
@@ -558,20 +564,18 @@ public sealed class AnalysisModel
         {
             // Faixa (40 cm no CYPECAD): retângulo com a inércia da faixa e a área que dá o peso do catálogo.
             spacing = sys.StripWidthIn(plate.Outline);
-            // Com capa em casca, a faixa fica com a inércia menos a da capa, que a casca já tem (como na nervura T).
-            var inertia = sys.InertiaPerMeter!.Value * spacing - (sys.Topping is > 0 and var hf ? spacing * hf * hf * hf / 12 : 0);
-            if (!(inertia > 0))
-            {
-                notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; a inércia por metro precisa ser maior que a da capa sozinha.");
-                return null;
-            }
+            // A faixa leva a inércia inteira: a capa em casca fica só com a membrana (ADR 00199).
+            var inertia = sys.InertiaPerMeter!.Value * spacing;
 
             var height = Math.Cbrt(12 * inertia / spacing);
             var area = plate.Material.UnitWeight > 0 ? sys.SelfWeight!.Value * spacing / plate.Material.UnitWeight : spacing * height;
             var (ra, rb) = (Math.Max(spacing, height), Math.Min(spacing, height));
             var j = ra * rb * rb * rb * (1.0 / 3 - 0.21 * rb / ra * (1 - Math.Pow(rb / ra, 4) / 12));
             section = new Section($"faixa {spacing:0.##} m", area, inertia, height * spacing * spacing * spacing / 12, j, spacing * height * 5 / 6, spacing * height * 5 / 6);
-            ends = EndConnection.Pinned; // biapoiada por padrão (ADR 0132)
+            // Biapoiada (ADR 0132). Com capa, também sem torção nas pontas: o GJ da faixa prendia o giro da viga em que
+            // se apoia e, com a cortante da capa, passava carga de uma faixa às vizinhas (ADR 00199). Sem capa, a torção
+            // fica, senão nada segura o giro da faixa em torno do próprio eixo.
+            ends = sys.Topping > 0 ? new EndConnection(Mx: 0, My: 0, Mz: 0) : EndConnection.Pinned;
         }
         else
         {
@@ -607,6 +611,12 @@ public sealed class AnalysisModel
 
 
         var origin = plate.Outline[0];
+        var beams = strips
+            ? model.Members.Where(m => m.Behavior == MemberBehavior.Frame)
+                .Select(m => (A: new Vector3(m.Start.X, m.Start.Y, m.Start.Z), B: new Vector3(m.End.X, m.End.Y, m.End.Z)))
+                .Where(b => Math.Abs(Vector3.Dot(b.A - origin, normal)) <= tolerance && Math.Abs(Vector3.Dot(b.B - origin, normal)) <= tolerance)
+                .ToList()
+            : [];
         var ids = new List<int>();
         var nextNode = plate.Id * PlateShellBlock + RibBlock;
         var nextMember = model.Members.Any(m => m.Id >= nextNode) ? model.Members.Max(m => m.Id) + 1 : nextNode;
@@ -649,16 +659,34 @@ public sealed class AnalysisModel
                         return model.Nodes.FirstOrDefault(n => (new Vector3(n.X, n.Y, n.Z) - p).Length <= tolerance) ?? model.AddNode(nextNode++, p.X, p.Y, p.Z);
                     }
 
-                    var rib = model.AddMember(new Member(nextMember++, At(u0), At(u1), section, plate.Material) { ConnectionAtStart = ends, ConnectionAtEnd = ends });
-                    ids.Add(rib.Id);
+                    // Faixas biapoiadas de viga a viga (ADR 00199): cortadas onde cruzam uma barra no plano da laje.
+                    var stops = new List<double> { u0 };
+                    if (strips)
+                    {
+                        stops.AddRange(beams.Select(b => (Ua: U(b.A), Va: V(b.A), Ub: U(b.B), Vb: V(b.B)))
+                            .Where(b => Math.Abs(b.Va - b.Vb) > tolerance && Math.Min(b.Va, b.Vb) - tolerance <= c && c <= Math.Max(b.Va, b.Vb) + tolerance)
+                            .Select(b => b.Ua + (b.Ub - b.Ua) * (c - b.Va) / (b.Vb - b.Va))
+                            .Where(u => u > u0 + tolerance && u < u1 - tolerance)
+                            .Order());
+                    }
+
+                    stops.Add(u1);
+                    for (var q = 0; q + 1 < stops.Count; q++)
+                    {
+                        if (stops[q + 1] - stops[q] > tolerance)
+                        {
+                            var rib = model.AddMember(new Member(nextMember++, At(stops[q]), At(stops[q + 1]), section, plate.Material) { ConnectionAtStart = ends, ConnectionAtEnd = ends });
+                            ids.Add(rib.Id);
+                        }
+                    }
                 }
             }
         }
 
         notes.Add(strips
             ? sys.Topping > 0
-                ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas de {spacing:0.##} m e capa de {sys.Topping:0.###} m em casca, que distribui as cargas entre as faixas e as deixa contínuas nos apoios internos; apoiadas no contorno."
-                : $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m, sem capa."
+                ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m, de viga a viga, e capa de {sys.Topping:0.###} m em casca só para o plano (diafragma); a flexão fica toda nas faixas."
+                : $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m, de viga a viga, sem capa."
             : $"Placa {plate.Id}: laje {name} como grelha de {ids.Count} nervuras T (entre-eixo {spacing:0.###} m) e capa de {sys.Topping:0.###} m em casca.");
         return ids;
     }

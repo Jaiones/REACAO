@@ -33,6 +33,8 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(ShedOp), "gerar_galpao")]
 [JsonDerivedType(typeof(TrussOp), "gerar_trelica")]
 [JsonDerivedType(typeof(SpaceFrameOp), "gerar_portico_espacial")]
+[JsonDerivedType(typeof(SteelBuildingOp), "gerar_predio_aco")]
+[JsonDerivedType(typeof(PanelLoadOp), "carga_pano")]
 [JsonDerivedType(typeof(GridOp), "gerar_grelha")]
 [JsonDerivedType(typeof(WindOp), "gerar_vento")]
 [JsonDerivedType(typeof(AlterMembersOp), "alterar_barras")]
@@ -57,6 +59,9 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(PlateLoadOp), "carga_laje")]
 [JsonDerivedType(typeof(PanelOp), "acrescentar_pano")]
 [JsonDerivedType(typeof(SlabReinforcementOp), "armadura_laje")]
+[JsonDerivedType(typeof(OptimizeOp), "dimensionar_aco")]
+[JsonDerivedType(typeof(DynamicWindOp), "vento_dinamico")]
+[JsonDerivedType(typeof(MemberWindOp), "vento_barras")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -715,11 +720,36 @@ public sealed record GridOp(IReadOnlyList<double> VaosX, IReadOnlyList<double> V
 /// do S3, Cpi, direções, panos e, no formato 33, atrito C_f e excentricidade de 6.1.4) vão para o modelo, e o gerador da frente Vento calcula a pressão de cada pano em cada
 /// caso. A IA leva só os dados; a pressão dinâmica, os coeficientes e as cargas saem do gerador.
 /// </summary>
+/// <param name="V0">Velocidade básica dada pelo usuário, m/s; zero para ler das isopletas em <paramref name="Latitude"/> e
+/// <paramref name="Longitude"/> (graus WGS84, só na edição de 2023), e o valor lido aparece na diferença para o usuário conferir.</param>
 public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1, string Categoria = "II", string? Classe = null,
     int GrupoS3 = 2, IReadOnlyList<double>? Direcoes = null, IReadOnlyList<int>? Panos = null, string Edicao = "NBR6123:2023",
-    double? Atrito = null, bool Excentricidade = false)
+    double? Atrito = null, bool Excentricidade = false, double? Latitude = null, double? Longitude = null)
     : ProposalOperation
 {
+    /// <summary>V0 do usuário ou, sem ele, o das isopletas da Figura 1 no local; erro se não houver nenhum dos dois.</summary>
+    private (double V0, string? From) BasicSpeed()
+    {
+        if (V0 > 0)
+            return (V0, null);
+        if (Latitude is not { } lat || Longitude is not { } lon)
+            throw new ProposalException("Vento: informe V0 ou a latitude e a longitude do local para ler as isopletas.");
+        var edition = Edicao.Split(':').LastOrDefault() ?? "";
+        double? v;
+        try
+        {
+            v = (edition == "1988" ? Reacao.Codes.Nbr.Nbr6123.Edition1988 : Reacao.Codes.Nbr.Nbr6123.Edition2023).BasicSpeedAt(lon, lat);
+        }
+        catch (NotSupportedException e)
+        {
+            throw new ProposalException(e.Message + " Informe V0.");
+        }
+
+        return v is { } found
+            ? (found, $"isopletas da Figura 1 ({Edicao}) em latitude {F(lat)}°, longitude {F(lon)}°")
+            : throw new ProposalException($"Latitude {F(lat)}°, longitude {F(lon)}° fica fora do mapa de isopletas: informe V0.");
+    }
+
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         var settings = Settings();
@@ -741,6 +771,8 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
         {
             new("dados do vento", d.Wind is { } old ? Summary(old) : "—", Summary(settings)),
         };
+        if (BasicSpeed().From is { } from)
+            changes.Insert(0, new ProposalChange("V0 lido do mapa", "—", $"{F(settings.V0)} m/s pelas {from}; confira com o usuário"));
         changes.AddRange(g.Warnings.Select(w => new ProposalChange("observação do gerador", "—", w)));
         foreach (var w in g.Cases)
         {
@@ -765,7 +797,7 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
     private WindSettings Settings() => new()
     {
         Edition = Edicao,
-        V0 = V0,
+        V0 = BasicSpeed().V0,
         S1 = S1,
         Category = Categoria?.Trim().ToUpperInvariant() ?? "",
         BuildingClass = string.IsNullOrWhiteSpace(Classe) ? null : Classe.Trim().ToUpperInvariant(),
@@ -826,6 +858,9 @@ public sealed class Proposal
     /// <summary>O modelo como ficaria com todas as operações, sobre o documento de quando a proposta chegou. Não entra no histórico.</summary>
     public ModelDocument Preview { get; private init; } = null!;
 
+    /// <summary>O documento de quando a proposta chegou: o "antes" da comparação com <see cref="Preview"/>.</summary>
+    public ModelDocument Base { get; private init; } = null!;
+
     public ProposalStatus Status { get; internal set; } = ProposalStatus.Pendente;
 
     /// <summary>Índices das operações aplicadas.</summary>
@@ -856,7 +891,7 @@ public sealed class Proposal
         }
 
         return new Proposal(Guid.NewGuid().ToString("N")[..12], string.IsNullOrWhiteSpace(client) ? "assistente" : client.Trim(),
-            justification?.Trim() ?? "", operations, changes) { Preview = d };
+            justification?.Trim() ?? "", operations, changes) { Preview = d, Base = document };
     }
 
     /// <summary>

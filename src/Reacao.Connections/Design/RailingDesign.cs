@@ -14,6 +14,12 @@ public sealed record RailPostLayout(double Side, double Plate, double Diameter, 
 {
     /// <summary>Distância entre as duas linhas de parafusos (braço do binário).</summary>
     public double Lever => Side - 2 * Edge;
+
+    /// <summary>Montante soldado direto na mesa, sem placa nem parafusos (lado nulo).</summary>
+    public bool Welded => Side == 0;
+
+    /// <summary>Montante soldado direto na mesa com filete de perna <paramref name="leg"/>.</summary>
+    public static RailPostLayout Weld(double leg) => new(0, 0, 0, 0, leg);
 }
 
 /// <summary>Esforços na base do montante: maiores tração, cortante e momento das combinações últimas (kN, kN·m).</summary>
@@ -32,13 +38,22 @@ public static class RailingDesign
 
     /// <summary>Verifica a placa do montante para tração, cortante e momento na base (kN, kN·m, positivos).</summary>
     /// <param name="flange">Espessura da mesa da viga.</param>
-    public static CalcStep Check(BraceSection s, RailPostLayout l, double flange, string beamSteel, double tension, double shear, double moment, int id = 0)
+    /// <param name="web">Placa lateral parafusada na alma do banzo (<paramref name="flange"/> é então a espessura da alma): o
+    /// momento também gira o grupo de parafusos no plano da placa, e essa cortante soma à da força cortante.</param>
+    public static CalcStep Check(BraceSection s, RailPostLayout l, double flange, string beamSteel, double tension, double shear, double moment, int id = 0, bool web = false)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
         if (!s.Tube || !(flange > 0) || !(tension >= 0) || !(shear >= 0) || !(moment >= 0))
         {
             throw new ArgumentException("O montante é tubo, a mesa tem espessura e os esforços entram positivos.");
+        }
+
+        if (l.Welded)
+        {
+            var direct = new CalcStep { Id = Prefix, Title = $"Ligação {id}: montante de guarda-corpo soldado na viga" };
+            direct.Add(WeldCheck(s, l.WeldLeg, tension, shear, moment, "Solda do montante na mesa, por metro"));
+            return Parts.Close(direct);
         }
 
         var arm = Arm(s, l);
@@ -50,11 +65,13 @@ public static class RailingDesign
         var plate = ConnectionMaterials.Steel(BracingDesign.Steel);
         var mesa = ConnectionMaterials.Steel(beamSteel);
         var bolt = ConnectionMaterials.Bolt(BracingDesign.Grade);
-        var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: montante de guarda-corpo na viga" };
+        var root = new CalcStep { Id = Prefix, Title = web ? $"Ligação {id}: montante de guarda-corpo na alma do banzo" : $"Ligação {id}: montante de guarda-corpo na viga" };
 
         // shortcut: momento resultante √(M_y² + M_z²) com o braço entre linhas; com momento na diagonal da placa o braço é maior (a favor da segurança).
         var t = moment / l.Lever / 2 + tension / 4;
-        var v = shear / 4;
+        // Na alma, o momento no plano da placa vai aos parafusos como torção: M/(4·r), r = Lever/√2 (a favor da segurança, o
+        // momento resultante entra nos dois mecanismos).
+        var v = shear / 4 + (web ? moment / (2 * Math.Sqrt(2) * l.Lever) : 0);
         var ft = Nbr8800Connections.BoltTension(l.Diameter, bolt, force: t);
         var fv = Nbr8800Connections.BoltShear(l.Diameter, bolt, true, 1, force: v);
         root.Add(ft.Trail.Titled("Parafuso à tração (binário e tração)"));
@@ -63,7 +80,7 @@ public static class RailingDesign
         Parts.Spacing(root, new BoltGroup(l.Diameter, BracingDesign.Grade, 2, 2, l.Lever, l.Lever, l.Edge, l.Edge), Math.Min(l.Plate, flange), Prefix);
         var hole = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
         root.Add(Nbr8800Connections.Bearing(l.Edge - hole / 2, l.Diameter, l.Plate, plate, force: v).Trail.Titled("Pressão de contato na placa"));
-        root.Add(Nbr8800Connections.Bearing(l.Lever - hole, l.Diameter, flange, mesa, force: v).Trail.Titled("Pressão de contato na mesa"));
+        root.Add(Nbr8800Connections.Bearing(l.Lever - hole, l.Diameter, flange, mesa, force: v).Trail.Titled(web ? "Pressão de contato na alma" : "Pressão de contato na mesa"));
 
         // Placa: os dois parafusos da linha tracionada fletem a placa na face do montante.
         var msd = 2 * t * arm;
@@ -83,12 +100,18 @@ public static class RailingDesign
             Verdict = new TrailVerdict(msd <= mrd, msd / mrd),
         });
 
-        // Solda em volta do montante como linha: força por metro f = √[(N/P + M/S)² + (V/P)²].
+        root.Add(WeldCheck(s, l.WeldLeg, tension, shear, moment, "Solda do montante na placa, por metro"));
+        return Parts.Close(root);
+    }
+
+    // Solda em volta do montante como linha: força por metro f = √[(N/P + M/S)² + (V/P)²].
+    // shortcut: perímetro e módulo do tubo cortado reto; no banzo inclinado o contorno é uma elipse maior (a favor da segurança).
+    private static CalcStep WeldCheck(BraceSection s, double leg, double tension, double shear, double moment, string title)
+    {
         var (perimeter, modulus) = WeldLine(s);
         var normal = tension / perimeter + moment / modulus;
         var f = Math.Sqrt(normal * normal + Math.Pow(shear / perimeter, 2));
-        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, 1, BracingDesign.Fw, force: f).Trail.Titled("Solda do montante na placa, por metro"));
-        return Parts.Close(root);
+        return Nbr8800Connections.FilletWeld(leg, 1, BracingDesign.Fw, force: f).Trail.Titled(title);
     }
 
     /// <summary>Do parafuso à face do montante, na direção da flexão (lado maior do tubo retangular).</summary>
@@ -137,15 +160,44 @@ public static class RailingDesign
         }
     }
 
+    /// <summary>
+    /// Degraus da placa lateral na alma: as duas linhas de parafusos dentro da altura livre <paramref name="clear"/> da alma
+    /// (centro do furo a pelo menos um diâmetro da mesa), folga de um diâmetro até o montante, parafusos de 16 e 20 mm.
+    /// </summary>
+    public static IEnumerable<RailPostLayout> SideLadder(BraceSection s, double clear)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        var w = Math.Max(s.Width, s.Depth);
+        foreach (var d in new[] { 0.016, 0.020 })
+        {
+            var e = Math.Ceiling(Nbr8800Connections.MinEdgeDistance(d) / 0.005 - 1e-9) * 0.005;
+            var side = Math.Ceiling((w + 2 * (e + d)) / 0.01 - 1e-9) * 0.01;
+            if (side - 2 * e + 2 * d > clear + 1e-9)
+            {
+                continue;
+            }
+
+            foreach (var t in new[] { 0.008, 0.0095, 0.0125, 0.016, 0.019 })
+            {
+                foreach (var leg in new[] { 0.005, 0.006, 0.008 })
+                {
+                    yield return new RailPostLayout(side, t, d, e, leg);
+                }
+            }
+        }
+    }
+
     /// <summary>O primeiro degrau que passa; senão, o de menor aproveitamento.</summary>
-    public static RailPostLayout Size(BraceSection s, double flange, string beamSteel, RailPostForces f)
+    /// <param name="welded">Soldado direto na mesa: só a perna do filete muda (5, 6 e 8 mm).</param>
+    /// <param name="clear">Placa lateral na alma: altura livre da alma; <paramref name="flange"/> é a espessura da alma.</param>
+    public static RailPostLayout Size(BraceSection s, double flange, string beamSteel, RailPostForces f, bool welded = false, double? clear = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         RailPostLayout? best = null;
         var lowest = double.MaxValue;
-        foreach (var l in Ladder(s))
+        foreach (var l in welded ? new[] { 0.005, 0.006, 0.008 }.Select(RailPostLayout.Weld) : clear is { } c ? SideLadder(s, c) : Ladder(s))
         {
-            var v = Check(s, l, flange, beamSteel, f.Tension, f.Shear, f.Moment).Verdict!;
+            var v = Check(s, l, flange, beamSteel, f.Tension, f.Shear, f.Moment, web: clear is not null).Verdict!;
             if (v.Ok)
             {
                 return l;

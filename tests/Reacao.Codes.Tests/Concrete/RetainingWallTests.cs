@@ -43,5 +43,15 @@ public class RetainingWallTests
         var heel = 1.4 * ((p0 - s0 - k * x0) * l * l / 2 - k * l * l * l / 3);
         Assert.Equal(heel, r.HeelMd, 6);
         Assert.Equal(RectangularBeamFlexure.Design(1, 0.4, 0.355, 0.045, heel, new ConcreteDesignParameters(25)).As, r.HeelSteel, 12);
+
+        // Cortante na face do fuste contra VRd1 sem estribos (19.4.1): fuste γf·(Ka·γ·H²/2 + Ka·q·H); ponta
+        // ∫(σ − 25·hb) dx = (s0 − w)·a + k·a²/2; talão ∫(p − σ) dx = (p − s0 − k·x0)·L − k·L²/2.
+        var c25 = new ConcreteDesignParameters(25);
+        Assert.Equal(1.4 * (18 * 9 / 6.0 + 10 * 3 / 3.0), r.StemVd, 9);
+        Assert.Equal(Reacao.Codes.Concrete.Slabs.SlabShear.VRd1(1, 0.205, r.StemSteel, c25), r.StemVRd1, 9);
+        Assert.Equal(1.4 * ((s0 - 10) * 0.6 + k * 0.36 / 2), r.ToeVd, 6);
+        Assert.Equal(1.4 * ((p0 - s0 - k * x0) * l - k * l * l / 2), r.HeelVd, 6);
+        Assert.Equal(Reacao.Codes.Concrete.Slabs.SlabShear.VRd1(1, 0.355, r.HeelSteel, c25), r.HeelVRd1, 9);
+        Assert.Equal(r.StemVd <= r.StemVRd1 && r.ToeVd <= r.ToeVRd1 && r.HeelVd <= r.HeelVRd1, r.ShearOk);
     }
 }

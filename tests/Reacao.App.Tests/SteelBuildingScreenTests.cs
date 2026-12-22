@@ -65,4 +65,39 @@ public sealed class SteelBuildingScreenTests : IDisposable
         Assert.Equal(expected.Members.Count, d.Members.Count);
         Assert.Contains(d.DesignCriteria, c => c.Name.Contains("terças e longarinas", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Shed_crane_reads_the_screen_and_takes_the_forces_from_nbr_6120()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        var lines = g.Lines.Count;
+        g.ShedCrane = true;
+        Assert.True(g.Lines.Count > lines);
+        g.CraneMinWheelText = "80";
+        Assert.False(g.CanGenerate);
+        g.CraneMinWheelText = "20";
+        g.CraneHeightText = "7";
+        Assert.False(g.CanGenerate);
+        g.CraneHeightText = "4.5";
+        Assert.False(g.CraneIsCab);
+        Assert.True(g.Generate());
+
+        // Mesmas contas do teste do Editor (ShedCraneTests): pendente, 100 kN içados, trole 15 kN, rodas de 60/20 kN a 2,5 m.
+        var annexes = Reacao.Codes.Nbr.Nbr6120.Edition2019.Rules.Annexes;
+        var op = Reacao.Codes.Nbr.CraneOperation.PendantOrRemote;
+        var wheels = new Reacao.Codes.Nbr.CraneWheels([0.0, 2.5], 60, 20, annexes.CraneVerticalImpact(op),
+            annexes.CraneTransverseForce(op, 100, 15).Force, annexes.CraneLongitudinalForce(2 * 60));
+        var expected = GeneratorEdits.Shed(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, g.ColumnSection!, g.BeamSection!, g.PurlinSection!,
+            g.BraceSection!, g.Material!, (SupportType)g.Support.Value, g.ShedPanels, simplySupportedPurlins: true, steelSheeting: true,
+            crane: new GeneratorEdits.ShedCrane(4.5, g.CraneSection!, wheels)).Apply(Reacao.Editor.Document.ModelDocument.Empty());
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(expected.Members.Count, d.Members.Count);
+        // O arquivo novo já traz casos próprios: compara só o grupo da ponte, caso a caso.
+        static string[] Crane(Reacao.Editor.Document.ModelDocument m) => m.LoadGroups.Single(x => x.Name == "Ponte").CaseKeys
+            .Select(k => m.LoadCases.Single(c => c.Key == k)).Select(c => c.Name + ":" + c.Loads.Count).ToArray();
+        Assert.Equal(Crane(expected), Crane(d));
+    }
 }

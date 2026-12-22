@@ -90,9 +90,41 @@ public static class VibrationKeys
     public const string PeakLimit = "vibration.peakLimit";
 }
 
-/// <summary>Chave do pilar misto de tubo preenchido (Anexo M da NBR 8800:2024).</summary>
+/// <summary>Chaves do pilar misto (Anexo M da NBR 8800:2024): tubo preenchido ou perfil I totalmente revestido.</summary>
 public static class CompositeColumnKeys
 {
-    /// <summary>f_ck do concreto de enchimento do tubo (MPa). Vazio: tubo de aço só.</summary>
+    /// <summary>f_ck do concreto de enchimento do tubo ou do revestimento do I (MPa). Vazio: perfil de aço só.</summary>
     public const string Fck = "compositeColumn.fck";
+
+    /// <summary>I revestido: largura b_c do concreto, paralela às mesas (mm).</summary>
+    public const string Width = "compositeColumn.width";
+
+    /// <summary>I revestido: altura h_c do concreto, paralela à alma (mm).</summary>
+    public const string Height = "compositeColumn.height";
+
+    /// <summary>I revestido: diâmetro das 4 barras CA-50 de canto (mm).</summary>
+    public const string BarDiameter = "compositeColumn.barDiameter";
+
+    /// <summary>I revestido: distância do eixo das barras de canto às faces do concreto (mm).</summary>
+    public const string BarCover = "compositeColumn.barCover";
+}
+
+/// <summary>Chave da flecha horizontal (viga de rolamento, Tabela C.1 da NBR 8800:2024).</summary>
+public static class DeflectionKeys
+{
+    /// <summary>n de L/n da flecha horizontal (eixo local y). Vazio: só a flecha total, sem separar as direções.</summary>
+    public const string HorizontalRatio = "deflection.horizontalRatio";
+}
+
+/// <summary>Chaves da fadiga (Anexo H da NBR 8800:2024).</summary>
+public static class FatigueKeys
+{
+    /// <summary>Categoria do detalhe da Tabela H.1 (A, B, B', C, D, E ou E'). Vazio: fadiga não verificada.</summary>
+    public const string Category = "fatigue.category";
+
+    /// <summary>N, ciclos de variação de tensões na vida útil.</summary>
+    public const string Cycles = "fatigue.cycles";
+
+    /// <summary>Grupos de cargas alternativas que se repetem (posições da ponte rolante), separados por vírgula.</summary>
+    public const string LoadGroups = "fatigue.loadGroups";
 }
