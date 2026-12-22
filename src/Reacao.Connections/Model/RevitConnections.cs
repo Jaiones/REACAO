@@ -19,9 +19,9 @@ public sealed record RevitConnectionSpec(int Connection, int Node, string? Revit
 
 /// <summary>
 /// Tabela das ligações do Reação para as ligações padrão do Revit (lista em ligacoes/ligacoes-padrao-revit.md no projeto).
-/// Os nomes seguem a biblioteca do Revit e precisam ser conferidos no Revit 2026 pelo add-in.
+/// Os nomes são os do catálogo em inglês do Revit 2026, e <see cref="Guids"/> tem o identificador de cada um.
 /// </summary>
-public static class RevitConnections
+public static partial class RevitConnections
 {
     /// <summary>
     /// Modelo do Reação (nome da ligação clássica ou <see cref="GenericConnection.Template"/>) → tipo do Revit, ou o motivo
@@ -37,15 +37,15 @@ public static class RevitConnections
         (nameof(SpliceConnection), "Splice joint", null),
         (nameof(BracingTemplates.Brace), "Gusset plate at one diagonal", null),
         (nameof(BracingTemplates.Gusset), "Gusset plate for 2 diagonals", null),
-        (nameof(BracingTemplates.Crossing), "Four diagonals with middle gusset", null),
+        (nameof(BracingTemplates.Crossing), "Four diagonals - middle gusset plate", null),
         (nameof(BracingTemplates.Direct), "Direct bolt", null),
         (nameof(BracingTemplates.TubeSplice), "Tube end to end", null),
         (nameof(BracingTemplates.BoxSplice), "Tube end to end", null),
         (nameof(BracingTemplates.TubeBase), "Tube base plate", null),
         (nameof(BracingTemplates.RailPost), "Railing post connection", null),
         (nameof(PurlinTemplates.Cleat), "Purlin connection", null),
-        (nameof(PurlinTemplates.Lap), "Lap purlin", null),
-        (nameof(PurlinTemplates.Splice), "Purlin splice plate", null),
+        (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
+        (nameof(PurlinTemplates.Splice), "Double purlin splice plate connection", null),
         (nameof(ClassicTemplates.ExtendedEndPlate), "Moment connection", null),
         (nameof(ClassicTemplates.WeldedBeam), "Moment connection", null),
         (nameof(ClassicTemplates.SeatedAngle), "Column beam seat angle", null),
@@ -56,7 +56,7 @@ public static class RevitConnections
         (nameof(ClassicTemplates.SeatTee), "Column beam seat T", null),
         (nameof(ClassicTemplates.ShearSplice), "Shear splice plate", null),
         (nameof(ClassicTemplates.EndPlateSplice), "Front plate splice", null),
-        (nameof(ClassicTemplates.BaseWithTraverses), "Base plate with traverse", null),
+        (nameof(ClassicTemplates.BaseWithTraverses), "Base plate with traverse, welded", null),
         (nameof(ClassicTemplates.CornerBase), "Corner base plate", null),
         (nameof(ClassicTemplates.CutBase), "Base plate cut", null),
         (nameof(ClassicTemplates.HaunchedKnee), "Knee of frame with plate haunch and end plate", null),
@@ -129,7 +129,7 @@ public static class RevitConnections
                 var reads = BracingTemplates.ReadAll(model, c);
                 if (reads.Any(r => r.Section.Shape == BraceShape.ISection))
                 {
-                    return ("Bracing I splice", null);
+                    return ("Bracing I splice plates single", null);
                 }
 
                 if (reads.Any(r => r.Layout.Sandwich))
@@ -153,7 +153,7 @@ public static class RevitConnections
             }
 
             case nameof(BracingTemplates.Crossing):
-                return 2 + (c.OtherMembers?.Count ?? 0) == 4 ? ("Four diagonals with middle gusset", null) : ("Gusset plate in center", null);
+                return 2 + (c.OtherMembers?.Count ?? 0) == 4 ? ("Four diagonals - middle gusset plate", null) : ("Gusset plate in center", null);
             case nameof(PurlinTemplates.Cleat):
             {
                 var reads = PurlinTemplates.Read(model, c);
@@ -162,13 +162,15 @@ public static class RevitConnections
                     return ("Side rail connection bolts", null);
                 }
 
-                return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins, welds" : "Two purlins, bolts", null) : ("Purlin connection", null);
+                return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins with welds" : "Two purlins with bolts", null) : ("Purlin connection", null);
             }
 
             case nameof(ClassicTemplates.SeatedAngle):
                 return Vertical(c.SupportingMember) ? ("Column beam seat angle", null) : ("Seated beam connection", null);
             case nameof(ClassicTemplates.SeatTee):
                 return Vertical(c.SupportingMember) ? ("Column beam seat T", null) : ("Beam seat T", null);
+            case nameof(ClassicTemplates.BaseWithTraverses) when c.Operations.OfType<BoltOperation>().Any():
+                return ("Base plate with traverse, bolted", null);
             case nameof(ClassicTemplates.HaunchedKnee) when c.Face == SupportFace.ColumnWeb:
                 return ("Knee of frame at web with plate haunch and end plate", null);
             default:
