@@ -53,7 +53,7 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - Os apoios e liberações do modelo analítico.
 - A criação dos tipos de perfil que faltam.
-- O botão "Folha do pilar", que cria a folha de armação de cada pilar selecionado, e a escala menor para pilar alto ou largo.
+- O botão "Folha de armação", que cria a folha de cada pilar ou viga selecionado, e a escala menor para pilar alto ou largo.
 - As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
 
 A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
@@ -64,7 +64,12 @@ Falta conferir vergalhão acrescentado depois da folha e pilares iguais na mesma
 add-in carrega do arquivo `Reação Vergalhão.rfa` ao lado da `Reacao.Revit.dll`; sem ela, saem com a etiqueta padrão do projeto.
 A família não vai no repositório, porque foi feita a partir da biblioteca do Revit.
 
-Para mudar a armadura depois da folha: selecione o pilar, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
+A folha da viga segue a mesma regra: elevação do vão em 1:25 com as barras de cima destacadas acima e as de baixo abaixo, faixa
+de estribos, seção em 1:20 e tabela de ferros. Uma folha por vão, só para viga reta e horizontal; os pilares de apoio não
+aparecem, porque a vista mostra só a montagem. O exemplo `docs/exemplos/viga-revit.rvtreacao` é uma viga de 20 × 50 cm com dois
+vãos de 6 m, com carga só de demonstração. Ainda não conferida no Revit.
+
+Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
 
 A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só redesenha a cópia que está na folha quando a tabela ou o
