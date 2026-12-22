@@ -111,7 +111,9 @@ public static class GroupOptimizer
         // Barra que governa em cada grupo: o perfil candidato é testado nela primeiro e só passa às demais se atender.
         var leads = work.Select(w => w.Group.Members[0]).ToArray();
         // Grupos do pórtico (pilares e vigas em pé): a rigidez deles governa o deslocamento do topo.
-        var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0, Design.Role: MemberRole.Column or MemberRole.Beam })).ToArray();
+        // Só pilares e vigas engastadas nas duas pontas seguram o deslocamento lateral: viga rotulada (mezanino, rolamento) fica fora.
+        var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0 } m && (m.Design?.Role == MemberRole.Column
+            || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
         double? drift = null;
         while (analyses < maxAnalyses)

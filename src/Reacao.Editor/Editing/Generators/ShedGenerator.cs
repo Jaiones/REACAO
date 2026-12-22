@@ -14,7 +14,21 @@ public static partial class GeneratorEdits
     /// os pilaretes de oitão (função de pilar, girados para o vento no oitão).
     /// </summary>
     public readonly record struct ShedLine(Vec3 Start, Vec3 End, MemberRole Role, int Piece = -1, bool SagRod = false, bool Girt = false,
-        bool Post = false, bool Mezzanine = false, bool SlottedEnd = false);
+        bool Post = false, bool Mezzanine = false, bool SlottedEnd = false, bool Crane = false);
+
+/// <summary>
+/// Ponte rolante do galpão: em cada nave, um caminho de rolamento junto a cada fila de pilares, na altura
+/// <paramref name="Height"/> (eixo da viga, a partir da base), afastado <paramref name="Offset"/> do eixo do pilar para
+/// dentro da nave, num consolo engastado no pilar. A viga de rolamento é biapoiada em cada módulo. As cargas da ponte
+/// vão em casos por posição, a cada <paramref name="Step"/>, num grupo alternativo (NBR 6120:2019, Anexo C).
+/// </summary>
+/// <param name="Beam">Seção da viga de rolamento.</param>
+/// <param name="Wheels">Rodas e forças da ponte (<see cref="Reacao.Codes.Nbr.CraneWheels"/>).</param>
+/// <param name="Bracket">Seção do consolo; nulo usa a do pilar.</param>
+/// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela C.1: 600 para
+/// pontes de capacidade nominal abaixo de 200 kN, 800 de 200 kN para cima).</param>
+public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.CraneWheels Wheels, double Offset = 0.5, double Step = 1.0,
+    Section? Bracket = null, double DeflectionRatio = 600);
 
     /// <summary>
     /// Linhas de um galpão de duas águas (roteiro 5.2b). Pórticos transversais ao longo de X, com vão
@@ -38,13 +52,17 @@ public static partial class GeneratorEdits
     /// das pontas (marcadas com <see cref="ShedLine.Mezzanine"/>).
     /// </summary>
     public static IReadOnlyList<ShedLine> ShedLines(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
-        int sagRods = 0, int girtSpaces = 0, bool gableEnds = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0)
+        int sagRods = 0, int girtSpaces = 0, bool gableEnds = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
+        double craneHeight = 0, double craneOffset = 0.5)
     {
         if (naves < 1)
             throw new ArgumentException("O galpão precisa de pelo menos uma nave.");
         var mezzanine = mezzanineWidth > 0;
         if (mezzanine && (!(mezzanineWidth < span - DrawEdits.MergeTolerance) || !(mezzanineHeight > DrawEdits.MergeTolerance) || !(mezzanineHeight < eave - DrawEdits.MergeTolerance)))
             throw new ArgumentException("O mezanino precisa de largura menor que o vão e altura entre a base e o topo dos pilares.");
+        var crane = craneHeight > 0;
+        if (crane && (!(craneHeight < eave - DrawEdits.MergeTolerance) || !(craneOffset > DrawEdits.MergeTolerance) || !(craneOffset < span / 2)))
+            throw new ArgumentException("A viga de rolamento precisa ficar abaixo do topo dos pilares, com o consolo entre o pilar e o meio do vão.");
         var lines = new List<ShedLine>();
         var seen = new HashSet<(long, long, long, long, long, long)>();
         static long R(double v) => (long)Math.Round(v * 1e6);
@@ -52,7 +70,7 @@ public static partial class GeneratorEdits
         for (var k = 0; k < naves; k++)
         {
             var nave = ShedNave(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts,
-                leftWall: k == 0, rightWall: k == naves - 1, mezzanineHeight: k == 0 && mezzanine ? mezzanineHeight : 0);
+                leftWall: k == 0, rightWall: k == naves - 1, mezzanineHeight: k == 0 && mezzanine ? mezzanineHeight : 0, craneHeight: craneHeight);
             foreach (var l in nave)
             {
                 // Fila de pilares e terça do beiral comuns a duas naves entram uma vez.
@@ -61,6 +79,21 @@ public static partial class GeneratorEdits
             }
 
             pieces += nave.Where(l => l.Piece >= 0).Select(l => l.Piece + 1).DefaultIfEmpty(0).Max();
+        }
+
+        if (crane)
+        {
+            // Em cada pórtico, um consolo de cada pilar da nave para dentro; a viga de rolamento liga os consolos ao longo de Y.
+            var frames = Cumulative(bays).ToList();
+            for (var k = 0; k < naves; k++)
+                foreach (var (x, e) in new[] { (span * k, craneOffset), (span * (k + 1), -craneOffset) })
+                {
+                    Vec3 At(double y, double dx) => origin + new Vec3(x + dx, y, craneHeight);
+                    foreach (var y in frames)
+                        lines.Add(new(At(y, 0), At(y, e), MemberRole.Beam, Crane: true));
+                    for (var i = 0; i + 1 < frames.Count; i++)
+                        lines.Add(new(At(frames[i], e), At(frames[i + 1], e), MemberRole.Beam, Crane: true));
+                }
         }
 
         if (mezzanine)
@@ -91,7 +124,7 @@ public static partial class GeneratorEdits
     }
 
     private static List<ShedLine> ShedNave(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
-        int sagRods, int girtSpaces, bool gableEnds, int gablePosts, bool leftWall, bool rightWall, double mezzanineHeight)
+        int sagRods, int girtSpaces, bool gableEnds, int gablePosts, bool leftWall, bool rightWall, double mezzanineHeight, double craneHeight)
     {
         if (gableEnds && (gablePosts < 0 || gablePosts % 2 == 1))
             throw new ArgumentException("O número de pilaretes do oitão precisa ser par: com número ímpar, um pilarete cai sob a cumeeira e interfere na junta das vigas.");
@@ -131,8 +164,9 @@ public static partial class GeneratorEdits
             foreach (var right in new[] { false, true })
             {
                 var wall = right ? rightWall : leftWall;
-                // O pilar da esquerda se divide também na viga do mezanino.
-                var heights = (wall ? girts : []).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Distinct().Order().Prepend(0.0).Append(eave).ToList();
+                // O pilar da esquerda se divide também na viga do mezanino; os dois, no consolo da ponte rolante.
+                var heights = (wall ? girts : []).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
+                    .Distinct().Order().Prepend(0.0).Append(eave).ToList();
                 for (var h = 0; h + 1 < heights.Count; h++)
                     lines.Add(new(Base(frames[k], right) + new Vec3(0, 0, heights[h]), Base(frames[k], right) + new Vec3(0, 0, heights[h + 1]),
                         MemberRole.Column, heights.Count > 2 ? piece : -1));
@@ -262,18 +296,23 @@ public static partial class GeneratorEdits
         Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false,
         int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null,
         bool simplySupportedPurlins = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
-        Section? mezzanineBeam = null, Section? mezzanineColumn = null, bool steelSheeting = false)
+        Section? mezzanineBeam = null, Section? mezzanineColumn = null, bool steelSheeting = false, ShedCrane? crane = null)
     {
-        var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts, naves, mezzanineWidth, mezzanineHeight);
+        var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts, naves, mezzanineWidth, mezzanineHeight,
+            crane?.Height ?? 0, crane?.Offset ?? 0.5);
         static bool Round(Section s) => Catalog.ProfileFamilies.Of(s)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
         return new EditCommand("edit.generateShed", d =>
         {
             var pieces = new Dictionary<int, List<int>>();
             var (mezzanineColumns, mezzanineBeams) = (new List<int>(), new List<int>());
+            var (brackets, runways) = (new List<int>(), new List<int>());
             foreach (var l in lines)
             {
+                var bracket = l.Crane && Math.Abs(l.Start.Y - l.End.Y) < 1e-9;
                 var section = l.Role switch
                 {
+                    _ when bracket => crane!.Bracket ?? column,
+                    _ when l.Crane => crane!.Beam,
                     MemberRole.Column when l.Mezzanine => mezzanineColumn ?? column,
                     MemberRole.Beam when l.Mezzanine => mezzanineBeam ?? rafter,
                     MemberRole.Column when l.Post => gablePost ?? column,
@@ -300,6 +339,8 @@ public static partial class GeneratorEdits
                     d = d with { Members = d.Members.SetItem(id, postTop.WithConnections(postTop.ConnectionAtStart, new EndConnection(Fx: 0, My: 0, Mz: 0))) };
                 if (l.Piece >= 0 && d.Members.ContainsKey(id))
                     (pieces.TryGetValue(l.Piece, out var list) ? list : pieces[l.Piece] = []).Add(id);
+                if (l.Crane && d.Members.ContainsKey(id))
+                    (bracket ? brackets : runways).Add(id);
                 if (l.Mezzanine && l.Role != MemberRole.Tie && d.Members.TryGetValue(id, out var floor))
                     (floor.Design?.Role == MemberRole.Column ? mezzanineColumns : mezzanineBeams).Add(id);
             }
@@ -406,6 +447,9 @@ public static partial class GeneratorEdits
                 d = d with { Members = members };
             }
 
+            if (crane is not null)
+                d = CraneRunways(d, crane, material, brackets, runways);
+
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
             if (loadPanels)
@@ -415,5 +459,60 @@ public static partial class GeneratorEdits
                             d = PanelEdits.Add(outline, PanelDistribution.TwoWay, null, null, 0).Apply(d);
             return d;
         }, lines.Count);
+    }
+
+    // Viga de rolamento biapoiada em cada módulo, consolo engastado no pilar, critérios próprios e as posições da ponte.
+    private static ModelDocument CraneRunways(ModelDocument d, ShedCrane crane, Material material, List<int> brackets, List<int> runways)
+    {
+        var members = d.Members;
+        foreach (var id in runways)
+            // Torção solta numa ponta, como na terça biapoiada: a viga não leva torção ao consolo.
+            members = members.SetItem(id, members[id].WithConnections(new EndConnection(Mx: 0, My: 0, Mz: 0), EndConnection.Pinned));
+        var criteria = new[]
+        {
+            (Name: "Galpão · vigas de rolamento", Ids: runways,
+                Design: new MemberDesign { Role = MemberRole.Beam, Deflection = new DeflectionLimits { Total = new DeflectionLimit(crane.DeflectionRatio) } }),
+            // Consolo em balanço: função genérica, sem flecha de viga e fora do pórtico na troca pelo mais leve.
+            (Name: "Galpão · consolos", Ids: brackets, Design: new MemberDesign { Role = MemberRole.Generic }),
+        };
+        foreach (var c in criteria.Where(c => d.DesignCriteria.All(x => !string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase))))
+            d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design)) };
+        foreach (var c in criteria)
+            foreach (var id in c.Ids)
+                members = members.SetItem(id, members[id].With(design: c.Design, criterion: (new CriterionLink(c.Name), c.Design)));
+        d = d with { Members = members };
+
+        // Um caminho por fila de pilares, em ordem de X; cada nave tem o par vizinho (esquerdo e direito).
+        var paths = runways.GroupBy(id => Math.Round(d.Members[id].Start.X, 6)).OrderBy(g => g.Key)
+            .Select(g => g.OrderBy(id => d.Members[id].Start.Y).ToList()).ToList();
+        var model = ModelBridge.ToModel(d);
+        var before = model.LoadCases.Count;
+        var groups = new List<(string Name, int From)>();
+        for (var k = 0; k + 1 < paths.Count; k += 2)
+        {
+            var name = paths.Count > 2 ? $"Ponte {k / 2 + 1}" : "Ponte";
+            groups.Add((name, model.LoadCases.Count));
+            Reacao.Codes.Nbr.Nbr6120Crane.AddPositions(model, paths[k].Select(model.GetMember).ToList(), paths[k + 1].Select(model.GetMember).ToList(),
+                crane.Wheels, crane.Step, name);
+        }
+
+        var keys = new List<int>();
+        foreach (var lc in model.LoadCases.Skip(before))
+        {
+            keys.Add(d.NextLoadCaseKey);
+            d = d with
+            {
+                LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, lc.Name, false, 1.0, ModelBridge.LoadsOf(lc)) { Nature = lc.Nature }),
+                NextLoadCaseKey = d.NextLoadCaseKey + 1,
+            };
+        }
+
+        for (var g = 0; g < groups.Count; g++)
+        {
+            var (from, to) = (groups[g].From - before, (g + 1 < groups.Count ? groups[g + 1].From : model.LoadCases.Count) - before);
+            d = d with { LoadGroups = d.LoadGroups.Add(new LoadGroupEntry(groups[g].Name, LoadGroupRelation.Alternative, [.. keys[from..to]])) };
+        }
+
+        return d;
     }
 }
