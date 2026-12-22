@@ -136,25 +136,24 @@ internal static class GeneralizedEigen
             return result;
         }
 
-        static double Dot(double[] u, double[] v)
+        static double[][] Each(double[][] vectors, Func<double[], double[]> f)
         {
-            var s = 0.0;
-            for (var i = 0; i < u.Length; i++)
-            {
-                s += u[i] * v[i];
-            }
-
-            return s;
+            var result = new double[vectors.Length][];
+            Parallel.For(0, vectors.Length, j => result[j] = f(vectors[j]));
+            return result;
         }
+
+        static double Dot(double[] u, double[] v) => Cholesky.Dot(u, v);
 
         double[]? previous = null;
         for (var iteration = 0; iteration < maxIterations; iteration++)
         {
             // Iterações até convergir: o total não é conhecido.
             AnalysisScope.Step(iteration, 0);
-            var bx = x.Select(Times).ToArray();
-            var y = bx.Select(stiffness.Solve).ToArray();
-            var by = y.Select(Times).ToArray();
+            // Cada vetor do subespaço é independente dos outros: resolvidos em paralelo.
+            var bx = Each(x, Times);
+            var y = Each(bx, stiffness.Solve);
+            var by = Each(y, Times);
             var kr = new double[q, q];
             var br = new double[q, q];
             for (var i = 0; i < q; i++)
@@ -236,9 +235,10 @@ internal static class GeneralizedEigen
         double[] Residuals(double[] values, double[][] vectors, int pairs)
         {
             var result = new double[Math.Min(pairs, values.Length)];
+            var images = Each(vectors[..result.Length], v => stiffness.Solve(Times(v)));
             for (var j = 0; j < result.Length; j++)
             {
-                var w = stiffness.Solve(Times(vectors[j]));
+                var w = images[j];
                 double r = 0, size = 0;
                 for (var i = 0; i < n; i++)
                 {

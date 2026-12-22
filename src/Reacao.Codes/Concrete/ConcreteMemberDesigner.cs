@@ -32,14 +32,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        var results = new List<MemberCheckResult>();
-        foreach (var m in model.Members.Where(m => memberIds is null || memberIds.Contains(m.Id)).OrderBy(m => m.Id))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            results.Add(CheckMember(model, m, forces, ultimate));
-        }
-
-        return results;
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, m => CheckMember(model, m, forces, ultimate));
     }
 
     /// <summary>Material de concreto: pelo tipo ou, sem tipo, pelo nome Cxx.</summary>

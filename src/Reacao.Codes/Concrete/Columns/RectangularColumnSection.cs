@@ -52,7 +52,9 @@ public sealed class RectangularColumnSection
         double n = 0, mx = 0, my = 0;
         foreach (var (fx, fy, a) in _fibers)
         {
-            var f = _concrete.Stress(Math.Min(k * (fx * ux + fy * uy - t0), ecu)) * a;
+            var strain = k * (fx * ux + fy * uy - t0);
+            if (strain <= 0) continue;
+            var f = _concrete.Stress(Math.Min(strain, ecu)) * a;
             (n, mx, my) = (n + f, mx + f * fy, my + f * fx);
         }
 
@@ -143,16 +145,24 @@ public sealed class RectangularColumnSection
     /// </summary>
     public (double Mx, double My)? Resistance(double nd, double theta)
     {
-        var (lo, hi) = (1e-6 * _h, 1e4 * (_b + _h));
-        if (nd > Resultant(theta, hi).N || nd < Resultant(theta, lo).N) return null;
-        // 40 passos em escala log sobre 10 ordens de grandeza: erro relativo em x da ordem de 1e-11.
-        for (var i = 0; i < 40; i++)
+        // u = ln x: x varre 10 ordens de grandeza e N cresce com ele.
+        var (lo, hi) = (Math.Log(1e-6 * _h), Math.Log(1e4 * (_b + _h)));
+        var (below, above) = (Resultant(theta, Math.Exp(lo)).N - nd, Resultant(theta, Math.Exp(hi)).N - nd);
+        if (above < 0 || below > 0) return null;
+        // Falsa posição, com bissecção sempre que ela não corta o intervalo pela metade em dois passos: uns 15 passos
+        // em vez dos 40 da bissecção para o mesmo erro relativo em x, da ordem de 1e-11.
+        var (previous, older) = (hi - lo, hi - lo);
+        while (hi - lo > 1e-11)
         {
-            var mid = Math.Sqrt(lo * hi);  // bissecção geométrica: x varre várias ordens de grandeza
-            if (Resultant(theta, mid).N < nd) lo = mid; else hi = mid;
+            var mid = (lo + hi) / 2;
+            if (hi - lo <= older / 2)
+                mid = Math.Clamp(lo - below * (hi - lo) / (above - below), lo + 0.01 * (hi - lo), hi - 0.01 * (hi - lo));
+            (older, previous) = (previous, hi - lo);
+            var error = Resultant(theta, Math.Exp(mid)).N - nd;
+            if (error < 0) (lo, below) = (mid, error); else (hi, above) = (mid, error);
         }
 
-        var (_, mx, my) = Resultant(theta, Math.Sqrt(lo * hi));
+        var (_, mx, my) = Resultant(theta, Math.Exp((lo + hi) / 2));
         return (mx, my);
     }
 
@@ -166,9 +176,9 @@ public sealed class RectangularColumnSection
         var m = Math.Sqrt(mxd * mxd + myd * myd);
         if (m < 1e-9)
             return nd >= 0 ? nd / MaxCompression : nd / MaxTension;
-        var found = new (double Mx, double My)?[directions];
-        Parallel.For(0, directions, i => found[i] = Resistance(nd, 2 * Math.PI * i / directions));
-        var points = found.OfType<(double Mx, double My)>().ToList();
+        if (EdgeAcross(nd, mxd / m, myd / m, directions) is { } edge)
+            return m / edge;
+        var points = Enumerable.Range(0, directions).Select(i => Resistance(nd, 2 * Math.PI * i / directions)).OfType<(double Mx, double My)>().ToList();
         if (points.Count < 3) return double.PositiveInfinity;
 
         // Raio da origem na direção da solicitação cortando a envoltória (convexa).
@@ -186,5 +196,27 @@ public sealed class RectangularColumnSection
         }
 
         return reach > 0 ? m / reach : double.PositiveInfinity;
+    }
+
+    // Momento resistente na direção (ex, ey), só com os vértices em volta dela: o ponto da envoltória com a face
+    // comprimida em θ anda no mesmo sentido de θ e fica a menos de 90° dele, então a aresta sai por bissecção (umas 8
+    // direções em vez de 72). Nulo quando os vértices não cercam a direção (perto da capacidade axial): vale a varredura.
+    private double? EdgeAcross(double nd, double ex, double ey, int directions)
+    {
+        (double Mx, double My)? At(int i) => Resistance(nd, 2 * Math.PI * i / directions);
+        double Side((double Mx, double My) p) => ey * p.Mx - ex * p.My;  // < 0 antes da direção, > 0 depois
+        var middle = Math.Atan2(ex, ey) * directions / (2 * Math.PI);
+        var (lo, hi) = ((int)Math.Ceiling(middle - directions / 4.0), (int)Math.Floor(middle + directions / 4.0));
+        if (At(lo) is not { } p || At(hi) is not { } q || Side(p) >= 0 || Side(q) < 0) return null;
+        while (hi - lo > 1)
+        {
+            var mid = (lo + hi) / 2;
+            if (At(mid) is not { } r) return null;
+            if (Side(r) < 0) (lo, p) = (mid, r); else (hi, q) = (mid, r);
+        }
+
+        var t = Side(q) / (Side(q) - Side(p));
+        var reach = ex * (t * p.Mx + (1 - t) * q.Mx) + ey * (t * p.My + (1 - t) * q.My);
+        return reach > 0 ? reach : null;
     }
 }

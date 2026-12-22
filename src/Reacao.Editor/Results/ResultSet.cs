@@ -199,7 +199,7 @@ public static class AnalysisRunner
         }
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
-        var issues = ModelValidator.Validate(model).Concat(model.LoadCases.SelectMany(lc => ModelValidator.ValidateLoadCase(model, lc))).ToList();
+        var issues = ModelValidator.Validate(model); // já confere os casos de carga
         return issues.Count == 0 ? [] : issues.Select(ToMessage).ToList();
     }
 
@@ -310,77 +310,105 @@ public static class AnalysisRunner
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
         var total = model.LoadCases.Count + model.Combinations.Count;
         var done = 0;
-        foreach (var lc in model.LoadCases)
+        var gate = new object();
+        // Casos e combinações são independentes entre si: resolvidos em paralelo e juntados na ordem do modelo.
+        void ForEach(int from, int to, Func<int, string> name, Action<int> solve) =>
+            Parallel.For(from, to, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
+            {
+                lock (gate)
+                    progress?.Report(new AnalysisProgress(done, total, name(i)));
+                solve(i);
+                lock (gate)
+                    done++;
+            });
+
+        // Casos e combinações do mesmo modelo repetem a matriz (toda ela, ou por conjunto de barras desligadas): o
+        // primeiro caso fatora e os outros aproveitam.
+        var factors = new LinearStaticAnalysis.FactorCache();
+        var cases = new (AnalysisResult? Result, Exception? Error)[model.LoadCases.Count];
+        void SolveCase(int i)
         {
-            cancel.ThrowIfCancellationRequested();
-            progress?.Report(new AnalysisProgress(done, total, lc.Name));
             try
             {
-                var r = LinearStaticAnalysis.Run(model, lc);
+                cases[i] = (LinearStaticAnalysis.Run(model, model.LoadCases[i], factors), null);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                cases[i] = (null, e);
+            }
+        }
+
+        ForEach(0, 1, i => model.LoadCases[i].Name, SolveCase);
+        ForEach(1, cases.Length, i => model.LoadCases[i].Name, SolveCase);
+
+        var solved = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < cases.Length; i++)
+        {
+            var lc = model.LoadCases[i];
+            if (cases[i].Result is { } r)
+            {
+                solved[lc] = r;
                 states.Add(new ResultState(lc.Name, ResultKind.Case, r));
                 if (r.Diagnostics.Any(d => d.Code == "ANALISE_NAO_LINEAR"))
                     nonlinear.Add(lc);
                 messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            else
             {
-                var m = FromException(e, lc.Name);
+                var m = FromException(cases[i].Error!, lc.Name);
                 messages.Add(oneWay && model.Combinations.Count > 0
                     ? m with { Severity = MessageSeverity.Note, Code = "CASO_ISOLADO_SEM_SOLUCAO", Text = m.Text + " " + OneWayCaseNote }
                     : m);
             }
-
-            done++;
         }
 
         // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos); com barra de um só
         // sentido cada combinação é resolvida sozinha.
         var combined = new List<(string Name, IResultState State)>();
-        AnalysisResult? previousSingle = null; // barras desligadas da combinação anterior, ponto de partida da próxima
         if (states.Count == model.LoadCases.Count || oneWay)
         {
-            foreach (var c in model.Combinations)
+            var results = new (IResultState? State, IReadOnlyList<Diagnostic> Notes, MessageSeverity Severity, Exception? Error)[model.Combinations.Count];
+            ForEach(0, results.Length, i => model.Combinations[i].Name, i =>
             {
-                cancel.ThrowIfCancellationRequested();
-                progress?.Report(new AnalysisProgress(done, total, c.Name));
+                var c = model.Combinations[i];
                 try
                 {
-                    if (secondOrder)
-                    {
-                        var r = PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations);
-                        combined.Add((c.Name, r));
-                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
-                        messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")
-                            .Select(d => FromDiagnostic(MessageSeverity.Note, d, c.Name)));
-                    }
                     // Barra só de tração (ou base que descola) não se soma: a combinação vira um caso único com as ações
                     // majoradas, como no CYPE 3D com tirantes (lote C de 05/12, ADR 0037).
-                    else if (oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case)))
+                    var single = oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case));
+                    if (secondOrder || single)
                     {
-                        var r = CombinationAnalysis.RunAsSingleCase(model, c, previousSingle);
-                        previousSingle = r;
-                        combined.Add((c.Name, r));
-                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
-                        messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")
-                            .Select(d => FromDiagnostic(MessageSeverity.Note, d, c.Name)));
+                        var r = secondOrder
+                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations)
+                            : CombinationAnalysis.RunAsSingleCase(model, c, factors);
+                        results[i] = (r, r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR").ToList(), MessageSeverity.Note, null);
+                        return;
                     }
-                    else
-                    {
-                        var r = CombinationAnalysis.Run(model, c);
-                        combined.Add((c.Name, r));
-                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
-                        messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Warning, d, c.Name)));
-                    }
+
+                    var sum = CombinationAnalysis.Run(model, [c], solved)[0];
+                    results[i] = (sum, sum.Diagnostics, MessageSeverity.Warning, null);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    messages.Add(FromException(e, c.Name));
+                    results[i] = (null, [], MessageSeverity.Error, e);
+                }
+            });
+
+            foreach (var (c, r) in model.Combinations.Zip(results))
+            {
+                if (r.State is null)
+                {
+                    messages.Add(FromException(r.Error!, c.Name));
+                    continue;
                 }
 
-                done++;
+                combined.Add((c.Name, r.State));
+                states.Add(new ResultState(c.Name, ResultKind.Combination, r.State));
+                messages.AddRange(r.Notes.Select(d => FromDiagnostic(r.Severity, d, c.Name)));
             }
         }
 
+        factors.Clear();
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));

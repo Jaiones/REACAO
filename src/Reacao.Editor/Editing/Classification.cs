@@ -60,20 +60,30 @@ public static class Classification
     /// Grupo de ligação do nó pelas barras que chegam nele: semirrígido vence rotulado, que vence engastado. Nó sem
     /// barras nem cascas é solto. (O apoio é um grupo à parte: um nó com apoio aparece nos dois.)
     /// </summary>
-    public static NodeGroup JointGroup(ModelDocument d, int nodeId)
+    public static NodeGroup JointGroup(ModelDocument d, int nodeId) => Group(
+        d.Members.Values.Where(m => m.Start.Id == nodeId || m.End.Id == nodeId).Select(m => AtNode(m, nodeId)).ToList(),
+        () => d.Shells.Values.Any(s => s.Nodes.Any(n => n.Id == nodeId)));
+
+    private static NodeGroup Group(IReadOnlyCollection<JointKind> kinds, Func<bool> hasShell)
     {
-        var kinds = d.Members.Values.Where(m => m.Start.Id == nodeId || m.End.Id == nodeId).Select(m => AtNode(m, nodeId)).ToList();
         if (kinds.Count == 0)
-            return d.Shells.Values.Any(s => s.Nodes.Any(n => n.Id == nodeId)) ? NodeGroup.Rigid : NodeGroup.Free;
+            return hasShell() ? NodeGroup.Rigid : NodeGroup.Free;
         if (kinds.Contains(JointKind.SemiRigid))
             return NodeGroup.SemiRigid;
         return kinds.Contains(JointKind.Pinned) ? NodeGroup.Pinned : NodeGroup.Rigid;
     }
 
     /// <summary>Nós de um grupo.</summary>
-    public static IReadOnlyList<int> Nodes(ModelDocument d, NodeGroup group) => group == NodeGroup.Supported
-        ? d.Supports.Keys.ToList()
-        : d.Nodes.Keys.Where(id => JointGroup(d, id) == group).ToList();
+    public static IReadOnlyList<int> Nodes(ModelDocument d, NodeGroup group)
+    {
+        if (group == NodeGroup.Supported)
+            return d.Supports.Keys.ToList();
+        // Uma passada pelas barras e pelas cascas: o painel Projeto pede os grupos a cada edição do modelo.
+        var kinds = d.Members.Values.SelectMany(m => new[] { (Node: m.Start.Id, Kind: Of(m.ConnectionAtStart)), (Node: m.End.Id, Kind: Of(m.ConnectionAtEnd)) })
+            .ToLookup(e => e.Node, e => e.Kind);
+        var shells = d.Shells.Values.SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+        return d.Nodes.Keys.Where(id => Group(kinds[id].ToList(), () => shells.Contains(id)) == group).ToList();
+    }
 
     /// <summary>
     /// Tipo de apoio pelas restrições, na lista das ferramentas; nulo para molas ou combinações fora da lista (o painel

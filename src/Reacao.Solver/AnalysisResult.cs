@@ -631,11 +631,14 @@ public sealed class AnalysisResult : IResultState
     /// inicial: os deslocamentos dos nós mais a integração das curvaturas, do alongamento e das distorções ao longo
     /// da barra (linha elástica, com as cargas aplicadas no vão).
     /// </summary>
-    public MemberPointDisplacement DeflectionAt(int memberId, double x)
+    public MemberPointDisplacement DeflectionAt(int memberId, double x) => DeflectionsAt(memberId, [x])[0];
+
+    /// <summary>O mesmo que <see cref="DeflectionAt"/> em vários pontos da barra, com o trabalho comum feito uma vez.</summary>
+    public IReadOnlyList<MemberPointDisplacement> DeflectionsAt(int memberId, IReadOnlyList<double> points)
     {
         var m = _model.GetMember(memberId);
         var (xy, xz) = FreeCurvature(memberId);
-        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
+        return MemberDeflection.Along(m, points, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
             freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId));
     }
 
@@ -721,6 +724,9 @@ public sealed class AnalysisResult : IResultState
 
         return new InternalForces(x, -fx, fy, fz, -mx, my, -mz);
     }
+
+    /// <summary>Só o esforço normal de <see cref="InternalForcesAt"/>: não depende da linha elástica do vão, que custa caro.</summary>
+    internal double AxialForceAt(int memberId, double x) => -FirstOrder(memberId, x).Fx;
 
     /// <summary>Esforços de 1ª ordem na seção (eixos locais, convenção interna antes da troca de sinais).</summary>
     private (double Fx, double Fy, double Fz, double Mx, double My, double Mz) FirstOrder(int memberId, double x)

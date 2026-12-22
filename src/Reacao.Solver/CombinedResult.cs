@@ -37,7 +37,10 @@ public sealed class CombinedResult : IResultState
     public IReadOnlySet<int> InactiveMembers => _inactive;
 
     /// <summary>Deslocamento de um ponto do eixo da barra (ver <see cref="AnalysisResult.DeflectionAt"/>).</summary>
-    public MemberPointDisplacement DeflectionAt(int memberId, double x)
+    public MemberPointDisplacement DeflectionAt(int memberId, double x) => DeflectionsAt(memberId, [x])[0];
+
+    /// <summary>O mesmo que <see cref="DeflectionAt"/> em vários pontos da barra.</summary>
+    public IReadOnlyList<MemberPointDisplacement> DeflectionsAt(int memberId, IReadOnlyList<double> points)
     {
         var m = _parts[0].Result.Model.GetMember(memberId);
         double xy = 0, xz = 0, strain = 0;
@@ -49,7 +52,7 @@ public sealed class CombinedResult : IResultState
             strain += factor * result.FreeStrainVariation(memberId);
         }
 
-        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
+        return MemberDeflection.Along(m, points, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
             freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: strain);
     }
 

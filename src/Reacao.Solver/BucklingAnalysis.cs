@@ -73,7 +73,8 @@ public static class BucklingAnalysis
 
         // Com barras de um só sentido ou base que descola, a flambagem é calculada em torno do estado de equilíbrio
         // do caso: barras frouxas fora, contato com a base como ficou.
-        var linear = LinearStaticAnalysis.Run(model, loadCase);
+        var factors = new LinearStaticAnalysis.FactorCache();
+        var linear = LinearStaticAnalysis.Run(model, loadCase, factors);
         var state = linear.Active;
         var axial = PDeltaAnalysis.AxialForces(model, linear);
         LinearStaticAnalysis.RunOnce(
@@ -88,6 +89,7 @@ public static class BucklingAnalysis
                 HalvePairs = true,
                 FoundationContact = state?.FoundationContact,
                 LiftedShells = state?.LiftedShells ?? new HashSet<int>(),
+                Factors = factors,
             },
             out var snapshot);
 
@@ -107,7 +109,7 @@ public static class BucklingAnalysis
             return Result(loadCase.Name, result, notes);
         }
 
-        var chol = Cholesky.TryFactor(snapshot.Stiffness, out _)
+        var chol = factors.Find(snapshot.Stiffness) ?? Cholesky.TryFactor(snapshot.Stiffness, out _)
             ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.").With("RIGIDEZ_NAO_POSITIVA");
         (double[] Values, double[][] Vectors)? subspace = n >= GeneralizedEigen.SubspaceFrom
             ? GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, modes)

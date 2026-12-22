@@ -135,3 +135,25 @@ public interface IMemberDesigner
         IReadOnlyCollection<int>? memberIds = null,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>Percurso comum das fachadas: as barras não dependem umas das outras e são verificadas em paralelo.</summary>
+internal static class MemberChecksRunner
+{
+    /// <summary>Verifica as barras pedidas (todas quando <paramref name="memberIds"/> é nulo), na ordem do número.</summary>
+    public static IReadOnlyList<MemberCheckResult> Each(
+        StructuralModel model, IReadOnlyCollection<int>? memberIds, CancellationToken cancellationToken, Func<Member, MemberCheckResult> check)
+    {
+        var wanted = memberIds?.ToHashSet();
+        try
+        {
+            return model.Members.Where(m => wanted is null || wanted.Contains(m.Id)).OrderBy(m => m.Id).ToList()
+                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(check).ToList();
+        }
+        catch (AggregateException e)
+        {
+            // A falha sai como sairia do cálculo barra a barra.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+            throw;
+        }
+    }
+}

@@ -133,6 +133,8 @@ public static class ResultSampler
             }
         }
 
+        // A linha elástica de cada barra é a parte cara e não depende das outras.
+        Parallel.ForEach(scene.Members, m => Displacements(state, m.Id, (m.End - m.Start).Length));
         foreach (var m in scene.Members)
         {
             if (Displacements(state, m.Id, (m.End - m.Start).Length) is not { } us)
@@ -172,15 +174,15 @@ public static class ResultSampler
     private static Vec3? DeflectionAt(ResultState state, int memberId, double x)
     {
         (memberId, x) = state.Locate(memberId, x);
-        return DeflectionAt(state.State!, memberId, x);
+        return DeflectionsAt(state.State!, memberId, [x]).Single();
     }
 
-    private static Vec3? DeflectionAt(IResultState s, int memberId, double x) => s switch
+    private static IEnumerable<Vec3?> DeflectionsAt(IResultState s, int memberId, IReadOnlyList<double> points) => s switch
     {
-        AnalysisResult r => Of(r.DeflectionAt(memberId, x)),
-        CombinedResult r => Of(r.DeflectionAt(memberId, x)),
-        ModeShapeState m => m.At(memberId, x) is var (ux, uy, uz) ? new Vec3(ux, uy, uz) : null,
-        _ => null,
+        AnalysisResult r => r.DeflectionsAt(memberId, points).Select(p => (Vec3?)Of(p)),
+        CombinedResult r => r.DeflectionsAt(memberId, points).Select(p => (Vec3?)Of(p)),
+        ModeShapeState m => points.Select(x => m.At(memberId, x) is var (ux, uy, uz) ? new Vec3(ux, uy, uz) : (Vec3?)null),
+        _ => points.Select(_ => (Vec3?)null),
     };
 
     private static Vec3 Of(MemberPointDisplacement p) => new(p.Ux, p.Uy, p.Uz);
@@ -197,8 +199,14 @@ public static class ResultSampler
             var us = new Vec3[DeformedSamples + 1];
             try
             {
-                for (var i = 0; i <= DeformedSamples; i++)
-                    us[i] = DeflectionAt(state, memberId, length * i / DeformedSamples) ?? Vec3.Zero;
+                // Barra dividida no cálculo: cada ponto cai num trecho; os do mesmo trecho saem juntos.
+                var located = Enumerable.Range(0, DeformedSamples + 1).Select(i => (Index: i, At: state.Locate(memberId, length * i / DeformedSamples)));
+                foreach (var piece in located.GroupBy(p => p.At.Item1, p => (p.Index, X: p.At.Item2)))
+                {
+                    var values = DeflectionsAt(state.State!, piece.Key, piece.Select(p => p.X).ToList());
+                    foreach (var (p, u) in piece.Zip(values))
+                        us[p.Index] = u ?? Vec3.Zero;
+                }
             }
             catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
             {
