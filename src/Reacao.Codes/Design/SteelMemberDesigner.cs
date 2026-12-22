@@ -60,10 +60,120 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
-            return result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
-                ? result
-                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() };
+            result = WithTorsion(member, result, slack ? new TensionOnlyForces(forces) : forces, ultimate, piece?.Length ?? member.Length);
+            if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
+                return result;
+            var deflection = Deflection(model, member, forces, piece).ToList();
+            var notes = result.Notes.ToList();
+            if (deflection.Count == 0 && forces.Combinations.Any(c => !c.Ultimate))
+                notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço.", Nbr8800.Ref("Anexo C")));
+            if (model.EffectiveDesign(member).Role == MemberRole.Beam)
+                notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", "Vibração do piso não verificada pela fachada (frequência e aceleração da NBR 8800); confira à parte nas vigas de piso."));
+            return result with { Checks = result.Checks.Concat(deflection).ToList(), Notes = notes };
         });
+    }
+
+    /// <summary>Momento de torção abaixo disto (kN·m) é ruído numérico do modelo, como M_z e V_y residuais.</summary>
+    private const double TorqueNoise = 1e-6;
+
+    /// <summary>
+    /// Torção (5.5.2): sem ela a barra saía "atende" com qualquer T. Tubos pelo momento resistente de 5.5.2.1 e a
+    /// interação de 5.5.2.2 (com os aproveitamentos já calculados, a favor da segurança); perfis abertos laminados por
+    /// tensões (5.5.2.3), com τ de Saint-Venant na chapa mais grossa, τ = T·t_máx/J, e σ = |N|/A + |M_x|/W_x + |M_y|/W_y.
+    /// O resto (NBR 14762, compostas, seções sem espessura conhecida) volta não verificado, com o motivo.
+    /// </summary>
+    private static MemberCheckResult WithTorsion(Member m, MemberCheckResult result, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    {
+        if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
+            return result;
+        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
+        if (all.Count == 0 || all.Max(t => Math.Abs(t.F.T)) <= TorqueNoise)
+            return result;
+        var peak = all.MaxBy(t => Math.Abs(t.F.T));
+        MemberCheckResult Unchecked(string why) => result with
+        {
+            Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Error, "TORCAO_NAO_VERIFICADA",
+                $"Momento de torção de {Math.Abs(peak.F.T):0.###} kN·m na barra: {why}")).ToList(),
+        };
+        MemberCheckResult With(string id, string title, (string C, SectionForces F) at, CalcStep trail, CriteriaIssue? note = null) => result with
+        {
+            Checks = result.Checks.Append(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0, trail) { Forces = at.F }).ToList(),
+            Notes = note is null ? result.Notes : result.Notes.Append(note).ToList(),
+        };
+        if (result.Code != SteelDesignCode.Nbr8800)
+            return Unchecked("a NBR 14762 não traz verificação de torção. Verifique à parte ou tire a torção do modelo (liberação na ponta).");
+        if (Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade)
+            return Unchecked("seção ou aço sem dados para a torção.");
+        if (m.Section.Profile?.Arrangement is not null)
+            return Unchecked("a fachada ainda não verifica torção em perfis compostos.");
+        var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+        var p = profile.Properties;
+        double U(Func<MemberCheck, bool> pick) => result.Checks.Where(pick).Select(c => c.Utilization).DefaultIfEmpty(0).Max();
+        CalcStep? tube = profile.Section switch
+        {
+            CircularTubeSection c => Nbr8800Torsion.CircularTube(c.D, c.T, length, steel, Math.Abs(peak.F.T)),
+            RectangularTubeSection r => Nbr8800Torsion.RectangularTube(r.B, r.H, r.T, steel, torque: Math.Abs(peak.F.T)),
+            _ => null,
+        };
+        if (tube is not null)
+        {
+            var ut = tube.Verdict!.Utilization;
+            if (ut > 0.20)
+            {
+                // (N/N_Rd + M/M_Rd) + (V/V_Rd + T/T_Rd)², com os maiores aproveitamentos da barra (envoltória).
+                var un = U(c => c.Id is "nbr8800.compressao" or "nbr8800.tracao");
+                var um = U(c => c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal));
+                var uv = U(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal));
+                var value = un + um + Math.Pow(uv + ut, 2);
+                tube.Add(new CalcStep
+                {
+                    Id = "nbr8800.torcao.interacao",
+                    Title = "Interação com a torção",
+                    Formula = "(N_Sd/N_Rd + M_Sd/M_Rd) + (V_Sd/V_Rd + T_Sd/T_Rd)² ≤ 1,0",
+                    Symbols = [new("N_Sd/N_Rd", un, "", "maior da barra"), new("M_Sd/M_Rd", um, "", "maior da barra"), new("V_Sd/V_Rd", uv, "", "maior da barra"), new("T_Sd/T_Rd", ut, "", "torção")],
+                    Value = value,
+                    Norm = Nbr8800.Ref("5.5.2.2"),
+                    Comment = "Aproveitamentos tomados nos piores pontos de cada esforço, a favor da segurança.",
+                });
+                tube.Verdict = new TrailVerdict(value <= 1, Math.Max(ut, value));
+            }
+
+            return With("nbr8800.torcao", "Torção", peak, tube);
+        }
+
+        double? tmax = profile.Section switch
+        {
+            CatalogI i => Math.Max(i.Tf, i.Tw),
+            TaperedChannelSection u => Math.Max(u.Tf, u.Tw),
+            CatalogTee t => Math.Max(t.Tf, t.Tw),
+            AngleSection a => a.T,
+            _ => null,
+        };
+        if (tmax is not { } tm || !(p.J > 0) || !(p.Wx > 0) || !(p.Wy > 0))
+            return Unchecked("a fachada não tem a espessura das chapas desta seção para a tensão de torção.");
+        // No I duplamente simétrico, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
+        // bimomento, vale o limite superior B ≤ T_máx/λ (barra longa com torque concentrado): σ_w = T_máx·W_n/(λ·C_w), com
+        // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054).
+        var tmaxBy = all.GroupBy(t => t.C).ToDictionary(g => g.Key, g => g.Max(t => Math.Abs(t.F.T)));
+        double warping(string c) => profile.Section is CatalogI wi && p.Cw is > 0 and var cw
+            ? tmaxBy[c] * ((wi.D - wi.Tf) * wi.Bf / 4) / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
+            : 0;
+        var worst = all.Select(t =>
+            {
+                var tau = Math.Abs(t.F.T) * tm / p.J;
+                var sigma = Math.Abs(t.F.N) / p.Area + Math.Abs(t.F.My) / p.Wx + Math.Abs(t.F.Mz) / p.Wy + warping(t.C);
+                var step = Nbr8800Torsion.Stresses(sigma, tau, steel);
+                return (At: t, Step: step, Tau: tau);
+            })
+            .MaxBy(x => x.Step.Value);
+        var sw = warping(worst.At.C);
+        worst.Step.Comment = $"τ_T = T·t_máx/J = {worst.Tau / 1000:0.#} MPa (Saint-Venant, t_máx = {tm * 1000:0.#} mm); σ pela soma dos valores absolutos"
+            + (sw > 0 ? $", com σ_w ≤ T_máx·W_n/(λ·C_w) = {sw / 1000:0.#} MPa do empenamento (limite superior)." : ".");
+        return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step, sw > 0
+            ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
+                "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov (ADR 0054) com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
+            : new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SAINT_VENANT",
+                "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram; o resultado é contra a segurança. Use o empenamento por Vlasov (ADR 0054) à parte.", Nbr8800.Ref("5.5.2.3")));
     }
 
     /// <summary>Esforços de barra só de tração, com o N negativo trocado por zero.</summary>
@@ -758,7 +868,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces, DesignPiece? piece)
     {
         var group = model.DeflectionGroupOf(m.Id);
-        var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total;
+        var design = model.EffectiveDesign(m);
+        var limit = design.Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : piece?.Length ?? m.Length;
         var where = group is not null ? $" do grupo \"{group.Name}\"" : piece is not null ? $" da peça \"{piece.Name}\"" : string.Empty;
         if (limit?.Allowed(span) is not { } allowed)
@@ -766,7 +877,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var worst = forces.Combinations.Where(c => !c.Ultimate)
             .Select(c => (c.Name, D: forces.Deflection(m.Id, c.Name)))
             .Where(t => t.D is not null)
-            .MaxBy(t => Math.Abs(t.D!.Value));
+            .DefaultIfEmpty()
+            .MaxBy(t => Math.Abs(t.D ?? 0));
         if (worst.D is not { } d)
             yield break;
         var reference = Nbr8800.Ref("Anexo C", "Tabela C.1");
