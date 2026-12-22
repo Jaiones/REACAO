@@ -116,13 +116,20 @@ public static class BracingEdits
     /// <summary>
     /// Conferência dos tirantes (barras só de tração), como o CYPE 3D faz com os "Tie": quadro aberto (menos de
     /// <see cref="MinSides"/> lados), X com uma diagonal só (trabalha num sentido do vento) e X com seções diferentes.
+    /// O tirante perpendicular às barras que liga nas duas pontas (corrente de terça, pendural) não é diagonal e fica de fora.
     /// </summary>
     public static (IReadOnlyList<int> Open, IReadOnlyList<int> Lonely, IReadOnlyList<int> Mismatched) Review(ModelDocument d)
     {
         var ties = d.Members.Values.Where(m => MemberKinds.KindOf(m) == MemberKind.Bracing).ToList();
         List<int> open = [], lonely = [], mismatched = [];
         var frames = new FrameFinder(d);
-        foreach (var t in ties)
+        var bars = d.Members.Values.Except(ties).SelectMany(m => new[] { (Node: m.Start.Id, Bar: m), (Node: m.End.Id, Bar: m) }).ToLookup(e => e.Node, e => e.Bar);
+        bool Square(Member t, Node end) => bars[end.Id].Any() && bars[end.Id].All(b =>
+        {
+            var (u, v) = (P(t.End) - P(t.Start), P(b.End) - P(b.Start));
+            return Math.Abs(Vec3.Dot(u, v)) < 0.02 * u.Length * v.Length;
+        });
+        foreach (var t in ties.Where(t => !(Square(t, t.Start) && Square(t, t.End))))
         {
             if (frames.Find(t.Start, t.End) is not { Sides: >= MinSides } f)
             {

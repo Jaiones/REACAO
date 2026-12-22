@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -27,7 +27,14 @@ jobs:
       - run: dotnet build --no-restore -c Release
       # Add-in do Revit (ADR 0180): fora da solução; aqui só compila contra as referências da API.
       - run: dotnet build src/Reacao.Revit -c Release
-      - run: dotnet test --no-build -c Release --verbosity normal
+      # Nenhum teste passa de 2 min hoje. O que segurar 5 min sozinho derruba a execução com o nome dele, em vez de
+      # prender a fila, e o que passar de 2 min vira aviso no PR.
+      - name: Testes
+        shell: bash # liga o pipefail
+        run: dotnet test --no-build -c Release --verbosity normal --blame-hang-timeout 5m --blame-hang-dump-type none | tee test.log
+      - name: Testes lentos
+        if: always()
+        run: sed -nE 's/^ *(Passed|Failed) (.*\[([2-9]|[1-9][0-9]+) m( .*)?\]).*$/::warning title=Teste com mais de 2 min::\2/p' test.log
       # Validação pública (roteiro 10.3): falha se algum caso de referência sair da tolerância.
       - run: dotnet run --project tests/Reacao.Benchmarks --no-build -c Release -- --sem-opensees
 

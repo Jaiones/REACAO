@@ -129,6 +129,8 @@
   "connections.template.MomentBeamToBeam": "Viga–viga rígida (chapa passante e chapas nas mesas)",
   "connections.template.WeldedShearPlate": "Chapa de cisalhamento soldada na alma",
   "connections.generate.done": "{0} ligações geradas em {1} grupos de ligações iguais.",
+  "connections.generate.running": "Gerando e dimensionando as ligações…",
+  "connections.generate.changed": "O modelo mudou durante a geração; nada foi criado. Gere de novo.",
   "connections.generate.none": "Todas as vigas já têm ligação.",
   "connections.generate.noneAt": "Nada a gerar nos nós escolhidos: as vigas já têm ligação ou a ligação não é clássica (perfil I, de pórtico, cabendo no apoio).",
   "connections.row.group": " · grupo {0}",

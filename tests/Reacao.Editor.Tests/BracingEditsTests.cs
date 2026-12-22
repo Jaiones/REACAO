@@ -118,6 +118,22 @@ public sealed class BracingEditsTests
         Assert.Equal(Expect([loose], [b], []), Lists(BracingEdits.Review(h.Current)));
     }
 
+    // Corrente (tirante de terça a terça, perpendicular às duas): não é diagonal, não precisa de quadro fechado.
+    [Fact]
+    public void A_sag_rod_square_to_the_bars_it_ties_is_not_reviewed_as_a_diagonal()
+    {
+        var h = Frames();
+        foreach (var x in new double[] { 0, 2 })
+        {
+            h.Execute(DrawEdits.AddMember(new Vec3(x, 20, 7), new Vec3(x, 22.5, 7), SampleModels.W, SampleModels.Steel));
+            h.Execute(DrawEdits.AddMember(new Vec3(x, 22.5, 7), new Vec3(x, 25, 7), SampleModels.W, SampleModels.Steel));
+        }
+
+        h.Execute(DrawEdits.AddMember(new Vec3(0, 22.5, 7), new Vec3(2, 22.5, 7), Rod, SampleModels.Steel, MemberKind.Bracing));
+
+        Assert.Equal(Expect([], [], []), Lists(BracingEdits.Review(h.Current)));
+    }
+
     private static string Lists((IReadOnlyList<int> Open, IReadOnlyList<int> Lonely, IReadOnlyList<int> Mismatched) r) =>
         $"aberto [{string.Join(",", r.Open.Order())}] só [{string.Join(",", r.Lonely.Order())}] diferente [{string.Join(",", r.Mismatched.Order())}]";
 
