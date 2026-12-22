@@ -278,11 +278,16 @@ public sealed record InfluenceLine(IReadOnlyList<double> Stations, IReadOnlyList
             var last = Stations[^1];
             var count = (int)Math.Ceiling((last - first + span) / step);
             double axleMax = double.NegativeInfinity, axleMin = double.PositiveInfinity;
-            // Além da grade de passos, cada eixo vai a cada estação, com os outros eixos do lado esquerdo ou do direito
-            // dos saltos: assim o eixo alcança os dois lados de um salto da linha (cortante na seção ou no apoio).
+            // Além da grade de passos, cada eixo vai a cada salto da linha (cortante na seção ou no apoio), com os
+            // outros eixos do lado esquerdo ou do direito: assim o eixo alcança os dois lados do salto.
+            // Só as estações com salto de fato (a linha de momento não tem salto na emenda das barras).
+            var scale = Values.Max(Math.Abs);
+            var jumps = Enumerable.Range(0, Stations.Count - 1)
+                .Where(i => Stations[i] == Stations[i + 1] && Math.Abs(Values[i] - Values[i + 1]) > 1e-9 * scale)
+                .Select(i => Stations[i]).ToList();
             var leads = Enumerable.Range(0, count + 1).Select(i => first + i * step)
-                .Concat(Stations.SelectMany(st => vehicle.Axles.Select(a => st + a.Distance)))
-                .Concat(Stations.SelectMany(st => vehicle.Axles.Select(a => last + first - st + a.Distance)));
+                .Concat(jumps.SelectMany(st => vehicle.Axles.Select(a => st + a.Distance)))
+                .Concat(jumps.SelectMany(st => vehicle.Axles.Select(a => last + first - st + a.Distance)));
             foreach (var lead in leads)
             {
                 foreach (var right in new[] { false, true })
