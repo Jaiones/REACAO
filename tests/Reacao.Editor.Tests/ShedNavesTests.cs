@@ -62,4 +62,22 @@ public sealed class ShedNavesTests
         Assert.Contains(Reacao.Editor.Catalog.GroupOptimizer.ByRole(d), g => g.Name.EndsWith("Mezanino · vigas principais"));
         Assert.Throws<ArgumentException>(() => GeneratorEdits.ShedLines(new Vec3(0, 0, 0), 20, [6], 8, 9, 3, mezzanineWidth: 6, mezzanineHeight: 8));
     }
+
+    [Fact]
+    public void Telha_de_aco_e_longarina_do_oitao_em_furo_oblongo()
+    {
+        var w = SampleModels.Frame().Members.First();
+        var d = GeneratorEdits.Shed(new Vec3(0, 0, 0), 20, [6, 6], 6, 7, 3, w.Section, w.Section, w.Section, w.Section, w.Material, SupportType.Pinned,
+            girtSpaces: 3, gableEnds: true, simplySupportedPurlins: true, steelSheeting: true).Apply(Reacao.Editor.Document.ModelDocument.Empty());
+        // Terças e longarinas no critério com o Anexo F da NBR 14762 (telha presa na mesa externa).
+        var c = d.DesignCriteria.Single(x => x.Name == "Galpão · terças e longarinas");
+        Assert.Equal("true", c.Options!["coldFormed.panelOnTensionFlange"]);
+        Assert.All(d.Members.Values.Where(m => m.Design?.Role == MemberRole.Purlin), m => Assert.Equal(c.Name, m.Criterion?.Name));
+        // Longarina do oitão que chega ao pilar da direita: sem força axial (não amarra a abertura do pórtico) e rotulada.
+        var gable = d.Members.Values.Where(m => m.RollAngle != 0 && m.Design?.Role == MemberRole.Purlin && m.Start.Y == 0 && m.End.Y == 0).ToList();
+        var right = gable.Where(m => Math.Abs(m.End.X - 20) < 1e-9).ToList();
+        Assert.Equal(2, right.Count);
+        Assert.All(right, m => Assert.Equal(new EndConnection(Fx: 0, My: 0, Mz: 0), m.ConnectionAtEnd));
+        Assert.All(gable.Except(right), m => Assert.True(double.IsPositiveInfinity(m.ConnectionAtEnd.Fx)));
+    }
 }

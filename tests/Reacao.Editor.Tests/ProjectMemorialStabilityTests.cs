@@ -1,0 +1,89 @@
+using Reacao.Catalogs.Quantities;
+using Reacao.Codes.Design;
+using Reacao.Codes.Memorial;
+using Reacao.Codes.Stability;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Reports;
+using Reacao.Editor.Results;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+// Memorial: capítulos de estabilidade global e de taxas. Pórtico de aço de dois pavimentos (6 m × 3 m + 3 m) com vento
+// lateral: o γz (NBR 6118, 15.5.3: γz = 1/(1 − ΔM_tot,d/M_1,tot,d)) e o B2 (NBR 8800, Anexo C) do capítulo são os do
+// GlobalStability com os pavimentos do StoreyBuilder (as contas estão testadas em GlobalStabilityTests); a taxa de aço é a
+// massa dos perfis sobre a área em planta.
+public sealed class ProjectMemorialStabilityTests
+{
+    [Fact]
+    public void Memorial_has_gamma_z_b2_and_the_steel_rate()
+    {
+        var m = new StructuralModel();
+        var steel = new Material("A572", 2.0e8, 78.5, 7.7e7, 1.2e-5, 7.85) { Kind = MaterialKind.Steel };
+        var column = new Section("pilar", 0.01, 1e-4, 3e-5, 1e-7) { Bounds = new SectionBounds(-0.15, 0.15, -0.1, 0.1) };
+        var beam = new Section("viga", 0.008, 1.5e-4, 1e-5, 1e-7) { Bounds = new SectionBounds(-0.2, 0.2, -0.08, 0.08) };
+        var id = 0;
+        Node N(double x, double y, double z) => m.AddNode(++id, x, y, z);
+        var nodes = new Dictionary<(double, double, double), Node>();
+        Node At(double x, double y, double z) => nodes.TryGetValue((x, y, z), out var n) ? n : nodes[(x, y, z)] = N(x, y, z);
+        var mid = 0;
+        foreach (var y in new[] { 0.0, 5.0 })
+        {
+            foreach (var x in new[] { 0.0, 6.0 })
+            {
+                m.AddSupport(Support.Fixed(At(x, y, 0)));
+                m.AddMember(new Member(++mid, At(x, y, 0), At(x, y, 3), column, steel));
+                m.AddMember(new Member(++mid, At(x, y, 3), At(x, y, 6), column, steel));
+            }
+
+            foreach (var z in new[] { 3.0, 6.0 })
+                m.AddMember(new Member(++mid, At(0, y, z), At(6, y, z), beam, steel));
+        }
+
+        foreach (var x in new[] { 0.0, 6.0 })
+            foreach (var z in new[] { 3.0, 6.0 })
+                m.AddMember(new Member(++mid, At(x, 0, z), At(x, 5, z), beam, steel));
+
+        var g = new LoadCase("G") { Nature = LoadNature.Permanent };
+        foreach (var n in nodes.Values.Where(n => n.Z > 0))
+            g.Add(new NodalLoad(n, Fz: -150));
+        var w = new LoadCase("V") { Nature = LoadNature.Wind };
+        foreach (var n in nodes.Values.Where(n => n.Z > 0 && n.X == 0))
+            w.Add(new NodalLoad(n, Fx: 5));
+        m.AddLoadCase(g);
+        m.AddLoadCase(w);
+        m.AddCombination("ELU", (g, 1.25), (w, 1.4));
+
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        var doc = ProjectMemorial.Build(m, set, ApostilaLevel.Technical);
+
+        var chapter = Assert.Single(doc.Chapters, c => c.Title == "Estabilidade global");
+        var row = Assert.Single(chapter.Tables[0].Rows, r => r[1] == "X");
+        var state = set.States.Single(s => s.Name == "ELU").State!;
+        var input = StoreyBuilder.Build(set.Model!, state, 0)!;
+        var gz = GlobalStability.GammaZ(input.Storeys).GammaZ;
+        Assert.True(gz > 1);
+        Assert.Equal(gz.ToString("0.000", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")), row[2]);
+        Assert.NotEqual("—", row[4]); // B2
+        Assert.Contains(chapter.Norms, n => n.Code == "ABNT NBR 8800");
+
+        var rates = Assert.Single(doc.Chapters, c => c.Title == "Quantitativos e taxas");
+        var rate = Quantities.SteelMass(m.Members) / Quantities.PlanArea(m.Members);
+        Assert.Equal(rate.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " kg/m²", rates.Tables[0].Rows[0][3]);
+        Assert.Contains("Estabilidade global", doc.ToHtml(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Concrete_building_memorial_has_the_reinforcement_rate()
+    {
+        var model = ProjectMemorialTests.Building();
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken);
+        var doc = ProjectMemorial.Build(model, set, ApostilaLevel.Technical);
+
+        var rows = Assert.Single(doc.Chapters, c => c.Title == "Quantitativos e taxas").Tables[0].Rows;
+        var q = Reacao.Codes.Concrete.ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set), TestContext.Current.CancellationToken);
+        Assert.True(q.Rate > 0);
+        Assert.Equal(q.Rate.ToString("0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " kg/m³", rows.Single(r => r[0] == "Armadura do concreto")[3]);
+    }
+}

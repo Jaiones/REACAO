@@ -575,7 +575,7 @@ public static class ClassicTemplates
         double? room = face == SupportFace.ColumnWeb ? Dim(support, "d") - 2 * Dim(support, "tf") - 0.010 : null;
         var ops = new List<ConnectionOperation>();
         var plate = Haunched(model, node, beam, normal, at, thickness, h, 2 * h, steel, ops, room);
-        ops.Add(Rows(ops.Max(o => o.Id) + 1, plate, tf, bolt, grade, bf, new[] { plate.Id, -s }));
+        ops.AddRange(Rows(ops.Max(o => o.Id) + 1, plate, tf, bolt, grade, bf, new[] { plate.Id, -s }));
 
         // Pilar: posição ao longo dele, do nó (ou da ponta prolongada no topo), dos pontos da chapa.
         double Along(Vector3 p) => Vector3.Dot(p, column.U);
@@ -634,7 +634,7 @@ public static class ClassicTemplates
         {
             var plateA = Haunched(model, node, a, normal, 0, thickness, 0, 0, steel, ops);
             var plateB = Haunched(model, node, b, normal * -1, 0, thickness, 0, 0, steel, ops);
-            ops.Add(Rows(ops.Max(o => o.Id) + 1, plateA, tf, bolt, grade, bf, new[] { plateA.Id, plateB.Id }));
+            ops.AddRange(Rows(ops.Max(o => o.Id) + 1, plateA, tf, bolt, grade, bf, new[] { plateA.Id, plateB.Id }));
         }
 
         return new GenericConnection(id, node, memberA, memberB, SupportFace.ColumnFlange, ops) { Template = nameof(MitredJoint) };
@@ -1065,12 +1065,13 @@ public static class ClassicTemplates
         var ops = new List<ConnectionOperation>();
         var plateA = Haunched(model, node, a, m, 0, thickness, h / 2, 1.5 * h, steel, ops);
         var plateB = Haunched(model, node, b, m * -1, 0, thickness, h / 2, 1.5 * h, steel, ops);
-        ops.Add(Rows(ops.Max(o => o.Id) + 1, plateA, tf, bolt, grade, bf, new[] { plateA.Id, plateB.Id }));
+        ops.AddRange(Rows(ops.Max(o => o.Id) + 1, plateA, tf, bolt, grade, bf, new[] { plateA.Id, plateB.Id }));
         return new GenericConnection(id, node, memberA, memberB, SupportFace.ColumnFlange, ops) { Template = nameof(ApexHaunch) };
     }
 
     /// <summary>Chapa de extremidade com mísula: número, posição no plano da chapa (u na largura, v na altura) e pontos de referência (relativos ao nó).</summary>
-    private sealed record HaunchPlate(int Id, PartPlacement Placement, double VTop, double VBottom, Vector3 Top, Vector3 TopFlange, Vector3 HaunchFlange);
+    private sealed record HaunchPlate(int Id, PartPlacement Placement, double VTop, double VBottom, Vector3 Top, Vector3 TopFlange, Vector3 HaunchFlange,
+        double VFlange = double.NaN);
 
     /// <summary>
     /// Monta numa viga a chapa de extremidade no plano de normal <paramref name="m"/> (a face do lado do apoio a
@@ -1138,20 +1139,41 @@ public static class ClassicTemplates
         ops.Add(new WeldOperation(w + 3, flange, plate, false, weld));
         ops.Add(new WeldOperation(w + 4, web, beam.Id, true, weld with { Length = 2 * length }));
         ops.Add(new WeldOperation(w + 5, flange, web, false, weld with { Length = 2 * len }));
-        return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(bottom + tf / 2, face), bottom + tf / 2));
+        // A mesa de baixo da viga continua dentro da mísula: as linhas de parafusos pulam a faixa dela.
+        return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(bottom + tf / 2, face), bottom + tf / 2),
+            V(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2));
     }
 
-    /// <summary>Duas colunas de parafusos na chapa com mísula: da linha logo abaixo da mesa de cima até o pé, a até 120 mm.</summary>
-    private static BoltOperation Rows(int id, HaunchPlate p, double tf, double bolt, string grade, double bf, IReadOnlyList<int> parts)
+    /// <summary>
+    /// Duas colunas de parafusos na chapa com mísula: da linha logo abaixo da mesa de cima até o pé, a até 120 mm. Com a
+    /// mesa de baixo da viga dentro da mísula, dois grupos (acima e abaixo dela), cada um a 50 mm da mesa, para a arruela
+    /// não bater na solda.
+    /// </summary>
+    private static IEnumerable<BoltOperation> Rows(int id, HaunchPlate p, double tf, double bolt, string grade, double bf, IReadOnlyList<int> parts)
     {
-        var (first, last) = (p.VTop - 0.025 - tf - 0.050, p.VBottom + 0.050);
-        var rows = Math.Max(3, (int)Math.Ceiling((first - last) / 0.120 - 1e-9) + 1);
-        var pitch = (first - last) / (rows - 1);
+        // A chapa passa 25 mm das mesas de cima e de baixo (ou da mísula); as linhas ficam a 50 mm de dentro delas.
+        var (first, last) = (p.VTop - 0.025 - tf - 0.050, p.VBottom + 0.025 + tf + 0.050);
         var gauge = Math.Min(0.140, bf - 0.050);
-        // O grupo fica centrado na origem do plano: anda em v (na barra, v = z·cos γ + x·sen γ) até o meio das linhas.
-        var dv = (first + last) / 2;
-        var at = p.Placement with { X = p.Placement.X + dv * Math.Sin(p.Placement.Tilt), Z = p.Placement.Z + dv * Math.Cos(p.Placement.Tilt) };
-        return new BoltOperation(id, new BoltGroup(bolt, grade, rows, 2, pitch, gauge, 0.050, 0.040, ThreadsInShearPlane: true), at, parts);
+        BoltOperation Group(int at, double top, double bottom, int minimum)
+        {
+            // Até 120 mm entre linhas e pelo menos 3·d (NBR 8800, 6.3.9 pede 2,7·d).
+            var rows = Math.Min(Math.Max(minimum, (int)Math.Ceiling((top - bottom) / 0.120 - 1e-9) + 1), (int)Math.Floor((top - bottom) / (3 * bolt) + 1e-9) + 1);
+            var pitch = rows > 1 ? (top - bottom) / (rows - 1) : 0.090;
+            // O grupo fica centrado na origem do plano: anda em v (na barra, v = z·cos γ + x·sen γ) até o meio das linhas.
+            var dv = (top + bottom) / 2;
+            var place = p.Placement with { X = p.Placement.X + dv * Math.Sin(p.Placement.Tilt), Z = p.Placement.Z + dv * Math.Cos(p.Placement.Tilt) };
+            return new BoltOperation(at, new BoltGroup(bolt, grade, rows, 2, pitch, gauge, 0.050, 0.040, ThreadsInShearPlane: true), place, parts);
+        }
+
+        var (above, below) = (p.VFlange + tf / 2 + 0.050, p.VFlange - tf / 2 - 0.050);
+        if (double.IsNaN(p.VFlange) || above > first || below < last)
+        {
+            yield return Group(id, first, last, 3);
+            yield break;
+        }
+
+        yield return Group(id, first, above, 2);
+        yield return Group(id + 1, below, last, 1);
     }
 
     private static (Member Beam, Member Support) Members(StructuralModel model, int id, int supportingMember, int supportedMember) =>

@@ -172,6 +172,13 @@ public class ConcreteBeamDetailTests
         Assert.Equal(feet.Rate < 25 || feet.Rate > 100, feet.Unusual);
         var strict = q with { Ranges = new Dictionary<string, (double, double)> { ["Vigas"] = (0, 1) } };
         Assert.True(strict.Rates.Single(r => r.Kind == "Vigas").Unusual);
+
+        // Laje sem armadura gravada: sem barras, a não ser que venha a armadura exigida (a malha automática da tela).
+        Assert.Empty(slab.Marks);
+        var need = (1.5e-4, 1.5e-4, 0.0, 0.0);
+        var auto = Assert.Single(ConcreteMemberDesigner.Quantities(model, forces, slabSteel: new Dictionary<int, (double, double, double, double)> { [1] = need }).Slabs);
+        Assert.Equal(ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.SlabRebars(model, 1, need)!).Sum(m => m.Mass), auto.SteelMass, 9);
+        Assert.True(auto.SteelMass > 0);
     }
 
     [Fact]
