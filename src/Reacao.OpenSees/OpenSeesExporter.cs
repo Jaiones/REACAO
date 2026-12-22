@@ -1124,9 +1124,9 @@ public static partial class OpenSeesExporter
                     Block("casca de placa fina (Kirchhoff)", "Os elementos de placa fina do OpenSees (ShellDKGQ, ShellDKGT) têm outra membrana; a ponte exporta só a casca de Mindlin.", me);
                 }
 
-                if (s.IsTriangle)
+                if (s.IsTriangle && (HasGeometricStiffness || _analyses.Any(a => a is LargeDisplacementRequest) || s.FoundationModulus > 0))
                 {
-                    Block("casca triangular", "O triângulo do Reação (membrana de deformação constante e flexão MITC3) não tem elemento igual no OpenSees; a ponte exporta só o quadrilátero (ASDShellQ4).", me);
+                    Block("casca triangular em 2ª ordem, flambagem, grandes deslocamentos ou sobre base elástica", "O triângulo (ASDShellT3) passa pela ponte na estática de 1ª ordem e na modal.", me);
                 }
 
                 if (BlockCount != before)
@@ -1285,7 +1285,7 @@ public static partial class OpenSeesExporter
                     BlockLoad("temperatura em casca", "A seção elástica de casca do OpenSees não tem carga de temperatura.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
                 }
 
-                var outside = c.ShellPointLoads.Where(l => !l.Shell.IsTriangle && ShellShapeAt(l.Shell, l.Point) is null).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
+                var outside = c.ShellPointLoads.Where(l => ShellShapeAt(l.Shell, l.Point) is null).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
                 if (outside.Length > 0)
                 {
                     BlockLoad("força concentrada fora da casca", "O ponto da carga cai fora do elemento; o Reação também recusa.", outside);
@@ -1341,10 +1341,11 @@ public static partial class OpenSeesExporter
                 }
             }
 
-            var slaves = _model.Shells.Where(s => s.Nodes.Any(n => _slaveDofs.ContainsKey(n.Id))).Select(s => EntityRef.Shell(s.Id)).ToArray();
+            var masters = RigidShellNodes().Select(r => r.Slave).ToHashSet();
+            var slaves = _model.Shells.Where(s => s.Nodes.Any(n => _slaveDofs.ContainsKey(n.Id) && !masters.Contains(n.Id))).Select(s => EntityRef.Shell(s.Id)).ToArray();
             if (slaves.Length > 0 && _analyses.Any(a => a is BucklingRequest))
             {
-                Block("casca em nó dependente de restrição, em flambagem", "A rigidez geométrica das cascas é somada nas equações dos nós, e o nó dependente (diafragma, corpo rígido ou vínculo) não tem equações próprias.", slaves);
+                Block("casca em nó dependente de diafragma ou vínculo, em flambagem", "A rigidez geométrica das cascas é somada nas equações dos nós, e a ponte só leva ao nó mestre a do corpo rígido.", slaves);
             }
 
             if (HasSecondOrder && solids.Length > 0)

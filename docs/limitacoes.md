@@ -437,7 +437,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Item | Situação |
 | --- | --- |
 | Casca não é o mesmo elemento | Quadrilátero isotrópico exportado como `ASDShellQ4`: em malha distorcida, 10⁻⁴ nos deslocamentos e períodos e até 2% na divisão da reação entre os nós de um engaste (catálogo, "casca"). Com quadriláteros empenados, 10⁻³ nos deslocamentos e até 3% na rotação em torno da normal. |
-| Casca: triângulo e placa fina | Bloqueiam. |
+| Casca: placa fina, e triângulo em 2ª ordem, flambagem, grandes deslocamentos ou sobre base elástica | Bloqueiam. Na 1ª ordem e na modal o triângulo vai como `ASDShellT3`, com diferença que cai com a malha (0,8% nos deslocamentos com elementos de 0,25 m numa laje de 7 × 6 m). |
 | Casca ortotrópica ou com fator de rigidez nulo pela ponte | Bloqueia. Espessura de flexão diferente da de membrana (laje nervurada) e fatores de rigidez passam. |
 | 2ª ordem de laje fletida: sem o efeito de membrana | O P-Delta do Reação é linearizado: a laje que flete não estica no próprio plano. A casca corrotacional do OpenSees tem esse efeito, que cresce com flecha/espessura: num pavimento de 8 × 6 m, com flecha de 14% da espessura a diferença é 0,2% nos deslocamentos, e com 28%, 3%, com força normal nas vigas de borda que o Reação não dá. Com a carga nos pilares os dois coincidem em 2·10⁻⁴. |
 | Casca com massa consistente ou temperatura | Bloqueia. |
@@ -448,7 +448,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Sólidos com temperatura, restrição, apoio inclinado ou momento em nó só de sólidos | Bloqueia. |
 | Flambagem e 2ª ordem pela ponte com área de cisalhamento | A rigidez geométrica do OpenSees tem a distorção por cortante e a do Reação não: até 5·10⁻³ nos modos superiores com uma barra por lado (catálogo, "flambagem" e "segunda-ordem"). |
 | Flambagem e 2ª ordem pela ponte com rótula ou mola | A barra fica com a Kg só da corda: divida as barras comprimidas. |
-| Flambagem com seção variável ou sólidos, com barra de um só sentido, ou com casca em nó dependente de restrição | Bloqueia. |
+| Flambagem com seção variável ou sólidos, com barra de um só sentido, ou com casca em nó dependente de diafragma ou vínculo | Bloqueia. A casca presa a corpo rígido passa. |
 | 2ª ordem pela ponte com OpenSees anterior à 3.8 | O `-geomNonlinear` não existe e as barras contínuas ficam na 1ª ordem; o resultado sai com o aviso `OPENSEES_VERSAO_ANTIGA`. |
 | Barra com cortante e trecho rígido pela ponte, com ligação geral ou em nó dependente de restrição | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
@@ -578,9 +578,11 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Ligação genérica: base de pilar | Placa, chumbadores, solda e dente geram as operações; ancoragem desenhada com 12·d_b e solda de 6 mm em volta do perfil só para a vista, sem verificação |
 | Resultado por peça | `ConnectionParts.ByPart` reparte a trilha pelos títulos dos passos; o chumbador da base não tem passo próprio (vai no veredito geral) e a genérica ainda não tem verificação |
 | Elementos finitos: plasticidade (8.6b) | Von Mises elastoplástico perfeito só nas cascas (5 camadas, sem encruamento); parafusos, soldas e contato lineares, com o contato da análise linear; sem grandes deslocamentos; mecanismo antes da carga aparece só como falta de convergência |
+| Cascas em camadas: flexão no próprio plano perto do colapso | O quadrilátero em camadas tira a parcela elástica sem os modos incompatíveis e amolece quando escoa em flexão no plano (alma de viga). Uma chapa em balanço dá giro com sinal trocado e ε̄p de 33 a 0,95·Mp, como se tivesse convergido; na chapa de extremidade isso aparece a 90 kN·m (até 75 kN·m a diferença para o OpenSees é de 2%). Deformação plástica muito acima de 5% é sinal disso; a verificação já reprova. Achado pela ponte OpenSees e passado ao Motor. |
 | Elementos finitos: contato | Contato sem atrito só entre faces paralelas encostadas (barras articuladas por conjunto ativo) |
 | Elementos finitos: concreto sob a base | Placa de base em molas só de compressão com rigidez total E_c·√A/1,275 (EN 1993-1-8, tabela 6.11) sobre toda a placa, sem área efetiva do T-stub; E_c informado (padrão 24 GPa), sem graute e sem verificar a pressão no concreto pelos elementos finitos |
 | Elementos finitos: flambagem (8.6d) | Flambagem linear (bifurcação) sobre o estado da análise linear, sem imperfeições nem plasticidade; só fatores e modos, sem verificação pela EN 1993-1-5; parafusos, soldas e contato sem rigidez geométrica relevante |
+| Elementos finitos: flambagem de ligação articulada | O 1º fator é o tombamento lateral do trecho da viga, cuja ponta fica livre na malha: 0,11 na cantoneira dupla e 0,41 na chapa de cisalhamento com 100 kN, contra 4,2 e 7,0 com a ponta presa de lado, como o resto da viga prende. Não é flambagem da ligação; olhe o 2º fator. Achado pela ponte OpenSees. |
 | Elementos finitos: chumbadores | Barra elástica até a ponta presa a 8·d (sem graute, arruela, porca nem aderência); levam compressão junto com o concreto |
 | Elementos finitos: conferência no OpenSees | Só a análise linear, no estado final do contato, contra o ASDShellQ4: deslocamentos, reações e forças a 2%, rotações e momentos a 10% (giro no plano da casca); plasticidade e flambagem da ligação não conferidas; roda só com o OpenSeesPy instalado (job semanal do CI) |
 | Elementos finitos: verificação (8.8a) | Parafusos e soldas pelas forças da análise linear (sem a redistribuição plástica); solda como um filete por elo, na faixa entre os vizinhos, pelo pior elo (sem média ao longo do cordão nem separação entre os dois lados da chapa); pressão de contato com as distâncias do grupo, sem a borda real de cada furo; sem deslizamento de parafuso protendido |
