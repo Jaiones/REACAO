@@ -56,6 +56,10 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 ## Inerentes à formulação (não são defeitos)
 
+- Casca MITC4 em placa fina com elementos muito esconsos e apoio só na flecha: a flecha converge devagar e por baixo.
+  Na placa esconsa de Morley (30°, L/t = 1000) fica 16% abaixo com 16 × 16 e 7% com 64 × 64, igual ao ShellMITC4 do
+  OpenSees (`PublishedBenchmarkTests`). As lajes geradas pela tela usam malha alinhada ao contorno; em laje muito
+  esconsa, refine a malha ou confira a flecha.
 - Fibras formuladas em deslocamentos: a carga de colapso converge por cima com a malha (0,35% com elementos de L/96).
 - Amolecimento na flexão com seções planas: o pico e o ramo descendente dependem do comprimento que regulariza as
   fibras (o da faixa de fissura). Por isso a regularização deve usar um comprimento físico (rótula `HingeLength` no
