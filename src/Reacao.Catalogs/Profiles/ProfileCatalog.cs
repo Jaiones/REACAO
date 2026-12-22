@@ -299,6 +299,18 @@ public static class ProfileCatalogs
     public static ProfileCatalog Aluminum => AluminumLazy.Value;
 
     /// <summary>Todos os catálogos embutidos.</summary>
+    /// <summary>
+    /// Catálogo dos perfis que o usuário cadastrou (o Editor o põe aqui ao carregar o cadastro); nulo sem perfis. Fica
+    /// fora de <see cref="All"/>, que são só os catálogos embutidos.
+    /// </summary>
+    public static ProfileCatalog? User { get; set; }
+
+    /// <summary>
+    /// Os catálogos embutidos e o do usuário: para achar o perfil de uma referência gravada na seção (verificação, troca
+    /// de perfil, ligações), que pode ser de um perfil cadastrado pelo usuário.
+    /// </summary>
+    public static IEnumerable<ProfileCatalog> WithUser => User is { } u ? All.Append(u) : All;
+
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
         Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, GerdauBarsAndShapes, Nbr6355, Nbr15980, Nbr5884, Nbr15279, Nbr7590, CypeComplement, European, AiscAngles, Aluminum, Comiaco,

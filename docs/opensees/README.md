@@ -61,7 +61,7 @@ var secao = CrossCheck.From(comparacao);                           // dados para
 - **Análises:** estática linear, 2ª ordem (P-Delta), modal (massa das barras concentrada ou consistente e massas
   nos nós) e flambagem linear (matrizes K e K + Kg extraídas do OpenSees, autovalores no Reação).
 - **Dois caminhos:** OpenSeesPy (Python) e executável do OpenSees (Tcl).
-- **Ficam bloqueados** (com a lista no diagnóstico): triângulo e placa fina, tetraedro de 10 nós, hexaedro, cargas
+- **Ficam bloqueados** (com a lista no diagnóstico): placa fina, triângulo fora da 1ª ordem e da modal, tetraedro de 10 nós, hexaedro, cargas
   trapezoidais e o que mais está em [correspondencia.md](correspondencia.md).
 
 ## Testes e versão conferida

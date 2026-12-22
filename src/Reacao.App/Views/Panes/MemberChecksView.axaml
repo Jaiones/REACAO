@@ -15,15 +15,15 @@
     </DockPanel>
     <!-- Faixa de baixo (pedido do João, 20/12): lista à esquerda, verificações da barra no meio e a conta à direita; o 3D,
          em cima, fica com as cores do aproveitamento. -->
-    <Grid ColumnDefinitions="*,6,250,8,1.3*">
+    <Grid ColumnDefinitions="*,6,220,8,*">
       <DataGrid x:Name="CheckGrid" IsVisible="{Binding !IsConcrete}" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" x:CompileBindings="False"
                 AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
                 FontSize="12" RowHeight="24">
         <DataGrid.Columns>
-          <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="54" />
-          <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="*" MinWidth="110" />
-          <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="70" />
-          <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="100" />
+          <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="56" />
+          <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="*" MinWidth="96" />
+          <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="106" />
+          <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="106" />
         </DataGrid.Columns>
       </DataGrid>
       <TabControl IsVisible="{Binding IsConcrete}">
@@ -38,7 +38,7 @@
                         FontSize="12" RowHeight="24">
                 <DataGrid.Columns>
                 <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="60" />
-                <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="1.2*" />
+                <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="1.2*" MinWidth="90" />
                 <DataGridTextColumn Header="{l:Tr concrete.col.md}" Binding="{Binding Md}" Width="90" />
                 <DataGridTextColumn Header="{l:Tr concrete.col.as}" Binding="{Binding As}" Width="80" />
                 <DataGridTextColumn Header="{l:Tr concrete.col.adopted}" Binding="{Binding Adopted}" Width="150" />
@@ -46,7 +46,7 @@
                 <DataGridTextColumn Header="{l:Tr concrete.col.asws}" Binding="{Binding AswS}" Width="100" />
                 <DataGridTextColumn Header="{l:Tr concrete.col.tsd}" Binding="{Binding Tsd}" Width="90" />
                 <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="100" />
-                <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" />
+                <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" MinWidth="90" />
                 <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="100" />
                 </DataGrid.Columns>
               </DataGrid>
@@ -63,7 +63,7 @@
                         FontSize="12" RowHeight="24">
                 <DataGrid.Columns>
                 <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="60" />
-                <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="1.2*" />
+                <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="1.2*" MinWidth="90" />
                 <DataGridTextColumn Header="{l:Tr concrete.col.lambda}" Binding="{Binding Lambda}" Width="80" />
                 <DataGridTextColumn Header="{l:Tr concrete.col.nd}" Binding="{Binding Nd}" Width="80" />
                 <DataGridTextColumn Header="{l:Tr concrete.col.mdy}" Binding="{Binding MdY}" Width="110" />
@@ -71,7 +71,7 @@
                 <DataGridTextColumn Header="{l:Tr concrete.col.as}" Binding="{Binding As}" Width="80" />
                 <DataGridTextColumn Header="{l:Tr concrete.col.adopted}" Binding="{Binding Adopted}" Width="150" />
                 <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="100" />
-                <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" />
+                <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" MinWidth="90" />
                 <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="100" />
                 </DataGrid.Columns>
               </DataGrid>
@@ -80,35 +80,52 @@
           <TabItem Header="{l:Tr slab.tab.slabs}">
             <DockPanel>
               <TextBlock DockPanel.Dock="Top" Text="{l:Tr slab.note}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,6" />
+              <!-- Steel deck (NBR 8800, Anexo N): só aparece quando o modelo tem alguma. -->
+              <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasDeck}" x:CompileBindings="False" Margin="0,8,0,0">
+                <TextBlock Text="{l:Tr deck.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <DataGrid ItemsSource="{Binding DeckRows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False"
+                          GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24" MaxHeight="140">
+                  <DataGrid.Columns>
+                  <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr deck.col.sheet}" Binding="{Binding Sheet}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr deck.col.strips}" Binding="{Binding Strips}" Width="60" />
+                  <DataGridTextColumn Header="{l:Tr deck.col.span}" Binding="{Binding Span}" Width="70" />
+                  <DataGridTextColumn Header="{l:Tr deck.col.governing}" Binding="{Binding Governing}" Width="2*" />
+                  <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization}" Width="80" />
+                  <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.5*" />
+                  </DataGrid.Columns>
+                </DataGrid>
+              </StackPanel>
               <!-- Nervuradas, treliçadas e vigotas: só aparece quando o modelo tem alguma. -->
               <DataGrid DockPanel.Dock="Bottom" ItemsSource="{Binding RibbedRows}" IsVisible="{Binding HasRibbed}" x:CompileBindings="False"
                         AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
                         FontSize="12" RowHeight="24" Margin="0,8,0,0" MaxHeight="160">
                 <DataGrid.Columns>
-                <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="1.2*" />
-                <DataGridTextColumn Header="{l:Tr slab.col.type}" Binding="{Binding Type}" Width="*" />
+                <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="1.2*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr slab.col.type}" Binding="{Binding Type}" Width="*" MinWidth="90" />
                 <DataGridTextColumn Header="{l:Tr slab.col.ribs}" Binding="{Binding Ribs}" Width="70" />
-                <DataGridTextColumn Header="{l:Tr slab.col.ribMdPos}" Binding="{Binding MdPositive}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr slab.col.ribAsPos}" Binding="{Binding AsPositive}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr slab.col.ribMdNeg}" Binding="{Binding MdNegative}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr slab.col.ribAsNeg}" Binding="{Binding AsNegative}" Width="*" />
+                <DataGridTextColumn Header="{l:Tr slab.col.ribMdPos}" Binding="{Binding MdPositive}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr slab.col.ribAsPos}" Binding="{Binding AsPositive}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr slab.col.ribMdNeg}" Binding="{Binding MdNegative}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr slab.col.ribAsNeg}" Binding="{Binding AsNegative}" Width="*" MinWidth="90" />
                 <DataGridTextColumn Header="{l:Tr slab.col.ribVd}" Binding="{Binding Vd}" Width="70" />
-                <DataGridTextColumn Header="{l:Tr slab.col.ribShear}" Binding="{Binding Shear}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.2*" />
+                <DataGridTextColumn Header="{l:Tr slab.col.ribShear}" Binding="{Binding Shear}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.2*" MinWidth="90" />
                 </DataGrid.Columns>
               </DataGrid>
               <DataGrid ItemsSource="{Binding SlabRows}" x:CompileBindings="False"
                         AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
                         FontSize="12" RowHeight="24">
                 <DataGrid.Columns>
-                <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="1.2*" />
+                <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="1.2*" MinWidth="90" />
                 <DataGridTextColumn Header="{l:Tr slab.col.h}" Binding="{Binding Thickness}" Width="60" />
-                <DataGridTextColumn Header="{l:Tr slab.col.mdBottom}" Binding="{Binding MdBottom}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr slab.col.mdTop}" Binding="{Binding MdTop}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr slab.col.asBottom}" Binding="{Binding AsBottom}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr slab.col.asTop}" Binding="{Binding AsTop}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr slab.col.asMin}" Binding="{Binding AsMin}" Width="*" />
-                <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.2*" />
+                <DataGridTextColumn Header="{l:Tr slab.col.mdBottom}" Binding="{Binding MdBottom}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr slab.col.mdTop}" Binding="{Binding MdTop}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr slab.col.asBottom}" Binding="{Binding AsBottom}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr slab.col.asTop}" Binding="{Binding AsTop}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr slab.col.asMin}" Binding="{Binding AsMin}" Width="*" MinWidth="90" />
+                <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.2*" MinWidth="90" />
                 </DataGrid.Columns>
               </DataGrid>
             </DockPanel>
@@ -119,14 +136,14 @@
                       FontSize="12" RowHeight="24">
               <DataGrid.Columns>
               <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="60" />
-              <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="*" />
+              <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="*" MinWidth="90" />
               <DataGridTextColumn Header="{l:Tr slab.col.position}" Binding="{Binding Position}" Width="70" />
               <DataGridTextColumn Header="{l:Tr slab.col.fsd}" Binding="{Binding Fsd}" Width="70" />
-              <DataGridTextColumn Header="{l:Tr slab.col.tauC}" Binding="{Binding TauC}" Width="*" />
-              <DataGridTextColumn Header="{l:Tr slab.col.tauC1}" Binding="{Binding TauC1}" Width="*" />
+              <DataGridTextColumn Header="{l:Tr slab.col.tauC}" Binding="{Binding TauC}" Width="*" MinWidth="90" />
+              <DataGridTextColumn Header="{l:Tr slab.col.tauC1}" Binding="{Binding TauC1}" Width="*" MinWidth="90" />
               <DataGridTextColumn Header="{l:Tr slab.col.asw}" Binding="{Binding Asw}" Width="90" />
               <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="80" />
-              <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" />
+              <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" MinWidth="90" />
               <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="100" />
               </DataGrid.Columns>
             </DataGrid>
@@ -139,7 +156,7 @@
               <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="60" />
               <DataGridTextColumn Header="{l:Tr concrete.col.kind}" Binding="{Binding Kind}" Width="90" />
               <DataGridTextColumn Header="{l:Tr concrete.col.code}" Binding="{Binding Code}" Width="170" />
-              <DataGridTextColumn Header="{l:Tr concrete.col.message}" Binding="{Binding Message}" Width="3*" />
+              <DataGridTextColumn Header="{l:Tr concrete.col.message}" Binding="{Binding Message}" Width="3*" MinWidth="90" />
               </DataGrid.Columns>
             </DataGrid>
           </TabItem>
@@ -167,6 +184,8 @@
         <Border Grid.Column="4" Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="14,10">
           <ScrollViewer HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="6">
+              <TextBlock Text="{l:Tr trail.sheet.choose}" Classes="text2" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasSheet}" />
+              <StackPanel Spacing="6" IsVisible="{Binding CheckTitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
               <Border Background="{DynamicResource R.OkBg}" IsVisible="{Binding CheckOk}" CornerRadius="4" Padding="8,4">
                 <SelectableTextBlock Text="{Binding CheckTitle}" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
               </Border>
@@ -217,6 +236,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              </StackPanel>
               <TextBlock Text="{Binding MemberNotes}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
             </StackPanel>
           </ScrollViewer>

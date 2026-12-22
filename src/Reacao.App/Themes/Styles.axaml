@@ -155,6 +155,20 @@
     <Setter Property="Foreground" Value="{DynamicResource R.Mute}" />
   </Style>
 
+  <!-- O tema do DataGrid fixa 15 px nas células e ignora o FontSize da tabela: textos cortados nas colunas estreitas. -->
+  <Style Selector="DataGridCell">
+    <Setter Property="FontSize" Value="{Binding $parent[DataGrid].FontSize}" />
+  </Style>
+  <Style Selector="DataGridColumnHeader">
+    <Setter Property="Padding" Value="8,0,0,0" />
+  </Style>
+
+  <!-- Abas dentro dos painéis: o padrão do tema (28 px) ocupa meia faixa de baixo. -->
+  <Style Selector="TabItem">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="32" />
+  </Style>
+
   <!-- Campo de texto do Reação -->
   <Style Selector="TextBox.field">
     <Setter Property="MinHeight" Value="28" />

@@ -30,6 +30,8 @@ public static class ProjectMemorial
     public const string ConnectionGroup = "Ligações";
     public const string FoundationGroup = "Fundações";
 
+    public const string DeckGroup = "Lajes mistas (steel deck)";
+
     /// <summary>Monta o memorial. <paramref name="document"/> é o modelo do documento (barras inteiras, números da tela).</summary>
     /// <param name="exampleMember">Barra da análise explicada (só no nível apostila); nula: a de maior aproveitamento.</param>
     public static ApostilaDocument Build(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember = null)
@@ -57,6 +59,10 @@ public static class ProjectMemorial
             Members(new ConcreteMemberDesigner(), m => ConcreteMemberDesigner.IsConcrete(m.Material), ConcreteGroup);
             Members(new TimberMemberDesigner(), m => m.Material.Kind == MaterialKind.Timber, TimberGroup);
             elements.AddRange(Connections(document, forces));
+            // Steel deck: a faixa que governa de cada laje mista (Anexo N), com a trilha.
+            elements.AddRange(SlabChecks.SteelDeck(document, set).Select(d => d.Result is { } r
+                ? new ApostilaElement($"Laje {d.Name} ({d.Product}, faixa {r.MemberId}, vão {N(d.Span)} m)", "ABNT NBR 8800", r.Checks, r.Notes) { Group = DeckGroup }
+                : new ApostilaElement($"Laje {d.Name} ({d.Product})", null, [], [new(CriteriaIssueKind.Error, "LAJE_MISTA", d.Error ?? "Laje não verificada.")]) { Group = DeckGroup }));
         }
 
         elements.AddRange(Foundations(document, set, forces));

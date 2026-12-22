@@ -7,7 +7,7 @@
     {
       "name": "Retângulo 0,3 x 0,3",
       "family": "",
-      "shape": "other",
+      "shape": "rectangle",
       "width": 0.3,
       "height": 0.3,
       "area": 0.09,
@@ -17,7 +17,9 @@
       "warping": 0,
       "flangeThickness": 0,
       "webThickness": 0,
-      "alias": ""
+      "alias": "",
+      "parameters": {},
+      "recipes": []
     }
   ],
   "materials": [

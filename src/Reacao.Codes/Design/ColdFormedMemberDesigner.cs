@@ -258,8 +258,24 @@ internal static class ColdFormedMemberDesigner
             add("nbr14762.cortante", "Cortante na alma", Nbr14762.Ref("9.8.3"), vx, step);
         }
 
-        if (all.Any(a => a.F.Vy != 0))
-            notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CORTANTE_Y", $"Cortante nas mesas do {shape.Name} ainda não verificado pela fachada.", Nbr14762.Ref("9.8.3")));
+        // V_y (paralelo às mesas): a NBR 14762 só trata a alma, então cada mesa é tomada como alma pelas expressões de
+        // 9.8.3. Mesa entre duas almas (cartola): k_v = 5 e só a mesa larga resiste (abas desprezadas). Mesa com uma borda
+        // livre ou só com o enrijecedor de borda (U, Z): k_v = 1,2, como no cortante do eixo de menor inércia da AISC 360-22
+        // (G6), a favor da segurança no U enrijecido; as duas mesas dividem V_y.
+        var vy = Max(f => Math.Abs(f.Vy));
+        if (vy.F.Vy != 0)
+        {
+            var between = shape.Hat is not null;
+            var flanges = between ? 1 : 2;
+            var flangeFlat = bf - (between || d > 0 ? 2 : 1) * (t + shape.InnerRadius);
+            var step = Nbr14762Members.Shear(flangeFlat, t, steel, shear: Math.Abs(vy.F.Vy) / flanges, bucklingCoefficient: between ? 5.0 : 1.2);
+            step.Id = "nbr14762.cortante.mesas";
+            step.Title = "Força cortante resistente de cálculo nas mesas (V_y)";
+            step.Comment = between
+                ? "Mesa entre as duas almas tomada como alma (9.8.3, k_v = 5); abas desprezadas."
+                : "Cada mesa tomada como alma (9.8.3) com k_v = 1,2 (borda livre, AISC 360-22 G6); V_Sd e V_Rd por mesa.";
+            add("nbr14762.cortante.mesas", "Cortante nas mesas", Nbr14762.Ref("9.8.3"), vy, step);
+        }
 
         // Momento com cortante (9.8.4) e flexão composta (9.9): o maior valor entre as seções.
         CalcStep? worstMv = null, worstNm = null;

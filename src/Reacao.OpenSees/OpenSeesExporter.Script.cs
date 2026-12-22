@@ -578,7 +578,7 @@ public static partial class OpenSeesExporter
 
             if (_shellPlans.Count > 0)
             {
-                body.Add(new Remark("Cascas: ASDShellQ4 (membrana com deformação assumida e flexão MITC4) com seção elástica (massa levada aos nós)"));
+                body.Add(new Remark("Cascas: ASDShellQ4 e ASDShellT3 (membrana com deformação assumida e flexão MITC4) com seção elástica (massa levada aos nós)"));
                 foreach (var ((e, nu, t, ratio), tag) in _shellSections.OrderBy(s => s.Value))
                 {
                     body.Add(new Cmd("section", new[] { S("ElasticMembranePlateSection"), I(1000 + tag), D(e), D(nu), D(t), D(0.0), D(ratio) }));
@@ -586,7 +586,7 @@ public static partial class OpenSeesExporter
 
                 foreach (var s in _shellPlans)
                 {
-                    var args = new[] { S("ASDShellQ4"), I(s.Tag) }.Concat(s.Shell.Nodes.Select(n => I(_nodeTag[n.Id]))).Append(I(1000 + s.Section));
+                    var args = new[] { S(s.Shell.IsTriangle ? "ASDShellT3" : "ASDShellQ4"), I(s.Tag) }.Concat(s.Shell.Nodes.Select(n => I(_nodeTag[n.Id]))).Append(I(1000 + s.Section));
                     if (HasSecondOrder)
                     {
                         // A força interna do -corotational tem a rigidez geométrica; a matriz tangente (3.8), não: ver _geometrica_cascas.
@@ -1179,7 +1179,7 @@ public static partial class OpenSeesExporter
         }
 
         /// <summary>
-        /// Funções de forma do quadrilátero bilinear num ponto global, projetado no plano médio (coordenadas naturais
+        /// Funções de forma (coordenadas de área no triângulo) num ponto global, projetado no plano médio (coordenadas naturais
         /// por Newton); nulo quando o ponto cai fora do elemento, com a folga do Reação (10⁻⁶).
         /// </summary>
         private static double[]? ShellShapeAt(ShellElement s, Vector3 point)
@@ -1187,6 +1187,14 @@ public static partial class OpenSeesExporter
             var (ex, ey, _, center) = s.LocalAxes();
             var (px, py, _) = ShellPlane(s);
             var (x, y) = (Vector3.Dot(point - center, ex), Vector3.Dot(point - center, ey));
+            if (s.IsTriangle)
+            {
+                double Twice(double x1, double y1, double x2, double y2) => (x1 - x) * (y2 - y) - (x2 - x) * (y1 - y);
+                var areas = Enumerable.Range(0, 3).Select(i => Twice(px[(i + 1) % 3], py[(i + 1) % 3], px[(i + 2) % 3], py[(i + 2) % 3])).ToArray();
+                var shape = areas.Select(v => v / areas.Sum()).ToArray();
+                return shape.All(v => v >= -1e-6) ? shape : null;
+            }
+
             var xi = new[] { -1.0, 1.0, 1.0, -1.0 };
             var eta = new[] { -1.0, -1.0, 1.0, 1.0 };
             var n = new double[4];
@@ -1219,9 +1227,20 @@ public static partial class OpenSeesExporter
             return Math.Abs(a) <= 1 + 1e-6 && Math.Abs(b) <= 1 + 1e-6 ? n : null;
         }
 
-        /// <summary>∫ Nᵢ·Nⱼ dA no plano do quadrilátero bilinear (Gauss 2 × 2, exato).</summary>
+        /// <summary>∫ Nᵢ·Nⱼ dA no plano: A·(1 + δᵢⱼ)/12 no triângulo e Gauss 2 × 2 no quadrilátero bilinear (exatos).</summary>
         private static double[,] ShellShapeIntegrals(ShellElement s)
         {
+            if (s.IsTriangle)
+            {
+                var t = new double[3, 3];
+                for (var k = 0; k < 9; k++)
+                {
+                    t[k / 3, k % 3] = s.Area / (k / 3 == k % 3 ? 6 : 12);
+                }
+
+                return t;
+            }
+
             var (px, py, _) = ShellPlane(s);
             var result = new double[4, 4];
             var g = 1 / Math.Sqrt(3);
@@ -1287,6 +1306,18 @@ public static partial class OpenSeesExporter
                 yield return (plan.Shell.Nodes.Select(n => _nodeTag[n.Id]).ToArray(), p.Select(A).ToArray(), new[] { e, nu, t, 0.0, ratio }, A(z), w, p.Select(q => A(Vector3.Cross(z, q - center))).ToArray());
             }
         }
+
+        /// <summary>Nós de casca que são escravos de corpo rígido, com o mestre e a posição a partir dele.</summary>
+        private IEnumerable<(int Slave, int Master, double[] Arm)> RigidShellNodes()
+        {
+            var nodes = _model.Shells.SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+            return _model.RigidBodies.SelectMany(b => b.Nodes.Skip(1).Where(n => nodes.Contains(n.Id))
+                .Select(n => (n.Id, b.Nodes[0].Id, new[] { n.X - b.Nodes[0].X, n.Y - b.Nodes[0].Y, n.Z - b.Nodes[0].Z })));
+        }
+
+        private IEnumerable<(int Slave, int Master, double[] Arm)> RigidShellTable() => _analyses.Any(a => a is BucklingRequest)
+            ? RigidShellNodes().Select(r => (_nodeTag[r.Slave], _nodeTag[r.Master], r.Arm))
+            : Enumerable.Empty<(int, int, double[])>();
 
         private IEnumerable<(int Node, double[] Force)> SolidNodalLoads(LoadCase c)
         {
