@@ -279,6 +279,28 @@ public static class AnalysisRunner
             messages.AddRange(springs.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "LIGACAO_RIGIDEZ", n, [])));
         }
 
+        // Viga mista (critério composite.*): a rigidez à flexão no eixo forte é a da seção mista, I_ef, e não a do perfil;
+        // sem isso a laje do modelo, mais rígida, leva a carga das secundárias para as vigas dos pilares.
+        var composite = model.Members.Select(m => (Member: m, Factor: Reacao.Codes.Design.SteelMemberDesigner.CompositeBendingFactor(model, m)))
+            .Where(x => x.Factor is not null).ToList();
+        if (composite.Count > 0)
+        {
+            var copy = Reacao.Core.IO.ModelFile.FromJson(Reacao.Core.IO.ModelFile.ToJson(model), out _);
+            copy.Connections = model.Connections;
+            foreach (var p in model.LoadPanels)
+                copy.SetLoadPanel(p);
+            foreach (var (m, factor) in composite)
+            {
+                var own = copy.Members.First(x => x.Id == m.Id);
+                var k = own.Modifiers ?? new StiffnessModifiers();
+                copy.ReplaceMember(own.WithModifiers(k with { BendingY = k.BendingY * factor!.Value }));
+            }
+
+            model = copy;
+            messages.Add(new ResultMessage(MessageSeverity.Note, "VIGA_MISTA_RIGIDEZ",
+                $"Vigas mistas com a inércia efetiva da seção mista na análise (NBR 8800:2024, L.5.2.2.1): {string.Join(", ", composite.Select(x => x.Member.Id).Order())}.", []));
+        }
+
         // Formato 7: panos de carga, disposição considerada no cálculo e placas-objeto viram entrada do solver no
         // modelo de análise do núcleo (ADR 0050); o modelo do usuário não muda (ADR 0031).
         if (Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model))

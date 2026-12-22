@@ -34,6 +34,9 @@ public sealed record RebarPlacement(string Mark, RebarKind Kind, double Diameter
     /// <summary>Aço da barra: CA-60 no fio de 5 mm, CA-50 nas demais (o cálculo usa fyk = 500 MPa).</summary>
     // shortcut: aço pela bitola; quando o critério tiver o aço do estribo, ler de lá.
     public string Steel => Diameter <= 0.005 + 1e-9 ? "CA-60" : "CA-50";
+
+    /// <summary>Camada da barra longitudinal da viga: 1 junto à face, 2 a segunda e assim por diante; 0 nas demais.</summary>
+    public int Layer { get; init; }
 }
 
 /// <summary>Armadura de uma barra de concreto para levar a outro programa; cobrimento nominal em m.</summary>
@@ -143,28 +146,57 @@ public sealed partial class ConcreteMemberDesigner
         // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio
         // (18.3.2.4.1: contínuas ou emendadas sobre o apoio quando pode haver momento positivo, como com vento).
         var (continuesStart, continuesEnd) = (ContinuesAt(model, m, m.Start), ContinuesAt(model, m, m.End));
-        foreach (var bar in detail.Result.Bars)
+        // Posições na seção por face, olhando todas as marcas: cada camada tem n posições igualmente espaçadas (o maior
+        // número de barras da face numa mesma seção, até o que cabe com o espaçamento livre de 18.3.2.2, pelo maior φ);
+        // cada barra, na ordem das marcas, fica na primeira posição livre no trecho dela, cantos primeiro, camada 1
+        // (junto à face) antes da 2. Assim duas marcas que se sobrepõem no comprimento nunca caem no mesmo lugar.
+        foreach (var face in detail.Result.Bars.GroupBy(bar => bar.Bottom))
         {
-            var phi = bar.Diameter;
-            var gap = Math.Max(Math.Max(0.020, phi), 1.2 * aggregate);
-            var free = b - 2 * (c + t) - phi;
-            var perLayer = bar.Bottom ? Math.Max(2, (int)Math.Floor((free + gap) / (phi + gap) + 1e-9)) : bar.Quantity;
-            var leg = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
-            var up = bar.Bottom ? 1 : -1;
-            for (var i = 0; i < bar.Quantity; i++)
+            var bottom = face.Key;
+            var phiMax = face.Max(bar => bar.Diameter);
+            var gap = Math.Max(Math.Max(0.020, phiMax), 1.2 * aggregate);
+            var free = b - 2 * (c + t) - phiMax; // entre os eixos das barras dos cantos
+            // Quantas cabem: n·φ + (n − 1)·folga ≤ largura livre entre estribos, como na BarChoice (verificação CAMADAS).
+            var perLayer = Math.Max(2, (int)Math.Floor((free + phiMax + gap) / (phiMax + gap) + 1e-9));
+            var most = face.SelectMany(bar => new[] { bar.Start, bar.End }).Max(x => face.Where(o => o.Start <= x + 1e-9 && o.End >= x - 1e-9).Sum(o => o.Quantity));
+            var taken = new List<(int Layer, int Slot, double From, double To)>();
+            int SlotsIn(int layer) => Math.Max(1, Math.Min(perLayer, most - layer * perLayer));
+            // Cantos primeiro e depois de fora para dentro: 0, n−1, 1, n−2, …
+            static IEnumerable<int> Order(int n) => Enumerable.Range(0, n).Select(i => i % 2 == 0 ? i / 2 : n - 1 - i / 2);
+            foreach (var bar in face)
             {
-                var (layer, k) = (i / perLayer, i % perLayer);
-                var inLayer = Math.Min(perLayer, bar.Quantity - layer * perLayer);
-                var y = c + t + phi / 2 + (inLayer == 1 ? free / 2 : free * k / (inLayer - 1));
-                var z = bar.Bottom ? c + t + phi / 2 + layer * (phi + gap) : h - c - t - phi / 2;
-                var points = new List<Vector3>();
-                var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bar.Bottom);
+                var phi = bar.Diameter;
+                var leg = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
+                var up = bottom ? 1 : -1;
+                var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bottom);
                 var (passStart, passEnd) = (bar.HookStart && continuesStart, bar.HookEnd && continuesEnd);
-                if (bar.HookStart && !passStart) points.Add(At(bar.Start, y, z + up * leg));
-                points.Add(At(passStart ? -lb : bar.Start, y, z));
-                points.Add(At(passEnd ? m.Length + lb : bar.End, y, z));
-                if (bar.HookEnd && !passEnd) points.Add(At(bar.End, y, z + up * leg));
-                list.Add(new RebarPlacement(bar.Mark, RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi)));
+                var (from, to) = (passStart ? -lb : bar.Start, passEnd ? m.Length + lb : bar.End);
+                for (var i = 0; i < bar.Quantity; i++)
+                {
+                    var (layer, slot) = (0, 0);
+                    for (; ; layer++)
+                    {
+                        var n = SlotsIn(layer);
+                        var open = Order(n).Where(k => !taken.Any(o => o.Layer == layer && o.Slot == k && o.From < to - 1e-9 && o.To > from + 1e-9)).ToList();
+                        if (open.Count > 0)
+                        {
+                            slot = open[0];
+                            break;
+                        }
+                    }
+
+                    taken.Add((layer, slot, from, to));
+                    var n0 = SlotsIn(layer);
+                    var y = c + t + phiMax / 2 + (n0 == 1 ? free / 2 : free * slot / (n0 - 1));
+                    var depth = c + t + phi / 2 + layer * (phiMax + gap);
+                    var z = bottom ? depth : h - depth;
+                    var points = new List<Vector3>();
+                    if (bar.HookStart && !passStart) points.Add(At(bar.Start, y, z + up * leg));
+                    points.Add(At(from, y, z));
+                    points.Add(At(to, y, z));
+                    if (bar.HookEnd && !passEnd) points.Add(At(bar.End, y, z + up * leg));
+                    list.Add(new RebarPlacement(bar.Mark, RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi)) { Layer = layer + 1 });
+                }
             }
         }
 
