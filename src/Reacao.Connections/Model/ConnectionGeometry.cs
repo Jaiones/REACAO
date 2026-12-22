@@ -24,7 +24,25 @@ public static class ConnectionGeometry
             .Select(p => new PartSolid(p.Id, Prism(Frame(model, c.Node, p.At), p.Outline, 0, p.Thickness)))
             .Concat(c.Operations.OfType<StiffenerOperation>()
                 .Select(s => new PartSolid(s.Id, Stiffener(model, c, s).SelectMany(x => Prism(x.Frame, x.Outline, 0, s.Thickness)).ToList())))
+            .Concat(c.Operations.OfType<ProfileOperation>().Select(p => new PartSolid(p.Id, Profile(model, c, p))))
             .ToList();
+    }
+
+    /// <summary>
+    /// Perfil adicional (formato 32) como prisma da seção ao longo de u do plano, com a alma no plano: altura em v e
+    /// largura na normal. Perfil que não está em nenhum catálogo não aparece.
+    /// </summary>
+    private static List<Vector3[]> Profile(StructuralModel model, GenericConnection c, ProfileOperation p)
+    {
+        var profile = ProfileCatalogs.WithUser.Select(x => x.TryFind(p.Profile, out var found) ? found : null).FirstOrDefault(x => x is not null);
+        if (profile is null || Outline(profile) is not { } outline)
+        {
+            return [];
+        }
+
+        // Seção no plano (−normal, v), extrudada ao longo de u: −n × v = u, a ordem dos vértices segue para fora.
+        var f = Frame(model, c.Node, p.At);
+        return Prism((f.Origin, f.N * -1, f.V, f.U), outline, 0, p.Length);
     }
 
     /// <summary>
@@ -101,10 +119,19 @@ public static class ConnectionGeometry
     /// os outros perfis (cantoneira, U, tubo, formados a frio) pelo contorno do catálogo. Tubo: um laço só, com o furo
     /// ligado ao contorno externo por uma ponte de ida e volta, para as tampas saírem como um polígono. Nulo = sem catálogo.
     /// </summary>
-    private static IReadOnlyList<(double U, double V)>? Outline(Member m)
+    private static IReadOnlyList<(double U, double V)>? Outline(Member m) =>
+        m.Section.Profile is { } reference
+        && ProfileCatalogs.WithUser.FirstOrDefault(x => x.Name == reference.Catalog) is { } catalog
+        && catalog.TryFind(reference.Designation, out var profile)
+            ? Outline(profile)
+            : null;
+
+    /// <summary>Contorno da seção (m): o I pelas cotas, os outros pelo contorno do catálogo (com um só contorno externo).</summary>
+    private static IReadOnlyList<(double U, double V)>? Outline(CatalogProfile profile)
     {
-        double? D(string n) => Design.ConnectionChecks.Dimension(m, n);
-        if (D("d") is { } d && D("bf") is { } bf && D("tw") is { } tw && D("tf") is { } tf)
+        double? D(string n) => profile.Dimensions.TryGetValue(n, out var mm) ? mm / 1000 : null;
+        if (profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI
+            && D("d") is { } d && D("bf") is { } bf && D("tw") is { } tw && D("tf") is { } tf)
         {
             var (h, b, w, f) = (d / 2, bf / 2, tw / 2, tf);
             return new[]
@@ -114,11 +141,7 @@ public static class ConnectionGeometry
             };
         }
 
-        if (m.Section.Profile is not { } reference
-            || ProfileCatalogs.WithUser.FirstOrDefault(x => x.Name == reference.Catalog) is not { } catalog
-            || !catalog.TryFind(reference.Designation, out var profile)
-            || profile.Properties.Contour is not { } contour
-            || contour.Loops.Where(l => !l.IsHole).ToList() is not [var outer])
+        if (profile.Properties.Contour is not { } contour || contour.Loops.Where(l => !l.IsHole).ToList() is not [var outer])
         {
             return null;
         }

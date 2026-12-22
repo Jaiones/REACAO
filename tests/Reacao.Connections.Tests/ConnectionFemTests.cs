@@ -117,6 +117,21 @@ public class ConnectionFemTests
     }
 
     [Fact]
+    public void Flambagem_da_articulada_prende_a_ponta_da_viga_para_o_lado()
+    {
+        // Cantoneira dupla com 100 kN de cortante: com a ponta do trecho livre, o 1º modo é o trecho da viga tombando de
+        // lado, preso só pelas cantoneiras (fator ~0,11, espúrio: na estrutura o resto da viga segura a ponta). Presa
+        // para o lado e na torção, o 1º fator sobe para o 2º da malha livre (~4,2), da flambagem local.
+        var model = Model();
+        var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.DoubleAngle(model, 1, 1, 1, 2));
+        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -100), Vector3.Zero) };
+        var free = ConnectionFem.Buckling(model, g, loads, modes: 2, meshSize: 0.04, holdEnds: false).Buckling.Modes;
+        var held = ConnectionFem.Buckling(model, g, loads, modes: 1, meshSize: 0.04).Buckling.Modes[0].Factor;
+        Assert.True(free[0].Factor < 0.5, $"livre: {free[0].Factor}");
+        Assert.Equal(free[1].Factor, held, free[1].Factor * 0.02);
+    }
+
+    [Fact]
     public void Base_com_momento_comprime_o_concreto_so_de_um_lado()
     {
         // Momento de 40 kN·m em torno de y com 100 kN de compressão: e = 0,4 m passa do núcleo, a placa levanta de um lado.

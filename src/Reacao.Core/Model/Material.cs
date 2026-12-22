@@ -57,4 +57,13 @@ public sealed record Material(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public MaterialKind Kind { get; init; }
+
+    /// <summary>
+    /// Resistência ao escoamento f_y (kN/m²) do aço ou alumínio do usuário (formato 37, ADR 0261); nula = a norma acha pelo
+    /// nome do catálogo. Concreto e madeira seguem pela classe no nome.
+    /// </summary>
+    public double? Fy { get; init; }
+
+    /// <summary>Resistência à ruptura f_u (kN/m²), com <see cref="Fy"/>; nula = pelo nome do catálogo.</summary>
+    public double? Fu { get; init; }
 }
