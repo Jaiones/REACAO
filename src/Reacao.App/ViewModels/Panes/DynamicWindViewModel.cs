@@ -157,6 +157,10 @@ public sealed partial class DynamicWindViewModel : Document
             Warnings.Add(warning);
         Summary = _l.Format("dynwind.summary", _result.Mode, _result.Frequency.ToString("0.###", c), _result.MassRatio.ToString("P0", c),
             w.Xi.ToString("0.###", c), w.ReferencePressure.ToString("0.###", c), w.Levels.Sum(l => l.Mean + l.Fluctuating).ToString("0.#", c));
+        Summary += " " + (_result.Second is { } s
+            ? _l.Format("dynwind.second", s.Mode, s.Frequency.ToString("0.###", c), s.MassRatio.ToString("P0", c), s.Wind.Xi.ToString("0.###", c),
+                s.Wind.Levels.Sum(l => l.Mean + l.Fluctuating).ToString("0.#", c))
+            : _l["dynwind.noSecond"]);
     }
 
     /// <summary>Grava o caso calculado no modelo (substitui o caso de mesmo nome).</summary>
@@ -169,8 +173,9 @@ public sealed partial class DynamicWindViewModel : Document
             return;
         }
 
-        _run(SeismicEdits.PutForceCases([_result.Wind.Case], "edit.dynamicWindCase"));
-        Summary += " " + _l.Format("dynwind.saved", _result.Wind.Case.Name);
+        LoadCase[] cases = _result.Second is { } s ? [_result.Wind.Case, s.Wind.Case] : [_result.Wind.Case];
+        _run(SeismicEdits.PutForceCases(cases, "edit.dynamicWindCase"));
+        Summary += " " + _l.Format("dynwind.saved", string.Join("\", \"", cases.Select(x => x.Name)));
     }
 
     private static bool TryNumber(string text, out double value) =>
