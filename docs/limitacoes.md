@@ -28,7 +28,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 
 | Item | Situação |
 | --- | --- |
-| Tipos de laje no cálculo: alveolar e steel deck | Faixas biapoiadas independentes, sem casca: a capa entra só como peso e não distribui carga entre as faixas; contínuas por opção ainda não |
+| Tipos de laje no cálculo: alveolar e steel deck | Com capa, a capa vira casca: distribui as cargas entre as faixas e as deixa contínuas sobre apoios internos; a faixa fica com I − b·h_f³/12, e o momento da seção mista é a soma da faixa com a capa (a verificação da faixa olha só a barra). Sem capa, faixas biapoiadas independentes, que passam por cima de um apoio interno sem se apoiar |
 | Tipos de laje no cálculo: faixa na borda | A faixa leva até o meio das vizinhas e a última até o contorno, mas o peso da faixa é o da largura cheia |
 | Tipos de laje no cálculo: faixa inclinada | Pressão normal em laje inclinada por faixas não entra no cálculo (sai nota) |
 | Tipos de laje no cálculo: grelha | A grelha das unidirecionais pede contorno, aberturas e regiões com lados paralelos ou perpendiculares às nervuras; senão a laje fica maciça, com nota. Treliçada e vigotas precisam do entre-eixo, da nervura e da altura total no `SlabSystem` (a tela copia do catálogo) |
