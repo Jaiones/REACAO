@@ -9,7 +9,11 @@ namespace Reacao.Connections.Design;
 /// Uma diagonal de tubo circular soldada direto no banzo circular: diâmetro e espessura (m), ângulo com o banzo (rad),
 /// maior tração e maior compressão (kN, positivas) e perna do filete em volta do tubo (m).
 /// </summary>
-public sealed record TubeBrace(int Member, double Diameter, double Thickness, double Angle, double Tension, double Compression, double WeldLeg);
+public sealed record TubeBrace(int Member, double Diameter, double Thickness, double Angle, double Tension, double Compression, double WeldLeg)
+{
+    /// <summary>Cosseno com sinal entre a diagonal e o sentido do banzo (só o nó KT usa, para ordenar os pés ao longo do banzo).</summary>
+    public double Lean { get; init; }
+}
 
 /// <summary>
 /// Nó soldado de treliça em tubo circular (CHS): diagonais soldadas direto no banzo contínuo, sem chapa. Resistência pela
@@ -35,6 +39,22 @@ public static class TubeJointDesign
         return d0 / 2 * Math.Sin(a.Angle + b.Angle) / (s1 * s2) - a.Diameter / (2 * s1) - b.Diameter / (2 * s2);
     }
 
+    /// <summary>
+    /// Afastamentos entre pés vizinhos ao longo do banzo (eixos cruzando o eixo do banzo): o pé da diagonal fica em
+    /// x = (d₀/2)·cotg α ± d_i/(2·sen α), α o ângulo com sinal entre a diagonal e o banzo.
+    /// </summary>
+    public static IReadOnlyList<double> Gaps(double d0, IReadOnlyList<TubeBrace> braces)
+    {
+        ArgumentNullException.ThrowIfNull(braces);
+        var feet = braces.Select(b =>
+        {
+            var sin = Math.Sin(b.Angle);
+            var center = d0 / 2 * b.Lean / sin;
+            return (Lo: center - b.Diameter / (2 * sin), Hi: center + b.Diameter / (2 * sin));
+        }).OrderBy(f => f.Lo + f.Hi).ToList();
+        return feet.Zip(feet.Skip(1), (a, b) => b.Lo - a.Hi).ToList();
+    }
+
     /// <summary>k_g = γ^0,2·(1 + 0,024·γ^1,2/(1 + exp(0,5·g/t₀ − 1,33))), γ = d₀/(2·t₀).</summary>
     public static double Kg(double gamma, double gap, double t0) =>
         Math.Pow(gamma, 0.2) * (1 + 0.024 * Math.Pow(gamma, 1.2) / (1 + Math.Exp(0.5 * gap / t0 - 1.33)));
@@ -50,9 +70,14 @@ public static class TubeJointDesign
         string braceSteel, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(braces);
-        if (braces.Count is < 1 or > 2)
+        if (braces.Count is < 1 or > 3)
         {
-            throw new ArgumentException("O nó de tubo aceita uma ou duas diagonais.");
+            throw new ArgumentException("O nó de tubo aceita de uma a três diagonais.");
+        }
+
+        if (braces.Count == 3)
+        {
+            return CheckKt(d0, t0, chordArea, chordSteel, chordCompression, braces, id);
         }
 
         var fy0 = ConnectionMaterials.Steel(chordSteel).Fy;
@@ -147,6 +172,89 @@ public static class TubeJointDesign
             }
 
             // Filete em volta da diagonal; comprimento π·d_i (menor que a sela real: a favor da segurança).
+            root.Add(Nbr8800Connections.FilletWeld(b.WeldLeg, Math.PI * b.Diameter, BracingDesign.Fw, force: demand).Trail.Titled($"Solda da barra {b.Member} no banzo"));
+        }
+
+        return Parts.Close(root);
+    }
+
+    /// <summary>
+    /// Nó KT (três diagonais do mesmo lado; EN 1993-1-8, tabela 7.3): resistência do nó K com d₁/d₀ trocado pela média
+    /// (d₁ + d₂ + d₃)/(3·d₀) e o maior afastamento; as componentes normais das diagonais de mesmo sinal somam, Σ N_i·sen θ_i
+    /// ≤ N_1,Rd·sen θ₁ = k_g·k_p·f_y0·t₀²·(1,8 + 10,2·d_m/d₀)/γ_a1. Com as envoltórias de tração e de compressão de cada
+    /// diagonal, a soma junta as trações e as compressões de todas (a favor da segurança).
+    /// </summary>
+    private static CalcStep CheckKt(double d0, double t0, double chordArea, string chordSteel, double chordCompression, IReadOnlyList<TubeBrace> braces, int id)
+    {
+        var fy0 = ConnectionMaterials.Steel(chordSteel).Fy;
+        var g = Nbr8800.GammaA1;
+        var gamma = d0 / (2 * t0);
+        var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: nó soldado de tubo circular (KT)" };
+        var gaps = Gaps(d0, braces);
+        var tmax = braces.Max(b => b.Thickness);
+        var limits = new List<(string Name, double Value, double Min, double Max)> { ("d₀/t₀", d0 / t0, 10d, 50d) };
+        limits.AddRange(braces.Select(b => ($"d_{b.Member}/d₀", b.Diameter / d0, 0.2, 1.0)));
+        limits.AddRange(braces.Select(b => ($"θ_{b.Member} (°)", b.Angle * 180 / Math.PI, 30d, 90d)));
+        limits.AddRange(gaps.Select((x, i) => ($"g_{i + 1}/(2·t_máx)", x / (2 * tmax), 1d, double.PositiveInfinity)));
+        var worst = limits.Select(x => x.Value < x.Min ? (x.Value <= 0 ? 99 : x.Min / x.Value) : x.Value > x.Max ? x.Value / x.Max : 0).Max();
+        root.Add(new CalcStep
+        {
+            Id = Prefix + ".validade",
+            Title = "Domínio de validade do nó",
+            Symbols = limits.Select(x => new TrailSymbol(x.Name, x.Value, "", double.IsPositiveInfinity(x.Max) ? $"≥ {x.Min}" : $"{x.Min} a {x.Max}")).ToArray(),
+            Value = worst,
+            Norm = Range,
+            Comment = gaps.Any(x => x < 2 * tmax) ? "As diagonais se sobrepõem ou quase se tocam no banzo: afaste os nós ou use diagonais menores." : "Fora do domínio as equações não valem.",
+            Verdict = new TrailVerdict(worst == 0, worst),
+        });
+
+        var gap = gaps.Max();
+        var dm = braces.Average(b => b.Diameter);
+        var kp = Kp(chordCompression / chordArea / fy0);
+        var kg = Kg(gamma, gap, t0);
+        var resist = kg * kp * fy0 * t0 * t0 * (1.8 + 10.2 * dm / d0) / g;
+        foreach (var (name, sum) in new[]
+        {
+            ("compressões", braces.Sum(b => b.Compression * Math.Sin(b.Angle))),
+            ("trações", braces.Sum(b => b.Tension * Math.Sin(b.Angle))),
+        })
+        {
+            root.Add(new CalcStep
+            {
+                Id = Prefix + ".face",
+                Title = $"Plastificação da face do banzo (soma das {name})",
+                Formula = "Σ N_i·sen θ_i ≤ k_g·k_p·f_y0·t₀²·(1,8 + 10,2·d_m/d₀)/γ_a1",
+                Symbols = new[]
+                {
+                    new TrailSymbol("d_m", dm, "m", "média das diagonais"), new TrailSymbol("k_g", kg, "", $"g = {gap * 1000:0.0} mm (o maior)"),
+                    new TrailSymbol("k_p", kp, "", "compressão no banzo"), new TrailSymbol("Σ N·sen θ", sum, "kN", name),
+                },
+                Value = resist,
+                Unit = "kN",
+                Norm = new NormReference("EN 1993-1-8", "2005", "7.4.2", "Tabela 7.3"),
+                Verdict = new TrailVerdict(sum <= resist, sum / resist),
+            });
+        }
+
+        foreach (var b in braces)
+        {
+            var sin = Math.Sin(b.Angle);
+            var demand = Math.Max(b.Tension, b.Compression);
+            if (b.Diameter <= d0 - 2 * t0)
+            {
+                var punch = fy0 * t0 * Math.PI * b.Diameter * (1 + sin) / (2 * sin * sin) / Math.Sqrt(3) / g;
+                root.Add(new CalcStep
+                {
+                    Id = Prefix + ".puncao",
+                    Title = $"Punção da parede do banzo (barra {b.Member})",
+                    Formula = "N_i,Rd = f_y0·t₀·π·d_i·(1 + sen θ_i)/(2·sen² θ_i)/(√3·γ_a1)",
+                    Value = punch,
+                    Unit = "kN",
+                    Norm = En,
+                    Verdict = new TrailVerdict(demand <= punch, demand / punch),
+                });
+            }
+
             root.Add(Nbr8800Connections.FilletWeld(b.WeldLeg, Math.PI * b.Diameter, BracingDesign.Fw, force: demand).Trail.Titled($"Solda da barra {b.Member} no banzo"));
         }
 

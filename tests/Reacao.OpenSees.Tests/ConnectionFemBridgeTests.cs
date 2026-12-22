@@ -63,10 +63,8 @@ public class ConnectionFemBridgeTests : BridgeTestBase
             "base com travessas" => (ClassicTemplates.BaseWithTraverses(model, ConnectionDefaults.ColumnBase(model, 1, 3, 1)), axial),
             _ => (ConnectionDefaults.ColumnBase(model, 1, 3, 1), axial),
         };
-        // Joelho: viga até depois da ponta da mísula e lado com fila de nós sob a alma da mísula. Com 0,04 e 0,03 a fila não existe,
-        // a alma fica excêntrica na mesa e a força no plano da casca passa pelo giro fictício (18% nas soldas).
         var knee = kind == "joelho com mísula";
-        var fem = ConnectionFem.Analyze(model, c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c), new[] { load }, meshSize: knee ? 0.035 : 0.04, depths: knee ? 3 : 2);
+        var fem = ConnectionFem.Analyze(model, c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c), new[] { load }, meshSize: 0.04);
 
         // Quadrilátero do Reação × ASDShellQ4: deslocamentos, reações e forças nos parafusos, soldas e contato a 2% da maior
         // de cada grandeza. Rotações e momentos pequenos (giro no plano da casca, que cada formulação trata de um jeito)
@@ -79,7 +77,7 @@ public class ConnectionFemBridgeTests : BridgeTestBase
             RelativeTolerance = kind == "base com travessas" ? 0.1 : 0.02,
             Tolerances = new Dictionary<ComparedQuantity, double>
             {
-                [ComparedQuantity.EndForce] = knee ? 0.06 : loose ? 0.1 : 0.02,
+                [ComparedQuantity.EndForce] = knee ? 0.04 : loose ? 0.1 : 0.02,
                 [ComparedQuantity.Rotation] = loose ? double.PositiveInfinity : 0.1,
                 [ComparedQuantity.ReactionMoment] = 0.1,
                 [ComparedQuantity.EndMoment] = loose ? double.PositiveInfinity : 0.1,
