@@ -1,6 +1,7 @@
 using System.Globalization;
 using Reacao.Codes;
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Codes.Memorial;
@@ -67,6 +68,8 @@ public static class ProjectMemorial
             chapters.Add(seismic);
         if (ultimate && Slabs(document, set) is { } slabs)
             chapters.Add(slabs);
+        if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
+            chapters.Add(steel);
 
         var doc = new ApostilaDocument(level, MemorialBuilder.Build(document), elements) { Chapters = chapters };
         if (level != ApostilaLevel.Tutorial)
@@ -118,6 +121,38 @@ public static class ProjectMemorial
                 governing?.Verdict?.Utilization ?? 0, r.Trail);
             yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup };
         }
+    }
+
+    /// <summary>
+    /// Lista de ferros das fundações (<see cref="ConcreteMemberDesigner.FoundationRebars"/>, a mesma do módulo Fundações):
+    /// cada posição com bitola, quantidade e comprimento pela soma dos trechos, e o resumo por bitola (<see cref="BarSchedule"/>).
+    /// </summary>
+    private static MemorialChapter? FoundationSteel(StructuralModel model, IDesignForces? forces)
+    {
+        var marks = new List<(int Foundation, BarMark Mark)>();
+        foreach (var f in model.Foundations.OrderBy(f => f.Id))
+        {
+            if (ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars)
+                continue;
+            marks.AddRange(rebars.Bars.Select(b => (f.Id, new BarMark(b.Mark, b.Diameter, b.Count,
+                b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum()))));
+        }
+
+        if (marks.Count == 0)
+            return null;
+        var all = marks.Select(m => m.Mark).ToList();
+        return new MemorialChapter("Armadura das fundações",
+            ["Posições das barras de cada fundação, com a armadura gravada ou, sem ela, a do detalhamento automático; massa pela massa linear nominal do aço (NBR 6118:2023, 8.3.3), sem perda de corte e dobra."],
+            [
+                new MemorialTable("Lista de ferros", ["Fundação", "Posição", "φ (mm)", "Quant.", "Compr. unit. (m)", "Massa (kg)"],
+                    marks.Select(m => (IReadOnlyList<string>)[m.Foundation.ToString(PtBr), m.Mark.Mark, N(m.Mark.Diameter * 1000, "0.#"),
+                        m.Mark.Quantity.ToString(PtBr), N(m.Mark.Length), N(m.Mark.Mass, "0.0")]).ToList()),
+                new MemorialTable($"Resumo por bitola (total {N(all.Sum(m => m.Mass), "0.0")} kg)", ["φ (mm)", "Comprimento (m)", "Massa (kg)"],
+                    BarSchedule.Summary(all).Select(l => (IReadOnlyList<string>)[N(l.Diameter * 1000, "0.#"), N(l.Length, "0.0"), N(l.Mass, "0.0")]).ToList()),
+            ])
+        {
+            Norms = [new NormReference("ABNT NBR 6118", "2023", "8.3.3")],
+        };
     }
 
     /// <summary>

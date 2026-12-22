@@ -25,6 +25,18 @@ public sealed partial class MainWindowViewModel
                 },
                 OpenConnection = _ => OpenConnections(), // a seleção do nó já leva o módulo à ligação
             };
+            var checks = ConnectionChecks;
+            checks.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(ConnectionChecksViewModel.NodeColors))
+                    Display.NodeColorOverride = checks.NodeColors;
+            };
+            // Fechar a faixa tira as cores dos nós.
+            Dock.DockableClosed += (_, e) =>
+            {
+                if (e.Dockable == checks)
+                    Display.NodeColorOverride = null;
+            };
         }
 
         Dock.ActivateView(Dock.View3D);

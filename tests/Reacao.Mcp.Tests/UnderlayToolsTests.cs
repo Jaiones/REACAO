@@ -205,12 +205,29 @@ public sealed class UnderlayToolsTests
         var info = Assert.Single(UnderlayTools.ReadUnderlay(model, ["PILARES", "FUROS", "PAREDE", "EIXOS"]));
 
         var c = info.Contornos!;
-        Assert.Equal(3, c.Count); // os eixos não fecham, e o retângulo da PAREDE encosta numa linha
-        Assert.Equal(new ContourInfo("PILARES", "retangulo", 15, 16, 0.2, 0.2, null), c.Single(x => x.Forma == "retangulo"));
+        Assert.Equal(4, c.Count); // os eixos não fecham; o retângulo da PAREDE encosta numa linha e sai mesmo assim
+        Assert.Equal(new ContourInfo("PILARES", "retangulo", 15, 16, 0.2, 0.2, null), c.Single(x => x.Camada == "PILARES" && x.Forma == "retangulo"));
+        Assert.Equal(new ContourInfo("PAREDE", "retangulo", 25.1, 10.1, 0.2, 0.2, null), c.Single(x => x.Camada == "PAREDE"));
         var circle = c.Single(x => x.Forma == "circulo");
         Assert.Equal((5.0, 16.0, 0.3), (circle.X, circle.Y, circle.Diametro!.Value));
         var l = c.Single(x => x.Camada == "FUROS");
         Assert.Equal(("poligono", 6.1, 11.1, 3.0, 3.0), (l.Forma, l.X, l.Y, l.Largura, l.Altura));
+    }
+
+    [Fact]
+    public void Contornos_que_dividem_um_lado_saem_os_dois()
+    {
+        // Dois pilares 20 × 20 lado a lado com o lado comum (pilar parede desenhado em dois trechos) e um eixo que
+        // termina num canto: saem os dois quadrados, nem o retângulo de fora nem a linha solta. Escala 0,01, origem (5, 10).
+        var (model, _) = Fixture(true,
+            Closed("PP", (0, 0), (20, 0), (20, 20), (0, 20)),
+            Closed("PP", (20, 0), (40, 0), (40, 20), (20, 20)),
+            new Line(new XYZ(40, 20, 0), new XYZ(100, 20, 0)) { Layer = new Layer("PP") });
+
+        var c = Assert.Single(UnderlayTools.ReadUnderlay(model, ["PP"])).Contornos!;
+
+        Assert.Equal([(5.1, 10.1), (5.3, 10.1)], c.Select(x => (x.X, x.Y)).OrderBy(x => x.X));
+        Assert.All(c, x => Assert.Equal("retangulo", x.Forma));
     }
 
     [Fact]
