@@ -759,6 +759,78 @@ public static class BracingTemplates
         return (post, beam, s, new RailPostLayout(side, plate.Thickness, bolts.Layout.Diameter, (side - bolts.Layout.Pitch) / 2, weld.Weld.Leg));
     }
 
+    /// <summary>Altura e largura da mesa do banzo de escada: perfil I de catálogo ou U (laminado ou formado a frio); nulo nos outros.</summary>
+    public static (double Depth, double Width)? StairStringer(Member m)
+    {
+        ArgumentNullException.ThrowIfNull(m);
+        return ConnectionChecks.Dimension(m, "d") is { } d && ConnectionChecks.Dimension(m, "bf") is { } b ? (d, b)
+            : BracingDesign.Section(m) is { Shape: BraceShape.Channel } c ? (c.Width, c.Depth) : null;
+    }
+
+    /// <summary>
+    /// Pé do banzo de escada <paramref name="stringer"/> no apoio: placa horizontal sob o nó (a face de cima na cota do nó),
+    /// banzo cortado por ela e soldado em volta, quatro chumbadores nos cantos.
+    /// </summary>
+    public static GenericConnection StairBase(StructuralModel model, int id, int node, int stringer, StairBaseLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(l);
+        var m = model.Members.FirstOrDefault(x => x.Id == stringer) ?? throw new ArgumentException($"Barra {stringer} fora do modelo.");
+        if (StairStringer(m) is not { } size)
+        {
+            throw new ArgumentException($"O banzo {stringer} precisa ser perfil I ou U de catálogo.");
+        }
+
+        // A placa gira em torno do eixo horizontal perpendicular ao banzo até ficar deitada (formato 31): a normal sobe na vertical.
+        var f = ConnectionGeometry.Frame(model, node, new PartPlacement(stringer, 0, 0, 0, PartPlane.YZ));
+        var up = new Vector3(0, 0, 1);
+        var sin = Vector3.Dot(f.N, up);
+        if (sin <= 0.1 || sin >= 0.99)
+        {
+            throw new ArgumentException($"O banzo {stringer} precisa subir do apoio, inclinado.");
+        }
+
+        var cos = Math.Sqrt(1 - sin * sin);
+        var rv = (up - f.N * sin) * (1 / cos);
+        var turn = Math.Atan2(-Vector3.Dot(rv, f.U), Vector3.Dot(rv, f.V));
+        var at = new PartPlacement(stringer, -l.Plate * sin, -l.Plate * Vector3.Dot(up, f.U), -l.Plate * Vector3.Dot(up, f.V), PartPlane.YZ, turn)
+            { Tilt = -(Math.PI / 2 - Math.Asin(sin)) };
+        var ops = new ConnectionOperation[]
+        {
+            PlateOperation.Rectangle(1, l.Width, l.Length, l.Plate, BracingDesign.Steel, at) with { Name = "Placa do pé" },
+            new AnchorOperation(2, new BoltGroup(l.Anchor, "ASTM A36", 2, 2, l.Length - 2 * l.Edge, l.Width - 2 * l.Edge, l.Edge, l.Edge), at, new[] { 1 }, 12 * l.Anchor)
+                { Name = "Chumbadores" },
+            new WeldOperation(3, 1, stringer, true, new FilletWeld(l.WeldLeg, 2 * (size.Depth + size.Width), BracingDesign.Fw)) { Name = "Solda do banzo na placa" },
+            new CutOperation(4, stringer, 0) { Part = 1, Name = "Corte do banzo" },
+        };
+        return new GenericConnection(id, node, 0, stringer, SupportFace.ColumnFlange, ops) { Template = nameof(StairBase) };
+    }
+
+    /// <summary>O pé montado por <see cref="StairBase"/>: banzo, altura, mesa, inclinação e medidas; nulo se não for um.</summary>
+    public static (Member Stringer, double Depth, double Width, double Slope, StairBaseLayout Layout)? ReadStairBase(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var m = model.Members.FirstOrDefault(x => x.Id == c.SupportedMember);
+        if (c.Template != nameof(StairBase) || c.SupportingMember != 0 || m is null || StairStringer(m) is not { } size)
+        {
+            return null;
+        }
+
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var plate = ops.OfType<PlateOperation>().FirstOrDefault();
+        var anchors = ops.OfType<AnchorOperation>().FirstOrDefault();
+        var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == m.Id);
+        if (plate is null || anchors is null || weld is null)
+        {
+            return null;
+        }
+
+        var slope = Math.Asin(Math.Clamp(Math.Abs(Direction(m, c.Node).Z), 0, 1));
+        var (width, length) = (2 * plate.Outline.Max(q => Math.Abs(q.U)), 2 * plate.Outline.Max(q => Math.Abs(q.V)));
+        return (m, size.Depth, size.Width, slope, new StairBaseLayout(length, width, plate.Thickness, anchors.Layout.Diameter, anchors.Layout.EdgeDistance, weld.Weld.Leg, 25e3));
+    }
+
     /// <summary>
     /// Placa de base do pilar tubular <paramref name="column"/> (apoio na fundação): placa sob o pilar, quatro chumbadores
     /// nos cantos e filete em todo o contorno do tubo.
@@ -1274,17 +1346,15 @@ public static class BracingTemplates
             if (!supported.Contains(node.Id) && !taken.Contains(node.Id) && here.Count is 2 or 3
                 && here.SingleOrDefault(m => BracingDesign.Section(m) is { Tube: true } && Direction(m, node.Id).Z >= 0.99) is { } upright
                 && here.Where(m => m != upright).ToList() is var beams
-                && beams.All(m => ConnectionChecks.Dimension(m, "tf") is not null && ConnectionChecks.Dimension(m, "bf") is not null
-                    && m.Section.AxisOnLocalY != SectionAxis.Y && Math.Abs(Direction(m, node.Id).Z) < Math.Sin(60 * Math.PI / 180))
+                && beams.All(m => StairStringer(m) is not null && m.Section.AxisOnLocalY != SectionAxis.Y && Math.Abs(Direction(m, node.Id).Z) < Math.Sin(60 * Math.PI / 180))
                 && (beams.Count == 1 || Vector3.Dot(Direction(beams[0], node.Id), Direction(beams[1], node.Id)) < -0.99))
             {
                 var postSection = BracingDesign.Section(upright)!;
-                var flange = ConnectionChecks.Dimension(beams[0], "tf")!.Value;
-                var width = ConnectionChecks.Dimension(beams[0], "bf")!.Value;
+                var width = StairStringer(beams[0])!.Value.Width;
                 var welded = RailingDesign.Ladder(postSection).First().Side > width;
-                if (welded && Math.Max(postSection.Width, postSection.Depth) + 2 * 0.008 > width)
+                if (ConnectionChecks.Dimension(beams[0], "tf") is not { } flange || (welded && Math.Max(postSection.Width, postSection.Depth) + 2 * 0.008 > width))
                 {
-                    // Montante mais largo que a mesa: sem modelo pronto (vai de lado, na alma).
+                    // Montante mais largo que a mesa (banzo U): sem modelo pronto, e não vira diagonal na cartela (ele leva momento).
                     continue;
                 }
 
@@ -1292,6 +1362,19 @@ public static class BracingTemplates
                     : RailingDesign.Size(postSection, flange, beams[0].Material.Name, RailingDesign.Governing(forces, upright, node.Id), welded);
                 created.Add(RailPost(model, next, node.Id, upright.Id, beams[0].Id, layout));
                 keys[next++] = $"montante|{upright.Section.Name}|{beams[0].Section.Name}|{layout}";
+                continue;
+            }
+
+            // Pé do banzo de escada (só ele no apoio, I ou U em pé subindo de 25° a 60°, sem papel de diagonal): placa horizontal com chumbadores.
+            if (supported.Contains(node.Id) && here.Count == 1 && !taken.Contains(node.Id) && here[0].Design?.Role is not (MemberRole.Brace or MemberRole.Tie or MemberRole.Column)
+                && Direction(here[0], node.Id).Z is var rise && rise > Math.Sin(25 * Math.PI / 180) && rise < Math.Sin(60 * Math.PI / 180)
+                && here[0].Section.AxisOnLocalY != SectionAxis.Y && StairStringer(here[0]) is { } stair)
+            {
+                var slope = Math.Asin(rise);
+                var layout = forces is null ? StairBaseDesign.Ladder(stair.Depth, stair.Width, slope).First()
+                    : StairBaseDesign.Size(stair.Depth, stair.Width, slope, TubeBaseDesign.Governing(forces, here[0], node.Id));
+                created.Add(StairBase(model, next, node.Id, here[0].Id, layout));
+                keys[next++] = $"pe-escada|{here[0].Section.Name}|{layout}";
                 continue;
             }
 
