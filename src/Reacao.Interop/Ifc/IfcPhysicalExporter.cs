@@ -212,6 +212,8 @@ public static class IfcPhysicalExporter
                     : f.Kind == FoundationKind.CombinedFooting ? IfcFootingTypeEnum.FOOTING_BEAM : IfcFootingTypeEnum.PAD_FOOTING,
             };
             Add(footing, concrete, MaterialKind.CastInPlaceConcrete);
+            if (f.IsSloped)
+                warnings.Add($"Fundação {f.Id}: sapata piramidal desenhada como caixa na altura junto ao pilar."); // shortcut: sem a rampa; desenhar pelos cantos quando alguém pedir
             if (f.Kind != FoundationKind.PileCap || f.Piles is null || f.PileDiameter is not { } diameter)
                 return;
             var y = Vector3.Cross(up, x);

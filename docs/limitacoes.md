@@ -847,7 +847,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Parede e cor gravadas, sem tela | Interface | O formato 17 grava a parede (placa vertical) e a cor do caso. A ferramenta Parede (7.1d) já lança a parede retangular pela linha de base e altura; parede com contorno qualquer (oitão, aberturas), edição do contorno de uma placa já lançada ainda não existem. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 42 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 43 ("versão mais nova"); não há gravação no formato anterior. |
 | Arquivo danificado não abre em parte | Prática | Arquivo cortado (cópia interrompida) ou com valor estragado é recusado com a linha e a lista onde está o defeito, e aponta a cópia automática do mesmo projeto quando ela existe (Arquivo > Recuperar). O programa não abre a parte íntegra do arquivo: abrir só parte das barras ou das combinações calcularia outro modelo sem que o usuário percebesse. A própria gravação do Reação não deixa arquivo pela metade (temporário e troca). |
 
 ## IA/MCP
