@@ -759,3 +759,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Linhas de corrente no gerador de galpão (22/12): opção de linhas por módulo; as terças se dividem nas correntes e viram uma peça cada (K·L do eixo forte e flecha pela terça inteira), com a mesa superior travada nas correntes (K·L do eixo fraco e L_b); correntes em barra redonda só à tração. Tela do gerador com a Interface A; verificação da barra redonda com a Normas
 - [x] Longarinas de fechamento lateral no gerador de galpão (22/12): trechos por parede, longarinas deitadas divididas nas correntes e unidas em peça, correntes verticais até o beiral; pilares divididos nas longarinas viram uma peça
 - [x] Oitões no gerador de galpão (22/12): pilaretes nas divisões das terças, girados para o vento no oitão e unidos em peça, e longarinas de pilar a pilarete
+- [x] Gerador de galpão (22/12): terças e longarinas biapoiadas como opção; pilares e pilaretes travados nas longarinas

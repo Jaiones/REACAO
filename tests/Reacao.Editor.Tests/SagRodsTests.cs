@@ -20,9 +20,9 @@ public sealed class SagRodsTests
 {
     private static Section S(string designation) => ProfileCatalogs.FindAll(designation).First().ToCoreSection();
 
-    private static ModelDocument Shed(int sagRods, int girtSpaces = 0, bool gableEnds = false) => GeneratorEdits.Shed(new Vec3(0, 0, 0), 20, [6, 6, 6], 6, 7.5, 2,
+    private static ModelDocument Shed(int sagRods, int girtSpaces = 0, bool gableEnds = false, bool hinged = false) => GeneratorEdits.Shed(new Vec3(0, 0, 0), 20, [6, 6, 6], 6, 7.5, 2,
         S("W 360 x 32,9"), S("W 410 x 46,1"), S("U 152 x 12,2"), S("L 50,80 x 4,76"), SteelGrades.A572Grade50.ToCoreMaterial(), SupportType.Pinned,
-        sagRods: sagRods, sagRod: S("Redondo 12,70"), girtSpaces: girtSpaces, gableEnds: gableEnds).Apply(ModelDocument.Empty());
+        sagRods: sagRods, sagRod: S("Redondo 12,70"), girtSpaces: girtSpaces, gableEnds: gableEnds, simplySupportedPurlins: hinged).Apply(ModelDocument.Empty());
 
     // Compressão de 1 kN constante em todas as barras, só para medir a esbeltez.
     private sealed class Axial(ModelDocument d) : IDesignForces
@@ -112,5 +112,26 @@ public sealed class SagRodsTests
         Assert.Equal(side.Pieces.Count + 6, shed.Pieces.Count);
         Assert.Equal(side.Supports.Count + 6, shed.Supports.Count); // apoio no pé de cada pilarete
         Assert.All(shed.Supports.Keys, id => Assert.Equal(0.0, shed.Nodes[id].Z));
+    }
+
+    [Fact]
+    public void Tercas_biapoiadas_e_pilares_travados_nas_longarinas()
+    {
+        var shed = Shed(2, girtSpaces: 3, hinged: true);
+
+        // Cada terça e longarina (peça de 3 partes) liberada só nas pontas que apoiam no pórtico.
+        var spans = shed.Pieces.Where(p => shed.Members[p.Members[0]].Design?.Role == MemberRole.Purlin).ToList();
+        Assert.Equal(15 + 12, spans.Count);
+        foreach (var p in spans)
+        {
+            var parts = p.Members.Select(id => shed.Members[id]).ToList();
+            Assert.Equal(EndConnection.Pinned, parts[0].ConnectionAtStart);
+            Assert.Equal(EndConnection.Pinned, parts[^1].ConnectionAtEnd);
+            Assert.Equal(EndConnection.Rigid, parts[0].ConnectionAtEnd); // nas correntes a terça é contínua
+        }
+
+        // Pilar de 6 m dividido nas longarinas de 2 e 4 m: travamentos nelas, na coordenada do pilar.
+        var column = shed.Pieces.First(p => shed.Members[p.Members[0]].Design?.Role == MemberRole.Column);
+        Assert.All(column.Members, id => Assert.Equal(new[] { 2.0, 4.0 }, shed.Members[id].Design!.LateralBuckling!.Top!.BracePositions!.Select(x => Math.Round(x, 9))));
     }
 }

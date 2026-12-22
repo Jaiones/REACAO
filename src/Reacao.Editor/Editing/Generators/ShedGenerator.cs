@@ -183,11 +183,14 @@ public static partial class GeneratorEdits
     /// seção <paramref name="girt"/> (sem ela, a da terça) deitada (giro de 90°, eixo forte para o vento na parede) e,
     /// com correntes, viram peças como as terças; os pilares divididos nas longarinas viram uma peça cada. Os pilaretes de
     /// oitão (<paramref name="gableEnds"/>) usam <paramref name="gablePost"/> (sem ela, a do pilar), girados 90° para
-    /// o vento no oitão.
+    /// o vento no oitão. Os pilares e pilaretes divididos nas longarinas ficam travados nelas (K·L do eixo fraco).
+    /// Com <paramref name="simplySupportedPurlins"/>, terças e longarinas ficam biapoiadas em cada módulo (momentos
+    /// liberados nas pontas, como na ligação parafusada comum), sem momento negativo sobre os pórticos.
     /// </remarks>
     public static EditCommand Shed(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
         Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false,
-        int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null)
+        int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null,
+        bool simplySupportedPurlins = false)
     {
         var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds);
         return new EditCommand("edit.generateShed", d =>
@@ -213,15 +216,27 @@ public static partial class GeneratorEdits
                     (pieces.TryGetValue(l.Piece, out var list) ? list : pieces[l.Piece] = []).Add(id);
             }
 
-            foreach (var ids in pieces.Values.Where(p => p.Count > 1))
+            if (simplySupportedPurlins)
             {
-                if (d.Members[ids[0]].Design?.Role == MemberRole.Column)
+                // Pontas de cada terça ou longarina no pórtico: a primeira e a última parte da peça, ou a barra inteira.
+                var spans = pieces.Values.Concat(d.Members.Values
+                    .Where(m => m.Design?.Role == MemberRole.Purlin && !pieces.Values.Any(p => p.Contains(m.Id))).Select(m => new List<int> { m.Id }))
+                    .Where(p => d.Members[p[0]].Design?.Role == MemberRole.Purlin);
+                var members = d.Members;
+                foreach (var span in spans)
                 {
-                    d = PieceEdits.Create(PieceEdits.NextName(d), ids).Apply(d);
-                    continue;
+                    var (first, last) = (members[span[0]], members[span[^1]]);
+                    members = members.SetItem(first.Id, first.WithConnections(EndConnection.Pinned, first.ConnectionAtEnd));
+                    last = members[last.Id];
+                    members = members.SetItem(last.Id, last.WithConnections(last.ConnectionAtStart, EndConnection.Pinned));
                 }
 
-                // Travamentos da mesa superior nas correntes, em metros a partir do início da terça (a peça).
+                d = d with { Members = members };
+            }
+
+            foreach (var ids in pieces.Values.Where(p => p.Count > 1))
+            {
+                // Travamentos da mesa superior nas correntes (ou nas longarinas, no pilar), em metros a partir do início da peça.
                 var parts = ids.Select(id => d.Members[id]).ToList();
                 var cuts = parts.Take(parts.Count - 1).Select((_, j) => parts.Take(j + 1).Sum(m => m.Length)).ToList();
                 var members = d.Members;
