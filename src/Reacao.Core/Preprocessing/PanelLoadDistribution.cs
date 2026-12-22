@@ -24,6 +24,13 @@ public static class PanelLoadDistribution
     /// <summary>Divisões da grade ao longo do maior lado do retângulo que envolve o pano.</summary>
     public const int DefaultResolution = 200;
 
+    /// <summary>
+    /// Afastamento do plano do pano em que uma barra ainda é dele (m). A tela grava as coordenadas com 0,1 mm, então o nó
+    /// de uma terça em água inclinada fica alguns centésimos de milímetro fora do plano: com 10⁻⁶ m a terça era ignorada,
+    /// sem aviso, e a carga dela ia para as vizinhas.
+    /// </summary>
+    internal const double PlaneTolerance = 1e-3;
+
     /// <summary>Distribui a carga <paramref name="load"/> do pano <paramref name="panel"/> às barras de <paramref name="model"/>.</summary>
     public static PanelDistributionResult Distribute(
         StructuralModel model, LoadPanel panel, PanelLoad load, int resolution = DefaultResolution, double tolerance = 1e-6)
@@ -39,7 +46,7 @@ public static class PanelLoadDistribution
         (double X, double Y) To2D(Vector3 p) => (Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v));
         var polygon = outline.Select(To2D).ToArray();
         var size = polygon.Max(p => Math.Max(Math.Abs(p.X), Math.Abs(p.Y)));
-        var tol = Math.Max(tolerance, 1e-9 * size);
+        var tol = Math.Max(tolerance, PlaneTolerance);
 
         var wanted = panel.Members?.ToHashSet();
         var bars = new List<(Member Member, (double X, double Y) A, (double X, double Y) B)>();
