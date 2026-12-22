@@ -906,10 +906,21 @@ public static class BracingDesign
                         && BracingTemplates.Angle(m, joint.Chord, c.Node) < 0.01)
                     .Max(m => GoverningAxial(forces, m, c.Node).Compression);
                 var webs = joint.Braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
+                var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
+                if (cs.Shape == BraceShape.RectangularTube)
+                {
+                    var rhs = webs.Select(x => Section(x.Brace.Brace)! is var ws
+                        ? new RhsBrace(x.Brace.Brace.Id, ws.Width, BracingTemplates.Breadth(ws), ws.Thickness, ws.Shape == BraceShape.CircularTube,
+                            BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), BracingTemplates.Cos(x.Brace.Brace, joint.Chord, c.Node),
+                            x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+                        : null).ToList();
+                    return (name.Length > 0 ? name : null, RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression,
+                        rhs!, joint.Braces[0].Brace.Material.Name, c.Id), null);
+                }
+
                 var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
                     BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
                     { Lean = BracingTemplates.Cos(x.Brace.Brace, joint.Chord, c.Node) }).ToList();
-                var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
                 return (name.Length > 0 ? name : null, TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression, tubes,
                     joint.Braces[0].Brace.Material.Name, c.Id), null);
             }

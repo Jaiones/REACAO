@@ -60,6 +60,34 @@ public class TubeTrussTests
         Assert.True(trail.Verdict!.Ok);
     }
 
+    /// <summary>
+    /// Nó K com afastamento em banzo quadrado, conta fechada da tabela 7.10: banzo 100 × 100 × 4,75, diagonais 50 × 50 × 3,0
+    /// a 45°, MR250, banzo tracionado (k_n = 1). g = 2·(h₀/2 − h₁/(2·sen 45°)) = 29,3 mm; plastificação da face
+    /// 8,9·f_y·t₀²·√γ/sen θ·(4·0,05)/(4·0,1)/1,10; ruptura da diagonal f_y·t₁·(2·h₁ − 4·t₁ + b₁ + b_eff)/1,10.
+    /// </summary>
+    [Fact]
+    public void No_K_em_tubo_quadrado_segue_a_tabela_7_10()
+    {
+        var (b0, t0, b1, t1) = (0.1, 0.00475, 0.05, 0.003);
+        var s45 = Math.Sqrt(0.5);
+        var braces = new[]
+        {
+            new RhsBrace(1, b1, b1, t1, false, Math.PI / 4, -s45, 0, 50, 0.005),
+            new RhsBrace(2, b1, b1, t1, false, Math.PI / 4, s45, 50, 0, 0.005),
+        };
+        var gap = 2 * (b0 / 2 - b1 / (2 * s45));
+        Assert.Equal(gap, RhsJointDesign.Gap(b0, braces[0], braces[1]), 9);
+        Assert.Equal(0.0293, gap, 4);
+        var gamma = b0 / (2 * t0);
+        var face = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(gamma) / s45 * (4 * b1 / (4 * b0)) / 1.10;
+        var beff = Math.Min(b1, 10 / (b0 / t0) * t0 / t1 * b1);
+        var brace = 250e3 * t1 * (2 * b1 - 4 * t1 + b1 + beff) / 1.10;
+        var trail = RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, braces, "MR250").All().ToList();
+        Assert.Equal(face, trail.First(x => x.Title == "Plastificação da face do banzo (barra 1)").Value, 6);
+        Assert.Equal(brace, trail.First(x => x.Title == "Ruptura da diagonal (barra 2)").Value, 6);
+        Assert.True(trail.Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+    }
+
     /// <summary>Diagonais grossas demais para o banzo se sobrepõem (g &lt; t₁ + t₂): o nó sai reprovado pelo domínio, com o motivo.</summary>
     [Fact]
     public void Diagonais_sobrepostas_reprovam_pelo_dominio()
@@ -143,24 +171,29 @@ public class TubeTrussTests
     /// </summary>
     /// <remarks>
     /// Com <paramref name="endPost"/>, o pilar para no banzo de baixo e um montante Ø 60,3 sobe até o banzo de cima: o
-    /// montante assenta numa chapa de topo do pilar e, em cima, é soldado no banzo prolongado e tampado (canto em T).
+    /// montante assenta numa chapa de topo do pilar e, em cima, é soldado no banzo prolongado e tampado (canto em T). Com
+    /// <paramref name="boxPurlin"/>, as terças são tubos 100 × 50 soldados direto em cima do banzo (EN 1993-1-8, tabela
+    /// 7.5). Com <paramref name="square"/>, banzos 100 × 100 × 4,75 e diagonais 50 × 50 × 3,0 a 45° (EN 1993-1-8, 7.5: nós
+    /// K com afastamento de 29 mm, dentro de 0,5·(1 − β)·b₀ a 1,5·(1 − β)·b₀).
     /// </remarks>
-    /// <remarks>Com <paramref name="boxPurlin"/>, as terças são tubos 100 × 50 soldados direto em cima do banzo (EN 1993-1-8, tabela 7.5).</remarks>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void Cobertura_em_tubos_sai_toda_ligada(bool endPost, bool boxPurlin)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Cobertura_em_tubos_sai_toda_ligada(bool endPost, bool boxPurlin, bool square)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
-        var (chord, web, column, purlin) = (P("Tubo Ø 114,30 x 4,75"), P("Tubo Ø 60,30 x 3,00"), P("Tubo 100 x 100 x 4,75"), P(boxPurlin ? "Tubo 100 x 50 x 3,00" : "Ue 150 x 60 x 20 x 2,25"));
+        var (chord, web, column, purlin) = (P(square ? "Tubo 100 x 100 x 4,75" : "Tubo Ø 114,30 x 4,75"), P(square ? "Tubo 50 x 50 x 3,00" : "Tubo Ø 60,30 x 3,00"), P("Tubo 100 x 100 x 4,75"), P(boxPurlin ? "Tubo 100 x 50 x 3,00" : "Ue 150 x 60 x 20 x 2,25"));
         var (id, nid) = (1, 1);
         Node N(double x, double y, double z) => model.Nodes.FirstOrDefault(n => Math.Abs(n.X - x) + Math.Abs(n.Y - y) + Math.Abs(n.Z - z) < 1e-9) ?? model.AddNode(nid++, x, y, z);
         void Bar(double x0, double z0, double x1, double z1, Section s, MemberRole role, double y0 = 0, double y1 = 0) =>
             model.AddMember(new Member(id++, N(x0, y0, z0), N(x1, y1, z1), s, steel) { Design = new MemberDesign { Role = role } });
         // Warren: o banzo de seis nós fica embaixo; com montante de ponta, em cima (as diagonais de ponta saem do pé do montante).
-        var (six, five) = (new[] { 0, 0.75, 2.25, 3.75, 5.25, 6 }, new[] { 0, 1.5, 3, 4.5, 6 });
+        var a = square ? 1.0 : 0.75;
+        var five = Enumerable.Range(0, (int)Math.Round(3 / a) + 1).Select(k => 2 * a * k).ToArray();
+        var six = five.Skip(1).Select(x => x - a).Prepend(0).Append(6).ToArray();
         var (zSix, zFive) = endPost ? (5.0, 4.0) : (4.0, 5.0);
         for (var i = 0; i + 1 < five.Length; i++)
         {
@@ -174,8 +207,8 @@ public class TubeTrussTests
 
         for (var i = 1; i < six.Length - 1; i++)
         {
-            Bar(six[i], zSix, six[i] - 0.75, zFive, web, MemberRole.Brace);
-            Bar(six[i], zSix, six[i] + 0.75, zFive, web, MemberRole.Brace);
+            Bar(six[i], zSix, six[i] - a, zFive, web, MemberRole.Brace);
+            Bar(six[i], zSix, six[i] + a, zFive, web, MemberRole.Brace);
         }
 
         foreach (var x in new[] { 0.0, 6 })
@@ -205,7 +238,7 @@ public class TubeTrussTests
             }
         }
 
-        Assert.Equal(endPost ? 9 : 7, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeJoint)));
+        Assert.Equal(endPost ? 9 : square ? 5 : 7, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeJoint)));
         Assert.Equal(endPost ? 2 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeCap)));
         Assert.Equal(boxPurlin ? 3 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubePurlin)));
         Assert.Empty(ConnectionInterference.Find(model));
