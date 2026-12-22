@@ -63,6 +63,9 @@ public static class ColdFormedKeys
 {
     /// <summary>Comprimento de apoio c da terça sobre a mesa (m), para a força concentrada do Anexo D; vazio = apoio pela alma.</summary>
     public const string BearingLength = "coldFormed.bearingLength";
+
+    /// <summary>Telha de aço parafusada na mesa de cima (tracionada na sucção): M_Rd do Anexo F para a mesa de baixo comprimida.</summary>
+    public const string PanelOnTensionFlange = "coldFormed.panelOnTensionFlange";
 }
 
 /// <summary>
@@ -139,6 +142,8 @@ public static class CriteriaFields
         var annexL = Nbr8800.Ref("Anexo L");
         CriteriaField Mixed(string key, string pt, string en, string unit, object? value, string helpPt, string helpEn) =>
             new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, annexL));
+        CriteriaField Vib(string key, string pt, string en, string unit, object? value, string helpPt, string helpEn) =>
+            new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, Nbr8800.Ref("Anexo I")));
         CriteriaField[] composite = code == SteelDesignCode.Nbr8800
             ?
             [
@@ -159,6 +164,15 @@ public static class CriteriaFields
                     "Diâmetro do fuste do conector.", "Stud shank diameter."),
                 new(CompositeBeamKeys.Shored, new("Viga mista: escorada", "Composite beam: shored", null), CriteriaFieldKind.Boolean, string.Empty, false,
                     new("Construção escorada: muda o grau mínimo de interação.", "Shored construction: changes the minimum degree of interaction.", annexL)),
+                Vib(VibrationKeys.FloorMass, "Vibração: massa do piso (kg/m²)", "Vibration: floor mass (kg/m²)", "kg/m²", null,
+                    "Combinação frequente com ψ = 0,1 na sobrecarga. Vazio: vibração não verificada. Usa a laje e a distância da viga mista.",
+                    "Frequent combination with ψ = 0.1 on live load. Empty: vibration not checked. Uses the composite beam slab and spacing."),
+                Vib(VibrationKeys.FloorWidth, "Vibração: largura do piso n_p·L_p (m)", "Vibration: floor width n_p·L_p (m)", "m", null,
+                    "Extensão do piso na direção das vigas principais; limita a largura colaborante.", "Floor extent along the main beams; caps the participating width."),
+                Vib(VibrationKeys.Damping, "Vibração: amortecimento β", "Vibration: damping β", string.Empty, 0.02,
+                    "Soma das parcelas da Tabela I.2 (estrutura 0,01 + uso).", "Sum of the Table I.2 parts (structure 0.01 + use)."),
+                Vib(VibrationKeys.PeakLimit, "Vibração: aceleração-limite (m/s²)", "Vibration: peak acceleration limit (m/s²)", "m/s²", 0.05,
+                    "Tabela I.3 pela ocupação: 0,05 escritórios e residências.", "Table I.3 by occupancy: 0.05 offices and homes."),
             ]
             : [];
         CriteriaField[] bearing = code == SteelDesignCode.Nbr14762
@@ -168,13 +182,25 @@ public static class CriteriaFields
                     new("Terça apoiada pela mesa: verifica a força concentrada na alma nas pontas (mínimo 20 mm). Vazio: apoio pela alma (cantoneira parafusada), sem a verificação.",
                         "Purlin bearing on its flange: checks the concentrated force on the web at the ends (20 mm minimum). Empty: web cleat support, not checked.",
                         new NormReference("ABNT NBR 14762", "2010", "Anexo D"))),
+                new(ColdFormedKeys.PanelOnTensionFlange, new("Telha de aço parafusada na mesa de cima", "Steel sheeting screwed to the top flange", null), CriteriaFieldKind.Boolean, string.Empty, false,
+                    new("Na sucção, com a mesa de baixo comprimida e livre, M_Rd = R·W_ef·f_y/γ (Anexo F) em vez da FLT; vale só com as condições de montagem do anexo (telha, parafusos, traspasse).",
+                        "Under suction, with the bottom flange compressed and free, M_Rd = R·W_ef·f_y/γ (Annex F) instead of LTB; only with the annex's erection conditions (sheeting, screws, laps).",
+                        new NormReference("ABNT NBR 14762", "2010", "Anexo F"))),
+            ]
+            : [];
+        CriteriaField[] filled = code == SteelDesignCode.Nbr8800
+            ?
+            [
+                new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do enchimento do tubo (MPa)", "Composite column: tube infill f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
+                    new("Tubo de aço preenchido com concreto, sem armadura (Anexo M, modelo de cálculo I). Vazio: tubo de aço só.",
+                        "Concrete-filled steel tube without rebar (Annex M, design model I). Empty: steel tube only.", Nbr8800.Ref("Anexo M"))),
             ]
             : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");
         var bz = Buckling(CriteriaKeys.BucklingZ, "z");
         return role switch
         {
-            MemberRole.Column => [by, bz, skip, cb, checkOnly],
+            MemberRole.Column => [by, bz, skip, cb, .. filled, checkOnly],
             MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, checkOnly],
             MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, checkOnly],
             MemberRole.Brace => [by, bz, skip, checkOnly],

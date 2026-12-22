@@ -4,6 +4,7 @@ using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Xunit;
 
@@ -51,7 +52,7 @@ public class SpliceDesignTests
         Assert.Equal(expected, Step(trail!, "Força no parafuso mais solicitado da alma").Value, 1e-9);
     }
 
-    private sealed class Forces : IDesignForces
+    private sealed class Forces(double weak = 0) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("A", true), new DesignCombination("B", true) };
 
@@ -59,7 +60,7 @@ public class SpliceDesignTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => new[]
         {
             new SectionForces(0, 0, 0, 0, 0, 0, 0),
-            combination == "A" ? new SectionForces(3, 0, 0, 50, 0, 100, 0) : new SectionForces(3, 0, 0, 20, 0, 30, 0),
+            combination == "A" ? new SectionForces(3, 0, 0, 50, 0, 100, weak) : new SectionForces(3, 0, 0, 20, 0, 30, 0),
         };
     }
 
@@ -72,5 +73,34 @@ public class SpliceDesignTests
         Assert.Null(r.Problem);
         Assert.Equal("A", r.Combination);
         Assert.Equal(SpliceDesign.Check(model, c, 0, 50, 100).Trail!.Verdict, r.Trail!.Verdict);
+    }
+
+    [Fact]
+    public void Momento_no_eixo_fraco_reprova_a_emenda_em_vez_de_passar_calado()
+    {
+        // Achado da ponte OpenSees (22/12): a emenda só lê o eixo forte; M_z de 1000 kN·m não mudava o veredito.
+        var (model, c) = Model();
+        model.Connections = new SteelConnection[] { c };
+        var r = Assert.Single(ConnectionChecks.Run(model, new Forces(weak: 30)));
+        Assert.False(r.Trail!.Verdict!.Ok);
+        Assert.Equal(30, Assert.Single(r.Trail.All(), x => x.Id == "ligacao.momento-eixo-fraco").Value, 1e-9);
+
+        // Abaixo de 5% do momento forte, nada muda.
+        var small = Assert.Single(ConnectionChecks.Run(model, new Forces(weak: 4)));
+        Assert.DoesNotContain(small.Trail!.All(), x => x.Id == "ligacao.momento-eixo-fraco");
+    }
+
+    [Fact]
+    public void Emenda_nos_elementos_finitos_passa_o_momento_pelas_talas()
+    {
+        // Achado da ponte OpenSees (22/12): sem folga na junta, as cascas das duas barras dividiam os nós e o momento
+        // passava direto de uma para a outra (parafusos com 0,1 kN, aproveitamento 0,02 contra 2,36 da verificação).
+        // Com as pontas cortadas, o momento de 100 kN·m vai pelas talas e os parafusos das mesas trabalham.
+        var (model, c) = Model();
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var loads = new[] { new MemberLoad(2, Vector3.Zero, new Vector3(0, 100, 0)) };
+        var checks = ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05));
+        var bolts = checks.Where(x => x.Title.StartsWith("Parafuso", StringComparison.Ordinal)).Max(x => x.Utilization);
+        Assert.True(bolts > 0.5, $"parafusos a {bolts:F2}");
     }
 }

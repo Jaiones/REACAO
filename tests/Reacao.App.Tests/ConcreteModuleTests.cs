@@ -146,7 +146,9 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.True(lower.Lap >= Math.Max(15 * lower.Bars.Diameter, 0.2));
         Assert.Equal(0, upper.Lap);
         var quantities = Reacao.Codes.Concrete.ConcreteMemberDesigner.Quantities(model, forces, TestContext.Current.CancellationToken);
-        Assert.Equal(3 + lower.Lap, quantities.Members[0].Marks[0].Length, 9);
+        // Barra do Revit: 3 m mais a espera, com a dobra 1:6 de um φ no topo (√37·φ − 6φ ≈ 0,08φ a mais).
+        var phi = lower.Bars.Diameter;
+        Assert.Equal(3 + lower.Lap + (Math.Sqrt(37) - 6) * phi, quantities.Members[0].Marks[0].Length, 3);
     }
 
     [Fact]

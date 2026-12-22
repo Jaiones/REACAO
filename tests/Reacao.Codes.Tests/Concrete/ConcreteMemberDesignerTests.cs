@@ -261,4 +261,45 @@ public class ConcreteMemberDesignerTests
         Assert.False(ConcreteMemberDesigner.IsConcrete(SteelGrades.A572Grade50.ToCoreMaterial()));
         Assert.True(ConcreteMemberDesigner.IsConcrete(Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial()));
     }
+
+    private sealed class Frequent(SectionForces[] ultimate, SectionForces[] frequent) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("FREQ", false)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? ultimate : frequent;
+    }
+
+    [Fact]
+    public void BeamCrackWidthIsCheckedOnTheFrequentCombinationAndMissingServiceIsPending()
+    {
+        // Viga 20 × 50, C30, CAA II (wk,lim = 0,3 mm, Tabela 13.4): ELU +120 kN·m no meio, frequente +70 kN·m. Conta de
+        // 17.3.3.2 à mão: As do ELU, bitola da BarChoice, σs no estádio II e Acr até 7,5φ do eixo.
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.AddCombination(new LoadCombination("FREQ", []) { Kind = CombinationKind.ServiceFrequent });
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model,
+            new Frequent([new(0, 0, 0, 90, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -90, 0, 0, 0)], [new(2.5, 0, 0, 0, 0, 70, 0)])));
+        var check = r.Checks.Single(k => k.Id == "FISSURACAO");
+        var c = new ConcreteDesignParameters(30);
+        var steel = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 120, c).As;
+        var phi = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(steel, 0.20, 0.03, 0.005, 0.019).Diameter;
+        var sigma = BeamCracking.SteelStress(0.20, 0.455, steel, 70);
+        var wk = BeamCracking.Width(phi, sigma, steel / (0.20 * Math.Min(0.045 + 7.5 * phi, 0.25)), c).Wk;
+        Assert.Equal(wk / 0.3e-3, check.Utilization, 9);
+        // Sem a quase permanente, a flecha fica como pendência declarada (atende com pendência), nunca some.
+        Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha"));
+    }
+
+    [Fact]
+    public void ColumnChecksShearAndThinColumnIsAmplifiedByGammaN()
+    {
+        // Pilar 15 × 40, C30, 3 m: γn = 1,95 − 0,05·15 = 1,20 (Tabela 13.1). Vz = 40 kN com bw = 0,15 e d = 0,40 − c − 1,5 cm.
+        var model = Model(0.15, 0.40, MemberRole.Column, 3);
+        var forces = new Forces([new(0, -300, 0, 40, 0, 20, 0), new(3, -300, 0, 40, 0, -20, 0)]);
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, forces));
+        Assert.Contains(r.Notes, n => n.Id == "GAMA_N" && n.Message.Contains("1,20"));
+        var shear = r.Checks.Single(k => k.Id == "CORTANTE");
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var expected = BeamShear.ModelI(0.15, 0.40 - edge, 1.2 * 40, new ConcreteDesignParameters(30));
+        Assert.Equal(1.2 * 40 / expected.VRd2, shear.Utilization, 9);
+        Assert.Equal(1.2 * 300, r.Checks.Single(k => k.Id == "FLEXO_COMPRESSAO").Trail.Symbols.Single(x => x.Name == "Nd").Value, 9);
+    }
 }

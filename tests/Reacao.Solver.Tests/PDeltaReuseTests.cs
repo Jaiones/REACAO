@@ -91,4 +91,64 @@ public class PDeltaReuseTests
         var error = Assert.Throws<InvalidOperationException>(() => PDeltaAnalysis.Run(model, axial, CancellationToken.None, factors: factors));
         Assert.Equal("PDELTA_PERDA_DE_RIGIDEZ", Reacao.Core.Diagnostics.DiagnosticExceptions.GetDiagnostic(error).Code);
     }
+
+    private static (StructuralModel Model, LoadCase Load, double Critical) Cantilever(double ratio, double lateral)
+    {
+        const double length = 4;
+        var model = new StructuralModel();
+        var nodes = Enumerable.Range(0, 5).Select(i => model.AddNode(i + 1, 0, 0, length * i / 4)).ToArray();
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(Frame3(i + 1, nodes[i], nodes[i + 1]));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var critical = Math.PI * Math.PI * E * Math.Min(Iy, Iz) / (4 * length * length);
+        var load = model.AddLoadCase(new LoadCase("P").Add(new NodalLoad(nodes[^1], Fz: -ratio * critical, Fx: lateral, Fy: lateral)));
+        return (model, load, critical);
+    }
+
+    /// <summary>
+    /// Pilar em balanço com força lateral e 1,5 vez a carga crítica (Timoshenko e Gere, 2ª ed., seção 2.1): com a
+    /// fatoração dos casos reaproveitada, o refinamento diverge e a fatoração direta acusa a perda de rigidez; não há
+    /// equilíbrio falso.
+    /// </summary>
+    [Fact]
+    public void Pilar_com_forca_lateral_acima_da_critica_continua_acusado()
+    {
+        var (model, load, _) = Cantilever(1.5, 1);
+        var factors = new LinearStaticAnalysis.FactorCache();
+        LinearStaticAnalysis.Run(model, load, factors);
+
+        var error = Assert.Throws<InvalidOperationException>(() => PDeltaAnalysis.Run(model, load, CancellationToken.None, factors: factors));
+        Assert.Equal("PDELTA_PERDA_DE_RIGIDEZ", Reacao.Core.Diagnostics.DiagnosticExceptions.GetDiagnostic(error).Code);
+    }
+
+    /// <summary>
+    /// A 0,9 da carga crítica, o refinamento converge devagar (razão perto de 0,9) e cai na fatoração direta: o
+    /// resultado com a fatoração reaproveitada é o mesmo sem ela, e a flecha lateral é a de 1ª ordem amplificada por
+    /// cerca de 1/(1 − P/Pcr) = 10 (Timoshenko e Gere, 2ª ed., seção 1.11; o fator exato do balanço é um pouco menor).
+    /// </summary>
+    [Fact]
+    public void Perto_da_critica_o_resultado_nao_muda_com_a_fatoracao_reaproveitada()
+    {
+        var (model, load, _) = Cantilever(0.9, 1);
+        var direct = PDeltaAnalysis.Run(model, load);
+        var factors = new LinearStaticAnalysis.FactorCache();
+        LinearStaticAnalysis.Run(model, load, factors);
+        var reused = PDeltaAnalysis.Run(model, load, CancellationToken.None, factors: factors);
+
+        foreach (var node in model.Nodes)
+        {
+            var (a, b) = (direct.Displacement(node.Id), reused.Displacement(node.Id));
+            Near(a.Ux, b.Ux, relative: 1e-9, absolute: 1e-15);
+            Near(a.Uy, b.Uy, relative: 1e-9, absolute: 1e-15);
+            Near(a.Uz, b.Uz, relative: 1e-9, absolute: 1e-15);
+        }
+
+        // A carga crítica é a do eixo de menor inércia: amplifica a flecha nessa direção.
+        var (top, first) = (reused.Displacement(5), LinearStaticAnalysis.Run(model, load).Displacement(5));
+        var amplification = Math.Max(top.Ux / first.Ux, top.Uy / first.Uy);
+        Assert.InRange(amplification, 8.5, 10.5);
+    }
 }

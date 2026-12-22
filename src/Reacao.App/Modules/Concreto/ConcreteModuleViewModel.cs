@@ -385,8 +385,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 $"φ {Num(b.Diameter * 1000, "0.#")}", Num(b.Start), Num(b.End), hooks, Num(b.Length), b.Role));
         }
 
-        var marks = detail.Result.Schedule(detail.Stirrups);
-        StirrupText = _l.Format("concreteModule.stirrups", marks[^1].Mark, detail.Result.StirrupCount, detail.Stirrups.ToString(),
+        // Lista de ferros das mesmas barras que vão para o Revit.
+        IReadOnlyList<BarMark> marks = ConcreteMemberDesigner.BeamRebars(model, item.Id, forces) is { } rebars ? ConcreteMemberDesigner.ScheduleOf(rebars) : [];
+        StirrupText = _l.Format("concreteModule.stirrups", $"N{detail.Result.Bars.Count + 1}", detail.Result.StirrupCount, detail.Stirrups.ToString(),
             Num(detail.Result.StirrupLength));
         foreach (var s in BarSchedule.Summary(marks))
             Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
@@ -427,7 +428,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             Checks.Add(new DetailingRow(c.Title, c.Item, $"{Num(c.Required * scale)} {unit}".Trim(), $"{Num(c.Provided * scale)} {unit}".Trim(), c.Ok));
         }
 
-        var marks = ColumnDetailing.Schedule(model.GetMember(id).Length, detail.Width, detail.Height, detail.Cover, bars, stirrups, detail.Lap, detail.Circle);
+        IReadOnlyList<BarMark> marks = ConcreteMemberDesigner.ColumnRebars(model, id, forces) is { } rebars ? ConcreteMemberDesigner.ScheduleOf(rebars) : [];
         foreach (var s in BarSchedule.Summary(marks))
             Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
         TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
