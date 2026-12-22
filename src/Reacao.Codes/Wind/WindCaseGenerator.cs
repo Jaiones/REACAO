@@ -123,7 +123,7 @@ public static class WindCaseGenerator
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
             }))
-            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação que pode ficar contra a segurança na cobertura: confira a planta em L, T ou U pelo túnel virtual OpenFOAM).");
+            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação que pode ficar contra a segurança na cobertura e nas paredes junto ao canto reentrante: confira a planta em L, T ou U pelo túnel virtual OpenFOAM).");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
             warnings.Add("Beiral: a face de baixo recebe o Ce da parede logo abaixo (Nota 1 da Tabela 7), no lugar do Cpi.");
         if (walls.Count == 0 && neighbors is { Count: > 0 })
@@ -446,7 +446,7 @@ public static class WindCaseGenerator
                 warnings.Add($"Telhado sem vento: {e.Message.Split(" (Parameter")[0]}");
                 return null;
             }
-            warnings.Add($"Telhado múltiplo: {spans} tramos de {width:0.##} m, θ = {theta:0.#}°, {code.Coefficients.MultiSpan(type.Value, theta, 90).Source.Table}; Cpe médios das bordas (hachuras) não aplicados.");
+            warnings.Add($"Telhado múltiplo: {spans} tramos de {width:0.##} m, θ = {theta:0.#}°, {code.Coefficients.MultiSpan(type.Value, theta, 90).Source.Table}; Cpe médios das bordas (hachuras) não aplicados (no túnel virtual, shed e duas águas múltiplas tiveram águas com sucção maior que a tabela: confira pelo túnel virtual OpenFOAM).");
             return result;
         }
         return null;
