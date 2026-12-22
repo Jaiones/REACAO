@@ -144,6 +144,10 @@ public static class CriteriaFields
             new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, annexL));
         CriteriaField Vib(string key, string pt, string en, string unit, object? value, string helpPt, string helpEn) =>
             new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, Nbr8800.Ref("Anexo I")));
+        CriteriaField Encased(string key, string pt, string en) =>
+            new(key, new($"Pilar misto (I revestido): {pt} (mm)", $"Composite column (encased I): {en} (mm)", null), CriteriaFieldKind.Number, "mm", null,
+                new("Perfil I totalmente revestido com concreto armado (Anexo M), com o f_ck acima; 4 barras CA-50 nos cantos.",
+                    "Fully encased I section with reinforced concrete (Annex M), with the f_ck above; 4 CA-50 corner bars.", Nbr8800.Ref("Anexo M")));
         CriteriaField[] composite = code == SteelDesignCode.Nbr8800
             ?
             [
@@ -191,9 +195,13 @@ public static class CriteriaFields
         CriteriaField[] filled = code == SteelDesignCode.Nbr8800
             ?
             [
-                new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do enchimento do tubo (MPa)", "Composite column: tube infill f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
-                    new("Tubo de aço preenchido com concreto, sem armadura (Anexo M, modelo de cálculo I). Vazio: tubo de aço só.",
-                        "Concrete-filled steel tube without rebar (Annex M, design model I). Empty: steel tube only.", Nbr8800.Ref("Anexo M"))),
+                new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do concreto (MPa)", "Composite column: concrete f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
+                    new("Tubo de aço preenchido sem armadura ou perfil I revestido (Anexo M, modelo de cálculo I). Vazio: perfil de aço só.",
+                        "Concrete-filled steel tube without rebar or encased I section (Annex M, design model I). Empty: steel section only.", Nbr8800.Ref("Anexo M"))),
+                Encased(CompositeColumnKeys.Width, "b_c do concreto, paralela às mesas", "b_c of the concrete, parallel to the flanges"),
+                Encased(CompositeColumnKeys.Height, "h_c do concreto, paralela à alma", "h_c of the concrete, parallel to the web"),
+                Encased(CompositeColumnKeys.BarDiameter, "diâmetro das 4 barras de canto", "diameter of the 4 corner bars"),
+                Encased(CompositeColumnKeys.BarCover, "eixo das barras de canto à face", "corner bar axis to the face"),
             ]
             : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");

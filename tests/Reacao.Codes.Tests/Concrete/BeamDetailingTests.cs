@@ -288,6 +288,49 @@ public class ConcreteBeamDetailTests
         Assert.All(stirrups, b => Assert.Equal(stirrups[0].Mark, b.Mark));
     }
 
+    private sealed class SpanForces(Func<int, double, (double V, double M)> at) : Reacao.Codes.Design.IDesignForces
+    {
+        public IReadOnlyList<Reacao.Codes.Design.DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<Reacao.Codes.Design.SectionForces> Stations(int memberId, string combination) =>
+            [.. Enumerable.Range(0, 25).Select(i => 0.25 * i).Select(x => at(memberId, x) is var (v, mo) ? new Reacao.Codes.Design.SectionForces(x, 0, 0, v, 0, mo, 0) : null!)];
+    }
+
+    [Fact]
+    public void InnerSupportNegativeSteelIsOneBarThroughBothSpans()
+    {
+        // Viga contínua de dois vãos de 6 m, 20 × 50, q = 20 kN/m de cálculo: R = 3qL/8 = 45 kN, M(x) = 45x − 10x² no
+        // vão 1 e o espelho no vão 2; −90 kN·m no apoio (Martha, Análise de Estruturas, 2. ed., 2017, viga contínua).
+        // Pedido do Revit (referência do Eberick): a negativa do apoio é uma barra só, do vão 1 até onde a do vão 2 iria.
+        var m = new Reacao.Core.Model.StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddNode(3, 12, 0, 0);
+        Reacao.Core.Model.Member Span(int id, int a, int b) => new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50)),
+            Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30)))
+        { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam } };
+        m.AddMember(Span(1, 1, 2));
+        m.AddMember(Span(2, 2, 3));
+        var forces = new SpanForces((id, x) => id == 1 ? (45 - 20 * x, 45 * x - 10 * x * x) : (75 - 20 * x, 45 * (6 - x) - 10 * (6 - x) * (6 - x)));
+        var top1 = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && Seat(b).Z > 0).ToList();
+        var top2 = ConcreteMemberDesigner.BeamRebars(m, 2, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && Seat(b).Z > 0).ToList();
+        var detail1 = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        var detail2 = ConcreteMemberDesigner.DetailBeam(m, 2, forces)!;
+
+        // Sobre o apoio, só as barras de cima que o vão 1 leva até ele (nada dobrado pelo vão 2).
+        static bool Crosses(Reacao.Codes.Concrete.RebarPlacement b, double x) => b.Points.Min(p => p.X) < x - 1e-9 && b.Points.Max(p => p.X) > x + 1e-9;
+        var atSupport = top1.Concat(top2).Count(b => Crosses(b, 6));
+        Assert.Equal(detail1.Result.Bars.Where(b => !b.Bottom && b.HookEnd).Sum(b => b.Quantity), atSupport);
+        Assert.DoesNotContain(top2, b => Crosses(b, 6));
+        // A do vão 1 vai até a ponta da barra de cima do vão 2 que ela substitui, com o gancho dela se houver.
+        var far = detail2.Result.Bars.Where(b => !b.Bottom && b.HookStart).Max(b => b.End);
+        Assert.Contains(top1, b => Math.Abs(b.Points.Max(p => p.X) - (6 + far)) < 1e-9);
+        // Nenhuma barra de cima dos dois vãos no mesmo lugar onde se sobrepõem.
+        foreach (var p in top1)
+            foreach (var q in top2.Where(q => q.Points.Min(x => x.X) < p.Points.Max(x => x.X) - 1e-9 && p.Points.Min(x => x.X) < q.Points.Max(x => x.X) - 1e-9))
+                Assert.NotEqual(Seat(p), Seat(q));
+    }
+
     [Fact]
     public void ContinuousBeamBarsPassTheInnerSupportAndDeepBeamGetsSkinBars()
     {
@@ -315,6 +358,15 @@ public class ConcreteBeamDetailTests
             Assert.Equal(6 + lb, bar.Points.Max(p => p.X), 9);
             Assert.Equal(bar.Points[^1].Z, bar.Points[^2].Z, 9); // sem gancho na ponta do apoio interno
         }
+
+        // As do vão 2 que passam pelo nó 2 encostam nas do vão 1 (traspasse por contato, um φ para o meio): nenhuma
+        // barra dos dois vãos ocupa o mesmo lugar onde se sobrepõem (achado do teste no Revit).
+        var second = ConcreteMemberDesigner.BeamRebars(m, 2, new Forces(stations))!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal).ToList();
+        foreach (var p in through)
+            foreach (var q in second.Where(q => q.Points.Min(x => x.X) < p.Points.Max(x => x.X) - 1e-9))
+                Assert.NotEqual(Seat(p), Seat(q));
+        var lapped = second.First(q => q.Points.Min(x => x.X) < 6 - 1e-9 && Seat(q).Z == Seat(through[0]).Z);
+        Assert.Equal(lapped.Diameter, Math.Abs(Seat(lapped).Y - through.Select(Seat).Where(t => t.Z == Seat(lapped).Z).MinBy(t => Math.Abs(t.Y - Seat(lapped).Y)).Y), 6);
 
         // Ponta de fora (nó 1, extremidade): continua com gancho nas barras de baixo que chegam ao apoio.
         Assert.Contains(longitudinal, b => b.Points[0].Z > b.Points[1].Z + 1e-6);
