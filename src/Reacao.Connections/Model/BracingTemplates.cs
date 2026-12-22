@@ -1088,6 +1088,33 @@ public static class BracingTemplates
                 .FirstOrDefault(m => m is not null && m.Section.Name == chord.Section.Name && Cos(m, chord, c.Node) < -Math.Cos(Kink));
     }
 
+    /// <summary>
+    /// Cartela no lugar do nó soldado de tubo <paramref name="joint"/>: as diagonais dele dimensionadas pela escada
+    /// (soldadas, como o nó) numa cartela soldada no banzo. É a saída que a verificação propõe quando o nó reprova; não
+    /// entra no modelo. Nula se não for um nó de tubo ou se alguma diagonal não tiver plano com o banzo.
+    /// </summary>
+    internal static GenericConnection? GussetInstead(StructuralModel model, IDesignForces forces, GenericConnection joint)
+    {
+        if (ReadTubeJoint(model, joint) is not { } j)
+        {
+            return null;
+        }
+
+        var layouts = new List<(int Brace, BraceLayout Layout)>();
+        foreach (var (b, _) in j.Braces)
+        {
+            if (PlaneOf(model, joint.Node, b, j.Chord) is not { } plane || BracingDesign.Section(b) is not { } s)
+            {
+                return null;
+            }
+
+            var (_, tension, compression) = BracingDesign.GoverningAxial(forces, b, joint.Node);
+            layouts.Add((b.Id, BracingDesign.Size(s, l => Geometry(plane, s, l), b.Material.Name, tension, compression, welded: true)));
+        }
+
+        return Gusset(model, joint.Id, joint.Node, j.Chord.Id, layouts);
+    }
+
     /// <summary>O banzo e as diagonais (barra, perna do filete) de um nó montado por <see cref="TubeJoint"/>; nulo se não for um.</summary>
     public static (Member Chord, IReadOnlyList<(Member Brace, double WeldLeg)> Braces)? ReadTubeJoint(StructuralModel model, GenericConnection c)
     {

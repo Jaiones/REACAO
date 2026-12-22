@@ -1,4 +1,5 @@
 using Reacao.Catalogs.Profiles;
+using Reacao.Codes;
 using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
@@ -754,6 +755,137 @@ public static class BracingDesign
     }
 
     /// <summary>
+    /// Verificação do nó soldado de tubo (<see cref="BracingTemplates.TubeJoint"/>): circular pela <see cref="TubeJointDesign"/>,
+    /// retangular pela <see cref="RhsJointDesign"/>. Com <paramref name="chordAs"/>, o banzo é conferido com essa seção (mesmo
+    /// aço e mesmos esforços): é o que a saída "banzo mais espesso" e a troca pelo mais leve usam.
+    /// </summary>
+    internal static (string? Combination, CalcStep Trail) TubeJointTrail(StructuralModel model, IDesignForces forces, GenericConnection c, Member chord,
+        IReadOnlyList<(Member Brace, double WeldLeg)> braces, BraceSection? chordAs)
+    {
+        var cs = chordAs ?? Section(chord)!;
+        // Emenda de topo do banzo no nó: a ponta emendada pela resistência da seção bruta.
+        CalcStep Spliced(CalcStep trail)
+        {
+            if (BracingTemplates.SplicedChord(model, c) is { } tail)
+            {
+                var f = GoverningAxial(forces, tail, c.Node);
+                trail.Add(TubeJointDesign.ButtSplice(cs.Area, tail.Material.Name, Math.Max(f.Tension, f.Compression), tail.Id));
+                return Parts.Close(trail);
+            }
+
+            return trail;
+        }
+
+        // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo).
+        var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == chord.Section.Name
+                && BracingTemplates.Angle(m, chord, c.Node) <= BracingTemplates.Kink + 1e-9)
+            .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+        var webs = braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
+        var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
+        if (cs.Shape == BraceShape.RectangularTube)
+        {
+            var rhs = webs.Select(x => Section(x.Brace.Brace)! is var ws
+                ? new RhsBrace(x.Brace.Brace.Id, ws.Width, BracingTemplates.Breadth(ws), ws.Thickness, ws.Shape == BraceShape.CircularTube,
+                    BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), BracingTemplates.Cos(x.Brace.Brace, chord, c.Node),
+                    x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+                : null).ToList();
+            return (name.Length > 0 ? name : null, Spliced(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material.Name, chordCompression,
+                rhs!, braces[0].Brace.Material.Name, c.Id)));
+        }
+
+        var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
+            BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+            { Lean = BracingTemplates.Cos(x.Brace.Brace, chord, c.Node) }).ToList();
+        return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material.Name, chordCompression, tubes,
+            braces[0].Brace.Material.Name, c.Id)));
+    }
+
+    /// <summary>
+    /// Parede do tubo (banzo ou pilar) sob a cartela soldada nele (chapa longitudinal de comprimento h₁). Circular: EN
+    /// 1993-1-8:2005, tabela 7.5, N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1 com η = h₁/d₀ ≤ 4 e d₀/t₀ ≤ 50, e no plano
+    /// M_ip,Rd = h₁·N_Rd. Retangular: tabela 7.13, N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1, k_m =
+    /// 1,3·(1 − n) ≤ 1, b₀ a maior face (a favor da segurança) e b₀/t₀ ≤ 35; o momento vira um binário em duas metades da
+    /// cartela, cada uma com N_Rd de h₁/2. Em cada combinação, N_⊥ é a soma com sinal das componentes das diagonais
+    /// perpendiculares ao banzo (no nó K elas se descontam) e o momento na face é a soma das componentes ao longo do banzo
+    /// vezes meia altura dele (as diagonais se encontram no eixo). Nulo se o apoio não for tubo.
+    /// </summary>
+    internal static CalcStep? ChordWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces)
+    {
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || Section(chord) is not { Tube: true } cs
+            || braces.Any(b => b.Id == chord.Id)
+            || c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == chord.Id) is not { } weld)
+        {
+            return null;
+        }
+
+        var axis = BracingTemplates.Away(chord, c.Node);
+        var along = braces.Select(b => Vector3.Dot(BracingTemplates.Away(b, c.Node), axis)).ToList();
+        var across = along.Select(x => Math.Sqrt(Math.Max(0, 1 - x * x))).ToList();
+        var circular = cs.Shape == BraceShape.CircularTube;
+        var lever = (circular ? cs.Width : BracingTemplates.Breadth(cs)) / 2;
+        var fy0 = ConnectionMaterials.Steel(chord.Material.Name).Fy;
+        var (h1, t1, t0) = (weld.Weld.Length, c.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Id == weld.Part)?.Thickness ?? 0, cs.Thickness);
+        var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == chord.Section.Name
+                && BracingTemplates.Angle(m, chord, c.Node) <= BracingTemplates.Kink + 1e-9)
+            .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+        var n = chordCompression / cs.Area / fy0;
+        double Resistance(double length)
+        {
+            if (circular)
+            {
+                return 5 * TubeJointDesign.Kp(n) * fy0 * t0 * t0 * (1 + 0.25 * Math.Min(length / cs.Width, 4)) / Nbr8800.GammaA1;
+            }
+
+            var b0 = Math.Max(cs.Width, BracingTemplates.Breadth(cs));
+            return Math.Min(1, 1.3 * (1 - n)) * fy0 * t0 * t0 / (1 - t1 / b0) * (2 * length / b0 + 4 * Math.Sqrt(1 - t1 / b0)) / Nbr8800.GammaA1;
+        }
+
+        var nRd = Resistance(h1);
+        var mRd = circular ? h1 * nRd : h1 / 2 * Resistance(h1 / 2);
+        var (u, nSd, mSd, combination) = (0.0, 0.0, 0.0, "");
+        foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+        {
+            var (normal, moment) = (0.0, 0.0);
+            for (var i = 0; i < braces.Count; i++)
+            {
+                if (forces.Stations(braces[i].Id, k.Name) is { Count: > 0 } s)
+                {
+                    var f = (braces[i].Start.Id == c.Node ? s[0] : s[^1]).N;
+                    normal += f * across[i];
+                    moment += f * along[i] * lever;
+                }
+            }
+
+            // shortcut: N e M somados linearmente (a favor da segurança); a tabela não dá a interação.
+            var x = Math.Abs(normal) / nRd + Math.Abs(moment) / mRd;
+            if (x > u)
+            {
+                (u, nSd, mSd, combination) = (x, Math.Abs(normal), Math.Abs(moment), k.Name);
+            }
+        }
+
+        var (slender, limit) = circular ? (cs.Width / t0, 50.0) : (Math.Max(cs.Width, BracingTemplates.Breadth(cs)) / t0, 35.0);
+        u = Math.Max(u, slender > limit ? slender / limit : 0);
+        return new CalcStep
+        {
+            Id = Prefix + ".parede-banzo",
+            Title = $"Parede do tubo sob a cartela (barra {chord.Id})",
+            Formula = (circular ? "N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1; M_ip,Rd = h₁·N_Rd" : "N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1")
+                + "; N_⊥/N_Rd + M/M_Rd ≤ 1",
+            Symbols = new[]
+            {
+                new TrailSymbol("h₁", h1, "m", "cartela ao longo do banzo"), new TrailSymbol(circular ? "d₀/t₀" : "b₀/t₀", slender, "", $"até {limit:0}"),
+                new TrailSymbol("N_⊥", nSd, "kN", combination), new TrailSymbol("N_Rd", nRd, "kN", ""),
+                new TrailSymbol("M", mSd, "kN·m", "componentes ao longo do banzo × meia altura"), new TrailSymbol("M_Rd", mRd, "kN·m", circular ? "h₁·N_Rd" : "binário em h₁/2"),
+            },
+            Value = u,
+            Norm = new NormReference("EN 1993-1-8", "2005", circular ? "7.4.2" : "7.5.2", circular ? "Tabela 7.5" : "Tabela 7.13"),
+            Comment = slender > limit ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
+            Verdict = new TrailVerdict(u <= 1, u),
+        };
+    }
+
+    /// <summary>
     /// A cartela, a emenda e o cruzamento só leem a força normal da diagonal. Na ponta, em alguma combinação última, cortante
     /// acima de 0,2·N_ref (a resultante nos parafusos cresceria mais de 2%), momento acima de 0,5 kN·m e de 0,02 m·N_ref, ou
     /// torção acima de 0,5 kN·m dão um passo que reprova, em vez de "atende" calado (diagonal sem rótula no modelo, ou barra
@@ -1072,42 +1204,13 @@ public static class BracingDesign
 
             if (BracingTemplates.ReadTubeJoint(model, c) is { } joint)
             {
-                var cs = Section(joint.Chord)!;
-                // Emenda de topo do banzo no nó: a ponta emendada pela resistência da seção bruta.
-                CalcStep Spliced(CalcStep trail)
+                var (name, trail) = TubeJointTrail(model, forces, c, joint.Chord, joint.Braces, null);
+                if (!trail.Verdict!.Ok)
                 {
-                    if (BracingTemplates.SplicedChord(model, c) is { } tail)
-                    {
-                        var f = GoverningAxial(forces, tail, c.Node);
-                        trail.Add(TubeJointDesign.ButtSplice(cs.Area, tail.Material.Name, Math.Max(f.Tension, f.Compression), tail.Id));
-                        return Parts.Close(trail);
-                    }
-
-                    return trail;
+                    trail.Add(TubeJoints.Proposal(TubeJoints.Attempt(model, forces, c, trail.Verdict.Utilization)));
                 }
 
-                // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo).
-                var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == joint.Chord.Section.Name
-                        && BracingTemplates.Angle(m, joint.Chord, c.Node) <= BracingTemplates.Kink + 1e-9)
-                    .Max(m => GoverningAxial(forces, m, c.Node).Compression);
-                var webs = joint.Braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
-                var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
-                if (cs.Shape == BraceShape.RectangularTube)
-                {
-                    var rhs = webs.Select(x => Section(x.Brace.Brace)! is var ws
-                        ? new RhsBrace(x.Brace.Brace.Id, ws.Width, BracingTemplates.Breadth(ws), ws.Thickness, ws.Shape == BraceShape.CircularTube,
-                            BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), BracingTemplates.Cos(x.Brace.Brace, joint.Chord, c.Node),
-                            x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
-                        : null).ToList();
-                    return (name.Length > 0 ? name : null, Spliced(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression,
-                        rhs!, joint.Braces[0].Brace.Material.Name, c.Id)), null);
-                }
-
-                var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
-                    BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
-                    { Lean = BracingTemplates.Cos(x.Brace.Brace, joint.Chord, c.Node) }).ToList();
-                return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression, tubes,
-                    joint.Braces[0].Brace.Material.Name, c.Id)), null);
+                return (name, trail, null);
             }
 
             if (PurlinTemplates.ReadLap(model, c) is { } lp)
@@ -1185,6 +1288,7 @@ public static class BracingDesign
 
                 var worst = checks.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
                 var unread = AxialOnly(forces, braces.Select(b => b.Brace), c.Node);
+                var wall = ChordWall(model, forces, c, braces.Select(b => b.Brace).ToList());
                 // Chapa de nó aparafusada na perna de cantoneira: os parafusos na perna pela resultante das barras.
                 var legBolts = BracingTemplates.LegBoltsOf(c) is { } lb && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legMember
                     ? BracingTemplates.LegLap(model, c.Node, braces[0].Brace, legMember, braces[0].Layout.Gusset) is { } lap
@@ -1194,9 +1298,9 @@ public static class BracingDesign
                     : null;
                 if (checks.Count == 1 && legBolts is null)
                 {
-                    if (unread is not null)
+                    foreach (var extra in new[] { wall, unread }.OfType<CalcStep>())
                     {
-                        worst.Trail.Add(unread);
+                        worst.Trail.Add(extra);
                         Parts.Close(worst.Trail);
                     }
 
@@ -1209,6 +1313,11 @@ public static class BracingDesign
                     (worst.Trail.Title, worst.Trail.Id) = ($"Diagonal {braces[0].Brace.Id}", $"{Prefix}.diagonal{braces[0].Brace.Id}");
                     one.Add(worst.Trail);
                     one.Add(legBolts!);
+                    if (wall is not null)
+                    {
+                        one.Add(wall);
+                    }
+
                     if (unread is not null)
                     {
                         one.Add(unread);
@@ -1236,6 +1345,11 @@ public static class BracingDesign
                 {
                     root.Add(Nbr8800Connections.FilletWeld(weld.Weld.Leg, Nbr8800Connections.FilletEffectiveLength(weld.Weld.Length, weld.Weld.Leg), Fw,
                         force: checks.Sum(x => x.Force) / 2).Trail.Titled("Solda da cartela no apoio, todas as diagonais, por cordão"));
+                }
+
+                if (wall is not null)
+                {
+                    root.Add(wall);
                 }
 
                 if (unread is not null)
