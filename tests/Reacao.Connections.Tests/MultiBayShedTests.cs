@@ -99,4 +99,46 @@ public class MultiBayShedTests
         Assert.Equal(start.Angles.Length + start.BeamBolts.Pitch, sized.Angles.Length, 1e-9);
         Assert.True(ConnectionChecks.Check(model, sized, shear).Trail!.Verdict!.Ok);
     }
+
+    /// <summary>Momento <paramref name="left"/> na ponta final da barra 2 e <paramref name="right"/> na inicial da barra 3 (kN·m), cortante de 60 kN.</summary>
+    private sealed class TwoSides(double left, double right) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => memberId switch
+        {
+            2 => new[] { new SectionForces(0, 0, 0, 60, 0, 0, 0), new SectionForces(6, 0, 0, -60, 0, left, 0) },
+            3 => new[] { new SectionForces(0, 0, 0, 60, 0, right, 0), new SectionForces(6, 0, 0, -60, 0, 0, 0) },
+            _ => new[] { new SectionForces(0, 0, 0, 0, 0, 0, 0), new SectionForces(6, 0, 0, 0, 0, 0, 0) },
+        };
+    }
+
+    [Fact]
+    public void Painel_do_pilar_interno_soma_os_dois_lados_pelo_beta()
+    {
+        // EN 1993-1-8, 5.3(9): β = |1 − M_b2/M_b1| ≤ 2. Gravidade simétrica (as duas vigas com momento negativo no pilar):
+        // β = 0, o painel some da compressão. Vento (uma negativa, outra positiva, de mesmo valor): β = 2, o painel cai à
+        // metade e o M_j,Rd não sobe (achado da ponte OpenSees, 22/12: com β = 1 o colapso ficava abaixo da norma).
+        var model = new StructuralModel();
+        var o = model.AddNode(1, 6, 0, 4);
+        var column = ShedAccessoriesTests.S("W 310 x 38,7");
+        model.AddMember(new Member(1, model.AddNode(2, 6, 0, 0), o, column, ShedAccessoriesTests.Steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(Beam(2, model.AddNode(3, 0, 0, 4), o, "W 310 x 32,7"));
+        model.AddMember(Beam(3, o, model.AddNode(4, 12, 0, 4), "W 310 x 32,7"));
+        model.AddMember(new Member(4, o, model.AddNode(5, 6, 0, 8), column, ShedAccessoriesTests.Steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        var a = ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange);
+        var b = ClassicTemplates.ExtendedEndPlate(model, 2, 1, 1, 3, SupportFace.ColumnFlange);
+        model.Connections = [a, b];
+        var gravity = EndPlateMomentDesign.Governing(model, new TwoSides(-60, -60), a)!;
+        var sway = EndPlateMomentDesign.Governing(model, new TwoSides(-60, 60), a)!;
+        Assert.Contains("β = 0", gravity.Title);
+        Assert.Contains("β = 2", sway.Title);
+        static double Mj(Codes.Trail.CalcStep s) => s.All().First(x => x.Id == "ligacao.momento.mj").Value;
+        Assert.True(Mj(sway) < Mj(gravity));
+        // Um lado só: β = 1, como antes, e sem β no título.
+        model.Connections = [a];
+        var alone = EndPlateMomentDesign.Governing(model, new TwoSides(-60, 60), a)!;
+        Assert.DoesNotContain("β", alone.Title);
+        Assert.InRange(Mj(alone), Mj(sway), Mj(gravity));
+    }
 }

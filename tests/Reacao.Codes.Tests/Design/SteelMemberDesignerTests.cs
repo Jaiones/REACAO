@@ -28,6 +28,14 @@ public class SteelMemberDesignerTests
 
         public double? Deflection(int memberId, string combination) => Deflections?.Invoke(combination);
 
+        public Func<string, (double Z, double Y)?>? Local { get; init; }
+
+        public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => Local?.Invoke(combination);
+
+        public Func<string, double, SectionForces?>? CaseAt { get; init; }
+
+        public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => CaseAt?.Invoke(loadCase, x);
+
         public SectionForces? ForcesAt(int memberId, string combination, double x) => At?.Invoke(combination, x);
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
@@ -388,6 +396,78 @@ public class SteelMemberDesignerTests
         // Sem limite na barra nem grupo, não há verificação de flecha.
         var (free, _) = Beam(W460);
         Assert.DoesNotContain(new SteelMemberDesigner().Check(free, forces).Single().Checks, c => c.Id == "nbr8800.flecha.total");
+    }
+
+    /// <summary>
+    /// Viga de rolamento (NBR 8800:2024, Tabela C.1): com o limite horizontal no critério, a flecha vertical (eixo local z)
+    /// vai contra o limite total, L/600, e a horizontal (eixo local y) contra L/400. Sem o limite horizontal, fica só a total.
+    /// </summary>
+    [Fact]
+    public void Viga_de_rolamento_separa_flecha_vertical_e_horizontal()
+    {
+        var (model, _) = Beam(W460, new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 600) } });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 60, 0, 0, 0), new(3, 0, 0, 0, 0, 90, 0)] },
+            new DesignCombination("ELU", true), new DesignCombination("ELS", false))
+        { Deflections = _ => 0.0184, Local = _ => (0.009, 0.016) };
+
+        var plain = new SteelMemberDesigner().Check(model, forces).Single().Checks;
+        Assert.Equal(0.0184 / 0.01, plain.Single(c => c.Id == "nbr8800.flecha.total").Utilization, 9);
+        Assert.DoesNotContain(plain, c => c.Id == "nbr8800.flecha.horizontal");
+
+        var runway = new StructuralModel();
+        runway.AddMember(new Member(1, runway.AddNode(1, 0, 0, 0), runway.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 600) } },
+            Criterion = new CriterionLink("rolamento") { Options = new Dictionary<string, string> { [DeflectionKeys.HorizontalRatio] = "400" } },
+        });
+        var split = new SteelMemberDesigner().Check(runway, forces).Single().Checks;
+        Assert.Equal(0.009 / 0.01, split.Single(c => c.Id == "nbr8800.flecha.total").Utilization, 9);
+        Assert.Equal(0.016 / 0.015, split.Single(c => c.Id == "nbr8800.flecha.horizontal").Utilization, 9);
+    }
+
+    /// <summary>
+    /// Fadiga da viga de rolamento (NBR 8800:2024, Anexo H): duas posições da ponte num grupo alternativo, uma com
+    /// M = +90 kN·m e outra com −30 kN·m. Faixa no canto: Δσ = (90 + 30)/W_x (H.6.3, com inversão de sinal); categoria C
+    /// com N = 2·10⁶, σ_SR = (329·44·10⁸/N)^0,333 MPa (H.8-a, Tabela H.1).
+    /// </summary>
+    [Fact]
+    public void Viga_de_rolamento_verifica_a_fadiga_pelas_posicoes_da_ponte()
+    {
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("rolamento")
+            {
+                Options = new Dictionary<string, string> { [FatigueKeys.Category] = "C", [FatigueKeys.Cycles] = "2e6", [FatigueKeys.LoadGroups] = "Ponte" },
+            },
+        });
+        var (p1, p2) = (model.AddLoadCase(new LoadCase("P1")), model.AddLoadCase(new LoadCase("P2")));
+        model.AddLoadGroup("Ponte", LoadGroupRelation.Alternative, p1, p2);
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 60, 0, 0, 0), new(3, 0, 0, 0, 0, 90, 0)] }, new DesignCombination("ELU", true))
+        {
+            CaseAt = (c, x) => new SectionForces(x, 0, 0, 0, 0, c == "P1" ? 90 : -30, 0),
+        };
+
+        var r = new SteelMemberDesigner().Check(model, forces).Single();
+
+        var range = 120 / W460.Properties.Wx;
+        var allowable = Math.Max(Math.Pow(329 * 44e8 / 2e6, 0.333), 69) * 1000;
+        Assert.Equal(range / allowable, r.Checks.Single(c => c.Id == "nbr8800.fadiga").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
+
+        // Sem as chaves, a barra carregada pelas posições da ponte fica com a fadiga pendente (não sai "atende" limpo).
+        var bare = new StructuralModel();
+        var beam = bare.AddMember(new Member(1, bare.AddNode(1, 0, 0, 0), bare.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+        });
+        var wheel = bare.AddLoadCase(new LoadCase("P1"));
+        wheel.Add(new MemberPointLoad(beam, LoadDirection.GlobalZ, -100, 3));
+        bare.AddLoadGroup("Ponte", LoadGroupRelation.Alternative, wheel, bare.AddLoadCase(new LoadCase("P2")));
+        var pending = new SteelMemberDesigner().Check(bare, forces).Single();
+        Assert.Contains(pending.Pending(), n => n.Id == "FADIGA_PONTE_NAO_VERIFICADA");
+        Assert.DoesNotContain(pending.Checks, c => c.Id == "nbr8800.fadiga");
     }
 
     /// <summary>

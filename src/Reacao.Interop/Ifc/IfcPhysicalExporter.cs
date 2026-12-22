@@ -195,6 +195,31 @@ public static class IfcPhysicalExporter
                 warnings.Add($"Placa {p.Id}: cabos de protensão não são desenhados.");
         }
 
+        // Sapata piramidal (formato 43): base A × B, faces verticais até h0, quatro panos até o topo plano em H, que é o
+        // pilar mais a folga (nula = 2,5 cm, o padrão do Concreto). Coordenadas no sistema da sapata (eixo a, centro da base).
+        IfcProductDefinitionShape Pyramid(Foundation f)
+        {
+            var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+            var (oa, ob) = (f.OffsetX * cos + f.OffsetY * sin, -f.OffsetX * sin + f.OffsetY * cos);
+            var (col, margin) = (f.Columns[0], f.TopMargin ?? 0.025);
+            var (ta, tb) = (col.Ap / 2 + margin, col.Bp / 2 + margin);
+            Vector3[] Ring(double x0, double y0, double ha, double hb, double z) =>
+                [new(x0 - ha, y0 - hb, z), new(x0 + ha, y0 - hb, z),
+                 new(x0 + ha, y0 + hb, z), new(x0 - ha, y0 + hb, z)];
+            var bottom = Ring(0, 0, f.A / 2, f.B / 2, 0);
+            var edge = Ring(0, 0, f.A / 2, f.B / 2, f.EdgeHeight!.Value);
+            var top = Ring(-oa, -ob, ta, tb, f.H);
+            List<Vector3[]> faces = [[bottom[0], bottom[3], bottom[2], bottom[1]], top];
+            for (var i = 0; i < 4; i++)
+            {
+                var j = (i + 1) % 4;
+                faces.Add([bottom[i], bottom[j], edge[j], edge[i]]);
+                faces.Add([edge[i], edge[j], top[j], top[i]]);
+            }
+
+            return new IfcProductDefinitionShape(new IfcShapeRepresentation(FaceSet(db, faces)));
+        }
+
         void Footing(Foundation f)
         {
             var nodes = f.Columns.Select(c => model.FindNode(c.Node)).OfType<Node>().ToList();
@@ -205,15 +230,14 @@ public static class IfcPhysicalExporter
             var up = new Vector3(0, 0, 1);
             var box = new List<SectionLoop> { new([(-f.A / 2, -f.B / 2), (f.A / 2, -f.B / 2), (f.A / 2, f.B / 2), (-f.A / 2, f.B / 2)], false) };
             var concrete = $"C{f.Fck / 1000:0}";
-            var footing = new IfcFooting(storey, Place(c, up, x), Extrusion(Profile(db, $"{f.A:0.##} x {f.B:0.##} x {f.H:0.##}", box), f.H))
+            var body = f.IsSloped && f.Columns.Count == 1 ? Pyramid(f) : Extrusion(Profile(db, $"{f.A:0.##} x {f.B:0.##} x {f.H:0.##}", box), f.H);
+            var footing = new IfcFooting(storey, Place(c, up, x), body)
             {
                 Name = $"Fundação {f.Id}",
                 PredefinedType = f.Kind == FoundationKind.PileCap ? IfcFootingTypeEnum.PILE_CAP
                     : f.Kind == FoundationKind.CombinedFooting ? IfcFootingTypeEnum.FOOTING_BEAM : IfcFootingTypeEnum.PAD_FOOTING,
             };
             Add(footing, concrete, MaterialKind.CastInPlaceConcrete);
-            if (f.IsSloped)
-                warnings.Add($"Fundação {f.Id}: sapata piramidal desenhada como caixa na altura junto ao pilar."); // shortcut: sem a rampa; desenhar pelos cantos quando alguém pedir
             if (f.Kind != FoundationKind.PileCap || f.Piles is null || f.PileDiameter is not { } diameter)
                 return;
             var y = Vector3.Cross(up, x);

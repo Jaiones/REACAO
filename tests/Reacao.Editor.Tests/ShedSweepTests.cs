@@ -1,4 +1,5 @@
 using Reacao.Catalogs;
+using Reacao.Editor.Results;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
@@ -94,6 +95,19 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
     [InlineData(40, 6, 5, 10, 0.10, 0.80, 65)]
     public void Galpao_otimizado_atende(double span, double bay, int bays, double eave, double slope, double q, double maxRate) =>
         Optimized(Shed(span, bay, bays, eave, slope, q), span * bay * bays, maxRate);
+
+    [Fact]
+    public void X_de_parede_e_cobertura_viram_pares_e_a_P_Delta_fecha_so_com_gravidade()
+    {
+        // Com a gravidade o pilar encurta e as duas diagonais do X ficam comprimidas; sem o par elas saíam da rigidez e a
+        // P-Delta perdia a ELU 01 (mecanismo ao longo do galpão). Com o par cada uma fica com metade (ADR 00191).
+        var doc = Shed(15, 6, 4, 6, 0.10, 0.50);
+        var ties = doc.Members.Values.Count(m => m.AxialLimit == AxialLimit.TensionOnly && doc.BracingPairs.Any(p => p.Contains(m.Id)));
+        Assert.Equal(2 * doc.BracingPairs.Count, ties);
+        Assert.Equal(20, doc.BracingPairs.Count); // 2 módulos das pontas × (8 painéis da cobertura + 2 paredes)
+        var set = AnalysisRunner.Run(doc, 0, TestContext.Current.CancellationToken, secondOrder: true);
+        Assert.Equal(doc.Combinations.Count, set.States.Count(s => s.Kind == ResultKind.Combination));
+    }
 
     [Fact]
     public void Galpao_com_mezanino_otimizado_atende() => Optimized(Shed(20, 6, 4, 8, 0.10, 0.50, mezzanineWidth: 7.5, mezzanineHeight: 3.5), 20 * 24 + 7.5 * 24, 40);

@@ -189,6 +189,14 @@ public static class AnalysisRunner
     public static IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>>? PiecesOf(StructuralModel model) =>
         Pieces.TryGetValue(model, out var p) ? p : null;
 
+    // As nervuras e faixas de cada laje (AnalysisModel.PlateRibs) do modelo calculado: as verificações das lajes refaziam o
+    // modelo de análise inteiro só para achá-las (~9 s no prédio de aço com laje mista).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, IReadOnlyList<int>>> Ribs = new();
+
+    /// <summary>Nervuras de cada laje no modelo calculado pelo <see cref="Prepare"/>; nulo se o modelo não veio dele.</summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<int>>? RibsOf(StructuralModel model) =>
+        Ribs.TryGetValue(model, out var r) ? r : null;
+
     /// <summary>
     /// Memória da máquina acima de 3/4 da disponível (conferida depois de uma coleta): o cálculo não começa outro
     /// caso ou combinação enquanto houver um rodando. Trocável nos testes.
@@ -316,6 +324,7 @@ public static class AnalysisRunner
                 return (model, messages, false);
             }
 
+            Ribs.AddOrUpdate(analysis.Model, analysis.PlateRibs);
             messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
             messages.AddRange(analysis.LostLoads.Select(n => new ResultMessage(MessageSeverity.Warning, "CARGA_FORA_DO_CALCULO", n, [])));
             if (analysis.MemberPieces.Count > 0)
@@ -347,7 +356,16 @@ public static class AnalysisRunner
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
         bool secondOrder = false)
     {
+        // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
+        // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
+        // pórtico vão em 2 trechos; o documento não muda.
+        var divided = secondOrder && document.Analysis.MemberDivisions < SecondOrderDivisions;
+        if (divided)
+            document = document with { Analysis = document.Analysis with { MemberDivisions = SecondOrderDivisions } };
         var (prepared, messages, canRun) = Prepare(document);
+        if (divided)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "SEGUNDA_ORDEM_DIVISOES",
+                $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -358,6 +376,8 @@ public static class AnalysisRunner
             model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sway.X, sway.Y, sway.Ratio);
             if (PiecesOf(prepared!) is { } pieces)
                 Pieces.AddOrUpdate(model, pieces);
+            if (RibsOf(prepared!) is { } ribs)
+                Ribs.AddOrUpdate(model, ribs);
         }
 
         var states = new List<ResultState>();
@@ -607,6 +627,9 @@ public static class AnalysisRunner
 
     /// <summary>Trechos mínimos de cada barra de pórtico na flambagem.</summary>
     public const int BucklingDivisions = 4;
+
+    /// <summary>Trechos mínimos de cada barra de pórtico nas combinações em 2ª ordem (P-Delta).</summary>
+    public const int SecondOrderDivisions = 2;
 
     private static ResultMessage ToMessage(ModelIssue i) => new(
         i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,

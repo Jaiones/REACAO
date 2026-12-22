@@ -26,7 +26,7 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
     /// Peso permanente sobre o solo, kN: sapata como paralelepípedo a·b·h a 25 kN/m³ (NBR 6120) e, pelo registro, o aterro
     /// (<see cref="FoundationDesigner.FillWeight"/>).
     /// </summary>
-    // shortcut: sapata sem o tronco de pirâmide (a favor do solo, contra o arrancamento só no chanfro).
+    // Pelo registro vem o volume da piramidal (FoundationDesigner.Volume); o padrão aqui é o paralelepípedo.
     public double Weight { get; init; } = FoundationDesigner.ConcreteUnitWeight * A * B * H;
 
     /// <summary>Coeficiente de atrito base–solo μ = tg δ; nulo = não informado (o deslizamento fica como nota).</summary>
@@ -68,13 +68,33 @@ public static partial class FoundationDesigner
     /// <summary>
     /// Aterro sobre a fundação (formato 38), kN: γs·hf·(a·b − Σ ap·bp), descontando a seção dos pilares que o atravessam.
     /// </summary>
+    /// <remarks>
+    /// Na sapata piramidal o aterro também enche o vazio sobre as rampas, a·b·h − V.
+    /// </remarks>
     public static double FillWeight(Reacao.Core.Model.Foundation f) =>
         f.FillHeight is > 0 && f.FillHeight is { } hf
-            ? (f.FillUnitWeight ?? DefaultFillUnitWeight) * hf * Math.Max(0, f.A * f.B - f.Columns.Sum(c => c.Ap * c.Bp))
+            ? (f.FillUnitWeight ?? DefaultFillUnitWeight) * (hf * Math.Max(0, f.A * f.B - f.Columns.Sum(c => c.Ap * c.Bp)) + f.A * f.B * f.H - Volume(f))
             : 0;
 
+    /// <summary>Folga do topo da sapata piramidal quando o registro não a traz, m (prática de projeto).</summary>
+    public const double DefaultTopMargin = 0.025;
+
+    /// <summary>
+    /// Volume de concreto da fundação, m³: a·b·h; na sapata piramidal (formato 43), o prisma da borda a·b·h0 mais o
+    /// tronco até o topo (pilar mais a folga) pela fórmula do prismoide, (h − h0)/6·(A_base + A_topo + 4·A_meio), exata
+    /// para faces planas.
+    /// </summary>
+    public static double Volume(Reacao.Core.Model.Foundation f)
+    {
+        if (!f.IsSloped || f.Columns.Count != 1)
+            return f.A * f.B * f.H;
+        var (h0, margin) = (f.EdgeHeight!.Value, f.TopMargin ?? DefaultTopMargin);
+        var (a0, b0) = (f.Columns[0].Ap + 2 * margin, f.Columns[0].Bp + 2 * margin);
+        return f.A * f.B * h0 + (f.H - h0) / 6 * (f.A * f.B + a0 * b0 + 4 * (f.A + a0) / 2 * (f.B + b0) / 2);
+    }
+
     // Fundação e aterro, kN.
-    private static double WeightOf(Reacao.Core.Model.Foundation f) => ConcreteUnitWeight * f.A * f.B * f.H + FillWeight(f);
+    private static double WeightOf(Reacao.Core.Model.Foundation f) => ConcreteUnitWeight * Volume(f) + FillWeight(f);
 
     /// <summary>
     /// Pilar tracionando a fundação: equilíbrio no ELU com o peso como ação permanente favorável, γf = 0,9 (ABNT NBR

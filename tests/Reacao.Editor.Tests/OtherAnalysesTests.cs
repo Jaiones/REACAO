@@ -151,6 +151,45 @@ public sealed class OtherAnalysesTests
         Assert.Contains(set.Messages, x => x.Code == "FLAMBAGEM_DIVISOES");
         Assert.Equal(1, d.Analysis.MemberDivisions);
     }
+
+    /// <summary>
+    /// Pilar em balanço de 4 m numa barra só (I = 0,9·10⁻⁶ m⁴), com P = 0,8·P_cr e H = 1 kN no topo. Deslocamento exato
+    /// do topo: δ = H·(tan kL − kL)/(P·k), k = √(P/EI) (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art.
+    /// 1.11). Na 2ª ordem a barra vai sozinha em 2 trechos, que ficam a menos de 1%; o documento não muda.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0, 0.0)]
+    [InlineData(0.0, 1.0)]
+    public void Second_order_divides_the_members_by_itself(double hx, double hy)
+    {
+        var m = new StructuralModel();
+        var bottom = m.AddNode(1, 0, 0, 0);
+        var top = m.AddNode(2, 0, 0, 4);
+        m.AddMember(new Member(1, bottom, top, SampleModels.Wsmall, SampleModels.Steel));
+        m.AddSupport(Support.Fixed(bottom));
+        var ei = 200e6 * 0.9e-6;
+        var p = 0.8 * Math.PI * Math.PI * ei / (4 * 16);
+        var c = m.AddLoadCase(new LoadCase("N"));
+        c.Add(new NodalLoad(top, Fx: hx, Fy: hy, Fz: -p));
+        m.AddCombination("ELU", (c, 1.0));
+        var d = ModelBridge.FromModel(m);
+
+        var set = AnalysisRunner.Run(d, 1, TestContext.Current.CancellationToken, secondOrder: true);
+        Assert.False(set.HasErrors, string.Join("; ", set.Messages.Select(x => x.Text)));
+        Assert.Contains(set.Messages, x => x.Code == "SEGUNDA_ORDEM_DIVISOES");
+        Assert.Equal(1, d.Analysis.MemberDivisions);
+        var r = Assert.IsType<AnalysisResult>(set.States.Single(s => s.Kind == ResultKind.Combination).State);
+        var u = r.Displacement(2);
+        var moved = Math.Max(Math.Abs(u.Ux), Math.Abs(u.Uy));
+        var k = Math.Sqrt(p / ei);
+        var exact = (Math.Tan(k * 4) - k * 4) / (p * k);
+        // Só o eixo fraco chega perto da crítica; no forte, a 2ª ordem quase não amplifica.
+        Assert.True(moved < exact * 1.01, $"{moved} > {exact}");
+        if (moved > exact / 2)
+            Assert.Equal(exact, moved, exact * 0.01);
+        else
+            Assert.True(hx == 1.0, "o eixo fraco é Y"); // registra qual direção foi conferida
+    }
 }
 
 /// <summary>Forma do modo dentro da barra: Hermite pelas rotações dos nós.</summary>

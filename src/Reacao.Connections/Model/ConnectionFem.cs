@@ -777,10 +777,24 @@ public static partial class ConnectionFem
             void Tie(int from, int to)
             {
                 var (shells, nodes) = (Shells(to), Nodes(to));
+                // Normal da casca de cada nó: na peça inclinada até 30° fora da perpendicular (viga inclinada na chapa), a
+                // fileira de nós mais perto da chapa pode ficar até uma malha·sen θ além da meia espessura (achado da ponte
+                // OpenSees, 22/12: a mesa de cima da cumeeira a 10% ficava sem solda na malha de 25 mm).
+                var normals = new Dictionary<int, Vector3>();
+                foreach (var e in Shells(from))
+                {
+                    var z = e.LocalAxes().Item3;
+                    foreach (var q in e.Nodes)
+                    {
+                        normals.TryAdd(q.Id, z);
+                    }
+                }
+
+                double Slant(Node n, ShellElement s) => normals.TryGetValue(n.Id, out var z) && Math.Abs(Vector3.Dot(z, s.LocalAxes().Item3)) is var c && c < 0.5 ? size * c : 0;
                 foreach (var n in Nodes(from))
                 {
                     var p = new Vector3(n.X, n.Y, n.Z);
-                    if (!shells.Any(s => Touches(s, p, (_partShells[from][0].Thickness + s.Thickness) / 2 + 0.1 * size)))
+                    if (!shells.Any(s => Touches(s, p, (_partShells[from][0].Thickness + s.Thickness) / 2 + 0.1 * size + Slant(n, s))))
                     {
                         continue;
                     }

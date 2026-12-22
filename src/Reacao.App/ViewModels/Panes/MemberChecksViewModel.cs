@@ -79,7 +79,7 @@ public sealed partial class MemberChecksViewModel : Document
         if (results.Count(r => r.Pending().Count > 0) is > 0 and var p)
             lines.Add(_l.Format("pend.pending", p));
         if (_model is { } model)
-            lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model)); // mesma lista do assistente e do memorial
+            lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model, slabsChecked: IsConcrete)); // só a tela do concreto verifica as lajes (aba Lajes)
         if (set.Messages.Count(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning) is > 0 and var w)
             lines.Add(_l.Format("pend.messages", w));
         Pendencies = lines.Count == 0 ? "" : _l["pend.title"] + " " + string.Join(" ", lines);
