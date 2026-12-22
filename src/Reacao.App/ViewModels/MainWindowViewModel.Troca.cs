@@ -120,7 +120,7 @@ public sealed partial class MainWindowViewModel
             }
             else if (extension == "dxf")
             {
-                text = DxfModel.Export(model);
+                (text, warnings) = (DxfModel.Export(model), [_l["exchange.dxf.lost"]]);
             }
             else if (extension == RevitPackage.Extension)
             {
@@ -130,7 +130,7 @@ public sealed partial class MainWindowViewModel
             }
             else
             {
-                text = ModelCsv.Write(model);
+                (text, warnings) = (ModelCsv.Write(model), [_l["exchange.csv.lost"]]);
             }
 
             await File.WriteAllTextAsync(path, text);

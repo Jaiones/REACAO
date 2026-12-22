@@ -1,0 +1,150 @@
+using Xunit;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using Reacao.Core.IO;
+using Reacao.Core.Model;
+using Reacao.Interop.Ifc;
+
+namespace Reacao.Interop.Tests;
+
+/// <summary>
+/// Ida e volta dos exemplos e de um pórtico grande pelo CSV e pelo IFC: o que vai tem de voltar igual, e a leitura tem
+/// de crescer em linha com o tamanho (a busca de nó por lista deixava o IFC de 47 mil barras em 7 minutos).
+/// </summary>
+public class ExchangeRobustnessTests
+{
+    private static StructuralModel Example(string name, [CallerFilePath] string here = "") =>
+        ModelFile.Load(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "src", "Reacao.App", "Examples", name)));
+
+    /// <summary>Pórtico espacial de <paramref name="n"/>×<paramref name="n"/> pilares e 10 andares, vigas com carga.</summary>
+    private static StructuralModel Grid(int n)
+    {
+        var m = new StructuralModel();
+        var sec = new Section("W 310 x 32,7", 0.0042, 6.57e-5, 7.3e-6, 1e-7);
+        var steel = new Material("ASTM A572 G50", 200e6, 0.3, 77);
+        int Id(int i, int j, int k) => 1 + i + j * n + k * n * n;
+        for (var k = 0; k <= 10; k++)
+            for (var j = 0; j < n; j++)
+                for (var i = 0; i < n; i++)
+                    m.AddNode(Id(i, j, k), i * 6, j * 6, k * 3);
+        var lc = new LoadCase("Permanente", true);
+        var id = 1;
+        for (var k = 0; k <= 10; k++)
+            for (var j = 0; j < n; j++)
+                for (var i = 0; i < n; i++)
+                {
+                    if (k == 0)
+                    {
+                        m.AddSupport(Support.Fixed(m.GetNode(Id(i, j, k))));
+                        continue;
+                    }
+
+                    m.AddMember(new Member(id++, m.GetNode(Id(i, j, k - 1)), m.GetNode(Id(i, j, k)), sec, steel) { RollAngle = 0.5 });
+                    if (i > 0)
+                        lc.Add(new MemberUniformLoad(m.AddMember(new Member(id++, m.GetNode(Id(i - 1, j, k)), m.GetNode(Id(i, j, k)), sec, steel)),
+                            LoadDirection.GlobalZ, -10));
+                    if (j > 0)
+                        m.AddMember(new Member(id++, m.GetNode(Id(i, j - 1, k)), m.GetNode(Id(i, j, k)), sec, steel));
+                }
+
+        m.AddLoadCase(lc);
+        return m;
+    }
+
+    private static void SameFrame(StructuralModel a, StructuralModel b)
+    {
+        Assert.Equal(a.Nodes.Count, b.Nodes.Count);
+        Assert.Equal(a.Members.Count, b.Members.Count);
+        Assert.Equal(a.Supports.Count, b.Supports.Count);
+        foreach (var m in a.Members)
+        {
+            var o = b.GetMember(m.Id);
+            Assert.Equal((m.Start.Id, m.End.Id), (o.Start.Id, o.End.Id));
+            Assert.Equal(m.Section.Area, o.Section.Area, 12);
+            Assert.Equal(m.Section.InertiaY, o.Section.InertiaY, 12);
+            Assert.Equal(m.Material.ElasticModulus, o.Material.ElasticModulus, 6);
+            Assert.Equal(m.RollAngle, o.RollAngle, 9);
+            Assert.Equal(m.Behavior, o.Behavior);
+        }
+    }
+
+    [Theory]
+    [InlineData("galpao-20x18.reacao")]
+    [InlineData("galpao-mezanino.reacao")]
+    public void Csv_brings_back_every_case_with_self_weight_releases_and_tension_only_members(string name)
+    {
+        var model = Example(name);
+        var read = ModelCsv.Read(ModelCsv.Write(model));
+        Assert.True(read.Succeeded, string.Join(" ", read.Errors.Select(e => e.Message)));
+        var back = read.Model!;
+        SameFrame(model, back);
+        foreach (var m in model.Members)
+        {
+            var o = back.GetMember(m.Id);
+            Assert.Equal(m.AxialLimit, o.AxialLimit);
+            Assert.Equal(m.ConnectionAtStart, o.ConnectionAtStart);
+            Assert.Equal(m.ConnectionAtEnd, o.ConnectionAtEnd);
+        }
+
+        // Caso só com carga de pano (que o CSV não leva) também volta, vazio, com o mesmo peso próprio.
+        Assert.Equal(model.LoadCases.Select(c => (c.Name, c.Nature, c.IncludeSelfWeight, c.SelfWeightFactor)),
+            back.LoadCases.Select(c => (c.Name, c.Nature, c.IncludeSelfWeight, c.SelfWeightFactor)));
+    }
+
+    [Fact]
+    public void Csv_carries_springs_at_member_ends_and_compression_only_members()
+    {
+        var m = new StructuralModel();
+        var a = m.AddNode(1, 0, 0, 0);
+        var b = m.AddNode(2, 4, 0, 0);
+        var sec = new Section("S", 0.01, 1e-4, 1e-4, 1e-5);
+        var steel = new Material("Aço", 200e6, 0.3, 77);
+        m.AddMember(new Member(1, a, b, sec, steel)
+        {
+            AxialLimit = AxialLimit.CompressionOnly,
+            ConnectionAtStart = EndConnection.Pinned,
+            ConnectionAtEnd = new EndConnection(My: 1234.5),
+        });
+        m.AddSupport(Support.Fixed(a));
+        m.AddLoadCase(new LoadCase("PP", true) { SelfWeightFactor = 1.1 });
+        var csv = ModelCsv.Write(m);
+        Assert.Contains("1;1;2;S;Aço;portico;0;compressao;r/r/r/r/0/0;r/r/r/r/1234,5/r", csv);
+
+        var back = ModelCsv.Read(csv).Model!;
+        Assert.Equal(EndConnection.Pinned, back.GetMember(1).ConnectionAtStart);
+        Assert.Equal(1234.5, back.GetMember(1).ConnectionAtEnd.My);
+        Assert.Equal(AxialLimit.CompressionOnly, back.GetMember(1).AxialLimit);
+        Assert.Equal(1.1, back.LoadCases.Single().SelfWeightFactor);
+        Assert.Equal(csv, ModelCsv.Write(back));
+    }
+
+    [Fact]
+    public void Csv_refuses_a_malformed_end_connection()
+    {
+        var csv = ModelCsv.Write(Grid(2)).Replace("0,5;;;", "0,5;;r/0;", StringComparison.Ordinal);
+        var read = ModelCsv.Read(csv);
+        Assert.False(read.Succeeded);
+        Assert.Contains("seis valores", read.Errors[0].Message);
+    }
+
+    [Fact]
+    public void Large_frame_goes_through_csv_and_ifc_in_linear_time()
+    {
+        // 20×20 pilares × 10 andares: 4.400 nós e 11.600 barras. Com a busca quadrática, o IFC levava ~30 s aqui.
+        var model = Grid(20);
+        var clock = Stopwatch.StartNew();
+        var csv = ModelCsv.Read(ModelCsv.Write(model));
+        var csvTime = clock.Elapsed;
+        Assert.True(csv.Succeeded);
+        SameFrame(model, csv.Model!);
+
+        clock.Restart();
+        var ifc = IfcImporter.Import(IfcExporter.Export(model).Text);
+        var ifcTime = clock.Elapsed;
+        SameFrame(model, ifc.Model);
+        Assert.Equal(model.LoadCases.Single().UniformLoads.Count, ifc.Model.LoadCases.Single().UniformLoads.Count);
+
+        Assert.True(csvTime < TimeSpan.FromSeconds(5), $"CSV levou {csvTime.TotalSeconds:0.0} s");
+        Assert.True(ifcTime < TimeSpan.FromSeconds(20), $"IFC levou {ifcTime.TotalSeconds:0.0} s");
+    }
+}
