@@ -51,7 +51,7 @@ public static class WindCaseGenerator
         return Generate(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
             w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels,
-            friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric);
+            friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening);
     }
 
     public static WindGeneration Generate(
