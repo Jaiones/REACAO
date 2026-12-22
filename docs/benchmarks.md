@@ -1312,6 +1312,20 @@ Fonte: SCI P398, *Joints in Steel Construction: Moment-Resisting Joints to Euroc
 
 Sem achado contra a segurança: no momento resistente do P398 o Reação reprova a ligação. A diferença (cerca de 20% na linha 1) é o custo de verificar parafusos pela análise linear (`shortcut` da 8.8b na frente Ligações, até o parafuso ter a mola não linear da norma).
 
+### Método dos componentes (EndPlateMomentDesign) contra o P398
+
+Mesmas fontes (exemplos C.1 e C.2), agora pela verificação por norma do Reação (EN 1993-1-8:2005, 6.2.7), com as medidas e o γ = 1 do livro e F_t,Rd = 203 kN. Teste: `P398ComparisonTests.Metodo_dos_componentes_reproduz_o_exemplo_C1_do_P398` e `Enrijecedor_de_compressao_do_exemplo_C2_tira_o_corte_das_linhas`.
+
+| Grandeza | P398 | Reação | Diferença |
+|---|---|---|---|
+| C.1: linhas 1, 2 e 3 | 377, 320 e 291 kN; 3ª cortada para 144 | 377, 320 e 291; 3ª cortada para 144 | nenhuma |
+| C.1: alma do pilar à compressão | 841 kN | 840 kN | arredondamento de b_eff,c,wc (248 mm) |
+| C.1: M_j,Rd | 416 kN·m | 416 kN·m | nenhuma |
+| C.1: α da linha 2 | 7,5 (lido no gráfico) | 7,4 (expressões do apêndice G) | não muda a linha 2, limitada pelo grupo do pilar |
+| C.2: M_j,Rd com enrijecedor de compressão | 471 kN·m | 471 kN·m | nenhuma |
+
+Na chapa rente do achado da ponte OpenSees (VS 450 × 51 no CS 300 × 62, 6 M16, chapa de 9,5 a 25 mm, sem enrijecedor), o método dá M_j,Rd de 38 a 39 kN·m (a mesa do pilar de 9,5 mm governa a partir de 16 mm de chapa), abaixo do mecanismo da malha (88 a 100 kN·m) e da verificação por elementos finitos (41 a 45 kN·m): do lado da segurança.
+
 ## Concreto: exemplos resolvidos de Bastos (NBR 6118:2023)
 
 Fonte: notas de aula do prof. Paulo S. Bastos (UNESP Bauru), públicas em wwwp.feb.unesp.br/pbastos, todas já pela NBR 6118:2023, então não há diferença de edição: "Flexão normal simples – vigas" (out/2023), "Dimensionamento de vigas de concreto armado à força cortante" (mar/2025) e "Sapatas de fundação" (out/2023). Os pilares vêm da nota "Pilares de concreto armado" (mai/2017), ainda pela edição de 2014; o pilar-padrão (15.8.3.3.2), o momento mínimo e o λ1 têm as mesmas expressões na de 2023, então também ali a diferença de edição é nula. Teste: `BastosExamplesTests`.

@@ -215,7 +215,7 @@ public static class ConnectionTemplates
 
     /// <summary>
     /// Emenda: talas por fora das duas mesas (plano x–y) e uma tala de cada lado da alma (plano x–z), centradas na junta
-    /// (x = 0, no nó), nos eixos da barra A; a barra B fica em x negativo. Cada grupo de parafusos aparece duas vezes, um
+    /// (x = 0, no nó), nos eixos da barra A; a barra B fica em x negativo. As duas pontas recuam meia folga da junta. Cada grupo de parafusos aparece duas vezes, um
     /// de cada lado da junta, com o centro a <c>EndDistance + (colunas − 1)·gabarito/2</c> da junta.
     /// </summary>
     private static ConnectionOperation[] Splice(StructuralModel model, SpliceConnection c)
@@ -253,6 +253,9 @@ public static class ConnectionTemplates
         var plus = Centered(id++, wp, new PartPlacement(c.MemberA, 0, tw / 2 + wp.Thickness, 0, PartPlane.XZ));
         ops.Add(minus);
         Bolted(plus, wb, x => new PartPlacement(c.MemberA, x, 0, 0, PartPlane.XZ), minus.Id, plus.Id);
+        // Folga na junta: sem ela as cascas das duas barras dividem os nós e o momento não passa pelas talas.
+        ops.Add(new CutOperation(id++, c.MemberA, Gap / 2));
+        ops.Add(new CutOperation(id, c.MemberB, Gap / 2));
         return ops.ToArray();
     }
 
