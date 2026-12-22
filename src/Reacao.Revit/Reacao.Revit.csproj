@@ -11,9 +11,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Só para compilar: quem roda é a API do Revit instalado. -->
-    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2026.4.0" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2026.4.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <!-- Só para compilar: quem roda é a API do Revit instalado. A primeira de 2026, para servir em qualquer atualização dele. -->
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2026.0.4" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2026.0.4" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

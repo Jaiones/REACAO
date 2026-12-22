@@ -525,7 +525,8 @@ Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito 
 | Assunto | Como está |
 | --- | --- |
 | Teste dentro do Revit | Pendente: o mapeamento é testado no CI sem o Revit; o add-in depende do computador do João |
-| Importar do Revit | Abre como projeto novo; atualizar o modelo aberto sem perder cargas é a 10.1c |
+| Atualizar pelo Revit | Barra casa pelo número. Lajes, paredes, panos e linhas de corte não acompanham barra que mudou de lugar; liberações, justificação e apoios do Revit só valem para barra nova ou nó sem apoio; barra apagada no Revit fica no modelo e é listada |
+| Armaduras | Não vão no pacote ainda (10.1e) |
 | Ligações | Não vão no pacote ainda (10.1d) |
 | Lajes, paredes, fundações e cargas | Não vão no pacote; a exportação avisa |
 | Barras de seção variável | Vão para o Revit só com a seção inicial, com aviso |
