@@ -32,6 +32,9 @@ public sealed record OptimizeResult(IReadOnlyList<GroupChoice> Groups, int Analy
     /// </summary>
     public double? Drift { get; init; }
 
+    /// <summary>A última análise da troca foi a P-Delta (com secondOrder e as combinações todas convergindo).</summary>
+    public bool SecondOrder { get; init; }
+
     public double MassBefore => Groups.Sum(g => g.MassBefore);
 
     public double MassAfter => Groups.Sum(g => g.MassAfter);
@@ -82,6 +85,9 @@ public static class GroupOptimizer
     {
         // Com secondOrder, cada análise é a P-Delta: o perfil mais leve é escolhido com os efeitos de 2ª ordem (a verificação
         // não os amplifica: ESFORCOS_DA_ANALISE).
+        // Perfis iniciais fracos podem perder a rigidez na P-Delta: enquanto nenhuma P-Delta fechou, o passo usa a 1ª ordem
+        // para chegar perto, e a troca só termina numa análise de 2ª ordem.
+        Func<ModelDocument, IDesignForces?>? firstOrder = analyze is null && secondOrder ? d => Analyze(d) : null;
         analyze ??= d => Analyze(d, secondOrder);
         designer ??= Steel;
         var skipped = new List<string>();
@@ -116,12 +122,18 @@ public static class GroupOptimizer
             || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
         double? drift = null;
+        var (pDeltaClosed, firstOrderStep, lastClosed) = (false, false, false);
         while (analyses < maxAnalyses)
         {
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report($"{analyses + 1}");
             var raw = analyze(current);
             analyses++;
+            firstOrderStep = raw is null && firstOrder is not null && !pDeltaClosed;
+            lastClosed = raw is not null;
+            pDeltaClosed |= lastClosed;
+            if (firstOrderStep)
+                raw = firstOrder!(current);
             if (raw is null)
                 break;
             var forces = new CachedDesignForces(raw);
@@ -150,13 +162,13 @@ public static class GroupOptimizer
             }
 
             var key = string.Join("|", next.Select(p => p.Designation));
-            if (next.SequenceEqual(chosen) && analyses > 1)
+            if (next.SequenceEqual(chosen) && analyses > 1 && !firstOrderStep)
             {
                 converged = true;
                 break;
             }
 
-            if (seen.Contains(key))
+            if (!firstOrderStep && seen.Contains(key))
             {
                 // Vai e volta entre dois arranjos: fica o mais pesado de cada grupo, que atendeu com os esforços de um deles.
                 for (var i = 0; i < work.Count; i++)
@@ -165,7 +177,8 @@ public static class GroupOptimizer
                 break;
             }
 
-            seen.Add(key);
+            if (!firstOrderStep)
+                seen.Add(key);
             chosen = next;
             current = ApplyAll(document, work, chosen);
         }
@@ -176,7 +189,7 @@ public static class GroupOptimizer
                 Mass(document, w.Group.Members), Mass(current, w.Group.Members), utilization[i], true) { Section = chosen[i].ToCoreSection(w.Axis) }
             : new GroupChoice(w.Group.Name, w.Group.Members, MixedName(document, w.Group), MixedName(document, w.Group),
                 Mass(document, w.Group.Members), Mass(document, w.Group.Members), 0, false) { Section = document.Members[w.Group.Members[0]].Section }).ToList();
-        return new OptimizeResult(choices, analyses, converged, Accept(choices.Where(g => g.Ok && g.Before != g.After).ToList()), skipped) { Drift = drift };
+        return new OptimizeResult(choices, analyses, converged, Accept(choices.Where(g => g.Ok && g.Before != g.After).ToList()), skipped) { Drift = drift, SecondOrder = secondOrder && lastClosed };
     }
 
     /// <summary>
