@@ -9,6 +9,8 @@ using Reacao.App.Settings;
 using Reacao.App.ViewModels;
 using Reacao.App.Views;
 using Reacao.App.Views.Panes;
+using Reacao.Core.IO;
+using Reacao.Core.Model;
 using Xunit;
 
 namespace Reacao.App.Tests;
@@ -35,8 +37,11 @@ public class ReadableTablesTests
         var window = new MainWindow { DataContext = vm, Width = 1600, Height = 940 };
         window.Show();
 
-        // Exemplo simples (barras "não verificada", o texto mais longo da coluna) e uma viga verificada.
-        await vm.OpenExampleAsync("galpao-20x18.reacao");
+        // Perfil sem catálogo ("não verificada", o texto mais longo da coluna) e uma viga verificada.
+        var unknown = ModelFile.FromJson(MemberChecksTests.Beam());
+        var member = unknown.GetMember(1);
+        unknown.ReplaceMember(new Member(1, member.Start, member.End, new Section("Perfil sem nome", 1e-2, 1e-4, 1e-4, 1e-6), member.Material));
+        vm.Session.OpenJson(ModelFile.ToJson(unknown));
         var view = await Check(vm, window);
         Assert.Contains(AssertWhole(view), t => t.Text == Localizer.Instance["checks.status.NotChecked"]);
         vm.Session.OpenJson(MemberChecksTests.Beam());
