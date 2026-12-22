@@ -54,6 +54,7 @@ else
   rm -rf "$imagem"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   mv "$programa/licencas" "$app/Contents/Resources/licencas"
+  cp src/Reacao.App/Assets/Icones/*.icns "$app/Contents/Resources/"
   mv "$programa"/* "$app/Contents/MacOS/"
   sed "s/@VERSAO@/$versao/g" scripts/instaladores/Info.plist > "$app/Contents/Info.plist"
   # Assinatura local (ad hoc): o Apple Silicon não abre programa sem assinatura. Não substitui a da Apple.

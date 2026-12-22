@@ -1,6 +1,8 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Reacao.App.Localization;
 using Reacao.App.Settings;
@@ -24,8 +26,27 @@ public partial class App : Application, IThemeHost
             desktop.MainWindow = new MainWindow { DataContext = vm };
             _ = vm.StartAssistantChannelAsync();
             desktop.Exit += (_, _) => vm.StopAssistantChannelAsync().GetAwaiter().GetResult();
+
+            // Duplo clique no .reacao: o Windows e o Linux passam o caminho na linha de comando; o macOS, por evento.
+            if (desktop.Args is [var path, ..])
+                OpenFromSystem(desktop.MainWindow, vm, path);
+            if (this.TryGetFeature<IActivatableLifetime>() is { } activatable)
+                activatable.Activated += (_, e) =>
+                {
+                    if (e is FileActivatedEventArgs { Files: [var file, ..] } && file.TryGetLocalPath() is { } local)
+                        OpenFromSystem(desktop.MainWindow, vm, local);
+                };
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>Abre o arquivo que o sistema mandou; espera a janela aparecer, porque a mensagem de erro precisa dela.</summary>
+    internal static void OpenFromSystem(Window window, MainWindowViewModel vm, string path)
+    {
+        if (window.IsVisible)
+            vm.OpenRecent(path);
+        else
+            window.Opened += (_, _) => vm.OpenRecent(path);
     }
 
     /// <summary>Aplica o tema claro ou escuro (IThemeHost).</summary>

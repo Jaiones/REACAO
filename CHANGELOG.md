@@ -25,7 +25,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 
 ### Instaladores (v1.0)
 
-- Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
+- Ícone próprio do programa e do arquivo `.reacao`.
+- Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro e o `.reacao` ligado ao programa pelo duplo clique, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
 
 ### Formatos e interoperabilidade (v0.6)
 
