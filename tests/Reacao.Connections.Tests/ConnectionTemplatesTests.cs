@@ -112,7 +112,9 @@ public class ConnectionTemplatesTests
         var c = ConnectionDefaults.Splice(model, 1, 1, 1, 2);
         var g = ConnectionTemplates.ToGeneric(model, c);
         Assert.Equal((1, 2), (g.SupportingMember, g.SupportedMember));
-        Assert.Equal(Enumerable.Range(1, 10), g.Operations.Select(o => o.Id));
+        Assert.Equal(Enumerable.Range(1, 12), g.Operations.Select(o => o.Id));
+        // As duas pontas recuam meia folga da junta (sem nó comum nas cascas das duas barras).
+        Assert.Equal(new[] { 1, 2 }, g.Operations.OfType<CutOperation>().Select(x => x.Member).Order());
 
         var plates = ConnectionGeometry.Plates(model, g);
         Assert.Equal(4, plates.Count);

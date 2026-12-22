@@ -145,6 +145,10 @@ namespace Reacao.Core.IO;
 /// (<c>timberJoints</c>: pinos ou entalhe), para a NBR 7190-1:2022.
 /// </para>
 /// <para>
+/// Versão 41 (ADR 0265): edificações vizinhas (<c>neighborBuildings</c>: contorno da base em lista plana x, y, o z do
+/// terreno e a altura), para o vento (NBR 6123 6.4.4) e o túnel virtual.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -152,7 +156,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 40;
+    public const int FormatVersion = 41;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -270,6 +274,7 @@ public static class ModelFile
             Wind = model.Wind,
             SeismicCases = model.SeismicCases.Count == 0 ? null : model.SeismicCases.Select(SeismicDto.From).ToList(),
             WindTunnel = model.WindTunnel.Count == 0 ? null : model.WindTunnel.Select(TunnelDto.From).ToList(),
+            NeighborBuildings = model.NeighborBuildings.Count == 0 ? null : model.NeighborBuildings.Select(NeighborDto.From).ToList(),
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.Nodes.Any(n => n.Id == id))).ToList() is { Count: > 0 } foundations ? foundations : null,
             Reinforcements = model.Reinforcements.Where(r => model.Members.Any(m => m.Id == r.Member)).ToList() is { Count: > 0 } bars ? bars : null,
             SlabReinforcements = model.SlabReinforcements.Where(r => model.Plates.Any(p => p.Id == r.Plate)).ToList() is { Count: > 0 } meshes ? meshes : null,
@@ -811,6 +816,13 @@ public static class ModelFile
                 model.SeismicCases = seismic.Select(c => c.ToCase()).ToList();
             }
 
+            if (file.NeighborBuildings is { } neighbors)
+            {
+                model.NeighborBuildings = neighbors.Select(n => n.ToBuilding()).ToList();
+                if (model.NeighborBuildings.SelectMany(n => n.Validate()).FirstOrDefault() is { } neighborError)
+                    throw new InvalidDataException(neighborError);
+            }
+
             if (file.WindTunnel is { } tunnel)
             {
                 model.WindTunnel = tunnel.Select(t => t.ToDirection()).ToList();
@@ -1208,6 +1220,9 @@ public static class ModelFile
 
         /// <summary>Resultados do túnel virtual (formato 22).</summary>
         public List<TunnelDto>? WindTunnel { get; set; }
+
+        /// <summary>Edificações vizinhas (formato 41).</summary>
+        public List<NeighborDto>? NeighborBuildings { get; set; }
 
         /// <summary>Ligações de aço (formato 18).</summary>
         public List<ConnectionDto>? Connections { get; set; }
@@ -2033,6 +2048,26 @@ public static class ModelFile
     private sealed record GridAxisDto(string Name, double StartX, double StartY, double EndX, double EndY, double? MinZ, double? MaxZ);
 
     private sealed record GroupDto(string Name, LoadGroupRelation Relation, int[] Cases);
+
+    /// <summary>Edificação vizinha (formato 41): contorno em lista plana x, y numa linha, o z do terreno e a altura.</summary>
+    private sealed class NeighborDto
+    {
+        public double[] Footprint { get; set; } = [];
+        public double Z { get; set; }
+        public double Height { get; set; }
+
+        public static NeighborDto From(NeighborBuilding n) => new()
+        {
+            Footprint = n.Footprint.SelectMany(p => new[] { p.X, p.Y }).ToArray(),
+            Z = n.Footprint.Count > 0 ? n.Footprint[0].Z : 0,
+            Height = n.Height,
+        };
+
+        public NeighborBuilding ToBuilding() =>
+            Footprint is null || Footprint.Length % 2 != 0
+                ? throw new InvalidDataException("Edificação vizinha: o contorno precisa de pares x, y.")
+                : new(Enumerable.Range(0, Footprint.Length / 2).Select(i => new Vector3(Footprint[2 * i], Footprint[2 * i + 1], Z)).ToList(), Height);
+    }
 
     private sealed record ImperfectionDto(int Source, LoadDirection Direction, double Angle);
 

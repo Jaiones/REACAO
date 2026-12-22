@@ -1,6 +1,6 @@
 {
   "program": "Rea\u00E7\u00E3o",
-  "format": 40,
+  "format": 41,
   "space": "Space",
   "materials": [
     {
@@ -567,7 +567,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 26,
@@ -595,7 +598,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 27,
@@ -623,7 +629,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 28,
@@ -651,7 +660,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 29,
@@ -679,7 +691,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 30,
@@ -707,7 +722,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 31,
@@ -735,7 +753,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 32,
@@ -763,7 +784,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 33,
@@ -791,7 +815,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 34,
@@ -819,7 +846,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 35,
@@ -847,7 +877,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 36,
@@ -875,7 +908,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 37,
@@ -903,7 +939,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 38,
@@ -931,7 +970,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 39,
@@ -959,7 +1001,10 @@
       ],
       "warpingRestraint": "None",
       "inertiaVariation": "Linear",
-      "axialLimit": "None"
+      "axialLimit": "None",
+      "design": {
+        "role": "Purlin"
+      }
     },
     {
       "id": 40,
