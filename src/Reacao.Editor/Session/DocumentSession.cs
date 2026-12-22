@@ -39,6 +39,7 @@ public sealed class DocumentSession
     public void New(ModelSpace space = ModelSpace.Space, Func<ModelDocument, ModelDocument>? start = null)
     {
         FilePath = null;
+        Profiles.SetFromFile([]);
         var empty = ModelDocument.Empty(space);
         History.Reset(start is null ? empty : start(empty));
         _savedVersion = History.Version;
@@ -66,12 +67,18 @@ public sealed class DocumentSession
     // sem referência ao catálogo (arquivos antigos, importados) são ligadas aqui; a referência entra no próximo Salvar.
     private ModelDocument Read(string json)
     {
-        var (document, report) = Catalog.CatalogLinks.Link(ModelBridge.FromModel(ModelFile.FromJson(json)));
+        var model = ModelFile.FromJson(json);
+        // Perfis do usuário que vieram no arquivo: registrados antes de ligar as seções ao catálogo.
+        Profiles.SetFromFile(model.ProfileDefinitions.Select(Catalog.UserProfiles.FromDefinition).ToList());
+        var (document, report) = Catalog.CatalogLinks.Link(ModelBridge.FromModel(model));
         LastCatalogLinks = report;
         return document;
     }
 
-    private static string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(document));
+    private string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(Catalog.UserProfiles.WithDefinitions(document, Profiles)));
+
+    /// <summary>Cadastro de perfis do usuário que a sessão usa para gravar e abrir os perfis do arquivo.</summary>
+    public Catalog.UserProfileRegistry Profiles { get; init; } = Catalog.UserProfileRegistry.Shared;
 
     /// <summary>Salva no arquivo atual ou no caminho informado (Salvar como).</summary>
     public void Save(string? path = null)
@@ -115,7 +122,7 @@ public sealed class DocumentSession
     }
 
     /// <summary>Modelo do núcleo para calcular ou validar.</summary>
-    public StructuralModel BuildModel() => ModelBridge.ToModel(Document);
+    public StructuralModel BuildModel() => ModelBridge.ToModel(Catalog.UserProfiles.WithDefinitions(Document, Profiles));
 
     private void Load(ModelDocument document, string? path)
     {
