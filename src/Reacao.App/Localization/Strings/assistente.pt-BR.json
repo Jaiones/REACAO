@@ -108,5 +108,9 @@
   "gen.steel.secondary": "Seção das vigas secundárias",
   "gen.steel.brace": "Seção do contraventamento",
   "gen.steel.invalid": "Secundárias (inteiro, 0 ou mais), fôrma e concreto positivos e f_ck de 20 a 90 MPa.",
-  "gen.steel.summary": "{0} vão(s) em X × {1} em Y × {2} pavimento(s): {3} barras, {4} secundária(s) por vão, laje mista de {5} cm."
+  "gen.steel.summary": "{0} vão(s) em X × {1} em Y × {2} pavimento(s): {3} barras, {4} secundária(s) por vão, laje mista de {5} cm.",
+  "gen.shed.naves": "Naves lado a lado",
+  "gen.shed.mezzanineWidth": "Mezanino: largura (m; 0 = sem)",
+  "gen.shed.mezzanineHeight": "Mezanino: altura do piso (m)",
+  "gen.shed.steelSheeting": "Telha de aço parafusada nas terças e longarinas (NBR 14762, Anexo F)"
 }

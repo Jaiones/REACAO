@@ -108,5 +108,9 @@
   "gen.steel.secondary": "Secondary beam section",
   "gen.steel.brace": "Bracing section",
   "gen.steel.invalid": "Secondaries (integer, 0 or more), positive deck and concrete, and f_ck from 20 to 90 MPa.",
-  "gen.steel.summary": "{0} bay(s) in X × {1} in Y × {2} storey(s): {3} members, {4} secondary beam(s) per bay, {5} cm composite slab."
+  "gen.steel.summary": "{0} bay(s) in X × {1} in Y × {2} storey(s): {3} members, {4} secondary beam(s) per bay, {5} cm composite slab.",
+  "gen.shed.naves": "Side-by-side bays",
+  "gen.shed.mezzanineWidth": "Mezzanine: width (m; 0 = none)",
+  "gen.shed.mezzanineHeight": "Mezzanine: floor height (m)",
+  "gen.shed.steelSheeting": "Steel sheeting screwed to purlins and girts (NBR 14762, Annex F)"
 }

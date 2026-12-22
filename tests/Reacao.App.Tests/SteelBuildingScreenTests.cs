@@ -41,4 +41,28 @@ public sealed class SteelBuildingScreenTests : IDisposable
         Assert.Equal(expected.LoadPanels.Count, d.LoadPanels.Count);
         Assert.Equal(expected.DesignCriteria.Count, d.DesignCriteria.Count);
     }
+
+    [Fact]
+    public void Shed_with_two_naves_mezzanine_and_steel_sheeting_matches_the_editor()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.True(g.ShedSteelSheeting);
+        g.ShedNavesText = "2";
+        g.ShedMezzanineWidthText = "6";
+        g.ShedMezzanineHeightText = "3";
+        g.ShedMezzanineHeightText = "-1";
+        Assert.False(g.CanGenerate);
+        g.ShedMezzanineHeightText = "3";
+        Assert.True(g.Generate());
+
+        var d = _s.Vm.Session.Document;
+        var expected = GeneratorEdits.Shed(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, g.ColumnSection!, g.BeamSection!, g.PurlinSection!,
+            g.BraceSection!, g.Material!, (SupportType)g.Support.Value, g.ShedPanels, simplySupportedPurlins: true, naves: 2, mezzanineWidth: 6,
+            mezzanineHeight: 3, steelSheeting: true).Apply(Reacao.Editor.Document.ModelDocument.Empty());
+        Assert.Equal(expected.Members.Count, d.Members.Count);
+        Assert.Contains(d.DesignCriteria, c => c.Name.Contains("terças e longarinas", StringComparison.Ordinal));
+    }
 }
