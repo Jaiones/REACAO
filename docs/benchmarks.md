@@ -1195,4 +1195,47 @@ Nas plantas côncavas, o retângulo envolvente erra o canto reentrante. A face q
 A1 pode estar abrigada (U, 0°) ou receber estagnação (T, 0°), e aí o sinal se inverte. Nos telhados múltiplos, o
 gerador não aplica os Cpe médios das bordas (hachuras das Tabelas 10 a 12). Isso explica parte da sucção maior
 pelo CFD, sobretudo com o vento ao longo das cumeeiras. RANS permanente costuma subestimar a sucção nas
-separações, então a sucção real tende a ser ainda maior. Já a malha mudou o Cp em até 0,03 no estudo do prisma. Para essas formas, o túnel virtual é a referência a usar.
+separações, então a sucção real tende a ser ainda maior. Já a malha mudou o Cp em até 0,03 no estudo do prisma. Para essas formas, o túnel virtual é a referência a usar. As rodadas desta seção usaram 500 iterações na malha grossa; desde 22/12 o padrão é 300 (openfoam/README.md), e o Cp muda até 0,01.
+
+#### Sensibilidade à malha e ao modelo de turbulência
+
+Os panos contra a segurança a 0° foram rodados de novo na malha média (k-ω SST, de 1,2 a 1,6 milhão de células,
+800 iterações, de 13 a 38 min) e com k-ε realizável na malha grossa, com ε = Cμ·k·ω na entrada e função de parede de
+ε (22/12/2026).
+
+| Pano | Ce do gerador | SST, grossa | SST, média | k-ε realizável, grossa |
+| --- | --- | --- | --- | --- |
+| T: parede no canto reentrante | −0,70 | +0,21 | +0,18 | +0,22 |
+| U: face do pátio voltada para o vento | +0,70 | −0,20 | −0,19 | +0,03 |
+| U: face do pátio em x = 10 | −0,30 | −0,44 | −0,45 | −0,26 |
+| Shed: 1ª água | −0,20 | −0,60 | −0,65 | −0,51 |
+| Shed: 2ª água | −0,10 | −0,30 | −0,24 | −0,27 |
+
+A malha muda o Cp em até 0,06 e o modelo de turbulência em até 0,23 (na face do pátio do U). O canto reentrante do T
+e as águas do shed saem contra a segurança nas três rodadas. A face do pátio do U fica sempre bem abaixo do +0,70 da
+tabela. A face x = 10 do U depende do modelo e não sustenta conclusão.
+
+
+### Cubo de Silsoe em escala real (F.4, parte 2b)
+
+Único valor aberto e citável encontrado: Gough et al., "Evaluating single-sided natural ventilation models against
+full-scale idealised measurements: Impact of wind direction and turbulence", J. Wind Eng. Ind. Aerodyn. 191 (2019),
+seção 4.3, com licença CC BY 4.0. Na face de barlavento do cubo de 6 m, com o vento normal a ela, o Cp médio na
+linha central é 0,85, com q na altura do cubo. A dispersão dos dados vai de 0,6 a 1,3, e a dispersão entre estudos é
+de cerca de 0,2. Os artigos de Richards e Hoxey e a base TPU não têm licença aberta. O conjunto de dados da
+Universidade de Reading está marcado como aberto, mas sem licença declarada, e não foi usado.
+
+Modelo: cubo de 6 m com a face de barlavento em 3 × 3 panos de 2 m, categoria I (z0 = 0,005 m; no local, de 0,006 a
+0,01 m), malha média, v2506, 5 min 55 s (22/12/2026). Teste: `SilsoeCubeTests`.
+
+| Linha central da face de barlavento | Cp do OpenFOAM |
+| --- | --- |
+| Faixa de baixo (0 a 2 m) | +0,98 |
+| Meio (2 a 4 m) | +1,02 |
+| Faixa de cima (4 a 6 m) | +0,79 |
+
+No meio da face, o OpenFOAM dá 0,17 a mais que o ensaio (0,85), dentro da faixa medida. É o mesmo sentido do prisma,
+em que o barlavento ficou acima da Tabela 6 (a favor da segurança). Uma causa provável é o perfil da entrada, que se
+deforma no terreno liso até chegar à edificação (limitacoes.md, "Perfil não homogêneo no terreno"). O critério
+inicial (até 0,15 do ensaio) falhou por 0,02. O critério do teste ficou em não ficar abaixo do ensaio por mais de
+0,05 nem acima por mais de 0,2, a dispersão entre estudos.

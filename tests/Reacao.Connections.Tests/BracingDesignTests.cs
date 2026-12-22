@@ -318,6 +318,44 @@ public class BracingDesignTests
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
     }
 
+    /// <summary>
+    /// Contravento de cobertura no beiral: a viga termina no nó, encostada no pilar (CS 300, d = b_f = 300 mm). Na faixa
+    /// do pilar a cartela só começa depois da face dele e da maior chapa de extremidade: 150 + 31,5 + 15 = 196,5 mm do nó, com
+    /// pelo menos 100 mm de solda; a ponta da diagonal passa desse ponto.
+    /// </summary>
+    [Fact]
+    public void Contravento_no_beiral_fica_alem_da_face_do_pilar()
+    {
+        var model = Frame(Profile(ProfileShape.Angle, 60, 80, "b"));
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var top = model.Nodes.First(n => n.Id == 1);
+        model.AddMember(new Member(5, top, model.AddNode(6, 6, 6, 4), model.Members.First(m => m.Id == 3).Section, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.RemoveMember(3);
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), new Axial(40)); // soldada: sem a ligação direta na mesa
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal(2, c.SupportingMember);
+        // Na faixa do pilar (|y| ≤ b_f/2 = 150 mm) a cartela fica toda além da face e da chapa de extremidade.
+        var outline = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 2).Faces[0];
+        var inside = outline.Where(v => v.Y <= 0.15).Select(v => v.X).ToList();
+        for (var i = 0; i < outline.Length; i++)
+        {
+            var (p, q) = (outline[i], outline[(i + 1) % outline.Length]);
+            if ((p.Y - 0.15) * (q.Y - 0.15) < 0)
+            {
+                inside.Add(p.X + (0.15 - p.Y) / (q.Y - p.Y) * (q.X - p.X));
+            }
+        }
+
+        Assert.True(inside.Min() >= 0.15 + BracingTemplates.EndPlateAllowance + BracingTemplates.Gap - 1e-6, $"x mín {inside.Min()}");
+        var weld = c.Operations.OfType<WeldOperation>().Single(w => w.Name == "Solda da cartela no apoio").Weld.Length;
+        Assert.True(weld >= 0.1 - 1e-9, $"solda {weld}");
+        var read = BracingTemplates.Read(model, c)!;
+        Assert.True(read.Geometry.Start * 0.7 > 0.15, $"início {read.Geometry.Start}"); // diagonal a 45° em planta: cos 45° ≈ 0,7
+        model.Connections = made.Connections;
+        Assert.Null(Assert.Single(ConnectionChecks.Run(model, new Axial(40))).Problem);
+    }
+
     /// <summary>Pé de pilar com diagonal de parede: ganha a placa de base e a cartela da diagonal, que para no nível da placa.</summary>
     [Fact]
     public void Pe_de_pilar_com_diagonal_ganha_base_e_cartela()
@@ -330,6 +368,26 @@ public class BracingDesignTests
         var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference());
         Assert.Single(made.Connections.OfType<ColumnBaseConnection>(), b => b.Node == 2 && b.SupportedMember == 1);
         Assert.Single(made.Connections.OfType<GenericConnection>(), g => g.Node == 2 && g.SupportedMember == 4);
+    }
+
+    /// <summary>
+    /// Escora de beiral em tubo (papel de viga) no topo do pilar, num nó com diagonal: vai para uma cartela no pilar (a
+    /// viga termina na face dele e a escora é perpendicular a ela), sem cruzar outra peça, e a verificação passa.
+    /// </summary>
+    [Fact]
+    public void Escora_de_beiral_em_tubo_vai_para_cartela_no_pilar()
+    {
+        var model = Frame(Profile(ProfileShape.Angle, 60, 80, "b"), new MemberDesign { Role = MemberRole.Brace });
+        var tube = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == "Tubo 100 x 100 x 4,75").ToCoreSection();
+        model.AddMember(new Member(4, model.Nodes.First(n => n.Id == 1), model.AddNode(5, 0, 6, 4), tube, SteelGrades.MR250.ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Beam } });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), new Axial(30));
+        var strut = Assert.Single(made.Connections.OfType<GenericConnection>(), c => c.SupportedMember == 4 || (c.OtherMembers ?? []).Contains(4));
+        Assert.Equal(1, strut.SupportingMember);
+        model.Connections = made.Connections;
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.All(ConnectionChecks.Run(model, new Axial(30)), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
     }
 
     /// <summary>

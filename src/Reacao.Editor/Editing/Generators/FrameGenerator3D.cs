@@ -56,12 +56,67 @@ public static partial class GeneratorEdits
             .Where(p => p.X == origin.X + xs[0] || p.X == origin.X + xs[^1] || p.Y == origin.Y + ys[0] || p.Y == origin.Y + ys[^1]).ToList();
     }
 
-    /// <summary>Pórtico espacial: barras de <see cref="SpaceFrameLines"/>, pilares e vigas, e o apoio escolhido na base.</summary>
+    /// <summary>
+    /// Panos de carga do prédio: um por vão em cada piso e na cobertura (cargas de área sobre as vigas) e um por vão e
+    /// pavimento nas quatro fachadas (o vento). Cada pano apoia nas vigas e pilares do seu vão. Os pisos internos vêm
+    /// primeiro; o vento (WindSettings.Panels) fica só com a cobertura e as fachadas. Medidas em m.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<Vec3>> SpaceFramePanels(Vec3 origin, IReadOnlyList<double> spansX, IReadOnlyList<double> spansY,
+        IReadOnlyList<double> heights)
+    {
+        SpaceFrameLines(origin, spansX, spansY, heights); // mesma validação das barras
+        var (xs, ys, zs) = (Cumulative(spansX), Cumulative(spansY), Cumulative(heights));
+        Vec3 P(double x, double y, double z) => origin + new Vec3(x, y, z);
+        var panels = new List<IReadOnlyList<Vec3>>();
+        for (var k = 1; k < zs.Count; k++)
+            for (var j = 0; j < spansY.Count; j++)
+                for (var i = 0; i < spansX.Count; i++)
+                    panels.Add([P(xs[i], ys[j], zs[k]), P(xs[i + 1], ys[j], zs[k]), P(xs[i + 1], ys[j + 1], zs[k]), P(xs[i], ys[j + 1], zs[k])]);
+        for (var k = 0; k < heights.Count; k++)
+        {
+            var (z0, z1) = (zs[k], zs[k + 1]);
+            foreach (var y in new[] { ys[0], ys[^1] })
+                for (var i = 0; i < spansX.Count; i++)
+                    panels.Add([P(xs[i], y, z0), P(xs[i + 1], y, z0), P(xs[i + 1], y, z1), P(xs[i], y, z1)]);
+            foreach (var x in new[] { xs[0], xs[^1] })
+                for (var j = 0; j < spansY.Count; j++)
+                    panels.Add([P(x, ys[j], z0), P(x, ys[j + 1], z0), P(x, ys[j + 1], z1), P(x, ys[j], z1)]);
+        }
+
+        return panels;
+    }
+
+    /// <summary>
+    /// Pórtico espacial: barras de <see cref="SpaceFrameLines"/>, pilares e vigas, e o apoio escolhido na base; com
+    /// <paramref name="loadPanels"/>, também os panos de <see cref="SpaceFramePanels"/>.
+    /// </summary>
     public static EditCommand SpaceFrame(Vec3 origin, IReadOnlyList<double> spansX, IReadOnlyList<double> spansY, IReadOnlyList<double> heights,
-        Section column, Section beam, Material material, SupportType baseSupport)
+        Section column, Section beam, Material material, SupportType baseSupport, bool loadPanels = false)
     {
         var lines = SpaceFrameLines(origin, spansX, spansY, heights);
-        return Build("edit.generateSpaceFrame", lines, PlaneFrameBase(lines), column, beam, material, baseSupport);
+        var build = Build("edit.generateSpaceFrame", lines, PlaneFrameBase(lines), column, beam, material, baseSupport);
+        if (!loadPanels)
+            return build;
+        var panels = SpaceFramePanels(origin, spansX, spansY, heights);
+        return build with
+        {
+            Apply = d =>
+            {
+                d = build.Apply(d);
+                var ids = new List<int>();
+                foreach (var outline in panels)
+                {
+                    var before = d.LoadPanels.Keys.ToHashSet();
+                    d = PanelEdits.Add(outline, PanelDistribution.TwoWay, null, null, 0).Apply(d);
+                    ids.AddRange(d.LoadPanels.Keys.Where(k => !before.Contains(k)));
+                }
+
+                // O vento só age no envelope: os pisos internos (os primeiros panos) ficam fora de WindSettings.Panels.
+                var interior = (heights.Count - 1) * spansX.Count * spansY.Count;
+                var wind = d.Wind ?? new WindSettings { Cpi = [0.2, -0.3], S3Group = 3 };
+                return d with { Wind = wind with { Panels = ids.Skip(interior).ToList() } };
+            },
+        };
     }
 
     /// <summary>Grelha: barras de <see cref="GridLines"/> como vigas e o apoio escolhido em todo o contorno.</summary>

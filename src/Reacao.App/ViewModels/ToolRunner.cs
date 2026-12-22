@@ -115,6 +115,13 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private Material? _material;
 
+    // Perfil de madeira ou de concreto não fica com o aço da barra anterior (e vice-versa).
+    partial void OnSectionChanged(Section? value)
+    {
+        if (value is not null && Reacao.Editor.Catalog.MaterialChoices.Matching(value, Materials, Material) is { } m)
+            Material = m;
+    }
+
     /// <summary>Barra encadeada: o fim de uma é o começo da próxima.</summary>
     [ObservableProperty]
     private bool _chain = true;
@@ -633,14 +640,9 @@ public sealed partial class ToolOptions : ObservableObject
 
         var keepMaterial = Material?.Name;
         Materials.Clear();
-        foreach (var m in document.MaterialsInUse.OrderBy(m => m.Name, StringComparer.Ordinal))
+        // Em uso, todos os aços, os concretos usuais e as madeiras da NBR 7190-1.
+        foreach (var m in Reacao.Editor.Catalog.MaterialChoices.For(document))
             Materials.Add(m);
-        // Todos os aços do catálogo, não só os dois mais comuns (tela de 06/12).
-        foreach (var g in new[] { SteelGrades.A572Grade50, SteelGrades.A36 }.Concat(SteelGrades.All))
-        {
-            if (Materials.All(m => m.Name != g.Name))
-                Materials.Add(g.ToCoreMaterial());
-        }
 
         Material = Materials.FirstOrDefault(m => m.Name == keepMaterial) ?? Materials.First();
 

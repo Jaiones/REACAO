@@ -89,6 +89,57 @@ public class PurlinDesignTests
     /// I_p = 4·0,02² + 2·(0,02² + 0,02²) = 0,0032 m²; braço 0,010 + 0,025 + 0,020 = 0,055 m; N = 4, V = 3, M = 1:
     /// M_t = 1 + 3·0,055 = 1,165 kN·m e F = √[(1 + 1,165·0,02/0,0032)² + (0,75 + 1,165·0,02/0,0032)²] = 11,536 kN.
     /// </summary>
+    /// <summary>
+    /// Terça de beiral sobre o nó do pilar (pilar e tesoura W 410 terminando no nó, tesoura a 10 %): a chapa de topo do
+    /// pilar sobe acima da mesa da tesoura, e a chapa de apoio da terça sobe junto, até a face de cima dela, sem cruzar.
+    /// </summary>
+    [Fact]
+    public void Terca_de_beiral_apoia_acima_da_chapa_de_topo_do_pilar()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Of(string d) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == d).ToCoreSection();
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var eave = model.AddNode(2, 0, 0, 8);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), eave, Of("W 410 x 46,1"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, eave, model.AddNode(3, 3, 0, 8.3), Of("W 410 x 46,1"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(3, eave, model.AddNode(4, 0, 6, 8), purlin, steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), new Shear(4, 6, 0.5));
+        var cleat = Assert.IsType<GenericConnection>(Assert.Single(made.Connections, c => c is GenericConnection { Template: nameof(PurlinTemplates.Cleat) }));
+        model.Connections = made.Connections;
+        Assert.Empty(ConnectionInterference.Find(model));
+        var plate = cleat.Operations.OfType<PlateOperation>().Single();
+        Assert.True(plate.Outline.Min(q => Math.Abs(q.V)) > 0.403 / 2 + 0.005, $"base {plate.Outline.Min(q => Math.Abs(q.V))}"); // acima da mesa (d/2 = 201,5 mm)
+        Assert.Single(PurlinTemplates.Read(model, cleat));
+    }
+
+    /// <summary>
+    /// Terça de U laminado (NBR 15980, U 152 x 12,2: d = 152,4, b_f = 48,77, t_w = 5,08, t_f = 8,71 mm). Alma e abas como
+    /// retângulos: e = (152,4·5,08²/2 + 2·43,69·8,71·(5,08 + 43,69/2))/(152,4·5,08 + 2·43,69·8,71) = 14,63 mm. No U 76 x 6,1
+    /// (t_w = 4,32 mm) a alma vai pela NBR 8800 apesar de fina, porque o perfil é laminado.
+    /// </summary>
+    [Fact]
+    public void Terca_de_U_laminado_entra_na_chapa_de_apoio()
+    {
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var catalog = ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == "U 152 x 12,2"));
+        Member Purlin(string d) => new(1, new Node(1, 0, 0, 0), new Node(2, 0, 6, 0), new Section(d, 0.0015, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, d) }, steel);
+        var s = PurlinDesign.Section(Purlin("U 152 x 12,2"))!;
+        Assert.Equal(0.1524, s.Depth, 9);
+        Assert.Equal(0.00508, s.Thickness, 9);
+        Assert.Equal(0.014628, s.Eccentricity, 6);
+        Assert.True(s.HotRolled);
+
+        var thin = PurlinDesign.Section(Purlin("U 76 x 6,1"))!;
+        Assert.False(thin.ThinWall);
+        var trail = PurlinDesign.Check(thin, new PurlinLayout(2, 0.012, 0.040, 0.025, 0.0063, 0.005), "ASTM A36", 6, 8, 1);
+        Assert.Contains(trail.All(), x => x.Title == "Pressão de contato na alma da terça");
+        Assert.DoesNotContain(trail.All(), x => x.Title?.Contains("NBR 14762") == true);
+    }
+
     [Fact]
     public void Emenda_de_terca_pelo_grupo_elastico()
     {

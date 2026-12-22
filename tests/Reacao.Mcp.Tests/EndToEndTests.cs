@@ -120,7 +120,8 @@ public sealed class EndToEndTests
              {"tipo":"gerar_combinacoes"},
              {"tipo":"fundacao","elemento":"sapata","pilares":[{"no":{{{corner}}},"ap":0.2,"bp":0.4}],"a":1.6,"b":1.8,"altura":0.5,"fck":25,"solo":200},
              {"tipo":"armadura","barra":{{{beam}}},"inferior":{"quantidade":3,"diametro":0.0125},"superior":{"quantidade":2,"diametro":0.01},
-              "estribos":{"diametro":0.005,"espacamento":0.15}}]
+              "estribos":{"diametro":0.005,"espacamento":0.15}},
+             {"tipo":"armadura_laje","laje":{{{slabs[0]}}},"inferiorX":{"diametro":0.008,"espacamento":0.15}}]
             """);
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
@@ -134,6 +135,9 @@ public sealed class EndToEndTests
             Assert.Single(foundations.Armaduras);
             var concrete = Timed("concreto", () => ConcreteTools.Concrete(path));
             Assert.Equal(2, concrete.Lajes.Count);
+            var first = concrete.Lajes.Single(l => l.Laje == slabs[0]);
+            Assert.Contains("inferior x: ϕ 8 c/ 150 mm (gravada)", first.Adotadas);
+            Assert.Contains(first.Adotadas, x => x.StartsWith("inferior y", StringComparison.Ordinal) && x.EndsWith("(automática)", StringComparison.Ordinal));
             Timed("quantitativos", () => QuantityTools.Quantities(path));
             var memorial = Timed("memorial", () => ExportTools.Export("memorial", folder, "predio", path: path, nivel: "resumo"));
             Assert.Contains("NBR 6118", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
