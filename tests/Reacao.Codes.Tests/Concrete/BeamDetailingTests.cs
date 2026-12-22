@@ -154,4 +154,35 @@ public class ConcreteBeamDetailTests
         Assert.Equal(0.6 + 2.28 + 1.5, q.Volume, 9);
         Assert.Equal(q.Members[0].SteelMass + footing.SteelMass, q.SteelMass, 9);
     }
+
+    [Fact]
+    public void BeamRebarsFollowTheDetailingInGlobalCoordinates()
+    {
+        // Geometria para o Revit: uma polilinha por barra, na face de baixo a c + φt + φ/2 da face (seção 20 × 50 centrada
+        // no eixo, em z = 0), gancho de 90° como perna de D/2 + φ/2 + 8φ (Tabela 9.1, 9.4.2.3) e estribos (b − 2c − φt) ×
+        // (h − 2c − φt) repetidos ao longo de x.
+        var (model, forces) = Beam();
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        var r = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!;
+        var bars = r.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal).ToList();
+        Assert.Equal(detail.Result.Bars.Sum(b => b.Quantity), bars.Count);
+        var t = detail.Stirrups.Diameter;
+        foreach (var bar in bars)
+        {
+            var source = detail.Result.Bars.First(b => b.Mark == bar.Mark);
+            var straight = bar.Points.Skip(source.HookStart ? 1 : 0).Take(2).ToList();
+            Assert.Equal(source.End - source.Start, (straight[1] - straight[0]).Length, 9);
+            if (source.Bottom)
+                Assert.True(straight[0].Z <= -0.25 + r.Cover + t + bar.Diameter / 2 + 1e-9);
+            if (source.HookStart)
+                Assert.Equal(BeamDetailing.MandrelDiameter(bar.Diameter) / 2 + bar.Diameter / 2 + 8 * bar.Diameter,
+                    (bar.Points[1] - bar.Points[0]).Length, 9);
+        }
+
+        var s = r.Bars.Single(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup);
+        var sides = Enumerable.Range(0, 4).Select(i => (s.Points[(i + 1) % 4] - s.Points[i]).Length).Order().ToList();
+        Assert.Equal(0.20 - 2 * r.Cover - t, sides[0], 9);
+        Assert.Equal(0.50 - 2 * r.Cover - t, sides[3], 9);
+        Assert.Equal((detail.Result.StirrupCount, detail.Stirrups.Spacing, 1.0), (s.Count, s.Spacing, s.Direction.X));
+    }
 }

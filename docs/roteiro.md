@@ -66,6 +66,7 @@ Desde 19/12/2026 as fases da v0.4 à v0.8 andam em paralelo, e o João decidiu (
 - [x] Quantitativo com lajes (área sem aberturas × espessura, fôrma do fundo), fundações gravadas (a × b × h, fôrma lateral, barras gravadas retas) e espera dos pilares para a emenda com o lance de cima (traspasse comprimido, 9.5.2.3; `ConcreteColumnDetail.Lap`)
 - [x] Pilar circular no dimensionamento: seção por fibras dentro do círculo (`RectangularColumnSection.Circular`), Ac = πD²/4, λ = 4ℓe/D, armadura máxima 8 % de πD²/4 e 8 barras no raio; λ > 90 é recusado. Falta o detalhamento circular (pelo menos 6 barras, 18.4.2.2) na tela e no quantitativo
 - [x] Pilar circular completo: λ até 200 (M, N, 1/r e método geral pelo raio de giração D/4, fluência com Ic = πD⁴/64 e 2Ac/u = D/2), detalhamento (`ColumnDetailing.CheckCircular`: ao menos 6 barras, 18.4.2.2; `CircularPositions`; estribo circular na lista de ferros), seção desenhada em círculo no módulo Concreto, número ímpar de barras aceito, volume e fôrma do círculo no quantitativo
+- [x] Geometria das armaduras para o Revit (armação nativa, pedido do João): `ConcreteMemberDesigner.ColumnRebars` e `BeamRebars` devolvem cada barra pela linha de eixo em coordenadas globais (longitudinais com espera e ganchos de 90° na polilinha; estribos como conjunto com ganchos de 135°, pino das Tabelas 9.1 e 9.2, contagem, espaçamento e direção; estribo circular por centro e raio), com a armadura gravada ou a automática. Seção centrada no eixo (ponto de inserção deslocado fica para depois)
 - [x] C5: detalhamento de laje maciça (20.1, `SlabDetailing`): φ e espaçamento pela área por metro, verificações (φ ≤ h/8, principal ≤ 2h e 20 cm, secundária ≤ 33 cm e ≥ 20 % da principal) e lista de ferros da malha do painel com 4 cm além do eixo do apoio. Falta gravar a armadura da laje (formato 34) e a tela
 - [x] C2: correções da viga contínua (14.6.6.1): momento no apoio extremo pela rigidez dos pilares (Figura 14.8) e pisos de engastamento perfeito das alíneas a e b (`ContinuousBeam`)
 - [x] C4: geometria de lajes (13.2.4: espessuras mínimas, γn de balanço, regras da nervurada e espessura de flexão equivalente, `SlabGeometry`) e redistribuição e dutilidade (14.6.4.3, 14.7.3.2 e 14.7.4, `MomentRedistribution`); flecha de laje usa `BeamDeflection` por faixa de 1 m
@@ -97,8 +98,11 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 
 - [x] 10.1a: pacote de troca `.rvtreacao` (`RevitPackage`), mapeamento de barras, perfis, materiais, níveis, eixos, apoios e liberações nos dois sentidos (`RevitExchange`), comparação do que muda no Revit (`RevitPlan`) e comandos Importar do Revit e Exportar para o Revit na aba Arquivo
 - [x] 10.1b: add-in do Revit 2026 (`src/Reacao.Revit`, `docs/revit.md`): Enviar ao Reação e Receber do Reação, com número da barra no elemento, resumo antes de aplicar e nada apagado; compila no CI contra as referências da API
-- [ ] 10.1c: atualizar o modelo aberto pelo pacote, sem perder cargas e critérios
-- [ ] 10.1d: ligações padrão do Revit nos dois sentidos
+- [x] 10.1c: atualizar o modelo aberto pelo pacote (`RevitEdits`, comando Atualizar pelo Revit): posições, perfis, materiais, giro e barras novas; cargas, critérios e ligações das pontas ficam, e nada é apagado
+- [x] Add-in dentro do SardoAddin (decisão do João, 22/12): botões por `ReacaoRibbon.AddTo` e troca sem janelas em `ReacaoExchange`
+- [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa
+- [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo
+- [ ] 10.1f: detalhamento no template de estrutura do João (escopo a combinar depois de ler o projeto de referência)
 - [ ] Teste dentro do Revit (computador do João)
 
 ## Ligações (v0.8, paralela)
@@ -671,3 +675,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Documentos do João em 22/12: classes coníferas C14 a C50 (NBR 7190-1:2022, Tabela 3), 42 enchimentos genéricos (lajota e EPS) e conferência das treliças TR pelo Gibi de Lajes Treliçadas da Gerdau, SD 73/850 como genérica; steel deck MBP pelo site (SD-50 com propriedades físicas, SD-67/900 com a geometria). Cantoneira enrijecida e cartola inclinada seguem sem tabela brasileira
 - [x] 5.3a, ligações: `ConnectionQuantities` soma as ligações gravadas no modelo (chapas e enrijecedores por espessura e aço com massa, parafusos e chumbadores por diâmetro e classe, solda por perna com volume e massa) e lista as que não se leem
 - [x] Conferência geral do catálogo antes da v1.0: propriedades recalculadas pela geometria contra todas as tabelas do repositório e a base inteira de cantoneiras da AISC; nenhum erro de transcrição; desvios sistemáticos explicados em catalogos.md e limitacoes.md
+- [x] Perfis nativos no Revit, parte do Catálogo: `RevitTypeMap` acha o perfil pelo nome do tipo (variações de escrita e designação em polegadas) e pelas cotas, e dá os parâmetros para criar o tipo. Os nomes dos parâmetros das famílias do template do João entram quando a frente Revit terminar de ler o template

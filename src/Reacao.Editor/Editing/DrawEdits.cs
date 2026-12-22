@@ -109,9 +109,17 @@ public static partial class DrawEdits
             return d;
         foreach (var p in points)
             d = EnsureNode(d, p).Doc;
+        return SplitAtNodes(d, MergeTolerance).Doc;
+    }
 
+    /// <summary>
+    /// Divide as barras de pórtico nos nós que caem sobre elas: cargas repartidas, camada herdada e os trechos dentro da
+    /// peça a que a barra pertencia. Devolve também os trechos de cada barra dividida.
+    /// </summary>
+    internal static (ModelDocument Doc, IReadOnlyDictionary<int, IReadOnlyList<Member>> Parts) SplitAtNodes(ModelDocument d, double tolerance)
+    {
         var model = ModelBridge.ToModel(d);
-        var pieces = PanelMesher.SplitMembersAtNodes(model, MergeTolerance);
+        var pieces = PanelMesher.SplitMembersAtNodes(model, tolerance);
         var layers = d.LayerAssignments.ToBuilder();
         foreach (var (id, parts) in pieces)
         {
@@ -120,13 +128,17 @@ public static partial class DrawEdits
                     layers[(LayerTarget.Member, part.Id)] = layer;
         }
 
-        return d with
+        return (d with
         {
+            Pieces = pieces.Count == 0 ? d.Pieces : d.Pieces.Select(p => p with
+            {
+                Members = p.Members.SelectMany(id => pieces.TryGetValue(id, out var parts) ? parts.Select(x => x.Id) : [id]).ToList(),
+            }).ToImmutableList(),
             Nodes = model.Nodes.ToImmutableSortedDictionary(n => n.Id, n => n),
             Members = model.Members.ToImmutableSortedDictionary(m => m.Id, m => m),
             LoadCases = pieces.Count == 0 ? d.LoadCases : d.LoadCases.Select((c, i) => c with { Loads = ModelBridge.LoadsOf(model.LoadCases[i]) }).ToImmutableList(),
             LayerAssignments = layers.ToImmutable(),
-        };
+        }, pieces);
     }
 
     /// <summary>
