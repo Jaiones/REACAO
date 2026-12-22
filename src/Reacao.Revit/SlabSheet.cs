@@ -20,6 +20,42 @@ public static class SlabSheet
     /// <summary>Partição do vergalhão da laje: é por ela que as plantas e a tabela escolhem as barras.</summary>
     internal static string Partition(Floor host, bool top) => $"{NameOf(host)} {(top ? "superior" : "inferior")}";
 
+    /// <summary>A barra que o Revit mostra de um conjunto na apresentação "meio".</summary>
+    private static int Shown(int count) => (count - 1) / 2;
+
+    /// <summary>
+    /// Passa as etiquetas das plantas para a barra que aparece com <paramref name="count"/> barras no conjunto: a etiqueta fica presa a
+    /// uma barra e some quando o meio do conjunto passa para outra. Precisa de transação aberta.
+    /// </summary>
+    internal static void Retag(Rebar bar, int count)
+    {
+        var doc = bar.Document;
+        var bars = bar.GetSubelements().Select(s => s.GetReference().ConvertToStableRepresentation(doc)).ToList();
+        var wanted = Shown(count);
+        if (wanted >= bars.Count)
+            return;
+        using var filter = new ElementClassFilter(typeof(IndependentTag));
+        foreach (var tag in bar.GetDependentElements(filter).Select(doc.GetElement).OfType<IndependentTag>().ToList())
+        {
+            if (doc.GetElement(tag.OwnerViewId) is not ViewPlan view || !bar.CanApplyPresentationMode(view) || bar.GetPresentationMode(view) != RebarPresentationMode.Middle
+                || tag.GetTaggedReferences() is not [var old] || bars.IndexOf(old.ConvertToStableRepresentation(doc)) is not (>= 0 and var index) || index == wanted)
+                continue;
+            // A etiqueta segue a barra: anda com ela o tanto que uma está da outra.
+            var step = Axis(bar, wanted)[0] - Axis(bar, index)[0];
+            var (head, end) = (tag.TagHeadPosition + step, tag.HasLeader && tag.LeaderEndCondition == LeaderEndCondition.Free ? tag.GetLeaderEnd(old) + step : null);
+            var reference = bar.GetSubelements()[wanted].GetReference();
+            var moved = IndependentTag.Create(doc, tag.GetTypeId(), view.Id, reference, tag.HasLeader, tag.TagOrientation, head);
+            if (end is not null)
+            {
+                moved.LeaderEndCondition = LeaderEndCondition.Free;
+                moved.SetLeaderEnd(reference, end);
+            }
+
+            moved.TagHeadPosition = head;
+            doc.Delete(tag.Id);
+        }
+    }
+
     /// <summary>Tabela de ferros de uma folha de lajes.</summary>
     internal static bool IsTable(ViewSchedule table, IEnumerable<Floor> hosts) => hosts.Any(h => table.Name == TableName(NameOf(h)));
 
@@ -123,7 +159,7 @@ public static class SlabSheet
             {
                 if (bar.CanApplyPresentationMode(view))
                     bar.SetPresentationMode(view, RebarPresentationMode.Middle);
-                var axis = Axis(bar, (bar.NumberOfBarPositions - 1) / 2).OrderBy(p => p.DotProduct(view.RightDirection + view.UpDirection)).ToList();
+                var axis = Axis(bar, Shown(bar.NumberOfBarPositions)).OrderBy(p => p.DotProduct(view.RightDirection + view.UpDirection)).ToList();
                 shown.Add((bar, axis[0], axis[^1]));
                 labels.Avoid(axis[0], axis[^1]);
             }
@@ -132,7 +168,7 @@ public static class SlabSheet
             {
                 var along = b.To - b.From;
                 var vertical = Math.Abs(along.DotProduct(view.UpDirection)) > Math.Abs(along.DotProduct(view.RightDirection));
-                return (b.From, b.To, Tag: Tag(doc, view, b.Bar, tag, InPlane(view, (b.From + b.To) / 2), vertical ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings));
+                return (b.From, b.To, Tag: Tag(doc, view, b.Bar, tag, InPlane(view, (b.From + b.To) / 2), vertical ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings, index: Shown(b.Bar.NumberOfBarPositions)));
             }).ToList();
             var names = (slabTag is null ? [] : floors).Select(floor =>
             {

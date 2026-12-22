@@ -62,7 +62,8 @@ internal sealed partial class ModelWriter
             if (Math.Abs(turn) > 1e-6)
             {
                 using var axis = Line.CreateUnbound(center, XYZ.BasisZ);
-                ElementTransformUtils.RotateElement(doc, footing.Id, axis, turn);
+                // As barras giram junto: sozinhas, as esperas ficam fora do lugar.
+                ElementTransformUtils.RotateElements(doc, [footing.Id, .. RebarWriter.Existing(doc, new HashSet<ElementId> { footing.Id })], axis, turn);
                 doc.Regenerate();
             }
 

@@ -4,7 +4,7 @@ using Autodesk.Revit.DB.Structure;
 namespace Reacao.Revit;
 
 /// <summary>
-/// Põe em dia a tabela de ferros das folhas. O Revit 2026 calcula a tabela certa, mas só redesenha a cópia que está na
+/// Põe em dia a tabela de ferros das folhas e as etiquetas da folha das lajes (<see cref="SlabSheet.Retag"/>). O Revit 2026 calcula a tabela certa, mas só redesenha a cópia que está na
 /// folha quando alguém abre a tabela ou o arquivo. Mover a cópia e voltar, na mesma transação, a refaz.
 /// Os números continuam sendo os do Revit.
 /// </summary>
@@ -40,6 +40,8 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
             .Where(f => BarNumbers.Of(f) is not null && !ModelReader.IsFoundation(f)).ToList();
         if (assemblies.Count == 0 && slabs.Count == 0)
             return;
+        foreach (var bar in changed.OfType<Rebar>().Where(r => slabs.Exists(s => s.Id == r.GetHostId())))
+            SlabSheet.Retag(bar, bar.NumberOfBarPositions);
 
         using var collector = new FilteredElementCollector(doc);
         foreach (var copy in collector.OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>().ToList())

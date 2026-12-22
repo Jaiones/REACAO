@@ -135,13 +135,13 @@ internal static class RebarSheet
 
     /// <summary>Etiqueta da posição numa barra só, sem linha de chamada se não for pedida: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
     /// <returns>Nulo se o Revit não a criou; o motivo fica nos avisos.</returns>
-    internal static IndependentTag? Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings, bool leader = false)
+    internal static IndependentTag? Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings, bool leader = false, int index = 0)
     {
         IndependentTag? tag = null;
         Try(warnings, $"Etiqueta de {MarkOf(rebar)}", () =>
         {
-            // Desde o Revit 2023 a etiqueta marca o subelemento, não o conjunto.
-            tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[0].GetReference(), leader, orientation, at);
+            // Desde o Revit 2023 a etiqueta marca o subelemento, não o conjunto, e some se ele não aparece na vista.
+            tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[index].GetReference(), leader, orientation, at);
             tag.TagHeadPosition = at;
         });
         return tag;

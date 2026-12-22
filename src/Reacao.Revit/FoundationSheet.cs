@@ -160,7 +160,10 @@ public static class FoundationSheet
                 (over, under) = top ? (over + tall + Row, under) : (over, under + tall + Row);
             }
 
-            Dimension(doc, view, corners, faces, XYZ.BasisZ, view.RightDirection, 9, style, "altura", warnings);
+            var sloped = host is FamilyInstance;
+            Dimension(doc, view, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9, style, "altura", warnings);
+            if (sloped)
+                EdgeHeight(doc, view, corners, (FamilyInstance)host, faces, style, warnings);
             var center = next + 20 + half;
             var line = sheetHeight - Top - Math.Max(0, over - PaperOf(depth) / 2 - 10) - PaperOf(depth) / 2;
             next = center + half + Between;
@@ -228,6 +231,41 @@ public static class FoundationSheet
             using var line = Line.CreateBound(origin - along, origin + along);
             doc.Create.NewDimension(view, line, references, style);
         });
+    }
+
+    /// <summary>Altura da borda da sapata piramidal. Os planos da família não têm nome: a cota certa é a que dá a medida do tipo.</summary>
+    private static void EdgeHeight(Document doc, View view, List<XYZ> corners, FamilyInstance host, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, DimensionType style, List<string> warnings)
+    {
+        var (side, wanted) = (view.RightDirection, host.Symbol.LookupParameter("h1").AsDouble());
+        var bottom = faces.Where(f => f.Normal.Z < -0.9999).MinBy(f => f.Origin.Z).Reference;
+        var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(9) * view.Scale);
+        foreach (var plane in host.GetReferences(FamilyInstanceReferenceType.WeakReference))
+        {
+            // Os planos de pé não se cotam na vertical.
+            using var attempt = new SubTransaction(doc);
+            attempt.Start();
+            try
+            {
+                var references = new ReferenceArray();
+                references.Append(bottom);
+                references.Append(plane);
+                using var line = Line.CreateBound(origin - XYZ.BasisZ, origin + XYZ.BasisZ);
+                var dimension = doc.Create.NewDimension(view, line, references, style);
+                doc.Regenerate();
+                if (dimension.Value is { } value && Math.Abs(value - wanted) < ModelReader.ToFeet(0.0005))
+                {
+                    attempt.Commit();
+                    return;
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+            {
+            }
+
+            attempt.RollBack();
+        }
+
+        warnings.Add("Cota da altura da borda: a família da sapata não tem plano nessa altura.");
     }
 
     private static List<IGrouping<string, Rebar>> Marks(List<Rebar> rebars) => rebars.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();

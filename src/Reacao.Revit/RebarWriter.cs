@@ -248,10 +248,17 @@ internal sealed class RebarWriter(Document doc)
                 rebar.ChangeTypeId(type.Id);
             using var layout = rebar.GetShapeDrivenAccessor();
             var spacing = ModelReader.ToFeet(r.Spacing);
+            // Se diminuiu, a barra da etiqueta pode deixar de existir e levá-la junto.
+            var slab = rebar.Document.GetElement(rebar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor);
+            if (slab && r.Count < rebar.NumberOfBarPositions)
+                SlabSheet.Retag(rebar, r.Count);
             if (r.Count == 1 && rebar.NumberOfBarPositions > 1)
                 layout.SetLayoutAsSingle();
             else if (r.Count > 1 && (rebar.NumberOfBarPositions != r.Count || Math.Abs(rebar.MaxSpacing - spacing) > 1e-6))
                 layout.SetLayoutAsNumberWithSpacing(r.Count, spacing, layout.BarsOnNormalSide, includeFirstBar: true, includeLastBar: true);
+            // Se aumentou, só agora existe a barra do meio.
+            if (slab)
+                SlabSheet.Retag(rebar, r.Count);
             Label(rebar, r);
             return true;
         }
