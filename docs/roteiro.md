@@ -298,6 +298,8 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Punção no pilar onde várias lajes se encontram: um contorno só, com o ângulo de laje em volta do pilar (saía como quatro cantos, cada um com a força inteira, e o aproveitamento era quase quatro vezes o certo)
 - [x] Carga de pano que não acha barra vira aviso (`CARGA_FORA_DO_CALCULO`), lajes sobrepostas também (`LAJES_SOBREPOSTAS`), e lajes, punção e verificações de serviço que não atendem entram no Status dos elementos e no resumo da tela do concreto
 - [x] Resultado antigo não passa por atual: depois de editar o modelo, verificações, tabelas, estabilidade e ligações abertas dizem "desatualizado" no título e perdem as cores; memorial, fundações, módulo de concreto e pacote do Revit não leem o cálculo velho; as tabelas de resultados acompanham o cálculo novo
+- [x] Prédio de aço de 5 pavimentos com laje mista do gerador ao memorial: o steel deck escolhido pelo catálogo leva ao cálculo o peso e a inércia da laje mista (`DeckSlabStiffness`, média da seção íntegra com a fissurada), e as faixas da alveolar e do steel deck somam a largura inteira da laje. Falta a inércia mista da viga secundária no cálculo (limitação registrada).
+- [x] Ida e volta dos prédios de concreto (8 pavimentos) e de aço (5) pelo IFC e pelo pacote do Revit: reações iguais nos casos de carga (menos o peso da laje de steel deck, que no IFC vira maciça, com aviso); o IFC passou a levar a carga dos panos repartida nas barras; o Revit mantém todas as barras e a atualização sem mudança não altera nada.
 
 ## Ponte OpenFOAM (paralela)
 

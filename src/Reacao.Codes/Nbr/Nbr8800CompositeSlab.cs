@@ -46,6 +46,52 @@ public sealed record DeckSection(double Height, double Thickness, double Area, d
     }
 }
 
+/// <summary>
+/// Rigidez e peso da laje mista para o cálculo, por metro de largura (ADR 0132). A inércia, homogeneizada em concreto, é a
+/// média da seção não fissurada com a fissurada (EN 1994-1-1:2004, 9.8.2(5)); o peso é o da chapa com o concreto das
+/// nervuras, sem a capa, que o cálculo leva como casca.
+/// </summary>
+/// <param name="Inertia">m⁴/m, no módulo do concreto.</param>
+/// <param name="WeightWithoutTopping">kN/m².</param>
+public sealed record DeckSlabStiffness(double Inertia, double WeightWithoutTopping)
+{
+    private const double SteelE = 200e6, SteelWeight = 77;
+
+    /// <param name="nominalThickness">Espessura da chapa (mm), uma das do catálogo.</param>
+    /// <param name="topping">Concreto acima da chapa, t_c (m).</param>
+    /// <param name="concreteE">Módulo do concreto da laje (kN/m²).</param>
+    /// <param name="concreteWeight">Peso específico do concreto (kN/m³).</param>
+    /// <returns>Nulo quando o catálogo não traz a geometria da nervura.</returns>
+    public static DeckSlabStiffness? Of(CatalogDeck deck, double nominalThickness, double topping, double concreteE, double concreteWeight)
+    {
+        if (deck.Pitch is not { } p || deck.TopWidth is not { } top || deck.RibBaseWidth is not { } baseW || !(topping > 0 && concreteE > 0))
+            return null;
+        var section = DeckSection.FromCatalog(deck, nominalThickness);
+        var (hf, tc) = (section.Height, topping);
+        // Concreto da nervura por metro: trapézio de base (p − larguraInferior) e topo (p − larguraSuperior).
+        var (b1, b2) = ((p - baseW) / p, (p - top) / p);
+        var rib = (b1 + b2) / 2 * hf;
+        var ribAxis = tc + hf * (2 * b1 + b2) / (3 * (b1 + b2)); // da face superior da laje
+        var ribInertia = hf * hf * hf * (b1 * b1 + 4 * b1 * b2 + b2 * b2) / (36 * (b1 + b2));
+
+        var n = SteelE / concreteE;
+        var steel = n * section.Area;
+        var steelInertia = n * (deck.Properties?.FirstOrDefault(x => Math.Abs(x.DesignThickness / 1000 - section.Thickness) < 1e-9)?.Inertia ?? 0) * 1e-12;
+        var d = tc + hf - section.Centroid;
+        double About(double x) => tc * tc * tc / 12 + tc * Math.Pow(x - tc / 2, 2) + steel * Math.Pow(d - x, 2) + steelInertia;
+
+        var whole = (tc * tc / 2 + rib * ribAxis + steel * d) / (tc + rib + steel);
+        var uncracked = About(whole) + ribInertia + rib * Math.Pow(ribAxis - whole, 2);
+
+        // Fissurada: só o concreto comprimido, x²/2 = n·A·(d − x); com x abaixo da capa, só a capa (o da nervura fica de fora).
+        var axis = -steel + Math.Sqrt(steel * steel + 2 * steel * d);
+        var cracked = axis <= tc
+            ? axis * axis * axis / 3 + steel * Math.Pow(d - axis, 2) + steelInertia
+            : About((steel * d + tc * tc / 2) / (tc + steel));
+        return new DeckSlabStiffness((uncracked + cracked) / 2, rib * concreteWeight + section.Area * SteelWeight);
+    }
+}
+
 /// <summary>Resultado de uma verificação da laje mista, por metro de largura (kN, kN·m).</summary>
 public sealed record CompositeSlabResult(double Resistance, CalcStep Trail);
 
