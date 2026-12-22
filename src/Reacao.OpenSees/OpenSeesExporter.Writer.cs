@@ -122,6 +122,8 @@ public static partial class OpenSeesExporter
             }
 
             Line("]");
+            Line("# Nós das cascas da flambagem presos a corpo rígido: nó -> (mestre, posição a partir do mestre).");
+            Line($"MESTRES = {{{string.Join(", ", RigidShellTable().Select(r => $"{r.Slave}: ({r.Master}, {string.Join(", ", r.Arm.Select(F))})"))}}}");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "RESTRICOES = 'Lagrange'" : "RESTRICOES = 'Transformation'");
@@ -262,6 +264,8 @@ public static partial class OpenSeesExporter
             }
 
             Line("}");
+            Line("# Nós das cascas da flambagem presos a corpo rígido: nó -> {mestre, posição a partir do mestre}.");
+            Line($"set MESTRES [dict create {string.Join(" ", RigidShellTable().Select(r => $"{r.Slave} {{{r.Master} {string.Join(" ", r.Arm.Select(F))}}}"))}]");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "set RESTRICOES Lagrange" : "set RESTRICOES Transformation");

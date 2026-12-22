@@ -27,12 +27,16 @@ public sealed class OpenFoamScreenTests : IDisposable
 
         public bool AllStable { get; init; }
 
+        public double? FailAt { get; set; }
+
         public Task<OpenFoamInstallation?> LocateAsync(string? configured, CancellationToken cancellationToken = default) =>
             Task.FromResult<OpenFoamInstallation?>(new OpenFoamInstallation("/opt/of/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native));
 
         public Task<OpenFoamRun> RunAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory,
             CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null)
         {
+            if (foamCase.Direction == FailAt)
+                throw new InvalidOperationException("simpleFoam falhou (código 136).");
             Ran.Add(foamCase.Direction);
             EndTimes.Add(OpenFoamRunner.EndTime(foamCase));
             // Resíduo do solver como o runner informa: duas iterações, para o gráfico.
@@ -71,6 +75,29 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.False(f.Results.Last().Stable);
         Assert.Contains("v2506", f.InstallationText);
         Assert.Equal("/opt/of", _s.Store.Load().OpenFoamPath); // caminho é da máquina, vai para as preferências
+    }
+
+    // Rodada interrompida no meio: a direção já gravada sai da seleção e "Rodar" continua com as que faltam.
+    [Fact]
+    public async Task A_failed_round_keeps_what_was_saved_and_continues_with_the_rest()
+    {
+        var bridge = new FakeBridge { FailAt = 90 };
+        _s.Vm.OpenFoamBridge = bridge;
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Contains("código 136", f.Error);
+        Assert.Contains("1 de 2", f.Status);
+        Assert.Equal([false, true], f.Directions.Select(d => d.IsChecked));
+        Assert.Equal([0.0], _s.Vm.Session.Document.WindTunnel!.Select(t => t.Direction));
+
+        bridge.FailAt = null;
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Equal("", f.Error);
+        Assert.Equal([0.0, 90.0], bridge.Ran);
+        Assert.Equal([0.0, 90.0], _s.Vm.Session.Document.WindTunnel!.Select(t => t.Direction).Order());
     }
 
     // Ideias do manual do RWIND (João, 20/12): mais iterações quando o Cp ainda varia e o gráfico do resíduo.

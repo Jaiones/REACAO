@@ -51,5 +51,7 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - As propriedades dos materiais e os apoios e liberações do modelo analítico.
 - A criação dos tipos de perfil que faltam.
+- As ligações criadas como ligação padrão do Revit. Saem com as medidas padrão dele, e o add-in avisa para acertar chapas e
+  parafusos pelo memorial.
 - A folha do pilar (`ColumnSheet.Create`), que monta elevação, seção, 3D, cotas, identificadores e tabela de ferros no
   carimbo do projeto. Ainda não tem botão: quem chama é a ponte do SardoAddin.

@@ -1,6 +1,8 @@
 using System.Globalization;
 using Reacao.OpenSees;
 using Reacao.Editor.Results;
+using Reacao.Editor.Document;
+using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -15,6 +17,7 @@ using Reacao.App.ViewModels.Panes;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Session;
+using Reacao.Core.IO;
 
 namespace Reacao.App.ViewModels;
 
@@ -39,8 +42,19 @@ public sealed partial class MainWindowViewModel
             return;
         ExampleName = null;
         _refitViews = true;
-        Session.New();
+        Session.New(start: StartingCases);
         Ribbon.IsLocked = false;
+    }
+
+    /// <summary>
+    /// Como no CYPE 3D, o projeto novo já vem com peso próprio (permanente, com o peso das barras) e sobrecarga de uso
+    /// (variável): dá para lançar cargas e gerar combinações sem montar os casos antes.
+    /// </summary>
+    private ModelDocument StartingCases(ModelDocument d)
+    {
+        d = PropertyEdits.AddLoadCase(_l["newProject.case.dead"], LoadNature.Permanent).Apply(d);
+        d = PropertyEdits.AddLoadCase(_l["newProject.case.live"], LoadNature.Variable).Apply(d);
+        return d with { LoadCases = d.LoadCases.SetItem(0, d.LoadCases[0] with { IncludeSelfWeight = true }) };
     }
 
     /// <summary>Abre um arquivo; sem caminho, pergunta qual.</summary>
@@ -65,7 +79,10 @@ public sealed partial class MainWindowViewModel
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             ForgetRecent(path);
-            await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], e.Message);
+            // Arquivo danificado com cópia automática do mesmo projeto: aponta para ela em vez de deixar o usuário sem saída.
+            var copy = Path.Combine(AutoSaveFolder, Path.GetFileNameWithoutExtension(path) + ModelFile.Extension);
+            var text = e is InvalidDataException && File.Exists(copy) ? e.Message + "\n\n" + _l.Format("environment.damagedCopy", copy) : e.Message;
+            await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], text);
         }
     }
 

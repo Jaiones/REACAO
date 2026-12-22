@@ -120,6 +120,9 @@ public static class BucklingAnalysis
             for (var (ask, tries) = (modes, 0); tries < 4 && ask <= n; (ask, tries) = (ask * 4, tries + 1))
             {
                 subspace = GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, ask);
+                // Muitos fatores quase iguais (barras repetidas) travam o subespaço pequeno: um mais largo converge em
+                // segundos, contra a solução completa, que leva perto de um minuto com 2.000 incógnitas.
+                subspace ??= GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, ask, width: Math.Min(n, 8 * (ask + 8)));
                 if (subspace is not { } s || s.Values.Take(modes).Count(v => v > 1e-12 * s.Values.Max(Math.Abs)) >= modes)
                 {
                     break;

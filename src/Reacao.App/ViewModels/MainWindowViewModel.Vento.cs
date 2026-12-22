@@ -11,8 +11,22 @@ public sealed partial class MainWindowViewModel
     public void OpenWind()
     {
         if (Wind?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(Wind))
-            Wind = new WindViewModel(_l, edit => Session.History.Execute(edit));
+            Wind = new WindViewModel(_l, ApplyWindCases);
         Wind.Refresh(Session.Document);
         Dock.AddDocument(Wind);
+    }
+
+    /// <summary>
+    /// Casos de vento gerados e, no mesmo passo do desfazer, as combinações da NBR 8681 refeitas (as do usuário ficam):
+    /// sem isso o usuário novo calculava sem combinação com vento e não sabia por quê.
+    /// </summary>
+    private void ApplyWindCases(Reacao.Editor.Editing.EditCommand edit)
+    {
+        Session.History.BeginTransaction("edit.windWithCombinations");
+        Session.History.Execute(edit);
+        var (entries, _, failed) = Reacao.Editor.Editing.CombinationEdits.Nbr8681(Session.Document);
+        if (!failed && entries.Count > 0)
+            Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.ReplaceGenerated(entries));
+        Session.History.Commit();
     }
 }

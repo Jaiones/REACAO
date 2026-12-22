@@ -456,20 +456,13 @@ public sealed partial class TablesViewModel : Document
     [RelayCommand]
     public void Generate()
     {
-        var model = ModelBridge.ToModel(Document);
-        var criteria = model.Criteria ?? ((Nbr8681)Rules).NewCriteria();
-        var set = Rules.Generate(model, criteria);
-        var notes = set.Issues.Select(i => i.Message).Distinct().Take(6).ToList();
-        if (set.HasErrors)
+        var (entries, notes, failed) = CombinationEdits.Nbr8681(Document);
+        if (failed)
         {
             Message = L["tables.generate.failed"] + " " + string.Join(" · ", notes);
             return;
         }
 
-        var keys = Document.LoadCases.Select(c => c.Key).ToList();
-        var entries = set.Combinations.Select(g => new CombinationEntry(g.Name,
-                g.Terms.Select(t => new CombinationTerm(keys[IndexOf(model, t.Case)], t.Factor)).ToImmutableArray())
-            { Kind = g.Kind, Description = g.Description }).ToList();
         Run(PropertyEdits.ReplaceGenerated(entries));
         Message = L.Format("tables.generate.done", entries.Count) + (notes.Count > 0 ? " " + string.Join(" · ", notes) : "");
         SelectedTab = (int)TableTab.Combinations;

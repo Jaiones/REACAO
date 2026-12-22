@@ -5,5 +5,6 @@
   "cmd.file.recover": "Recover",
   "tip.file.recover": "Opens the automatic copy left by a session that did not close properly (crash or power cut) as an unsaved project; the arrow lists the copies.",
   "environment.recovered": "Copy recovered from {0}. Save the project to keep it.",
-  "environment.recoverable": "There are {0} automatic copy(ies) from a session that did not close properly: File > Recover opens the newest."
+  "environment.recoverable": "There are {0} automatic copy(ies) from a session that did not close properly: File > Recover opens the newest.",
+  "environment.damagedCopy": "There is an automatic copy of this project ({0}): File > Recover opens it."
 }

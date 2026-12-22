@@ -249,6 +249,8 @@ public static partial class ModelValidator
             }
         }
 
+        ValidateConnectivity(model, connected, issues);
+
         foreach (var n in nodes.Where(n => !connected.Contains(n.Id)))
         {
             issues.Add(Issue(IssueSeverity.Warning, "NO_SOLTO", "NO_SOLTO", $"O nó {n.Id} não está ligado a nenhuma barra nem casca.", EntityRef.Node(n.Id)));

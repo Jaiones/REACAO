@@ -24,7 +24,10 @@ public static class RevitJoints
             }
 
             var node = model.GetNode(spec.Node);
-            connections.Add(new RevitConnection(spec.Connection, spec.RevitType, bars, new RevitPoint(node.X, node.Y, node.Z), spec.Values, spec.Texts));
+            connections.Add(new RevitConnection(spec.Connection, spec.RevitType, bars, new RevitPoint(node.X, node.Y, node.Z), spec.Values, spec.Texts)
+            {
+                TypeId = RevitConnections.Guids[spec.RevitType],
+            });
         }
 
         return package with { Connections = connections, Warnings = [.. package.Warnings, .. warnings] };

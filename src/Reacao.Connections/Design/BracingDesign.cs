@@ -129,7 +129,7 @@ public static class BracingDesign
     {
         ArgumentNullException.ThrowIfNull(m);
         if (m.Section.Profile is not { } reference
-            || ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
+            || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
             || !catalog.TryFind(reference.Designation, out var p))
         {
             return null;
