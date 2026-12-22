@@ -784,7 +784,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var compression = all.MinBy(t => t.F.N);
         double? nt = null, nc = null;
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design, length: length) is { Exempt: false } sl)
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, p.Rmin, design, length) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
