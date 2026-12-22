@@ -1236,6 +1236,34 @@ marquise não tem coeficiente na norma; o gerador a trata como beiral, e o túne
 diferença contra a segurança nas duas malhas. Antes da espessura, a superfície sem volume dava o Cp de um lado só
 (marquise 0,56 e platibanda de barlavento −0,18, sem sentido físico).
 
+### Cumeeira paralela ao lado menor
+
+A Tabela 7 pede a cumeeira ao longo do lado maior. Com ela no lado menor, o gerador aplica a tabela com as zonas
+pelo vão e pela cumeeira e avisa (ADR 0120, PR #790). Modelos em `RidgeShortSideTests.Gable`: duas águas com θ = 10°,
+beiral a 6 m, cumeeira × vão de 20 × 30, 20 × 40 e 15 × 45 m. As águas são divididas nas bordas das zonas do
+gerador a 0° (x da Tabela 7 e a/2). Malhas grossa (de 1 a 2 min por rodada) e média (de 10 a 20 min), v2506,
+4 núcleos, 22/12/2026, todas estáveis. Ce do gerador antes da correção; Cp do túnel, grossa / média.
+
+| Planta, vento | Zona | Ce do gerador | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| 20 × 30, 0° (ao longo da cumeeira) | EG (até x = 10 m) | −0,80 | −0,67 / −0,68 |
+| 20 × 30, 0° | IJ (metade de trás) | −0,40 | −0,57 / −0,58 |
+| 20 × 40, 0° | EG | −0,80 | −0,61 a −0,63 / −0,63 a −0,65 |
+| 20 × 40, 0° | IJ | −0,20 | −0,56 / −0,59 |
+| 15 × 45, 0° | EG | −0,80 | −0,60 a −0,63 / −0,60 a −0,63 |
+| 15 × 45, 0° | IJ | −0,20 | −0,63 / −0,64 |
+| As três, 0° | Oitão de barlavento | +0,70 | +0,78 a +0,80 |
+| 20 × 30, 90° (perpendicular) | Água de barlavento (EFI) | −1,20 | −0,57 / −0,55 |
+| 20 × 40, 90° | EFI | −1,20 | −0,44 / −0,42 |
+| 15 × 45, 90° | EFI | −1,20 | −0,31 a −0,33 / −0,31 a −0,33 |
+| As três, 90° | Água de sotavento (GHJ) | −0,40 | −0,21 a −0,30 |
+
+Com o vento ao longo de uma cumeeira curta, o escoamento separado no oitão não se recola, e a sucção fica quase
+uniforme na água inteira (de −0,56 a −0,68). A zona IJ da tabela sai contra a segurança nas três plantas e nas duas
+malhas. As demais zonas e as paredes ficam a favor, exceto o oitão de barlavento, com o mesmo excesso de pressão do
+prisma. Com esse resultado, a frente Vento ajustou o gerador: com a cumeeira no lado menor e o vento ao longo
+dela, a água inteira leva o Ce da faixa EG (−0,8 com θ = 10°), e o aviso cita estes números.
+
 ### Cubo de Silsoe em escala real (F.4, parte 2b)
 
 Único valor aberto e citável encontrado: Gough et al., "Evaluating single-sided natural ventilation models against
