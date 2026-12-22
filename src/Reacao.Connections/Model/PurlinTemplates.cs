@@ -73,7 +73,8 @@ public static class PurlinTemplates
 
     /// <summary>
     /// Linha de corrente: as barras redondas <paramref name="rods"/> passam por um furo na alma da terça
-    /// <paramref name="purlin"/> (diâmetro da barra + 1,5 mm, no eixo do nó) e fecham com porca e arruela. As outras
+    /// <paramref name="purlin"/> (diâmetro da barra + 1,5 mm, no eixo do nó) e fecham com porca e arruela. O mesmo vale
+    /// para o X de barra redonda da cobertura na alma da viga I (arruela biselada do lado em que a barra chega inclinada). As outras
     /// partes da terça contínua no nó vão em <paramref name="others"/>.
     /// </summary>
     // shortcut: porcas e arruelas não viram peça (o formato não tem porca); o furo é só dado e a vista não o recorta.
@@ -96,13 +97,16 @@ public static class PurlinTemplates
         };
     }
 
-    /// <summary>A terça, a seção dela e as correntes de uma <see cref="SagRod"/>; nulo para outra ligação.</summary>
-    public static (Member Purlin, PurlinSection Section, IReadOnlyList<Member> Rods, double Diameter)? ReadSagRod(StructuralModel model, GenericConnection c)
+    /// <summary>
+    /// A barra atravessada (terça, ou viga I no X de barra redonda da cobertura), a espessura da alma dela e as barras
+    /// redondas de uma <see cref="SagRod"/>; nulo para outra ligação.
+    /// </summary>
+    public static (Member Purlin, double Web, IReadOnlyList<Member> Rods, double Diameter)? ReadSagRod(StructuralModel model, GenericConnection c)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
         if (c.Template != nameof(SagRod) || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } purlin
-            || PurlinDesign.Section(purlin) is not { } s)
+            || (PurlinDesign.Section(purlin)?.Thickness ?? ConnectionChecks.Dimension(purlin, "tw")) is not { } s)
         {
             return null;
         }

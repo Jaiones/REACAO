@@ -64,7 +64,7 @@ public static class FrameBuilder
                 continue;
             var pts = face.Corners.Select(Proj).ToArray();
             if (pts.All(p => p.V))
-                body.Add(new MapFacePrim(pts.Select(p => p.P).ToArray(), ColorScale.Of(map!.Fraction(face.Value)), face.ShellId, pts.Average(p => p.D)));
+                body.Add(new MapFacePrim(pts.Select(p => p.P).ToArray(), map!.Color(face.Value), face.ShellId, pts.Average(p => p.D)));
         }
 
         foreach (var sh in map is null ? scene.Shells : [])

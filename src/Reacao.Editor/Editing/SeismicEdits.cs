@@ -22,8 +22,8 @@ public static class SeismicEdits
     /// Grava os casos das forças horizontais equivalentes (7.2b) num passo do desfazer: caso com o mesmo nome troca as
     /// cargas, a natureza e a descrição e guarda a chave (as combinações que o usam continuam valendo); os outros entram no fim.
     /// </summary>
-    public static EditCommand PutForceCases(IReadOnlyList<LoadCase> cases) =>
-        new("edit.seismicForceCases", d =>
+    public static EditCommand PutForceCases(IReadOnlyList<LoadCase> cases, string description = "edit.seismicForceCases") =>
+        new(description, d =>
         {
             foreach (var lc in cases)
             {

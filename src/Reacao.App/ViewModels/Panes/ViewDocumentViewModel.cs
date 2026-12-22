@@ -63,6 +63,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private IReadOnlyDictionary<int, uint>? _nodeColorOverride;
 
+    /// <summary>Barras pintadas pela tensão normal elástica: o maior |σ| da escala (kN/m²); nulo sem a vista das tensões.</summary>
+    [ObservableProperty]
+    private double? _stressLegend;
+
     /// <summary>Máscaras DWG ligadas (barra de status) e os segmentos delas no modelo.</summary>
     [ObservableProperty]
     private bool _showUnderlay = true;

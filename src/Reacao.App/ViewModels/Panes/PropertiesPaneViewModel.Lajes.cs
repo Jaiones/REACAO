@@ -1,0 +1,149 @@
+using Reacao.Catalogs.Slabs;
+using Reacao.Core.Model;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>
+/// Tipo da laje no inspetor (formato 19, ADR 0132): tipo, produto do catálogo de lajes, altura total, capa e direção,
+/// para uma ou várias lajes num passo do desfazer. A montagem e a cópia do catálogo (entre-eixo e nervura da cubeta,
+/// peso e inércia do painel alveolar) são as da proposta do assistente (<see cref="SlabSystemOp"/>).
+/// </summary>
+public sealed partial class PropertiesPaneViewModel
+{
+    private static readonly Dictionary<SlabType, string> SlabTypeNames = new()
+    {
+        [SlabType.Ribbed] = "nervurada",
+        [SlabType.Lattice] = "trelicada",
+        [SlabType.PrecastJoist] = "vigota",
+        [SlabType.PrestressedJoist] = "vigota_protendida",
+        [SlabType.HollowCore] = "alveolar",
+        [SlabType.SteelDeck] = "steel_deck",
+        [SlabType.PostTensioned] = "protendida",
+    };
+
+    private static IReadOnlyList<string> SlabProducts(SlabType type)
+    {
+        var c = SlabCatalog.Embedded;
+        return type switch
+        {
+            SlabType.Ribbed => [.. c.RibForms.Select(f => f.Designation)],
+            SlabType.Lattice => [.. c.LatticeGirders.Select(g => g.Designation)],
+            SlabType.PrecastJoist or SlabType.PrestressedJoist => [.. c.PrecastJoists.Select(j => j.Designation)],
+            SlabType.HollowCore => [.. c.HollowCorePanels.Select(p => p.Designation)],
+            SlabType.SteelDeck => [.. c.SteelDecks.Select(s => s.Designation)],
+            _ => [],
+        };
+    }
+
+    /// <summary>Valores iniciais de um tipo novo: primeiro produto do catálogo, capa de 5 cm e direção X.</summary>
+    private static SlabSystemOp DefaultSlabOp(int id, SlabType type)
+    {
+        var product = SlabProducts(type).FirstOrDefault();
+        double? total = null;
+        if (type == SlabType.Ribbed && SlabCatalog.Embedded.RibForms.FirstOrDefault() is { } form)
+            total = form.Heights[0].Height / 1000 + 0.05;
+        var ribbed = type == SlabType.Ribbed;
+        return new SlabSystemOp(id, SlabTypeNames[type], Direcao: [1, 0, 0], AlturaTotal: total, Capa: type == SlabType.PostTensioned ? null : 0.05,
+            Enchimento: ribbed ? product : null, Produto: ribbed ? null : product);
+    }
+
+    /// <summary>A proposta equivalente ao tipo gravado, para mudar um campo e remontar.</summary>
+    private static SlabSystemOp SlabOpOf(int id, SlabSystem s) =>
+        new(id, SlabTypeNames[s.Type], s.Direction is { } v ? [v.X, v.Y, v.Z] : null, s.TwoWay,
+            s.Type == SlabType.Ribbed && s.Filler is not null ? null : s.RibSpacing,
+            s.Type == SlabType.Ribbed && s.Filler is not null ? null : s.RibWidth,
+            s.TotalHeight, s.Topping, s.Filler, s.Product, s.Composite || s.Type != SlabType.SteelDeck, s.StripWidth);
+
+    private string? _slabError;
+
+    /// <summary>Erro de uma escolha (a lista não tem onde mostrar): remonta o inspetor com o aviso logo abaixo do tipo.</summary>
+    private void Message(string? error)
+    {
+        if (error is null)
+            return;
+        _slabError = error;
+        Show(_selection, _document);
+    }
+
+    private string? SetSlabSystems(IReadOnlyCollection<int> ids, Func<int, SlabSystem?, SlabSystemOp?> change)
+    {
+        var systems = new Dictionary<int, SlabSystem?>();
+        foreach (var id in ids)
+        {
+            try
+            {
+                systems[id] = change(id, _document.Plates[id].System)?.ToSystem(_document);
+            }
+            catch (ProposalException e)
+            {
+                return e.Message;
+            }
+        }
+
+        var edit = new EditCommand("edit.setSlabSystem", d => d with
+        {
+            Plates = systems.Aggregate(d.Plates, (p, s) => p.SetItem(s.Key, p[s.Key] with { System = s.Value })),
+        }, ids.Count);
+        return Run(edit) ? null : _l["properties.error.number"];
+    }
+
+    private void AddSlabSystemFields(IReadOnlyCollection<int> ids, IReadOnlyList<Plate> plates)
+    {
+        if (plates.Any(p => p.Kind != PlateKind.Slab))
+            return;
+        var types = plates.Select(p => p.System?.Type ?? SlabType.Solid).Distinct().ToList();
+        var type = types.Count == 1 ? types[0] : (SlabType?)null;
+        Fields.Add(new ChoiceField(_l["plate.slabType"],
+            Enum.GetValues<SlabType>().Select(k => new Choice<object>(_l["plate.slabType." + k], k)), type, v =>
+            {
+                if (v is SlabType k)
+                    Message(SetSlabSystems(ids, (id, s) => k == SlabType.Solid ? null : s?.Type == k ? SlabOpOf(id, s) : DefaultSlabOp(id, k)));
+            }, Many));
+        if (_slabError is { } message)
+        {
+            Fields.Add(new ReadOnlyField(_l["plate.slabError"], message));
+            _slabError = null;
+        }
+
+        if (type is null or SlabType.Solid || plates.Any(p => p.System is null))
+            return;
+
+        var systems = plates.Select(p => p.System!).ToList();
+        string? Edit(Func<SlabSystemOp, SlabSystemOp> f) => SetSlabSystems(ids, (id, s) => f(SlabOpOf(id, s!)));
+        var products = SlabProducts(type.Value);
+        if (products.Count > 0)
+        {
+            var ribbed = type == SlabType.Ribbed;
+            var current = Common(systems, s => (ribbed ? s.Filler : s.Product) ?? "");
+            Fields.Add(new ChoiceField(_l[ribbed ? "plate.slabFiller" : "plate.slabProduct"], products.Select(n => new Choice<object>(n, n)), current,
+                v => Message(Edit(o => ribbed ? o with { Enchimento = (string)v } : o with { Produto = (string)v })), Many));
+        }
+
+        string Cm(double? v) => v is { } x ? (x * 100).ToString("0.#", _l.Culture) : "";
+        Func<string, string?> Length(Func<SlabSystemOp, double, SlabSystemOp> set) => text =>
+            Number(text, out var cm) is { } error ? error : !(cm > 0) ? _l["properties.error.number"] : Edit(o => set(o, cm / 100));
+        if (type == SlabType.Ribbed)
+            Fields.Add(new TextField(_l["plate.slabTotal"], Common(systems, s => Cm(s.TotalHeight)) ?? "", Many,
+                Length((o, v) => o with { AlturaTotal = v }), "cm"));
+        if (type != SlabType.PostTensioned)
+            Fields.Add(new TextField(_l["plate.slabTopping"], Common(systems, s => Cm(s.Topping)) ?? "", Many,
+                Length((o, v) => o with { Capa = v }), "cm"));
+        if (type == SlabType.PostTensioned)
+            return;
+
+        // Direção global X ou Y (laje horizontal); nervurada e treliçada também em duas direções.
+        var directions = new List<Choice<object>> { new(_l["plate.slabDirection.x"], "x"), new(_l["plate.slabDirection.y"], "y") };
+        if (type is SlabType.Ribbed or SlabType.Lattice)
+            directions.Add(new(_l["plate.slabDirection.both"], "xy"));
+        var now = Common(systems, s => s.TwoWay ? "xy" : s.Direction is { } d && Math.Abs(d.Y) > Math.Abs(d.X) ? "y" : "x");
+        Fields.Add(new ChoiceField(_l["plate.slabDirection"], directions, now, v => Message(Edit(o => (string)v switch
+        {
+            "xy" => o with { DuasDirecoes = true },
+            "y" => o with { DuasDirecoes = false, Direcao = [0, 1, 0] },
+            _ => o with { DuasDirecoes = false, Direcao = [1, 0, 0] },
+        })), Many));
+    }
+}

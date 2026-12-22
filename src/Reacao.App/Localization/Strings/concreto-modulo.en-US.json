@@ -136,7 +136,7 @@
   "concreteModule.calc.passes": "passes",
   "concreteModule.calc.fails": "FAILS",
   "concreteModule.wall": "Cantilever retaining wall (per metre)",
-  "concreteModule.wall.help": "Rankine active pressure with level backfill and surcharge; no passive pressure. Usual minimum factors: 2.0 against overturning and 1.5 against sliding. Toe and heel are not designed yet.",
+  "concreteModule.wall.help": "Rankine active pressure with level backfill and surcharge; no passive pressure. Usual minimum factors: 2.0 against overturning and 1.5 against sliding.",
   "concreteModule.wall.height": "Stem height above the base (m)",
   "concreteModule.wall.stem": "Stem thickness (cm)",
   "concreteModule.wall.toe": "Toe, in front of the stem (m)",
@@ -147,7 +147,7 @@
   "concreteModule.soil.baseFriction": "Soil-base friction μ",
   "concreteModule.soil.allowable": "Allowable pressure (kPa)",
   "concreteModule.soil.surcharge": "Backfill surcharge (kN/m²)",
-  "concreteModule.wall.result": "Ka = {0}. Overturning FS = {1}: {2}. Sliding FS = {3}: {4}. Maximum base pressure {5} kPa: {6}. Stem: Md = {7} kN·m/m, As = {8} cm²/m on the soil face.",
+  "concreteModule.wall.result": "Ka = {0}. Overturning FS = {1}: {2}. Sliding FS = {3}: {4}. Maximum base pressure {5} kPa: {6}. Stem: Md = {7} kN·m/m, As = {8} cm²/m on the soil face. Toe: Md = {9} kN·m/m, As = {10} cm²/m at the bottom. Heel: Md = {11} kN·m/m, As = {12} cm²/m {13}.",
   "concreteModule.corbel": "Short corbel or half joint (strut and tie, 22.5)",
   "concreteModule.corbel.help": "Design loads. Dimensions in cm; a is the load distance to the support face.",
   "concreteModule.corbel.fd": "Vertical Fd (kN)",
@@ -183,5 +183,7 @@
   "concreteModule.rate.Vigas": "Beams",
   "concreteModule.rate.Pilares": "Columns",
   "concreteModule.rate.Lajes": "Slabs",
-  "concreteModule.rate.Fundações": "Foundations"
+  "concreteModule.rate.Fundações": "Foundations",
+  "concreteModule.wall.heelTop": "at the top",
+  "concreteModule.wall.heelBottom": "at the bottom"
 }

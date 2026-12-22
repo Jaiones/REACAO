@@ -39,15 +39,18 @@ public static class EndPlateMomentDesign
     /// <param name="BoltTension">F_t,Rd de um parafuso (kN).</param>
     /// <param name="HeadWidth">Largura da cabeça ou da arruela, d_w (m).</param>
     /// <param name="Rows">Da face externa da mesa tracionada a cada linha de parafusos (m), positivo para dentro da viga, negativo na parte estendida.</param>
+    /// <param name="BoltDiameter">Diâmetro do parafuso (m), para a rigidez; zero = d_w/1,65.</param>
     /// <param name="CompressionWeld">Perna da solda da mesa comprimida (m); nula = a da mesa tracionada.</param>
     /// <param name="Column">Pilar; nulo na cumeeira (chapa contra chapa igual, só o lado da viga conta).</param>
     public sealed record Joint(double Depth, double BeamWidth, double BeamFlange, double BeamWeb, double BeamFy, double BeamMoment,
         double PlateWidth, double PlateThickness, double PlateFy, double Extension, double Below, double FlangeWeld, double WebWeld,
         double Gauge, double BoltTension, double HeadWidth, IReadOnlyList<double> Rows, ColumnSide? Column,
-        double GammaM0 = Nbr8800.GammaA1, double GammaM1 = Nbr8800.GammaA1, double? CompressionWeld = null);
+        double GammaM0 = Nbr8800.GammaA1, double GammaM1 = Nbr8800.GammaA1, double? CompressionWeld = null, double BoltDiameter = 0);
 
     /// <summary>Forças efetivas das linhas tracionadas (de cima para baixo), braços até o centro da mesa comprimida, compressão e M_j,Rd (kN·m).</summary>
-    public sealed record Result(IReadOnlyList<double> RowForces, IReadOnlyList<double> Levers, double Compression, double Moment, CalcStep Trail);
+    /// <param name="Stiffness">Rigidez inicial S_j,ini (kN·m/rad, E = 200 GPa), 6.3.1 com μ = 1.</param>
+    public sealed record Result(IReadOnlyList<double> RowForces, IReadOnlyList<double> Levers, double Compression, double Moment, CalcStep Trail,
+        double Stiffness = double.NaN);
 
     /// <summary>T equivalente: comprimentos efetivos não circular (nc) e circular (cp), m, n, e soma das trações dos parafusos.</summary>
     private readonly record struct TStub(double Nc, double Cp, double M, double N, double Ew, double T, double Fy, double Bolts);
@@ -377,7 +380,60 @@ public static class EndPlateMomentDesign
             Verdict = moment is { } m ? new TrailVerdict(Math.Abs(m) <= mj, Math.Abs(m) / mj) : null,
         };
         root.Add(resistance);
-        return new Result(forces, levers, fc.F, mj, Parts.Close(root));
+        // Rigidez inicial (6.3, Tabela 6.11): por linha k_eff,r = 1/Σ(1/k_i,r) com a alma do pilar à tração (k₃), a mesa
+        // do pilar (k₄), a chapa (k₅) e os parafusos (k₁₀); depois z_eq, k_eq (6.3.3.1) e S = E·z_eq²/Σ(1/k) com o painel
+        // (k₁) e a alma comprimida (k₂). Enrijecedor tira k₂ e o k₃ das linhas junto dele; sem pilar (cumeeira), a outra
+        // chapa entra no lugar da mesa do pilar.
+        // shortcut: ℓ_eff de cada linha sozinha (a norma pede o menor, sozinha ou em grupo); trocar se a rigidez dos
+        // grupos fizer diferença na mola.
+        const double e = 200e6;
+        var d = j.BoltDiameter > 0 ? j.BoltDiameter : j.HeadWidth / 1.65;
+        var lb = j.PlateThickness + (c?.Flange ?? j.PlateThickness) + 0.008 + 0.75 * d;
+        var kb = 1.6 * 0.75 * Math.PI * d * d / 4 / lb;
+        var keff = new double[n];
+        for (var r = 0; r < n; r++)
+        {
+            var plateStub = PlateAlone(r);
+            var kp = 0.9 * Math.Min(plateStub.Nc, plateStub.Cp) * Math.Pow(j.PlateThickness, 3) / Math.Pow(plateStub.M, 3);
+            var inverse = 1 / kp + 1 / kb;
+            if (c is null)
+            {
+                inverse += 1 / kp;
+            }
+            else
+            {
+                var stub = ColumnAlone(r);
+                var leff = Math.Min(stub.Nc, stub.Cp);
+                inverse += Math.Pow(mc, 3) / (0.9 * leff * Math.Pow(c.Flange, 3));
+                if (!adjacent[r])
+                {
+                    inverse += (c.Depth - 2 * (c.Flange + c.Root)) / (0.7 * leff * c.Web);
+                }
+            }
+
+            keff[r] = 1 / inverse;
+        }
+
+        var zeq = keff.Zip(levers, (k, h) => k * h * h).Sum() / keff.Zip(levers, (k, h) => k * h).Sum();
+        var keq = keff.Zip(levers, (k, h) => k * h).Sum() / zeq;
+        var flexibility = 1 / keq;
+        if (c is not null)
+        {
+            if (c.Beta > 0)
+            {
+                var area = 2 * c.Width * c.Flange + (c.Depth - 2 * c.Flange) * c.Web + (4 - Math.PI) * c.Root * c.Root;
+                flexibility += c.Beta * zeq / (0.38 * (area - 2 * c.Width * c.Flange + (c.Web + 2 * c.Root) * c.Flange));
+            }
+
+            if (!c.CompressionStiffener)
+            {
+                var sp = j.PlateThickness + Math.Min(j.PlateThickness, Math.Max(j.Below, 0));
+                var beffc = j.BeamFlange + 2 * (j.CompressionWeld ?? j.FlangeWeld) + 5 * (c.Flange + c.Root) + sp;
+                flexibility += (c.Depth - 2 * (c.Flange + c.Root)) / (0.7 * beffc * c.Web);
+            }
+        }
+
+        return new Result(forces, levers, fc.F, mj, Parts.Close(root), e * zeq * zeq / flexibility);
     }
 
     /// <summary>Modelos prontos verificados aqui, além dos elementos finitos.</summary>
@@ -526,6 +582,6 @@ public static class EndPlateMomentDesign
         var rows = rowsV.Select(v => topTension ? vTop - v : v - vBottom).ToList();
         return new Joint(depth, bf, tf, tw, beamSteel.Fy, zx * beamSteel.Fy / Nbr8800.GammaA1, width, plate.Thickness, steel.Fy,
             topTension ? maxV - vTop : vBottom - minV, topTension ? vBottom - minV : maxV - vTop, welds.Max(), welds.Min(),
-            layout.Gauge, bolt, 1.65 * layout.Diameter, rows, column); // d_w ≈ 1,65·d (cabeça sextavada, nos cantos)
+            layout.Gauge, bolt, 1.65 * layout.Diameter, rows, column, BoltDiameter: layout.Diameter); // d_w ≈ 1,65·d (cabeça sextavada, nos cantos)
     }
 }

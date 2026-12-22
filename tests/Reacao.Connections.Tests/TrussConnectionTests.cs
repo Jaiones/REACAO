@@ -26,7 +26,7 @@ public class TrussConnectionTests
     /// 2L 63,5 x 6,35 numa cartela de 8 mm, 3 parafusos de 16 mm (p = 50, e = 30 mm), 120 kN de tração. A cartela fica entre
     /// as cantoneiras: cada parafuso em corte duplo (o dobro da resistência de um plano, 6.3.3.2), pressão de contato em
     /// cada cantoneira com metade da força do parafuso, rasgamento de cada aba com metade da tração (6.5.6), e a cartela
-    /// comprimida como elemento centrado (K = 0,65).
+    /// comprimida como elemento centrado (K = 1,2, BracingDesign.WhitmoreK).
     /// </summary>
     [Fact]
     public void Cantoneira_dupla_trabalha_em_corte_duplo_com_metade_em_cada_aba()
@@ -48,7 +48,7 @@ public class TrussConnectionTests
         var gv = (0.03 + 2 * 0.05) * 0.00635;
         var block = Nbr8800Connections.BlockShear(gv, gv - 2.5 * hole * 0.00635, (0.0635 / 2 - hole / 2) * 0.00635, ConnectionMaterials.Steel("MR250"), force: 60);
         Assert.Equal(block.Trail.Verdict!.Utilization, trail.Single(x => x.Title == "Colapso por rasgamento de cada aba").Verdict!.Utilization, 9);
-        Assert.Contains(trail, x => x.Title == "Cartela à compressão (Whitmore, K = 0,65)");
+        Assert.Contains(trail, x => x.Title == "Cartela à compressão (Whitmore, K = 1,2)");
     }
 
     private sealed class Axial(double n, ISet<int>? light = null) : IDesignForces
