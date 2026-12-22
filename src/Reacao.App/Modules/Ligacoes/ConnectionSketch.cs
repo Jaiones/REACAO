@@ -184,6 +184,135 @@ public sealed class ConnectionSketch : Control
                 Dot(19.2, 27);
                 Dot(28, 22);
                 break;
+            // Modelos prontos gerados (chave do formato 32): vigas, emendas, bases, contraventamento e terças.
+            case "ApexHaunch":
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(2, 22), new Point(27, 10), new Point(27, 22), new Point(2, 34)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(54, 22), new Point(29, 10), new Point(29, 22), new Point(54, 34)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(27, 22), new Point(27, 32), new Point(12, 29)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(29, 22), new Point(29, 32), new Point(44, 29)], true));
+                Box(Plate, 26, 9, 1.5, 24);
+                Box(Plate, 28.5, 9, 1.5, 24);
+                foreach (var y in new[] { 13.0, 20.0, 29.0 })
+                    Dot(28, y);
+                break;
+            case "MitredJoint":
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(2, 18), new Point(26, 18), new Point(30, 30), new Point(2, 30)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(27, 18), new Point(52, 4), new Point(54, 14), new Point(31, 30)], true));
+                ctx.DrawLine(new Pen(Weld, 2), new Point(26.5, 18), new Point(30.5, 30));
+                break;
+            case "DoubleSidedEndPlate":
+            case "DoubleSidedClipAngles":
+                Box(Steel, 25, 2, 6, 40); // alma da viga de apoio, vista de topo
+                Beam(2, 20);
+                Beam(36, 18);
+                var clip = Kind == "DoubleSidedClipAngles";
+                Box(Plate, 22, clip ? 15 : 10, 3, clip ? 14 : 24);
+                Box(Plate, 31, clip ? 15 : 10, 3, clip ? 14 : 24);
+                foreach (var y in clip ? new[] { 18.5, 25.5 } : new[] { 13.0, 22.0, 31.0 })
+                    Dot(28, y);
+                break;
+            case "ShearSplice":
+            case "EndPlateSplice":
+            case "Splice":
+                Beam(2, 25);
+                Beam(29, 25);
+                if (Kind == "EndPlateSplice")
+                {
+                    Box(Plate, 25, 9, 2, 26);
+                    Box(Plate, 27, 9, 2, 26);
+                    foreach (var y in new[] { 11.0, 18.0, 26.0, 33.0 })
+                        Dot(27, y);
+                }
+                else
+                {
+                    Box(Plate, 17, 16, 22, 12);
+                    foreach (var x in new[] { 20.5, 24.0, 32.0, 35.5 })
+                    {
+                        Dot(x, 19.5);
+                        Dot(x, 24.5);
+                    }
+                }
+
+                break;
+            case "BaseWithTraverses":
+            case "CornerBase":
+            case "CutBase":
+            case "TubeBase":
+                Box(Concrete, 6, 34, 44, 9);
+                if (Kind == "CutBase")
+                    ctx.DrawGeometry(Plate, Edge, new PolylineGeometry([new Point(16, 31), new Point(40, 31), new Point(44, 33.5), new Point(12, 33.5)], true));
+                else
+                    Box(Plate, Kind == "CornerBase" ? 18 : 12, 31, Kind == "CornerBase" ? 26 : 32, 3);
+                if (Kind == "TubeBase")
+                    Box(Steel, 22, 2, 12, 29);
+                else
+                {
+                    Box(Steel, 20, 2, 3, 29);
+                    Box(Steel, 23, 2, 10, 29);
+                    Box(Steel, 33, 2, 3, 29);
+                }
+
+                if (Kind == "BaseWithTraverses")
+                {
+                    Box(Plate, 12, 21, 8, 10);
+                    Box(Plate, 36, 21, 8, 10);
+                }
+
+                foreach (var x in Kind == "CornerBase" ? new[] { 40.5 } : new[] { 15.5, 40.5 })
+                {
+                    ctx.DrawLine(new Pen(Bolt, 1.4), new Point(x, 28), new Point(x, 41));
+                    ctx.DrawRectangle(Bolt, null, new Rect(x - 2, 28.5, 4, 1.6));
+                }
+
+                break;
+            case "Brace":
+            case "Gusset":
+            case "Direct":
+                Box(Steel, 2, 34, 52, 8); // viga ou pilar de apoio
+                if (Kind != "Direct")
+                    ctx.DrawGeometry(Plate, Edge, new PolylineGeometry([new Point(14, 34), new Point(42, 34), new Point(38, 20), new Point(24, 16)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(30, 30), new Point(34, 26), new Point(52, 4), new Point(48, 2)], true));
+                if (Kind == "Gusset")
+                    ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(26, 30), new Point(22, 26), new Point(4, 4), new Point(8, 2)], true));
+                Dot(34, 28);
+                Dot(38.5, 22.5);
+                if (Kind == "Gusset")
+                {
+                    Dot(22, 28);
+                    Dot(17.5, 22.5);
+                }
+
+                break;
+            case "Crossing":
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(2, 4), new Point(6, 2), new Point(54, 40), new Point(50, 42)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(50, 2), new Point(54, 4), new Point(6, 42), new Point(2, 40)], true));
+                Box(Plate, 20, 14, 16, 16);
+                foreach (var (x, y) in new[] { (23.0, 17.0), (33.0, 17.0), (23.0, 27.0), (33.0, 27.0) })
+                    Dot(x, y);
+                break;
+            case "TubeSplice":
+            case "BoxSplice":
+                Box(Steel, 2, 14, 24, 16);
+                Box(Steel, 30, 14, 24, 16);
+                Box(Plate, 26, 6, 2, 32);
+                Box(Plate, 28, 6, 2, 32);
+                Dot(28, 9);
+                Dot(28, 35);
+                break;
+            case "Cleat":
+            case "Lap":
+                Box(Steel, 2, 34, 52, 8); // tesoura ou viga de apoio
+                Box(Plate, 24, 18, 8, 16);
+                Box(Steel, Kind == "Lap" ? 4 : 2, 20, Kind == "Lap" ? 34 : 23, 10);
+                Box(Steel, Kind == "Lap" ? 18 : 31, 20, Kind == "Lap" ? 34 : 23, 10);
+                Dot(28, 25);
+                if (Kind == "Lap")
+                {
+                    Dot(20, 25);
+                    Dot(36, 25);
+                }
+
+                break;
             case "columnBase":
                 Box(Concrete, 6, 34, 44, 9);
                 Box(Plate, 12, 31, 32, 3);
