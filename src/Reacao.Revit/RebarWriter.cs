@@ -359,7 +359,13 @@ internal sealed class RebarWriter(Document doc)
     private static Rebar? Nearest(List<Rebar> old, RevitRebar r, bool anyMark)
     {
         if (!anyMark)
-            return old.Where(o => RebarSheet.MarkOf(o) == r.Mark && RebarSheet.IsTransverse(o) == r.Stirrup).MinBy(o => 10 * Distance(o, r, shape: true) + Distance(o, r));
+        {
+            var same = old.Where(o => RebarSheet.MarkOf(o) == r.Mark && RebarSheet.IsTransverse(o) == r.Stirrup).ToList();
+            // A forma só decide quando a peça mudou e levou todas para longe: no pilar ela muda milímetros de uma barra para a vizinha.
+            return same.MinBy(o => Distance(o, r)) is { } near && Distance(near, r) < ModelReader.ToFeet(Tolerance) ? near
+                : same.MinBy(o => 10 * Distance(o, r, shape: true) + Distance(o, r));
+        }
+
         var along = (ModelWriter.Feet(r.Points[^1]) - ModelWriter.Feet(r.Points[^2])).Normalize();
         return old.Where(o =>
         {
