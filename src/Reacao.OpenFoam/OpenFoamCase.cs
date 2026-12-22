@@ -127,6 +127,7 @@ public static class OpenFoamCaseBuilder
         // Pano solto vira chapa de duas células de refino de espessura, para a malha enxergar os dois lados.
         var thickness = 2 * domain.CellSize / (1 << domain.SurfaceLevel);
         var solids = outlines.SelectMany(o => free.Contains(o.Id) ? Plate(o.Id, o.Points, thickness) : [(OpenFoamCase.PatchName(o.Id), o.Points)]).ToList();
+        solids.AddRange(Neighbors(model, ToCase, domain, warnings));
         if (free.Count > 0)
             warnings.Add($"Panos soltos (ar dos dois lados: platibanda, marquise ou edificação aberta): {string.Join(", ", free)}. " +
                          $"Na malha ganham {thickness:0.##} m de espessura, e o Cp é o líquido, frente menos verso, sem Cpi.");
@@ -146,7 +147,7 @@ public static class OpenFoamCaseBuilder
             ["system/blockMeshDict"] = BlockMesh(domain),
             ["system/snappyHexMeshDict"] = SnappyHexMesh(domain, solids.Select(o => o.Name), bx0, bx1, by0, by1, line),
             ["system/controlDict"] = ControlDict(line, iterations ?? level switch { MeshLevel.Coarse => 300, MeshLevel.Medium => 800, _ => 1200 },
-                solids.Select(o => o.Name).Where(n => !n.EndsWith("_borda", StringComparison.Ordinal)), h),
+                solids.Select(o => o.Name).Where(n => n.StartsWith("pano_", StringComparison.Ordinal) && !n.EndsWith("_borda", StringComparison.Ordinal)), h),
             // O número de partes é trocado pelo de núcleos na hora de rodar (OpenFoamRunner).
             ["system/decomposeParDict"] = Header("dictionary", "decomposeParDict", "system") + "numberOfSubdomains 1;\nmethod scotch;\n",
             ["system/fvSchemes"] = FvSchemes(),
@@ -270,6 +271,45 @@ public static class OpenFoamCaseBuilder
         int Count(double length) => (int)Math.Ceiling(length / cell - 1e-9);
         return new CaseDomain(x0, x1, y0, y1, zTop, cell, Count(x1 - x0), Count(y1 - y0), Count(zTop), surface, h,
             width * h / ((y1 - y0) * zTop));
+    }
+
+    /// <summary>
+    /// Edificações vizinhas do arquivo (formato 41) como blocos fechados no STL, patch <c>vizinho_N</c>, sem Cp. A base no
+    /// nível do chão desce uma célula abaixo dele, para não coincidir com a face do chão; o bloco que sai do domínio fica de
+    /// fora, com aviso.
+    /// </summary>
+    private static IEnumerable<(string Name, List<Vector3> Points)> Neighbors(
+        StructuralModel model, Func<Vector3, Vector3> toCase, CaseDomain d, List<string> warnings)
+    {
+        var list = new List<(string, List<Vector3>)>();
+        var (inside, outside) = (0, 0);
+        foreach (var (nb, k) in model.NeighborBuildings.Select((nb, k) => (nb, k + 1)))
+        {
+            var foot = nb.Footprint.Select(toCase).ToList();
+            var top = foot.Select(p => new Vector3(p.X, p.Y, p.Z + nb.Height)).ToList();
+            if (foot.Any(p => p.X <= d.XMin || p.X >= d.XMax || p.Y <= d.YMin || p.Y >= d.YMax) || top[0].Z >= d.ZTop)
+            {
+                outside++;
+                continue;
+            }
+
+            var z0 = foot[0].Z <= 1e-6 ? -d.CellSize : foot[0].Z;
+            var bottom = foot.Select(p => new Vector3(p.X, p.Y, z0)).ToList();
+            var name = $"vizinho_{k}";
+            for (var i = 0; i < foot.Count; i++)
+            {
+                var j = (i + 1) % foot.Count;
+                list.Add((name, [bottom[i], bottom[j], top[j], top[i]]));
+            }
+
+            list.Add((name, top));
+            list.Add((name, Enumerable.Reverse(bottom).ToList()));
+            inside++;
+        }
+
+        if (inside > 0) warnings.Add($"Edificações vizinhas: {inside} bloco(s) no túnel, como obstáculo, sem Cp.");
+        if (outside > 0) warnings.Add($"Edificações vizinhas: {outside} bloco(s) fora do domínio do túnel ficaram de fora.");
+        return list;
     }
 
     // Um sólido por pano, triangulado por recorte de orelhas: serve também ao pano côncavo (cobertura em L, T ou U).
