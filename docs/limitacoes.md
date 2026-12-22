@@ -86,6 +86,9 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
   uni-los numa peça (ADR 00197; peça no arquivo desde o formato 29 e a flecha já mede pela peça; K·L, Lb e o vão L/n pela peça e a tela em
   andamento nas frentes).
+- Análise plástica das ligações: o passo é dividido no máximo até 1/8 (não 1/64) e o Newton desiste após 8 iterações sem
+  melhora; o que não converge sai como "inconclusivo", não como "não atende". Na chapa de extremidade de 2·Mp o Newton
+  diverge já a ~0,4·Mp da viga (causa a investigar contra o OpenSees: contato, malha ou passo inicial).
 - Cascas em camadas com controle de deslocamento: não há comprimento de arco; num patamar em que o fator de carga
   dispara (mecanismo), o passo é rejeitado (tolerância pelo fator do início do passo) e, com `StopAtFailure`, a análise
   devolve a curva até ali. Malhas com elos muito rígidos pedem `PivotPerRow`.
