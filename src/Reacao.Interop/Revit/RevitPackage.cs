@@ -103,6 +103,23 @@ public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, Revit
 /// <summary>Apoio pontual: Ux, Uy, Uz, Rx, Ry, Rz (verdadeiro = fixo), nos eixos globais.</summary>
 public sealed record RevitSupport(RevitPoint Point, IReadOnlyList<bool> Fixed);
 
+/// <summary>
+/// Armadura de uma barra de concreto, para virar Rebar no Revit. Com <see cref="Radius"/> zero, <see cref="Points"/> é o eixo
+/// (barra reta: dois pontos; estribo: polígono sem repetir o primeiro ponto, que é o canto dos ganchos); com raio, é o
+/// centro do estribo circular.
+/// </summary>
+/// <param name="Bar">Número da barra (elemento do Revit) que recebe a armadura.</param>
+/// <param name="Direction">Direção da repetição; no estribo, também a normal do plano.</param>
+/// <param name="HookAngle">Ângulo do gancho nas duas pontas do estribo (rad); zero = sem gancho.</param>
+/// <param name="Steel">Aço, "CA-50" por exemplo, para escolher o tipo de vergalhão.</param>
+public sealed record RevitRebar(int Bar, string Mark, bool Stirrup, double Diameter, string Steel, IReadOnlyList<RevitPoint> Points, RevitPoint Direction,
+    int Count = 1, double Spacing = 0, double HookAngle = 0, double Radius = 0)
+{
+    internal bool IsValid => Mark is not null && Steel is not null && Direction is not null && Points is not null && Points.All(p => p is not null)
+        && Diameter > 0 && Count >= 1 && (Count == 1 || Spacing > 0) && Radius >= 0
+        && Points.Count >= (Radius > 0 ? 1 : Stirrup ? 3 : 2);
+}
+
 /// <summary>Pacote de troca entre o Reação e o add-in do Revit (ADR 0180), em JSON, com metros, kN e radianos.</summary>
 public sealed record RevitPackage
 {
@@ -128,6 +145,9 @@ public sealed record RevitPackage
     public IReadOnlyList<RevitMaterial> Materials { get; init; } = [];
     public IReadOnlyList<RevitBar> Bars { get; init; } = [];
     public IReadOnlyList<RevitSupport> Supports { get; init; } = [];
+
+    /// <summary>Armaduras das barras de concreto; só no pacote que sai do Reação.</summary>
+    public IReadOnlyList<RevitRebar> Rebars { get; init; } = [];
 
     /// <summary>Maior número de barra usado pelo Reação, com os trechos entre nós; zero no pacote que sai do Revit.</summary>
     public int LastNumber { get; init; }
@@ -160,7 +180,7 @@ public sealed record RevitPackage
             throw new InvalidDataException("O arquivo não é um pacote do Revit para o Reação.");
         if (p.Version > CurrentVersion)
             throw new InvalidDataException($"O pacote é da versão {p.Version}, mais nova que a {CurrentVersion} que este programa lê. Atualize o programa.");
-        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Warnings is null
+        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Rebars is null || p.Warnings is null
             || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null) || p.Materials.Any(m => m?.Name is null)
             || p.Supports.Any(s => s?.Point is null || s.Fixed is not { Count: 6 }))
             throw new InvalidDataException("O pacote do Revit está incompleto.");
@@ -171,6 +191,8 @@ public sealed record RevitPackage
                 throw new InvalidDataException($"A barra {b?.Id} do pacote do Revit está incompleta.");
         }
 
+        if (p.Rebars.Any(r => r is not { IsValid: true }))
+            throw new InvalidDataException("O pacote do Revit tem armadura incompleta.");
         if (p.Bars.GroupBy(b => b.Id).FirstOrDefault(g => g.Count() > 1) is { } repeated)
             throw new InvalidDataException($"O pacote do Revit tem mais de uma barra com o número {repeated.Key}.");
         return p;

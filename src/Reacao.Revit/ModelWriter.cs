@@ -192,5 +192,5 @@ internal sealed class ModelWriter(Document doc, RevitPackage package, IReadOnlyL
 
     private static bool IsVertical(XYZ a, XYZ b) => Math.Abs(a.X - b.X) < 1e-3 && Math.Abs(a.Y - b.Y) < 1e-3;
 
-    private static XYZ Feet(RevitPoint p) => new(ModelReader.ToFeet(p.X), ModelReader.ToFeet(p.Y), ModelReader.ToFeet(p.Z));
+    internal static XYZ Feet(RevitPoint p) => new(ModelReader.ToFeet(p.X), ModelReader.ToFeet(p.Y), ModelReader.ToFeet(p.Z));
 }

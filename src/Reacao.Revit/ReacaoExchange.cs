@@ -29,6 +29,9 @@ public static class ReacaoExchange
             notes.Add($"Carregue estas famílias e receba de novo; as barras delas ficam de fora: {string.Join(", ", plan.MissingSections)}.");
         if (plan.OnlyInRevit.Count > 0)
             notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
+        var rebuilt = RebarWriter.Existing(doc, package.Rebars.Select(r => r.Bar).ToHashSet()).Count;
+        if (rebuilt > 0)
+            notes.Add($"{rebuilt} conjunto(s) de armadura que o Reação já tinha criado serão refeitos. Armadura lançada por você no Revit não muda.");
         return new IncomingPackage(package, plan, notes);
     }
 
@@ -38,6 +41,12 @@ public static class ReacaoExchange
         using var transaction = new Transaction(doc, "Receber do Reação");
         transaction.Start();
         var warnings = new ModelWriter(doc, incoming.Package, ModelReader.LoadedTypes(doc)).Apply(incoming.Plan);
+        if (incoming.Package.Rebars.Count > 0)
+        {
+            doc.Regenerate();
+            warnings.AddRange(new RebarWriter(doc).Apply(incoming.Package.Rebars));
+        }
+
         Commit(transaction);
         return warnings;
     }
@@ -52,5 +61,6 @@ public static class ReacaoExchange
 /// <summary>Pacote comparado com o projeto aberto: o que muda e o que o usuário precisa saber antes de aplicar.</summary>
 public sealed record IncomingPackage(RevitPackage Package, RevitPlan Plan, IReadOnlyList<string> Notes)
 {
-    public string Summary => $"{Plan.Create.Count} barra(s) a criar, {Plan.Update.Count} a atualizar e {Plan.Unchanged} sem mudança.";
+    public string Summary => $"{Plan.Create.Count} barra(s) a criar, {Plan.Update.Count} a atualizar e {Plan.Unchanged} sem mudança." +
+        (Package.Rebars.Count > 0 ? $" {Package.Rebars.Count} conjunto(s) de armadura." : "");
 }
