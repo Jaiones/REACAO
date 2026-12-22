@@ -380,6 +380,72 @@ public static class BracingDesign
         return Parts.Close(root);
     }
 
+    /// <summary>
+    /// Parafusos da chapa de nó na aba da perna de cantoneira (torre): uma linha ao longo da perna, no meio da parte
+    /// livre da aba, em corte simples, pela resultante das barras na chapa. Pressão de contato na chapa e na aba.
+    /// </summary>
+    /// <param name="resultant">Maior resultante, no plano da chapa, das forças das barras (kN).</param>
+    public static CalcStep CheckLegBolts(BoltGroup g, double gusset, double leg, string legSteel, double resultant)
+    {
+        ArgumentNullException.ThrowIfNull(g);
+        var root = new CalcStep { Id = $"{Prefix}.perna", Title = "Chapa de nó aparafusada na aba da perna" };
+        var n = g.Rows * g.Columns;
+        var bolt = resultant / n;
+        root.Add(Nbr8800Connections.BoltShear(g.Diameter, ConnectionMaterials.Bolt(Grade), true, 1, force: bolt).Trail.Titled("Parafuso da chapa na perna, corte simples (resultante)"));
+        Parts.Spacing(root, g, Math.Min(gusset, leg), Prefix);
+        var std = Nbr8800Connections.Hole(g.Diameter, HoleKind.Standard).Width;
+        // Linha única: o espaçamento entre colunas é o gabarito do grupo.
+        var clear = n > 1 ? Math.Min(g.Gauge - std, g.EndDistance - std / 2) : g.EndDistance - std / 2;
+        root.Add(Nbr8800Connections.Bearing(clear, g.Diameter, gusset, ConnectionMaterials.Steel(Steel), force: bolt).Trail.Titled("Pressão de contato na chapa de nó"));
+        root.Add(Nbr8800Connections.Bearing(clear, g.Diameter, leg, ConnectionMaterials.Steel(legSteel), force: bolt).Trail.Titled("Pressão de contato na aba da perna"));
+        return Parts.Close(root);
+    }
+
+    /// <summary>
+    /// Parafusos da chapa de nó na perna: d de 16 a 25 mm que caiba na parte livre da aba (meia largura livre ≥ 1,5·d),
+    /// de 2 a 8 em linha, passo 3·d e distância à ponta 2·d (ao 5 mm de cima); o primeiro que passa.
+    /// </summary>
+    public static BoltGroup SizeLegBolts(double gusset, double leg, double free, string legSteel, double resultant)
+    {
+        BoltGroup? last = null;
+        foreach (var d in new[] { 0.016, 0.019, 0.022, 0.025 }.Where(d => free / 2 >= 1.5 * d - 1e-9))
+        {
+            var (pitch, end) = (Math.Ceiling(3 * d / 0.005 - 1e-9) * 0.005, Math.Ceiling(2 * d / 0.005 - 1e-9) * 0.005);
+            for (var n = 2; n <= 8; n++)
+            {
+                last = new BoltGroup(d, Grade, 1, n, 0, pitch, end, end);
+                if (CheckLegBolts(last, gusset, leg, legSteel, resultant).Verdict!.Ok)
+                {
+                    return last;
+                }
+            }
+        }
+
+        return last ?? new BoltGroup(0.016, Grade, 1, 2, 0, 0.05, 0.035, 0.035);
+    }
+
+    /// <summary>
+    /// Maior resultante, no plano da chapa, das forças das barras de <paramref name="bars"/> (direção saindo do
+    /// nó) e as forças máximas (tração ou compressão) em qualquer combinação de sinais: envoltória a favor da segurança.
+    /// </summary>
+    public static double Resultant(IReadOnlyList<(Vector3 Direction, double Force)> bars)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        var best = 0.0;
+        for (var mask = 0; mask < 1 << bars.Count; mask++)
+        {
+            var sum = Vector3.Zero;
+            for (var i = 0; i < bars.Count; i++)
+            {
+                sum += bars[i].Direction * (((mask >> i) & 1) == 1 ? bars[i].Force : -bars[i].Force);
+            }
+
+            best = Math.Max(best, sum.Length);
+        }
+
+        return best;
+    }
+
     /// <summary>Altura das chapas de emenda do I: a alma livre entre as mesas, menos 10 mm de cada lado (raio e solda).</summary>
     public static double ISplicePlateHeight(BraceSection s) => s.Width - 2 * s.Flange - 0.02;
 
@@ -1027,9 +1093,25 @@ public static class BracingDesign
                         Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material.Name, tension, compression, c.Id));
                 }).ToList();
                 var worst = checks.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
-                if (checks.Count == 1)
+                // Chapa de nó aparafusada na perna de cantoneira: os parafusos na perna pela resultante das barras.
+                var legBolts = BracingTemplates.LegBoltsOf(c) is { } lb && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legMember
+                    ? BracingTemplates.LegLap(model, c.Node, braces[0].Brace, legMember, braces[0].Layout.Gusset) is { } lap
+                        ? CheckLegBolts(lb.Layout, braces[0].Layout.Gusset, lap.Thickness, legMember.Material.Name,
+                            Resultant(braces.Zip(checks).Select(z => (BracingTemplates.Away(z.First.Brace, c.Node), z.Second.Force)).ToList()))
+                        : null
+                    : null;
+                if (checks.Count == 1 && legBolts is null)
                 {
                     return (worst.Name.Length > 0 ? worst.Name : null, worst.Trail, null);
+                }
+
+                if (checks.Count == 1)
+                {
+                    var one = new CalcStep { Id = Prefix, Title = $"Ligação {c.Id}: chapa de nó na perna" };
+                    (worst.Trail.Title, worst.Trail.Id) = ($"Diagonal {braces[0].Brace.Id}", $"{Prefix}.diagonal{braces[0].Brace.Id}");
+                    one.Add(worst.Trail);
+                    one.Add(legBolts!);
+                    return (worst.Name.Length > 0 ? worst.Name : null, Parts.Close(one), null);
                 }
 
                 // Várias diagonais: cada uma como se só ela chegasse à cartela, mais a solda comum com a soma das forças.
@@ -1039,6 +1121,11 @@ public static class BracingDesign
                 {
                     (x.Trail.Title, x.Trail.Id) = ($"Diagonal {brace.Brace.Id}", $"{Prefix}.diagonal{brace.Brace.Id}");
                     root.Add(x.Trail);
+                }
+
+                if (legBolts is not null)
+                {
+                    root.Add(legBolts);
                 }
 
                 var weld = c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == c.SupportingMember);

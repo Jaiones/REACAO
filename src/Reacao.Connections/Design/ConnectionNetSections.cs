@@ -23,6 +23,16 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections
         }
 
         var node = atStart ? m.Start.Id : m.End.Id;
+        // Perna de cantoneira de torre: os parafusos das chapas de nó furam a aba da perna; a pior seção leva um furo de
+        // cada face (a favor da segurança, como se ficassem na mesma altura). A perna segue pelo nó, então C_t = 1.
+        var legBolts = model.Connections.OfType<GenericConnection>().Where(x => x.Node == node && x.SupportingMember == member)
+            .Select(BracingTemplates.LegBoltsOf).OfType<BoltOperation>().ToList();
+        if (legBolts.Count > 0 && BracingDesign.Section(m) is { Shape: BraceShape.Angle } leg)
+        {
+            return new NetSectionData(legBolts.Max(b => Nbr8800Connections.Hole(b.Layout.Diameter, HoleKind.Standard).Width),
+                [new NetChain(legBolts.Select(_ => leg.Thickness).ToList(), [])]);
+        }
+
         var c = model.Connections.FirstOrDefault(x => x.Node == node && Carries(x, member));
         if (c is GenericConnection bc && Brace(bc, member) is { } brace)
         {
@@ -117,14 +127,17 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections
         }
 
         double? ec = s.Shape == BraceShape.Flat ? null : s.Eccentricity;
+        // Torre: as barras do nó em mais de um plano (as duas faces da perna de cantoneira).
+        var here = model.Members.Where(x => x.Start.Id == c.Node || x.End.Id == c.Node).ToList();
+        var space = here.Count > 2 && !BracingTemplates.Coplanar(here, c.Node);
         if (l.Welded)
         {
-            return new NetSectionData(0, [], l.WeldLength, ec, s.Width * s.Thickness, Welded: true);
+            return new NetSectionData(0, [], l.WeldLength, ec, s.Width * s.Thickness, Welded: true) { SpaceTruss = space };
         }
 
         var chains = Enumerable.Repeat(new NetChain([s.Thickness], []), l.Bolts).ToList();
         return new NetSectionData(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width, chains,
-            l.Bolts > 1 ? (l.Bolts - 1) * l.Pitch : null, ec, s.Width * s.Thickness);
+            l.Bolts > 1 ? (l.Bolts - 1) * l.Pitch : null, ec, s.Width * s.Thickness) { SpaceTruss = space };
     }
 
     /// <summary>A barra leva a força pela ligação: a apoiada, as adicionais e, na emenda (barras alinhadas), a que apoia.</summary>
