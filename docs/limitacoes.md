@@ -437,7 +437,8 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Casca não é o mesmo elemento | Quadrilátero isotrópico exportado como `ASDShellQ4`: em malha distorcida, 10⁻⁴ nos deslocamentos e períodos e até 2% na divisão da reação entre os nós de um engaste (catálogo, "casca"). Com quadriláteros empenados, 10⁻³ nos deslocamentos e até 3% na rotação em torno da normal. |
 | Casca: triângulo e placa fina | Bloqueiam. |
 | Casca ortotrópica ou com espessuras ou fatores separados | Bloqueia. |
-| Casca com massa consistente, base elástica ou temperatura | Bloqueia. |
+| Casca com massa consistente ou temperatura | Bloqueia. |
+| Casca sobre base elástica (radier) | Exporta molas na normal que somam a mesma matriz consistente do Reação: a base não acrescenta diferença à da casca (radier distorcido: 2·10⁻⁴ nos deslocamentos, 6·10⁻⁴ nas reações, 0,7% na rotação em torno da normal). Base de um só sentido bloqueia. |
 | Tetraedro de 10 nós | Bloqueia: o `TenNodeTetrahedron` do OpenSees 3.8 não passa no teste da placa (deformação constante, medido em 19/12 com todas as ordens dos nós de meio de aresta), difere 1,5% com cargas nodais e falha ao receber massa (`Node::setMass`). O tetraedro de 4 nós é igual em todos os algarismos. |
 | Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
 | Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |
@@ -476,7 +477,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Direção inclinada sem rigidez | O script trava as rotações globais sem rigidez do nó: só com treliças; no plano, nó em que todas as barras chegam rotuladas; no espaço, nó em que as barras rotuladas só dão rigidez às rotações dos eixos locais não liberados (barra nos eixos globais). Direção inclinada sem rigidez (barra rotulada fora dos eixos globais), que o Reação trava, faz a análise do OpenSees falhar com diagnóstico. |
 | Diagramas na comparação em 2ª ordem | Os diagramas dos dois motores saem dos esforços nas pontas de cada um com as cargas da barra (`AnalysisResult.FromEngine`): nenhum dos dois tem o P-δ dentro do vão. O P-Delta do próprio Reação, fora da comparação, já tem (linha elástica da viga-coluna em cada barra). A tela de comparação ainda não pede os diagramas (falta passar o modelo ao comparador e os textos das duas grandezas novas; Interface). |
 | OpenSees.exe oficial (Tcl) não rodado | Todas as análises da ponte rodam pelo Tcl, com espectro, histórico no tempo, grandes deslocamentos e base elástica; testado com um executável simulado (Tcl de verdade com os comandos ligados ao OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰. Precisa da máquina do João no Windows (`REACAO_OPENSEES_TCL` apontando o OpenSees.exe e `dotnet test --filter "FullyQualifiedName~Tcl"`). |
-| Ponte não testada no Windows nem no macOS | Testada no Linux (OpenSeesPy 3.8.0.0, Python 3.13). No Windows o localizador também tenta o lançador `py -3`. Precisa da máquina do João (`dotnet test --filter "Category=OpenSees"` com o OpenSeesPy instalado; roteiro 10.4). |
+| Ponte não testada no macOS | Testada no Linux (OpenSeesPy 3.8.0.0, Python 3.12 e 3.13) e no Windows do João (OpenSeesPy 3.8.0.0, Python 3.12.10, que é a versão do pacote do Windows). O OpenSeesPy 3.4 erra carga de trecho, e a ponte avisa quando a versão é anterior à 3.8.0. |
 
 ## Vento (NBR 6123)
 
