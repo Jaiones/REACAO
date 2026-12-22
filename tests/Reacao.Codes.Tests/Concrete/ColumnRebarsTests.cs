@@ -75,4 +75,29 @@ public class ColumnRebarsTests
         Assert.Equal(0.20 - r.Cover - 0.0025, hoop.Radius, 9);
         Assert.Equal(new Vector3(2, 5, 0), hoop.Points.Single());
     }
+
+    [Fact]
+    public void Footing_bars_from_the_saved_record()
+    {
+        // Sapata 2,0 × 1,5 × 0,5 m sob o nó (1; 2; 0), cobrimento 5 cm: "a" 8 φ12,5 em a (1,90 m) repetidas em b a cada
+        // (1,5 − 0,10 − 0,0125)/7; "b" 10 φ10 por cima da camada "a".
+        var model = new StructuralModel();
+        model.AddNode(1, 1, 2, 0);
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.2, 0.4)], 2.0, 1.5, 0.5, 0.05, 25_000)
+        {
+            SoilPressure = 300,
+            Bars = [new FoundationBars("a", 0.0125, 8), new FoundationBars("b", 0.010, 10), new FoundationBars("outra", 0.008, 2)],
+        }];
+        var r = ConcreteMemberDesigner.FoundationRebars(model, 1)!;
+        Assert.Equal(2, r.Bars.Count);
+        var a = r.Bars[0];
+        Assert.Equal(1.90, (a.Points[1] - a.Points[0]).Length, 9);
+        Assert.Equal(-0.5 + 0.05 + 0.00625, a.Points[0].Z, 9);
+        Assert.Equal((8, (1.5 - 0.10 - 0.0125) / 7, 1.0), (a.Count, a.Spacing, a.Direction.Y));
+        Assert.Equal(2 - (1.5 - 0.10 - 0.0125) / 2, a.Points[0].Y, 9);
+        var b = r.Bars[1];
+        Assert.Equal(1.40, (b.Points[1] - b.Points[0]).Length, 9);
+        Assert.Equal(-0.5 + 0.05 + 0.0125 + 0.005, b.Points[0].Z, 9);
+        Assert.Equal(("F1.2", 10), (b.Mark, b.Count));
+    }
 }

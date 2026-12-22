@@ -68,7 +68,8 @@ public class ConcreteBeamDetailTests
         public IReadOnlyList<Reacao.Codes.Design.SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static (Reacao.Core.Model.StructuralModel Model, Forces Forces) Beam(Dictionary<string, string>? options = null)
+    private static (Reacao.Core.Model.StructuralModel Model, Forces Forces) Beam(Dictionary<string, string>? options = null,
+        Reacao.Core.Model.SectionPlacement? placement = null)
     {
         var m = new Reacao.Core.Model.StructuralModel();
         m.AddNode(1, 0, 0, 0);
@@ -82,6 +83,7 @@ public class ConcreteBeamDetailTests
         {
             Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam },
             Criterion = options is null ? null : new Reacao.Core.Model.CriterionLink("Concreto, viga"),
+            Placement = placement,
         });
         // q = 20 kN/m de cálculo em 6 m: M = 10x(6 − x), V = 20(3 − x) (My positivo traciona embaixo).
         var stations = Enumerable.Range(0, 13).Select(i => 0.5 * i).Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 20 * (3 - x), 0, 10 * x * (6 - x), 0)).ToArray();
@@ -184,5 +186,18 @@ public class ConcreteBeamDetailTests
         Assert.Equal(0.20 - 2 * r.Cover - t, sides[0], 9);
         Assert.Equal(0.50 - 2 * r.Cover - t, sides[3], 9);
         Assert.Equal((detail.Result.StirrupCount, detail.Stirrups.Spacing, 1.0), (s.Count, s.Spacing, s.Direction.X));
+    }
+
+    [Fact]
+    public void BeamRebarsFollowTheInsertionPoint()
+    {
+        // Viga alinhada pelo topo (ponto 8) com o nó em z = 0: o concreto vai de −0,50 a 0, e as barras de baixo ficam
+        // 0,25 m abaixo de onde ficariam com a seção centrada.
+        var (centered, forces) = Beam();
+        var (top, _) = Beam(placement: new Reacao.Core.Model.SectionPlacement { Point = Reacao.Core.Model.InsertionPoint.TopCenter });
+        var a = ConcreteMemberDesigner.BeamRebars(centered, 1, forces)!;
+        var b = ConcreteMemberDesigner.BeamRebars(top, 1, forces)!;
+        Assert.All(b.Bars.SelectMany(x => x.Points), p => Assert.InRange(p.Z, -0.50, 0));
+        Assert.Equal(a.Bars[0].Points[^1].Z - 0.25, b.Bars[0].Points[^1].Z, 9);
     }
 }
