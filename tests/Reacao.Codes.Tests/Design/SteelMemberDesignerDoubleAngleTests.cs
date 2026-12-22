@@ -44,7 +44,7 @@ public class SteelMemberDesignerDoubleAngleTests
 
     private static MemberCheckResult Check(CompositeConnection connection, SectionForces[] stations, Dictionary<string, double>? extra = null, double length = 2)
     {
-        var data = new Dictionary<string, double> { ["Separation"] = Gap };
+        var data = new Dictionary<string, double> { ["Separation"] = Gap * 1e3 }; // dados da composta em mm
         foreach (var kv in extra ?? [])
             data[kv.Key] = kv.Value;
         var section = L.Profile.ToCoreSection() with
@@ -72,7 +72,7 @@ public class SteelMemberDesignerDoubleAngleTests
     [Fact]
     public void Com_presilhas_vale_a_barra_composta()
     {
-        var r = Check(CompositeConnection.BattenPlates, [new(0, -50, 0, 0, 0, 0, 0), new(2, -50, 0, 0, 0, 0, 0)], new() { ["BattenSpacing"] = 0.5 });
+        var r = Check(CompositeConnection.BattenPlates, [new(0, -50, 0, 0, 0, 0, 0), new(2, -50, 0, 0, 0, 0, 0)], new() { ["BattenSpacing"] = 500 });
 
         var builtUp = new BuiltUpMember(BuiltUpKind.TwoAnglesT, BuiltUpConnection.WeldedOrPretensioned, 0.5, Angle.MinRadius, 3);
         var expected = Nbr8800Compression.Resistance(BuiltUpSections.DoubleAngleT(Angle, Gap), new UnbracedLengths(2, 2, 2), A36, builtUp).Resistance;

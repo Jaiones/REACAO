@@ -52,7 +52,7 @@ public static partial class AssistantReports
                     [Bolts(a.BeamBolts), Bolts(a.SupportBolts)], []),
                 EndPlateConnection e => new ConnectionInfo(c.Id, "chapa de extremidade", c.Node, c.SupportingMember, c.SupportedMember, face,
                     Plate(e.Plate), null, [Bolts(e.Bolts)], [Weld(e.FlangeWeld), Weld(e.WebWeld)]),
-                _ => new ConnectionInfo(c.Id, c.GetType().Name, c.Node, c.SupportingMember, c.SupportedMember, face, null, null, [], []),
+                _ => new ConnectionInfo(c.Id, c is GenericConnection { Template: { } t } ? $"genérica, modelo {t}" : c.GetType().Name, c.Node, c.SupportingMember, c.SupportedMember, face, null, null, [], []),
             };
             if (!checks.TryGetValue(c.Id, out var check))
                 return info;

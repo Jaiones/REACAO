@@ -55,7 +55,7 @@ public static class WindCaseGenerator
     public static WindGeneration Generate(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
         int s3Group, IReadOnlyList<double> cpi, IReadOnlyList<double>? directions = null, IReadOnlyList<int>? panels = null,
-        IReadOnlyList<WindNeighbor>? neighbors = null, double friction = 0)
+        IReadOnlyList<WindNeighbor>? neighbors = null, double friction = 0, bool eccentric = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
@@ -227,10 +227,21 @@ public static class WindCaseGenerator
                     : facing < -0.5 ? wallCe.A90 : facing > 0.5 ? wallCe.B90 : s <= Math.Min(2 * eave, b / 2) ? wallCe.C1D1 : wallCe.C2D2;
             }
 
-            foreach (var c in cpi)
+            // Excentricidade (6.1.4): e = 0,075 (0,15 com vizinhos) da largura da face batida, nos dois sentidos. A pressão
+            // nas faces de barlavento e sotavento varia linearmente na largura B, 1 + 12·e·t/B², o que desloca a resultante
+            // de e sem mudar o valor.
+            var width = alpha0 ? b : a;
+            var e = (near.Count > 0 ? 0.15 : 0.075) * width;
+            var across = new Vector3(-w.Y, w.X, 0);
+            if (eccentric)
+                warnings.Add($"Vento a {direction:0}°: casos com excentricidade ±{e:0.##} m (6.1.4{(near.Count > 0 ? ", com vizinhos" : "")}) no lugar do centrado, que fica entre os dois.");
+            foreach (var (c, side) in cpi.SelectMany(c => (eccentric ? new[] { 1, -1 } : [0]).Select(side => (c, side))))
             {
-                var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
-                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m².";
+                var tag = side == 0 ? "" : side > 0 ? " e+" : " e−";
+                var (thrust, arm) = (0.0, 0.0);
+                var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}{tag}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
+                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m²"
+                    + (side == 0 ? "." : $", resultante deslocada {side * e:+0.##;-0.##} m na direção {(Math.Abs(across.X) > 0.5 ? "X" : "Y")} (6.1.4).");
                 foreach (var (panel, normal, centroid) in info)
                 {
                     var isWall = walls.Any(i => i.Panel == panel);
@@ -261,11 +272,18 @@ public static class WindCaseGenerator
                     var inward = AreaAverage(panel.Outline, p =>
                     {
                         var ce = CeAt(p) * Fv(isWall, outward, w, p);
+                        if (side != 0 && isWall && Math.Abs(facing) > 0.5)
+                            ce *= 1 + 12 * side * e * Vector3.Dot(p - center, across) / (width * width);
                         if (isWall) return Q(p.Z) * (ce - c);
                         // Beiral: embaixo age o Ce da parede abaixo dele, não o Cpi.
                         return qTop * (ce - (Overhang(p) is { } u ? WallCe(u.Point, Vector3.Dot(u.Outward, w)) : c));
                     });
                     load.Add(new PanelLoad(panel.Id, -inward * Math.Sign(Vector3.Dot(normal, outward)), LoadDirection.LocalZ));
+                    if (side > 0 && isWall && Math.Abs(facing) > 0.5)
+                    {
+                        var push = -inward * PlaneGeometry.Area(panel.Outline) * facing;
+                        (thrust, arm) = (thrust + push, arm + push * Vector3.Dot(centroid - center, across));
+                    }
 
                     if (friction > 0 && frictionStart < l2 && (isWall ? Math.Abs(facing) < 0.5 : roofFriction && Math.Abs(facing) < 0.9))
                     {
@@ -276,6 +294,9 @@ public static class WindCaseGenerator
                 }
 
                 cases.Add(new WindCase(load, direction, c));
+                // Pano é carga uniforme: a fachada inteira num pano só perde a variação e a torção.
+                if (side > 0 && c == cpi[0] && Math.Abs(thrust) > Tolerance && Math.Abs(arm / thrust) < 0.9 * e)
+                    warnings.Add($"Vento a {direction:0}°: a excentricidade obtida é {arm / thrust:0.##} m de {e:0.##} m pedidos; divida as fachadas de barlavento e sotavento em mais panos na largura.");
             }
         }
 
