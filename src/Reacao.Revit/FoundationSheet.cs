@@ -169,9 +169,19 @@ public static class FoundationSheet
                 var label = TagType(doc, "marca", warnings);
                 var bottom = InPlane(view, middle) - XYZ.BasisZ * (depth / 2 + Paper(9) * scale);
                 var above = InPlane(view, middle) + XYZ.BasisZ * (depth / 2 + rise / 2) + view.RightDirection * (Paper(22) * scale);
-                foreach (var (mark, at) in Marks(alongA).Select(m => (m, bottom - view.RightDirection * (sizeA / 4)))
-                    .Concat(Marks(alongB).Select(m => (m, bottom + view.RightDirection * (sizeA / 4)))).Concat(Marks(starters).Select(m => (m, above))))
-                    Tag(doc, view, mark.First(), label, at, TagOrientation.Horizontal, warnings, leader: true);
+                // A chamada aponta a primeira barra do conjunto: o nome das que o corte atravessa fica do lado dela, e o das outras, do oposto.
+                var first = alongB.Count > 0 && (Axis(alongB[0])[0] - middle).DotProduct(view.RightDirection) > 0 ? 1 : -1;
+                foreach (var mark in Marks(alongA))
+                    Tag(doc, view, mark.First(), label, bottom - view.RightDirection * (first * sizeA / 4), TagOrientation.Horizontal, warnings, leader: true);
+                foreach (var mark in Marks(alongB))
+                    Tag(doc, view, mark.First(), label, bottom + view.RightDirection * (first * sizeA / 4), TagOrientation.Horizontal, warnings, leader: true);
+                // Espera atrás do plano do corte não aparece, e a etiqueta dela também não.
+                foreach (var mark in Marks(starters))
+                {
+                    if (mark.Where(r => (Axis(r)[^1] - view.Origin).DotProduct(view.ViewDirection) < 0).MinBy(r => InPlane(view, Axis(r)[^1]).DistanceTo(above)) is { } shownBar)
+                        Tag(doc, view, shownBar, label, above, TagOrientation.Horizontal, warnings, leader: true);
+                }
+
                 view.CropBoxActive = false;
                 doc.Regenerate();
                 place();

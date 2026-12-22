@@ -183,7 +183,8 @@ public static class SlabSheet
     /// <summary>Filtro nativo que esconde o vergalhão de outra partição.</summary>
     private static void Only(Document doc, View view, string partition)
     {
-        var name = $"Reação: só {partition}";
+        // Nome de filtro não aceita dois-pontos.
+        var name = $"Reação - só {partition}";
         using var collector = new FilteredElementCollector(doc);
         var filter = collector.OfClass(typeof(ParameterFilterElement)).Cast<ParameterFilterElement>().FirstOrDefault(f => f.Name == name);
         if (filter is null)
