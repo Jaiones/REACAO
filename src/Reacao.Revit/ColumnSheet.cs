@@ -355,9 +355,9 @@ public static class ColumnSheet
         viewport.SetBoxCenter(viewport.GetBoxCenter() + new XYZ(target.X - now.X, target.Y - now.Y, 0));
     }
 
-    private static IEnumerable<(Solid Solid, Transform At)> Solids(FamilyInstance column)
+    /// <summary>Sólidos do pilar; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
+    private static List<(Solid Solid, Transform At)> Solids(FamilyInstance column, Options options)
     {
-        using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
         IEnumerable<(Solid, Transform)> In(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
         {
             GeometryInstance i => In(i.GetSymbolGeometry(), at.Multiply(i.Transform)),
@@ -371,13 +371,19 @@ public static class ColumnSheet
     /// Faces planas do pilar no modelo, com a referência da família, que é a que a cota aceita. As famílias de pilar do
     /// projeto não têm planos de referência esquerda, direita, base e topo.
     /// </summary>
-    private static List<(XYZ Normal, XYZ Origin, Reference Reference)> Faces(FamilyInstance column) =>
-        Solids(column).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Where(f => f.Reference is not null)
+    private static List<(XYZ Normal, XYZ Origin, Reference Reference)> Faces(FamilyInstance column)
+    {
+        using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
+        return Solids(column, options).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Where(f => f.Reference is not null)
             .Select(f => (s.At.OfVector(f.FaceNormal).Normalize(), s.At.OfPoint(f.Origin), f.Reference))).ToList();
+    }
 
     /// <summary>Pontos das arestas do pilar no modelo.</summary>
-    private static List<XYZ> Corners(FamilyInstance column) =>
-        Solids(column).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint)).ToList();
+    private static List<XYZ> Corners(FamilyInstance column)
+    {
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        return Solids(column, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint)).ToList();
+    }
 
     private static XYZ Middle(List<XYZ> points) => (new XYZ(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z))
         + new XYZ(points.Max(p => p.X), points.Max(p => p.Y), points.Max(p => p.Z))) / 2;
