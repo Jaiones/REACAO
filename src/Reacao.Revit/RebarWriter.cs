@@ -258,7 +258,12 @@ internal sealed class RebarWriter(Document doc)
                 layout.SetLayoutAsNumberWithSpacing(r.Count, spacing, layout.BarsOnNormalSide, includeFirstBar: true, includeLastBar: true);
             // Se aumentou, só agora existe a barra do meio.
             if (slab)
+            {
+                // A etiqueta só anda com a barra dela depois de regenerar.
+                rebar.Document.Regenerate();
                 SlabSheet.Retag(rebar, r.Count);
+            }
+
             Label(rebar, r);
             return true;
         }

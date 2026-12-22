@@ -41,7 +41,14 @@ public static class SlabSheet
                 || tag.GetTaggedReferences() is not [var old] || bars.IndexOf(old.ConvertToStableRepresentation(doc)) is not (>= 0 and var index) || index == wanted)
                 continue;
             // A etiqueta segue a barra: anda com ela o tanto que uma está da outra.
-            var step = Axis(bar, wanted)[0] - Axis(bar, index)[0];
+            var axis = Axis(bar, index);
+            var step = Axis(bar, wanted)[0] - axis[0];
+            // Quando a barra dela deixa de existir, o Revit a prende a outra sem a mover: longe demais, volta para o lado da barra.
+            var across = view.ViewDirection.CrossProduct((axis[^1] - axis[0]).Normalize());
+            var away = (tag.TagHeadPosition - axis[0]).DotProduct(across);
+            var (most, beside) = tag.HasLeader ? (Labels.Farthest, 10) : (6, 3);
+            if (Math.Abs(away) > Paper(most) * view.Scale)
+                step += across * (Math.Sign(away) * Paper(beside) * view.Scale - away);
             var (head, end) = (tag.TagHeadPosition + step, tag.HasLeader && tag.LeaderEndCondition == LeaderEndCondition.Free ? tag.GetLeaderEnd(old) + step : null);
             var reference = bar.GetSubelements()[wanted].GetReference();
             var moved = IndependentTag.Create(doc, tag.GetTypeId(), view.Id, reference, tag.HasLeader, tag.TagOrientation, head);
@@ -116,7 +123,7 @@ public static class SlabSheet
     /// <returns>O canto da tabela de ferros na folha.</returns>
     private static XYZ Draw(Document doc, ViewSheet sheet, string name, List<Floor> floors, List<Rebar> rebars, List<string> warnings)
     {
-        const double Left = 50, Between = 45, Top = 50, Table = 125, Title = 32, TitleWidth = 105;
+        const double Left = 50, Between = 45, Top = 56, Table = 125, Title = 31, TitleWidth = 105;
         var corners = floors.SelectMany(OutlineOf).ToList();
         var middle = Middle(corners);
         var (sheetWidth, sheetHeight) = (Millimeters(sheet.Outline.Max.U - sheet.Outline.Min.U), Millimeters(sheet.Outline.Max.V - sheet.Outline.Min.V));
@@ -185,14 +192,16 @@ public static class SlabSheet
             foreach (var (from, to, label) in tags)
             {
                 if (label is not null)
-                    Try(warnings, $"Lugar da etiqueta {label.TagText}", () => labels.Beside(label, from, to));
+                    Try(warnings, "Lugar das etiquetas", () => labels.Beside(label, from, to));
             }
 
             foreach (var (floor, label) in names)
             {
                 if (label is not null)
-                    Try(warnings, $"Lugar da etiqueta da laje {BarNumbers.Of(floor)}", () => labels.Inside(label, LoopsOf(floor)[0]));
+                    Try(warnings, "Lugar das etiquetas", () => labels.Inside(label, LoopsOf(floor)[0]));
             }
+
+            Try(warnings, "Lugar das etiquetas", labels.Arrange);
 
             var (x, y) = beside ? (Left + w / 2 + i * (slot + Between), sheetHeight - Top - h / 2) : (Left + w / 2, sheetHeight - Top - h / 2 - i * (h + Between));
             Place(doc, sheet, view, middle, x, y, $"{i + 1}", w / 2, -(h / 2 + Title));
@@ -333,16 +342,19 @@ public static class SlabSheet
             view.HideElements(hidden);
     }
 
-    /// <summary>O que já ocupa a planta, em milímetros de papel a partir do meio do desenho, e o melhor lugar para cada etiqueta.</summary>
+    /// <summary>O que já ocupa a planta, em milímetros de papel a partir do meio do desenho, e o melhor lugar para as etiquetas.</summary>
     private sealed class Labels(View view, XYZ middle, IEnumerable<List<XYZ>> slabs, IEnumerable<List<XYZ>> openings)
     {
         /// <summary>Do contorno da laje, que vai ao eixo da viga, até onde a etiqueta já não encosta nela.</summary>
         private const double Beam = 3;
 
+        /// <summary>O mais longe que uma etiqueta fica da barra.</summary>
+        internal const double Farthest = 30;
+
         private readonly List<Box> _slabs = slabs.Select(l => Around(view, middle, l)).ToList();
         private readonly List<Box> _openings = openings.Select(l => Around(view, middle, l)).ToList();
         private readonly List<Box> _bars = [];
-        private readonly List<Box> _labels = [];
+        private readonly List<(IndependentTag Tag, Box Size, List<Place> Places)> _labels = [];
 
         private readonly record struct Box(double X, double Y, double Width, double Height)
         {
@@ -351,60 +363,108 @@ public static class SlabSheet
             public bool Holds(Box other, double gap) => Math.Abs(X - other.X) + other.Width / 2 + gap <= Width / 2 && Math.Abs(Y - other.Y) + other.Height / 2 + gap <= Height / 2;
         }
 
+        /// <summary>Lugar possível: o que ele custa sozinho e os pontos da linha de chamada, que sai da ponta do texto.</summary>
+        private sealed record Place(Box Box, List<Box> Leader, double Alone);
+
         public void Avoid(XYZ from, XYZ to) => _bars.Add(Around(view, middle, [from, to]));
 
-        /// <summary>Ao lado da barra, sem sair da laje nem cobrir viga, abertura, barra ou outra etiqueta; longe dela, com linha de chamada.</summary>
+        /// <summary>Ao lado da barra, sem sair da laje nem cobrir viga, abertura ou barra; longe dela, com linha de chamada.</summary>
         public void Beside(IndependentTag tag, XYZ from, XYZ to)
         {
             var (size, bar) = (SizeOf(tag), Around(view, middle, [from, to]));
             var vertical = bar.Height > bar.Width;
             var (length, wide, thick) = vertical ? (bar.Height, size.Height, size.Width) : (bar.Width, size.Width, size.Height);
+            Box At(double along, double away, double width, double height) => vertical ? new(bar.X - away, bar.Y + along, height, width) : new(bar.X + along, bar.Y + away, width, height);
             // A um quarto do comprimento, para as das duas direções não se cruzarem no meio da laje.
             var quarter = -length / 4;
             var reach = length / 2 + wide / 2 - 4;
-            var spots = Enumerable.Range(0, (int)(2 * reach / 2) + 1).Select(i => -reach + 2 * i).Append(quarter)
-                .SelectMany(along => Enumerable.Range(0, 9).SelectMany(row => new[] { 1, -1 }.Select(side => (Along: along, Away: side * (thick / 2 + 1 + 3 * row)))));
-            Box At((double Along, double Away) s) => vertical ? new(bar.X - s.Away, bar.Y + s.Along, size.Width, size.Height) : new(bar.X + s.Along, bar.Y + s.Away, size.Width, size.Height);
-            // Colada à barra em pelo menos um terço da etiqueta, ela se lê sem linha de chamada.
-            bool Far((double Along, double Away) s) => Math.Abs(s.Away) > thick / 2 + 2 || (length + wide) / 2 - Math.Abs(s.Along) < Math.Min(wide, length) / 3;
-            var best = spots.MinBy(s => Cost(At(s), _slabs) + Math.Abs(s.Away) + Math.Abs(s.Along - quarter) / 10 + (s.Away < 0 ? 0.5 : 0) + (Far(s) ? 15 : 0));
-            Put(tag, size, At(best));
-            if (!Far(best))
-                return;
-            var head = tag.TagHeadPosition;
-            var on = Math.Clamp(best.Along, -length / 2 + 2, Math.Max(length / 2 - 2, -length / 2 + 2));
-            tag.HasLeader = true;
-            tag.LeaderEndCondition = LeaderEndCondition.Free;
-            tag.SetLeaderEnd(tag.GetTaggedReferences()[0], InPlane(view, PointAt(vertical ? bar.X : bar.X + on, vertical ? bar.Y + on : bar.Y)));
-            tag.TagHeadPosition = head;
+            var places = new List<Place>();
+            foreach (var along in Enumerable.Range(0, (int)reach + 1).Select(i => -reach + 2 * i).Append(quarter))
+            {
+                for (var away = thick / 2 + 1; away < Farthest; away += 3)
+                {
+                    foreach (var side in new[] { 1, -1 })
+                    {
+                        // Colada à barra em pelo menos um terço da etiqueta, ela se lê sem linha de chamada.
+                        var far = away > thick / 2 + 2 || (length + wide) / 2 - Math.Abs(along) < Math.Min(wide, length) / 3;
+                        var cost = away + Math.Abs(along - quarter) / 10 + (side < 0 ? 0.5 : 0);
+                        var box = At(along, side * away, wide, thick);
+                        if (!far)
+                        {
+                            places.Add(new(box, [], cost + Alone(box, [], _slabs)));
+                            continue;
+                        }
+
+                        // A linha sai da ponta do texto e desce em 45 graus até a barra, se ela chega ali.
+                        foreach (var end in new[] { 1, -1 })
+                        {
+                            var start = along + end * wide / 2;
+                            var on = Math.Clamp(start + end * Math.Min(away, 6), -length / 2 + 2, Math.Max(length / 2 - 2, -length / 2 + 2));
+                            if ((on - start) * end < 1)
+                                continue;
+                            var line = Enumerable.Range(0, 13).Select(i => At(start + (on - start) * i / 12, side * away * (1 - i / 12.0), 0, 0)).ToList();
+                            places.Add(new(box, line, cost + 15 + (on - start) * end / 2 + Alone(box, line, _slabs)));
+                        }
+                    }
+                }
+            }
+
+            _labels.Add((tag, size, places));
         }
 
         /// <summary>Dentro da laje, no canto livre mais perto do meio.</summary>
         public void Inside(IndependentTag tag, List<XYZ> outline)
         {
             var (size, slab) = (SizeOf(tag), Around(view, middle, outline));
-            double[] steps = [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3, 0.4, -0.4];
-            Put(tag, size, steps.SelectMany(u => steps.Select(v => new Box(slab.X + u * slab.Width, slab.Y + v * slab.Height, size.Width, size.Height)))
-                .MinBy(b => Cost(b, [slab]) + (Math.Abs(b.X - slab.X) + Math.Abs(b.Y - slab.Y)) / 10));
+            var steps = Enumerable.Range(-9, 19).Select(i => i / 20.0).ToList();
+            _labels.Add((tag, size, steps.SelectMany(u => steps.Select(v => new Box(slab.X + u * slab.Width, slab.Y + v * slab.Height, size.Width, size.Height)))
+                .Select(b => new Place(b, [], Alone(b, [], [slab]) + (Math.Abs(b.X - slab.X) + Math.Abs(b.Y - slab.Y)) / 10)).ToList()));
         }
 
-        private double Cost(Box box, List<Box> rooms) => (rooms.Exists(r => r.Holds(box, Beam)) ? 0 : 200) + 200 * _openings.Count(o => o.Touches(box, 1))
-            + 500 * _labels.Count(l => l.Touches(box, 1)) + 60 * _bars.Count(b => b.Touches(box, 0.3));
-
-        private void Put(IndependentTag tag, Box size, Box place)
+        /// <summary>Escolhe o lugar de cada etiqueta e repassa todas, porque as primeiras não sabiam das seguintes.</summary>
+        public void Arrange()
         {
-            // O ponto da etiqueta não é o meio do texto.
-            tag.TagHeadPosition += view.RightDirection * (Paper(place.X - size.X) * view.Scale) + view.UpDirection * (Paper(place.Y - size.Y) * view.Scale);
-            _labels.Add(place);
+            var chosen = new Place?[_labels.Count];
+            for (var (round, changed) = (0, true); changed && round < 8; round++)
+            {
+                changed = false;
+                for (var i = 0; i < chosen.Length; i++)
+                {
+                    var others = chosen.Where((c, k) => k != i && c is not null).ToList();
+                    var best = _labels[i].Places.MinBy(p => p.Alone + others.Sum(o => Clash(p, o!)));
+                    changed |= best != chosen[i];
+                    chosen[i] = best;
+                }
+            }
+
+            foreach (var ((tag, size, _), place) in _labels.Zip(chosen))
+            {
+                if (place is null)
+                    continue;
+                // O ponto da etiqueta não é o meio do texto.
+                var head = tag.TagHeadPosition + view.RightDirection * (Paper(place.Box.X - size.X) * view.Scale) + view.UpDirection * (Paper(place.Box.Y - size.Y) * view.Scale);
+                if (place.Leader is [.., var on])
+                {
+                    tag.HasLeader = true;
+                    tag.LeaderEndCondition = LeaderEndCondition.Free;
+                    tag.SetLeaderEnd(tag.GetTaggedReferences()[0], InPlane(view, middle + view.RightDirection * (Paper(on.X) * view.Scale) + view.UpDirection * (Paper(on.Y) * view.Scale)));
+                }
+
+                tag.TagHeadPosition = head;
+            }
         }
+
+        private double Alone(Box box, List<Box> leader, List<Box> rooms) => (rooms.Exists(r => r.Holds(box, Beam)) ? 0 : 400) + 400 * _openings.Count(o => o.Touches(box, 1))
+            + 60 * _bars.Count(b => b.Touches(box, 0.5)) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
+
+        private static double Clash(Place a, Place b) => (a.Box.Touches(b.Box, 1.5) ? 800 : 0) + (a.Leader.Exists(p => b.Box.Touches(p, 1)) ? 200 : 0)
+            + (b.Leader.Exists(p => a.Box.Touches(p, 1)) ? 200 : 0) + (a.Leader.Exists(p => b.Leader.Exists(q => q.Touches(p, 1.5))) ? 100 : 0);
 
         private Box SizeOf(IndependentTag tag)
         {
             using var box = tag.get_BoundingBox(view) ?? throw new InvalidOperationException("a etiqueta não aparece na vista");
             return Around(view, middle, [box.Min, box.Max]);
         }
-
-        private XYZ PointAt(double x, double y) => middle + view.RightDirection * (Paper(x) * view.Scale) + view.UpDirection * (Paper(y) * view.Scale);
 
         private static Box Around(View view, XYZ middle, List<XYZ> points)
         {
