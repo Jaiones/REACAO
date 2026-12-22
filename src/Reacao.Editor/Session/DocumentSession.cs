@@ -50,6 +50,14 @@ public sealed class DocumentSession
     /// <summary>Abre um modelo a partir do texto JSON (exemplos embutidos). Fica como projeto não salvo.</summary>
     public void OpenJson(string json) => Load(Read(json), null);
 
+    /// <summary>Abre uma cópia recuperada: sem arquivo e já com alterações, para que fechar sem salvar pergunte antes.</summary>
+    public void OpenRecovered(string json)
+    {
+        Load(Read(json), null);
+        _savedVersion = -1;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     // O arquivo é lido e gravado só pelo núcleo (ModelFile, formato 4 com os dados gerais do projeto, ADR 0047).
     private static ModelDocument Read(string json) => ModelBridge.FromModel(ModelFile.FromJson(json));
 

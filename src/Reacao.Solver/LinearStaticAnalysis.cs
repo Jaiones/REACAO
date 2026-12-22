@@ -597,10 +597,21 @@ public static class LinearStaticAnalysis
             if (options.AxialForces is not null && options.AxialForces.TryGetValue(m.Id, out var axial) && axial != 0
                 && !inactive)
             {
+                // Na flambagem, a base elástica fica com a cúbica da barra inteira: a condensação estática da rigidez
+                // geométrica (Tᵀ·Kg·T) daria fator acima do exato (contra a segurança); a cúbica dá abaixo, e a tela
+                // divide as barras em 4 trechos (−0,5% no caso de Timoshenko e Gere, art. 2.10).
                 var kgeo = MemberMatrices.GeometricStiffness(stiffness.L, axial);
                 if (options.SeparateGeometric)
                 {
                     extraLocal = kgeo;
+                }
+                else if (foundation is not null)
+                {
+                    // Base elástica: a rigidez geométrica entra trecho a trecho, antes da condensação.
+                    kLinear = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced).K;
+                    bool[]? contact = null;
+                    options.FoundationContact?.TryGetValue(m.Id, out contact);
+                    (kl, fef, foundation) = FoundationElement.Build(m, stiffness, loads, contact, axial);
                 }
                 else
                 {

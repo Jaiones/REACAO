@@ -99,6 +99,7 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
 - [x] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2 (PR #348)
 - [x] Robustez da troca (frente Formato, 22/12): ida e volta de IFC, CSV e DXF com os dois exemplos e um pórtico de 47 mil barras; leitura do IFC de 7 min para 8 s e do CSV de 21 s para 0,4 s (busca de nó direta); o CSV passou a levar peso próprio, casos sem carga, tirante/escora e liberações e molas nas pontas; a tela avisa o que o CSV e o DXF não levam e o manual tem a tabela por formato (`ExchangeRobustnessTests`)
+- [x] Robustez da troca, parte 2: combinações no CSV e no IFC (`IfcStructuralLoadGroup` com fator por caso), cascas, placas e panos com suas cargas no CSV; desfazer solta os passos antigos com a memória apertada; Arquivo > Recuperar abre a cópia automática deixada por uma queda
 
 ## Revit (v1.0, paralela)
 
@@ -699,3 +700,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 5.3a, ligações: `ConnectionQuantities` soma as ligações gravadas no modelo (chapas e enrijecedores por espessura e aço com massa, parafusos e chumbadores por diâmetro e classe, solda por perna com volume e massa) e lista as que não se leem
 - [x] Conferência geral do catálogo antes da v1.0: propriedades recalculadas pela geometria contra todas as tabelas do repositório e a base inteira de cantoneiras da AISC; nenhum erro de transcrição; desvios sistemáticos explicados em catalogos.md e limitacoes.md
 - [x] Perfis nativos no Revit, parte do Catálogo: `RevitTypeMap` acha o perfil pelo nome do tipo (variações de escrita e designação em polegadas) e pelas cotas, e dá os parâmetros para criar o tipo. Os nomes dos parâmetros das famílias do template do João entram quando a frente Revit terminar de ler o template
+- [x] Eficiência do catálogo (22/12): a troca de perfil no galpão com mezanino caiu de 3 a 6 s para 0,5 a 1 s (M_Rd guardado por L_b e C_b na verificação do aço, esforços agrupados por combinação), e a busca da janela de perfis acha o nome escrito de outro jeito (W 310x38,70, W12X26) com a chave guardada por perfil
