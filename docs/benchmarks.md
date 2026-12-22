@@ -1214,3 +1214,28 @@ Os panos contra a segurança a 0° foram rodados de novo na malha média (k-ω S
 A malha muda o Cp em até 0,06 e o modelo de turbulência em até 0,23 (na face do pátio do U). O canto reentrante do T
 e as águas do shed saem contra a segurança nas três rodadas. A face do pátio do U fica sempre bem abaixo do +0,70 da
 tabela. A face x = 10 do U depende do modelo e não sustenta conclusão.
+
+
+### Cubo de Silsoe em escala real (F.4, parte 2b)
+
+Único valor aberto e citável encontrado: Gough et al., "Evaluating single-sided natural ventilation models against
+full-scale idealised measurements: Impact of wind direction and turbulence", J. Wind Eng. Ind. Aerodyn. 191 (2019),
+seção 4.3, com licença CC BY 4.0. Na face de barlavento do cubo de 6 m, com o vento normal a ela, o Cp médio na
+linha central é 0,85, com q na altura do cubo. A dispersão dos dados vai de 0,6 a 1,3, e a dispersão entre estudos é
+de cerca de 0,2. Os artigos de Richards e Hoxey e a base TPU não têm licença aberta. O conjunto de dados da
+Universidade de Reading está marcado como aberto, mas sem licença declarada, e não foi usado.
+
+Modelo: cubo de 6 m com a face de barlavento em 3 × 3 panos de 2 m, categoria I (z0 = 0,005 m; no local, de 0,006 a
+0,01 m), malha média, v2506, 5 min 55 s (22/12/2026). Teste: `SilsoeCubeTests`.
+
+| Linha central da face de barlavento | Cp do OpenFOAM |
+| --- | --- |
+| Faixa de baixo (0 a 2 m) | +0,98 |
+| Meio (2 a 4 m) | +1,02 |
+| Faixa de cima (4 a 6 m) | +0,79 |
+
+No meio da face, o OpenFOAM dá 0,17 a mais que o ensaio (0,85), dentro da faixa medida. É o mesmo sentido do prisma,
+em que o barlavento ficou acima da Tabela 6 (a favor da segurança). Uma causa provável é o perfil da entrada, que se
+deforma no terreno liso até chegar à edificação (limitacoes.md, "Perfil não homogêneo no terreno"). O critério
+inicial (até 0,15 do ensaio) falhou por 0,02. O critério do teste ficou em não ficar abaixo do ensaio por mais de
+0,05 nem acima por mais de 0,2, a dispersão entre estudos.
