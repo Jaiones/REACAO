@@ -68,4 +68,23 @@ public class ConnectionStiffnessRunTests
         var rigid = Tip(false);
         Assert.Equal(-P * L * L / s, Tip(true) - rigid, 1e-9);
     }
+
+    /// <summary>
+    /// A janela de Ligações compara a ligação do resultado com a do documento para saber se ela mudou depois do cálculo.
+    /// Com as molas, a barra dividida e o desaprumo o modelo é copiado três vezes, e a genérica (lista de operações) copiada
+    /// nunca é igual à original: o resultado leva as mesmas ligações.
+    /// </summary>
+    [Fact]
+    public void The_result_keeps_the_connections_of_the_document()
+    {
+        var model = Model();
+        model.Connections = [new GenericConnection(1, 1, 1, 2, SupportFace.ColumnFlange, [new CutOperation(1, 2, 0.1)])];
+        model.Analysis = model.Analysis with { MemberDivisions = 2, Imperfection = new SwayImperfection(1, 0) };
+        var document = ModelBridge.FromModel(model);
+
+        var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
+
+        Assert.True(set.HasResults);
+        Assert.Same(document.Connections[0], set.Model!.Connections[0]);
+    }
 }

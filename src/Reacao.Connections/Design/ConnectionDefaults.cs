@@ -19,7 +19,8 @@ public static class ConnectionDefaults
     {
         var bolts = Bolts(model, supportedMember, 1, 0);
         var height = Height(bolts);
-        return new(id, node, supportingMember, supportedMember, face, new ConnectionPlate(Plate, 0.090, height, Steel), bolts, Weld with { Length = height });
+        return new(id, node, supportingMember, supportedMember, face, new ConnectionPlate(Plate, 0.090, height, Steel), bolts,
+            Weld with { Leg = Math.Max(Weld.Leg, ShearPlateDesign.MinLeg(new ConnectionPlate(Plate, 0.090, height, Steel))), Length = height });
     }
 
     /// <summary>Duas cantoneiras L 76 × 8 com uma coluna de parafusos em cada aba.</summary>

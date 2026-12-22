@@ -216,6 +216,22 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             Add("Cisalhamento", shear, Nbr7190.Stress("nbr7190.cisalhamento", "Cisalhamento longitudinal", sec.Circle ? "τ_d = (4/3)·V_d/A ≤ f_v0,d" : "τ_d = 1,5·V_d/A ≤ f_v0,d", "6.4.2",
                 factor * v / a, s.Fvd, "τ_d", "f_v0,d", Sym("V_d", v, "kN", "força cortante"), Sym("A", a, "m²", "área")));
 
+        // Torção (6.4.5): τ_T,d ≤ f_v0,d pela teoria da elasticidade. Círculo: 16·T/(π·d³). Retângulo de lados a ≥ b:
+        // τ = 3·T/(a·b²)·(1 + 0,6095·r + 0,8865·r² − 1,8023·r³ + 0,9100·r⁴), r = b/a (Roark, 7. ed., Tabela 10.7, caso 4).
+        var torsion = all.MaxBy(t => Math.Abs(t.F.T));
+        if (Math.Abs(torsion.F.T) > 1e-6)
+        {
+            var tq = Math.Abs(torsion.F.T);
+            var (big, small) = (Math.Max(sec.B, sec.H), Math.Min(sec.B, sec.H));
+            var r = small / big;
+            var tau = sec.Circle
+                ? 16 * tq / (Math.PI * Math.Pow(sec.B, 3))
+                : 3 * tq / (big * small * small) * (1 + 0.6095 * r + 0.8865 * r * r - 1.8023 * r * r * r + 0.9100 * r * r * r * r);
+            Add("Torção", torsion, Nbr7190.Stress("nbr7190.torcao", "Torção", sec.Circle ? "τ_T,d = 16·T_d/(π·d³) ≤ f_v0,d" : "τ_T,d = 3·T_d/(a·b²)·k(b/a) ≤ f_v0,d", "6.4.5",
+                tau, s.Fvd, "τ_T,d", "f_v0,d", Sym("T_d", tq, "kN·m", "momento de torção")));
+            notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_TORCAO", "A norma recomenda evitar a torção de equilíbrio na madeira (tração normal às fibras no estado múltiplo de tensões).", Nbr7190.Ref("6.4.5")));
+        }
+
         // Compressão normal às fibras nos apoios (6.3.3 e 6.2.4): a reação vem da cortante V_z nas pontas e é aplicada a
         // menos de 7,5 cm da extremidade, então α_n = 1 e f_c90,d = 0,25·f_c0,d; área de apoio b·a'.
         var tol = 1e-6 * m.Length;
@@ -257,7 +273,10 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         }
 
         notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
-        if (Deflection(model, m, forces, criteria, length) is { } deflection)
+        var deflection = Deflection(model, m, forces, criteria, length);
+        if (deflection is null && forces.Combinations.Any(c => !c.Ultimate))
+            notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (Tabela 21 como guia) ou sem a flecha da combinação de serviço.", Nbr7190.Ref("8.2")));
+        if (deflection is not null)
         {
             checks.Add(deflection);
             notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_FLECHA_FLUENCIA", "Flecha final como (1 + ϕ) vezes a maior flecha das combinações de serviço: igual à da norma na combinação quase permanente e a favor da segurança na rara. A análise deve usar E_0,med.", Nbr7190.Ref("8.1")));
@@ -273,6 +292,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
     private static MemberCheck? Deflection(StructuralModel model, Member m, IDesignForces forces, TimberCriteria criteria, double length)
     {
         var group = model.DeflectionGroupOf(m.Id);
+        // Sem limite nos critérios, viga e terça usam L/300, o lado mais rigoroso da faixa de δ_fin da Tabela 21 (L/150 a L/300).
         var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : length;
         if (limit?.Allowed(span) is not { } allowed)
@@ -280,7 +300,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var worst = forces.Combinations.Where(c => !c.Ultimate)
             .Select(c => (c.Name, D: forces.Deflection(m.Id, c.Name)))
             .Where(t => t.D is not null)
-            .MaxBy(t => Math.Abs(t.D!.Value));
+            .DefaultIfEmpty()
+            .MaxBy(t => Math.Abs(t.D ?? 0));
         if (worst.D is not { } d)
             return null;
         var phi = Nbr7190.Creep(criteria.Moisture);

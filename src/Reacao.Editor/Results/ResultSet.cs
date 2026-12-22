@@ -331,11 +331,9 @@ public static class AnalysisRunner
         var total = model.LoadCases.Count + model.Combinations.Count;
         var done = 0;
         var gate = new object();
-        // Casos e combinações são independentes entre si: resolvidos em paralelo e juntados na ordem do modelo. No P-Delta
-        // de modelo com muita casca cada combinação tem a sua matriz (gigabytes juntas) e a própria fatoração já usa os núcleos.
-        var parallel = secondOrder && model.Shells.Count > 1000 ? 1 : Environment.ProcessorCount;
+        // Casos e combinações são independentes entre si: resolvidos em paralelo e juntados na ordem do modelo.
         void ForEach(int from, int to, Func<int, string> name, Action<int> solve) =>
-            Parallel.For(from, to, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = parallel }, i =>
+            Parallel.For(from, to, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
             {
                 lock (gate)
                     progress?.Report(new AnalysisProgress(done, total, name(i)));

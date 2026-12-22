@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.App.ViewModels;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
@@ -185,13 +186,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
             var width = row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
             try
             {
-                var bars = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0);
-                // Na sapata as barras cobrem a base inteira, a no máximo 20 cm (NBR 6118:2023, 20.1, como nas lajes).
                 var mesh = row.Position is "a" or "b";
-                var count = mesh ? Math.Max(bars.Count, (int)Math.Ceiling((width - 2 * v[2]) / 0.20 - 1e-9) + 1) : bars.Count;
+                var bars = mesh ? MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
+                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0);
                 row.Diameter = Num(bars.Diameter * 1000);
-                row.Count = count.ToString(CultureInfo.InvariantCulture);
-                row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (count - 1) * 1000)) : "";
+                row.Count = bars.Count.ToString(CultureInfo.InvariantCulture);
+                row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
             }
             catch (ArgumentException e)
             {
@@ -199,6 +199,15 @@ public sealed partial class FoundationsViewModel : ObservableObject
             }
         }
     }
+
+    /// <summary>
+    /// Malha da base da sapata: a menor área que cobre a necessária com as barras entre 10 cm (prática, para concretar) e
+    /// 20 cm (NBR 6118:2023, 20.1, como nas lajes). Nula quando nenhuma bitola serve.
+    /// </summary>
+    private static ChosenBars? MeshBars(double area, double free) => BarChoice.Standard
+        .Select(phi => new ChosenBars(Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling(free / 0.20 - 1e-9) + 1), phi, 1))
+        .Where(c => free / (c.Count - 1) >= 0.10 - 1e-9)
+        .OrderBy(c => c.Area).FirstOrDefault();
 
     /// <summary>As necessária por posição, a maior dos símbolos As das trilhas (cm²): "a", "b" ou "tirante".</summary>
     private void ShowRequired(MemberCheckResult result)

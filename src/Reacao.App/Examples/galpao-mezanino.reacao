@@ -1,6 +1,6 @@
 {
   "program": "Rea\u00E7\u00E3o",
-  "format": 21,
+  "format": 38,
   "space": "Space",
   "materials": [
     {
@@ -75,24 +75,24 @@
       }
     },
     {
-      "name": "Tubo 100 x 100 x 4,75",
-      "area": 0.0017516465527398605,
-      "inertiaY": 2.603318216394044E-06,
-      "inertiaZ": 2.603318216393978E-06,
-      "torsionConstant": 4.2002833297002856E-06,
+      "name": "Tubo 110 x 110 x 4,75",
+      "area": 0.0019416465527398656,
+      "inertiaY": 3.52959450237357E-06,
+      "inertiaZ": 3.529594502373532E-06,
+      "torsionConstant": 5.6590275242345034E-06,
       "shearAreaY": 0,
       "shearAreaZ": 0,
       "warpingConstant": 0,
       "axisOnLocalY": "X",
       "profile": {
-        "catalog": "ArcelorMittal Contagem \u2014 Tubos e perfis formados a frio",
-        "designation": "Tubo 100 x 100 x 4,75"
+        "catalog": "voestalpine Meincol \u2014 Sistemas Construtivos Metsec (ter\u00E7as Z e C)",
+        "designation": "Tubo 110 x 110 x 4,75"
       },
       "bounds": {
-        "yMin": -0.0500000000000002,
-        "yMax": 0.04999999999999981,
-        "zMin": -0.04999999999999987,
-        "zMax": 0.050000000000000135
+        "yMin": -0.05499999999999985,
+        "yMax": 0.05500000000000015,
+        "zMin": -0.05499999999999977,
+        "zMax": 0.05500000000000023
       }
     },
     {
@@ -7314,22 +7314,32 @@
       "panelLoads": [
         {
           "panel": 1,
-          "value": 0.37019593612913443,
+          "value": 0.3701959361291342,
           "direction": "LocalZ"
         },
         {
           "panel": 2,
-          "value": 0.37019593612913376,
+          "value": 0.37019593612913476,
           "direction": "LocalZ"
         },
         {
           "panel": 3,
-          "value": -0.23917273203050818,
+          "value": -0.23917273203050976,
           "direction": "LocalZ"
         },
         {
           "panel": 4,
-          "value": 0.2870072784366098,
+          "value": 0.2870072784366101,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 5,
+          "value": 0.7253809975328714,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 6,
+          "value": 0.3127091525504545,
           "direction": "LocalZ"
         }
       ]
@@ -7369,17 +7379,27 @@
         },
         {
           "panel": 2,
-          "value": 0.1293662391359807,
+          "value": 0.1293662391359796,
           "direction": "LocalZ"
         },
         {
           "panel": 3,
-          "value": -0.47834546406101636,
+          "value": -0.4783454640610179,
           "direction": "LocalZ"
         },
         {
           "panel": 4,
-          "value": 0.04783454640610195,
+          "value": 0.04783454640610174,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 5,
+          "value": 0.46479003707415945,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 6,
+          "value": 0.05211819209174243,
           "direction": "LocalZ"
         }
       ]
@@ -7414,22 +7434,32 @@
       "panelLoads": [
         {
           "panel": 1,
-          "value": -0.24082969699315368,
+          "value": -0.24082969699315498,
           "direction": "LocalZ"
         },
         {
           "panel": 2,
-          "value": 0.2889956363917851,
+          "value": 0.28899563639178455,
           "direction": "LocalZ"
         },
         {
           "panel": 3,
-          "value": 0.38267637124881626,
+          "value": 0.38267637124881276,
           "direction": "LocalZ"
         },
         {
           "panel": 4,
-          "value": 0.3826763712488145,
+          "value": 0.38267637124881426,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 5,
+          "value": 0.44445236033791546,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 6,
+          "value": 0.44445236033791546,
           "direction": "LocalZ"
         }
       ]
@@ -7464,22 +7494,32 @@
       "panelLoads": [
         {
           "panel": 1,
-          "value": -0.48165939398630736,
+          "value": -0.48165939398630864,
           "direction": "LocalZ"
         },
         {
           "panel": 2,
-          "value": 0.048165939398630626,
+          "value": 0.048165939398629426,
           "direction": "LocalZ"
         },
         {
           "panel": 3,
-          "value": 0.14350363921830608,
+          "value": 0.1435036392183046,
           "direction": "LocalZ"
         },
         {
           "panel": 4,
-          "value": 0.143503639218306,
+          "value": 0.14350363921830586,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 5,
+          "value": 0.18386139987920344,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 6,
+          "value": 0.18386139987920344,
           "direction": "LocalZ"
         }
       ]
@@ -7514,12 +7554,12 @@
       "panelLoads": [
         {
           "panel": 1,
-          "value": 0.37044233551346223,
+          "value": 0.37044233551345945,
           "direction": "LocalZ"
         },
         {
           "panel": 2,
-          "value": 0.37044233551346145,
+          "value": 0.3704423355134598,
           "direction": "LocalZ"
         },
         {
@@ -7529,7 +7569,17 @@
         },
         {
           "panel": 4,
-          "value": -0.23917273203050837,
+          "value": -0.23917273203050904,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 5,
+          "value": 0.3127091525504545,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 6,
+          "value": 0.7253809975328714,
           "direction": "LocalZ"
         }
       ]
@@ -7564,22 +7614,32 @@
       "panelLoads": [
         {
           "panel": 1,
-          "value": 0.1296126385203063,
+          "value": 0.1296126385203058,
           "direction": "LocalZ"
         },
         {
           "panel": 2,
-          "value": 0.12961263852030647,
+          "value": 0.12961263852030463,
           "direction": "LocalZ"
         },
         {
           "panel": 3,
-          "value": 0.04783454640610212,
+          "value": 0.047834546406101575,
           "direction": "LocalZ"
         },
         {
           "panel": 4,
-          "value": -0.47834546406101675,
+          "value": -0.4783454640610174,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 5,
+          "value": 0.05211819209174243,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 6,
+          "value": 0.46479003707415945,
           "direction": "LocalZ"
         }
       ]
@@ -7614,22 +7674,32 @@
       "panelLoads": [
         {
           "panel": 1,
-          "value": 0.2889956363917838,
+          "value": 0.2889956363917856,
           "direction": "LocalZ"
         },
         {
           "panel": 2,
-          "value": -0.24082969699315512,
+          "value": -0.24082969699315243,
           "direction": "LocalZ"
         },
         {
           "panel": 3,
-          "value": 0.3826763712488135,
+          "value": 0.3826763712488142,
           "direction": "LocalZ"
         },
         {
           "panel": 4,
-          "value": 0.3826763712488141,
+          "value": 0.3826763712488131,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 5,
+          "value": 0.4444523603379138,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 6,
+          "value": 0.4444523603379138,
           "direction": "LocalZ"
         }
       ]
@@ -7664,22 +7734,32 @@
       "panelLoads": [
         {
           "panel": 1,
-          "value": 0.04816593939863103,
+          "value": 0.048165939398631924,
           "direction": "LocalZ"
         },
         {
           "panel": 2,
-          "value": -0.48165939398631025,
+          "value": -0.4816593939863076,
           "direction": "LocalZ"
         },
         {
           "panel": 3,
-          "value": 0.143503639218306,
+          "value": 0.14350363921830606,
           "direction": "LocalZ"
         },
         {
           "panel": 4,
-          "value": 0.14350363921830592,
+          "value": 0.1435036392183047,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 5,
+          "value": 0.18386139987920178,
+          "direction": "LocalZ"
+        },
+        {
+          "panel": 6,
+          "value": 0.18386139987920178,
           "direction": "LocalZ"
         }
       ]

@@ -22,7 +22,7 @@ public static partial class ConnectionFem
         var checks = new List<PartCheck>();
         if (plastic is { Converged: false })
         {
-            checks.Add(new PartCheck(0, "Análise elastoplástica: não chegou à carga (mecanismo)", double.PositiveInfinity, false));
+            checks.Add(new PartCheck(0, "Análise elastoplástica: não convergiu antes da carga (mecanismo ou dificuldade numérica; inconclusiva)", double.PositiveInfinity, false));
         }
 
         checks.AddRange(plastic is { Converged: true }

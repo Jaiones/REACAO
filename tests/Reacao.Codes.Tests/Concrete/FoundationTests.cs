@@ -103,22 +103,39 @@ public class FoundationTests
     {
         // Dentro do núcleo é o trapézio de SoilPressure; numa direção só, o triângulo de SoilPressureUniaxial.
         var inside = SpreadFooting.SoilPressureBiaxial(1000, 100, 50, 2.0, 1.6)!.Value;
-        Assert.Equal(SpreadFooting.SoilPressure(1000, 100, 50, 2.0, 1.6)!.Value.Max, inside.Max, 1);
+        Assert.Equal(SpreadFooting.SoilPressure(1000, 100, 50, 2.0, 1.6)!.Value.Max, inside.Max, 9);
         Assert.Equal(1.0, inside.ContactRatio, 9);
         var oneWay = SpreadFooting.SoilPressureBiaxial(1000, 600, 0, 2.0, 1.6)!.Value;
-        Assert.Equal(SpreadFooting.SoilPressureUniaxial(1000, 600, 2.0, 1.6)!.Value.Max, oneWay.Max, 0);
+        Assert.Equal(SpreadFooting.SoilPressureUniaxial(1000, 600, 2.0, 1.6)!.Value.Max, oneWay.Max, 6);
 
         // Contato num triângulo de catetos p = q = 1,2 m no canto de uma sapata 2 × 2: pirâmide de volume σ·p·q/6 = N com
         // centroide a p/4 do canto, então ea = eb = 1 − 0,3 = 0,7 m e σmáx = 6·1000/1,44 = 4166,7 kN/m²; contato 0,72/4 = 18 %.
-        var corner = SpreadFooting.SoilPressureBiaxial(1000, 700, 700, 2.0, 2.0, 400)!.Value;
-        Assert.Equal(4166.7, corner.Max, 4166.7 * 0.01);
-        Assert.Equal(0.18, corner.ContactRatio, 0.005);
+        var corner = SpreadFooting.SoilPressureBiaxial(1000, 700, 700, 2.0, 2.0)!.Value;
+        Assert.Equal(6000 / 1.44, corner.Max, 6);
+        Assert.Equal(0.18, corner.ContactRatio, 9);
         Assert.Null(SpreadFooting.SoilPressureBiaxial(1000, 1000, 0, 2.0, 2.0));
 
-        // Caso que parava em "não convergiu" (a busca linear não descia mais na malha): agora devolve o mínimo, igual
-        // ao da malha mais fina a 1 %.
-        var stalled = SpreadFooting.SoilPressureBiaxial(1255.006641021467, 852.9289658816018, 292.23703644803027, 1.6412685134640284, 2.379634902989322)!.Value;
-        var fine = SpreadFooting.SoilPressureBiaxial(1255.006641021467, 852.9289658816018, 292.23703644803027, 1.6412685134640284, 2.379634902989322, 400)!.Value;
-        Assert.Equal(fine.Max, stalled.Max, fine.Max * 0.01);
+        // Os outros contatos (de borda a borda e com só um canto descolado) contra uma solução independente em malha de
+        // 1200 × 1200, sem as formas fechadas: σmáx·a·b/N e fração em contato.
+        foreach (var (ex, ey, max, contact) in new[] { (0.41406, 0.09786, 10.3857, 0.2434), (0.3, 0.1, 4.4921, 0.5650), (0.2, 0.15, 3.4995, 0.7706), (0.1, 0.35, 5.9894, 0.4238) })
+        {
+            var r = SpreadFooting.SoilPressureBiaxial(1, ex, ey, 1, 1)!.Value;
+            Assert.Equal(1, r.Max / max, 3);
+            Assert.Equal(contact, r.ContactRatio, 3);
+        }
+
+        // Toda excentricidade dentro da base tem solução, também com contato só num canto: um galpão com arrancamento
+        // derrubava a janela de Fundações com "não convergiu". Com contato em triângulo, a pirâmide acima dá o valor.
+        double[] sides = [0, 0.05, 0.1, 0.16, 0.17, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.49, 0.499, 0.4999, 0.49999];
+        foreach (var ex in sides)
+        foreach (var ey in sides)
+        {
+            var r = SpreadFooting.SoilPressureBiaxial(1000, 1000 * ex * 1.8, 1000 * ey * 1.2, 1.8, 1.2)!.Value;
+            var alone = SpreadFooting.SoilPressureUniaxial(1000, 1000 * ex * 1.8, 1.8, 1.2)!.Value;
+            Assert.True(r.Max >= alone.Max * (1 - 1e-6), $"{ex}; {ey}: {r.Max} < {alone.Max}"); // a 2ª excentricidade só piora
+            var other = SpreadFooting.SoilPressureBiaxial(1000, 1000 * ey * 1.2, 1000 * ex * 1.8, 1.2, 1.8)!.Value;
+            Assert.Equal(1, r.Max / other.Max, 6);
+            Assert.Equal(r.ContactRatio, other.ContactRatio, 6);
+        }
     }
 }

@@ -46,6 +46,21 @@ public class ConnectionSizingTests
     }
 
     [Fact]
+    public void Verificacao_do_modelo_confere_as_genericas_pelos_elementos_finitos()
+    {
+        // Chapa estendida (genérica) no topo do pilar: antes saía "verificação de GenericConnection ainda não feita".
+        var model = ClassicTemplatesTests.Top();
+        var forces = new Moments(-60, 10);
+        model.Connections = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections;
+        var g = Assert.IsType<GenericConnection>(Assert.Single(model.Connections));
+        var r = Assert.Single(ConnectionChecks.Run(model, forces));
+        Assert.Null(r.Problem);
+        var expected = ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, ConnectionSizing.GoverningLoads(model, forces, g)!, 0.05));
+        Assert.Equal(expected.Count, r.Trail!.Steps.Count);
+        Assert.Equal(expected.Max(x => x.Utilization), r.Trail.Verdict!.Utilization, 1e-9);
+    }
+
+    [Fact]
     public void Escolha_do_usuario_define_o_tipo()
     {
         var bolted = ConnectionGenerator.GeneratePreferred(ConnectionGeneratorTests.Model(), new ConnectionPreference());

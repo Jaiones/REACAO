@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.Catalogs;
+using Reacao.Catalogs.Profiles;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
@@ -246,20 +247,68 @@ public sealed partial class GeneratorsViewModel : Document
         }
     }
 
-    /// <summary>Escolhas padrão pelas listas: pilar e viga do maior perfil W, o primeiro material.</summary>
+    // A lista da ferramenta Barra é esvaziada e refeita a cada mudança do modelo, e a caixa de escolha perde o item: a
+    // última escolha de cada campo fica guardada aqui e volta pelo nome.
+    private readonly Dictionary<string, Section> _chosen = [];
+    private Material? _chosenMaterial;
+
+    partial void OnColumnSectionChanged(Section? value) => Remember(nameof(ColumnSection), value);
+    partial void OnBeamSectionChanged(Section? value) => Remember(nameof(BeamSection), value);
+    partial void OnPurlinSectionChanged(Section? value) => Remember(nameof(PurlinSection), value);
+    partial void OnBraceSectionChanged(Section? value) => Remember(nameof(BraceSection), value);
+
+    private void Remember(string field, Section? value)
+    {
+        if (value is not null)
+            _chosen[field] = value;
+    }
+
+    /// <summary>
+    /// Material de outra família troca as seções pelo padrão dele: concreto (pilar 20×40, viga 20×50), madeira (banzo/viga
+    /// 6x16, diagonal, terça e tirante 6x12, pilar 15x15) ou os perfis de aço; o usuário ajusta depois. Teste de usuário novo
+    /// (22/12): a tesoura de madeira saía com W 310 e cantoneira.
+    /// </summary>
+    partial void OnMaterialChanged(Material? value)
+    {
+        if (value is null || value.Name == _chosenMaterial?.Name)
+            return;
+        _chosenMaterial = value;
+        ColumnSection = Suited(ColumnSection, value.Kind, "Ret 20×40", "Mad 15x15", DefaultSection);
+        BeamSection = Suited(BeamSection, value.Kind, "Ret 20×50", "Mad 6x16", DefaultSection);
+        PurlinSection = Suited(PurlinSection, value.Kind, null, "Mad 6x12", DefaultPurlin);
+        BraceSection = Suited(BraceSection, value.Kind, null, "Mad 6x12", DefaultBrace);
+    }
+
+    private Section? Suited(Section? section, MaterialKind kind, string? concrete, string timber, Func<Section?> steel)
+    {
+        Section? Make(string designation) => ConcreteSections.TryParse(designation, out var p) ? Add(p!.ToCoreSection()) : section;
+        var isTimber = section?.Name.StartsWith("Mad ", StringComparison.Ordinal) == true;
+        if (kind == MaterialKind.Timber)
+            return isTimber ? section : Make(timber);
+        if (section is null)
+            return null;
+        var isConcrete = !isTimber && ConcreteSections.TryParse(section.Name, out _);
+        if (kind is not (MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
+            return isTimber || isConcrete ? steel() : section;
+        // Seção digitada pelo usuário fica; só o perfil de catálogo é trocado.
+        return concrete is null || isConcrete || !(isTimber || ProfileCatalogs.FindAll(section.Name).Any()) ? section : Make(concrete);
+    }
+
+    private Section? DefaultSection() => Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
+    private Section? DefaultPurlin() => Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
+    private Section? DefaultBrace() => Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
+
+    /// <summary>Repõe as escolhas nas listas; sem escolha, os padrões: pilar e viga do maior perfil W, o primeiro material.</summary>
     public void Refresh()
     {
-        if (ColumnSection is null || !Sections.Contains(ColumnSection))
-            ColumnSection = Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
-        if (BeamSection is null || !Sections.Contains(BeamSection))
-            BeamSection = Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
-        if (PurlinSection is null || !Sections.Contains(PurlinSection))
-            PurlinSection = Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
-        if (BraceSection is null || !Sections.Contains(BraceSection))
-            BraceSection = Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
-        if (Material is null || !Materials.Contains(Material))
-            Material = Materials.FirstOrDefault();
+        ColumnSection = Kept(nameof(ColumnSection)) ?? DefaultSection();
+        BeamSection = Kept(nameof(BeamSection)) ?? DefaultSection();
+        PurlinSection = Kept(nameof(PurlinSection)) ?? DefaultPurlin();
+        BraceSection = Kept(nameof(BraceSection)) ?? DefaultBrace();
+        Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
     }
+
+    private Section? Kept(string field) => _chosen.TryGetValue(field, out var s) ? Add(s) : null;
 
     /// <summary>Gera o pórtico no modelo: um passo do desfazer ("gerar pórtico (N barras)").</summary>
     [RelayCommand]
@@ -343,24 +392,6 @@ public sealed partial class GeneratorsViewModel : Document
     {
         if (_pickSection is not null && await _pickSection(BeamSection?.Name) is { } s)
             BeamSection = Add(s);
-    }
-
-    /// <summary>
-    /// Madeira escolhida com perfis de aço: troca pelas seções retangulares usuais (banzo/viga 6x16, diagonal, terça e
-    /// tirante 6x12, pilar 15x15), que o usuário ajusta depois. Teste de usuário novo (22/12): a tesoura de madeira saía
-    /// com W 310 e cantoneira.
-    /// </summary>
-    partial void OnMaterialChanged(Material? value)
-    {
-        if (value?.Kind != MaterialKind.Timber)
-            return;
-        Section? Timber(Section? current, string designation) =>
-            current?.Name.StartsWith("Mad ", StringComparison.Ordinal) == true ? current
-            : Reacao.Catalogs.Profiles.ConcreteSections.TryParse(designation, out var p) && p is not null ? Add(p.ToCoreSection()) : current;
-        ColumnSection = Timber(ColumnSection, "Mad 15x15");
-        BeamSection = Timber(BeamSection, "Mad 6x16");
-        PurlinSection = Timber(PurlinSection, "Mad 6x12");
-        BraceSection = Timber(BraceSection, "Mad 6x12");
     }
 
     private Section Add(Section s)

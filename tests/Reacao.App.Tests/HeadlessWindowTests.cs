@@ -912,6 +912,32 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Generator_keeps_the_choices_after_generating_and_follows_the_concrete()
+    {
+        var (_, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "space");
+        Dispatch();
+        g.Material = g.Materials.First(m => m.Name == "C30");
+        Dispatch();
+        // Concreto não fica com o perfil W do padrão.
+        Assert.Equal(("Ret 20x40", "Ret 20x50"), (g.ColumnSection!.Name, g.BeamSection!.Name));
+        var (purlin, brace) = (g.PurlinSection!.Name, g.BraceSection!.Name);
+
+        Assert.True(g.Generate());
+        Dispatch(); // a lista da ferramenta Barra foi refeita: as caixas perdiam a escolha e "Gerar" travava
+        Assert.Equal(("C30", "Ret 20x40", "Ret 20x50", purlin, brace),
+            (g.Material?.Name, g.ColumnSection?.Name, g.BeamSection?.Name, g.PurlinSection?.Name, g.BraceSection?.Name));
+        g.OriginX = "50";
+        Assert.True(g.Generate());
+
+        g.Material = g.Materials.First(m => m.Name == "ASTM A36");
+        Assert.StartsWith("W", g.BeamSection!.Name, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public void Building_generator_renders_the_sketch_and_the_3d_building_with_panels()
     {
         // Manual, capítulo 11 (primeiro projeto): o prédio pelo gerador, com os panos de carga.
