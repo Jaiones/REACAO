@@ -59,16 +59,18 @@ internal sealed class SheetDrawing(Document doc, ViewSheet sheet)
         if (_styles.TryGetValue(name, out var ready))
             return ready;
         var lines = doc.Settings.Categories.get_Item(BuiltInCategory.OST_Lines);
-        if (!lines.SubCategories.Contains(name))
+        // O mapa de subcategorias não se atualiza depois de criar: usa o que a criação devolve.
+        var existing = lines.SubCategories.Contains(name);
+        var category = existing ? lines.SubCategories.get_Item(name) : doc.Settings.Categories.NewSubcategory(lines, name);
+        if (!existing)
         {
-            var created = doc.Settings.Categories.NewSubcategory(lines, name);
-            created.LineColor = name switch { Steel => new Color(0, 0, 255), Level => new Color(128, 128, 128), _ => new Color(0, 0, 0) };
-            created.SetLineWeight(1, GraphicsStyleType.Projection);
+            category.LineColor = name switch { Steel => new Color(0, 0, 255), Level => new Color(128, 128, 128), _ => new Color(0, 0, 0) };
+            category.SetLineWeight(1, GraphicsStyleType.Projection);
             if (name == Level)
-                created.SetLinePatternId(Dashed(), GraphicsStyleType.Projection);
+                category.SetLinePatternId(Dashed(), GraphicsStyleType.Projection);
         }
 
-        return _styles[name] = lines.SubCategories.get_Item(name).GetGraphicsStyle(GraphicsStyleType.Projection);
+        return _styles[name] = category.GetGraphicsStyle(GraphicsStyleType.Projection);
     }
 
     private ElementId Dashed()
