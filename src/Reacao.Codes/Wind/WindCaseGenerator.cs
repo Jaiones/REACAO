@@ -130,7 +130,9 @@ public static class WindCaseGenerator
             warnings.Add("Vizinhança ignorada: a cobertura isolada (7.2) não tem fator de vizinhança na norma.");
         if (walls.Count == 0)
             return IsolatedRoof(model, code, v0, s1, category, buildingClass, s3Group, directions, roofs, center, warnings);
-        var eave = walls.Count > 0 ? walls.Max(w => w.Panel.Outline.Max(p => p.Z)) - z0 : height;
+        // Altura da parede (h das Tabelas 6 a 8): topo horizontal mais alto das paredes. O oitão sobe até a cumeeira
+        // pelas bordas inclinadas, que não contam; sem borda horizontal no topo, vale o ponto mais alto do pano.
+        var eave = walls.Max(w => WallTop(w.Panel.Outline)) - z0;
 
         // q varia com a cota (S2 em z) nas paredes; o telhado usa q no topo. Cada pano recebe a média de q·(Ce − Cpi) na
         // sua área, que conserva a resultante quando o pano cruza zonas de Ce ou faixas de altura.
@@ -341,6 +343,18 @@ public static class WindCaseGenerator
 
     // Telhado múltiplo reconhecido (Tabelas 10 a 12): `Spans` tramos iguais ao longo de `Across`, cumeeiras perpendiculares
     // a ele; nos assimétricos as águas íngremes (ou verticais) olham para −Across.
+    private static double WallTop(IReadOnlyList<Vector3> outline)
+    {
+        var top = double.NegativeInfinity;
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var (p, q) = (outline[i], outline[(i + 1) % outline.Count]);
+            if (Math.Abs(p.Z - q.Z) < 1e-6) top = Math.Max(top, p.Z);
+        }
+
+        return double.IsFinite(top) ? top : outline.Max(p => p.Z);
+    }
+
     private sealed record MultiSpanGeometry(
         Nbr6123 Code, MultiSpanRoof Type, double Theta, Vector3 Across, int Spans, double Gutter, (double X0, double X1, double Y0, double Y1) Plan,
         IReadOnlyList<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> Raised, IReadOnlyDictionary<LoadPanel, Vector3> Outward)
