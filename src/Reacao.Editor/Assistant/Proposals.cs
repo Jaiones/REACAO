@@ -854,6 +854,9 @@ public sealed class Proposal
     /// <summary>O modelo como ficaria com todas as operações, sobre o documento de quando a proposta chegou. Não entra no histórico.</summary>
     public ModelDocument Preview { get; private init; } = null!;
 
+    /// <summary>O documento de quando a proposta chegou: o "antes" da comparação com <see cref="Preview"/>.</summary>
+    public ModelDocument Base { get; private init; } = null!;
+
     public ProposalStatus Status { get; internal set; } = ProposalStatus.Pendente;
 
     /// <summary>Índices das operações aplicadas.</summary>
@@ -884,7 +887,7 @@ public sealed class Proposal
         }
 
         return new Proposal(Guid.NewGuid().ToString("N")[..12], string.IsNullOrWhiteSpace(client) ? "assistente" : client.Trim(),
-            justification?.Trim() ?? "", operations, changes) { Preview = d };
+            justification?.Trim() ?? "", operations, changes) { Preview = d, Base = document };
     }
 
     /// <summary>

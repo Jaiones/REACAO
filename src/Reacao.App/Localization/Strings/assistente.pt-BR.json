@@ -98,5 +98,12 @@
   "gen.space.intro": "Vãos e alturas em metros. Pilares em cada cruzamento de eixos e vigas nas duas direções em cada pavimento, a partir da origem; o apoio escolhido vai na base. O esboço mostra o pórtico do primeiro eixo ao longo de X. Gerar é um passo do desfazer.",
   "gen.space.summary": "{0} vão(s) em X × {1} em Y × {2} pavimento(s): {3} barras, {4} pilares por pavimento.",
   "gen.space.done": "Prédio gerado: {0} barras. Dá para desfazer (Ctrl+Z).",
-  "gen.space.panels": "Panos de carga nos pisos, na cobertura e nas fachadas (para o vento e a sobrecarga)"
+  "gen.space.panels": "Panos de carga nos pisos, na cobertura e nas fachadas (para o vento e a sobrecarga)",
+  "assistant.compare": "Comparar antes e depois",
+  "assistant.compare.tip": "Calcula com o solver o modelo como está e como ficaria com todas as operações, sem mudar nada, e mostra os maiores valores de cada estado.",
+  "assistant.compare.running": "Calculando antes e depois...",
+  "assistant.compare.new": "(não existia)",
+  "assistant.compare.peaks": "u {0:0.0} mm · N {1:0.0} kN · V {2:0.0} kN · M {3:0.0} kN·m · R {4:0.0} kN",
+  "assistant.compare.note": "Maiores valores pelo solver, com todas as operações. Aprovar é um passo só: Desfazer volta tudo.",
+  "assistant.compare.more": "Mais {0} estado(s) não mostrados. Aprovar é um passo só: Desfazer volta tudo."
 }
