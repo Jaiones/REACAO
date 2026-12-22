@@ -113,7 +113,7 @@ public sealed class AnalysisModel
             SplitMembers(copy, pieces, tolerance, notes);
         }
 
-        PanelsOnPlates(copy, orphans, plateShells, tolerance, lost);
+        PanelsOnPlates(copy, orphans, plateShells, Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance), lost);
 
         Subdivide(copy, copy.Analysis.MemberDivisions, pieces, tolerance);
 
