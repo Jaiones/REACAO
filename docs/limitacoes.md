@@ -231,7 +231,6 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
 | Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
 | Cargas em cascas pela tela | Só a pressão. |
-| Desenho de momentos nodais | Não são desenhados na vista (aparecem nas cargas da seleção e nas tabelas). |
 | Desenho de recalques | Não são desenhados na vista. |
 | Desenho de temperatura e alongamento | Não são desenhados na vista. |
 | Posições absolutas da carga em barra | Valem só para as barras em que cabem; as outras são puladas. |

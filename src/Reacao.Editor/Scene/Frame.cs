@@ -207,7 +207,11 @@ public sealed record LabelPrim(Vec2 P, string Text);
 
 /// <summary>Seta de carga na tela, com a ponta em <see cref="Head"/>; o rótulo vai perto da cauda.</summary>
 /// <summary>Seta de carga; <see cref="Load"/> é a carga do documento (nula nas que os panos mandam às barras).</summary>
-public sealed record ArrowPrim(Vec2 Tail, Vec2 Head, int ElementId, bool IsNodal, object? Load = null);
+public sealed record ArrowPrim(Vec2 Tail, Vec2 Head, int ElementId, bool IsNodal, object? Load = null)
+{
+    /// <summary>Momento: seta de ponta dupla na direção do vetor do momento.</summary>
+    public bool IsMoment { get; init; }
+}
 
 /// <summary>Polígono de diagrama (entre o eixo e a curva), com o sinal do trecho para a cor.</summary>
 public sealed record DiagramPrim(Vec2[] Points, bool Positive, int MemberId);
@@ -216,7 +220,11 @@ public sealed record DiagramPrim(Vec2[] Points, bool Positive, int MemberId);
 public sealed record ResultLabelPrim(Vec2 P, double Value, string Unit);
 
 /// <summary>Valor de carga escrito na tela (kN ou kN/m, já com sinal pelo sentido da seta).</summary>
-public sealed record LoadLabelPrim(Vec2 P, double Value, bool IsNodal);
+public sealed record LoadLabelPrim(Vec2 P, double Value, bool IsNodal)
+{
+    /// <summary>Valor de momento (kN·m), para a unidade de exibição.</summary>
+    public bool IsMoment { get; init; }
+}
 
 /// <summary>Elemento atingido por um clique.</summary>
 public enum PickKind

@@ -421,9 +421,11 @@ public static class FrameBuilder
             if (!head.Visible || dir is not { } d)
                 continue;
             var tail = head.Screen - d * NodalArrowLength;
+            // O momento sai do nó (vetor da mão direita), a força chega nele.
+            var (from, to) = l.IsMoment ? (head.Screen, head.Screen + d * NodalArrowLength) : (tail, head.Screen);
             if (d.Length > 0)
-                arrows.Add(new ArrowPrim(tail, head.Screen, l.NodeId, true, l.Source));
-            labels.Add(new LoadLabelPrim(d.Length > 0 ? tail : head.Screen + new Vec2(6, -18), l.Force.Length, true));
+                arrows.Add(new ArrowPrim(from, to, l.NodeId, true, l.Source) { IsMoment = l.IsMoment });
+            labels.Add(new LoadLabelPrim(d.Length > 0 ? (l.IsMoment ? to : tail) : head.Screen + new Vec2(6, -18), l.Force.Length, true) { IsMoment = l.IsMoment });
         }
 
         // Cargas que os panos mandam às barras: setas a cada 3 pontos do perfil, contorno por todos e o maior valor.
