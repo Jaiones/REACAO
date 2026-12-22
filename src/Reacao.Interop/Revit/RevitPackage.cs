@@ -63,11 +63,16 @@ public sealed record RevitSection(string Name, string Family = "", RevitShape Sh
 
     public double WebThickness { get; init; }
 
+    /// <summary>Segundo nome do perfil ("W 18 x 55" para o W 460 x 82,0): o template do Revit pode usar qualquer um dos dois.</summary>
+    public string Alias { get; init; } = "";
+
     /// <summary>
-    /// A mesma seção: o nome bate ou, no retângulo e no círculo, as cotas batem ("300 x 450mm" do Revit é o "Ret 30x45" do Reação).
+    /// A mesma seção: um dos nomes bate ou, no retângulo e no círculo, as cotas batem ("300 x 450mm" do Revit é o "Ret 30x45" do Reação).
     /// </summary>
     public bool Matches(RevitSection o) =>
         RevitNames.Key(Name) == RevitNames.Key(o.Name)
+        || (Alias.Length > 0 && RevitNames.Key(Alias) == RevitNames.Key(o.Name))
+        || (o.Alias.Length > 0 && RevitNames.Key(o.Alias) == RevitNames.Key(Name))
         || (Shape != RevitShape.Other && Shape == o.Shape && Height > 0 && Math.Abs(Height - o.Height) < 0.0005
             && (Shape == RevitShape.Round || Math.Abs(Width - o.Width) < 0.0005));
 }
@@ -186,7 +191,7 @@ public sealed record RevitPackage
         if (p.Version > CurrentVersion)
             throw new InvalidDataException($"O pacote é da versão {p.Version}, mais nova que a {CurrentVersion} que este programa lê. Atualize o programa.");
         if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Rebars is null || p.Warnings is null
-            || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null) || p.Materials.Any(m => m?.Name is null)
+            || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null || s.Alias is null) || p.Materials.Any(m => m?.Name is null)
             || p.Supports.Any(s => s?.Point is null || s.Fixed is not { Count: 6 }))
             throw new InvalidDataException("O pacote do Revit está incompleto.");
         foreach (var b in p.Bars)

@@ -77,12 +77,14 @@ public class ColumnRebarsTests
     }
 
     [Fact]
-    public void Footing_bars_from_the_saved_record()
+    public void Footing_bars_with_hooks_and_column_starters()
     {
-        // Sapata 2,0 × 1,5 × 0,5 m sob o nó (1; 2; 0), cobrimento 5 cm: "a" 8 φ12,5 em a (1,90 m) repetidas em b a cada
-        // (1,5 − 0,10 − 0,0125)/7; "b" 10 φ10 por cima da camada "a".
-        var model = new StructuralModel();
-        model.AddNode(1, 1, 2, 0);
+        // Sapata 2,0 × 1,5 × 0,5 m sob o nó (1; 2; 0), cobrimento 5 cm (22.6.4.1.1: de face a face, gancho nas pontas).
+        // "a" 8 φ12,5: trecho reto 2,0 − 2·0,05 − 0,0125 = 1,8875 m, repetidas em b a cada (1,5 − 0,10 − 0,0125)/7;
+        // gancho para cima de D/2 + φ/2 + 8φ = 3,125 + 0,625 + 10 cm = 13,75 cm (pino D = 5φ, Tabela 9.1).
+        // "b" 10 φ10 por cima da camada "a".
+        var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012), Stirrups = new StirrupSet(0.005, 0.15) }];
         model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.2, 0.4)], 2.0, 1.5, 0.5, 0.05, 25_000)
         {
             SoilPressure = 300,
@@ -91,13 +93,44 @@ public class ColumnRebarsTests
         var r = ConcreteMemberDesigner.FoundationRebars(model, 1)!;
         Assert.Equal(2, r.Bars.Count);
         var a = r.Bars[0];
-        Assert.Equal(1.90, (a.Points[1] - a.Points[0]).Length, 9);
-        Assert.Equal(-0.5 + 0.05 + 0.00625, a.Points[0].Z, 9);
+        Assert.Equal(4, a.Points.Count);
+        Assert.Equal(1.8875, (a.Points[2] - a.Points[1]).Length, 9);
+        Assert.Equal(0.1375, (a.Points[0] - a.Points[1]).Length, 9);
+        Assert.Equal(-0.5 + 0.05 + 0.00625, a.Points[1].Z, 9);
         Assert.Equal((8, (1.5 - 0.10 - 0.0125) / 7, 1.0), (a.Count, a.Spacing, a.Direction.Y));
-        Assert.Equal(2 - (1.5 - 0.10 - 0.0125) / 2, a.Points[0].Y, 9);
+        Assert.Equal(5 - (1.5 - 0.10 - 0.0125) / 2, a.Points[1].Y, 9);
         var b = r.Bars[1];
-        Assert.Equal(1.40, (b.Points[1] - b.Points[0]).Length, 9);
-        Assert.Equal(-0.5 + 0.05 + 0.0125 + 0.005, b.Points[0].Z, 9);
+        Assert.Equal(-0.5 + 0.05 + 0.0125 + 0.005, b.Points[1].Z, 9);
         Assert.Equal(("F1.2", 10), (b.Mark, b.Count));
+
+        // Esperas (22.6.4.1.2): as 6 barras do pilar, do fundo sobre as duas malhas até o nó + ℓ0c (9.5.2.3).
+        var withStarters = ConcreteMemberDesigner.FoundationRebars(model, 1, new Forces())!;
+        var starters = withStarters.Bars.Where(x => x.Mark == "F1.E").ToList();
+        Assert.Equal(6, starters.Count);
+        var lap = Reacao.Codes.Concrete.Detailing.Laps.Compression(0.012, new ConcreteDesignParameters(30), 1.131e-4, 1.131e-4);
+        Assert.All(starters, x =>
+        {
+            Assert.Equal(-0.5 + 0.05 + 0.0125 + 0.010 + 0.006, x.Points[1].Z, 9);
+            Assert.Equal(lap, x.Points[2].Z, 3);
+            Assert.Equal(0, x.Points[0].Z - x.Points[1].Z, 9); // pé horizontal
+        });
+    }
+
+    [Fact]
+    public void Pile_cap_ties_sit_in_strips_over_the_piles()
+    {
+        // Bloco de 3 × 1 m com duas estacas de 40 cm em y = 0 (x = ±1,0): "tirante" 6 φ16 numa faixa de 1,2·0,40 = 0,48 m
+        // sobre a linha das estacas (22.7.2.1-a), espaçadas 0,48/5.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.Foundations = [new Foundation(1, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], 3.0, 1.0, 0.8, 0.05, 25_000)
+        {
+            Piles = [new FoundationPile(-1, 0), new FoundationPile(1, 0)], PileDiameter = 0.40, PileCapacity = 800,
+            Bars = [new FoundationBars("tirante", 0.016, 6)],
+        }];
+        var t = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars.Single();
+        Assert.Equal((6, 0.48 / 5), (t.Count, t.Spacing));
+        Assert.Equal(-0.24, t.Points[1].Y, 9);
+        Assert.Equal(3.0 - 0.10 - 0.016, (t.Points[2] - t.Points[1]).Length, 9);
     }
 }
