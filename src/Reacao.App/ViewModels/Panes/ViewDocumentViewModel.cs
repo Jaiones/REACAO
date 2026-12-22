@@ -529,6 +529,20 @@ public sealed partial class ViewDocumentViewModel : Document
     private (double, double, Vec3, double, double, double, Projection) _frameKey;
 
     /// <summary>Enquadra o modelo (agora, se o tamanho já é conhecido; senão no próximo quadro).</summary>
+    /// <summary>
+    /// Enquadra os pontos dados (os elementos de uma mensagem), com folga; uma caixa mínima de 2 m para um nó só não
+    /// virar zoom infinito. Antes de a vista ter tamanho, não faz nada.
+    /// </summary>
+    public void FitTo(IReadOnlyList<Vec3> points)
+    {
+        if (points.Count == 0 || Viewport.Width <= 0 || Viewport.Height <= 0)
+            return;
+        var b = points.Aggregate(Bounds3.Empty, (box, p) => box.Include(p));
+        var pad = new Vec3(1, 1, 1);
+        Camera.Fit(new Bounds3(b.Min - pad, b.Max + pad), Viewport.Width, Viewport.Height, 0.25);
+        Invalidate();
+    }
+
     public void FitAll()
     {
         if (Viewport.Width > 0 && Viewport.Height > 0)
@@ -757,7 +771,7 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (e.PropertyName == nameof(InteractionState.Tool))
             SnapPreview = null;
-        if (e.PropertyName is nameof(InteractionState.Typed) or nameof(InteractionState.Measured))
+        if (e.PropertyName is nameof(InteractionState.Typed) or nameof(InteractionState.Measured) or nameof(InteractionState.Flagged))
             Redraw();
         if (e.PropertyName is nameof(InteractionState.LastPoint) or nameof(InteractionState.Tool))
             OnPropertyChanged(nameof(ShowDynamicInput));

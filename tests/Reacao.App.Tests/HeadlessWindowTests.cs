@@ -912,6 +912,27 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Clicking_a_message_frames_and_marks_its_elements_in_the_3d_view()
+    {
+        // Pedido do Motor (22/12): achar no 3D o nó ou a barra de um aviso; clicar na mensagem enquadra e marca.
+        var (w, vm, _) = Open(new UserSettings());
+        _ = vm.OpenExampleAsync();
+        vm.Dock.ActivateView(vm.Dock.View3D);
+        vm.ActiveView = vm.Dock.View3D;
+        vm.Registry.Run("view.zoomFit");
+        Dispatch();
+        var member = vm.Session.Document.Members.Keys.First();
+        var row = new Reacao.App.ViewModels.Panes.MessageRow(Reacao.Editor.Results.MessageSeverity.Warning, "aviso", "",
+            [new Reacao.Core.Diagnostics.EntityRef(Reacao.Core.Diagnostics.EntityKind.Member, member)]);
+        var before = vm.Dock.View3D.Camera.ViewHeight;
+        vm.ShowMessageEntities(row);
+        Dispatch();
+        Assert.False(Assert.IsType<FlaggedElements>(vm.Interaction.Flagged).IsError);
+        Assert.True(vm.Dock.View3D.Camera.ViewHeight < before); // aproximou da barra
+        Capture(w, "mensagem-marcada");
+    }
+
+    [AvaloniaFact]
     public void Lines_mode_shows_dashed_ties_and_joint_symbols_on_nodes_and_the_behavior_help()
     {
         // Tela de 07/12: tirante tracejado, ligação em cima do nó, "Ligação no nó" e explicação de como a barra trabalha.
