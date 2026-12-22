@@ -28,8 +28,9 @@ public static partial class SlabChecks
             return [];
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        var built = AnalysisModel.Build(document);
-        return plates.Select(p => DeckOf(p, built.PlateRibs.GetValueOrDefault(p.Id) ?? [], forces, ultimate)).ToList();
+        var ribs = AnalysisRunner.RibsOf(set.Model) ?? AnalysisModel.Build(document).PlateRibs;
+        // Lajes e faixas em paralelo; a ordem e a escolha da que governa ficam.
+        return plates.AsParallel().AsOrdered().Select(p => DeckOf(p, ribs.GetValueOrDefault(p.Id) ?? [], forces, ultimate)).ToList();
     }
 
     private static DeckSlabRow DeckOf(Plate plate, IReadOnlyList<int> strips, ResultDesignForces forces, IReadOnlyList<string> ultimate)
@@ -49,11 +50,14 @@ public static partial class SlabChecks
 
         var data = new DeckSlabData(deck.Thicknesses.Min(), fck * 1000, DeckFy);
         (MemberCheckResult Result, double Span)? worst = null;
-        foreach (var id in strips)
+        var checkedStrips = strips.AsParallel().AsOrdered().Select(id =>
         {
             var span = ultimate.SelectMany(c => forces.Stations(id, c)).Select(s => s.X).DefaultIfEmpty(0).Max();
             // A faixa já leva a flexão da laje mista inteira (a capa em casca fica só com a membrana, ADR 00199).
-            var r = Nbr8800CompositeSlabStrip.Check(id, sys, data, span, forces);
+            return (Result: Nbr8800CompositeSlabStrip.Check(id, sys, data, span, forces), Span: span);
+        }).ToList();
+        foreach (var (r, span) in checkedStrips)
+        {
             if (worst is null || r.Utilization > worst.Value.Result.Utilization)
                 worst = (r, span);
         }

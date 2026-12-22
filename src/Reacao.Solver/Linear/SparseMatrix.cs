@@ -22,7 +22,15 @@ internal sealed class SparseMatrix
         }
     }
 
+    private SparseMatrix(SparseRow[] rows)
+    {
+        Size = rows.Length;
+        _rows = rows;
+    }
+
     public int Size { get; }
+
+    public SparseMatrix Clone() => new(Array.ConvertAll(_rows, r => r.Clone()));
 
     public double this[int i, int j]
     {
@@ -142,6 +150,18 @@ internal sealed class SparseRow : IReadOnlyCollection<KeyValuePair<int, double>>
     private double[] _values = [];
 
     public int Count { get; private set; }
+
+    public SparseRow Clone() => new() { _columns = Columns.ToArray(), _values = Values.ToArray(), Count = Count };
+
+    /// <summary>Separa espaço para a linha inteira de uma vez.</summary>
+    public void Reserve(int capacity)
+    {
+        if (capacity > _columns.Length)
+        {
+            Array.Resize(ref _columns, capacity);
+            Array.Resize(ref _values, capacity);
+        }
+    }
 
     public ReadOnlySpan<int> Columns => _columns.AsSpan(0, Count);
 
