@@ -109,6 +109,7 @@ public sealed class SagRodsTests
         var top = posts.Where(p => p.Start.X == 8.0 && p.Start.Y == 0).MaxBy(p => p.End.Z)!;
         Assert.Equal(7.2, top.End.Z, 9);
         Assert.Contains(shed.Members.Values, m => m.Design?.Role == MemberRole.Beam && (m.Start.Id == top.End.Id || m.End.Id == top.End.Id));
+        Assert.Equal(new EndConnection(Fx: 0, My: 0, Mz: 0), top.ConnectionAtEnd); // furo oblongo: só a reação horizontal
 
         // Longarinas do oitão: 2 alturas × 5 vãos de 4 m × 2 oitões, de pilar a pilarete, sem correntes.
         var gableGirts = shed.Members.Values.Where(m => m.RollAngle != 0 && m.Design?.Role == MemberRole.Purlin && m.Start.Y == m.End.Y).ToList();
