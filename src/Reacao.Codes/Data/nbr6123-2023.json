@@ -1191,6 +1191,35 @@
     "coeficiente": 0.54,
     "expoente": -0.157
   },
+  "vortices": {
+    "item": "10",
+    "esbeltezMinima": 6,
+    "folgaVelocidade": 1.25,
+    "strouhal": {
+      "tabela": "Tabela 33",
+      "circulo": 0.20,
+      "placaVentoParalelo": 0.16,
+      "placaVentoPerpendicular": 0.15,
+      "retanguloL2SobreL1": [0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 5.0, 10.0],
+      "retanguloSt": [0.12, 0.12, 0.09, 0.06, 0.06, 0.15, 0.11, 0.09]
+    },
+    "circular": {
+      "item": "10.4",
+      "tabela": "Tabela 34",
+      "amplitudeLimite": 0.4,
+      "massaEspecificaAr": 1.226,
+      "reynolds": 70000,
+      "velocidadeLimite": 11,
+      "reynoldsLimites": [200000, 1000000],
+      "cAbaixo": [0.0554, 0.0261],
+      "cMeio": [[0.1840, -0.0286], [0.0867, -0.0135]],
+      "cAcima": [0.0208, 0.0098],
+      "ka0Abaixo": [2.0, 1.1],
+      "ka0Acima": [1.2, 0.6],
+      "fatorPico": [1.4, 1.6, 0.75]
+    },
+    "scruton": { "item": "10.5", "minimo": 20 }
+  },
   "dinamico": {
     "item": "9",
     "velocidadeProjeto": {
