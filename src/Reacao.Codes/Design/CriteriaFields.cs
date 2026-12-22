@@ -132,6 +132,8 @@ public static class CriteriaFields
         var annexL = Nbr8800.Ref("Anexo L");
         CriteriaField Mixed(string key, string pt, string en, string unit, object? value, string helpPt, string helpEn) =>
             new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, annexL));
+        CriteriaField Vib(string key, string pt, string en, string unit, object? value, string helpPt, string helpEn) =>
+            new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, Nbr8800.Ref("Anexo I")));
         CriteriaField[] composite = code == SteelDesignCode.Nbr8800
             ?
             [
@@ -152,6 +154,15 @@ public static class CriteriaFields
                     "Diâmetro do fuste do conector.", "Stud shank diameter."),
                 new(CompositeBeamKeys.Shored, new("Viga mista: escorada", "Composite beam: shored", null), CriteriaFieldKind.Boolean, string.Empty, false,
                     new("Construção escorada: muda o grau mínimo de interação.", "Shored construction: changes the minimum degree of interaction.", annexL)),
+                Vib(VibrationKeys.FloorMass, "Vibração: massa do piso (kg/m²)", "Vibration: floor mass (kg/m²)", "kg/m²", null,
+                    "Combinação frequente com ψ = 0,1 na sobrecarga. Vazio: vibração não verificada. Usa a laje e a distância da viga mista.",
+                    "Frequent combination with ψ = 0.1 on live load. Empty: vibration not checked. Uses the composite beam slab and spacing."),
+                Vib(VibrationKeys.FloorWidth, "Vibração: largura do piso n_p·L_p (m)", "Vibration: floor width n_p·L_p (m)", "m", null,
+                    "Extensão do piso na direção das vigas principais; limita a largura colaborante.", "Floor extent along the main beams; caps the participating width."),
+                Vib(VibrationKeys.Damping, "Vibração: amortecimento β", "Vibration: damping β", string.Empty, 0.02,
+                    "Soma das parcelas da Tabela I.2 (estrutura 0,01 + uso).", "Sum of the Table I.2 parts (structure 0.01 + use)."),
+                Vib(VibrationKeys.PeakLimit, "Vibração: aceleração-limite (m/s²)", "Vibration: peak acceleration limit (m/s²)", "m/s²", 0.05,
+                    "Tabela I.3 pela ocupação: 0,05 escritórios e residências.", "Table I.3 by occupancy: 0.05 offices and homes."),
             ]
             : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");
