@@ -28,7 +28,7 @@ public sealed partial class MainWindowViewModel
             var checks = ConnectionChecks;
             checks.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(ConnectionChecksViewModel.NodeColors))
+                if (e.PropertyName == nameof(ConnectionChecksViewModel.NodeColors) && !IsOutdated(checks))
                     Display.NodeColorOverride = checks.NodeColors;
             };
             // Fechar a faixa tira as cores dos nós.
@@ -41,6 +41,8 @@ public sealed partial class MainWindowViewModel
 
         Dock.ActivateView(Dock.View3D);
         Dock.AddBottom(ConnectionChecks);
-        await ConnectionChecks.RunAsync(ResultsView.Set);
+        var set = ResultsView.Set;
+        ShowsResultsOf(ConnectionChecks, set);
+        await ConnectionChecks.RunAsync(set);
     }
 }

@@ -246,6 +246,7 @@ public sealed partial class MainWindowViewModel
         _resultsDocument = doc;
         Dock.Messages!.Show(set.Messages);
         ResultsView.SetResults(set, doc);
+        RefreshResultTables(); // o estado escolhido pode ser igual ao de antes, e aí ninguém avisa as tabelas
         if (set.HasResults && ResultsView.Quantity?.Value == Reacao.Editor.Results.DiagramQuantity.None && !ResultsView.ShowDeformed)
             ResultsView.ShowDeformed = true;
         UpdateResultsState();
@@ -302,6 +303,7 @@ public sealed partial class MainWindowViewModel
         {
             Results = ResultsState.None;
             ResultsView.Hide();
+            MarkOutdatedPanes();
             return;
         }
 
@@ -311,6 +313,7 @@ public sealed partial class MainWindowViewModel
             ResultsView.IsActive = true;
         else if (!current)
             ResultsView.Hide();
+        MarkOutdatedPanes();
     }
 
     public void ToggleDeformed() => ResultsView.ShowDeformed = !ResultsView.ShowDeformed;

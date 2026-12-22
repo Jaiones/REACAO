@@ -1,3 +1,4 @@
+using Reacao.Core.Preprocessing;
 using System.Text.Json;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
@@ -57,6 +58,20 @@ public sealed class SlabSystemProposalTests
         var sys = s.Document.Plates[1].System!;
         Assert.Equal((SlabType.HollowCore, "TATU 12", 2.1), (sys.Type, sys.Product, sys.SelfWeight));
         Assert.Equal(13247e-8, sys.InertiaPerMeter!.Value, 15);
+    }
+
+    // O peso da nervura e da chapa sai do consumo de concreto do catálogo (MF-75, 150 mm: 0,1125 m³/m²); ver DeckSlabStiffnessTests.
+    [Fact]
+    public void Steel_deck_leva_peso_e_inercia_para_o_calculo()
+    {
+        var s = Session();
+        Assert.True(Proposal.Create(s.Document, "t", "", [new SlabSystemOp(1, "steel_deck", [1, 0, 0], Capa: 0.075, Produto: "MF-75")]).Apply(s.History, [0]));
+
+        var sys = s.Document.Plates[1].System!;
+        Assert.InRange(sys.SelfWeight!.Value, 0.0375 * 25 + 0.08, 0.0375 * 25 + 0.1);
+        Assert.InRange(sys.InertiaPerMeter!.Value, 1e-4, 0.15 * 0.15 * 0.15 / 12); // menor que a maciça de mesma altura
+        var built = AnalysisModel.Build(ModelBridge.ToModel(s.Document));
+        Assert.NotEmpty(built.PlateRibs[1]);
     }
 
     [Fact]

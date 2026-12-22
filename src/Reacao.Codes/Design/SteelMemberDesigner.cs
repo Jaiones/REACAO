@@ -65,7 +65,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             result = WithTorsion(member, result, slack ? new TensionOnlyForces(forces) : forces, ultimate, piece?.Length ?? member.Length);
             if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
                 return result;
-            var deflection = Deflection(model, member, forces, piece).ToList();
+            // Viga mista: a flecha do modelo (perfil sozinho) vezes I_a/I_ef,ℓ (L.5.2.2), a favor da segurança com o I_ef de
+            // longa duração para a combinação inteira, porque as combinações de serviço não separam as parcelas.
+            var ief = result.Checks.FirstOrDefault(c => c.Id == "nbr8800.mista")?.Trail?.Find("nbr8800.mista.ief");
+            var mixedScale = ief?.Symbols?.FirstOrDefault(s => s.Name == "I_a") is { } ia && ief.Symbols.FirstOrDefault(s => s.Name == "I_ef,ℓ") is { Value: > 0 } il
+                ? (Factor: ia.Value / il.Value, Ia: ia.Value, Ief: il.Value) : ((double Factor, double Ia, double Ief)?)null;
+            var deflection = Deflection(model, member, forces, piece, mixedScale).ToList();
+            if (mixedScale is not null && deflection.Count > 0 && result.Checks.Any(c => c.Id == "nbr8800.mista"))
+                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha do modelo com o perfil sozinho multiplicada por I_a/I_ef,ℓ (inércia efetiva de longa duração em toda a combinação de serviço, a favor da segurança). Na construção não escorada, a flecha do concreto fresco sobre o perfil sozinho fica com o usuário (contraflecha).", Nbr8800.Ref("L.5.2"))).ToList() };
             var notes = result.Notes.ToList();
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             if (deflection.Count == 0)
@@ -469,10 +476,15 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             // Os conectores que contam são os entre o momento nulo (ou o apoio) e a seção de momento máximo (L.6.3.1.1.2),
             // não até o meio do vão: com o máximo num patamar (vigas nos terços), só a fração até o início dele. Supõe os
             // conectores igualmente espaçados; conferido contra modelo de fibras com conectores no OpenSees.
-            var line = all.Where(t => t.Combination == positive.C).Select(t => t.F).OrderBy(f => f.X).ToList();
-            var peakAt = line.Where(f => f.My >= 0.999 * positive.F.My).Select(f => f.X).ToList();
+            // Na peça (viga principal dividida nas secundárias), o diagrama é o da peça inteira, em x da peça.
+            var line = (piece is null
+                ? all.Where(t => t.Combination == positive.C).Select(t => t.F)
+                : piece.Parts.SelectMany(q => forces.Stations(q.Id, positive.C).Select(f => f with { X = q.Offset + (q.Reversed ? q.Length - f.X : f.X) })))
+                .OrderBy(f => f.X).ToList();
+            var top = line.Max(f => f.My);
+            var peakAt = line.Where(f => f.My >= 0.999 * top).Select(f => f.X).ToList();
             double ZeroBefore(double x) => line.Where(f => f.X < x && f.My <= 0).Select(f => f.X).DefaultIfEmpty(0).Max();
-            double ZeroAfter(double x) => line.Where(f => f.X > x && f.My <= 0).Select(f => f.X).DefaultIfEmpty(m.Length).Min();
+            double ZeroAfter(double x) => line.Where(f => f.X > x && f.My <= 0).Select(f => f.X).DefaultIfEmpty(length).Min();
             var shear = Math.Min(peakAt.Min() - ZeroBefore(peakAt.Min()), ZeroAfter(peakAt.Max()) - peakAt.Max());
             var counted = Math.Clamp((int)Math.Floor(mixed.StudsPerHalfSpan * shear / (length / 2) + 1e-9), 1, mixed.StudsPerHalfSpan);
             if (counted < mixed.StudsPerHalfSpan)
@@ -497,7 +509,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 Add("nbr8800.mista.interacao", "Viga mista: grau de interação", Nbr8800.Ref("L.6.3.1.1.2"), positive, degree);
             if (!mixed.Shored)
                 notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_NAO_ESCORADA", "Construção não escorada: o perfil sozinho com o concreto fresco (antes da cura) e a tensão de serviço da L.6.3.2 ficam com o usuário, porque as combinações não separam a fase de construção.", Nbr8800.Ref("L.6.3.2")));
-            notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", "Viga mista: o cisalhamento longitudinal da laje (armadura transversal), a fissuração do concreto e a flecha com I_ef não são verificados pela barra; o momento negativo e a flecha usam o perfil sozinho.", Nbr8800.Ref("Anexo L")));
+            notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", "Viga mista: o cisalhamento longitudinal da laje (armadura transversal), e a fissuração do concreto não são verificados pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
         }
 
         double MxRd(string c, double x, bool hogging) =>
@@ -943,7 +955,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Flecha total nas combinações de serviço contra o limite da barra ou do grupo de flecha (NBR 8800, Anexo C). A
     /// flecha vem da fonte, já medida em relação à reta entre as pontas da barra ou do grupo.
     /// </summary>
-    private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces, DesignPiece? piece)
+    private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces, DesignPiece? piece, (double Factor, double Ia, double Ief)? mixed = null)
     {
         var group = model.DeflectionGroupOf(m.Id);
         var design = model.EffectiveDesign(m);
@@ -959,18 +971,22 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             .MaxBy(t => Math.Abs(t.D ?? 0));
         if (worst.D is not { } d)
             yield break;
+        var steelOnly = d;
+        d *= mixed?.Factor ?? 1;
         var reference = Nbr8800.Ref("Anexo C", "Tabela C.1");
         var trail = new CalcStep
         {
             Id = "nbr8800.flecha.total",
             Title = "Flecha total",
-            Formula = "δ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
+            Formula = mixed is null ? "δ ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : "δ = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
             Symbols = new[]
             {
-                new TrailSymbol("δ", Math.Abs(d), "m", "flecha em relação à reta entre as pontas" + where),
+                new TrailSymbol("δ", Math.Abs(d), "m", (mixed is null ? "flecha em relação à reta entre as pontas" : "flecha da viga mista") + where),
                 new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
                 new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
-            },
+            }.Concat(mixed is { } x
+                ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha do modelo, perfil sozinho"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
+                : []).ToArray(),
             Value = Math.Abs(d),
             Unit = "m",
             Norm = reference,

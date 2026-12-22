@@ -74,6 +74,20 @@ public sealed record SlabSystem(SlabType Type)
     /// <summary>Largura de faixa padrão (m), a do CYPECAD (ADR 0132).</summary>
     public const double DefaultStripWidth = 0.40;
 
+    /// <summary>
+    /// Largura (m) de cada faixa na laje deste contorno: a mais próxima da pedida que cabe um número inteiro de vezes na
+    /// largura da laje, para as faixas somarem o peso e a inércia da laje inteira.
+    /// </summary>
+    public double StripWidthIn(IReadOnlyList<Vector3> outline)
+    {
+        var normal = PlaneGeometry.Normal(outline);
+        var direction = Direction ?? (outline[1] - outline[0]);
+        var across = Vector3.Cross(normal, (direction - normal * Vector3.Dot(direction, normal)).Normalized());
+        var v = outline.Select(p => Vector3.Dot(p, across)).ToList();
+        var width = v.Max() - v.Min();
+        return width / Math.Max(1, Math.Round(width / (StripWidth ?? DefaultStripWidth)));
+    }
+
     /// <summary>Verdadeiro nos tipos que trabalham numa direção só e precisam de <see cref="Direction"/>.</summary>
     public bool IsOneWay => Type switch
     {
