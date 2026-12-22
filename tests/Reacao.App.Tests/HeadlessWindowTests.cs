@@ -533,6 +533,24 @@ public class HeadlessWindowTests
         Assert.DoesNotContain("ATENÇÃO", vm.Tools.Message);
         Capture(w, "laje-objeto");
 
+        // Abertura pela ferramenta: cantos dentro da laje, fecha no primeiro; o inspetor da laje lista e tira.
+        vm.Registry.Run("model.opening");
+        double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        Reacao.Editor.Scene.Vec3[] hole = [new(cx - 2, cy - 1.5, z), new(cx + 2, cy - 1.5, z), new(cx + 2, cy + 1.5, z), new(cx - 2, cy + 1.5, z)];
+        foreach (var p in hole)
+            vm.Tools.Point(p, plane);
+        Assert.True(vm.Tools.Point(hole[0], plane));
+        var slab = vm.Session.Document.Plates.Values.Single();
+        Assert.Single(slab.Openings!);
+        Assert.Contains("Abertura feita", vm.Tools.Message);
+        vm.Registry.Run("select.clear");
+        vm.Interaction.Selection = SelectionSet.Of(plates: [slab.Id]);
+        Dispatch();
+        Assert.Contains("Abertura 1", Texts(w));
+        Capture(w, "laje-abertura");
+        vm.Interaction.Selection = SelectionSet.Empty;
+        Dispatch();
+
         // "Malha" na barra de status mostra os elementos que o cálculo vai gerar.
         vm.StatusBar.Toggles.Single(t => t.Key == "status.plateMesh").IsOn = true;
         Dispatch();

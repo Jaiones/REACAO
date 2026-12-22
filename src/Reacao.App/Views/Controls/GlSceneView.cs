@@ -325,18 +325,31 @@ public sealed class GlSceneView : OpenGlControlBase
             var c = p.Corners;
             for (var i = 0; i < c.Count; i++)
                 lines.Add(c[i], c[(i + 1) % c.Count], edge, selected ? 2.2f : 1.4f);
+            foreach (var h in p.Openings.Where(h => h.Count >= 3))
+            {
+                for (var i = 0; i < h.Count; i++)
+                    lines.Add(h[i], h[(i + 1) % h.Count], edge, 1.4f);
+                if (h.Count == 4)
+                {
+                    lines.Add(h[0], h[2], edge, 1f);
+                    lines.Add(h[1], h[3], edge, 1f);
+                }
+            }
             // Com mapa, a laje já aparece em cores pela malha dela; o véu no mesmo plano só listraria por cima.
             if (f.Map is not null)
                 continue;
             var n = Vec3.Cross(c[1] - c[0], c[2] - c[0]).Normalized();
             static uint F(double v) => BitConverter.SingleToUInt32Bits((float)v);
-            for (var i = 1; i + 1 < c.Count; i++)
+            // Pelo recorte de orelhas no plano da laje, para as aberturas ficarem vazadas.
+            var u = (c[1] - c[0]).Normalized();
+            var w = Vec3.Cross(n, u);
+            (double U, double V) Flat(Vec3 v) => (Vec3.Dot(v - c[0], u), Vec3.Dot(v - c[0], w));
+            var (flat, triangles) = Triangulator.Triangulate(c.Select(Flat).ToList(),
+                p.Openings.Where(h => h.Count >= 3).Select(h => (IReadOnlyList<(double U, double V)>)h.Select(Flat).ToList()).ToList());
+            foreach (var k in triangles)
             {
-                foreach (var v in new[] { c[0], c[i], c[i + 1] })
-                {
-                    var q = v - origin;
-                    fills.AddRange([F(q.X), F(q.Y), F(q.Z), F(n.X), F(n.Y), F(n.Z), Pack(fill)]);
-                }
+                var q = c[0] + u * flat[k].U + w * flat[k].V - origin;
+                fills.AddRange([F(q.X), F(q.Y), F(q.Z), F(n.X), F(n.Y), F(n.Z), Pack(fill)]);
             }
 
         }
