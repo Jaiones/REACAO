@@ -41,7 +41,7 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `trelica(modelo, vao, paineis, altura_apoio, altura_meio, secao_banzo, secao_diagonal, material, direcao, origem)` | gerador de treliça plana Pratt, Howe ou Warren, de banzos paralelos, curvo ou triangular, biapoiada |
 | `portico_espacial(vaos_x, vaos_y, alturas, secao_pilar, secao_viga, material, apoio, origem)` | gerador de pórtico espacial de vários andares |
 | `grelha(vaos_x, vaos_y, secao_viga, material, apoio, origem)` | gerador de grelha horizontal, com o apoio em todo o contorno |
-| `vento(v0, cpi, s1, categoria, classe, grupo_s3, direcoes, panos, edicao)` | casos de vento da NBR 6123 sobre os panos de carga, um por direção e Cpi; grava os dados do vento no modelo |
+| `vento(v0, cpi, s1, categoria, classe, grupo_s3, direcoes, panos, edicao, atrito, excentricidade)` | casos de vento da NBR 6123 sobre os panos de carga, um por direção e Cpi; grava os dados do vento no modelo |
 | `imperfeicao(direcao, razao)` | imperfeição geométrica por desaprumo h/razão do cálculo (+X, -X, +Y, -Y ou nenhuma) |
 | `caso_sismico(nome, periodos, aceleracoes, espectro_de, fator_x, fator_y, fator_z, direcoes, amortecimento, ag_g, classe_terreno, categoria, sistema)` | caso sísmico por espectro de resposta: pela NBR 15421 (ag/g, classe do terreno, categoria de utilização e sistema da Tabela 6, com escala I/R), pelo espectro de outro caso ou pelos pontos que o usuário der |
 | `importar_csv(texto)` | proposta de trazer um modelo em CSV (o formato de `csv()`) para um modelo vazio |
