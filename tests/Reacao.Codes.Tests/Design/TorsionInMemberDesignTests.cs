@@ -91,6 +91,16 @@ public class TorsionInMemberDesignTests
     }
 
     [Fact]
+    public void Formado_a_frio_com_torcao_de_ruido_do_portico_3D_e_verificado()
+    {
+        var ue = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.ColdFormedLippedChannel).Profiles.MaxBy(q => q["bw"])!;
+        var r = Steel(ue, SteelGrades.A572Grade50.ToCoreMaterial(), new SteelMemberDesigner(), new(0, 0, 0, 0.5, 3e-4, 1, 0), new(3, 0, 0, 0.5, 3e-4, 0, 0));
+
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO_NAO_VERIFICADA");
+        Assert.NotEqual(CheckStatus.NotChecked, r.Status);
+    }
+
+    [Fact]
     public void Formado_a_frio_esbelto_falha_pelo_limite_de_200()
     {
         // Balanço de 10 m comprimido da varredura: KL/r ≫ 200 deve reprovar, não só aparecer na trilha.
