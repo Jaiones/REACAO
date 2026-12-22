@@ -3,6 +3,7 @@
              xmlns:p="using:Reacao.App.ViewModels.Panes"
              xmlns:l="using:Reacao.App.Localization"
              xmlns:c="using:Reacao.App.Views.Controls"
+             xmlns:v="using:Reacao.App.Views.Panes"
              x:Class="Reacao.App.Views.Panes.WindView"
              x:DataType="p:WindViewModel"
              Background="{DynamicResource R.Bg1}">
@@ -102,6 +103,7 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+      <v:WindToolsView DataContext="{Binding Tools}" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

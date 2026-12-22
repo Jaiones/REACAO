@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.WindToolsView"
+             x:DataType="p:WindToolsViewModel">
+  <StackPanel Spacing="8" MaxWidth="900" HorizontalAlignment="Left">
+    <TextBlock Text="{l:Tr windtools.title}" FontSize="15" FontWeight="SemiBold" Margin="0,12,0,0" />
+    <TextBlock Text="{l:Tr windtools.intro}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+    <TabControl>
+      <TabItem Header="{l:Tr windtools.wall}">
+        <StackPanel Spacing="8" Margin="0,8">
+          <Grid ColumnDefinitions="220,160" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+            <TextBlock Text="{l:Tr windtools.wall.length}" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Text="{Binding WallLength}" />
+            <TextBlock Grid.Row="1" Text="{l:Tr windtools.wall.height}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding WallHeight}" />
+            <TextBlock Grid.Row="2" Text="{l:Tr windtools.wall.gap}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding WallGap}" />
+            <CheckBox Grid.Row="3" Grid.ColumnSpan="2" Content="{l:Tr windtools.wall.endPlates}" IsChecked="{Binding WallEndPlates}" />
+            <TextBlock Grid.Row="4" Text="{l:Tr windtools.q.typed}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding WallQ}" />
+          </Grid>
+          <Button Content="{l:Tr windtools.calculate}" Command="{Binding CalculateWallCommand}" />
+          <SelectableTextBlock Text="{Binding WallResult}" FontSize="12.5" TextWrapping="Wrap" />
+        </StackPanel>
+      </TabItem>
+    </TabControl>
+  </StackPanel>
+</UserControl>

@@ -8,6 +8,7 @@ using Reacao.App.Localization;
 using Reacao.App.Settings;
 using Reacao.App.ViewModels;
 using Reacao.App.Views;
+using Reacao.Codes.Nbr;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
@@ -83,6 +84,34 @@ public sealed class WindAssistantTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Equal(9, _s.Vm.Session.Document.LoadCases.Count);
         Assert.All(w.Directions, r => Assert.True(r.IsChecked));
+    }
+
+    // Muro (7.1, Tabela 23): o Cf é o do Codes; a tela só multiplica por q·ℓ·ha.
+    [Fact]
+    public void Wall_calculation_uses_the_code_and_the_project_wind()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        var t = w.Tools;
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("V0", t.WallResult); // sem vento gravado
+
+        t.WallQ = "1";
+        t.CalculateWallCommand.Execute(null);
+        var cf = Nbr6123.Edition2023.Coefficients.WallOrPlate(10, 2.5, 0, false)[0].Cf;
+        Assert.Contains($"F = Cf·q·ℓ·ha = {(cf * 25).ToString("0.0", new System.Globalization.CultureInfo("pt-BR"))} kN", t.WallResult);
+        Assert.Contains("Tabela 23", t.WallResult);
+
+        w.V0 = "30";
+        w.GenerateCommand.Execute(null);
+        t.WallQ = "";
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("na cota 2,5 m", t.WallResult);
+
+        t.WallHeight = "-1";
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("inválidas", t.WallResult);
     }
 
     [Fact]

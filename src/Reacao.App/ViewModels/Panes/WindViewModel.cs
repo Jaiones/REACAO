@@ -58,6 +58,11 @@ public sealed partial class WindViewModel : Document
 
     public IReadOnlyList<Choice<string?>> Classes { get; }
 
+    /// <summary>Cálculos avulsos (muros, rugosidade, vórtices, cabos) com o vento gravado no projeto.</summary>
+    public WindToolsViewModel Tools => _tools ??= new WindToolsViewModel(_l, () => _document.Wind);
+
+    private WindToolsViewModel? _tools;
+
     /// <summary>Grupos do S3 da edição escolhida (a tabela muda entre 1988 e 2023), com o valor e a descrição.</summary>
     [ObservableProperty]
     private IReadOnlyList<Choice<int>> _s3Groups = [];
