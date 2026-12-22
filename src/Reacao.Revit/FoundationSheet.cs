@@ -44,7 +44,7 @@ public static class FoundationSheet
     /// <returns>O canto da tabela de ferros na folha.</returns>
     private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int foundation, Element host, XYZ a, List<Rebar> rebars, List<string> warnings)
     {
-        const double Left = 60, Between = 60, Margin = 24, Top = 60;
+        const double Left = 60, Between = 60, Margin = 24, Top = 70;
         var b = XYZ.BasisZ.CrossProduct(a);
         var corners = Corners(host);
         var middle = Middle(corners);
@@ -69,21 +69,24 @@ public static class FoundationSheet
         AssemblyDetailViewOrientation[] sides = [AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB];
         // No bloco o recorte deixa ver o começo das estacas; na sapata ele sai depois, para o corte crescer com ela.
         List<XYZ> shown = [.. corners, .. ends, .. cap ? corners.Select(p => p - XYZ.BasisZ * (Paper(12) * scale)) : []];
-        List<View> sections = [Facing("Corte A-A", shown, 1, v => Math.Abs(v.RightDirection.DotProduct(a)) > 0.99, sides)];
+        List<View> sections = [Facing(cap ? "Corte A-A" : "Corte", shown, 1, v => Math.Abs(v.RightDirection.DotProduct(a)) > 0.99, sides)];
         if (cap)
             sections.Add(Facing("Corte B-B", shown, 1, v => Math.Abs(v.RightDirection.DotProduct(b)) > 0.99, sides));
         var cuts = new ElementId(BuiltInCategory.OST_Sections);
-        foreach (var view in sections)
+        foreach (View view in cap ? sections : [plan, .. sections])
         {
-            // Só a planta mostra onde passam os cortes.
+            // Só a planta do bloco mostra onde passam os cortes; o da sapata é um só, pelo meio.
             if (view.CanCategoryBeHidden(cuts))
                 view.SetCategoryHidden(cuts, true);
         }
 
+        plan.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"{(cap ? "B" : "S")}{foundation} - PLANTA");
+
         // Com as esperas e as estacas, o meio da montagem cai fora do concreto: o plano da planta sobe para cima dele.
         ColumnSheet.Approach(doc, plan, corners, 5, warnings);
-        // Todas as linhas escondidas: as estacas ficam sob o bloco.
-        plan.get_Parameter(BuiltInParameter.VIEW_SHOW_HIDDEN_LINES)?.Set(2);
+        // Todas as linhas escondidas: as estacas ficam sob o bloco e entram nele.
+        foreach (View view in (List<View>)[plan, .. sections])
+            view.get_Parameter(BuiltInParameter.VIEW_SHOW_HIDDEN_LINES)?.Set(2);
         // Na planta, só a primeira e a última barra de cada malha, para ela ficar limpa.
         foreach (var set in straight.Where(r => r.CanApplyPresentationMode(plan)))
             set.SetPresentationMode(plan, RebarPresentationMode.FirstLast);
@@ -99,11 +102,11 @@ public static class FoundationSheet
         ElementId TagOf(IGrouping<string, Rebar> mark) => mark.Count() == 1 && mark.First().NumberOfBarPositions > 1 ? mesh : single;
 
         // Planta: largura em cima e comprimento à esquerda; embaixo e à direita, as barras da sapata ou, no bloco, os estribos.
-        // Onde há seta de corte, no meio do lado, a cota passa dela.
+        // No bloco, a cota passa das setas dos cortes, no meio dos lados.
         var (halfA, halfB) = (PaperOf(sizeA) / 2, PaperOf(sizeB) / 2);
         var (x, y) = (Left + halfA, sheetHeight - Top - halfB);
         Dimension(doc, plan, corners, faces, right, up, cap ? 25 : 9, style, "lado a", warnings);
-        Dimension(doc, plan, corners, faces, up, -right, cap ? 25 : 17, style, "lado b", warnings);
+        Dimension(doc, plan, corners, faces, up, -right, cap ? 25 : 9, style, "lado b", warnings);
         var piles = ModelReader.Piles(doc, foundation);
         PileSpacing(doc, plan, corners, piles, right, up, style, warnings);
         PileSpacing(doc, plan, corners, piles, up, -right, style, warnings);
@@ -121,9 +124,9 @@ public static class FoundationSheet
             below += tall / 2 + Row;
         }
 
-        var aside = halfA + 22;
+        var aside = halfA + (cap ? 22 : 14);
         // As esperas de canto dobram na diagonal, fora do plano dos cortes: o Revit só as desdobra na planta.
-        foreach (var (mark, along) in Marks(cap ? [] : alongB).Select(m => (m, up)).Concat(Marks(starters).Select(m => (m, right))))
+        foreach (var (mark, along) in Marks(cap ? [] : alongB).Select(m => (m, up)).Concat(Marks(starters).Select(m => (m, -right))))
         {
             var at = InPlane(plan, middle) + right * (Paper(aside) * scale);
             BendAlong(doc, plan, mark.First(), details, at, along, warnings);
@@ -131,8 +134,8 @@ public static class FoundationSheet
             aside += Row + 6;
         }
 
-        Place(doc, sheet, plan, middle, x, y, "1", halfA, below + 10);
-        var (next, foot) = (x + aside + Between, y - below - 10);
+        Place(doc, sheet, plan, middle, x, y, "1", halfA, -(halfB + (cap ? 38 : 20)));
+        var (next, foot) = (x + aside + Between, y - below);
 
         // Os cortes à direita da planta, com o topo do concreto na mesma linha.
         for (var i = 0; i < sections.Count; i++)
@@ -157,7 +160,9 @@ public static class FoundationSheet
             next = center + half + Between;
             if (i == 0)
                 ColumnSheet.Elevations(doc, view, corners, faces, warnings);
-            var place = Place(doc, sheet, view, middle, center, line, i == 0 ? "A" : "B", half, under + 14);
+            else
+                Zones(doc, view, corners, loops, XYZ.BasisZ, -view.RightDirection, 9, style, warnings);
+            var place = Place(doc, sheet, view, middle, center, line, i == 0 ? "A" : "B", half, -over);
             if (!cap)
             {
                 view.CropBoxActive = false;
@@ -165,7 +170,7 @@ public static class FoundationSheet
                 place();
             }
 
-            foot = Math.Min(foot, line - under - 14);
+            foot = Math.Min(foot, line - under);
         }
 
         if (next - Between > sheetWidth || foot < 60)

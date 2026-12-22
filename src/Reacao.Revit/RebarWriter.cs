@@ -86,6 +86,7 @@ internal sealed class RebarWriter(Document doc)
                 pending.Add((r, type, hook));
             }
 
+            Follow(kept);
             Hold(target, kept, already: true);
             if (kept.Count > 0)
                 doc.Regenerate();
@@ -159,6 +160,27 @@ internal sealed class RebarWriter(Document doc)
     {
         static string Plain(string name) => RevitNames.Key(name).Replace("-", "", StringComparison.Ordinal);
         return Plain(type.Name).Contains(Plain(r.Steel), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Leva inteira a barra que saiu do lugar: a espera de canto dobra na diagonal, sem face da peça a que se prender, e o Revit a
+    /// arrasta com o contorno.
+    /// </summary>
+    private void Follow(List<(RevitRebar Source, Rebar Rebar)> kept)
+    {
+        static XYZ Center(IReadOnlyCollection<XYZ> points) => points.Aggregate(XYZ.Zero, (a, b) => a + b) / points.Count;
+        foreach (var (source, rebar) in kept.Where(k => k.Source.Radius == 0 && Distance(k.Rebar, k.Source) > ModelReader.ToFeet(Tolerance)))
+        {
+            var curves = rebar.GetShapeDrivenAccessor().ComputeDrivingCurves();
+            var here = curves.Select(c => c.GetEndPoint(0)).ToList();
+            if (!source.Stirrup || source.Points.Count == 2)
+                here.Add(curves[^1].GetEndPoint(1));
+            if (here.Count != source.Points.Count)
+                continue;
+            ElementTransformUtils.MoveElement(doc, rebar.Id, Center(source.Points.Select(ModelWriter.Feet).ToList()) - Center(here));
+        }
+
+        doc.Regenerate();
     }
 
     private readonly List<(ElementId Detail, XYZ Position, double Rotation)> _details = [];
