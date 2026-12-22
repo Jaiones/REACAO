@@ -75,6 +75,12 @@ public static partial class OpenSeesExporter
 
     private sealed partial class Exportation
     {
+        /// <summary>
+        /// A ElasticTimoshenkoBeam não olha a transformação: sem -geomNonlinear ela fica na 1ª ordem, sem aviso. Com ela, a
+        /// rigidez geométrica é a consistente (P-Δ e P-δ).
+        /// </summary>
+        private static readonly Arg TimoshenkoGeometry = new("*([] if transformacao == 'Linear' else ['-geomNonlinear'])", "{*}[expr {$transformacao eq \"Linear\" ? {} : {-geomNonlinear}}]");
+
         // ------------------------------------------------------------------------------------------------------------
         // Corpo do modelo, dos casos de carga e das massas: os mesmos comandos para as duas linguagens.
 
@@ -143,7 +149,7 @@ public static partial class OpenSeesExporter
 
             if (_solidOnly.Count > 0 || _solidTwin.Count > 0)
             {
-                body.Add(new Remark("Nós de sólidos: três graus de liberdade (translações)"));
+                body.Add(new Remark("Nós de sólidos e de cabos: três graus de liberdade (translações)"));
                 body.Add(new Cmd("model", new[] { S("basic"), S("-ndm"), I(3), S("-ndf"), I(3) }));
                 foreach (var n in _nodes.Where(n => _solidOnly.Contains(n.Id)))
                 {
@@ -153,7 +159,7 @@ public static partial class OpenSeesExporter
                 foreach (var (id, twin) in _solidTwin.OrderBy(t => t.Value))
                 {
                     var n = _model.GetNode(id);
-                    body.Add(new Cmd("node", new[] { I(twin), D(n.X), D(n.Y), D(n.Z) }, $"nó do sólido ligado ao nó {id}"));
+                    body.Add(new Cmd("node", new[] { I(twin), D(n.X), D(n.Y), D(n.Z) }, $"nó de três graus ligado ao nó {id}"));
                 }
 
                 foreach (var (id, ground) in _ground.Where(g => _solidOnly.Contains(g.Key)).OrderBy(g => g.Value))
@@ -189,6 +195,12 @@ public static partial class OpenSeesExporter
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, Ndf(id)).ToArray()));
             }
 
+            // Nós internos da barra sobre base elástica no modelo plano: fora do plano a barra flambaria sozinha.
+            foreach (var inner in _plans.Where(p => _plane && p.Foundation is not null).SelectMany(p => p.Foundation!.Value.Nodes))
+            {
+                body.Add(new FixStmt(inner, new[] { false, true, false, true, false, true }));
+            }
+
             foreach (var ground in _plans.Where(p => p.Foundation is not null).SelectMany(p => p.Foundation!.Value.Grounds).Concat(_shellGround.Values))
             {
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, 6).ToArray()));
@@ -211,7 +223,7 @@ public static partial class OpenSeesExporter
 
                 foreach (var (id, twin) in _solidTwin.OrderBy(t => t.Value))
                 {
-                    body.Add(new Cmd("equalDOF", new[] { I(_nodeTag[id]), I(twin), I(1), I(2), I(3) }, $"sólido no nó {id}"));
+                    body.Add(new Cmd("equalDOF", new[] { I(_nodeTag[id]), I(twin), I(1), I(2), I(3) }, $"nó de três graus do nó {id}"));
                 }
             }
 
@@ -301,6 +313,17 @@ public static partial class OpenSeesExporter
                 var j = p.DetachedEnd?.Tag ?? p.OffsetEnd ?? _nodeTag[m.End.Id];
                 var e = m.Material.ElasticModulus;
                 var massArg = new Arg($"*_massa_barra(massa, {F(p.MassPerLength)})", $"{{*}}[massa_barra $massa {F(p.MassPerLength)}]");
+                if (Cables.FirstOrDefault(c => c.Member.Id == m.Id) is { } cable)
+                {
+                    // Peso por comprimento (para baixo em Z), E, A, L0, dilatação, temperatura, ρ, tolerância do fechamento, subpassos e tipo de massa.
+                    body.Add(new Cmd("element", new[]
+                    {
+                        S("CatenaryCable"), I(p.Tag), I(_solidTwin[m.Start.Id]), I(_solidTwin[m.End.Id]), D(-cable.WeightPerLength), D(e), D(p.A), D(cable.UnstressedLength),
+                        D(0.0), D(0.0), D(0.0), D(1e-10), I(1), I(0),
+                    }, $"cabo da barra {m.Id}"));
+                    continue;
+                }
+
                 if (p.Kind == ElementKind.Truss)
                 {
                     // Na modal, no espectro e no histórico no tempo (massa informada) a barra de um só sentido trabalha nos
@@ -364,14 +387,16 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("geomTransf", transf.ToArray()));
                 switch (p.Kind)
                 {
-                    case ElementKind.Elastic when p.Foundation is { } fd:
+                    case ElementKind.Elastic or ElementKind.Timoshenko when p.Foundation is { } fd:
                     {
                         // Barra sobre base elástica: trechos iguais e, em cada nó, a base concentrada (k·h/2 de cada trecho
                         // vizinho, com a rigidez em degraus do Reação) numa mola nos eixos locais.
                         var nodes = fd.Nodes.Prepend(i).Append(j).ToArray();
                         for (var k = 0; k < FoundationSegments; k++)
                         {
-                            body.Add(new Cmd("element", new[] { S("elasticBeamColumn"), I(fd.Elements[k]), I(nodes[k]), I(nodes[k + 1]), D(p.A), D(e), D(p.G), D(p.J), D(p.Iy), D(p.Iz), I(p.Tag) }, k == 0 ? $"barra {m.Id} sobre base elástica: {FoundationSegments} trechos" : null));
+                            body.Add(new Cmd("element", p.Kind == ElementKind.Timoshenko
+                                ? new[] { S("ElasticTimoshenkoBeam"), I(fd.Elements[k]), I(nodes[k]), I(nodes[k + 1]), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), TimoshenkoGeometry }
+                                : new[] { S("elasticBeamColumn"), I(fd.Elements[k]), I(nodes[k]), I(nodes[k + 1]), D(p.A), D(e), D(p.G), D(p.J), D(p.Iy), D(p.Iz), I(p.Tag) }, k == 0 ? $"barra {m.Id} sobre base elástica: {FoundationSegments} trechos" : null));
                         }
 
                         var orient = new[] { axes[0, 0], axes[0, 1], axes[0, 2], axes[1, 0], axes[1, 1], axes[1, 2] }.Select(v => D(Clean(v)));
@@ -455,10 +480,7 @@ public static partial class OpenSeesExporter
 
                         break;
                     case ElementKind.Timoshenko:
-                        // A ElasticTimoshenkoBeam não olha a transformação: sem -geomNonlinear ela fica na 1ª ordem, sem aviso.
-                        // Com ela, a rigidez geométrica é a consistente (P-Δ e P-δ).
-                        var geometric = new Arg("*([] if transformacao == 'Linear' else ['-geomNonlinear'])", "{*}[expr {$transformacao eq \"Linear\" ? {} : {-geomNonlinear}}]");
-                        body.Add(new Cmd("element", new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg, geometric }));
+                        body.Add(new Cmd("element", new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg, TimoshenkoGeometry }));
                         break;
                     case ElementKind.ForceBased when p.Chain is { } chain:
                     {
@@ -557,9 +579,9 @@ public static partial class OpenSeesExporter
             if (_shellPlans.Count > 0)
             {
                 body.Add(new Remark("Cascas: ASDShellQ4 (membrana com deformação assumida e flexão MITC4) com seção elástica (massa levada aos nós)"));
-                foreach (var ((e, nu, t), tag) in _shellSections.OrderBy(s => s.Value))
+                foreach (var ((e, nu, t, ratio), tag) in _shellSections.OrderBy(s => s.Value))
                 {
-                    body.Add(new Cmd("section", new[] { S("ElasticMembranePlateSection"), I(1000 + tag), D(e), D(nu), D(t), D(0.0) }));
+                    body.Add(new Cmd("section", new[] { S("ElasticMembranePlateSection"), I(1000 + tag), D(e), D(nu), D(t), D(0.0), D(ratio) }));
                 }
 
                 foreach (var s in _shellPlans)
@@ -998,8 +1020,8 @@ public static partial class OpenSeesExporter
 
             if (options.MaterialMass)
             {
-                // Barra de seção variável (cadeia): ρ·Ā·L/2 em cada nó da barra, como no Reação; os nós internos sem massa.
-                foreach (var p in _plans.Where(p => (p.Chain is not null || membersAtNodes) && p.MassPerLength > 0))
+                // Barra em cadeia (seção variável ou base elástica): ρ·Ā·L/2 em cada nó da barra, como no Reação; os nós internos sem massa.
+                foreach (var p in _plans.Where(p => (p.Chain is not null || p.Foundation is not null || membersAtNodes) && p.MassPerLength > 0))
                 {
                     var half = p.MassPerLength * p.Member.Length / 2;
                     Add(p.Member.Start.Id, new[] { half, half, half });
@@ -1261,8 +1283,8 @@ public static partial class OpenSeesExporter
                     var dy = -Vector3.Dot(d, x) / (2 * plan.Shell.Area);
                     return A((y * dx - x * dy) * 0.5);
                 }).ToArray();
-                var (e, nu, t) = sections[plan.Section];
-                yield return (plan.Shell.Nodes.Select(n => _nodeTag[n.Id]).ToArray(), p.Select(A).ToArray(), new[] { e, nu, t }, A(z), w, p.Select(q => A(Vector3.Cross(z, q - center))).ToArray());
+                var (e, nu, t, ratio) = sections[plan.Section];
+                yield return (plan.Shell.Nodes.Select(n => _nodeTag[n.Id]).ToArray(), p.Select(A).ToArray(), new[] { e, nu, t, 0.0, ratio }, A(z), w, p.Select(q => A(Vector3.Cross(z, q - center))).ToArray());
             }
         }
 

@@ -112,7 +112,7 @@ public static partial class OpenSeesExporter
             Line($"MASSA = {{{string.Join(", ", MassTable().Select(x => $"{x.Index}: ({Py(x.Material)}, {Py(x.Consistent)})"))}}}");
             Line("# Forças de engastamento das cargas levadas aos nós (eixos locais), somadas às pontas das barras no resultado.");
             Line($"ENGASTAMENTO = {{{string.Join(", ", FixedEndTable().Select(x => $"{x.Index}: {{{string.Join(", ", x.Members.Select(b => $"'{b.Member}': [{string.Join(", ", b.Forces.Select(F))}]"))}}}"))}}}");
-            Line("# Cascas da flambagem: (nós, coordenadas, (E, nu, t), normal z, w, r), com rotação no plano = soma de w·u e giro do nó r.");
+            Line("# Cascas da flambagem: (nós, coordenadas, seção, normal z, w, r), com rotação no plano = soma de w·u e giro do nó r.");
             Line("CASCAS = [");
             foreach (var s in BucklingShellTable())
             {

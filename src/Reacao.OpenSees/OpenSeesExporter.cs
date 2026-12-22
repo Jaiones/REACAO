@@ -210,7 +210,7 @@ public static partial class OpenSeesExporter
         /// <summary>Nó fixo do terreno, coincidente com cada nó de casca sobre base elástica.</summary>
         private readonly SortedDictionary<int, int> _shellGround = new();
         private readonly List<SolidPlan> _solidPlans = new();
-        private readonly Dictionary<(double E, double Nu, double T), int> _shellSections = new();
+        private readonly Dictionary<(double E, double Nu, double T, double Ratio), int> _shellSections = new();
         private readonly Dictionary<(double E, double Nu), int> _solidMaterials = new();
         private readonly Dictionary<int, bool[]> _fixity = new();
         private readonly Dictionary<int, int> _ground = new();
@@ -259,6 +259,9 @@ public static partial class OpenSeesExporter
 
         /// <summary>Há análise que usa a rigidez geométrica: 2ª ordem ou flambagem.</summary>
         private bool HasGeometricStiffness => HasSecondOrder || _analyses.Any(a => a is BucklingRequest);
+
+        /// <summary>Cabos com catenária das análises de grandes deslocamentos (as mesmas em todas, conferido no planejamento).</summary>
+        private IReadOnlyList<CableElement> Cables => _analyses.OfType<LargeDisplacementRequest>().Select(a => a.Cables).FirstOrDefault(c => c is { Count: > 0 }) ?? Array.Empty<CableElement>();
 
         private int Ndf(int nodeId) => _solidOnly.Contains(nodeId) ? 3 : 6;
 
@@ -545,11 +548,11 @@ public static partial class OpenSeesExporter
 
             if (m.Foundation is { IsActive: true } foundation)
             {
-                // Sem elemento de Winkler no OpenSees, a base vai por molas concentradas em trechos curtos da barra: só a
-                // estática de 1ª ordem, onde a diferença é a da discretização (FormulationCatalog.Foundation).
-                if (_analyses.Any(x => x is not StaticAnalysis { SecondOrder: false }))
+                // Sem elemento de Winkler no OpenSees, a base vai por molas concentradas em trechos curtos da barra: a
+                // diferença é a da discretização (FormulationCatalog.Foundation).
+                if (_analyses.Any(x => x is LargeDisplacementRequest or TimeHistoryRequest) || ConsistentMass)
                 {
-                    Block("base elástica fora da estática de 1ª ordem", "A base elástica vai por molas concentradas em trechos da barra; a ponte a leva só à estática linear.", me);
+                    Block("base elástica em barra com grandes deslocamentos, histórico no tempo ou massa consistente", "A barra vai em trechos com nós internos: a massa fica concentrada nos nós do modelo, e o esforço do histórico e dos grandes deslocamentos é lido de uma barra só.", me);
                 }
 
                 if (foundation.Contact != FoundationContact.Both || foundation.HasNegative)
@@ -750,9 +753,15 @@ public static partial class OpenSeesExporter
 
             if (m.Foundation is { IsActive: true })
             {
-                if (plan.Kind != ElementKind.Elastic || general || hasRelease)
+                if (plan.Kind is not (ElementKind.Elastic or ElementKind.Timoshenko) || general || hasRelease)
                 {
-                    Block("base elástica em barra com rótula, ligação ou deformação por cortante", "A barra sobre base elástica vai em trechos de elementos elásticos contínuos.", me);
+                    Block("base elástica em barra com rótula ou ligação", "A barra sobre base elástica vai em trechos de elementos elásticos contínuos.", me);
+                    return;
+                }
+
+                if (plan.Kind == ElementKind.Timoshenko && HasPointOrPartialLoad(m))
+                {
+                    Block("base elástica em barra com deformação por cortante e carga concentrada ou em trecho", "A ElasticTimoshenkoBeam ignora essas cargas; divida a barra no ponto da carga.", me);
                     return;
                 }
 
@@ -1099,14 +1108,10 @@ public static partial class OpenSeesExporter
                     Block("casca de material ortotrópico", "A ponte exporta só cascas isotrópicas (seção elástica de membrana e placa).", me);
                 }
 
-                if (s.BendingThickness is not null && s.BendingThickness != s.Thickness)
+                var f = s.Modifiers ?? new ShellModifiers();
+                if (!(f.Membrane > 0 && f.Bending > 0 && f.Shear > 0))
                 {
-                    Block("casca com espessura de flexão diferente da de membrana", "A seção elástica de casca do OpenSees tem uma espessura só.", me);
-                }
-
-                if (s.Modifiers is { } f && (f.Membrane != 1 || f.Bending != 1 || f.Shear != 1))
-                {
-                    Block("casca com fatores de rigidez", "A seção elástica de casca do OpenSees não separa as rigidezes de membrana, flexão e cortante.", me);
+                    Block("casca com fator de rigidez nulo", "A seção elástica de casca do OpenSees precisa das rigidezes de membrana, flexão e cortante positivas.", me);
                 }
 
                 if (s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both)
@@ -1129,7 +1134,13 @@ public static partial class OpenSeesExporter
                     continue;
                 }
 
-                var key = (s.Material.ElasticModulus, s.PoissonRatio, s.Thickness);
+                // A seção do OpenSees tem módulo E', espessura h e razão r entre os módulos de flexão e de membrana: membrana
+                // E'·h, flexão r·E'·h³/12 e cortante r·G'·h (5/6). Com as três resolvidas saem a espessura de flexão (laje
+                // nervurada) e os fatores de rigidez.
+                var tb = s.BendingThickness ?? s.Thickness;
+                var h = tb * Math.Sqrt(f.Bending / f.Shear);
+                var membrane = s.Thickness * f.Membrane;
+                var key = (s.Material.ElasticModulus * (membrane / h), s.PoissonRatio, h, tb * f.Shear / membrane);
                 if (!_shellSections.TryGetValue(key, out var section))
                 {
                     _shellSections[key] = section = _shellSections.Count + 1;
@@ -1173,12 +1184,13 @@ public static partial class OpenSeesExporter
                 _solidPlans.Add(new SolidPlan(s, _nextElementTag++, material));
             }
 
-            // Nó compartilhado entre sólido e barra ou casca: gêmeo de três graus preso ao nó por equalDOF.
-            foreach (var id in _model.Solids.SelectMany(s => s.Nodes).Select(n => n.Id).Distinct().Where(id => !_solidOnly.Contains(id)).OrderBy(i => i))
+            // Nó compartilhado entre sólido e barra ou casca, e ponta de cabo (o CatenaryCable só aceita nós de três graus):
+            // gêmeo de três graus preso ao nó por equalDOF.
+            foreach (var id in _model.Solids.SelectMany(s => s.Nodes).Concat(Cables.SelectMany(c => new[] { c.Member.Start, c.Member.End })).Select(n => n.Id).Distinct().Where(id => !_solidOnly.Contains(id)).OrderBy(i => i))
             {
                 if (_slaveDofs.ContainsKey(id))
                 {
-                    Block("sólido ligado a nó dependente de restrição", "O nó de três graus do sólido encadearia restrições.", EntityRef.Node(id));
+                    Block("sólido ou cabo ligado a nó dependente de restrição", "O nó de três graus do sólido ou do cabo encadearia restrições.", EntityRef.Node(id));
                     continue;
                 }
 
@@ -1343,6 +1355,12 @@ public static partial class OpenSeesExporter
             if (oneSided.Length > 0 && _analyses.Any(a => a is BucklingRequest))
             {
                 Block("barra de um só sentido em análise de flambagem", "O estado das barras frouxas é de uma análise não linear, que a extração das matrizes de flambagem não acompanha.", oneSided);
+            }
+
+            // O cabo troca o elemento da barra no modelo inteiro, que é um só para todas as análises do script.
+            if (Cables.Count > 0 && _analyses.Any(a => !Cables.SequenceEqual((a as LargeDisplacementRequest)?.Cables ?? Array.Empty<CableElement>())))
+            {
+                Block("cabos junto com outras análises", "Com cabos, todas as análises do pedido precisam ser de grandes deslocamentos com os mesmos cabos.", Cables.Select(x => EntityRef.Member(x.Member.Id)).ToArray());
             }
 
             foreach (var ld in _analyses.OfType<LargeDisplacementRequest>())

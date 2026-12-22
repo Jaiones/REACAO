@@ -117,8 +117,9 @@ def _coleta(indice, fator=None):
     for b, (t, tipo, eixos, inicio, fim) in BARRAS.items():
         if tipo == 'trelica':
             resposta = ops.eleResponse(t, 'axialForce')
-            if resposta:
-                axial = float(resposta[0])
+            if resposta or eixos is None:
+                # O cabo não tem essa resposta; o normal dele sai no _grandes.
+                axial = float(resposta[0]) if resposta else 0.0
                 barras[str(b)] = [-axial, 0.0, 0.0, 0.0, 0.0, 0.0, axial, 0.0, 0.0, 0.0, 0.0, 0.0]
             else:
                 # Na 2ª ordem a barra de um só sentido é dispBeamColumn: forças das pontas com a cortante do P-Δ, como
@@ -213,7 +214,13 @@ def _grandes(indice, nome, passos, carga, soltos):
     barras = {}
     for b, (t, tipo, eixos, inicio, fim) in BARRAS.items():
         if tipo == 'trelica':
-            normal = float(ops.eleResponse(t, 'axialForce')[0])
+            resposta = ops.eleResponse(t, 'axialForce')
+            if resposta:
+                normal = float(resposta[0])
+            else:
+                # Cabo (CatenaryCable): força da ponta mais tracionada, como no Reação.
+                g = [float(v) for v in ops.eleResponse(t, 'globalForce')]
+                normal = max(math.hypot(*g[0:3]), math.hypot(*g[3:6]))
         else:
             normal = float(ops.eleResponse(t[0] if isinstance(t, tuple) else t, 'basicForce')[0])
         barras[str(b)] = [-normal, 0.0, 0.0, 0.0, 0.0, 0.0, normal, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -310,10 +317,10 @@ def _geometrica_cascas(n):
         equacoes.append([int(e) for no in nos for e in ops.nodeDOFs(no)])
     ops.wipe()
     ops.model('basic', '-ndm', 3, '-ndf', 6)
-    for e, (_, pontos, (modulo, nu, t), _, _, _) in enumerate(CASCAS):
+    for e, (_, pontos, secao, _, _, _) in enumerate(CASCAS):
         for i, p in enumerate(pontos):
             ops.node(4 * e + i + 1, *p)
-        ops.section('ElasticMembranePlateSection', e + 1, modulo, nu, t, 0.0)
+        ops.section('ElasticMembranePlateSection', e + 1, *secao)
         ops.element('ASDShellQ4', e + 1, 4 * e + 1, 4 * e + 2, 4 * e + 3, 4 * e + 4, e + 1, '-corotational')
     # O OpenSees não resolve um sistema sem graus livres: uma mola solta dá a única equação.
     a, b, ultimo = 4 * len(CASCAS) + 1, 4 * len(CASCAS) + 2, len(CASCAS) + 1
@@ -541,8 +548,9 @@ proc coleta {indice {fator ""}} {
         lassign $info t tipo eixos inicio fim
         if {$tipo eq "trelica"} {
             set resposta [eleResponse $t axialForce]
-            if {[llength $resposta] > 0} {
-                set axial [lindex $resposta 0]
+            if {[llength $resposta] > 0 || [llength $eixos] == 0} {
+                # O cabo não tem essa resposta; o normal dele sai no grandes.
+                set axial [expr {[llength $resposta] > 0 ? [lindex $resposta 0] : 0.0}]
                 set v [list [expr {-$axial}] 0.0 0.0 0.0 0.0 0.0 $axial 0.0 0.0 0.0 0.0 0.0]
             } else {
                 # Na 2ª ordem a barra de um só sentido é dispBeamColumn: forças das pontas com a cortante do P-Δ.
@@ -667,6 +675,11 @@ proc grandes {indice nome passos carga soltos} {
         lassign $info t tipo
         if {$tipo eq "trelica"} {
             set normal [lindex [eleResponse $t axialForce] 0]
+            if {$normal eq ""} {
+                # Cabo (CatenaryCable): força da ponta mais tracionada, como no Reação.
+                lassign [eleResponse $t globalForce] x1 y1 z1 x2 y2 z2
+                set normal [expr {max(sqrt($x1*$x1 + $y1*$y1 + $z1*$z1), sqrt($x2*$x2 + $y2*$y2 + $z2*$z2))}]
+            }
         } else {
             set normal [lindex [eleResponse [lindex $t 0] basicForce] 0]
         }
@@ -796,7 +809,7 @@ proc geometrica_cascas {n} {
         foreach p $pontos { incr i; node [expr {4 * $e + $i}] {*}$p }
         set a [expr {4 * $e}]
         incr e
-        section ElasticMembranePlateSection $e {*}$secao 0.0
+        section ElasticMembranePlateSection $e {*}$secao
         element ASDShellQ4 $e [expr {$a + 1}] [expr {$a + 2}] [expr {$a + 3}] [expr {$a + 4}] $e -corotational
     }
     # O OpenSees não resolve um sistema sem graus livres: uma mola solta dá a única equação.

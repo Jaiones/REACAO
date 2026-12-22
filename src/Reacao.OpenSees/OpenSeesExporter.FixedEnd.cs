@@ -13,11 +13,12 @@ public static partial class OpenSeesExporter
         /// Vale também na 2ª ordem: a rigidez geométrica dos elementos só depende dos deslocamentos dos nós, e o Reação
         /// leva as cargas da barra aos nós do mesmo jeito.
         /// </summary>
-        private static bool UsesFixedEndLoads(MemberPlan p) => p.Kind is ElementKind.Timoshenko or ElementKind.ForceBased || p.Chain is not null;
+        private static bool UsesFixedEndLoads(MemberPlan p) =>
+            p.Foundation is null && (p.Kind is ElementKind.Timoshenko or ElementKind.ForceBased || p.Chain is not null);
 
         /// <summary>Barra contínua (sem rótula nem nó duplicado) que na 2ª ordem e na flambagem vai como ElasticTimoshenkoBeam.</summary>
         private static bool IsContinuousElastic(MemberPlan p) =>
-            p.Kind == ElementKind.Elastic && p.DetachedStart is null && p.DetachedEnd is null && p.ReleaseY == 0 && p.ReleaseZ == 0
+            p.Kind == ElementKind.Elastic && p.Foundation is null && p.DetachedStart is null && p.DetachedEnd is null && p.ReleaseY == 0 && p.ReleaseZ == 0
             && (p.Member.OffsetAtStart.IsZero || p.OffsetStart is not null) && (p.Member.OffsetAtEnd.IsZero || p.OffsetEnd is not null);
 
         /// <summary>Cargas concentradas da barra num caso, nos eixos locais: as próprias e os pontos de Gauss das distribuídas que não ocupam a barra inteira com valor constante.</summary>

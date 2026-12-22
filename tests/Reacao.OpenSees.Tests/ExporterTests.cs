@@ -112,7 +112,7 @@ public class ExporterTests
         foreach (var expected in new[]
                  {
                      "barra de seção variável em 2ª ordem ou flambagem",
-                     "base elástica fora da estática de 1ª ordem",
+                     "base elástica em barra com grandes deslocamentos, histórico no tempo ou massa consistente",
                      "barra de pórtico só de tração ou só de compressão",
                      "barra de um só sentido em análise de flambagem",
                      "liberação ou mola de força normal ou cortante com análise modal",

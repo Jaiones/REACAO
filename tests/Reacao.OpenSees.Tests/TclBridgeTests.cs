@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "2ª ordem com cortante", "parede", "histórico com engastamento", "dinâmica com tirantes" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "2ª ordem com cortante", "parede", "histórico com engastamento", "dinâmica com tirantes", "cabos", "estaca comprimida" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -128,6 +128,18 @@ public class TclBridgeTests : BridgeTestBase
                 // Galpão com tirantes: barras corrotacionais, corotTruss bilinear e cargas de barra levadas aos nós.
                 var m = TensionBracingBridgeTests.Shed();
                 return (m, new EngineAnalysis[] { new LargeDisplacementRequest(TensionBracingBridgeTests.Elu02(m, true).LoadCase) });
+            }
+
+            case "cabos":
+            {
+                var (m, r) = CableBridgeTests.GuyedMast();
+                return (m, new EngineAnalysis[] { r });
+            }
+
+            case "estaca comprimida":
+            {
+                var (m, l) = UnblockedBridgeTests.CompressedPile(1);
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l, SecondOrder: true), new BucklingRequest(l, 2) });
             }
 
             case "base elástica":
