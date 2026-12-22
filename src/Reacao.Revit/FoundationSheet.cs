@@ -135,7 +135,7 @@ public static class FoundationSheet
         }
 
         Place(doc, sheet, plan, middle, x, y, "1", halfA, -(halfB + (cap ? 38 : 20)));
-        var (next, foot) = (x + aside + Between, y - below);
+        var (next, foot) = (x + aside + 25, y - below);
 
         // Os cortes à direita da planta, com o topo do concreto na mesma linha.
         for (var i = 0; i < sections.Count; i++)
