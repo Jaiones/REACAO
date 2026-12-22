@@ -102,5 +102,5 @@
   "concreteModule.slab.error": "Type a positive φ and spacing in both boxes of the layer, or leave both empty.",
   "concreteModule.slab.none": "The model has no concrete slabs.",
   "concreteModule.slab.layer": "{0}: {1}",
-  "concreteModule.slab.mesh": "Mesh over the outline's bounding rectangle; continuous top (negatives over supports come later)."
+  "concreteModule.slab.mesh": "Bottom meshes over the outline's bounding rectangle, cut at openings with edge bars. Negatives: with results, up to where the negative moment vanishes plus a_ℓ = 1.5d and ℓb,nec (19.4.1, 18.3.2.3.1, 9.4.2.5); the minimum is a design-practice value, 0.25·lx each side of the support and 0.20·lx at free edges."
 }

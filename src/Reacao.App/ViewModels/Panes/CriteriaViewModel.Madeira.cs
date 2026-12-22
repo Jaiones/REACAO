@@ -63,10 +63,23 @@ public sealed partial class CriteriaViewModel
             SaveTimber(key, value.ToString(CultureInfo.InvariantCulture));
     }
 
+    /// <summary>Há onde gravar: critério de madeira ou barra de madeira ainda sem critério (que ganha o do tipo dela).</summary>
+    public bool CanEditTimber => HasTimberCriteria || UnlinkedTimber > 0;
+
+    partial void OnHasTimberCriteriaChanged(bool value) => OnPropertyChanged(nameof(CanEditTimber));
+
+    partial void OnUnlinkedTimberChanged(int value) => OnPropertyChanged(nameof(CanEditTimber));
+
     private void SaveTimber(string key, string? value)
     {
-        if (_loading || !HasTimberCriteria)
+        if (_loading || !CanEditTimber)
             return;
-        RunCriterion(TimberSettingsEdits.SetOptions(new Dictionary<string, string?> { [key] = value }));
+        // Liga as barras de madeira sem critério pelo tipo e grava a opção num passo só do desfazer: escolher a opção já
+        // cria o critério, sem o botão "ligar pelo tipo".
+        var link = CriterionEdits.LinkByRole(
+            _document.Members.Values.Where(m => m.Criterion is null && m.Material.Kind == Reacao.Core.Model.MaterialKind.Timber).Select(m => m.Id).ToList(),
+            Timber);
+        var set = TimberSettingsEdits.SetOptions(new Dictionary<string, string?> { [key] = value });
+        RunCriterion(set with { Apply = d => set.Apply(link.Apply(d)) });
     }
 }

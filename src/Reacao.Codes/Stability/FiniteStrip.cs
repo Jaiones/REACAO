@@ -44,6 +44,24 @@ public sealed record StripSection(IReadOnlyList<StripNode> Nodes, IReadOnlyList<
         return (this with { Stresses = Nodes.Select(n => (n.Z - zc) / top).ToArray() }, i / top);
     }
 
+    /// <summary>
+    /// A mesma seção sob flexão em relação ao eixo vertical que passa pelo centroide, com tensão 1 de compressão na fibra
+    /// extrema do lado de X maior (<paramref name="rightCompressed"/>) ou menor. Devolve também W_c dessa fibra.
+    /// </summary>
+    public (StripSection Section, double Wc) BendingAboutZ(bool rightCompressed)
+    {
+        var a = Area;
+        var xc = Strips.Sum(s => Width(s) * s.Thickness * (Nodes[s.I].X + Nodes[s.J].X) / 2) / a;
+        var i = Strips.Sum(s =>
+        {
+            var (x1, x2) = (Nodes[s.I].X - xc, Nodes[s.J].X - xc);
+            return Width(s) * s.Thickness * (x1 * x1 + x1 * x2 + x2 * x2) / 3;
+        });
+        var edge = rightCompressed ? Nodes.Max(n => n.X) - xc : xc - Nodes.Min(n => n.X);
+        var sign = rightCompressed ? 1.0 : -1.0;
+        return (this with { Stresses = Nodes.Select(n => sign * (n.X - xc) / edge).ToArray() }, i / edge);
+    }
+
     internal double Width(Strip s) => Math.Sqrt(Math.Pow(Nodes[s.J].X - Nodes[s.I].X, 2) + Math.Pow(Nodes[s.J].Z - Nodes[s.I].Z, 2));
 
     /// <summary>

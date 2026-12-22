@@ -40,9 +40,9 @@ public class RevitRebarsTests
         Assert.Equal([1, 2], package.Rebars.Select(r => r.Bar).Distinct());
         var stirrups = package.Rebars.Where(r => r.Stirrup).ToList();
         Assert.All(stirrups, s => Assert.Equal((3 * Math.PI / 4, 1.0), (s.HookAngle, s.Direction.Z)));
-        // O lance de baixo sobe acima do nó 2 (espera); o de cima termina no topo.
-        Assert.True(package.Rebars.Where(r => r is { Bar: 1, Stirrup: false }).All(r => r.Points[1].Z > 3.2));
-        Assert.All(package.Rebars.Where(r => r is { Bar: 2, Stirrup: false }), r => Assert.Equal(6, r.Points[1].Z, 9));
+        // O lance de baixo sobe acima do nó 2 (espera); o de cima termina no topo. Grampos (18.2.4) são abertos com ganchos.
+        Assert.True(package.Rebars.Where(r => r is { Bar: 1, Stirrup: false, HookAngle: 0 }).All(r => r.Points[^1].Z > 3.2));
+        Assert.All(package.Rebars.Where(r => r is { Bar: 2, Stirrup: false, HookAngle: 0 }), r => Assert.Equal(6, r.Points[^1].Z, 9));
     }
 
     [Fact]

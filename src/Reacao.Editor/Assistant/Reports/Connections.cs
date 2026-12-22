@@ -27,7 +27,7 @@ public static partial class AssistantReports
             if (forces is null)
                 notice = "O modelo não foi calculado: só os dados das ligações (veja as mensagens).";
             else if (!forces.Combinations.Any(c => c.Ultimate))
-                notice = "Não há combinação última calculada: só os dados das ligações.";
+                notice = NoUltimate(document) + " Só os dados das ligações.";
             else
             {
                 checks = ConnectionChecks.Run(result.Model!, forces).ToDictionary(r => r.Connection.Id);

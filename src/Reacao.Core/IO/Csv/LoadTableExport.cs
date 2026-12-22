@@ -15,9 +15,12 @@ public static partial class LoadTableCsv
     /// Escreve as cargas dos casos na tabela que <see cref="Import"/> lê de volta (roteiro 6.3): ponto e vírgula, decimal
     /// com vírgula. Carga nodal e recalque com várias componentes viram uma linha por componente não nula; temperatura de
     /// barra, uma linha por parte (uniforme e gradientes). As cargas que a tabela não tem (força e borda de casca, sólidos,
-    /// placas e panos) ficam fora e são contadas em <paramref name="skipped"/>. Caso sem carga não aparece.
+    /// placas e panos) ficam fora e são contadas em <paramref name="skipped"/>. O peso próprio do caso vira uma linha
+    /// <c>peso-proprio</c> (valor = fator) e o caso que ficaria sem linha nenhuma, uma linha <c>caso</c>, para que a
+    /// volta traga todos os casos.
     /// </summary>
-    public static string Export(IEnumerable<LoadCase> cases, out int skipped)
+    /// <param name="shells">Falso deixa fora também as cargas de casca (pressão e temperatura), para quem não leva as cascas.</param>
+    public static string Export(IEnumerable<LoadCase> cases, out int skipped, bool shells = true)
     {
         ArgumentNullException.ThrowIfNull(cases);
         var sb = new StringBuilder(Header).Append('\n');
@@ -25,6 +28,11 @@ public static partial class LoadTableCsv
         foreach (var c in cases)
         {
             var nature = NatureText(c.Nature);
+            var start = sb.Length;
+            void Mark(string type, double value) =>
+                sb.Append(Text(c.Name)).Append(';').Append(nature).Append(';').Append(type).Append(";;;").Append(N(value)).Append(";;;;\n");
+            if (c.IncludeSelfWeight)
+                Mark("peso-proprio", c.SelfWeightFactor);
             void Row(string type, int target, string direction, double value, double? value2 = null, double? position = null,
                 double? position2 = null, bool projected = false) =>
                 sb.Append(Text(c.Name)).Append(';').Append(nature).Append(';').Append(type).Append(';').Append(target).Append(';')
@@ -70,7 +78,7 @@ public static partial class LoadTableCsv
                         Row("recalque", l.Node.Id, dofs[i], l.Values[i]);
             }
 
-            foreach (var l in c.ShellPressures)
+            foreach (var l in shells ? c.ShellPressures : [])
                 Row("pressao-casca", l.Shell.Id, l.Direction switch
                 {
                     ShellLoadDirection.GlobalX => "X",
@@ -78,7 +86,7 @@ public static partial class LoadTableCsv
                     ShellLoadDirection.GlobalZ => "Z",
                     _ => "LZ",
                 }, l.Value);
-            foreach (var l in c.ShellTemperatures)
+            foreach (var l in shells ? c.ShellTemperatures : [])
             {
                 if (l.Uniform != 0)
                     Row("temperatura-casca", l.Shell.Id, "U", l.Uniform);
@@ -87,7 +95,10 @@ public static partial class LoadTableCsv
             }
 
             skipped += c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count
-                + c.SolidPressures.Count + c.PlatePressures.Count + c.PanelLoads.Count;
+                + c.SolidPressures.Count + c.PlatePressures.Count + c.PanelLoads.Count
+                + (shells ? 0 : c.ShellPressures.Count + c.ShellTemperatures.Count);
+            if (sb.Length == start)
+                Mark("caso", 0);
         }
 
         return sb.ToString();

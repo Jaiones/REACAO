@@ -68,7 +68,7 @@ public sealed record AddMemberLoadOp(string Caso, IReadOnlyList<int> Barras, dou
         var (c, direction) = Check(d);
         var axis = direction is LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ ? "global" : "local";
         return [.. Barras.Distinct().Select(id => new ProposalChange($"caso {c.Name}, barra {id}, carga distribuída", "—",
-            $"{F(Valor)} kN/m em {Direcao} {axis}"))];
+            $"{F(Valor)} kN/m em {Direcao} {axis}" + (Math.Abs(Valor) > 500 ? " (valor alto para kN/m: confira se não veio em N/m ou kgf/m)" : "")))];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
