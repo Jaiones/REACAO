@@ -137,6 +137,7 @@ public static partial class ProjectMemorial
                 yield return new ApostilaElement(name, null, [], [new(CriteriaIssueKind.Error, "LIGACAO", r.Problem ?? "Ligação não verificada.")])
                 {
                     Group = ConnectionGroup,
+                    Node = c.Node,
                 };
                 continue;
             }
@@ -149,7 +150,7 @@ public static partial class ProjectMemorial
             var norm = governing?.Norm ?? r.Trail.Norm ?? new NormReference("ABNT NBR 8800", "2024");
             var check = new MemberCheck(r.Trail.Id, governing?.Title ?? r.Trail.Title, norm, r.Combination ?? "", 0,
                 governing?.Verdict?.Utilization ?? 0, r.Trail);
-            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup, Figure = Figure(model, c) };
+            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup, Figure = Figure(model, c), Node = c.Node };
         }
     }
 
@@ -194,6 +195,8 @@ public static partial class ProjectMemorial
         {
             Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m)",
             Group = FoundationGroup,
+            Member = null,
+            Node = r.Node,
         });
 
     /// <summary>Vento da NBR 6123: os dados do projeto e a pressão dinâmica no topo, com S1, S2 e S3 citados.</summary>
