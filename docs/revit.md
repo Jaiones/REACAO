@@ -66,9 +66,11 @@ A família não vai no repositório, porque foi feita a partir da biblioteca do 
 
 A folha da viga segue a mesma regra, no arranjo escolhido pelo João: elevação do vão em 1:50 com as barras de cima destacadas
 acima e as de baixo abaixo, faixas de estribo cotadas, seção em 1:25 com o estribo embaixo e tabela de ferros. As barras iguais e
-igualmente espaçadas vão ao Revit como um conjunto, e a etiqueta mostra a quantidade dele. Uma folha por vão, só para viga reta e
+igualmente espaçadas vão ao Revit como um conjunto, e a etiqueta mostra a quantidade dele e a camada
+("2 N3 ø25.0 C=744 (1c)"; a camada vai nos Comentários do vergalhão). Uma folha por vão, só para viga reta e
 horizontal; os pilares de apoio não aparecem, porque a vista mostra só a montagem. O exemplo `docs/exemplos/viga-revit.rvtreacao`
-é uma viga de 20 × 50 cm com dois vãos de 6 m, com carga só de demonstração. Em conferência no Revit.
+é uma viga de 20 × 50 cm com dois vãos de 6 m, com carga só de demonstração. Conferido no Revit 2026 em cópias de teste: as barras ficam a menos de 1 mm do pacote, e
+mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
 
 Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.

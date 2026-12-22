@@ -605,6 +605,8 @@ Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito 
 | Detalhe de dobra na folha do Revit | Está preso a um conjunto da posição. Apagado esse conjunto, o Revit apaga o detalhe e a etiqueta, mesmo que a posição tenha outros: refaça os dois no outro conjunto com **Detalhe de dobra** e **Identificador** |
 | Altura do pilar mudada no Revit | A folha acompanha, mas só as barras longitudinais crescem com o pilar; estribos e grampos não cobrem o trecho novo. Recalcule no Reação e receba o pacote |
 | Tabela de ferros na folha do Revit | A soma é do Revit, mas ele só redesenha a cópia da folha quando a tabela ou o arquivo é aberto. O add-in a refaz a cada mudança de armadura dos pilares do Reação; num computador sem o add-in, reabra o arquivo antes de imprimir |
+| Folha da viga no Revit | Uma por vão, só viga reta e horizontal, sem os pilares de apoio. Se uma mudança deixar o corte A-A sem estribo, o Revit esconde o estribo desdobrado e a etiqueta dele |
+| Aço do vergalhão no Revit | Vale o tipo do projeto com a bitola do pacote; sem um do aço pedido, entra outro da mesma bitola, com aviso |
 
 ## Ligações montadas (ADR 0160)
 
