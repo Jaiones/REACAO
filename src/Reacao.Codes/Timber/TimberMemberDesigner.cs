@@ -274,8 +274,10 @@ public sealed class TimberMemberDesigner : IMemberDesigner
 
         notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
         var deflection = Deflection(model, m, forces, criteria, length);
-        if (deflection is null && forces.Combinations.Any(c => !c.Ultimate))
-            notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (Tabela 21 como guia) ou sem a flecha da combinação de serviço.", Nbr7190.Ref("8.2")));
+        if (deflection is null)
+            notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
+                ? "Flecha não verificada: sem limite de flecha nos critérios da barra (Tabela 21 como guia) ou sem a flecha da combinação de serviço."
+                : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr7190.Ref("8.2")));
         if (deflection is not null)
         {
             checks.Add(deflection);
