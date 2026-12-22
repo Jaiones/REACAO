@@ -80,8 +80,12 @@ public class PrestressedSlabStripsBridgeTests(ITestOutputHelper output) : Bridge
             double Moment(double[][] state) => state
                 .Where(s => Math.Abs(s[along] - row.Station) < mesh / 2 && s[across] > row.From && s[across] < row.To)
                 .Sum(s => s[4 + along] * s[2 + across]) * fine / mesh;
-            var isostatic = document.Plates.Single().Tendons!.Where(t => Along(t.Path[1] - t.Path[0], along) && Coordinate(t.Path[0], across) is var c && c >= row.From && c < row.To + (row.To >= (row.Direction == 'x' ? ys : xs)[^1] ? 1e-6 : 0))
-                .Sum(t => t.JackingForce * (1 - Immediate) * Eccentricity(t, along, row.Station));
+            // Cabo na divisa de duas faixas: metade para cada uma.
+            var edge = (row.Direction == 'x' ? ys : xs)[^1];
+            double Share(double c) => c < row.From - 1e-6 || c > row.To + 1e-6 ? 0
+                : (row.From > 0 && c < row.From + 1e-6) || (row.To < edge && c > row.To - 1e-6) ? 0.5 : 1;
+            var isostatic = document.Plates.Single().Tendons!.Where(t => Along(t.Path[1] - t.Path[0], along))
+                .Sum(t => Share(Coordinate(t.Path[0], across)) * t.JackingForce * (1 - Immediate) * Eccentricity(t, along, row.Station));
             var (load, tendon) = (Moment(shells[0]), Moment(shells[1]));
             var expected = (1.4 * load + 0.9 * (tendon - isostatic) * (1 - LongTerm)) * (row.Top ? -1 : 1) / (row.To - row.From);
             Output.WriteLine($"{row.Direction} {row.Strip} {row.From:F2}–{row.To:F2} em {row.Station:F2} {(row.Top ? "negativo" : "positivo")}: Md {row.Md / row.Width:F2} × {expected:F2} kN·m/m ({row.Md / row.Width / expected - 1:P1}); carga {1.4 * load:F1}, cabo {tendon:F1}, isostático {isostatic:F1}, miso {row.Miso:F1}");
