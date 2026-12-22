@@ -1236,6 +1236,34 @@ marquise não tem coeficiente na norma; o gerador a trata como beiral, e o túne
 diferença contra a segurança nas duas malhas. Antes da espessura, a superfície sem volume dava o Cp de um lado só
 (marquise 0,56 e platibanda de barlavento −0,18, sem sentido físico).
 
+### Cumeeira paralela ao lado menor
+
+A Tabela 7 pede a cumeeira ao longo do lado maior. Com ela no lado menor, o gerador aplica a tabela com as zonas
+pelo vão e pela cumeeira e avisa (ADR 0120, PR #790). Modelos em `RidgeShortSideTests.Gable`: duas águas com θ = 10°,
+beiral a 6 m, cumeeira × vão de 20 × 30, 20 × 40 e 15 × 45 m. As águas são divididas nas bordas das zonas do
+gerador a 0° (x da Tabela 7 e a/2). Malhas grossa (de 1 a 2 min por rodada) e média (de 10 a 20 min), v2506,
+4 núcleos, 22/12/2026, todas estáveis. Ce do gerador antes da correção; Cp do túnel, grossa / média.
+
+| Planta, vento | Zona | Ce do gerador | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| 20 × 30, 0° (ao longo da cumeeira) | EG (até x = 10 m) | −0,80 | −0,67 / −0,68 |
+| 20 × 30, 0° | IJ (metade de trás) | −0,40 | −0,57 / −0,58 |
+| 20 × 40, 0° | EG | −0,80 | −0,61 a −0,63 / −0,63 a −0,65 |
+| 20 × 40, 0° | IJ | −0,20 | −0,56 / −0,59 |
+| 15 × 45, 0° | EG | −0,80 | −0,60 a −0,63 / −0,60 a −0,63 |
+| 15 × 45, 0° | IJ | −0,20 | −0,63 / −0,64 |
+| As três, 0° | Oitão de barlavento | +0,70 | +0,78 a +0,80 |
+| 20 × 30, 90° (perpendicular) | Água de barlavento (EFI) | −1,20 | −0,57 / −0,55 |
+| 20 × 40, 90° | EFI | −1,20 | −0,44 / −0,42 |
+| 15 × 45, 90° | EFI | −1,20 | −0,31 a −0,33 / −0,31 a −0,33 |
+| As três, 90° | Água de sotavento (GHJ) | −0,40 | −0,21 a −0,30 |
+
+Com o vento ao longo de uma cumeeira curta, o escoamento separado no oitão não se recola, e a sucção fica quase
+uniforme na água inteira (de −0,56 a −0,68). A zona IJ da tabela sai contra a segurança nas três plantas e nas duas
+malhas. As demais zonas e as paredes ficam a favor, exceto o oitão de barlavento, com o mesmo excesso de pressão do
+prisma. Com esse resultado, a frente Vento ajustou o gerador: com a cumeeira no lado menor e o vento ao longo
+dela, a água inteira leva o Ce da faixa EG (−0,8 com θ = 10°), e o aviso cita estes números.
+
 ### Cubo de Silsoe em escala real (F.4, parte 2b)
 
 Único valor aberto e citável encontrado: Gough et al., "Evaluating single-sided natural ventilation models against
@@ -1311,6 +1339,20 @@ Fonte: SCI P398, *Joints in Steel Construction: Moment-Resisting Joints to Euroc
 | Ligação | atende com 416 kN·m | não atende (parafusos da linha 1 a 1,20; 1,46 com o cortante) | Elástico contra plástico: o Reação fica do lado da segurança |
 
 Sem achado contra a segurança: no momento resistente do P398 o Reação reprova a ligação. A diferença (cerca de 20% na linha 1) é o custo de verificar parafusos pela análise linear (`shortcut` da 8.8b na frente Ligações, até o parafuso ter a mola não linear da norma).
+
+### Método dos componentes (EndPlateMomentDesign) contra o P398
+
+Mesmas fontes (exemplos C.1 e C.2), agora pela verificação por norma do Reação (EN 1993-1-8:2005, 6.2.7), com as medidas e o γ = 1 do livro e F_t,Rd = 203 kN. Teste: `P398ComparisonTests.Metodo_dos_componentes_reproduz_o_exemplo_C1_do_P398` e `Enrijecedor_de_compressao_do_exemplo_C2_tira_o_corte_das_linhas`.
+
+| Grandeza | P398 | Reação | Diferença |
+|---|---|---|---|
+| C.1: linhas 1, 2 e 3 | 377, 320 e 291 kN; 3ª cortada para 144 | 377, 320 e 291; 3ª cortada para 144 | nenhuma |
+| C.1: alma do pilar à compressão | 841 kN | 840 kN | arredondamento de b_eff,c,wc (248 mm) |
+| C.1: M_j,Rd | 416 kN·m | 416 kN·m | nenhuma |
+| C.1: α da linha 2 | 7,5 (lido no gráfico) | 7,4 (expressões do apêndice G) | não muda a linha 2, limitada pelo grupo do pilar |
+| C.2: M_j,Rd com enrijecedor de compressão | 471 kN·m | 471 kN·m | nenhuma |
+
+Na chapa rente do achado da ponte OpenSees (VS 450 × 51 no CS 300 × 62, 6 M16, chapa de 9,5 a 25 mm, sem enrijecedor), o método dá M_j,Rd de 38 a 39 kN·m (a mesa do pilar de 9,5 mm governa a partir de 16 mm de chapa), abaixo do mecanismo da malha (88 a 100 kN·m) e da verificação por elementos finitos (41 a 45 kN·m): do lado da segurança.
 
 ## Concreto: exemplos resolvidos de Bastos (NBR 6118:2023)
 

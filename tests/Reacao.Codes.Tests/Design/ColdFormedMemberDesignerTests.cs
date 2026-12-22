@@ -124,6 +124,37 @@ public class ColdFormedMemberDesignerTests
     }
 
     [Fact]
+    public void Terca_apoiada_pela_mesa_verifica_a_forca_concentrada_na_alma()
+    {
+        // Anexo D da NBR 14762:2010, Tabela D.2 (U enrijecido, mesa não conectada, uma mesa carregada, força de
+        // extremidade: C = 4,3, C_r = 0,14, C_c = 0,35, C_h = 0,02), conta à mão com c = 50 mm e reação de 3 kN.
+        StructuralModel Model(string? bearing)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } },
+                Criterion = bearing is null ? null : new CriterionLink("terça") { Options = new Dictionary<string, string> { [ColdFormedKeys.BearingLength] = bearing } },
+            });
+            return model;
+        }
+        var forces = new Forces([new(0, 0, 0, 3, 0, 0, 0), new(3, 0, 0, 0, 0, 4.5, 0), new(6, 0, 0, -3, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Model("0.05"), forces));
+
+        var ue = (ColdFormedLippedChannelSection)Ue.Section;
+        var t = ue.T;
+        var h = ue.Bw - 2 * (t + ue.InnerRadius);
+        var frd = 4.3 * t * t * 345e3 * (1 - 0.14 * Math.Sqrt(ue.InnerRadius / t)) * (1 + 0.35 * Math.Sqrt(0.05 / t)) * (1 - 0.02 * Math.Sqrt(h / t)) / 1.35;
+        Assert.Equal(3 / frd, r.Checks.Single(c => c.Id == "nbr14762.enrugamento").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "NBR14762_ENRUGAMENTO_SO_PONTAS");
+
+        var web = Assert.Single(new SteelMemberDesigner().Check(Model(null), forces));
+        Assert.DoesNotContain(web.Checks, c => c.Id == "nbr14762.enrugamento");
+        Assert.Contains(web.Notes, n => n.Id == "NBR14762_APOIO_PELA_ALMA");
+    }
+
+    [Fact]
     public void Terca_em_aco_zincado_ZAR_345_e_verificada_com_o_fy_do_ZAR()
     {
         // ZAR 345 da ABNT NBR 7008-1 (fy = 345 MPa, fu = 430 MPa), o aço das terças galvanizadas dos catálogos.

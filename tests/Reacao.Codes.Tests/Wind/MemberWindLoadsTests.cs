@@ -97,4 +97,158 @@ public class MemberWindLoadsTests
         var s3 = code.S3(2).Value;
         Assert.Equal(0.613 * Math.Pow(40 * s2 * s3, 2) / 1000, q(11), 1e-9);
     }
+
+    private static readonly Section Square = Section.Plane("quadrada", 1e-2, 1e-5) with { Bounds = new SectionBounds(-0.05, 0.05, -0.05, 0.05) };
+
+    // Treliça plana no plano y = cte: banzos de 10 m, montantes de 1 m em x = 0, 5 e 10, diagonais em V.
+    private static IEnumerable<Member> Truss(int first, double y) =>
+    [
+        Bar(first, 0, y, 0, 10, y, 0, Square), Bar(first + 1, 0, y, 1, 10, y, 1, Square),
+        Bar(first + 2, 0, y, 0, 0, y, 1, Square), Bar(first + 3, 5, y, 0, 5, y, 1, Square), Bar(first + 4, 10, y, 0, 10, y, 1, Square),
+        Bar(first + 5, 0, y, 0, 5, y, 1, Square), Bar(first + 6, 5, y, 1, 10, y, 0, Square),
+    ];
+
+    /// <summary>
+    /// Duas treliças paralelas (8.3 e 8.4), conferidas à mão: barras de 0,10 m, L = 2·10 + 3·1 + 2·√26 = 33,198 m,
+    /// Ae = 3,3198 m², contorno 10 × 1 = 10 m², φ = 0,332. Figura 12 (faces planas): Ca = 1,684. Figura 14 com
+    /// e/hb = 2/1 = 2: patamar 0,4 e η = 1,1 − 0,7·0,332/0,6 = 0,7127. Com q = 1: F1 = 1,684·3,3198 = 5,590 kN e
+    /// F2 = 0,7127·5,590 = 3,984 kN.
+    /// </summary>
+    [Fact]
+    public void Duas_trelicas_paralelas_conferidas_a_mao()
+    {
+        var w = MemberWindLoads.PlaneLattices("V", Truss(1, 0).Concat(Truss(11, 2)), Nbr6123.Edition2023, _ => 1.0, 90);
+        Assert.All(w.Case.UniformLoads, l => Assert.Equal(LoadDirection.GlobalY, l.Direction));
+        double F(int from) => w.Case.UniformLoads.Where(l => l.Member.Id >= from && l.Member.Id < from + 7).Sum(l => l.Value * l.Member.Length);
+        var ae = 0.1 * (23 + 2 * Math.Sqrt(26));
+        Assert.Equal(1.684 * ae, F(1), 2e-3);
+        Assert.Equal(0.7127 * 1.684 * ae, F(11), 2e-3);
+        Assert.Equal(2 * ae, w.ShadowArea, 1e-9);
+        Assert.Contains(w.Warnings, t => t.Contains("φ = 0,332") || t.Contains("φ = 0.332"));
+    }
+
+    [Fact]
+    public void Reticulado_paralelo_ao_vento_e_recusado() =>
+        Assert.Throws<ArgumentException>(() => MemberWindLoads.PlaneLattices("V", Truss(1, 0), Nbr6123.Edition2023, _ => 1.0, 0));
+
+    // Torre quadrada 2 × 2 m, 4 m de altura: 4 montantes, horizontais em z = 0, 2 e 4 e uma diagonal por painel em cada face.
+    private static List<Member> SquareTower()
+    {
+        var corners = new[] { (0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0) };
+        var list = new List<Member>();
+        var id = 1;
+        for (var k = 0; k < 4; k++)
+        {
+            var (x0, y0) = corners[k];
+            var (x1, y1) = corners[(k + 1) % 4];
+            list.Add(Bar(id++, x0, y0, 0, x0, y0, 4, Square));
+            foreach (var z in new[] { 0.0, 2, 4 }) list.Add(Bar(id++, x0, y0, z, x1, y1, z, Square));
+            list.Add(Bar(id++, x0, y0, 0, x1, y1, 2, Square));
+            list.Add(Bar(id++, x1, y1, 2, x0, y0, 4, Square));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Torre quadrada (8.5), conferida à mão. Face de barlavento (x = 0): 2 montantes de 4 m, 3 horizontais de 2 m e
+    /// 2 diagonais de 2√2 m; Ae = 0,1·19,657 = 1,9657 m² sobre 8 m², φ = 0,2457. Figura 15: Ca = 2,717; Fa = Ca·q·Ae
+    /// = 5,341 kN com q = 1. A 45° (vento na diagonal), Kα = 1,16: Fa = 6,196 kN.
+    /// </summary>
+    [Fact]
+    public void Torre_quadrada_conferida_a_mao()
+    {
+        static double Resultant(MemberWindCase w)
+        {
+            var fx = w.Case.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalX).Sum(l => l.Value * l.Member.Length);
+            var fy = w.Case.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalY).Sum(l => l.Value * l.Member.Length);
+            return Math.Sqrt(fx * fx + fy * fy);
+        }
+        var ae = 0.1 * (8 + 6 + 4 * Math.Sqrt(2));
+        var w0 = MemberWindLoads.Tower("V", SquareTower(), Nbr6123.Edition2023, TowerSection.Square, _ => 1.0, 0);
+        Assert.Equal(ae, w0.ShadowArea, 1e-9);
+        Assert.Equal(2.717 * ae, Resultant(w0), 3e-3);
+        var w45 = MemberWindLoads.Tower("V", SquareTower(), Nbr6123.Edition2023, TowerSection.Square, _ => 1.0, 45);
+        Assert.Equal(1.16 * 2.717 * ae, Resultant(w45), 4e-3);
+    }
+
+    /// <summary>
+    /// Barra isolada de seção sem perfil (retângulo envolvente 0,10 × 0,20, c = 0,20 e razão 0,5 = coluna do retângulo da
+    /// Tabela 26). Horizontal ao longo de Y com vento em X: α = 0°, Cx = 2,1, F = 2,1·1·0,20 = 0,42 kN/m. Com o vento a
+    /// 45° em planta, a componente normal dá sen² 45° = 0,5: 0,21 kN/m. Vento ao longo da barra: sem carga.
+    /// </summary>
+    [Fact]
+    public void Barra_isolada_retangular_pela_Tabela_26()
+    {
+        var bar = Bar(1, 0, 0, 0, 0, 5, 0);
+        var w0 = MemberWindLoads.IsolatedBars("V", [bar], Nbr6123.Edition2023, _ => 1.0, 0);
+        var l = Assert.Single(w0.Case.UniformLoads);
+        Assert.Equal(LoadDirection.GlobalX, l.Direction);
+        Assert.Equal(0.42, l.Value, 1e-9);
+        var w45 = MemberWindLoads.IsolatedBars("V", [bar], Nbr6123.Edition2023, _ => 1.0, 45);
+        Assert.Equal(0.21, Assert.Single(w45.Case.UniformLoads).Value, 1e-9);
+        Assert.Empty(MemberWindLoads.IsolatedBars("V", [bar], Nbr6123.Edition2023, _ => 1.0, 90).Case.UniformLoads);
+        // ℓ/c = 25 sem extremos obstruídos: K = 0,81 + 0,06·5/20 = 0,825 (Tabela 28).
+        var k = MemberWindLoads.IsolatedBars("V", [bar], Nbr6123.Edition2023, _ => 1.0, 0, obstructedEnds: 0);
+        Assert.Equal(0.825 * 0.42, Assert.Single(k.Case.UniformLoads).Value, 1e-9);
+    }
+
+    /// <summary>
+    /// Pilar de seção retangular com vento a 45° em planta: a seção (c = 0,20 ao longo de −X, 0,10 ao longo de Y) vê o
+    /// vento a 45° da direção X da figura, Cx = 1,4 e Cy = 0,7 (Tabela 26, retângulo). Fx da figura vai em +Y e Fy em +X:
+    /// F = (0,7·0,20; 1,4·0,20) = (0,14; 0,28) kN/m, fora da direção do vento.
+    /// </summary>
+    [Fact]
+    public void Pilar_retangular_com_vento_obliquo_tem_forca_lateral()
+    {
+        var w = MemberWindLoads.IsolatedBars("V", [Bar(1, 0, 0, 0, 0, 0, 4)], Nbr6123.Edition2023, _ => 1.0, 45);
+        Assert.Equal(0.14, w.Case.UniformLoads.Single(l => l.Direction == LoadDirection.GlobalX).Value, 1e-9);
+        Assert.Equal(0.28, w.Case.UniformLoads.Single(l => l.Direction == LoadDirection.GlobalY).Value, 1e-9);
+    }
+
+    /// <summary>
+    /// Pilar W 200 × 15,0 em pé com vento em X, contra a face da mesa: α = 90° na figura do I, c = d = 0,20 m e bf/d =
+    /// 0,5, entre as colunas de mesas 0,48c (Cy = 0,9) e c (Cy = 1,9): Cy = 0,9 + 1,0·0,02/0,52 = 0,9385;
+    /// F = 0,9385·0,20 = 0,1877 kN/m. Cantoneira fica sem vento, com aviso.
+    /// </summary>
+    [Fact]
+    public void Pilar_I_de_catalogo_pela_Tabela_26()
+    {
+        var w200 = ProfileCatalogs.Gerdau.TryFind("W 200 x 15,0", out var p) ? p.ToCoreSection() : throw new InvalidOperationException();
+        var w = MemberWindLoads.IsolatedBars("V", [Bar(1, 0, 0, 0, 0, 0, 4, w200)], Nbr6123.Edition2023, _ => 1.0, 0);
+        var l = Assert.Single(w.Case.UniformLoads);
+        Assert.Equal(LoadDirection.GlobalX, l.Direction);
+        Assert.Equal(0.1877, l.Value, 1e-3);
+        var angle = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Shape == ProfileShape.Angle);
+        var a = MemberWindLoads.IsolatedBars("V", [Bar(1, 0, 0, 0, 0, 0, 4, angle.ToCoreSection())], Nbr6123.Edition2023, _ => 1.0, 0);
+        Assert.Empty(a.Case.UniformLoads);
+        Assert.Single(a.Warnings);
+    }
+
+    // Pórtico de galpão no plano x = cte: pilares de 6 m em y = 0 e 20, cumeeira a 7 m em y = 10.
+    private static IEnumerable<Member> Frame(int first, double x) =>
+    [
+        Bar(first, x, 0, 0, x, 0, 6, Square), Bar(first + 1, x, 20, 0, x, 20, 6, Square),
+        Bar(first + 2, x, 0, 6, x, 10, 7, Square), Bar(first + 3, x, 10, 7, x, 20, 6, Square),
+    ];
+
+    /// <summary>
+    /// Galpão em montagem, sem fechamento: três pórticos a cada 5 m, barras de 0,10 m. Vento ao longo do galpão (0°):
+    /// reticulados paralelos. Ae = 0,1·(12 + 2√101) = 3,2100 m², contorno 20·6 + 20·1/2 = 130 m², φ = 0,0247;
+    /// Figura 12: Ca = 2,0 − 0,0247 = 1,9753; η = 1 (com φ tão baixo a Figura 14 passa de 1). F = 1,9753·3,21 = 6,341 kN
+    /// por pórtico. Vento transversal (90°): barras isoladas; cada pilar (quadrado, α = 0°, Cx = 2,0) leva
+    /// 2,0·0,10 = 0,20 kN/m em Y, 1,2 kN por pilar.
+    /// </summary>
+    [Fact]
+    public void Galpao_em_montagem_sem_fechamento()
+    {
+        var bars = Frame(1, 0).Concat(Frame(11, 5)).Concat(Frame(21, 10)).ToList();
+        var along = MemberWindLoads.PlaneLattices("V0", bars, Nbr6123.Edition2023, _ => 1.0, 0);
+        var ae = 0.1 * (12 + 2 * Math.Sqrt(101));
+        foreach (var first in new[] { 1, 11, 21 })
+            Assert.Equal(1.9753 * ae, along.Case.UniformLoads.Where(l => l.Member.Id >= first && l.Member.Id < first + 4).Sum(l => l.Value * l.Member.Length), 1e-3);
+        var across = MemberWindLoads.IsolatedBars("V90", bars, Nbr6123.Edition2023, _ => 1.0, 90);
+        var columns = across.Case.UniformLoads.Where(l => l.Member.Id % 10 is 1 or 2).ToList();
+        Assert.All(columns, l => { Assert.Equal(LoadDirection.GlobalY, l.Direction); Assert.Equal(0.20, l.Value, 1e-9); });
+        Assert.Equal(6, columns.Count);
+    }
 }

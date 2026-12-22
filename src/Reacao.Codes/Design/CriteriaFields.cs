@@ -58,6 +58,13 @@ public static class CriteriaKeys
     public const string CheckOnly = "checkOnly";
 }
 
+/// <summary>Chaves das opções do critério só para formados a frio (NBR 14762), fora dos campos de <see cref="MemberDesign"/>.</summary>
+public static class ColdFormedKeys
+{
+    /// <summary>Comprimento de apoio c da terça sobre a mesa (m), para a força concentrada do Anexo D; vazio = apoio pela alma.</summary>
+    public const string BearingLength = "coldFormed.bearingLength";
+}
+
 /// <summary>
 /// Campos de critério de cada norma de aço por tipo de barra (roteiro 4.2b). Só o contrato e os padrões: guardar os
 /// critérios no arquivo é da frente Formato (formato 14), e a herança barra → critério é do editor. Os padrões de
@@ -132,6 +139,8 @@ public static class CriteriaFields
         var annexL = Nbr8800.Ref("Anexo L");
         CriteriaField Mixed(string key, string pt, string en, string unit, object? value, string helpPt, string helpEn) =>
             new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, annexL));
+        CriteriaField Vib(string key, string pt, string en, string unit, object? value, string helpPt, string helpEn) =>
+            new(key, new(pt, en, null), CriteriaFieldKind.Number, unit, value, new(helpPt, helpEn, Nbr8800.Ref("Anexo I")));
         CriteriaField[] composite = code == SteelDesignCode.Nbr8800
             ?
             [
@@ -152,6 +161,24 @@ public static class CriteriaFields
                     "Diâmetro do fuste do conector.", "Stud shank diameter."),
                 new(CompositeBeamKeys.Shored, new("Viga mista: escorada", "Composite beam: shored", null), CriteriaFieldKind.Boolean, string.Empty, false,
                     new("Construção escorada: muda o grau mínimo de interação.", "Shored construction: changes the minimum degree of interaction.", annexL)),
+                Vib(VibrationKeys.FloorMass, "Vibração: massa do piso (kg/m²)", "Vibration: floor mass (kg/m²)", "kg/m²", null,
+                    "Combinação frequente com ψ = 0,1 na sobrecarga. Vazio: vibração não verificada. Usa a laje e a distância da viga mista.",
+                    "Frequent combination with ψ = 0.1 on live load. Empty: vibration not checked. Uses the composite beam slab and spacing."),
+                Vib(VibrationKeys.FloorWidth, "Vibração: largura do piso n_p·L_p (m)", "Vibration: floor width n_p·L_p (m)", "m", null,
+                    "Extensão do piso na direção das vigas principais; limita a largura colaborante.", "Floor extent along the main beams; caps the participating width."),
+                Vib(VibrationKeys.Damping, "Vibração: amortecimento β", "Vibration: damping β", string.Empty, 0.02,
+                    "Soma das parcelas da Tabela I.2 (estrutura 0,01 + uso).", "Sum of the Table I.2 parts (structure 0.01 + use)."),
+                Vib(VibrationKeys.PeakLimit, "Vibração: aceleração-limite (m/s²)", "Vibration: peak acceleration limit (m/s²)", "m/s²", 0.05,
+                    "Tabela I.3 pela ocupação: 0,05 escritórios e residências.", "Table I.3 by occupancy: 0.05 offices and homes."),
+            ]
+            : [];
+        CriteriaField[] bearing = code == SteelDesignCode.Nbr14762
+            ?
+            [
+                new(ColdFormedKeys.BearingLength, new("Apoio sobre a mesa: comprimento c (m)", "Bearing on the flange: length c (m)", null), CriteriaFieldKind.Number, "m", null,
+                    new("Terça apoiada pela mesa: verifica a força concentrada na alma nas pontas (mínimo 20 mm). Vazio: apoio pela alma (cantoneira parafusada), sem a verificação.",
+                        "Purlin bearing on its flange: checks the concentrated force on the web at the ends (20 mm minimum). Empty: web cleat support, not checked.",
+                        new NormReference("ABNT NBR 14762", "2010", "Anexo D"))),
             ]
             : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");
@@ -159,8 +186,8 @@ public static class CriteriaFields
         return role switch
         {
             MemberRole.Column => [by, bz, skip, cb, checkOnly],
-            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, checkOnly],
-            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
+            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, checkOnly],
+            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, checkOnly],
             MemberRole.Brace => [by, bz, skip, checkOnly],
             MemberRole.Tie => [pretensioned, checkOnly],
             _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, checkOnly],
