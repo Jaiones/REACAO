@@ -531,6 +531,9 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Força concentrada e carga no lado de casca pela ponte: cargas nodais equivalentes iguais às do Reação
 - [x] Casca sobre base elástica (radier) pela ponte, em Python e Tcl: molas que somam a matriz consistente de Winkler; a placa livre recalca q/k em 10⁻¹²
 - [x] Aviso quando o OpenSees que rodou é anterior à versão validada (3.8.0): a 3.4 aplica a carga de um trecho na barra inteira, sem avisar (medido no Windows do João)
+- [x] Conferência do solver com o OpenSees: os dois galpões de exemplo (todas as combinações), prédios de 63 a 325 barras com e sem laje. 1ª ordem e modal iguais em 10⁻⁶ ou melhor nas barras; a diferença nas cascas cai com a malha (3·10⁻² a 2·10⁻⁵ de 1 m a 0,125 m)
+- [x] 2ª ordem com área de cisalhamento pela ponte: o OpenSees ficava na 1ª ordem, sem aviso (4% num prédio de cinco pavimentos); com `-geomNonlinear` a diferença é 1,4·10⁻⁴
+- [x] Flambagem pela ponte sem fatores espúrios nas barras fletidas: o galpão de exemplo coincide em seis algarismos
 - [x] Modal, espectro e histórico no tempo com tirantes e escoras pela ponte (Python e Tcl): a barra trabalha nos dois sentidos, como no Reação; o galpão de exemplo confere em 10⁻⁷
 - [x] Histórico no tempo com carga concentrada ou parcial em barra de Timoshenko, com ligação semirrígida ou de seção variável: os esforços nas pontas saíam sem as forças de engastamento; agora voltam com a função do tempo
 - [x] Espectro com modo de período além do último ponto: a ponte dava resposta nula nesse modo (`-useLast` ignorado pelo OpenSees 3.8); agora vale o último valor, como no Reação

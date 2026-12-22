@@ -36,7 +36,7 @@ Identificador: `segunda-ordem` (passo da trilha: `opensees.diferenca.segunda-ord
 | | |
 | --- | --- |
 | **Reação** | Rigidez geométrica consistente da barra, com o esforço normal iterado: inclui o efeito global (P-Δ, deslocamento relativo das pontas) e o local (P-δ, curvatura da barra entre os nós). Deslocamentos pequenos. |
-| **OpenSees** | A ponte exporta a transformação geométrica PDelta, que só tem o P-Δ da corda. A transformação Corotational é não linear completa (grandes deslocamentos) e também não tem o P-δ dentro de um elemento elástico. |
+| **OpenSees** | A ponte exporta a transformação geométrica PDelta, que só tem o P-Δ da corda; a barra com área de cisalhamento vai como ElasticTimoshenkoBeam com -geomNonlinear, que tem também o P-δ (sem essa opção o elemento ignora a transformação e fica na 1ª ordem). A transformação Corotational é não linear completa (grandes deslocamentos) e também não tem o P-δ dentro de um elemento elástico. |
 | **Desvio esperado** | Pilar em balanço com P = 0,5·Pcr (docs/estudo-opensees.md): com 1 elemento, o OpenSees erra −14,5% no deslocamento do topo e o Reação −0,35%; com 4, −1,3% e −0,002%; com 8, −0,3% e −0,0001%. |
 | **Aparece em** | deslocamentos, rotações, momentos de reação, momentos nas pontas das barras, forças nas pontas das barras |
 
@@ -78,13 +78,13 @@ Identificador: `flambagem` (passo da trilha: `opensees.diferenca.flambagem`). *L
 | | |
 | --- | --- |
 | **Reação** | Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ, funções de forma cúbicas) feita com os esforços normais do caso de carga em análise linear. |
-| **OpenSees** | Não tem a análise de autovalores de flambagem. A ponte extrai do OpenSees a rigidez do modelo com a carga vezes 0, +1 e −1 (printA), nas barras contínuas com o dispBeamColumnNL (P-δ dentro da barra, funções de forma cúbicas) e transformação PDelta, e toma Kg = (T(+1) − T(−1))/2; o Reação resolve os autovalores. A parte ímpar cancela os termos quadráticos dos deslocamentos antes da flambagem. Barras com rótula, mola, cortante ou seção variável ficam com o elasticBeamColumn (Kg só da corda). |
-| **Desvio esperado** | Pilar e treliça: 10⁻¹⁰. Pórtico com 4 elementos por barra: 5·10⁻⁴ a 9·10⁻³; com 1 elemento por barra, alguns por cento nos modos superiores. |
+| **OpenSees** | Não tem a análise de autovalores de flambagem. A ponte extrai do OpenSees a rigidez do modelo com a carga vezes 0, +1 e −1 (printA), nas barras contínuas e nas de Timoshenko com o ElasticTimoshenkoBeam e -geomNonlinear (P-δ dentro da barra), e toma Kg = (T(+1) − T(−1))/2; o Reação resolve os autovalores. A barra contínua com carga concentrada ou em trecho vai com o dispBeamColumnNL, porque o ElasticTimoshenkoBeam ignora essas cargas. Barras com rótula, mola ou seção variável ficam com a Kg só da corda. |
+| **Desvio esperado** | Barras contínuas sem cortante: 10⁻⁸. Com cortante, uma barra por lado: até 5·10⁻³ nos modos superiores. |
 | **Aparece em** | fatores de flambagem |
 
-Em barra sem flexão antes da flambagem (pilar, treliça) as duas Kg são a mesma: pilar em balanço com 1 elemento, +0,7522% nos dois. Na barra fletida antes da flambagem, o elemento não linear tem ainda um termo de acoplamento axial-flexão proporcional a E·A·v′ dos deslocamentos de 1ª ordem, que também é linear na carga e a flambagem linear do Reação não tem: com uma barra por lado o desvio chega a alguns por cento nos modos superiores; com 4 elementos por barra, 5·10⁻⁴ a 9·10⁻³. Divida as barras fletidas para comparar. Executável sem printA -ret: Kg só da corda. A extração é densa e vale até 3000 equações.
+Na barra contínua sem cortante as duas Kg são a mesma, fletida ou não antes da flambagem: os fatores coincidem. Com cortante, a Kg do OpenSees tem a distorção nas funções de forma e a do Reação não: 5·10⁻³ no 4º modo de um prédio com uma barra por lado, 3·10⁻⁴ com quatro. Com carga concentrada ou em trecho, o dispBeamColumnNL tem ainda um acoplamento axial-flexão proporcional a E·A·v′, linear na carga, que a flambagem linear do Reação não tem e que com uma barra por lado pode dar até fatores a mais. Nos dois casos, divida as barras para comparar. Executável sem printA -ret: Kg só da corda. A extração é densa e vale até 3000 equações.
 
-*Members without bending before buckling (columns, trusses): identical geometric stiffness (cantilever, 1 element: +0.7522% in both). Bent members: the OpenSees nonlinear element adds an axial-bending coupling term proportional to E·A·v′, also linear in the load, absent from Reação's linear buckling; a few percent in higher modes with one element per member, 5e-4 to 9e-3 with 4 elements.*
+*Continuous members without shear deformation have the same geometric stiffness, so factors match. With shear, OpenSees includes the distortion in the shape functions: 5e-3 in the 4th mode of a building with one element per member, 3e-4 with four. Under point or partial loads the dispBeamColumnNL adds an axial-bending coupling term proportional to E·A·v′, absent from Reação's linear buckling, which with one element per member may even add spurious factors. Subdivide members to compare.*
 
 Referências:
 
@@ -230,3 +230,22 @@ Referências:
 
 - WILSON, E. L.; TAYLOR, R. L.; DOHERTY, W. P.; GHABOUSSI, J. Incompatible displacement models. Numerical and Computer Methods in Structural Mechanics, Academic Press, 1973, p. 43–57 (citada de memória; conferir).
 - McGANN, C. R.; ARDUINO, P.; MACKENZIE-HELNWEIN, P. A stabilized single-point finite element formulation for three-dimensional dynamic analysis of saturated soils. Computers and Geotechnics, v. 66, 2015, p. 126–141 (citada de memória; conferir).
+
+## Pares de contraventamento: meia rigidez × duas diagonais frouxas
+
+Identificador: `pares-contraventamento` (passo da trilha: `opensees.diferenca.pares-contraventamento`). *Bracing pairs: half stiffness × both diagonals slack.*
+
+| | |
+| --- | --- |
+| **Reação** | Quando as duas diagonais do par ficariam com o esforço que não resistem, continuam ativas com metade da rigidez axial cada (ADR 00191). O X mantém assim a rigidez lateral de uma diagonal. |
+| **OpenSees** | Não tem o conceito de par: cada diagonal é um material bilinear por si, e as duas saem quando encurtam. |
+| **Desvio esperado** | Galpões de exemplo: até 3% nas forças das diagonais e nas reações do 20 × 18 m, até 5,5% no do mezanino; deslocamentos até 6·10⁻³. |
+| **Aparece em** | deslocamentos, forças de reação, forças e momentos nas pontas das barras |
+
+A carga vertical encurta os pilares e comprime as duas diagonais. No Reação elas levam uma parcela pequena dessa carga e a devolvem aos apoios; no OpenSees ficam com zero. É uma escolha de modelo, não erro de um dos motores: sem declarar os pares, os dois coincidem. Só vale nos casos com a observação PARES_COM_MEIA_RIGIDEZ.
+
+*Gravity shortens the columns and compresses both diagonals. Reação keeps them active with half the axial stiffness; OpenSees lets both go slack. This is a modelling choice: without declared pairs both engines match. It only applies to cases with the PARES_COM_MEIA_RIGIDEZ note.*
+
+Referências:
+
+- CYPE INGENIEROS. CYPE 3D: Memória de cálculo. CYPE Ingenieros, 2020, tirantes (citada de memória; conferir).

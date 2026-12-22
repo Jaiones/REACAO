@@ -1,3 +1,4 @@
+using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.OpenSees;
 using Reacao.Solver;
@@ -241,8 +242,8 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
 
     /// <summary>
     /// Pilar em balanço (Euler: Pcr = π²·E·I/(4·L²); Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 2).
-    /// Na matriz com carga a ponte usa o dispBeamColumnNL, que tem o P-δ dentro da barra com as funções de forma cúbicas:
-    /// a rigidez geométrica consistente, a mesma do Reação. Com 1 elemento os dois erram +0,75%; com 8, 2·10⁻⁶. Antes
+    /// Na matriz com carga a ponte usa o ElasticTimoshenkoBeam com -geomNonlinear, que tem o P-δ dentro da barra: a
+    /// rigidez geométrica consistente, a mesma do Reação. Com 1 elemento os dois erram +0,75%; com 8, 2·10⁻⁶. Antes
     /// (Kg só da corda, transformação P-Delta) o OpenSees errava +21,6% com 1 elemento.
     /// </summary>
     [Theory]
@@ -272,9 +273,8 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
     }
 
     /// <summary>
-    /// Pórtico espacial com barras inclinadas e giro de seção, uma barra por lado. O 1º modo coincide; nos outros sobra o
-    /// termo de acoplamento axial-flexão do elemento não linear (∝ E·A·v′ dos deslocamentos antes da flambagem), que a
-    /// flambagem linear do Reação não tem: diferença de alguns por cento com uma barra por lado, explicada pelo catálogo.
+    /// Pórtico espacial com barras inclinadas e giro de seção, uma barra por lado: os três fatores coincidem, mesmo com
+    /// as barras fletidas antes da flambagem.
     /// </summary>
     [Fact]
     public async Task Flambagem_de_portico_espacial()
@@ -293,8 +293,59 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
         var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, tolerance: 1e-8);
         Assert.True(opensees.Export.Supported);
         Assert.Contains(FormulationCatalog.Buckling, report.Explanations);
-        Assert.Equal(reacao.Bucklings[0].Factors[0], opensees.Results.Bucklings[0].Factors[0], reacao.Bucklings[0].Factors[0] * 1e-6);
-        Assert.All(report.Summaries, s => Assert.InRange(s.MaxRelativeDifference, 0, 0.1));
+        Assert.Equal(3, reacao.Bucklings[0].Factors.Count);
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));
+    }
+
+    /// <summary>
+    /// Pilar em balanço com cortante, H e P no topo, em 2ª ordem. Solução fechada da viga-coluna de Euler-Bernoulli
+    /// u = H·(tan(kL) − kL)/(P·k), k² = P/EI (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 1); com a área
+    /// de cisalhamento muito grande os dois motores a dão. Com cortante de verdade, os dois passam da 1ª ordem e
+    /// coincidem: o OpenSees ficava na 1ª ordem, sem aviso.
+    /// </summary>
+    [Theory]
+    [InlineData(1e6)]
+    [InlineData(0.004)]
+    public async Task Segunda_ordem_com_area_de_cisalhamento(double shearArea)
+    {
+        const double length = 4, h = 10, p = 1000, inertia = 1e-4;
+        var model = new StructuralModel();
+        var steel = new Material("aço", 2e8, 0, 7.7e7);
+        var nodes = Enumerable.Range(0, 5).Select(i => model.AddNode(i + 1, 0, 0, length * i / 4)).ToArray();
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], new Section("pilar", 0.01, inertia, inertia, 2e-4, shearArea, shearArea), steel));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var load = model.AddLoadCase(new LoadCase("H e P").Add(new NodalLoad(nodes[4], Fx: h, Fz: -p)));
+        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), new StaticAnalysis(load, SecondOrder: true) }, tolerance: 2e-3);
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));
+        var first = opensees.Results.Statics[0].Displacements[5].Ux;
+        var second = opensees.Results.Statics[1].Displacements[5].Ux;
+        Assert.InRange(second / first, 1.2, 2);
+        if (shearArea > 1)
+        {
+            var k = Math.Sqrt(p / (steel.ElasticModulus * inertia));
+            var exact = h * (Math.Tan(k * length) - k * length) / (p * k);
+            Assert.Equal(exact, reacao.Statics[1].Displacements[5].Ux, exact * 1e-4);
+            Assert.Equal(exact, second, exact * 1e-4);
+        }
+    }
+
+    /// <summary>
+    /// Galpão de exemplo com as diagonais como treliça comum: os fatores de flambagem de uma combinação de gravidade e de
+    /// uma de vento coincidem. Antes a ponte dava fatores espúrios nas barras fletidas (0,438 antes do primeiro, 0,720).
+    /// </summary>
+    [Fact]
+    public async Task Flambagem_do_galpao_de_exemplo()
+    {
+        var shed = ModelFile.FromJson(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Modelos", "galpao-20x18.reacao")).Replace("\"TensionOnly\"", "\"None\"").Replace("\"bracingPairs\"", "\"semPares\""));
+        var analyses = shed.Combinations.Where(c => c.Name.StartsWith("ELU 01", StringComparison.Ordinal) || c.Name.StartsWith("ELU 03", StringComparison.Ordinal))
+            .Select(c => (EngineAnalysis)new BucklingRequest(LoadCase.FromCombination(c), 6)).ToArray();
+        var (report, _, _) = await CompareAsync(shed, analyses, tolerance: 1e-6);
+        Assert.Equal(2, report.Summaries.Count);
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Analysis} {s.MaxRelativeDifference:E2}")));
     }
 
     // ----------------------------------------------------------------------------------------------------------------
