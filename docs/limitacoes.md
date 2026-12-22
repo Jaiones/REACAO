@@ -472,7 +472,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Base elástica em barra pela ponte fora da estática de 1ª ordem | Bloqueia: 2ª ordem, grandes deslocamentos, flambagem, modal, espectro e histórico no tempo não foram medidos com as molas. |
 | Base elástica pela ponte de um lado só, com rigidez negativa, ou em barra com rótula, ligação, cortante, trecho rígido ou seção variável | Bloqueia. |
 | Escora (só compressão) em 2ª ordem | Bloqueia: sem a rigidez geométrica que falta ao OpenSees, desestabiliza. |
-| Modal e flambagem com barras de um só sentido | Bloqueiam. |
+| Flambagem com barras de um só sentido | Bloqueia. Modal, espectro e histórico no tempo passam: como no Reação, são lineares e a barra trabalha nos dois sentidos. |
 | Carga concentrada ou em trecho no tirante; barra de pórtico de um só sentido | Bloqueiam. |
 | Apoio inclinado por penalidade | Molas de penalidade (10¹⁰ × a maior rigidez de referência) nos eixos do apoio; reação recalculada pelo equilíbrio. Desvio da ordem de 10⁻¹⁰, com aviso. |
 | Nó dependente de duas restrições: só nas análises estáticas | Passa com multiplicadores de Lagrange (`constraints('Lagrange')`) na estática e nos grandes deslocamentos, igual ao Reação. Modal, espectro, histórico no tempo e flambagem bloqueiam: o `eigen` e a extração de matrizes do OpenSees não aceitam Lagrange. Duas restrições no mesmo grau bloqueiam. A restrição encadeada nem chega à ponte: o verificador do Reação a recusa (`RESTRICAO_ENCADEADA`). |

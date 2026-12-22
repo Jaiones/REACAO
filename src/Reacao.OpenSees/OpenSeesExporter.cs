@@ -1322,9 +1322,9 @@ public static partial class OpenSeesExporter
                 Block("2ª ordem (P-Delta) com cascas ou sólidos", "Os elementos de casca e de sólido do OpenSees exportados não têm rigidez geométrica.", continuum);
             }
 
-            if (oneSided.Length > 0 && _analyses.Any(a => a is ModalRequest or BucklingRequest))
+            if (oneSided.Length > 0 && _analyses.Any(a => a is BucklingRequest))
             {
-                Block("barra de um só sentido em análise modal ou de flambagem", "O estado das barras frouxas é de uma análise não linear; a ponte exporta barras de um só sentido só na análise estática.", oneSided);
+                Block("barra de um só sentido em análise de flambagem", "O estado das barras frouxas é de uma análise não linear, que a extração das matrizes de flambagem não acompanha.", oneSided);
             }
 
             foreach (var ld in _analyses.OfType<LargeDisplacementRequest>())

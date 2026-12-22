@@ -172,6 +172,31 @@ public class TensionBracingBridgeTests : BridgeTestBase
     }
 
     /// <summary>
+    /// Modal, espectro e histórico no tempo com barras de um só sentido: análises lineares da estrutura descarregada,
+    /// em que o Reação deixa essas barras trabalharem nos dois sentidos.
+    /// </summary>
+    [Theory]
+    [InlineData("quadro")]
+    [InlineData("galpão")]
+    public async Task Analises_dinamicas_com_barras_de_um_so_sentido(string name)
+    {
+        var model = Shed();
+        var load = Elu02(model, false).LoadCase;
+        if (name == "quadro")
+        {
+            (model, load) = PendingFeaturesBridgeTests.Braced();
+        }
+
+        await AssertAgreesAsync(model, DynamicAnalyses(load), tolerance: 1e-7);
+    }
+
+    internal static EngineAnalysis[] DynamicAnalyses(LoadCase load)
+    {
+        var lumped = new ModalOptions { Mass = MassFormulation.Lumped };
+        return new EngineAnalysis[] { new ModalRequest(2, lumped), new SpectrumRequest(2, SpectrumBridgeTests.Spectrum, GroundDirection.X, Options: lumped), TimeHistoryBridgeTests.Ramp(load) };
+    }
+
+    /// <summary>
     /// O ELU 02 com cada carga de barra levada aos nós como q·L/2, sem momentos: as cargas são as mesmas nos dois
     /// motores também em grandes deslocamentos (o Reação leva a carga de barra aos nós na geometria inicial; a eleLoad
     /// do OpenSees acompanha a barra deformada).

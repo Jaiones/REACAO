@@ -115,7 +115,7 @@ public class ExporterTests
                      "barra de seção variável em 2ª ordem ou flambagem",
                      "base elástica fora da estática de 1ª ordem",
                      "barra de pórtico só de tração ou só de compressão",
-                     "barra de um só sentido em análise modal ou de flambagem",
+                     "barra de um só sentido em análise de flambagem",
                      "liberação ou mola de força normal ou cortante com análise modal",
                      "momento, temperatura ou variação de comprimento na barra fora da estática de 1ª ordem (caso \"misto\")",
                      "inércia de rotação da seção na massa (viga de Rayleigh)",
@@ -225,8 +225,8 @@ public class ExporterTests
 
     /// <summary>
     /// Tirantes em 2ª ordem (issue #101): o galpão com diagonais só de tração exporta; o peso do tirante vai aos nós e
-    /// as forças de engastamento vão para a tabela que o script soma às pontas. Escora em 2ª ordem e tirante na modal
-    /// continuam bloqueados.
+    /// as forças de engastamento vão para a tabela que o script soma às pontas. A flambagem com
+    /// tirantes continua bloqueada.
     /// </summary>
     [Fact]
     public void Tirantes_em_2a_ordem()
@@ -241,8 +241,8 @@ public class ExporterTests
         var tcl = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new StaticAnalysis(elu02, SecondOrder: true) }, ScriptLanguage.Tcl);
         Assert.Contains("set ENGASTAMENTO [dict create 0 {40 {", tcl.Script);
 
-        var modal = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new ModalRequest(2) });
-        Assert.Contains(modal.Blocking, d => (string?)d["recurso"] == "barra de um só sentido em análise modal ou de flambagem");
+        var buckling = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new BucklingRequest(elu02) });
+        Assert.Contains(buckling.Blocking, d => (string?)d["recurso"] == "barra de um só sentido em análise de flambagem");
 
         var (braced, load) = PendingFeaturesBridgeTests.Braced();
         var struts = OpenSeesExporter.Export(braced, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) });

@@ -64,6 +64,30 @@ public class TimeHistoryBridgeTests : BridgeTestBase
         await AssertAgreesAsync(model, new EngineAnalysis[] { new TimeHistoryRequest(options, new ModalOptions { Mass = MassFormulation.Lumped }) }, tolerance: 1e-8);
     }
 
+    /// <summary>
+    /// Cargas que vão aos nós pelas forças de engastamento (Timoshenko, ligação semirrígida e seção variável): elas
+    /// voltam às pontas multiplicadas pela função do tempo.
+    /// </summary>
+    [Theory]
+    [InlineData("timoshenko")]
+    [InlineData("semirrígida")]
+    [InlineData("seção variável")]
+    public async Task Cargas_pelas_forcas_de_engastamento(string name)
+    {
+        var (model, load) = name switch
+        {
+            "timoshenko" => MemberLoadsBridgeTests.DeepBeam(space: true),
+            "semirrígida" => MemberLoadsBridgeTests.SemiRigid(space: true),
+            _ => TaperedBridgeTests.Frame(),
+        };
+        await AssertAgreesAsync(model, new EngineAnalysis[] { Ramp(load) }, tolerance: 1e-7);
+    }
+
+    /// <summary>O caso de carga em rampa até 0,4 s, com descarga até a metade em 0,8 s.</summary>
+    internal static TimeHistoryRequest Ramp(LoadCase load) => new(
+        new TimeHistoryOptions { TimeStep = 0.01, Duration = 0.8, Load = load, LoadFunction = new TimeFunction(new[] { 0.0, 0.4, 0.8 }, new[] { 0.0, 1.0, 0.5 }) },
+        new ModalOptions { Mass = MassFormulation.Lumped });
+
     internal static StructuralModel SpaceFrame(out Member beam, out Node tip)
     {
         var section = new Section("tubo", 0.008, 1.0e-4, 1.0e-4, 2.0e-4);
