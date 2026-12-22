@@ -144,6 +144,10 @@ internal sealed class ModelWriter(Document doc, RevitPackage package)
                 asset.SetThermalExpansionCoefficient(wanted.ThermalExpansion);
             if (wanted.Fck > 0 && asset.StructuralAssetClass == StructuralAssetClass.Concrete)
                 asset.ConcreteCompression = Stress(wanted.Fck * 1000);
+            if (asset.StructuralAssetClass == StructuralAssetClass.Metal)
+                (asset.MinimumYieldStress, asset.MinimumTensileStrength) = (Stress(wanted.Fy), Stress(wanted.Fu));
+            if (wanted.Kind == RevitMaterialKind.Steel && wanted.Fy <= 0)
+                _warnings.Add($"Material {wanted.Name}: o pacote não traz o escoamento nem a ruptura do aço; complete no Revit antes de calcular nele.");
             if (wanted.ElasticModulus <= 0)
                 _warnings.Add($"Material {wanted.Name}: o pacote não traz o módulo de elasticidade; complete no Revit antes de calcular nele.");
             material.SetMaterialAspectByPropertySet(MaterialAspect.Structural, PropertySetElement.Create(doc, asset).Id);

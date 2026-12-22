@@ -19,7 +19,9 @@
    "elasticModulus": 200000000.0,
    "shearModulus": 77000000.0,
    "unitWeight": 77,
-   "thermalExpansion": 1.2e-05
+   "thermalExpansion": 1.2e-05,
+   "fy": 345000.0,
+   "fu": 450000.0
   },
   {
    "name": "C30",

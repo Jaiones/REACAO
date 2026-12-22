@@ -121,6 +121,12 @@ public sealed record RevitTypeRecipe(string Family, IReadOnlyDictionary<string, 
 public sealed record RevitMaterial(string Name, RevitMaterialKind Kind = RevitMaterialKind.Other, double ElasticModulus = 0, double ShearModulus = 0,
     double UnitWeight = 0, double ThermalExpansion = 0, double Fck = 0)
 {
+    /// <summary>Escoamento do aço (kN/m²); 0 = o pacote não traz.</summary>
+    public double Fy { get; init; }
+
+    /// <summary>Ruptura do aço (kN/m²); 0 = o pacote não traz.</summary>
+    public double Fu { get; init; }
+
     /// <summary>O mesmo material: o nome bate, um aço contém o nome do outro ("Aço ASTM A992" e "ASTM A992") ou os dois são concreto de mesmo fck.</summary>
     public bool Matches(RevitMaterial o)
     {
