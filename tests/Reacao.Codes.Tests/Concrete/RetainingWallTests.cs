@@ -31,5 +31,17 @@ public class RetainingWallTests
         var md = 1.4 * (18 * 27 / 18.0 + 10 * 9 / 6.0);
         Assert.Equal(md, r.StemMd, 9);
         Assert.Equal(RectangularBeamFlexure.Design(1, 0.25, 0.205, 0.045, md, new ConcreteDesignParameters(25)).As, r.StemSteel, 12);
+
+        // Ponta e talão como balanços sob a pressão trapezoidal σ(x) = V/B + 12·V·e·(B/2 − x)/B³ (x da ponta), em conta
+        // fechada: ∫(σ − 25·hb)(a − x) dx de 0 a a = 0,6 e ∫(γ·H + q + 25·hb − σ)(x − 0,85) dx de 0,85 a 2,25.
+        double s0 = v / 2.25 + 12 * v * e * 1.125 / Math.Pow(2.25, 3), k = -12 * v * e / Math.Pow(2.25, 3);
+        // σ = s0 + k·x; ∫0^a (s0 + k x − w)(a − x) dx = (s0 − w)a²/2 + k a³/6.
+        var toe = 1.4 * ((s0 - 10) * 0.36 / 2 + k * 0.216 / 6);
+        Assert.Equal(toe, r.ToeMd, 6);
+        // ∫ de x0 a B de (p − s0 − k x)(x − x0) dx com L = B − x0: (p − s0 − k x0)L²/2 − k L³/3.
+        double p0 = 18 * 3 + 10 + 10, x0 = 0.85, l = 1.4;
+        var heel = 1.4 * ((p0 - s0 - k * x0) * l * l / 2 - k * l * l * l / 3);
+        Assert.Equal(heel, r.HeelMd, 6);
+        Assert.Equal(RectangularBeamFlexure.Design(1, 0.4, 0.355, 0.045, heel, new ConcreteDesignParameters(25)).As, r.HeelSteel, 12);
     }
 }
