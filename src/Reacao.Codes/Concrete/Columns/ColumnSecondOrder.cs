@@ -81,13 +81,16 @@ public static class ColumnSecondOrder
     /// <param name="alphaBIsOne">
     /// Pilar em balanço ou com cargas transversais significativas ao longo da altura: αb = 1 (15.8.2 b e c).
     /// </param>
+    /// <param name="area">Área da seção, se não for b·h (seção circular: πD²/4).</param>
+    /// <param name="gyration">Raio de giração na direção estudada, se não for h/√12 (seção circular: D/4).</param>
     public static ColumnMoment Design(double b, double h, double le, double nd, double m1dTop, double m1dBottom,
-        ConcreteDesignParameters concrete, SecondOrderMethod method = SecondOrderMethod.Curvature, bool alphaBIsOne = false)
+        ConcreteDesignParameters concrete, SecondOrderMethod method = SecondOrderMethod.Curvature, bool alphaBIsOne = false,
+        double? area = null, double? gyration = null)
     {
         if (!(b > 0 && h > 0 && le > 0)) throw new ArgumentException("Exige b, h e ℓe maiores que zero.");
         nd = Math.Abs(nd);
         if (nd == 0) throw new ArgumentException("Exige força normal de compressão.", nameof(nd));
-        var lambda = le * Math.Sqrt(12) / h;
+        var lambda = le / (gyration ?? h / Math.Sqrt(12));
         if (lambda > 90)
             throw new ArgumentOutOfRangeException(nameof(le), lambda, "λ > 90: os métodos aproximados exigem a fluência (15.8.4), ainda fora.");
 
@@ -98,7 +101,7 @@ public static class ColumnSecondOrder
         double mTot;
         if (method == SecondOrderMethod.Curvature)
         {
-            var nu = nd / (b * h * concrete.Fcd);
+            var nu = nd / ((area ?? b * h) * concrete.Fcd);
             var curvature = Math.Min(0.005 / (h * (nu + 0.5)), 0.005 / h);
             mTot = alphaB * m1dA + nd * le * le / 10 * curvature;
         }
