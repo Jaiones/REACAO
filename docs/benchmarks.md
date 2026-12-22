@@ -1239,3 +1239,31 @@ em que o barlavento ficou acima da Tabela 6 (a favor da segurança). Uma causa p
 deforma no terreno liso até chegar à edificação (limitacoes.md, "Perfil não homogêneo no terreno"). O critério
 inicial (até 0,15 do ensaio) falhou por 0,02. O critério do teste ficou em não ficar abaixo do ensaio por mais de
 0,05 nem acima por mais de 0,2, a dispersão entre estudos.
+## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
+
+Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
+
+**Chapa de cisalhamento, exemplo 1** (viga 406 × 178 × 74 UKB, quatro M20 8.8 numa linha, p = 70, z = 50, chapa 290 × 10, V = 200 kN)
+
+| Verificação | P358 (kN) | Reação (kN) | Causa da diferença |
+|---|---|---|---|
+| Força no parafuso mais solicitado | 65,3 com β arredondado | 65,85 | Mesmo método elástico; com β exato dá igual (teste) |
+| Corte dos parafusos | 288 | 254 | Norma: 0,45·A_b·f_ub/γ_a2 = 83,8 kN por parafuso, contra 0,6·A_s·f_ub/γ_M2 = 94 kN no EC3 |
+| Pressão de contato na chapa | 332 | 313 | f_u 400 contra 410; o Reação compara a resultante com a resistência da direção da borda, a favor da segurança |
+| Pressão de contato na alma da viga | 291 | 411 | **Falta no modelo:** a borda da ponta da viga apoiada (40 mm) não entra, e o Reação usa ℓ_f = p − d_h. Com a borda, daria 298. Enviado à frente Ligações |
+| Cisalhamento e rasgamento da chapa | 347 | 345 | Iguais na prática; a fórmula do rasgamento difere (0,6·f_u·A_nv contra f_y·A_nv/√3) |
+| Flexão da chapa | não governa (h_p > 2,73z) | 451 | O Reação sempre confere a flexão na seção líquida |
+| Alma da viga apoiada ao cisalhamento | 312 | não verificada | **Falta no modelo**, enviada à frente Ligações |
+| Solda | garganta ≥ 0,5·t_p (resistência total) | só para V (aproveitamento 0,28) | O P358 dimensiona a solda pela chapa, por ductilidade; a NBR verifica a força |
+
+**Chapa de extremidade parcial, exemplo 1** (406 × 178 × 74 UKB, chapa 200 × 10 × 290, 4 × 2 M20 8.8, gabarito 140, V = 340 kN)
+
+| Verificação | P358 (kN) | Reação (kN) | Causa da diferença |
+|---|---|---|---|
+| Grupo de parafusos | 602 | 670 | O P358 reduz para 0,8·n·F_v,Rd por causa da tração nos parafusos; a NBR não reduz. A resistência por parafuso também difere, como na chapa de cisalhamento |
+| Pressão de contato na chapa | 85 por parafuso (k_1 pela borda lateral e_2 = 30) | 103 por parafuso | A NBR (6.3.3.3) não reduz pela borda lateral; o EC3 reduz pelo k_1 |
+| Cisalhamento da chapa (duas colunas) | 691 (rasgamento) | 662 (rasgamento, 2 × 331) | Fórmula do rasgamento e f_y/f_u, −4% |
+| Alma da viga junto à solda | 394 | 376 | f_y 250 contra 275 e 0,6/γ_a1 contra 0,9·h_p/√3, −5% |
+| Solda da alma | a ≥ 0,4·t_w (resistência total) | só para V/2 por cordão | Mesma diferença de critério da chapa de cisalhamento |
+
+O que a comparação achou: o grupo de parafusos e o cisalhamento das chapas batem a menos da norma. Há uma falta contra a segurança, a pressão de contato na alma da viga apoiada sem a borda da ponta da viga. Faltam também duas verificações que o P358 faz: a alma da viga apoiada ao cisalhamento junto aos parafusos (Check 4) e a alma do apoio (Check 10). As duas foram enviadas à frente Ligações.

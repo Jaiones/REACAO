@@ -393,6 +393,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Memorial completo pelo assistente: `reacao_exportar` grava o mesmo memorial do projeto da tela (#707: ligações, fundações, lajes e punção, vento e sismo); ponta a ponta do prédio de concreto do #710 pelas propostas, da laje à sapata, conferido à mão (`EndToEndHandTests`)
 - [x] Máscara: paredes desenhadas com linhas que se cruzam sem ponta comum também fecham a sala; o pilar atravessado por uma linha da mesma camada sai inteiro; contornos menores primeiro
 - [x] Ponta a ponta pelo assistente em madeira e formados a frio (`EndToEndTests`): tesoura Howe de madeira D30 (NBR 7190, esbeltez conferida à mão) e mezanino em Ue (NBR 14762), do modelo vazio ao memorial
+- [x] Ligações simples comparadas com o SCI P358 (chapa de cisalhamento e chapa de extremidade, exemplo 1; `docs/benchmarks.md`): diferenças de norma explicadas e uma falta enviada à frente Ligações (pressão de contato na alma da viga apoiada sem a borda da ponta)
 - [x] Vento pelo assistente no formato 33 (ADR 0257): `gerar_vento` e `vento()` gravam o atrito C_f e a excentricidade de 6.1.4 nos dados do vento
 - [x] Madeira pelo assistente (ADR 0202): `reacao_verificacoes` usa o `TimberMemberDesigner` nas barras de madeira e a proposta `criterio_madeira` grava as classes de carregamento e umidade e a madeira colada
 - [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
