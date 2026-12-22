@@ -129,7 +129,7 @@ public static class OpenFoamCaseBuilder
             ["constant/triSurface/edificacao.stl"] = Stl(outlines),
             ["system/blockMeshDict"] = BlockMesh(domain),
             ["system/snappyHexMeshDict"] = SnappyHexMesh(domain, outlines.Select(o => o.Id), bx0, bx1, by0, by1, line),
-            ["system/controlDict"] = ControlDict(line, iterations ?? level switch { MeshLevel.Coarse => 500, MeshLevel.Medium => 800, _ => 1200 }, outlines.Select(o => o.Id), h),
+            ["system/controlDict"] = ControlDict(line, iterations ?? level switch { MeshLevel.Coarse => 300, MeshLevel.Medium => 800, _ => 1200 }, outlines.Select(o => o.Id), h),
             // O número de partes é trocado pelo de núcleos na hora de rodar (OpenFoamRunner).
             ["system/decomposeParDict"] = Header("dictionary", "decomposeParDict", "system") + "numberOfSubdomains 1;\nmethod scotch;\n",
             ["system/fvSchemes"] = FvSchemes(),
@@ -496,7 +496,7 @@ public static class OpenFoamCaseBuilder
 
         SIMPLE
         {
-            nNonOrthogonalCorrectors 1;
+            nNonOrthogonalCorrectors 0;
             consistent yes;
             residualControl
             {

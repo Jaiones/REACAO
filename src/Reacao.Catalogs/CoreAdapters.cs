@@ -72,7 +72,7 @@ public static class CoreAdapters
 
     /// <summary>Catálogo que contém o perfil (pela própria instância), ou nulo para um perfil montado fora dos catálogos.</summary>
     private static ProfileCatalog? CatalogOf(CatalogProfile profile) =>
-        ProfileCatalogs.All.FirstOrDefault(c => c.Profiles.Any(p => ReferenceEquals(p, profile)));
+        ProfileCatalogs.WithUser.FirstOrDefault(c => c.Profiles.Any(p => ReferenceEquals(p, profile)));
 
     /// <summary>
     /// Converte o aço para o material elástico linear do núcleo (E, γ, G, α e ρ), com o tipo

@@ -115,7 +115,7 @@ public static class ConnectionGeometry
         }
 
         if (m.Section.Profile is not { } reference
-            || ProfileCatalogs.All.FirstOrDefault(x => x.Name == reference.Catalog) is not { } catalog
+            || ProfileCatalogs.WithUser.FirstOrDefault(x => x.Name == reference.Catalog) is not { } catalog
             || !catalog.TryFind(reference.Designation, out var profile)
             || profile.Properties.Contour is not { } contour
             || contour.Loops.Where(l => !l.IsHole).ToList() is not [var outer])
