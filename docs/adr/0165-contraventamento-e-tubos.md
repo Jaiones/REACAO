@@ -73,3 +73,12 @@ Gerar as ligações do galpão com mezanino e revisá-las peça por peça levou 
 - Quando a cortante na base passa do atrito (NBR 8800, 6.7.2.3), a mesma placa recebe um dente de cisalhamento verificado por 6.7.2.4. Antes, a placa subia até o fim da escada e a base ainda não passava.
 
 A área líquida da diagonal tubular usa o rasgo e o C_t de 5.2.5-d. Para isso, `NetSectionData` ganhou o sinalizador `Tube`.
+
+## Adendo (22/12): beiral e cumeeira montáveis, verificação de interferência
+
+Gerar o galpão de 30 × 72 m e conferir as chapas de ligações vizinhas levou a três mudanças:
+- Quando o apoio da cartela termina no nó encostado em outra barra I de pórtico (viga no pilar do beiral, tesoura contra tesoura na cumeeira), a cartela só encosta no apoio depois da face dessa barra e da maior chapa de extremidade da escada (31,5 mm), mais a folga. A diagonal começa depois desse ponto e a solda no apoio tem pelo menos 100 mm. Medidas em `GussetPlane.Back`, `BracingTemplates.EndPlateAllowance`.
+- A chapa de apoio da terça de beiral, que entrava na chapa de topo do pilar, sobe até a face de cima dela (`PurlinTemplates.Clear`, chamada pelo gerador depois das ligações de viga). Os parafusos ficam onde estavam; a verificação segue com o braço da altura cheia, a favor da segurança.
+- `ConnectionInterference.Find` confere, nó a nó, cada par de chapas de ligações diferentes pelo teorema do eixo separador (normais das faces e produtos das arestas, cada corpo convexo separado). Encosto abaixo de 1 mm não conta. `ConnectionChecks.Run` acrescenta o passo "Interferência", que reprova as duas ligações e diz qual peça cruza qual.
+
+No galpão de 30 × 72 m (259 ligações) e no galpão com mezanino (56), a geração sai sem interferência e todas as verificações passam.

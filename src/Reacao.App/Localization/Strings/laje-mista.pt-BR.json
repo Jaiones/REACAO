@@ -1,0 +1,7 @@
+{
+  "deck.title": "Lajes mistas de steel deck (NBR 8800:2024, Anexo N): faixa que governa, com a parte da capa somada. Sem dados no arquivo, chapa mais fina do catálogo, fy de 280 MPa e sem m-k (cisalhamento longitudinal não verificado).",
+  "deck.col.sheet": "Chapa",
+  "deck.col.strips": "Faixas",
+  "deck.col.span": "Vão (m)",
+  "deck.col.governing": "Verificação que governa"
+}

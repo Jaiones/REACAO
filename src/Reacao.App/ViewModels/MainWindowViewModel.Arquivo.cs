@@ -1,6 +1,8 @@
 using System.Globalization;
 using Reacao.OpenSees;
 using Reacao.Editor.Results;
+using Reacao.Editor.Document;
+using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -39,8 +41,19 @@ public sealed partial class MainWindowViewModel
             return;
         ExampleName = null;
         _refitViews = true;
-        Session.New();
+        Session.New(start: StartingCases);
         Ribbon.IsLocked = false;
+    }
+
+    /// <summary>
+    /// Como no CYPE 3D, o projeto novo já vem com peso próprio (permanente, com o peso das barras) e sobrecarga de uso
+    /// (variável): dá para lançar cargas e gerar combinações sem montar os casos antes.
+    /// </summary>
+    private ModelDocument StartingCases(ModelDocument d)
+    {
+        d = PropertyEdits.AddLoadCase(_l["newProject.case.dead"], LoadNature.Permanent).Apply(d);
+        d = PropertyEdits.AddLoadCase(_l["newProject.case.live"], LoadNature.Variable).Apply(d);
+        return d with { LoadCases = d.LoadCases.SetItem(0, d.LoadCases[0] with { IncludeSelfWeight = true }) };
     }
 
     /// <summary>Abre um arquivo; sem caminho, pergunta qual.</summary>

@@ -84,6 +84,63 @@ public class DiagnosticTests
         Assert.Equal(error.DegreeOfFreedom, diagnostic["grau"]);
     }
 
+    /// <summary>
+    /// Barra apoiada no sentido axial só por uma mola 10¹¹ vezes mais mole que ela (EA/L): na eliminação, o pivô do
+    /// Ux da ponta é a mola, e a incógnita perde ~11 algarismos (pivô / diagonal; Bathe, Finite Element Procedures,
+    /// 2ª ed., seção 8.2.6). O cálculo sai e avisa o nó.
+    /// </summary>
+    [Fact]
+    public void Rigidez_desproporcional_avisa_o_no_mal_condicionado()
+    {
+        StructuralModel Build(double ratio)
+        {
+            var model = StructuralModel.Plane();
+            var a = model.AddPlaneNode(1, 0, 0);
+            var b = model.AddPlaneNode(2, 4, 0);
+            var member = model.AddMember(Frame(1, a, b));
+            var axial = member.Material.ElasticModulus * member.Section.Area / 4;
+            model.AddSupport(new Support(a, new[] { false, true, true, true, true, true }, new[] { axial * ratio, 0, 0, 0, 0, 0 }));
+            return model;
+        }
+
+        var stiff = Build(1e-11);
+        var result = LinearStaticAnalysis.Run(stiff, new LoadCase("P").Add(new NodalLoad(stiff.Nodes.Single(n => n.Id == 2), Fx: 1)));
+        var note = Assert.Single(result.Diagnostics, d => d.Code == "MAL_CONDICIONADO");
+        Assert.Equal(EntityRef.Node(2), Assert.Single(note.Entities));
+        Assert.Equal("Ux", note["grau"]);
+        Assert.Equal(11.0, (double)note["algarismos"]!);
+
+        var fine = Build(1e-3);
+        Assert.DoesNotContain(LinearStaticAnalysis.Run(fine, new LoadCase("P")).Diagnostics, d => d.Code == "MAL_CONDICIONADO");
+    }
+
+    [Fact]
+    public void No_sobre_a_barra_e_parte_sem_apoio_apontam_os_elementos()
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 0, 0, 3);
+        var c = model.AddNode(3, 6, 0, 3);
+        var mid = model.AddNode(4, 3, 0, 3);
+        var low = model.AddNode(5, 3, 0, 0);
+        model.AddMember(Frame3(1, a, b));
+        model.AddMember(Frame3(2, b, c));      // viga que passa por cima do nó 4 sem se dividir
+        model.AddMember(Frame3(3, low, mid));  // pilar que morre no meio da viga
+        model.AddSupport(Support.Fixed(a));
+        var e = model.AddNode(6, 10, 0, 0);
+        var f = model.AddNode(7, 12, 0, 0);
+        model.AddMember(Frame3(4, e, f));      // barra solta, longe de tudo
+
+        var issues = ModelValidator.Validate(model);
+        var onMember = Assert.Single(issues, i => i.Diagnostic.Code == "NO_SOBRE_BARRA");
+        Assert.Equal(new[] { EntityRef.Node(4), EntityRef.Member(2) }, onMember.Diagnostic.Entities);
+        var parts = issues.Where(i => i.Diagnostic.Code == "PARTE_SEM_APOIO").ToList();
+        Assert.Equal(2, parts.Count); // o pilar solto (3) e a barra 4
+        Assert.Contains(parts, i => i.Diagnostic.Entities.SequenceEqual(new[] { EntityRef.Member(3) }));
+        Assert.Contains(parts, i => i.Diagnostic.Entities.SequenceEqual(new[] { EntityRef.Member(4) }));
+        Assert.All(parts, i => Assert.Equal(IssueSeverity.Warning, i.Severity));
+    }
+
     [Fact]
     public void Erro_de_convergencia_traz_codigo_argumentos_e_no()
     {

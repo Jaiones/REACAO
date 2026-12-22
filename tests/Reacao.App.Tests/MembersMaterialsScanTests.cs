@@ -104,4 +104,16 @@ public sealed class MembersMaterialsScanTests : IDisposable
         Assert.Contains(rows, r => r.IsNote && r.Text.StartsWith("9 barra(s) só tração", StringComparison.Ordinal));
         Assert.Contains("ok", _s.Vm.Message);
     }
+
+    // Teste de usuário novo (22/12): sem casos de carga, Verificar dizia "sem problemas" e o cálculo recusava em seguida.
+    [Fact]
+    public void Verify_flags_a_model_without_load_cases_before_the_run_does()
+    {
+        _s.Vm.Registry.Run("file.new");
+        while (_s.Vm.Session.Document.LoadCases.Count > 0)
+            _s.Vm.Session.History.Execute(PropertyEdits.DeleteLoadCase(_s.Vm.Session.Document.LoadCases[0].Key));
+        _s.Vm.Registry.Run("analysis.verify");
+        Assert.Contains(_s.Vm.Dock.Messages!.Rows, r => r.IsError && r.Text == _s.L["messages.noCases"]);
+        Assert.DoesNotContain("sem problemas", _s.Vm.Message, StringComparison.Ordinal);
+    }
 }

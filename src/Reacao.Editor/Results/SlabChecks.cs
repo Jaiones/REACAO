@@ -182,12 +182,13 @@ public static partial class SlabChecks
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         // A grelha do cálculo é refeita do documento (mesma malha e mesmos números do modelo calculado).
-        var ribs = AnalysisModel.Build(document).PlateRibs;
-        return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id))).ToList();
+        var built = AnalysisModel.Build(document);
+        return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, built.PlateRibs.GetValueOrDefault(p.Id),
+            built.PlateRibs.GetValueOrDefault(p.Id) is [var first, ..] ? WithTopping(built.Model.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)).ToList();
     }
 
     private static RibbedSlabRow RibbedOf(StructuralModel document, ResultSet set, ResultDesignForces forces, IReadOnlyList<string> ultimate,
-        Plate plate, IReadOnlyList<int>? ribIds)
+        Plate plate, IReadOnlyList<int>? ribIds, double topping)
     {
         var sys = plate.System!;
         var name = plate.Name ?? "";
@@ -214,7 +215,7 @@ public static partial class SlabChecks
                 foreach (var c in ultimate)
                 {
                     foreach (var f in forces.Stations(id, c))
-                        (mPos, mNeg, v) = (Math.Max(mPos, f.My), Math.Min(mNeg, f.My), Math.Max(v, Math.Abs(f.Vz)));
+                        (mPos, mNeg, v) = (Math.Max(mPos, topping * f.My), Math.Min(mNeg, topping * f.My), Math.Max(v, topping * Math.Abs(f.Vz)));
                 }
             }
         }
@@ -438,6 +439,14 @@ public static partial class SlabChecks
 
         return inside;
     }
+
+    /// <summary>
+    /// Fator que leva o esforço da barra da nervura (ou da faixa) ao da seção inteira: no cálculo a capa é casca nos mesmos
+    /// nós e a barra fica com a inércia menos a da capa (AnalysisModel), de modo que as duas curvam juntas e dividem o
+    /// momento na proporção das inércias; (I_barra + b·h_f³/12) / I_barra devolve a parte da capa.
+    /// </summary>
+    internal static double WithTopping(Member rib, double width, double topping) =>
+        rib.Section.InertiaY > 0 && topping > 0 ? (rib.Section.InertiaY + width * topping * topping * topping / 12) / rib.Section.InertiaY : 1;
 
     private static double? Fck(Material material) =>
         ClassName().Match(material.Name) is { Success: true } m ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
