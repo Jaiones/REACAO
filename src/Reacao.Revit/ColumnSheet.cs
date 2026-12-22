@@ -92,7 +92,7 @@ public static class ColumnSheet
             (view.Name, view.Scale, view.DetailLevel) = ($"Pilar {bar} - {name}", scale, ViewDetailLevel.Fine);
             view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(name.ToUpperInvariant());
             if (from != AssemblyDetailViewOrientation.HorizontalDetail)
-                Approach(doc, view, corners, warnings);
+                Approach(doc, view, corners, from == AssemblyDetailViewOrientation.ElevationFront ? 24 : 18, warnings);
             Paint(doc, view, column, level);
             foreach (var r in rebars)
                 r.SetUnobscuredInView(view, true);
@@ -263,15 +263,15 @@ public static class ColumnSheet
         return style.Id;
     }
 
-    /// <summary>O Revit cria a vista a metros do pilar; aproximada, a marca dela aparece na seção.</summary>
-    private static void Approach(Document doc, View view, List<XYZ> corners, List<string> warnings) =>
+    /// <summary>O Revit cria a vista a metros do pilar; aproximada, a marca dela aparece na seção, a <paramref name="away"/> mm de papel da face.</summary>
+    private static void Approach(Document doc, View view, List<XYZ> corners, double away, List<string> warnings) =>
         Try(warnings, $"Marca de {view.Name}", () =>
         {
             doc.Regenerate();
             using var collector = new FilteredElementCollector(doc);
             var viewer = collector.OfCategory(BuiltInCategory.OST_Viewers).FirstOrDefault(e => e.Name == view.Name)
                 ?? throw new InvalidOperationException("o Revit não criou a marca da vista");
-            var front = corners.Max(p => p.DotProduct(view.ViewDirection)) + Paper(18) * SectionScale;
+            var front = corners.Max(p => p.DotProduct(view.ViewDirection)) + Paper(away) * SectionScale;
             ElementTransformUtils.MoveElement(doc, viewer.Id, view.ViewDirection * (front - view.Origin.DotProduct(view.ViewDirection)));
             doc.Regenerate();
         });

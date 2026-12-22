@@ -53,7 +53,7 @@ Três fatos definiram o desenho:
     add-in; onde o aspecto nativo difere da folha de referência, vale o nativo. A regra serve a pilares, vigas, lajes,
     fundações e ligações. O arranjo parte da folha de referência que o João mandou e do exemplo EX-02, aprovado em
     22/12/2026. O total de barras de cada posição fica na tabela de ferros do Revit, que soma sozinha (escolha do João,
-    22/12/2026): a etiqueta mostra a quantidade de um conjunto só. A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá.
+    22/12/2026): a etiqueta mostra a quantidade de um conjunto só. O Revit só redesenha a cópia da tabela na folha ao abrir a tabela ou o arquivo; o add-in a refaz com um atualizador opcional (`SheetTables`), sem calcular número. A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá.
 
 ## Licença ao entrar em outro add-in
 

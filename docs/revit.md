@@ -66,5 +66,8 @@ A família não vai no repositório, porque foi feita a partir da biblioteca do 
 Para mudar a armadura depois da folha: selecione o pilar, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
 
+A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só redesenha a cópia que está na folha quando a tabela ou o
+arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador sem o add-in, reabra o arquivo antes de imprimir.
+
 Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações saem com as
 medidas padrão do Revit: acerte chapas e parafusos pelo memorial.
