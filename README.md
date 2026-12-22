@@ -8,6 +8,8 @@ Software aberto de análise estrutural, inspirado no conceito do Autodesk React 
 
 ## Situação
 
+No `main`, ainda sem versão publicada, já estão a verificação do aço e a estabilidade global (v0.4), o vento da NBR 6123:2023 e o sismo da NBR 15421, o concreto da NBR 6118:2023, os módulos de Ligações e de Fundações em janela própria e a ponte OpenFOAM; o resumo está no [CHANGELOG](CHANGELOG.md).
+
 Versão **v0.3 (IA no lançamento)** publicada (`V0.3.0`). Já funciona:
 
 **Assistente de IA (v0.3)**
