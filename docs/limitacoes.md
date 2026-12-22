@@ -557,7 +557,7 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Assunto | Como está |
 | --- | --- |
 | P-Delta em modelo com laje | Cada iteração de cada combinação monta a matriz de novo: o prédio de 8 pavimentos com malha em todas as lajes (31 mil incógnitas, 10 combinações) leva cerca de 22 s (177 s antes da fatoração esparsa). O que pesa agora é a montagem das cascas em `LinearStaticAnalysis.RunOnce` |
-| Memória em modelo grande | O cálculo em paralelo guarda mais matrizes ao mesmo tempo: o prédio de 8 pavimentos chega a 1,0 GB na análise linear e a 2,3 GB no P-Delta |
+| Memória em modelo grande | O cálculo em paralelo guarda mais matrizes ao mesmo tempo: o prédio de 8 pavimentos chega a 1,0 GB na análise linear e a 2,3 GB no P-Delta. No prédio de concreto de 24 × 15 m, cada combinação em P-Delta segura cerca de 0,7 GB enquanto roda. Com a memória da máquina acima de 3/4 da disponível (conferida depois de uma coleta), o `AnalysisRunner` só começa outro caso ou combinação quando um termina; fica mais lento, mas não esgota a memória. Uma combinação sozinha maior que a memória livre continua sem saída |
 | Fatorações guardadas | Até 32, ou 400 MB ao todo; modelo grande com muitos conjuntos de tirantes frouxos volta a fatorar |
 | Gerador de treliça | Ainda não existe: o pórtico treliçado se desenha à mão e se repete com a matriz |
 | Prumadas da redução da NBR 6120 | Pilar é a barra de pórtico com desvio de até 1% da altura, ligada nó a nó: pilar que muda de posição num piso começa outra prumada |
