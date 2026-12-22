@@ -19,6 +19,9 @@ public static class LinearStaticAnalysis
     private const int DofPerNode = 6;
     private static readonly string[] DofNames = { "Ux", "Uy", "Uz", "Rx", "Ry", "Rz" };
 
+    /// <summary>Pivô abaixo desta fração da diagonal (dez algarismos perdidos dos ~16 do double) gera o aviso MAL_CONDICIONADO.</summary>
+    internal const double IllConditioned = 1e-10;
+
     // Graus de liberdade impedidos em todos os nós de um modelo plano XZ: Uy, Rx, Rz.
     private static readonly int[] OutOfPlaneDofs = { 1, 3, 5 };
 
@@ -1521,6 +1524,17 @@ public static class LinearStaticAnalysis
                         }
 
                         options.Factors?.Keep(kq, chol);
+                    }
+
+                    if (chol.WorstPivot is { Ratio: < IllConditioned, Index: >= 0 } worst)
+                    {
+                        var dof = independent[worst.Index];
+                        var (node, name, digits) = (nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], -Math.Log10(Math.Max(worst.Ratio, 1e-300)));
+                        notes.Add(Diagnostic.Create(
+                            "MAL_CONDICIONADO",
+                            $"O nó {node} em {name} perde {digits:0} algarismos na solução: quase mecanismo (apoio, rótula ou ligação faltando) " +
+                            "ou rigidezes muito desproporcionais ligadas a ele. Os resultados perto dele podem não valer.",
+                            EntityRef.Node(node), ("grau", name), ("algarismos", Math.Round(digits))));
                     }
 
                     uq = chol.Solve(fq);
