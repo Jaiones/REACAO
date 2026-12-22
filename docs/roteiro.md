@@ -112,7 +112,7 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 - [x] 10.1c: atualizar o modelo aberto pelo pacote (`RevitEdits`, comando Atualizar pelo Revit): posições, perfis, materiais, giro e barras novas; cargas, critérios e ligações das pontas ficam, e nada é apagado
 - [x] Add-in dentro do SardoAddin (decisão do João, 22/12): botões por `ReacaoRibbon.AddTo` e troca sem janelas em `ReacaoExchange`
 - [x] Tipos de perfil que faltam no projeto do Revit: o pacote leva a família e os parâmetros (`RevitTypeRecipe`) e o add-in cria o tipo (`FamilyTypes`); falta conferir no Revit
-- [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa (já vão no pacote, `RevitJoints`; falta o add-in criá-las, o que depende dos nomes e identificadores dos tipos no Revit do João)
+- [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa (vão no pacote com o identificador do tipo, `RevitJoints` e `RevitConnections.Guids`, e o add-in as cria, `ConnectionWriter`; faltam o teste no Revit, as medidas das chapas e parafusos e a volta do Revit para o Reação)
 - [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo (já vai no pacote, `RevitRebars`, e o add-in cria o Rebar; falta testar no Revit)
 - [ ] 10.1f: detalhamento nativo na base do projeto do João, começando pela folha do pilar (`ColumnSheet`: montagem, elevação, seção, 3D, cotas, identificadores e tabela de ferros); falta testar no Revit e aprovar o exemplo com o João
 - [x] Teste das barras dentro do Revit 2026 (22/12, cópia do exemplo da Autodesk, 1.014 barras)
