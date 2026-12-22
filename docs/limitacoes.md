@@ -79,10 +79,11 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
   incompatíveis condensados pela rigidez elástica (B̄ = B + G·X, a mesma cinemática da rigidez linear QM6); no
   escoamento as amplitudes dos modos não são reequilibradas (sem Newton local), o que deixa a flexão no plano um pouco
   mais rígida (chapa a 0,95·Mp: −0,3% no giro). No triângulo, funções lineares.
-- Cascas em camadas com von Mises: o cortante transversal entra no critério (J2 com τxz e τyz) com a distorção
-  das camadas no perfil parabólico de Reddy (κ = 5/6 no elástico). Com a seção toda escoada a cortante tende a
-  (5/6)·b·t·fy/√3, abaixo da área cheia (a favor da segurança). Camadas de
-  concreto ou mistas seguem com o cortante elástico ou com o patamar `ShearStrength`.
+- Cascas em camadas com von Mises: o cortante transversal entra no critério (J2 com τxz e τyz) com a mesma distorção
+  κ·γ em todas as camadas (κ = 5/6) e Q = ∫τ dz; toda escoada, a seção chega à área cheia t·fy/√3, como o
+  LayeredShell do OpenSees. A tangente usa √κ nas linhas e colunas do cortante (simétrica; a exata não é), então
+  perto do escoamento o Newton converge mais devagar. Camadas de concreto ou mistas seguem com o cortante elástico
+  ou com o patamar `ShearStrength`.
 - Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
   uni-los numa peça (ADR 00197; peça no arquivo desde o formato 29 e a flecha já mede pela peça; K·L, Lb e o vão L/n pela peça e a tela em
   andamento nas frentes).
@@ -386,7 +387,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 8800: interações | Prática | As interações recebem esforços já de segunda ordem. |
 | NBR 8800: empenamento | Prática | O empenamento por Vlasov (ADR 0054) cobre o I duplamente simétrico em quatro casos de carga e apoio; outras seções e carregamentos pedem as tensões prontas. A soma de máximos em 5.5.2.3 é a favor da segurança. Contra o perfil inteiro em cascas (OpenSees), Vlasov fica até 3,3% abaixo na rotação e 5,5% em σ_w. |
 | Dimensionamento por barra: torção | Prática | Com momento de torção acima de 1e-6 kN·m, a fachada verifica tubos por 5.5.2.1 e 5.5.2.2 (interação com os maiores aproveitamentos da barra, a favor da segurança), I, U, T e cantoneira laminados por tensões (5.5.2.3) com τ de Saint-Venant na chapa mais grossa e σ somando N e os dois momentos; no I duplamente simétrico σ soma também o empenamento por um limite superior do bimomento, T_máx/λ (nota `TORCAO_EMPENAMENTO_LIMITE`, que sobra de 1,2 a 5 vezes com torque distribuído), e no U, T e cantoneira o empenamento fica de fora, contra a segurança (nota `TORCAO_SAINT_VENANT`), e a madeira por 6.4.5 da NBR 7190-1. Formados a frio (a NBR 14762 não trata torção) e compostas voltam não verificados (`TORCAO_NAO_VERIFICADA`). |
-| Dimensionamento por barra: flecha e vibração sem critério | Prática | Sem limite de flecha nos critérios a flecha não é verificada (não se adota L/350 nem L/180 por conta própria): a barra recebe a nota `FLECHA_NAO_VERIFICADA` quando há combinação de serviço. A vibração de piso (NBR 8800) não é verificada: a viga recebe a nota `VIBRACAO_NAO_VERIFICADA`. |
+| Dimensionamento por barra: flecha e vibração sem critério | Prática | Sem limite de flecha nos critérios a flecha não é verificada (não se adota L/350 nem L/180 por conta própria): a barra recebe a nota `FLECHA_NAO_VERIFICADA` quando há combinação de serviço. A vibração de piso (NBR 8800:2024, Anexo I) só é verificada quando o critério da viga traz a massa do piso, a largura do piso, a laje e a distância entre vigas; sem eles a viga recebe a nota `VIBRACAO_NAO_VERIFICADA`. Só o modo das vigas secundárias (modo A), pela avaliação simplificada e aceleração de pico: o modo B (vigas principais), o valor eficaz a_w,rms e a avaliação precisa (I.3) ficam de fora; a viga é tomada biapoiada, interna (k_b = 2) e com b_ef = min(L/4, distância), e na laje com fôrma conta só o concreto acima da fôrma. |
 | NBR 8800: U de alma esbelta | Prática | Recusa, porque o Anexo E não o trata. |
 | NBR 8800: propriedades pelas chapas | Prática | As propriedades do monossimétrico, do T, do caixão e do U em y saem das chapas, sem raios de concordância (nos T cortados de laminados a diferença é pequena). |
 | NBR 8800: curvatura reversa | Prática | No monossimétrico com curvatura reversa (D.2.8-j), chama-se a classe para cada mesa comprimida. |
@@ -558,7 +559,7 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 
 | Assunto | Como está |
 | --- | --- |
-| P-Delta em modelo com laje | Cada iteração de cada combinação monta a matriz de novo: o prédio de 8 pavimentos com malha em todas as lajes (31 mil incógnitas, 10 combinações) leva cerca de 22 s (177 s antes da fatoração esparsa). O que pesa agora é a montagem das cascas em `LinearStaticAnalysis.RunOnce` |
+| P-Delta em modelo com laje | Cada iteração de cada combinação monta a matriz de novo: o prédio de 8 pavimentos com malha em todas as lajes (31 mil incógnitas, 10 combinações) leva cerca de 22 s (177 s antes da fatoração esparsa). No prédio de concreto de 24 × 15 m (8 pavimentos, 11 520 cascas, 112 combinações), o refinamento com a fatoração anterior parava no piso do arredondamento (3·10⁻¹²) e fatorava de novo em toda iteração; agora aceita esse piso, e as cargas das cascas ficam guardadas entre as iterações, sem copiar a rigidez de cada casca. 8 combinações em paralelo: 57 s → 37 s, 29 → 21 GB alocados, pico de 9,7 → 6,0 GB. O que pesa agora: a fatoração direta que confirma a iteração convergida, a recuperação dos esforços das cascas a cada iteração e a montagem (rigidez geométrica e soma na matriz esparsa) |
 | Memória em modelo grande | O cálculo em paralelo guarda mais matrizes ao mesmo tempo: o prédio de 8 pavimentos chega a 1,0 GB na análise linear e a 2,3 GB no P-Delta |
 | Fatorações guardadas | Até 32, ou 400 MB ao todo; modelo grande com muitos conjuntos de tirantes frouxos volta a fatorar |
 | Gerador de treliça | Ainda não existe: o pórtico treliçado se desenha à mão e se repete com a matriz |

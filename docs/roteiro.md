@@ -729,6 +729,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Cargas móveis em várias faixas (presença simultânea; um só veículo com carga distribuída nas demais faixas)
 - [x] SAP2000 2-014 (gradiente de temperatura em placa anular)
 - [x] Flambagem lateral com torção: momento crítico elástico com empenamento, contenções e altura da carga (ADR 0009)
+- [x] Vibração de piso pelo caminhar (NBR 8800:2024, Anexo I, avaliação simplificada, modo das vigas secundárias) na verificação por barra da viga de piso, com as chaves `vibration.*` do critério (`Nbr8800Vibration`)
 - [x] Arquivo de modelo `.reacao` (JSON versionado; ADR 0009)
 - [x] Malha de triângulos para painel de contorno qualquer (Delaunay), com aberturas e pontos obrigatórios
 - [x] Protensão em laje (cabo sobre linha de nós, com atrito) e reação por metro em linha de apoio
@@ -737,6 +738,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
 - [x] Fatoração esparsa multifrontal com ordem de grau mínimo no lugar do perfil (22/12): P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s
+- [x] P-Delta de prédio com lajes: refinamento aceita o piso do arredondamento e cargas das cascas guardadas entre iterações (22/12; 8 combinações do prédio de concreto de 8 pavimentos de 57 s para 37 s)
 - [x] Armazenamento esparso da montagem e da redução
 - [x] Galpão completo do gerador com todas as ligações, do modelo ao memorial (22/12; 436 barras, 314 ligações, cerca de 1 min): ligação genérica verificada na janela depois da análise (o resultado leva as mesmas ligações do documento), geração fora do fio da tela (parava 9 s) e sem aviso falso nas diagonais e correntes
 - [x] CI: um teste que segura 5 min sozinho derruba a execução com o nome dele, e o que passa de 2 min vira aviso no PR

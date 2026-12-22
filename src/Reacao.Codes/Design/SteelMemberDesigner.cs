@@ -1,3 +1,4 @@
+using System.Globalization;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Aisc;
@@ -67,8 +68,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var notes = result.Notes.ToList();
             if (deflection.Count == 0 && forces.Combinations.Any(c => !c.Ultimate))
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço.", Nbr8800.Ref("Anexo C")));
-            if (model.EffectiveDesign(member).Role == MemberRole.Beam)
-                notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", "Vibração do piso não verificada pela fachada (frequência e aceleração da NBR 8800); confira à parte nas vigas de piso."));
+            if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
+            {
+                var (vibration, why) = Vibration(member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
+                if (vibration is not null)
+                    deflection.Add(new MemberCheck("nbr8800.vibracao", vibration.Title, vibration.Norm!, "frequente", (piece?.Length ?? member.Length) / 2, vibration.Verdict!.Utilization, vibration));
+                else
+                    notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", $"Vibração do piso não verificada: {why}", Nbr8800.Ref("Anexo I")));
+            }
             return result with { Checks = result.Checks.Concat(deflection).ToList(), Notes = notes };
         });
     }
@@ -1170,6 +1177,29 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (worst is not null)
             add("nbr8800.interacao", "Força axial e flexão", worstAt, worst);
         notes.Add(new(CriteriaIssueKind.Note, "CANTONEIRA_FLEXAO_AISC", "Flexão da cantoneira simples pela AISC 360-22, F10, nos eixos principais (a NBR 8800:2024 não trata o caso), com γ_a1 da NBR, C_b = 1 e β_w com o sinal desfavorável; interação por 5.5.1.2 nos eixos principais.", Aisc360.Ref("F10")));
+    }
+
+    /// <summary>
+    /// Vibração do piso pelo caminhar (Anexo I, modo das vigas secundárias) quando o critério traz a massa do piso. A viga
+    /// é tomada como mista com o concreto não fissurado e E_c dinâmico (I.1.7), mesmo calculada como aço só; a laje vem
+    /// das chaves da viga mista. Devolve o passo ou o motivo de não verificar.
+    /// </summary>
+    private static (CalcStep? Step, string Why) Vibration(Member m, IReadOnlyDictionary<string, string> options, double length)
+    {
+        double? Get(string key) => options.TryGetValue(key, out var t) && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
+        if (Get(VibrationKeys.FloorMass) is not { } mass)
+            return (null, "informe nos critérios a massa do piso (combinação frequente), a largura do piso, a espessura da laje e a distância entre as vigas.");
+        if (Get(CompositeBeamKeys.SlabThickness) is not { } tc || Get(CompositeBeamKeys.BeamSpacing) is not { } b || Get(VibrationKeys.FloorWidth) is not { } width)
+            return (null, "faltam a espessura da laje, a distância entre as vigas ou a largura do piso nos critérios.");
+        if (Profile(m.Section) is not var (profile, _) || profile.Shape != ProfileShape.ParallelFlangeI || m.Section.AxisOnLocalY == SectionAxis.Y
+            || m.Section.Profile?.Arrangement is not null || SteelGrades.Of(m.Material) is not { } grade)
+            return (null, "só em perfil I ou H simples, em pé, com aço conhecido.");
+        var p = profile.Properties;
+        var d = ((CatalogI)profile.Section).D;
+        var alpha = grade.ElasticModulus / Nbr8800Vibration.DynamicConcreteModulus;
+        var ib = Nbr8800Vibration.CompositeInertia(p.Area, p.Ix, d, Math.Min(length / 4, b), tc, Get(CompositeBeamKeys.FormHeight) ?? 0, alpha);
+        var floor = new WalkingFloor(length, b, ib, tc * tc * tc / 12 / alpha, mass, width, Get(VibrationKeys.Damping) ?? 0.02, Get(VibrationKeys.PeakLimit) ?? 0.05, grade.ElasticModulus);
+        return (Nbr8800Vibration.Walking(floor), string.Empty);
     }
 
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)
