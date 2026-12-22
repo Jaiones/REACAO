@@ -98,7 +98,7 @@ public static class BracingTemplates
             first = start + l.EndDistance;
             end = first + (l.Bolts - 1) * l.Pitch + l.EndDistance;
             whitmore = 2 * (l.Bolts - 1) * l.Pitch * Tan30;
-            if (s.Tube)
+            if (s.Tube || s.Shape == BraceShape.ISection)
             {
                 tube = end + Gap;
             }
@@ -204,7 +204,8 @@ public static class BracingTemplates
             var flip = Vector3.Dot(x.Frame.N, first.Frame.N) < 0;
             var shift = o0 - GussetOffset(s, l);
             double Off(double o, double thickness) => flip ? -o - thickness - shift : o + shift;
-            var tabbed = s.Tube && !l.Welded;
+            var spliced = s.Shape == BraceShape.ISection;
+            var tabbed = (s.Tube || spliced) && !l.Welded;
             var sandwich = tabbed && l.Sandwich;
             ops.Add(new CutOperation(Next(), brace, tabbed ? g.TubeEnd : g.Start) { Name = items.Count == 1 ? "Corte da diagonal" : $"Corte da diagonal {brace}" });
             if (ops.Count == 1)
@@ -217,6 +218,26 @@ public static class BracingTemplates
             }
 
             var parts = new List<int>();
+            if (spliced)
+            {
+                // Chapas de emenda dos dois lados da cartela e da alma; parafusos na cartela e na alma.
+                // shortcut: sem chapa de enchimento quando a alma é mais fina que a cartela; desenhar o enchimento se pedirem.
+                var (end, h) = (g.TubeEnd + 2 * l.EndDistance + (l.Bolts - 1) * l.Pitch, BracingDesign.ISplicePlateHeight(s) / 2);
+                var rect = new[] { (g.Start, -h), (end, -h), (end, h), (g.Start, h) };
+                foreach (var (o, name) in new[] { (l.Gusset / 2, "Chapa de emenda (1)"), (-l.Gusset / 2 - l.Tab, "Chapa de emenda (2)") })
+                {
+                    parts.Add(Next());
+                    ops.Add(new PlateOperation(parts[^1], rect, l.Tab, BracingDesign.Steel, Place(p, brace, 0, 0, Off(o, l.Tab))) { Name = name });
+                }
+
+                var group = new BoltGroup(l.Diameter, BracingDesign.Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
+                ops.Add(new BoltOperation(Next(), group, Place(p, brace, g.FirstBolt + (l.Bolts - 1) * l.Pitch / 2, 0, Off(0, 0)), new[] { parts[0], 2, parts[1] })
+                    { Name = "Parafusos na cartela" });
+                ops.Add(new BoltOperation(Next(), group, Place(p, brace, g.TubeEnd + l.EndDistance + (l.Bolts - 1) * l.Pitch / 2, 0, Off(0, 0)), new[] { parts[0], -brace, parts[1] })
+                    { Name = "Parafusos na alma" });
+                continue;
+            }
+
             if (tabbed)
             {
                 var (end, h) = (g.TubeEnd + l.WeldLength, s.Width / 2);
@@ -265,7 +286,7 @@ public static class BracingTemplates
     // shortcut: a cartela fica do lado −normal do elemento ligado, sem olhar para que lado o catálogo vira a aba de fora; ler o giro da seção quando o desenho pedir.
     private static double GussetOffset(BraceSection s, BraceLayout l)
     {
-        var tabbed = s.Tube && !l.Welded;
+        var tabbed = (s.Tube || s.Shape == BraceShape.ISection) && !l.Welded;
         return tabbed && l.Sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : s.Tube ? -l.Gusset / 2 : -s.Eccentricity - l.Gusset;
     }
 
@@ -601,6 +622,23 @@ public static class BracingTemplates
         if ((crossing is null && onSupport is null) || gusset is null)
         {
             return null;
+        }
+
+        // I emendado: parafusos na cartela entre as duas chapas e parafusos na alma entre as mesmas chapas.
+        if (s.Shape == BraceShape.ISection)
+        {
+            var onGusset = ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Count == 3 && b.Parts[1] == gusset.Id);
+            var onWeb = onGusset is null ? null : ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.SequenceEqual(new[] { onGusset.Parts[0], -brace.Id, onGusset.Parts[2] }));
+            var splice = onGusset is null ? null : ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == onGusset.Parts[0]);
+            if (onWeb is null || splice is null || PlaneOf(model, c.Node, brace, support) is not { } ip)
+            {
+                return null;
+            }
+
+            var gb = onGusset!.Layout;
+            var il = new BraceLayout(gb.Columns, gb.Diameter, gb.Gauge, gb.EndDistance, gusset.Thickness, 0, 0, onSupport?.Weld.Leg ?? 0, splice.Thickness, true);
+            var ig = Geometry(ip, s, il);
+            return new BraceRead(brace, s, il, onSupport is null ? ig : ig with { SupportWeld = Math.Min(ig.SupportWeld, onSupport.Weld.Length) });
         }
 
         var onBrace = welds.FirstOrDefault(w => w.Target == brace.Id);

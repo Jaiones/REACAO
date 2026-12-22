@@ -93,7 +93,7 @@ public class BracingDesignTests
     }
 
     /// <summary>Pilar e viga I com uma diagonal do pé do pilar vizinho até o nó viga-pilar.</summary>
-    internal static StructuralModel Frame(Section brace)
+    internal static StructuralModel Frame(Section brace, MemberDesign? design = null)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
@@ -101,7 +101,7 @@ public class BracingDesignTests
         var top = model.AddNode(1, 0, 0, 4);
         model.AddMember(new Member(1, model.AddNode(2, 0, 0, 0), top, I("CS 300 x 62"), steel));
         model.AddMember(new Member(2, top, model.AddNode(3, 6, 0, 4), I("VS 450 x 51"), steel));
-        var diagonal = new Member(3, model.AddNode(4, 6, 0, 0), top, brace, steel);
+        var diagonal = new Member(3, model.AddNode(4, 6, 0, 0), top, brace, steel) { Design = design };
         model.AddMember(diagonal);
         return model;
     }
@@ -115,6 +115,59 @@ public class BracingDesignTests
             var f = combination == "ELU1" ? n : -n / 2;
             return new[] { new SectionForces(0, f, 0, 0, 0, 0, 0), new SectionForces(1, f, 0, 0, 0, 0, 0) };
         }
+    }
+
+    /// <summary>
+    /// Diagonal I emendada na cartela, conta fechada: I com d = 148, b_f = 100, t_w = 4,3, t_f = 4,9 mm e A = 16,6 cm²,
+    /// MR250 (f_u = 400 MPa); 2 parafusos de 16 mm por linha, p = 50 mm. Meio perfil: e_c = (4,9e−4·0,025 + 2,971e−4·0,001075)/7,871e−4
+    /// = 15,97 mm; C_t = 1 − 15,97/50 = 0,6806; A_n = 16,6e−4 − 0,020·0,0043 = 15,74e−4 m²; ruptura 0,6806·15,74e−4·400e3/1,35 = 317,4 kN
+    /// (abaixo do escoamento, 377,3 kN). Chapas de emenda com h = 148 − 2·4,9 − 20 = 118,2 mm.
+    /// </summary>
+    [Fact]
+    public void Diagonal_I_emendada_na_cartela_conta_fechada()
+    {
+        var fl = 0.1 * 0.0049;
+        var web = (0.148 - 2 * 0.0049) * 0.0043 / 2;
+        var s = new BraceSection(BraceShape.ISection, 16.6e-4, 0.148, 0.0043, (fl * 0.025 + web * 0.0043 / 4) / (fl + web), 0.100, 0.0049);
+        Assert.Equal(0.01597, s.Eccentricity, 5);
+        Assert.Equal(0.1182, BracingDesign.ISplicePlateHeight(s), 9);
+        var l = new BraceLayout(2, 0.016, 0.050, 0.035, 0.0095, 0, 0, 0.008, 0.0095, true);
+        var g = new BraceGeometry(0.1, 0.135, 0.22, 0.235, 0.2, 0.06, 0.3, 0.08);
+        var trail = BracingDesign.Check(s, l, g, SteelGrades.MR250.ToCoreMaterial().Name, 200, 100);
+        var diagonal = trail.All().Single(x => x.Title == "Diagonal à tração");
+        Assert.Equal(317.4, diagonal.Value, 1);
+        Assert.Equal(200 / diagonal.Value, diagonal.Verdict!.Utilization, 3);
+        Assert.Contains(trail.All(), x => x.Title == "Parafuso, corte duplo");
+        Assert.Contains(trail.All(), x => x.Title == "Cada chapa de emenda à tração");
+    }
+
+    /// <summary>Diagonal I (marcada como contraventamento) gerada com chapas de emenda, lida de volta e verificada pelo modelo.</summary>
+    [Fact]
+    public void Gera_diagonal_I_emendada_na_cartela()
+    {
+        var w = new Section("W 150 x 13,0", 0.00166, 1e-6, 1e-6, 1e-8) { Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == "W 150 x 13,0")).Name, "W 150 x 13,0") };
+        var model = Frame(w, new MemberDesign { Role = MemberRole.Brace });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal(2, c.Operations.OfType<BoltOperation>().Count());
+        Assert.Equal(3, ConnectionGeometry.Plates(model, c).Count);
+        // Cada parafuso cai dentro das chapas de emenda (as duas têm o mesmo retângulo, uma de cada lado).
+        var splice = ConnectionGeometry.Plates(model, c).Where(x => x.Part != 2).SelectMany(x => x.Faces.SelectMany(f => f)).ToList();
+        foreach (var bolt in ConnectionGeometry.Bolts(model, c))
+        {
+            var v = bolt.Faces.SelectMany(f => f).ToList();
+            var (x, y, z) = (v.Average(q => q.X), v.Average(q => q.Y), v.Average(q => q.Z));
+            Assert.InRange(x, splice.Min(q => q.X) - 1e-6, splice.Max(q => q.X) + 1e-6);
+            Assert.InRange(y, splice.Min(q => q.Y) - 1e-6, splice.Max(q => q.Y) + 1e-6);
+            Assert.InRange(z, splice.Min(q => q.Z) - 1e-6, splice.Max(q => q.Z) + 1e-6);
+        }
+
+        var read = Assert.Single(BracingTemplates.ReadAll(model, c));
+        Assert.True(read.Layout.Sandwich);
+        model.Connections = made.Connections;
+        var result = Assert.Single(ConnectionChecks.Run(model, new Axial(150)));
+        Assert.True(result.Trail!.Verdict!.Ok, string.Join("\n", result.Trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
+        Assert.Contains(result.Trail.All(), x => x.Title == "Pressão de contato na alma");
     }
 
     public static TheoryData<ProfileShape, double, double, string, bool> Shapes => new()
