@@ -54,5 +54,17 @@
   "edit.setCaseColor": "cor do caso {0}",
   "edit.addConnection": "acrescentar ligação {0} no nó {1}",
   "edit.setSlabSystem": "tipo da laje {0}",
-  "edit.timberCriteria": "critérios de madeira em {0} barra(s)"
+  "edit.timberCriteria": "critérios de madeira em {0} barra(s)",
+  "gen.shed.intro": "Galpão de duas águas: pórticos transversais ao longo de X, um em cada ponta dos módulos ao longo de Y, terças em cada divisão das águas e contraventamento em X na cobertura e nas paredes laterais dos módulos das pontas. Medidas em metros. Gerar é um passo do desfazer.",
+  "gen.shed.span": "Vão (m)",
+  "gen.shed.bays": "Módulos ao longo de Y (m)",
+  "gen.shed.eave": "Altura dos pilares (m)",
+  "gen.shed.ridge": "Altura da cumeeira (m)",
+  "gen.shed.purlins": "Trechos entre terças em cada água",
+  "gen.shed.rafter": "Seção das vigas da cobertura",
+  "gen.shed.purlin": "Seção das terças",
+  "gen.shed.brace": "Seção dos tirantes do contraventamento",
+  "gen.shed.summary": "{0} pórtico(s): {1} barras, {2} terças e {3} tirantes.",
+  "gen.shed.invalid": "Medidas do galpão: digite números (módulos como nos eixos, 5x6).",
+  "gen.shed.done": "Galpão gerado: {0} barras. Dá para desfazer (Ctrl+Z)."
 }
