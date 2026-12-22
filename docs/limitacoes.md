@@ -71,8 +71,10 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Fissura girante: a história de cada eixo segue a ordem das tensões principais (prática corrente; teste de Willam
   confere).
 - Atrito da protensão avaliado no ponto médio de cada trecho do cabo: precisão que melhora com a discretização.
-- Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
-  quadrilátero, lineares no triângulo).
+- Cascas em camadas: a diferença para o material homogêneo usa, no quadrilátero, o B da membrana com os modos
+  incompatíveis condensados pela rigidez elástica (B̄ = B + G·X, a mesma cinemática da rigidez linear QM6); no
+  escoamento as amplitudes dos modos não são reequilibradas (sem Newton local), o que deixa a flexão no plano um pouco
+  mais rígida (chapa a 0,95·Mp: −0,3% no giro). No triângulo, funções lineares.
 - Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
   uni-los numa peça (ADR 00197; peça no arquivo desde o formato 29 e a flecha já mede pela peça; K·L, Lb e o vão L/n pela peça e a tela em
   andamento nas frentes).
