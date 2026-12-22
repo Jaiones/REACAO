@@ -18,5 +18,6 @@
   "trail.sheet.col.value": "Valor",
   "trail.sheet.col.unit": "Unidade",
   "trail.sheet.code": "Norma",
-  "trail.sheet.auto": "automático"
+  "trail.sheet.auto": "automático",
+  "trail.sheet.choose": "Escolha uma barra na lista ou no desenho para ver as verificações."
 }

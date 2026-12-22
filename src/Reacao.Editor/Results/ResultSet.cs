@@ -47,11 +47,12 @@ public sealed record ResultState(string Name, ResultKind Kind, IResultState? Sta
     /// <summary>Barra do modelo de análise e posição nela (m) para a posição <paramref name="x"/> (m) da barra do documento.</summary>
     public (int Member, double X) Locate(int memberId, double x)
     {
+        // Com imperfeição geométrica a barra calculada é um pouco mais curta ou mais longa que a do documento.
+        double Within(int id, double at) => State?.MemberLength(id) is { } length ? Math.Min(at, length) : at;
         if (!Pieces.TryGetValue(memberId, out var spans))
-            // Com imperfeição geométrica a barra calculada é um pouco mais curta ou mais longa que a do documento.
-            return (memberId, State?.MemberLength(memberId) is { } length ? Math.Min(x, length) : x);
+            return (memberId, Within(memberId, x));
         var span = spans.FirstOrDefault(p => x <= p.To + 1e-9) ?? spans[^1];
-        return (span.Member, Math.Clamp(x - span.From, 0, span.To - span.From));
+        return (span.Member, Within(span.Member, Math.Clamp(x - span.From, 0, span.To - span.From)));
     }
 
     /// <summary>Mudanças de carregamento (m) na barra do documento, juntando as dos trechos e as divisas entre eles.</summary>
@@ -106,6 +107,9 @@ public sealed class ResultSet
     /// <summary>Direção do desaprumo h/333 com que se calculou (imperfeição geométrica inicial); nula sem ela.</summary>
     public SwayImperfection? Sway { get; init; }
 
+    /// <summary>Modelo no prumo, com os comprimentos do documento; é o próprio <see cref="Model"/> sem imperfeição.</summary>
+    public StructuralModel? Plumb { get => field ?? Model; init; }
+
     public static ResultSet Empty { get; } = new(-1, null, [], []);
 
     public long Version { get; }
@@ -131,7 +135,7 @@ public sealed class ResultSet
             return other;
         var kinds = other.States.Select(s => s.Kind).ToHashSet();
         return new ResultSet(Version, Model, States.Where(s => !kinds.Contains(s.Kind)).Concat(other.States).ToList(),
-            Messages.Concat(other.Messages).ToList(), Engine);
+            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb };
     }
 }
 
@@ -414,7 +418,7 @@ public static class AnalysisRunner
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages) { Sway = sway };
+        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared };
     }
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>

@@ -49,6 +49,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 ### Desempenho
 
 - Análise linear cerca de 3 vezes e P-Delta cerca de 5 vezes mais rápidos no exemplo completo; modal, flambagem e verificação de pilares de concreto aceleradas em prédio com lajes; Verificar modelo, edição e tabelas de resultado sem travar a tela em modelo de mais de mil barras.
+- Corrigido: com a imperfeição geométrica (desaprumo) ligada, a verificação do aço usava Cb = 1 na ponta da barra e dava aproveitamento maior que o certo, ou parava com erro quando a barra era dividida no cálculo; a redução de cargas da NBR 6120 não encontrava os pilares.
 
 ### Ponte OpenFOAM
 

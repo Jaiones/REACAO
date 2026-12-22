@@ -249,6 +249,9 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Modal e flambagem sem fatorar a mesma matriz duas vezes e com os vetores em paralelo: modal do prédio de mais de 60 s para 17 s
 - [x] Verificação das barras em paralelo e pilar de concreto pela aresta da envoltória na direção do momento: prédio de mais de 4 min para 11 s
 - [x] Telas sem busca quadrática: Verificar modelo do galpão de 2,9 s para 0,4 s, árvore do projeto a cada edição, tabelas de resultado e troca de estado
+- [x] Verificação do aço com o desaprumo h/333 ligado: a seção da ponta caía fora do trecho destravado e a flexão usava Cb = 1 (aproveitamento até 67% maior que o certo); com a barra dividida no cálculo, a verificação parava com erro
+- [x] Redução de cargas da NBR 6120 com o desaprumo ligado: a tela não achava os pilares; o caso proposto passa a ser o variável
+- [x] Tabelas de todas as telas com cabeçalhos e textos inteiros, abas dos painéis no tamanho do texto, motivo da ligação não verificada por extenso
 - [ ] Trazer o memorial e o P-Delta do prédio para poucos segundos
 
 ## Ponte OpenFOAM (paralela)
