@@ -163,6 +163,16 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [ObservableProperty]
     private Choice<ForceFilter>? _forceChoice;
 
+    /// <summary>Valor mínimo do filtro (kN ou kN·m; vazio = 0): esforço menor que ele não escolhe combinação.</summary>
+    [ObservableProperty]
+    private string _forceMinimum = "";
+
+    partial void OnForceMinimumChanged(string value)
+    {
+        if (EndForces.Count > 0)
+            CheckModel();
+    }
+
     partial void OnForceChoiceChanged(Choice<ForceFilter>? value)
     {
         if (EndForces.Count > 0)
@@ -400,6 +410,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             Library.Add(row);
         Pieces = PiecesOf(c);
         LoadOperations(c);
+        LoadMemberModels(c);
         if (c is null)
         {
             Members = "";
@@ -840,7 +851,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         EndForces.Clear();
         string F(double v) => v.ToString("0.0", _l.Culture);
-        foreach (var e in ConnectionForces.At(model, forces, c, ForceChoice?.Value ?? ForceFilter.Extremes))
+        var minimum = double.TryParse(ForceMinimum.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var m) && m > 0 ? m : 0;
+        foreach (var e in ConnectionForces.At(model, forces, c, ForceChoice?.Value ?? ForceFilter.Extremes, minimum: minimum))
             EndForces.Add(new ConnectionForceRow(e.Member, e.Combination, F(e.Forces.N), F(e.Forces.Vy), F(e.Forces.Vz), F(e.Forces.T), F(e.Forces.My), F(e.Forces.Mz)));
     }
 
@@ -1424,6 +1436,48 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     }
 
     /// <summary>Roda a edição; erro de validação da ligação vira mensagem.</summary>
+    /// <summary>Modelo de cálculo por barra da genérica (formato 25): os esforços que entram e a distância da carga ao nó.</summary>
+    public ObservableCollection<MemberModelRow> MemberModels { get; } = [];
+
+    public bool HasMemberModels => MemberModels.Count > 0;
+
+    private void LoadMemberModels(SteelConnection? c)
+    {
+        MemberModels.Clear();
+        if (c is GenericConnection g)
+        {
+            foreach (var id in new[] { g.SupportedMember, g.SupportingMember }.Concat(g.OtherMembers ?? []).Where(id => id > 0).Distinct())
+            {
+                var model = g.MemberModels?.FirstOrDefault(x => x.Member == id);
+                MemberModels.Add(new MemberModelRow(id, model?.Forces ?? ForceComponents.All, (model?.LoadDistance ?? 0).ToString("0.###", _l.Culture)));
+            }
+        }
+
+        OnPropertyChanged(nameof(HasMemberModels));
+    }
+
+    /// <summary>Grava o modelo de cálculo das barras; barra com todos os esforços no nó fica sem entrada (o padrão).</summary>
+    [RelayCommand]
+    private void ApplyMemberModels()
+    {
+        if (Current is not GenericConnection g)
+            return;
+        var list = new List<ConnectionMemberModel>();
+        foreach (var r in MemberModels)
+        {
+            if (!double.TryParse(r.Distance.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || !(d >= 0))
+            {
+                Error = _l.Format("connections.memberModel.error", r.Member);
+                return;
+            }
+
+            if (r.Forces != ForceComponents.All || d > 0)
+                list.Add(new ConnectionMemberModel(r.Member, r.Forces, d));
+        }
+
+        Execute(() => ConnectionEdits.Replace(g with { MemberModels = list.Count > 0 ? list : null }));
+    }
+
     private bool Execute(Func<EditCommand> make)
     {
         Error = "";
@@ -1438,4 +1492,22 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return false;
         }
     }
+}
+
+/// <summary>Linha do modelo de cálculo de uma barra: os seis esforços e a distância da carga ao nó (m).</summary>
+public sealed partial class MemberModelRow(int member, ForceComponents forces, string distance) : ObservableObject
+{
+    public int Member { get; } = member;
+
+    [ObservableProperty] private bool _n = forces.HasFlag(ForceComponents.N);
+    [ObservableProperty] private bool _vy = forces.HasFlag(ForceComponents.Vy);
+    [ObservableProperty] private bool _vz = forces.HasFlag(ForceComponents.Vz);
+    [ObservableProperty] private bool _mx = forces.HasFlag(ForceComponents.Mx);
+    [ObservableProperty] private bool _my = forces.HasFlag(ForceComponents.My);
+    [ObservableProperty] private bool _mz = forces.HasFlag(ForceComponents.Mz);
+    [ObservableProperty] private string _distance = distance;
+
+    public ForceComponents Forces =>
+        (N ? ForceComponents.N : 0) | (Vy ? ForceComponents.Vy : 0) | (Vz ? ForceComponents.Vz : 0)
+        | (Mx ? ForceComponents.Mx : 0) | (My ? ForceComponents.My : 0) | (Mz ? ForceComponents.Mz : 0);
 }

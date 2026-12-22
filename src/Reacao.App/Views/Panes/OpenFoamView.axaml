@@ -18,7 +18,12 @@
         <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding InstallationText}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
 
         <TextBlock Grid.Row="2" Text="{l:Tr openfoam.mesh}" VerticalAlignment="Center" />
-        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Meshes}" SelectedItem="{Binding Mesh}" HorizontalAlignment="Stretch" />
+        <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="10">
+          <ComboBox ItemsSource="{Binding Meshes}" SelectedItem="{Binding Mesh}" MinWidth="200" />
+          <TextBlock Text="{l:Tr openfoam.iterations}" VerticalAlignment="Center" />
+          <ComboBox ItemsSource="{Binding IterationChoices}" SelectedItem="{Binding Iterations}" MinWidth="150"
+                    ToolTip.Tip="{l:Tr openfoam.iterations.tip}" />
+        </StackPanel>
 
         <TextBlock Grid.Row="3" Text="{l:Tr openfoam.directions}" VerticalAlignment="Center" />
         <ItemsControl Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" ItemsSource="{Binding Directions}">
@@ -44,6 +49,15 @@
         <TextBlock Text="{Binding Percent, StringFormat={}{0:0}%}" FontSize="12.5" VerticalAlignment="Center" />
       </StackPanel>
       <TextBlock Text="{Binding Status}" FontSize="12.5" TextWrapping="Wrap" />
+      <StackPanel Spacing="4" IsVisible="{Binding HasResiduals}">
+        <TextBlock Text="{l:Tr openfoam.residual}" FontSize="12.5" FontWeight="SemiBold" />
+        <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1,0,0,1" HorizontalAlignment="Left" Padding="0,4,4,0">
+          <Canvas Width="480" Height="120">
+            <Polyline Points="{Binding ResidualChart}" Stroke="{DynamicResource R.Accent}" StrokeThickness="1.5" />
+          </Canvas>
+        </Border>
+        <TextBlock Text="{l:Tr openfoam.residual.axes}" Classes="text2" FontSize="11.5" TextWrapping="Wrap" />
+      </StackPanel>
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
       <TextBlock Text="{l:Tr openfoam.results}" FontSize="13" FontWeight="SemiBold" />
       <Grid ColumnDefinitions="90,90,90,90,*">

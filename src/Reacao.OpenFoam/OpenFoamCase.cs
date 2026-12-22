@@ -68,7 +68,7 @@ public static class OpenFoamCaseBuilder
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>Gera o caso com os dados de vento gravados no modelo (<see cref="StructuralModel.Wind"/>, formato 15).</summary>
-    public static OpenFoamCase Build(StructuralModel model, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium)
+    public static OpenFoamCase Build(StructuralModel model, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium, int? iterations = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         var w = model.Wind ?? throw new InvalidOperationException("O modelo não tem dados de vento.");
@@ -82,7 +82,7 @@ public static class OpenFoamCaseBuilder
         };
         return Build(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
-            w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, direction, line, level, w.Panels);
+            w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, direction, line, level, w.Panels, iterations);
     }
 
     public static OpenFoamCase Build(

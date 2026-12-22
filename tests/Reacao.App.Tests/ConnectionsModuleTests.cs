@@ -587,6 +587,23 @@ public sealed class ConnectionsModuleTests : IDisposable
         var classic = ClassicTemplates.Options(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), first.Id, first.Node,
             first.SupportingMember, first.SupportedMember, first.Face);
         Assert.Equal(classic.Select(o => o.Kind.ToString()), c.Library.Skip(options.Count).Select(r => r.Kind));
+        Assert.All(c.Library, r => Assert.DoesNotContain("connections.", r.Label)); // todo tipo tem nome de tela
+
+        // Genérica: modelo de cálculo por barra (esforços e distância da carga), gravado com Aplicar.
+        c.UseTemplateCommand.Execute(c.Library.Skip(options.Count).First());
+        var supported = _s.Vm.Session.Document.Connections[0].SupportedMember;
+        var row = Assert.Single(c.MemberModels, r => r.Member == supported);
+        Assert.Equal(ForceComponents.All, row.Forces);
+        row.Mx = false;
+        row.Distance = "0,1";
+        c.ApplyMemberModelsCommand.Execute(null);
+        var mm = Assert.Single(((GenericConnection)_s.Vm.Session.Document.Connections[0]).MemberModels!);
+        Assert.Equal(new ConnectionMemberModel(supported, ForceComponents.All & ~ForceComponents.Mx, 0.1), mm);
+        c.MemberModels[0].Distance = "-1";
+        c.ApplyMemberModelsCommand.Execute(null);
+        Assert.NotEqual("", c.Error);
+        _s.Vm.Session.History.Undo();
+        _s.Vm.Session.History.Undo();
         var angles = c.Library.First(r => r.Fits && r.Connection is DoubleAngleConnection);
         c.UseTemplateCommand.Execute(angles);
         Assert.IsType<DoubleAngleConnection>(_s.Vm.Session.Document.Connections[0]);
@@ -687,7 +704,7 @@ public class ConnectionsWindowTests
             list.Children.Add(row);
         }
 
-        var window = new Window { Content = new WrapPanel { Children = { list } }, Width = 460, Height = 1460, Background = Avalonia.Media.Brushes.White };
+        var window = new Window { Content = new WrapPanel { Children = { list } }, Width = 460, Height = 1580, Background = Avalonia.Media.Brushes.White };
         window.Show();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var frame = window.CaptureRenderedFrame();
