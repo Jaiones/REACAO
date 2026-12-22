@@ -40,7 +40,7 @@ public sealed class FrameSketch : Control
         if (Model is not { } m || m.Lines.Count == 0)
             return;
         var (spans, heights) = (m.Spans, m.Heights);
-        double total = spans.Sum(), tall = heights.Sum();
+        double total = spans.Sum(), tall = Math.Max(heights.Sum(), m.Lines.Max(l => Math.Max(l.Start.Z, l.End.Z)) - m.Lines.Min(l => l.Start.Z));
         const double pad = 56;
         var k = Math.Min((Bounds.Width - 2 * pad) / total, (Bounds.Height - 2 * pad) / tall);
         if (k <= 0)
@@ -64,7 +64,7 @@ public sealed class FrameSketch : Control
         }
 
         // Elevação: abscissa ao longo do pórtico a partir da primeira linha.
-        var alongY = (bool)m.Direction.Value;
+        var alongY = m.SketchAlongY;
         var first = m.Lines[0].Start;
         double A(Vec v) => alongY ? v.Y - first.Y : v.X - first.X;
         foreach (var l in m.Lines)
