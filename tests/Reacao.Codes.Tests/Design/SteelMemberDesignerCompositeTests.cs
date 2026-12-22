@@ -2,6 +2,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
+using Reacao.Codes.Methods;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
@@ -111,11 +112,64 @@ public class SteelMemberDesignerCompositeTests
     }
 
     [Fact]
+    public void Dois_I_em_caixao_somam_os_dois_e_cruz_usa_o_I_no_plano()
+    {
+        var (_, w) = Find("W 460 x 52,0");
+        var i = (Reacao.Catalogs.Sections.ISection)w.Section;
+        var q = w.Properties;
+        var one = new Reacao.Codes.Nbr.ISection(i.D, i.Bf, i.Tf, i.Tw, i.D - 2 * i.Tf - 2 * i.R, q.Area, q.Ix, q.Iy, q.J, q.Wx, q.Zx);
+
+        // Caixão de dois I soldados: cada I com metade do momento e a própria FLT (D.2.1), a favor da segurança.
+        var box = Composite("W 460 x 52,0", CompositeArrangement.DoubleBox, CompositeConnection.Welded, new CompositeData(), []);
+        Assert.Equal(20 / (2 * Nbr8800Flexure.Resistance(one, A572, 4).Resistance), Flexure(Check(box)), 9);
+
+        // Cruz: no eixo x resiste o I em pé; o girado fica de fora. Compressão pela seção inteira.
+        var cross = Composite("W 460 x 52,0", CompositeArrangement.DoubleCross, CompositeConnection.Welded, new CompositeData(), []);
+        Assert.Equal(20 / Nbr8800Flexure.Resistance(one, A572, 4).Resistance, Flexure(Check(cross)), 9);
+        var strut = Check(cross, [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)]);
+        Assert.Single(strut.Checks, c => c.Id == "nbr8800.compressao");
+    }
+
+    [Fact]
+    public void Alveolares_pela_secao_liquida_e_nas_aberturas()
+    {
+        var (_, w) = Find("W 460 x 52,0");
+        var i = (Reacao.Catalogs.Sections.ISection)w.Section;
+
+        // Castelada com h_o = 300 mm: d_g = d + h_o/2, hexágono regular (ADR 0053; Darwin, DG2).
+        var castellated = Composite("W 460 x 52,0", CompositeArrangement.Castellated, CompositeConnection.None,
+            new CompositeData { OpeningHeight = 300 }, new() { ["OpeningHeight"] = 300 });
+        var hex = new CastellatedSection(i.D + 0.15, i.Bf, i.Tf, i.Tw, OpeningShape.Hexagonal, 0.3, 0.6 / Math.Sqrt(3), 0.3 / Math.Sqrt(3), Math.Sqrt(3) * 0.3);
+        var r = Check(castellated);
+        Assert.Equal(20 / CastellatedBeam.LateralTorsional(hex, A572, 4).Resistance, Flexure(r), 9);
+        var worst = Span.Max(f => CastellatedBeam.Check(hex, A572, new OpeningForces(f.My, f.Vz)).Utilization);
+        Assert.Equal(worst, r.Checks.Single(c => c.Id == "alveolar").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "ALVEOLAR_GEOMETRIA_ADOTADA");
+
+        // Celular com D = 400 mm e altura final de 650 mm, passo adotado de 1,25·D.
+        var cellular = Composite("W 460 x 52,0", CompositeArrangement.Cellular, CompositeConnection.None,
+            new CompositeData { OpeningHeight = 400, FinalDepth = 650 }, new() { ["OpeningHeight"] = 400, ["FinalDepth"] = 650 });
+        var circle = new CastellatedSection(0.65, i.Bf, i.Tf, i.Tw, OpeningShape.Circular, 0.4, 0.4, 0, 0.5);
+        Assert.Equal(20 / CastellatedBeam.LateralTorsional(circle, A572, 4).Resistance, Flexure(Check(cellular)), 9);
+
+        // Passo e trecho reto gravados (mm): a_0 = 120 mm e passo 500 mm; corte a 60°, c = h_o/(2·√3).
+        var given = Composite("W 460 x 52,0", CompositeArrangement.Castellated, CompositeConnection.None,
+            new CompositeData { OpeningHeight = 300, OpeningPitch = 500, OpeningTopLength = 120 },
+            new() { ["OpeningHeight"] = 300, ["OpeningPitch"] = 500, ["OpeningTopLength"] = 120 });
+        var c = 0.3 / (2 * Math.Sqrt(3));
+        var stored = new CastellatedSection(i.D + 0.15, i.Bf, i.Tf, i.Tw, OpeningShape.Hexagonal, 0.3, 0.12 + 2 * c, 0.12, 0.5);
+        var g = Check(given);
+        Assert.Equal(Span.Max(f => CastellatedBeam.Check(stored, A572, new OpeningForces(f.My, f.Vz)).Utilization), g.Checks.Single(x => x.Id == "alveolar").Utilization, 9);
+        Assert.DoesNotContain(g.Notes, n => n.Id == "ALVEOLAR_GEOMETRIA_ADOTADA");
+    }
+
+    [Fact]
     public void Composta_fora_do_alcance_volta_nao_verificada()
     {
-        var cross = Composite("W 460 x 52,0", CompositeArrangement.DoubleCross, CompositeConnection.Welded, new CompositeData(), []);
+        var half = Composite("W 460 x 52,0", CompositeArrangement.HalfSection, CompositeConnection.None,
+            new CompositeData { CutHeight = 200 }, new() { ["CutHeight"] = 200 });
         var model = new StructuralModel();
-        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), cross, SteelGrades.A572Grade50.ToCoreMaterial()));
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), half, SteelGrades.A572Grade50.ToCoreMaterial()));
 
         var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces(Span)));
 

@@ -23,9 +23,14 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Paredes como objeto (formato 17), tipos de laje (formatos 19 e 21), cascas em camadas com plasticidade.
 - Seleção, edição, snaps, apoio inclinado, tabelas e CSV, cor por caso, vista 3D em OpenGL, cartão de progresso com Cancelar, início pela aba Arquivo, exemplo completo do galpão.
 
+### Revit (v1.0)
+
+- Troca do modelo com o Revit 2026 pelo pacote `.rvtreacao` (ADR 0180): pilares, vigas, contraventamentos, perfis (métricos ou em polegadas), materiais, níveis, eixos, apoios e a armadura calculada de pilares e vigas; importar, atualizar o modelo aberto sem perder cargas, e exportar. Add-in em `src/Reacao.Revit` ([docs/revit.md](docs/revit.md)), testado no Revit 2026 com um modelo de 1.014 barras; a armadura ainda não foi testada lá.
+
 ### Instaladores (v1.0)
 
-- Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
+- Ícone próprio do programa e do arquivo `.reacao`.
+- Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro e o `.reacao` ligado ao programa pelo duplo clique, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
 
 ### Formatos e interoperabilidade (v0.6)
 

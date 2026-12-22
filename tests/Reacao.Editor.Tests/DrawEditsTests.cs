@@ -149,6 +149,30 @@ public class DrawEditsTests
     }
 
     [Fact]
+    public void Nodal_moment_is_drawn_as_a_double_arrow_leaving_the_node()
+    {
+        // Mx = −3 kN·m no nó 2: o vetor do momento aponta para −X, à esquerda na vista de frente.
+        var m = SampleModels.Frame();
+        var lc = new LoadCase("momento");
+        lc.Add(new NodalLoad(m.GetNode(2), Mx: -3));
+        m.AddLoadCase(lc);
+        var doc = ModelBridge.FromModel(m);
+        var s = SceneModel.Build(doc, loadCaseKey: doc.LoadCases[^1].Key);
+        var moment = s.NodalLoads.Single();
+        Assert.True(moment.IsMoment);
+        Assert.Equal(new Vec3(-3, 0, 0), moment.Force);
+
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(s.Bounds, 800, 600);
+        var frame = FrameBuilder.Build(s, cam, 800, 600, new DisplayOptions { ShowLoads = true });
+        var arrow = frame.Arrows.Single();
+        Assert.True(arrow.IsMoment);
+        Assert.True(arrow.Head.X < arrow.Tail.X);
+        Assert.Contains(frame.LoadLabels, l => l.IsMoment && l.Value == 3);
+    }
+
+    [Fact]
     public void Distributed_load_that_changes_sign_draws_arrows_on_both_sides()
     {
         // Carga em Z de −10 kN/m no início a +10 kN/m no fim: para baixo numa ponta e para cima na outra.

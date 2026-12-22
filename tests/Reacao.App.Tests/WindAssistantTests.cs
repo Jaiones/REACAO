@@ -8,6 +8,7 @@ using Reacao.App.Localization;
 using Reacao.App.Settings;
 using Reacao.App.ViewModels;
 using Reacao.App.Views;
+using Reacao.Codes.Nbr;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
@@ -83,6 +84,129 @@ public sealed class WindAssistantTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Equal(9, _s.Vm.Session.Document.LoadCases.Count);
         Assert.All(w.Directions, r => Assert.True(r.IsChecked));
+    }
+
+    // Muro (7.1, Tabela 23): o Cf é o do Codes; a tela só multiplica por q·ℓ·ha.
+    [Fact]
+    public void Wall_calculation_uses_the_code_and_the_project_wind()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        var t = w.Tools;
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("V0", t.WallResult); // sem vento gravado
+
+        t.WallQ = "1";
+        t.CalculateWallCommand.Execute(null);
+        var cf = Nbr6123.Edition2023.Coefficients.WallOrPlate(10, 2.5, 0, false)[0].Cf;
+        Assert.Contains($"F = Cf·q·ℓ·ha = {(cf * 25).ToString("0.0", new System.Globalization.CultureInfo("pt-BR"))} kN", t.WallResult);
+        Assert.Contains("Tabela 23", t.WallResult);
+
+        w.V0 = "30";
+        w.GenerateCommand.Execute(null);
+        t.WallQ = "";
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("na cota 2,5 m", t.WallResult);
+
+        t.WallHeight = "-1";
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("inválidas", t.WallResult);
+    }
+
+    // As telas só mostram o número do Codes: S2 da mudança de rugosidade (5.5) e resposta de vórtices (10.4).
+    [Fact]
+    public void Roughness_and_vortex_tools_show_the_code_numbers()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var t = _s.Vm.Wind!.Tools;
+        var pt = new System.Globalization.CultureInfo("pt-BR");
+
+        t.FarCategory = t.Categories.Single(c => c.Value == "IV");
+        t.LocalCategory = t.Categories.Single(c => c.Value == "II");
+        t.RoughDistance = "300";
+        t.RoughHeight = "20";
+        t.CalculateRoughnessCommand.Execute(null);
+        var s2 = Nbr6123.Edition2023.S2AfterRoughnessChange(TerrainCategory.IV, TerrainCategory.II, 300, BuildingClass.A, 20).Value;
+        Assert.Contains($"S2 = {s2.ToString("0.000", pt)}", t.RoughResult);
+        Assert.DoesNotContain("Vk", t.RoughResult); // sem vento gravado
+        t.RoughDistance = "0";
+        t.CalculateRoughnessCommand.Execute(null);
+        Assert.Contains("positivas", t.RoughResult);
+
+        t.CalculateVortexCommand.Execute(null);
+        var r = new Reacao.Codes.Wind.VortexShedding(Nbr6123.Edition2023).CircularResponse(1, 1, 30, 300, 0.01);
+        Assert.Contains("esbelta", t.VortexResult);
+        Assert.Contains($"{(r.PeakDisplacement * 1000).ToString("0.0", pt)} mm", t.VortexResult);
+        Assert.Contains($"FL = {r.EquivalentLoad.ToString("0.000", pt)} kN/m", t.VortexResult);
+        Assert.DoesNotContain("ispensada", t.VortexResult);
+
+        _s.Vm.Wind.V0 = "30";
+        _s.Vm.Wind.GenerateCommand.Execute(null);
+        t.CalculateVortexCommand.Execute(null);
+        Assert.Contains("ispensada", t.VortexResult);
+        t.VortexMass = "-1";
+        t.CalculateVortexCommand.Execute(null);
+        Assert.Contains("inválidos", t.VortexResult);
+    }
+
+    // Fio/cabo (Tabela 29) e faces da torre (Tabela 30): a tela repete o número do Codes.
+    [Fact]
+    public void Cable_and_tower_tools_show_the_code_numbers()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var t = _s.Vm.Wind!.Tools;
+        var pt = new System.Globalization.CultureInfo("pt-BR");
+        var mw = new Reacao.Codes.Wind.MemberWind(Nbr6123.Edition2023);
+
+        t.CableQ = "1";
+        t.CableKind = t.CableKinds[2];
+        t.CalculateCableCommand.Execute(null);
+        var vk = Math.Sqrt(1 / Nbr6123.Edition2023.DynamicPressure(1));
+        var ca = mw.StrandedCable(0.04, vk, 0.012);
+        Assert.Contains($"Ca = {ca.ToString("0.00", pt)}", t.CableResult);
+        Assert.Contains($"{(Reacao.Codes.Wind.MemberWind.CableForce(ca, 1, 0.012) * 1000).ToString("0.0", pt)} N/m", t.CableResult);
+        t.CableAngle = "120";
+        t.CalculateCableCommand.Execute(null);
+        Assert.Contains("inválidos", t.CableResult);
+
+        t.TowerWind = t.TowerWinds.Single(w => w.Value == Reacao.Codes.Wind.TowerWind.SquareFace);
+        t.TowerEta = "0,5";
+        t.CalculateTowerCommand.Execute(null);
+        var (n, _, _) = mw.TowerFaces(Reacao.Codes.Wind.TowerWind.SquareFace, 0.5);
+        Assert.Contains($"Face I: n = {(n[0] * 10).ToString("0.00", pt)} kN", t.TowerResult);
+        Assert.Contains("Tabela 30", t.TowerResult);
+    }
+
+    // Formato 33: Cf de atrito (6.1.5) e excentricidade (6.1.4) escolhidos na tela, gravados e usados na geração.
+    [Fact]
+    public void Friction_and_eccentricity_are_saved_and_used()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        Assert.Equal(0.04, w.Friction!.Value);
+        Assert.False(w.Eccentric);
+        w.V0 = "30";
+        w.Friction = w.Frictions.Single(f => f.Value == 0);
+        w.GenerateCommand.Execute(null);
+        Assert.Equal("", w.Error);
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(0, d.Wind!.Friction);
+        Assert.Equal(6, d.LoadCases.Single(c => c.WindOrigin == new WindCaseOrigin(0, 0.2)).Loads.Count); // só as pressões
+        var plain = d.LoadCases.Count(c => c.WindOrigin is not null);
+
+        w.Eccentric = true;
+        w.GenerateCommand.Execute(null);
+        d = _s.Vm.Session.Document;
+        Assert.True(d.Wind!.Eccentric);
+        Assert.True(d.LoadCases.Count(c => c.WindOrigin is not null) > plain);
+
+        var back = ModelFile.FromJson(ModelFile.ToJson(ModelBridge.ToModel(d)));
+        Assert.Equal(0, back.Wind!.Friction);
+        Assert.True(back.Wind.Eccentric);
     }
 
     [Fact]

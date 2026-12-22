@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using Reacao.Core.IO;
 using Reacao.Editor.Editing;
 using Xunit;
@@ -51,6 +52,25 @@ public sealed class EnvironmentWorkflowTests : IDisposable
         await _shell.Vm.LastOperation;
         Assert.Single(_d.Errors);
         Assert.Empty(_shell.Vm.RecentFiles);
+    }
+
+    /// <summary>Duplo clique no .reacao (10.4): espera a janela, porque o arquivo pode chegar antes dela.</summary>
+    [AvaloniaFact]
+    public async Task File_sent_by_the_system_opens_when_the_window_shows()
+    {
+        var a = await SaveExampleAs("a.reacao");
+        var b = await SaveExampleAs("b.reacao");
+        var window = new Avalonia.Controls.Window();
+        App.OpenFromSystem(window, _shell.Vm, a);
+        Assert.Equal(b, _shell.Vm.Session.FilePath);
+        window.Show();
+        await _shell.Vm.LastOperation;
+        Assert.Equal(a, _shell.Vm.Session.FilePath);
+
+        App.OpenFromSystem(window, _shell.Vm, b);
+        await _shell.Vm.LastOperation;
+        Assert.Equal(b, _shell.Vm.Session.FilePath);
+        window.Close();
     }
 
     [Fact]

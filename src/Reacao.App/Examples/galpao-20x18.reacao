@@ -1,6 +1,6 @@
 {
   "program": "Rea\u00E7\u00E3o",
-  "format": 33,
+  "format": 34,
   "space": "Space",
   "materials": [
     {
@@ -29,7 +29,12 @@
       "torsionConstant": 9.157135802512282E-08,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 8.439724034955065E-08
+      "warpingConstant": 8.439724034955065E-08,
+      "axisOnLocalY": "X",
+      "profile": {
+        "catalog": "Gerdau \u2014 Perfis estruturais W e HP",
+        "designation": "W 360 x 32,9"
+      }
     },
     {
       "name": "W 410 x 46,1",
@@ -39,7 +44,12 @@
       "torsionConstant": 2.006922044204554E-07,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 1.971938605615402E-07
+      "warpingConstant": 1.971938605615402E-07,
+      "axisOnLocalY": "X",
+      "profile": {
+        "catalog": "Gerdau \u2014 Perfis estruturais W e HP",
+        "designation": "W 410 x 46,1"
+      }
     },
     {
       "name": "U 152 x 12,2",
@@ -49,7 +59,12 @@
       "torsionConstant": 2.9270132999950474E-08,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 1.2556819582620853E-09
+      "warpingConstant": 1.2556819582620853E-09,
+      "axisOnLocalY": "X",
+      "profile": {
+        "catalog": "ABNT NBR 15980:2011 \u2014 Perfis laminados U e I (padr\u00E3o americano)",
+        "designation": "U 152 x 12,2"
+      }
     },
     {
       "name": "L 50,80 x 4,76",
@@ -59,7 +74,12 @@
       "torsionConstant": 3.4814036812799986E-09,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 6.801781998089754E-13
+      "warpingConstant": 6.801781998089754E-13,
+      "axisOnLocalY": "X",
+      "profile": {
+        "catalog": "ArcelorMittal \u2014 Perfis laminados",
+        "designation": "L 50,80 x 4,76"
+      }
     }
   ],
   "nodes": [

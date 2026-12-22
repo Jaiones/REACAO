@@ -1,0 +1,129 @@
+using Reacao.Catalogs;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Barras da laje para o Revit (formato 34): malhas no retângulo do contorno, positivas 4 cm além do contorno (20.1 da
+/// ABNT NBR 6118:2023) e cobrimento de laje do critério padrão. Contas à mão.
+/// </summary>
+public class SlabRebarsTests
+{
+    private static StructuralModel Model()
+    {
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 3), new(4, 0, 3), new(4, 5, 3), new(0, 5, 3)], 0.10,
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial(), 0.5));
+        return m;
+    }
+
+    [Fact]
+    public void Saved_layers_become_bar_sets_in_the_slab()
+    {
+        var model = Model();
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.0063, 0.12), BottomY = new SlabBars(0.005, 0.20) }];
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
+        var c = r.Cover;
+        Assert.Equal(2, r.Bars.Count);
+        var x = r.Bars[0];
+        // N1: 4 m + 2·4 cm ao longo de x, repetida em y a cada 12 cm na largura 5 − 2c; por baixo, a c + φ/2 da face.
+        Assert.Equal(4.08, (x.Points[1] - x.Points[0]).Length, 9);
+        Assert.Equal((int)Math.Floor((5 - 2 * c) / 0.12 + 1e-9) + 1, x.Count);
+        Assert.Equal(1.0, x.Direction.Y, 9);
+        Assert.Equal(3 - 0.05 + c + 0.00315, x.Points[0].Z, 9);
+        // N2 por cima da N1.
+        var y = r.Bars[1];
+        Assert.Equal(5.08, (y.Points[1] - y.Points[0]).Length, 9);
+        Assert.Equal(3 - 0.05 + c + 0.0063 + 0.0025, y.Points[0].Z, 9);
+    }
+
+    [Fact]
+    public void Automatic_layers_follow_the_required_area()
+    {
+        // 2,5 cm²/m em x com h = 10 cm: φ6,3 c/12 (o mesmo de SlabDetailingTests); sem área, sem camada.
+        var (bx, by, tx, ty) = ConcreteMemberDesigner.SlabLayers(Model(), 1, (2.5e-4, double.NaN, double.NaN, double.NaN));
+        Assert.Equal(new SlabLayer(0.0063, 0.12), bx);
+        Assert.Null(by);
+        Assert.Null(tx);
+        Assert.Null(ty);
+    }
+
+    private static Plate Slab(int id, double x0, double x1, IReadOnlyList<IReadOnlyList<Vector3>>? openings = null) =>
+        new(id, [new(x0, 0, 3), new(x1, 0, 3), new(x1, 5, 3), new(x0, 5, 3)], 0.10, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial(), 0.5)
+            { Openings = openings };
+
+    [Fact]
+    public void Negatives_over_the_shared_support_and_at_free_edges()
+    {
+        // Duas lajes 4 × 5 lado a lado (apoio comum em x = 4), superior em x φ8 c/20. Na borda comum o negativo avança
+        // 0,25·máx(lx1, lx2) = 0,25·4 = 1 m para cada lado, gerado só pela laje 1; na borda sem continuidade, 0,20·lx =
+        // 0,80 m para dentro a partir de 4 cm além do eixo do apoio, com gancho para baixo de h − 2c − φ.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 4));
+        model.SetPlate(Slab(2, 4, 8));
+        model.SlabReinforcements = [.. new[] { 1, 2 }.Select(i => new SlabReinforcement(i) { TopX = new SlabBars(0.008, 0.20) })];
+        var one = ConcreteMemberDesigner.SlabRebars(model, 1)!;
+        var two = ConcreteMemberDesigner.SlabRebars(model, 2)!;
+        var c = one.Cover;
+
+        var shared = one.Bars.Single(b => b.Mark == "N3");
+        Assert.Equal(3.0, shared.Points[0].X, 9);
+        Assert.Equal(5.0, shared.Points[1].X, 9);
+        Assert.Equal((int)Math.Floor((5 - 2 * c) / 0.20 + 1e-9) + 1, shared.Count);
+        Assert.Equal(3 + 0.05 - c - 0.004, shared.Points[0].Z, 9);
+        Assert.DoesNotContain(two.Bars, b => b.Mark == "N3");
+
+        var edge = one.Bars.Single(b => b.Mark == "N4");
+        Assert.Equal(3, edge.Points.Count);
+        Assert.Equal(-0.04, edge.Points[1].X, 9);
+        Assert.Equal(0.80, edge.Points[2].X, 9);
+        Assert.Equal(0.10 - 2 * c - 0.008, edge.Points[1].Z - edge.Points[0].Z, 9);
+        Assert.Equal(8.04, two.Bars.Single(b => b.Mark == "N4").Points[1].X, 9);
+    }
+
+    [Fact]
+    public void Negative_length_follows_the_moment_diagram_when_given()
+    {
+        // Mesmas lajes, com Mx = −10 + 10·|x − 4|/1,2 kN·m/m nos centros (y = 2,5): o momento zera a 1,2 m do apoio. O
+        // negativo vai 1,2 + a_ℓ (1,5d, 19.4.1 e 18.3.2.3.1) + ℓb,nec mínimo (9.4.2.5) para cada lado, mais que 0,25·lx = 1 m.
+        // Na borda livre (x = 0) o momento lá é positivo: fica a regra de 0,20·lx.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 4));
+        model.SetPlate(Slab(2, 4, 8));
+        model.SlabReinforcements = [.. new[] { 1, 2 }.Select(i => new SlabReinforcement(i) { TopX = new SlabBars(0.008, 0.20) })];
+        var moments = Enumerable.Range(0, 16).Select(k => 0.25 + 0.5 * k)
+            .Select(x => new SlabMoment(new Vector3(x, 2.5, 3), -10 + 10 * Math.Abs(x - 4) / 1.2, 0)).ToList();
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1, moments: moments)!;
+        var d = 0.10 - r.Cover - 0.004;
+        var reach = 1.2 + 1.5 * d + Anchorage.Necessary(0.008, new ConcreteDesignParameters(30), 0, 1);
+        var shared = r.Bars.Single(b => b.Mark == "N3");
+        Assert.Equal(4 - reach, shared.Points[0].X, 9);
+        Assert.Equal(4 + reach, shared.Points[1].X, 9);
+        Assert.Equal(0.80, r.Bars.Single(b => b.Mark == "N4").Points[2].X, 9);
+    }
+
+    [Fact]
+    public void Openings_cut_the_mesh_and_get_edge_bars()
+    {
+        // Abertura de 1 × 1 m em (1,5…2,5; 2…3), inferior em x φ10 c/10: as barras com y entre 2 e 3 param a um
+        // cobrimento da abertura, e a área cortada volta metade de cada lado (13.2.5), com ℓb além dos cantos.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 4, [[new(1.5, 2, 3), new(2.5, 2, 3), new(2.5, 3, 3), new(1.5, 3, 3)]]));
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.010, 0.10) }];
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
+        var c = r.Cover;
+        var mesh = r.Bars.Where(b => b.Mark == "N1").ToList();
+        var cut = Enumerable.Range(0, (int)Math.Floor((5 - 2 * c) / 0.10 + 1e-9) + 1).Count(k => c + k * 0.10 is var y && y >= 2 - 1e-9 && y <= 3 + 1e-9);
+        Assert.Equal(cut, mesh.Where(b => Math.Abs(b.Points[1].X - (1.5 - c)) < 1e-9).Sum(b => b.Count));
+        Assert.Equal(cut, mesh.Where(b => Math.Abs(b.Points[0].X - (2.5 + c)) < 1e-9).Sum(b => b.Count));
+        Assert.Equal(mesh.Sum(b => b.Count) - 2 * cut, mesh.Where(b => (b.Points[1] - b.Points[0]).Length > 4).Sum(b => b.Count));
+        var edges = r.Bars.Where(b => b.Mark == "N1R").ToList();
+        Assert.Equal(2, edges.Count);
+        Assert.True(edges.Sum(b => b.Count) >= cut);
+        var lb = Anchorage.Basic(0.010, new ConcreteDesignParameters(30));
+        Assert.Equal(1.0 + 2 * lb, (edges[0].Points[1] - edges[0].Points[0]).Length, 9);
+    }
+}

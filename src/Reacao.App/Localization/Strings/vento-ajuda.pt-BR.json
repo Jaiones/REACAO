@@ -31,5 +31,14 @@
   "wind.help.cpi.two": "Duas faces opostas com janelas ou portas e as outras duas fechadas. O vento perpendicular à face permeável dá Cpi = +0,2; perpendicular à face fechada, −0,3. Gera um caso para cada.",
   "wind.help.cpi.four": "As quatro faces com aberturas parecidas: Cpi = −0,3 ou 0, o que for pior. Gera um caso para cada.",
   "wind.help.cpi.custom": "Para uma abertura dominante ou outra situação, digite os Cpi calculados, separados por ponto e vírgula.",
-  "wind.map.v0": "V0 ≈ {0} m/s pelo mapa (confira na norma)"
+  "wind.map.v0": "V0 ≈ {0} m/s pelo mapa (confira na norma)",
+  "wind.friction": "Atrito (6.1.5)",
+  "wind.friction.hint": "Coeficiente de atrito nas faces paralelas ao vento, quando a edificação é alongada. Sem informação, use 0,04 (a favor da segurança).",
+  "wind.friction.0.00": "Sem atrito",
+  "wind.friction.0.01": "0,01: superfície lisa, sem nervuras transversais",
+  "wind.friction.0.02": "0,02: com ondulações transversais ao vento",
+  "wind.friction.0.04": "0,04: com nervuras retangulares transversais",
+  "wind.eccentric": "Excentricidade (6.1.4)",
+  "wind.eccentric.check": "Gerar casos com as forças excêntricas",
+  "wind.eccentric.hint": "Para torção da edificação: cada direção ganha os casos e+ e e−, com a força deslocada do centro."
 }

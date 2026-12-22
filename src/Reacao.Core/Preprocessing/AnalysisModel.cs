@@ -154,7 +154,8 @@ public sealed class AnalysisModel
             if (ribs is not null)
             {
                 plateRibs[plate.Id] = ribs;
-                if (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck)
+                // Sem capa, faixas soltas; com capa, a capa vira casca e segue o caminho das nervuras.
+                if (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck && !(plate.System.Topping > 0))
                 {
                     StripLoads(model, plate, ribs, notes);
                     plateShells[plate.Id] = Array.Empty<int>();
@@ -168,9 +169,15 @@ public sealed class AnalysisModel
             var through = model.Nodes
                 .Select(n => new Vector3(n.X, n.Y, n.Z))
                 .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
+                .Concat(RegionCorners(plate, tolerance))
                 .ToList();
             var lastNode = model.Nodes.Count == 0 ? 0 : model.Nodes.Max(n => n.Id);
             var (membrane, bending) = ribs is not null ? (plate.System!.Topping!.Value, (double?)null) : SlabThickness(plate, notes);
+            bending = Reduced(plate, bending ?? membrane) ?? bending;
+            if (ribs is not null && plate.StiffnessFactor < 1)
+            {
+                notes.Add($"Placa {plate.Id}: o fator de rigidez {plate.StiffnessFactor:0.##} vale só na capa; as nervuras ficam com a rigidez inteira.");
+            }
             var properties = new PanelProperties(membrane, plate.Material) { BendingThickness = bending, MaterialDirection = plate.LocalAxisX };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
@@ -264,6 +271,7 @@ public sealed class AnalysisModel
         var inPlate = model.Nodes
             .Select(n => new Vector3(n.X, n.Y, n.Z))
             .Where(p => Math.Abs(Vector3.Dot(p - o[0], normal)) <= tolerance && Enumerable.Range(0, 4).All(i => Inward(i, To2D(p)) >= -tolerance))
+            .Concat(RegionCorners(plate, tolerance))
             .ToList();
         var rectangle = Enumerable.Range(0, 4).All(i =>
             Math.Abs(Vector3.Dot(o[(i + 1) % 4] - o[i], o[(i + 2) % 4] - o[(i + 1) % 4])) <= tolerance * (o[(i + 1) % 4] - o[i]).Length);
@@ -313,6 +321,7 @@ public sealed class AnalysisModel
             .Select(n => new Vector3(n.X, n.Y, n.Z))
             .Where(p => Math.Abs(Vector3.Dot(p - o[0], normal)) <= tolerance
                 && (InsidePlate(plate, p, tolerance) || OnSides(o, p, tolerance) || openings.Any(h => OnSides(h, p, tolerance))))
+            .Concat(RegionCorners(plate, tolerance))
             .ToList();
         return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance).Shells;
     }
@@ -394,6 +403,13 @@ public sealed class AnalysisModel
         }
     }
 
+    /// <summary>
+    /// Espessura de flexão com o fator de rigidez da placa (formato 33, NBR 6118 15.7.3): D ∝ t³, então t·∛f; nulo
+    /// (a própria espessura) quando o fator é 1.
+    /// </summary>
+    private static double? Reduced(Plate plate, double bending) =>
+        plate.StiffnessFactor < 1 ? bending * Math.Cbrt(plate.StiffnessFactor) : null;
+
     /// <summary>Primeiro número das barras e nós das nervuras de cada placa, dentro da faixa dela.</summary>
     private const int RibBlock = PlateShellBlock / 2;
 
@@ -432,7 +448,14 @@ public sealed class AnalysisModel
         {
             // Faixa (40 cm no CYPECAD): retângulo com a inércia da faixa e a área que dá o peso do catálogo.
             spacing = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
-            var inertia = sys.InertiaPerMeter!.Value * spacing;
+            // Com capa em casca, a faixa fica com a inércia menos a da capa, que a casca já tem (como na nervura T).
+            var inertia = sys.InertiaPerMeter!.Value * spacing - (sys.Topping is > 0 and var hf ? spacing * hf * hf * hf / 12 : 0);
+            if (!(inertia > 0))
+            {
+                notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; a inércia por metro precisa ser maior que a da capa sozinha.");
+                return null;
+            }
+
             var height = Math.Cbrt(12 * inertia / spacing);
             var area = plate.Material.UnitWeight > 0 ? sys.SelfWeight!.Value * spacing / plate.Material.UnitWeight : spacing * height;
             var (ra, rb) = (Math.Max(spacing, height), Math.Min(spacing, height));
@@ -523,15 +546,16 @@ public sealed class AnalysisModel
         }
 
         notes.Add(strips
-            ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m{(sys.Topping > 0 ? $", capa de {sys.Topping:0.###} m só como peso" : "")}."
+            ? sys.Topping > 0
+                ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas de {spacing:0.##} m e capa de {sys.Topping:0.###} m em casca, que distribui as cargas entre as faixas e as deixa contínuas nos apoios internos; apoiadas no contorno."
+                : $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m, sem capa."
             : $"Placa {plate.Id}: laje {name} como grelha de {ids.Count} nervuras T (entre-eixo {spacing:0.###} m) e capa de {sys.Topping:0.###} m em casca.");
         return ids;
     }
 
     /// <summary>
-    /// Cargas das faixas do alveolar e do steel deck, que não têm casca: a pressão da placa vira carga uniforme em cada
-    /// faixa, vezes a largura que ela leva (até o meio das vizinhas; a primeira e a última, até o contorno), e a capa entra como peso
-    /// nos casos com peso próprio.
+    /// Cargas das faixas do alveolar e do steel deck sem capa, que não têm casca: a pressão da placa vira carga uniforme
+    /// em cada faixa, vezes a largura que ela leva (até o meio das vizinhas; a primeira e a última, até o contorno).
     /// </summary>
     private static void StripLoads(StructuralModel model, Plate plate, IReadOnlyList<int> strips, List<string> notes)
     {
@@ -578,27 +602,29 @@ public sealed class AnalysisModel
                     c.Add(new MemberUniformLoad(model.GetMember(id), dir, sign * load.Value * width[id]));
                 }
             }
-
-            if (c.IncludeSelfWeight && sys.Topping is > 0 && plate.Material.UnitWeight > 0)
-            {
-                foreach (var id in strips)
-                {
-                    c.Add(new MemberUniformLoad(model.GetMember(id), LoadDirection.GlobalZ, -plate.Material.UnitWeight * sys.Topping.Value * width[id] * c.SelfWeightFactor));
-                }
-            }
         }
     }
 
     /// <summary>
     /// Regiões da laje (ADR 0132): o elemento cujo centro cai numa região maciça ou num capitel fica com a espessura
-    /// dela, cheia na flexão. A região segue a malha (pelo centro do elemento). O rebaixo ainda não desloca o plano.
+    /// dela, cheia na flexão; o do rebaixo é deslocado na normal (<see cref="Recess"/>). A malha passa pelos cantos das
+    /// regiões, e a região é tomada pelo centro do elemento.
     /// </summary>
     private static IReadOnlyList<ShellElement> SlabRegions(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells, List<string> notes)
     {
         var regions = plate.Regions ?? Array.Empty<SlabRegion>();
-        if (regions.Any(r => r.Kind == SlabRegionKind.Recess))
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var origin = plate.Outline[0];
+        var u = (plate.Outline[1] - origin).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double, double) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, v));
+        (double, double) Center(ShellElement shell) =>
+            To2D(shell.Nodes.Aggregate(Vector3.Zero, (a, n) => a + new Vector3(n.X, n.Y, n.Z)) * (1.0 / shell.Nodes.Count));
+
+        var recesses = regions.Where(r => r.Kind == SlabRegionKind.Recess && r.Offset is not null).Select(r => (Region: r, Polygon: r.Outline.Select(To2D).ToArray())).ToList();
+        if (recesses.Count > 0)
         {
-            notes.Add($"Placa {plate.Id}: o rebaixo ainda não desloca o plano da laje na análise.");
+            shells = Recess(model, plate, shells, recesses, Center, normal, notes);
         }
 
         var thick = regions.Where(r => r.Kind != SlabRegionKind.Recess && r.Thickness is not null).ToList();
@@ -607,18 +633,12 @@ public sealed class AnalysisModel
             return shells;
         }
 
-        var normal = PlaneGeometry.Normal(plate.Outline);
-        var origin = plate.Outline[0];
-        var u = (plate.Outline[1] - origin).Normalized();
-        var v = Vector3.Cross(normal, u);
-        (double, double) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, v));
         var polygons = thick.Select(r => (Region: r, Polygon: r.Outline.Select(To2D).ToArray())).ToList();
         var result = new List<ShellElement>(shells.Count);
         var changed = 0;
         foreach (var shell in shells)
         {
-            var c = shell.Nodes.Aggregate(Vector3.Zero, (a, n) => a + new Vector3(n.X, n.Y, n.Z)) * (1.0 / shell.Nodes.Count);
-            var center = To2D(c);
+            var center = Center(shell);
             // Capitel ganha da região maciça quando as duas cobrem o elemento.
             var hit = polygons.Where(p => PanelLoadDistribution.Inside(p.Polygon, center))
                 .OrderByDescending(p => p.Region.Kind == SlabRegionKind.Drop).Select(p => p.Region).FirstOrDefault();
@@ -629,13 +649,74 @@ public sealed class AnalysisModel
             }
 
             model.RemoveShell(shell.Id);
-            result.Add(model.AddShell(shell.WithThickness(hit.Thickness!.Value, null)));
+            result.Add(model.AddShell(shell.WithThickness(hit.Thickness!.Value, Reduced(plate, hit.Thickness!.Value))));
             changed++;
         }
 
         notes.Add($"Placa {plate.Id}: {changed} elementos da malha nas regiões maciças e capitéis, com a espessura da região.");
         return result;
     }
+
+    /// <summary>
+    /// Rebaixo: os elementos com centro na região passam para nós novos, deslocados do rebaixo na normal da placa. O nó
+    /// original que segue em uso (elemento de fora, barra, apoio, restrição) fica ligado ao novo por corpo rígido, o
+    /// degrau da laje; o que só servia ao rebaixo sai do modelo.
+    /// </summary>
+    private static IReadOnlyList<ShellElement> Recess(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells,
+        IReadOnlyList<(SlabRegion Region, (double, double)[] Polygon)> recesses, Func<ShellElement, (double, double)> center, Vector3 normal, List<string> notes)
+    {
+        var result = new List<ShellElement>(shells.Count);
+        var moved = new Dictionary<int, Node>();
+        var nextId = model.Nodes.Max(n => n.Id);
+        var count = 0;
+        var inside = shells.Select(sh => (Shell: sh, Hit: recesses.FirstOrDefault(r => PanelLoadDistribution.Inside(r.Polygon, center(sh))).Region)).ToList();
+        foreach (var (shell, hit) in inside)
+        {
+            if (hit is null)
+            {
+                result.Add(shell);
+                continue;
+            }
+
+            var offset = normal * hit.Offset!.Value;
+            var nodes = shell.Nodes.Select(n => moved.TryGetValue(n.Id, out var m) ? m : moved[n.Id] = model.AddNode(++nextId, n.X + offset.X, n.Y + offset.Y, n.Z + offset.Z)).ToList();
+            model.RemoveShell(shell.Id);
+            result.Add(model.AddShell(shell.WithId(shell.Id, nodes)));
+            count++;
+        }
+
+        var mine = result.Select(sh => sh.Id).ToHashSet();
+        var outside = inside.Where(p => p.Hit is null).SelectMany(p => p.Shell.Nodes).Select(n => n.Id)
+            .Concat(model.Shells.Where(sh => !mine.Contains(sh.Id)).SelectMany(sh => sh.Nodes).Select(n => n.Id))
+            .Concat(model.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }))
+            .Concat(model.Supports.Select(sp => sp.Node.Id))
+            .Concat(model.RigidBodies.SelectMany(b => b.Nodes).Concat(model.Diaphragms.SelectMany(d => d.Nodes)).Concat(model.EqualConstraints.SelectMany(e => e.Nodes)).Select(n => n.Id))
+            .Concat(model.LoadCases.SelectMany(c => c.NodalLoads).Select(l => l.Node.Id))
+            .ToHashSet();
+        var steps = 0;
+        foreach (var (id, node) in moved)
+        {
+            if (outside.Contains(id))
+            {
+                model.AddRigidBody($"rebaixo da placa {plate.Id}, nó {id}", model.GetNode(id), node);
+                steps++;
+            }
+            else
+            {
+                model.RemoveNode(id);
+            }
+        }
+
+        notes.Add($"Placa {plate.Id}: {count} elementos no rebaixo, deslocados na normal; {steps} nós ligados ao plano da laje por corpo rígido no degrau.");
+        return result;
+    }
+
+    /// <summary>
+    /// Cantos das regiões da laje dentro dela: a malha passa por eles (linhas da grade nos quadriláteros, nós nos
+    /// triângulos), e a região de lados alinhados à grade fica com o contorno exato na malha.
+    /// </summary>
+    private static IEnumerable<Vector3> RegionCorners(Plate plate, double tolerance) =>
+        (plate.Regions ?? Array.Empty<SlabRegion>()).SelectMany(r => r.Outline).Where(p => InsidePlate(plate, p, tolerance));
 
     private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)
     {

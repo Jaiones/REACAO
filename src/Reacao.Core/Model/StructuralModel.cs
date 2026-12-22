@@ -83,6 +83,9 @@ public sealed class StructuralModel
     /// <summary>Armaduras editadas das barras de concreto (formato 26, ADR 0250).</summary>
     public IReadOnlyList<MemberReinforcement> Reinforcements { get; set; } = Array.Empty<MemberReinforcement>();
 
+    /// <summary>Armaduras adotadas das lajes (formato 34, ADR 0258).</summary>
+    public IReadOnlyList<SlabReinforcement> SlabReinforcements { get; set; } = Array.Empty<SlabReinforcement>();
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
     public WindSettings? Wind { get; set; }
 
@@ -876,6 +879,12 @@ public sealed class StructuralModel
     public Node GetNode(int id) => _nodes[id];
 
     public Member GetMember(int id) => _members[id];
+
+    /// <summary>O nó pelo número, ou nulo (busca direta, sem percorrer a lista).</summary>
+    public Node? FindNode(int id) => _nodes.GetValueOrDefault(id);
+
+    /// <summary>A barra pelo número, ou nula (busca direta, sem percorrer a lista).</summary>
+    public Member? FindMember(int id) => _members.GetValueOrDefault(id);
 
     public Support? GetSupport(int nodeId) => _supports.TryGetValue(nodeId, out var s) ? s : null;
 

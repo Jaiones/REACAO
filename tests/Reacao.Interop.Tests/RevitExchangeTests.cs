@@ -61,6 +61,7 @@ public class RevitExchangeTests
         var plan = RevitPlan.Compare(sent, RevitPackage.FromJson(back.ToJson()), [new("W310X38.7")]);
         Assert.Equal(2, plan.Unchanged);
         Assert.Equal([10, 20], back.Bars.Select(b => b.Id));
+        Assert.Equal(21, back.LastNumber);
         var column = back.Bars[0];
         Assert.Equal((0, 6), (column.Start.Z, column.End.Z));
         Assert.Equal(RevitBarKind.Column, column.Kind);
@@ -140,6 +141,31 @@ public class RevitExchangeTests
     }
 
     [Fact]
+    public void Revit_steel_name_finds_the_grade_and_comes_back_as_the_same_material()
+    {
+        var material = new RevitMaterial("Steel ASTM A572 Grade 50", RevitMaterialKind.Steel);
+        var sent = new RevitPackage { Materials = [material], Bars = [Beam(1, new(0, 0, 0), new(5, 0, 0), material: material.Name)] };
+        var model = RevitExchange.Import(sent).Model;
+
+        Assert.Equal(SteelGrades.A572Grade50.Name, model.GetMember(1).Material.Name);
+        Assert.Equal(1, RevitPlan.Compare(sent, RevitExchange.Export(model).Package, []).Unchanged);
+    }
+
+    [Fact]
+    public void Numbers_are_kept_copies_get_new_ones_and_new_bars_skip_the_room_left_for_the_segments()
+    {
+        var (first, mark) = RevitNumbering.Assign([null, null, null], 0);
+        Assert.Equal([1, 2, 3], first);
+        Assert.True(mark > 1000);
+
+        // A quarta é cópia da segunda.
+        var (second, after) = RevitNumbering.Assign([1, 2, 3, 2], mark);
+        Assert.Equal([1, 2, 3, mark + 1], second);
+
+        Assert.Equal((after, 4), (RevitNumbering.Assign(second.Select(n => (int?)n).ToList(), after).Mark, second.Distinct().Count()));
+    }
+
+    [Fact]
     public void Plan_lists_what_changes_and_never_deletes()
     {
         var a = Beam(1, new(0, 0, 0), new(5, 0, 0));
@@ -161,6 +187,77 @@ public class RevitExchangeTests
         Assert.Equal([4], plan.Create.Select(b => b.Id));
         Assert.Equal([3], plan.OnlyInRevit);
         Assert.Equal(["W 999 x 1"], plan.MissingSections);
+    }
+
+    [Fact]
+    public void Inch_named_type_uses_the_catalog_and_comes_back_as_the_same_type()
+    {
+        // Inércia errada de propósito, como nos tipos do modelo de exemplo do Revit: vale a do catálogo.
+        var sent = new RevitPackage
+        {
+            Sections = [new("W18x55", Width: 0.191, Height: 0.46, Area: 1, StrongInertia: 1, WeakInertia: 1, Torsion: 1)],
+            Materials = [Steel],
+            Bars = [Beam(1, new(0, 0, 0), new(5, 0, 0), "W18x55")],
+        };
+        var (model, warnings) = RevitExchange.Import(sent);
+
+        Assert.Equal("W 460 x 82,0", model.GetMember(1).Section.Profile!.Designation);
+        Assert.DoesNotContain(warnings, w => w.Contains("medida diferente"));
+        Assert.Equal(1, RevitPlan.Compare(sent, RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()), sent.Sections).Unchanged);
+    }
+
+    [Fact]
+    public void Type_whose_size_contradicts_its_name_is_reported()
+    {
+        var (_, warnings) = RevitExchange.Import(Frame() with { Sections = [new("W 310 x 38,7", Height: 0.45)] });
+
+        Assert.Contains(warnings, w => w.Contains("W 310 x 38,7") && w.Contains("altura 450"));
+    }
+
+    [Fact]
+    public void Bar_repeated_over_a_longer_one_is_skipped_and_nothing_changes_in_revit()
+    {
+        var sent = Frame() with { Bars = [.. Frame().Bars, Beam(5, new(1, 0, 3), new(3, 0, 3)), Beam(6, new(4, 0, 3), new(6, 0, 3))] };
+        var (model, warnings) = RevitExchange.Import(sent);
+        var plan = RevitPlan.Compare(sent, RevitExchange.Export(model).Package, [new("W 310 x 38,7")]);
+
+        Assert.Contains(warnings, w => w.Contains("repetidas: 5, 6"));
+        Assert.Empty(plan.Create);
+        Assert.Empty(plan.Update);
+        Assert.Equal([5, 6], plan.OnlyInRevit);
+    }
+
+    [Fact]
+    public void End_near_a_corner_goes_to_the_far_axis_and_the_bars_stay_whole()
+    {
+        // Caso do Snowdon Towers: viga transversal chega a 13 mm da ponta e 4 mm fora do eixo da outra.
+        var sent = new RevitPackage
+        {
+            Materials = [Steel],
+            Bars = [Beam(1, new(0, 0, 3), new(3, 0, 3)), Beam(2, new(2.987, 0.0043, 3), new(2.987, 2, 3)), Beam(3, new(2.987, -2, 3), new(2.987, 0.02, 3))],
+        };
+        var plan = RevitPlan.Compare(sent, RevitExchange.Export(RevitExchange.Import(sent).Model).Package, [new("W310X38.7")]);
+
+        Assert.Empty(plan.Create);
+        Assert.DoesNotContain(plan.Update, b => b.Id == 1);
+    }
+
+    [Fact]
+    public void Impossible_inertia_is_replaced_by_the_geometry_or_skipped()
+    {
+        // W36x232 do modelo de exemplo do Revit 2026: área e cotas certas, inércia de outro perfil.
+        var wrong = new RevitSection("W36x232", Width: 0.307, Height: 0.942, Area: 0.0439, StrongInertia: 8.491e-5, WeakInertia: 7.2e-6, Torsion: 1.2e-7);
+        var bars = Frame() with { Bars = [Beam(1, new(0, 0, 0), new(5, 0, 0), "W36x232")] };
+
+        var (skipped, warnings) = RevitExchange.Import(bars with { Sections = [wrong] });
+        Assert.Empty(skipped.Members);
+        Assert.Contains(warnings, w => w.Contains("W36x232") && w.Contains("inércia"));
+
+        // I de mesas retangulares: I = [b h³ − (b − tw)(h − 2tf)³] / 12.
+        var (model, _) = RevitExchange.Import(bars with { Sections = [wrong with { FlangeThickness = 0.04, WebThickness = 0.022 }] });
+        var expected = (0.307 * Math.Pow(0.942, 3) - (0.307 - 0.022) * Math.Pow(0.942 - 0.08, 3)) / 12;
+        Assert.Equal(1, model.GetMember(1).Section.InertiaY / expected, 6);
+        Assert.Equal("W36x232", model.GetMember(1).Section.Name);
     }
 
     [Fact]
@@ -197,4 +294,22 @@ public class RevitExchangeTests
     [InlineData("""{"bars": [{"id": 1}]}""")]
     [InlineData("""{"bars": null}""")]
     public void Bad_package_is_refused(string json) => Assert.Throws<InvalidDataException>(() => RevitPackage.FromJson(json));
+
+    [Fact]
+    public void Rebars_go_through_the_file_and_incomplete_ones_are_refused()
+    {
+        var stirrup = new RevitRebar(10, "N2", Stirrup: true, 0.005, "CA-60", [new(0, 0, 0), new(0.2, 0, 0), new(0.2, 0.4, 0), new(0, 0.4, 0)], Z,
+            Count: 20, Spacing: 0.15, HookAngle: 3 * Math.PI / 4);
+        var bar = new RevitRebar(10, "N1", Stirrup: false, 0.0125, "CA-50", [new(0, 0, 0), new(0, 0, 3)], Z);
+        var read = RevitPackage.FromJson((Frame() with { Rebars = [bar, stirrup] }).ToJson());
+        Assert.Equal(["N1", "N2"], read.Rebars.Select(r => r.Mark));
+        Assert.Equal((20, 0.15, 4), (read.Rebars[1].Count, read.Rebars[1].Spacing, read.Rebars[1].Points.Count));
+
+        // Grampo: estribo aberto de dois pontos, com gancho nas pontas.
+        var tie = stirrup with { Points = [new(0, 0, 0), new(0.2, 0, 0)] };
+        Assert.Equal(2, RevitPackage.FromJson((Frame() with { Rebars = [tie] }).ToJson()).Rebars[0].Points.Count);
+
+        foreach (var bad in new[] { bar with { Diameter = 0 }, bar with { Points = [new(0, 0, 0)] }, stirrup with { Spacing = 0 }, stirrup with { Points = [new(0, 0, 0)] } })
+            Assert.Throws<InvalidDataException>(() => RevitPackage.FromJson((Frame() with { Rebars = [bad] }).ToJson()));
+    }
 }

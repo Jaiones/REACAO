@@ -187,7 +187,10 @@ public static partial class OpenSeesExporter
     /// </summary>
     private const int ReacaoFoundationSegments = 32;
 
-    private sealed record ShellPlan(ShellElement Shell, int Tag, int Section);
+    /// <param name="Springs">Molas da base elástica: uma por par de nós (i ≤ j), na ordem de <see cref="ShellPairs"/>; vazio sem base.</param>
+    private sealed record ShellPlan(ShellElement Shell, int Tag, int Section, int[] Springs);
+
+    private static readonly (int I, int J)[] ShellPairs = { (0, 0), (1, 1), (2, 2), (3, 3), (0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3) };
 
     private sealed record SolidPlan(SolidElement Solid, int Tag, int Material);
 
@@ -203,6 +206,9 @@ public static partial class OpenSeesExporter
         private readonly Dictionary<(string Feature, string Reason), List<EntityRef>> _blocked = new();
         private readonly List<MemberPlan> _plans = new();
         private readonly List<ShellPlan> _shellPlans = new();
+
+        /// <summary>Nó fixo do terreno, coincidente com cada nó de casca sobre base elástica.</summary>
+        private readonly SortedDictionary<int, int> _shellGround = new();
         private readonly List<SolidPlan> _solidPlans = new();
         private readonly Dictionary<(double E, double Nu, double T), int> _shellSections = new();
         private readonly Dictionary<(double E, double Nu), int> _solidMaterials = new();
@@ -1072,9 +1078,9 @@ public static partial class OpenSeesExporter
                     Block("casca com fatores de rigidez", "A seção elástica de casca do OpenSees não separa as rigidezes de membrana, flexão e cortante.", me);
                 }
 
-                if (s.FoundationModulus > 0)
+                if (s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both)
                 {
-                    Block("casca sobre base elástica", "Não há casca sobre base elástica no OpenSees; molas discretas seriam uma aproximação.", me);
+                    Block("casca sobre base elástica de um só sentido", "O Reação descola o elemento inteiro pelo deslocamento médio; a ponte exporta só a base que age nos dois sentidos.", me);
                 }
 
                 if (s.ThinPlate)
@@ -1098,7 +1104,18 @@ public static partial class OpenSeesExporter
                     _shellSections[key] = section = _shellSections.Count + 1;
                 }
 
-                _shellPlans.Add(new ShellPlan(s, _nextElementTag++, section));
+                var tag = _nextElementTag++;
+                var springs = Array.Empty<int>();
+                if (s.FoundationModulus > 0)
+                {
+                    springs = ShellPairs.Select(_ => _nextElementTag++).ToArray();
+                    foreach (var n in s.Nodes.Where(n => !_shellGround.ContainsKey(n.Id)))
+                    {
+                        _shellGround[n.Id] = _nextNodeTag++;
+                    }
+                }
+
+                _shellPlans.Add(new ShellPlan(s, tag, section, springs));
             }
         }
 
@@ -1225,14 +1242,10 @@ public static partial class OpenSeesExporter
                     BlockLoad("temperatura em casca", "A seção elástica de casca do OpenSees não tem carga de temperatura.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
                 }
 
-                if (c.ShellPointLoads.Count > 0)
+                var outside = c.ShellPointLoads.Where(l => !l.Shell.IsTriangle && ShellShapeAt(l.Shell, l.Point) is null).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
+                if (outside.Length > 0)
                 {
-                    BlockLoad("força concentrada no interior de casca", "A exportação dessa carga ainda não foi implementada; aplique-a num nó.", c.ShellPointLoads.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
-                }
-
-                if (c.ShellEdgeLoads.Count > 0)
-                {
-                    BlockLoad("carga no lado de casca", "A exportação dessa carga ainda não foi implementada.", c.ShellEdgeLoads.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
+                    BlockLoad("força concentrada fora da casca", "O ponto da carga cai fora do elemento; o Reação também recusa.", outside);
                 }
 
                 var hexaFaces = c.SolidFaceLoads.Select(l => l.Solid).Concat(c.SolidPressures.Select(l => l.Solid)).Where(s => s.IsHexahedron).Select(s => EntityRef.Solid(s.Id)).Distinct().ToArray();

@@ -104,7 +104,7 @@ public static class ConnectionSizing
         var ops = g.Operations.Select(o => o is BoltOperation b
             ? new WeldOperation(b.Id, plate, p.SupportedMember, true, p.Weld with { Length = 2 * p.Plate.Height })
             : o).ToList();
-        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops);
+        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops) { Template = "WeldedShearPlate" };
     }
 
     /// <summary>
@@ -118,8 +118,12 @@ public static class ConnectionSizing
     public static GenericConnection SizeByFem(StructuralModel model, Func<double, double, GenericConnection> make, IReadOnlyList<MemberLoad> loads, double meshSize = 0.05)
     {
         ArgumentNullException.ThrowIfNull(make);
-        return SizeByFem(model, new[] { 0.020, 0.022, 0.024, 0.027 }.SelectMany(d => new[] { 0.016, 0.019, 0.025, 0.0315 }.Select(t => make(t, d))), loads, meshSize);
+        return SizeByFem(model, PlateRungs.Select(r => make(r.Thickness, r.Diameter)), loads, meshSize);
     }
+
+    /// <summary>Degraus da chapa com mísula ou estendida: diâmetro (m) por fora e espessura (m) por dentro.</summary>
+    internal static readonly (double Thickness, double Diameter)[] PlateRungs =
+        [.. new[] { 0.020, 0.022, 0.024, 0.027 }.SelectMany(d => new[] { 0.016, 0.019, 0.025, 0.0315 }.Select(t => (t, d)))];
 
     /// <summary>
     /// O primeiro degrau de <paramref name="ladder"/> (do mais leve ao mais pesado) que passa na verificação por peça
@@ -128,28 +132,43 @@ public static class ConnectionSizing
     /// </summary>
     public static GenericConnection SizeByFem(StructuralModel model, IEnumerable<GenericConnection> ladder, IReadOnlyList<MemberLoad> loads, double meshSize = 0.05)
     {
+        ArgumentNullException.ThrowIfNull(ladder);
+        var rungs = ladder.ToList();
+        return rungs[Rung(model, rungs, loads, meshSize)];
+    }
+
+    /// <summary>O degrau de <see cref="SizeByFem(StructuralModel, IEnumerable{GenericConnection}, IReadOnlyList{MemberLoad}, double)"/>, pelo número.</summary>
+    /// <param name="width">Degraus analisados ao mesmo tempo (em paralelo) depois do primeiro; o resultado é o mesmo da subida um a um.</param>
+    internal static int Rung(StructuralModel model, IReadOnlyList<GenericConnection> ladder, IReadOnlyList<MemberLoad> loads, double meshSize, int width = 1)
+    {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(loads);
-        GenericConnection? best = null;
+        var best = -1;
         var lowest = double.MaxValue;
-        foreach (var c in ladder)
+        // O primeiro degrau sozinho (o mais comum é passar nele); depois, de 'width' em 'width'.
+        for (int start = 0, step = 1; start < ladder.Count; start += step, step = width)
         {
             // As barras são do dimensionamento delas.
-            var checks = ConnectionFem.Check(model, c, ConnectionFem.Analyze(model, c, loads, meshSize)).Where(x => x.Part > 0).ToList();
-            if (checks.All(x => x.Ok))
+            var batch = Enumerable.Range(start, Math.Min(step, ladder.Count - start)).AsParallel().AsOrdered()
+                .Select(i => ConnectionFem.Check(model, ladder[i], ConnectionFem.Analyze(model, ladder[i], loads, meshSize)).Where(x => x.Part > 0).ToList())
+                .ToList();
+            for (var k = 0; k < batch.Count; k++)
             {
-                return c;
-            }
+                if (batch[k].All(x => x.Ok))
+                {
+                    return start + k;
+                }
 
-            var worst = checks.Select(x => x.Utilization).DefaultIfEmpty(0).Max();
-            if (worst < lowest || best is null)
-            {
-                (best, lowest) = (c, worst);
+                var worst = batch[k].Select(x => x.Utilization).DefaultIfEmpty(0).Max();
+                if (worst < lowest || best < 0)
+                {
+                    (best, lowest) = (start + k, worst);
+                }
             }
         }
 
-        return best ?? throw new ArgumentException("Escada de dimensionamento vazia.", nameof(ladder));
+        return best >= 0 ? best : throw new ArgumentException("Escada de dimensionamento vazia.", nameof(ladder));
     }
 
     /// <summary>

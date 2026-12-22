@@ -30,7 +30,11 @@ public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start,
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
 /// <summary>Carga nodal do caso mostrado: força resultante em kN (eixos globais).</summary>
-public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Source = null);
+public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Source = null)
+{
+    /// <summary>Momento nodal: <see cref="Force"/> é o vetor do momento (regra da mão direita), desenhado com seta dupla.</summary>
+    public bool IsMoment { get; init; }
+}
 
 /// <summary>
 /// Carga distribuída numa barra do caso mostrado, entre os pontos <see cref="A"/> e <see cref="B"/> do eixo, com
@@ -54,7 +58,11 @@ public sealed record ScenePanelBeamLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direc
 public sealed record ScenePanel(int Id, IReadOnlyList<Vec3> Corners, double Load, Vec3? Span = null, IReadOnlyList<Vec3>? Forces = null);
 
 /// <summary>Laje (placa do formato 7) como um objeto só: contorno, espessura (m) e a carga dela no caso mostrado (kN/m²).</summary>
-public sealed record ScenePlate(int Id, IReadOnlyList<Vec3> Corners, double Thickness, double Load);
+public sealed record ScenePlate(int Id, IReadOnlyList<Vec3> Corners, double Thickness, double Load)
+{
+    /// <summary>Aberturas da laje, pelos cantos.</summary>
+    public IReadOnlyList<IReadOnlyList<Vec3>> Openings { get; init; } = [];
+}
 
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
 public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
@@ -267,6 +275,9 @@ public sealed class SceneModel
                         var f = new Vec3(l.Fx, l.Fy, l.Fz);
                         if (f.Length > 0)
                             nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), f, load));
+                        var moment = new Vec3(l.Mx, l.My, l.Mz);
+                        if (moment.Length > 0)
+                            nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), moment, load) { IsMoment = true });
                         break;
                     case MemberUniformLoad l when byId.TryGetValue(l.Member.Id, out var m):
                         distributed.Add(new SceneMemberLoad(m.Id, m.Start, m.End, DirectionOf(m, l.Direction), l.Value, l.Value, load));
@@ -290,7 +301,10 @@ public sealed class SceneModel
         return new SceneModel(nodes, members, supports, shells, nodal, distributed) {
             Plates = document.Plates.Values.Select(p => new ScenePlate(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(), p.Thickness,
                 loadCaseKey is { } lk ? document.LoadCases.FirstOrDefault(c => c.Key == lk)?.Loads.OfType<Reacao.Core.Model.PlatePressure>()
-                    .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)).ToList(),
+                    .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)
+            {
+                Openings = (p.Openings ?? []).Select(o => (IReadOnlyList<Vec3>)o.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList()).ToList(),
+            }).ToList(),
             GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points,
             SolidFaces = SolidFacesOf(document),
             FoundationFaces = FoundationFacesOf(document),

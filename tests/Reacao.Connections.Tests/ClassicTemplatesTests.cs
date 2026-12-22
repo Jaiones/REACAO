@@ -125,6 +125,10 @@ public class ClassicTemplatesTests
         Assert.True(t > 0.016 || d > 0.020);
         var failing = ConnectionFem.Check(model, big, ConnectionFem.Analyze(model, big, loads, 0.06)).Where(x => x.Part > 0 && !x.Ok).Select(x => $"{x.Part} {x.Title}: {x.Utilization:0.00}").ToList();
         Assert.True(failing.Count == 0, string.Join("; ", failing));
+
+        // Degraus em paralelo (de 3 em 3 depois do primeiro) dão o mesmo degrau da subida um a um.
+        var ladder = ConnectionSizing.PlateRungs.Take(7).Select(r => Make(r.Thickness, r.Diameter)).ToList();
+        Assert.Equal(ConnectionSizing.Rung(model, ladder, loads, 0.06), ConnectionSizing.Rung(model, ladder, loads, 0.06, width: 3));
     }
 
     [Fact]
@@ -425,6 +429,8 @@ public class ClassicTemplatesTests
     }
 
     /// <summary>Viga principal VS 450 × 51 no eixo y; duas VS 300 × 23 chegando pelos dois lados da alma (eixo x).</summary>
+    internal static StructuralModel TwoSidesModel() => TwoSides();
+
     private static StructuralModel TwoSides()
     {
         var model = new StructuralModel();
@@ -504,6 +510,9 @@ public class ClassicTemplatesTests
         // As metades começam nas faces da alma da principal (t_w/2 = 3,15 mm) e saem uma para cada lado; as da alma do mesmo lado em y.
         Assert.Equal(plates.Count / 2, plates.Count(p => Math.Abs(Span(p, q => q.X).Min - 0.00315) < 1e-9));
         Assert.Equal(plates.Count / 2, plates.Count(p => Math.Abs(Span(p, q => q.X).Max + 0.00315) < 1e-9));
+        // Rasgos na alma da principal: um para a chapa da alma e, na rígida, um em cada mesa.
+        Assert.Equal(moment ? 3 : 1, c.Operations.OfType<HoleOperation>().Count(h => h.Part == -1 && h.Width > 0 && h.Height > 0));
+        Assert.Equal(moment ? nameof(ClassicTemplates.MomentBeamToBeam) : nameof(ClassicTemplates.ThroughPlate), c.Template);
         var webs = plates.Take(1).Concat(plates.Skip(moment ? 3 : 1).Take(1)).ToList();
         Assert.Equal(Span(webs[0], q => q.Y).Min, Span(webs[1], q => q.Y).Min, 1e-9);
         Assert.Equal(Span(webs[0], q => q.Y).Max, Span(webs[1], q => q.Y).Max, 1e-9);
@@ -512,5 +521,107 @@ public class ClassicTemplatesTests
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), moment ? new Vector3(0, 30, 0) : Vector3.Zero) }, 0.05);
         var checks = ConnectionFem.Check(model, c, r);
         Assert.All(c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-3)), b => Assert.Contains(checks, x => x.Part == b.Id && x.Utilization > 0.01));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void Cantoneira_dobrada_liga_viga_obliqua_a_30_graus_na_alma(int side)
+    {
+        var model = TwoSides();
+        // Viga VS 300 × 23 chegando pelo lado −x da alma, a 30° da normal em planta.
+        model.AddMember(new Member(5, model.AddNode(6, -5 * Math.Cos(Math.PI / 6), side * 5 * Math.Sin(Math.PI / 6), 3), model.GetNode(1),
+            model.GetMember(3).Section, model.GetMember(3).Material));
+        var c = ClassicTemplates.SkewedClipAngle(model, 1, 1, 1, 5);
+        Assert.Equal(nameof(ClassicTemplates.SkewedClipAngle), c.Template);
+        var plates = c.Operations.OfType<PlateOperation>().Select(p => ConnectionGeometry.Plates(model, c).Single(x => x.Part == p.Id)).ToList();
+        // A aba no apoio fica encostada na face −x da alma (t_w/2 = 3,15 mm), e a viga cortada não entra na alma.
+        Assert.Equal(-0.00315, Span(plates[1], q => q.X).Max, 6);
+        Assert.True(Span(ConnectionGeometry.Members(model, c).Single(x => x.Part == -5), q => q.X).Max < -0.00315);
+        // As abas se encontram no canto: a distância entre as duas chapas é zero (até a espessura).
+        var gap = plates[0].Faces.SelectMany(f => f).Min(p => plates[1].Faces.SelectMany(f => f).Min(q => (p - q).Length));
+        Assert.True(gap < 0.009);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(5, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.All(c.Operations.OfType<BoltOperation>(), b => Assert.Contains(checks, x => x.Part == b.Id && x.Utilization > 0.01));
+    }
+
+    [Fact]
+    public void Banzo_de_escada_na_alma_tem_chapa_vertical_e_recorte_na_mesa()
+    {
+        var model = TwoSides();
+        // Banzo VS 300 × 23 subindo a 35° pelo lado −x da alma da VS 450 × 51.
+        var rise = Math.Tan(35 * Math.PI / 180);
+        model.AddMember(new Member(5, model.AddNode(6, -3, 0, 3 + 3 * rise), model.GetNode(1), model.GetMember(3).Section, model.GetMember(3).Material));
+        var c = ClassicTemplates.StairEndPlate(model, 1, 1, 1, 5);
+        Assert.Equal(nameof(ClassicTemplates.StairEndPlate), c.Template);
+        var plate = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 1);
+        var t = c.Operations.OfType<PlateOperation>().Single().Thickness;
+        // Chapa vertical encostada na face −x da alma (t_w/2 = 3,15 mm), com a altura do banzo cortado na vertical.
+        Assert.Equal((-0.00315 - t, -0.00315), (Math.Round(Span(plate, q => q.X).Min, 6), Math.Round(Span(plate, q => q.X).Max, 6)));
+        Assert.True(Span(plate, q => q.Z).Max - Span(plate, q => q.Z).Min > 0.3 * 0.75 / Math.Cos(35 * Math.PI / 180));
+        // O banzo sobe se afastando da viga: a face de cima passa pela mesa de cima dentro de b_f/2 e é recortada; a de
+        // baixo fica acima da mesa de baixo.
+        Assert.Equal(new[] { true }, c.Operations.OfType<CopeOperation>().Where(o => o.Member == 5).Select(o => o.Top));
+
+        // O gerador põe a mesma ligação no banzo (e nada a mais, porque as vigas horizontais não têm apoio).
+        var made = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections, x => x.SupportedMember == 5));
+        Assert.Equal(nameof(ClassicTemplates.StairEndPlate), made.Template);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(5, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        var bolts = c.Operations.OfType<BoltOperation>().Single();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+    }
+
+    [Fact]
+    public void Banzo_de_escada_na_alma_por_cantoneira_tem_aba_em_paralelogramo()
+    {
+        var model = TwoSides();
+        // Banzo VS 300 × 23 subindo a 35° pelo lado −x da alma da VS 450 × 51 (mesmo caso da chapa de extremidade).
+        var rise = Math.Tan(35 * Math.PI / 180);
+        model.AddMember(new Member(5, model.AddNode(6, -3, 0, 3 + 3 * rise), model.GetNode(1), model.GetMember(3).Section, model.GetMember(3).Material));
+        var c = ClassicTemplates.StairClipAngle(model, 1, 1, 1, 5);
+        Assert.Equal(nameof(ClassicTemplates.StairClipAngle), c.Template);
+        var t = c.Operations.OfType<PlateOperation>().First().Thickness;
+        var plates = ConnectionGeometry.Plates(model, c);
+        // Aba na viga encostada na face −x da alma (t_w/2 = 3,15 mm).
+        var onGirder = plates.Single(p => p.Part == 3);
+        Assert.Equal(-0.00315 - t, Span(onGirder, q => q.X).Min, 1e-9);
+        Assert.Equal(-0.00315, Span(onGirder, q => q.X).Max, 1e-9);
+        // Aba no banzo: começa na face de fora da aba da viga, espessura t em y, e sobe com o banzo (paralelogramo).
+        var onStringer = plates.Single(p => p.Part == 2);
+        var (x0, x1) = Span(onStringer, q => q.X);
+        Assert.Equal(-0.00315 - t, x1, 1e-9);
+        Assert.Equal(t, Span(onStringer, q => q.Y).Max - Span(onStringer, q => q.Y).Min, 1e-9);
+        double Top(double x) => onStringer.Faces.SelectMany(f => f).Where(q => Math.Abs(q.X - x) < 1e-9).Max(q => q.Z);
+        Assert.Equal((x1 - x0) * rise, Top(x0) - Top(x1), 1e-9);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(5, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        var checks = ConnectionFem.Check(model, c, r);
+        foreach (var bolts in c.Operations.OfType<BoltOperation>())
+        {
+            Assert.Contains(checks, x => x.Part == bolts.Id && x.Utilization > 0.01);
+        }
+    }
+
+    [Fact]
+    public void Chapa_de_plataforma_ajustada_entre_as_mesas_sai_alem_da_ponta()
+    {
+        var model = TwoSides();
+        var c = ClassicTemplates.PlatformPlate(model, 1, 1, 1, 3);
+        Assert.Equal(nameof(ClassicTemplates.PlatformPlate), c.Template);
+        var plate = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 2);
+        // VS 450 × 51: d = 450, t_f = 9,5, b_f = 200, t_w = 6,3 mm. Entre as mesas (±215,5 mm) junto da alma, do lado −x
+        // até além da ponta da mesa (100 mm + folga + 2 distâncias de borda).
+        Assert.Equal(3.2155, Span(plate, q => q.Z).Max, 1e-9);
+        Assert.Equal(-0.00315, Span(plate, q => q.X).Max, 1e-9);
+        var bolts = c.Operations.OfType<BoltOperation>().Single();
+        Assert.Equal(-(0.100 + ClassicTemplates.Gap + 2 * bolts.Layout.EndDistance), Span(plate, q => q.X).Min, 1e-9);
+        // A viga secundária é cortada além da mesa, sem recorte.
+        Assert.Equal(0.100 + ClassicTemplates.Gap, c.Operations.OfType<CutOperation>().Single().Distance, 1e-9);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
     }
 }

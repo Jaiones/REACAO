@@ -58,11 +58,21 @@ public sealed record RevitGrid(string Name, double StartX, double StartY, double
 public sealed record RevitSection(string Name, string Family = "", RevitShape Shape = RevitShape.Other, double Width = 0, double Height = 0,
     double Area = 0, double StrongInertia = 0, double WeakInertia = 0, double Torsion = 0, double Warping = 0)
 {
+    /// <summary>Espessuras da mesa e da alma do perfil I; zero nos outros formatos.</summary>
+    public double FlangeThickness { get; init; }
+
+    public double WebThickness { get; init; }
+
+    /// <summary>Segundo nome do perfil ("W 18 x 55" para o W 460 x 82,0): o template do Revit pode usar qualquer um dos dois.</summary>
+    public string Alias { get; init; } = "";
+
     /// <summary>
-    /// A mesma seção: o nome bate ou, no retângulo e no círculo, as cotas batem ("300 x 450mm" do Revit é o "Ret 30x45" do Reação).
+    /// A mesma seção: um dos nomes bate ou, no retângulo e no círculo, as cotas batem ("300 x 450mm" do Revit é o "Ret 30x45" do Reação).
     /// </summary>
     public bool Matches(RevitSection o) =>
         RevitNames.Key(Name) == RevitNames.Key(o.Name)
+        || (Alias.Length > 0 && RevitNames.Key(Alias) == RevitNames.Key(o.Name))
+        || (o.Alias.Length > 0 && RevitNames.Key(o.Alias) == RevitNames.Key(Name))
         || (Shape != RevitShape.Other && Shape == o.Shape && Height > 0 && Math.Abs(Height - o.Height) < 0.0005
             && (Shape == RevitShape.Round || Math.Abs(Width - o.Width) < 0.0005));
 }
@@ -71,9 +81,14 @@ public sealed record RevitSection(string Name, string Family = "", RevitShape Sh
 public sealed record RevitMaterial(string Name, RevitMaterialKind Kind = RevitMaterialKind.Other, double ElasticModulus = 0, double ShearModulus = 0,
     double UnitWeight = 0, double ThermalExpansion = 0, double Fck = 0)
 {
-    /// <summary>O mesmo material: o nome bate ou os dois são concreto de mesmo fck.</summary>
-    public bool Matches(RevitMaterial o) =>
-        RevitNames.Key(Name) == RevitNames.Key(o.Name) || (Kind == o.Kind && Fck > 0 && Math.Abs(Fck - o.Fck) < 0.1);
+    /// <summary>O mesmo material: o nome bate, um aço contém o nome do outro ("Aço ASTM A992" e "ASTM A992") ou os dois são concreto de mesmo fck.</summary>
+    public bool Matches(RevitMaterial o)
+    {
+        var (a, b) = (RevitNames.MaterialKey(Name), RevitNames.MaterialKey(o.Name));
+        return a == b
+            || (Kind == RevitMaterialKind.Steel && o.Kind == Kind && a.Length > 0 && b.Length > 0 && (a.Contains(b) || b.Contains(a)))
+            || (Kind == o.Kind && Fck > 0 && Math.Abs(Fck - o.Fck) < 0.1);
+    }
 }
 
 /// <summary>Barra física: um elemento do Revit, que pode passar por vários nós.</summary>
@@ -97,6 +112,34 @@ public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, Revit
 
 /// <summary>Apoio pontual: Ux, Uy, Uz, Rx, Ry, Rz (verdadeiro = fixo), nos eixos globais.</summary>
 public sealed record RevitSupport(RevitPoint Point, IReadOnlyList<bool> Fixed);
+
+/// <summary>
+/// Armadura de uma barra de concreto, para virar Rebar no Revit. Com <see cref="Radius"/> zero, <see cref="Points"/> é o eixo
+/// (barra reta: dois pontos; estribo: polígono sem repetir o primeiro ponto, que é o canto dos ganchos; grampo: estribo de
+/// dois pontos, com gancho em cada um); com raio, é o centro do estribo circular.
+/// </summary>
+/// <param name="Bar">Número da barra (elemento do Revit) que recebe a armadura.</param>
+/// <param name="Direction">Direção da repetição; no estribo, também a normal do plano.</param>
+/// <param name="HookAngle">Ângulo do gancho nas duas pontas do estribo (rad); zero = sem gancho.</param>
+/// <param name="Steel">Aço, "CA-50" por exemplo, para escolher o tipo de vergalhão.</param>
+public sealed record RevitRebar(int Bar, string Mark, bool Stirrup, double Diameter, string Steel, IReadOnlyList<RevitPoint> Points, RevitPoint Direction,
+    int Count = 1, double Spacing = 0, double HookAngle = 0, double Radius = 0)
+{
+    internal bool IsValid => Mark is not null && Steel is not null && Direction is not null && Points is not null && Points.All(p => p is not null)
+        && Diameter > 0 && Count >= 1 && (Count == 1 || Spacing > 0) && Radius >= 0
+        && Points.Count >= (Radius > 0 ? 1 : 2);
+}
+
+/// <summary>Ligação padrão do Revit (Structural Connection). Medidas em m, com as chaves neutras de RevitConnections ("plate.thickness").</summary>
+/// <param name="Number">Número da ligação no Reação.</param>
+/// <param name="Type">Nome do tipo na biblioteca do Revit, em inglês.</param>
+/// <param name="Bars">Elementos do Revit pelo número da barra, a principal primeiro.</param>
+/// <param name="Point">Nó da ligação: diz em que ponta das barras ela fica.</param>
+public sealed record RevitConnection(int Number, string Type, IReadOnlyList<int> Bars, RevitPoint Point, IReadOnlyDictionary<string, double> Values,
+    IReadOnlyDictionary<string, string> Texts)
+{
+    internal bool IsValid => Type is { Length: > 0 } && Bars is { Count: > 0 } && Point is not null && Values is not null && Texts is not null;
+}
 
 /// <summary>Pacote de troca entre o Reação e o add-in do Revit (ADR 0180), em JSON, com metros, kN e radianos.</summary>
 public sealed record RevitPackage
@@ -123,6 +166,14 @@ public sealed record RevitPackage
     public IReadOnlyList<RevitMaterial> Materials { get; init; } = [];
     public IReadOnlyList<RevitBar> Bars { get; init; } = [];
     public IReadOnlyList<RevitSupport> Supports { get; init; } = [];
+
+    /// <summary>Armaduras das barras de concreto; só no pacote que sai do Reação.</summary>
+    public IReadOnlyList<RevitRebar> Rebars { get; init; } = [];
+
+    public IReadOnlyList<RevitConnection> Connections { get; init; } = [];
+
+    /// <summary>Maior número de barra usado; no pacote do Reação, contando os trechos entre nós.</summary>
+    public int LastNumber { get; init; }
 
     /// <summary>O que quem escreveu o pacote não conseguiu levar.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
@@ -152,8 +203,8 @@ public sealed record RevitPackage
             throw new InvalidDataException("O arquivo não é um pacote do Revit para o Reação.");
         if (p.Version > CurrentVersion)
             throw new InvalidDataException($"O pacote é da versão {p.Version}, mais nova que a {CurrentVersion} que este programa lê. Atualize o programa.");
-        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Warnings is null
-            || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null) || p.Materials.Any(m => m?.Name is null)
+        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Rebars is null || p.Connections is null || p.Warnings is null
+            || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null || s.Alias is null) || p.Materials.Any(m => m?.Name is null)
             || p.Supports.Any(s => s?.Point is null || s.Fixed is not { Count: 6 }))
             throw new InvalidDataException("O pacote do Revit está incompleto.");
         foreach (var b in p.Bars)
@@ -163,6 +214,10 @@ public sealed record RevitPackage
                 throw new InvalidDataException($"A barra {b?.Id} do pacote do Revit está incompleta.");
         }
 
+        if (p.Rebars.Any(r => r is not { IsValid: true }))
+            throw new InvalidDataException("O pacote do Revit tem armadura incompleta.");
+        if (p.Connections.Any(c => c is not { IsValid: true }))
+            throw new InvalidDataException("O pacote do Revit tem ligação incompleta.");
         if (p.Bars.GroupBy(b => b.Id).FirstOrDefault(g => g.Count() > 1) is { } repeated)
             throw new InvalidDataException($"O pacote do Revit tem mais de uma barra com o número {repeated.Key}.");
         return p;
@@ -204,10 +259,10 @@ public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<Rev
 
     private static bool SamePlace(RevitBar a, RevitBar b)
     {
-        // Sentido trocado é a mesma barra. A altura da seção pode vir de cabeça para baixo (perfil simétrico).
+        // Sentido trocado é a mesma barra.
         var ends = (a.Start.DistanceTo(b.Start) <= Tolerance && a.End.DistanceTo(b.End) <= Tolerance)
             || (a.Start.DistanceTo(b.End) <= Tolerance && a.End.DistanceTo(b.Start) <= Tolerance);
-        return ends && Math.Abs(a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z) > 0.9999;
+        return ends && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
     }
 }
 
@@ -220,5 +275,33 @@ public static class RevitNames
         var s = Regex.Replace(name.ToUpperInvariant().Replace("×", "X"), @"\d+(?:[.,]\d+)?",
             m => double.Parse(m.Value.Replace(',', '.'), CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture));
         return Regex.Replace(s, @"\s+", "");
+    }
+
+    /// <summary>Como <see cref="Key"/>, com "Grade" e "Grau" iguais.</summary>
+    public static string MaterialKey(string name) => Key(name).Replace("GRADE", "GRAU");
+}
+
+/// <summary>Numeração das barras no Revit (ADR 0180).</summary>
+public static class RevitNumbering
+{
+    /// <summary>
+    /// Números das barras na ordem dada (a mais antiga primeiro). Quem já tem número fica com ele; a cópia de um
+    /// elemento traz o mesmo número e recebe outro. Os novos começam depois de <paramref name="mark"/>, e a marca
+    /// devolvida deixa uma folga acima deles para os trechos e as barras que o Reação criar.
+    /// </summary>
+    public static (IReadOnlyList<int> Numbers, int Mark) Assign(IReadOnlyList<int?> stored, int mark)
+    {
+        var used = new HashSet<int>();
+        var numbers = stored.Select(n => n is { } v && v > 0 && used.Add(v) ? v : 0).ToArray();
+        var next = Math.Max(mark, used.DefaultIfEmpty(0).Max());
+        if (!numbers.Contains(0))
+            return (numbers, next);
+        for (var i = 0; i < numbers.Length; i++)
+        {
+            if (numbers[i] == 0)
+                numbers[i] = ++next;
+        }
+
+        return (numbers, next + 1000 + 10 * numbers.Length);
     }
 }

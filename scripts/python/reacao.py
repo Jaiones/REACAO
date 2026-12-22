@@ -115,7 +115,8 @@ def _relatorio(pedido, **campos):
 
 
 def verificacoes(barra=None):
-    """Verificações das barras de aço nas combinações últimas; com o número de uma barra, todas as dela e a trilha."""
+    """Verificações das barras nas combinações últimas: as 40 mais solicitadas e a contagem de todas no resumo;
+    com o número de uma barra, todas as dela e a trilha."""
     return _relatorio("verificacoes", barra=barra)
 
 
@@ -226,6 +227,42 @@ def carga_nodal(caso, nos, fx=0.0, fy=0.0, fz=0.0, mx=0.0, my=0.0, mz=0.0):
             "fx": fx, "fy": fy, "fz": fz, "mx": mx, "my": my, "mz": mz}
 
 
+def caso(nome, natureza, peso_proprio=False):
+    """Caso de carga novo: natureza permanente, variavel, vento, temperatura, excepcional ou sismo (γ e ψ pela NBR 8681)."""
+    return {"tipo": "acrescentar_caso", "nome": nome, "natureza": natureza, "pesoProprio": peso_proprio}
+
+
+def carga_barra(caso, barras, valor, direcao="Z"):
+    """Carga distribuída em kN/m nas barras: direcao X, Y, Z globais (peso é Z negativo) ou x, y, z locais."""
+    return {"tipo": "acrescentar_carga_barra", "caso": caso, "barras": list(barras), "valor": valor, "direcao": direcao}
+
+
+def pano(contorno, vao=None, caso=None, valor=0.0):
+    """Pano de carga pelo contorno [[x, y, z], ...] em m; vao [x, y, z] para uma direção. Recebe o vento gerado
+    e, com caso e valor, a carga por área em kN/m² na vertical (peso negativo)."""
+    op = {"tipo": "acrescentar_pano", "contorno": [list(p) for p in contorno]}
+    if vao is not None:
+        op["vao"] = list(vao)
+    if caso is not None:
+        op.update(caso=caso, valor=valor)
+    return op
+
+
+def carga_laje(caso, lajes, valor):
+    """Carga por área em kN/m² nas lajes, na vertical global (peso negativo)."""
+    return {"tipo": "carga_laje", "caso": caso, "lajes": list(lajes), "valor": valor}
+
+
+def abertura(contorno):
+    """Abertura na laje pelo contorno [[x, y, z], ...] em m."""
+    return {"tipo": "abertura", "contorno": [list(p) for p in contorno]}
+
+
+def combinacoes():
+    """Combinações pela NBR 8681, como o botão Gerar da tabela: troca as geradas e mantém as do usuário."""
+    return {"tipo": "gerar_combinacoes"}
+
+
 def portico(vaos, alturas, secao_pilar, secao_viga, material, apoio="engaste", direcao="X", origem=(0.0, 0.0, 0.0)):
     """Gerador de pórtico plano: vãos e alturas dos pavimentos em m, ao longo de X ou de Y.
     secao_pilar e secao_viga: designação ou composta(...)."""
@@ -273,7 +310,7 @@ def grelha(vaos_x, vaos_y, secao_viga, material, apoio="rotula", origem=(0.0, 0.
 
 
 def vento(v0, cpi, s1=1.0, categoria="II", classe=None, grupo_s3=2, direcoes=(0, 90, 180, 270), panos=None,
-          edicao="NBR6123:2023"):
+          edicao="NBR6123:2023", atrito=None, excentricidade=False):
     """Casos de vento da NBR 6123 sobre os panos de carga: um caso por direção e Cpi. A pressão sai do gerador do Reação."""
     op = {"tipo": "gerar_vento", "v0": v0, "cpi": list(cpi), "s1": s1, "categoria": categoria, "grupoS3": grupo_s3,
           "direcoes": list(direcoes), "edicao": edicao}
@@ -281,6 +318,10 @@ def vento(v0, cpi, s1=1.0, categoria="II", classe=None, grupo_s3=2, direcoes=(0,
         op["classe"] = classe
     if panos is not None:
         op["panos"] = list(panos)
+    if atrito is not None:
+        op["atrito"] = atrito
+    if excentricidade:
+        op["excentricidade"] = True
     return op
 
 
@@ -381,6 +422,15 @@ def fundacao(elemento, pilares, a, b, altura, fck, **dados):
     noAlavanca, estacas [[x, y], ...], diametroEstaca, cargaEstaca (kN), aco, fundacao (número, para trocar)."""
     op = {"tipo": "fundacao", "elemento": elemento, "pilares": list(pilares), "a": a, "b": b, "altura": altura, "fck": fck}
     op.update(dados)
+    return op
+
+
+def criterio_madeira(barras, carregamento=None, umidade=None, colada=None):
+    """Critérios da NBR 7190-1 nas barras de madeira: classe de carregamento 1 a 5, umidade 1 a 4 e colada (MLC)."""
+    op = {"tipo": "criterio_madeira", "barras": list(barras)}
+    for nome, valor in (("carregamento", carregamento), ("umidade", umidade), ("colada", colada)):
+        if valor is not None:
+            op[nome] = valor
     return op
 
 

@@ -220,6 +220,52 @@ public class PurlinDesignTests
         Assert.True(Assert.Single(ConnectionChecks.Run(model, new Shear(1, 3, 0.5))).Trail!.Verdict!.Ok);
     }
 
+    /// <summary>
+    /// Terça soldada, conta fechada (NBR 14762 10.2.3-a): U 150 × 2 mm, filete na ponta da alma com L = 150 − 2·2 = 146 mm;
+    /// L/t = 73 ≥ 25, então F_Rd = 0,75·t·L·f_u/2,00 = 0,75·0,002·0,146·400e3/2 = 43,8 kN (t ≤ 2,5 mm: sem a garganta).
+    /// Resultante √(6² + 8² + 1²) = 10,05 kN.
+    /// </summary>
+    [Fact]
+    public void Terca_soldada_na_chapa_conta_fechada()
+    {
+        var l = new PurlinLayout(0, 0, 0, 0.010, 0.008, 0.005);
+        Assert.True(l.Welded);
+        var weld = PurlinDesign.Check(Ue, l, "ASTM A36", 6, 8, 1).All().Single(x => x.Title == "Solda da terça na chapa de apoio");
+        Assert.Equal(43.8, weld.Value, 6);
+        Assert.Equal(Math.Sqrt(101) / 43.8, weld.Verdict!.Utilization, 6);
+    }
+
+    /// <summary>Duas terças com preferência por solda: chapa de apoio com as terças soldadas, sem parafusos; lida de volta e verificada.</summary>
+    [Fact]
+    public void Gera_duas_tercas_soldadas_na_chapa()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var rafter = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, rafter, steel));
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(3, model.AddNode(4, 3, -5, 4), mid, purlin, steel) { Design = role });
+        model.AddMember(new Member(4, mid, model.AddNode(5, 3, 5, 4), purlin, steel) { Design = role });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), new Shear(4, 6, 0.5));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Empty(c.Operations.OfType<BoltOperation>());
+        Assert.Equal(3, c.Operations.OfType<WeldOperation>().Count());
+        var reads = PurlinTemplates.Read(model, c);
+        Assert.Equal(2, reads.Count);
+        Assert.All(reads, r => Assert.True(r.Layout.Welded));
+        var f = model.Members.Where(m => m.Id is 3 or 4).Select(m => PurlinDesign.Governing(new Shear(4, 6, 0.5), m, 2)).ToList();
+        Assert.Equal(PurlinDesign.Size(reads[0].Section, steel.Name, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), welded: true), reads[0].Layout);
+        model.Connections = made.Connections;
+        var trail = Assert.Single(ConnectionChecks.Run(model, new Shear(4, 6, 0.5))).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
+        Assert.Contains(trail.All(), x => x.Title == "Solda da terça na chapa de apoio");
+    }
+
     private sealed class Moment(double v, double m) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };

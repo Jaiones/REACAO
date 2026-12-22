@@ -65,6 +65,36 @@ public static class ColumnDetailing
         double Axis(double side, int n) => (side - 2 * (cover + stirrups.Diameter) - phi) / (n - 1);
         var axisMax = Math.Max(Axis(b, nw), Axis(h, nh));
         var freeMin = Math.Min(Axis(b, nw), Axis(h, nh)) - phi;
+        return Checks(least, ac, requiredArea, bars, stirrups, aggregate, axisMax, freeMin);
+    }
+
+    /// <summary>
+    /// Barras do pilar circular de diâmetro <paramref name="d"/> igualmente espaçadas num círculo, a primeira no eixo y;
+    /// centros a partir do canto do quadrado que contém a seção.
+    /// </summary>
+    public static IReadOnlyList<(double Y, double Z)> CircularPositions(double d, double cover, double stirrup, double diameter, int count)
+    {
+        var r = d / 2 - (cover + stirrup + diameter / 2);
+        return Enumerable.Range(0, count).Select(i => (d / 2 + r * Math.Cos(2 * Math.PI * i / count), d / 2 + r * Math.Sin(2 * Math.PI * i / count))).ToList();
+    }
+
+    /// <summary>Verificações do pilar circular de diâmetro <paramref name="d"/>: as do retangular com D como menor dimensão, Ac = πD²/4 e ao menos 6 barras (18.4.2.2).</summary>
+    public static IReadOnlyList<DetailingCheck> CheckCircular(double d, double cover, double requiredArea, AdoptedBars bars,
+        AdoptedStirrups stirrups, double aggregate)
+    {
+        // Distância entre eixos pela corda do círculo das barras.
+        var axis = 2 * (d / 2 - (cover + stirrups.Diameter + bars.Diameter / 2)) * Math.Sin(Math.PI / Math.Max(bars.Count, 2));
+        return
+        [
+            new("BARRAS_CIRCULAR", "Ao menos 6 barras na seção circular", "18.4.2.2", 6, bars.Count, "", bars.Count >= 6),
+            .. Checks(d, Math.PI * d * d / 4, requiredArea, bars, stirrups, aggregate, axis, axis - bars.Diameter),
+        ];
+    }
+
+    private static IReadOnlyList<DetailingCheck> Checks(double least, double ac, double requiredArea, AdoptedBars bars, AdoptedStirrups stirrups,
+        double aggregate, double axisMax, double freeMin)
+    {
+        var phi = bars.Diameter;
         var freeReq = Math.Max(Math.Max(0.020, phi), 1.2 * aggregate);
         var axisLimit = Math.Min(2 * least, 0.400);
         var sLimit = Math.Min(Math.Min(0.200, least), 12 * phi);
@@ -88,19 +118,60 @@ public static class ColumnDetailing
     }
 
     /// <summary>
-    /// Lista de ferros do lance: N1 com as barras longitudinais no comprimento da barra mais a espera
-    /// <paramref name="lap"/> para a emenda com o lance de cima, e N2 com os estribos fechados (perímetro pelo eixo e
-    /// duas pontas de 135° com 5φt ≥ 5 cm, 9.4.6.1), do pé ao topo no espaçamento adotado.
+    /// Barras que o estribo poligonal não protege contra a flambagem (18.2.4): no meio das faces, a mais de 20φt da
+    /// barra do canto ou com mais de duas barras entre ela e o canto. Cada par (índices em <see cref="Positions"/>) é uma
+    /// barra e a da face oposta, ligadas por um grampo que atravessa a seção. Pilar circular: o estribo circular protege
+    /// todas (lista vazia).
     /// </summary>
+    public static IReadOnlyList<(int A, int B)> SupplementaryTies(double b, double h, double cover, double stirrup, double diameter, int count)
+    {
+        var (nw, nh) = Layout(b, h, count);
+        var e = cover + stirrup + diameter / 2;
+        var limit = 20 * stirrup;
+        var ties = new List<(int, int)>();
+        // Faces de largura b: índices 2i e 2i+1 (z = e e z = h − e); faces de altura h: 2nw + 2(k−1) e +1.
+        for (var i = 1; i < nw - 1; i++)
+            if (!Protected(Math.Min(i, nw - 1 - i) * (b - 2 * e) / (nw - 1), Math.Min(i, nw - 1 - i)))
+                ties.Add((2 * i, 2 * i + 1));
+        for (var k = 1; k < nh - 1; k++)
+            if (!Protected(Math.Min(k, nh - 1 - k) * (h - 2 * e) / (nh - 1), Math.Min(k, nh - 1 - k)))
+                ties.Add((2 * nw + 2 * (k - 1), 2 * nw + 2 * (k - 1) + 1));
+        return ties;
+
+        // Distância ao canto e posição contada do canto (1 = a primeira depois dele): até duas barras em 20φt.
+        bool Protected(double distance, int order) => distance <= limit + 1e-9 && order <= 2;
+    }
+
+    /// <summary>Estribos do lance: ⌊ℓ/s⌋, o primeiro a s/2 do pé e o último a s/2 do topo, sem repetir o do lance de cima.</summary>
+    public static int StirrupCount(double length, double spacing) => Math.Max(1, (int)Math.Floor(length / spacing + 1e-9));
+
+    /// <summary>
+    /// Lista de ferros do lance: N1 com as barras longitudinais no comprimento da barra mais a espera
+    /// <paramref name="lap"/> para a emenda com o lance de cima, N2 com os estribos fechados (perímetro pelo eixo e
+    /// duas pontas de 135° com 5φt ≥ 5 cm, 9.4.6.1) de <see cref="StirrupCount"/> e N3 com os grampos de 18.2.4
+    /// (um por barra desprotegida em cada estribo, mesma bitola e pontas).
+    /// </summary>
+    /// <remarks>Com <paramref name="circle"/>, b é o diâmetro e o estribo é circular (π pelo eixo), sem grampos.</remarks>
     public static IReadOnlyList<BarMark> Schedule(double length, double b, double h, double cover, AdoptedBars bars, AdoptedStirrups stirrups,
-        double lap = 0)
+        double lap = 0, bool circle = false)
     {
         var (sb, sh) = (b - 2 * cover - stirrups.Diameter, h - 2 * cover - stirrups.Diameter);
-        var count = (int)Math.Floor(length / stirrups.Spacing + 1e-9) + 1;
-        return
-        [
+        var count = StirrupCount(length, stirrups.Spacing);
+        var hooks = 2 * Math.Max(5 * stirrups.Diameter, 0.05);
+        var marks = new List<BarMark>
+        {
             new("N1", bars.Diameter, bars.Count, length + lap),
-            new("N2", stirrups.Diameter, count, 2 * (sb + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05)),
-        ];
+            new("N2", stirrups.Diameter, count, (circle ? Math.PI * sb : 2 * (sb + sh)) + hooks),
+        };
+        if (!circle)
+        {
+            var positions = Positions(b, h, cover, stirrups.Diameter, bars.Diameter, bars.Count);
+            var ties = SupplementaryTies(b, h, cover, stirrups.Diameter, bars.Diameter, bars.Count);
+            // Grampo na direção em que liga as duas barras: lado do estribo (sb ou sh).
+            foreach (var group in ties.GroupBy(t => Math.Abs(positions[t.A].Z - positions[t.B].Z) > 1e-9 ? sh : sb))
+                marks.Add(new($"N{marks.Count + 1}", stirrups.Diameter, count * group.Count(), group.Key + hooks));
+        }
+
+        return marks;
     }
 }

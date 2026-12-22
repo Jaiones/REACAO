@@ -22,7 +22,7 @@ public class FramePickTests
             new FacePrim(Square(90, 0, 110, 100), 0.5, FaceKind.Member, 2, 5),
         ],
         Panels = [(Square(250, 150, 350, 250), 7, 0.0)],
-        Plates = [(Square(20, 150, 120, 250), 3, 0.0, 0.12)],
+        Plates = [(Square(20, 150, 120, 250), 3, 0.0, 0.12, [])],
         // Apoio no nó 5 em (300, 100), símbolo para baixo na tela; nó desenhado no mesmo ponto.
         Nodes = [new NodePrim(new Vec2(300, 100), 5, true)],
         Supports = [new SupportPrim(new Vec2(300, 100), SupportKind.Fixed, new Vec2(0, 1), 5)],

@@ -31,7 +31,10 @@ public sealed record ConnectionVerificationRow(int Part, string Piece, string Ut
 public sealed record FemPartRow(string Piece, string Stress, string Value, bool Ok);
 
 /// <summary>Um modelo pronto da biblioteca para a ligação escolhida (8.7c), na ordem da compatibilidade.</summary>
-public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection, string Kind = "shearPlate");
+public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection, string Kind = "shearPlate", bool IsHeader = false)
+{
+    public bool IsItem => !IsHeader;
+}
 
 /// <summary>Esforços na ponta de uma barra da ligação numa combinação (kN e kN·m, eixos locais da barra).</summary>
 public sealed partial class ConnectionForceRow(int member, string combination, string n, string vy, string vz, string t, string my, string mz) : ObservableObject
@@ -406,8 +409,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Fields.Clear();
         Library.Clear();
-        foreach (var row in LibraryOf(c))
-            Library.Add(row);
+        // Agrupada por classe (viga–pilar, viga–viga, emendas…), com o título de cada uma (João, 22/12).
+        foreach (var group in LibraryOf(c).GroupBy(r => ConnectionSketch.ClassOf(r.Kind)).OrderBy(g => Array.IndexOf(ConnectionSketch.Groups, g.Key)))
+        {
+            Library.Add(new LibraryRow(_l["connections.class." + group.Key], "", false, null, "", IsHeader: true));
+            foreach (var row in group)
+                Library.Add(row);
+        }
         Pieces = PiecesOf(c);
         LoadOperations(c);
         LoadMemberModels(c);
@@ -627,9 +635,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 _ => false,
             })
                 off.Add(o.Id);
-        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !off.Contains(o.Id))])
+        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !off.Contains(o.Id))], g.OtherMembers)
         {
             MemberModels = g.MemberModels,
+            Template = g.Template,
         };
     }
 
@@ -653,7 +662,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
-        if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops) { MemberModels = g.MemberModels })))
+        if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops, g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template })))
         {
             Status = c is GenericConnection ? "" : _l["connections.op.toGeneric"];
             Load(Current);

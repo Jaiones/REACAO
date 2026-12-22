@@ -85,7 +85,7 @@ public class BracingDesignTests
         Assert.True(heavy.Bolts * heavy.Diameter * heavy.Diameter > light.Bolts * light.Diameter * light.Diameter);
     }
 
-    private static Section Profile(ProfileShape shape, double min, double max, string key)
+    internal static Section Profile(ProfileShape shape, double min, double max, string key)
     {
         var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
             .Where(x => x.p.Shape == shape && x.p.Dimensions.TryGetValue(key, out var v) && v >= min && v <= max && x.p.Dimensions.GetValueOrDefault("t", 10) >= 4).OrderBy(x => x.p.Dimensions[key]).First();
@@ -316,6 +316,50 @@ public class BracingDesignTests
         Assert.Equal(4, trail.Steps.Count(s => s.Title.StartsWith("Diagonal ", StringComparison.Ordinal)));
         Assert.DoesNotContain(trail.All(), s => s.Title.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal));
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+    }
+
+    /// <summary>Pé de pilar com diagonal de parede: ganha a placa de base e a cartela da diagonal, que para no nível da placa.</summary>
+    [Fact]
+    public void Pe_de_pilar_com_diagonal_ganha_base_e_cartela()
+    {
+        var angle = Profile(ProfileShape.Angle, 60, 80, "b");
+        var model = Frame(angle);
+        var foot = model.Nodes.First(n => n.Id == 2);
+        model.AddMember(new Member(4, foot, model.AddNode(5, 6, 0, 1.2), angle, SteelGrades.MR250.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddSupport(Support.Fixed(foot));
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference());
+        Assert.Single(made.Connections.OfType<ColumnBaseConnection>(), b => b.Node == 2 && b.SupportedMember == 1);
+        Assert.Single(made.Connections.OfType<GenericConnection>(), g => g.Node == 2 && g.SupportedMember == 4);
+    }
+
+    /// <summary>
+    /// Contravento de cobertura: duas cantoneiras no plano horizontal chegando do mesmo lado de uma viga I (em V). A cartela
+    /// passa entre as mesas e é soldada na face da alma (t_w/2 do eixo), não na ponta das mesas, e a solda tem o
+    /// comprimento dos cantos das duas cartelas na face, mesmo com a segunda diagonal projetada no plano da primeira.
+    /// </summary>
+    [Fact]
+    public void Contravento_de_cobertura_solda_a_cartela_na_alma_da_viga()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var beam = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var angle = Profile(ProfileShape.Angle, 60, 80, "b");
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, beam, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), beam, steel));
+        // Plano da cobertura levemente torto (1 cm em 6 m), como numa água com caimento.
+        model.AddMember(new Member(3, model.AddNode(4, 0, 6, 4.01), mid, angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, model.AddNode(5, 6, 6, 4), mid, angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: false), new Axial(40));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        var tw = ConnectionChecks.Dimension(model.Members.First(m => m.Id == 1), "tw")!.Value;
+        var plate = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 2).Faces.SelectMany(f => f).ToList();
+        Assert.Equal(tw / 2, plate.Min(v => v.Y), 3);
+        Assert.True(c.Operations.OfType<WeldOperation>().Single(w => w.Name == "Solda da cartela no apoio").Weld.Length > 0.1);
+        model.Connections = made.Connections;
+        var result = Assert.Single(ConnectionChecks.Run(model, new Axial(40)));
+        Assert.Null(result.Problem);
     }
 
     /// <summary>

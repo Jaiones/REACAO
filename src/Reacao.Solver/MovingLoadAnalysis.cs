@@ -223,27 +223,44 @@ public sealed class InfluenceSurface
     }
 }
 
-/// <summary>Linha de influência de uma grandeza: valor produzido por uma carga unitária para baixo em cada estação da faixa.</summary>
+/// <summary>
+/// Linha de influência de uma grandeza: valor produzido por uma carga unitária para baixo em cada estação da faixa.
+/// Uma estação repetida guarda os dois lados de um salto (carga no fim de uma barra e no início da seguinte).
+/// </summary>
 public sealed record InfluenceLine(IReadOnlyList<double> Stations, IReadOnlyList<double> Values)
 {
-    /// <summary>Valor na posição s (interpolação linear; zero fora da faixa).</summary>
-    public double At(double s)
+    /// <summary>Valor na posição s (interpolação linear; zero fora da faixa; no salto, o valor da esquerda).</summary>
+    public double At(double s) => At(s, right: false);
+
+    /// <summary>Valor na posição s; <paramref name="right"/> pega o lado direito do salto numa estação repetida.</summary>
+    private double At(double s, bool right)
     {
         if (s < Stations[0] || s > Stations[^1])
         {
             return 0.0;
         }
 
-        for (var i = 1; i < Stations.Count; i++)
+        if (s <= Stations[0])
         {
-            if (s <= Stations[i])
-            {
-                var t = (s - Stations[i - 1]) / (Stations[i] - Stations[i - 1]);
-                return Values[i - 1] + t * (Values[i] - Values[i - 1]);
-            }
+            return Values[0];
         }
 
-        return Values[^1];
+        // Primeira estação ≥ s (busca binária); na estação repetida, a da esquerda.
+        int lo = 1, hi = Stations.Count - 1;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (s <= Stations[mid]) hi = mid; else lo = mid + 1;
+        }
+
+        if (right && lo + 1 < Stations.Count && Stations[lo + 1] == Stations[lo] && Stations[lo] - s <= 1e-12 * (1 + Math.Abs(s)))
+        {
+            return Values[lo + 1];
+        }
+
+        var h = Stations[lo] - Stations[lo - 1];
+        var t = h > 0 ? (s - Stations[lo - 1]) / h : 1;
+        return Values[lo - 1] + t * (Values[lo] - Values[lo - 1]);
     }
 
     /// <summary>
@@ -261,18 +278,30 @@ public sealed record InfluenceLine(IReadOnlyList<double> Stations, IReadOnlyList
             var last = Stations[^1];
             var count = (int)Math.Ceiling((last - first + span) / step);
             double axleMax = double.NegativeInfinity, axleMin = double.PositiveInfinity;
-            for (var i = 0; i <= count; i++)
+            // Além da grade de passos, cada eixo vai a cada salto da linha (cortante na seção ou no apoio), com os
+            // outros eixos do lado esquerdo ou do direito: assim o eixo alcança os dois lados do salto.
+            // Só as estações com salto de fato (a linha de momento não tem salto na emenda das barras).
+            var scale = Values.Max(Math.Abs);
+            var jumps = Enumerable.Range(0, Stations.Count - 1)
+                .Where(i => Stations[i] == Stations[i + 1] && Math.Abs(Values[i] - Values[i + 1]) > 1e-9 * scale)
+                .Select(i => Stations[i]).ToList();
+            var leads = Enumerable.Range(0, count + 1).Select(i => first + i * step)
+                .Concat(jumps.SelectMany(st => vehicle.Axles.Select(a => st + a.Distance)))
+                .Concat(jumps.SelectMany(st => vehicle.Axles.Select(a => last + first - st + a.Distance)));
+            foreach (var lead in leads)
             {
-                var lead = first + i * step;
-                double forward = 0, backward = 0;
-                foreach (var (distance, load) in vehicle.Axles)
+                foreach (var right in new[] { false, true })
                 {
-                    forward += load * At(lead - distance);
-                    backward += load * At(last + first - lead + distance);
-                }
+                    double forward = 0, backward = 0;
+                    foreach (var (distance, load) in vehicle.Axles)
+                    {
+                        forward += load * At(lead - distance, right);
+                        backward += load * At(last + first - lead + distance, !right);
+                    }
 
-                axleMax = Math.Max(axleMax, Math.Max(forward, backward));
-                axleMin = Math.Min(axleMin, Math.Min(forward, backward));
+                    axleMax = Math.Max(axleMax, Math.Max(forward, backward));
+                    axleMin = Math.Min(axleMin, Math.Min(forward, backward));
+                }
             }
 
             max += Math.Max(axleMax, 0);
@@ -476,7 +505,8 @@ public static class MovingLoadAnalysis
         {
             var member = lane[k];
             var divisions = Math.Max(1, (int)Math.Ceiling(member.Length / spacing - 1e-9));
-            for (var i = k == 0 ? 0 : 1; i <= divisions; i++)
+            // Na emenda de duas barras a carga entra de novo no início da seguinte: a estação repetida guarda o salto.
+            for (var i = 0; i <= divisions; i++)
             {
                 var position = member.Length * i / divisions;
                 var unit = new LoadCase("carga unitária").Add(new MemberPointLoad(member, LoadDirection.GlobalZ, -1.0, position));

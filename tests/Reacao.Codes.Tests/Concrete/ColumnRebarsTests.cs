@@ -1,0 +1,191 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Sections;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Geometria das barras do pilar para o Revit: contas à mão com a armadura gravada (formato 26), cobrimento do critério
+/// (padrão 3 cm, Tabela 7.2 da ABNT NBR 6118:2023, classe II) e estribos de 9.4.6.1 (ponta máx(5φt, 5 cm)) e
+/// Tabela 9.2 (pino 3φt).
+/// </summary>
+public class ColumnRebarsTests
+{
+    private sealed class Forces : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new SectionForces(0, -800, 0, 0, 0, 0, 0), new SectionForces(3, -800, 0, 0, 0, 0, 0)];
+    }
+
+    private static StructuralModel Model(Section section)
+    {
+        var model = new StructuralModel();
+        model.AddNode(1, 2, 5, 0);
+        model.AddNode(2, 2, 5, 3);
+        model.AddMember(new Member(1, model.GetNode(1), model.GetNode(2), section,
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Column } });
+        return model;
+    }
+
+    [Fact]
+    public void Rectangular_column_bars_and_stirrups_in_global_coordinates()
+    {
+        var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012), Stirrups = new StirrupSet(0.005, 0.15) }];
+        var r = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!;
+        var cover = r.Cover;
+
+        var longitudinal = r.Bars.Where(b => b.Kind == RebarKind.Longitudinal).ToList();
+        Assert.Equal(6, longitudinal.Count);
+        Assert.All(longitudinal, b =>
+        {
+            Assert.Equal(0, b.Points[0].Z, 9);
+            Assert.Equal(3, b.Points[1].Z, 9); // sem pilar acima: sem espera
+            Assert.Equal(b.Points[0].X, b.Points[1].X, 9);
+            // Dentro da seção a c + φt + φ/2 das faces: a soma dos afastamentos ao eixo nas duas direções.
+            var off = Math.Abs(b.Points[0].X - 2) + Math.Abs(b.Points[0].Y - 5);
+            Assert.True(off <= 0.10 + 0.20 - 2 * (cover + 0.005 + 0.006) + 1e-9);
+        });
+
+        var s = r.Bars.Single(b => b.Kind == RebarKind.Stirrup);
+        // 6 barras em 20 × 40: a do meio de cada face de 40 fica a (0,40 − 2(c + φt + φ/2))/2 do canto, mais que
+        // 20φt = 10 cm: um grampo (18.2.4) atravessa os 20 cm, de lado a lado do estribo, em cada estribo.
+        var tie = r.Bars.Single(b => b.Kind == RebarKind.Tie);
+        Assert.Equal(0.20 - 2 * cover - 0.005, (tie.Points[1] - tie.Points[0]).Length, 9);
+        Assert.Equal((s.Count, 135.0), (tie.Count, tie.HookAngle));
+        // Polígono pelo eixo: (b − 2c − φt) × (h − 2c − φt); 20 estribos (⌊3/0,15⌋), o primeiro a s/2 do pé, subindo em z.
+        Assert.Equal(4, s.Points.Count);
+        var sides = Enumerable.Range(0, 4).Select(i => (s.Points[(i + 1) % 4] - s.Points[i]).Length).Order().ToList();
+        Assert.Equal(0.20 - 2 * cover - 0.005, sides[0], 9);
+        Assert.Equal(0.40 - 2 * cover - 0.005, sides[3], 9);
+        Assert.Equal((20, 0.15, 1.0), (s.Count, s.Spacing, s.Direction.Z));
+        Assert.Equal(0.075, s.Points[0].Z, 9);
+        Assert.Equal((135, 0.05, 0.015, "CA-60"), (s.HookAngle, s.HookLength, Math.Round(s.BendDiameter, 9), s.Steel));
+        Assert.All(longitudinal, b => Assert.Equal("CA-50", b.Steel));
+    }
+
+    [Fact]
+    public void Circular_column_hoop_and_bars_on_circle()
+    {
+        var model = Model(new CircleSection(0.40).ToCoreSection());
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(7, 0.012), Stirrups = new StirrupSet(0.005, 0.15) }];
+        var r = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!;
+        var radius = 0.20 - (r.Cover + 0.005 + 0.006);
+        Assert.All(r.Bars.Where(b => b.Kind == RebarKind.Longitudinal),
+            b => Assert.Equal(radius, Math.Sqrt(Math.Pow(b.Points[0].X - 2, 2) + Math.Pow(b.Points[0].Y - 5, 2)), 9));
+        var hoop = r.Bars.Single(b => b.Kind == RebarKind.Stirrup);
+        Assert.Equal(0.20 - r.Cover - 0.0025, hoop.Radius, 9);
+        Assert.Equal(new Vector3(2, 5, 0.075), hoop.Points.Single()); // primeiro a s/2 do pé
+    }
+
+    [Fact]
+    public void Footing_bars_with_hooks_and_column_starters()
+    {
+        // Sapata 2,0 × 1,5 × 0,5 m sob o nó (1; 2; 0), cobrimento 5 cm (22.6.4.1.1: de face a face, gancho nas pontas).
+        // "a" 8 φ12,5: trecho reto 2,0 − 2·0,05 − 0,0125 = 1,8875 m, repetidas em b a cada (1,5 − 0,10 − 0,0125)/7;
+        // gancho para cima de D/2 + φ/2 + 8φ = 3,125 + 0,625 + 10 cm = 13,75 cm (pino D = 5φ, Tabela 9.1).
+        // "b" 10 φ10 por cima da camada "a".
+        var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012), Stirrups = new StirrupSet(0.005, 0.15) }];
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.2, 0.4)], 2.0, 1.5, 0.5, 0.05, 25_000)
+        {
+            SoilPressure = 300,
+            Bars = [new FoundationBars("a", 0.0125, 8), new FoundationBars("b", 0.010, 10), new FoundationBars("outra", 0.008, 2)],
+        }];
+        var r = ConcreteMemberDesigner.FoundationRebars(model, 1)!;
+        Assert.Equal(2, r.Bars.Count);
+        var a = r.Bars[0];
+        Assert.Equal(4, a.Points.Count);
+        Assert.Equal(1.8875, (a.Points[2] - a.Points[1]).Length, 9);
+        Assert.Equal(0.1375, (a.Points[0] - a.Points[1]).Length, 9);
+        Assert.Equal(-0.5 + 0.05 + 0.00625, a.Points[1].Z, 9);
+        Assert.Equal((8, (1.5 - 0.10 - 0.0125) / 7, 1.0), (a.Count, a.Spacing, a.Direction.Y));
+        Assert.Equal(5 - (1.5 - 0.10 - 0.0125) / 2, a.Points[1].Y, 9);
+        var b = r.Bars[1];
+        Assert.Equal(-0.5 + 0.05 + 0.0125 + 0.005, b.Points[1].Z, 9);
+        Assert.Equal(("F1.2", 10), (b.Mark, b.Count));
+
+        // Esperas (22.6.4.1.2): as 6 barras do pilar, do fundo sobre as duas malhas até o nó + ℓ0c (9.5.2.3).
+        var withStarters = ConcreteMemberDesigner.FoundationRebars(model, 1, new Forces())!;
+        var starters = withStarters.Bars.Where(x => x.Mark == "F1.E").ToList();
+        Assert.Equal(6, starters.Count);
+        var lap = Reacao.Codes.Concrete.Detailing.Laps.Compression(0.012, new ConcreteDesignParameters(30), 1.131e-4, 1.131e-4);
+        Assert.All(starters, x =>
+        {
+            Assert.Equal(-0.5 + 0.05 + 0.0125 + 0.010 + 0.006, x.Points[1].Z, 9);
+            Assert.Equal(lap, x.Points[2].Z, 3);
+            Assert.Equal(0, x.Points[0].Z - x.Points[1].Z, 9); // pé horizontal
+        });
+    }
+
+    [Fact]
+    public void Pile_cap_ties_sit_in_strips_over_the_piles()
+    {
+        // Bloco de 3 × 1 m com duas estacas de 40 cm em y = 0 (x = ±1,0): "tirante" 6 φ16 numa faixa de 1,2·0,40 = 0,48 m
+        // sobre a linha das estacas (22.7.2.1-a), espaçadas 0,48/5.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.Foundations = [new Foundation(1, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], 3.0, 1.0, 0.8, 0.05, 25_000)
+        {
+            Piles = [new FoundationPile(-1, 0), new FoundationPile(1, 0)], PileDiameter = 0.40, PileCapacity = 800,
+            Bars = [new FoundationBars("tirante", 0.016, 6)],
+        }];
+        var bars = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        var t = bars.Single(b => b.Mark == "F1.1");
+        Assert.Equal((6, 0.48 / 5), (t.Count, t.Spacing));
+        Assert.Equal(-0.24, t.Points[1].Y, 9);
+        Assert.Equal(3.0 - 0.10 - 0.016, (t.Points[2] - t.Points[1]).Length, 9);
+
+        // Estacas numa linha (22.7.4.1.5): estribos laterais φ8 c/20 e barras superiores ao longo de a, com quantidades
+        // de prática. Laterais de c + φ16 + φ8/2 = 0,070 a 0,8 − 0,05 − 0,004 = 0,746: ⌊0,676/0,2⌋ + 1 = 4 voltas,
+        // retângulo de 3 − 2·0,054 = 2,892 por 1 − 0,108 = 0,892. Superior: 1/5 de 6 φ16 = 2,41 cm² → 4 φ10, a
+        // z = 0,8 − 0,05 − 0,008 − 0,005 = 0,737 acima do fundo, largura livre 1 − 2·0,058 − 0,01 = 0,874.
+        var lateral = bars.Single(b => b.Mark == "F1.L");
+        Assert.Equal((RebarKind.Stirrup, 4, 0.20), (lateral.Kind, lateral.Count, lateral.Spacing));
+        Assert.Equal(0.070, lateral.Points[0].Z + 0.8, 9);
+        Assert.Equal(2.892, (lateral.Points[1] - lateral.Points[0]).Length, 9);
+        Assert.Equal(0.892, (lateral.Points[2] - lateral.Points[1]).Length, 9);
+        var top = bars.Single(b => b.Mark == "F1.S");
+        Assert.Equal((4, 0.874 / 3), (top.Count, top.Spacing));
+        Assert.Equal(0.737, top.Points[1].Z + 0.8, 9);
+        Assert.True(top.Points[0].Z < top.Points[1].Z);
+        Assert.Equal(3.0 - 2 * 0.058 - 0.010, (top.Points[2] - top.Points[1]).Length, 9);
+    }
+
+    [Fact]
+    public void Two_storey_column_offsets_the_lap_and_ties_the_middle_bars()
+    {
+        // Pedido do Revit: pilar 30 × 30 de dois lances de 3 m, 8 φ12,5 e φ5 c/15. As barras do meio das faces ficam a
+        // (0,30 − 2(c + 0,005) − 0,0125)/2 do canto; com c = 3 cm, 10,9 cm > 20φt = 10 cm: grampo nas duas direções.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.AddNode(2, 0, 0, 3);
+        model.AddNode(3, 0, 0, 6);
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        foreach (var (id, a, b) in new[] { (1, 1, 2), (2, 2, 3) })
+            model.AddMember(new Member(id, model.GetNode(a), model.GetNode(b), new RectangleSection(0.30, 0.30).ToCoreSection(), c30)
+                { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.Reinforcements = [.. new[] { 1, 2 }.Select(i => new MemberReinforcement(i) { Longitudinal = new BarSet(8, 0.0125), Stirrups = new StirrupSet(0.005, 0.15) })];
+        var lower = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!;
+        var upper = ConcreteMemberDesigner.ColumnRebars(model, 2, new Forces())!;
+        Assert.Equal(2, lower.Bars.Count(b => b.Kind == RebarKind.Tie));
+
+        // Estribos: 20 por lance, de 7,5 cm a 2,925 m; o do lance de cima começa em 3,075 m (nenhum no nó).
+        var s1 = lower.Bars.Single(b => b.Kind == RebarKind.Stirrup);
+        var s2 = upper.Bars.Single(b => b.Kind == RebarKind.Stirrup);
+        Assert.Equal(2.925, s1.Points[0].Z + (s1.Count - 1) * s1.Spacing, 9);
+        Assert.Equal(3.075, s2.Points[0].Z, 9);
+
+        // Espera: dobra 1:6 de um φ para dentro e segue ao lado da barra de cima (entre eixos = φ, por contato).
+        var bar = lower.Bars.First(b => b.Kind == RebarKind.Longitudinal);
+        Assert.Equal(4, bar.Points.Count);
+        Assert.Equal(3 - 6 * 0.0125, bar.Points[1].Z, 9);
+        var above = upper.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Select(b => b.Points[0]).ToList();
+        var gap = above.Min(p => Math.Sqrt(Math.Pow(p.X - bar.Points[2].X, 2) + Math.Pow(p.Y - bar.Points[2].Y, 2)));
+        Assert.Equal(0.0125, gap, 9);
+    }
+}

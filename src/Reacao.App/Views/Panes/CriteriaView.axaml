@@ -352,6 +352,20 @@
           <TextBlock Text="{l:Tr criteria.design.title.timber}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,4" />
           <TextBlock Text="{l:Tr criteria.design.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding TimberCriteria}" ItemTemplate="{StaticResource CriterionRowTemplate}" />
+          <TextBlock Text="{l:Tr timber.options.title}" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,4" />
+          <TextBlock Text="{l:Tr timber.options.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" IsEnabled="{Binding CanEditTimber}">
+            <TextBlock Text="{l:Tr timber.options.loadClass}" VerticalAlignment="Center" FontSize="12.5" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding TimberLoadClasses}" SelectedIndex="{Binding TimberLoadClass}" MinWidth="260"
+                      ToolTip.Tip="{l:Tr timber.options.loadClass.tip}" />
+            <TextBlock Grid.Row="1" Text="{l:Tr timber.options.moisture}" VerticalAlignment="Center" FontSize="12.5" />
+            <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding TimberMoistureClasses}" SelectedIndex="{Binding TimberMoisture}" MinWidth="260"
+                      ToolTip.Tip="{l:Tr timber.options.moisture.tip}" />
+            <CheckBox Grid.Row="2" Grid.ColumnSpan="2" Content="{l:Tr timber.options.glued}" IsChecked="{Binding TimberGlued}"
+                      ToolTip.Tip="{l:Tr timber.options.glued.tip}" />
+          </Grid>
+          <TextBlock Text="{l:Tr timber.options.none}" Classes="text2" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding !CanEditTimber}" />
           <Button Content="{Binding LinkTimberByRoleLabel}" Command="{Binding LinkTimberByRoleCommand}" FontSize="12"
                   Margin="0,6,0,0" ToolTip.Tip="{l:Tr criteria.design.byRole.tip}" />
           <TextBlock Text="{Binding CriterionError}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"

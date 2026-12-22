@@ -92,6 +92,25 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public void Failed_save_keeps_the_previous_file_and_leaves_no_temporary()
+    {
+        var target = Path.Combine(_dir, "pasta.reacao");
+        Directory.CreateDirectory(target); // o destino é uma pasta: a troca falha depois de gravar o temporário
+        var s = new DocumentSession();
+        s.Open(FrameFile());
+        Assert.ThrowsAny<IOException>(() => s.Save(target));
+        Assert.True(Directory.Exists(target));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp", SearchOption.AllDirectories));
+        Assert.Equal("portico", s.FileName);
+
+        var original = Path.Combine(_dir, "portico.reacao");
+        var before = File.ReadAllText(original);
+        DocumentSession.WriteSafely(original, before + " ");
+        Assert.Equal(before + " ", File.ReadAllText(original));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp", SearchOption.AllDirectories));
+    }
+
+    [Fact]
     public void Example_from_text_opens_untitled_and_clean()
     {
         var s = new DocumentSession();

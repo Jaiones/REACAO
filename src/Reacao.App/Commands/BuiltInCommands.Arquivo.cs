@@ -27,6 +27,7 @@ public static partial class BuiltInCommands
         Ready(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", () => shell.ImportModel("dxf"));
         Ready(r, "file.exportDxf", RibbonTab.File, "exchange", "export", () => shell.ExportModel("dxf"));
         Ready(r, "file.importRevit", RibbonTab.File, "exchange", "import", () => shell.ImportModel(RevitPackage.Extension));
+        Ready(r, "file.updateRevit", RibbonTab.File, "exchange", "import", shell.UpdateFromRevit);
         Ready(r, "file.exportRevit", RibbonTab.File, "exchange", "export", () => shell.ExportModel(RevitPackage.Extension));
         Ready(r, "report.memorial", RibbonTab.File, "report", "report", shell.OpenMemorial);
         Ready(r, "report.quantities", RibbonTab.File, "report", "table", shell.OpenQuantities);

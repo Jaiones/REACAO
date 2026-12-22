@@ -1,0 +1,13 @@
+{
+  "cmd.model.opening": "Abertura",
+  "tip.model.opening": "Abertura na laje (shaft, escada, furo): clique os cantos dentro da laje e feche no primeiro; a malha do cálculo contorna a abertura.",
+  "tool.opening.prompt0": "Abertura: clique no primeiro canto, dentro da laje · Esc sai",
+  "tool.opening.prompt1": "Abertura: clique no próximo canto; no primeiro canto (ou Enter) fecha · Esc tira o último",
+  "tool.opening.done": "Abertura feita na laje L{0}.",
+  "plate.opening.outside": "A abertura precisa ficar toda dentro de uma laje, no plano dela e fora das outras aberturas.",
+  "edit.addOpening": "Abrir abertura na laje",
+  "edit.removeOpening": "Tirar abertura da laje",
+  "plate.opening": "Abertura {0}",
+  "plate.opening.value": "{0} cantos · {1} m²",
+  "plate.opening.remove": "Tirar"
+}
