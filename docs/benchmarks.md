@@ -1385,3 +1385,16 @@ Fonte: relatório de verificação de barra do CYPE 3D publicado em calculistade
 | Flexocompressão (N = 2,230 tf, M = 16,767 tf·m) | 1,219, não passa | 1,219 | nenhuma |
 
 Sem achado contra a segurança. Barra comprimida isolada, viga com FLT e flexocompressão batem a menos de 0,1%.
+
+## Flexão oblíqua com compressão (Pfeil, Problema 7.6.3)
+
+Fonte: PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático de Acordo com a NBR 8800:2008*. 8. ed. LTC, 2009, Problema 7.6.3, p. 221–222 (fora do repositório). CVS 450 x 116 em MR250, 6 m sem contenção lateral, C_b = 1, N_d = 1120 kN, M_dx = 72,7 kN·m e M_dy = 31,2 kN·m já amplificados pelo B_1 do livro. Teste em `PublishedCombinedTests.cs`.
+
+| Grandeza | Livro | Reação | Diferença |
+|---|---|---|---|
+| N_d,res | 2309 kN (χ = 0,685 de tabela) | a menos de 2 % | χ pela expressão de 5.3.3 |
+| M_dx,res (FLT) | 540,6 kN·m | a menos de 0,5 % | nenhuma |
+| M_dy,res | 164 kN·m | a menos de 0,5 % | nenhuma |
+| Interação | 0,81 | 0,77 | o livro somou as parcelas sem o 8/9 de 5.5.1.2-a); com ele dá 0,77 |
+
+Sem achado contra a segurança. A torção combinada não tem exemplo publicado no acervo; a interação de 5.5.2.2 dos tubos segue conferida com contas à mão (`TorsionInMemberDesignTests`).

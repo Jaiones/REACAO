@@ -67,8 +67,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 return result;
             var deflection = Deflection(model, member, forces, piece).ToList();
             var notes = result.Notes.ToList();
-            if (deflection.Count == 0 && forces.Combinations.Any(c => !c.Ultimate))
-                notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço.", Nbr8800.Ref("Anexo C")));
+            // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
+            if (deflection.Count == 0)
+                notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
+                    ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço."
+                    : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo C")));
             if (result.Code == SteelDesignCode.Nbr8800 && result.Checks.Any(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal))
                 && Profile(member.Section) is var (shapeOf, _) && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
                 notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (flexão local da mesa, escoamento local e enrugamento da alma, flambagem lateral e por compressão da alma) não verificadas pela barra: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));

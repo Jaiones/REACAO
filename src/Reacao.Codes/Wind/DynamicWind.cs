@@ -190,7 +190,8 @@ public sealed class DynamicWind
     }
 
     /// <summary>
-    /// Caso de vento dinâmico na direção do vento pelo 1º modo (9.4.1 a 9.4.3) a partir da análise modal: cada cota
+    /// Caso de vento dinâmico na direção do vento pelo 1º ou pelo 2º modo (9.4.1 a 9.4.3, <paramref name="mode"/>; no
+    /// 2º, ξ2 = ξ2*·C2 pela frequência dele) a partir da análise modal: cada cota
     /// com massa é uma coordenada do modelo discreto (Figura 19), com a soma das massas dos nós dela, a amplitude
     /// média ponderada pela massa e a área de influência largura × metade dos vãos até as cotas vizinhas (o chão
     /// embaixo). ℓ1 = ΣA/h entra no ξ (Figuras 20 a 24); fora das curvas de ℓ1/h &gt; 0 usa ℓ1/h = 0, a favor da
@@ -202,8 +203,9 @@ public sealed class DynamicWind
     /// </summary>
     public DynamicWindCase AlongWindCase(
         StructuralModel model, double direction, IReadOnlyDictionary<int, double> masses, IReadOnlyDictionary<int, double> amplitude,
-        double frequency, double v0, double s1, double s3, TerrainCategory category, double zeta, double ca, double? width = null)
+        double frequency, double v0, double s1, double s3, TerrainCategory category, double zeta, double ca, double? width = null, int mode = 1)
     {
+        if (mode is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(mode), "O modelo discreto da 9.4 trata o 1º e o 2º modo de flexão.");
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(masses);
         ArgumentNullException.ThrowIfNull(amplitude);
@@ -227,7 +229,7 @@ public sealed class DynamicWind
         var warnings = new List<string>();
         var vp = DesignSpeed(v0, s1, s3);
         var q0 = ReferencePressure(vp);
-        if (!IsRequired(h, frequency)) warnings.Add($"T1 = {1 / frequency:0.##} s ≤ {_d.Limites.PeriodoSemEfeito:0.#} s: pela 9.1 o vento estático basta.");
+        if (mode == 1 && !IsRequired(h, frequency)) warnings.Add($"T1 = {1 / frequency:0.##} s ≤ {_d.Limites.PeriodoSemEfeito:0.#} s: pela 9.1 o vento estático basta.");
         var reduced = ReducedSpeed(vp, frequency);
         var l1h = areas.Sum() / h / h;
         double xi;
@@ -237,11 +239,15 @@ public sealed class DynamicWind
             xi = DynamicFactor(category, zeta, h, reduced);
             warnings.Add($"ξ com ℓ1/h = 0 (a favor da segurança): ℓ1/h = {l1h:0.##} fica fora das curvas lidas.");
         }
+        // 2º modo (9.4.3): ξ2 = ξ2*·C2, com ξ2* das Figuras 20 a 24 pela frequência do 2º modo e C2 da Figura 25.
+        if (mode == 2) xi *= SecondModeCorrection(h, reduced);
         if (floors.Count < 10) warnings.Add($"Modelo discreto com {floors.Count} cotas de massa; a 9.4.1 indica cerca de 10 para boa precisão.");
-        warnings.Add("Só o 1º modo (9.4.3); o 2º modo e a combinação pela 9.4.4 ficam com o projetista. Transversal: Y = X/3 (9.5).");
+        warnings.Add(mode == 1
+            ? "1º modo (9.4.3). Com o 2º modo (mode: 2), combine os efeitos dos dois casos pela raiz da soma dos quadrados (9.4.4, DynamicWind.Srss). Transversal: Y = X/3 (9.5)."
+            : "2º modo (9.4.3, ξ2 = ξ2*·C2). Combine os efeitos deste caso e do 1º modo pela raiz da soma dos quadrados (9.4.4, DynamicWind.Srss); não some os casos. Transversal: Y = X/3 (9.5).");
         var forces = Discrete(floors.Select((f, i) => new DynamicWindNode(f.Z, areas[i], f.Mass, ca, sign * f.Amplitude)).ToList(), q0, category, xi);
-        var load = new LoadCase($"Vento dinâmico {direction:0}°") { Nature = LoadNature.Wind };
-        load.Description = $"{_code.Designation}:{_code.Edition}, gerado pelo Reação: vento dinâmico na direção do vento a {direction:0}° (9.4, 1º modo), f1 = {frequency:0.###} Hz, V̄p = {vp:0.##} m/s, ξ = {xi:0.###}, Ca = {ca:0.##}.";
+        var load = new LoadCase($"Vento dinâmico {direction:0}°{(mode == 2 ? " (2º modo)" : "")}") { Nature = LoadNature.Wind };
+        load.Description = $"{_code.Designation}:{_code.Edition}, gerado pelo Reação: vento dinâmico na direção do vento a {direction:0}° (9.4, {mode}º modo), f{mode} = {frequency:0.###} Hz, V̄p = {vp:0.##} m/s, ξ = {xi:0.###}, Ca = {ca:0.##}.";
         for (var i = 0; i < floors.Count; i++)
             foreach (var n in floors[i].Nodes)
             {
