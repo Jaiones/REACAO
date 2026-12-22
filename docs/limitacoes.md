@@ -624,9 +624,10 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
-| Comprimento | Prática | Comprimento deformável da barra, o mesmo do peso próprio: trechos rígidos ficam de fora. Sem perdas, sobras de corte nem peças de ligação. |
+| Comprimento | Prática | Comprimento deformável da barra, o mesmo do peso próprio: trechos rígidos ficam de fora. Sem perdas nem sobras de corte; as peças de ligação estão em `ConnectionQuantities`. |
 | Área de pintura | Prática | Perímetro externo do contorno do catálogo; o interior dos tubos não conta. Nas compostas, as faces encostadas entre as peças contam como pintadas. Seções digitadas e compostas sem o reabridor da Interface ficam sem área de pintura. |
 | Concreto | Prática | Volume de concreto bruto; fôrmas e armadura ficam para a frente de Concreto (C5). |
+| Ligações | Prática | `ConnectionQuantities.Of(modelo)` (projeto Reacao.Connections, porque as ligações prontas passam pela genérica equivalente) soma chapas e enrijecedores pelo contorno cheio, sem descontar furos nem chanfros dos cantos modificados; solda pela seção perna²/2 do filete com o comprimento gravado no cordão; parafusos e chumbadores em unidades, sem porcas nem arruelas. Ligação que não se lê (barra fora do modelo, perfil sem cotas) fica listada em `Skipped`. A tabela na tela e no MCP é da Interface e da IA. |
 
 ## Catálogo: seções compostas
 
