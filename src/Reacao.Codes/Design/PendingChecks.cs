@@ -19,6 +19,8 @@ public static class PendingChecks
         "MADEIRA_APOIO_MINIMO", // compressão normal às fibras sem o comprimento de apoio
         "FLAMBAGEM_DESLIGADA",
         "TRACAO_SEM_FUROS", // área líquida igual à bruta: furos das ligações não conferidos
+        "DESLIZAMENTO", // fundação com força horizontal sem o atrito do solo
+        "CORTANTE_PILAR_CIRCULAR",
     };
 
     public static bool IsPending(CriteriaIssue note) => note.Kind == CriteriaIssueKind.Note && Codes.Contains(note.Id);

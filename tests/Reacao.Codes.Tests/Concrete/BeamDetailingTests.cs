@@ -121,8 +121,13 @@ public class ConcreteBeamDetailTests
         var row = Assert.Single(auto.Members);
         Assert.Equal(0.6, row.Volume, 9);
         Assert.Equal(7.2, row.Formwork, 9);
-        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
-        Assert.Equal(detail.Result.Schedule(detail.Stirrups).Sum(m => m.Mass), auto.SteelMass, 9);
+        // A lista de ferros sai das mesmas barras que vão para o Revit: comprimento e massa totais iguais aos da geometria.
+        var rebars = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!;
+        var length = rebars.Bars.Sum(b => Math.Max(1, b.Count) * ConcreteMemberDesigner.BarLength(b));
+        var mass = rebars.Bars.Sum(b => Math.Max(1, b.Count) * ConcreteMemberDesigner.BarLength(b) * Math.PI * b.Diameter * b.Diameter / 4 * 7850);
+        Assert.Equal(length, row.Marks.Sum(m => m.TotalLength), 2);
+        Assert.Equal(mass, auto.SteelMass, 1);
+        Assert.Equal(rebars.Bars.Sum(b => Math.Max(1, b.Count)), row.Marks.Sum(m => m.Quantity));
         Assert.Equal(auto.SteelMass / 0.6, auto.Rate, 9);
 
         // Armadura gravada no arquivo (formato 26) entra no lugar da automática.
@@ -141,7 +146,8 @@ public class ConcreteBeamDetailTests
         model.SetPlate(new Reacao.Core.Model.Plate(1, [V(0, 0), V(4, 0), V(4, 5), V(0, 5)], 0.12, c30, 0.5)
             { Openings = [[V(1, 1), V(2, 1), V(2, 2), V(1, 2)]] });
         // Sapata 2 × 1,5 × 0,5 com cobrimento 5 cm: 1,5 m³, fôrma 2·(2 + 1,5)·0,5 = 3,5 m²;
-        // 10 φ 12,5 em "a" com 2 − 0,1 = 1,9 m e 8 φ 12,5 em "b" com 1,5 − 0,1 = 1,4 m.
+        // 10 φ 12,5 em "a" e 8 φ 12,5 em "b", como vão para o Revit: face a face menos cobrimentos e φ, mais dois ganchos
+        // de 90° de perna D/2 + φ/2 + 8φ (D = 5φ, Tabela 9.1).
         model.Foundations = [new Reacao.Core.Model.Foundation(1, Reacao.Core.Model.FoundationKind.Footing, [new(1, 0.2, 0.2)], 2, 1.5, 0.5, 0.05, 30_000)
             { Bars = [new("a", 0.0125, 10), new("b", 0.0125, 8)] }];
 
@@ -152,7 +158,9 @@ public class ConcreteBeamDetailTests
         var footing = Assert.Single(q.Foundations);
         Assert.Equal(1.5, footing.Volume, 9);
         Assert.Equal(3.5, footing.Formwork, 9);
-        Assert.Equal([1.9, 1.4], footing.Marks.Select(m => Math.Round(m.Length, 9)));
+        var leg = 2.5 * 0.0125 + 0.0125 / 2 + 8 * 0.0125;
+        Assert.Equal([Math.Round(1.9 - 0.0125 + 2 * leg, 3), Math.Round(1.4 - 0.0125 + 2 * leg, 3)], footing.Marks.Select(m => m.Length));
+        Assert.Equal([10, 8], footing.Marks.Select(m => m.Quantity));
         Assert.Equal(0.6 + 2.28 + 1.5, q.Volume, 9);
         Assert.Equal(q.Members[0].SteelMass + footing.SteelMass, q.SteelMass, 9);
     }

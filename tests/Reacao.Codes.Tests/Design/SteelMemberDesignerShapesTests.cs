@@ -81,6 +81,51 @@ public class SteelMemberDesignerShapesTests
         Assert.Contains(bent.Checks, c => c.Id.StartsWith("aisc360.flexao", StringComparison.Ordinal));
     }
 
+    private sealed class Tower(bool space) : INetSections
+    {
+        public NetSectionData? At(int member, bool atStart) => new(0.0175, [new NetChain([0.00476], [])], 0.05, 0.014) { SpaceTruss = space && atStart };
+    }
+
+    [Fact]
+    public void Cantoneira_de_torre_pela_trelica_espacial_e_perna_pelos_eixos_principais()
+    {
+        var profile = Find("L 50,80 x 4,76");
+        var q = profile.Properties;
+        var a = (Reacao.Catalogs.Sections.AngleSection)profile.Section;
+        var angle = new BuiltUpSections.Angle(q.Area, q.Ix, q.Iy, q.CentroidX, q.CentroidY, q.J, a.A, a.B, a.T, q.Rmin);
+        SectionForces[] push = [new(0, -10, 0, 0, 0, 0, 0), new(2, -10, 0, 0, 0, 0, 0)];
+        MemberCheckResult Run(bool space, MemberRole role)
+        {
+            var model = new StructuralModel();
+            var n1 = model.AddNode(1, 0, 0, 0);
+            var n2 = model.AddNode(2, 2, 0, 0);
+            model.AddMember(new Member(1, n1, n2, profile.ToCoreSection(), SteelGrades.A36.ToCoreMaterial()) { Design = new MemberDesign { Role = role } });
+            return Assert.Single(new SteelMemberDesigner(new Tower(space)).Check(model, new Forces(push)));
+        }
+
+        // Diagonal de torre (nó com barras em dois planos numa ponta): comprimento equivalente de 5.3.5.4.3.
+        var brace = Run(true, MemberRole.Brace);
+        Assert.Equal(10 / Nbr8800Compression.SingleAngle(angle, 2, A36, spaceTruss: true).Resistance, brace.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
+        Assert.Contains(brace.Checks.Single(c => c.Id == "nbr8800.compressao").Trail.All(), t => t.Norm?.Item == "5.3.5.4.3");
+        // Treliça plana: 5.3.5.4.2, como antes.
+        var plane = Run(false, MemberRole.Brace);
+        Assert.Contains(plane.Checks.Single(c => c.Id == "nbr8800.compressao").Trail.All(), t => t.Norm?.Item == "5.3.5.4.2");
+
+        // Perna: carregada pelas duas abas, sem o comprimento equivalente; flexão e flexo-torção nos eixos principais.
+        var leg = Run(true, MemberRole.Column);
+        var principal = Nbr8800Compression.AnglePrincipal(angle).Section;
+        var expected = Nbr8800Compression.Resistance(principal with
+        {
+            Elements = [new PlateElement("aba vertical", a.A, a.T, PlateGroup.AL3), new PlateElement("aba horizontal", a.B, a.T, PlateGroup.AL3)],
+        }, new UnbracedLengths(2, 2, 2), A36).Resistance;
+        Assert.Equal(10 / expected, leg.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
+        Assert.DoesNotContain(leg.Checks.Single(c => c.Id == "nbr8800.compressao").Trail.All(), t => t.Norm?.Item?.StartsWith("5.3.5.4", StringComparison.Ordinal) == true);
+        Assert.Contains(leg.Notes, n => n.Id == "CANTONEIRA_PERNA");
+        // Não passa da flambagem elástica pelo eixo principal menor (Euler, π²·E·A·r_min²/L², raio do catálogo).
+        var nLeg = 10 / leg.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization;
+        Assert.True(nLeg < Math.PI * Math.PI * 200e6 * q.Area * q.Rmin * q.Rmin / 4 / 1.10 * 1.05);
+    }
+
     [Fact]
     public void Secao_sem_referencia_ao_catalogo_acha_o_perfil_pelo_nome_e_pela_area()
     {

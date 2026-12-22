@@ -263,6 +263,29 @@ public sealed class SlabChecksTests
         Assert.True(column.Md / column.Width > middle.Max(r => r.Md / r.Width));
     }
 
+    [Fact]
+    public void Long_term_losses_also_reduce_the_hyperstatic_moment_of_strips_without_tendons()
+    {
+        // Pela faixa central não passa cabo: todo o momento do caso P nela é hiperestático e cai com as perdas progressivas.
+        // Com perdas de 40 %, Md anda 40 % do caminho entre o valor sem perdas e o da laje sem cabo.
+        double Middle(double force, double losses)
+        {
+            var m = FlatSlab(p => p with
+            {
+                Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(1, 2, 0), new(2, 2, 0), new(3, 2, 0), new(4, 2, 0)], [0, -0.05, 0.05, -0.05, 0], force, "P")
+                    { Friction = 0, Wobble = 0, Area = 1e-4, LongTermLosses = losses }],
+            });
+            m.AddCombination("ELU P", (m.LoadCases.Single(c => c.Name == "Q"), 1.0), (m.AddLoadCase(new LoadCase("P")), 1.0));
+            var rows = SlabChecks.PrestressedUltimate(m, Run(m)).Where(r => r.Direction == 'x' && r.Combination == "ELU P" && r.Strip == "central" && r.Top).ToList();
+            Assert.Single(rows.Select(r => r.Station > 2 ? 4 - r.Station : r.Station).Distinct());
+            return rows[0].Md;
+        }
+
+        var (bare, full) = (Middle(1e-6, 0), Middle(100, 0));
+        Assert.True(Math.Abs(bare - full) > 0.02 * bare);
+        Assert.Equal(full + 0.4 * (bare - full), Middle(100, 0.4), 6);
+    }
+
     // Laje lisa 4 × 4 m apoiada nos cantos, com um pilar 30 × 30 de 3 m no centro.
     private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null, int corners = 4)
     {
