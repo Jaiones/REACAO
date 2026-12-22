@@ -265,9 +265,16 @@ public static class AnalysisRunner
             {
                 // Os resultados das barras divididas são lidos pelos trechos (ResultState.Locate): a tela continua
                 // mostrando a barra inteira do documento.
+                // As nervuras da laje (geradas no modelo de análise) não estão no documento: o comprimento sai dos trechos.
                 var lengths = model.Members.ToDictionary(m => m.Id, m => m.Length);
-                Pieces.AddOrUpdate(analysis.Model, analysis.MemberPieces.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<PieceSpan>)kv.Value
-                    .Select(p => new PieceSpan(p.MemberId, p.Start * lengths[kv.Key], p.End * lengths[kv.Key])).ToList()));
+                var pieces = analysis.Model.Members.ToDictionary(m => m.Id, m => m.Length);
+                double Length(int id, IReadOnlyList<Reacao.Core.Preprocessing.MemberPiece> parts) =>
+                    lengths.TryGetValue(id, out var l) ? l : parts.Sum(p => pieces[p.MemberId]) / parts.Sum(p => p.End - p.Start);
+                Pieces.AddOrUpdate(analysis.Model, analysis.MemberPieces.ToDictionary(kv => kv.Key, kv =>
+                {
+                    var length = Length(kv.Key, kv.Value);
+                    return (IReadOnlyList<PieceSpan>)kv.Value.Select(p => new PieceSpan(p.MemberId, p.Start * length, p.End * length)).ToList();
+                }));
             }
 
             return (analysis.Model, messages, true);

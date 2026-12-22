@@ -49,6 +49,8 @@ São três peças, todas no mesmo computador:
 
 ### Gerar o servidor
 
+Quem instalou o Reação pelo instalador já tem o servidor pronto; o caminho está em [instaladores.md](instaladores.md). Para gerar do código:
+
 ```bash
 dotnet publish src/Reacao.Mcp -c Release -r win-x64 -o C:\Reacao\mcp
 ```

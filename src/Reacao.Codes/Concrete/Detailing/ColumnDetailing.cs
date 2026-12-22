@@ -88,17 +88,18 @@ public static class ColumnDetailing
     }
 
     /// <summary>
-    /// Lista de ferros do lance: N1 com as barras longitudinais no comprimento da barra e N2 com os estribos fechados
-    /// (perímetro pelo eixo e duas pontas de 135° com 5φt ≥ 5 cm, 9.4.6.1), do pé ao topo no espaçamento adotado.
+    /// Lista de ferros do lance: N1 com as barras longitudinais no comprimento da barra mais a espera
+    /// <paramref name="lap"/> para a emenda com o lance de cima, e N2 com os estribos fechados (perímetro pelo eixo e
+    /// duas pontas de 135° com 5φt ≥ 5 cm, 9.4.6.1), do pé ao topo no espaçamento adotado.
     /// </summary>
-    // shortcut: sem espera, emenda por traspasse nem arranque da fundação; entram quando o pilar souber os lances vizinhos.
-    public static IReadOnlyList<BarMark> Schedule(double length, double b, double h, double cover, AdoptedBars bars, AdoptedStirrups stirrups)
+    public static IReadOnlyList<BarMark> Schedule(double length, double b, double h, double cover, AdoptedBars bars, AdoptedStirrups stirrups,
+        double lap = 0)
     {
         var (sb, sh) = (b - 2 * cover - stirrups.Diameter, h - 2 * cover - stirrups.Diameter);
         var count = (int)Math.Floor(length / stirrups.Spacing + 1e-9) + 1;
         return
         [
-            new("N1", bars.Diameter, bars.Count, length),
+            new("N1", bars.Diameter, bars.Count, length + lap),
             new("N2", stirrups.Diameter, count, 2 * (sb + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05)),
         ];
     }

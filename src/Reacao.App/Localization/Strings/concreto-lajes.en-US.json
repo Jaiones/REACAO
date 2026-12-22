@@ -17,5 +17,20 @@
   "slab.punching.Edge": "edge",
   "slab.punching.Corner": "corner",
   "slab.punching.needsSteel": "needs punching steel",
-  "slab.note": "Solid slabs from the mesh shells (Wood and Armer, element local directions) and punching at concrete columns with no beam at the node (NBR 6118:2023, 19.3.3.2 and 19.5)."
+  "slab.note": "Solid slabs from the mesh shells (Wood and Armer, element local directions); ribbed, lattice and joist slabs by the T rib (13.2.4.2); punching at concrete columns with no beam at the node, with drop panels and openings (NBR 6118:2023, 19.3.3.2 and 19.5).",
+  "slab.col.type": "Type",
+  "slab.col.ribs": "Ribs",
+  "slab.col.ribMdPos": "Md+ per rib (kN·m)",
+  "slab.col.ribAsPos": "As+ (cm²)",
+  "slab.col.ribMdNeg": "Md− per rib (kN·m)",
+  "slab.col.ribAsNeg": "As− (cm²)",
+  "slab.col.ribVd": "Vd (kN)",
+  "slab.col.ribShear": "Shear",
+  "slab.ribbed.geometry": "geometry outside 13.2.4.2",
+  "slab.ribbed.shell": "equivalent shell",
+  "slab.type.Ribbed": "ribbed",
+  "slab.type.Lattice": "lattice",
+  "slab.type.PrecastJoist": "precast joist",
+  "slab.punching.Capital": "drop panel",
+  "slab.punching.Openings": "openings"
 }
