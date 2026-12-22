@@ -67,6 +67,50 @@ public sealed class ReceiveCommand : IExternalCommand
     }
 }
 
+/// <summary>Cria uma folha de armação para cada pilar selecionado que já recebeu armadura do Reação.</summary>
+[Transaction(TransactionMode.Manual)]
+public sealed class ColumnSheetCommand : IExternalCommand
+{
+    private const string Title = "Folha do pilar";
+
+    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    {
+        var ui = commandData.Application.ActiveUIDocument;
+        var doc = ui.Document;
+        var bars = ui.Selection.GetElementIds().Select(doc.GetElement).Select(ColumnSheet.NumberOf).OfType<int>().Distinct().OrderBy(n => n).ToList();
+        if (bars.Count == 0)
+        {
+            Messages.Show(Title, "Selecione um ou mais pilares.", "Servem os pilares que vieram do Reação com armadura.", []);
+            return Result.Cancelled;
+        }
+
+        using var collector = new FilteredElementCollector(doc);
+        var numbers = collector.OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(s => s.SheetNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var (notes, last, created) = (new List<string>(), (ViewSheet?)null, 0);
+        foreach (var bar in bars)
+        {
+            var number = $"ARM-P{bar}";
+            for (var i = 2; !numbers.Add(number); i++)
+                number = $"ARM-P{bar}-{i}";
+            try
+            {
+                (last, var warnings) = ColumnSheet.Create(doc, bar, number);
+                created++;
+                notes.AddRange(warnings.Where(w => !notes.Contains(w)));
+            }
+            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                notes.Add($"Pilar {bar}: {e.Message}");
+            }
+        }
+
+        if (last is not null)
+            ui.RequestViewChange(last);
+        Messages.Show(Title, $"{created} folha(s) criada(s).", $"{bars.Count} pilar(es) selecionado(s).", notes);
+        return created > 0 ? Result.Succeeded : Result.Failed;
+    }
+}
+
 internal static class Messages
 {
     public static void Show(string title, string instruction, string content, IReadOnlyList<string> notes)
