@@ -10,6 +10,9 @@ namespace Reacao.Editor.Editing;
 /// </summary>
 public static class WindEdits
 {
+    /// <summary>Grupo alternativo dos casos de vento gerados.</summary>
+    public const string WindGroup = "Vento (NBR 6123)";
+
     /// <summary>Troca os dados de vento do projeto (nulo = sem vento). Os casos já gerados ficam.</summary>
     public static EditCommand Set(WindSettings? wind) =>
         new("edit.setWind", d => Equals(d.Wind, wind) ? d : d with { Wind = wind });
@@ -65,6 +68,13 @@ public static class WindEdits
 
             foreach (var stale in d.LoadCases.Where(c => c.WindOrigin is not null && !used.Contains(c.Key)).Select(c => c.Key).ToList())
                 d = PropertyEdits.DeleteLoadCase(stale).Apply(d);
-            return d;
+
+            // Um vento de cada vez (direção e Cpi): sem o grupo alternativo, cada caso entrava como ação própria e a NBR 8681
+            // passava de 2000 combinações já com oito casos.
+            var keys = d.LoadCases.Where(c => c.WindOrigin is not null).Select(c => c.Key).ToImmutableArray();
+            var groups = d.LoadGroups.RemoveAll(g => g.Name == WindGroup)
+                .Select(g => g with { CaseKeys = g.CaseKeys.Where(k => !keys.Contains(k)).ToImmutableArray() }).Where(g => g.CaseKeys.Length > 0)
+                .ToImmutableList();
+            return d with { LoadGroups = keys.Length > 1 ? groups.Add(new LoadGroupEntry(WindGroup, LoadGroupRelation.Alternative, keys)) : groups };
         }, generated.Count);
 }

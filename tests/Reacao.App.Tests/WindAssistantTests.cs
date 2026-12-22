@@ -72,7 +72,7 @@ public sealed class WindAssistantTests : IDisposable
         d = _s.Vm.Session.Document;
         Assert.Equal(5, d.LoadCases.Count);
         Assert.Equal(at0.Key, d.LoadCases.Single(c => c.WindOrigin == new WindCaseOrigin(0, 0.2)).Key);
-        Assert.Equal(at0.Key, d.Combinations.Single().Terms.Single().CaseKey);
+        Assert.Equal(at0.Key, d.Combinations.Single(c => c.Kind == Reacao.Core.Model.CombinationKind.User).Terms.Single().CaseKey);
         Assert.Equal("G", d.LoadCases[0].Name);
 
         // Gravado no arquivo e de volta.
@@ -178,6 +178,28 @@ public sealed class WindAssistantTests : IDisposable
         var (n, _, _) = mw.TowerFaces(Reacao.Codes.Wind.TowerWind.SquareFace, 0.5);
         Assert.Contains($"Face I: n = {(n[0] * 10).ToString("0.00", pt)} kN", t.TowerResult);
         Assert.Contains("Tabela 30", t.TowerResult);
+    }
+
+    // Teste de usuário novo: gerar o vento refaz as combinações da NBR 8681 no mesmo passo (antes ficavam sem vento).
+    [Fact]
+    public void Generating_wind_redoes_the_combinations_in_one_undo_step()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        var g = _s.Vm.Session.Document.LoadCases[0].Key; // "G" do arquivo vem sem natureza; o usuário novo já tem a do Novo
+        _s.Vm.Session.History.Execute(PropertyEdits.UpdateLoadCase(g, c => c with { Nature = Reacao.Core.Model.LoadNature.Permanent }));
+        var before = _s.Vm.Session.Document;
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        w.V0 = "30";
+        w.GenerateCommand.Execute(null);
+        var d = _s.Vm.Session.Document;
+        var wind = d.LoadCases.Where(c => c.Nature == Reacao.Core.Model.LoadNature.Wind).Select(c => c.Key).ToHashSet();
+        Assert.NotEmpty(wind);
+        Assert.Equal(wind, d.LoadGroups.Single(g => g.Name == Reacao.Editor.Editing.WindEdits.WindGroup).CaseKeys.ToHashSet());
+        Assert.Contains(d.Combinations, c => c.Terms.Any(t => wind.Contains(t.CaseKey)));
+        Assert.Equal(Reacao.Editor.Editing.CombinationEdits.Nbr8681(d).Entries.Count, d.Combinations.Count(c => c.Kind != Reacao.Core.Model.CombinationKind.User));
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Same(before, _s.Vm.Session.Document);
     }
 
     // Formato 33: Cf de atrito (6.1.5) e excentricidade (6.1.4) escolhidos na tela, gravados e usados na geração.
