@@ -173,7 +173,7 @@ public sealed record RevitRebar(int Bar, string Mark, bool Stirrup, double Diame
 /// <summary>Ligação padrão do Revit (Structural Connection). Medidas em m, com as chaves neutras de RevitConnections ("plate.thickness").</summary>
 /// <param name="Number">Número da ligação no Reação.</param>
 /// <param name="Type">Nome do tipo na biblioteca do Revit, em inglês.</param>
-/// <param name="Bars">Elementos do Revit pelo número da barra, a principal primeiro.</param>
+/// <param name="Bars">Elementos do Revit pelo número da barra, na ordem que o catálogo do Revit pede para o tipo; fora dela a ligação sai sem peças.</param>
 /// <param name="Point">Nó da ligação: diz em que ponta das barras ela fica.</param>
 public sealed record RevitConnection(int Number, string Type, IReadOnlyList<int> Bars, RevitPoint Point, IReadOnlyDictionary<string, double> Values,
     IReadOnlyDictionary<string, string> Texts)

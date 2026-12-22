@@ -317,6 +317,27 @@
    },
    "section": "W 200 x 35,9",
    "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 915,
+   "kind": "beam",
+   "start": {
+    "x": 51.5,
+    "y": -1.5,
+    "z": 2.701
+   },
+   "end": {
+    "x": 51.5,
+    "y": 1.5,
+    "z": 2.701
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
   }
  ],
  "connections": [
@@ -404,8 +425,8 @@
    "number": 9006,
    "type": "Embed beam seat",
    "bars": [
-    910,
-    911
+    911,
+    910
    ],
    "point": {
     "x": 40.15,
@@ -420,8 +441,8 @@
    "number": 9007,
    "type": "Embed plate clip angle",
    "bars": [
-    912,
-    913
+    913,
+    912
    ],
    "point": {
     "x": 45.15,
@@ -436,12 +457,13 @@
    "number": 9008,
    "type": "Bolting on gauge lines",
    "bars": [
-    914
+    914,
+    915
    ],
    "point": {
-    "x": 50.0,
+    "x": 51.5,
     "y": 0,
-    "z": 2.5
+    "z": 2.6
    },
    "values": {},
    "texts": {},

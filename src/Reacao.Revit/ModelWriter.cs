@@ -9,7 +9,7 @@ internal sealed class ModelWriter(Document doc, RevitPackage package)
 {
     private readonly FamilyTypes _types = new(doc, package);
     private readonly List<string> _warnings = [];
-    private readonly SortedSet<string> _materialsMissing = new(StringComparer.Ordinal);
+    private readonly SortedSet<string> _materialsCreated = new(StringComparer.Ordinal);
     private List<Level> _levels = [];
     private List<Material> _materials = [];
 
@@ -45,8 +45,8 @@ internal sealed class ModelWriter(Document doc, RevitPackage package)
         }
 
         BarNumbers.RaiseMark(doc, package.LastNumber);
-        if (_materialsMissing.Count > 0)
-            _warnings.Add($"Materiais que não existem no projeto do Revit; as barras ficaram com o da família: {string.Join(", ", _materialsMissing)}.");
+        if (_materialsCreated.Count > 0)
+            _warnings.Add($"Materiais criados no projeto, com as propriedades do Reação e a aparência do material da família: {string.Join(", ", _materialsCreated)}.");
         if (plan.Create.Concat(plan.Update).Any(b => b.ReleasesAtStart is not null || b.ReleasesAtEnd is not null))
             _warnings.Add("As liberações das pontas não foram gravadas no Revit: ficam no modelo analítico, que o add-in ainda não escreve.");
         return _warnings;
@@ -110,15 +110,55 @@ internal sealed class ModelWriter(Document doc, RevitPackage package)
         }
     }
 
+    /// <summary>Cria o material com as propriedades do Reação; a aparência e as hachuras vêm do material da família.</summary>
+    private Material CreateMaterial(RevitMaterial wanted, Material? look)
+    {
+        var material = look?.Duplicate(wanted.Name) ?? (Material)doc.GetElement(Material.Create(doc, wanted.Name));
+        // As propriedades mecânicas do outro material não valem para este.
+        material.ClearMaterialAspect(MaterialAspect.Structural);
+        if (wanted.ElasticModulus > 0 || wanted.Fck > 0)
+        {
+            using var collector = new FilteredElementCollector(doc);
+            var used = collector.OfClass(typeof(PropertySetElement)).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var name = wanted.Name;
+            for (var i = 2; used.Contains(name); i++)
+                name = $"{wanted.Name} ({i})";
+            using var asset = new StructuralAsset(name, wanted.Kind switch
+            {
+                RevitMaterialKind.Concrete or RevitMaterialKind.PrecastConcrete => StructuralAssetClass.Concrete,
+                RevitMaterialKind.Steel or RevitMaterialKind.Aluminum => StructuralAssetClass.Metal,
+                RevitMaterialKind.Timber => StructuralAssetClass.Wood,
+                _ => StructuralAssetClass.Generic,
+            });
+            static double Stress(double v) => UnitUtils.ConvertToInternalUnits(v, UnitTypeId.KilonewtonsPerSquareMeter);
+            asset.Behavior = StructuralBehavior.Isotropic;
+            if (wanted.ElasticModulus > 0)
+                asset.SetYoungModulus(Stress(wanted.ElasticModulus));
+            if (wanted.ShearModulus > 0)
+                asset.SetShearModulus(Stress(wanted.ShearModulus));
+            if (wanted.ElasticModulus > 0 && wanted.ShearModulus > 0 && wanted.ElasticModulus / (2 * wanted.ShearModulus) - 1 is > 0 and < 0.5 and var poisson)
+                asset.SetPoissonRatio(poisson);
+            if (wanted.UnitWeight > 0)
+                asset.Density = UnitUtils.ConvertToInternalUnits(wanted.UnitWeight * 1000 / 9.80665, UnitTypeId.KilogramsPerCubicMeter);
+            if (wanted.ThermalExpansion > 0)
+                asset.SetThermalExpansionCoefficient(wanted.ThermalExpansion);
+            if (wanted.Fck > 0 && asset.StructuralAssetClass == StructuralAssetClass.Concrete)
+                asset.ConcreteCompression = Stress(wanted.Fck * 1000);
+            material.SetMaterialAspectByPropertySet(MaterialAspect.Structural, PropertySetElement.Create(doc, asset).Id);
+        }
+
+        _materials.Add(material);
+        _materialsCreated.Add(wanted.Name);
+        return material;
+    }
+
     /// <summary>Material, justificação e giro, depois de a barra estar no lugar.</summary>
     private void Finish(FamilyInstance instance, RevitBar bar)
     {
         var wanted = package.MaterialOf(bar);
         var kind = wanted.Kind;
-        var material = _materials.FirstOrDefault(m => new RevitMaterial(m.Name, kind).Matches(wanted));
-        if (material is null)
-            _materialsMissing.Add(bar.Material);
-        else if (instance.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is { IsReadOnly: false } p)
+        var material = _materials.FirstOrDefault(m => new RevitMaterial(m.Name, kind).Matches(wanted)) ?? CreateMaterial(wanted, ModelReader.MaterialElementOf(doc, instance));
+        if (instance.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is { IsReadOnly: false } p)
             p.Set(material.Id);
 
         if (bar.Kind != RevitBarKind.Column && instance.get_Parameter(BuiltInParameter.Z_JUSTIFICATION) is { IsReadOnly: false } z)
