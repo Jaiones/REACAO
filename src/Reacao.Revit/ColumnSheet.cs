@@ -123,12 +123,16 @@ public static class ColumnSheet
         if (flat.Count < 2)
             return;
         // O ponto tem de cair na própria face, não no plano da vista, que passa fora do pilar.
-        var edge = Middle(corners) - view.RightDirection * (Extent(corners, view.RightDirection) / 2 - Paper(0.5) * view.Scale);
+        XYZ Left(List<XYZ> points, double millimeters) => Middle(points) - view.RightDirection * (Extent(points, view.RightDirection) / 2 + Paper(millimeters) * view.Scale);
         foreach (var face in new[] { flat[0], flat[^1] })
         {
+            // O topo da sapata piramidal é menor que a base.
+            var own = corners.Where(p => Math.Abs(p.Z - face.Origin.Z) < ModelReader.ToFeet(0.001)).ToList();
+            var edge = Left(own.Count > 0 ? own : corners, -0.5);
             var origin = new XYZ(edge.X, edge.Y, face.Origin.Z);
             // O Revit escreve do fim da chamada para o pilar: 18 mm deixam o texto fora dele.
-            var end = origin - view.RightDirection * (Paper(18) * view.Scale);
+            var outside = Left(corners, 17.5);
+            var end = new XYZ(outside.X, outside.Y, face.Origin.Z);
             Try(warnings, "Cota de nível", () =>
             {
                 var spot = doc.Create.NewSpotElevation(view, face.Reference, origin, end, end, origin, true);
