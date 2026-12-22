@@ -379,6 +379,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         private readonly Nbr8681 _code;
         private readonly ProjectCriteria _criteria;
         private readonly StructuralModel _model;
+        private HashSet<string>? _tendonCases;
         private (string? Key, string? Issue)? _selfWeight;
         private readonly Dictionary<string, CoefficientOverride> _overrides = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Coefficient> _norm;
@@ -553,6 +554,12 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             if (c.GammaClass is { } own && rows.FirstOrDefault(r => r.Chave == own) is { Indireta: true } indirect)
             {
                 return indirect;
+            }
+
+            // Caso dos cabos de uma laje protendida, sem classe dada: protensão (Tabela 3; NBR 6118, 11.7.1: 1,2 e 0,9).
+            if (c.GammaClass is null && (_tendonCases ??= _model.Plates.SelectMany(x => x.Tendons ?? []).Select(t => t.LoadCase).ToHashSet(StringComparer.Ordinal)).Contains(c.Name))
+            {
+                return rows.First(r => r.Chave == "protensao");
             }
 
             if (Option(OptionKeys.Permanent) == "agrupadas")

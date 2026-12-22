@@ -34,6 +34,18 @@ public class CorbelTests
     }
 
     [Fact]
+    public void Short_corbel_tie_matches_the_precast_code_formula()
+    {
+        // Comparação com um método publicado independente: a fórmula do tirante dos consolos curtos da ABNT NBR 9062:2017
+        // (7.3, 0,5 < a/d ≤ 1), As = (0,1 + a/d)·Fd/fyd + Hd/fyd, como transcrita em V. C. Santos, TCC, UnB, 2022, eq. 27
+        // e 28. Mesmo consolo do teste acima: as bielas e tirantes da NBR 6118 dão o tirante a menos de 10 % dela.
+        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, C30);
+        var fyd = 500_000 / 1.15;
+        var precast = (0.1 + 0.25 / 0.45) * 300 / fyd + 60 / fyd;
+        Assert.InRange(r.TieSteel / precast, 0.90, 1.10);
+    }
+
+    [Fact]
     public void Gerber_suspends_the_whole_load_and_long_corbel_is_refused()
     {
         var g = Corbel.Gerber(200, 40, 0.15, 0.20, 0.35, 0.30, 0.10, C30);

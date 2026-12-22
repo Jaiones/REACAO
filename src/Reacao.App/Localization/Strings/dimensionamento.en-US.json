@@ -107,5 +107,10 @@
   "criterion.field.pretensioned": "pretensioned",
   "criteria.design.byRole": "Link {0} steel member(s) without criterion to the criterion of their type",
   "criteria.design.byRole.tip": "Creates each type's criterion when missing; what the member has different stays as its own adjustment, so its design does not change.",
-  "edit.criterionByRole": "link {0} member(s) to the criteria of their type"
+  "edit.criterionByRole": "link {0} member(s) to the criteria of their type",
+  "design.section.norm": "Code",
+  "design.norm.default": "default",
+  "design.norm.note": "Fields of the material's code that apply only to the chosen members, over the type's criterion. Empty returns to the criterion value.",
+  "design.norm.unlinked": "Link the members to a criterion (Type tab) to change these fields.",
+  "edit.memberOptions": "code fields on the member"
 }

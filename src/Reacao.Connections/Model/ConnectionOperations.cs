@@ -64,6 +64,50 @@ public static class ConnectionOperations
     }
 
     /// <summary>
+    /// Chapa frontal (8.8f, operação composta do fluxo de referência): na ponta da barra I <paramref name="member"/>, a barra
+    /// recua a espessura da chapa, a chapa fica perpendicular a ela, do tamanho do perfil mais <paramref name="margin"/> de
+    /// cada lado, e é soldada nas mesas e na alma com o filete mínimo da Tabela 10 da NBR 8800 (6.2.6.2.1) para a parte
+    /// mais fina, no mínimo 6 mm. Devolve a ligação com as operações novas no fim (números seguintes); não muda o formato.
+    /// </summary>
+    /// <param name="thickness">Espessura da chapa (m).</param>
+    /// <param name="margin">Sobra da chapa além do perfil em cada borda (m).</param>
+    public static GenericConnection FrontPlate(StructuralModel model, GenericConnection g, int member, double thickness, double margin = 0.010,
+        string steel = "ASTM A36")
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(g);
+        if (!(thickness > 0) || !(margin >= 0))
+        {
+            throw new ArgumentException("A chapa frontal precisa de espessura positiva e sobra não negativa.");
+        }
+
+        var m = model.Members.FirstOrDefault(x => x.Id == member) ?? throw new ArgumentException($"Ligação {g.Id}: barra {member} fora do modelo.");
+        double D(string n) => ConnectionChecks.Dimension(m, n) ?? throw new ArgumentException($"Ligação {g.Id}: a chapa frontal precisa de barra com perfil I de catálogo.");
+        var (h, bf, tf) = (D("d"), D("bf"), D("tf"));
+        // shortcut: chapa perpendicular à barra na ponta reta; ponta cortada por chapa ou plano inclinado ainda não segue o plano.
+        var start = Start(model, g, member);
+        var extend = g.Operations.OfType<ExtendOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max();
+        var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
+        var leg = Math.Max(0.006, Codes.Nbr.Nbr8800Connections.MinFilletLeg(Math.Min(thickness, tf)));
+        var next = g.Operations.Select(o => o.Id).DefaultIfEmpty(0).Max() + 1;
+        var plate = next + 1;
+        var weld = new FilletWeld(leg, 2 * bf, 485e3);
+        IReadOnlyList<ConnectionOperation> ops =
+        [
+            // O corte mede do nó (a ponta prolongada volta a somar o prolongamento).
+            new CutOperation(next, member, start + extend + thickness) { Name = "Chapa frontal: recuo da barra" },
+            PlateOperation.Rectangle(plate, bf + 2 * margin, h + 2 * margin, thickness, steel, new PartPlacement(member, start, 0, 0, PartPlane.YZ, lying)) with { Name = "Chapa frontal" },
+            new WeldOperation(next + 2, plate, member, true, weld) { Name = "Chapa frontal: solda das mesas" },
+            new WeldOperation(next + 3, plate, member, true, weld with { Length = 2 * (h - 2 * tf) }) { Name = "Chapa frontal: solda da alma" },
+        ];
+        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations, .. ops], g.OtherMembers)
+        {
+            MemberModels = g.MemberModels,
+            Template = g.Template,
+        };
+    }
+
+    /// <summary>
     /// Só as operações ligadas. Sai também, em ordem, o que depende de uma peça desligada: parafusos, chumbadores,
     /// soldas, furos e contatos que passam por ela.
     /// </summary>

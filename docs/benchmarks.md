@@ -29,6 +29,7 @@ Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai 
 | Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
 | Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
 | Viga mista VS 450 × 60, vão de 12 m, laje maciça de 120 mm (`CompositeBeamPublishedTests`) | Lucena Filho, TCC UFPB 2023, "Exemplo de cálculo 1" (Tabelas 7 a 11), com as notas de J. Fruchtengarten (NBR 8800:2008) | b = 2,5 m; ΣQRd mínimo 2094 kN; linha neutra na laje a 64,8 mm do topo do perfil; MRd = 665 kN·m em interação completa. O QRd de um pino sai 71,3 kN na edição de 2024 (ruptura do aço, L.8.2.1.1), contra 88,4 kN da fórmula do concreto de 2008, por isso os 24 pinos do exemplo dão interação parcial aqui |
+| Consolo curto 30 × 50, Fd = 300 kN a 0,25 m, Hd = 60 kN (`CorbelTests.Short_corbel_tie_matches_the_precast_code_formula`) | Fórmula do tirante dos consolos curtos da ABNT NBR 9062:2017 (7.3), transcrita em V. C. Santos, TCC UnB 2022, eq. 27 e 28 | Tirante das bielas e tirantes da NBR 6118 a menos de 10 % de (0,1 + a/d)·Fd/fyd + Hd/fyd. Não há exemplo numérico completo de consolo nas fontes públicas consultadas (UTFPR e UnB só trazem resultados parciais); muro de arrimo segue em conta fechada (Rankine), sem exemplo público achado |
 
 Nota sobre o Exemplo 16.2 do Hibbeler: os deslocamentos impressos (0,716 mm; −2,76 mm; −0,00261 rad) ficam 0,5% a 0,7% abaixo da solução do próprio sistema de equações do livro (0,7194 mm; −2,775 mm; −0,002628 rad). O Reação reproduz a solução do sistema; o teste aceita 1% contra os valores impressos.
 
@@ -1090,6 +1091,33 @@ Não refeitos: Pinheiro, cap. 12 (shed, tabela de coeficientes ilegível no PDF)
 o q pronto) e os exemplos de casca e cúpula da PINI (sem os dados do S2). Edifício alto e cobertura isolada resolvidos
 não há nos livros do acervo.
 
+## Vento: galpão de duas águas da PUC Goiás (`WindShedPucTests`)
+
+Fonte: SOUZA, L. A. F. *Determinação de pressão de vento em galpões não isolados*. Monografia, PUC Goiás, 2022,
+Tabelas 3.4 e 3.5 (p. 29–30), pela edição de 1988. Galpão de 30 × 20 m e 8 m de altura, com inclinações de 10 %, 15 % e
+20 % (θ = 5,71°, 8,53° e 11,31°), que caem entre as linhas da tabela. Os Cpe das paredes (A1 −0,8, A2 −0,5,
+A3 −0,35 interpolado, 0,7/−0,4 a 0° e a 90°) e os Ce do telhado interpolados em θ (EF −0,94/−1,11/−1,15,
+FH −0,43/−0,54/−0,60, GH −0,4, EG −0,8) batem com o Reação nas duas casas do trabalho.
+
+## Vento dinâmico: edifício alto resolvido (NBR 6123, `WindTallBuildingTests`)
+
+Fonte: SANTOS, R. M. P. *Análise estrutural de um edifício de múltiplos pavimentos considerando a ação do vento via
+método estático, simplificado e discreto conforme NBR 6123*. TCC, UTFPR Campo Mourão, 2019, Tabelas 12 (p. 72) e 14
+(p. 74), no repositório RIUT da UTFPR. Edifício de 21 pavimentos (h = 79,8 m), V0 = 45 m/s, Categoria IV, Ca = 1,4,
+f1 = 0,27 Hz, ζ = 2 %. O trabalho usa a edição de 1988.
+
+| Grandeza | TCC | Reação | Diferença |
+|---|---|---|---|
+| q(z) do modelo contínuo simplificado (9.3.2), 21 cotas | 217,53 a 1802,81 N/m² | idem | menos de 0,05 % |
+| Força média do modelo discreto (9.4.3), 21 cotas | 23,18 a 91,98 kN | idem | menos de 0,05 % |
+| Força flutuante do modelo discreto | 3,08 a 101,92 kN | idem | até 4 % nos andares de baixo (forma modal com duas casas no TCC) |
+| Força total, 0° | 2611,1 kN | a menos de 0,5 % | nenhuma |
+
+O teste usa o ξ = 1,53 do TCC para comparar só o cálculo; a fórmula de q(z), p e bm (Tabela 32) não mudaram de 1988 para
+2023. Com as mesmas entradas, a Figura 23 b) da 2023 dá ξ perto de 3,6, e o Reação usa esse valor. A figura de 1988 não
+foi conferida (fora do acervo), então não se sabe se a diferença vem da mudança de edição ou de uma leitura errada no TCC.
+Não há pressões por zona nem aberturas no exemplo.
+
 ## Ponte OpenFOAM: prisma contra a NBR 6123:2023 (F.4, ADR 0230)
 
 Prisma de 40 × 20 × 6 m, cobertura plana, um pano por zona das Tabelas 6 e 7 da NBR 6123:2023 (h/b = 0,3, a/b = 2),
@@ -1455,7 +1483,7 @@ elemento dividido em 2.
 | 1 | 0,000 / 0,000 | 0,35 / 0,05 | 0,07 / 0,03 | 7,857 | 7,858 |
 | 2 (duas águas) | 0,001 / 0,000 | 1,76 / 0,26 | 0,08 / 0,02 | 6,024 | 6,026 |
 | 3 | 0,14 / 0,02 | 1,17 / 0,37 | 0,22 / 0,06 | 1,387 | 1,387 |
-| 4 (pilares apoiados) | 0,07 / **5,8** | 3,71 / 4,13 | 1,57 / 3,63 | 1,191 | 1,191 |
+| 4 (pilares apoiados) | 0,000 / 0,001 | 3,37 / 1,21 | 0,12 / 0,03 | 1,191 | 1,191 |
 | 5 | 0,001 / 0,001 | 1,64 / 0,20 | 0,13 / 0,03 | 3,408 | 3,400 |
 | 6 | 0,001 / 0,001 | 3,31 / 0,45 | 0,21 / 0,03 | 5,727 | 5,729 |
 | 7 (contraventado) | 0,000 / 0,000 | 0,57 / 0,06 | 0,05 / 0,00 | 6,354 | 6,353 |
@@ -1471,9 +1499,11 @@ Achados:
   cai para 0,5 %. Com 8 divisões o resultado convergido fica 1,7 % acima do WC, ou seja, o próprio WC (4 elementos por
   barra) está um pouco abaixo do exato. Avisado ao Motor.
 - **P-Delta** fica a até 3,4 % do WC, para mais ou para menos conforme o nó (pórtico 6: +0,4 % no andar de baixo e
-  −3,3 % no de cima; pórtico 2: −1,8 %). Os momentos ficam a menos de 0,5 % de Mp, fora o pórtico 4.
-- **Pórtico 4** (um vão com 10 pilares apoiados nas pontas): os deslocamentos de 1ª ordem batem (0,07 %), mas os
-  momentos de 1ª ordem diferem até 5,8 % de Mp, com o mesmo desvio de 92 kip·in nos dois pilares. Causa não achada.
+  −3,3 % no de cima; pórtico 2: −1,8 %). Os momentos ficam a menos de 0,5 % de Mp, fora o pórtico 4 (1,2 %, α_cr 1,19).
+- **Pórtico 4** (um vão com 10 pilares apoiados nas pontas): os pilares apoiados usam o material 3 da planilha
+  (E = 2,9·10⁶ ksi, axialmente rígidos, como o material 2 dos pórticos 14 a 16). A conversão tinha posto o material 2
+  (0,8E): o encurtamento dos pilares apoiados recalcava a ponta rotulada das vigas e os momentos de 1ª ordem saíam até
+  5,8 % de Mp acima. Com o material 3, o LA bate nos 5 momentos (0,001 % de Mp) e o deslocamento a 0,000 %.
 - **Pórtico 8:** o resumo do conjunto dá α_cr = 3,434, número redondo fora do padrão dos outros 21; o Reação dá 2,358,
   e os deslocamentos de 2ª ordem batem com o WC a 0,5 %, o que indica que a referência é que está errada.
 - **Pórticos 5 a 8:** o Px da planilha de modelo tem o sinal trocado em relação aos resultados. Com o sinal trocado,
