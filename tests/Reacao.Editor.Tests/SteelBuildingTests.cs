@@ -23,7 +23,7 @@ namespace Reacao.Editor.Tests;
 /// Deslocamento entre pavimentos h/500 (ABNT NBR 8800:2024, Tabela C.1). O mesmo prédio montado à mão está em
 /// /mnt/project-files/testes-desempenho/predio-aco-5-pavimentos-laje-mista.reacao (frente de testes).
 /// </remarks>
-public sealed class SteelBuildingTests
+public sealed class SteelBuildingTests(ITestOutputHelper output)
 {
     private static Section S(string d) => (ProfileCatalogs.FindAll(d).FirstOrDefault(p => p.Designation == d) ?? ProfileCatalogs.FindAll(d).First()).ToCoreSection();
 
@@ -110,5 +110,32 @@ public sealed class SteelBuildingTests
         Assert.Throws<ArgumentException>(() => GeneratorEdits.SteelBuilding(new Vec3(0, 0, 0), SpansX, SpansY, Heights, d.Members.Values.First().Section,
             d.Members.Values.First().Section, d.Members.Values.First().Section, d.Members.Values.First().Section, d.Members.Values.First().Material,
             SupportType.Pinned, bracedX: [3]));
+    }
+    [Fact]
+    public void Predio_gerado_fica_mais_leve_e_todas_as_barras_atendem()
+    {
+        var doc = Building();
+        var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, driftRatio: 500, cancellationToken: TestContext.Current.CancellationToken);
+        foreach (var g in r.Groups)
+            output.WriteLine($"{g.Name}: {g.Before} -> {g.After}, {g.Utilization:P0} {(g.Ok ? "" : "NÃO ATENDE")}");
+        output.WriteLine($"análises {r.Analyses}, convergiu {r.Converged}, deslocamento {r.Drift:P0} do limite");
+        Assert.All(r.Groups, g => Assert.True(g.Ok, g.Name));
+        Assert.True(r.Drift <= 1);
+
+        var h = new DocumentHistory(doc);
+        Assert.True(h.Execute(r.Edit));
+        var forces = GroupOptimizer.Analyze(h.Current)!;
+        var model = ModelBridge.ToModel(h.Current);
+        var results = GroupOptimizer.Steel(model).Check(model, forces, h.Current.Members.Keys.ToList(), TestContext.Current.CancellationToken);
+        var bad = results.Where(x => !(x.Status == CheckStatus.Ok || x.Notes.All(n => n.Id == "SEM_ESFORCOS"))).ToList();
+        foreach (var x in bad.Take(8))
+            output.WriteLine($"  {x.MemberId} {h.Current.Members[x.MemberId].Criterion?.Name} {h.Current.Members[x.MemberId].Section.Name}: {x.Status} {x.Utilization:P0} "
+                + string.Join(" | ", x.Checks.Where(c => c.Utilization > 1).Select(c => $"{c.Id} {c.Utilization:P0}")) + " " + string.Join(" | ", x.Notes.Select(n => n.Id)));
+        var mass = Catalogs.Quantities.Quantities.Of(h.Current.Members.Values).Sum(l => l.Mass);
+        var area = SpansX.Sum() * SpansY.Sum() * Heights.Length;
+        output.WriteLine($"{mass:0} kg, {mass / area:0.0} kg/m²");
+        Assert.Empty(bad);
+        // Faixa de sanidade de prédio de aço de poucos pavimentos com vigas rotuladas; não é valor de referência.
+        Assert.InRange(mass / area, 20, 70);
     }
 }

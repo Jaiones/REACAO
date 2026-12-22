@@ -117,6 +117,10 @@ public sealed class ConcreteModuleTests : IDisposable
         var row = Assert.Single(vm.QuantityRows);
         Assert.Equal("0.188", row.Volume.Replace(',', '.'));
         Assert.Contains(vm.Quantities, q => q.Diameter == "φ 12.5" || q.Diameter == "φ 12,5");
+        // Taxa dos pilares (ConcreteQuantities.Rates): uma linha, com aviso só fora da faixa usual.
+        var rate = Assert.Single(vm.Rates);
+        Assert.StartsWith("Pilares: ", rate.Text, StringComparison.Ordinal);
+        Assert.Equal(rate.Unusual, rate.Text.Contains("confira", StringComparison.Ordinal));
     }
 
     [Fact]
