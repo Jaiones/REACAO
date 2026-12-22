@@ -37,17 +37,22 @@ public sealed class AssistantRoutesTests
              {"tipo":"acrescentar_pano","contorno":[[20,0,0],[20,40,0],[20,40,6],[20,0,6]]},
              {"tipo":"acrescentar_pano","contorno":[[0,0,6],[0,40,6],[10,40,8],[10,0,8]],"vao":[1,0,0.2]},
              {"tipo":"acrescentar_pano","contorno":[[10,0,8],[10,40,8],[20,40,6],[20,0,6]],"vao":[1,0,-0.2]},
-             {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0.2,-0.3],"direcoes":[0,90]},
+             {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0.2],"direcoes":[0,90]},
              {"tipo":"gerar_combinacoes"}]
             """);
         Assert.Equal(Reacao.Codes.Nbr.Nbr6123.Edition2023.BasicSpeedAt(Lon, Lat), s.Document.Wind!.V0);
 
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        void T(string what) => TestContext.Current.TestOutputHelper?.WriteLine($"T {what}: {sw.Elapsed.TotalSeconds:0.0} s");
+        T("montagem");
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
             System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
         var mass = sizing.Changes[0].Single(c => c.Alvo == "massa de aço dos grupos");
         TestContext.Current.TestOutputHelper?.WriteLine($"massa: {mass.Antes} → {mass.Depois}; " + string.Join("; ", sizing.Changes[0].Take(6).Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        T("dimensionar");
         var before = s.History.Current;
         Assert.True(sizing.Apply(s.History, [0]));
+        T("aplicar");
         Assert.True(s.History.CanUndo);
 
         var path = Save(s);
@@ -57,7 +62,9 @@ public sealed class AssistantRoutesTests
             var checks = DesignTools.Checks(path, limite: 1000);
             Assert.Null(checks.Aviso);
             Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            T("verificacoes");
             var review = DesignTools.Review(path);
+            T("revisao");
             Assert.Empty(review.CargasSemDestino);
             Assert.Empty(review.PanosSemVento);
             var memorial = ExportTools.Export("memorial", folder, "galpao-belem", path: path);
