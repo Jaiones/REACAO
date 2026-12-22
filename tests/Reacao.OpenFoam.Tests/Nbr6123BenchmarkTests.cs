@@ -116,6 +116,40 @@ public class Nbr6123BenchmarkTests
     }
 
     /// <summary>
+    /// Prisma de 40 × 20 × 6 m (panos 1 a 4 nas paredes, na ordem do contorno a partir de y = 0, e 5 na cobertura) com
+    /// platibanda de 1 m nas quatro bordas (panos 6 a 9, mesma ordem) ou com marquise de 20 × 3 m a 4 m de altura na
+    /// fachada y = 0 (pano 6). Os panos acrescentados têm ar dos dois lados.
+    /// </summary>
+    internal static StructuralModel WithParapetOrCanopy(bool parapet)
+    {
+        var m = new StructuralModel();
+        var id = 0;
+        const double h = 6;
+        (double X, double Y)[] o = [(0, 0), (40, 0), (40, 20), (0, 20)];
+        for (var i = 0; i < 4; i++)
+        {
+            var (a, b) = (o[i], o[(i + 1) % 4]);
+            m.SetLoadPanel(new LoadPanel(++id, [new(a.X, a.Y, 0), new(b.X, b.Y, 0), new(b.X, b.Y, h), new(a.X, a.Y, h)]));
+        }
+
+        m.SetLoadPanel(new LoadPanel(++id, o.Select(p => new Vector3(p.X, p.Y, h)).ToArray()));
+        if (parapet)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var (a, b) = (o[i], o[(i + 1) % 4]);
+                m.SetLoadPanel(new LoadPanel(++id, [new(a.X, a.Y, h), new(b.X, b.Y, h), new(b.X, b.Y, h + 1), new(a.X, a.Y, h + 1)]));
+            }
+        }
+        else
+        {
+            m.SetLoadPanel(new LoadPanel(++id, [new(10, 0, 4), new(10, -3, 4), new(30, -3, 4), new(30, 0, 4)]));
+        }
+
+        return m;
+    }
+
+    /// <summary>
     /// Ce de cada pano pela norma (pressão externa, positiva empurrando para dentro), via gerador do 5.1c. O gerador põe
     /// q(z)·(Ce − Cpi) médio no pano, com q pela cota; rodando com Cpi = 0 e Cpi = 1, Ce = −L(0)/(L(1) − L(0)) sai sem
     /// depender do q do pano.

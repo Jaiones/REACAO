@@ -1214,3 +1214,24 @@ Os panos contra a segurança a 0° foram rodados de novo na malha média (k-ω S
 A malha muda o Cp em até 0,06 e o modelo de turbulência em até 0,23 (na face do pátio do U). O canto reentrante do T
 e as águas do shed saem contra a segurança nas três rodadas. A face do pátio do U fica sempre bem abaixo do +0,70 da
 tabela. A face x = 10 do U depende do modelo e não sustenta conclusão.
+
+### Platibanda e marquise (panos soltos)
+
+Modelo `WithParapetOrCanopy` em `Nbr6123BenchmarkTests`: prisma 40 × 20 × 6 m com platibanda de 1 m nos quatro lados,
+ou com marquise de 20 × 3 m a 4 m de altura na face y = 0. O túnel reconhece esses panos como soltos (ar dos dois
+lados), dá a eles espessura na malha e tira o Cp líquido, frente menos verso (openfoam/README.md). Rodadas na malha
+grossa (300 iterações) e média (800 iterações), v2506, 4 núcleos, 22/12/2026, todas estáveis. Platibanda: 1 min 31 s
+e 17 min; marquise: 3 min e 31 min. A carga é a força líquida sobre q(h), no sentido do vento para a platibanda e para
+cima para a marquise.
+
+| Pano | Gerador | Grossa | Média |
+| --- | --- | --- | --- |
+| Platibanda de barlavento (0°) | 1,20 (muro, Tabela 23) | 1,22 | 1,21 |
+| Platibanda de sotavento (0°) | 1,20 (sem abrigo) | 0,34 | 0,40 |
+| Platibandas paralelas ao vento | 0 | 0,03 | 0,01 |
+| Marquise, vento de frente (90°) | 1,50 para cima (beiral, Nota 1 da Tabela 7) | 1,34 | 1,24 |
+
+A platibanda de barlavento bate com a força de muro da norma. Na de sotavento, a norma fica a favor da segurança. A
+marquise não tem coeficiente na norma; o gerador a trata como beiral, e o túnel dá de 10 a 17 % menos. Nenhuma
+diferença contra a segurança nas duas malhas. Antes da espessura, a superfície sem volume dava o Cp de um lado só
+(marquise 0,56 e platibanda de barlavento −0,18, sem sentido físico).

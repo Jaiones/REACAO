@@ -183,9 +183,17 @@ public static class OpenFoamRunner
         var stable = true;
         foreach (var panel in foamCase.Panels)
         {
-            var file = Path.Combine(directory, "postProcessing", OpenFoamCase.PatchName(panel), "0", "surfaceFieldValue.dat");
-            if (!File.Exists(file)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", file);
-            var series = ParseSeries(File.ReadLines(file)).Select(p => p / q).ToList();
+            List<double> Series(string patch)
+            {
+                var file = Path.Combine(directory, "postProcessing", patch, "0", "surfaceFieldValue.dat");
+                if (!File.Exists(file)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", file);
+                return ParseSeries(File.ReadLines(file)).Select(p => p / q).ToList();
+            }
+
+            var series = Series(OpenFoamCase.PatchName(panel));
+            // Pano solto: Cp líquido, frente menos verso, iteração a iteração.
+            if (foamCase.FreePanels.Contains(panel))
+                series = series.Zip(Series(OpenFoamCase.BackName(panel)), (f, b) => f - b).ToList();
             if (series.Count < 10) throw new InvalidOperationException($"Poucas iterações gravadas para o pano {panel} ({series.Count}).");
             var window = series.Skip(series.Count - Math.Max(10, (int)(series.Count * AveragingWindow))).ToList();
             var mean = window.Average();
