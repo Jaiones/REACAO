@@ -97,6 +97,36 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     }
 
     /// <summary>
+    /// Fator da rigidez à flexão no eixo forte da viga mista para a análise: I_ef/I_a, com I_ef da seção mista para
+    /// cargas de curta duração (NBR 8800:2024, L.5.2.2.1) e I_a do perfil. Nulo quando a barra não é viga mista
+    /// que a fachada verifica (critério sem <c>composite.*</c>, perfil que não é I ou H em pé, aço fora do catálogo,
+    /// critério inválido): a análise fica com a rigidez do perfil.
+    /// </summary>
+    public static double? CompositeBendingFactor(StructuralModel model, Member m)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(m);
+        try
+        {
+            if (CompositeBeamCriteria.FromOptions(model.EffectiveDesignOptions(m)) is not { } mc || !m.IsPrismatic
+                || m.Section.AxisOnLocalY == SectionAxis.Y || SteelGrades.Of(m.Material) is not { } grade
+                || Profile(m.Section) is not var (profile, family) || CompositeOf(m.Section, profile, family) is not null
+                || profile.Shape != ProfileShape.ParallelFlangeI || profile.Section is not CatalogI ci)
+                return null;
+            var p = profile.Properties;
+            var steelI = new ISection(ci.D, ci.Bf, ci.Tf, ci.Tw, ci.D - 2 * ci.Tf - 2 * ci.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, family.Fabrication == Fabrication.Welded);
+            var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+            var beam = new CompositeBeam(steelI, steel, mc.Slab, m.Length, mc.BeamSpacing / 2, mc.BeamSpacing / 2, mc.Stud, mc.StudCount, mc.Shored);
+            var factor = Nbr8800CompositeBeam.Resistance(beam).EffectiveInertia / p.Ix;
+            return factor > 1 ? factor : null;
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Pilar misto de tubo preenchido (Anexo M) quando o critério traz o f_ck do enchimento: a compressão e a interação
     /// do tubo de aço dão lugar às da seção mista (modelo de cálculo I); cortante e torção ficam no tubo (M.5.1.2-a).
     /// </summary>
