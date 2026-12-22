@@ -1,0 +1,101 @@
+using Reacao.App.Services;
+using Reacao.App.ViewModels.Panes;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Core.IO;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+// Tela "Mais leve por grupo" (GroupOptimizer do Catálogo): duas vigas biapoiadas de 6 m com W 460 x 52,0 folgado sob
+// 20 kN/m (M = qL²/8 = 90 kN·m) formam um grupo de vigas; a proposta é mais leve, atende e entra num passo de desfazer.
+public sealed class GroupOptimizeTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    private static string Beams()
+    {
+        var profile = ProfileCatalogs.Gerdau.TryFind("W 460 x 52,0", out var p) ? p : throw new InvalidOperationException();
+        var m = new StructuralModel();
+        var q = new LoadCase("Q");
+        for (var i = 0; i < 2; i++)
+        {
+            var a = m.AddNode(10 * i + 1, 0, 3 * i, 0);
+            var b = m.AddNode(10 * i + 2, 6, 3 * i, 0);
+            var beam = m.AddMember(new Member(i + 1, a, b, profile.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam, LateralBuckling = new() { Top = new() { UnbracedLength = 1.5 }, Bottom = new() { UnbracedLength = 1.5 } } },
+            });
+            m.AddSupport(new Support(a, [true, true, true, true, false, false]));
+            m.AddSupport(new Support(b, [false, true, true, true, false, false]));
+            q.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -20));
+        }
+
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        return ModelFile.ToJson(m);
+    }
+
+    private sealed class ApplyAll : IDialogs
+    {
+        public GroupOptimizeViewModel? Seen { get; private set; }
+
+        public Task<SaveChoice> AskSaveChangesAsync(string projectName) => Task.FromResult(SaveChoice.Cancel);
+
+        public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
+
+        public Task<Section?> PickSectionAsync(string? current, CatalogReference? composite = null) => Task.FromResult<Section?>(null);
+
+        public async Task<bool> ConfirmGroupOptimizationAsync(GroupOptimizeViewModel optimize)
+        {
+            Seen = optimize;
+            Assert.True(optimize.IsBusy); // a janela abre com o cálculo em andamento
+            while (optimize.IsBusy)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            return true;
+        }
+    }
+
+    [Fact]
+    public async Task Beam_group_gets_a_lighter_profile_that_passes_and_undoes_in_one_step()
+    {
+        _s.Vm.Session.OpenJson(Beams());
+        _s.Vm.RunAnalysisNow();
+        var dialogs = new ApplyAll();
+        _s.Vm.Dialogs = dialogs;
+
+        Assert.True(_s.Vm.Registry.Run("design.optimizeGroups"));
+        await _s.Vm.LastOperation;
+
+        var row = Assert.Single(dialogs.Seen!.Rows);
+        Assert.Equal(2, row.Count);
+        Assert.True(row.Choice.Ok);
+        Assert.True(row.Include);
+        Assert.Equal("W 460 x 52,0", row.Before);
+        Assert.NotEqual(row.Before, row.After);
+        Assert.True(row.Choice.MassAfter < row.Choice.MassBefore);
+        Assert.InRange(row.Choice.Utilization, 0.01, 1);
+        Assert.NotEmpty(dialogs.Seen.Totals);
+
+        // Aplicado: as duas barras com o perfil proposto, cálculo refeito e um passo só de desfazer.
+        Assert.All(_s.Vm.Session.Document.Members.Values, m => Assert.Equal(row.After, m.Section.Name));
+        Assert.Equal(Reacao.App.ViewModels.ResultsState.Available, _s.Vm.Results);
+        _s.Vm.Session.History.Undo();
+        Assert.All(_s.Vm.Session.Document.Members.Values, m => Assert.Equal("W 460 x 52,0", m.Section.Name));
+    }
+
+    [Fact]
+    public async Task Unticked_group_is_not_applied()
+    {
+        _s.Vm.Session.OpenJson(Beams());
+        var optimize = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document);
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(optimize.Accept());
+        optimize.Rows.Single().Include = false;
+        Assert.Null(optimize.Accept());
+    }
+}
