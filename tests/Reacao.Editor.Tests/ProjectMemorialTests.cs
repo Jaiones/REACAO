@@ -80,6 +80,11 @@ public sealed class ProjectMemorialTests
         var punching = Assert.Single(slabs.Tables, t => t.Title.StartsWith("Punção", StringComparison.Ordinal));
         Assert.Equal(9, punching.Rows.Count); // interno, bordas e cantos
 
+        var steel = Assert.Single(doc.Chapters, c => c.Title == "Armadura das fundações");
+        var list = steel.Tables[0];
+        Assert.Equal(9, list.Rows.Select(r => r[0]).Distinct().Count()); // posições das 9 sapatas
+        Assert.All(list.Rows, r => Assert.True(double.Parse(r[5], System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) > 0));
+
         var html = doc.ToHtml();
         foreach (var heading in new[] { "Dados e critérios", "Ações e combinações", "Lajes e punção", "Quadro de aproveitamentos", "Verificações", "Referências" })
             Assert.Contains(heading, html, StringComparison.Ordinal);
