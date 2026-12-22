@@ -1,0 +1,78 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
+using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
+
+namespace Reacao.Codes.Tests.Design;
+
+/// <summary>
+/// Tração com os furos da ligação (NBR 8800:2024, 5.2.3 a 5.2.5). W 460 x 52,0 tracionado, ligado pelas mesas com
+/// quatro parafusos de 19 mm por seção (furo padrão de 20,5 mm, mais 2,0 mm de 5.2.4.1-a), e ℓ_c = 0,20 m com
+/// e_c = 0,05 m: A_n = A_g − 4·d_h·t_f e C_t = 1 − e_c/ℓ_c (5.2.5-c). A diagonal soma s²/(4g)·t (5.2.4.1-b).
+/// </summary>
+public class SteelMemberDesignerNetSectionTests
+{
+    private static readonly CatalogProfile W460 = ProfileCatalogs.Gerdau.TryFind("W 460 x 52,0", out var p) ? p : throw new InvalidOperationException();
+
+    private static readonly CodeSteel A572 = new(345e3, 450e3, 200e6, 77e6);
+
+    private sealed class Forces : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => [new(0, 500, 0, 0, 0, 0, 0), new(6, 500, 0, 0, 0, 0, 0)];
+    }
+
+    private sealed class Holes(NetSectionData? start, NetSectionData? end) : INetSections
+    {
+        public NetSectionData? At(int member, bool atStart) => atStart ? start : end;
+    }
+
+    private static MemberCheckResult Check(INetSections? net)
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 6, 0, 0);
+        model.AddMember(new Member(1, a, b, W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Tie } });
+        return Assert.Single(new SteelMemberDesigner(net).Check(model, new Forces()));
+    }
+
+    [Fact]
+    public void Area_liquida_efetiva_da_pior_ponta()
+    {
+        var ag = W460.Properties.Area;
+        var tf = ((Reacao.Catalogs.Sections.ISection)W460.Section).Tf;
+        var straight = new NetChain([tf, tf, tf, tf], []);
+        var zigzag = new NetChain([tf, tf, tf, tf, tf, tf], [(0.05, 0.06, tf), (0.05, 0.06, tf)]);
+        var bolted = new NetSectionData(0.0205, [straight, zigzag], ConnectionLength: 0.20, Eccentricity: 0.05);
+
+        var r = Check(new Holes(bolted, null));
+
+        var dh = 0.0205 + 0.002;
+        var an = Math.Min(ag - 4 * dh * tf, ag - 6 * dh * tf + 2 * 0.05 * 0.05 / (4 * 0.06) * tf);
+        var expected = Nbr8800Tension.Resistance(ag, an, 1 - 0.05 / 0.20, A572, 500).Resistance;
+        Assert.Equal(500 / expected, r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TRACAO_SEM_FUROS");
+    }
+
+    [Fact]
+    public void Sem_ligacao_conhecida_vale_a_area_bruta_com_nota()
+    {
+        var r = Check(new Holes(null, null));
+
+        Assert.Equal(500 / Nbr8800Tension.Resistance(W460.Properties.Area, W460.Properties.Area, 1, A572).Resistance, r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "TRACAO_SEM_FUROS");
+    }
+
+    [Fact]
+    public void Soldada_com_todos_os_elementos_ligados_nao_reduz()
+    {
+        var welded = new NetSectionData(0, [], Welded: true);
+        Assert.Equal(1.0, welded.Ct(1.0));
+        Assert.Equal(1.0, welded.NetArea(1.0));
+        Assert.Equal(0.4, new NetSectionData(0, [], 0.1, 0.09, 0.4).Ct(1.0), 12); // piso A_c/A_g
+    }
+}
