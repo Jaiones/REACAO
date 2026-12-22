@@ -304,6 +304,43 @@ public static class Nbr8800FlexureShapes
         return Finish(root, states, 1.5 * wy * fy / Nbr8800.GammaA1, moment);
     }
 
+    /// <summary>
+    /// I com U de capa (viga de rolamento) fletido em torno do eixo da alma (M_z, força transversal da ponte): o I no
+    /// eixo de menor inércia mais o U no seu eixo forte (alma do U deitada sobre a mesa). Estados-limite da Tabela D.1
+    /// para as mesas do I (D.2.8-c) e para as abas do U, que nessa flexão são mesas de U em pé (D.2.8-f).
+    /// </summary>
+    /// <param name="i">Perfil I (laminado).</param>
+    /// <param name="capIx">Inércia do U no seu eixo forte (m⁴).</param>
+    /// <param name="capZx">Módulo plástico do U no seu eixo forte (m³).</param>
+    /// <param name="capDepth">Altura d do U, aqui a largura da capa (m).</param>
+    /// <param name="capFlange">Largura b_f da aba do U (m).</param>
+    /// <param name="capFlangeThickness">Espessura t_f da aba do U (m).</param>
+    /// <param name="g">Aço.</param>
+    /// <param name="moment">M_Sd (kN·m).</param>
+    public static FlexureResult CapChannelMinorAxis(ISection i, double capIx, double capZx, double capDepth, double capFlange, double capFlangeThickness, SteelGrade g, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(i);
+        ArgumentNullException.ThrowIfNull(g);
+        var fy = g.Fy;
+        var sr = ResidualStressRatio * fy;
+        var root = Root("Momento fletor resistente de cálculo em torno da alma, I com U de capa", "Tabela D.1");
+        // Os eixos do I e do U coincidem na linha da alma do I (seção simétrica em relação a ela).
+        var w = (i.Iy + capIx) / Math.Max(i.Bf / 2, capDepth / 2);
+        var z = i.Tf * i.Bf * i.Bf / 2 + (i.D - 2 * i.Tf) * i.Tw * i.Tw / 4 + capZx;
+        var mpl = z * fy;
+        var mr = (fy - sr) * w;
+        var lfI = i.Bf / (2 * i.Tf);
+        var lfU = capFlange / capFlangeThickness;
+        var states = new List<FlexureLimitState>
+        {
+            State("FLM", lfI, 0.38 * g.RootEOverFy, 0.83 * Math.Sqrt(g.E / (fy - sr)), mpl, mr, 0.69 * g.E * w / (lfI * lfI), "D.2.8-c)", root,
+                "Flambagem local das mesas do I", "λ = b_f/(2·t_f), laminado; W e Z do I mais o U", S("W", w, "m³", "(I_y + I_x,U)/x_máx"), S("Z", z, "m³", "Z_y + Z_x,U")),
+            State("FLM.U", lfU, 0.38 * g.RootEOverFy, 0.83 * Math.Sqrt(g.E / (fy - sr)), mpl, mr, 0.69 * g.E * w / (lfU * lfU), "D.2.8-f)", root,
+                "Flambagem local das abas do U", "λ = b_f/t_f da aba do U, laminado"),
+        };
+        return Finish(root, states, 1.5 * w * fy / Nbr8800.GammaA1, moment);
+    }
+
     /// <summary>Seção T (D.2.3), com a extremidade livre da alma comprimida ou tracionada.</summary>
     public static FlexureResult Tee(TeeSection s, SteelGrade g, double unbracedLength, bool stemTipCompressed, double? moment = null)
     {
