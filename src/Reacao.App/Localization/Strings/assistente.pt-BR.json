@@ -119,5 +119,19 @@
   "gen.shed.naves": "Naves lado a lado",
   "gen.shed.mezzanineWidth": "Mezanino: largura (m; 0 = sem)",
   "gen.shed.mezzanineHeight": "Mezanino: altura do piso (m)",
-  "gen.shed.steelSheeting": "Telha de aço parafusada nas terças e longarinas (NBR 14762, Anexo F)"
+  "gen.shed.steelSheeting": "Telha de aço parafusada nas terças e longarinas (NBR 14762, Anexo F)",
+  "gen.crane.enable": "Ponte rolante (consolos, vigas de rolamento e posições da ponte)",
+  "gen.crane.intro": "Duas rodas por lado. Impacto vertical, força transversal e longitudinal pela NBR 6120:2019 (Anexo C); flecha da viga de rolamento L/600, ou L/800 a partir de 200 kN içados (NBR 8800, Tabela C.1).",
+  "gen.crane.operation": "Comando da ponte",
+  "gen.crane.pendant": "Controle pendente ou remoto",
+  "gen.crane.cab": "Cabine",
+  "gen.crane.height": "Altura do trilho (m)",
+  "gen.crane.wheelSpacing": "Distância entre rodas (m)",
+  "gen.crane.maxWheel": "Carga máxima por roda (kN)",
+  "gen.crane.minWheel": "Carga mínima por roda (kN)",
+  "gen.crane.lifted": "Carga içada (kN)",
+  "gen.crane.trolley": "Peso do trole e içamento (kN)",
+  "gen.crane.total": "Peso total da ponte (kN, opcional)",
+  "gen.crane.beam": "Seção da viga de rolamento",
+  "gen.crane.invalid": "Confira os dados da ponte rolante: medidas e cargas positivas, carga mínima até a máxima e trilho abaixo do beiral."
 }
