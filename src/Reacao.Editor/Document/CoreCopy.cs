@@ -43,6 +43,27 @@ public static class CoreCopy
             Placement = placement ?? m.Placement,
         };
 
+    /// <summary>Cópia da barra com outros fatores de rigidez (nulo = sem fatores).</summary>
+    public static Member WithModifiers(this Member m, StiffnessModifiers? modifiers) =>
+        new(m.Id, m.Start, m.End, m.Section, m.Material, m.Behavior)
+        {
+            RollAngle = m.RollAngle,
+            ConnectionAtStart = m.ConnectionAtStart,
+            ConnectionAtEnd = m.ConnectionAtEnd,
+            OffsetAtStart = m.OffsetAtStart,
+            OffsetAtEnd = m.OffsetAtEnd,
+            WarpingRestraint = m.WarpingRestraint,
+            SectionAtEnd = m.SectionAtEnd,
+            SectionStations = m.SectionStations,
+            InertiaVariation = m.InertiaVariation,
+            AxialLimit = m.AxialLimit,
+            Modifiers = modifiers,
+            Foundation = m.Foundation,
+            Design = m.Design,
+            Criterion = m.Criterion,
+            Placement = m.Placement,
+        };
+
     /// <summary>
     /// Barra <paramref name="target"/> (número, nós e excentricidades dela) com as propriedades de <paramref name="source"/>:
     /// seção, material, comportamento, giro, liberações, limites, verificação e critério. Usado pelos grupos de barras.

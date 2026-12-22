@@ -45,4 +45,46 @@ public static class ConcreteSettingsEdits
 
             return list == d.DesignCriteria ? d : d with { DesignCriteria = list };
         }, values.Count);
+
+    /// <summary>
+    /// Fator da rigidez à flexão da não linearidade física aproximada (NBR 6118:2023, 15.7.3) pelo tipo da barra:
+    /// 0,8 nos pilares e 0,4 nas vigas (As' ≠ As, o caso usual); nulo nos outros tipos.
+    /// </summary>
+    public static double? PhysicalNonlinearityFactor(MemberRole role) => role switch
+    {
+        MemberRole.Column => 0.8,
+        MemberRole.Beam => 0.4,
+        _ => null,
+    };
+
+    private static IEnumerable<(Member Member, double Factor)> NonlinearityTargets(ModelDocument d) =>
+        d.Members.Values.Where(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete)
+            .Select(m => (m, PhysicalNonlinearityFactor(CriterionEdits.Effective(d, m).Role)))
+            .Where(t => t.Item2 is not null).Select(t => (t.m, t.Item2!.Value));
+
+    /// <summary>Verdadeiro quando as vigas e os pilares de concreto já estão com os fatores de 15.7.3.</summary>
+    public static bool HasPhysicalNonlinearity(ModelDocument d)
+    {
+        var targets = NonlinearityTargets(d).ToList();
+        return targets.Count > 0 && targets.All(t => t.Member.Modifiers is { } f && f.BendingY == t.Factor && f.BendingZ == t.Factor);
+    }
+
+    /// <summary>
+    /// Liga ou desliga 15.7.3 nas vigas e pilares de concreto: grava o fator nas duas flexões dos
+    /// <see cref="Member.Modifiers"/> (os outros fatores ficam) ou volta as flexões a 1. Um passo do desfazer.
+    /// </summary>
+    public static EditCommand SetPhysicalNonlinearity(bool enabled) =>
+        new("edit.physicalNonlinearity", d =>
+        {
+            var members = d.Members;
+            foreach (var (m, factor) in NonlinearityTargets(d))
+            {
+                var f = (m.Modifiers ?? new StiffnessModifiers()) with { BendingY = enabled ? factor : 1, BendingZ = enabled ? factor : 1 };
+                var next = f == new StiffnessModifiers() ? null : f;
+                if (!Equals(next, m.Modifiers))
+                    members = members.SetItem(m.Id, m.WithModifiers(next));
+            }
+
+            return members == d.Members ? d : d with { Members = members };
+        });
 }

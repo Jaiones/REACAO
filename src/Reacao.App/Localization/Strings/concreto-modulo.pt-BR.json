@@ -52,7 +52,7 @@
   "concreteModule.imperfection.ratio": "θ1 = 1/(100·√H), entre 1/300 e 1/200, com H a altura do modelo: 1/{0}.",
   "concreteModule.direction.x": "Na direção X",
   "concreteModule.direction.y": "Na direção Y",
-  "concreteModule.analysis.note": "P-Delta e desaprumo valem para o modelo todo. A redução de rigidez da não linearidade física (15.7.3) ainda não entra no cálculo.",
+  "concreteModule.analysis.note": "P-Delta, desaprumo e não linearidade física valem para o modelo todo. A não linearidade física aproximada grava os fatores de rigidez nas barras (veja no inspetor); as lajes em placa ficam com a rigidez cheia.",
   "concreteModule.exposure": "Classe de agressividade (Tabela 6.1)",
   "concreteModule.exposure.1": "I · fraca (rural, submersa)",
   "concreteModule.exposure.2": "II · moderada (urbana)",
@@ -73,5 +73,7 @@
   "edit.reinforcement": "Armaduras da barra {0}",
   "concreteModule.bars.longitudinal": "Longitudinal (par, 4 ou mais)",
   "concreteModule.error.columnBars": "Digite a quantidade (par, 4 ou mais) e o φ em mm, e o estribo com φ em mm e espaçamento em cm.",
-  "concreteModule.bars.saved": "Armaduras gravadas no arquivo; \"Voltar à automática\" apaga."
+  "concreteModule.bars.saved": "Armaduras gravadas no arquivo; \"Voltar à automática\" apaga.",
+  "concreteModule.nonlinearity": "Não linearidade física aproximada (15.7.3): EI de vigas × 0,4 e de pilares × 0,8",
+  "edit.physicalNonlinearity": "Não linearidade física (15.7.3)"
 }

@@ -83,6 +83,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _aggregate = "19";
     [ObservableProperty] private string _stirrup = "5";
     [ObservableProperty] private bool _pDelta;
+    [ObservableProperty] private bool _physicalNonlinearity;
     [ObservableProperty] private bool _imperfection;
     [ObservableProperty] private int _imperfectionDirection;
     [ObservableProperty] private string _settingsMessage = "";
@@ -125,6 +126,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         foreach (var d in Library)
             LibraryRows.Add(new LibraryRow(d, bars.Any(b => Math.Abs(b - d) < 1e-6)));
         PDelta = _document.Analysis.PDelta.Enabled;
+        PhysicalNonlinearity = ConcreteSettingsEdits.HasPhysicalNonlinearity(_document);
         Imperfection = _document.Analysis.Imperfection is not null;
         ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
         OnPropertyChanged(nameof(ImperfectionText));
@@ -192,10 +194,14 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             return;
         }
 
+        // Cada edição recarrega a tela pelo documento: lê tudo o que foi digitado antes da primeira.
+        var (pDelta, nonlinearity, imperfection, direction, ratio) =
+            (PDelta, PhysicalNonlinearity, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
         _run(ConcreteSettingsEdits.SetOptions(values));
-        _run(CriteriaEdits.SetPDelta(enabled: PDelta));
-        var dir = ImperfectionDirection == 1 ? (0.0, 1.0) : (1.0, 0.0);
-        _run(CriteriaEdits.SetImperfection(Imperfection ? new SwayImperfection(dir.Item1, dir.Item2, Math.Round(ImperfectionRatio())) : null));
+        _run(CriteriaEdits.SetPDelta(enabled: pDelta));
+        if (nonlinearity != ConcreteSettingsEdits.HasPhysicalNonlinearity(_document))
+            _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity));
+        _run(CriteriaEdits.SetImperfection(imperfection ? new SwayImperfection(direction == 1 ? 0 : 1, direction == 1 ? 1 : 0, ratio) : null));
         SettingsMessage = _l["concreteModule.settings.saved"];
     }
 

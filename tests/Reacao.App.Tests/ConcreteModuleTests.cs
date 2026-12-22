@@ -123,11 +123,21 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.LinkCriteriaCommand.Execute(null);
         vm.Cover = "35";
         vm.Aggregate = "25";
+        vm.PDelta = true;
+        vm.PhysicalNonlinearity = true;
         vm.ApplySettingsCommand.Execute(null);
 
         var doc = _s.Vm.Session.Document;
         Assert.NotEmpty(ConcreteSettingsEdits.Criteria(doc));
         Assert.Equal("0.035", ConcreteSettingsEdits.Value(doc, ConcreteCriteriaKeys.Cover));
         Assert.Equal("0.025", ConcreteSettingsEdits.Value(doc, ConcreteCriteriaKeys.Aggregate));
+        // P-Delta e 15.7.3 sobrevivem à recarga da tela entre as edições; viga com EI × 0,4.
+        Assert.True(doc.Analysis.PDelta.Enabled);
+        Assert.Equal(StiffnessModifiers.Bending(0.4), doc.Members[1].Modifiers);
+        Assert.True(vm.PhysicalNonlinearity);
+
+        vm.PhysicalNonlinearity = false;
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Null(_s.Vm.Session.Document.Members[1].Modifiers);
     }
 }
