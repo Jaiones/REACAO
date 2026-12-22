@@ -40,10 +40,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
+            // Tirante só de tração: a compressão que sobra (par de contraventamento frouxo mantido com meia rigidez,
+            // ADR 00191) não é esforço de projeto da barra; o N negativo vira zero.
+            var slack = member.AxialLimit == AxialLimit.TensionOnly
+                && ultimate.Any(c => forces.Stations(member.Id, c).Any(f => f.N < 0));
             MemberCheckResult result;
             try
             {
-                result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate, piece, netSections);
+                result = CheckMember(member, model.EffectiveDesign(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, netSections);
             }
             catch (NotSupportedException e)
             {
@@ -52,12 +56,30 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = Refuse(member, SteelDesignCode.Nbr8800, "FORA_DO_ALCANCE_DA_NORMA", $"Seção \"{member.Section.Name}\": {e.Message}");
             }
 
+            if (slack)
+                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
             return result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
                 ? result
                 : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() };
         });
+    }
+
+    /// <summary>Esforços de barra só de tração, com o N negativo trocado por zero.</summary>
+    private sealed class TensionOnlyForces(IDesignForces inner) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            inner.Stations(memberId, combination).Select(Clip).ToList();
+
+        public double? Deflection(int memberId, string combination) => inner.Deflection(memberId, combination);
+
+        public SectionForces? ForcesAt(int memberId, string combination, double x) =>
+            inner.ForcesAt(memberId, combination, x) is { } f ? Clip(f) : null;
+
+        private static SectionForces Clip(SectionForces f) => f.N < 0 ? f with { N = 0 } : f;
     }
 
     private static MemberCheckResult Refuse(Member m, SteelDesignCode? code, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
