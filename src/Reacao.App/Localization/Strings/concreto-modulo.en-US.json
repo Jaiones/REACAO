@@ -177,5 +177,11 @@
   "concreteModule.hole.face": "distance to the face",
   "concreteModule.hole.a": "a) tension zone and 2h from the support",
   "concreteModule.hole.b": "b) up to 12 cm and h/3",
-  "concreteModule.hole.c": "c) neighbouring holes 2h apart"
+  "concreteModule.hole.c": "c) neighbouring holes 2h apart",
+  "concreteModule.rate.row": "{0}: {1} kg/m³ (usual {2} to {3}).",
+  "concreteModule.rate.unusual": "{0}: {1} kg/m³, outside the usual {2} to {3} kg/m³: check it.",
+  "concreteModule.rate.Vigas": "Beams",
+  "concreteModule.rate.Pilares": "Columns",
+  "concreteModule.rate.Lajes": "Slabs",
+  "concreteModule.rate.Fundações": "Foundations"
 }

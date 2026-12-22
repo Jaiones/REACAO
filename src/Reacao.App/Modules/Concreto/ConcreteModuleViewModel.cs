@@ -31,6 +31,9 @@ public sealed record SummaryRow(string Diameter, string Length, string Mass);
 /// <summary>Linha do quantitativo: barra, tipo, volume (m³), fôrma (m²) e aço (kg).</summary>
 public sealed record QuantityRow(int Id, string Kind, string Volume, string Formwork, string Steel);
 
+/// <summary>Taxa de aço de um tipo de peça (kg/m³) com a faixa usual; fora dela pede conferência.</summary>
+public sealed record RateRow(string Text, bool Unusual);
+
 /// <summary>Bitola da biblioteca: diâmetro, área e massa linear, marcada quando está na lista do projeto.</summary>
 public sealed partial class LibraryRow(double diameter, bool used) : ObservableObject
 {
@@ -448,6 +451,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     {
         QuantityRows.Clear();
         Quantities.Clear();
+        Rates.Clear();
         var set = _results();
         if (!set.HasResults)
         {
@@ -465,9 +469,15 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 QuantityRows.Add(new QuantityRow(e.Id, _l[kind], Num(e.Volume, "0.000"), Num(e.Formwork), e.Marks.Count == 0 ? "—" : Num(e.SteelMass, "0.0")));
         foreach (var s in q.Summary)
             Quantities.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
+        foreach (var r in q.Rates)
+            Rates.Add(new RateRow(_l.Format(r.Unusual ? "concreteModule.rate.unusual" : "concreteModule.rate.row", _l["concreteModule.rate." + r.Kind],
+                Num(r.Rate, "0"), Num(r.Low, "0"), Num(r.High, "0")), r.Unusual));
         QuantityText = _l.Format("concreteModule.quantity.total", Num(q.Volume, "0.00"), Num(q.Formwork, "0.0"), Num(q.SteelMass, "0.0"),
             Num(q.Rate, "0"));
     }
 
     public ObservableCollection<SummaryRow> Quantities { get; } = [];
+
+    /// <summary>Taxa de aço por tipo de peça (vigas, pilares, lajes, fundações), com aviso fora da faixa usual.</summary>
+    public ObservableCollection<RateRow> Rates { get; } = [];
 }

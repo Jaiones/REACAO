@@ -177,5 +177,11 @@
   "concreteModule.hole.face": "distância à face",
   "concreteModule.hole.a": "a) zona tracionada e a 2h do apoio",
   "concreteModule.hole.b": "b) até 12 cm e h/3",
-  "concreteModule.hole.c": "c) furos vizinhos a 2h entre faces"
+  "concreteModule.hole.c": "c) furos vizinhos a 2h entre faces",
+  "concreteModule.rate.row": "{0}: {1} kg/m³ (usual de {2} a {3}).",
+  "concreteModule.rate.unusual": "{0}: {1} kg/m³, fora da faixa usual de {2} a {3} kg/m³: confira.",
+  "concreteModule.rate.Vigas": "Vigas",
+  "concreteModule.rate.Pilares": "Pilares",
+  "concreteModule.rate.Lajes": "Lajes",
+  "concreteModule.rate.Fundações": "Fundações"
 }
