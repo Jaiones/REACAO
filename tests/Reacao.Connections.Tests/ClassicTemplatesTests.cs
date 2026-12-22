@@ -69,6 +69,8 @@ public class ClassicTemplatesTests
         var c = ClassicTemplates.WeldedBeam(model, 1, 1, 1, 2);
         Assert.All(c.Operations.OfType<WeldOperation>(), w => Assert.Equal(-2, w.Part));
         Assert.Equal(2, c.Operations.OfType<StiffenerOperation>().Count());
+        // Parafusos acima e abaixo da mesa de baixo da viga, que continua dentro da mísula (a arruela não bate na solda).
+        Assert.Equal(2, c.Operations.OfType<BoltOperation>().Count());
 
         // A viga acaba na face da mesa do pilar (d/2 = 150 mm) e os cordões aparecem na vista 3D.
         var beam = ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -2);
@@ -355,8 +357,8 @@ public class ClassicTemplatesTests
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -60), new Vector3(0, 150, 0)) }, 0.06);
         Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
-        var bolts = c.Operations.OfType<BoltOperation>().Single();
-        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+        var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
         Assert.NotEmpty(ConnectionGeometry.Welds(model, c));
     }
 
@@ -372,8 +374,8 @@ public class ClassicTemplatesTests
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), new Vector3(0, -60, 0)) }, 0.06);
         Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
-        var bolts = c.Operations.OfType<BoltOperation>().Single();
-        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+        var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
     }
 
     [Fact]
@@ -476,8 +478,8 @@ public class ClassicTemplatesTests
         Assert.True(Span(end, p => p.X).Max - Span(end, p => p.X).Min <= 0.300 - 2 * 0.016 - 0.010 + 1e-9);
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(4, new Vector3(0, 0, -40), new Vector3(-80, 0, 0)) }, 0.06);
-        var bolts = c.Operations.OfType<BoltOperation>().Single();
-        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+        var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
     }
 
     /// <summary>Viga quebrada: VS 450 × 51 reta até x = 5 m e depois subindo a 20%.</summary>
@@ -664,8 +666,8 @@ public class ClassicTemplatesTests
         Assert.Equal(nameof(ClassicTemplates.StairEndPlate), made.Template);
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(5, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
-        var bolts = c.Operations.OfType<BoltOperation>().Single();
-        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+        var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
     }
 
     [Fact]
