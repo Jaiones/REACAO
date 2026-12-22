@@ -79,6 +79,9 @@
     <DataTemplate DataType="panes:MemorialViewModel">
       <views:MemorialView />
     </DataTemplate>
+    <DataTemplate DataType="panes:QuantitiesViewModel">
+      <views:QuantitiesView />
+    </DataTemplate>
     <DataTemplate DataType="panes:SeismicViewModel">
       <views:SeismicView />
     </DataTemplate>
