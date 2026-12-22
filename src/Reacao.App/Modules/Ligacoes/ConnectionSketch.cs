@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace Reacao.App.Modules.Ligacoes;
 
@@ -43,15 +44,15 @@ public sealed class ConnectionSketch : Control
     public static readonly string[] Groups = ["beamColumn", "beamBeam", "splices", "bases", "bracing", "purlins", "tubes"];
 
     // Aço em dois tons (mesa mais escura que a alma) para o perfil I se ler de longe; chapas azuis; solda laranja.
-    private static readonly IBrush Steel = new SolidColorBrush(Color.FromRgb(0xB4, 0xBC, 0xC6));
-    private static readonly IBrush Flange = new SolidColorBrush(Color.FromRgb(0x7C, 0x87, 0x94));
-    private static readonly IBrush Plate = new SolidColorBrush(Color.FromRgb(0x3E, 0x82, 0xD6));
-    private static readonly IBrush Bolt = new SolidColorBrush(Color.FromRgb(0x22, 0x26, 0x2B));
-    private static readonly IBrush BoltHead = new SolidColorBrush(Color.FromRgb(0xE6, 0xE9, 0xED));
-    private static readonly IBrush Weld = new SolidColorBrush(Color.FromRgb(0xF2, 0x9A, 0x1F));
-    private static readonly IBrush Concrete = new SolidColorBrush(Color.FromRgb(0xD3, 0xCD, 0xC1));
-    private static readonly IPen Edge = new Pen(new SolidColorBrush(Color.FromRgb(0x3A, 0x42, 0x4C)), 0.7);
-    private static readonly IPen Hatch = new Pen(new SolidColorBrush(Color.FromRgb(0xA8, 0xA0, 0x92)), 0.5);
+    private static readonly IBrush Steel = new ImmutableSolidColorBrush(Color.FromRgb(0xB4, 0xBC, 0xC6));
+    private static readonly IBrush Flange = new ImmutableSolidColorBrush(Color.FromRgb(0x7C, 0x87, 0x94));
+    private static readonly IBrush Plate = new ImmutableSolidColorBrush(Color.FromRgb(0x3E, 0x82, 0xD6));
+    private static readonly IBrush Bolt = new ImmutableSolidColorBrush(Color.FromRgb(0x22, 0x26, 0x2B));
+    private static readonly IBrush BoltHead = new ImmutableSolidColorBrush(Color.FromRgb(0xE6, 0xE9, 0xED));
+    private static readonly IBrush Weld = new ImmutableSolidColorBrush(Color.FromRgb(0xF2, 0x9A, 0x1F));
+    private static readonly IBrush Concrete = new ImmutableSolidColorBrush(Color.FromRgb(0xD3, 0xCD, 0xC1));
+    private static readonly IPen Edge = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0x3A, 0x42, 0x4C)), 0.7);
+    private static readonly IPen Hatch = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0xA8, 0xA0, 0x92)), 0.5);
 
     public override void Render(DrawingContext ctx)
     {
