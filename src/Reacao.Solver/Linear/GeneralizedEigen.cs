@@ -102,12 +102,13 @@ internal static class GeneralizedEigen
     /// Devolve nulo se sobrarem menos direções que os pares pedidos ou se não convergir em <paramref name="maxIterations"/> iterações; nesse caso
     /// use a solução completa. Convergência: variação relativa dos autovalores pedidos abaixo de 10⁻¹⁰ e resíduo
     /// ‖K⁻¹·B·φ − μ·φ‖/‖μ·φ‖ de cada par pedido abaixo de <see cref="ResidualTolerance"/> (Bathe, seção 11.6.4); os
-    /// valores e os vetores devolvidos são sempre da mesma iteração.
+    /// valores e os vetores devolvidos são sempre da mesma iteração. <paramref name="width"/> alarga o subespaço sem pedir
+    /// mais pares: a convergência depende da distância até o primeiro autovalor de fora dele.
     /// </summary>
-    public static (double[] Values, double[][] Vectors)? SolveLargest(Cholesky stiffness, SparseMatrix b, double sign, int count, int maxIterations = 200)
+    public static (double[] Values, double[][] Vectors)? SolveLargest(Cholesky stiffness, SparseMatrix b, double sign, int count, int maxIterations = 200, int width = 0)
     {
         var n = b.Size;
-        var q = Math.Min(n, Math.Max(2 * count, count + 8));
+        var q = Math.Min(n, Math.Max(width, Math.Max(2 * count, count + 8)));
         var random = new Random(12345);
         var x = new double[q][];
         for (var j = 0; j < q; j++)

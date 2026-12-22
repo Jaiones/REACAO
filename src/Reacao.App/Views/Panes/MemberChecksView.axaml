@@ -80,6 +80,20 @@
           <TabItem Header="{l:Tr slab.tab.slabs}">
             <DockPanel>
               <TextBlock DockPanel.Dock="Top" Text="{l:Tr slab.note}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,6" />
+              <!-- Flecha e fissuração das maciças: só aparece quando há laje maciça. -->
+              <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasService}" x:CompileBindings="False" Margin="0,8,0,0">
+                <TextBlock Text="{l:Tr slabService.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <DataGrid ItemsSource="{Binding ServiceRows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False"
+                          GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24" MaxHeight="140">
+                  <DataGrid.Columns>
+                  <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr slabService.col.deflection}" Binding="{Binding Deflection}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr slabService.col.factors}" Binding="{Binding Factors}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr slabService.col.wk}" Binding="{Binding Wk}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.5*" />
+                  </DataGrid.Columns>
+                </DataGrid>
+              </StackPanel>
               <!-- Steel deck (NBR 8800, Anexo N): só aparece quando o modelo tem alguma. -->
               <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasDeck}" x:CompileBindings="False" Margin="0,8,0,0">
                 <TextBlock Text="{l:Tr deck.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />

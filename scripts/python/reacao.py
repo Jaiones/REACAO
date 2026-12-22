@@ -253,6 +253,15 @@ def carga_laje(caso, lajes, valor):
     return {"tipo": "carga_laje", "caso": caso, "lajes": list(lajes), "valor": valor}
 
 
+def armadura_laje(laje, inferior_x=None, inferior_y=None, superior_x=None, superior_y=None):
+    """Malha adotada da laje: cada face e direção (eixos locais) como (diametro, espacamento) em m; None = automática."""
+    op = {"tipo": "armadura_laje", "laje": laje}
+    for nome, malha in (("inferiorX", inferior_x), ("inferiorY", inferior_y), ("superiorX", superior_x), ("superiorY", superior_y)):
+        if malha is not None:
+            op[nome] = {"diametro": malha[0], "espacamento": malha[1]}
+    return op
+
+
 def abertura(contorno):
     """Abertura na laje pelo contorno [[x, y, z], ...] em m."""
     return {"tipo": "abertura", "contorno": [list(p) for p in contorno]}

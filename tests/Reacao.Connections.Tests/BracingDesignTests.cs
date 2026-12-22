@@ -371,6 +371,26 @@ public class BracingDesignTests
     }
 
     /// <summary>
+    /// Escora de beiral em tubo (papel de viga) no topo do pilar, num nó com diagonal: vai para uma cartela no pilar (a
+    /// viga termina na face dele e a escora é perpendicular a ela), sem cruzar outra peça, e a verificação passa.
+    /// </summary>
+    [Fact]
+    public void Escora_de_beiral_em_tubo_vai_para_cartela_no_pilar()
+    {
+        var model = Frame(Profile(ProfileShape.Angle, 60, 80, "b"), new MemberDesign { Role = MemberRole.Brace });
+        var tube = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == "Tubo 100 x 100 x 4,75").ToCoreSection();
+        model.AddMember(new Member(4, model.Nodes.First(n => n.Id == 1), model.AddNode(5, 0, 6, 4), tube, SteelGrades.MR250.ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Beam } });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), new Axial(30));
+        var strut = Assert.Single(made.Connections.OfType<GenericConnection>(), c => c.SupportedMember == 4 || (c.OtherMembers ?? []).Contains(4));
+        Assert.Equal(1, strut.SupportingMember);
+        model.Connections = made.Connections;
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.All(ConnectionChecks.Run(model, new Axial(30)), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
+    }
+
+    /// <summary>
     /// Contravento de cobertura: duas cantoneiras no plano horizontal chegando do mesmo lado de uma viga I (em V). A cartela
     /// passa entre as mesas e é soldada na face da alma (t_w/2 do eixo), não na ponta das mesas, e a solda tem o
     /// comprimento dos cantos das duas cartelas na face, mesmo com a segunda diagonal projetada no plano da primeira.

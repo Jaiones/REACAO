@@ -70,6 +70,8 @@ public static class ProjectMemorial
         var chapters = new List<MemorialChapter>();
         if (Wind(document) is { } wind)
             chapters.Add(wind);
+        if (WindTunnel(document) is { } tunnel)
+            chapters.Add(tunnel);
         if (Seismic(document) is { } seismic)
             chapters.Add(seismic);
         if (ultimate && Slabs(document, set) is { } slabs)
@@ -278,6 +280,92 @@ public static class ProjectMemorial
         return new MemorialChapter("Vento", paragraphs, tables) { Norms = norms };
     }
 
+    /// <summary>
+    /// Túnel virtual (OpenFOAM, ADR 0230): o que ficou gravado no arquivo (versão, malha, Vk(h), Cp e σ por pano) e o Ce
+    /// da NBR 6123 no mesmo pano, pelo gerador de casos com Cpi 0 e 1, para comparar. O Cp é do OpenFOAM, não do Reação.
+    /// </summary>
+    internal static MemorialChapter? WindTunnel(StructuralModel model)
+    {
+        var runs = model.WindTunnel.Where(t => t.Validate().Count == 0).OrderBy(t => t.Direction).ToList();
+        if (runs.Count == 0)
+            return null;
+        var paragraphs = new List<string>
+        {
+            "Coeficientes de pressão externa calculados pelo túnel virtual, com o OpenFOAM instalado pelo usuário: RANS " +
+            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 5H a montante e 15H a jusante (COST 732). " +
+            "O perfil de entrada é o Vk(z) da NBR 6123 pela categoria de rugosidade, com z0 equivalente. O Cp de cada pano é a " +
+            "média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão (σ) nessas iterações.",
+            "O RANS permanente tende a dar menos sucção que a real nas zonas de separação (beirais, cantos e cobertura). Por isso o " +
+            "Cp é mostrado ao lado do Ce da norma no mesmo pano. A NBR 6123:2023 não fixa um limite mínimo para coeficientes de " +
+            "estudos especiais em relação às suas tabelas. Ela os aceita para formas que não cobre, desde que reproduzam as " +
+            "características do vento natural (Seção 1, Nota 4).",
+        };
+        var tables = new List<MemorialTable>
+        {
+            new("Rodadas do túnel virtual", ["Direção", "OpenFOAM", "Malha de fundo", "Refino na superfície", "Vk(h)", "Cp estável"],
+                runs.Select(t => (IReadOnlyList<string>)[
+                    N(t.Direction, "0") + "°", t.Version,
+                    $"{t.Mesh.Nx} × {t.Mesh.Ny} × {t.Mesh.Nz} células de {N(t.Mesh.CellSize)} m", $"nível {t.Mesh.SurfaceLevel}",
+                    N(t.ReferenceSpeed, "0.#") + " m/s", t.Stable ? "sim" : "não"]).ToList()),
+        };
+        var ce = NormCe(model, runs.Select(t => t.Direction).ToList());
+        var rows = new List<IReadOnlyList<string>>();
+        var failing = new HashSet<int>();
+        foreach (var t in runs)
+        {
+            foreach (var p in t.Panels.OrderBy(p => p.Panel))
+            {
+                var norm = ce?.GetValueOrDefault((t.Direction, p.Panel));
+                // Pressão do túnel menor que a da norma (sucção menor em módulo ou sinal oposto): fica destacada.
+                if (norm is { } e && (Math.Sign(p.Cp) != Math.Sign(e) || Math.Abs(p.Cp) < Math.Abs(e) - 0.1))
+                    failing.Add(rows.Count);
+                rows.Add([N(t.Direction, "0") + "°", p.Panel.ToString(PtBr), N(p.Cp, "+0.00;−0.00"), N(p.StandardDeviation, "0.00"),
+                    norm is { } v ? N(v, "+0.00;−0.00") : "—"]);
+            }
+        }
+
+        tables.Add(new MemorialTable("Cp por pano e Ce da NBR 6123", ["Direção", "Pano", "Cp (OpenFOAM)", "σ", "Ce (norma)"], rows) { Failing = failing });
+        if (failing.Count > 0)
+            paragraphs.Add("Em destaque, os panos em que o túnel dá carga menor que a da norma (sinal oposto ou módulo menor por mais de 0,1). " +
+                           "Para esses panos, confira qual valor adotar.");
+        if (ce is null)
+            paragraphs.Add("Sem Ce da norma para comparar: faltam os dados de vento do projeto ou o gerador não trata esta geometria.");
+        var messages = runs.SelectMany(t => (t.Messages ?? []).Select(m => $"{N(t.Direction, "0")}°: {m}")).ToList();
+        if (messages.Count > 0)
+            paragraphs.Add("Mensagens das rodadas: " + string.Join(" ", messages));
+        return new MemorialChapter("Túnel virtual (OpenFOAM)", paragraphs, tables);
+    }
+
+    // Ce = −L(0)/(L(1) − L(0)) pelos carregamentos do gerador com Cpi 0 e 1: não depende do q do pano.
+    private static Dictionary<(double Direction, int Panel), double>? NormCe(StructuralModel model, IReadOnlyList<double> directions)
+    {
+        if (model.Wind is not { } w || w.Validate().Count > 0)
+            return null;
+        var code = w.Edition switch { "NBR6123:2023" => Nbr6123.Edition2023, "NBR6123:1988" => Nbr6123.Edition1988, _ => null };
+        if (code is null)
+            return null;
+        try
+        {
+            var g = Codes.Wind.WindCaseGenerator.Generate(model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
+                w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, [0.0, 1.0], directions, w.Panels);
+            var result = new Dictionary<(double, int), double>();
+            foreach (var d in directions)
+            {
+                var at = g.Cases.Where(c => c.Case.WindOrigin!.Direction == d).ToList();
+                var zero = at.Single(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
+                foreach (var l in at.Single(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads)
+                    if (zero.TryGetValue(l.Panel, out var l0) && Math.Abs(l.Value - l0) > 1e-12)
+                        result[(d, l.Panel)] = -l0 / (l.Value - l0);
+            }
+
+            return result;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Sismo: espectros e direções dos casos sísmicos (NBR 15421), com os parâmetros gravados no espectro.</summary>
     private static MemorialChapter? Seismic(StructuralModel model)
     {
@@ -306,6 +394,7 @@ public static class ProjectMemorial
         var flexure = SlabChecks.Flexure(model, set);
         var ribbed = SlabChecks.Ribbed(model, set);
         var punching = SlabChecks.PunchingChecks(model, set);
+        var service = flexure.Count == 0 ? [] : SlabChecks.Serviceability(model, set);
         if (flexure.Count == 0 && ribbed.Count == 0 && punching.Count == 0)
             return null;
         static string Cm2(double m2) => N(m2 * 1e4, "0.00");
@@ -320,6 +409,21 @@ public static class ProjectMemorial
                     r.Error ?? "atende"]).ToList())
             {
                 Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (service.Count > 0)
+        {
+            tables.Add(new MemorialTable("Lajes maciças: flecha (17.3.2.1, Tabela 13.3) e abertura de fissuras (17.3.3.2, Tabela 13.4)",
+                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Branson", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
+                service.Select(r => (IReadOnlyList<string>)(r.Error is { } e
+                    ? [string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, "", "", "", "", "", "", "", "", e]
+                    : [string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
+                        N(r.CreepFactor), $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
+                        $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
+                        $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
+            {
+                Failing = service.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });
         }
 

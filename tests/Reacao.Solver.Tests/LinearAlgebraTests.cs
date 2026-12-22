@@ -253,6 +253,27 @@ public class LinearAlgebraTests
     }
 
     /// <summary>
+    /// Vinte autovalores a 0,01% um do outro, como os fatores de flambagem de barras repetidas: o subespaço de 9 vetores
+    /// não converge e o de 72 acha o maior. K = I e B diagonal: os autovalores são a própria diagonal.
+    /// </summary>
+    [Fact]
+    public void Subespaco_mais_largo_separa_autovalores_quase_iguais()
+    {
+        const int n = 700;
+        var k = new SparseMatrix(n);
+        var b = new SparseMatrix(n);
+        for (var i = 0; i < n; i++)
+        {
+            k[i, i] = 1;
+            b[i, i] = i < 20 ? 1 - 1e-4 * i : 0.5 * (n - i) / n;
+        }
+
+        var chol = Cholesky.TryFactor(k, out _)!;
+        Assert.Null(GeneralizedEigen.SolveLargest(chol, b, 1.0, 1));
+        Assert.Equal(1, GeneralizedEigen.SolveLargest(chol, b, 1.0, 1, width: 72)!.Value.Values[0], 1e-9);
+    }
+
+    /// <summary>
     /// Matriz grande, fatorada por blocos em vários núcleos: a solução conhecida volta, e o pivô nulo é acusado na
     /// mesma incógnita. Laplaciano de uma grade n × n (cinco pontos), positivo definido.
     /// </summary>

@@ -147,4 +147,28 @@ public class TimberMemberDesignerTests
         Assert.Equal(0.8, Nbr7190.Creep(2));
         Assert.Equal(2.0, Nbr7190.Creep(4));
     }
+
+    /// <summary>
+    /// Compressão normal às fibras no apoio (NBR 7190-1:2022, 6.3.3 e 6.2.4): D30, longa duração, umidade 1 (f_c0,d = 15 MPa),
+    /// viga 6 × 16 cm com reação de 5 kN na ponta. Força a menos de 7,5 cm da extremidade: α_n = 1, f_c90,d = 3,75 MPa.
+    /// Com a' = 10 cm, σ = 5/(0,06·0,10) = 833 kPa; sem a', a nota dá a' mínimo = 5/(0,06·3 750) = 2,2 cm.
+    /// </summary>
+    [Fact]
+    public void Compressao_normal_as_fibras_no_apoio()
+    {
+        var section = Rectangle(0.06, 0.16);
+        SectionForces[] stations = [new(0, 0, 0, 5, 0, 0, 0), new(2, 0, 0, 0, 0, 5, 0), new(4, 0, 0, -5, 0, 0, 0)];
+        MemberCheckResult Run(string? bearing)
+        {
+            var model = new StructuralModel();
+            var link = new CriterionLink("Madeira") { Options = bearing is null ? null : new Dictionary<string, string> { [TimberCriteriaKeys.BearingLength] = bearing } };
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), section, TimberClasses.D30.ToCoreMaterial(TimberClasses.D30.E0Mean / 16)) { Criterion = link });
+            return Assert.Single(new TimberMemberDesigner().Check(model, new Forces(stations)));
+        }
+
+        var r = Run("0.10");
+        Assert.Equal(5 / (0.06 * 0.10) / 3_750, r.Checks.Single(c => c.Id == "nbr7190.compressao.normal").Utilization, 9);
+        var note = Run(null).Notes.Single(n => n.Id == "MADEIRA_APOIO_MINIMO");
+        Assert.Contains("2,2 cm", note.Message.Replace('.', ','));
+    }
 }
