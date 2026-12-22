@@ -47,7 +47,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             MemberCheckResult result;
             try
             {
-                result = CheckMember(member, model.EffectiveDesign(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, netSections);
+                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, netSections);
             }
             catch (NotSupportedException e)
             {
@@ -85,7 +85,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     private static MemberCheckResult Refuse(Member m, SteelDesignCode? code, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, code, Array.Empty<MemberCheck>(), new[] { new CriteriaIssue(kind, id, message) });
 
-    private static MemberCheckResult CheckMember(Member m, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, DesignPiece? piece, INetSections? net)
+    private static MemberCheckResult CheckMember(Member m, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, DesignPiece? piece, INetSections? net)
     {
         // Peça (ADR 00197): K·L, L_b padrão e vão da flecha pela peça inteira.
         var length = piece?.Length ?? m.Length;
@@ -140,6 +140,28 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (tube && family.Fabrication == Fabrication.ColdFormed)
             notes.Add(new(CriteriaIssueKind.Note, "TUBO_COM_COSTURA_NBR8800", "Tubo com costura verificado pela NBR 8800 (paredes pela Tabela F.1, tubo circular por 5.3.4.3, D.2.6 e D.2.7)."));
         var p = profile.Properties;
+        // Viga mista (Anexo L) pelo critério da barra: o momento positivo vai para a seção mista; o negativo fica no perfil.
+        CompositeBeam? mixed = null;
+        try
+        {
+            if (CompositeBeamCriteria.FromOptions(options) is { } mc)
+            {
+                if (composite is null && !lying && profile.Shape == ProfileShape.ParallelFlangeI && profile.Section is CatalogI ci)
+                {
+                    var steelI = new ISection(ci.D, ci.Bf, ci.Tf, ci.Tw, ci.D - 2 * ci.Tf - 2 * ci.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, family.Fabrication == Fabrication.Welded);
+                    mixed = new CompositeBeam(steelI, steel, mc.Slab, length, mc.BeamSpacing / 2, mc.BeamSpacing / 2, mc.Stud, mc.StudCount, mc.Shored);
+                }
+                else
+                {
+                    notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_SO_I", "Viga mista só com perfil I ou H em pé, simples: a barra foi verificada como aço só.", Nbr8800.Ref("L.6.1")));
+                }
+            }
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            return Refuse(m, SteelDesignCode.Nbr8800, "VIGA_MISTA_CRITERIO", e.Message);
+        }
+
         var lx = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
         var ly = BucklingLengths.WeakAxis(design, length);
 
@@ -234,7 +256,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 var pts = xs.Select(x => known ? ForcesAt(c, x) : null).ToList();
                 var ownPts = pts.Where((q, j) => q is not null && xs[j] >= ownA - 1e-9 && xs[j] <= ownB + 1e-9).Select(q => q!);
                 var inside = stations.Where(f => Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9).Concat(ownPts)
-                    .Where(f => top ? f.My > 0 : f.My < 0).ToList();
+                    .Where(f => top ? f.My > 0 && mixed is null : f.My < 0).ToList();
                 if (inside.Count == 0)
                     continue;
                 var peak = inside.MaxBy(f => Math.Abs(f.My))!;
@@ -251,8 +273,29 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             }
         }
 
+        double? mixedRd = null;
+        if (mixed is not null && Max(f => f.My) is { F.My: > 0 } positive)
+        {
+            CompositeBeamResult r;
+            try
+            {
+                r = Nbr8800CompositeBeam.Resistance(mixed, positive.F.My);
+            }
+            catch (NotSupportedException e)
+            {
+                return Refuse(m, SteelDesignCode.Nbr8800, "FORA_DO_ALCANCE_DA_NORMA", $"Viga mista com \"{profile.Designation}\": {e.Message}");
+            }
+
+            mixedRd = r.Resistance;
+            Add("nbr8800.mista", "Viga mista: momento positivo", Nbr8800.Ref("L.6.3.1.1.1"), positive, r.Trail);
+            if (r.Trail.Steps.FirstOrDefault(c => c.Id == "nbr8800.mista.interacao") is { Verdict: not null } degree)
+                Add("nbr8800.mista.interacao", "Viga mista: grau de interação", Nbr8800.Ref("L.6.3.1.1.2"), positive, degree);
+            if (!mixed.Shored)
+                notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_NAO_ESCORADA", "Construção não escorada: o perfil sozinho com o concreto fresco (antes da cura) e a tensão de serviço da L.6.3.2 ficam com o usuário, porque as combinações não separam a fase de construção.", Nbr8800.Ref("L.6.3.2")));
+        }
+
         double MxRd(string c, double x, bool hogging) =>
-            Enumerable.Range(0, segments.Count)
+            !hogging && mixedRd is { } mr ? mr : Enumerable.Range(0, segments.Count)
                 .Where(i => segments[i].Top == !hogging && Px(x) >= segments[i].A - 1e-9 && Px(x) <= segments[i].B + 1e-9 && lbCbAt.ContainsKey((c, i)))
                 .Select(i => Major(lbCbAt[(c, i)].Lb, lbCbAt[(c, i)].Cb, hogging))
                 .DefaultIfEmpty(Major(length, 1.0, hogging)).Min();
