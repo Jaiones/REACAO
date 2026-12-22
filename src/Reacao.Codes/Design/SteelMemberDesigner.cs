@@ -106,7 +106,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             notes.Add(new(CriteriaIssueKind.Note, "TUBO_COM_COSTURA_NBR8800", "Tubo com costura verificado pela NBR 8800 (paredes pela Tabela F.1, tubo circular por 5.3.4.3, D.2.6 e D.2.7)."));
         var p = profile.Properties;
         var lx = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
-        var ly = (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length);
+        var ly = BucklingLengths.WeakAxis(design, length);
 
         // Envoltória: para cada esforço, o maior valor e onde ocorre.
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();

@@ -369,6 +369,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | NBR 8800: propriedades pelas chapas | Prática | As propriedades do monossimétrico, do T, do caixão e do U em y saem das chapas, sem raios de concordância (nos T cortados de laminados a diferença é pequena). |
 | NBR 8800: curvatura reversa | Prática | No monossimétrico com curvatura reversa (D.2.8-j), chama-se a classe para cada mesa comprimida. |
 | NBR 8800: raio mínimo da cantoneira | Prática | O raio mínimo principal precisa vir do catálogo (`SectionProperties.Rmin`); sem ele, a esbeltez usa o menor raio dos eixos locais, contra a segurança. |
+| NBR 8800 e NBR 14762: K·L do eixo fraco | Prática | Quando o critério não informa o K·L em torno de z local, a compressão e o limite de esbeltez usam o maior trecho entre travamentos da mesa mais travada (correntes, laje), pela decisão do João de 22/12/2026. Isso admite que o travamento da mesa impede o deslocamento lateral da seção inteira; se ele travar só uma mesa contra a torção, informe o K·L. |
 | NBR 8800: diagonal como contenção | Prática | A força resistente da diagonal como contenção é dado de entrada. |
 | NBR 8800: contenção de torção | Prática | A contenção de torção de vigas (4.12.3.6 e 4.12.3.7) dá M_br e S_Tb, mas a rigidez da ligação da contenção fica com o usuário. |
 | NBR 8800: comprimento Lq | Prática | O comprimento Lq (4.12.2.3 e 4.12.3.4) é dado de entrada no lugar de Lbc ou Lbb. |
