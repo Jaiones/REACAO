@@ -114,8 +114,8 @@ public sealed record BoxSpliceLayout(int Rows, double Diameter, double Pitch, do
 /// <item>diagonal à tração (5.2) com C_t de 5.2.5;</item>
 /// <item>parafusos ao corte (6.3.3.2), pressão de contato (6.3.3.3), espaçamentos (6.3.9 a 6.3.12) e colapso por rasgamento da aba (6.5.6);</item>
 /// <item>cartela à tração na largura de Whitmore (6.5.3) e à compressão: com sobreposição excêntrica, pelas linhas de
-/// plastificação do SCI P358 item 8.5; concêntrica (tubo com rasgo), como elemento comprimido (6.5.4) com K = 0,65 no
-/// comprimento livre (Thornton, como em Tamboli cap. 2);</item>
+/// plastificação do SCI P358 item 8.5; concêntrica (tubo com rasgo), como elemento comprimido (6.5.4) com K = 1,2 no
+/// comprimento livre (<see cref="WhitmoreK"/>);</item>
 /// <item>filetes (6.2.5) da diagonal ou da chapa no rasgo e da cartela no apoio, este pela resultante (SCI P358 item 8.4).</item>
 /// </list>
 /// Fica de fora a verificação local da barra de apoio sob a cartela e o momento da excentricidade no apoio (P358 8.4).
@@ -124,6 +124,14 @@ public static class BracingDesign
 {
     private const string Prefix = "ligacao.contraventamento";
     internal const string Grade = "ASTM F3125 A325", Steel = "ASTM A36";
+
+    /// <summary>
+    /// K da cartela comprimida na largura de Whitmore. A cartela é soldada numa borda só e a ponta desloca de lado junto
+    /// com a diagonal (modo com deslocamento lateral), então K = 1,2, o mesmo k_amp do SCI P358 8.5 (<see cref="LapBuckling"/>),
+    /// e não o 0,65 de Thornton, que vale para a cartela presa nas duas bordas. Conferido no OpenSees (cascas J2, grandes
+    /// deslocamentos, desvio inicial livre/200): de 6% abaixo a 7% acima do colapso (A36); com 0,65 ficava até 56% acima.
+    /// </summary>
+    public const double WhitmoreK = 1.2;
     internal const double Fw = 485e3;
     private static readonly double Tan30 = Math.Tan(Math.PI / 6);
 
@@ -294,8 +302,8 @@ public static class BracingDesign
         // Soldada ou entre duas chapas, a força passa centrada: flambagem da cartela livre na largura de Whitmore.
         if ((s.Tube && (l.Welded || sandwich)) || twin)
         {
-            root.Add(Nbr8800Connections.ElementCompression(whitmore, 0.65 * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
-                .Titled("Cartela à compressão (Whitmore, K = 0,65)"));
+            root.Add(Nbr8800Connections.ElementCompression(whitmore, WhitmoreK * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
+                .Titled("Cartela à compressão (Whitmore, K = 1,2)"));
         }
         else
         {
@@ -330,7 +338,7 @@ public static class BracingDesign
     /// cartela), com uma linha de parafusos em corte duplo na cartela e outra na alma ("Bracing I splice" do Revit).
     /// Verificações pela NBR 8800: I à tração com C_t da alma ligada (5.2.5-c), parafusos em corte duplo (6.3.3.2),
     /// espaçamentos, pressão de contato na cartela, na alma e em cada chapa (6.3.3.3), chapas à tração e à compressão
-    /// entre as duas linhas de parafusos (6.5), cartela na largura de Whitmore à tração e à compressão (K = 0,65) e solda
+    /// entre as duas linhas de parafusos (6.5), cartela na largura de Whitmore à tração e à compressão (K = 1,2) e solda
     /// da cartela no apoio.
     /// </summary>
     public static CalcStep CheckISplice(BraceSection s, BraceLayout l, BraceGeometry g, string braceSteel, double tension, double compression, int id = 0)
@@ -369,8 +377,8 @@ public static class BracingDesign
 
         var whitmore = g.Whitmore * l.Gusset;
         root.Add(Nbr8800Connections.ElementTension(whitmore, whitmore - hole * l.Gusset, plate, force: tension).Trail.Titled("Cartela à tração (largura de Whitmore)"));
-        root.Add(Nbr8800Connections.ElementCompression(whitmore, 0.65 * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
-            .Titled("Cartela à compressão (Whitmore, K = 0,65)"));
+        root.Add(Nbr8800Connections.ElementCompression(whitmore, WhitmoreK * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
+            .Titled("Cartela à compressão (Whitmore, K = 1,2)"));
         if (l.SupportWeldLeg > 0)
         {
             root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2).Trail
