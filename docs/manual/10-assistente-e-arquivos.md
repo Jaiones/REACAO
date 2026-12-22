@@ -32,9 +32,11 @@ programas ou com a planilha.
 | Fundações, armaduras, vento e sismo | não (o IFC avisa o que ficou de fora) | não | não |
 
 **Arquivo > Exportar IFC físico** grava outro arquivo (`<nome>-fisico.ifc`), para compatibilizar com arquitetura e
-instalações: cada barra vira pilar, viga ou barra inclinada com o perfil real do catálogo, as lajes e paredes viram
-sólidos na espessura (com as aberturas) e as sapatas e blocos viram caixas sob o pilar, cada peça com nome e
-material. Ele não leva cargas nem apoios e não volta para o Reação; para trocar o modelo de cálculo, use o IFC normal.
+instalações: cada barra vira pilar, viga ou barra inclinada com o perfil real do catálogo, cortada onde a ligação
+corta; as lajes e paredes viram sólidos na espessura (com aberturas, nervuras, capitéis e rebaixos); as sapatas e
+blocos viram caixas sob o pilar, com as estacas; e cada ligação vira um conjunto com as chapas, os parafusos, os
+chumbadores e as soldas. Cada peça leva nome e material. As estacas saem só com o primeiro metro, porque o modelo não
+guarda o comprimento delas. Ele não leva cargas nem apoios e não volta para o Reação; para trocar o modelo de cálculo, use o IFC normal.
 
 Tempos medidos num pórtico de 17.600 nós e 47.200 barras: IFC grava em 4,5 s e lê em 8 s (38 MB); CSV grava em
 0,1 s e lê em 0,4 s (3,6 MB); DXF grava e lê em 1 s (7 MB). O `.reacao` do mesmo modelo grava e abre em menos de

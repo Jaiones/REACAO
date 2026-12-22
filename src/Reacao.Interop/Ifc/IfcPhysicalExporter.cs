@@ -1,4 +1,3 @@
-using System.Globalization;
 using GeometryGym.Ifc;
 using Reacao.Core.Model;
 
@@ -7,18 +6,52 @@ namespace Reacao.Interop.Ifc;
 /// <summary>Laço do contorno da seção, em metros, centrado no centroide: u no y local da barra e v no z local.</summary>
 public sealed record SectionLoop(IReadOnlyList<(double U, double V)> Points, bool IsHole);
 
+/// <summary>Tipo da peça de ligação no IFC físico.</summary>
+public enum PhysicalPieceKind
+{
+    /// <summary>Chapa ou enrijecedor (<c>IfcPlate</c>).</summary>
+    Plate,
+
+    /// <summary>Perfil adicional, como mísula ou console (<c>IfcMember</c>).</summary>
+    Profile,
+
+    /// <summary>Grupo de parafusos (<c>IfcMechanicalFastener</c> BOLT).</summary>
+    Bolt,
+
+    /// <summary>Grupo de chumbadores (<c>IfcMechanicalFastener</c> ANCHORBOLT).</summary>
+    AnchorBolt,
+
+    /// <summary>Cordão de solda (<c>IfcFastener</c> WELD).</summary>
+    Weld,
+}
+
+/// <summary>Peça de ligação como faces planas em coordenadas globais (m), cada face com os vértices em ordem.</summary>
+public sealed record PhysicalPiece(PhysicalPieceKind Kind, string Name, string Material, IReadOnlyList<Vector3[]> Faces);
+
+/// <summary>
+/// Ligação no IFC físico: as peças e o corte de cada barra no nó da ligação (m ao longo da barra a partir do nó; negativo =
+/// a barra passa do nó, como no prolongamento).
+/// </summary>
+public sealed record PhysicalConnection(int Id, int Node, IReadOnlyList<PhysicalPiece> Pieces, IReadOnlyList<(int Member, double Cut)> Cuts);
+
 /// <summary>
 /// IFC físico, para compatibilizar com arquitetura e instalações (arquivo separado do modelo analítico): barras como
-/// <c>IfcColumn</c>, <c>IfcBeam</c> ou <c>IfcMember</c> extrudadas com o contorno real do perfil, lajes e paredes
-/// (<c>IfcSlab</c>, <c>IfcWall</c>) extrudadas na espessura com as aberturas, e fundações (<c>IfcFooting</c>) como caixa
-/// a × b × h sob os pilares. Cada peça leva nome, a seção ou espessura e o material. Nada de cálculo vai neste arquivo.
+/// <c>IfcColumn</c>, <c>IfcBeam</c> ou <c>IfcMember</c> extrudadas com o contorno real do perfil e cortadas nas ligações,
+/// lajes e paredes (<c>IfcSlab</c>, <c>IfcWall</c>) extrudadas na espessura com aberturas, nervuras, capitéis e rebaixos,
+/// fundações (<c>IfcFooting</c>) como caixa a × b × h sob os pilares, com as estacas (<c>IfcPile</c>), e cada ligação como
+/// <c>IfcElementAssembly</c> com chapas, parafusos e soldas. Cada peça leva nome e material. Nada de cálculo vai neste arquivo.
 /// </summary>
 public static class IfcPhysicalExporter
 {
+    /// <summary>Trecho de estaca desenhado sob o bloco (m): o modelo não guarda o comprimento da estaca.</summary>
+    public const double PileStub = 1.0;
+
     /// <param name="model">O modelo.</param>
     /// <param name="outline">Contorno de cada seção (o catálogo, pelo Editor); nulo = retângulo pelos limites da seção.</param>
     /// <param name="name">Nome do projeto no arquivo.</param>
-    public static IfcExportResult Export(StructuralModel model, Func<Section, IReadOnlyList<SectionLoop>?> outline, string name = "Reação")
+    /// <param name="connections">Peças das ligações (a geometria vem do projeto de ligações, pela tela); nulo = sem ligações.</param>
+    public static IfcExportResult Export(StructuralModel model, Func<Section, IReadOnlyList<SectionLoop>?> outline, string name = "Reação",
+        IReadOnlyList<PhysicalConnection>? connections = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(outline);
@@ -27,20 +60,26 @@ public static class IfcPhysicalExporter
         var building = new IfcBuilding(db, name);
         _ = new IfcProject(building, name, IfcUnitAssignment.Length.Metre);
         var storey = new IfcBuildingStorey(building, "Estrutura", 0);
-        var byMaterial = new Dictionary<Material, (IfcMaterial Ifc, List<IfcDefinitionSelect> Elements)>();
+        var byMaterial = new Dictionary<(string, MaterialKind), (IfcMaterial Ifc, List<IfcDefinitionSelect> Elements)>();
 
-        void Add(IfcProduct element, Material m)
+        void Add(IfcProduct element, string material, MaterialKind kind)
         {
-            if (!byMaterial.TryGetValue(m, out var entry))
-                byMaterial[m] = entry = (new IfcMaterial(db, m.Name) { Category = Category(m.Kind) }, []);
+            if (!byMaterial.TryGetValue((material, kind), out var entry))
+                byMaterial[(material, kind)] = entry = (new IfcMaterial(db, material) { Category = Category(kind) }, []);
             entry.Elements.Add(element);
         }
 
         IfcLocalPlacement Place(Vector3 at, Vector3 z, Vector3 x) =>
             new(storey.ObjectPlacement, new IfcAxis2Placement3D(Point(db, at), Direction(db, z), Direction(db, x)));
 
-        IfcProductDefinitionShape Extrusion(IfcProfileDef profile, double depth) =>
-            new(new IfcShapeRepresentation(new IfcExtrudedAreaSolid(profile, new IfcAxis2Placement3D(new IfcCartesianPoint(db, 0, 0, 0)), depth)));
+        IfcProductDefinitionShape Extrusion(IfcProfileDef profile, double depth, double from = 0) =>
+            new(new IfcShapeRepresentation(new IfcExtrudedAreaSolid(profile, new IfcAxis2Placement3D(new IfcCartesianPoint(db, 0, 0, from)), depth)));
+
+        // Corte de cada barra em cada ponta (m a partir do nó).
+        var cuts = new Dictionary<(int Member, int Node), double>();
+        foreach (var c in connections ?? [])
+        foreach (var (member, cut) in c.Cuts)
+            cuts[(member, c.Node)] = cut;
 
         var missing = 0;
         foreach (var m in model.Members.OrderBy(m => m.Id))
@@ -55,63 +94,237 @@ public static class IfcPhysicalExporter
             var a = m.LocalAxes();
             var x = new Vector3(a[0, 0], a[0, 1], a[0, 2]);
             var y = new Vector3(a[1, 0], a[1, 1], a[1, 2]);
+            var start = cuts.GetValueOrDefault((m.Id, m.Start.Id));
+            var end = cuts.GetValueOrDefault((m.Id, m.End.Id));
+            // Peça física de nó a nó (trechos rígidos fazem parte dela), menos os cortes das ligações.
+            var length = (new Vector3(m.End.X, m.End.Y, m.End.Z) - new Vector3(m.Start.X, m.Start.Y, m.Start.Z)).Length - start - end;
+            if (length <= 0)
+                continue;
             // Placement: z ao longo da barra (direção da extrusão), x no y local; o v do perfil cai então no z local.
-            var placement = Place(new Vector3(m.Start.X, m.Start.Y, m.Start.Z), x, y);
-            // Peça física de nó a nó (trechos rígidos fazem parte dela).
-            var length = Math.Sqrt(Math.Pow(m.End.X - m.Start.X, 2) + Math.Pow(m.End.Y - m.Start.Y, 2) + Math.Pow(m.End.Z - m.Start.Z, 2));
+            var placement = Place(new Vector3(m.Start.X, m.Start.Y, m.Start.Z) + x * start, x, y);
             var shape = Extrusion(Profile(db, m.Section.Name, loops), length);
             IfcBuiltElement element = Math.Abs(x.Z) > 0.999 ? new IfcColumn(storey, placement, shape)
                 : Math.Abs(x.Z) < 1e-3 ? new IfcBeam(storey, placement, shape)
                 : new IfcMember(storey, placement, shape);
             element.Name = $"Barra {m.Id}";
             element.ObjectType = m.Section.Name;
-            Add(element, m.Material);
+            Add(element, m.Material.Name, m.Material.Kind);
         }
 
         if (missing > 0)
             warnings.Add($"{missing} barra(s) sem contorno da seção nem limites: não exportadas.");
 
         foreach (var p in model.Plates.OrderBy(p => p.Id))
+            Plate(p);
+
+        foreach (var f in model.Foundations.OrderBy(f => f.Id))
+            Footing(f);
+
+        foreach (var c in connections ?? [])
+            Connection(c);
+
+        foreach (var (ifc, elements) in byMaterial.Values)
+            _ = new IfcRelAssociatesMaterial(ifc, elements);
+        return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
+
+        void Plate(Plate p)
         {
             var o = p.Outline[0];
             var z = PlaneGeometry.Normal(p.Outline);
             var x = p.Outline[1] - o;
             x = (x - z * Vector3.Dot(x, z)).Normalized();
             var y = Vector3.Cross(z, x);
-            List<(double, double)> Flat(IReadOnlyList<Vector3> polygon) => polygon.Select(v => (Vector3.Dot(v - o, x), Vector3.Dot(v - o, y))).ToList();
-            var loops = new List<SectionLoop> { new(Flat(p.Outline), false) };
-            loops.AddRange((p.Openings ?? []).Select(h => new SectionLoop(Flat(h), true)));
-            // A placa do modelo é o plano médio: o sólido começa meia espessura abaixo.
-            var placement = Place(o - z * (p.Thickness / 2), z, x);
-            var shape = Extrusion(Profile(db, $"{p.Thickness * 100:0.#} cm", loops), p.Thickness);
-            IfcBuiltElement element = p.Kind == PlateKind.Wall ? new IfcWall(storey, placement, shape) : new IfcSlab(storey, placement, shape);
-            element.Name = p.Name ?? $"{(p.Kind == PlateKind.Wall ? "Parede" : "Laje")} {p.Id}";
-            element.ObjectType = $"{p.Thickness * 100:0.#} cm";
-            Add(element, p.Material);
-            if (p.System is not null || p.Regions is { Count: > 0 })
-                warnings.Add($"Placa {p.Id}: sólido maciço na espessura (nervuras, vigotas e regiões não são desenhadas).");
+            List<(double U, double V)> Flat(IReadOnlyList<Vector3> polygon) => polygon.Select(v => (Vector3.Dot(v - o, x), Vector3.Dot(v - o, y))).ToList();
+            var wall = p.Kind == PlateKind.Wall;
+            var label = p.Name ?? $"{(wall ? "Parede" : "Laje")} {p.Id}";
+            var outer = Flat(p.Outline);
+            var holes = (p.Openings ?? []).Select(Flat).ToList();
+            var regions = p.Regions ?? [];
+            var recesses = regions.Where(r => r.Kind == SlabRegionKind.Recess && r.Offset is not null).ToList();
+            var top = p.Thickness / 2; // a placa do modelo é o plano médio; as camadas descem a partir da face de cima
+
+            // Cada camada sobe de "from" até "from + depth" na normal da placa.
+            IfcBuiltElement Piece(string name, string piece, IReadOnlyList<SectionLoop> loops, double from, double depth)
+            {
+                var shape = Extrusion(Profile(db, piece, loops), depth, from);
+                IfcBuiltElement e = wall ? new IfcWall(storey, Place(o, z, x), shape) : new IfcSlab(storey, Place(o, z, x), shape);
+                e.Name = name;
+                e.ObjectType = piece;
+                Add(e, p.Material.Name, p.Material.Kind);
+                return e;
+            }
+
+            var s = p.System;
+            var ribbed = s is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist or SlabType.PrestressedJoist }
+                         && s.RibSpacing > 0 && s.RibWidth > 0 && s.Topping > 0 && s.TotalHeight > s.Topping;
+            var layer = ribbed ? s!.Topping!.Value : p.Thickness;
+            List<SectionLoop> main = [new(outer, false), .. holes.Concat(recesses.Select(r => Flat(r.Outline))).Select(h => new SectionLoop(h, true))];
+            Piece(label, ribbed ? $"capa {layer * 100:0.#} cm" : $"{p.Thickness * 100:0.#} cm", main, top - layer, layer);
+
+            if (s is not null && s.Type != SlabType.Solid && !ribbed)
+                warnings.Add($"Placa {p.Id}: sólido maciço na espessura (tipo {s.Type} sem as medidas de nervura, capa e altura).");
+
+            if (ribbed)
+            {
+                var total = s!.TotalHeight!.Value;
+                var depth = total - layer;
+                var solidZones = regions.Where(r => r.Kind == SlabRegionKind.Solid).Select(r => Flat(r.Outline)).ToList();
+                var drops = regions.Where(r => r.Kind == SlabRegionKind.Drop).Select(r => Flat(r.Outline)).ToList();
+                var direction = s.Direction ?? p.LocalAxisX ?? x;
+                var d = (Vector3.Dot(direction, x), Vector3.Dot(direction, y));
+                var dirs = s.TwoWay ? new[] { d, (-d.Item2, d.Item1) } : [d];
+                var ribs = 0;
+                foreach (var dir in dirs)
+                foreach (var rib in Ribs(outer, [.. holes, .. solidZones, .. drops, .. recesses.Select(r => Flat(r.Outline))], dir, s.RibSpacing!.Value, s.RibWidth!.Value))
+                    Piece($"{label}: nervura {++ribs}", $"nervura {s.RibWidth * 100:0.#} x {depth * 100:0.#} cm", [new(rib, false)], top - total, depth);
+
+                foreach (var (zone, i) in solidZones.Select((zone, i) => (zone, i)))
+                    Piece($"{label}: maciça {i + 1}", "região maciça", [new(zone, false)], top - total, depth);
+            }
+
+            foreach (var (r, i) in regions.Select((r, i) => (r, i)))
+            {
+                if (r.Kind == SlabRegionKind.Drop && r.Thickness > layer)
+                    Piece($"{label}: capitel {i + 1}", $"capitel {r.Thickness * 100:0.#} cm", [new(Flat(r.Outline), false)], top - r.Thickness.Value,
+                        r.Thickness.Value - layer);
+                else if (r.Kind == SlabRegionKind.Recess && r.Offset is { } offset)
+                    Piece($"{label}: rebaixo {i + 1}", $"rebaixo {offset * 100:0.#} cm", [new(Flat(r.Outline), false)], top - layer + offset, layer);
+            }
+
+            if (p.Tendons is { Count: > 0 })
+                warnings.Add($"Placa {p.Id}: cabos de protensão não são desenhados.");
         }
 
-        foreach (var f in model.Foundations.OrderBy(f => f.Id))
+        void Footing(Foundation f)
         {
-            var nodes = f.Columns.Select(c => model.FindNode(c.Node)).Where(n => n is not null).ToList();
+            var nodes = f.Columns.Select(c => model.FindNode(c.Node)).OfType<Node>().ToList();
             if (nodes.Count == 0)
-                continue;
-            var c = new Vector3(nodes.Average(n => n!.X) + f.OffsetX, nodes.Average(n => n!.Y) + f.OffsetY, nodes.Min(n => n!.Z) - f.H);
+                return;
+            var c = new Vector3(nodes.Average(n => n.X) + f.OffsetX, nodes.Average(n => n.Y) + f.OffsetY, nodes.Min(n => n.Z) - f.H);
             var x = new Vector3(Math.Cos(f.Rotation), Math.Sin(f.Rotation), 0);
+            var up = new Vector3(0, 0, 1);
             var box = new List<SectionLoop> { new([(-f.A / 2, -f.B / 2), (f.A / 2, -f.B / 2), (f.A / 2, f.B / 2), (-f.A / 2, f.B / 2)], false) };
-            var footing = new IfcFooting(storey, Place(c, new Vector3(0, 0, 1), x), Extrusion(Profile(db, $"{f.A:0.##} x {f.B:0.##} x {f.H:0.##}", box), f.H))
+            var concrete = $"C{f.Fck / 1000:0}";
+            var footing = new IfcFooting(storey, Place(c, up, x), Extrusion(Profile(db, $"{f.A:0.##} x {f.B:0.##} x {f.H:0.##}", box), f.H))
             {
                 Name = $"Fundação {f.Id}",
                 PredefinedType = f.Kind == FoundationKind.PileCap ? IfcFootingTypeEnum.PILE_CAP
                     : f.Kind == FoundationKind.CombinedFooting ? IfcFootingTypeEnum.FOOTING_BEAM : IfcFootingTypeEnum.PAD_FOOTING,
             };
-            Add(footing, new Material($"C{f.Fck / 1000:0}", 0) { Kind = MaterialKind.CastInPlaceConcrete });
+            Add(footing, concrete, MaterialKind.CastInPlaceConcrete);
+            if (f.Kind != FoundationKind.PileCap || f.Piles is null || f.PileDiameter is not { } diameter)
+                return;
+            var y = Vector3.Cross(up, x);
+            foreach (var (pile, i) in f.Piles.Select((pile, i) => (pile, i)))
+            {
+                var at = c + x * pile.X + y * pile.Y - up * PileStub;
+                var e = new IfcPile(storey, Place(at, up, x), Extrusion(new IfcCircleProfileDef(db, $"Ø {diameter * 100:0.#} cm", diameter / 2), PileStub))
+                {
+                    Name = $"Fundação {f.Id}: estaca {i + 1}",
+                    ObjectType = $"Ø {diameter * 100:0.#} cm",
+                };
+                Add(e, concrete, MaterialKind.CastInPlaceConcrete);
+            }
+
+            warnings.Add($"Fundação {f.Id}: estacas desenhadas só no primeiro {PileStub:0.#} m (o comprimento não está no modelo).");
         }
 
-        foreach (var (ifc, elements) in byMaterial.Values)
-            _ = new IfcRelAssociatesMaterial(ifc, elements);
-        return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
+        void Connection(PhysicalConnection c)
+        {
+            if (model.FindNode(c.Node) is null || c.Pieces.Count == 0)
+                return;
+            var origin = new IfcLocalPlacement(storey.ObjectPlacement, new IfcAxis2Placement3D(new IfcCartesianPoint(db, 0, 0, 0)));
+            var assembly = new IfcElementAssembly(storey, origin, null)
+            {
+                Name = $"Ligação {c.Id}",
+                PredefinedType = IfcElementAssemblyTypeEnum.ACCESSORY_ASSEMBLY,
+            };
+            foreach (var piece in c.Pieces)
+            {
+                // As faces já estão em coordenadas globais.
+                var placement = new IfcLocalPlacement(origin, new IfcAxis2Placement3D(new IfcCartesianPoint(db, 0, 0, 0)));
+                var shape = new IfcProductDefinitionShape(new IfcShapeRepresentation(FaceSet(db, piece.Faces)));
+                IfcElement e = piece.Kind switch
+                {
+                    PhysicalPieceKind.Plate => new IfcPlate(assembly, placement, shape),
+                    PhysicalPieceKind.Profile => new IfcMember(assembly, placement, shape),
+                    PhysicalPieceKind.Bolt => new IfcMechanicalFastener(assembly, placement, shape) { PredefinedType = IfcMechanicalFastenerTypeEnum.BOLT },
+                    PhysicalPieceKind.AnchorBolt => new IfcMechanicalFastener(assembly, placement, shape) { PredefinedType = IfcMechanicalFastenerTypeEnum.ANCHORBOLT },
+                    _ => new IfcFastener(assembly, placement, shape) { PredefinedType = IfcFastenerTypeEnum.WELD },
+                };
+                e.Name = $"Ligação {c.Id}: {piece.Name}";
+                Add(e, piece.Material, MaterialKind.Steel);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Nervuras (vigotas) de largura <paramref name="width"/> a cada <paramref name="spacing"/>, na direção
+    /// <paramref name="dir"/>, recortadas pelo contorno e pelos vazios (aberturas, regiões maciças, capitéis e rebaixos), no plano (u, v).
+    /// </summary>
+    internal static IEnumerable<List<(double U, double V)>> Ribs(IReadOnlyList<(double U, double V)> outer, IReadOnlyList<List<(double U, double V)>> voids,
+        (double U, double V) dir, double spacing, double width)
+    {
+        var len = Math.Sqrt(dir.U * dir.U + dir.V * dir.V);
+        var d = (U: dir.U / len, V: dir.V / len);
+        var n = (U: -d.V, V: d.U);
+        double S((double U, double V) p) => p.U * n.U + p.V * n.V;
+        double T((double U, double V) p) => p.U * d.U + p.V * d.V;
+        var polygons = new[] { outer }.Concat(voids).ToList();
+        var lo = outer.Min(S);
+        var hi = outer.Max(S);
+        // Nervuras centradas na largura perpendicular a elas.
+        var count = (int)Math.Floor((hi - lo) / spacing);
+        var first = lo + (hi - lo - (count - 1) * spacing) / 2;
+        for (var k = 0; k < count; k++)
+        {
+            var s = first + k * spacing;
+            var ts = new List<double>();
+            foreach (var poly in polygons)
+            for (var i = 0; i < poly.Count; i++)
+            {
+                var (p, q) = (poly[i], poly[(i + 1) % poly.Count]);
+                var (sp, sq) = (S(p), S(q));
+                if ((sp > s) == (sq > s))
+                    continue;
+                var t = (s - sp) / (sq - sp);
+                ts.Add(T(p) + t * (T(q) - T(p)));
+            }
+
+            ts.Sort();
+            // Par a par (par-ímpar): dentro do contorno e fora dos vazios.
+            for (var i = 0; i + 1 < ts.Count; i += 2)
+            {
+                if (ts[i + 1] - ts[i] < width)
+                    continue;
+                (double U, double V) At(double t, double off) => (d.U * t + n.U * (s + off), d.V * t + n.V * (s + off));
+                yield return [At(ts[i], -width / 2), At(ts[i + 1], -width / 2), At(ts[i + 1], width / 2), At(ts[i], width / 2)];
+            }
+        }
+    }
+
+    // Vértices comuns entre faces indexados uma vez só (arquivo menor).
+    private static IfcPolygonalFaceSet FaceSet(DatabaseIfc db, IReadOnlyList<Vector3[]> faces)
+    {
+        var index = new Dictionary<(long, long, long), int>();
+        var points = new List<Tuple<double, double, double>>();
+        int Of(Vector3 v)
+        {
+            var key = ((long)Math.Round(v.X * 1e6), (long)Math.Round(v.Y * 1e6), (long)Math.Round(v.Z * 1e6));
+            if (!index.TryGetValue(key, out var i))
+            {
+                index[key] = i = points.Count + 1;
+                points.Add(Tuple.Create(Math.Round(v.X, 6), Math.Round(v.Y, 6), Math.Round(v.Z, 6)));
+            }
+
+            return i;
+        }
+
+        var indexed = faces.Select(f => f.Select(Of).ToList())
+            .Select(f => f.Where((v, i) => v != f[(i + 1) % f.Count]).ToList()) // sem vértice repetido em seguida
+            .Where(f => f.Distinct().Count() >= 3)
+            .Select(f => new IfcIndexedPolygonalFace(db, f)).ToList();
+        return new IfcPolygonalFaceSet(new IfcCartesianPointList3D(db, points), indexed);
     }
 
     private static string Category(MaterialKind kind) => kind switch

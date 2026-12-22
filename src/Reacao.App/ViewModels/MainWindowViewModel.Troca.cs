@@ -7,6 +7,7 @@ using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Editor.Results;
 using Reacao.Editor.Scene;
+using Reacao.App.Services;
 using Reacao.Interop.Dxf;
 using Reacao.Interop.Ifc;
 using Reacao.Interop.Revit;
@@ -127,10 +128,11 @@ public sealed partial class MainWindowViewModel
             }
             else if (physical)
             {
+                var (connections, skipped) = PhysicalConnections.Of(model);
                 var r = IfcPhysicalExporter.Export(model,
                     s => CatalogOutlineSource.Instance.Find(s)?.Loops.Select(l => new SectionLoop(l.Points, l.IsHole)).ToList(),
-                    Session.FileName ?? ExampleName ?? "Reação");
-                (text, warnings) = (r.Text, r.Warnings);
+                    Session.FileName ?? ExampleName ?? "Reação", connections);
+                (text, warnings) = (r.Text, skipped > 0 ? [.. r.Warnings, _l.Format("exchange.physical.skipped", skipped)] : r.Warnings);
             }
             else if (extension == "dxf")
             {
