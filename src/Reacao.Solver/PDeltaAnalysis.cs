@@ -233,7 +233,7 @@ public static class PDeltaAnalysis
 
                     notes.Add(Diagnostic.Create(
                         "PDELTA_TIRANTES_MANTIDOS",
-                        $"Barras só de tração que estavam frouxas e ficaram ligadas na 2ª ordem, porque sem elas a compressão tirava a rigidez de um nó (na flambagem uma delas estica): {string.Join(", ", ids)}. Maior compressão nelas: {Math.Max(push, 0):0.###} kN.",
+                        $"Barras só de tração que estavam frouxas e ficaram ligadas na 2ª ordem, porque sem elas a compressão tirava a rigidez de um nó (na flambagem uma delas estica): {string.Join(", ", ids)}. Maior compressão nelas: {Math.Max(push, 0):0.###} kN. O travamento que elas dão vale só se existirem na obra, ligadas e sem folga: confira.",
                         Diagnostic.List(EntityKind.Member, "barras", ids).Append(("compressao", Math.Max(push, 0))).ToArray()));
                 }
 
