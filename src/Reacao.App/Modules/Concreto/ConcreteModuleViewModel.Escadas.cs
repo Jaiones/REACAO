@@ -60,7 +60,8 @@ public sealed partial class ConcreteModuleViewModel
             StairResult = _l.Format("concreteModule.stair.result", N(r.Alpha * 180 / Math.PI, "0.#"), N(r.Load), N(r.Md), N(r.Vd),
                 N(r.Main.As * 1e4), N(r.Distribution * 1e4), N(r.VRd1),
                 _l[r.ShearOk ? "concreteModule.calc.ok" : "concreteModule.stair.shearFails"])
-                + (r.Main.ExceedsMaximum ? " " + _l["concreteModule.calc.thicker"] : "");
+                + (r.Main.ExceedsMaximum ? " " + _l["concreteModule.calc.thicker"] : "")
+                + " " + _l["concreteModule.stair.notChecked"];
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {

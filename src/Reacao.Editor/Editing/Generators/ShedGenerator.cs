@@ -306,6 +306,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             var pieces = new Dictionary<int, List<int>>();
             var (mezzanineColumns, mezzanineBeams) = (new List<int>(), new List<int>());
             var (brackets, runways) = (new List<int>(), new List<int>());
+            var diagonals = new List<int>();
             foreach (var l in lines)
             {
                 var bracket = l.Crane && Math.Abs(l.Start.Y - l.End.Y) < 1e-9;
@@ -339,6 +340,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                     d = d with { Members = d.Members.SetItem(id, postTop.WithConnections(postTop.ConnectionAtStart, new EndConnection(Fx: 0, My: 0, Mz: 0))) };
                 if (l.Piece >= 0 && d.Members.ContainsKey(id))
                     (pieces.TryGetValue(l.Piece, out var list) ? list : pieces[l.Piece] = []).Add(id);
+                if (l.Role == MemberRole.Tie && !l.SagRod && d.Members.ContainsKey(id))
+                    diagonals.Add(id);
                 if (l.Crane && d.Members.ContainsKey(id))
                     (bracket ? brackets : runways).Add(id);
                 if (l.Mezzanine && l.Role != MemberRole.Tie && d.Members.TryGetValue(id, out var floor))
@@ -446,6 +449,12 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                         }, members[id].Design)));
                 d = d with { Members = members };
             }
+
+            // Cada X (duas linhas seguidas) vira par de contraventamento: quando as duas diagonais afrouxam (o pilar encurta com a
+            // gravidade), o X trabalha com metade da rigidez em cada uma, como o real (ADR 00191), em vez de soltar a P-Delta.
+            for (var i = 0; i + 1 < diagonals.Count; i += 2)
+                if (BracingEdits.IsValidPair(d, diagonals[i], diagonals[i + 1]))
+                    d = BracingEdits.Pair(diagonals[i], diagonals[i + 1]).Apply(d);
 
             if (crane is not null)
                 d = CraneRunways(d, crane, material, brackets, runways);

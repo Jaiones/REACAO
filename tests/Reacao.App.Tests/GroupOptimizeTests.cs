@@ -113,4 +113,22 @@ public sealed class GroupOptimizeTests : IDisposable
         Assert.Null(optimize.DriftRatio);
         optimize.Cancel();
     }
+
+    [Fact]
+    public async Task Second_order_option_gives_a_proposal_that_passes()
+    {
+        // Vigas biapoiadas sem compressão: com ou sem P-Delta a proposta é a mesma e atende.
+        _s.Vm.Session.OpenJson(Beams());
+        var first = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document);
+        Assert.False(first.SecondOrder);
+        await first.RunAsync(TestContext.Current.CancellationToken);
+        var linear = first.Rows.Single().After;
+
+        var optimize = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document) { SecondOrder = true };
+        optimize.Cancel();
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        var row = optimize.Rows.Single();
+        Assert.True(row.Choice.Ok);
+        Assert.Equal(linear, row.After);
+    }
 }

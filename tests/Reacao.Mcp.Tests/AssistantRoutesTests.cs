@@ -124,6 +124,315 @@ public sealed class AssistantRoutesTests
             Assert.Contains(review.VerificacoesOmitidas.Fora, f => f.Contains("sem fundação")); // a revisão lembra das fundações
             var memorial = ExportTools.Export("memorial", folder, "predio-5", path: path, nivel: "resumo");
             Assert.Contains("NBR 6118", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+
+            // Fundações: uma sapata por pilar, com as medidas que o usuário deu; a verificação é a da janela de Fundações,
+            // pelas reações do cálculo.
+            var bases = s.Document.Supports.Keys.Order().ToList();
+            Approve(s, "[" + string.Join(",", bases.Select(n => $$"""
+                {"tipo":"fundacao","elemento":"sapata","pilares":[{"no":{{n}},"ap":0.3,"bp":0.6}],"a":2.4,"b":2.4,"altura":0.6,"fck":30,"solo":300}
+                """)) + "]");
+            File.WriteAllText(path, Reacao.Core.IO.ModelFile.ToJson(Reacao.Editor.Document.ModelBridge.ToModel(s.Document)));
+            var foundations = FoundationTools.Foundations(path);
+            Assert.Equal(bases.Count, foundations.Fundacoes.Count);
+            foreach (var f in foundations.Fundacoes)
+                TestContext.Current.TestOutputHelper?.WriteLine($"sapata {f.Fundacao}: " + string.Join("; ", f.Verificacoes!.Select(v => $"{v.Verificacao} {v.Aproveitamento:0.00} {(v.Atende ? "ok" : "NÃO")}")));
+            Assert.All(foundations.Fundacoes, f => Assert.All(f.Verificacoes!, v => Assert.True(v.Atende, $"sapata {f.Fundacao}: {v.Verificacao} {v.Aproveitamento}")));
+            // À mão, pilar interno (área de influência 5 × 5 m, 5 pisos): laje 0,12·25 + 1,5 + 2 = 6,5 kN/m² → 812 kN; vigas
+            // 0,2·0,5·25·10 m·5 = 125 kN; pilar 0,3·0,6·25·15 = 68 kN; sapata 2,4²·0,6·25 = 86 kN. Em G + Q, (812 + 125 + 68 + 86)
+            // / 5,76 m² = 189 kPa, 0,63 dos 300 kPa; o vento das combinações acrescenta um pouco.
+            var soil = foundations.Fundacoes.Max(f => f.Verificacoes!.Single(v => v.Verificacao.StartsWith("Tensão no solo")).Aproveitamento!.Value);
+            Assert.InRange(soil, 0.63, 0.63 * 1.15);
+            Assert.DoesNotContain(DesignTools.Review(path).VerificacoesOmitidas.Fora, x => x.Contains("sem fundação"));
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
+    /// "Crie um galpão de 15 × 24 m com ponte rolante de 100 kN e dimensione": a ponte vem pelo gerar_galpao com os dados do
+    /// fabricante que o usuário deu (cargas por roda); impacto, força transversal e longitudinal saem da NBR 6120:2019, os
+    /// casos por posição da ponte do gerador e os perfis da troca pelo mais leve. Conferido à mão: o momento da viga de
+    /// rolamento biapoiada com duas rodas P a uma distância a no vão L é o da posição mais desfavorável, P·(2L − a)²/(8L)
+    /// para a ≤ 0,586·L (Pfeil & Pfeil, Estruturas de Aço, 8. ed., cap. de vigas de rolamento: trem de duas cargas).
+    /// </summary>
+    [Fact]
+    public void Galpao_com_ponte_rolante_dimensionado_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_galpao","vao":15,"modulos":[6,6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,
+              "secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88",
+              "material":"MR250","apoio":"engaste",
+              "ponte":{"altura":5,"secaoViga":"W 410 x 46,1","distanciaRodas":2.5,"cargaMaxRoda":60,"cargaMinRoda":20,"cargaIcada":100,"pesoTrole":15,"passo":2}}]
+            """);
+        var runway = s.Document.Members.Values.Where(m => m.Section.Name == "W 410 x 46,1").ToList();
+        Assert.Equal(2 * 4, runway.Count); // dois caminhos, biapoiados em cada módulo
+        var purlins = string.Join(",", s.Document.Members.Values.Where(m => m.Section.Name == "W 150 x 13,0").Select(m => m.Id));
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_barra","caso":"G","barras":[{{purlins}}],"valor":-0.3},
+             {"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{purlins}}],"valor":-0.5},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        TestContext.Current.TestOutputHelper?.WriteLine($"casos {s.Document.LoadCases.Count}, combinações {s.Document.Combinations.Count}");
+
+        // À mão, antes da troca: P = 60 kN com o impacto da ponte de controle pendente, rodas a 2,5 m, vão de 6 m.
+        var impact = Reacao.Codes.Nbr.Nbr6120.Edition2019.Rules.Annexes.CraneVerticalImpact(Reacao.Codes.Nbr.CraneOperation.PendantOrRemote);
+        var (p, a, l) = (60 * (1 + impact), 2.5, 6.0);
+        var hand = p * Math.Pow(2 * l - a, 2) / (8 * l);
+        var d0 = s.Document;
+        var set = Reacao.Editor.Results.AnalysisRunner.Run(d0, 0, TestContext.Current.CancellationToken);
+        var forces = new Reacao.Editor.Results.ResultDesignForces(set);
+        var beam = runway.First(m => m.Start.Y > 5 && m.End.Y < 13); // módulo interno: as rodas não saem do vão
+        var crane = d0.LoadCases.Where(c => c.Name.Contains("Ponte", StringComparison.OrdinalIgnoreCase)).Select(c => c.Key).ToHashSet();
+        // Pelos casos da ponte sozinhos (sem peso próprio), um por posição.
+        var states = set.States.Where(x => x.Kind == Reacao.Editor.Results.ResultKind.Case && crane.Contains(d0.LoadCases.First(c => c.Name == x.Name).Key) && x.State is not null).ToList();
+        var solver = states.Max(st => Enumerable.Range(0, 41).Max(i =>
+        {
+            var (piece, at) = st.Locate(beam.Id, beam.Length * i / 40);
+            var f = st.State!.InternalForcesAt(piece, at);
+            return Math.Max(Math.Abs(f.My), Math.Abs(f.Mz));
+        }));
+        TestContext.Current.TestOutputHelper?.WriteLine($"viga de rolamento: solver {solver:0.0} kN·m, à mão {hand:0.0} kN·m ({states.Count} casos da ponte)");
+        Assert.InRange(solver, 0.97 * hand, 1.0 * hand + 1e-6); // o passo de 2 m pode não pegar a posição exata
+
+        var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        Assert.True(sizing.Apply(s.History, [0]));
+        // Perfis ainda não fixados: a troca termina com "os grupos ainda mudavam" e a viga de rolamento em W 610 x 125,0 com
+        // aproveitamento 0,89, enquanto reacao_verificacoes dá 0,61 para o mesmo perfil (passado à frente Catálogo).
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            var memorial = ExportTools.Export("memorial", folder, "galpao-ponte", path: path, nivel: "resumo");
+            Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
+    /// "Crie um galpão de 15 × 24 m com mezanino de 5 m a 3,5 m de altura para depósito e dimensione": mezanino pelo
+    /// gerar_galpao, piso por um pano numa direção (apoiado nas secundárias) com a carga pelo carga_pano. Conferido à mão:
+    /// as reações do caso do piso somam q·5·24 e a secundária interna (biapoiada no módulo de 6 m, faixa de 2,5 m) leva
+    /// q·2,5·6²/8 (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3, viga biapoiada com carga uniforme).
+    /// </summary>
+    [Fact]
+    public void Galpao_com_mezanino_dimensionado_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_galpao","vao":15,"modulos":[6,6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,
+              "secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88",
+              "material":"MR250","apoio":"engaste","mezanino":{"largura":5,"altura":3.5,"secaoViga":"W 310 x 32,7","secaoPilar":"W 200 x 26,6"}}]
+            """);
+        var purlins = string.Join(",", s.Document.Members.Values.Where(m => m.Section.Name == "W 150 x 13,0").Select(m => m.Id));
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_caso","nome":"Qm","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_barra","caso":"G","barras":[{{purlins}}],"valor":-0.3},
+             {"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{purlins}}],"valor":-0.5},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,3.5],[5,0,3.5],[5,24,3.5],[0,24,3.5]],"vao":[1,0,0]},
+             {"tipo":"carga_pano","caso":"G","valor":-2.5},
+             {"tipo":"carga_pano","caso":"Qm","valor":-5},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            Assert.Equal(5 * 5 * 24, ReadTools.Results(path, "Qm").SomaReacoes![2], 1e-6);
+            var d = s.Document;
+            var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 0, TestContext.Current.CancellationToken);
+            var state = set.States.Single(x => x.Name == "Qm");
+            var beam = d.Members.Values.Single(m => m.Criterion?.Name == "Mezanino · vigas secundárias" && Math.Abs(m.Start.X - 2.5) < 1e-3 && m.Start.Y > 5 && m.End.Y < 13);
+            var moment = Enumerable.Range(0, 41).Max(i =>
+            {
+                var (piece, at) = state.Locate(beam.Id, beam.Length * i / 40);
+                var f = state.State!.InternalForcesAt(piece, at);
+                return Math.Max(Math.Abs(f.My), Math.Abs(f.Mz));
+            });
+            var hand = 5 * 2.5 * 6 * 6 / 8.0;
+            TestContext.Current.TestOutputHelper?.WriteLine($"secundária do mezanino {beam.Id}: solver {moment:0.00} kN·m, à mão {hand:0.00} kN·m");
+            Assert.Equal(hand, moment, 0.03 * hand);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        Assert.True(sizing.Apply(s.History, [0]));
+        // À mão, ELU 1,4·(2,5·2,5 + 0,5) + 1,5·5·2,5 = 28,2 kN/m e M = 127 kN·m: o W 310 x 32,7 (Mpl,Rd = 110 kN·m no MR250)
+        // não passa, e a troca sobe a secundária, sem laje travando a mesa (L_b = 6 m), para o W 360 x 51,0.
+        Assert.Equal("W 360 x 51,0", s.Document.Members.Values.First(m => m.Criterion?.Name == "Mezanino · vigas secundárias").Section.Name);
+        path = Save(s);
+        try
+        {
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            Assert.Empty(DesignTools.Review(path).CargasSemDestino);
+            var memorial = ExportTools.Export("memorial", folder, "galpao-mezanino", path: path, nivel: "resumo");
+            Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
+    /// "Crie uma treliça de cobertura em tubos de 12 m, dimensione e ligue": treliça Pratt plana de banzos paralelos em tubos
+    /// formados a frio (NBR 14762), cargas nos nós do banzo superior, troca pelo mais leve, ligações soldadas de tubos e
+    /// memorial. Conferido à mão pelo método das seções (Hibbeler, Análise das Estruturas, 8. ed., cap. 3): com P em cada
+    /// nó interno, R = 2,5·P; no painel de 4 a 6 m a diagonal da Pratt sai do banzo superior em x = 4 m, e o momento em
+    /// torno desse nó dá o banzo inferior: (2,5·P·4 − P·2)/h = 8·P/h.
+    /// </summary>
+    [Fact]
+    public void Trelica_de_tubos_dimensionada_e_ligada_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        s.New(Reacao.Core.Model.ModelSpace.PlaneXZ);
+        Approve(s, """
+            [{"tipo":"gerar_trelica","modelo":"pratt","vao":12,"paineis":6,"alturaApoio":1.2,"alturaMeio":1.2,
+              "secaoBanzo":"Tubo 100 x 100 x 3,00","secaoDiagonal":"Tubo 50 x 50 x 2,00","material":"ZAR 250"}]
+            """);
+        var top = s.Document.Nodes.Values.Where(n => n.Z > 0 && n.X > 1e-6 && n.X < 12 - 1e-6).Select(n => n.Id).ToList();
+        Assert.Equal(5, top.Count);
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_nodal","caso":"G","nos":[{{string.Join(",", top)}}],"fx":0,"fy":0,"fz":-3},
+             {"tipo":"acrescentar_carga_nodal","caso":"Q","nos":[{{string.Join(",", top)}}],"fx":0,"fy":0,"fz":-2},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var d = s.Document;
+        var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 0, TestContext.Current.CancellationToken);
+        var q = set.States.Single(x => x.Name == "Q");
+        var chord = d.Members.Values.Single(m => m.Start.Z < 1e-6 && m.End.Z < 1e-6 && Math.Abs((m.Start.X + m.End.X) / 2 - 5) < 1e-3);
+        var (piece, at) = q.Locate(chord.Id, chord.Length / 2);
+        var n = q.State!.InternalForcesAt(piece, at).N;
+        TestContext.Current.TestOutputHelper?.WriteLine($"banzo inferior do meio {chord.Id}: solver {n:0.00} kN, à mão {8 * 2 / 1.2:0.00} kN");
+        Assert.Equal(8 * 2 / 1.2, n, 1e-3); // tração
+
+        {
+            var before = s.History.Current;
+            Approve(s, """[{"tipo":"gerar_ligacoes","soldada":true,"rigida":false}]""");
+            var p0 = Save(s);
+            try
+            {
+                var c0 = ConnectionTools.Connections(p0).Ligacoes;
+                TestContext.Current.TestOutputHelper?.WriteLine("antes da troca: maior aproveitamento das ligações " + c0.Max(c => c.Aproveitamento ?? 0).ToString("0.00"));
+                // À mão, nó T do montante de apoio (50 × 50 × 2 a 90° no banzo 100 × 100 × 3, β = η = 0,5, k_n = 1, ZAR 250):
+                // N_1,Rd = f_y0·t₀²/(1 − β)·(2η + 4·√(1 − β))/γ_a1 = 250·3²/0,5·(1 + 2,828)/1,1 = 15,66 kN (EN 1993-1-8:2005,
+                // 7.5.2.1, Tabela 7.11), menor que a reação: os nós dos apoios não atendem com os tubos que o usuário deu.
+                var hand = 250 * 9 / 0.5 * (2 * 0.5 + 4 * Math.Sqrt(0.5)) / 1.1 / 1000;
+                Assert.Contains($"{hand:0.0000}".Replace(',', '.')[..5], ConnectionTools.Connections(p0, ligacao: 1).Ligacoes.Single().Trilha!);
+                Assert.All(c0, c => Assert.Equal(c.No is 1 or 7 ? false : true, c.Atende));
+            }
+            finally
+            {
+                File.Delete(p0);
+            }
+
+            s.History.Undo();
+            Assert.Same(before, s.History.Current);
+        }
+
+        var sizing = Reacao.Editor.Assistant.Proposal.Create(d, "e2e", "dimensione",
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        Assert.True(sizing.Apply(s.History, [0]));
+        Approve(s, """[{"tipo":"gerar_ligacoes","soldada":true,"rigida":false}]""");
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            var connections = ConnectionTools.Connections(path);
+            foreach (var c in connections.Ligacoes)
+                TestContext.Current.TestOutputHelper?.WriteLine($"ligação {c.Ligacao} {c.Tipo} nó {c.No}: {c.Aproveitamento:0.00} {c.Atende} {c.Problema}");
+            // Toda ligação de tubo é verificada. Ainda não atendem: a troca pelo mais leve afina a parede do banzo sem olhar a
+            // ligação (aproveitamento até 3,1; passado à frente Catálogo); quando ela olhar, exigir Atende aqui.
+            Assert.All(connections.Ligacoes, c => Assert.NotNull(c.Aproveitamento));
+            var memorial = ExportTools.Export("memorial", folder, "trelica-tubos", path: path, nivel: "resumo");
+            Assert.Contains(checks.Barras[0].Norma!, File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
+    /// "Crie um pavimento de concreto de 8 × 8 m com laje protendida de 20 cm": pórtico, laje, três cabos engraxados com
+    /// traçado parabólico (excentricidade de 6 cm no meio) pelo cabo_laje com os dados do projeto do usuário, combinações e
+    /// verificações. Conferido à mão: as cargas equivalentes de um cabo são autoequilibradas (a carga distribuída 8·P·e/L²
+    /// para cima e as componentes verticais das ancoragens para baixo; Leonhardt, Construções de Concreto, vol. 5, cap. 4),
+    /// então as reações do caso da protensão somam zero.
+    /// </summary>
+    [Fact]
+    public void Pavimento_com_laje_protendida_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico_espacial","vaosX":[8],"vaosY":[8],"alturas":[3.5],"secaoPilar":"Ret 40x40","secaoViga":"Ret 25x60","material":"C35","apoio":"engaste"},
+             {"tipo":"acrescentar_placa","contorno":[[0,0,3.5],[8,0,3.5],[8,8,3.5],[0,8,3.5]],"espessura":0.2,"material":"C35","malha":0.5}]
+            """);
+        var slab = s.Document.Plates.Keys.Single();
+        var tendons = string.Join(",", new[] { 2, 4, 6 }.Select(y => $$"""
+            {"tipo":"cabo_laje","laje":{{slab}},"nome":"C{{y}}","tracado":[[0,{{y}},3.5],[4,{{y}},3.5],[8,{{y}},3.5]],"excentricidades":[0,-0.06,0],
+             "forca":150,"caso":"P","area":0.00014,"perdasProgressivas":0.15,"grau":"parcial","fptk":1900}
+            """));
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_caso","nome":"P","natureza":"permanente"},
+             {"tipo":"carga_laje","caso":"G","lajes":[{{slab}}],"valor":-1.5},
+             {"tipo":"carga_laje","caso":"Q","lajes":[{{slab}}],"valor":-3},
+             {{tendons}},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var kp = s.Document.LoadCases.Single(c => c.Name == "P").Key;
+        foreach (var c in s.Document.Combinations)
+            TestContext.Current.TestOutputHelper?.WriteLine($"{c.Name} ({c.Kind}): P × {c.Terms.Where(t => t.CaseKey == kp).Sum(t => t.Factor)}");
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var p = ReadTools.Results(path, "P");
+            TestContext.Current.TestOutputHelper?.WriteLine($"soma das reações em P: {string.Join("; ", p.SomaReacoes!)}");
+            Assert.Equal(0, p.SomaReacoes![2], 1e-6);
+            var concrete = ConcreteTools.Concrete(path);
+            foreach (var v in concrete.Protendidas)
+                TestContext.Current.TestOutputHelper?.WriteLine($"{v.Verificacao} {v.Combinacao} {v.Direcao}: {v.Aproveitamento} {v.Atende} {v.Detalhe}");
+            Assert.NotEmpty(concrete.Protendidas);
+            // Atende, mas com o γ da protensão ainda errado nas ELU (1,5 e 1,0 em vez de 1,2 e 0,9, NBR 6118, Tabela 11.1;
+            // passado à frente Normas): quando corrigir, fixar os fatores aqui.
+            Assert.All(concrete.Protendidas, v => Assert.True(v.Atende, v.Verificacao));
+            var memorial = ExportTools.Export("memorial", folder, "laje-protendida", path: path);
+            var html = File.ReadAllText(memorial.Gravados.Single());
+            Assert.Contains("protendida", html, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
