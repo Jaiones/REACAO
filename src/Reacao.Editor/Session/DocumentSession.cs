@@ -61,15 +61,39 @@ public sealed class DocumentSession
         var target = path ?? FilePath ?? throw new InvalidOperationException("Projeto sem arquivo: use Salvar como.");
         var json = Write(Document);
 
-        // Grava num arquivo temporário e troca no fim, para não deixar o projeto pela metade se algo falhar.
-        var dir = Path.GetDirectoryName(Path.GetFullPath(target))!;
-        var temp = Path.Combine(dir, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
-        File.WriteAllText(temp, json);
-        File.Move(temp, target, overwrite: true);
+        WriteSafely(target, json);
 
         FilePath = target;
         _savedVersion = History.Version;
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Grava <paramref name="text"/> em <paramref name="target"/> sem deixar o arquivo pela metade: escreve num temporário
+    /// na mesma pasta, força a ida ao disco e só então troca. Se algo falhar, o arquivo anterior fica como estava e o
+    /// temporário é apagado.
+    /// </summary>
+    public static void WriteSafely(string target, string text)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(target))!;
+        var temp = Path.Combine(dir, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(text);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temp, target, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     /// <summary>Modelo do núcleo para calcular ou validar.</summary>

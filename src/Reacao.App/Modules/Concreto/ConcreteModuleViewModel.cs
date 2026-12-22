@@ -250,6 +250,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         SelectedMember = Members.FirstOrDefault(i => i.Id == keep) ?? Members.FirstOrDefault();
+        RefreshSlabs(document);
     }
 
     /// <summary>Abre na aba Elemento com a barra escolhida.</summary>

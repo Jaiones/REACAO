@@ -5,6 +5,7 @@ using Reacao.Editor.Editing;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
+using Reacao.Editor.Results;
 using Reacao.Interop.Dxf;
 using Reacao.Interop.Ifc;
 using Reacao.Interop.Revit;
@@ -123,8 +124,9 @@ public sealed partial class MainWindowViewModel
             }
             else if (extension == RevitPackage.Extension)
             {
-                var r = RevitExchange.Export(model);
-                (text, warnings) = (r.Package.ToJson(), r.Warnings);
+                var set = ResultsView.Set;
+                var package = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, set.HasResults ? new ResultDesignForces(set) : null);
+                (text, warnings) = (package.ToJson(), package.Warnings);
             }
             else
             {

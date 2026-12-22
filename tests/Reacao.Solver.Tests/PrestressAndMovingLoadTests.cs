@@ -258,6 +258,29 @@ public class PrestressAndMovingLoadTests
     }
 
     /// <summary>
+    /// Cortante logo à direita do apoio de uma viga com balanços (0 a 18 m, apoios em 3 e 15 m): pelo equilíbrio do
+    /// balanço, a linha vale 1 para carga em (15, 18] e 0 no resto, com salto no apoio. Trem-tipo de eixos de 20 e 10 kN
+    /// a 3 m e 10 kN/m: os dois eixos cabem no balanço, 20 + 10 + 10·3 = 60 kN (caso do Martha 10.7 apontado pela
+    /// frente Vento). Antes a linha guardava um só valor no apoio e o eixo de 10 kN não alcançava o salto (50 kN).
+    /// </summary>
+    [Fact]
+    public void Eixo_alcanca_o_salto_da_cortante_no_apoio()
+    {
+        var model = StructuralModel.Plane();
+        var nodes = new[] { 0.0, 3, 9, 15, 18 }.Select((x, i) => model.AddPlaneNode(i + 1, x, 0)).ToArray();
+        var lane = Enumerable.Range(0, 4).Select(i => model.AddMember(Frame(i + 1, nodes[i], nodes[i + 1]))).ToArray();
+        model.AddSupport(Support.Pinned(nodes[1]));
+        model.AddSupport(Support.RollerZ(nodes[3]));
+
+        var line = MovingLoadAnalysis.InfluenceLine(model, lane, 0.25, r => r.InternalForcesAt(4, 0).Vz);
+        var vehicle = new Vehicle("trem") { Axles = new[] { (0.0, 20.0), (3.0, 10.0) }, UniformLoad = 10 };
+        var (max, min) = line.Extremes(vehicle, 0.25);
+        var governing = Math.Abs(max) > Math.Abs(min) ? max : min;
+        Near(60, Math.Abs(governing), relative: 1e-6);
+        Near(0, Math.Min(Math.Abs(max), Math.Abs(min)), absolute: 1e-6);
+    }
+
+    /// <summary>
     /// Linha de influência em viga contínua de dois vãos iguais (hiperestática): reação no apoio central para carga
     /// no meio de um vão = 11/16 e momento negativo no apoio = −3L/32 (tabelas de vigas contínuas; Hibbeler,
     /// Análise das Estruturas, 8ª ed., seção 10.10). A carga distribuída de faixa só entra onde é desfavorável.
