@@ -318,6 +318,26 @@ public class ClassicTemplatesTests
     }
 
     [Fact]
+    public void Trecho_da_viga_vai_uma_altura_alem_da_ponta_da_misula()
+    {
+        // Com o trecho acabando na ponta da mísula (2·d), a carga entra em cima das soldas dela e elas saem quase o triplo
+        // (242 contra 85 kN/m; achado da ponte OpenSees). Passando uma altura além, 2 ou 3 alturas dão as mesmas soldas.
+        var model = Portal();
+        var c = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2);
+        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -50), new Vector3(0, 30, 0)) };
+        IReadOnlyDictionary<int, double> Welds(double depths)
+        {
+            var r = ConnectionFem.Analyze(model, c, loads, 0.05, depths);
+            var ids = c.Operations.OfType<WeldOperation>().Select(w => w.Id).ToHashSet();
+            return ConnectionFem.Check(model, c, r).Where(x => ids.Contains(x.Part)).GroupBy(x => x.Part).ToDictionary(g => g.Key, g => g.Max(x => x.Utilization));
+        }
+
+        var (two, three) = (Welds(2), Welds(3));
+        Assert.NotEmpty(two);
+        Assert.All(two, w => Assert.InRange(w.Value / three[w.Key], 0.9, 1.1));
+    }
+
+    [Fact]
     public void Joelho_com_misula_tem_a_chapa_na_mesa_do_pilar_e_a_misula_embaixo_da_viga()
     {
         var model = Portal();
