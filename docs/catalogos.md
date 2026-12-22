@@ -271,6 +271,19 @@ Perfis monossimétricos (Tabela B.4 da edição de 2013): mesas de mesma largura
 
 Perfis eletrossoldados (solda por alta frequência). A norma consta como cancelada no catálogo da ABNT; as séries entraram por decisão do mantenedor, marcadas como tal. As 41 linhas foram conferidas em 20/12/2026 com as Tabelas B.1, B.2 e B.3 do Anexo B da norma: as cotas são as da norma (chapas de 4,75 e 6,35 mm). Antes vinham do banco de seções da Dlubal, que arredonda as chapas para 4,8 e 6,3 mm. A área calculada sem o cordão de solda fecha com a da tabela.
 
+## Conferência geral antes da v1.0 (22/12/2026)
+
+As propriedades de todos os perfis com valor de tabela no repositório foram recalculadas pela geometria e comparadas com a tabela. As fontes são as massas e áreas dos catálogos em `tests/.../Data`, a tabela Gerdau de W e HP, as séries europeias, o alumínio da AA, a amostra da NBR 6355 e, nesta rodada, a base inteira de cantoneiras da AISC v16 do pacote efficalc 1.2.7. Cada desvio fora do padrão da própria família foi separado.
+
+- **Erros de transcrição do Reação:** nenhum. As 76 cantoneiras AISC têm a, b, t e r1 iguais à base, só com as colunas d e b em ordem trocada, como manda a designação.
+- **Erros de impressão dos catálogos:** os mesmos já listados nos testes (`CatalogMisprints` e `AcoCearenseMisprints`). Nenhum caso novo.
+- **Desvios sistemáticos explicados:**
+  - Tubos, U e Ue com massa nominal da tira: ArcelorMittal Contagem, Meincol e metalons.
+  - U de 8 pol. com a mesa da NBR 15980.
+  - UB 610 e HL 1100, com inércia tabelada calculada com outro raio.
+  - Cantoneiras AISC: J sem a concordância e Iz sem o raio da ponta (ver limitacoes.md).
+- **Sem tabela no repositório:** Comiaço, o complemento do CYPE e 8 dos 11 T Gerdau. Das cantoneiras AISC, o teste traz quatro, e a base inteira foi conferida só nesta rodada.
+
 ## O que ficou de fora
 
 - Perfis Z45 e Z90 da Isoeste: o catálogo só informa a alma e a espessura. As séries Z90 e Z45 da NBR 6355 estão cadastradas.

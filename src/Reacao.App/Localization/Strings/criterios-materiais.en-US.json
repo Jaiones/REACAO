@@ -1,7 +1,7 @@
 {
   "criteria.section.timber": "Timber",
   "timber.title": "Timber",
-  "timber.note": "Hardwood classes D20 to D60 (ABNT NBR 7190-1:2022), with the characteristic parallel compressive strength, the mean modulus and the weight from the density at 12 %. Checking timber members belongs to the Codes front.",
+  "timber.note": "Hardwood classes D20 to D60 (ABNT NBR 7190-1:2022), with the characteristic parallel compressive strength, the mean modulus and the weight from the density at 12 %. Timber members are checked in Results > Timber NBR 7190.",
   "criteria.design.title.concrete": "Concrete design criteria",
   "criteria.design.title.timber": "Timber design criteria",
   "criteria.design.byRole.concrete": "Link {0} concrete member(s) without a criterion to the criterion of their type",
