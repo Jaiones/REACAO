@@ -113,14 +113,13 @@ public class ConnectionFemBridgeTests : BridgeTestBase
 
     /// <summary>
     /// Análise plástica (8.6b) da chapa de extremidade: o script da ponte com as cascas trocadas por LayeredShell de 5 camadas
-    /// de J2Plasticity (von Mises com o mesmo encruamento) e a carga em 10 passos.
+    /// de J2Plasticity (von Mises com o mesmo encruamento) e a carga em 10 passos. O cortante transversal fica elástico, como
+    /// no Reação; com ele no critério (PlateFiber) o OpenSees desloca 17% mais (docs/limitacoes.md).
     /// </summary>
     [Fact]
     public async Task Plastica_da_chapa_de_extremidade()
     {
-        // Perto do colapso (90 kN·m) o quadrilátero em camadas do Reação amolece no próprio plano e o OpenSees não: ver
-        // docs/limitacoes.md, "Cascas em camadas: flexão no próprio plano".
-        const double load = 75;
+        const double load = 90;
         var installation = OpenSeesAvailability.Require();
         var model = Frame();
         var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
@@ -137,9 +136,10 @@ public class ConnectionFemBridgeTests : BridgeTestBase
         script = Regex.Replace(script, @"ops\.section\('ElasticMembranePlateSection', (\d+), ([^,]+), ([^,]+), ([^,]+), [^)]*\)", m =>
         {
             var (e, nu, t) = (m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value);
-            var tag = 9000 + 2 * number++;
+            var tag = 9000 + 3 * number++;
             return $"ops.nDMaterial('J2Plasticity', {tag}, {e} / 3 / (1 - 2 * {nu}), {e} / 2 / (1 + {nu}), {fy}, {fy}, 0.0, {e} / 999); "
-                + $"ops.nDMaterial('PlateFiber', {tag + 1}, {tag}); ops.section('LayeredShell', {m.Groups[1].Value}, 5, *([{tag + 1}, {t} / 5] * 5))";
+                + $"ops.nDMaterial('PlaneStress', {tag + 1}, {tag}); ops.nDMaterial('PlateFromPlaneStress', {tag + 2}, {tag + 1}, {e} / 2 / (1 + {nu})); "
+                + $"ops.section('LayeredShell', {m.Groups[1].Value}, 5, *([{tag + 2}, {t} / 5] * 5))";
         });
         Assert.True(number > 0);
         var start = script.IndexOf("def _estatica", StringComparison.Ordinal);
