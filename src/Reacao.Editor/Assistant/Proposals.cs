@@ -35,6 +35,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(SpaceFrameOp), "gerar_portico_espacial")]
 [JsonDerivedType(typeof(SteelBuildingOp), "gerar_predio_aco")]
 [JsonDerivedType(typeof(PanelLoadOp), "carga_pano")]
+[JsonDerivedType(typeof(SlabTendonOp), "cabo_laje")]
 [JsonDerivedType(typeof(GridOp), "gerar_grelha")]
 [JsonDerivedType(typeof(WindOp), "gerar_vento")]
 [JsonDerivedType(typeof(AlterMembersOp), "alterar_barras")]

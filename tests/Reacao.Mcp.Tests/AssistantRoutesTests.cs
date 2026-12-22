@@ -385,6 +385,63 @@ public sealed class AssistantRoutesTests
     }
 
     /// <summary>
+    /// "Crie um pavimento de concreto de 8 × 8 m com laje protendida de 20 cm": pórtico, laje, três cabos engraxados com
+    /// traçado parabólico (excentricidade de 6 cm no meio) pelo cabo_laje com os dados do projeto do usuário, combinações e
+    /// verificações. Conferido à mão: as cargas equivalentes de um cabo são autoequilibradas (a carga distribuída 8·P·e/L²
+    /// para cima e as componentes verticais das ancoragens para baixo; Leonhardt, Construções de Concreto, vol. 5, cap. 4),
+    /// então as reações do caso da protensão somam zero.
+    /// </summary>
+    [Fact]
+    public void Pavimento_com_laje_protendida_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico_espacial","vaosX":[8],"vaosY":[8],"alturas":[3.5],"secaoPilar":"Ret 40x40","secaoViga":"Ret 25x60","material":"C35","apoio":"engaste"},
+             {"tipo":"acrescentar_placa","contorno":[[0,0,3.5],[8,0,3.5],[8,8,3.5],[0,8,3.5]],"espessura":0.2,"material":"C35","malha":0.5}]
+            """);
+        var slab = s.Document.Plates.Keys.Single();
+        var tendons = string.Join(",", new[] { 2, 4, 6 }.Select(y => $$"""
+            {"tipo":"cabo_laje","laje":{{slab}},"nome":"C{{y}}","tracado":[[0,{{y}},3.5],[4,{{y}},3.5],[8,{{y}},3.5]],"excentricidades":[0,-0.06,0],
+             "forca":150,"caso":"P","area":0.00014,"perdasProgressivas":0.15,"grau":"parcial","fptk":1900}
+            """));
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_caso","nome":"P","natureza":"permanente"},
+             {"tipo":"carga_laje","caso":"G","lajes":[{{slab}}],"valor":-1.5},
+             {"tipo":"carga_laje","caso":"Q","lajes":[{{slab}}],"valor":-3},
+             {{tendons}},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var kp = s.Document.LoadCases.Single(c => c.Name == "P").Key;
+        foreach (var c in s.Document.Combinations)
+            TestContext.Current.TestOutputHelper?.WriteLine($"{c.Name} ({c.Kind}): P × {c.Terms.Where(t => t.CaseKey == kp).Sum(t => t.Factor)}");
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var p = ReadTools.Results(path, "P");
+            TestContext.Current.TestOutputHelper?.WriteLine($"soma das reações em P: {string.Join("; ", p.SomaReacoes!)}");
+            Assert.Equal(0, p.SomaReacoes![2], 1e-6);
+            var concrete = ConcreteTools.Concrete(path);
+            foreach (var v in concrete.Protendidas)
+                TestContext.Current.TestOutputHelper?.WriteLine($"{v.Verificacao} {v.Combinacao} {v.Direcao}: {v.Aproveitamento} {v.Atende} {v.Detalhe}");
+            Assert.NotEmpty(concrete.Protendidas);
+            // Atende, mas com o γ da protensão ainda errado nas ELU (1,5 e 1,0 em vez de 1,2 e 0,9, NBR 6118, Tabela 11.1;
+            // passado à frente Normas): quando corrigir, fixar os fatores aqui.
+            Assert.All(concrete.Protendidas, v => Assert.True(v.Atende, v.Verificacao));
+            var memorial = ExportTools.Export("memorial", folder, "laje-protendida", path: path);
+            var html = File.ReadAllText(memorial.Gravados.Single());
+            Assert.Contains("protendida", html, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
     /// "Crie um prédio de aço de 2 andares com laje mista em Belém e dimensione": gerador do prédio com steel deck, carga nos
     /// pisos pelos panos, fachadas com vento das isopletas, combinações, troca pelo mais leve, verificações, revisão e
     /// memorial. Conferido à mão: as reações do caso G fecham com a carga dos pisos mais o peso próprio, e a secundária
