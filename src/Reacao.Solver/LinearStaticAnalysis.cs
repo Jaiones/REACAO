@@ -269,12 +269,49 @@ public static class LinearStaticAnalysis
             }
         }
 
+        private readonly object _shellGate = new();
+        private (StructuralModel Model, SparseMatrix Stiffness)? _shells;
+
+        /// <summary>Rigidez elástica de todas as cascas do modelo já montada; quem soma alguma coisa a ela copia antes.</summary>
+        internal SparseMatrix ShellStiffness(StructuralModel model, IReadOnlyDictionary<int, int> index, int size)
+        {
+            lock (_shellGate)
+            {
+                if (_shells is { } kept && ReferenceEquals(kept.Model, model))
+                {
+                    return kept.Stiffness;
+                }
+
+                var k = new SparseMatrix(size);
+                foreach (var shell in model.Shells)
+                {
+                    var map = ShellMap(shell, index);
+                    var ke = ShellCache.Of(shell).Global;
+                    for (var i = 0; i < map.Length; i++)
+                    {
+                        for (var j = 0; j < map.Length; j++)
+                        {
+                            k.Add(map[i], map[j], ke[i, j]);
+                        }
+                    }
+                }
+
+                _shells = (model, k);
+                return k;
+            }
+        }
+
         /// <summary>Solta as fatorações: os resultados que passaram por elas continuam valendo.</summary>
         public void Clear()
         {
             lock (_entries)
             {
                 _entries.Clear();
+            }
+
+            lock (_shellGate)
+            {
+                _shells = null;
             }
         }
     }
@@ -336,7 +373,7 @@ public static class LinearStaticAnalysis
 
     /// <summary>
     /// Matrizes da casca que não dependem das cargas nem do estado da análise, guardadas por elemento, como as da barra
-    /// (<see cref="MemberCache"/>). Cada resolução usa uma cópia rasa, porque a temperatura e a retração ficam nela.
+    /// (<see cref="MemberCache"/>).
     /// </summary>
     private sealed class ShellCache(ShellElement shell)
     {
@@ -346,7 +383,8 @@ public static class LinearStaticAnalysis
 
         public static ShellCache Of(ShellElement shell) => Table.GetValue(shell, s => new ShellCache(s));
 
-        public IShellMatrices Matrices() => _matrices.Copy();
+        /// <summary>Com temperatura ou retração as matrizes guardam a deformação imposta: só aí cada resolução usa uma cópia.</summary>
+        public IShellMatrices Matrices(bool imposedStrain) => imposedStrain ? _matrices.Copy() : _matrices;
 
         /// <summary>Rigidez nos eixos globais; quem muda clona.</summary>
         public double[,] Global => _global ??= _matrices.GlobalStiffness();
@@ -358,9 +396,9 @@ public static class LinearStaticAnalysis
     /// quando K − P é pequena diante de K, como entre as iterações do P-Delta (só a rigidez geométrica muda). Nulo
     /// quando não converge depressa (K longe de P, ou perto da flambagem): aí quem chama fatora K.
     /// </summary>
-    private static double[]? Refine(SparseMatrix k, Cholesky nearby, double[] f)
+    private static double[]? Refine(SparseMatrix k, Cholesky nearby, double[] f, double[]? start)
     {
-        var x = nearby.Solve(f);
+        var x = start is null ? nearby.Solve(f) : (double[])start.Clone();
         var previous = double.PositiveInfinity;
         for (var iteration = 0; iteration < 40; iteration++)
         {
@@ -406,6 +444,12 @@ public static class LinearStaticAnalysis
         /// </summary>
         public Cholesky? Nearby { get; set; }
 
+        /// <summary>
+        /// Solução de partida do refinamento com <see cref="Nearby"/> (a da iteração anterior); a solução desta
+        /// resolução volta aqui.
+        /// </summary>
+        public double[]? Start { get; set; }
+
         /// <summary>Fatoração de matriz parecida que só empresta a ordem de eliminação (o sistema é sempre fatorado).</summary>
         public Cholesky? Ordering { get; init; }
 
@@ -426,6 +470,9 @@ public static class LinearStaticAnalysis
 
         /// <summary>Fatoração da última matriz reduzida, para reaproveitar quando a próxima for igual; nulo = não guarda.</summary>
         public FactorCache? Factors { get; init; }
+
+        /// <summary>Guarda a rigidez montada das cascas entre as iterações do P-Delta e entre combinações do mesmo modelo.</summary>
+        public FactorCache? Shared { get; init; }
 
         /// <summary>
         /// Cascas fora da estrutura (construção em etapas): um nó que só toca barras e cascas desligadas fica parado.
@@ -638,6 +685,18 @@ public static class LinearStaticAnalysis
         }
     }
 
+    /// <summary>Graus de liberdade da estrutura em cada grau da casca.</summary>
+    private static int[] ShellMap(ShellElement shell, IReadOnlyDictionary<int, int> index)
+    {
+        var map = new int[DofPerNode * shell.Nodes.Count];
+        for (var i = 0; i < map.Length; i++)
+        {
+            map[i] = DofPerNode * index[shell.Nodes[i / DofPerNode].Id] + i % DofPerNode;
+        }
+
+        return map;
+    }
+
     /// <summary>Confere o modelo e o caso: com erro, lança; sem erro, devolve o que as tentativas da análise aproveitam.</summary>
     internal static CaseData Check(StructuralModel model, LoadCase loadCase)
     {
@@ -665,7 +724,10 @@ public static class LinearStaticAnalysis
         }
 
         var nDof = DofPerNode * nodes.Count;
-        var k = new SparseMatrix(nDof);
+        // A rigidez elástica das cascas é a mesma em todos os casos, combinações e iterações: é montada uma vez e copiada.
+        var shared = options.Shared ?? options.Factors;
+        var keepShells = shared is not null && options.ShellScale is null && model.Shells.Count > 0 && model.Shells.All(x => x.FoundationModulus <= 0);
+        var k = keepShells ? shared!.ShellStiffness(model, index, nDof).Clone() : new SparseMatrix(nDof);
         var f = new double[nDof];
         var wantsExtra = options.Mass is not null
             || (options.SeparateGeometric && (options.AxialForces is not null || options.ShellMembrane is not null || options.SolidStresses is not null));
@@ -765,7 +827,7 @@ public static class LinearStaticAnalysis
                 else
                 {
                     // Efeito de 2ª ordem (P-Delta): soma a rigidez geométrica antes de aplicar as ligações.
-                    kLinear = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced).K;
+                    kLinear = ReferenceEquals(kl, cache.Local) && replaced is null ? cache.Connected : MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced).K;
                     kl = (double[,])kl.Clone();
                     for (var i = 0; i < MemberMatrices.Size; i++)
                     {
@@ -910,7 +972,9 @@ public static class LinearStaticAnalysis
         foreach (var shell in model.Shells)
         {
             var shellCache = ShellCache.Of(shell);
-            var matrices = shellCache.Matrices();
+            var freeStrain = options.ShellFreeStrain?.GetValueOrDefault(shell.Id) ?? 0.0;
+            var imposedStrain = freeStrain != 0 || shellTemperatures[shell].Any();
+            var matrices = shellCache.Matrices(imposedStrain);
             var size = matrices.Size;
             var count = shell.Nodes.Count;
             // A rigidez guardada só é copiada quando muda (fator de rigidez, base elástica); a geométrica vai direto para K.
@@ -927,14 +991,7 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            var map = new int[size];
-            for (var i = 0; i < count; i++)
-            {
-                for (var c = 0; c < DofPerNode; c++)
-                {
-                    map[DofPerNode * i + c] = DofPerNode * index[shell.Nodes[i].Id] + c;
-                }
-            }
+            var map = ShellMap(shell, index);
 
             // Base elástica sob a casca: rigidez na direção normal, k_global = n·nᵀ·k_w entre os nós.
             var elastic = ke;
@@ -1026,9 +1083,8 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            var freeStrain = options.ShellFreeStrain?.GetValueOrDefault(shell.Id) ?? 0.0;
             // Sem temperatura nem deformação imposta, as cargas da casca são as mesmas em todas as resoluções do caso.
-            var reusable = freeStrain == 0 && options.ShellsWithoutSelfWeight is null && !shellTemperatures[shell].Any();
+            var reusable = !imposedStrain && options.ShellsWithoutSelfWeight is null;
             double[] fe;
             if (reusable && caseData.ShellLoads.TryGetValue(shell.Id, out var kept))
             {
@@ -1147,7 +1203,7 @@ public static class LinearStaticAnalysis
             for (var i = 0; i < size; i++)
             {
                 f[map[i]] += fe[i];
-                for (var j = 0; j < size; j++)
+                for (var j = 0; j < size && !keepShells; j++)
                 {
                     k.Add(map[i], map[j], ke[i, j]);
                 }
@@ -1553,7 +1609,9 @@ public static class LinearStaticAnalysis
             }
 
             ff[i] = fi;
-            foreach (var (column, value) in k.Row(free[i]))
+            var row = k.Row(free[i]);
+            kff.Row(i).Reserve(row.Count);
+            foreach (var (column, value) in row)
             {
                 if (position[column] >= 0 && value != 0.0)
                 {
@@ -1616,7 +1674,9 @@ public static class LinearStaticAnalysis
                 else
                 {
                     var chol = options.Factors?.Find(kq);
-                    var refined = chol is null && options.Nearby is { } nearby && nearby.Size == kq.Size ? Refine(kq, nearby, fq) : null;
+                    var refined = chol is null && options.Nearby is { } nearby && nearby.Size == kq.Size
+                        ? Refine(kq, nearby, fq, options.Start?.Length == kq.Size ? options.Start : null)
+                        : null;
                     if (refined is not null)
                     {
                         uq = refined;
@@ -1635,19 +1695,20 @@ public static class LinearStaticAnalysis
                             options.Factors?.Keep(kq, chol);
                         }
 
-                        if (chol.WorstPivot is { Ratio: < IllConditioned, Index: >= 0 } worst)
-                        {
-                            var dof = independent[worst.Index];
-                            var (node, name, digits) = (nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], -Math.Log10(Math.Max(worst.Ratio, 1e-300)));
-                            notes.Add(Diagnostic.Create(
-                                "MAL_CONDICIONADO",
-                                $"O nó {node} em {name} perde {digits:0} algarismos na solução: quase mecanismo (apoio, rótula ou ligação faltando) " +
-                                "ou rigidezes muito desproporcionais ligadas a ele. Os resultados perto dele podem não valer.",
-                                EntityRef.Node(node), ("grau", name), ("algarismos", Math.Round(digits))));
-                        }
-
                         options.Nearby = chol;
                         uq = chol.Solve(fq);
+                    }
+
+                    options.Start = uq;
+                    if ((refined is null ? chol! : options.Nearby!).WorstPivot is { Ratio: < IllConditioned, Index: >= 0 } worst)
+                    {
+                        var dof = independent[worst.Index];
+                        var (node, name, digits) = (nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], -Math.Log10(Math.Max(worst.Ratio, 1e-300)));
+                        notes.Add(Diagnostic.Create(
+                            "MAL_CONDICIONADO",
+                            $"O nó {node} em {name} perde {digits:0} algarismos na solução: quase mecanismo (apoio, rótula ou ligação faltando) " +
+                            "ou rigidezes muito desproporcionais ligadas a ele. Os resultados perto dele podem não valer.",
+                            EntityRef.Node(node), ("grau", name), ("algarismos", Math.Round(digits))));
                     }
                 }
             }

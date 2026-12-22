@@ -45,6 +45,19 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         Assert.Equal(20, group.CaseKeys.Length);
         var cases = doc.LoadCases.Where(c => group.CaseKeys.Contains(c.Key)).ToList();
         Assert.All(cases, c => Assert.Equal(LoadNature.Variable, c.Nature));
+        // NBR 8681:2025, Tabela 6, viga de rolamento: ψ0 = 1,0 (sem classe, a ponte secundária entrava com 0,8).
+        // Sai do gerador para as combinações sem mudar o nível dos critérios: 1,5·1,0 na ponte secundária.
+        Assert.All(cases, c => Assert.Equal(Nbr8681.CraneRunwayPsi, c.PsiClass));
+        var few = doc with
+        {
+            LoadCases = doc.LoadCases.RemoveAll(c => group.CaseKeys.Contains(c.Key) && c.Key != cases[0].Key),
+            LoadGroups = [],
+        };
+        var (entries, notes, failed) = CombinationEdits.Nbr8681(few);
+        Assert.False(failed, string.Join(" · ", notes));
+        var crane = entries.Where(e => e.Kind == CombinationKind.UltimateNormal).SelectMany(e => e.Terms).Where(t => t.CaseKey == cases[0].Key).ToList();
+        Assert.NotEmpty(crane);
+        Assert.All(crane, t => Assert.Equal(1.5, t.Factor, 9));
         // Vertical de cada caso: (1 + 0,10)·2·(55 + 20) = 165 kN, só nas vigas de rolamento.
         var ids = runways.Select(r => r.Id).ToHashSet();
         Assert.All(cases, c =>
@@ -53,6 +66,24 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
             Assert.All(loads, l => Assert.Contains(l.Member.Id, ids));
             Assert.Equal(-165, loads.Where(l => l.Direction == LoadDirection.GlobalZ).Sum(l => l.Value), 6);
         });
+    }
+
+    [Fact]
+    public void Combinacoes_acima_do_limite_dizem_o_motivo_antes_dos_avisos()
+    {
+        // Doze sobrecargas independentes, cada uma com o aviso de classe de ψ: o motivo da falha não pode ficar atrás deles.
+        var doc = ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5);
+        for (var i = 0; i < 12; i++)
+            doc = doc with
+            {
+                LoadCases = doc.LoadCases.Add(new LoadCaseEntry(doc.NextLoadCaseKey, $"Q{i}", false, 1.0, []) { Nature = LoadNature.Variable }),
+                NextLoadCaseKey = doc.NextLoadCaseKey + 1,
+            };
+        var (entries, notes, failed) = CombinationEdits.Nbr8681(doc);
+        Assert.True(failed);
+        Assert.Empty(entries);
+        Assert.Contains("combinações", notes[0]);
+        Assert.Contains("limite", notes[0]);
     }
 
     [Theory]
