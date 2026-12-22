@@ -191,6 +191,29 @@ public class BracingDesignTests
         Assert.Contains(result.Trail.All(), x => x.Title == "Pressão de contato na alma");
     }
 
+    /// <summary>
+    /// Diagonal I no pé do pilar (nó com apoio): a cartela e as chapas de emenda param no nível do nó, sobre a placa de base,
+    /// que é de outra ligação (no prédio de aço gerado, as chapas de emenda desciam 56 mm e colidiam com a placa).
+    /// </summary>
+    [Fact]
+    public void Diagonal_I_no_pe_do_pilar_fica_acima_da_placa_de_base()
+    {
+        var w = new Section("W 150 x 13,0", 0.00166, 1e-6, 1e-6, 1e-8) { Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == "W 150 x 13,0")).Name, "W 150 x 13,0") };
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var foot = model.AddNode(1, 0, 0, 0);
+        model.AddSupport(new Support(foot, new[] { true, true, true, false, false, false }));
+        model.AddMember(new Member(1, foot, model.AddNode(2, 0, 0, 4), new Section("CS 300 x 62", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") }, steel)
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, model.AddNode(3, 6, 0, 4), foot, w, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+
+        var c = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150)).Connections.OfType<GenericConnection>().Single(x => x.Node == 1);
+        Assert.Equal(nameof(BracingTemplates.Gusset), c.Template);
+        var plates = ConnectionGeometry.Plates(model, c);
+        Assert.Equal(3, plates.Count);
+        Assert.All(plates, p => Assert.True(p.Faces.SelectMany(f => f).Min(q => q.Z) >= -1e-6, $"peça {p.Part} abaixo do nó"));
+    }
+
     public static TheoryData<ProfileShape, double, double, string, bool> Shapes => new()
     {
         { ProfileShape.Angle, 60, 80, "b", false },

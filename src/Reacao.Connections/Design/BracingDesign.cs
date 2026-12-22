@@ -973,6 +973,13 @@ public static class BracingDesign
                     rail.Beam.Material.Name, f.Tension, f.Shear, f.Moment, c.Id), null);
             }
 
+            if (BracingTemplates.ReadStairBase(model, c) is { } stairBase)
+            {
+                var f = TubeBaseDesign.Governing(forces, stairBase.Stringer, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null,
+                    StairBaseDesign.Check(stairBase.Depth, stairBase.Width, stairBase.Slope, stairBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
+            }
+
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)
             {
                 var f = TubeBaseDesign.Governing(forces, tubeBase.Column, c.Node);
