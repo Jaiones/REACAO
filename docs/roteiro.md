@@ -97,8 +97,11 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 
 - [x] 10.1a: pacote de troca `.rvtreacao` (`RevitPackage`), mapeamento de barras, perfis, materiais, níveis, eixos, apoios e liberações nos dois sentidos (`RevitExchange`), comparação do que muda no Revit (`RevitPlan`) e comandos Importar do Revit e Exportar para o Revit na aba Arquivo
 - [x] 10.1b: add-in do Revit 2026 (`src/Reacao.Revit`, `docs/revit.md`): Enviar ao Reação e Receber do Reação, com número da barra no elemento, resumo antes de aplicar e nada apagado; compila no CI contra as referências da API
-- [ ] 10.1c: atualizar o modelo aberto pelo pacote, sem perder cargas e critérios
-- [ ] 10.1d: ligações padrão do Revit nos dois sentidos
+- [x] 10.1c: atualizar o modelo aberto pelo pacote (`RevitEdits`, comando Atualizar pelo Revit): posições, perfis, materiais, giro e barras novas; cargas, critérios e ligações das pontas ficam, e nada é apagado
+- [x] Add-in dentro do SardoAddin (decisão do João, 22/12): botões por `ReacaoRibbon.AddTo` e troca sem janelas em `ReacaoExchange`
+- [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa
+- [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo
+- [ ] 10.1f: detalhamento no template de estrutura do João (escopo a combinar depois de ler o projeto de referência)
 - [ ] Teste dentro do Revit (computador do João)
 
 ## Ligações (v0.8, paralela)

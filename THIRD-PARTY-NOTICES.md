@@ -61,4 +61,4 @@ Texto da licença MIT, válido para os componentes MIT acima com o copyright de 
 
 | Pacote (NuGet) | Versão | Licença | Uso |
 | --- | --- | --- | --- |
-| `Nice3point.Revit.Api.RevitAPI` e `RevitAPIUI` | 2026.4.0 | MIT (o pacote) | Referências da API do Revit, só para compilar; não vão na distribuição. A API é da Autodesk e roda a do Revit instalado |
+| `Nice3point.Revit.Api.RevitAPI` e `RevitAPIUI` | 2026.0.4 | MIT (o pacote) | Referências da API do Revit, só para compilar; não vão na distribuição. A API é da Autodesk e roda a do Revit instalado |

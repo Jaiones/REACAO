@@ -1,0 +1,66 @@
+using Autodesk.Revit.DB;
+using Reacao.Interop.Revit;
+
+namespace Reacao.Revit;
+
+/// <summary>
+/// A troca sem janelas, para os comandos e para outro add-in chamar (ADR 0180). Precisa do contexto da API do Revit e
+/// abre as próprias transações.
+/// </summary>
+public static class ReacaoExchange
+{
+    /// <summary>Numera as barras do projeto e devolve o pacote para o Reação.</summary>
+    public static RevitPackage Send(Document doc)
+    {
+        using var transaction = new Transaction(doc, "Numerar barras para o Reação");
+        transaction.Start();
+        BarNumbers.AssignAll(doc);
+        Commit(transaction);
+        return ModelReader.Read(doc);
+    }
+
+    /// <summary>Compara o pacote com o projeto, sem mudar nada.</summary>
+    public static IncomingPackage Prepare(Document doc, RevitPackage package)
+    {
+        var types = ModelReader.LoadedTypes(doc);
+        var plan = RevitPlan.Compare(ModelReader.Read(doc), package, types.Select(t => t.Section).ToList());
+        var notes = new List<string>(package.Warnings);
+        if (plan.MissingSections.Count > 0)
+            notes.Add($"Carregue estas famílias e receba de novo; as barras delas ficam de fora: {string.Join(", ", plan.MissingSections)}.");
+        if (plan.OnlyInRevit.Count > 0)
+            notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
+        var rebuilt = RebarWriter.Existing(doc, package.Rebars.Select(r => r.Bar).ToHashSet()).Count;
+        if (rebuilt > 0)
+            notes.Add($"{rebuilt} conjunto(s) de armadura que o Reação já tinha criado serão refeitos. Armadura lançada por você no Revit não muda.");
+        return new IncomingPackage(package, plan, notes);
+    }
+
+    /// <summary>Cria e atualiza as barras numa transação só; devolve os avisos.</summary>
+    public static IReadOnlyList<string> Apply(Document doc, IncomingPackage incoming)
+    {
+        using var transaction = new Transaction(doc, "Receber do Reação");
+        transaction.Start();
+        var warnings = new ModelWriter(doc, incoming.Package, ModelReader.LoadedTypes(doc)).Apply(incoming.Plan);
+        if (incoming.Package.Rebars.Count > 0)
+        {
+            doc.Regenerate();
+            warnings.AddRange(new RebarWriter(doc).Apply(incoming.Package.Rebars));
+        }
+
+        Commit(transaction);
+        return warnings;
+    }
+
+    private static void Commit(Transaction transaction)
+    {
+        if (transaction.Commit() != TransactionStatus.Committed)
+            throw new InvalidOperationException("O Revit não aceitou as mudanças e desfez tudo.");
+    }
+}
+
+/// <summary>Pacote comparado com o projeto aberto: o que muda e o que o usuário precisa saber antes de aplicar.</summary>
+public sealed record IncomingPackage(RevitPackage Package, RevitPlan Plan, IReadOnlyList<string> Notes)
+{
+    public string Summary => $"{Plan.Create.Count} barra(s) a criar, {Plan.Update.Count} a atualizar e {Plan.Unchanged} sem mudança." +
+        (Package.Rebars.Count > 0 ? $" {Package.Rebars.Count} conjunto(s) de armadura." : "");
+}

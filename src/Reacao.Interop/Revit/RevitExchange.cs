@@ -22,6 +22,9 @@ public static class RevitExchange
     /// <summary>Pontas a menos disto viram o mesmo nó, e nó a menos disto do eixo divide a barra (m).</summary>
     public const double Tolerance = 0.005;
 
+    /// <summary>Aviso da leitura sem apoios; a atualização de um modelo que já tem apoios o dispensa.</summary>
+    public const string NoSupports = "O Revit não trouxe apoios: lance os apoios no Reação antes de calcular.";
+
     public static RevitImportResult Import(RevitPackage package)
     {
         ArgumentNullException.ThrowIfNull(package);
@@ -112,7 +115,7 @@ public static class RevitExchange
         }
 
         if (model.Members.Count > 0 && model.Supports.Count == 0)
-            warnings.Add("O Revit não trouxe apoios: lance os apoios no Reação antes de calcular.");
+            warnings.Add(NoSupports);
         return new RevitImportResult(model, warnings);
     }
 
@@ -189,14 +192,28 @@ public static class RevitExchange
             Try(() => model.AddGridAxis(new GridAxis(g.Name, g.StartX, g.StartY, g.EndX, g.EndY)));
     }
 
+    /// <summary>Giro que põe a altura da seção da barra na direção <paramref name="up"/>.</summary>
+    public static double RollFor(Member member, RevitPoint up)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(up);
+        var axes = new Member(member.Id, member.Start, member.End, member.Section, member.Material)
+        {
+            OffsetAtStart = member.OffsetAtStart,
+            OffsetAtEnd = member.OffsetAtEnd,
+        }.LocalAxes();
+        var (y, z) = (Dot(1), Dot(2));
+        double Dot(int row) => axes[row, 0] * up.X + axes[row, 1] * up.Y + axes[row, 2] * up.Z;
+        if (Math.Sqrt(y * y + z * z) <= 1e-6)
+            return 0;
+
+        // z local girado de θ é −sen θ·y + cos θ·z, e y é cos θ·y + sen θ·z (Member.LocalAxes); deitado, a altura fica no −y.
+        var roll = member.Section.AxisOnLocalY == SectionAxis.Y ? Math.Atan2(-z, -y) : Math.Atan2(-y, z);
+        return Math.Abs(roll) < 1e-9 ? 0 : roll;
+    }
+
     private static Member Segment(int id, Node a, Node b, Section section, Material material, RevitBar bar, bool first, bool last)
     {
-        var axes = new Member(id, a, b, section, material).LocalAxes();
-        var (y, z) = (Dot(1), Dot(2));
-        double Dot(int row) => axes[row, 0] * bar.Up.X + axes[row, 1] * bar.Up.Y + axes[row, 2] * bar.Up.Z;
-
-        // z local girado de θ é −sen θ·y + cos θ·z (Member.LocalAxes).
-        var roll = Math.Sqrt(y * y + z * z) > 1e-6 ? Math.Atan2(-y, z) : 0;
         var (start, end) = (first ? ConnectionOf(bar.ReleasesAtStart) : EndConnection.Rigid, last ? ConnectionOf(bar.ReleasesAtEnd) : EndConnection.Rigid);
 
         // Torção solta nas duas pontas deixa a barra girar no próprio eixo; o "Pinned" do Revit solta as duas.
@@ -204,7 +221,7 @@ public static class RevitExchange
             start = start with { Mx = EndConnection.RigidStiffness };
         return new Member(id, a, b, section, material)
         {
-            RollAngle = Math.Abs(roll) < 1e-9 ? 0 : roll,
+            RollAngle = RollFor(new Member(id, a, b, section, material), bar.Up),
             ConnectionAtStart = start,
             ConnectionAtEnd = end,
             Design = new MemberDesign { Role = bar.Kind switch { RevitBarKind.Column => MemberRole.Column, RevitBarKind.Brace => MemberRole.Brace, _ => MemberRole.Beam } },
