@@ -48,6 +48,8 @@ A troca de barras e a armação do pilar como Rebar foram testadas no Revit 2026
 `docs/exemplos/pilar-revit.rvtreacao` é um pilar de 30 × 30 cm em dois lances de 3 m, com esforços só de demonstração, e
 precisa de uma família de pilar de concreto quadrado ou retangular. Estes pontos ainda não foram conferidos dentro dele:
 
+`docs/exemplos/ligacoes-revit.rvtreacao` traz oito ligações de aço para conferir a criação das ligações nativas.
+
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - As propriedades dos materiais e os apoios e liberações do modelo analítico.
 - A criação dos tipos de perfil que faltam.

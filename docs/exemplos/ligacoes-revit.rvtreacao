@@ -1,0 +1,452 @@
+{
+ "version": 1,
+ "project": "Teste de ligações",
+ "sections": [
+  {
+   "name": "W 200 x 35,9"
+  },
+  {
+   "name": "Retângulo 0,3 x 0,3",
+   "shape": "rectangle",
+   "width": 0.3,
+   "height": 0.3
+  }
+ ],
+ "materials": [
+  {
+   "name": "ASTM A572 Grau 50",
+   "kind": "steel"
+  },
+  {
+   "name": "C30",
+   "kind": "concrete",
+   "fck": 30
+  }
+ ],
+ "bars": [
+  {
+   "id": 901,
+   "kind": "column",
+   "start": {
+    "x": 20.0,
+    "y": 0,
+    "z": 0
+   },
+   "end": {
+    "x": 20.0,
+    "y": 0,
+    "z": 3
+   },
+   "up": {
+    "x": 1,
+    "y": 0,
+    "z": 0
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 902,
+   "kind": "beam",
+   "start": {
+    "x": 20.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "end": {
+    "x": 23.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 903,
+   "kind": "beam",
+   "start": {
+    "x": 25.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "end": {
+    "x": 26.8,
+    "y": 0,
+    "z": 3
+   },
+   "up": {
+    "x": -0.2676444610978776,
+    "y": 0,
+    "z": 0.9635200599523593
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 904,
+   "kind": "beam",
+   "start": {
+    "x": 26.8,
+    "y": 0,
+    "z": 3
+   },
+   "end": {
+    "x": 28.6,
+    "y": 0,
+    "z": 2.5
+   },
+   "up": {
+    "x": 0.2676444610978776,
+    "y": 0,
+    "z": 0.9635200599523593
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 905,
+   "kind": "column",
+   "start": {
+    "x": 30.0,
+    "y": 0,
+    "z": 0
+   },
+   "end": {
+    "x": 30.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "up": {
+    "x": 1,
+    "y": 0,
+    "z": 0
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 906,
+   "kind": "beam",
+   "start": {
+    "x": 28.2,
+    "y": 0,
+    "z": 2.6
+   },
+   "end": {
+    "x": 30.0,
+    "y": 0,
+    "z": 2.6
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 907,
+   "kind": "beam",
+   "start": {
+    "x": 30.0,
+    "y": 0,
+    "z": 2.6
+   },
+   "end": {
+    "x": 31.8,
+    "y": 0,
+    "z": 2.6
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 908,
+   "kind": "beam",
+   "start": {
+    "x": 35.0,
+    "y": -1.5,
+    "z": 2.5
+   },
+   "end": {
+    "x": 35.0,
+    "y": 1.5,
+    "z": 2.5
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 909,
+   "kind": "beam",
+   "start": {
+    "x": 35.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "end": {
+    "x": 38.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 910,
+   "kind": "column",
+   "start": {
+    "x": 40.0,
+    "y": 0,
+    "z": 0
+   },
+   "end": {
+    "x": 40.0,
+    "y": 0,
+    "z": 3
+   },
+   "up": {
+    "x": 1,
+    "y": 0,
+    "z": 0
+   },
+   "section": "Retângulo 0,3 x 0,3",
+   "material": "C30"
+  },
+  {
+   "id": 911,
+   "kind": "beam",
+   "start": {
+    "x": 40.15,
+    "y": 0,
+    "z": 2.5
+   },
+   "end": {
+    "x": 43.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 912,
+   "kind": "column",
+   "start": {
+    "x": 45.0,
+    "y": 0,
+    "z": 0
+   },
+   "end": {
+    "x": 45.0,
+    "y": 0,
+    "z": 3
+   },
+   "up": {
+    "x": 1,
+    "y": 0,
+    "z": 0
+   },
+   "section": "Retângulo 0,3 x 0,3",
+   "material": "C30"
+  },
+  {
+   "id": 913,
+   "kind": "beam",
+   "start": {
+    "x": 45.15,
+    "y": 0,
+    "z": 2.5
+   },
+   "end": {
+    "x": 48.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  },
+  {
+   "id": 914,
+   "kind": "beam",
+   "start": {
+    "x": 50.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "end": {
+    "x": 53.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "up": {
+    "x": 0,
+    "y": 0,
+    "z": 1
+   },
+   "section": "W 200 x 35,9",
+   "material": "ASTM A572 Grau 50"
+  }
+ ],
+ "connections": [
+  {
+   "number": 9001,
+   "type": "Shear plate",
+   "bars": [
+    901,
+    902
+   ],
+   "point": {
+    "x": 20.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "values": {},
+   "texts": {},
+   "typeId": "b490a703-5b6d-4b7a-8471-752133527925"
+  },
+  {
+   "number": 9002,
+   "type": "Base plate",
+   "bars": [
+    901
+   ],
+   "point": {
+    "x": 20.0,
+    "y": 0,
+    "z": 0
+   },
+   "values": {},
+   "texts": {},
+   "typeId": "9fb5cfc8-14d0-4323-91e7-52e9724902a3"
+  },
+  {
+   "number": 9003,
+   "type": "Double apex haunch",
+   "bars": [
+    903,
+    904
+   ],
+   "point": {
+    "x": 26.8,
+    "y": 0,
+    "z": 3
+   },
+   "values": {},
+   "texts": {},
+   "typeId": "cad46e47-aef5-4bd4-965e-2d5d574ce246"
+  },
+  {
+   "number": 9004,
+   "type": "Post double beam",
+   "bars": [
+    905,
+    906,
+    907
+   ],
+   "point": {
+    "x": 30.0,
+    "y": 0,
+    "z": 2.6
+   },
+   "values": {},
+   "texts": {},
+   "typeId": "137f785a-9801-4d03-8bfb-3a7edee15ef8"
+  },
+  {
+   "number": 9005,
+   "type": "Platform T",
+   "bars": [
+    908,
+    909
+   ],
+   "point": {
+    "x": 35.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "values": {},
+   "texts": {},
+   "typeId": "ed5ea458-154a-417a-9b6f-a88f10364f12"
+  },
+  {
+   "number": 9006,
+   "type": "Embed beam seat",
+   "bars": [
+    910,
+    911
+   ],
+   "point": {
+    "x": 40.15,
+    "y": 0,
+    "z": 2.5
+   },
+   "values": {},
+   "texts": {},
+   "typeId": "bee7dc06-c613-41f0-988f-ce1db6444e9c"
+  },
+  {
+   "number": 9007,
+   "type": "Embed plate clip angle",
+   "bars": [
+    912,
+    913
+   ],
+   "point": {
+    "x": 45.15,
+    "y": 0,
+    "z": 2.5
+   },
+   "values": {},
+   "texts": {},
+   "typeId": "997bd933-f144-4798-aaa3-fad3446ab823"
+  },
+  {
+   "number": 9008,
+   "type": "Bolting on gauge lines",
+   "bars": [
+    914
+   ],
+   "point": {
+    "x": 50.0,
+    "y": 0,
+    "z": 2.5
+   },
+   "values": {},
+   "texts": {},
+   "typeId": "d5f63c22-c143-4647-b847-4f06bf922433"
+  }
+ ],
+ "lastNumber": 9100
+}
