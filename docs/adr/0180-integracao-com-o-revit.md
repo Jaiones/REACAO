@@ -48,9 +48,11 @@ Três fatos definiram o desenho:
    número da barra gravado no elemento é o mesmo nos dois casos.
 
 10. **Detalhamento como elemento do Revit** (decisão do João, 22/12/2026). O Reação não desenha pranchas; o add-in monta no
-    Revit a folha do pilar com o que é do próprio Revit: montagem, vistas, vergalhões, cotas, linhas e textos
-    (`ColumnSheet`), no arranjo da folha de referência que o João mandou em 22/12/2026. A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá. O João aprovou o
-    primeiro pilar de exemplo (EX-02) em 22/12/2026: ele é o padrão da armação de pilar.
+    Revit a folha com elementos do próprio Revit ligados ao modelo: montagem, vistas, vergalhões, detalhes de dobra,
+    etiquetas, cotas e níveis (`ColumnSheet`). Nada é linha ou texto solto, para a folha acompanhar a armadura mesmo sem o
+    add-in; onde o aspecto nativo difere da folha de referência, vale o nativo. A regra serve a pilares, vigas, lajes,
+    fundações e ligações. O arranjo parte da folha de referência que o João mandou e do exemplo EX-02, aprovado em
+    22/12/2026. A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá.
 
 ## Licença ao entrar em outro add-in
 
