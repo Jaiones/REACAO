@@ -63,4 +63,42 @@ public class ColumnBaseDesignTests
         Assert.Contains("braço", ColumnBaseDesign.Build(model, c).Problem);
         Assert.NotNull(ColumnBaseDesign.Build(model, c with { AnchorArm = 0.08 }).Base);
     }
+
+    private sealed class Sliding : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        // Pé de pilar de pórtico contraventado: pouca compressão (20 kN) e cortante de 50 kN, que o atrito não leva.
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, -20, 30, 40, 0, 0, 0), new SectionForces(3, -20, 30, 40, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// Cortante maior que o atrito (NBR 8800:2024, 6.7.2.3) vai para o dente de cisalhamento (6.7.2.4): com b_v = 150 mm,
+    /// b_h = 250 mm, e_n = 25 mm e f_ck = 25 MPa, V_Rd = 1,7·25/1,4·(0,150 − 0,025)·0,250 = 948,7 kN e
+    /// t_pv,min = √(2·50·(0,150 + 0,025)/(0,250·250/1,1)) = 17,5 mm. Sem dente a base não passa; o dimensionamento
+    /// mantém a placa de 25 mm e põe o dente, em vez de subir a placa.
+    /// </summary>
+    [Fact]
+    public void Cortante_acima_do_atrito_vai_para_o_dente()
+    {
+        var (model, c) = Model();
+        var (bare, _) = ColumnBaseDesign.Governing(model, new Sliding(), c);
+        Assert.False(bare!.Result.Ok);
+        Assert.True(bare.Shear > bare.Result.ShearResistance);
+
+        var lug = new ShearLug(0.150, 0.250, 0.019);
+        var with = new ColumnBaseConnection(1, 1, 1, 1, 4, 0.019, 0.04, 0.2, 0.025, "MR250", "ASTM A36", 25e3) { ShearLug = lug };
+        var (check, _) = ColumnBaseDesign.Governing(model, new Sliding(), with);
+        Assert.True(check!.Result.Ok, check.Result.Trail.Comment);
+        var step = check.Result.Trail.Steps.Single(x => x.Title == "Placa de cisalhamento");
+        Assert.Equal(1.7 * 25e3 / 1.4 * 0.125 * 0.25, step.Value, 6);
+        Assert.Equal(948.7, step.Value, 1);
+        Assert.Equal(Math.Sqrt(2 * 50 * 0.175 / (0.25 * 250e3 / 1.1)), step.Symbols.Single(x => x.Name == "t_pv,min").Value, 9);
+
+        var sized = SpliceBaseSizing.Size(model, new Sliding(), c);
+        Assert.NotNull(sized.ShearLug);
+        Assert.Equal(0.025, sized.PlateThickness, 9);
+        Assert.True(ColumnBaseDesign.Governing(model, new Sliding(), sized).Check!.Result.Ok);
+    }
 }

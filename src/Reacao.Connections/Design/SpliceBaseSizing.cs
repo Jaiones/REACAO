@@ -27,8 +27,43 @@ public static class SpliceBaseSizing
     /// Base tipo 1: 4, 6 e 8 chumbadores (mesma largura da placa), para cada número os diâmetros e para cada diâmetro
     /// as espessuras da placa.
     /// </summary>
-    public static ColumnBaseConnection Size(StructuralModel model, IDesignForces forces, ColumnBaseConnection c) =>
-        First(BaseLadder(c), x => Passes(model, forces, x));
+    /// Quando só a cortante não passa (atrito insuficiente, 6.7.2.3), a mesma placa ganha um dente de cisalhamento
+    /// (6.7.2.4), em vez de subir a escada inteira à toa.
+    public static ColumnBaseConnection Size(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
+        var bf = model.Members.FirstOrDefault(m => m.Id == c.Column) is { } column ? ConnectionChecks.Dimension(column, "bf") : null;
+        ColumnBaseConnection last = c;
+        foreach (var x in BaseLadder(c))
+        {
+            if (Passes(model, forces, x))
+            {
+                return x;
+            }
+
+            // O maior dente decide se vale tentar os menores (uma conta a mais por degrau).
+            if (c.ShearLug is null && bf is { } w && Passes(model, forces, WithLug(x, Lugs(w).Last())))
+            {
+                return Lugs(w).Select(l => WithLug(x, l)).First(y => Passes(model, forces, y));
+            }
+
+            last = x;
+        }
+
+        return last;
+    }
+
+    /// <summary>Dentes da largura da mesa do pilar, do menor ao maior: altura e espessura.</summary>
+    private static IEnumerable<ShearLug> Lugs(double width) =>
+        from depth in new[] { 0.10, 0.15, 0.20 }
+        from t in new[] { 0.016, 0.019, 0.025 }
+        select new ShearLug(depth, width, t);
+
+    private static ColumnBaseConnection WithLug(ColumnBaseConnection c, ShearLug lug) =>
+        new(c.Id, c.Node, c.Column, c.Type, c.Anchors, c.AnchorDiameter, c.A1, c.A2, c.PlateThickness, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+        {
+            AnchorArm = c.AnchorArm,
+            ShearLug = lug,
+        };
 
     private static T First<T>(IEnumerable<T> ladder, Func<T, bool> ok)
     {

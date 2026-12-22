@@ -93,15 +93,27 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections
     /// Diagonal de cantoneira, U ou barra chata na cartela (modelos prontos de contraventamento): um furo por seção na
     /// linha de parafusos ao longo da diagonal, ℓ_c do primeiro ao último parafuso (ou o cordão, se soldada) e e_c da
     /// seção lida, com a aba ligada como A_c (5.2.5-c). O perfil I emendado segue pelo caminho do I.
-    /// shortcut: tubo fica de fora (C_t de 5.2.5-d não cabe em NetSectionData) e a barra chata soldada fica com C_t = 1 em
-    /// vez do C_t de chapa; levar para cá quando NetSectionData aceitar C_t pronto.
+    /// Tubo: o rasgo da chapa (ou da cartela) tira 2·t·(t_chapa + 2 mm) por chapa e o C_t é o de 5.2.5-d com ℓ_c do rasgo,
+    /// como na verificação da cartela.
+    /// shortcut: a barra chata soldada fica com C_t = 1 em vez do C_t de chapa (5.2.5-e); levar para cá quando
+    /// NetSectionData aceitar esse caso.
     /// </summary>
     private NetSectionData? Brace(GenericConnection c, int member)
     {
         var read = c.Template is null ? null : BracingTemplates.ReadAll(model, c).FirstOrDefault(r => r.Brace.Id == member);
-        if (read is not { Section: var s, Layout: var l } || s.Tube || s.Shape == BraceShape.ISection)
+        if (read is not { Section: var s, Layout: var l } || s.Shape == BraceShape.ISection)
         {
             return null;
+        }
+
+        if (s.Tube)
+        {
+            // Mesmo rasgo de BracingDesign.Check: furo "broqueado" com a folga de 2 mm já somada, um corte em cada parede.
+            var tabbed = !l.Welded;
+            var tabs = tabbed && l.Sandwich ? 2 : 1;
+            var slot = (tabbed ? l.Tab : l.Gusset) + 0.002;
+            return new NetSectionData(slot, [new NetChain(Enumerable.Repeat(s.Thickness, 2 * tabs).ToList(), [])], l.WeldLength, s.Eccentricity,
+                Drilled: true, Tube: true);
         }
 
         double? ec = s.Shape == BraceShape.Flat ? null : s.Eccentricity;
