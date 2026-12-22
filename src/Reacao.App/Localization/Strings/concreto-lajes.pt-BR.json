@@ -1,0 +1,21 @@
+{
+  "slab.tab.slabs": "Lajes",
+  "slab.tab.punching": "Punção",
+  "slab.col.slab": "Laje",
+  "slab.col.h": "h (cm)",
+  "slab.col.mdBottom": "Md inf. x / y (kN·m/m)",
+  "slab.col.mdTop": "Md sup. x / y (kN·m/m)",
+  "slab.col.asBottom": "As inf. x / y (cm²/m)",
+  "slab.col.asTop": "As sup. x / y (cm²/m)",
+  "slab.col.asMin": "As,mín inf. / sup. (cm²/m)",
+  "slab.col.position": "Posição",
+  "slab.col.fsd": "FSd (kN)",
+  "slab.col.tauC": "τSd / τRd2 em C (MPa)",
+  "slab.col.tauC1": "τSd / τRd1 em C' (MPa)",
+  "slab.col.asw": "Asw por contorno (cm²)",
+  "slab.punching.Interior": "interno",
+  "slab.punching.Edge": "borda",
+  "slab.punching.Corner": "canto",
+  "slab.punching.needsSteel": "armar punção",
+  "slab.note": "Lajes maciças pelas cascas da malha (Wood e Armer, direções locais dos elementos) e punção nos pilares de concreto sem viga no nó (NBR 6118:2023, 19.3.3.2 e 19.5)."
+}

@@ -1,0 +1,21 @@
+{
+  "slab.tab.slabs": "Slabs",
+  "slab.tab.punching": "Punching",
+  "slab.col.slab": "Slab",
+  "slab.col.h": "h (cm)",
+  "slab.col.mdBottom": "Md bottom x / y (kN·m/m)",
+  "slab.col.mdTop": "Md top x / y (kN·m/m)",
+  "slab.col.asBottom": "As bottom x / y (cm²/m)",
+  "slab.col.asTop": "As top x / y (cm²/m)",
+  "slab.col.asMin": "As,min bottom / top (cm²/m)",
+  "slab.col.position": "Position",
+  "slab.col.fsd": "FSd (kN)",
+  "slab.col.tauC": "τSd / τRd2 at C (MPa)",
+  "slab.col.tauC1": "τSd / τRd1 at C' (MPa)",
+  "slab.col.asw": "Asw per perimeter (cm²)",
+  "slab.punching.Interior": "interior",
+  "slab.punching.Edge": "edge",
+  "slab.punching.Corner": "corner",
+  "slab.punching.needsSteel": "needs punching steel",
+  "slab.note": "Solid slabs from the mesh shells (Wood and Armer, element local directions) and punching at concrete columns with no beam at the node (NBR 6118:2023, 19.3.3.2 and 19.5)."
+}
