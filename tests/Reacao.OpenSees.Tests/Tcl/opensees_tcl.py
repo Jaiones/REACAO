@@ -84,7 +84,7 @@ def _version(*args):
 COMANDOS = ['wipe', 'model', 'node', 'fix', 'equalDOF', 'rigidDiaphragm', 'rigidLink', 'uniaxialMaterial', 'element',
             'geomTransf', 'section', 'beamIntegration', 'nDMaterial', 'load', 'eleLoad', 'sp', 'mass',
             'constraints', 'numberer', 'system', 'test', 'algorithm', 'integrator', 'analysis', 'analyze', 'reactions',
-            'nodeDisp', 'nodeReaction', 'eleResponse', 'eigen', 'nodeEigenvector', 'remove', 'modalProperties',
+            'nodeDisp', 'nodeDOFs', 'nodeReaction', 'eleResponse', 'eigen', 'nodeEigenvector', 'remove', 'modalProperties',
             'responseSpectrumAnalysis', 'rayleigh', 'getLoadFactor']
 
 for _nome in COMANDOS:

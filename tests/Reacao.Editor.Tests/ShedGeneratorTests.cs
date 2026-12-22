@@ -66,4 +66,27 @@ public sealed class ShedGeneratorTests
         Assert.True(s.History.Undo());
         Assert.Empty(s.Document.Members);
     }
+
+    // Com panos, o galpão gerado já recebe o vento: seis panos (2 laterais, 2 oitões, 2 águas) formam o volume que o
+    // gerador da NBR 6123 pede (antes o usuário tinha de desenhar cada pano à mão).
+    [Fact]
+    public void Galpao_com_panos_ja_recebe_o_vento()
+    {
+        var w = SampleModels.Frame().Members.First();
+        var d = GeneratorEdits.Shed(new Reacao.Editor.Scene.Vec3(0, 0, 0), 20, [6, 6, 6], 6, 8, 2, w.Section, w.Section, w.Section, w.Section, w.Material,
+            SupportType.Fixed, loadPanels: true).Apply(ModelDocument.Empty());
+        Assert.Equal(6, d.LoadPanels.Count);
+        Assert.Equal(18 * 6 * 2 + (20 * 6 + 20 * 2 / 2.0) * 2 + Math.Sqrt(10 * 10 + 2 * 2) * 18 * 2, d.LoadPanels.Values.Sum(p => Area(p.Outline)), 6);
+        var model = ModelBridge.ToModel(d with { Wind = new WindSettings { V0 = 30, Cpi = [0.2, -0.3] } });
+        var g = Reacao.Codes.Wind.WindCaseGenerator.Generate(model);
+        Assert.NotEmpty(g.Cases);
+    }
+
+    private static double Area(IReadOnlyList<Vector3> o)
+    {
+        var n = new Reacao.Editor.Scene.Vec3(0, 0, 0);
+        for (var i = 0; i < o.Count; i++)
+            n += Reacao.Editor.Scene.Vec3.Cross(new(o[i].X, o[i].Y, o[i].Z), new(o[(i + 1) % o.Count].X, o[(i + 1) % o.Count].Y, o[(i + 1) % o.Count].Z));
+        return n.Length / 2;
+    }
 }

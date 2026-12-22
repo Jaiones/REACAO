@@ -66,5 +66,6 @@
   "gen.shed.brace": "Bracing rod section",
   "gen.shed.summary": "{0} frame(s): {1} members, {2} purlins and {3} rods.",
   "gen.shed.invalid": "Shed measures: type numbers (bays as for grid lines, 5x6).",
-  "gen.shed.done": "Shed generated: {0} members. Undo with Ctrl+Z."
+  "gen.shed.done": "Shed generated: {0} members. Undo with Ctrl+Z.",
+  "gen.shed.panels": "Load panels on the walls and roof (for wind and area loads)"
 }

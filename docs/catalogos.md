@@ -291,7 +291,9 @@ As propriedades de todos os perfis com valor de tabela no repositório foram rec
 
 - **Busca pelo nome:** tolera variações de escrita (W310X38.7, W 310x38,70) e aceita a designação em polegadas da série (W12X26).
 - **Conferência pelas cotas:** com as cotas do tipo em metros, confere o perfil. Com três cotas ou mais, acha também o perfil de um tipo de nome livre, como "Viga I 310".
-- **Criação do tipo:** `TypeFor` devolve o nome do tipo e os valores dos parâmetros em metros, para o add-in duplicar o tipo que faltar. A correspondência entre cada cota e o parâmetro da família vem do template do João, que a frente Revit está lendo.
+- **Criação do tipo:** `TypeFor` devolve o nome do tipo e os valores dos parâmetros em metros, para o add-in duplicar o tipo que faltar. `TemplateFamilies` diz, para cada família de perfil do template do João (projeto do Supermercado Dubairro), de que cota sai cada parâmetro (D, B, d, H, t, r, R, b, OD).
+- **Nomes do template:** C100x50x17x2.65 é o U enrijecido, H40x20x0.95 o metalon (tubo retangular), "▢" o caixão de dois perfis (sem letra, de U simples), "└ ┘" a dupla cantoneira e as cantoneiras em polegadas (L 1 x 3/16", 1.1/2 x 1/8") são achadas pela aba e pela espessura mais próximas. `Arrangement` dá a disposição pelo símbolo.
+- **Índice:** a busca pelo nome usa um índice pela chave, montado uma vez.
 
 ## O que ficou de fora
 
