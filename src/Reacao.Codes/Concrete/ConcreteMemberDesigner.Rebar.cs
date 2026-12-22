@@ -138,6 +138,11 @@ public sealed partial class ConcreteMemberDesigner
         var list = new List<RebarPlacement>();
         var aggregate = 0.019;
         try { aggregate = ConcreteCriteria.For(model, m).Aggregate; } catch (FormatException) { }
+        var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
+        // Apoio intermediário (outra viga de concreto alinhada no nó): as barras que chegam a ele passam sem gancho e
+        // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio
+        // (18.3.2.4.1: contínuas ou emendadas sobre o apoio quando pode haver momento positivo, como com vento).
+        var (continuesStart, continuesEnd) = (ContinuesAt(model, m, m.Start), ContinuesAt(model, m, m.End));
         foreach (var bar in detail.Result.Bars)
         {
             var phi = bar.Diameter;
@@ -153,11 +158,32 @@ public sealed partial class ConcreteMemberDesigner
                 var y = c + t + phi / 2 + (inLayer == 1 ? free / 2 : free * k / (inLayer - 1));
                 var z = bar.Bottom ? c + t + phi / 2 + layer * (phi + gap) : h - c - t - phi / 2;
                 var points = new List<Vector3>();
-                if (bar.HookStart) points.Add(At(bar.Start, y, z + up * leg));
-                points.Add(At(bar.Start, y, z));
-                points.Add(At(bar.End, y, z));
-                if (bar.HookEnd) points.Add(At(bar.End, y, z + up * leg));
+                var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bar.Bottom);
+                var (passStart, passEnd) = (bar.HookStart && continuesStart, bar.HookEnd && continuesEnd);
+                if (bar.HookStart && !passStart) points.Add(At(bar.Start, y, z + up * leg));
+                points.Add(At(passStart ? -lb : bar.Start, y, z));
+                points.Add(At(passEnd ? m.Length + lb : bar.End, y, z));
+                if (bar.HookEnd && !passEnd) points.Add(At(bar.End, y, z + up * leg));
                 list.Add(new RebarPlacement(bar.Mark, RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi)));
+            }
+        }
+
+        // Armadura de pele (17.3.5.2.3 e 18.3.5) acima de 60 cm: 0,10 % da alma por face, até 5 cm²/m, barras a até
+        // d/3 e 20 cm entre as camadas de cima e de baixo, retas de ponta a ponta.
+        if (h > 0.60 + 1e-9)
+        {
+            const double skin = 0.008;
+            var (z0, z1) = (c + t + 0.02, h - c - t - 0.02);
+            var pitch = Math.Min((h - c - t) / 3, 0.20);
+            var area = Math.Min(0.001 * b * h, 5e-4 * h);
+            var count = Math.Max((int)Math.Ceiling(area / (Math.PI * skin * skin / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
+            var skinMark = $"N{detail.Result.Bars.Count + 2}";
+            for (var i = 1; i <= count; i++)
+            {
+                var z = z0 + (z1 - z0) * i / (count + 1);
+                foreach (var y in new[] { c + t + skin / 2, b - c - t - skin / 2 })
+                    list.Add(new RebarPlacement(skinMark, RebarKind.Longitudinal, skin, [At(c, y, z), At(m.Length - c, y, z)], 0, 0,
+                        BeamDetailing.MandrelDiameter(skin)));
             }
         }
 
@@ -178,6 +204,15 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         return new MemberRebars(memberId, c, list);
+    }
+
+    // Outra viga de concreto (não pilar) no mesmo nó e na mesma direção: o nó é apoio intermediário de viga contínua.
+    private static bool ContinuesAt(StructuralModel model, Member m, Node node)
+    {
+        var dir = (m.EndPoint - m.StartPoint).Normalized();
+        return model.Members.Any(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material)
+            && model.EffectiveDesign(o).Role != MemberRole.Column
+            && Math.Abs(Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) - 1) < 1e-6);
     }
 
     /// <summary>

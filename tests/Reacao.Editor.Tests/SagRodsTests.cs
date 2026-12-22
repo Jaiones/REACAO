@@ -136,7 +136,7 @@ public sealed class SagRodsTests
         foreach (var p in spans)
         {
             var parts = p.Members.Select(id => shed.Members[id]).ToList();
-            Assert.Equal(EndConnection.Pinned, parts[0].ConnectionAtStart);
+            Assert.Equal(new EndConnection(Mx: 0, My: 0, Mz: 0), parts[0].ConnectionAtStart); // sem torção na terça
             Assert.Equal(EndConnection.Pinned, parts[^1].ConnectionAtEnd);
             Assert.Equal(EndConnection.Rigid, parts[0].ConnectionAtEnd); // nas correntes a terça é contínua
         }

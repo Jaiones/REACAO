@@ -25,7 +25,12 @@ public sealed record RetainingSoil(double UnitWeight, double FrictionAngle, doub
 /// <param name="MaxPressure">Maior pressão na base, kPa (∞ se a resultante sai da base).</param>
 /// <param name="StemMd">Momento de cálculo no pé do fuste, kN·m/m.</param>
 /// <param name="StemSteel">Armadura vertical do fuste na face da terra, m²/m.</param>
-public sealed record RetainingWallResult(double Ka, double Overturning, double Sliding, double MaxPressure, double StemMd, double StemSteel)
+/// <param name="ToeMd">Momento de cálculo da ponta na face do fuste (traciona embaixo), kN·m/m.</param>
+/// <param name="ToeSteel">Armadura inferior da ponta, m²/m.</param>
+/// <param name="HeelMd">Momento de cálculo do talão na face do fuste (positivo traciona em cima), kN·m/m.</param>
+/// <param name="HeelSteel">Armadura do talão na face tracionada, m²/m.</param>
+public sealed record RetainingWallResult(double Ka, double Overturning, double Sliding, double MaxPressure, double StemMd, double StemSteel,
+    double ToeMd = 0, double ToeSteel = 0, double HeelMd = 0, double HeelSteel = 0)
 {
     /// <summary>Tombamento ≥ 2,0 e deslizamento ≥ 1,5 (prática da NBR 11682); a pressão fica com quem chama.</summary>
     public bool StabilityOk => Overturning >= 2.0 && Sliding >= 1.5;
@@ -38,7 +43,11 @@ public sealed record RetainingWallResult(double Ka, double Overturning, double S
 /// pelos momentos em torno da ponta, deslizamento pelo atrito μ·ΣV/ΣH e pressão na base com a resultante (trapézio
 /// ou triângulo, como na sapata). Fuste como balanço engastado na base, γf = 1,4, flexão pelo 17.2.2.
 /// Fatores mínimos de prática (ABNT NBR 11682, muros): 2,0 ao tombamento e 1,5 ao deslizamento; ficam no critério.
-/// shortcut: ponta e talão não são dimensionados nem a terra à frente (empuxo passivo) entra; fazer com a tela de muros.
+/// Ponta e talão como balanços engastados nas faces do fuste, com a pressão linear da base (a mesma da estabilidade) e
+/// os pesos: a ponta sob a pressão menos o peso dela; o talão sob terra, sobrecarga e peso dele menos a pressão.
+/// Momentos de serviço × γf, flexão pelo 17.2.2 com d = espessura − cobrimento − 5 mm.
+/// shortcut: a terra à frente (empuxo passivo) não entra, e a pressão da base é a da estabilidade (sem a sobrecarga
+/// sobre o talão); trocar pela combinação própria quando a tela de muros pedir.
 /// </summary>
 public static class RetainingWall
 {
@@ -69,6 +78,32 @@ public static class RetainingWall
         var md = gammaF * (ka * gs * Math.Pow(g.Height, 3) / 6 + ka * q * g.Height * g.Height / 2);
         var d = g.Stem - cover - 0.005;
         var steel = RectangularBeamFlexure.Design(1, g.Stem, d, g.Stem - d, md, concrete).As;
-        return new RetainingWallResult(ka, mr / mo, soil.BaseFriction * v / (pa + pq), pressure, md, steel);
+        // Pressão linear na base a partir da ponta (x = 0), com descolamento quando a resultante sai do núcleo.
+        var xr = g.Width / 2 - e;
+        double Sigma(double x)
+        {
+            if (Math.Abs(e) <= g.Width / 6)
+                return v / g.Width + 12 * v * e * (g.Width / 2 - x) / Math.Pow(g.Width, 3);
+            if (double.IsPositiveInfinity(pressure))
+                return 0;
+            var (from, length) = e > 0 ? (x, 3 * xr) : (g.Width - x, 3 * (g.Width - xr));
+            return Math.Max(0, pressure * (1 - from / length));
+        }
+
+        double Integral(double a, double bEnd, Func<double, double> f)
+        {
+            // Simpson: exato no trecho trapezoidal (integrando de grau 2); no triângulo com descolamento, erro desprezível.
+            const int n = 400;
+            var dx = (bEnd - a) / n;
+            return dx <= 0 ? 0 : Enumerable.Range(0, n + 1).Sum(i => (i == 0 || i == n ? 1 : i % 2 == 1 ? 4 : 2) * f(a + i * dx)) * dx / 3;
+        }
+
+        var hb = g.BaseThickness;
+        var toe = gammaF * Integral(0, g.Toe, x => (Sigma(x) - ConcreteUnitWeight * hb) * (g.Toe - x));
+        var back = g.Toe + g.Stem;
+        var heel = gammaF * Integral(back, g.Width, x => (gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x)) * (x - back));
+        var db = hb - cover - 0.005;
+        double Slab(double moment) => moment == 0 ? 0 : RectangularBeamFlexure.Design(1, hb, db, hb - db, Math.Abs(moment), concrete).As;
+        return new RetainingWallResult(ka, mr / mo, soil.BaseFriction * v / (pa + pq), pressure, md, steel, toe, Slab(toe), heel, Slab(heel));
     }
 }

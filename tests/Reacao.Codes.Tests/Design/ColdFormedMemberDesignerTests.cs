@@ -147,6 +147,7 @@ public class ColdFormedMemberDesignerTests
         var h = ue.Bw - 2 * (t + ue.InnerRadius);
         var frd = 4.3 * t * t * 345e3 * (1 - 0.14 * Math.Sqrt(ue.InnerRadius / t)) * (1 + 0.35 * Math.Sqrt(0.05 / t)) * (1 - 0.02 * Math.Sqrt(h / t)) / 1.35;
         Assert.Equal(3 / frd, r.Checks.Single(c => c.Id == "nbr14762.enrugamento").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "NBR14762_ENRUGAMENTO_SO_PONTAS");
 
         var web = Assert.Single(new SteelMemberDesigner().Check(Model(null), forces));
         Assert.DoesNotContain(web.Checks, c => c.Id == "nbr14762.enrugamento");

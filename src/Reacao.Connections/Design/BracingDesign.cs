@@ -853,6 +853,14 @@ public static class BracingDesign
         ArgumentNullException.ThrowIfNull(c);
         try
         {
+            if (PurlinTemplates.ReadSagRod(model, c) is { } sag)
+            {
+                var axial = sag.Rods.Select(r => GoverningAxial(forces, r, c.Node)).ToList();
+                return (axial.MaxBy(x => x.Tension).Combination is { Length: > 0 } name ? name : null,
+                    SagRodDesign.Check(sag.Diameter, sag.Rods[0].Material.Name, sag.Section.Thickness, sag.Purlin.Material.Name,
+                        axial.Select(x => x.Tension).ToList(), c.Id), null);
+            }
+
             if (BracingTemplates.ReadSplice(model, c) is { } splice)
             {
                 var (name, tension, _) = GoverningAxial(forces, splice.Tube, c.Node);
@@ -878,6 +886,13 @@ public static class BracingDesign
             {
                 var f = TubeBaseDesign.Governing(forces, tubeBase.Column, c.Node);
                 return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
+            }
+
+            if (BracingTemplates.ReadTubePurlin(model, c) is { } flat && Section(flat.Chord) is null)
+            {
+                var f = flat.Purlins.Select(p => PurlinDesign.Governing(forces, p, c.Node)).ToList();
+                return (f.OrderByDescending(x => x.VWeb).First().Combination is { Length: > 0 } name ? name : null,
+                    TubePurlinDesign.CheckOnFlange(flat.Layout, f.Sum(x => x.VWeb), f.Max(x => x.N), f.Sum(x => x.VLat), c.Id), null);
             }
 
             if (BracingTemplates.ReadTubePurlin(model, c) is { } tp)
