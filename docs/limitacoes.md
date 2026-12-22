@@ -553,6 +553,7 @@ Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito 
 | Justificação lateral (esquerda e direita) | Só a vertical (topo, centro, base); a lateral fica no centro |
 | Seção com o mesmo nome no catálogo | Fica o perfil do catálogo do Reação; cota da família a mais de 3% da do catálogo sai em aviso |
 | Tipo do Revit com inércia impossível | Os tipos W do modelo de exemplo do Revit 2026 repetem a inércia de outro perfil. Sem perfil no catálogo, a seção sai das medidas do I (sem raios de concordância) ou, sem as espessuras, as barras são puladas com aviso |
+| Tipo de perfil criado no Revit | Só nas famílias do template do Dubairro (U, C, Z, U em caixão e cantoneira de abas iguais) e nas de concreto. W, tubo, barra redonda, cantoneira dupla e C em caixão precisam do tipo carregado. O tipo novo herda do duplicado o que não é cota, e ainda não foi conferido dentro do Revit |
 | Barra repetida no Revit | Fica a mais comprida; a outra é pulada inteira, com aviso, mesmo que só parte dela esteja sobreposta |
 | Armadura no Revit | Pilares retangulares e circulares e vigas, com o modelo calculado. O estribo do topo de um lance pode cair no mesmo ponto do primeiro do lance de cima, e a espera sobe reta, no mesmo lugar das barras de cima |
 
