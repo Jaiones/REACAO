@@ -466,6 +466,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         var common = Common(plates, p => p.Material.Name);
         Fields.Add(new ChoiceField(_l["plate.material"], materials.Select(m => new Choice<object>(m.Name, m.Name)),
             common, v => Run(PlateEdits.SetPlates(ids, material: materials.First(m => m.Name == (string)v))), Many));
+        AddSlabSystemFields(ids, plates);
         if (ids.Count != 1)
             return;
 

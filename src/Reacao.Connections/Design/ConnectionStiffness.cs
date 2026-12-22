@@ -29,6 +29,21 @@ public static class ConnectionStiffness
             return (null, Flexible);
         }
 
+        // Chapa estendida, joelho e cumeeira: pelo método dos componentes de várias linhas, com a mesa de cima tracionada.
+        // shortcut: a mola tem um valor só; o lado de cima tracionado é o do momento negativo nos apoios, que governa nas
+        // cargas de gravidade. Trocar quando o Motor aceitar mola diferente por sentido.
+        if (c is GenericConnection generic && generic.Template is { } t && EndPlateMomentDesign.Templates.Contains(t))
+        {
+            try
+            {
+                return (EndPlateMomentDesign.Resistance(EndPlateMomentDesign.From(model, generic, topTension: true)).Stiffness, null);
+            }
+            catch (ArgumentException e)
+            {
+                return (null, $"Ligação {c.Id}: {e.Message}");
+            }
+        }
+
         if (c is not EndPlateConnection p)
         {
             return (null, $"Ligação {c.Id}: rigidez de {c.GetType().Name} ainda não calculada.");

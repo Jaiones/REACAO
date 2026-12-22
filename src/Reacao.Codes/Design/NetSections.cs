@@ -30,6 +30,12 @@ public sealed record NetSectionData(
     bool Drilled = false,
     bool Tube = false)
 {
+    /// <summary>
+    /// Nó de treliça espacial (torre): as barras do nó não ficam num plano só. A cantoneira simples comprimida usa o
+    /// comprimento equivalente de 5.3.5.4.3 em vez do de 5.3.5.4.2.
+    /// </summary>
+    public bool SpaceTruss { get; init; }
+
     /// <summary>A_n (5.2.4.1): A_g menos os furos da linha mais s²/(4g)·t de cada diagonal, na pior linha; até A_g.</summary>
     public double NetArea(double grossArea)
     {

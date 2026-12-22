@@ -16,7 +16,7 @@ public sealed partial class MainWindowViewModel
     {
         if (Connections is null)
         {
-            Connections = new ConnectionsViewModel(_l, edit => Session.History.Execute(edit), () => LastResults, name => Files.PickExchangeSaveAsync(name, "txt"));
+            Connections = new ConnectionsViewModel(_l, edit => Session.History.Execute(edit), () => CurrentResults(d => d with { Connections = [] }), name => Files.PickExchangeSaveAsync(name, "txt"));
             // Estrutura em 3D dentro do módulo, com a seleção da janela principal: escolher as barras sem sair dele.
             var structure = new Panes.ViewDocumentViewModel(_l, Panes.ViewKind.ThreeD, Display, 1, Interaction, ResultsView);
             structure.SetDocument(Session.Document, refit: true);

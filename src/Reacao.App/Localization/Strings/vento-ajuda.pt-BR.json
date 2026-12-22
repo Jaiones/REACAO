@@ -46,5 +46,19 @@
   "wind.opening.panel": "Parede: pano {0}",
   "wind.opening.ratio": "razão",
   "wind.opening.hint": "Pano de parede com a abertura dominante e a razão entre a área dela e a soma das demais aberturas. O Cpi sai da norma pela posição da abertura em cada direção.",
-  "wind.error.opening": "Informe a razão da abertura dominante, maior que zero."
+  "wind.error.opening": "Informe a razão da abertura dominante, maior que zero.",
+  "windtools.members": "Vento nas barras",
+  "windtools.members.help": "Seção 8 da NBR 6123: o vento age direto nas barras selecionadas (treliças em planos paralelos, torre reticulada ou barras isoladas), com o q do vento gravado no projeto. Um caso por direção, num grupo alternativo \"Vento nas barras\"; gerar de novo refaz os casos de mesmo nome.",
+  "windtools.members.kind": "Tipo",
+  "windtools.members.lattices": "Treliças em planos paralelos (8.3 e 8.4)",
+  "windtools.members.square": "Torre de seção quadrada (8.5)",
+  "windtools.members.triangle": "Torre de seção triangular (8.5)",
+  "windtools.members.isolated": "Barras isoladas (8.2)",
+  "windtools.members.directionsLabel": "Direções do vento (graus, 0 = +X)",
+  "windtools.members.generate": "Gerar casos nas barras selecionadas",
+  "windtools.members.none": "Selecione as barras no modelo antes de gerar.",
+  "windtools.members.directions": "Direções: digite ângulos em graus separados por espaço (0 90).",
+  "windtools.members.case": "Vento nas barras {0}°",
+  "windtools.members.line": "{0}: área de sombra {1} m²",
+  "edit.memberWind": "gerar vento nas barras"
 }

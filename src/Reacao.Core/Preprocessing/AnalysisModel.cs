@@ -30,13 +30,15 @@ public sealed class AnalysisModel
         IReadOnlyDictionary<int, IReadOnlyList<int>> plateShells,
         IReadOnlyDictionary<int, IReadOnlyList<MemberPiece>> memberPieces,
         IReadOnlyDictionary<int, IReadOnlyList<int>> plateRibs,
-        IReadOnlyList<string> notes)
+        IReadOnlyList<string> notes,
+        IReadOnlyList<string> lostLoads)
     {
         Model = model;
         PlateShells = plateShells;
         PlateRibs = plateRibs;
         MemberPieces = memberPieces;
         Notes = notes;
+        LostLoads = lostLoads;
     }
 
     /// <summary>Modelo pronto para o solver.</summary>
@@ -60,6 +62,9 @@ public sealed class AnalysisModel
     /// <summary>Observações para o usuário (carga de pano sem barra, barra que não pôde ser dividida…).</summary>
     public IReadOnlyList<string> Notes { get; }
 
+    /// <summary>Carga de pano que não entrou no cálculo: a estrutura foi verificada com menos carga do que o modelo diz.</summary>
+    public IReadOnlyList<string> LostLoads { get; }
+
     /// <summary>Verdadeiro quando o modelo tem algo que só o modelo de análise leva ao solver.</summary>
     public static bool IsNeeded(StructuralModel model) =>
         model.Plates.Count > 0 || model.LoadPanels.Count > 0
@@ -76,9 +81,15 @@ public sealed class AnalysisModel
         ArgumentNullException.ThrowIfNull(model);
         var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
         copy.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
-        var notes = new List<string>();
+        foreach (var p in model.LoadPanels)
+        {
+            copy.SetLoadPanel(p); // os mesmos panos: a repartição de cada um fica guardada pelo objeto
+        }
 
-        DistributePanels(copy, panelResolution, tolerance, notes);
+        var notes = new List<string>();
+        var lost = new List<string>();
+
+        DistributePanels(copy, panelResolution, tolerance, lost);
         ApplyPlacements(copy);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
@@ -96,22 +107,40 @@ public sealed class AnalysisModel
             c.ClearAreaLoads();
         }
 
-        return new AnalysisModel(copy, plateShells, pieces, plateRibs, notes);
+        return new AnalysisModel(copy, plateShells, pieces, plateRibs, notes, lost);
     }
 
-    private static void DistributePanels(StructuralModel model, int resolution, double tolerance, List<string> notes)
+    private static void DistributePanels(StructuralModel model, int resolution, double tolerance, List<string> lost)
     {
+        // Um núcleo por pano (as cargas dele em todos os casos usam a mesma grade); as cargas entram na ordem dos casos.
+        Dictionary<object, PanelDistributionResult> results;
+        try
+        {
+            results = Compute();
+        }
+        catch (AggregateException e) when (e.InnerException is { } inner)
+        {
+            // Quem chama trata o erro do pano (contorno, direção do vão), não o do paralelo.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+            throw;
+        }
+
+        Dictionary<object, PanelDistributionResult> Compute() => model.LoadCases.SelectMany(c => c.PanelLoads).GroupBy(l => l.Panel)
+            .Where(g => model.FindLoadPanel(g.Key) is not null)
+            .AsParallel()
+            .SelectMany(g => g.Select(l => (Load: l, Result: PanelLoadDistribution.Distribute(model, model.FindLoadPanel(g.Key)!, l, resolution, tolerance))).ToList())
+            .ToDictionary(x => (object)x.Load, x => x.Result, ReferenceEqualityComparer.Instance);
         foreach (var c in model.LoadCases)
         {
             foreach (var load in c.PanelLoads)
             {
                 if (model.FindLoadPanel(load.Panel) is not { } panel)
                 {
-                    notes.Add($"Caso \"{c.Name}\": o pano {load.Panel} não existe; a carga foi ignorada.");
+                    lost.Add($"Caso \"{c.Name}\": o pano {load.Panel} não existe; a carga foi ignorada.");
                     continue;
                 }
 
-                var result = PanelLoadDistribution.Distribute(model, panel, load, resolution, tolerance);
+                var result = results[load];
                 foreach (var l in result.Loads)
                 {
                     c.Add(l);
@@ -120,7 +149,7 @@ public sealed class AnalysisModel
                 var total = Math.Abs(load.Value) * PlaneGeometry.Area(panel.Outline);
                 if (Math.Abs(result.Unassigned) > 1e-9 * Math.Max(1, total))
                 {
-                    notes.Add($"Caso \"{c.Name}\", pano {panel.Id}: {Math.Abs(result.Unassigned):0.###} kN não acharam barra e ficaram fora da análise.");
+                    lost.Add($"Caso \"{c.Name}\", pano {panel.Id}: {Math.Abs(result.Unassigned):0.###} kN não acharam barra e ficaram fora da análise.");
                 }
             }
         }

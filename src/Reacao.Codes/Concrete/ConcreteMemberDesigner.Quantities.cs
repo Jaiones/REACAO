@@ -48,6 +48,51 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
 
     /// <summary>Taxa de aço (kg/m³) das peças com barras.</summary>
     public double Rate => BarSchedule.Rate(All.SelectMany(e => e.Marks), All.Where(e => e.Marks.Count > 0).Sum(e => e.Volume));
+
+    /// <summary>
+    /// Faixas usuais de taxa de aço por tipo de peça, kg/m³: valores indicativos da prática de projeto de prédios comuns
+    /// (não são da norma), só para avisar resultado fora do comum. Ajuste com <c>with</c> se o tipo de obra pedir.
+    /// </summary>
+    public IReadOnlyDictionary<string, (double Low, double High)> Ranges { get; init; } = new Dictionary<string, (double, double)>
+    {
+        ["Vigas"] = (60, 160),
+        ["Pilares"] = (80, 220),
+        ["Lajes"] = (40, 110),
+        ["Fundações"] = (25, 100),
+    };
+
+    /// <summary>Taxa de aço por tipo de peça (só as com barras) e o aviso quando sai da faixa usual de <see cref="Ranges"/>.</summary>
+    public IReadOnlyList<SteelRate> Rates
+    {
+        get
+        {
+            var groups = new (string Kind, IEnumerable<(double Volume, IReadOnlyList<BarMark> Marks)> Items)[]
+            {
+                ("Vigas", Members.Where(m => m.Role != MemberRole.Column).Select(m => (m.Volume, m.Marks))),
+                ("Pilares", Members.Where(m => m.Role == MemberRole.Column).Select(m => (m.Volume, m.Marks))),
+                ("Lajes", Slabs.Select(e => (e.Volume, e.Marks))),
+                ("Fundações", Foundations.Select(e => (e.Volume, e.Marks))),
+            };
+            var list = new List<SteelRate>();
+            foreach (var (kind, items) in groups)
+            {
+                var with = items.Where(e => e.Marks.Count > 0).ToList();
+                var volume = with.Sum(e => e.Volume);
+                if (volume <= 0)
+                    continue;
+                var (low, high) = Ranges.TryGetValue(kind, out var r) ? r : (0, double.PositiveInfinity);
+                list.Add(new SteelRate(kind, with.SelectMany(e => e.Marks).Sum(m => m.Mass) / volume, low, high));
+            }
+
+            return list;
+        }
+    }
+}
+
+/// <summary>Taxa de aço de um tipo de peça, kg/m³, com a faixa usual; <see cref="Unusual"/> pede conferência.</summary>
+public sealed record SteelRate(string Kind, double Rate, double Low, double High)
+{
+    public bool Unusual => Rate < Low || Rate > High;
 }
 
 public sealed partial class ConcreteMemberDesigner
@@ -150,11 +195,11 @@ public sealed partial class ConcreteMemberDesigner
             list.Add(new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks));
         }
 
-        // Lajes: área do contorno menos as aberturas × espessura; fôrma do fundo. Sem barras (a armadura vem das cascas).
+        // Lajes: área do contorno menos as aberturas × espessura; fôrma do fundo; barras gravadas como vão para o Revit.
         var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
-            return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, []);
+            return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, SlabRebars(model, p.Id) is { } r ? ScheduleOf(r) : []);
         }).ToList();
 
         // Fundações: bloco a × b × h, fôrma das faces laterais e as mesmas barras que vão para o Revit (sem as esperas,
