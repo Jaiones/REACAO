@@ -181,7 +181,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         // 1. Dados, hipóteses e critérios.
         var m = Data.Model;
         h.Append(Heading("Dados e critérios")).Append("<p>")
-            .Append(E($"{m.Nodes} nós, {m.Members} barras, {m.Shells} cascas, {m.Solids} sólidos, {m.Supports} apoios.")).Append("</p>");
+            .Append(E($"{m.Nodes} nós, {m.Members} barras, {m.Plates} {(m.Plates == 1 ? "laje ou parede" : "lajes e paredes")}, {m.Panels} {(m.Panels == 1 ? "pano" : "panos")} de carga, {m.Shells} cascas, {m.Solids} sólidos, {m.Supports} apoios.")).Append("</p>");
         h.Append("<p>").Append(E(Data.Analysis.Description)).Append("</p>");
         if (m.Materials.Count > 0)
         {

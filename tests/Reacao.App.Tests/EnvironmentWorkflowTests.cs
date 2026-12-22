@@ -113,4 +113,20 @@ public sealed class EnvironmentWorkflowTests : IDisposable
         Assert.False(File.Exists(copy));
         Assert.Empty(_shell.Vm.RecoverableCopies);
     }
+
+    [Fact]
+    public async Task Damaged_file_points_to_its_automatic_copy()
+    {
+        var a = await SaveExampleAs("a.reacao");
+        _shell.Vm.Session.History.Execute(ModelEdits.MoveNodes([2], 0, 0, 0.5));
+        var copy = _shell.Vm.AutoSave()!;
+        var text = File.ReadAllText(a);
+        File.WriteAllText(a, text[..(text.Length / 2)]); // cortado numa cópia para o pen drive
+        _d.Answers.Enqueue(Reacao.App.Services.SaveChoice.Discard);
+        await _shell.Vm.OpenProjectAsync(a);
+        var error = Assert.Single(_d.Errors).Message;
+        Assert.Contains("incompleto", error);
+        Assert.Contains(copy, error);
+        Assert.Contains("Recuperar", error);
+    }
 }

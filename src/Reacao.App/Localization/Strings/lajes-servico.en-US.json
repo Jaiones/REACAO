@@ -1,0 +1,6 @@
+{
+  "slabService.title": "Solid slabs in service: deflection with Branson and creep (17.3.2.1, ℓx/250 limit of Table 13.3) and crack width in the frequent combination (17.3.3.2, Table 13.4). Needs quasi-permanent and frequent combinations.",
+  "slabService.col.deflection": "Deflection / limit (mm)",
+  "slabService.col.factors": "Branson · creep",
+  "slabService.col.wk": "wk / limit (mm)"
+}

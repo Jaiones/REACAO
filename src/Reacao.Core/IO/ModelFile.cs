@@ -126,6 +126,10 @@ namespace Reacao.Core.IO;
 /// macaco, caso de carga, perdas e dados do aço).
 /// </para>
 /// <para>
+/// Versão 36 (ADR 0260): abertura dominante do vento (<c>wind.dominantOpening</c>: pano e razão de áreas), nula quando
+/// não há.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -133,7 +137,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 35;
+    public const int FormatVersion = 36;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -417,7 +421,7 @@ public static class ModelFile
         }
         catch (JsonException e)
         {
-            throw new InvalidDataException($"O arquivo não é um modelo do Reação válido: {e.Message}", e);
+            throw new InvalidDataException(Explain(json, e), e);
         }
 
         if (file is null || file.Format < 1)
@@ -437,6 +441,10 @@ public static class ModelFile
             : new EndConnection(
                 c[0] ?? double.PositiveInfinity, c[1] ?? double.PositiveInfinity, c[2] ?? double.PositiveInfinity,
                 c[3] ?? double.PositiveInfinity, c[4] ?? double.PositiveInfinity, c[5] ?? double.PositiveInfinity);
+
+        // Lista gravada como null (arquivo editado à mão) é recusada com a lista nomeada, em vez de cair mais adiante.
+        if (file.Sections is null || file.Nodes is null || file.Members is null || file.Materials is null)
+            throw new InvalidDataException("O arquivo está danificado: falta a lista de nós, barras, seções ou materiais.");
 
         // Seção composta (formato 11): disposição e ligação vêm juntas, e os dados são finitos e não negativos.
         foreach (var s in file.Sections)
@@ -975,8 +983,52 @@ public static class ModelFile
         }
         catch (Exception e) when (e is KeyNotFoundException or ArgumentException or IndexOutOfRangeException or NullReferenceException or ArgumentOutOfRangeException)
         {
-            throw new InvalidDataException($"O arquivo de modelo está inconsistente: {e.Message}", e);
+            // As validações do próprio Reação já falam português; as do .NET (chave, índice, nulo) viram um texto genérico.
+            throw new InvalidDataException(e is ArgumentException and not ArgumentOutOfRangeException && e.TargetSite?.DeclaringType?.Namespace?.StartsWith("Reacao", StringComparison.Ordinal) == true
+                ? $"O arquivo de modelo está inconsistente: {e.Message}"
+                : "O arquivo está danificado: um registro aponta para um nó, barra, seção, material ou caso que não existe, ou falta um dado obrigatório.", e);
         }
+    }
+
+    // Nomes da tela para as listas do arquivo, para dizer onde está o defeito sem mostrar o caminho do JSON.
+    private static readonly Dictionary<string, string> ListNames = new()
+    {
+        ["nodes"] = "nós", ["members"] = "barras", ["sections"] = "seções", ["materials"] = "materiais", ["supports"] = "apoios",
+        ["loadCases"] = "casos de carga", ["combinations"] = "combinações", ["plates"] = "placas", ["shells"] = "cascas",
+        ["solids"] = "sólidos", ["loadPanels"] = "panos de carga", ["connections"] = "ligações", ["foundations"] = "fundações",
+        ["seismicCases"] = "casos sísmicos", ["designCriteria"] = "critérios de projeto", ["levels"] = "níveis", ["gridAxes"] = "eixos",
+    };
+
+    /// <summary>
+    /// Explica em português um erro de leitura do JSON: arquivo vazio, cortado no meio (cópia ou gravação interrompida) ou
+    /// com valor inválido, dizendo a linha e a lista do modelo em que está.
+    /// </summary>
+    private static string Explain(string json, JsonException e)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return "O arquivo está vazio.";
+        if (!json.TrimStart().StartsWith('{'))
+            return "O arquivo não é um modelo do Reação (o conteúdo não é o texto que o Reação grava).";
+
+        var where = "";
+        if (e.Path is { Length: > 1 } path)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(path, @"^\$\.(\w+)(?:\[(\d+)\])?");
+            where = m.Success && ListNames.TryGetValue(m.Groups[1].Value, out var list)
+                ? m.Groups[2].Success ? $" (em {list}, item {int.Parse(m.Groups[2].Value) + 1})" : $" (em {list})"
+                : $" (campo {path[2..]})";
+        }
+
+        var line = (e.LineNumber ?? 0) + 1;
+        // O leitor para no fim do texto quando ele acaba antes de fechar: é arquivo cortado.
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json.TrimEnd());
+        var at = 0;
+        for (var l = 0L; l < e.LineNumber && at < bytes.Length; at++)
+            if (bytes[at] == (byte)'\n')
+                l++;
+        return at + (e.BytePositionInLine ?? 0) >= bytes.Length
+            ? $"O arquivo está incompleto: o texto termina no meio, na linha {line}{where}. Ele pode ter sido cortado numa cópia ou numa gravação interrompida."
+            : $"O arquivo tem um valor inválido na linha {line}, coluna {(e.BytePositionInLine ?? 0) + 1}{where}.";
     }
 
     /// <summary>

@@ -36,6 +36,7 @@ public class RevitJointsTests
         var c = Assert.Single(package.Connections);
         Assert.Equal((1, "Shear plate", 3.0), (c.Number, c.Type, c.Point.Z));
         Assert.Equal([1, 2], c.Bars);
+        Assert.Equal(new Guid("b490a703-5b6d-4b7a-8471-752133527925"), c.TypeId);
         Assert.Equal(0.0095, c.Values["plate.thickness"]);
         Assert.Contains(package.Warnings, w => w.StartsWith("Ligação 2"));
     }

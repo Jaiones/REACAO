@@ -191,4 +191,82 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         await AssertAgreesExceptDrillingAsync(model, new StaticAnalysis(load, SecondOrder: true), 3e-3);
         await AssertAgreesExceptDrillingAsync(model, Modal, 1e-3);
     }
+
+    /// <summary>
+    /// Laje de contorno torto, toda em triângulos, com pressão, peso próprio e força concentrada. O triângulo do Reação e o
+    /// ASDShellT3 não são iguais elemento a elemento (a membrana do Reação é de deformação constante): a diferença cai com a malha.
+    /// </summary>
+    [Fact]
+    public async Task Laje_de_contorno_torto_em_triangulos()
+    {
+        async Task<Dictionary<ComparedQuantity, double>> Differences(double size)
+        {
+            var model = new StructuralModel();
+            PanelMesher.Polygon(model, new Vector3[] { new(0, 0, 0), new(6, 0, 0), new(7, 4, 0), new(3, 6, 0), new(0, 4, 0) }, size, new PanelProperties(0.15, Concrete));
+            Assert.All(model.Shells, s => Assert.True(s.IsTriangle));
+            foreach (var n in model.Nodes.Where(n => n.X < 1e-9 || n.Y < 1e-9))
+            {
+                model.AddSupport(Support.Pinned(n));
+            }
+
+            model.AddSupport(new Support(model.Nodes.MaxBy(n => n.X)!, new[] { false, false, true, false, false, false }));
+            var load = new LoadCase("q", includeSelfWeight: true);
+            foreach (var s in model.Shells)
+            {
+                load.Add(new ShellPressure(s, -5));
+            }
+
+            var near = model.Shells.MinBy(s => (s.LocalAxes().Center - new Vector3(3, 3, 0)).Length)!;
+            load.Add(new ShellPointLoad(near, near.LocalAxes().Center, new Vector3(10, 0, -50)));
+            model.AddLoadCase(load);
+            var (report, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), Modal });
+            Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+            return report.Summaries.ToDictionary(s => s.Quantity, s => s.MaxRelativeDifference);
+        }
+
+        var (coarse, fine) = (await Differences(0.5), await Differences(0.25));
+        Assert.All(new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.Period }, q =>
+        {
+            Assert.True(fine[q] < 0.012, $"{q}: {fine[q]:E2}");
+            Assert.True(fine[q] < 0.6 * coarse[q], $"{q}: {coarse[q]:E2} → {fine[q]:E2}");
+        });
+    }
+
+    /// <summary>Pilar-parede de 3 m com o topo num corpo rígido e a carga no nó mestre, 0,30 m acima e fora do eixo.</summary>
+    internal static (StructuralModel Model, LoadCase Load) RigidHead(int levels = 8, int across = 2)
+    {
+        var model = new StructuralModel();
+        var node = new Node[levels + 1, across + 1];
+        for (var k = 0; k <= levels; k++)
+        {
+            for (var i = 0; i <= across; i++)
+            {
+                node[k, i] = model.AddNode((across + 1) * k + i + 1, 0.6 / across * i, 0, 3.0 / levels * k);
+            }
+        }
+
+        for (var k = 0; k < levels; k++)
+        {
+            for (var i = 0; i < across; i++)
+            {
+                model.AddShell(new ShellElement(across * k + i + 1, node[k, i], node[k, i + 1], node[k + 1, i + 1], node[k + 1, i], 0.03, Concrete));
+            }
+        }
+
+        for (var i = 0; i <= across; i++)
+        {
+            model.AddSupport(Support.Fixed(node[0, i]));
+        }
+
+        var head = model.AddNode(1000, 0.35, 0.05, 3.3);
+        model.AddRigidBody("topo", Enumerable.Range(0, across + 1).Select(i => node[levels, i]).Prepend(head).ToArray());
+        return (model, model.AddLoadCase(new LoadCase("P").Add(new NodalLoad(head, Fx: 5, Fz: -100))));
+    }
+
+    [Fact]
+    public async Task Flambagem_de_casca_presa_a_corpo_rigido()
+    {
+        var (model, load) = RigidHead(30, 6);
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, 5e-3);
+    }
 }

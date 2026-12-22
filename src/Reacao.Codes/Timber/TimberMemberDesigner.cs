@@ -188,6 +188,22 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             Add("Cisalhamento", shear, Nbr7190.Stress("nbr7190.cisalhamento", "Cisalhamento longitudinal", sec.Circle ? "τ_d = (4/3)·V_d/A ≤ f_v0,d" : "τ_d = 1,5·V_d/A ≤ f_v0,d", "6.4.2",
                 factor * v / a, s.Fvd, "τ_d", "f_v0,d", Sym("V_d", v, "kN", "força cortante"), Sym("A", a, "m²", "área")));
 
+        // Compressão normal às fibras nos apoios (6.3.3 e 6.2.4): a reação vem da cortante V_z nas pontas e é aplicada a
+        // menos de 7,5 cm da extremidade, então α_n = 1 e f_c90,d = 0,25·f_c0,d; área de apoio b·a'.
+        var tol = 1e-6 * m.Length;
+        var ends = all.Where(t => t.F.X <= tol || t.F.X >= m.Length - tol).ToList();
+        if (!sec.Circle && ends.Count > 0 && ends.MaxBy(t => Math.Abs(t.F.Vz)) is var support && support.F.Vz != 0)
+        {
+            var r = Math.Abs(support.F.Vz);
+            var fc90 = 0.25 * s.Fc0d;
+            if (criteria.Bearing is { } bearing)
+                Add("Compressão normal às fibras", support, Nbr7190.Stress("nbr7190.compressao.normal", "Compressão normal às fibras no apoio", "σ_c90,d = R_d/(b·a') ≤ f_c90,d = 0,25·f_c0,d·α_n", "6.3.3",
+                    r / (sec.B * bearing), fc90, "σ_c90,d", "f_c90,d", Sym("R_d", r, "kN", "reação: cortante na ponta"), Sym("b", sec.B, "m", "largura"),
+                    Sym("a'", bearing, "m", "extensão do apoio"), Sym("α_n", 1.0, "", "força a menos de 7,5 cm da ponta (6.2.4)")));
+            else
+                notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_APOIO_MINIMO", $"Compressão normal às fibras: comprimento de apoio mínimo a' = {r / (sec.B * fc90) * 100:0.0} cm (R_d = {r:0.##} kN, f_c90,d = 0,25·f_c0,d). Informe a' no critério para verificar.", Nbr7190.Ref("6.3.3")));
+        }
+
         // Estabilidade lateral da viga retangular (6.5.6): L_1 entre travamentos da borda comprimida. Dispensada quando
         // L_1/b ≤ E_0,ef/(β_M·f_m,d); senão σ_c,d ≤ E_0,ef/((L_1/b)·β_M).
         if (!sec.Circle)

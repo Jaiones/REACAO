@@ -31,7 +31,7 @@ public static class PurlinTemplates
 
         var a = model.Members.FirstOrDefault(m => m.Id == support) ?? throw new ArgumentException($"Barra {support} fora do modelo.");
         var first = model.Members.FirstOrDefault(m => m.Id == purlins[0]) ?? throw new ArgumentException($"Barra {purlins[0]} fora do modelo.");
-        var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça formada a frio de catálogo.");
+        var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça de catálogo (formada a frio ou U laminado).");
         var (plane, up, top) = WebPlane(model, node, first, a);
         var (w, h) = (l.Width / 2, l.Height(s));
         double V(double height) => up * (top + height);
@@ -69,6 +69,56 @@ public static class PurlinTemplates
             MemberModels = purlins.Select(p => new ConnectionMemberModel(p, ForceComponents.N | ForceComponents.Vy | ForceComponents.Vz)).ToList(),
             Template = nameof(Cleat),
         };
+    }
+
+    /// <summary>
+    /// A chapa de apoio de <see cref="Cleat"/> ou <see cref="Lap"/> que cruza uma chapa de outra ligação do nó (a chapa de
+    /// topo do pilar no beiral, mais alta que a mesa da tesoura): a base sobe até a face de cima dessa chapa, onde é soldada.
+    /// Os parafusos ficam onde estão; se não sobra a distância à borda abaixo deles, devolve a ligação como estava (a
+    /// verificação acusa a interferência).
+    /// </summary>
+    // shortcut: a verificação segue com o braço da altura cheia (BoltHeight) e a solda no apoio, a favor da segurança; ler a base subida quando a chapa curta pesar.
+    public static GenericConnection Clear(StructuralModel model, GenericConnection c, IEnumerable<SteelConnection> others)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(others);
+        var weld = c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == c.SupportingMember);
+        var plate = c.Operations.OfType<PlateOperation>().FirstOrDefault(p => p.Id == weld?.Part);
+        if (c.Template is not (nameof(Cleat) or nameof(Lap)) || plate is null)
+        {
+            return c;
+        }
+
+        var f = ConnectionGeometry.Frame(model, c.Node, plate.At);
+        double V(Vector3 p) => Vector3.Dot(p - f.Origin, f.V);
+        var vs = plate.Outline.Select(q => q.V).Distinct().ToList();
+        var (bottom, top) = (vs.MinBy(Math.Abs), vs.MaxBy(Math.Abs));
+        var up = Math.Sign(top - bottom);
+        var mine = ConnectionGeometry.Plates(model, c).First(p => p.Part == plate.Id).Faces;
+        var points = mine.SelectMany(x => x).ToList();
+        var need = others.Where(o => o.Node == c.Node && o.Id != c.Id).SelectMany(o => ConnectionInterference.Plates(model, o))
+            .SelectMany(p => ConnectionInterference.Bodies(p.Faces))
+            .Where(b => ConnectionInterference.Penetration(mine, points, b, [.. b.SelectMany(x => x)]) is not null)
+            .Select(b => b.SelectMany(x => x).Max(p => up * V(p)))
+            .DefaultIfEmpty(up * bottom).Max();
+        if (need <= up * bottom)
+        {
+            return c;
+        }
+
+        // O parafuso mais baixo (grupo centrado na altura dele) precisa da distância à borda acima da base nova.
+        var lowest = c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(plate.Id))
+            .Select(b => Math.Abs(b.At.Plane == PartPlane.XY ? b.At.Y : b.At.Z) - (b.Layout.Rows - 1) * b.Layout.Pitch / 2 - b.Layout.EndDistance)
+            .DefaultIfEmpty(up * (top + bottom) / 2).Min();
+        if (need > lowest)
+        {
+            return c;
+        }
+
+        var raised = plate with { Outline = [.. plate.Outline.Select(q => q.V == bottom ? (q.U, up * need) : q)] };
+        return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face,
+            [.. c.Operations.Select(o => o.Id == plate.Id ? raised : o)], c.OtherMembers) { MemberModels = c.MemberModels, Template = c.Template };
     }
 
     /// <summary>
@@ -133,7 +183,7 @@ public static class PurlinTemplates
         ArgumentNullException.ThrowIfNull(l);
         var ma = model.Members.FirstOrDefault(m => m.Id == a) ?? throw new ArgumentException($"Barra {a} fora do modelo.");
         var mb = model.Members.FirstOrDefault(m => m.Id == b) ?? throw new ArgumentException($"Barra {b} fora do modelo.");
-        var s = PurlinDesign.Section(ma) ?? throw new ArgumentException($"A barra {a} não é terça formada a frio de catálogo.");
+        var s = PurlinDesign.Section(ma) ?? throw new ArgumentException($"A barra {a} não é terça de catálogo (formada a frio ou U laminado).");
         if (Vector3.Dot(Direction(ma, node), Direction(mb, node)) > -0.99)
         {
             throw new ArgumentException($"As terças {a} e {b} não estão em linha.");
