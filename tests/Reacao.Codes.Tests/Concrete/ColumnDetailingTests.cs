@@ -43,4 +43,14 @@ public class ColumnDetailingTests
         Assert.True(checks.Single(c => c.Id == "AS_PILAR").Ok);
         Assert.Throws<ArgumentException>(() => ColumnDetailing.Layout(0.2, 0.2, 5));
     }
+
+    [Fact]
+    public void Schedule_counts_bars_and_closed_ties()
+    {
+        // 3 m de lance, 8 φ 16 e φ 5 c/ 19: floor(3/0,19) + 1 = 16 estribos de 2·(13,5 + 33,5) + 2·5 = 104 cm.
+        var marks = ColumnDetailing.Schedule(3, 0.20, 0.40, 0.03, new AdoptedBars(8, 0.016), new AdoptedStirrups(0.005, 0.19));
+        Assert.Equal(new BarMark("N1", 0.016, 8, 3), marks[0]);
+        Assert.Equal(16, marks[1].Quantity);
+        Assert.Equal(1.04, marks[1].Length, 9);
+    }
 }

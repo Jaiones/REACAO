@@ -110,6 +110,13 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(new BarSet(4, 0.0125), ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Longitudinal);
         Assert.Equal((0.25, 0.25), (vm.ColumnSection!.Value.B, vm.ColumnSection.Value.H));
         Assert.Equal(4, vm.ColumnSection.Value.Count);
+        Assert.NotEmpty(vm.Summary);
+
+        // Quantitativo: o pilar 25 × 25 × 3 m (0,1875 m³) com as 4 φ 12,5 gravadas.
+        vm.ComputeQuantitiesCommand.Execute(null);
+        var row = Assert.Single(vm.QuantityRows);
+        Assert.Equal("0.188", row.Volume.Replace(',', '.'));
+        Assert.Contains(vm.Quantities, q => q.Diameter == "φ 12.5" || q.Diameter == "φ 12,5");
     }
 
     [Fact]
