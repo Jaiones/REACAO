@@ -8,18 +8,18 @@
   <DockPanel Margin="8,6">
     <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
     <!-- Lista à esquerda e a trilha da ligação escolhida à direita, como a verificação das barras. -->
-    <Grid ColumnDefinitions="*,6,1.1*">
+    <Grid ColumnDefinitions="1.6*,6,*">
       <DataGrid x:Name="ConnectionGrid" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" x:CompileBindings="False"
                 ToolTip.Tip="{l:Tr connchecks.tip}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False"
                 GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
         <DataGrid.Columns>
           <DataGridTextColumn Header="{l:Tr connchecks.col.id}" Binding="{Binding Id}" Width="50" />
-          <DataGridTextColumn Header="{l:Tr connections.kind}" Binding="{Binding Kind}" Width="*" MinWidth="120" />
+          <DataGridTextColumn Header="{l:Tr connections.kind}" Binding="{Binding Kind}" Width="1.6*" MinWidth="150" />
           <DataGridTextColumn Header="{l:Tr connchecks.col.node}" Binding="{Binding Node}" Width="50" />
           <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="90" />
           <DataGridTextColumn Header="{l:Tr connchecks.col.shear}" Binding="{Binding Shear}" Width="80" />
-          <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="80" />
-          <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.2*" />
+          <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="106" />
+          <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.2*" MinWidth="100" />
         </DataGrid.Columns>
       </DataGrid>
       <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{DynamicResource R.Line}" />

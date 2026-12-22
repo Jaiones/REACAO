@@ -296,6 +296,16 @@ def _matriz(transformacao, carga, soltos, fator=1.0):
     return n, a
 
 
+def _equacoes(no):
+    # Equações de cada grau do nó, com o coeficiente; o nó de corpo rígido usa as do mestre: u = um + giro x braço.
+    if no not in MESTRES:
+        return [[(int(e), 1.0)] if e >= 0 else [] for e in ops.nodeDOFs(no)]
+    mestre, x, y, z = MESTRES[no]
+    m = [int(e) for e in ops.nodeDOFs(mestre)]
+    graus = [[(0, 1.0), (4, z), (5, -y)], [(1, 1.0), (5, x), (3, -z)], [(2, 1.0), (3, y), (4, -x)], [(3, 1.0)], [(4, 1.0)], [(5, 1.0)]]
+    return [[(m[g], c) for g, c in lista if m[g] >= 0 and c != 0.0] for lista in graus]
+
+
 def _geometrica_cascas(n):
     # Rigidez geométrica das cascas, em matriz cheia n x n. A tangente do ASDShellQ4 -corotational (3.8) não a traz, mas a
     # força interna traz: ela sai por diferença central da força interna, com cada casca solta em nós próprios e todos os
@@ -314,7 +324,7 @@ def _geometrica_cascas(n):
             torce = sum(u[i][3 + k] * z[k] for k in range(3)) - giro
             base += [u[i][k] - fora * z[k] - giro * r[i][k] for k in range(3)] + [torce * z[k] for k in range(3)]
         estado.append(base)
-        equacoes.append([int(e) for no in nos for e in ops.nodeDOFs(no)])
+        equacoes.append([lista for no in nos for lista in _equacoes(no)])
     ops.wipe()
     ops.model('basic', '-ndm', 3, '-ndf', 6)
     for e, (_, pontos, secao, _, _, _) in enumerate(CASCAS):
@@ -349,11 +359,12 @@ def _geometrica_cascas(n):
             ops.reactions()
             peso = sinal / (4 * h)
             for e, eq in enumerate(equacoes):
-                if eq[j] >= 0:
+                if eq[j]:
                     for i in range(4):
                         for g, f in enumerate(ops.nodeReaction(4 * e + i + 1)):
-                            if eq[6 * i + g] >= 0:
-                                kg[eq[6 * i + g] * n + eq[j]] += peso * f
+                            for linha, a1 in eq[6 * i + g]:
+                                for coluna, a2 in eq[j]:
+                                    kg[linha * n + coluna] += a1 * a2 * peso * f
             ops.remove('loadPattern', 1)
     return kg
 
@@ -766,6 +777,28 @@ proc matriz {transformacao carga soltos {fator 1.0}} {
     return [list $n $a]
 }
 
+# Equações e coeficientes de cada grau do nó (ver _equacoes no script Python).
+proc equacoes_no {no} {
+    global MESTRES
+    if {![dict exists $MESTRES $no]} {
+        set lista {}
+        foreach e [nodeDOFs $no] { lappend lista [expr {$e >= 0 ? [list [int_de $e] 1.0] : {}}] }
+        return $lista
+    }
+    lassign [dict get $MESTRES $no] mestre x y z
+    set m {}
+    foreach e [nodeDOFs $mestre] { lappend m [int_de $e] }
+    set lista {}
+    foreach graus [list [list 0 1.0 4 $z 5 [expr {-$y}]] [list 1 1.0 5 $x 3 [expr {-$z}]] [list 2 1.0 3 $y 4 [expr {-$x}]] {3 1.0} {4 1.0} {5 1.0}] {
+        set linha {}
+        foreach {g c} $graus { if {[lindex $m $g] >= 0 && $c != 0.0} { lappend linha [lindex $m $g] $c } }
+        lappend lista $linha
+    }
+    return $lista
+}
+
+proc int_de {e} { return [expr {int($e)}] }
+
 # Rigidez geométrica das cascas por diferença central da força interna (ver _geometrica_cascas no script Python).
 # Devolve um dicionário posição (linha·n + coluna) -> valor.
 proc geometrica_cascas {n} {
@@ -782,7 +815,7 @@ proc geometrica_cascas {n} {
             set d {}
             for {set g 1} {$g <= 6} {incr g} { lappend d [nodeDisp $no $g] }
             lappend u $d
-            foreach e [nodeDOFs $no] { lappend eq [expr {int($e)}] }
+            lappend eq {*}[equacoes_no $no]
         }
         set giro 0.0
         foreach d $u v $w { foreach k {0 1 2} { set giro [expr {$giro + [lindex $v $k] * [lindex $d $k]}] } }
@@ -844,16 +877,16 @@ proc geometrica_cascas {n} {
             set peso [expr {$sinal / (4 * $h)}]
             set e 0
             foreach eq $equacoes {
-                set coluna [lindex $eq $j]
-                if {$coluna >= 0} {
+                if {[llength [lindex $eq $j]] > 0} {
                     for {set g 0} {$g < 24} {incr g} {
-                        set linha [lindex $eq $g]
-                        if {$linha >= 0} {
+                        if {[llength [lindex $eq $g]] == 0} { continue }
+                        set f [expr {$peso * [nodeReaction [expr {4 * $e + $g / 6 + 1}] [expr {$g % 6 + 1}]]}]
+                        foreach {linha a1} [lindex $eq $g] { foreach {coluna a2} [lindex $eq $j] {
                             set posicao [expr {$linha * $n + $coluna}]
-                            set valor [expr {$peso * [nodeReaction [expr {4 * $e + $g / 6 + 1}] [expr {$g % 6 + 1}]]}]
+                            set valor [expr {$a1 * $a2 * $f}]
                             if {[dict exists $kg $posicao]} { set valor [expr {$valor + [dict get $kg $posicao]}] }
                             dict set kg $posicao $valor
-                        }
+                        } }
                     }
                 }
                 incr e

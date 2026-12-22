@@ -1,0 +1,7 @@
+{
+  "deck.title": "Steel deck composite slabs (NBR 8800:2024, Annex N): governing strip, topping share included. Without data in the file: thinnest catalog sheet, fy 280 MPa and no m-k (longitudinal shear not checked).",
+  "deck.col.sheet": "Sheet",
+  "deck.col.strips": "Strips",
+  "deck.col.span": "Span (m)",
+  "deck.col.governing": "Governing check"
+}

@@ -104,6 +104,10 @@ public sealed class CheckBarTests : IDisposable
         Assert.Equal("40,207/127,288 + 8/9 · 112,826/39,252 ≤ 1,0",
             MemberChecksViewModel.Substitute("N_Sd/N_Rd + 8/9 · M_x,Sd/M_x,Rd ≤ 1,0", values, c));
         Assert.Null(MemberChecksViewModel.Substitute("N_Sd/N_Rd + M_y,Sd/M_y,Rd ≤ 1,0", values, c)); // falta M_y: não mostra meia conta
+        var slenderness = new Dictionary<string, double> { ["L/r"] = 441.2, ["(L/r)_lim"] = 200 };
+        Assert.Equal("441,2 ≤ 200", MemberChecksViewModel.Substitute("L/r ≤ (L/r)_lim", slenderness, c)); // símbolo composto
+        slenderness.Remove("(L/r)_lim");
+        Assert.Null(MemberChecksViewModel.Substitute("L/r ≤ (L/r)_lim", slenderness, c));
 
         Assert.Equal("M_{x,Sd}/M_{x,Rd} + L_{x}² f_{ck}", FormulaBlock.Braced("M_x,Sd/M_x,Rd + L_x² f_{ck}"));
     }

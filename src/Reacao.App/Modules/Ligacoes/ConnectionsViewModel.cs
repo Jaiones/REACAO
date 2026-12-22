@@ -123,6 +123,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [ObservableProperty]
     private string _status = "";
 
+    /// <summary>Depois de Gerar: ligações que contradizem as pontas das barras no cálculo (ConnectionGenerator.Mismatches).</summary>
+    [ObservableProperty]
+    private string _warning = "";
+
     /// <summary>Operações da ligação genérica equivalente (chapas, parafusos, soldas, cortes), na ordem.</summary>
     public ObservableCollection<OperationRow> Operations { get; } = [];
 
@@ -1039,7 +1043,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     private void GenerateAt(IReadOnlySet<int>? nodes)
     {
-        Error = "";
+        (Error, Warning) = ("", "");
         // Com o último cálculo, cada ligação sai dimensionada pela cortante da combinação última que governa.
         var set = _results();
         Reacao.Codes.Design.IDesignForces? forces = set.Model is null ? null : new ResultDesignForces(set);
@@ -1066,7 +1070,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             foreach (var id in made.Groups[g])
                 _groups[id] = g + 1;
         if (Execute(() => ConnectionEdits.AddAll(made.Connections)))
+        {
             Status = _l.Format("connections.generate.done", made.Connections.Count, made.Groups.Count);
+            Warning = MismatchText(ModelBridge.ToModel(_document));
+        }
+    }
+
+    /// <summary>
+    /// Aviso das ligações que não batem com o modelo de cálculo: articulada em ponta contínua, rígida em ponta liberada e
+    /// ponta contínua sem ligação. Uma linha por tipo, com os nós; vazio quando tudo bate.
+    /// </summary>
+    private string MismatchText(Reacao.Core.Model.StructuralModel model)
+    {
+        var lines = ConnectionGenerator.Mismatches(model, model.Connections)
+            .GroupBy(m => m.Kind)
+            .OrderBy(g => g.Key)
+            .Select(g => _l.Format("connections.mismatch." + g.Key, g.Count(),
+                string.Join(", ", g.Select(m => m.Node).Distinct().Order().Take(12)) + (g.Select(m => m.Node).Distinct().Count() > 12 ? "…" : "")));
+        var text = string.Join("\n", lines);
+        return text.Length == 0 ? "" : _l["connections.mismatch.title"] + "\n" + text;
     }
 
     /// <summary>Troca a ligação escolhida pelo modelo pronto da linha (com os valores iniciais dele).</summary>

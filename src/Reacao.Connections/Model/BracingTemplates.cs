@@ -35,7 +35,13 @@ public static class BracingTemplates
     private static readonly double Tan30 = Math.Tan(Math.PI / 6);
 
     /// <summary>Plano da cartela nos eixos da diagonal: normal à barra de apoio no plano (n_u, n_v) e meia altura do apoio nessa direção.</summary>
-    internal sealed record GussetPlane(PartPlane Kind, double Nu, double Nv, double Face);
+    /// <remarks>
+    /// Apoio que termina no nó (viga encostada no pilar, tesoura na cumeeira): a ligação vai para além da face da outra
+    /// barra. <paramref name="Back"/> é a distância do nó, ao longo do apoio, onde a cartela começa a encostar nele (meia
+    /// dimensão da outra barra mais a folga); (<paramref name="Su"/>, <paramref name="Sv"/>) é a direção do apoio no plano.
+    /// Zero quando o apoio passa pelo nó.
+    /// </remarks>
+    internal sealed record GussetPlane(PartPlane Kind, double Nu, double Nv, double Face, double Back = 0, double Su = 0, double Sv = 0);
 
     /// <summary>O plano da cartela entre a diagonal e o apoio; nulo se o apoio for quase paralelo à diagonal (menos de 15°).</summary>
     internal static GussetPlane? PlaneOf(StructuralModel model, int node, Member brace, Member support)
@@ -90,7 +96,46 @@ public static class BracingTemplates
             face = other.Shape == BraceShape.Angle ? Math.Max(other.Eccentricity, other.Width - other.Eccentricity) : other.Width / 2;
         }
 
-        return new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu, nv, face);
+        var back = Setback(model, node, brace, support, d);
+        return back > 0 && sx > 0.2
+            ? new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu, nv, face, back + EndPlateAllowance + Gap, sx, sv)
+            : new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu, nv, face);
+    }
+
+    /// <summary>
+    /// Chapa de topo ou de extremidade que pode haver entre o apoio e a outra barra (a mais grossa da escada de
+    /// <see cref="Design.ConnectionSizing"/>): a cartela começa depois dela, sem depender da ligação já existir.
+    /// </summary>
+    public const double EndPlateAllowance = 0.0315;
+
+    /// <summary>
+    /// Meia dimensão, na direção <paramref name="d"/> do apoio, da maior outra barra I de pórtico no nó (o pilar onde a
+    /// viga encosta, a outra tesoura na cumeeira); zero se o apoio não é perfil I, passa pelo nó (barra alinhada do
+    /// outro lado) ou não há outra barra I.
+    /// </summary>
+    private static double Setback(StructuralModel model, int node, Member brace, Member support, Vector3 d)
+    {
+        bool Framing(Member m) => m.Behavior == MemberBehavior.Frame && m.Design?.Role is not (MemberRole.Brace or MemberRole.Tie or MemberRole.Purlin)
+            && ConnectionChecks.Dimension(m, "d") is not null;
+        if (!Framing(support) || (support.Start.Id != node && support.End.Id != node))
+        {
+            return 0;
+        }
+
+        var others = model.Members.Where(m => m != brace && m != support && (m.Start.Id == node || m.End.Id == node) && Framing(m)).ToList();
+        if (others.Count == 0 || others.Any(m => Vector3.Dot(Direction(m, node), d) < -0.99))
+        {
+            return 0;
+        }
+
+        return others.Max(m =>
+        {
+            var r = m.LocalAxes();
+            var (ys, zs) = (new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
+            var (bf, h) = (ConnectionChecks.Dimension(m, "bf") ?? 0, ConnectionChecks.Dimension(m, "d")!.Value);
+            var (hy, hz) = m.Section.AxisOnLocalY == SectionAxis.Y ? (h / 2, bf / 2) : (bf / 2, h / 2);
+            return Math.Abs(Vector3.Dot(d, ys)) * hy + Math.Abs(Vector3.Dot(d, zs)) * hz;
+        });
     }
 
     /// <summary>As medidas da ligação no plano da cartela (ver <see cref="BraceGeometry"/>).</summary>
@@ -98,6 +143,12 @@ public static class BracingTemplates
     {
         double At(double v) => (p.Face - v * p.Nv) / p.Nu;
         var start = Math.Max(At(-s.Width / 2), At(s.Width / 2)) + Gap;
+        if (p.Back > 0)
+        {
+            // A ponta da diagonal passa da face da outra barra do nó.
+            start = Math.Max(start, Math.Max((p.Back - s.Width / 2 * p.Sv) / p.Su, (p.Back + s.Width / 2 * p.Sv) / p.Su));
+        }
+
         double first = 0, end, tube = start, whitmore;
         if (l.Welded)
         {
@@ -189,10 +240,25 @@ public static class BracingTemplates
             double At(double v) => (x.Plane.Face - v * x.Plane.Nv) / x.Plane.Nu;
             var w = x.Geometry.GussetWidth / 2;
             Vector3 World(double u, double v) => x.Frame.Origin + x.Frame.U * u + x.Frame.V * v;
+            if (x.Plane.Back > 0)
+            {
+                // Apoio que termina no nó: a cartela encosta nele só depois da face da outra barra, de Back até além da
+                // projeção da diagonal (pelo menos 100 mm de solda).
+                var p = x.Plane;
+                // Canto da faixa que cairia antes de Back (a chapa é mais larga que a diagonal) desliza ao longo dela até Back.
+                (double, double) Past((double U, double V) z) => (Math.Max(z.U, (p.Back - z.V * p.Sv) / p.Su), z.V);
+                var zone = new[] { (x.Geometry.Start, -w), (x.Geometry.Start, w), (x.Geometry.GussetEnd, -w), (x.Geometry.GussetEnd, w) }.Select(Past).ToArray();
+                var far = Math.Max(p.Back + 0.10, zone.Max(z => z.Item1 * p.Su + z.Item2 * p.Sv));
+                var det = p.Nu * p.Sv - p.Nv * p.Su;
+                (double, double) OnFace(double t) => ((p.Face * p.Sv - p.Nv * t) / det, (p.Nu * t - p.Su * p.Face) / det);
+                corners.AddRange(zone.Append(OnFace(p.Back)).Append(OnFace(far)).Select(z => InFirst(World(z.Item1, z.Item2))));
+                continue;
+            }
+
             corners.AddRange(new[] { World(At(-w), -w), World(x.Geometry.GussetEnd, -w), World(x.Geometry.GussetEnd, w), World(At(w), w) }.Select(InFirst));
         }
 
-        var outline = items.Count == 1 ? corners : Hull(corners);
+        var outline = items.Count == 1 && items[0].Plane.Back == 0 ? corners : Hull(corners);
 
         // Pé de pilar no apoio: a cartela para no nível do nó, apoiada na placa de base (a placa é de outra ligação).
         if (support is { } col && model.Supports.Any(x => x.Node.Id == node) && model.Members.First(m => m.Id == col) is var column

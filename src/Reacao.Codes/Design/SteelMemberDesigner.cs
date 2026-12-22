@@ -40,7 +40,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
-            var result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate, piece, netSections);
+            MemberCheckResult result;
+            try
+            {
+                result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate, piece, netSections);
+            }
+            catch (NotSupportedException e)
+            {
+                // Limite de aplicação achado no meio da verificação (por exemplo D.2.8 na resistência de um trecho): a barra
+                // fica sem verificação, com o motivo, em vez de derrubar a verificação do modelo inteiro.
+                result = Refuse(member, SteelDesignCode.Nbr8800, "FORA_DO_ALCANCE_DA_NORMA", $"Seção \"{member.Section.Name}\": {e.Message}");
+            }
+
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
             return result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
@@ -869,14 +880,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (section.Profile is not { } reference)
         {
             // Seção sem a referência do catálogo (arquivo antigo ou exemplo): o perfil de mesmo nome e mesma área.
-            var match = ProfileCatalogs.All
+            var match = ProfileCatalogs.WithUser
                 .SelectMany(c => c.Profiles.Where(p => p.Designation == section.Name).Select(p => (Profile: p, Family: c.Family(p.Family))))
                 .Where(t => section.Area > 0 && Math.Abs(t.Profile.Properties.Area - section.Area) <= 0.01 * section.Area)
                 .ToList();
             return match.Count > 0 ? match[0] : null;
         }
 
-        var catalog = ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog);
+        var catalog = ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog);
         if (catalog is null || !catalog.TryFind(reference.Designation, out var profile))
             return null;
         return (profile, catalog.Family(profile.Family));

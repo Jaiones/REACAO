@@ -36,10 +36,11 @@ public sealed class DocumentSession
     public bool IsDirty => History.Version != _savedVersion;
 
     /// <summary>Projeto novo, vazio.</summary>
-    public void New(ModelSpace space = ModelSpace.Space)
+    public void New(ModelSpace space = ModelSpace.Space, Func<ModelDocument, ModelDocument>? start = null)
     {
         FilePath = null;
-        History.Reset(ModelDocument.Empty(space));
+        var empty = ModelDocument.Empty(space);
+        History.Reset(start is null ? empty : start(empty));
         _savedVersion = History.Version;
         Changed?.Invoke(this, EventArgs.Empty);
     }
