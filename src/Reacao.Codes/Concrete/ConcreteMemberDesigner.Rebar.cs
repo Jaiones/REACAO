@@ -11,6 +11,8 @@ public enum RebarKind
     Longitudinal,
     /// <summary>Estribo fechado com ganchos de 135° (9.4.6.1).</summary>
     Stirrup,
+    /// <summary>Grampo (estribo suplementar reto, 18.2.4): Points = as duas pontas do trecho reto, ganchos nas duas.</summary>
+    Tie,
 }
 
 /// <summary>
@@ -67,19 +69,43 @@ public sealed partial class ConcreteMemberDesigner
         var positions = detail.Circle
             ? ColumnDetailing.CircularPositions(b, c, stirrups.Diameter, bars.Diameter, bars.Count)
             : ColumnDetailing.Positions(b, h, c, stirrups.Diameter, bars.Diameter, bars.Count);
-        var list = positions.Select(p => new RebarPlacement("N1", RebarKind.Longitudinal, bars.Diameter,
-            [At(bottom, p.Y, p.Z), At(top + ex * detail.Lap, p.Y, p.Z)], 0, 0, BeamDetailing.MandrelDiameter(bars.Diameter))).ToList();
+        // Com espera, a barra se dobra para dentro no topo (1:6, desvio de um φ) e o traspasse fica ao lado da barra do
+        // lance de cima, que nasce na posição de projeto.
+        var phi = bars.Diameter;
+        Vector3 Inward(double y, double z) => (new Vector3(0, 0, 0) + ey * (b / 2 - y) + ez * (h / 2 - z)) is { Length: > 1e-9 } v ? v.Normalized() : ey;
+        var list = positions.Select(p =>
+        {
+            IReadOnlyList<Vector3> points = detail.Lap > 0
+                ? [At(bottom, p.Y, p.Z), At(top - ex * (6 * phi), p.Y, p.Z), At(top, p.Y, p.Z) + Inward(p.Y, p.Z) * phi,
+                    At(top + ex * detail.Lap, p.Y, p.Z) + Inward(p.Y, p.Z) * phi]
+                : [At(bottom, p.Y, p.Z), At(top, p.Y, p.Z)];
+            return new RebarPlacement("N1", RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi));
+        }).ToList();
 
         var t = stirrups.Diameter;
         var e = c + t / 2;
-        var count = (int)Math.Floor(m.Length / stirrups.Spacing + 1e-9) + 1;
+        var count = ColumnDetailing.StirrupCount(m.Length, stirrups.Spacing);
+        var first = bottom + ex * (stirrups.Spacing / 2);
         var hook = Math.Max(5 * t, 0.05);
         // Pino dos estribos (Tabela 9.2): 3φt até 10 mm, 4φt até 20 mm.
         var pin = (t <= 0.010 + 1e-9 ? 3 : 4) * t;
         list.Add(detail.Circle
-            ? new RebarPlacement("N2", RebarKind.Stirrup, t, [At(bottom, b / 2, b / 2)], 135, hook, pin, count, stirrups.Spacing, ex, b / 2 - e)
-            : new RebarPlacement("N2", RebarKind.Stirrup, t, [At(bottom, e, e), At(bottom, b - e, e), At(bottom, b - e, h - e), At(bottom, e, h - e)],
+            ? new RebarPlacement("N2", RebarKind.Stirrup, t, [At(first, b / 2, b / 2)], 135, hook, pin, count, stirrups.Spacing, ex, b / 2 - e)
+            : new RebarPlacement("N2", RebarKind.Stirrup, t, [At(first, e, e), At(first, b - e, e), At(first, b - e, h - e), At(first, e, h - e)],
                 135, hook, pin, count, stirrups.Spacing, ex));
+
+        // Grampos de 18.2.4: reto de um lado do estribo ao outro, pela barra desprotegida, ganchos envolvendo as duas.
+        if (!detail.Circle)
+        {
+            foreach (var (ia, ib) in ColumnDetailing.SupplementaryTies(b, h, c, t, phi, bars.Count))
+            {
+                var (pa, pb) = (positions[ia], positions[ib]);
+                var alongZ = Math.Abs(pa.Z - pb.Z) > 1e-9;
+                var (from, to) = alongZ ? (At(first, pa.Y, e), At(first, pa.Y, h - e)) : (At(first, e, pa.Z), At(first, b - e, pa.Z));
+                list.Add(new RebarPlacement("N3", RebarKind.Tie, t, [from, to], 135, hook, pin, count, stirrups.Spacing, ex));
+            }
+        }
+
         return new MemberRebars(memberId, c, list);
     }
 
@@ -216,12 +242,14 @@ public sealed partial class ConcreteMemberDesigner
                     var phi = bar.Diameter;
                     var foot = bar.Points[0];
                     var lap = Laps.Compression(phi, new ConcreteDesignParameters(fck), Math.PI * phi * phi / 4, Math.PI * phi * phi / 4);
-                    var bottom = new Vector3(foot.X, foot.Y, center.Z + mesh + phi / 2);
-                    // Gancho do pé para fora do centro do pilar; pilar sem excentricidade da barra aponta em a.
+                    // Gancho do pé para fora do centro do pilar; pilar sem excentricidade da barra aponta em a. A espera fica
+                    // um φ para dentro, ao lado da barra do pilar que nasce na posição de projeto (traspasse por contato).
                     var outward = new Vector3(foot.X - top.X, foot.Y - top.Y, 0) is { Length: > 1e-9 } o ? o.Normalized() : ua;
+                    var (x, y) = (foot.X - outward.X * phi, foot.Y - outward.Y * phi);
+                    var bottom = new Vector3(x, y, center.Z + mesh + phi / 2);
                     var leg = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
                     list.Add(new RebarPlacement($"F{f.Id}.E", RebarKind.Longitudinal, phi,
-                        [bottom + outward * leg, bottom, new Vector3(foot.X, foot.Y, top.Z + lap)], 0, 0, BeamDetailing.MandrelDiameter(phi)));
+                        [bottom + outward * leg, bottom, new Vector3(x, y, top.Z + lap)], 0, 0, BeamDetailing.MandrelDiameter(phi)));
                 }
             }
         }
