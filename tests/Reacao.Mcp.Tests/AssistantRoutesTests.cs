@@ -124,6 +124,25 @@ public sealed class AssistantRoutesTests
             Assert.Contains(review.VerificacoesOmitidas.Fora, f => f.Contains("sem fundação")); // a revisão lembra das fundações
             var memorial = ExportTools.Export("memorial", folder, "predio-5", path: path, nivel: "resumo");
             Assert.Contains("NBR 6118", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+
+            // Fundações: uma sapata por pilar, com as medidas que o usuário deu; a verificação é a da janela de Fundações,
+            // pelas reações do cálculo.
+            var bases = s.Document.Supports.Keys.Order().ToList();
+            Approve(s, "[" + string.Join(",", bases.Select(n => $$"""
+                {"tipo":"fundacao","elemento":"sapata","pilares":[{"no":{{n}},"ap":0.3,"bp":0.6}],"a":2.4,"b":2.4,"altura":0.6,"fck":30,"solo":300}
+                """)) + "]");
+            File.WriteAllText(path, Reacao.Core.IO.ModelFile.ToJson(Reacao.Editor.Document.ModelBridge.ToModel(s.Document)));
+            var foundations = FoundationTools.Foundations(path);
+            Assert.Equal(bases.Count, foundations.Fundacoes.Count);
+            foreach (var f in foundations.Fundacoes)
+                TestContext.Current.TestOutputHelper?.WriteLine($"sapata {f.Fundacao}: " + string.Join("; ", f.Verificacoes!.Select(v => $"{v.Verificacao} {v.Aproveitamento:0.00} {(v.Atende ? "ok" : "NÃO")}")));
+            Assert.All(foundations.Fundacoes, f => Assert.All(f.Verificacoes!, v => Assert.True(v.Atende, $"sapata {f.Fundacao}: {v.Verificacao} {v.Aproveitamento}")));
+            // À mão, pilar interno (área de influência 5 × 5 m, 5 pisos): laje 0,12·25 + 1,5 + 2 = 6,5 kN/m² → 812 kN; vigas
+            // 0,2·0,5·25·10 m·5 = 125 kN; pilar 0,3·0,6·25·15 = 68 kN; sapata 2,4²·0,6·25 = 86 kN. Em G + Q, (812 + 125 + 68 + 86)
+            // / 5,76 m² = 189 kPa, 0,63 dos 300 kPa; o vento das combinações acrescenta um pouco.
+            var soil = foundations.Fundacoes.Max(f => f.Verificacoes!.Single(v => v.Verificacao.StartsWith("Tensão no solo")).Aproveitamento!.Value);
+            Assert.InRange(soil, 0.63, 0.63 * 1.15);
+            Assert.DoesNotContain(DesignTools.Review(path).VerificacoesOmitidas.Fora, x => x.Contains("sem fundação"));
         }
         finally
         {
