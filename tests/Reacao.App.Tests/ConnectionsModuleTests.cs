@@ -575,13 +575,10 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.All(_s.Vm.Session.Document.Connections, x => Assert.Equal("ExtendedEndPlate", ((GenericConnection)x).Template));
         Assert.Equal(2, _s.Vm.Session.Document.Connections.Count); // a viga nos dois pilares
         Assert.Equal(_s.L.Format("connections.generate.done", 2, expected.Groups.Count), c.Status);
-        // A viga é contínua no cálculo e as ligações saíram articuladas: Gerar avisa, com os nós (#715, ConnectionGenerator.Mismatches).
+        // O gerador seguiu as pontas da viga (ADR 0166): nada contradiz e Gerar não avisa.
         var after = Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
-        var pinned = ConnectionGenerator.Mismatches(after, after.Connections).Where(m => m.Kind == ConnectionMismatchKind.PinnedOnContinuousEnd)
-            .Select(m => m.Node).Distinct().Order().ToList();
-        Assert.Equal(2, pinned.Count);
-        Assert.StartsWith(_s.L["connections.mismatch.title"], c.Warning, StringComparison.Ordinal);
-        Assert.Contains(_s.L.Format("connections.mismatch.PinnedOnContinuousEnd", 2, string.Join(", ", pinned)), c.Warning);
+        Assert.Empty(ConnectionGenerator.Mismatches(after, after.Connections));
+        Assert.Equal("", c.Warning);
         Assert.All(c.Rows, r => Assert.Contains(_s.L.Format("connections.row.group", 1).Trim(), r.Label));
         c.GenerateCommand.Execute(null);
         Assert.Equal(_s.L["connections.generate.none"], c.Status);
