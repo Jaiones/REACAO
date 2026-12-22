@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Catálogos do Reação: perfis de aço, materiais e lajes, com adaptadores para o Reacao.Core.</Description>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
   </ItemGroup>

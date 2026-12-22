@@ -3,6 +3,8 @@
   <!-- Ligações de aço montadas (roteiro 8.x, ADR 0160): modelo da ligação e verificação sobre o Reacao.Codes
        (ADR 0055). Nenhum projeto do núcleo depende deste. Sem dependência de interface. -->
   <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Ligações de aço do Reação: modelos prontos, verificação NBR 8800 e elementos finitos da ligação.</Description>
     <RootNamespace>Reacao.Connections</RootNamespace>
   </PropertyGroup>
 
