@@ -385,7 +385,7 @@ public static class AnalysisRunner
                     if (secondOrder || single)
                     {
                         var r = secondOrder
-                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations)
+                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors)
                             : CombinationAnalysis.RunAsSingleCase(model, c, factors);
                         results[i] = (r, r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR").ToList(), MessageSeverity.Note, null);
                         return;
