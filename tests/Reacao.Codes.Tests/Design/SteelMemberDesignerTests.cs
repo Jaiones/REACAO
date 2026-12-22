@@ -88,11 +88,17 @@ public class SteelMemberDesignerTests
             new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.0159, 415e3), 31, false)).Resistance;
         Assert.Equal(expected, rd, 0);
         Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.flexao.x");
-        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
-        // Atende com pendência, nunca só "atende": cisalhamento longitudinal da laje e fase de construção ficam de fora.
-        Assert.Equal(CheckStatus.Ok, r.Status);
-        Assert.Contains(r.Pending(), n => n.Id == "VIGA_MISTA_OMISSOES");
-        Assert.Contains(r.Pending(), n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
+        Assert.DoesNotContain(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
+        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_OMISSOES");
+
+        // Não escorada (L.5.1.2-g, -j): o perfil sozinho, biapoiado, com o peso próprio (1,25), a laje fresca de 10 cm
+        // (25 kN/m³, 1,4) e 1 kN/m² de construção (1,5) na faixa de 2,8 m; laje maciça não trava a mesa: L_b = 9 m e
+        // C_b = 12,5/11 da carga uniforme (5.4.2.3). Nesse vão o W 460 sozinho não passa.
+        var q = 1.25 * 78.5 * W460.Properties.Area + (1.4 * 25 * 0.10 + 1.5 * 1.0) * 2.8;
+        var construction = r.Checks.Single(c => c.Id == "nbr8800.mista.construcao");
+        Assert.Equal(q * 81 / 8 / Nbr8800Flexure.Resistance(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6), 9, 12.5 / 11).Resistance, construction.Utilization, 9);
+        Assert.True(construction.Utilization > 1);
+        Assert.Equal(CheckStatus.Fails, r.Status);
     }
 
     /// <summary>

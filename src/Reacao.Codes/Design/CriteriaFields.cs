@@ -168,6 +168,8 @@ public static class CriteriaFields
                     "Diâmetro do fuste do conector.", "Stud shank diameter."),
                 new(CompositeBeamKeys.Shored, new("Viga mista: escorada", "Composite beam: shored", null), CriteriaFieldKind.Boolean, string.Empty, false,
                     new("Construção escorada: muda o grau mínimo de interação.", "Shored construction: changes the minimum degree of interaction.", annexL)),
+                Mixed(CompositeBeamKeys.ConstructionLoad, "Viga mista: sobrecarga de construção (kN/m²)", "Composite beam: construction load (kN/m²)", "kN/m²", 1.0,
+                    "Não escorada: com a laje fresca, sobre o perfil sozinho na fase de construção. Confira com o plano de obra.", "Unshored: with the fresh slab, on the steel section alone during construction. Check against the erection plan."),
                 Vib(VibrationKeys.FloorMass, "Vibração: massa do piso (kg/m²)", "Vibration: floor mass (kg/m²)", "kg/m²", null,
                     "Combinação frequente com ψ = 0,1 na sobrecarga. Vazio: sai das cargas verticais da viga nos casos permanentes e variáveis, divididas pela distância entre vigas.",
                     "Frequent combination with ψ = 0.1 on live load. Empty: taken from the beam's vertical loads in the permanent and variable cases, divided by the beam spacing."),
