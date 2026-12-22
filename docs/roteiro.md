@@ -87,6 +87,16 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
 - [x] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2 (PR #348)
 
+## Revit (v1.0, paralela)
+
+Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
+
+- [x] 10.1a: pacote de troca `.rvtreacao` (`RevitPackage`), mapeamento de barras, perfis, materiais, níveis, eixos, apoios e liberações nos dois sentidos (`RevitExchange`), comparação do que muda no Revit (`RevitPlan`) e comandos Importar do Revit e Exportar para o Revit na aba Arquivo
+- [ ] 10.1b: add-in do Revit 2026 (exportar e atualizar)
+- [ ] 10.1c: atualizar o modelo aberto pelo pacote, sem perder cargas e critérios
+- [ ] 10.1d: ligações padrão do Revit nos dois sentidos
+- [ ] Teste dentro do Revit (computador do João)
+
 ## Ligações (v0.8, paralela)
 
 Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as verificações por componente do `Reacao.Codes` (ADR 0055). Desde 19/12 é um módulo auxiliar em janela própria, no jeito do CYPE Connect: ligação genérica por peças e operações, cálculo pelos componentes da NBR 8800 e por elementos finitos (ADR 0160, revisão).
@@ -139,6 +149,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Modelos prontos clássicos na janela (Interface A, 21/12): os oito tipos de `ClassicTemplates.Options` (#560) na lista de modelos prontos, com nome, rígida/articulada, soldada/parafusada e desenho
 - [x] Aba Cargas da janela de Ligações (Interface A, 22/12): valor mínimo do filtro de esforços (`ConnectionForces.At(..., minimum)`) e modelo de cálculo por barra da genérica (N, Vy, Vz, Mx, My, Mz e distância da carga ao nó, `MemberModels`); joelho com mísula na lista com nome e desenho
 - [x] Nome e desenho dos modelos prontos gerados pela chave `GenericConnection.Template` (Interface A, formato 32, 22/12): cumeeira, viga quebrada, ligações dos dois lados da alma, emendas, bases, cartela, X, diagonal direta, tubos e terças; sem chave conhecida, "Genérica"
+- [x] Desenhos das ligações polidos e por classe (Interface A, João 22/12): aço em dois tons, parafuso com cabeça, solda laranja, concreto hachurado; lista de modelos prontos e folha agrupadas em viga–pilar, viga–viga, emendas, bases, contraventamento, terças e tubos; chaves ThroughPlate, MomentBeamToBeam e WeldedShearPlate
 - [x] Manual do usuário em PT-BR, parte 1 (Interface A, 22/12): `docs/manual/`, 10 capítulos com capturas do programa; falta a versão EN-US e as telas novas de vento
 - [x] Faixa mais limpa (Interface A, pedido do João 20/12): Ligações, Fundações e Túnel de vento (OpenFOAM) na aba Análise; Seção, Liberações e Tipo de barra fora da faixa do Modelo (ficam nas Propriedades da barra); Desfazer, Refazer e Recursos futuros fora da aba Arquivo (acesso rápido, Ctrl+Z/Ctrl+Y e busca de comandos)
 - [x] Grupos de barras (Interface A, pedido do João 20/12, formato 29): Modelo › Agrupar junta as barras selecionadas num grupo, e mudar seção, material, liberações, giro, tipo ou verificação de uma muda as outras no mesmo passo de desfazer (`MemberGroupEdits.Sync` no histórico); os nós e as excentricidades são de cada barra. A aba Grupos do painel Projeto lista os grupos e seleciona as barras; Desagrupar desfaz
@@ -191,6 +202,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Emenda de tubo retangular com chapas de topo (`BracingTemplates.BoxSplice`, `BracingDesign.CheckBoxSplice`): T-stub com efeito de alavanca do SCI P358 item 6.7, conferido com o exemplo 4; item "Tube end to end" da lista do Revit
 - [x] Diagonal em perfil I (marcada como contraventamento ou tirante) emendada na cartela por duas chapas, com parafusos em corte duplo na cartela e na alma (`BracingDesign.CheckISplice`); item "Bracing I splice, plates double" da lista do Revit
 - [x] Longarina de fechamento (terça com papel de terça num nó só de pilar): chapa de apoio soldada na face de fora do pilar, longe do centro do modelo; item "Side rail connection bolts" da lista do Revit
+- [x] Montante tubular de guarda-corpo parafusado na mesa da viga por placa soldada (`BracingTemplates.RailPost`, `RailingDesign`): parafusos à tração pelo binário, placa à flexão na face do montante e solda como linha; item "Railing post connection" da lista do Revit
 - [ ] Lista do Revit, parte C (`ligacoes/ligacoes-padrao-revit.md` no projeto): cartela de 2 a 4 diagonais, cruzamento em X, cartela no pilar e na base, ligação direta, terças e longarinas, tubos com chapas sanduíche e cantoneiras; os de três ou mais barras esperam o formato com barras adicionais
 - [x] 8.8 (ADR 0163, seguir o CYPE Connect): 8.8a verificação pelos elementos finitos (#495); 8.8b molas do parafuso da EN 1993-1-8 (#498); 8.8c curva momento-rotação (#536); 8.8d cargas (#522, #525); 8.8e listagens (#523); 8.8f em parte: enrijecedor e bloco de concreto (#527), barras adicionais (#561, #570), chapas recortadas (#488)
 - [ ] 8.8f, o que falta das operações novas: plano de referência, abertura em perfil, chapa frontal
@@ -230,7 +242,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
 - [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); I e H também deitados; U laminado e cantoneira simples (axial); barra de peça com K·L, L_b e vão da flecha pela peça (ADR 00197); T em pé e tração com os furos das ligações (`INetSections`); dupla cantoneira em T (5.3.6, D.2.4), dois U em I ou em caixão, I com chapas laterais e com platabandas; faltam 2 I em caixão, cruz e as alveolares na fachada
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); I e H também deitados; U laminado e cantoneira simples (axial); barra de peça com K·L, L_b e vão da flecha pela peça (ADR 00197); T em pé e tração com os furos das ligações (`INetSections`); dupla cantoneira em T (5.3.6, D.2.4), dois U em I ou em caixão, I com chapas laterais e com platabandas, dois I em caixão e em cruz e as alveolares (ADR 0053, passo adotado); faltam o T deitado e o M_z no T
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [x] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118 (PR #204)
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
@@ -631,6 +643,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 5.3a: quantitativos (`Reacao.Catalogs.Quantities`): por seção e material, número de barras, comprimento, volume (e volume de concreto), peso, massa e área de pintura pelo perímetro externo do contorno do catálogo; barras de seção variável integradas entre as seções. A tabela e o CSV são o 5.3b, da Interface
 - [x] 4.6d, alumínio: 530 perfis da Aluminum Association (cantoneiras, I, U e tubos; `aluminio-aa.json`, origem "EUA"), conferidos contra a tabela; massa linear com 2700 kg/m³. Ligas e verificação do alumínio ficam em aberto
 - [x] 4.6d, madeira: classes D20 a D60 das folhosas da NBR 7190-1:2022 (`TimberClasses`, fc0k, fv0k, E0,med e densidade a 12 %) e `ToCoreMaterial` com G informado pelo usuário. As coníferas esperam a norma na pasta
+- [x] Verificação de barras de madeira pela NBR 7190-1:2022 (`TimberMemberDesigner`, ADR 0202): k_mod pelo critério (`timber.loadClass`, `timber.moistureClass`, `timber.glued`), tração, compressão, esbeltez, flexão simples e oblíqua, flexotração, flexocompressão, estabilidade (k_c), cisalhamento e estabilidade lateral da viga retangular; seções maciças retangulares e circulares. Falta ligar na tela da verificação (Interface)
 - [x] 6.4a, Z simples: série Comiaço (24 perfis, `comiaco.json`, origem Brasil), com h e b da tabela do fabricante e ri = t. Cantoneira enrijecida e cartola de almas inclinadas seguem sem tabela brasileira
 - [x] Desenho das seções de concreto em perfil real: retangular, circular, T, L, I, vazadas, caixão celular e as estações da mísula por cota já saem do contorno do catálogo (`ConcreteSections.TryParse` em `FindAll`); teste `ConcreteOutlineTests` e limitação "Desenho em perfil real" encerrada
 - [x] Perfis do usuário com material: campos `material` (aço, alumínio, madeira, concreto) e `classe` (D20 a D60) da família, `CatalogProfile.Material` e `TimberClass`, massa linear pela densidade do material. A janela de cadastro oferece o material e a classe da madeira (Interface A)

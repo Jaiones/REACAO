@@ -241,13 +241,16 @@
             <ItemsControl ItemsSource="{Binding Library}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:LibraryRow">
-                  <Grid ColumnDefinitions="48,110,*,60" Margin="0,2">
+                  <Panel>
+                  <TextBlock Text="{Binding Label}" IsVisible="{Binding IsHeader}" FontSize="12.5" FontWeight="SemiBold" Margin="0,8,0,2" />
+                  <Grid ColumnDefinitions="48,110,*,60" Margin="0,2" IsVisible="{Binding IsItem}">
                     <m:ConnectionSketch Kind="{Binding Kind}" Width="42" Height="33" />
                     <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Margin="4,0,0,0" />
                     <TextBlock Grid.Column="2" Text="{Binding Status}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Classes="text2" />
                     <Button Grid.Column="3" Content="{l:Tr connections.library.use}" IsEnabled="{Binding Fits}" HorizontalAlignment="Right"
                             Command="{Binding $parent[ItemsControl].((m:ConnectionsViewModel)DataContext).UseTemplateCommand}" CommandParameter="{Binding}" />
                   </Grid>
+                  </Panel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
