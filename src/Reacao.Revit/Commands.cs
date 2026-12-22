@@ -67,7 +67,7 @@ public sealed class ReceiveCommand : IExternalCommand
     }
 }
 
-/// <summary>Cria uma folha de armação para cada pilar ou viga selecionado que já recebeu armadura do Reação.</summary>
+/// <summary>Cria uma folha de armação para cada pilar, viga ou fundação selecionado que já recebeu armadura do Reação.</summary>
 [Transaction(TransactionMode.Manual)]
 public sealed class ColumnSheetCommand : IExternalCommand
 {
@@ -77,26 +77,31 @@ public sealed class ColumnSheetCommand : IExternalCommand
     {
         var ui = commandData.Application.ActiveUIDocument;
         var doc = ui.Document;
-        var bars = ui.Selection.GetElementIds().Select(doc.GetElement).Select(e => (Column: ColumnSheet.NumberOf(e), Beam: BeamSheet.NumberOf(e)))
-            .Where(b => (b.Column ?? b.Beam) is not null).Distinct().OrderBy(b => b.Column ?? b.Beam).ToList();
-        if (bars.Count == 0)
+        (Func<Element, int?> NumberOf, string Code, Func<Document, int, string, (ViewSheet Sheet, IReadOnlyList<string> Warnings)> Create)[] kinds =
+        [
+            (ColumnSheet.NumberOf, "ARM-P", (d, n, s) => ColumnSheet.Create(d, n, s)),
+            (BeamSheet.NumberOf, "ARM-V", (d, n, s) => BeamSheet.Create(d, n, s)),
+            (FoundationSheet.NumberOf, "ARM-F", (d, n, s) => FoundationSheet.Create(d, n, s)),
+        ];
+        var selected = ui.Selection.GetElementIds().Select(doc.GetElement).ToList();
+        var parts = kinds.SelectMany(k => selected.Select(k.NumberOf).OfType<int>().Distinct().Order().Select(n => (Number: n, k.Code, k.Create))).ToList();
+        if (parts.Count == 0)
         {
-            Messages.Show(Title, "Selecione um ou mais pilares ou vigas.", "Servem os que vieram do Reação com armadura.", []);
+            Messages.Show(Title, "Selecione um ou mais pilares, vigas ou fundações.", "Servem os que vieram do Reação com armadura.", []);
             return Result.Cancelled;
         }
 
         using var collector = new FilteredElementCollector(doc);
         var numbers = collector.OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(s => s.SheetNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var (notes, last, created) = (new List<string>(), (ViewSheet?)null, 0);
-        foreach (var (column, beam) in bars)
+        foreach (var part in parts)
         {
-            var code = column is null ? $"ARM-V{beam}" : $"ARM-P{column}";
-            var number = code;
+            var number = $"{part.Code}{part.Number}";
             for (var i = 2; !numbers.Add(number); i++)
-                number = $"{code}-{i}";
+                number = $"{part.Code}{part.Number}-{i}";
             try
             {
-                (last, var warnings) = column is { } c ? ColumnSheet.Create(doc, c, number) : BeamSheet.Create(doc, beam!.Value, number);
+                (last, var warnings) = part.Create(doc, part.Number, number);
                 created++;
                 notes.AddRange(warnings.Where(w => !notes.Contains(w)));
             }
@@ -108,7 +113,7 @@ public sealed class ColumnSheetCommand : IExternalCommand
 
         if (last is not null)
             ui.RequestViewChange(last);
-        Messages.Show(Title, $"{created} folha(s) criada(s).", $"{bars.Count} peça(s) selecionada(s).", notes);
+        Messages.Show(Title, $"{created} folha(s) criada(s).", $"{parts.Count} peça(s) selecionada(s).", notes);
         return created > 0 ? Result.Succeeded : Result.Failed;
     }
 }

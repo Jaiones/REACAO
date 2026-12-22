@@ -21,6 +21,23 @@ internal static class ModelReader
             .OrderBy(b => b.Id.Value).ToList();
     }
 
+    /// <summary>Lajes de fundação e pisos que vieram do Reação, do mais antigo para o mais novo.</summary>
+    public static List<Floor> Slabs(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(Floor)).Cast<Floor>().Where(f => BarNumbers.Of(f) is not null).OrderBy(f => f.Id.Value).ToList();
+    }
+
+    public static bool IsFoundation(Floor floor) => floor.Category?.BuiltInCategory == BuiltInCategory.OST_StructuralFoundation;
+
+    /// <summary>Estacas que o Reação criou para a fundação.</summary>
+    public static List<FamilyInstance> Piles(Document doc, int foundation)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfCategory(BuiltInCategory.OST_StructuralFoundation).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
+            .Where(p => BarNumbers.Of(p) == foundation).OrderBy(p => p.Id.Value).ToList();
+    }
+
     public static List<LoadedType> LoadedTypes(Document doc)
     {
         using var collector = new FilteredElementCollector(doc);

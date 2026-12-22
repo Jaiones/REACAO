@@ -4,41 +4,61 @@ using Reacao.Interop.Revit;
 
 namespace Reacao.Revit;
 
+/// <summary>Elemento de concreto que recebe a armadura.</summary>
+/// <param name="Name">Para os avisos: "barra 3", "fundação 1".</param>
+/// <param name="Element">Nulo quando o elemento não está no projeto.</param>
+/// <param name="Axes">Direções em que a posição das barras fica presa às faces; vazio na barra, que usa a dos estribos.</param>
+internal sealed record RebarHost(string Name, Element? Element, IReadOnlyList<RevitRebar> Rebars, IReadOnlyList<XYZ> Axes)
+{
+    /// <summary>As barras, sempre a mais antiga entre as cópias de mesmo número, e as fundações do pacote que têm armadura.</summary>
+    public static List<RebarHost> Of(Document doc, RevitPackage package)
+    {
+        var bars = ModelReader.Bars(doc).Where(b => BarNumbers.Of(b) is not null).GroupBy(b => BarNumbers.Of(b)!.Value).ToDictionary(g => g.Key, g => g.First());
+        var slabs = ModelReader.Slabs(doc);
+        return package.Rebars.GroupBy(r => r.Bar).Select(g => new RebarHost($"barra {g.Key}", bars.GetValueOrDefault(g.Key), g.ToList(), []))
+            .Concat(package.Slabs.Where(s => s.Rebars.Count > 0).Select(s =>
+            {
+                var side = (ModelWriter.Feet(s.Outline[1]) - ModelWriter.Feet(s.Outline[0])).Normalize();
+                return new RebarHost($"{(s.Foundation ? "fundação" : "laje")} {s.Number}",
+                    slabs.Find(f => BarNumbers.Of(f) == s.Number && ModelReader.IsFoundation(f) == s.Foundation), s.Rebars, [side, XYZ.BasisZ.CrossProduct(side), XYZ.BasisZ]);
+            })).ToList();
+    }
+}
+
 /// <summary>
-/// Cria as armaduras do pacote como Rebar nativo no elemento de cada barra. As que o Reação criou antes (marcadas com o
-/// número da barra) são refeitas; as lançadas à mão ficam. Precisa de transação aberta.
+/// Cria as armaduras do pacote como Rebar nativo em cada elemento. As que o Reação criou antes nele são refeitas; as lançadas
+/// à mão ficam. Precisa de transação aberta.
 /// </summary>
 internal sealed class RebarWriter(Document doc)
 {
     private readonly List<string> _warnings = [];
-    private readonly List<(RevitRebar Source, Rebar Rebar, XYZ Axis)> _held = [];
+    private readonly List<(string Host, RevitRebar Source, Rebar Rebar, XYZ Axis)> _held = [];
 
-    public void Apply(IReadOnlyList<RevitRebar> rebars)
+    public void Apply(IReadOnlyList<RebarHost> targets)
     {
-        doc.Delete(Existing(doc, rebars.Select(r => r.Bar).ToHashSet()));
+        doc.Delete(Existing(doc, targets));
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(RebarBarType)).Cast<RebarBarType>().ToList();
         using var hookCollector = new FilteredElementCollector(doc);
         var hooks = hookCollector.OfClass(typeof(RebarHookType)).Cast<RebarHookType>().Where(h => h.Style == RebarStyle.StirrupTie).ToList();
-        var hosts = ModelReader.Bars(doc).Where(b => BarNumbers.Of(b) is not null).GroupBy(b => BarNumbers.Of(b)!.Value).ToDictionary(g => g.Key, g => g.First());
 
         var (noType, noHook, otherSteel) = (new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
-        foreach (var group in rebars.GroupBy(r => r.Bar))
+        foreach (var target in targets)
         {
-            if (!hosts.TryGetValue(group.Key, out var host))
+            if (target.Element is not { } host)
             {
-                _warnings.Add($"Armadura da barra {group.Key}: a barra não está no Revit.");
+                _warnings.Add($"Armadura da {target.Name}: o elemento não está no Revit.");
                 continue;
             }
 
             if (!RebarHostData.IsValidHost(host))
             {
-                _warnings.Add($"Armadura da barra {group.Key}: o elemento do Revit não aceita vergalhão; confira se o material dele é concreto.");
+                _warnings.Add($"Armadura da {target.Name}: o elemento do Revit não aceita vergalhão; confira se o material dele é concreto.");
                 continue;
             }
 
             var created = new List<(RevitRebar Source, Rebar Rebar)>();
-            foreach (var r in group)
+            foreach (var r in target.Rebars)
             {
                 if (TypeOf(types, r) is not { } type)
                 {
@@ -51,11 +71,11 @@ internal sealed class RebarWriter(Document doc)
                 var hook = r.HookAngle > 0 ? hooks.FirstOrDefault(h => Math.Abs(h.HookAngle - r.HookAngle) < 0.01) : null;
                 if (r.HookAngle > 0 && hook is null)
                     noHook.Add($"{r.HookAngle * 180 / Math.PI:0}°");
-                if (Create(r, host, type, hook) is { } rebar)
+                if (Create(r, host, target.Name, type, hook) is { } rebar)
                     created.Add((r, rebar));
             }
 
-            Hold(host, created);
+            Hold(target, created);
         }
 
         if (noType.Count > 0)
@@ -70,10 +90,10 @@ internal sealed class RebarWriter(Document doc)
     public List<string> Check()
     {
         var millimeter = ModelReader.ToFeet(0.001);
-        foreach (var bar in _held.GroupBy(h => h.Source.Bar))
+        foreach (var bar in _held.GroupBy(h => h.Host))
         {
             var moved = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (var (source, rebar, axis) in bar)
+            foreach (var (_, source, rebar, axis) in bar)
             {
                 var ((low, high), (from, to)) = (Reach(rebar, axis), Reach(source, axis));
                 if (Math.Max(Math.Abs(low - from), Math.Abs(high - to)) > millimeter)
@@ -81,17 +101,21 @@ internal sealed class RebarWriter(Document doc)
             }
 
             if (moved.Count > 0)
-                _warnings.Add($"Armadura da barra {bar.Key}: o Revit não manteve a posição de {string.Join(", ", moved)}.");
+                _warnings.Add($"Armadura da {bar.Key}: o Revit não manteve a posição de {string.Join(", ", moved)}.");
         }
 
         return _warnings;
     }
 
-    /// <summary>Armaduras que o Reação criou nestas barras.</summary>
-    public static List<ElementId> Existing(Document doc, HashSet<int> bars)
+    /// <summary>Armaduras que o Reação criou nestes elementos.</summary>
+    public static List<ElementId> Existing(Document doc, IEnumerable<RebarHost> hosts) =>
+        Existing(doc, hosts.Where(h => h.Element is not null).Select(h => h.Element!.Id).ToHashSet());
+
+    /// <inheritdoc cref="Existing(Document, IEnumerable{RebarHost})"/>
+    public static List<ElementId> Existing(Document doc, HashSet<ElementId> hosts)
     {
         using var collector = new FilteredElementCollector(doc);
-        return collector.OfClass(typeof(Rebar)).Where(r => BarNumbers.Of(r) is { } n && bars.Contains(n)).Select(r => r.Id).ToList();
+        return collector.OfClass(typeof(Rebar)).Cast<Rebar>().Where(r => BarNumbers.Of(r) is not null && hosts.Contains(r.GetHostId())).Select(r => r.Id).ToList();
     }
 
     private static RebarBarType? TypeOf(List<RebarBarType> types, RevitRebar r)
@@ -107,7 +131,7 @@ internal sealed class RebarWriter(Document doc)
         return Plain(type.Name).Contains(Plain(r.Steel), StringComparison.Ordinal);
     }
 
-    private Rebar? Create(RevitRebar r, Element host, RebarBarType type, RebarHookType? hook)
+    private Rebar? Create(RevitRebar r, Element host, string name, RebarBarType type, RebarHookType? hook)
     {
         var points = r.Points.Select(ModelWriter.Feet).ToList();
         var direction = new XYZ(r.Direction.X, r.Direction.Y, r.Direction.Z).Normalize();
@@ -123,7 +147,7 @@ internal sealed class RebarWriter(Document doc)
             useExistingShapeIfPossible: true, createNewShape: true);
         if (rebar is null)
         {
-            _warnings.Add($"Armadura {r.Mark} da barra {r.Bar}: o Revit não aceitou a forma.");
+            _warnings.Add($"Armadura {r.Mark} da {name}: o Revit não aceitou a forma.");
             return null;
         }
 
@@ -142,14 +166,16 @@ internal sealed class RebarWriter(Document doc)
     /// Prende a posição de cada barra ao longo da peça na face de ponta mais próxima. Sozinho, o Revit encosta as pontas no
     /// estribo vizinho: a barra sai do lugar e encurta quando os estribos mudam.
     /// </summary>
-    private void Hold(Element host, List<(RevitRebar Source, Rebar Rebar)> created)
+    private void Hold(RebarHost target, List<(RevitRebar Source, Rebar Rebar)> created)
     {
-        if (created.Select(c => c.Source).FirstOrDefault(r => r.Stirrup) is not { } stirrup)
+        var axes = target.Axes;
+        if (axes.Count == 0 && created.Select(c => c.Source).FirstOrDefault(r => r.Stirrup) is { } stirrup)
+            axes = [new XYZ(stirrup.Direction.X, stirrup.Direction.Y, stirrup.Direction.Z).Normalize()];
+        if (axes.Count == 0 || created.Count == 0)
             return;
-        var axis = new XYZ(stirrup.Direction.X, stirrup.Direction.Y, stirrup.Direction.Z).Normalize();
         doc.Regenerate();
         var failed = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var (source, rebar) in created)
+        foreach (var ((source, rebar), axis) in created.SelectMany(c => axes.Select(a => (c, a))))
         {
             try
             {
@@ -158,7 +184,7 @@ internal sealed class RebarWriter(Document doc)
                 foreach (var handle in manager.GetAllHandles().Where(h => h.GetHandleType() != RebarHandleType.OutOfPlaneExtent
                     && h.GetHandleSurface() is Plane plane && Math.Abs(plane.Normal.DotProduct(axis)) > 0.999))
                 {
-                    var face = manager.GetConstraintCandidatesForHandle(handle, host.Id).Where(c => c.IsFixedDistanceToHostFace())
+                    var face = manager.GetConstraintCandidatesForHandle(handle, target.Element!.Id).Where(c => c.IsFixedDistanceToHostFace())
                         .MinBy(c => Math.Abs(c.GetDistanceToTargetHostFace()));
                     if (face is null)
                     {
@@ -180,8 +206,8 @@ internal sealed class RebarWriter(Document doc)
         }
 
         if (failed.Count > 0)
-            _warnings.Add($"Armadura da barra {created[0].Source.Bar}: o Revit não prendeu a posição de {string.Join(", ", failed)}.");
-        _held.AddRange(created.Select(c => (c.Source, c.Rebar, axis)));
+            _warnings.Add($"Armadura da {target.Name}: o Revit não prendeu a posição de {string.Join(", ", failed)}.");
+        _held.AddRange(created.SelectMany(c => axes.Select(a => (target.Name, c.Source, c.Rebar, a))));
     }
 
     /// <summary>Do começo ao fim da barra (a primeira do conjunto) na direção, pela linha de eixo sem as dobras.</summary>

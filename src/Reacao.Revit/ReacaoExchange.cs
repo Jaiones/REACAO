@@ -31,9 +31,12 @@ public static class ReacaoExchange
             notes.Add($"Tipos que serão criados no projeto: {string.Join(", ", created)}.");
         if (plan.OnlyInRevit.Count > 0)
             notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
-        var rebuilt = RebarWriter.Existing(doc, package.Rebars.Select(r => r.Bar).ToHashSet()).Count;
+        var rebuilt = RebarWriter.Existing(doc, RebarHost.Of(doc, package)).Count;
         if (rebuilt > 0)
             notes.Add($"{rebuilt} conjunto(s) de armadura que o Reação já tinha criado serão refeitos. Armadura lançada por você no Revit não muda.");
+        var known = ModelReader.Slabs(doc).Where(ModelReader.IsFoundation).Select(f => BarNumbers.Of(f)!.Value).ToHashSet();
+        if (package.Slabs.Where(s => known.Contains(s.Number)).Select(s => s.Number).ToList() is { Count: > 0 } again)
+            notes.Add($"Fundações que já estão no projeto e serão postas de acordo com o pacote: {string.Join(", ", again)}.");
         if (package.Connections.Count > 0 && ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
             notes.Add($"Ligações no projeto sem chapas nem parafusos: {string.Join(", ", empty)}. O Revit monta as peças alguns segundos depois de receber: se acabou de receber, espere e compare de novo. Se continuar, as barras não servem para esse tipo.");
         return new IncomingPackage(package, plan, notes);
@@ -53,13 +56,15 @@ public static class ReacaoExchange
             Commit(transaction);
         }
 
-        Step("Barras do Reação", () => warnings.AddRange(new ModelWriter(doc, incoming.Package).Apply(incoming.Plan)));
+        var model = new ModelWriter(doc, incoming.Package);
+        Step("Barras do Reação", () => warnings.AddRange(model.Apply(incoming.Plan)));
+        warnings.AddRange(model.Reshape());
 
         // Noutra transação: o Revit só recua as pontas das vigas que se encontram ao gravar, e levaria junto a armadura presa a elas.
-        if (incoming.Package.Rebars.Count > 0)
+        if (RebarHost.Of(doc, incoming.Package) is { Count: > 0 } hosts)
         {
             var writer = new RebarWriter(doc);
-            Step("Armaduras do Reação", () => writer.Apply(incoming.Package.Rebars));
+            Step("Armaduras do Reação", () => writer.Apply(hosts));
             warnings.AddRange(writer.Check());
         }
 
@@ -81,6 +86,7 @@ public static class ReacaoExchange
 public sealed record IncomingPackage(RevitPackage Package, RevitPlan Plan, IReadOnlyList<string> Notes)
 {
     public string Summary => $"{Plan.Create.Count} barra(s) a criar, {Plan.Update.Count} a atualizar e {Plan.Unchanged} sem mudança." +
-        (Package.Rebars.Count > 0 ? $" {Package.Rebars.Count} conjunto(s) de armadura." : "") +
+        (Package.Slabs.Count > 0 ? $" {Package.Slabs.Count} fundação(ões)." : "") +
+        (Package.Rebars.Count + Package.Slabs.Sum(s => s.Rebars.Count) is > 0 and var sets ? $" {sets} conjunto(s) de armadura." : "") +
         (Package.Connections.Count > 0 ? $" {Package.Connections.Count} ligação(ões)." : "");
 }

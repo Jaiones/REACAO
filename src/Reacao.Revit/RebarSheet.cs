@@ -19,18 +19,20 @@ internal static class RebarSheet
     private const string TagFamily = "Reação Vergalhão";
 
     /// <summary>Desenha as vistas na folha e devolve o canto da tabela de ferros.</summary>
-    internal delegate XYZ Drawing(ViewSheet sheet, ElementId assembly, FamilyInstance host, List<Rebar> rebars, List<string> warnings);
+    internal delegate XYZ Drawing(ViewSheet sheet, ElementId assembly, Element host, List<Rebar> rebars, List<string> warnings);
 
     /// <summary>Monta a peça com os vergalhões e cria a folha; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="the">A peça com artigo, para as mensagens: "O pilar".</param>
     /// <param name="of">Para o nome da folha: "do pilar".</param>
-    internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Build(Document doc, string the, string of, int bar, string number, string titleBlock, Drawing draw)
+    /// <param name="found">O elemento de número <paramref name="bar"/>, se ele está no projeto.</param>
+    /// <param name="with">Outros elementos da montagem, como as estacas do bloco.</param>
+    /// <param name="axes">Orientação da montagem e das vistas dela; nula = a que o Revit escolher.</param>
+    internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Build(Document doc, string the, string of, Element? found, int bar, string number, string titleBlock, Drawing draw,
+        IEnumerable<ElementId>? with = null, Transform? axes = null)
     {
-        ArgumentNullException.ThrowIfNull(doc);
         var warnings = new List<string>();
-        var host = ModelReader.Bars(doc).FirstOrDefault(b => BarNumbers.Of(b) == bar)
-            ?? throw new InvalidOperationException($"{the} {bar} não está no projeto.");
-        var rebars = RebarWriter.Existing(doc, [bar]);
+        var host = found ?? throw new InvalidOperationException($"{the} {bar} não está no projeto.");
+        var rebars = RebarWriter.Existing(doc, [host.Id]);
         if (rebars.Count == 0)
             throw new InvalidOperationException($"{the} {bar} não tem armadura do Reação. Receba o pacote com armadura antes.");
         if (host.AssemblyInstanceId != ElementId.InvalidElementId)
@@ -40,7 +42,9 @@ internal static class RebarSheet
         using var all = new TransactionGroup(doc, $"Folha: {the}");
         all.Start();
         AssemblyInstance? assembly = null;
-        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars], host.Category.Id));
+        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
+        if (axes is not null)
+            Do(doc, "Orientação da montagem", () => assembly!.SetTransform(axes));
 
         // As vistas só podem ser criadas depois de a montagem existir no modelo.
         ViewSheet? sheet = null;
@@ -79,7 +83,7 @@ internal static class RebarSheet
 
     /// <summary>Vista da montagem com concreto e armadura pintados, recortada em volta dos pontos.</summary>
     internal static View Detail(Document doc, ElementId assembly, AssemblyDetailViewOrientation from, string name, string title, int scale, ViewDetailLevel rebar,
-        FamilyInstance host, List<Rebar> rebars, IEnumerable<XYZ> crop, double margin = 1)
+        Element host, List<Rebar> rebars, IEnumerable<XYZ> crop, double margin = 1)
     {
         var view = AssemblyViewUtils.CreateDetailSection(doc, assembly, from);
         (view.Name, view.Scale, view.DetailLevel) = ($"{name} - {title}", scale, ViewDetailLevel.Fine);
@@ -89,6 +93,26 @@ internal static class RebarSheet
             r.SetUnobscuredInView(view, true);
         Crop(view, crop, margin);
         return view;
+    }
+
+    /// <summary>
+    /// Como <see cref="Detail"/>, na primeira das orientações que olha para o lado certo: a da montagem depende da família e do
+    /// giro da peça.
+    /// </summary>
+    internal static View Facing(Document doc, ElementId assembly, string name, string title, int scale, ViewDetailLevel rebar, Element host, List<Rebar> rebars, IEnumerable<XYZ> crop,
+        double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options)
+    {
+        foreach (var option in options)
+        {
+            var probe = AssemblyViewUtils.CreateDetailSection(doc, assembly, option);
+            doc.Regenerate();
+            var good = fits(probe);
+            doc.Delete(probe.Id);
+            if (good)
+                return Detail(doc, assembly, option, name, title, scale, rebar, host, rebars, crop, margin);
+        }
+
+        throw new InvalidOperationException($"{name}: o Revit não criou a vista {title}.");
     }
 
     /// <summary>Detalhe de dobra nativo da barra, em escala, centrado no ponto.</summary>
@@ -149,7 +173,7 @@ internal static class RebarSheet
     }
 
     /// <summary>Concreto cinza e armadura azul.</summary>
-    internal static void Paint(Document doc, View view, FamilyInstance host, ViewDetailLevel rebar)
+    internal static void Paint(Document doc, View view, Element host, ViewDetailLevel rebar)
     {
         using var collector = new FilteredElementCollector(doc);
         var solid = collector.OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().FirstOrDefault(f => f.GetFillPattern().IsSolidFill)?.Id ?? ElementId.InvalidElementId;
@@ -344,7 +368,7 @@ internal static class RebarSheet
     }
 
     /// <summary>Sólidos da peça; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
-    internal static List<(Solid Solid, Transform At)> Solids(FamilyInstance host, Options options)
+    internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options)
     {
         IEnumerable<(Solid, Transform)> In(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
         {
@@ -359,7 +383,7 @@ internal static class RebarSheet
     /// Faces planas da peça no modelo, com a referência da família, que é a que a cota aceita. As famílias de pilar do
     /// projeto não têm planos de referência esquerda, direita, base e topo.
     /// </summary>
-    internal static List<(XYZ Normal, XYZ Origin, Reference Reference)> Faces(FamilyInstance host)
+    internal static List<(XYZ Normal, XYZ Origin, Reference Reference)> Faces(Element host)
     {
         using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Where(f => f.Reference is not null)
@@ -367,7 +391,7 @@ internal static class RebarSheet
     }
 
     /// <summary>Pontos das arestas da peça no modelo.</summary>
-    internal static List<XYZ> Corners(FamilyInstance host)
+    internal static List<XYZ> Corners(Element host)
     {
         using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint)).ToList();

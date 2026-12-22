@@ -33,7 +33,7 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
         var doc = data.GetDocument();
         var assemblies = data.GetModifiedElementIds().Concat(data.GetAddedElementIds()).Select(doc.GetElement)
             .Select(e => e is Rebar bar ? AssemblyOf(doc, bar) : e as AssemblyInstance).OfType<AssemblyInstance>()
-            .Where(a => a.GetMemberIds().Any(m => doc.GetElement(m) is FamilyInstance host && BarNumbers.Of(host) is not null))
+            .Where(a => a.GetMemberIds().Any(m => doc.GetElement(m) is var host and (FamilyInstance or Floor) && BarNumbers.Of(host) is not null))
             .Select(a => a.Id).ToHashSet();
         if (assemblies.Count == 0)
             return;

@@ -164,7 +164,7 @@ public sealed record RevitSupport(RevitPoint Point, IReadOnlyList<bool> Fixed);
 /// (barra reta: dois pontos; estribo: polígono sem repetir o primeiro ponto, que é o canto dos ganchos; grampo: estribo de
 /// dois pontos, com gancho em cada um); com raio, é o centro do estribo circular.
 /// </summary>
-/// <param name="Bar">Número da barra (elemento do Revit) que recebe a armadura.</param>
+/// <param name="Bar">Número da barra (elemento do Revit) que recebe a armadura; dentro de um <see cref="RevitSlab"/>, o número dele.</param>
 /// <param name="Direction">Direção da repetição; no estribo, também a normal do plano.</param>
 /// <param name="HookAngle">Ângulo do gancho nas duas pontas do estribo (rad); zero = sem gancho.</param>
 /// <param name="Steel">Aço, "CA-50" por exemplo, para escolher o tipo de vergalhão.</param>
@@ -175,6 +175,25 @@ public sealed record RevitRebar(int Bar, string Mark, bool Stirrup, double Diame
     internal bool IsValid => Mark is not null && Steel is not null && Direction is not null && Points is not null && Points.All(p => p is not null)
         && Diameter > 0 && Count >= 1 && (Count == 1 || Spacing > 0) && Radius >= 0
         && Points.Count >= (Radius > 0 ? 1 : 2);
+}
+
+/// <summary>
+/// Elemento de concreto horizontal de espessura constante, com a armadura dele: no Revit, laje de fundação (sapata e bloco) ou piso.
+/// Fica fora da numeração das barras: a fundação 1 e a barra 1 são elementos diferentes.
+/// </summary>
+/// <param name="Outline">Contorno da face de cima, sem repetir o primeiro ponto; na sapata e no bloco, o primeiro lado é o da direção a.</param>
+public sealed record RevitSlab(int Number, bool Foundation, IReadOnlyList<RevitPoint> Outline, double Thickness, string Material)
+{
+    /// <summary>Armadura; em <see cref="RevitRebar.Bar"/>, o número deste elemento.</summary>
+    public IReadOnlyList<RevitRebar> Rebars { get; init; } = [];
+
+    /// <summary>Topo de cada estaca, na face de baixo do bloco.</summary>
+    public IReadOnlyList<RevitPoint> Piles { get; init; } = [];
+
+    public double PileDiameter { get; init; }
+
+    internal bool IsValid => Number >= 1 && Outline is { Count: >= 3 } && Outline.All(p => p is not null) && Thickness > 0 && Material is not null
+        && Rebars is not null && Rebars.All(r => r is { IsValid: true }) && Piles is not null && Piles.All(p => p is not null) && (Piles.Count == 0 || PileDiameter > 0);
 }
 
 /// <summary>Ligação padrão do Revit (Structural Connection). Medidas em m, com as chaves neutras de RevitConnections ("plate.thickness").</summary>
@@ -220,6 +239,9 @@ public sealed record RevitPackage
     /// <summary>Armaduras das barras de concreto; só no pacote que sai do Reação.</summary>
     public IReadOnlyList<RevitRebar> Rebars { get; init; } = [];
 
+    /// <summary>Fundações, com a armadura delas; só no pacote que sai do Reação.</summary>
+    public IReadOnlyList<RevitSlab> Slabs { get; init; } = [];
+
     public IReadOnlyList<RevitConnection> Connections { get; init; } = [];
 
     /// <summary>Maior número de barra usado; no pacote do Reação, contando os trechos entre nós.</summary>
@@ -232,7 +254,9 @@ public sealed record RevitPackage
     public RevitSection SectionOf(RevitBar bar) => Sections.FirstOrDefault(s => s.Name == bar.Section) ?? new RevitSection(bar.Section);
 
     /// <summary>Material da barra; só com o nome quando o pacote não o descreve.</summary>
-    public RevitMaterial MaterialOf(RevitBar bar) => Materials.FirstOrDefault(m => m.Name == bar.Material) ?? new RevitMaterial(bar.Material);
+    public RevitMaterial MaterialOf(RevitBar bar) => MaterialNamed(bar.Material);
+
+    public RevitMaterial MaterialNamed(string name) => Materials.FirstOrDefault(m => m.Name == name) ?? new RevitMaterial(name);
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
 
@@ -253,7 +277,7 @@ public sealed record RevitPackage
             throw new InvalidDataException("O arquivo não é um pacote do Revit para o Reação.");
         if (p.Version > CurrentVersion)
             throw new InvalidDataException($"O pacote é da versão {p.Version}, mais nova que a {CurrentVersion} que este programa lê. Atualize o programa.");
-        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Rebars is null || p.Connections is null || p.Warnings is null
+        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Rebars is null || p.Slabs is null || p.Connections is null || p.Warnings is null
             || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null || s.Alias is null || s.Parameters is null || s.Recipes is null || s.Recipes.Any(r => r?.Family is null || r.Parameters is null || r.Derived is null)) || p.Materials.Any(m => m?.Name is null)
             || p.Supports.Any(s => s?.Point is null || s.Fixed is not { Count: 6 }))
             throw new InvalidDataException("O pacote do Revit está incompleto.");
@@ -266,6 +290,10 @@ public sealed record RevitPackage
 
         if (p.Rebars.Any(r => r is not { IsValid: true }))
             throw new InvalidDataException("O pacote do Revit tem armadura incompleta.");
+        if (p.Slabs.Any(s => s is not { IsValid: true }))
+            throw new InvalidDataException("O pacote do Revit tem fundação incompleta.");
+        if (p.Slabs.GroupBy(s => (s.Foundation, s.Number)).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            throw new InvalidDataException($"O pacote do Revit tem mais de uma fundação com o número {twice.Key.Number}.");
         if (p.Connections.Any(c => c is not { IsValid: true }))
             throw new InvalidDataException("O pacote do Revit tem ligação incompleta.");
         if (p.Bars.GroupBy(b => b.Id).FirstOrDefault(g => g.Count() > 1) is { } repeated)

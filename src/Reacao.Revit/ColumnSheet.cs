@@ -21,10 +21,10 @@ public static class ColumnSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        Build(doc, "O pilar", "do pilar", bar, number, titleBlock, (sheet, assembly, column, rebars, warnings) => Draw(doc, sheet, assembly, bar, column, rebars, warnings));
+        Build(doc, "O pilar", "do pilar", ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar), bar, number, titleBlock, (sheet, assembly, column, rebars, warnings) => Draw(doc, sheet, assembly, bar, column, rebars, warnings));
 
     /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, FamilyInstance column, List<Rebar> rebars, List<string> warnings)
+    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
     {
         var corners = Corners(column);
         var (bottom, top) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
@@ -117,7 +117,7 @@ public static class ColumnSheet
     }
 
     /// <summary>Cota de nível nativa na base e no topo do concreto, à esquerda da vista.</summary>
-    private static void Elevations(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<string> warnings)
+    internal static void Elevations(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<string> warnings)
     {
         var flat = faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).OrderBy(f => f.Origin.Z).ToList();
         if (flat.Count < 2)
@@ -151,7 +151,7 @@ public static class ColumnSheet
     }
 
     /// <summary>O Revit cria a vista a metros do pilar; aproximada, a marca dela aparece na seção, a <paramref name="away"/> mm de papel da face.</summary>
-    private static void Approach(Document doc, View view, List<XYZ> corners, double away, List<string> warnings) =>
+    internal static void Approach(Document doc, View view, List<XYZ> corners, double away, List<string> warnings) =>
         Try(warnings, $"Marca de {view.Name}", () =>
         {
             doc.Regenerate();
