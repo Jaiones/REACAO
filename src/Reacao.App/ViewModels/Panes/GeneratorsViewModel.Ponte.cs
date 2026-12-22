@@ -22,6 +22,9 @@ public sealed partial class GeneratorsViewModel
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _craneLiftedText = "100";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _craneTrolleyText = "15";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _craneTotalText = "";
+    /// <summary>Passo das posições do trem ao longo da viga de rolamento. O padrão de 3 m (meio módulo de 6 m) passa pelos
+    /// apoios e pelo meio dos módulos com um terço dos casos do passo de 1 m, que estoura as 2.000 combinações com vento.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _craneStepText = "3";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _craneSection;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate), nameof(CraneIsCab))] private GeneratorChoice? _craneMode;
 
@@ -49,14 +52,14 @@ public sealed partial class GeneratorsViewModel
             if (!ShedCrane || CraneSection is null || CraneHeight <= 0 || Num(CraneWheelSpacingText) is not { } s || s < 0
                 || Num(CraneMaxWheelText) is not { } max || max <= 0 || Num(CraneMinWheelText) is not { } min || min < 0 || min > max
                 || Num(CraneLiftedText) is not { } lifted || lifted <= 0 || Num(CraneTrolleyText) is not { } trolley || trolley < 0
-                || Optional(CraneTotalText) is not { } total)
+                || Optional(CraneTotalText) is not { } total || Num(CraneStepText) is not { } step || step <= 0)
                 return null;
             var op = (CraneOperation)(CraneMode?.Value ?? Reacao.Codes.Nbr.CraneOperation.PendantOrRemote);
             var annexes = Nbr6120.Edition2019.Rules.Annexes;
             double[] offsets = s > 0 ? [0.0, s] : [0.0];
             var wheels = new CraneWheels(offsets, max, min, annexes.CraneVerticalImpact(op),
                 annexes.CraneTransverseForce(op, lifted, trolley, total).Force, annexes.CraneLongitudinalForce(offsets.Length * max));
-            return new GeneratorEdits.ShedCrane(CraneHeight, CraneSection, wheels, DeflectionRatio: lifted < 200 ? 600 : 800);
+            return new GeneratorEdits.ShedCrane(CraneHeight, CraneSection, wheels, Step: step, DeflectionRatio: lifted < 200 ? 600 : 800);
         }
     }
 
