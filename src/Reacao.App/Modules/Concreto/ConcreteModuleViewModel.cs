@@ -232,6 +232,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     /// <summary>Faixas de estribo pelo cortante (estribo automático); nulo com o estribo editado, que vale na viga toda.</summary>
     [ObservableProperty] private IReadOnlyList<(double From, double To, double Spacing)>? _stirrupBands;
 
+    /// <summary>Camadas de cada posição (1 junto à face), das barras que vão ao Revit; nulo quando não casam com o detalhamento da tela.</summary>
+    [ObservableProperty] private IReadOnlyDictionary<string, IReadOnlyList<int>>? _barLayers;
+
     /// <summary>Pilar: seção e barras para o desenho (8 barras iguais da verificação), sem edição por enquanto.</summary>
     [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle)? _columnSection;
 
@@ -363,6 +366,12 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var member = model.GetMember(item.Id);
         StirrupBands = saved?.Stirrups is null && System.Text.RegularExpressions.Regex.Match(member.Material.Name, @"^C(\d{2})\b") is { Success: true } fck
             ? ConcreteMemberDesigner.StirrupBands(detail, member.Length, new ConcreteDesignParameters(double.Parse(fck.Groups[1].Value, CultureInfo.InvariantCulture)))
+            : null;
+        // Camadas pelo mesmo arranjo da saída para o Revit, só se as posições e quantidades forem as da tela.
+        var layers = ConcreteMemberDesigner.BeamRebars(model, item.Id, forces)?.Bars.Where(b => b.Layer > 0).GroupBy(b => b.Mark)
+            .ToDictionary(g => g.Key, g => (Count: g.Sum(b => b.Count), Layers: (IReadOnlyList<int>)[.. g.Select(b => b.Layer).Distinct().Order()]));
+        BarLayers = layers is not null && detail.Result.Bars.All(b => layers.TryGetValue(b.Mark, out var l) && l.Count == b.Quantity)
+            ? layers.ToDictionary(kv => kv.Key, kv => kv.Value.Layers)
             : null;
         Detail = detail;
         string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);

@@ -1071,7 +1071,7 @@ public static class ClassicTemplates
 
     /// <summary>Chapa de extremidade com mísula: número, posição no plano da chapa (u na largura, v na altura) e pontos de referência (relativos ao nó).</summary>
     private sealed record HaunchPlate(int Id, PartPlacement Placement, double VTop, double VBottom, Vector3 Top, Vector3 TopFlange, Vector3 HaunchFlange,
-        double VFlange = double.NaN);
+        double VFlange = double.NaN, double Web = 0);
 
     /// <summary>
     /// Monta numa viga a chapa de extremidade no plano de normal <paramref name="m"/> (a face do lado do apoio a
@@ -1117,7 +1117,8 @@ public static class ClassicTemplates
             // Sem mísula: só a chapa soldada na viga.
             ops.Add(new WeldOperation(next + 4, plate, beam.Id, true, weld));
             ops.Add(new WeldOperation(next + 5, plate, beam.Id, true, weld with { Length = 2 * (h - 2 * tf) }));
-            return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2));
+            return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2),
+                Web: tw + 2 * weld.Leg);
         }
 
         // Mísula no plano da alma: alma triangular e mesa inclinada do pé da chapa até a mesa de baixo, a 'length' da chapa.
@@ -1141,7 +1142,7 @@ public static class ClassicTemplates
         ops.Add(new WeldOperation(w + 5, flange, web, false, weld with { Length = 2 * len }));
         // A mesa de baixo da viga continua dentro da mísula: as linhas de parafusos pulam a faixa dela.
         return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(bottom + tf / 2, face), bottom + tf / 2),
-            V(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2));
+            V(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2), tw + 2 * weld.Leg);
     }
 
     /// <summary>
@@ -1153,7 +1154,8 @@ public static class ClassicTemplates
     {
         // A chapa passa 25 mm das mesas de cima e de baixo (ou da mísula); as linhas ficam a 50 mm de dentro delas.
         var (first, last) = (p.VTop - 0.025 - tf - 0.050, p.VBottom + 0.025 + tf + 0.050);
-        var gauge = Math.Min(0.140, bf - 0.050);
+        // Viga de mesa estreita: o gabarito abre até 2,7·d (NBR 8800, 6.3.9) e até a arruela passar do pé das soldas da alma.
+        var gauge = Math.Min(0.140, Math.Max(bf - 0.050, Math.Ceiling(Math.Max(2.7 * bolt, p.Web + EndPlateMomentDesign.Washer(bolt)) / 0.005 - 1e-9) * 0.005));
         BoltOperation Group(int at, double top, double bottom, int minimum)
         {
             // Até 120 mm entre linhas e pelo menos 3·d (NBR 8800, 6.3.9 pede 2,7·d).

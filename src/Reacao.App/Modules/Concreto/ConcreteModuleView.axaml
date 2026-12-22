@@ -21,7 +21,7 @@
           </Border>
           <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.elevation}" IsVisible="{Binding IsBeam}" FontWeight="SemiBold" Margin="0,4,0,0" />
           <Border Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0" IsVisible="{Binding IsBeam}">
-            <m:ConcreteElevationView Detail="{Binding Detail}" Bands="{Binding StirrupBands}" />
+            <m:ConcreteElevationView Detail="{Binding Detail}" Bands="{Binding StirrupBands}" Layers="{Binding BarLayers}" />
           </Border>
         </Grid>
 
@@ -180,6 +180,28 @@
             <Button Content="{l:Tr concreteModule.quantity.compute}" Command="{Binding ComputeQuantitiesCommand}" Classes="accent" />
             <TextBlock Text="{Binding QuantityText}" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
           </StackPanel>
+          <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Padding="8" Margin="0,4,0,4">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{l:Tr concreteModule.standard.title}" FontWeight="SemiBold" FontSize="12.5" />
+              <TextBlock Text="{l:Tr concreteModule.standard.note}" TextWrapping="Wrap" Classes="text2" FontSize="12" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{l:Tr concreteModule.standard.spread}" VerticalAlignment="Center" FontSize="12" />
+                <TextBox Text="{Binding StandardSpread}" Width="60" FontSize="12" />
+                <Button Content="{l:Tr concreteModule.standard.compute}" Command="{Binding StandardizeCommand}" />
+                <Button Content="{l:Tr concreteModule.standard.apply}" Command="{Binding ApplyStandardCommand}" IsEnabled="{Binding CanApplyStandard}" Classes="accent" />
+              </StackPanel>
+              <TextBlock Text="{Binding StandardText}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="12" />
+              <ItemsControl ItemsSource="{Binding StandardGroups}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="m:StandardRow">
+                    <TextBlock FontSize="12" TextWrapping="Wrap">
+                      <Run Text="{Binding Kind}" FontWeight="SemiBold" /><Run Text=" × " /><Run Text="{Binding Count}" /><Run Text=": " /><Run Text="{Binding Ids}" />
+                    </TextBlock>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
           <ItemsControl ItemsSource="{Binding Rates}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="m:RateRow">

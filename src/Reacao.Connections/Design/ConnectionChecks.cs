@@ -28,6 +28,14 @@ public static class ConnectionChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
+        // Sem combinação última com resultado (análise não rodou ou parou num mecanismo), nada é verificado: cada
+        // ligação sai com o problema, em vez de "atende" com esforço zero.
+        if (!forces.Combinations.Any(c => c.Ultimate))
+        {
+            return model.Connections.OrderBy(c => c.Id)
+                .Select(c => new ConnectionCheckResult(c, null, 0, null, "Sem combinação última com resultados: rode a análise e corrija os erros dela antes de verificar as ligações.")).ToList();
+        }
+
         var results = new List<ConnectionCheckResult>();
         // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
         var fem = model.Connections.OfType<GenericConnection>().Where(g => BracingDesign.Governing(model, forces, g) is null)
@@ -120,16 +128,24 @@ public static class ConnectionChecks
         var byShear = g.Template is not { } t || !ConnectionGenerator.RigidTemplates.Contains(t);
         try
         {
-            if (ConnectionSizing.GoverningLoads(model, forces, g, byShear) is not { } loads)
+            // Rígidas: as combinações de maior momento, maior cortante e maior normal (sem repetir); articuladas: a de maior cortante.
+            IReadOnlyList<(string? Combination, IReadOnlyList<MemberLoad> Loads)> sets = byShear
+                ? ConnectionSizing.GoverningLoads(model, forces, g, byShear) is { } one ? [(null, one)] : []
+                : [.. ConnectionSizing.GoverningLoadSets(model, forces, g).Select(x => ((string?)x.Combination, x.Loads))];
+            if (sets.Count == 0)
             {
                 return new(g, null, 0, null, $"Ligação {g.Id}: sem combinação última na barra apoiada.");
             }
 
             var root = new CalcStep { Id = "ligacao.mef", Title = $"Ligação {g.Id}: elementos finitos{(g.Template is { } name ? $" ({name})" : "")}" };
             var i = 0;
-            foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05)))
+            foreach (var (combination, loads) in sets)
             {
-                root.Add(new CalcStep { Id = $"ligacao.mef.{i++}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+                foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05)))
+                {
+                    var title = sets.Count > 1 ? $"{x.Title} ({combination})" : x.Title;
+                    root.Add(new CalcStep { Id = $"ligacao.mef.{i++}", Title = title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+                }
             }
 
             // Chapa estendida, joelho e cumeeira: também pela norma (método dos componentes), na combinação que governa.
