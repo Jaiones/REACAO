@@ -928,6 +928,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             bearing = c > 0 ? c : null;
         }
 
+        var panel = options.TryGetValue(ColdFormedKeys.PanelOnTensionFlange, out var pt) && bool.TryParse(pt, out var pv) && pv;
         if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
             || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido, a cartola e a cantoneira simples, isolados, por enquanto.");
@@ -956,6 +957,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
                 notes,
                 bearing,
+                // Deitado, a mesa de cima não é a da telha: o Anexo F só no perfil em pé.
+                panel && m.Section.AxisOnLocalY != SectionAxis.Y,
                 // C_b pelo diagrama só no perfil em pé e medido na própria barra (no deitado e na peça vale C_b = 1).
                 m.Section.AxisOnLocalY != SectionAxis.Y && Math.Abs(length - m.Length) < 1e-9 ? (c, x) => forces.ForcesAt(m.Id, c, x) : null);
         }
