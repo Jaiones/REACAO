@@ -25,6 +25,7 @@ public static class ConnectionSprings
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(stiffness);
         var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
+        copy.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
         var notes = new List<string>();
         foreach (var c in copy.Connections.OrderBy(c => c.Id))
         {

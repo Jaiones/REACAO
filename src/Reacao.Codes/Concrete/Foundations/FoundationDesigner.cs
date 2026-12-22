@@ -130,17 +130,20 @@ public static partial class FoundationDesigner
         else
             checks.Add(Worst(ultimate.Select(l =>
             {
-                // Com momento, toma-se a pressão máxima em toda a base: Nd,eq = σmáx·a·b (a favor da segurança).
+                // Com momento, toma-se a pressão máxima em toda a base: Nd,eq = σmáx·a·b (a favor da segurança). O peso da
+                // sapata (0,9·W, favorável) segura a base no chão e desce direto ao solo: entra no equilíbrio e sai da
+                // pressão que chega às bielas. Sem ele, o pilar leve de galpão com vento "tombava" sempre.
                 var (ma, mb) = l.AtBase(f.H);
-                var p = SpreadFooting.SoilPressureBiaxial(l.N, ma, mb, f.A, f.B);
-                var ndEq = p is { } q ? Math.Max(l.N, q.Max * f.A * f.B) : double.PositiveInfinity;
+                var w = 0.9 * f.Weight;
+                var p = SpreadFooting.SoilPressureBiaxial(l.N + w, ma, mb, f.A, f.B);
+                var ndEq = p is { } q ? Math.Max(l.N, q.Max * f.A * f.B - w) : double.PositiveInfinity;
                 var (tauSd, tauRd2) = double.IsFinite(ndEq) ? SpreadFooting.ColumnFaceShear(ndEq, f.A, f.B, f.Ap, f.Bp, f.D, concrete) : (double.PositiveInfinity, 1);
                 var ta = double.IsFinite(ndEq) ? SpreadFooting.Tie(ndEq, f.A, f.Ap, f.D) : null;
                 var tb = double.IsFinite(ndEq) ? SpreadFooting.Tie(ndEq, f.B, f.Bp, f.D) : null;
                 var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
                 return new MemberCheck("BIELA_PILAR", "Bielas junto ao pilar e tirantes", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                     Step("BIELA_PILAR", "Compressão diagonal junto ao pilar", "τSd ≤ τRd2", u,
-                        Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("Nd,eq", ndEq, "kN", "σmáx·a·b com os momentos"),
+                        Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("Nd,eq", ndEq, "kN", "σmáx·a·b − 0,9·W, com os momentos"),
                         Sym("d", f.D, "m", "altura útil"), Sym("τSd", tauSd, "kPa", "tensão no contorno do pilar"),
                         Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
                         Sym("As,a", ta is { } x ? StrutAndTie.TieSteel(x) * 1e4 : double.NaN, "cm²", "tirante na direção de a (NaN: biela abatida, tg θ < 0,57)"),

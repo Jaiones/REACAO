@@ -23,7 +23,9 @@ public static partial class ModelValidator
 
     private static void NodesOnMembers(StructuralModel model, HashSet<int> connected, List<ModelIssue> issues)
     {
-        var members = model.Members.Where(m => (P(m.End) - P(m.Start)).Length > GeometricTolerance).ToList();
+        // Tirante (treliça só de tração) cruza longarinas e terças sem se ligar a elas; dividido no nó, viraria mecanismo.
+        var members = model.Members.Where(m => (P(m.End) - P(m.Start)).Length > GeometricTolerance
+            && !(m.Behavior == MemberBehavior.Truss && m.AxialLimit == AxialLimit.TensionOnly)).ToList();
         if (members.Count == 0)
         {
             return;

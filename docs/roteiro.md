@@ -278,7 +278,14 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Exemplo completo redimensionado: pilares W 360 x 51,0, terças em tubo 100 x 100 x 4,75 e tirantes L 63,50 x 4,76 montados com pré-tensão; as 63 barras de aço atendem (antes, 39 reprovavam)
 - [x] Janela de Fundações: trocar de nó não leva as reações do nó anterior, editar o modelo não apaga o que foi digitado, tabela com 246 combinações de 5,5 s para 0,6 s e barras sugeridas a no máximo 20 cm
 - [x] Verificar modelo e a análise avisam quando um pano escolhido para o vento fica sem pressão em todos os casos gerados (telhado fora das tabelas da norma)
-- [ ] Trazer o memorial e o P-Delta do prédio para poucos segundos
+- [x] Prédio de concreto de 4 pavimentos do zero ao memorial: "Gerar" não esvazia mais as escolhas da janela, material de concreto traz seção de concreto, gravar fundação, armadura ou vista não esconde os resultados, e as barras sugeridas da sapata têm a menor área entre 10 e 20 cm
+- [x] Galpão treliçado (20 × 30 m, 310 barras) do zero ao memorial: verificação das terças de chapa dobrada de mais de 4 minutos para 3 s (curva das faixas finitas uma vez por perfil e só o maior autovalor), panos lançados de 11 s para 1 s, X da cobertura sobre mais de um vão de terça
+- [x] Sapata com arrancamento e momento: pressão no solo com solução fechada para qualquer excentricidade (a janela caía com "não convergiu") e o peso da sapata segura a base na verificação das bielas
+- [x] Combinações com o nome inteiro dos casos de vento: a tabela mostrava "Vento" nos oito, e editar um fator trocava o vento pelo primeiro
+- [x] Diagonal rotulada em dupla cantoneira verificada (M_z de 1e-16 da análise recusava a barra)
+- [x] P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s (fatoração esparsa)
+- [x] Exemplo completo com sucção no telhado: vento gerado de novo e terças em tubo 110 x 110 x 4,75; as 63 barras de aço atendem
+- [ ] Trazer o P-Delta do prédio para poucos segundos: falta a montagem das cascas, refeita a cada iteração
 
 ## Ponte OpenFOAM (paralela)
 
@@ -319,10 +326,12 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); I e H também deitados; U laminado e cantoneira simples (axial); barra de peça com K·L, L_b e vão da flecha pela peça (ADR 00197); T em pé e tração com os furos das ligações (`INetSections`); dupla cantoneira em T (5.3.6, D.2.4), dois U em I ou em caixão, I com chapas laterais e com platabandas, dois I em caixão e em cruz e as alveolares (ADR 0053, passo adotado), T deitado e M_z no T e na dupla cantoneira
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [x] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118 (PR #204)
+- [x] Viga mista na verificação por barra (Normas, 22/12): laje, distância às vigas e conectores nos critérios da viga (`CompositeBeamCriteria`, chaves `composite.*`); o momento positivo vai para o Anexo L com o grau de interação, o negativo fica no perfil
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
 - [x] Gerador de galpão de duas águas (5.2b, IA, da v0.5 adiantado): pórticos, terças e contraventamento em X nos módulos das pontas, pela proposta `gerar_galpao` e por `galpao()` no Python; a tela é o 5.2e (Interface)
 - [x] Formato 14 (frente Formato, ADR 0058): critérios de projeto por material e tipo de barra; a barra herda do critério e guarda só os ajustes, com as chaves do contrato 4.2b; migração do 13 sem mudar o projeto de nenhuma barra. Faltam a tela (4.2c) e a norma ler o projeto herdado (4.2b)
 - [x] Formato 15 (frente Formato, ADR 0059): dados do vento da NBR 6123, origem dos casos de vento gerados e uso de cada piso na redução da NBR 6120, com migração do 14. Faltam o gerador (5.1c, Vento) e a tela da redução gravar os usos (4.1c, Interface B)
+- [x] Omissões da verificação por barra achadas na varredura da IA (Normas, 22/12): torção verificada no aço laminado e na madeira, e recusada com erro nos formados a frio e nas compostas; esbeltez 200 da NBR 14762 como verificação própria
 - [x] Formato 16 (frente Formato, ADR 0240): imperfeição geométrica por desaprumo e casos sísmicos por espectro (sempre por pontos), com migração do 15. Faltam a tela da estabilidade gravar a escolha (Interface B) e o Motor ligar o caso sísmico ao cálculo
 - [x] Formato 17 (frente Formato, ADR 0241): parede como placa de papel próprio (`Plate.Kind`, migração do 16 pela vertical) e cor livre por caso de carga. Faltam a ferramenta Parede (Interface A, 7.1d) e a cor na tela (Interface B)
 - [x] Formato 18 (frente Formato, ADR 0242): ligações de aço no arquivo (`connections` com `type`), registros da ligação movidos para o Core, sem migração de dados (até o 17 abre sem ligações)
@@ -689,6 +698,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Quarta rodada (ADR 0012, decisões 82 a 84): flambagem não simétrica esparsa para modelos grandes, fluência das cascas em camadas e fissura distribuída de direção fixa nos sólidos com controle de deslocamento.
 - [x] Quinta rodada (ADR 0012, decisões 85 a 87): elemento de fibras formulado em forças com rótula de comprimento físico; fissura girante com esmagamento nos sólidos; divisão do passo, amortecimento e tangente não simétrica na análise plástica dos sólidos.
 - [x] Caso fora das combinações avisado (22/12): com combinações no modelo, um caso com cargas que não entra em nenhuma gera o aviso CASO_FORA_DAS_COMBINACOES (verificação COMBINACOES), em vez de sumir das verificações calado (achado da frente IA).
+- [x] B2 e γz por pórtico em galpão sem diafragma (22/12): média dos topos e ΣN e ΣH do próprio pórtico, governa o maior; a abertura do pórtico pela carga vertical deixou de inflar o B2 (1,267 → ~1,08) e o pórtico mais carregado deixou de sair contra a segurança (achado da ponte OpenSees).
 - [x] Estabilidade global sem diafragma (galpões): γz e B2 pelo pilar que mais anda, não pela média dos nós da cota
 - [x] Cortante transversal no von Mises das cascas em camadas (22/12): τxz e τyz entram no J2 de cada camada, com a distorção no perfil parabólico (κ = 5/6); antes a chapa grossa ficava elástica no cortante e mais rígida que o PlateFiber do OpenSees, contra a segurança (achado da ponte OpenSees).
 - [x] Efeito construtivo: casos permanentes pavimento a pavimento no cálculo (`ConstructionSequence`, cascas por etapa na construção linear, combinações somam os incrementos)
@@ -714,7 +724,10 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Casca com espessura de flexão diferente da de membrana (laje nervurada por rigidez equivalente)
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
+- [x] Fatoração esparsa multifrontal com ordem de grau mínimo no lugar do perfil (22/12): P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s
 - [x] Armazenamento esparso da montagem e da redução
+- [x] Galpão completo do gerador com todas as ligações, do modelo ao memorial (22/12; 436 barras, 314 ligações, cerca de 1 min): ligação genérica verificada na janela depois da análise (o resultado leva as mesmas ligações do documento), geração fora do fio da tela (parava 9 s) e sem aviso falso nas diagonais e correntes
+- [x] CI: um teste que segura 5 min sozinho derruba a execução com o nome dele, e o que passa de 2 min vira aviso no PR
 - [x] Autovalores para modelos grandes (iteração de subespaços)
 - [x] Benchmarks Hibbeler caps. 15 e 16 (15.1 a 15.5, 16.1 e 16.2: todos os exemplos dos dois capítulos)
 - [x] Combinações de casos e envoltórias (ADR 0010)
@@ -785,6 +798,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Conferência geral do catálogo antes da v1.0: propriedades recalculadas pela geometria contra todas as tabelas do repositório e a base inteira de cantoneiras da AISC; nenhum erro de transcrição; desvios sistemáticos explicados em catalogos.md e limitacoes.md
 - [x] Perfis nativos no Revit, parte do Catálogo: `RevitTypeMap` acha o perfil pelo nome do tipo (variações de escrita e designação em polegadas) e pelas cotas, e dá os parâmetros para criar o tipo. Os nomes dos parâmetros das famílias do template do João entram quando a frente Revit terminar de ler o template
 - [x] Eficiência do catálogo (22/12): a troca de perfil no galpão com mezanino caiu de 3 a 6 s para 0,5 a 1 s (M_Rd guardado por L_b e C_b na verificação do aço, esforços agrupados por combinação), e a busca da janela de perfis acha o nome escrito de outro jeito (W 310x38,70, W12X26) com a chave guardada por perfil
+- [x] Formado a frio em pé (22/12, pedido do Catálogo): C_b pelo diagrama em cada trecho destravado da mesa comprimida (NBR 14762, 9.8.2.2), como no aço laminado; antes era C_b = 1 com o maior trecho
 - [x] Perfis que o usuário cria conferidos (22/12): o perfil cadastrado por cotas passa a ser verificado pela norma, ligado às ligações e oferecido na troca (`ProfileCatalogs.User`); a troca de uma composta (dupla cantoneira, duplo U, I com chapas) oferece a família na mesma disposição, com a massa das peças; seção fora do alcance da norma no meio da verificação fica sem verificação, com o motivo, em vez de derrubar a tela
 - [x] Materiais conferidos (22/12): aços NBR 7007 e ASTM e madeiras da NBR 7190-1 (Tabelas 2 e 3) batem com a norma; entram os aços zincados ZAR 230 a 400 (NBR 7008-1) das terças, o G médio da madeira (5.8.7 e Tabela 3), madeiras e todos os concretos na lista de materiais das barras, e o material passa a acompanhar o perfil escolhido (madeira, concreto ou aço)
 - [x] Seções antigas ou importadas ligadas ao catálogo ao abrir (22/12): `CatalogLink` acha o perfil pelo nome (com as variações de escrita) e só liga se a área e a maior inércia conferem; a barra de mensagens diz o que ligou e o que ficou sem par. Vale para .reacao, exemplos, IFC, DXF, CSV e Revit; a atualização pelo Revit ainda não passa por aqui

@@ -76,7 +76,7 @@ public static class ConnectionSizing
                 {
                     case ShearPlateConnection p:
                         yield return new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                            p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = leg });
+                            p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = Math.Max(leg, ShearPlateDesign.MinLeg(p.Plate with { Thickness = t })) });
                         break;
                     case EndPlateConnection p:
                         yield return new EndPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,

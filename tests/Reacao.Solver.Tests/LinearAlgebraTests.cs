@@ -12,12 +12,12 @@ public class LinearAlgebraTests
     /// simétrica (caminho acima do limite denso) tem de coincidir com a do LU denso.
     /// </summary>
     /// <summary>
-    /// Cholesky em perfil com o produto escalar vetorizado: laplaciano de uma malha 3D de 10 × 10 × 8 (800 incógnitas,
-    /// acima do limite da renumeração, com linhas longas no perfil) mais a diagonal, que é simétrico positivo definido.
+    /// Cholesky esparsa com as contas vetorizadas: laplaciano de uma malha 3D de 10 × 10 × 8 (800 incógnitas,
+    /// acima do limite da renumeração) mais a diagonal, que é simétrico positivo definido.
     /// A solução tem de coincidir com a eliminação de Gauss densa e o resíduo ficar no arredondamento.
     /// </summary>
     [Fact]
-    public void Cholesky_em_perfil_vetorizado_coincide_com_Gauss_denso()
+    public void Cholesky_vetorizada_coincide_com_Gauss_denso()
     {
         const int nx = 10, ny = 10, nz = 8, n = nx * ny * nz;
         var k = new SparseMatrix(n);
@@ -274,7 +274,7 @@ public class LinearAlgebraTests
     }
 
     /// <summary>
-    /// Matriz grande, fatorada por blocos em vários núcleos: a solução conhecida volta, e o pivô nulo é acusado na
+    /// Matriz grande, fatorada por frentes em vários núcleos: a solução conhecida volta, e o pivô nulo é acusado na
     /// mesma incógnita. Laplaciano de uma grade n × n (cinco pontos), positivo definido.
     /// </summary>
     [Fact]
@@ -311,5 +311,62 @@ public class LinearAlgebraTests
 
         Assert.Null(Cholesky.TryFactor(Grid(loose: 1234), out var failed));
         Assert.Equal(1234, failed);
+    }
+
+    /// <summary>
+    /// Lajes empilhadas ligadas só por poucos pilares (o prédio com malha em todas as lajes): a ordem de grau mínimo é
+    /// uma permutação, a fatoração devolve a solução conhecida guardando bem menos do que a largura de todas as lajes
+    /// pediria, o pivô quase nulo é acusado na incógnita certa, e a ordem emprestada de uma matriz parecida resolve igual.
+    /// </summary>
+    [Fact]
+    public void Cholesky_esparsa_separa_as_lajes_do_predio()
+    {
+        const int side = 24, floors = 6, slab = side * side, size = floors * slab;
+        static SparseMatrix Building(double extra, int more = 0)
+        {
+            var k = new SparseMatrix(size + more);
+            void Link(int i, int j) => k[i, j] = k[j, i] = -1;
+            for (var i = 0; i < size; i++)
+            {
+                k[i, i] = 6.01 + extra;
+                var (x, y, z) = (i % side, i / side % side, i / slab);
+                if (x + 1 < side) Link(i, i + 1);
+                if (y + 1 < side) Link(i, i + side);
+                if (z + 1 < floors && x % 8 == 0 && y % 8 == 0) Link(i, i + slab);
+            }
+
+            return k;
+        }
+
+        var matrix = Building(0);
+        var neighbors = Enumerable.Range(0, size).Select(i => matrix.Row(i).Select(c => c.Key).Where(j => j != i).ToArray()).ToArray();
+        Assert.Equal(Enumerable.Range(0, size), MinimumDegree.Order(neighbors).Order());
+
+        var expected = Enumerable.Range(0, size).Select(i => Math.Cos(i)).ToArray();
+        var first = Cholesky.TryFactor(matrix, out _)!;
+        Assert.True(first.Stored < size * 40, $"{first.Stored} coeficientes guardados"); // em perfil passa de 130 por linha
+        Assert.All(first.Solve(matrix.Multiply(expected)).Zip(expected), p => Assert.Equal(p.Second, p.First, 10));
+
+        var similar = Building(0.5);
+        var borrowed = Cholesky.TryFactor(similar, out _, like: first)!;
+        Assert.All(borrowed.Solve(similar.Multiply(expected)).Zip(expected), p => Assert.Equal(p.Second, p.First, 10));
+
+        // Coeficiente que o arredondamento zerou só de um lado do par: a estrutura continua simétrica.
+        var lopsided = Building(0);
+        for (var i = 0; i + slab + 8 < size; i += 5)
+        {
+            lopsided[i, i + slab + 8] = 1e-14;
+            lopsided[i + slab + 3, i] = 1e-14;
+        }
+
+        Assert.All(Cholesky.TryFactor(lopsided, out _)!.Solve(matrix.Multiply(expected)).Zip(expected), p => Assert.Equal(p.Second, p.First, 10));
+
+        // Mais duas incógnitas ligadas só entre si, com a rigidez quase cancelada: o pivô fraco (2·10⁻¹¹) é um dos dois.
+        var weak = Building(0, more: 2);
+        weak[size, size] = weak[size + 1, size + 1] = 1;
+        weak[size, size + 1] = weak[size + 1, size] = -(1 - 1e-11);
+        var (ratio, index) = Cholesky.TryFactor(weak, out _)!.WorstPivot;
+        Assert.InRange(ratio, 1.9e-11, 2.1e-11);
+        Assert.InRange(index, size, size + 1);
     }
 }
