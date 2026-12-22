@@ -1119,6 +1119,15 @@ public static class BracingTemplates
                 var webs = here.Where(m => m.Design?.Role is not (MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie or MemberRole.Column)
                     && ConnectionChecks.Dimension(m, "tw") is not null && ConnectionChecks.Dimension(m, "tf") is not null
                     && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(m, node.Id))) < 0.95)).ToList();
+                // X de parede: sem viga no nó, a barra atravessa a alma do pilar.
+                if (webs.Count == 0 && carriers.Count == 0)
+                {
+                    webs = here.Where(m => m.Design?.Role == MemberRole.Column && ConnectionChecks.Dimension(m, "tw") is not null
+                        && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(m, node.Id))) < 0.95)).ToList();
+                }
+
+                // A barra precisa furar a alma: chegar com componente na normal dela (no plano da alma ela passaria rente).
+                webs = webs.Where(m => rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), WebNormal(m))) > 0.3)).ToList();
                 if (webs.Count > 0)
                 {
                     (carriers, limit) = (webs, 0.95);
@@ -1169,7 +1178,11 @@ public static class BracingTemplates
             {
                 var ps = PurlinDesign.Section(purlins[0])!;
                 // Mão-francesa onde a mesa inferior da tesoura I comprime no nó (momento negativo): trava essa mesa de lado.
+                // Não no joelho, na cumeeira nem na ponta da tesoura (mísula e chapas de extremidade já estão na mesa inferior;
+                // o nó com ligação clássica fica de fora): só onde a tesoura segue pelo nó e não chega pilar.
                 if (forces is not null && model.Members.First(m => m.Id == support) is var flyOn && flyOn.Design?.Role != MemberRole.Column
+                    && !here.Any(m => m.Design?.Role == MemberRole.Column) && !taken.Contains(node.Id)
+                    && here.Count(m => m.Id != flyOn.Id && m.Section.Name == flyOn.Section.Name && Vector3.Dot(Direction(m, node.Id), Direction(flyOn, node.Id)) < -0.9) == 1
                     && PurlinTemplates.FlyGeometry(flyOn).Geometry is { } fly && FlyBraceDesign.Hogging(forces, flyOn, node.Id).Moment is < 0 and var hog)
                 {
                     var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog, flyOn.Length, ps.Thickness, purlins[0].Material.Name);
@@ -1680,6 +1693,13 @@ public static class BracingTemplates
     {
         var n = Vector3.Cross(Direction(brace, node), Direction(support, node));
         return n * (1 / n.Length);
+    }
+
+    /// <summary>Normal da alma do perfil I (y local; z local com o perfil deitado).</summary>
+    private static Vector3 WebNormal(Member m)
+    {
+        var r = m.LocalAxes();
+        return m.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[2, 0], r[2, 1], r[2, 2]) : new Vector3(r[1, 0], r[1, 1], r[1, 2]);
     }
 
     /// <summary>Direção da barra saindo do nó.</summary>
