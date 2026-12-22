@@ -19,18 +19,20 @@ internal static class RebarSheet
     private const string TagFamily = "Reação Vergalhão";
 
     /// <summary>Desenha as vistas na folha e devolve o canto da tabela de ferros.</summary>
-    internal delegate XYZ Drawing(ViewSheet sheet, ElementId assembly, FamilyInstance host, List<Rebar> rebars, List<string> warnings);
+    internal delegate XYZ Drawing(ViewSheet sheet, ElementId assembly, Element host, List<Rebar> rebars, List<string> warnings);
 
     /// <summary>Monta a peça com os vergalhões e cria a folha; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="the">A peça com artigo, para as mensagens: "O pilar".</param>
     /// <param name="of">Para o nome da folha: "do pilar".</param>
-    internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Build(Document doc, string the, string of, int bar, string number, string titleBlock, Drawing draw)
+    /// <param name="found">O elemento de número <paramref name="bar"/>, se ele está no projeto.</param>
+    /// <param name="with">Outros elementos da montagem, como as estacas do bloco.</param>
+    /// <param name="axes">Orientação da montagem e das vistas dela; nula = a que o Revit escolher.</param>
+    internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Build(Document doc, string the, string of, Element? found, int bar, string number, string titleBlock, Drawing draw,
+        IEnumerable<ElementId>? with = null, Transform? axes = null)
     {
-        ArgumentNullException.ThrowIfNull(doc);
         var warnings = new List<string>();
-        var host = ModelReader.Bars(doc).FirstOrDefault(b => BarNumbers.Of(b) == bar)
-            ?? throw new InvalidOperationException($"{the} {bar} não está no projeto.");
-        var rebars = RebarWriter.Existing(doc, [bar]);
+        var host = found ?? throw new InvalidOperationException($"{the} {bar} não está no projeto.");
+        var rebars = RebarWriter.Existing(doc, [host.Id]);
         if (rebars.Count == 0)
             throw new InvalidOperationException($"{the} {bar} não tem armadura do Reação. Receba o pacote com armadura antes.");
         if (host.AssemblyInstanceId != ElementId.InvalidElementId)
@@ -40,7 +42,9 @@ internal static class RebarSheet
         using var all = new TransactionGroup(doc, $"Folha: {the}");
         all.Start();
         AssemblyInstance? assembly = null;
-        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars], host.Category.Id));
+        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
+        if (axes is not null)
+            Do(doc, "Orientação da montagem", () => assembly!.SetTransform(axes));
 
         // As vistas só podem ser criadas depois de a montagem existir no modelo.
         ViewSheet? sheet = null;
@@ -79,7 +83,7 @@ internal static class RebarSheet
 
     /// <summary>Vista da montagem com concreto e armadura pintados, recortada em volta dos pontos.</summary>
     internal static View Detail(Document doc, ElementId assembly, AssemblyDetailViewOrientation from, string name, string title, int scale, ViewDetailLevel rebar,
-        FamilyInstance host, List<Rebar> rebars, IEnumerable<XYZ> crop, double margin = 1)
+        Element host, List<Rebar> rebars, IEnumerable<XYZ> crop, double margin = 1)
     {
         var view = AssemblyViewUtils.CreateDetailSection(doc, assembly, from);
         (view.Name, view.Scale, view.DetailLevel) = ($"{name} - {title}", scale, ViewDetailLevel.Fine);
@@ -91,18 +95,57 @@ internal static class RebarSheet
         return view;
     }
 
+    /// <summary>
+    /// Como <see cref="Detail"/>, na primeira das orientações que olha para o lado certo: a da montagem depende da família e do
+    /// giro da peça.
+    /// </summary>
+    internal static View Facing(Document doc, ElementId assembly, string name, string title, int scale, ViewDetailLevel rebar, Element host, List<Rebar> rebars, IEnumerable<XYZ> crop,
+        double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options)
+    {
+        foreach (var option in options)
+        {
+            var probe = AssemblyViewUtils.CreateDetailSection(doc, assembly, option);
+            doc.Regenerate();
+            var good = fits(probe);
+            doc.Delete(probe.Id);
+            if (good)
+                return Detail(doc, assembly, option, name, title, scale, rebar, host, rebars, crop, margin);
+        }
+
+        throw new InvalidOperationException($"{name}: o Revit não criou a vista {title}.");
+    }
+
     /// <summary>Detalhe de dobra nativo da barra, em escala, centrado no ponto.</summary>
     internal static void Bend(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, List<string> warnings) =>
         Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () => RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, 0));
 
-    /// <summary>Etiqueta da posição, sem linha de chamada, numa barra só: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
-    internal static void Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings) =>
+    /// <summary>
+    /// Desdobra na planta uma barra de pé. O Revit a deita na direção em que ela corre, com o que sobe à esquerda; aqui essa direção
+    /// vira <paramref name="along"/>.
+    /// </summary>
+    internal static void BendAlong(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, XYZ along, List<string> warnings) =>
+        Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () =>
+        {
+            var axis = Axis(rebar);
+            var runs = axis[^1] - axis[0];
+            runs = (runs - view.ViewDirection * runs.DotProduct(view.ViewDirection)).Normalize();
+            var angle = Math.Atan2(view.ViewDirection.DotProduct(runs.CrossProduct(along)), runs.DotProduct(along));
+            RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, Math.Abs(angle) < 1e-6 ? 0 : angle);
+        });
+
+    /// <summary>Etiqueta da posição numa barra só, sem linha de chamada se não for pedida: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
+    /// <returns>Nulo se o Revit não a criou; o motivo fica nos avisos.</returns>
+    internal static IndependentTag? Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings, bool leader = false, int index = 0)
+    {
+        IndependentTag? tag = null;
         Try(warnings, $"Etiqueta de {MarkOf(rebar)}", () =>
         {
-            // Desde o Revit 2023 a etiqueta marca o subelemento, não o conjunto.
-            var tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[0].GetReference(), false, orientation, at);
+            // Desde o Revit 2023 a etiqueta marca o subelemento, não o conjunto, e some se ele não aparece na vista.
+            tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[index].GetReference(), leader, orientation, at);
             tag.TagHeadPosition = at;
         });
+        return tag;
+    }
 
     /// <summary>Tabela de ferros nativa da montagem: uma linha por posição e bitola, com o total de barras somado pelo Revit.</summary>
     internal static ViewSchedule? Table(Document doc, ElementId assembly, string name, List<string> warnings)
@@ -111,45 +154,51 @@ internal static class RebarSheet
         Try(warnings, "Tabela de ferros", () =>
         {
             table = AssemblyViewUtils.CreateSingleCategorySchedule(doc, assembly, new ElementId(BuiltInCategory.OST_Rebar));
-            table.Name = $"{char.ToUpperInvariant(name[0])}{name[1..]} - Ferros";
-            var definition = table.Definition;
-            definition.ClearFields();
-            var available = definition.GetSchedulableFields();
-            ScheduleField? Column(BuiltInParameter parameter, string heading, double millimeters, ForgeTypeId? unit = null, double accuracy = 1, bool total = false)
-            {
-                if (available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) is not { } source)
-                {
-                    warnings.Add($"Tabela de ferros: o Revit não tem o campo {heading}.");
-                    return null;
-                }
-
-                var field = definition.AddField(source);
-                (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(millimeters), ScheduleHorizontalAlignment.Center);
-                if (total && field.CanTotal())
-                    field.DisplayType = ScheduleFieldDisplayType.Totals;
-                if (unit is not null)
-                {
-                    using var format = new FormatOptions(unit) { Accuracy = accuracy };
-                    field.SetFormatOptions(format);
-                }
-
-                return field;
-            }
-
-            var mark = Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 14);
-            var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", 28);
-            Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 16, total: true);
-            Column(BuiltInParameter.REBAR_ELEM_LENGTH, "Comp. (cm)", 22, UnitTypeId.Centimeters);
-            Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", 20, UnitTypeId.Meters, 0.01, total: true);
-            foreach (var field in new[] { mark, type }.OfType<ScheduleField>())
-                definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
-            definition.IsItemized = false;
+            Fill(table, $"{char.ToUpperInvariant(name[0])}{name[1..]} - Ferros", warnings);
         });
         return table;
     }
 
+    /// <summary>As colunas e a soma por posição de uma tabela de vergalhões.</summary>
+    internal static void Fill(ViewSchedule table, string name, List<string> warnings)
+    {
+        table.Name = name;
+        var definition = table.Definition;
+        definition.ClearFields();
+        var available = definition.GetSchedulableFields();
+        ScheduleField? Column(BuiltInParameter parameter, string heading, double millimeters, ForgeTypeId? unit = null, double accuracy = 1, bool total = false)
+        {
+            if (available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) is not { } source)
+            {
+                warnings.Add($"Tabela de ferros: o Revit não tem o campo {heading}.");
+                return null;
+            }
+
+            var field = definition.AddField(source);
+            (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(millimeters), ScheduleHorizontalAlignment.Center);
+            if (total && field.CanTotal())
+                field.DisplayType = ScheduleFieldDisplayType.Totals;
+            if (unit is not null)
+            {
+                using var format = new FormatOptions(unit) { Accuracy = accuracy };
+                field.SetFormatOptions(format);
+            }
+
+            return field;
+        }
+
+        var mark = Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 14);
+        var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", 28);
+        Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 16, total: true);
+        Column(BuiltInParameter.REBAR_ELEM_LENGTH, "Comp. (cm)", 22, UnitTypeId.Centimeters);
+        Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", 20, UnitTypeId.Meters, 0.01, total: true);
+        foreach (var field in new[] { mark, type }.OfType<ScheduleField>())
+            definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
+        definition.IsItemized = false;
+    }
+
     /// <summary>Concreto cinza e armadura azul.</summary>
-    internal static void Paint(Document doc, View view, FamilyInstance host, ViewDetailLevel rebar)
+    internal static void Paint(Document doc, View view, Element host, ViewDetailLevel rebar)
     {
         using var collector = new FilteredElementCollector(doc);
         var solid = collector.OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().FirstOrDefault(f => f.GetFillPattern().IsSolidFill)?.Id ?? ElementId.InvalidElementId;
@@ -210,22 +259,28 @@ internal static class RebarSheet
         }
     }
 
-    /// <summary>Tipo de etiqueta da família do Reação, com o nome pedido ou o primeiro; sem ela, a padrão do projeto.</summary>
-    internal static ElementId TagType(Document doc, string name, List<string> warnings)
+    /// <summary>Tipos de etiqueta da categoria no projeto, com os da família do Reação.</summary>
+    internal static List<FamilySymbol> TagTypes(Document doc, BuiltInCategory category, string family)
     {
         List<FamilySymbol> Loaded()
         {
             using var collector = new FilteredElementCollector(doc);
-            return collector.OfCategory(BuiltInCategory.OST_RebarTags).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
+            return collector.OfCategory(category).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
         }
 
         var types = Loaded();
         // A família fica ao lado da biblioteca, no add-in: assim cada projeto a recebe na primeira folha.
-        var file = Path.Combine(Path.GetDirectoryName(typeof(RebarSheet).Assembly.Location) ?? "", TagFamily + ".rfa");
-        if (!types.Exists(t => t.FamilyName == TagFamily) && File.Exists(file) && doc.LoadFamily(file))
-            types = Loaded();
+        var file = Path.Combine(Path.GetDirectoryName(typeof(RebarSheet).Assembly.Location) ?? "", family + ".rfa");
+        return !types.Exists(t => t.FamilyName == family) && File.Exists(file) && doc.LoadFamily(file) ? Loaded() : types;
+    }
+
+    /// <summary>Tipo de etiqueta da família do Reação, com o nome pedido ou o primeiro; sem ela, a padrão do projeto.</summary>
+    internal static ElementId TagType(Document doc, string name, List<string> warnings)
+    {
+        var types = TagTypes(doc, BuiltInCategory.OST_RebarTags, TagFamily);
         var own = types.Where(t => t.FamilyName == TagFamily).ToList();
-        var type = own.FirstOrDefault(t => t.Name.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? own.FirstOrDefault(t => t.Name.Contains("chamada", StringComparison.OrdinalIgnoreCase)) ?? types.FirstOrDefault(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_RebarTags)))
+        // A da malha é a da viga mais o espaçamento: sem ela, a da viga ainda mostra a quantidade.
+        var type = new[] { name, name == "malha" ? "viga" : name, "chamada" }.Select(n => own.Find(t => t.Name.Contains(n, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(t => t is not null) ?? types.FirstOrDefault(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_RebarTags)))
             ?? types.FirstOrDefault() ?? throw new InvalidOperationException("Não há etiqueta de vergalhão carregada no projeto.");
         var missing = $"A etiqueta \"{TagFamily}\" não está no projeto: as chamadas saem com a etiqueta padrão.";
         if (own.Count == 0 && !warnings.Contains(missing))
@@ -344,7 +399,7 @@ internal static class RebarSheet
     }
 
     /// <summary>Sólidos da peça; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
-    internal static List<(Solid Solid, Transform At)> Solids(FamilyInstance host, Options options)
+    internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options)
     {
         IEnumerable<(Solid, Transform)> In(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
         {
@@ -359,7 +414,7 @@ internal static class RebarSheet
     /// Faces planas da peça no modelo, com a referência da família, que é a que a cota aceita. As famílias de pilar do
     /// projeto não têm planos de referência esquerda, direita, base e topo.
     /// </summary>
-    internal static List<(XYZ Normal, XYZ Origin, Reference Reference)> Faces(FamilyInstance host)
+    internal static List<(XYZ Normal, XYZ Origin, Reference Reference)> Faces(Element host)
     {
         using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Where(f => f.Reference is not null)
@@ -367,7 +422,7 @@ internal static class RebarSheet
     }
 
     /// <summary>Pontos das arestas da peça no modelo.</summary>
-    internal static List<XYZ> Corners(FamilyInstance host)
+    internal static List<XYZ> Corners(Element host)
     {
         using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint)).ToList();
@@ -383,6 +438,16 @@ internal static class RebarSheet
     /// <summary>Vértices do eixo de uma barra do conjunto, sem os ganchos e o raio das dobras.</summary>
     internal static List<XYZ> Axis(Rebar rebar, int index = 0) =>
         rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, index).SelectMany(c => c.Tessellate()).ToList();
+
+    internal static Curve Longest(Rebar rebar) =>
+        rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0).MaxBy(c => c.Length)!;
+
+    /// <summary>Altura do trecho mais comprido da barra, sem contar as pernas dos ganchos.</summary>
+    internal static double Height(Rebar rebar)
+    {
+        var longest = Longest(rebar);
+        return (longest.GetEndPoint(0).Z + longest.GetEndPoint(1).Z) / 2;
+    }
 
     internal static bool IsTransverse(Rebar rebar) => rebar.Document.GetElement(rebar.GetShapeId()) is RebarShape { RebarStyle: RebarStyle.StirrupTie };
 

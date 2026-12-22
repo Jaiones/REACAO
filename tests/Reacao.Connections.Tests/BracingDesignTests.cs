@@ -239,6 +239,33 @@ public class BracingDesignTests
         Assert.All(plates, p => Assert.True(p.Faces.SelectMany(f => f).Min(q => q.Z) >= -1e-6, $"peça {p.Part} abaixo do nó"));
     }
 
+    /// <summary>
+    /// A cartela no pé do pilar é cortada no nível do nó, e a solda no pilar fica só com o trecho de cima. Diagonal de
+    /// tubo deitada (10 m por 3,2 m, como no prédio de 8 pavimentos da varredura): com 450 kN, o filete dimensionado com a
+    /// cartela inteira ficava a 1,15 depois do corte. A geração aumenta a perna e, se preciso, a cartela, até a solda passar
+    /// (NBR 8800:2024, 6.2.5) na ligação já cortada.
+    /// </summary>
+    [Theory]
+    [InlineData(200.0)]
+    [InlineData(450.0)]
+    public void Solda_da_cartela_no_pe_do_pilar_e_dimensionada_depois_do_corte(double F)
+    {
+        var tube = ProfileCatalogs.FindAll("Tubo Ø 114,30 x 4,75").First().ToCoreSection();
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var foot = model.AddNode(1, 0, 0, 0);
+        model.AddSupport(new Support(foot, new[] { true, true, true, false, false, false }));
+        model.AddMember(new Member(1, foot, model.AddNode(2, 0, 0, 3.2), new Section("CS 300 x 62", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") }, steel)
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, model.AddNode(3, 10, 0, 3.2), foot, tube, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+
+        var c = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(F)).Connections.OfType<GenericConnection>().Single(x => x.Node == 1);
+        var trail = BracingDesign.Governing(model, new Axial(F), c)!.Value.Trail!;
+        var weld = trail.All().Where(x => x.Title.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(weld);
+        Assert.All(weld, x => Assert.True(x.Verdict!.Ok, $"{x.Title}: {x.Verdict.Utilization:0.00} {string.Join(",", x.Symbols?.Select(y => y.Name + "=" + y.Value) ?? [])}"));
+    }
+
     public static TheoryData<ProfileShape, double, double, string, bool> Shapes => new()
     {
         { ProfileShape.Angle, 60, 80, "b", false },

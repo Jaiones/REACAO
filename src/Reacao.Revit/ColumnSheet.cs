@@ -21,10 +21,10 @@ public static class ColumnSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        Build(doc, "O pilar", "do pilar", bar, number, titleBlock, (sheet, assembly, column, rebars, warnings) => Draw(doc, sheet, assembly, bar, column, rebars, warnings));
+        Build(doc, "O pilar", "do pilar", ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar), bar, number, titleBlock, (sheet, assembly, column, rebars, warnings) => Draw(doc, sheet, assembly, bar, column, rebars, warnings));
 
     /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, FamilyInstance column, List<Rebar> rebars, List<string> warnings)
+    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
     {
         var corners = Corners(column);
         var (bottom, top) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
@@ -117,18 +117,22 @@ public static class ColumnSheet
     }
 
     /// <summary>Cota de nível nativa na base e no topo do concreto, à esquerda da vista.</summary>
-    private static void Elevations(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<string> warnings)
+    internal static void Elevations(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<string> warnings)
     {
         var flat = faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).OrderBy(f => f.Origin.Z).ToList();
         if (flat.Count < 2)
             return;
         // O ponto tem de cair na própria face, não no plano da vista, que passa fora do pilar.
-        var edge = Middle(corners) - view.RightDirection * (Extent(corners, view.RightDirection) / 2 - Paper(0.5) * view.Scale);
+        XYZ Left(List<XYZ> points, double millimeters) => Middle(points) - view.RightDirection * (Extent(points, view.RightDirection) / 2 + Paper(millimeters) * view.Scale);
         foreach (var face in new[] { flat[0], flat[^1] })
         {
+            // O topo da sapata piramidal é menor que a base.
+            var own = corners.Where(p => Math.Abs(p.Z - face.Origin.Z) < ModelReader.ToFeet(0.001)).ToList();
+            var edge = Left(own.Count > 0 ? own : corners, -0.5);
             var origin = new XYZ(edge.X, edge.Y, face.Origin.Z);
             // O Revit escreve do fim da chamada para o pilar: 18 mm deixam o texto fora dele.
-            var end = origin - view.RightDirection * (Paper(18) * view.Scale);
+            var outside = Left(corners, 17.5);
+            var end = new XYZ(outside.X, outside.Y, face.Origin.Z);
             Try(warnings, "Cota de nível", () =>
             {
                 var spot = doc.Create.NewSpotElevation(view, face.Reference, origin, end, end, origin, true);
@@ -151,7 +155,7 @@ public static class ColumnSheet
     }
 
     /// <summary>O Revit cria a vista a metros do pilar; aproximada, a marca dela aparece na seção, a <paramref name="away"/> mm de papel da face.</summary>
-    private static void Approach(Document doc, View view, List<XYZ> corners, double away, List<string> warnings) =>
+    internal static void Approach(Document doc, View view, List<XYZ> corners, double away, List<string> warnings) =>
         Try(warnings, $"Marca de {view.Name}", () =>
         {
             doc.Regenerate();

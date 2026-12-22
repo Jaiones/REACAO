@@ -23,6 +23,9 @@ public sealed record MemberPiece(int MemberId, double Start, double End);
 /// Sem placas, panos, disposição considerada nem divisões, a cópia é igual ao modelo. Os casos e as combinações estão na mesma
 /// ordem do modelo do usuário.
 /// </summary>
+/// <summary>Largura efetiva (m) de uma carga concentrada no steel deck: capa, distância ao apoio mais próximo, vão e largura da laje.</summary>
+public delegate double DeckLoadWidth(double topping, double position, double span, double slabWidth);
+
 public sealed class AnalysisModel
 {
     private AnalysisModel(
@@ -76,7 +79,12 @@ public sealed class AnalysisModel
     /// <param name="model">Modelo do usuário (não é alterado).</param>
     /// <param name="panelResolution">Divisões da grade dos panos de carga.</param>
     /// <param name="tolerance">Distância para nós coincidentes e barras no plano (m).</param>
-    public static AnalysisModel Build(StructuralModel model, int panelResolution = PanelLoadDistribution.DefaultResolution, double tolerance = 1e-6)
+    /// <param name="deckLoadWidth">
+    /// Largura efetiva da carga concentrada no steel deck com capa (quem calcula é a norma): sem ela, a carga do nó fica na
+    /// capa e chega às faixas vizinhas por acaso.
+    /// </param>
+    public static AnalysisModel Build(StructuralModel model, int panelResolution = PanelLoadDistribution.DefaultResolution, double tolerance = 1e-6,
+        DeckLoadWidth? deckLoadWidth = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
@@ -97,10 +105,15 @@ public sealed class AnalysisModel
         if (copy.Plates.Count > 0)
         {
             MeshPlates(copy, plateShells, plateRibs, tolerance, notes);
+            if (deckLoadWidth is not null)
+            {
+                SpreadDeckPointLoads(copy, plateRibs, deckLoadWidth, tolerance, notes);
+            }
+
             SplitMembers(copy, pieces, tolerance, notes);
         }
 
-        PanelsOnPlates(copy, orphans, plateShells, tolerance, lost);
+        PanelsOnPlates(copy, orphans, plateShells, Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance), lost);
 
         Subdivide(copy, copy.Analysis.MemberDivisions, pieces, tolerance);
 
@@ -689,6 +702,95 @@ public sealed class AnalysisModel
                 : $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m, de viga a viga, sem capa."
             : $"Placa {plate.Id}: laje {name} como grelha de {ids.Count} nervuras T (entre-eixo {spacing:0.###} m) e capa de {sys.Topping:0.###} m em casca.");
         return ids;
+    }
+
+    /// <summary>
+    /// Steel deck horizontal com capa: a força vertical de um nó dentro da laje vai para as faixas que cruzam a largura
+    /// efetiva b_em centrada no nó, cada uma pela parte da largura que leva, como carga concentrada no ponto do nó. O vão e
+    /// a distância ao apoio são os da faixa que passa sob o nó (biapoiada de viga a viga, ADR 00199). O alveolar fica
+    /// com a carga onde está (sem regra de largura combinada). Nó sobre barra do plano ou com apoio fica como está.
+    /// </summary>
+    private static void SpreadDeckPointLoads(
+        StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateRibs, DeckLoadWidth width, double tolerance, List<string> notes)
+    {
+        foreach (var plate in model.Plates.Where(p => IsDeck(p) && plateRibs.ContainsKey(p.Id)))
+        {
+            var sys = plate.System!;
+            var normal = PlaneGeometry.Normal(plate.Outline);
+            if (Math.Abs(normal.Z) < 1 - 1e-9)
+            {
+                continue;
+            }
+
+            var origin = plate.Outline[0];
+            var direction = sys.Direction ?? (plate.Outline[1] - plate.Outline[0]);
+            var along = (direction - normal * Vector3.Dot(direction, normal)).Normalized();
+            var across = Vector3.Cross(normal, along);
+            static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+            double U(Vector3 p) => Vector3.Dot(p - origin, along);
+            double V(Vector3 p) => Vector3.Dot(p - origin, across);
+            var (vMin, vMax) = (plate.Outline.Min(V), plate.Outline.Max(V));
+            var spacing = sys.StripWidthIn(plate.Outline);
+            var strips = plateRibs[plate.Id].Select(id => model.FindMember(id)!)
+                .Select(m => (Member: m, C: V(P(m.Start)), U0: U(P(m.Start)), U1: U(P(m.End)))).ToList();
+            var ribIds = plateRibs[plate.Id].ToHashSet();
+            var onBeam = model.Members.Where(m => m.Behavior == MemberBehavior.Frame && !ribIds.Contains(m.Id)).ToList();
+            bool OnMember(Vector3 p) => onBeam.Any(m =>
+            {
+                var (a, b) = (P(m.Start), P(m.End));
+                var t = Math.Clamp(Vector3.Dot(p - a, b - a) / Vector3.Dot(b - a, b - a), 0, 1);
+                return (a + (b - a) * t - p).Length <= tolerance;
+            });
+
+            var moved = 0;
+            foreach (var c in model.LoadCases)
+            {
+                foreach (var load in c.NodalLoads.Where(l => l.Fz != 0).ToList())
+                {
+                    var p = P(load.Node);
+                    if (Math.Abs(Vector3.Dot(p - origin, normal)) > tolerance || !InsidePlate(plate, p, tolerance)
+                        || model.Supports.Any(s => s.Node.Id == load.Node.Id) || OnMember(p))
+                    {
+                        continue;
+                    }
+
+                    var (u, v) = (U(p), V(p));
+                    bool Under((Member Member, double C, double U0, double U1) s) => u > s.U0 + tolerance && u < s.U1 - tolerance;
+                    var own = strips.Where(Under).OrderBy(s => Math.Abs(s.C - v)).FirstOrDefault();
+                    if (own.Member is null)
+                    {
+                        continue;
+                    }
+
+                    var span = own.U1 - own.U0;
+                    var b = width(sys.Topping!.Value, Math.Min(u - own.U0, own.U1 - u), span, vMax - vMin);
+                    var (lo, hi) = (v - b / 2, v + b / 2);
+                    var shares = strips.Where(Under)
+                        .Select(s => (Strip: s, Width: Math.Min(hi, Math.Min(s.C + spacing / 2, vMax)) - Math.Max(lo, Math.Max(s.C - spacing / 2, vMin))))
+                        .Where(x => x.Width > tolerance).ToList();
+                    if (shares.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var total = shares.Sum(x => x.Width);
+                    foreach (var (s, w) in shares)
+                    {
+                        c.Add(new MemberPointLoad(s.Member, LoadDirection.GlobalZ, load.Fz * w / total, u - s.U0));
+                    }
+
+                    c.ReplaceNodalLoad(load, load with { Fz = 0 });
+                    moved++;
+                }
+            }
+
+            if (moved > 0)
+            {
+                notes.Add($"Placa {plate.Id}: {moved} carga(s) concentrada(s) repartida(s) pelas faixas na largura efetiva da norma (vale com armadura transversal de pelo menos 0,2% da capa).");
+            }
+        }
+
+        static bool IsDeck(Plate p) => p.System is { Type: SlabType.SteelDeck, Topping: > 0 };
     }
 
     /// <summary>
