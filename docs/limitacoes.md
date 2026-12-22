@@ -36,6 +36,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 | Tipos de laje no cálculo: rebaixo | O rebaixo ainda não desloca o plano da laje; sai uma nota |
 | Tipos de laje no cálculo: regiões | Região maciça e capitel pegam os elementos pelo centro; a malha não segue o contorno da região |
 | Tipos de laje no cálculo: enchimento | O peso da nervurada é só o do concreto (espessura de membrana); o enchimento entra como carga do usuário |
+| Estabilidade global em galpão | Os pavimentos são as cotas de qualquer barra horizontal: as terças de uma cobertura inclinada viram pavimentos (os andares sem cortante ficam fora do B2), e o deslocamento do pavimento é a média de todos os nós da cota, inclusive os do mezanino |
 
 ## Lista de pesquisa — médios
 

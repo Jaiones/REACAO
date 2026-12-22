@@ -83,12 +83,30 @@ public static class StoreyBuilder
                 return null;
             }
 
+            // Barras que atravessam o pavimento sem nó nele (pilar do galpão que passa pelo mezanino): a força que a parte
+            // de baixo faz na de cima sai do esforço interno na cota do corte.
+            foreach (var m in model.Members.Where(m => Math.Min(m.Start.Z, m.End.Z) < zb - Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance))
+            {
+                var (a, b) = (m.StartPoint, m.EndPoint);
+                var t = (zb - a.Z) / (b.Z - a.Z);
+                if (t is <= 0 or >= 1)
+                    continue; // shortcut: corte dentro do trecho rígido fica de fora; tratar se aparecer barra com offset vertical
+                var f = state.InternalForcesAt(m.Id, t * m.Length);
+                var axes = m.LocalAxes();
+                // Força da parte inicial sobre a final, em eixos locais (normal positiva = tração).
+                double[] local = [-f.N, f.Vy, f.Vz];
+                var up = b.Z > a.Z ? 1.0 : -1.0;
+                double G(int j) => up * (local[0] * axes[0, j] + local[1] * axes[1, j] + local[2] * axes[2, j]);
+                r = new Resultant(r.Fx + G(0), r.Fy + G(1), r.Fz + G(2), r.Mx, r.My, r.Mz);
+            }
+
             // Pórtico: o andar não tem diagonal (barra inclinada que nasce no pavimento de baixo); senão, contraventado.
             var braced = members.Any(m => Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Inclined(m));
             cuts.Add((r.Fz, axis == 0 ? -r.Fx : -r.Fy, !braced));
         }
 
-        var sign = Math.Sign(cuts[0].H);
+        // Força horizontal que é só resíduo numérico da soma (combinação sem vento nessa direção) não conta.
+        var sign = Math.Abs(cuts[0].H) > 1e-8 * Math.Max(1, Math.Abs(cuts[0].N)) ? Math.Sign(cuts[0].H) : 0;
         if (sign == 0)
             return null;
         var u = below.Select(z => model.Nodes.Where(n => Math.Abs(n.Z - z) < Tolerance)
@@ -100,7 +118,10 @@ public static class StoreyBuilder
             var (n, h, frame) = cuts[i];
             var (nAbove, hAbove) = i + 1 < cuts.Count ? (cuts[i + 1].N, cuts[i + 1].H) : (0, 0);
             storeys.Add(new StoreyData(levels[i] - z0, n - nAbove, sign * (h - hAbove), u[i + 1]));
-            drifts.Add(new StoreyDrift(below[i + 1] - below[i], Math.Max(0, u[i + 1] - u[i]), Math.Max(0, n), sign * h, frame ? Math.Max(0, n) : 0));
+            // Andar sem cortante (os pavimentos das terças numa cobertura inclinada, com o vento na outra direção) não tem
+            // B2 (C.2.3 divide por ΣH_Sd): fica de fora da classificação.
+            if (sign * h > 1e-8 * Math.Max(1, Math.Abs(n)))
+                drifts.Add(new StoreyDrift(below[i + 1] - below[i], Math.Max(0, u[i + 1] - u[i]), Math.Max(0, n), sign * h, frame ? Math.Max(0, n) : 0));
         }
 
         return new StoreyInput(storeys, drifts, levels[^1] - z0, u[^1], cuts[0].N, sign * cuts[0].H);
