@@ -1,5 +1,9 @@
 {
   "cmd.file.recent": "Recentes",
   "tip.file.recent": "Reabre o último projeto; a seta lista os projetos abertos ou salvos por último.",
-  "environment.autosaved": "Cópia automática gravada em {0}"
+  "environment.autosaved": "Cópia automática gravada em {0}",
+  "cmd.file.recover": "Recuperar",
+  "tip.file.recover": "Abre a cópia automática que ficou de uma sessão que não fechou bem (queda do programa ou falta de luz), como projeto não salvo; a seta lista as cópias.",
+  "environment.recovered": "Cópia recuperada de {0}. Salve o projeto para não perdê-la.",
+  "environment.recoverable": "Há {0} cópia(s) automática(s) de uma sessão que não fechou bem: Arquivo > Recuperar abre a mais nova."
 }

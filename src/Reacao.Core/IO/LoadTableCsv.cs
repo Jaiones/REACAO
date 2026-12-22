@@ -35,6 +35,7 @@ public sealed record LoadTableImport(IReadOnlyList<LoadCase> CreatedCases, int L
 /// <item><c>recalque</c>: alvo = nó com apoio; direção UX, UY, UZ, RX, RY ou RZ, nos eixos do apoio.</item>
 /// <item><c>pressao-casca</c>: alvo = elemento de casca; direção LZ (normal local) ou X, Y, Z globais; valor por área.</item>
 /// <item><c>temperatura-casca</c>: alvo = elemento de casca; direção <c>U</c> (uniforme) ou <c>G</c> (gradiente na espessura).</item>
+/// <item><c>pressao-placa</c> e <c>pano</c>: alvo = placa ou pano; direção LZ (normal) ou X, Y, Z globais; valor por área.</item>
 /// <item><c>peso-proprio</c>: o caso inclui o peso próprio; valor = fator (alvo e direção ignorados). Só em caso novo
 /// ou em caso que já tem peso próprio com o mesmo fator.</item>
 /// <item><c>caso</c>: só cria o caso, sem carga (alvo, direção e valor ignorados).</item>
@@ -269,9 +270,31 @@ public static partial class LoadTableCsv
                             _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para temperatura em casca (use U ou G)."),
                         });
                         break;
+                    case "pressao-placa" or "pressaoplaca":
+                        _ = model.FindPlate(id) ?? throw new FormatException($"A placa {id} não existe no modelo.");
+                        entry.Stage.Add(new PlatePressure(id, value, direction switch
+                        {
+                            "lz" or "localz" or "normal" => ShellLoadDirection.LocalZ,
+                            "x" or "gx" or "globalx" => ShellLoadDirection.GlobalX,
+                            "y" or "gy" or "globaly" => ShellLoadDirection.GlobalY,
+                            "z" or "gz" or "globalz" => ShellLoadDirection.GlobalZ,
+                            _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para pressão em placa (use LZ, X, Y ou Z)."),
+                        }));
+                        break;
+                    case "pano":
+                        _ = model.FindLoadPanel(id) ?? throw new FormatException($"O pano {id} não existe no modelo.");
+                        entry.Stage.Add(new PanelLoad(id, value, direction switch
+                        {
+                            "lz" or "localz" or "normal" => LoadDirection.LocalZ,
+                            "x" or "gx" or "globalx" => LoadDirection.GlobalX,
+                            "y" or "gy" or "globaly" => LoadDirection.GlobalY,
+                            "z" or "gz" or "globalz" => LoadDirection.GlobalZ,
+                            _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para carga de pano (use LZ, X, Y ou Z)."),
+                        }));
+                        break;
                     default:
                         throw new FormatException(
-                            $"Tipo \"{Cell("tipo")}\" desconhecido (use nodal, uniforme, distribuida, pontual, momento, momento-distribuido, temperatura, alongamento, recalque, pressao-casca, temperatura-casca, peso-proprio ou caso).");
+                            $"Tipo \"{Cell("tipo")}\" desconhecido (use nodal, uniforme, distribuida, pontual, momento, momento-distribuido, temperatura, alongamento, recalque, pressao-casca, temperatura-casca, pressao-placa, pano, peso-proprio ou caso).");
                 }
 
                 count++;
@@ -312,6 +335,8 @@ public static partial class LoadTableCsv
             foreach (var l in stage.SupportDisplacements) { target.Add(l); }
             foreach (var l in stage.ShellPressures) { target.Add(l); }
             foreach (var l in stage.ShellTemperatures) { target.Add(l); }
+            foreach (var l in stage.PlatePressures) { target.Add(l); }
+            foreach (var l in stage.PanelLoads) { target.Add(l); }
         }
 
         return new(created, count, errors);
