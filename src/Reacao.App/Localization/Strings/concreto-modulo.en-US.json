@@ -188,5 +188,18 @@
   "concreteModule.wall.heelBottom": "at the bottom",
   "concreteModule.stair.notChecked": "Not checked here: deflection and crack width.",
   "concreteModule.wall.shearNotChecked": "Not checked here: shear in the stem, toe and heel.",
-  "concreteModule.corbel.noHorizontal": "Hd = 0: no horizontal force was considered; check shrinkage, temperature and braking at the bearing."
+  "concreteModule.corbel.noHorizontal": "Hd = 0: no horizontal force was considered; check shrinkage, temperature and braking at the bearing.",
+  "concreteModule.standard.title": "Standardize reinforcement by group (optional)",
+  "concreteModule.standard.note": "Columns of the same storey and section, beams of the same section and length and equal foundations get the largest reinforcement of the group. Pieces with very different reinforcement stay in separate groups: the margin says how much a piece's steel may exceed the smallest of the group.",
+  "concreteModule.standard.spread": "Margin (%)",
+  "concreteModule.standard.compute": "Show groups",
+  "concreteModule.standard.apply": "Save standardization",
+  "concreteModule.standard.invalid": "Invalid margin: use 0 to 200 %.",
+  "concreteModule.standard.none": "No repeated pieces to standardize.",
+  "concreteModule.standard.summary": "{0} group(s); steel {1} kg as designed and {2} kg standardized ({3} %).",
+  "concreteModule.standard.saved": "Standardization saved. Ctrl+Z undoes it.",
+  "concreteModule.standard.kind.beam": "Beams",
+  "concreteModule.standard.kind.column": "Columns",
+  "concreteModule.standard.kind.foundation": "Foundations",
+  "edit.standardize": "Standardize reinforcement ({0})"
 }

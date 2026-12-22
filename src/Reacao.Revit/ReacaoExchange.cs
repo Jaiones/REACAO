@@ -39,25 +39,34 @@ public static class ReacaoExchange
         return new IncomingPackage(package, plan, notes);
     }
 
-    /// <summary>Cria e atualiza as barras numa transação só; devolve os avisos.</summary>
+    /// <summary>Cria e atualiza as barras, com um desfazer só; devolve os avisos.</summary>
     public static IReadOnlyList<string> Apply(Document doc, IncomingPackage incoming)
     {
-        using var transaction = new Transaction(doc, "Receber do Reação");
-        transaction.Start();
-        var warnings = new ModelWriter(doc, incoming.Package).Apply(incoming.Plan);
+        using var all = new TransactionGroup(doc, "Receber do Reação");
+        all.Start();
+        List<string> warnings = [];
+        void Step(string name, Action action)
+        {
+            using var transaction = new Transaction(doc, name);
+            transaction.Start();
+            action();
+            Commit(transaction);
+        }
+
+        Step("Barras do Reação", () => warnings.AddRange(new ModelWriter(doc, incoming.Package).Apply(incoming.Plan)));
+
+        // Noutra transação: o Revit só recua as pontas das vigas que se encontram ao gravar, e levaria junto a armadura presa a elas.
         if (incoming.Package.Rebars.Count > 0)
         {
-            doc.Regenerate();
-            warnings.AddRange(new RebarWriter(doc).Apply(incoming.Package.Rebars));
+            var writer = new RebarWriter(doc);
+            Step("Armaduras do Reação", () => writer.Apply(incoming.Package.Rebars));
+            warnings.AddRange(writer.Check());
         }
 
         if (incoming.Package.Connections.Count > 0)
-        {
-            doc.Regenerate();
-            warnings.AddRange(new ConnectionWriter(doc).Apply(incoming.Package.Connections));
-        }
+            Step("Ligações do Reação", () => warnings.AddRange(new ConnectionWriter(doc).Apply(incoming.Package.Connections)));
 
-        Commit(transaction);
+        all.Assimilate();
         return warnings;
     }
 

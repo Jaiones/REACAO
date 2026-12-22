@@ -35,9 +35,9 @@ public static class ReacaoRibbon
         {
             ToolTip = "Lê o pacote gravado por Arquivo > Exportar para o Revit, mostra o que muda e cria ou atualiza as barras. Nada é apagado.",
         });
-        var sheet = (PushButton)panel.AddItem(new PushButtonData("ReacaoColumnSheet", "Folha do\npilar", path, typeof(ColumnSheetCommand).FullName)
+        var sheet = (PushButton)panel.AddItem(new PushButtonData("ReacaoColumnSheet", "Folha de\narmação", path, typeof(ColumnSheetCommand).FullName)
         {
-            ToolTip = "Cria a folha de armação dos pilares selecionados: seção, vistas H e B, detalhes de dobra, faixas de estribo, níveis e tabela de ferros, que acompanham a armadura.",
+            ToolTip = "Cria a folha de armação dos pilares e vigas selecionados: vistas, seção, detalhes de dobra, faixas de estribo, cotas e tabela de ferros, que acompanham a armadura.",
         });
         return [send, receive, sheet];
     }

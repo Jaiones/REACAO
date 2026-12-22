@@ -27,5 +27,6 @@
   "optgroups.applied": "{0} group(s) swapped. Analysis and checks redone.",
   "optgroups.drift": "Limit column top drift to H /",
   "optgroups.drift.ok": "Top drift: {0} of the H/{1} limit.",
-  "optgroups.drift.over": "Top drift exceeds the H/{1} limit ({0}): frame stiffness governs."
+  "optgroups.drift.over": "Top drift exceeds the H/{1} limit ({0}): frame stiffness governs.",
+  "optgroups.firstOrder": "The swap ran a first-order analysis: check the model with the P-Delta analysis before accepting."
 }
