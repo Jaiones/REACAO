@@ -238,6 +238,16 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [ ] 8.8f, o que falta das operações novas: plano de referência, abertura em perfil, chapa frontal
 - [x] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem; conferência da malha linear no OpenSees (`ConnectionFemBridgeTests`: chapa de extremidade, chapa de cisalhamento e base)
 
+## Testes e desempenho (paralela)
+
+Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e com modelos gerados: um galpão de 30 × 120 m (735 nós, 1.510 barras) e um prédio de concreto de 8 pavimentos com lajes (270 nós, 632 barras). Tempos numa máquina de 4 núcleos.
+
+- [x] Casos e combinações em paralelo, com as fatorações repartidas entre eles (`LinearStaticAnalysis.FactorCache`), e Cholesky por blocos: exemplo completo (246 combinações com tirantes) de 15 s para 5 s na linear e de 48 s para 9 s no P-Delta
+- [x] Modal e flambagem sem fatorar a mesma matriz duas vezes e com os vetores em paralelo: modal do prédio de mais de 60 s para 17 s
+- [x] Verificação das barras em paralelo e pilar de concreto pela aresta da envoltória na direção do momento: prédio de mais de 4 min para 11 s
+- [x] Telas sem busca quadrática: Verificar modelo do galpão de 2,9 s para 0,4 s, árvore do projeto a cada edição, tabelas de resultado e troca de estado
+- [ ] Trazer o memorial e o P-Delta do prédio para poucos segundos
+
 ## Ponte OpenFOAM (paralela)
 
 CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em processo separado (F.1 a F.6 do roadmap do consolidador). Saída: Cp médio por pano para o gerador de casos de vento (5.1c).

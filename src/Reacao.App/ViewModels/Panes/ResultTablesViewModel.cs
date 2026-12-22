@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
@@ -28,11 +27,14 @@ public sealed partial class ResultTablesViewModel : Document
         l.LanguageChanged += (_, _) => Title = _l["resultTables.title"];
     }
 
-    public ObservableCollection<ResultGridRow> Displacements { get; } = [];
+    [ObservableProperty]
+    private IReadOnlyList<ResultGridRow> _displacements = [];
 
-    public ObservableCollection<ResultGridRow> Reactions { get; } = [];
+    [ObservableProperty]
+    private IReadOnlyList<ResultGridRow> _reactions = [];
 
-    public ObservableCollection<ResultGridRow> Forces { get; } = [];
+    [ObservableProperty]
+    private IReadOnlyList<ResultGridRow> _forces = [];
 
     /// <summary>Estado mostrado ("Caso: G", "Envoltória das combinações"…).</summary>
     [ObservableProperty]
@@ -58,22 +60,19 @@ public sealed partial class ResultTablesViewModel : Document
     {
         Caption = caption;
         Units = units ?? DisplayUnits.Default;
-        Fill(Displacements, scene, state, ResultTable.Displacements);
-        Fill(Reactions, scene, state, ResultTable.Reactions);
-        Fill(Forces, scene, state, ResultTable.Forces);
+        Displacements = Rows(scene, state, ResultTable.Displacements);
+        Reactions = Rows(scene, state, ResultTable.Reactions);
+        Forces = Rows(scene, state, ResultTable.Forces);
     }
 
-    private void Fill(ObservableCollection<ResultGridRow> target, SceneModel scene, ResultState? state, ResultTable table)
-    {
-        target.Clear();
-        if (state is null)
-            return;
-        foreach (var r in ResultTables.Rows(scene, state, table))
-            target.Add(new ResultGridRow(r.Id, r.X is { } x ? Units.Convert(x, Quantity.Length) : null, r.IsMin switch
+    // A lista troca inteira: linha a linha, a grade procura cada linha nova desde o começo e trava em modelo grande.
+    private IReadOnlyList<ResultGridRow> Rows(SceneModel scene, ResultState? state, ResultTable table) =>
+        state is null ? [] : ResultTables.Rows(scene, state, table)
+            .Select(r => new ResultGridRow(r.Id, r.X is { } x ? Units.Convert(x, Quantity.Length) : null, r.IsMin switch
             {
                 true => _l["resultTables.min"],
                 false => _l["resultTables.max"],
                 null => "",
-            }, ResultTables.Convert(table, r.Values, Units)));
-    }
+            }, ResultTables.Convert(table, r.Values, Units)))
+            .ToList();
 }

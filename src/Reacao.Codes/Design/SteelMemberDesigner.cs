@@ -37,20 +37,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        var results = new List<MemberCheckResult>();
-        foreach (var member in model.Members.Where(m => memberIds is null || memberIds.Contains(m.Id)).OrderBy(m => m.Id))
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var piece = DesignPiece.Of(model, member, out var pieceNote);
             var result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate, piece, netSections);
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
-            results.Add(result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
+            return result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
                 ? result
-                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() });
-        }
-
-        return results;
+                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() };
+        });
     }
 
     private static MemberCheckResult Refuse(Member m, SteelDesignCode? code, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>

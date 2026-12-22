@@ -518,6 +518,14 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Constante de torção | Só lida como `TorsionalConstantX`; sem ela a J fica nula, com aviso, e o motor recusa a barra de pórtico até o usuário preencher |
 | Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
 
+## Testes e desempenho
+
+| Assunto | Como está |
+| --- | --- |
+| P-Delta em modelo com laje | Cada iteração de cada combinação fatora uma matriz nova: o prédio de 8 pavimentos (10 combinações) leva quase 3 minutos. Com mais de mil elementos de casca as combinações saem uma de cada vez, para caber na memória |
+| Memória em modelo grande | O cálculo em paralelo guarda mais matrizes ao mesmo tempo: o prédio de 8 pavimentos chega a 1,4 GB na análise linear e a 1,9 GB no P-Delta |
+| Fatorações guardadas | Até 32, ou 400 MB ao todo; modelo grande com muitos conjuntos de tirantes frouxos volta a fatorar |
+
 ## Revit (ADR 0180)
 
 Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito (10.1a): barras, perfis, materiais, níveis, eixos retos, apoios pontuais e liberações, nos dois sentidos.

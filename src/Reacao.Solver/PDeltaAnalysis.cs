@@ -88,15 +88,16 @@ public static class PDeltaAnalysis
         // esforço normal, até os dois estabilizarem.
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var inactive = new HashSet<int>();
+        var data = LinearStaticAnalysis.Check(model, loadCase);
         var result = LinearStaticAnalysis.Run(model, loadCase);
         if (limited.Count > 0)
         {
-            LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions(), out var first);
+            LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions { Case = data }, out var first);
             inactive = LinearStaticAnalysis.Forbidden(limited, first);
             for (var i = 0; i < DefaultMaxIterations; i++)
             {
                 result = LinearStaticAnalysis.RunOnce(
-                    model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = inactive, HalvePairs = true }, out var s);
+                    model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = inactive, HalvePairs = true, Case = data }, out var s);
                 var next = LinearStaticAnalysis.Forbidden(limited, s);
                 if (next.SetEquals(inactive))
                 {
@@ -133,7 +134,7 @@ public static class PDeltaAnalysis
                     new LinearStaticAnalysis.SolveOptions
                     {
                         AxialForces = axial, Inactive = inactive, HalvePairs = true, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
-                        FoundationContact = contact, LiftedShells = lifted,
+                        FoundationContact = contact, LiftedShells = lifted, Case = data,
                     },
                     out var snapshot);
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
@@ -225,7 +226,7 @@ public static class PDeltaAnalysis
 
     /// <summary>Esforço normal de cada barra no meio do comprimento (tração positiva).</summary>
     internal static Dictionary<int, double> AxialForces(StructuralModel model, AnalysisResult result) =>
-        model.Members.ToDictionary(m => m.Id, m => result.InternalForcesAt(m.Id, m.Length / 2).N);
+        model.Members.ToDictionary(m => m.Id, m => result.AxialForceAt(m.Id, m.Length / 2));
 }
 
 /// <summary>
@@ -249,7 +250,7 @@ internal sealed record StiffnessState(
 
     /// <summary>Opções de montagem com este estado (ou sem estado nenhum, quando nulo).</summary>
     public static LinearStaticAnalysis.SolveOptions Options(
-        StiffnessState? state, ModalOptions? mass = null, double[]? imposed = null) => new()
+        StiffnessState? state, ModalOptions? mass = null, double[]? imposed = null, LinearStaticAnalysis.FactorCache? factors = null) => new()
     {
         AxialForces = state?.Axial,
         ShellMembrane = state?.Membrane,
@@ -264,5 +265,6 @@ internal sealed record StiffnessState(
         NodalMasses = mass?.NodalMasses ?? Array.Empty<NodalMass>(),
         RotaryInertia = mass?.RotaryInertia ?? false,
         Imposed = imposed,
+        Factors = factors,
     };
 }
