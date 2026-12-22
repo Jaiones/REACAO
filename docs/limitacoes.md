@@ -683,8 +683,8 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
 | J das cantoneiras | Prática | J da linha média, sem a concordância da raiz: nas cantoneiras AISC fica de 2 % a 10 % abaixo da tabela, mais nas abas finas (L 3 x 2 x 3/16). Falta fórmula fechada para a concordância de cantoneiras e U (roteiro do Catálogo). |
-| Inércia mínima das cantoneiras AISC | Prática | Iz pelo contorno com r1 = kdes − t e r2 = 0 fica até 9 % acima da tabela nas abas finas, com A, Ix e Iy dentro de 3 %. As cotas conferem com a base inteira. A diferença vem do raio da ponta, que a AISC não publica. |
-| Famílias sem tabela de propriedades no repositório | Prática | Z simples Comiaço, complemento do CYPE (U Midas, Ue ArcelorMittal, Z enrijecido, tubos e cantoneira), T Gerdau (3 de 11 bitolas no teste). Essas famílias são conferidas só pela geometria e pela massa. As tabelas completas estão nos catálogos da pasta do João ou na biblioteca do CYPE. |
+| Inércia mínima das cantoneiras AISC | Prática | A AISC não publica o raio da ponta: com r2 = r1/2 (como nas outras cantoneiras laminadas), Iz fica até 3,7 % acima da tabela nas abas finas, e A, Ix e Iy ficam dentro de 3 % (teste com as 76). Com r2 = 0, Iz chegava a 8,8 % acima. |
+| Famílias sem tabela de propriedades no repositório | Prática | Z simples Comiaço e o complemento do CYPE (U Midas, Ue ArcelorMittal, Z enrijecido, tubos e cantoneira); a pasta do João não traz o catálogo da Comiaço nem o folder da MBP (conferido em 22/12/2026). Essas famílias são conferidas só pela geometria e pela massa. As tabelas completas estão nos catálogos da pasta do João ou na biblioteca do CYPE. |
 
 ## Formato do arquivo (frente Formato)
 
