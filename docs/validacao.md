@@ -94,9 +94,9 @@ Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verific
 | Vibração de piso não verificada e sem nota | Normas | sem teste (falta definir a verificação) | pendente |
 | Caso de carga fora das combinações perdido sem aviso | Motor | `Caso_fora_das_combinacoes` | aguardando o aviso `CASO_FORA_DAS_COMBINACOES` (Skip) |
 | Pilar de concreto não marcado, comprimido, verificado só à flexão simples | Concreto | `Pilar_de_concreto_nao_marcado` | resolvido com nota (passa) |
-| Viga de concreto tracionada verificada como flexão simples, sem nota | Concreto | `Viga_de_concreto_tracionada` | aguardando correção (Skip) |
+| Viga de concreto tracionada verificada como flexão simples, sem nota | Concreto | `Viga_de_concreto_tracionada` | resolvido: verificada à flexo-tração (#821) |
 | Viga de concreto em flexão oblíqua | Concreto | `Viga_de_concreto_em_flexao_obliqua` | nota presente (passa); a situação ainda é "atende" |
-| Fundação com `SEM_SERVICO` ou `SEM_ELU` sai "atende"; deslizamento e tombamento da sapata não verificados | Concreto | sem teste (precisa do registro de fundação pelo assistente) | pendente |
+| Fundação com `SEM_SERVICO` ou `SEM_ELU` sai "atende"; deslizamento e tombamento da sapata não verificados | Concreto | `FoundationDesignerTests.MissingCombinationsLeaveTheFoundationNotCheckedAndHorizontalForceIsNoted` (Codes) | resolvido (#821): sem combinação a fundação fica não verificada; força horizontal gera a nota `DESLIZAMENTO`; tombamento aparece como aproveitamento infinito do solo (resultante fora da base) |
 | Lajes, paredes, apoios sem fundação, nós e bases de aço sem ligação fora das verificações de barra | IA | `EndToEndHandTests.Verificacoes_dizem_o_que_ficou_de_fora_das_barras` | resolvido: `Fora` no `reacao_verificacoes` (#817) |
 | Memorial sem os avisos do cálculo e sem dizer o que ficou sem verificar | Interface B | sem teste (aguarda o estado "não verificado" na tela e no memorial) | pendente |
 
