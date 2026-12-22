@@ -31,4 +31,4 @@ Arquivo do formato 42 ou anterior abre como sapata de altura constante.
 
 - Concreto: peso, flexão na seção trapezoidal, cortante e punção com altura variável, h0 mínimo e ajuste automático.
 - Revit: laje de fundação com a face de cima deformada por pontos.
-- O IFC físico ainda desenha a caixa na altura H, com aviso.
+- O IFC físico desenha a sapata piramidal como sólido de faces (`IfcPolygonalFaceSet`), com a folga nula valendo 2,5 cm.

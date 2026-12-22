@@ -86,7 +86,7 @@ public static partial class ProjectMemorial
 
         // Avisos e erros do cálculo (carga que ficou fora, pano sem vento, caso fora das combinações) vão para as pendências.
         // O que as verificações não cobrem é a mesma lista do assistente (DesignCoverage).
-        var outside = DesignCoverage.Outside(document).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
+        var outside = DesignCoverage.Outside(document, slabsChecked: true).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
         var doc = new ApostilaDocument(level, MemorialBuilder.Build(document), elements) { Chapters = chapters, Outside = outside };
         if (level != ApostilaLevel.Tutorial)
@@ -160,14 +160,12 @@ public static partial class ProjectMemorial
     /// </summary>
     private static MemorialChapter? FoundationSteel(StructuralModel model, IDesignForces? forces)
     {
-        var marks = new List<(int Foundation, BarMark Mark)>();
-        foreach (var f in model.Foundations.OrderBy(f => f.Id))
-        {
-            if (ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars)
-                continue;
-            marks.AddRange(rebars.Bars.Select(b => (f.Id, new BarMark(b.Mark, b.Diameter, b.Count,
-                b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum()))));
-        }
+        // Uma fundação por vez levava ~10 s no prédio de 8 pavimentos (cada uma verifica todas as combinações); a ordem fica.
+        var marks = model.Foundations.OrderBy(f => f.Id).AsParallel().AsOrdered()
+            .SelectMany(f => ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars ? []
+                : rebars.Bars.Select(b => (Foundation: f.Id, Mark: new BarMark(b.Mark, b.Diameter, b.Count,
+                    b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum()))))
+            .ToList();
 
         if (marks.Count == 0)
             return null;

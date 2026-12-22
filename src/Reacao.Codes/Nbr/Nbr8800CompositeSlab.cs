@@ -108,6 +108,30 @@ public static class Nbr8800CompositeSlab
     /// <summary>Flecha máxima da fôrma sob peso próprio e concreto fresco: o menor entre L_F/180 e 20 mm (N.2.2).</summary>
     public static double InitialDeflectionLimit(double span) => Math.Min(span / 180, 0.020);
 
+    /// <summary>
+    /// Largura efetiva da laje mista sob carga concentrada ou de linha paralela às nervuras (m). O Anexo N não a traz e
+    /// remete à EN 1994-1-1, de onde vem a regra (9.4.3): b_m = b_p + 2·(h_c + h_f); na flexão, b_m + 2·L_p·(1 − L_p/L)
+    /// no vão biapoiado e b_m + 1,33·L_p·(1 − L_p/L) no contínuo; na cortante, b_m + L_p·(1 − L_p/L); sempre até a
+    /// largura da laje. Vale com armadura transversal de pelo menos 0,2 % do concreto acima das nervuras.
+    /// </summary>
+    /// <param name="loadWidth">b_p, largura da carga perpendicular às nervuras.</param>
+    /// <param name="topping">h_c, concreto acima da fôrma.</param>
+    /// <param name="finish">h_f, revestimento sobre a laje.</param>
+    /// <param name="position">L_p, distância do centro da carga ao apoio mais próximo.</param>
+    /// <param name="span">L, vão da laje.</param>
+    /// <param name="slabWidth">Largura da laje, que limita o resultado.</param>
+    /// <param name="continuous">Vão contínuo (na flexão).</param>
+    /// <param name="forShear">Largura para a cortante em vez da flexão.</param>
+    public static double LoadWidth(double loadWidth, double topping, double finish, double position, double span, double slabWidth, bool continuous = false, bool forShear = false)
+    {
+        Nbr8800.Positive(topping, span, slabWidth);
+        if (loadWidth < 0 || finish < 0 || position < 0 || position > span / 2 + 1e-12)
+            throw new ArgumentOutOfRangeException(nameof(position), "b_p e h_f não negativos; L_p entre 0 e L/2 (distância ao apoio mais próximo).");
+        var bm = loadWidth + 2 * (topping + finish);
+        var spread = position * (1 - position / span);
+        return Math.Min(bm + (forShear ? 1.0 : continuous ? 1.33 : 2.0) * spread, slabWidth);
+    }
+
     /// <summary>Vão de cisalhamento L_s para carga uniforme: L_F/4 (N.3.1.2.2-a).</summary>
     public static double UniformShearSpan(double span) => span / 4;
 
