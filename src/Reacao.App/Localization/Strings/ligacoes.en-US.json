@@ -118,6 +118,7 @@
   "connections.template.Cleat": "Purlin on cleat",
   "connections.template.Lap": "Lapped purlins",
   "connections.template.Splice": "Purlin splice",
+  "connections.error.value": "{0}: invalid value \"{1}\".",
   "connections.generate.done": "{0} connections generated in {1} groups of equal connections.",
   "connections.generate.none": "All beams already have a connection.",
   "connections.generate.noneAt": "Nothing to generate at the chosen nodes: the beams already have a connection or it is not a classic one (I section, frame member, fitting the support).",

@@ -118,6 +118,7 @@
   "connections.template.Cleat": "Terça na chapa de apoio",
   "connections.template.Lap": "Terças transpassadas",
   "connections.template.Splice": "Emenda de terça",
+  "connections.error.value": "{0}: valor inválido \"{1}\".",
   "connections.generate.done": "{0} ligações geradas em {1} grupos de ligações iguais.",
   "connections.generate.none": "Todas as vigas já têm ligação.",
   "connections.generate.noneAt": "Nada a gerar nos nós escolhidos: as vigas já têm ligação ou a ligação não é clássica (perfil I, de pórtico, cabendo no apoio).",
