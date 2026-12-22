@@ -379,6 +379,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Reticulados e torres de barras circulares (frente Vento, 22/12): Figuras 13, 16, 17 e 18 da NBR 6123:2023 lidas do gráfico (`MemberWind.CircularPlaneLattice`, `CircularTower`)
 - [x] Vento direto nas barras de treliças paralelas e torres (frente Vento, 22/12): `MemberWindLoads.PlaneLattices` (φ, Figuras 12/13, proteção η da Figura 14) e `MemberWindLoads.Tower` (face de barlavento, Figuras 15 a 18, Kα no vento diagonal), com exemplos conferidos à mão
 - [x] Vento em barras isoladas pela forma do perfil e em estrutura sem fechamento (frente Vento, 22/12): `MemberWindLoads.IsolatedBars` (Tabelas 26 a 28), galpão em montagem pelos pórticos
+- [x] Cantoneira, T, Z e cartola nas barras isoladas e repartição da força da torre pelas faces (Tabela 30) (frente Vento, 22/12)
 - [x] Caso de vento dinâmico pela análise modal (frente Vento, 22/12): `DynamicWind.AlongWindCase`, 1º modo pelo modelo discreto (9.4) com a forma e as massas do Motor, conferido à mão (`DynamicWindTests`); falta pôr na tela
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60
 - [x] Seção digitada fora do catálogo desenhada como o retângulo de mesma área e mesma I_y, em vez de linha (Interface A); as paramétricas seguem pela forma

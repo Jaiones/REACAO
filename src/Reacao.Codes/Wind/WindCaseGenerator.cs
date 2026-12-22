@@ -155,7 +155,13 @@ public static class WindCaseGenerator
         // 9.1: com T1 > 1 s vale o vento dinâmico, que o gerador não aplica. T1 pelas expressões da Tabela 31.
         if (code.Raw.Dinamico is not null)
         {
-            var slow = new DynamicWind(code).BuildingTypes.Where(t => t.Period is not null && t.Period(height) > code.Raw.Dinamico.Limites.PeriodoSemEfeito).ToList();
+            // tipos da Tabela 31 pelo material das barras (concreto, aço, madeira); sem material informado, todos.
+            var kinds = model.Members.Select(m => m.Material.Kind).Where(k => k != MaterialKind.Unspecified).ToHashSet();
+            bool Fits(DynamicBuildingType t) => kinds.Count == 0
+                || t.Id.Contains("concreto") && (kinds.Contains(MaterialKind.CastInPlaceConcrete) || kinds.Contains(MaterialKind.PrecastConcrete))
+                || t.Id.Contains("aco") && kinds.Contains(MaterialKind.Steel)
+                || t.Id.Contains("madeira") && kinds.Contains(MaterialKind.Timber);
+            var slow = new DynamicWind(code).BuildingTypes.Where(t => Fits(t) && t.Period is not null && t.Period(height) > code.Raw.Dinamico.Limites.PeriodoSemEfeito).ToList();
             if (slow.Count > 0)
                 warnings.Add($"Altura de {height:0.#} m: pela Tabela 31, T1 passa de {code.Raw.Dinamico.Limites.PeriodoSemEfeito:0.#} s em {string.Join("; ", slow.Select(t => $"{t.Description.ToLowerInvariant()} ({t.Period!(height):0.##} s)"))}. Nesses casos vale o vento dinâmico (Seção 9), que estes casos estáticos não incluem.");
         }
@@ -190,7 +196,7 @@ public static class WindCaseGenerator
         if (ridgeSwapped)
         {
             ridgeOk = true;
-            warnings.Add("Telhado com a cumeeira paralela ao lado menor: a norma não cobre (Tabelas 7 e 8 pedem a cumeeira ao longo do lado maior). O gerador aplica a tabela com as zonas pelo vão e pela cumeeira; confira pelo túnel virtual.");
+            warnings.Add("Telhado com a cumeeira paralela ao lado menor: a norma não cobre (Tabelas 7 e 8 pedem a cumeeira ao longo do lado maior). O gerador aplica a tabela com as zonas pelo vão e pela cumeeira e, com o vento ao longo da cumeeira, dá à água inteira o Ce da faixa de barlavento (EG), porque o túnel virtual deu ali −0,56 a −0,65 contra −0,2 a −0,4 da tabela; confira pelo túnel virtual.");
         }
         else if (roofs.Count > 0 && multi is null && !ridgeOk)
             warnings.Add("Telhado sem vento: a cumeeira não é paralela a um lado da planta (caso fora da Tabela 7).");
@@ -300,6 +306,9 @@ public static class WindCaseGenerator
                         ? new[] { roofCe.Ce["0:HL-ate-b/2"], roofCe.Ce["0:HL-de-b/2-a-a/2"], roofCe.Ce["0:IJ"] }
                         : new[] { roofCe.Ce[(Vector3.Dot(w, upslope) < 0 ? "90:" : "-90:") + "HI"], roofCe.Ce[(Vector3.Dot(w, upslope) < 0 ? "90:" : "-90:") + "LJ"] })
                     : (roofAlpha0 ? new[] { roofCe.Ce["0:EG"], roofCe.Ce["0:FH"], roofCe.Ce["0:IJ"] } : new[] { roofCe.Ce["90:EFI"], roofCe.Ce["90:GHJ"] });
+            // Cumeeira curta (paralela ao lado menor): o túnel (Ponte OpenFOAM, 20 × 30 a 15 × 45 m) deu sucção quase
+            // uniforme na água, −0,56 a −0,65 na zona IJ contra −0,2 a −0,4 da tabela; a água inteira leva o Ce de barlavento (EG).
+            if (ridgeSwapped && roofAlpha0 && roofZone.Length == 3) roofZone[1] = roofZone[2] = Math.Min(roofZone[0], Math.Min(roofZone[1], roofZone[2]));
             // Os panos são independentes: integra em paralelo e mantém a ordem.
             var found = new (LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)?[info.Count];
             try
@@ -484,9 +493,11 @@ public static class WindCaseGenerator
         List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> roofs, List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> walls,
         double z0, double x0, double x1, double y0, double y1, Nbr6123 code, List<string> warnings)
     {
-        if (roofs.Count < 3) return null;
+        if (roofs.Count == 0) return null;
         var gutter = roofs.Min(r => r.Panel.Outline.Min(p => p.Z));
         var raised = walls.Where(i => i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3 && Math.Abs(i.Panel.Outline.Min(p => p.Z) - gutter) < 1e-3).ToList();
+        // dois tramos: shed de duas águas com duas faces verticais, ou duas águas por tramo (quatro águas).
+        if (roofs.Count + raised.Count < 4) return null;
         foreach (var axis in new[] { new Vector3(1, 0, 0), new Vector3(0, 1, 0) })
         {
             var across = axis;
