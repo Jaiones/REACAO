@@ -19,8 +19,9 @@ public sealed partial class MainWindowViewModel
                 {
                     var set = CurrentResults(); // atualizar depois de recalcular tira a marca de desatualizado
                     ShowsResultsOf(ProjectSummary!, set);
-                    return (set, Reacao.Editor.Document.ModelBridge.ToModel(Session.Document));
+                    return (set, MemorialModel());
                 },
+                Builder = BuildMemorial,
                 SelectMember = id =>
                 {
                     Interaction.Tool = ToolMode.Select;

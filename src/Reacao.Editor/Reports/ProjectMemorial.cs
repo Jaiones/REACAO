@@ -160,14 +160,12 @@ public static partial class ProjectMemorial
     /// </summary>
     private static MemorialChapter? FoundationSteel(StructuralModel model, IDesignForces? forces)
     {
-        var marks = new List<(int Foundation, BarMark Mark)>();
-        foreach (var f in model.Foundations.OrderBy(f => f.Id))
-        {
-            if (ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars)
-                continue;
-            marks.AddRange(rebars.Bars.Select(b => (f.Id, new BarMark(b.Mark, b.Diameter, b.Count,
-                b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum()))));
-        }
+        // Uma fundação por vez levava ~10 s no prédio de 8 pavimentos (cada uma verifica todas as combinações); a ordem fica.
+        var marks = model.Foundations.OrderBy(f => f.Id).AsParallel().AsOrdered()
+            .SelectMany(f => ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars ? []
+                : rebars.Bars.Select(b => (Foundation: f.Id, Mark: new BarMark(b.Mark, b.Diameter, b.Count,
+                    b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum()))))
+            .ToList();
 
         if (marks.Count == 0)
             return null;
