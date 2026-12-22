@@ -558,6 +558,8 @@
   "composite.data.BottomPlateThickness": "Bottom plate thickness",
   "composite.data.CutHeight": "Tee depth",
   "composite.data.HaunchDepth": "Haunch depth",
+  "composite.data.OpeningPitch": "Opening pitch (centre to centre)",
+  "composite.data.OpeningTopLength": "Opening straight length (a₀)",
   "composite.data.OpeningHeight": "Opening height (or diameter)",
   "composite.data.FinalDepth": "Final beam depth",
   "composite.data.SlabWidth": "Effective slab width",
