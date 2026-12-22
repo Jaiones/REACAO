@@ -140,10 +140,12 @@ public sealed partial class MemberChecksViewModel : Document
             FillDeck(deck);
             FillService(service);
             FillPrestress(prestress);
+            _foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
 
             var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
             if (ids.Count == 0)
             {
+                FillConcrete(model); // as fundações aparecem no status mesmo sem barras de concreto
                 Message = _l["checks.noMembers"];
                 Colors = null;
                 return;

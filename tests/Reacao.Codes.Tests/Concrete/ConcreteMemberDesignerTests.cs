@@ -150,6 +150,32 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void TeeBeamDeflectionUsesTheFlangeInTheSpanAndTheWebAtTheSupports()
+    {
+        // T 20x60 mesa 80x12, 6 m, C30, mesmos esforços do vão contínuo: no vão a mesa comprimida (TeeStiffness com a As da
+        // T), nos apoios a alma (retângulo bw, mesa tracionada), ponderados pela Figura 17.3 (17.3.2.1.1).
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("T 20x60 mesa 80x12", out var tee));
+        var model = Model(0.20, 0.60, MemberRole.Beam, 6);
+        var old = model.GetMember(1);
+        model.RemoveMember(1);
+        model.AddMember(new Member(1, old.Start, old.End, tee!.ToCoreSection(), old.Material) { Design = old.Design });
+        model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var forces = new WithDeflection([new(0, 0, 0, 50, 0, -60, 0), new(3, 0, 0, 0, 0, 40, 0), new(6, 0, 0, -50, 0, -60, 0)],
+            [new(0, 0, 0, 25, 0, -30, 0), new(3, 0, 0, 0, 0, 20, 0), new(6, 0, 0, -25, 0, -30, 0)], -0.004);
+        var check = Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Checks.Single(c => c.Id == "FLECHA");
+
+        var c = new ConcreteDesignParameters(30);
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var d = 0.60 - edge;
+        var ecs = model.GetMember(1).Material.ElasticModulus;
+        var neg = BeamDeflection.TeeStiffness(0.8, 0.12, 0.2, 0.6, d, RectangularBeamFlexure.Design(0.2, 0.6, d, edge, 60, c).As, 30, c, ecs, false);
+        var pos = BeamDeflection.TeeStiffness(0.8, 0.12, 0.2, 0.6, d, TeeBeamFlexure.Design(0.8, 0.12, 0.2, 0.6, d, edge, 40, c).As, 20, c, ecs, true);
+        var ei = BeamDeflection.WeightedStiffness(6, neg.EI, 0.9, pos.EI, neg.EI, 0.9);
+        var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1));
+        Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
+    }
+
+    [Fact]
     public void SlenderColumnUsesTheDiagramWithCreepFromTheQuasiPermanentCombination()
     {
         // Pilar 25 × 25 de 7 m (λ = 97), C30, Nd = 600 kN e 40 kN·m nas pontas; na quase permanente 350 kN e 10 kN·m.

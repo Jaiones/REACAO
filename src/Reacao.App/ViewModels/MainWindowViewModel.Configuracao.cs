@@ -37,7 +37,18 @@ public sealed partial class MainWindowViewModel
         Dock.AddDocument(Criteria);
     }
 
-    private CriteriaViewModel NewCriteria() => new(_l, edit => Session.History.Execute(edit))
+    private CriteriaViewModel NewCriteria() => new(_l, edit =>
+    {
+        try
+        {
+            return Session.History.Execute(edit);
+        }
+        catch (ArgumentException e) // edição recusada (ex.: pórtico plano com nó fora de Y = 0): o motivo vai para a mensagem
+        {
+            Message = e.Message;
+            return false;
+        }
+    })
     {
         GetUnits = () => Units,
         SetUnits = u => Units = u,

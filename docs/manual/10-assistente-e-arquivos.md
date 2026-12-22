@@ -18,7 +18,7 @@ programas ou com a planilha.
 |---|---|---|---|
 | Nós e barras | sim | sim | sim (só o fio) |
 | Seção | propriedades e nome | propriedades e nome | nome da camada (procurado no catálogo) |
-| Material | sim | sim | não (volta como A572-50) |
+| Material | sim (com tipo, f_y e f_u) | sim | não (volta como A572-50) |
 | Giro da barra, treliça | sim | sim | treliça sim, giro não |
 | Tirante/escora | sim | sim | não |
 | Liberações e molas nas pontas | sim | sim | não |
@@ -29,6 +29,7 @@ programas ou com a planilha.
 | Combinações | sim | sim | não |
 | Cascas, placas e panos | não | sim (sem aberturas, tipo de laje, regiões e cabos) | não |
 | Ligações, critérios, sólidos | não | não | não |
+| Fundações, armaduras, vento e sismo | não (o IFC avisa o que ficou de fora) | não | não |
 
 Tempos medidos num pórtico de 17.600 nós e 47.200 barras: IFC grava em 4,5 s e lê em 8 s (38 MB); CSV grava em
 0,1 s e lê em 0,4 s (3,6 MB); DXF grava e lê em 1 s (7 MB). O `.reacao` do mesmo modelo grava e abre em menos de

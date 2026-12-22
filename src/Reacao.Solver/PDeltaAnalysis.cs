@@ -54,14 +54,15 @@ public static class PDeltaAnalysis
         CancellationToken cancellationToken,
         IProgress<AnalysisProgress>? progress = null,
         double tolerance = 1e-9,
-        int maxIterations = DefaultMaxIterations)
+        int maxIterations = DefaultMaxIterations,
+        LinearStaticAnalysis.FactorCache? factors = null)
     {
         using var scope = AnalysisScope.Enter("P-Delta", cancellationToken, progress);
-        return RunCore(model, loadCase, tolerance, maxIterations);
+        return RunCore(model, loadCase, tolerance, maxIterations, factors);
     }
 
     /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
-    private static AnalysisResult RunCore(StructuralModel model, LoadCase loadCase, double tolerance, int maxIterations)
+    private static AnalysisResult RunCore(StructuralModel model, LoadCase loadCase, double tolerance, int maxIterations, LinearStaticAnalysis.FactorCache? factors = null)
     {
         if (!(tolerance > 0))
         {
@@ -69,7 +70,7 @@ public static class PDeltaAnalysis
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThan(maxIterations, 1);
-        return Solve(model, loadCase, tolerance, out _, out _, maxIterations);
+        return Solve(model, loadCase, tolerance, out _, out _, maxIterations, factors);
     }
 
     internal static AnalysisResult Solve(
@@ -82,14 +83,31 @@ public static class PDeltaAnalysis
         double tolerance,
         out IReadOnlyDictionary<int, double> axialForces,
         out IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> shellMembrane,
-        int maxIterations = DefaultMaxIterations)
+        int maxIterations = DefaultMaxIterations,
+        LinearStaticAnalysis.FactorCache? factors = null)
     {
         // Barras só de tração ou só de compressão: o conjunto de barras desligadas é atualizado junto com o
         // esforço normal, até os dois estabilizarem.
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var inactive = new HashSet<int>();
         var data = LinearStaticAnalysis.Check(model, loadCase);
-        var result = LinearStaticAnalysis.Run(model, loadCase);
+        var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
+            || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
+        // A rigidez muda pouco entre a 1ª ordem e as iterações (só a geométrica): a fatoração anterior (a dos casos
+        // lineares, quando vem no cache) resolve a seguinte por refinamento iterativo, e só se fatora de novo quando
+        // ele não converge depressa.
+        Linear.Cholesky? nearby = null;
+        AnalysisResult result;
+        if (limited.Count == 0 && !oneSided)
+        {
+            var first = new LinearStaticAnalysis.SolveOptions { Case = data, Factors = factors };
+            result = LinearStaticAnalysis.RunOnce(model, loadCase, first, out _);
+            nearby = first.Nearby;
+        }
+        else
+        {
+            result = LinearStaticAnalysis.Run(model, loadCase, factors);
+        }
         if (limited.Count > 0)
         {
             LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions { Case = data }, out var first);
@@ -109,8 +127,6 @@ public static class PDeltaAnalysis
         }
 
         // Base elástica de um só sentido: o contato parte do equilíbrio de 1ª ordem e é atualizado a cada iteração.
-        var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
-            || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         var contact = result.Active?.FoundationContact;
         IReadOnlySet<int> lifted = result.Active?.LiftedShells ?? new HashSet<int>();
         if (limited.Count == 0 && result.Active is { } state)
@@ -122,21 +138,21 @@ public static class PDeltaAnalysis
         var membrane = ShellMembrane(model, result);
         var solids = SolidStresses(model, result);
         var membraneNodes = ShellMembraneNodes(model, result);
+        var refined = false;
         for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
             AnalysisScope.Step(iteration - 1, 0);
             var sameSet = true;
             try
             {
-                result = LinearStaticAnalysis.RunOnce(
-                    model,
-                    loadCase,
-                    new LinearStaticAnalysis.SolveOptions
-                    {
-                        AxialForces = axial, Inactive = inactive, HalvePairs = true, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
-                        FoundationContact = contact, LiftedShells = lifted, Case = data,
-                    },
-                    out var snapshot);
+                var options = new LinearStaticAnalysis.SolveOptions
+                {
+                    AxialForces = axial, Inactive = inactive, HalvePairs = true, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
+                    FoundationContact = contact, LiftedShells = lifted, Case = data, Nearby = nearby,
+                };
+                result = LinearStaticAnalysis.RunOnce(model, loadCase, options, out var snapshot);
+                refined = nearby is not null && ReferenceEquals(options.Nearby, nearby);
+                nearby = options.Nearby;
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
                 if (!nextInactive.SetEquals(inactive))
                 {
@@ -194,7 +210,17 @@ public static class PDeltaAnalysis
                 .DefaultIfEmpty(0).Max();
             axial = next;
             membrane = nextMembrane;
-            if (sameSet && (change <= tolerance * scale || scale == 0) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon))
+            var converged = sameSet && (change <= tolerance * scale || scale == 0) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon);
+            if (converged && refined)
+            {
+                // O refinamento não enxerga a flambagem que a carga não excita (pilar perfeito acima da carga crítica):
+                // a iteração que convergiu é refeita com a fatoração direta, que acusa a perda de rigidez como antes.
+                nearby = null;
+                iteration--;
+                continue;
+            }
+
+            if (converged)
             {
                 var notes = result.Diagnostics.ToList();
                 notes.Add(Diagnostic.Create(

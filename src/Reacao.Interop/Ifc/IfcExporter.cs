@@ -124,6 +124,27 @@ public static class IfcExporter
             warnings.Add("Diafragmas e restrições entre nós: não exportados.");
         }
 
+        // O IFC leva o pórtico de barras: o resto do modelo fica no .reacao e é avisado, para não sumir em silêncio.
+        var left = new List<string>();
+        void Left(int count, string what)
+        {
+            if (count > 0)
+                left.Add($"{count} {what}");
+        }
+
+        Left(model.Plates.Count(p => p.Kind == PlateKind.Slab), "laje(s) (com nervuras, rebaixos e aberturas)");
+        Left(model.Plates.Count(p => p.Kind == PlateKind.Wall), "parede(s)");
+        Left(model.LoadPanels.Count, "pano(s) de carga");
+        Left(model.Foundations.Count, "fundação(ões)");
+        Left(model.Connections.Count, "ligação(ões)");
+        Left(model.Reinforcements.Count + model.SlabReinforcements.Count, "armadura(s) adotada(s)");
+        Left(model.SeismicCases.Count, "caso(s) sísmico(s)");
+        Left(model.Wind is null ? 0 : 1, "dado(s) do vento (os casos gerados vão como casos comuns)");
+        if (left.Count > 0)
+        {
+            warnings.Add($"Não exportados (ficam só no .reacao): {string.Join(", ", left)}.");
+        }
+
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
     }
 
@@ -269,6 +290,12 @@ public static class IfcExporter
         // O peso específico não tem propriedade padrão no IFC4 (o Reação o guarda à parte da massa).
         var own = new IfcMaterialProperties(IfcNames.MaterialSet, material);
         own.AddProperty(new IfcPropertySingleValue(db, IfcNames.UnitWeight, new IfcReal(m.UnitWeight * Kilo)));
+        if (m.Kind != MaterialKind.Unspecified)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Kind, new IfcLabel(m.Kind.ToString())));
+        if (m.Fy is { } fy)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fy, new IfcPressureMeasure(fy * Kilo)));
+        if (m.Fu is { } fu)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fu, new IfcPressureMeasure(fu * Kilo)));
         return material;
     }
 
@@ -292,4 +319,7 @@ internal static class IfcNames
 {
     public const string MaterialSet = "Pset_ReacaoMaterial";
     public const string UnitWeight = "UnitWeight";
+    public const string Kind = "Kind";
+    public const string Fy = "Fy";
+    public const string Fu = "Fu";
 }
