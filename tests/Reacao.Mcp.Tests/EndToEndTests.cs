@@ -238,4 +238,91 @@ public sealed class EndToEndTests
         var missing = JsonSerializer.Deserialize<ProposalOperation[]>("""[{"tipo":"acrescentar_carga_barra","caso":"Q","barras":[3],"valor":-1}]""", ProposalTools.JsonOptions)!;
         Assert.Contains("acrescentar_caso", Assert.Throws<ProposalException>(() => Proposal.Create(s.Document, "e2e", "", missing)).Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Cobertura_de_madeira_do_zero_ao_memorial()
+    {
+        // Tesoura plana, como o usuário abre na tela (Novo, modelo plano): no modelo espacial ela fica sem travamento fora do plano.
+        var s = new DocumentSession();
+        s.New(Reacao.Core.Model.ModelSpace.PlaneXZ);
+        Approve(s, """
+            [{"tipo":"gerar_trelica","modelo":"howe","vao":10,"paineis":6,"alturaApoio":1.5,"alturaMeio":1.5,
+              "secaoBanzo":"Ret 6x16","secaoDiagonal":"Ret 8x12","material":"D30 G=750 MPa"}]
+            """);
+        var top = s.Document.Nodes.Values.Where(n => n.Z > 0 && n.X > 0 && n.X < 10).Select(n => n.Id).ToList();
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_nodal","caso":"G","nos":[{{string.Join(",", top)}}],"fx":0,"fy":0,"fz":-2},
+             {"tipo":"acrescentar_carga_nodal","caso":"Q","nos":[{{string.Join(",", top)}}],"fx":0,"fy":0,"fz":-1.5},
+             {"tipo":"criterio_madeira","barras":[{{string.Join(",", s.Document.Members.Keys)}}],"carregamento":2,"umidade":1},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            // Estática: cinco cargas de 1,5 kN no banzo superior de uma treliça simétrica, metade em cada apoio.
+            var q = ReadTools.Results(path, "Q");
+            Assert.Equal(7.5, q.SomaReacoes![2], 6);
+            Assert.All(q.Nos!.Where(n => n.Fz is not null), n => Assert.Equal(3.75, n.Fz!.Value, 6));
+
+            var checks = Timed("verificações", () => DesignTools.Checks(path, limite: 1000));
+            Assert.Equal(new ChecksSummary(25, 25, 0, 0, 0), checks.Resumo);
+            Assert.All(checks.Barras, b => Assert.Equal("NBR 7190", b.Norma));
+            // Diagonal comprimida: governa a esbeltez λ = L/i no eixo fraco, fora do plano da tesoura, contra λ = 140
+            // (ABNT NBR 7190-1:2022, 6.5.3): L = √((10/6)² + 1,5²) = 2,242 m, i = 0,08/√12 → λ = 97,1 e 97,1/140 = 0,694.
+            var diagonal = Math.Sqrt(Math.Pow(10.0 / 6, 2) + 1.5 * 1.5) / (0.08 / Math.Sqrt(12));
+            var governs = checks.Barras.Where(b => b.Secao == "Ret 8x12" && b.Governa?.Titulo == "Esbeltez").ToList();
+            // Os montantes das pontas (comprimidos, L = 1,5 m) também: λ = 1,5/i = 65,0 e 65,0/140 = 0,464.
+            var post = 1.5 / (0.08 / Math.Sqrt(12));
+            Assert.Equal(8, governs.Count);
+            Assert.Equal(6, governs.Count(b => Math.Abs(b.Aproveitamento!.Value - diagonal / 140) < 1e-3));
+            Assert.Equal(2, governs.Count(b => Math.Abs(b.Aproveitamento!.Value - post / 140) < 1e-3));
+
+            var memorial = Timed("memorial", () => ExportTools.Export("memorial", folder, "madeira", path: path));
+            Assert.Contains("NBR 7190", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void Mezanino_em_formados_a_frio_do_zero_ao_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico_espacial","vaosX":[4,4],"vaosY":[3],"alturas":[3],
+              "secaoPilar":"Ue 200 x 75 x 25 x 3,00","secaoViga":"Ue 200 x 75 x 25 x 2,65","material":"ZAR 250","apoio":"engaste"}]
+            """);
+        var beams = s.Document.Members.Values.Where(m => m.Start.Z == 3 && m.End.Z == 3).Select(m => m.Id).ToList();
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_barra","caso":"G","barras":[{{string.Join(",", beams)}}],"valor":-1},
+             {"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{string.Join(",", beams)}}],"valor":-2},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            // Equilíbrio: 2 kN/m em 25 m de vigas (duas linhas de 8 m em X e três de 3 m em Y) = 50 kN.
+            Assert.Equal(50, ReadTools.Results(path, "Q").SomaReacoes![2], 6);
+            var checks = Timed("verificações", () => DesignTools.Checks(path, limite: 1000));
+            Assert.Equal(new ChecksSummary(13, 13, 0, 0, 0), checks.Resumo);
+            Assert.All(checks.Barras, b => Assert.Equal("NBR 14762", b.Norma));
+            Timed("estabilidade", () => StabilityTools.Stability(path));
+            var memorial = Timed("memorial", () => ExportTools.Export("memorial", folder, "mezanino", path: path));
+            Assert.Contains("NBR 14762", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
 }

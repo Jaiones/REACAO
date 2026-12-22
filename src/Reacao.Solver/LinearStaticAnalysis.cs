@@ -345,8 +345,57 @@ public static class LinearStaticAnalysis
     }
 
     /// <summary>Opções de uma resolução do sistema.</summary>
+    /// <summary>
+    /// Resolve K·x = f com a fatoração de uma matriz vizinha P (refinamento iterativo: x += P⁻¹·(f − K·x)). Serve
+    /// quando K − P é pequena diante de K, como entre as iterações do P-Delta (só a rigidez geométrica muda). Nulo
+    /// quando não converge depressa (K longe de P, ou perto da flambagem): aí quem chama fatora K.
+    /// </summary>
+    private static double[]? Refine(SparseMatrix k, Cholesky nearby, double[] f)
+    {
+        var x = nearby.Solve(f);
+        var previous = double.PositiveInfinity;
+        for (var iteration = 0; iteration < 40; iteration++)
+        {
+            var kx = k.Multiply(x);
+            var r = new double[f.Length];
+            for (var i = 0; i < r.Length; i++)
+            {
+                r[i] = f[i] - kx[i];
+            }
+
+            var dx = nearby.Solve(r);
+            double size = 0, step = 0;
+            for (var i = 0; i < x.Length; i++)
+            {
+                x[i] += dx[i];
+                size = Math.Max(size, Math.Abs(x[i]));
+                step = Math.Max(step, Math.Abs(dx[i]));
+            }
+
+            if (step <= 1e-13 * size)
+            {
+                return x;
+            }
+
+            if (step > 0.5 * previous || double.IsNaN(step))
+            {
+                return null; // converge devagar demais ou diverge
+            }
+
+            previous = step;
+        }
+
+        return null;
+    }
+
     internal sealed class SolveOptions
     {
+        /// <summary>
+        /// Fatoração de uma matriz vizinha (a da iteração anterior do P-Delta): quando cabe, o sistema é resolvido por
+        /// refinamento iterativo com ela, sem fatorar de novo; a fatoração feita (ou reaproveitada) volta aqui.
+        /// </summary>
+        public Cholesky? Nearby { get; set; }
+
         /// <summary>O que não muda entre as tentativas do mesmo modelo e caso (<see cref="Check"/>); nulo = prepara de novo.</summary>
         public CaseData? Case { get; init; }
 
@@ -1514,30 +1563,39 @@ public static class LinearStaticAnalysis
                 else
                 {
                     var chol = options.Factors?.Find(kq);
-                    if (chol is null)
+                    var refined = chol is null && options.Nearby is { } nearby && nearby.Size == kq.Size ? Refine(kq, nearby, fq) : null;
+                    if (refined is not null)
                     {
-                        chol = Cholesky.TryFactor(kq, out var failed);
+                        uq = refined;
+                    }
+                    else
+                    {
                         if (chol is null)
                         {
-                            var dof = independent[failed];
-                            throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                            chol = Cholesky.TryFactor(kq, out var failed);
+                            if (chol is null)
+                            {
+                                var dof = independent[failed];
+                                throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                            }
+
+                            options.Factors?.Keep(kq, chol);
                         }
 
-                        options.Factors?.Keep(kq, chol);
-                    }
+                        if (chol.WorstPivot is { Ratio: < IllConditioned, Index: >= 0 } worst)
+                        {
+                            var dof = independent[worst.Index];
+                            var (node, name, digits) = (nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], -Math.Log10(Math.Max(worst.Ratio, 1e-300)));
+                            notes.Add(Diagnostic.Create(
+                                "MAL_CONDICIONADO",
+                                $"O nó {node} em {name} perde {digits:0} algarismos na solução: quase mecanismo (apoio, rótula ou ligação faltando) " +
+                                "ou rigidezes muito desproporcionais ligadas a ele. Os resultados perto dele podem não valer.",
+                                EntityRef.Node(node), ("grau", name), ("algarismos", Math.Round(digits))));
+                        }
 
-                    if (chol.WorstPivot is { Ratio: < IllConditioned, Index: >= 0 } worst)
-                    {
-                        var dof = independent[worst.Index];
-                        var (node, name, digits) = (nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], -Math.Log10(Math.Max(worst.Ratio, 1e-300)));
-                        notes.Add(Diagnostic.Create(
-                            "MAL_CONDICIONADO",
-                            $"O nó {node} em {name} perde {digits:0} algarismos na solução: quase mecanismo (apoio, rótula ou ligação faltando) " +
-                            "ou rigidezes muito desproporcionais ligadas a ele. Os resultados perto dele podem não valer.",
-                            EntityRef.Node(node), ("grau", name), ("algarismos", Math.Round(digits))));
+                        options.Nearby = chol;
+                        uq = chol.Solve(fq);
                     }
-
-                    uq = chol.Solve(fq);
                 }
             }
 

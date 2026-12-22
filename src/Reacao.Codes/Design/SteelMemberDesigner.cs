@@ -588,7 +588,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     Elements = new[]
                     {
-                        new PlateElement("mesa", channel ? bf : bf / 2, tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, channel ? 2 : 4),
+                        new PlateElement("mesa", channel ? bf : bf / 2, tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, channel ? 2 : 4, Kc: welded ? Nbr8800Compression.Kc(s.H, tw) : null),
                         new PlateElement("alma", s.H, tw, PlateGroup.AA2),
                     },
                 };
@@ -626,7 +626,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     Elements =
                     [
-                        new PlateElement("mesa", t.Bf / 2, t.Tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, 2),
+                        new PlateElement("mesa", t.Bf / 2, t.Tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, 2, Kc: welded ? Nbr8800Compression.Kc(t.D, t.Tw) : null),
                         new PlateElement("alma", t.D, t.Tw, PlateGroup.AL6),
                     ],
                 };
@@ -729,13 +729,24 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
             || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido, a cartola e a cantoneira simples, isolados, por enquanto.");
-        if (m.Section.AxisOnLocalY == SectionAxis.Y)
-            return Refuse(m, SteelDesignCode.Nbr14762, "PERFIL_DEITADO", "Perfil deitado (eixo y do perfil no y local): ainda não verificado pela fachada.");
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr14762, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
+        if (m.Section.AxisOnLocalY == SectionAxis.Y)
+        {
+            // Perfil deitado: os eixos do perfil trocam com os locais (M_y local fletindo em torno do y do perfil e
+            // vice-versa), e o K·L também. O sinal do M_z local não diz qual lado do perfil comprime, então cada seção entra
+            // com os dois sinais do momento em x do perfil; FLT com L_b = L e C_b = 1, como no I deitado.
+            all = all.SelectMany(t =>
+            {
+                var f = t.F with { My = t.F.Mz, Mz = t.F.My, Vy = t.F.Vz, Vz = t.F.Vy };
+                return f.My == 0 ? new[] { (t.Combination, f) } : [(t.Combination, f), (t.Combination, f with { My = -f.My })];
+            }).ToList();
+            design = design with { BucklingY = design.BucklingZ, BucklingZ = design.BucklingY ?? new BucklingAxis(), LateralBuckling = null };
+            notes.Add(new(CriteriaIssueKind.Note, "PERFIL_DEITADO_LB", "Perfil deitado: flexão em torno do eixo x do perfil (M_z local) nos dois sentidos, com L_b igual ao comprimento da barra e C_b = 1."));
+        }
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         try
         {

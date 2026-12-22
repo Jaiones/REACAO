@@ -1,4 +1,5 @@
 using Reacao.Core.IO;
+using Reacao.Core.Loading;
 using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 
@@ -159,6 +160,11 @@ public sealed class AnalysisModel
                 {
                     StripLoads(model, plate, ribs, notes);
                     plateShells[plate.Id] = Array.Empty<int>();
+                    if (plate.Tendons is { Count: > 0 })
+                    {
+                        notes.Add($"Placa {plate.Id}: a laje por faixas sem capa não leva os cabos de protensão; as cargas deles ficaram fora do cálculo.");
+                    }
+
                     continue;
                 }
             }
@@ -217,6 +223,8 @@ public sealed class AnalysisModel
             {
                 SupportWallBase(model, plate, tolerance, notes);
             }
+
+            TendonLoads(model, plate, normal, tolerance, notes);
 
             foreach (var c in model.LoadCases)
             {
@@ -716,7 +724,57 @@ public sealed class AnalysisModel
     /// triângulos), e a região de lados alinhados à grade fica com o contorno exato na malha.
     /// </summary>
     private static IEnumerable<Vector3> RegionCorners(Plate plate, double tolerance) =>
-        (plate.Regions ?? Array.Empty<SlabRegion>()).SelectMany(r => r.Outline).Where(p => InsidePlate(plate, p, tolerance));
+        (plate.Regions ?? Array.Empty<SlabRegion>()).SelectMany(r => r.Outline)
+            .Concat((plate.Tendons ?? Array.Empty<SlabTendon>()).SelectMany(t => t.Path)) // o cabo só quebra nos pontos do traçado
+            .Where(p => InsidePlate(plate, p, tolerance));
+
+    /// <summary>
+    /// Pós-tração da laje (formato 35, ADR 0259): cargas equivalentes de cada cabo nos nós da malha sobre os pontos do
+    /// traçado, com a força depois das perdas imediatas (atrito, cravação e encurtamento elástico). As perdas
+    /// progressivas ficam com o Concreto.
+    /// </summary>
+    private static void TendonLoads(StructuralModel model, Plate plate, Vector3 normal, double tolerance, List<string> notes)
+    {
+        foreach (var tendon in plate.Tendons ?? Array.Empty<SlabTendon>())
+        {
+            var what = $"Placa {plate.Id}, cabo \"{tendon.Name}\"";
+            var errors = tendon.Validate($"Placa {plate.Id}").ToList();
+            var loadCase = model.LoadCases.FirstOrDefault(c => c.Name == tendon.LoadCase);
+            if (errors.Count > 0 || loadCase is null)
+            {
+                notes.Add(errors.Count > 0
+                    ? $"{string.Join(" ", errors)} O cabo ficou fora do cálculo."
+                    : $"{what}: o caso \"{tendon.LoadCase}\" não existe; o cabo ficou fora do cálculo.");
+                continue;
+            }
+
+            var path = tendon.Path
+                .Select(p => model.Nodes.MinBy(n => (new Vector3(n.X, n.Y, n.Z) - p).Length))
+                .ToList();
+            if (path.Select((n, i) => n is null || (new Vector3(n.X, n.Y, n.Z) - tendon.Path[i]).Length > Math.Max(tolerance, 1e-6)).Any(x => x))
+            {
+                notes.Add($"{what}: a malha não passou pelos pontos do traçado (fora da laje, em abertura ou no rebaixo); o cabo ficou fora do cálculo.");
+                continue;
+            }
+
+            var slip = tendon.AnchorSlip;
+            if (slip > 0 && tendon.Area is null)
+            {
+                notes.Add($"{what}: sem a área do cabo, a cravação da ancoragem ficou fora do cálculo.");
+                slip = 0;
+            }
+
+            ShellTendonLoads.AddTo(loadCase, new ShellTendon(path!, normal, tendon.Eccentricities, tendon.JackingForce)
+            {
+                CurvatureFriction = tendon.Friction,
+                Wobble = tendon.Wobble,
+                OtherLosses = tendon.ElasticShortening,
+                AnchorSlip = slip,
+                AxialRigidity = (tendon.Area ?? 0) * tendon.Ep,
+                BothEnds = tendon.BothEnds,
+            });
+        }
+    }
 
     private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)
     {

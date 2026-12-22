@@ -1,3 +1,4 @@
+using Reacao.Editor.Assistant;
 using Reacao.Editor.Session;
 using Reacao.Mcp.Tools;
 using Xunit;
@@ -125,6 +126,63 @@ public sealed class EndToEndHandTests
         finally
         {
             File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Predio_de_concreto_da_laje_a_sapata_pelo_assistente()
+    {
+        // O prédio de ConcreteBuildingTests (Editor) montado pelas propostas, do modelo vazio: laje 4 × 4 m (h = 10 cm),
+        // vigas 15 × 40, pilares 20 × 20 de 3 m e sapatas. A soma das reações é q·a², ¼ em cada pilar por simetria; o momento
+        // da laje fica entre a placa engastada e a apoiada (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells,
+        // 2. ed., 1959, Tabelas 8 e 35: 0,0231·q·a² e (1 + ν)·0,0368·q·a² no centro da placa quadrada).
+        const double a = 4, q = 5, gamma = 1.4;
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico_espacial","vaosX":[4],"vaosY":[4],"alturas":[3],
+              "secaoPilar":"Ret 20x20","secaoViga":"Ret 15x40","material":"C30","apoio":"engaste"},
+             {"tipo":"acrescentar_placa","contorno":[[0,0,3],[4,0,3],[4,4,3],[0,4,3]],"espessura":0.10,"material":"C30","malha":0.5}]
+            """);
+        var feet = s.Document.Nodes.Values.Where(n => n.Z == 0).Select(n => n.Id).ToList();
+        var slab = Assert.Single(s.Document.Plates.Keys);
+        Assert.Equal(4, feet.Count);
+        Approve(s, $$$"""
+            [{"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"carga_laje","caso":"Q","lajes":[{{{slab}}}],"valor":-{{{q}}}},
+             {"tipo":"gerar_combinacoes"},
+             {{{string.Join(",", feet.Select(n => $$"""{"tipo":"fundacao","elemento":"sapata","pilares":[{"no":{{n}},"ap":0.2,"bp":0.2}],"a":1,"b":1,"altura":0.4,"fck":25,"cobrimento":0.04,"solo":300}"""))}}}]
+            """);
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var r = State(path, "Q");
+            Assert.Equal(-q * a * a, -SumFz(r), 6);
+            Assert.All(r.Nos!.Where(n => n.Fz is not null), n => Assert.Equal(q * a * a / 4, n.Fz!.Value, 3));
+
+            var checks = DesignTools.Checks(path);
+            Assert.Equal(new ChecksSummary(8, 8, 0, 0, 0), checks.Resumo);
+
+            var concrete = ConcreteTools.Concrete(path);
+            var l = Assert.Single(concrete.Lajes);
+            Assert.Null(l.Erro);
+            var qa2 = gamma * q * a * a;
+            Assert.InRange(l.MdInferiorX, 0.0231 * qa2, 1.05 * 0.0368 * 1.2 * qa2);
+            Assert.InRange(l.MdInferiorX / l.MdInferiorY, 0.95, 1.05);
+            Assert.All(l.Adotadas, x => Assert.EndsWith("(automática)", x, StringComparison.Ordinal));
+
+            var foundations = FoundationTools.Foundations(path);
+            Assert.Equal(4, foundations.Fundacoes.Count);
+            Assert.All(foundations.Fundacoes, f => Assert.All(f.Verificacoes!, v => Assert.True(v.Atende, $"sapata {f.Fundacao}: {v.Verificacao}")));
+
+            var html = File.ReadAllText(ExportTools.Export("memorial", folder, "predio", path: path).Gravados.Single());
+            Assert.Contains("Lajes e punção", html, StringComparison.Ordinal);
+            Assert.Contains("Fundações", html, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
         }
     }
 }

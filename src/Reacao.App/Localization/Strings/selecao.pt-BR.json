@@ -2,5 +2,11 @@
   "properties.load": "Carga",
   "properties.header.loads": "CARGAS ({0})",
   "newProject.case.dead": "Peso próprio",
-  "newProject.case.live": "Sobrecarga de uso"
+  "newProject.case.live": "Sobrecarga de uso",
+  "analysis.combinationsGenerated": "Sem combinações no projeto: geradas {0} pela NBR 8681 antes do cálculo (dá para desfazer; veja Cargas > Combinações).",
+  "analysis.space": "Modelo",
+  "analysis.space.space": "Espacial (3D)",
+  "analysis.space.planeXZ": "Pórtico plano XZ",
+  "scan.planarIn3d": "Todas as barras estão no plano XZ, mas o modelo é espacial: fora do plano a estrutura vira mecanismo. Em Configuração > Análise, escolha Modelo \"Pórtico plano XZ\" (ou trave o deslocamento Y e as rotações fora do plano nos apoios).",
+  "edit.setSpace": "trocar o modelo (espacial ou plano)"
 }

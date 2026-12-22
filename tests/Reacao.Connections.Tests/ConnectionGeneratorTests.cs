@@ -19,17 +19,19 @@ public class ConnectionGeneratorTests
             new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
         var column = Profile("CS 300 x 62");
         var beam = Profile("VS 450 x 51");
+        // Vigas semirrígidas no apoio: o modelo não decide e vale a escolha articulada/rígida do usuário.
+        var spring = new EndConnection(My: 1e4, Mz: 1e4);
         var n1 = model.AddNode(1, 0, 0, 3);
         model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, column, steel));
         model.AddMember(new Member(7, n1, model.AddNode(11, 0, 0, 6), column, steel)); // o pilar passa pelo nó
-        model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), beam, steel));
-        model.AddMember(new Member(3, n1, model.AddNode(3, 0, 6, 3), beam, steel));
+        model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), beam, steel) { ConnectionAtStart = spring });
+        model.AddMember(new Member(3, n1, model.AddNode(3, 0, 6, 3), beam, steel) { ConnectionAtStart = spring });
 
         // Viga principal 4–5 ao longo de X, contínua no nó 4; viga secundária 6 ao longo de Y.
         var n4 = model.AddNode(4, 3, 10, 3);
         model.AddMember(new Member(4, model.AddNode(5, 0, 10, 3), n4, beam, steel));
         model.AddMember(new Member(5, n4, model.AddNode(6, 6, 10, 3), beam, steel));
-        model.AddMember(new Member(6, n4, model.AddNode(7, 3, 16, 3), beam, steel));
+        model.AddMember(new Member(6, n4, model.AddNode(7, 3, 16, 3), beam, steel) { ConnectionAtStart = spring });
         return model;
     }
 

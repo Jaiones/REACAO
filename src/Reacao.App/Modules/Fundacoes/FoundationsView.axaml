@@ -52,6 +52,12 @@
               <TextBlock Grid.Column="6" Text="{l:Tr foundations.col.ultimate}" Classes="text2" FontSize="12" />
             </Grid>
             <ItemsControl ItemsSource="{Binding Loads}">
+              <!-- Só as linhas à vista: um modelo com vento traz centenas de combinações. -->
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:FootingLoadRow">
                   <Grid ColumnDefinitions="130,78,78,78,78,78,60,32" Margin="0,2">

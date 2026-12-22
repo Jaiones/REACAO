@@ -14,14 +14,32 @@ public sealed record IfcImportResult(StructuralModel Model, IReadOnlyList<string
 /// </summary>
 public static class IfcImporter
 {
+    private static int Physical(DatabaseIfc db) =>
+        db.OfType<IfcBeam>().Count() + db.OfType<IfcColumn>().Count() + db.OfType<IfcSlab>().Count() + db.OfType<IfcWall>().Count()
+        + db.OfType<IfcMember>().Count() + db.OfType<IfcFooting>().Count();
+
     public static IfcImportResult Import(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        using var reader = new StringReader(text);
-        var db = new DatabaseIfc(reader);
+        // A GeometryGym fica em laço quando a última instrução não termina em ";" (arquivo cortado): recusa antes.
+        if (!text.TrimEnd().EndsWith(';'))
+            throw new InvalidDataException("O arquivo IFC está vazio ou incompleto: o texto termina no meio. Ele pode ter sido cortado numa cópia.");
+        DatabaseIfc db;
+        try
+        {
+            using var reader = new StringReader(text);
+            db = new DatabaseIfc(reader);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            throw new InvalidDataException($"O arquivo IFC não pôde ser lido ({e.GetType().Name}).", e);
+        }
+
         var warnings = new List<string>();
         var analysis = db.OfType<IfcStructuralAnalysisModel>().FirstOrDefault()
-            ?? throw new InvalidDataException("O arquivo IFC não tem modelo analítico (IfcStructuralAnalysisModel).");
+            ?? throw new InvalidDataException(Physical(db) is > 0 and var n
+                ? $"O IFC tem {n} elemento(s) físico(s) (vigas, pilares, lajes, paredes), mas não tem modelo analítico (IfcStructuralAnalysisModel). O Reação lê só o modelo analítico: exporte-o do programa de origem, ou use o IFC como referência."
+                : "O arquivo IFC não tem modelo analítico (IfcStructuralAnalysisModel).");
         if (db.OfType<IfcStructuralAnalysisModel>().Count() > 1)
         {
             warnings.Add("O arquivo tem mais de um modelo analítico; só o primeiro foi lido.");
@@ -150,15 +168,23 @@ public static class IfcImporter
             });
         }
 
-        if (items.OfType<IfcStructuralSurfaceMember>().Any())
+        // Lajes e paredes: superfície plana com contorno, aberturas, espessura e material.
+        used.Clear();
+        next = 1;
+        var plates = new Dictionary<IfcStructuralSurfaceMember, Plate>();
+        foreach (var s in items.OfType<IfcStructuralSurfaceMember>())
         {
-            warnings.Add("Membros de superfície (IfcStructuralSurfaceMember): não lidos.");
+            var plate = Surface(s, Id, materials, length, force, mass, warnings);
+            if (plate is not null)
+            {
+                plates[s] = model.SetPlate(plate);
+            }
         }
 
         var cases = new Dictionary<IfcStructuralLoadCase, LoadCase>(ReferenceEqualityComparer.Instance);
         foreach (var lc in analysis.LoadedBy.OfType<IfcStructuralLoadCase>())
         {
-            cases[lc] = ImportCase(model, lc, nodes, members, length, force, warnings);
+            cases[lc] = ImportCase(model, lc, nodes, members, plates, length, force, warnings);
         }
 
         var skipped = 0;
@@ -194,6 +220,7 @@ public static class IfcImporter
         IfcStructuralLoadCase lc,
         Dictionary<IfcStructuralPointConnection, Node> nodes,
         Dictionary<IfcStructuralCurveMember, Member> members,
+        Dictionary<IfcStructuralSurfaceMember, Plate> plates,
         double length,
         double force,
         List<string> warnings)
@@ -226,6 +253,22 @@ public static class IfcImporter
             else if (target is IfcStructuralCurveMember curve && members.TryGetValue(curve, out var member) && action is IfcStructuralCurveAction ca)
             {
                 CurveLoad(c, member, ca, global, length, force, warnings);
+            }
+            else if (target is IfcStructuralSurfaceMember surface && plates.TryGetValue(surface, out var plate)
+                && action is IfcStructuralPlanarAction && action.AppliedLoad is IfcStructuralLoadPlanarForce pf)
+            {
+                // Uma componente por carga: o z local fora do global; no global, a componente que vier.
+                var area = force / (length * length);
+                var (value, direction) = !global ? (pf.PlanarForceZ, ShellLoadDirection.LocalZ)
+                    : Math.Abs(pf.PlanarForceX) > 0 ? (pf.PlanarForceX, ShellLoadDirection.GlobalX)
+                    : Math.Abs(pf.PlanarForceY) > 0 ? (pf.PlanarForceY, ShellLoadDirection.GlobalY)
+                    : (pf.PlanarForceZ, ShellLoadDirection.GlobalZ);
+                if (global && new[] { pf.PlanarForceX, pf.PlanarForceY, pf.PlanarForceZ }.Count(v => Math.Abs(Moment(v)) > 0) > 1)
+                {
+                    warnings.Add($"Caso \"{c.Name}\", placa {plate.Id}: força por área inclinada; lida só uma componente.");
+                }
+
+                c.Add(new PlatePressure(plate.Id, Moment(value) * area, direction));
             }
             else
             {
@@ -377,20 +420,102 @@ public static class IfcImporter
                 L("WarpingConstant", 6));
         }
 
-        if (!materials.TryGetValue(mp.Material, out var material))
+        return (section, MaterialOf(mp.Material, materials, length, force, mass));
+    }
+
+    private static Plate? Surface(
+        IfcStructuralSurfaceMember s,
+        Func<string?, int> id,
+        Dictionary<IfcMaterial, Material> materials,
+        double length,
+        double force,
+        double mass,
+        List<string> warnings)
+    {
+        var face = s.Representation?.Representations.SelectMany(r => r.Items).OfType<IfcFaceSurface>().FirstOrDefault();
+        var material = s.MaterialSelect switch
         {
-            var p = Properties(mp.Material.HasProperties.SelectMany(x => x.Properties.Values));
+            IfcMaterial m => m,
+            IfcMaterialLayerSetUsage u => u.ForLayerSet.MaterialLayers.FirstOrDefault()?.Material,
+            IfcMaterialLayerSet ls => ls.MaterialLayers.FirstOrDefault()?.Material,
+            IfcMaterialLayer l => l.Material,
+            _ => null,
+        };
+        var thickness = s.Thickness * length;
+        if (face is null || material is null || !(thickness > 0))
+        {
+            warnings.Add($"Superfície \"{s.Name}\": sem face plana, material ou espessura; não lida.");
+            return null;
+        }
+
+        List<Vector3>? Loop(IfcLoop? loop)
+        {
+            var points = loop switch
+            {
+                IfcPolyLoop p => p.Polygon.Select(c => (IfcCartesianPoint?)c).ToList(),
+                IfcEdgeLoop e => e.EdgeList.Select(o => (o.Orientation ? o.EdgeElement.EdgeStart : o.EdgeElement.EdgeEnd) is IfcVertexPoint { VertexGeometry: IfcCartesianPoint c } ? c : null).ToList(),
+                _ => null,
+            };
+            return points is null || points.Any(c => c is null) ? null
+                : points.Select(c => new Vector3(c!.CoordinateX * length, c.CoordinateY * length, (double.IsNaN(c.CoordinateZ) ? 0 : c.CoordinateZ) * length)).ToList();
+        }
+
+        var outerBound = face.Bounds.OfType<IfcFaceOuterBound>().FirstOrDefault() ?? face.Bounds.FirstOrDefault();
+        var outline = Loop(outerBound?.Bound);
+        if (outline is not { Count: >= 3 })
+        {
+            warnings.Add($"Superfície \"{s.Name}\": contorno que não é polígono; não lida.");
+            return null;
+        }
+
+        var openings = face.Bounds.Where(b => !ReferenceEquals(b, outerBound)).Select(b => Loop(b.Bound)).ToList();
+        if (openings.Any(o => o is null))
+        {
+            warnings.Add($"Superfície \"{s.Name}\": abertura que não é polígono; ficou de fora.");
+        }
+
+        // x local: a direção de referência do plano, quando não é o 1º lado (que já é o padrão).
+        Vector3? axisX = null;
+        if (face.FaceSurface is IfcPlane { Position.RefDirection: { } r })
+        {
+            var x = new Vector3(r.DirectionRatioX, r.DirectionRatioY, double.IsNaN(r.DirectionRatioZ) ? 0 : r.DirectionRatioZ);
+            var first = outline[1] - outline[0];
+            if (x.Length > 0 && first.Length > 0 && Vector3.Dot(x.Normalized(), first.Normalized()) < 1 - 1e-9)
+                axisX = x.Normalized();
+        }
+
+        var plate = new Plate(id(s.Name), outline, thickness, MaterialOf(material, materials, length, force, mass), Math.Min(0.5, Math.Sqrt(PlaneGeometry.Area(outline)) / 4))
+        {
+            Name = string.IsNullOrEmpty(s.Description) ? null : s.Description,
+            Openings = openings.Where(o => o is { Count: >= 3 }).Cast<IReadOnlyList<Vector3>>().ToList() is { Count: > 0 } holes ? holes : null,
+            Kind = Plate.IsVertical(outline) ? PlateKind.Wall : PlateKind.Slab,
+            LocalAxisX = axisX,
+        };
+        return plate;
+    }
+
+    private static Material MaterialOf(IfcMaterial ifc, Dictionary<IfcMaterial, Material> materials, double length, double force, double mass)
+    {
+        if (!materials.TryGetValue(ifc, out var material))
+        {
+            var p = Properties(ifc.HasProperties.SelectMany(x => x.Properties.Values));
             var stress = force / (length * length);
-            materials[mp.Material] = material = new Material(
-                mp.Material.Name ?? "material",
+            materials[ifc] = material = new Material(
+                ifc.Name ?? "material",
                 p.GetValueOrDefault("YoungModulus") * stress,
                 p.GetValueOrDefault(IfcNames.UnitWeight) * force / Math.Pow(length, 3),
                 p.GetValueOrDefault("ShearModulus") * stress,
                 p.GetValueOrDefault("ThermalExpansionCoefficient"),
-                p.GetValueOrDefault("MassDensity") * mass / IfcExporter.Kilo / Math.Pow(length, 3));
+                p.GetValueOrDefault("MassDensity") * mass / IfcExporter.Kilo / Math.Pow(length, 3))
+            {
+                Kind = ifc.HasProperties.SelectMany(x => x.Properties.Values).OfType<IfcPropertySingleValue>()
+                    .FirstOrDefault(x => x.Name == IfcNames.Kind)?.NominalValue?.Value is string k && Enum.TryParse<MaterialKind>(k, out var kind) ? kind : MaterialKind.Unspecified,
+                Fy = p.TryGetValue(IfcNames.Fy, out var fy) ? fy * stress : null,
+                Fu = p.TryGetValue(IfcNames.Fu, out var fu) ? fu * stress : null,
+            };
         }
 
-        return (section, material);
+        return material;
     }
 
     private static Dictionary<string, double> Properties(IEnumerable<IfcProperty> properties)
@@ -398,7 +523,7 @@ public static class IfcImporter
         var values = new Dictionary<string, double>();
         foreach (var p in properties.OfType<IfcPropertySingleValue>())
         {
-            if (p.NominalValue?.Value is IConvertible v)
+            if (p.NominalValue?.Value is IConvertible v and not string)
             {
                 values[p.Name] = v.ToDouble(CultureInfo.InvariantCulture);
             }

@@ -94,10 +94,31 @@ public static class IfcExporter
             members[m.Id] = member;
         }
 
+        // Lajes e paredes: superfície do modelo analítico (contorno, aberturas, espessura e material).
+        var plates = new Dictionary<int, IfcStructuralSurfaceMember>();
+        foreach (var p in model.Plates.OrderBy(p => p.Id))
+        {
+            if (!materials.TryGetValue(p.Material, out var material))
+            {
+                materials[p.Material] = material = Material(db, p.Material);
+            }
+
+            plates[p.Id] = Surface(db, analysis, p, material);
+            var lost = new List<string>();
+            if (p.System is not null) lost.Add("tipo de laje (nervuras, vigotas, alveolar)");
+            if (p.Regions is { Count: > 0 }) lost.Add("regiões (maciça, capitel, rebaixo)");
+            if (p.Tendons is { Count: > 0 }) lost.Add("cabos de protensão");
+            if (p.StiffnessFactor != 1) lost.Add("fator de rigidez");
+            if (lost.Count > 0)
+            {
+                warnings.Add($"Placa {p.Id}: exportada como superfície maciça; ficaram de fora {string.Join(", ", lost)}.");
+            }
+        }
+
         var cases = new Dictionary<LoadCase, IfcStructuralLoadCase>(ReferenceEqualityComparer.Instance);
         foreach (var c in model.LoadCases)
         {
-            cases[c] = ExportCase(db, analysis, c, nodes, members, warnings);
+            cases[c] = ExportCase(db, analysis, c, nodes, members, plates, warnings);
         }
 
         // Combinação = grupo LOAD_COMBINATION com os casos ligados por IfcRelAssignsToGroupByFactor, um por termo (na ordem).
@@ -116,12 +137,31 @@ public static class IfcExporter
 
         if (model.Shells.Count > 0 || model.Solids.Count > 0)
         {
-            warnings.Add("Cascas e sólidos: não exportados (só nós, barras, apoios e cargas de barra e de nó).");
+            warnings.Add("Cascas e sólidos: não exportados (só nós, barras, placas, apoios e cargas de barra, de nó e de placa).");
         }
 
         if (model.Diaphragms.Count > 0 || model.EqualConstraints.Count > 0 || model.RigidBodies.Count > 0)
         {
             warnings.Add("Diafragmas e restrições entre nós: não exportados.");
+        }
+
+        // O IFC leva o pórtico de barras: o resto do modelo fica no .reacao e é avisado, para não sumir em silêncio.
+        var left = new List<string>();
+        void Left(int count, string what)
+        {
+            if (count > 0)
+                left.Add($"{count} {what}");
+        }
+
+        Left(model.LoadPanels.Count, "pano(s) de carga");
+        Left(model.Foundations.Count, "fundação(ões)");
+        Left(model.Connections.Count, "ligação(ões)");
+        Left(model.Reinforcements.Count + model.SlabReinforcements.Count, "armadura(s) adotada(s)");
+        Left(model.SeismicCases.Count, "caso(s) sísmico(s)");
+        Left(model.Wind is null ? 0 : 1, "dado(s) do vento (os casos gerados vão como casos comuns)");
+        if (left.Count > 0)
+        {
+            warnings.Add($"Não exportados (ficam só no .reacao): {string.Join(", ", left)}.");
         }
 
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
@@ -156,6 +196,7 @@ public static class IfcExporter
         LoadCase c,
         Dictionary<int, IfcStructuralPointConnection> nodes,
         Dictionary<int, IfcStructuralCurveMember> members,
+        Dictionary<int, IfcStructuralSurfaceMember> plates,
         List<string> warnings)
     {
         var lc = new IfcStructuralLoadCase(analysis, c.Name)
@@ -222,9 +263,26 @@ public static class IfcExporter
             _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], new IfcStructuralLoadTemperature(db, l.Uniform, 0, 0), false, false, IfcStructuralCurveActivityTypeEnum.CONST);
         }
 
+        // Pressão na placa: força por área na superfície, no z local (a normal do contorno) ou num eixo global.
+        var platePressures = 0;
+        foreach (var l in c.PlatePressures.Where(l => plates.ContainsKey(l.Plate)))
+        {
+            var v = l.Value * Kilo;
+            var force = new IfcStructuralLoadPlanarForce(db);
+            switch (l.Direction)
+            {
+                case ShellLoadDirection.GlobalX: force.PlanarForceX = v; break;
+                case ShellLoadDirection.GlobalY: force.PlanarForceY = v; break;
+                default: force.PlanarForceZ = v; break;
+            }
+
+            _ = new IfcStructuralPlanarAction(lc, plates[l.Plate], force, l.Direction != ShellLoadDirection.LocalZ, false);
+            platePressures++;
+        }
+
         var others = c.DistributedMoments.Count + c.Elongations.Count + c.SupportDisplacements.Count + c.ShellPressures.Count + c.ShellTemperatures.Count
             + c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
-            + c.PlatePressures.Count + c.PanelLoads.Count;
+            + c.PlatePressures.Count - platePressures + c.PanelLoads.Count;
         if (others > 0)
         {
             warnings.Add($"Caso \"{c.Name}\": {others} carga(s) sem equivalente exportado (momento distribuído, alongamento imposto, recalque, cargas de casca, sólido, placa ou pano).");
@@ -269,7 +327,35 @@ public static class IfcExporter
         // O peso específico não tem propriedade padrão no IFC4 (o Reação o guarda à parte da massa).
         var own = new IfcMaterialProperties(IfcNames.MaterialSet, material);
         own.AddProperty(new IfcPropertySingleValue(db, IfcNames.UnitWeight, new IfcReal(m.UnitWeight * Kilo)));
+        if (m.Kind != MaterialKind.Unspecified)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Kind, new IfcLabel(m.Kind.ToString())));
+        if (m.Fy is { } fy)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fy, new IfcPressureMeasure(fy * Kilo)));
+        if (m.Fu is { } fu)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fu, new IfcPressureMeasure(fu * Kilo)));
         return material;
+    }
+
+    /// <summary>
+    /// Placa como <c>IfcStructuralSurfaceMember</c> SHELL: face no plano (origem no 1º canto, z = normal do contorno, x = o
+    /// x local da placa ou o 1º lado), contorno como laço externo e cada abertura como laço interno.
+    /// </summary>
+    private static IfcStructuralSurfaceMember Surface(DatabaseIfc db, IfcStructuralAnalysisModel analysis, Plate p, IfcMaterial material)
+    {
+        var o = p.Outline[0];
+        var z = PlaneGeometry.Normal(p.Outline);
+        var x = p.LocalAxisX ?? p.Outline[1] - o;
+        x = (x - z * Vector3.Dot(x, z)).Normalized();
+        IfcPolyLoop Loop(IReadOnlyList<Vector3> polygon) => new(polygon.Select(v => new IfcCartesianPoint(db, v.X, v.Y, v.Z)));
+        var bounds = new List<IfcFaceBound> { new IfcFaceOuterBound(Loop(p.Outline), true) };
+        bounds.AddRange((p.Openings ?? []).Select(h => new IfcFaceBound(Loop(h), true)));
+        var plane = new IfcPlane(new IfcAxis2Placement3D(new IfcCartesianPoint(db, o.X, o.Y, o.Z), new IfcDirection(db, z.X, z.Y, z.Z), new IfcDirection(db, x.X, x.Y, x.Z)));
+        return new IfcStructuralSurfaceMember(analysis, new IfcFaceSurface(bounds, plane, true), material, p.Id, p.Thickness)
+        {
+            PredefinedType = IfcStructuralSurfaceMemberTypeEnum.SHELL,
+            Name = p.Id.ToString(CultureInfo.InvariantCulture),
+            Description = p.Name ?? "",
+        };
     }
 
     private static IfcProfileDef Profile(DatabaseIfc db, Section s)
@@ -292,4 +378,7 @@ internal static class IfcNames
 {
     public const string MaterialSet = "Pset_ReacaoMaterial";
     public const string UnitWeight = "UnitWeight";
+    public const string Kind = "Kind";
+    public const string Fy = "Fy";
+    public const string Fu = "Fu";
 }

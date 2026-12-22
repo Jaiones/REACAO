@@ -186,7 +186,12 @@ public static class DxfModel
         return new DxfImportResult(model, warnings);
     }
 
-    /// <summary>Nome de camada aceito pelo DXF: troca os caracteres proibidos (&lt; &gt; / \ " : ; ? * | = ') por _.</summary>
+    /// <summary>
+    /// Nome de camada aceito pelo AutoCAD: a vírgula decimal vira ponto (o catálogo acha "W 310 x 38.7" como "38,7" na
+    /// volta) e os demais caracteres proibidos (&lt; &gt; / \ " : ; ? * | = ' ` e a vírgula solta) viram _.
+    /// </summary>
     internal static string LayerName(string section) =>
-        string.Concat(section.Select(c => "<>/\\\":;?*|='".Contains(c) ? '_' : c));
+        string.Concat(section.Select((c, i) =>
+            c == ',' && i > 0 && i + 1 < section.Length && char.IsDigit(section[i - 1]) && char.IsDigit(section[i + 1]) ? '.'
+            : "<>/\\\":;?*|=',`".Contains(c) ? '_' : c));
 }

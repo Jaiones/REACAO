@@ -324,6 +324,33 @@ internal sealed class ShellMatrices : IShellMatrices
     /// <summary>Funções de forma, derivadas nos eixos locais e determinante num ponto (para análises não lineares).</summary>
     internal (double[] N, double[] Dx, double[] Dy, double Det) ShapeAt(double xi, double eta) => Shape(xi, eta);
 
+    /// <summary>Modos incompatíveis condensados: amplitudes a = −X·(u1, v1, …, u4, v4) (4 × 8, membrana local).</summary>
+    internal double[,] MembraneRecover => _membraneRecover!;
+
+    /// <summary>
+    /// Linhas dos quatro modos incompatíveis da membrana no ponto (ξ, η): 6 × 4, só nas deformações de membrana
+    /// (εx, εy, γxy), com o jacobiano do centro, como na rigidez linear.
+    /// </summary>
+    internal double[,] IncompatibleAt(double xi, double eta)
+    {
+        var (_, _, _, j0) = Natural(0, 0);
+        var (_, _, _, det) = Shape(xi, eta);
+        var g = new double[6, 4];
+        double[] pxi = { -2 * xi, 0 };
+        double[] peta = { 0, -2 * eta };
+        for (var m = 0; m < 2; m++)
+        {
+            var px = (j0[1, 1] * pxi[m] - j0[0, 1] * peta[m]) / det;
+            var py = (-j0[1, 0] * pxi[m] + j0[0, 0] * peta[m]) / det;
+            g[0, m] = px;
+            g[2, m] = py;
+            g[1, 2 + m] = py;
+            g[2, 2 + m] = px;
+        }
+
+        return g;
+    }
+
     /// <summary>Direção global do eixo z local.</summary>
     public double[] Normal => new[] { _axes[2, 0], _axes[2, 1], _axes[2, 2] };
 
