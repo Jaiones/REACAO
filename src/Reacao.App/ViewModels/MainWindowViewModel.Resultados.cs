@@ -71,10 +71,10 @@ public sealed partial class MainWindowViewModel
                 Interaction.Tool = ToolMode.Select;
                 Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [id]);
             };
-            if (!checks.IsConcrete)
-                checks.SwapProfile = SwapProfileAsync;
-            else
+            if (checks.IsConcrete)
                 checks.OpenElement = OpenConcreteElement;
+            else if (!checks.IsTimber)
+                checks.SwapProfile = SwapProfileAsync;
             checks.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(MemberChecksViewModel.Colors))

@@ -115,7 +115,8 @@ def _relatorio(pedido, **campos):
 
 
 def verificacoes(barra=None):
-    """Verificações das barras de aço nas combinações últimas; com o número de uma barra, todas as dela e a trilha."""
+    """Verificações das barras nas combinações últimas: as 40 mais solicitadas e a contagem de todas no resumo;
+    com o número de uma barra, todas as dela e a trilha."""
     return _relatorio("verificacoes", barra=barra)
 
 
@@ -224,6 +225,21 @@ def carga_nodal(caso, nos, fx=0.0, fy=0.0, fz=0.0, mx=0.0, my=0.0, mz=0.0):
     """Carga nodal em kN e kN·m, eixos globais (peso é fz negativo)."""
     return {"tipo": "acrescentar_carga_nodal", "caso": caso, "nos": list(nos),
             "fx": fx, "fy": fy, "fz": fz, "mx": mx, "my": my, "mz": mz}
+
+
+def caso(nome, natureza, peso_proprio=False):
+    """Caso de carga novo: natureza permanente, variavel, vento, temperatura, excepcional ou sismo (γ e ψ pela NBR 8681)."""
+    return {"tipo": "acrescentar_caso", "nome": nome, "natureza": natureza, "pesoProprio": peso_proprio}
+
+
+def carga_barra(caso, barras, valor, direcao="Z"):
+    """Carga distribuída em kN/m nas barras: direcao X, Y, Z globais (peso é Z negativo) ou x, y, z locais."""
+    return {"tipo": "acrescentar_carga_barra", "caso": caso, "barras": list(barras), "valor": valor, "direcao": direcao}
+
+
+def combinacoes():
+    """Combinações pela NBR 8681, como o botão Gerar da tabela: troca as geradas e mantém as do usuário."""
+    return {"tipo": "gerar_combinacoes"}
 
 
 def portico(vaos, alturas, secao_pilar, secao_viga, material, apoio="engaste", direcao="X", origem=(0.0, 0.0, 0.0)):
@@ -385,6 +401,15 @@ def fundacao(elemento, pilares, a, b, altura, fck, **dados):
     noAlavanca, estacas [[x, y], ...], diametroEstaca, cargaEstaca (kN), aco, fundacao (número, para trocar)."""
     op = {"tipo": "fundacao", "elemento": elemento, "pilares": list(pilares), "a": a, "b": b, "altura": altura, "fck": fck}
     op.update(dados)
+    return op
+
+
+def criterio_madeira(barras, carregamento=None, umidade=None, colada=None):
+    """Critérios da NBR 7190-1 nas barras de madeira: classe de carregamento 1 a 5, umidade 1 a 4 e colada (MLC)."""
+    op = {"tipo": "criterio_madeira", "barras": list(barras)}
+    for nome, valor in (("carregamento", carregamento), ("umidade", umidade), ("colada", colada)):
+        if valor is not None:
+            op[nome] = valor
     return op
 
 

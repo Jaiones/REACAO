@@ -21,7 +21,10 @@ public sealed class ProposalTools
     [Description("Propõe alterações ao modelo aberto no aplicativo. A proposta aparece na tela como diferença e só entra no modelo se o usuário aprovar. " +
         "Use só dados de entrada vindos do pedido do usuário (geometria, cargas, escolha de seção): nunca resultado de cálculo ou de verificação, que é do solver. " +
         "Operações (campo \"tipo\", sempre o primeiro): acrescentar_no {x,y,z} em m; mover_no {no,x,y,z}; trocar_secao {barras,secao}; " +
+        "acrescentar_caso {nome, natureza: permanente|variavel|vento|temperatura|excepcional|sismo, pesoProprio (só permanente)}: caso vazio; γ e ψ ficam com a NBR 8681; " +
         "acrescentar_carga_nodal {caso,nos,fx,fy,fz,mx,my,mz} em kN e kN·m, eixos globais; " +
+        "acrescentar_carga_barra {caso, barras, valor em kN/m, direcao X|Y|Z globais (padrão Z, para cima: peso é negativo) ou x|y|z locais}: carga uniforme; " +
+        "gerar_combinacoes {}: combinações da NBR 8681 pelas naturezas dos casos, como o botão Gerar da tabela (troca as geradas, mantém as do usuário); " +
         "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus} por coordenadas; " +
         "alterar_barras {barras, e só o que muda: secao, material, tipoBarra, funcao, rotacao}; " +
         "seção composta em trocar_secao, acrescentar_barra e alterar_barras (em vez de secao, composta) e em gerar_portico (compostaPilar e compostaViga, em vez de secaoPilar e secaoViga): {perfil, disposicao (nome do catálogo ou do código, ex. \"Dupla em T\" ou DoubleTee), ligacao (ex. soldada, presilhas), dados em mm (ex. separation), segundoPerfil}; " +
@@ -44,7 +47,8 @@ public sealed class ProposalTools
         "gerar_ligacoes {soldada (false = parafusada), rigida (false = articulada), nos [ids] (todos se omitido), emendas}: ligações clássicas que faltam, pelo gerador da janela de Ligações, com os valores iniciais dele; " +
         "modelo_ligacao {modelo chapa_cisalhamento|cantoneiras|chapa_extremidade|chapa_extremidade_estendida|viga_soldada|chapas_mesas|tes_mesas|cantoneira_assento|assento_enrijecido|te_assento|te|joelho, ligacao (número, para trocar a existente) ou no, apoio, apoiada e face mesa|alma|viga}: modelo pronto da biblioteca de Ligações com os valores iniciais dele; o que não serve é recusado com a lista dos que servem; " +
         "fundacao {elemento sapata|divisa|associada|bloco, pilares [{no (nó com apoio), ap, bp}], a, b, altura, cobrimento (0.05) em m, fck em MPa, solo (tensão admissível, kPa; sapatas), rotacao (graus do eixo a a partir de +X), deslocamento [x,y] do centro em relação ao primeiro pilar, noAlavanca (divisa), estacas [[x,y],...] do centro do bloco, diametroEstaca (m), cargaEstaca (kN), aco, fundacao (número, para trocar)}: grava a fundação como a janela de Fundações; " +
-        "armadura {barra (de concreto), inferior e superior (viga) ou longitudinal (pilar) {quantidade, diametro em m}, estribos {diametro, espacamento em m, ramos}}: armadura adotada; o que faltar fica automático; sem nada, volta toda à automática. As medidas são do usuário: pergunte o que faltar e nunca invente.")]
+        "armadura {barra (de concreto), inferior e superior (viga) ou longitudinal (pilar) {quantidade, diametro em m}, estribos {diametro, espacamento em m, ramos}}: armadura adotada; o que faltar fica automático; sem nada, volta toda à automática. As medidas são do usuário: pergunte o que faltar e nunca invente; " +
+        "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está.")]
     public static ProposalReply Propose(
         McpServer server,
         [Description("O pedido do usuário de onde vêm os valores, mostrado na tela junto da diferença")] string justificativa,

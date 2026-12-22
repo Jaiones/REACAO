@@ -1,5 +1,6 @@
 using Reacao.App.Settings;
 using Reacao.Core.IO;
+using Reacao.Editor.Session;
 
 namespace Reacao.App.ViewModels;
 
@@ -50,7 +51,7 @@ public sealed partial class MainWindowViewModel
         {
             Directory.CreateDirectory(AutoSaveFolder);
             var path = Path.Combine(AutoSaveFolder, (Session.FileName ?? ExampleName ?? _l["title.untitled"]) + ModelFile.Extension);
-            File.WriteAllText(path, ModelFile.ToJson(Session.BuildModel()));
+            DocumentSession.WriteSafely(path, ModelFile.ToJson(Session.BuildModel())); // cópia pela metade não serve de rede de segurança
             Message = _l.Format("environment.autosaved", path);
             return path;
         }

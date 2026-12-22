@@ -129,8 +129,9 @@ public static class OpenSeesRunner
     }
 
     /// <summary>
-    /// Linhas fixas que o OpenSees escreve na saída de erro em toda execução (a abertura do executável e o fim do
-    /// processo): não são avisos sobre o modelo.
+    /// Linhas fixas que o OpenSees escreve na saída de erro em toda execução (a abertura do executável, os créditos
+    /// da casca e o fim do processo): não são avisos sobre o modelo. O aviso de zeroLength com comprimento também não
+    /// é: a ponte liga assim, de propósito, os nós das cascas sobre base elástica (as demais molas unem nós coincidentes).
     /// </summary>
     internal static bool IsBanner(string line) =>
         line.StartsWith("Process 0 Terminating", StringComparison.Ordinal)
@@ -139,5 +140,7 @@ public static class OpenSeesRunner
         || line.Contains("Regents of the University of California", StringComparison.OrdinalIgnoreCase)
         || line.Contains("All Rights Reserved", StringComparison.OrdinalIgnoreCase)
         || line.Contains("Copyright and Disclaimer", StringComparison.OrdinalIgnoreCase)
-        || line.StartsWith("Version ", StringComparison.Ordinal);
+        || line.StartsWith("Version ", StringComparison.Ordinal)
+        || line.StartsWith("Using ASDShellQ4 - Developed by", StringComparison.Ordinal)
+        || line.StartsWith("WARNING ZeroLength::setDomain(): Element", StringComparison.Ordinal);
 }

@@ -59,3 +59,7 @@ Perfil I só entra como diagonal quando a barra está marcada como contraventame
 ## Adendo (22/12): montante de guarda-corpo
 
 Tubo vertical que nasce num nó de viga I deitada (inteira ou contínua, sem outra barra) ganha uma placa quadrada soldada na ponta e quatro parafusos na mesa de cima. O momento na base vai para os parafusos como binário entre as duas linhas, a placa é conferida à flexão na face do montante e a solda em volta do tubo como linha (perímetro e módulo da linha). Os nomes de modelo pronto (formato 32) seguem o nome do método: RailPost.
+
+## Adendo (22/12): tabela para as ligações padrão do Revit
+
+Para a integração nativa (ADR 0180), `RevitConnections.Map` leva cada ligação ao nome da ligação padrão do Revit, com as barras do Reação na ordem dele (apoio primeiro), o nó, e as medidas em chaves neutras (plate.*, bolt.*, weld.*, anchor.*, em m). A tradução para os parâmetros do Revit fica no add-in. O que não tem correspondente sai com o motivo. A chave é o nome da ligação clássica ou o `Template`; o tipo é refinado pela ligação (número de diagonais, pé do pilar, apoio vertical, solda, face). Os nomes seguem a lista do Revit 2024 e serão conferidos no Revit 2026.

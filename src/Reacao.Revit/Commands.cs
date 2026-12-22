@@ -23,21 +23,13 @@ public sealed class SendCommand : IExternalCommand
 
         try
         {
-            RevitPackage package;
-            using (var transaction = new Transaction(doc, "Numerar barras para o Reação"))
-            {
-                transaction.Start();
-                BarNumbers.AssignAll(doc);
-                transaction.Commit();
-                package = ModelReader.Read(doc);
-            }
-
+            var package = ReacaoExchange.Send(doc);
             File.WriteAllText(ModelPathUtils.ConvertModelPathToUserVisiblePath(dialog.GetSelectedModelPath()), package.ToJson());
             Messages.Show("Enviar ao Reação", $"{package.Bars.Count} barra(s), {package.Levels.Count} nível(is) e {package.Supports.Count} apoio(s) gravados.",
                 "No Reação, abra com Arquivo > Importar do Revit.", package.Warnings);
             return Result.Succeeded;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Autodesk.Revit.Exceptions.ApplicationException)
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or Autodesk.Revit.Exceptions.ApplicationException)
         {
             message = e.Message;
             return Result.Failed;
@@ -59,34 +51,15 @@ public sealed class ReceiveCommand : IExternalCommand
         try
         {
             var package = RevitPackage.FromJson(File.ReadAllText(ModelPathUtils.ConvertModelPathToUserVisiblePath(dialog.GetSelectedModelPath())));
-            var types = ModelReader.LoadedTypes(doc);
-            var plan = RevitPlan.Compare(ModelReader.Read(doc), package, types.Select(t => t.Section).ToList());
-            var notes = new List<string>(package.Warnings);
-            if (plan.MissingSections.Count > 0)
-                notes.Add($"Carregue estas famílias e receba de novo; as barras delas ficam de fora: {string.Join(", ", plan.MissingSections)}.");
-            if (plan.OnlyInRevit.Count > 0)
-                notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
-
-            var summary = $"{plan.Create.Count} barra(s) a criar, {plan.Update.Count} a atualizar e {plan.Unchanged} sem mudança.";
-            if (!Messages.Confirm("Receber do Reação", summary, "Nada é apagado. Aplicar no projeto?", notes))
+            var incoming = ReacaoExchange.Prepare(doc, package);
+            if (!Messages.Confirm("Receber do Reação", incoming.Summary, "Nada é apagado. Aplicar no projeto?", incoming.Notes))
                 return Result.Cancelled;
 
-            List<string> warnings;
-            using (var transaction = new Transaction(doc, "Receber do Reação"))
-            {
-                transaction.Start();
-                warnings = new ModelWriter(doc, package, types).Apply(plan);
-                if (transaction.Commit() != TransactionStatus.Committed)
-                {
-                    message = "O Revit não aceitou as mudanças e desfez tudo.";
-                    return Result.Failed;
-                }
-            }
-
-            Messages.Show("Receber do Reação", "Barras recebidas.", summary, warnings);
+            var warnings = ReacaoExchange.Apply(doc, incoming);
+            Messages.Show("Receber do Reação", "Barras recebidas.", incoming.Summary, warnings);
             return Result.Succeeded;
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or Autodesk.Revit.Exceptions.ApplicationException)
+        catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or Autodesk.Revit.Exceptions.ApplicationException)
         {
             message = e.Message;
             return Result.Failed;

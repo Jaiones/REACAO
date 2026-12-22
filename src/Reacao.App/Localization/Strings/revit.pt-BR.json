@@ -4,5 +4,10 @@
   "tip.file.importRevit": "Abre o pacote gravado pelo add-in do Revit (barras, perfis, níveis, eixos e apoios) como projeto novo, não salvo.",
   "tip.file.exportRevit": "Grava o pacote que o add-in lê para criar e atualizar as barras no Revit (cargas, placas e ligações não vão).",
   "exchange.import.rvtreacao": "Importar do Revit",
-  "exchange.export.rvtreacao": "Exportar para o Revit"
+  "exchange.export.rvtreacao": "Exportar para o Revit",
+  "cmd.file.updateRevit": "Atualizar pelo Revit",
+  "tip.file.updateRevit": "Traz para o modelo aberto o que mudou no Revit: posições, perfis, materiais, giro e barras novas. Cargas e critérios ficam, e nenhuma barra é apagada.",
+  "edit.revitUpdate": "Atualizar pelo Revit",
+  "exchange.updated": "Atualizado pelo Revit: {0} barra(s) nova(s), {1} mudada(s) e {2} sem mudança, {3} aviso(s).",
+  "exchange.updated.missing": "Só no Reação ou apagadas no Revit, mantidas: {0}."
 }

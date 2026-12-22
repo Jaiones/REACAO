@@ -68,7 +68,8 @@ public class ConcreteBeamDetailTests
         public IReadOnlyList<Reacao.Codes.Design.SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static (Reacao.Core.Model.StructuralModel Model, Forces Forces) Beam(Dictionary<string, string>? options = null)
+    private static (Reacao.Core.Model.StructuralModel Model, Forces Forces) Beam(Dictionary<string, string>? options = null,
+        Reacao.Core.Model.SectionPlacement? placement = null)
     {
         var m = new Reacao.Core.Model.StructuralModel();
         m.AddNode(1, 0, 0, 0);
@@ -82,6 +83,7 @@ public class ConcreteBeamDetailTests
         {
             Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam },
             Criterion = options is null ? null : new Reacao.Core.Model.CriterionLink("Concreto, viga"),
+            Placement = placement,
         });
         // q = 20 kN/m de cálculo em 6 m: M = 10x(6 − x), V = 20(3 − x) (My positivo traciona embaixo).
         var stations = Enumerable.Range(0, 13).Select(i => 0.5 * i).Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 20 * (3 - x), 0, 10 * x * (6 - x), 0)).ToArray();
@@ -153,5 +155,49 @@ public class ConcreteBeamDetailTests
         Assert.Equal([1.9, 1.4], footing.Marks.Select(m => Math.Round(m.Length, 9)));
         Assert.Equal(0.6 + 2.28 + 1.5, q.Volume, 9);
         Assert.Equal(q.Members[0].SteelMass + footing.SteelMass, q.SteelMass, 9);
+    }
+
+    [Fact]
+    public void BeamRebarsFollowTheDetailingInGlobalCoordinates()
+    {
+        // Geometria para o Revit: uma polilinha por barra, na face de baixo a c + φt + φ/2 da face (seção 20 × 50 centrada
+        // no eixo, em z = 0), gancho de 90° como perna de D/2 + φ/2 + 8φ (Tabela 9.1, 9.4.2.3) e estribos (b − 2c − φt) ×
+        // (h − 2c − φt) repetidos ao longo de x.
+        var (model, forces) = Beam();
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        var r = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!;
+        var bars = r.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal).ToList();
+        Assert.Equal(detail.Result.Bars.Sum(b => b.Quantity), bars.Count);
+        var t = detail.Stirrups.Diameter;
+        foreach (var bar in bars)
+        {
+            var source = detail.Result.Bars.First(b => b.Mark == bar.Mark);
+            var straight = bar.Points.Skip(source.HookStart ? 1 : 0).Take(2).ToList();
+            Assert.Equal(source.End - source.Start, (straight[1] - straight[0]).Length, 9);
+            if (source.Bottom)
+                Assert.True(straight[0].Z <= -0.25 + r.Cover + t + bar.Diameter / 2 + 1e-9);
+            if (source.HookStart)
+                Assert.Equal(BeamDetailing.MandrelDiameter(bar.Diameter) / 2 + bar.Diameter / 2 + 8 * bar.Diameter,
+                    (bar.Points[1] - bar.Points[0]).Length, 9);
+        }
+
+        var s = r.Bars.Single(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup);
+        var sides = Enumerable.Range(0, 4).Select(i => (s.Points[(i + 1) % 4] - s.Points[i]).Length).Order().ToList();
+        Assert.Equal(0.20 - 2 * r.Cover - t, sides[0], 9);
+        Assert.Equal(0.50 - 2 * r.Cover - t, sides[3], 9);
+        Assert.Equal((detail.Result.StirrupCount, detail.Stirrups.Spacing, 1.0), (s.Count, s.Spacing, s.Direction.X));
+    }
+
+    [Fact]
+    public void BeamRebarsFollowTheInsertionPoint()
+    {
+        // Viga alinhada pelo topo (ponto 8) com o nó em z = 0: o concreto vai de −0,50 a 0, e as barras de baixo ficam
+        // 0,25 m abaixo de onde ficariam com a seção centrada.
+        var (centered, forces) = Beam();
+        var (top, _) = Beam(placement: new Reacao.Core.Model.SectionPlacement { Point = Reacao.Core.Model.InsertionPoint.TopCenter });
+        var a = ConcreteMemberDesigner.BeamRebars(centered, 1, forces)!;
+        var b = ConcreteMemberDesigner.BeamRebars(top, 1, forces)!;
+        Assert.All(b.Bars.SelectMany(x => x.Points), p => Assert.InRange(p.Z, -0.50, 0));
+        Assert.Equal(a.Bars[0].Points[^1].Z - 0.25, b.Bars[0].Points[^1].Z, 9);
     }
 }

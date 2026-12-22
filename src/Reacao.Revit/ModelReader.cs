@@ -82,8 +82,9 @@ internal static class ModelReader
             Sections = sections.Values.ToList(),
             Materials = materials.Values.ToList(),
             Bars = bars,
-            Supports = Supports(doc),
+            Supports = Supports(doc, warnings),
             Warnings = warnings,
+            LastNumber = seen.Count > 0 ? seen.Max() : 0,
         };
     }
 
@@ -195,7 +196,11 @@ internal static class ModelReader
             Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_STRONG_AXIS, UnitTypeId.MetersToTheFourthPower),
             Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_WEAK_AXIS, UnitTypeId.MetersToTheFourthPower),
             Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_TORSIONAL_MOMENT_OF_INERTIA, UnitTypeId.MetersToTheFourthPower),
-            Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WARPING_CONSTANT, UnitTypeId.MetersToTheSixthPower));
+            Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WARPING_CONSTANT, UnitTypeId.MetersToTheSixthPower))
+        {
+            FlangeThickness = Get(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_FLANGETHICKNESS, UnitTypeId.Meters),
+            WebThickness = Get(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_WEBTHICKNESS, UnitTypeId.Meters),
+        };
     }
 
     private static RevitMaterial MaterialOf(Document doc, FamilyInstance bar)
@@ -209,8 +214,8 @@ internal static class ModelReader
             StructuralMaterialType.Aluminum => RevitMaterialKind.Aluminum,
             _ => RevitMaterialKind.Other,
         };
-        if (doc.GetElement(bar.StructuralMaterialId) is not Material material)
-            return new RevitMaterial("", kind);
+        if (MaterialElementOf(doc, bar) is not { } material)
+            return new RevitMaterial($"Sem material ({bar.Symbol.FamilyName})", kind);
         if (doc.GetElement(material.StructuralAssetId) is not PropertySetElement properties)
             return new RevitMaterial(material.Name, kind);
         using var asset = properties.GetStructuralAsset();
@@ -219,6 +224,18 @@ internal static class ModelReader
             UnitUtils.ConvertFromInternalUnits(asset.Density, UnitTypeId.KilogramsPerCubicMeter) * 9.80665 / 1000,
             asset.ThermalExpansionCoefficient.X,
             asset.StructuralAssetClass == StructuralAssetClass.Concrete ? Stress(asset.ConcreteCompression) / 1000 : 0);
+    }
+
+    /// <summary>
+    /// Material da barra. O "Por categoria" vem vazio na instância: vale o do tipo, depois o único da geometria e, por fim,
+    /// o da categoria.
+    /// </summary>
+    private static Material? MaterialElementOf(Document doc, FamilyInstance bar)
+    {
+        ElementId?[] ids = [bar.StructuralMaterialId, bar.Symbol.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM)?.AsElementId()];
+        return ids.Select(id => id is null ? null : doc.GetElement(id) as Material).FirstOrDefault(m => m is not null)
+            ?? (bar.GetMaterialIds(false) is { Count: 1 } used ? doc.GetElement(used.First()) as Material : null)
+            ?? bar.Category?.Material;
     }
 
     private static List<RevitGrid> Grids(Document doc, List<string> warnings)
@@ -239,8 +256,27 @@ internal static class ModelReader
         return straight;
     }
 
+    /// <summary>Apoios do modelo analítico; sem nenhum, engaste no pé dos pilares que nascem numa fundação, com aviso.</summary>
+    private static List<RevitSupport> Supports(Document doc, List<string> warnings)
+    {
+        if (Conditions(doc) is { Count: > 0 } conditions)
+            return conditions;
+
+        using var collector = new FilteredElementCollector(doc);
+        var boxes = collector.OfCategory(BuiltInCategory.OST_StructuralFoundation).WhereElementIsNotElementType()
+            .Select(f => f.get_BoundingBox(null)).Where(b => b is not null).ToList();
+        var gap = ToFeet(0.10);
+        var feet = Bars(doc).Where(b => b.StructuralType == StructuralType.Column).Select(EndsOf).OfType<(XYZ Start, XYZ End)>()
+            .Select(e => e.Start.Z <= e.End.Z ? e.Start : e.End)
+            .Where(p => boxes.Any(b => p.X > b.Min.X && p.X < b.Max.X && p.Y > b.Min.Y && p.Y < b.Max.Y && p.Z > b.Min.Z - gap && p.Z < b.Max.Z + gap))
+            .Select(p => new RevitSupport(Meters(p), [true, true, true, true, true, true])).ToList();
+        if (feet.Count > 0)
+            warnings.Add($"{feet.Count} pé(s) de pilar sobre fundação foram engastados, porque o modelo não tem apoios analíticos. Confira os apoios antes de calcular.");
+        return feet;
+    }
+
     /// <summary>Condições de contorno pontuais do modelo analítico; mola conta como solta, porque o pacote só leva fixo ou solto.</summary>
-    private static List<RevitSupport> Supports(Document doc)
+    private static List<RevitSupport> Conditions(Document doc)
     {
         BuiltInParameter[] directions =
         [

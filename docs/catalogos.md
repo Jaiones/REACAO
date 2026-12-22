@@ -230,8 +230,8 @@ O catálogo `europa-en.json` traz o campo `"origem": "Europa"`, e a biblioteca m
 
 Decisão do João em 19/12/2026 (4.6a): nenhum fabricante brasileiro publica cantoneira laminada de abas desiguais, e a NBR 15980 só padroniza abas iguais; além da europeia, entra a série americana.
 
-- **Fonte:** AISC Shapes Database v16.0 (Steel Construction Manual, 16ª ed., Tabela 1-7), lida da base do pacote efficalc 1.2.7 (licença MIT). Só as cotas: abas, espessura e o raio da raiz r1 = kdes − t. A AISC não publica o raio das pontas: r2 = 0.
-- **Conferência:** área dentro de 0,5 % nas bitolas grandes e até 3 % nas pequenas (tabela arredondada a três algarismos); A, Ix, Iy, rz, tg α e centroide dentro de 2 % em quatro bitolas no teste.
+- **Fonte:** AISC Shapes Database v16.0 (Steel Construction Manual, 16ª ed., Tabela 1-7), lida da base do pacote efficalc 1.2.7 (licença MIT). Só as cotas: abas, espessura e o raio da raiz r1 = kdes − t. A AISC não publica o raio das pontas: r2 = r1/2 (até t), como nas cantoneiras laminadas dos outros catálogos.
+- **Conferência:** as 76 cantoneiras contra a base AISC inteira (teste `Serie_inteira_contra_a_base_AISC`): A até 1,5 %, Ix e Iy até 3 % e Iz até 3,7 %. Com r2 = 0 a inércia mínima ficava até 8,8 % acima da tabela, contra a segurança na flambagem; r2 = r1/2 foi o raio que equilibrou os quatro valores (22/12/2026).
 - **Designação:** a da AISC em polegadas, `L 8 x 6 x 1`, `L 6 x 4 x 1/2`.
 
 ## Alumínio da Aluminum Association (origem "EUA")
@@ -270,6 +270,28 @@ Perfis monossimétricos (Tabela B.4 da edição de 2013): mesas de mesma largura
 ## Séries CE, CVE e VE da NBR 15279
 
 Perfis eletrossoldados (solda por alta frequência). A norma consta como cancelada no catálogo da ABNT; as séries entraram por decisão do mantenedor, marcadas como tal. As 41 linhas foram conferidas em 20/12/2026 com as Tabelas B.1, B.2 e B.3 do Anexo B da norma: as cotas são as da norma (chapas de 4,75 e 6,35 mm). Antes vinham do banco de seções da Dlubal, que arredonda as chapas para 4,8 e 6,3 mm. A área calculada sem o cordão de solda fecha com a da tabela.
+
+## Conferência geral antes da v1.0 (22/12/2026)
+
+As propriedades de todos os perfis com valor de tabela no repositório foram recalculadas pela geometria e comparadas com a tabela. As fontes são as massas e áreas dos catálogos em `tests/.../Data`, a tabela Gerdau de W e HP, as séries europeias, o alumínio da AA, a amostra da NBR 6355 e, nesta rodada, a base inteira de cantoneiras da AISC v16 do pacote efficalc 1.2.7. Cada desvio fora do padrão da própria família foi separado.
+
+- **Erros de transcrição do Reação:** nenhum. As 76 cantoneiras AISC têm a, b, t e r1 iguais à base, só com as colunas d e b em ordem trocada, como manda a designação.
+- **Erros de impressão dos catálogos:** os mesmos já listados nos testes (`CatalogMisprints` e `AcoCearenseMisprints`). Nenhum caso novo.
+- **Desvios sistemáticos explicados:**
+  - Tubos, U e Ue com massa nominal da tira: ArcelorMittal Contagem, Meincol e metalons.
+  - U de 8 pol. com a mesa da NBR 15980.
+  - UB 610 e HL 1100, com inércia tabelada calculada com outro raio.
+  - Cantoneiras AISC: J sem a concordância (ver limitacoes.md). O raio da ponta passou a ser r2 = r1/2, e com ele Iz ficou até 3,7 % acima da tabela; antes, com r2 = 0, chegava a 8,8 %.
+  - Perfis T Gerdau: as dez bitolas com propriedades na lâmina foram conferidas. A área da lâmina conta a concordância, até 2 % acima da de cantos vivos. O Iy do T 7/8 x 1/8" é erro de impressão: o W e o r da própria lâmina dão 0,30 cm⁴, e não 0,33.
+- **Sem tabela no repositório:** Comiaço e o complemento do CYPE. As 76 cantoneiras AISC estão no teste com a base inteira.
+
+## Correspondência com os tipos do Revit (v1.0)
+
+`RevitTypeMap` liga um tipo de família estrutural do Revit a um perfil do catálogo, sem usar a API do Revit. Quem chama é o RevitExchange, ao importar e exportar.
+
+- **Busca pelo nome:** tolera variações de escrita (W310X38.7, W 310x38,70) e aceita a designação em polegadas da série (W12X26).
+- **Conferência pelas cotas:** com as cotas do tipo em metros, confere o perfil. Com três cotas ou mais, acha também o perfil de um tipo de nome livre, como "Viga I 310".
+- **Criação do tipo:** `TypeFor` devolve o nome do tipo e os valores dos parâmetros em metros, para o add-in duplicar o tipo que faltar. A correspondência entre cada cota e o parâmetro da família vem do template do João, que a frente Revit está lendo.
 
 ## O que ficou de fora
 

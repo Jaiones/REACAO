@@ -13,6 +13,9 @@ namespace Reacao.OpenSees;
 /// </summary>
 public static class OpenSeesResultReader
 {
+    /// <summary>Versão do OpenSees com que a ponte foi validada; anterior a ela sai com aviso.</summary>
+    public const string ValidatedVersion = "3.8.0";
+
     public static EngineResults Read(string json, IReadOnlyList<EngineAnalysis> analyses, OpenSeesInstallation? located = null)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -39,6 +42,11 @@ public static class OpenSeesResultReader
             if (located?.OpenSeesVersion is { } expected && expected != info.Version)
             {
                 diagnostics.Add(BridgeDiagnostics.Create(BridgeDiagnostics.VersionChanged, ("rodou", info.Version), ("localizado", expected)));
+            }
+
+            if (char.IsDigit(info.Version.FirstOrDefault()) && OpenSeesLocator.CompareVersions(info.Version, ValidatedVersion) < 0)
+            {
+                diagnostics.Add(BridgeDiagnostics.Create(BridgeDiagnostics.OldVersion, ("rodou", info.Version), ("validada", ValidatedVersion)));
             }
 
             var statics = new List<EngineStaticResult>();

@@ -6,7 +6,7 @@ namespace Reacao.Catalogs.Tests;
 /// <summary>
 /// Cantoneiras de abas desiguais da série americana contra a tabela publicada.
 /// Fonte: AISC, Steel Construction Manual, 16ª ed. (2023), Tabela 1-7 (Angles), valores da AISC Shapes Database
-/// v16.0. O catálogo guarda só as cotas; a tolerância cobre o raio das pontas, que a AISC não publica (r2 = 0), e o
+/// v16.0. O catálogo guarda só as cotas; a tolerância cobre o raio das pontas, que a AISC não publica (r2 = r1/2), e o
 /// arredondamento da tabela a três algarismos.
 /// </summary>
 public class AiscAngleTests
@@ -25,11 +25,29 @@ public class AiscAngleTests
         Assert.Equal("EUA", ProfileCatalogs.AiscAngles.Origin);
         var q = p.Properties;
         Near(a * In * In, q.Area, 0.02);
-        Near(ix * Math.Pow(In, 4), q.Ix, 0.02);
-        Near(iy * Math.Pow(In, 4), q.Iy, 0.02);
+        Near(ix * Math.Pow(In, 4), q.Ix, 0.03);
+        Near(iy * Math.Pow(In, 4), q.Iy, 0.03);
         Near(rz * In, q.Rmin, 0.02);
         Near(tan, Math.Abs(Math.Tan(q.PrincipalAngle)), 0.02);
         Near(x * In, q.CentroidX, 0.02);
         Near(y * In, q.CentroidY, 0.02);
+    }
+
+    [Fact]
+    public void Serie_inteira_contra_a_base_AISC()
+    {
+        // AISC Shapes Database v16.0, as 76 cantoneiras do catálogo (A em in², Ix, Iy e Iz em in⁴), lidas da base do
+        // pacote efficalc 1.2.7 (licença MIT). Com r2 = r1/2: A até 1,5 %, Ix e Iy até 3 % (abaixo nas abas finas),
+        // Iz até 3,7 % acima (com r2 = 0 a inércia mínima chegava a 8,8 % acima, contra a segurança na flambagem).
+        var table = TestData.Table("aisc-cantoneiras-tabela.json");
+        Assert.Equal(76, table.Count);
+        foreach (var p in ProfileCatalogs.AiscAngles.Profiles)
+        {
+            var (tab, q) = (table[p.Designation], p.Properties);
+            Near(tab["A"] * In * In, q.Area, 0.016);
+            Near(tab["Ix"] * Math.Pow(In, 4), Math.Max(q.Ix, q.Iy), 0.03);
+            Near(tab["Iy"] * Math.Pow(In, 4), Math.Min(q.Ix, q.Iy), 0.03);
+            Near(tab["Iz"] * Math.Pow(In, 4), q.I2, 0.038);
+        }
     }
 }

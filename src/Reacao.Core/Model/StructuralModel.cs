@@ -83,6 +83,9 @@ public sealed class StructuralModel
     /// <summary>Armaduras editadas das barras de concreto (formato 26, ADR 0250).</summary>
     public IReadOnlyList<MemberReinforcement> Reinforcements { get; set; } = Array.Empty<MemberReinforcement>();
 
+    /// <summary>Armaduras adotadas das lajes (formato 34, ADR 0258).</summary>
+    public IReadOnlyList<SlabReinforcement> SlabReinforcements { get; set; } = Array.Empty<SlabReinforcement>();
+
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
     public WindSettings? Wind { get; set; }
 

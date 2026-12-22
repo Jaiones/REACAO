@@ -227,7 +227,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private ConcreteBeamDetail? _detail;
 
     /// <summary>Pilar: seção e barras para o desenho (8 barras iguais da verificação), sem edição por enquanto.</summary>
-    [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter)? _columnSection;
+    [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle)? _columnSection;
 
     public ObservableCollection<DetailingRow> Checks { get; } = [];
 
@@ -250,6 +250,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         SelectedMember = Members.FirstOrDefault(i => i.Id == keep) ?? Members.FirstOrDefault();
+        RefreshSlabs(document);
     }
 
     /// <summary>Abre na aba Elemento com a barra escolhida.</summary>
@@ -271,7 +272,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         double? Mm(string s) => double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v / 1000 : null;
         int? N(string s, int min) => int.TryParse(s.Trim(), out var v) && v >= min ? v : null;
         var error = _l[item.IsColumn ? "concreteModule.error.columnBars" : "concreteModule.error.bars.edit"];
-        if (N(BottomCount, item.IsColumn ? 4 : 2) is not { } nb || (item.IsColumn && nb % 2 != 0) || Mm(BottomDiameter) is not { } db
+        if (N(BottomCount, item.IsColumn ? 4 : 2) is not { } nb || (item.IsColumn && nb % 2 != 0 && ColumnSection is not { Circle: true }) || Mm(BottomDiameter) is not { } db
             || Mm(StirrupDiameter) is not { } dt || Mm(StirrupSpacing) is not { } st)
         {
             ElementMessage = error;
@@ -418,7 +419,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StirrupDiameter = Num(stirrups.Diameter * 1000, "0.#");
         StirrupSpacing = Num(stirrups.Spacing * 100, "0.#");
         StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(detail.RequiredArea * 1e4), stirrups.ToString());
-        ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter);
+        ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter, detail.Circle);
         foreach (var c in detail.Checks)
         {
             var scale = c.Unit == "m" ? 100 : 1;
@@ -426,7 +427,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             Checks.Add(new DetailingRow(c.Title, c.Item, $"{Num(c.Required * scale)} {unit}".Trim(), $"{Num(c.Provided * scale)} {unit}".Trim(), c.Ok));
         }
 
-        var marks = ColumnDetailing.Schedule(model.GetMember(id).Length, detail.Width, detail.Height, detail.Cover, bars, stirrups, detail.Lap);
+        var marks = ColumnDetailing.Schedule(model.GetMember(id).Length, detail.Width, detail.Height, detail.Cover, bars, stirrups, detail.Lap, detail.Circle);
         foreach (var s in BarSchedule.Summary(marks))
             Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
         TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));

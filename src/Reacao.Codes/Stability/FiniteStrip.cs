@@ -70,6 +70,69 @@ public sealed record StripSection(IReadOnlyList<StripNode> Nodes, IReadOnlyList<
         return new StripSection(points, strips);
     }
 
+    /// <summary>
+    /// Z pela linha média: alma <paramref name="web"/> no eixo X = 0, mesa de baixo para +X e mesa de cima para −X,
+    /// enrijecedores de comprimento <paramref name="bottomLip"/> e <paramref name="topLip"/> (zero = Z simples) dobrados
+    /// de <paramref name="lipAngleDegrees"/> em relação à mesa, como no catálogo.
+    /// </summary>
+    public static StripSection LippedZ(double web, double topFlange, double bottomFlange, double topLip, double bottomLip, double lipAngleDegrees, double t,
+        int perWeb = 8, int perFlange = 4, int perLip = 2)
+    {
+        var a = lipAngleDegrees * Math.PI / 180;
+        double cos = Math.Cos(a), sin = Math.Sin(a);
+        var corners = new List<(double X, double Z, int N)>();
+        if (bottomLip > 0) corners.Add((bottomFlange + bottomLip * cos, bottomLip * sin, 0));
+        corners.Add((bottomFlange, 0, perLip));
+        corners.Add((0, 0, perFlange));
+        corners.Add((0, web, perWeb));
+        corners.Add((-topFlange, web, perFlange));
+        if (topLip > 0) corners.Add((-topFlange - topLip * cos, web - topLip * sin, perLip));
+        var points = new List<StripNode> { new(corners[0].X, corners[0].Z) };
+        for (var c = 1; c < corners.Count; c++)
+        {
+            var (x0, z0, _) = corners[c - 1];
+            var (x1, z1, n) = corners[c];
+            for (var i = 1; i <= n; i++)
+                points.Add(new StripNode(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n));
+        }
+
+        var strips = Enumerable.Range(0, points.Count - 1).Select(i => new Strip(i, i + 1, t)).ToArray();
+        return new StripSection(points, strips);
+    }
+
+    /// <summary>
+    /// Cartola pela linha média: mesa <paramref name="flange"/> entre as almas, no alto, almas <paramref name="web"/> e
+    /// abas <paramref name="lip"/> para fora, embaixo, como no catálogo. Com <paramref name="upsideDown"/> a seção é
+    /// espelhada na vertical, para pôr as abas no alto (fibra comprimida de <see cref="StripSection.BendingAboutX"/>).
+    /// </summary>
+    public static StripSection Hat(double web, double flange, double lip, double t, bool upsideDown = false, int perWeb = 8, int perFlange = 6, int perLip = 3)
+    {
+        var corners = new List<(double X, double Z, int N)>
+        {
+            (-flange / 2 - lip, 0, 0), (-flange / 2, 0, perLip), (-flange / 2, web, perWeb),
+            (flange / 2, web, perFlange), (flange / 2, 0, perWeb), (flange / 2 + lip, 0, perLip),
+        };
+        var points = new List<StripNode>();
+        for (var c = 0; c < corners.Count; c++)
+        {
+            var (x1, z1, n) = corners[c];
+            if (c == 0)
+            {
+                points.Add(new StripNode(x1, z1));
+                continue;
+            }
+
+            var (x0, z0, _) = corners[c - 1];
+            for (var i = 1; i <= n; i++)
+                points.Add(new StripNode(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n));
+        }
+
+        if (upsideDown)
+            points = points.Select(q => q with { Z = web - q.Z }).ToList();
+        var strips = Enumerable.Range(0, points.Count - 1).Select(i => new Strip(i, i + 1, t)).ToArray();
+        return new StripSection(points, strips);
+    }
+
     /// <summary>Tubo retangular fechado pela linha média (b × h, parede t), com <paramref name="perSide"/> faixas por lado.</summary>
     public static StripSection RectangularTube(double b, double h, double t, int perSide = 4)
     {

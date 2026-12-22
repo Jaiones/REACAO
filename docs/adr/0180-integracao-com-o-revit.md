@@ -41,6 +41,25 @@ Três fatos definiram o desenho:
 7. **A volta nunca apaga.** O add-in compara o pacote com o projeto (`RevitPlan`), mostra o resumo e só então cria e
    atualiza. Barra que só existe no Revit é listada; tipo de família não carregado também, sem trocar por parecido.
 8. **Torção solta nas duas pontas** (o "Pinned" do Revit) fica presa no início, porque a barra giraria no próprio eixo.
+9. **O add-in entra no SardoAddin** (decisão do João, 22/12/2026), o add-in de Revit que ele já tem. A `Reacao.Revit.dll`
+   é uma biblioteca que qualquer add-in do Revit 2026 carrega: `ReacaoRibbon.AddTo(painel)` põe os dois botões no painel
+   dele, e os comandos e a lógica não dependem do `App` nem do `Reacao.addin`. Esses dois só servem ao uso avulso. O
+   número da barra gravado no elemento é o mesmo nos dois casos.
+
+## Licença ao entrar em outro add-in
+
+O Reação é AGPL-3.0-or-later (ADR 0002). Isto é a leitura técnica da licença, sem revisão jurídica:
+
+- **Uso só interno**, sem entregar o SardoAddin a terceiros: a AGPL não obriga a publicar nada (item 2).
+- **Entrega do SardoAddin a terceiros** com a `Reacao.Revit.dll`: pela AGPL, o conjunto precisaria sair sob a mesma
+  licença, com o código (item 5c). A API do Revit, proprietária, é mais um ponto a resolver nesse caso.
+- **Saída sem mudar a licença do projeto:** o titular pode licenciar o próprio código também em outros termos, e o CLA dá ao
+  mantenedor esse direito sobre as contribuições. A parte que vai para dentro do Revit é pequena (`src/Reacao.Revit` e
+  `RevitPackage.cs`) e não leva código de terceiros. Se o SardoAddin for de uma empresa, a autorização deve ser por
+  escrito, do titular para ela.
+- O programa Reação e o SardoAddin conversam por arquivo e continuam programas separados; o SardoAddin não carrega o núcleo.
+
+Aberto: se o SardoAddin é ou será entregue a terceiros. Só nesse caso é preciso a autorização acima.
 
 ## Alternativas
 
@@ -53,8 +72,12 @@ Três fatos definiram o desenho:
 
 1. Contrato, mapeamento e comandos na aba Arquivo (feito).
 2. Add-in do Revit 2026 (feito, falta testar no Revit).
-3. Atualizar o modelo aberto no Reação pelo pacote, sem perder cargas e critérios.
-4. Ligações padrão do Revit nos dois sentidos.
+3. Atualizar o modelo aberto no Reação pelo pacote, sem perder cargas e critérios (feito, `RevitEdits`).
+4. Ligações padrão do Revit nos dois sentidos, como Structural Connection.
+5. Armaduras do modelo como Rebar.
+
+Tudo o que o Reação escreve no Revit é elemento nativo dele (pedido do João, 22/12/2026): famílias do template, Rebar e
+Structural Connection; nunca sólido importado, DirectShape ou IFC.
 
 O teste dentro do Revit depende do computador do João.
 
