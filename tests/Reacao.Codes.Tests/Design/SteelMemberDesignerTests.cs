@@ -261,6 +261,36 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Massa_do_piso_da_vibracao_sai_dos_casos_do_modelo()
+    {
+        // NBR 8800:2024, I.1.5: combinação frequente com ψ = 0,1 na sobrecarga. G = 7 kN/m e Q = 8,4 kN/m na viga, vigas a
+        // 2,8 m: (7 + 0,1·8,4)/2,8 = 2,8 kN/m², m = 2800/9,81 = 285,4 kg/m² (conta à mão).
+        var model = new StructuralModel();
+        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.BeamSpacing] = "2.8", [CompositeBeamKeys.StudCount] = "20",
+                    [VibrationKeys.FloorWidth] = "27",
+                },
+            },
+        });
+        model.AddLoadCase(new LoadCase("G") { Nature = LoadNature.Permanent }).Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -7));
+        model.AddLoadCase(new LoadCase("Q") { Nature = LoadNature.Variable }).Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -8.4));
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 50, 0, 0, 0), new(4.5, 0, 0, 0, 0, 100, 0), new(9, 0, 0, -50, 0, 0, 0)] },
+            new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var delta = Assert.Single(r.Checks, c => c.Id == "nbr8800.vibracao").Trail.Find("nbr8800.vibracao.delta")!;
+        Assert.Equal(2800 / 9.81, delta.Symbols.Single(s => s.Name == "m").Value, 6);
+        Assert.Contains("casos do modelo", delta.Comment);
+    }
+
+    [Fact]
     public void Viga_mista_sem_distancia_entre_vigas_volta_com_o_campo_que_falta()
     {
         var model = new StructuralModel();
