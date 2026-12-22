@@ -29,6 +29,9 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
         return new EditCommand("edit.setSlabSystem", doc => doc with { Plates = doc.Plates.SetItem(Laje, doc.Plates[Laje] with { System = system }) }, Laje);
     }
 
+    /// <summary>O tipo montado e conferido contra a laje (catálogo copiado), para quem edita fora do assistente (inspetor).</summary>
+    public SlabSystem ToSystem(ModelDocument d) => Build(d).System;
+
     private (Plate Plate, SlabSystem System) Build(ModelDocument d)
     {
         if (!d.Plates.TryGetValue(Laje, out var plate))
