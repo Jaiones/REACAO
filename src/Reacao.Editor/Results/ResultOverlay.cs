@@ -193,37 +193,42 @@ public static class ResultSampler
 
     /// <summary>Deslocamentos reais (m) nos <see cref="DeformedSamples"/> + 1 pontos da barra; nulo sem resultado.</summary>
     internal static Vec3[]? Displacements(ResultState state, int memberId, double length) =>
-        ElasticLines.GetOrCreateValue(state.State!).GetOrAdd((memberId, length), _ =>
+        ElasticLines.GetOrCreateValue(state.State!).GetOrAdd((memberId, length), _ => ElasticLine(state, memberId, length));
+
+    /// <summary>O mesmo de <see cref="Displacements"/>, sem guardar (a verificação passa por milhares de combinações uma vez só).</summary>
+    internal static Vec3[]? ElasticLine(ResultState state, int memberId, double length)
+    {
+        if (state.State is null)
+            return null;
+        var us = new Vec3[DeformedSamples + 1];
+        try
         {
-            var us = new Vec3[DeformedSamples + 1];
-            try
+            // Os pontos de cada trecho calculado de uma vez (a integral até a ponta do trecho sai uma vez só).
+            var located = Enumerable.Range(0, DeformedSamples + 1).Select(i => state.Locate(memberId, length * i / DeformedSamples)).ToArray();
+            foreach (var group in located.Select((p, i) => (p.Member, p.X, I: i)).GroupBy(p => p.Member))
             {
-                // Os pontos de cada trecho calculado de uma vez (a integral até a ponta do trecho sai uma vez só).
-                var located = Enumerable.Range(0, DeformedSamples + 1).Select(i => state.Locate(memberId, length * i / DeformedSamples)).ToArray();
-                foreach (var group in located.Select((p, i) => (p.Member, p.X, I: i)).GroupBy(p => p.Member))
+                var xs = group.Select(p => p.X).ToArray();
+                IReadOnlyList<MemberPointDisplacement>? along = state.State switch
                 {
-                    var xs = group.Select(p => p.X).ToArray();
-                    IReadOnlyList<MemberPointDisplacement>? along = state.State switch
-                    {
-                        AnalysisResult r => r.DeflectionsAlong(group.Key, xs),
-                        CombinedResult r => r.DeflectionsAlong(group.Key, xs),
-                        _ => null,
-                    };
-                    var k = 0;
-                    foreach (var p in group)
-                    {
-                        us[p.I] = along is not null ? Of(along[k]) : DeflectionAt(state.State!, p.Member, p.X) ?? Vec3.Zero;
-                        k++;
-                    }
+                    AnalysisResult r => r.DeflectionsAlong(group.Key, xs),
+                    CombinedResult r => r.DeflectionsAlong(group.Key, xs),
+                    _ => null,
+                };
+                var k = 0;
+                foreach (var p in group)
+                {
+                    us[p.I] = along is not null ? Of(along[k]) : DeflectionAt(state.State!, p.Member, p.X) ?? Vec3.Zero;
+                    k++;
                 }
             }
-            catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
-            {
-                return null;
-            }
+        }
+        catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
 
-            return us;
-        });
+        return us;
+    }
 
     /// <summary>
     /// Calcula de uma vez, em paralelo, as linhas elásticas que faltam do estado: barra a barra, a primeira vista de um caso

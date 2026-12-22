@@ -118,11 +118,12 @@ public sealed class ResultDesignForces : IDesignForces
         {
             var start = new Vec3(m.Start.X, m.Start.Y, m.Start.Z);
             var dir = new Vec3(m.End.X, m.End.Y, m.End.Z) - start;
-            for (var i = 0; i <= ResultSampler.Divisions; i++)
+            if (ResultSampler.ElasticLine(result, id, m.Length) is not { } line)
+                return null;
+            for (var i = 0; i < line.Length; i++)
             {
-                var t = (double)i / ResultSampler.Divisions;
-                if (ResultSampler.DisplacementAt(result, id, t * m.Length) is not { } u)
-                    return null;
+                var t = (double)i / (line.Length - 1);
+                var u = line[i];
                 var along = Vec3.Dot(start + dir * t - a, axis) / span2;
                 var d = u - (ua.Value * (1 - along) + ub.Value * along);
                 d -= axis * (Vec3.Dot(d, axis) / span2);
