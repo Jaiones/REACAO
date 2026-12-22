@@ -145,6 +145,11 @@ def ligacoes():
     return _relatorio("ligacoes")["ligacoes"]
 
 
+def fundacoes():
+    """As fundações gravadas e a verificação pela NBR 6118 com as reações do cálculo; e as armaduras editadas."""
+    return _relatorio("fundacoes")
+
+
 # ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----
 
 def no(x, y, z):
