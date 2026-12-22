@@ -11,7 +11,26 @@ quem calcula é o solver.
 ## Importar e exportar
 
 Em **Arquivo > Importar**: IFC, CSV e DXF entram como projeto novo; o modelo sai em IFC, CSV e DXF.
-O que um formato não leva aparece nos avisos.
+O que um formato não leva aparece nos avisos. Só o `.reacao` guarda tudo; use os outros para trocar com outros
+programas ou com a planilha.
+
+| | IFC | CSV | DXF |
+|---|---|---|---|
+| Nós e barras | sim | sim | sim (só o fio) |
+| Seção | propriedades e nome | propriedades e nome | nome da camada (procurado no catálogo) |
+| Material | sim | sim | não (volta como A572-50) |
+| Giro da barra, treliça | sim | sim | treliça sim, giro não |
+| Tirante/escora | sim | sim | não |
+| Liberações e molas nas pontas | sim | sim | não |
+| Apoios e molas de apoio | sim | sim | não |
+| Casos e peso próprio | sim | sim | não |
+| Cargas de nó e de barra | sim (gradiente de temperatura vira só a parte uniforme) | sim | não |
+| Cargas de casca, placa, pano e sólido | não | só pressão e temperatura de casca, e só se a casca existir | não |
+| Combinações, cascas, placas, panos, ligações, critérios | não | não | não |
+
+Tempos medidos num pórtico de 17.600 nós e 47.200 barras: IFC grava em 4,5 s e lê em 8 s (38 MB); CSV grava em
+0,1 s e lê em 0,4 s (3,6 MB); DXF grava e lê em 1 s (7 MB). O `.reacao` do mesmo modelo grava e abre em menos de
+0,3 s.
 
 ## Memorial
 

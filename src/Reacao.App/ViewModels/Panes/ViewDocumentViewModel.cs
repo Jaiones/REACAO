@@ -753,14 +753,23 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (e.PropertyName == nameof(InteractionState.Tool))
             SnapPreview = null;
-        if (e.PropertyName == nameof(InteractionState.Typed))
+        if (e.PropertyName is nameof(InteractionState.Typed) or nameof(InteractionState.Measured))
             Redraw();
         if (e.PropertyName is nameof(InteractionState.LastPoint) or nameof(InteractionState.Tool))
             OnPropertyChanged(nameof(ShowDynamicInput));
         if (e.PropertyName == nameof(InteractionState.Prompt))
             ToolPrompt = Interaction.Prompt;
 
-        if (e.PropertyName is nameof(InteractionState.Selection) or nameof(InteractionState.Tool) or nameof(InteractionState.Filter) or nameof(InteractionState.Outline))
+        // A seleção só muda o quadro quando há diagramas (eles seguem as barras escolhidas); sem resultado, o desenho
+        // pinta a seleção por cima do quadro, e refazê-lo levava centenas de ms num modelo de milhares de barras.
+        if (e.PropertyName == nameof(InteractionState.Selection))
+        {
+            if (Results?.Overlay is not null)
+                Invalidate();
+            else
+                Redraw();
+        }
+        if (e.PropertyName is nameof(InteractionState.Tool) or nameof(InteractionState.Filter) or nameof(InteractionState.Outline))
             Invalidate();
     }
 

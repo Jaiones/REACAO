@@ -50,11 +50,27 @@ public static class IfcImporter
             return next;
         }
 
+        // Busca do nó pelo vértice e, sem ele, pela posição (células de 1e-6 m): os dicionários evitam a busca em lista,
+        // que tornava a leitura quadrática (47 mil barras levavam minutos).
+        var byVertex = new Dictionary<IfcVertex, Node>(ReferenceEqualityComparer.Instance);
+        var byCell = new Dictionary<(long, long, long), List<Node>>();
+        static (long, long, long) Cell(double x, double y, double z) => ((long)Math.Floor(x * 1e6), (long)Math.Floor(y * 1e6), (long)Math.Floor(z * 1e6));
+        void Index(Node n)
+        {
+            var key = Cell(n.X, n.Y, n.Z);
+            if (!byCell.TryGetValue(key, out var list))
+                byCell[key] = list = [];
+            list.Add(n);
+        }
+
         foreach (var c in items.OfType<IfcStructuralPointConnection>())
         {
             var p = Point(c.Vertex) ?? throw new InvalidDataException($"Nó \"{c.Name}\" sem coordenadas.");
             var node = model.AddNode(Id(c.Name), p[0] * length, p[1] * length, p[2] * length);
             nodes[c] = node;
+            if (c.Vertex is { } vertex)
+                byVertex.TryAdd(vertex, node);
+            Index(node);
             if (c.AppliedCondition is IfcBoundaryNodeCondition condition)
             {
                 var k = Stiffnesses(condition, force, length);
@@ -69,16 +85,23 @@ public static class IfcImporter
 
         Node NodeAt(IfcVertex? vertex)
         {
-            var hit = nodes.FirstOrDefault(n => ReferenceEquals(n.Key.Vertex, vertex));
-            if (hit.Value is not null)
+            if (vertex is not null && byVertex.TryGetValue(vertex, out var hit))
             {
-                return hit.Value;
+                return hit;
             }
 
             var p = Point(vertex) ?? throw new InvalidDataException("Ponta de barra sem coordenadas.");
             var (x, y, z) = (p[0] * length, p[1] * length, p[2] * length);
-            return model.Nodes.FirstOrDefault(n => Math.Abs(n.X - x) + Math.Abs(n.Y - y) + Math.Abs(n.Z - z) < 1e-6)
-                ?? model.AddNode(Id(null), x, y, z);
+            var (cx, cy, cz) = Cell(x, y, z);
+            for (var i = -1; i <= 1; i++)
+                for (var j = -1; j <= 1; j++)
+                    for (var k = -1; k <= 1; k++)
+                        if (byCell.TryGetValue((cx + i, cy + j, cz + k), out var near)
+                            && near.FirstOrDefault(n => Math.Abs(n.X - x) + Math.Abs(n.Y - y) + Math.Abs(n.Z - z) < 1e-6) is { } same)
+                            return same;
+            var added = model.AddNode(Id(null), x, y, z);
+            Index(added);
+            return added;
         }
 
         // Barras.
