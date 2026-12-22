@@ -185,5 +185,18 @@
   "concreteModule.rate.Lajes": "Slabs",
   "concreteModule.rate.Fundações": "Foundations",
   "concreteModule.wall.heelTop": "at the top",
-  "concreteModule.wall.heelBottom": "at the bottom"
+  "concreteModule.wall.heelBottom": "at the bottom",
+  "concreteModule.standard.title": "Standardize reinforcement by group (optional)",
+  "concreteModule.standard.note": "Columns of the same storey and section, beams of the same section and length and equal foundations get the largest reinforcement of the group. Pieces with very different reinforcement stay in separate groups: the margin says how much a piece's steel may exceed the smallest of the group.",
+  "concreteModule.standard.spread": "Margin (%)",
+  "concreteModule.standard.compute": "Show groups",
+  "concreteModule.standard.apply": "Save standardization",
+  "concreteModule.standard.invalid": "Invalid margin: use 0 to 200 %.",
+  "concreteModule.standard.none": "No repeated pieces to standardize.",
+  "concreteModule.standard.summary": "{0} group(s); steel {1} kg as designed and {2} kg standardized ({3} %).",
+  "concreteModule.standard.saved": "Standardization saved. Ctrl+Z undoes it.",
+  "concreteModule.standard.kind.beam": "Beams",
+  "concreteModule.standard.kind.column": "Columns",
+  "concreteModule.standard.kind.foundation": "Foundations",
+  "edit.standardize": "Standardize reinforcement ({0})"
 }
