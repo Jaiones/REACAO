@@ -32,8 +32,10 @@ public static class SagRodDesign
     /// <summary>
     /// Verifica a corrente no nó: barras de diâmetro <paramref name="diameter"/> e aço <paramref name="rodSteel"/>, alma
     /// da terça de espessura <paramref name="web"/> e aço <paramref name="webSteel"/>, e a maior tração de cada barra (kN).
+    /// Com <paramref name="beam"/>, é o X de barra redonda da cobertura atravessando a alma da viga I: a mesma conta, com
+    /// a tração inteira contra a alma (a arruela biselada leva a barra inclinada), a favor da segurança.
     /// </summary>
-    public static CalcStep Check(double diameter, string rodSteel, double web, string webSteel, IReadOnlyList<double> tensions, int id = 0)
+    public static CalcStep Check(double diameter, string rodSteel, double web, string webSteel, IReadOnlyList<double> tensions, int id = 0, bool beam = false)
     {
         ArgumentNullException.ThrowIfNull(tensions);
         if (!(diameter > 0) || !(web > 0) || tensions.Count == 0)
@@ -41,7 +43,7 @@ public static class SagRodDesign
             throw new ArgumentException("A corrente precisa de diâmetro, espessura da alma e ao menos uma barra.");
         }
 
-        var root = new CalcStep { Id = "ligacao.corrente", Title = $"Ligação {id}: linha de corrente na alma da terça" };
+        var root = new CalcStep { Id = "ligacao.corrente", Title = beam ? $"Ligação {id}: barras redondas na alma da viga" : $"Ligação {id}: linha de corrente na alma da terça" };
         var rod = BoltMaterial.Rod(ConnectionMaterials.Steel(rodSteel));
         for (var i = 0; i < tensions.Count; i++)
         {
@@ -59,7 +61,7 @@ public static class SagRodDesign
             Formula = "F_r,Rd = 1,5·t·d_w·f_u/γ, γ = 2,00",
             Symbols = new[]
             {
-                new TrailSymbol("t", web, "m", "alma da terça"), new TrailSymbol("d_w", dw, "m", "arruela lisa, 2·d"),
+                new TrailSymbol("t", web, "m", beam ? "alma da viga" : "alma da terça"), new TrailSymbol("d_w", dw, "m", "arruela lisa, 2·d"),
                 new TrailSymbol("f_u", fu, "kN/m²", webSteel), new TrailSymbol("F_t,Sd", force, "kN", "maior tração das barras"),
             },
             Value = rd,
