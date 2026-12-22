@@ -47,9 +47,32 @@ public sealed partial class OpenFoamViewModel : Document
         l.LanguageChanged += (_, _) => Title = _l["openfoam.title"];
         Meshes = Enum.GetValues<MeshLevel>().Select(m => new Choice<MeshLevel>(l["openfoam.mesh." + m], m)).ToList();
         _mesh = Meshes.Single(m => m.Value == MeshLevel.Coarse);
+        IterationChoices = new int?[] { null, 1000, 2000, 4000 }
+            .Select(n => new Choice<int?>(n is { } k ? k.ToString(l.Culture) : l["openfoam.iterations.default"], n)).ToList();
+        _iterations = IterationChoices[0];
     }
 
     public IReadOnlyList<Choice<MeshLevel>> Meshes { get; }
+
+    /// <summary>Iterações do solver: o padrão da malha ou mais, para quando o Cp ainda varia (como o "continuar" do RWIND).</summary>
+    public IReadOnlyList<Choice<int?>> IterationChoices { get; }
+
+    [ObservableProperty]
+    private Choice<int?> _iterations;
+
+    public const double ResidualWidth = 480, ResidualHeight = 120;
+
+    /// <summary>Resíduo inicial da pressão por iteração na direção que roda, em escala log de 1 (topo) a 1e-5 (base).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasResiduals))]
+    private IList<Avalonia.Point> _residualChart = [];
+
+    public bool HasResiduals => ResidualChart.Count > 1;
+
+    // Ponto do gráfico: x pela iteração sobre o total, y pelo log do resíduo entre 1 e 1e-5.
+    internal static Avalonia.Point ResidualPoint(int iteration, double residual, int end) =>
+        new(ResidualWidth * Math.Clamp((double)iteration / end, 0, 1),
+            ResidualHeight * Math.Clamp(-Math.Log10(Math.Max(residual, 1e-12)) / 5, 0, 1));
 
     public ObservableCollection<WindDirectionRow> Directions { get; } = [];
 
@@ -160,10 +183,16 @@ public sealed partial class OpenFoamViewModel : Document
                 var running = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction), folder);
                 Status = running;
                 var done = i;
+                var end = OpenFoamRunner.EndTime(c);
+                var chart = new List<Avalonia.Point>();
+                ResidualChart = [];
                 var step = new Progress<OpenFoamProgress>(s =>
                 {
                     Status = running + " " + _l.Format("openfoam.step", s.Text);
                     Percent = 100 * (done + s.Fraction) / cases.Count;
+                    if (s.Residuals.Count == 0) return;
+                    chart.AddRange(s.Residuals.Select(r => ResidualPoint(r.Iteration, r.Residual, end)));
+                    ResidualChart = chart.ToList();
                 });
                 var run = await _service().RunAsync(installation, c, folder, token, step);
                 notes.AddRange(run.Messages.Select(m => $"{Angle(c.Direction)}: {m}"));
@@ -295,7 +324,7 @@ public sealed partial class OpenFoamViewModel : Document
         {
             var model = ModelBridge.ToModel(_document);
             var list = directions
-                .Select(a => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}"), OpenFoamCaseBuilder.Build(model, a, line, Mesh.Value)))
+                .Select(a => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}"), OpenFoamCaseBuilder.Build(model, a, line, Mesh.Value, Iterations.Value)))
                 .ToList();
             Messages = string.Join(Environment.NewLine, list[0].Item2.Warnings);
             return list;
