@@ -91,4 +91,33 @@ public class FileRobustnessTests
         Assert.Null(none);
         Assert.Equal(json, ModelFile.ToJson(again));
     }
+
+    [Fact]
+    public void ReadingErrorsAreExplainedInPortuguese()
+    {
+        var json = Example("galpao-20x18.reacao");
+        Assert.Equal("O arquivo está vazio.", Assert.Throws<InvalidDataException>(() => ModelFile.FromJson("  ")).Message);
+
+        var cut = Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(json[..(json.Length / 2)])).Message;
+        Assert.Contains("incompleto", cut);
+        Assert.Contains("linha", cut);
+
+        var root = JsonNode.Parse(json)!.AsObject();
+        root["members"]![3]!["start"] = "x";
+        var wrong = Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(root.ToJsonString())).Message;
+        Assert.Contains("valor inválido", wrong);
+        Assert.Contains("barras, item 4", wrong);
+
+        root = JsonNode.Parse(json)!.AsObject();
+        root["sections"] = null;
+        Assert.Contains("seções", Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(root.ToJsonString())).Message);
+
+        // Nenhuma recusa repete a mensagem em inglês do leitor de JSON ou do .NET.
+        foreach (var bad in new[] { json[..(json.Length / 3)], json.Replace("\"x\":", "\"x\":tru"), root.ToJsonString() })
+        {
+            var message = Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(bad)).Message;
+            Assert.DoesNotContain("Expected", message);
+            Assert.DoesNotContain("Path:", message);
+        }
+    }
 }

@@ -53,7 +53,7 @@ public static partial class ModelValidator
         new("ELEMENTOS", "Modelo com barras, cascas ou sólidos", "Model has members, shells or solids", ValidationStage.Model,
             new[] { "MODELO_VAZIO" }, new[] { "MODELO_VAZIO" }),
         new("APOIOS", "Modelo com apoios", "Model has supports", ValidationStage.Model,
-            new[] { "SEM_APOIOS" }, new[] { "SEM_APOIOS" }),
+            new[] { "SEM_APOIOS", "PARTE_SEM_APOIO" }, new[] { "SEM_APOIOS", "PARTE_SEM_APOIO" }),
         new("COORDENADAS", "Coordenadas dos nós", "Node coordinates", ValidationStage.Model,
             new[] { "NO_INVALIDO" }, new[] { "NO_COORDENADA_INVALIDA" }),
         new("NOS_COINCIDENTES", "Nós coincidentes", "Coincident nodes", ValidationStage.Model,
@@ -63,7 +63,7 @@ public static partial class ModelValidator
         new("MODELO_PLANO", "Nós, barras e apoios no plano do modelo plano", "Nodes, members and supports in the plane of a plane model", ValidationStage.Model,
             new[] { "FORA_DO_PLANO" }, new[] { "NO_FORA_DO_PLANO", "BARRA_GIRO_EM_MODELO_PLANO", "BARRA_TRECHO_RIGIDO_FORA_DO_PLANO", "APOIO_INCLINADO_FORA_DO_PLANO" }),
         new("GEOMETRIA_DAS_BARRAS", "Comprimento e sobreposição das barras", "Member length and overlap", ValidationStage.Model,
-            new[] { "BARRA_COMPRIMENTO_NULO", "BARRAS_SOBREPOSTAS" }, new[] { "BARRA_COMPRIMENTO_NULO", "BARRAS_SOBREPOSTAS" }),
+            new[] { "BARRA_COMPRIMENTO_NULO", "BARRAS_SOBREPOSTAS" }, new[] { "BARRA_COMPRIMENTO_NULO", "BARRAS_SOBREPOSTAS", "NO_SOBRE_BARRA" }),
         new("PROPRIEDADES_DAS_BARRAS", "Seção, material e base elástica das barras", "Member section, material and elastic foundation", ValidationStage.Model,
             new[] { "PROPRIEDADE_INVALIDA", "COMBINACAO_NAO_SUPORTADA" },
             new[]

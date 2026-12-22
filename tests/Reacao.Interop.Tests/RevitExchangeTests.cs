@@ -1,6 +1,7 @@
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Sections;
 using Reacao.Core.Model;
 using Reacao.Interop.Revit;
 using Reacao.Solver;
@@ -58,7 +59,7 @@ public class RevitExchangeTests
         var sent = Frame();
         var back = RevitExchange.Export(RevitExchange.Import(sent).Model).Package;
 
-        var plan = RevitPlan.Compare(sent, RevitPackage.FromJson(back.ToJson()), [new("W310X38.7")]);
+        var plan = RevitPlan.Compare(sent, RevitPackage.FromJson(back.ToJson()), b => b.Section is "W 310 x 38,7" or "W310X38.7");
         Assert.Equal(2, plan.Unchanged);
         Assert.Equal([10, 20], back.Bars.Select(b => b.Id));
         Assert.Equal(21, back.LastNumber);
@@ -137,7 +138,7 @@ public class RevitExchangeTests
         Assert.Equal(0.3 * 0.45, model.GetMember(1).Section.Area, 12);
         Assert.Equal(0.3 * Math.Pow(0.45, 3) / 12, model.GetMember(1).Section.InertiaY, 12);
         Assert.Equal("C30", model.GetMember(1).Material.Name);
-        Assert.Equal(1, RevitPlan.Compare(sent, RevitExchange.Export(model).Package, [section]).Unchanged);
+        Assert.Equal(1, RevitPlan.Compare(sent, RevitExchange.Export(model).Package, _ => true).Unchanged);
     }
 
     [Fact]
@@ -148,7 +149,7 @@ public class RevitExchangeTests
         var model = RevitExchange.Import(sent).Model;
 
         Assert.Equal(SteelGrades.A572Grade50.Name, model.GetMember(1).Material.Name);
-        Assert.Equal(1, RevitPlan.Compare(sent, RevitExchange.Export(model).Package, []).Unchanged);
+        Assert.Equal(1, RevitPlan.Compare(sent, RevitExchange.Export(model).Package, _ => false).Unchanged);
     }
 
     [Fact]
@@ -181,7 +182,7 @@ public class RevitExchangeTests
             ],
         };
 
-        var plan = RevitPlan.Compare(current, incoming, [new("W310X38.7")]);
+        var plan = RevitPlan.Compare(current, incoming, b => b.Section is "W 310 x 38,7" or "W310X38.7");
         Assert.Equal(1, plan.Unchanged);
         Assert.Equal([2], plan.Update.Select(b => b.Id));
         Assert.Equal([4], plan.Create.Select(b => b.Id));
@@ -203,7 +204,7 @@ public class RevitExchangeTests
 
         Assert.Equal("W 460 x 82,0", model.GetMember(1).Section.Profile!.Designation);
         Assert.DoesNotContain(warnings, w => w.Contains("medida diferente"));
-        Assert.Equal(1, RevitPlan.Compare(sent, RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()), sent.Sections).Unchanged);
+        Assert.Equal(1, RevitPlan.Compare(sent, RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()), _ => true).Unchanged);
     }
 
     [Fact]
@@ -219,7 +220,7 @@ public class RevitExchangeTests
     {
         var sent = Frame() with { Bars = [.. Frame().Bars, Beam(5, new(1, 0, 3), new(3, 0, 3)), Beam(6, new(4, 0, 3), new(6, 0, 3))] };
         var (model, warnings) = RevitExchange.Import(sent);
-        var plan = RevitPlan.Compare(sent, RevitExchange.Export(model).Package, [new("W 310 x 38,7")]);
+        var plan = RevitPlan.Compare(sent, RevitExchange.Export(model).Package, b => b.Section is "W 310 x 38,7" or "W310X38.7");
 
         Assert.Contains(warnings, w => w.Contains("repetidas: 5, 6"));
         Assert.Empty(plan.Create);
@@ -236,10 +237,73 @@ public class RevitExchangeTests
             Materials = [Steel],
             Bars = [Beam(1, new(0, 0, 3), new(3, 0, 3)), Beam(2, new(2.987, 0.0043, 3), new(2.987, 2, 3)), Beam(3, new(2.987, -2, 3), new(2.987, 0.02, 3))],
         };
-        var plan = RevitPlan.Compare(sent, RevitExchange.Export(RevitExchange.Import(sent).Model).Package, [new("W310X38.7")]);
+        var plan = RevitPlan.Compare(sent, RevitExchange.Export(RevitExchange.Import(sent).Model).Package, b => b.Section is "W 310 x 38,7" or "W310X38.7");
 
         Assert.Empty(plan.Create);
         Assert.DoesNotContain(plan.Update, b => b.Id == 1);
+    }
+
+    [Theory]
+    // Cotas dos tipos do template do Dubairro; ey, r e R vêm repetidos de outra bitola e não identificam o tipo.
+    [InlineData("C100x50x17x2.65", "Perfil Tipo C - Simples", 0.100, 0.050, 0.00266, true)]
+    [InlineData("C outro", "Perfil Tipo C - Simples", 0.100, 0.050, 0.00266, true)]
+    [InlineData("C100x50x17x3.00", "Perfil Tipo C - Simples", 0.100, 0.050, 0.003, false)]
+    [InlineData("C outro", "Outra família", 0.100, 0.050, 0.00266, false)]
+    public void Template_type_is_recognized_by_family_and_dimensions(string name, string family, double d, double b, double t, bool same)
+    {
+        var section = SectionInRevit("UE 100 x 50 x 17 x 2,65");
+        var loaded = new RevitSection(name, family) { Parameters = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["d"] = 0.017, ["t"] = t } };
+
+        Assert.Equal(same, section.Matches(loaded));
+        Assert.Equal(same, loaded.Matches(section));
+    }
+
+    [Fact]
+    public void Missing_steel_type_goes_with_the_family_and_the_parameters_to_create_it()
+    {
+        var recipe = Assert.Single(SectionInRevit("U 200 x 50 x 3,00").Recipes);
+
+        Assert.Equal("Perfil Tipo U - Simples", recipe.Family);
+        Assert.Equal(["B", "D", "t"], recipe.Parameters.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(0.2, recipe.Parameters["D"], 9);
+        Assert.Equal(0.006, recipe.Derived["R"], 9);
+        Assert.InRange(recipe.Derived["ey"], 0.005, 0.015);
+        Assert.Empty(SectionInRevit("W 310 x 38,7").Recipes);
+    }
+
+    [Fact]
+    public void Concrete_type_is_created_in_a_family_of_the_same_shape()
+    {
+        static RevitSection Type(RevitShape shape, double w, double h, params string[] names) =>
+            new("tipo", "família", shape, w, h) { Parameters = names.ToDictionary(n => n, n => n == "h" ? h : w) };
+        var beam = new RevitSection("Ret 30x45", "", RevitShape.Rectangle, 0.30, 0.45);
+        var square = new RevitSection("Ret 40x40", "", RevitShape.Rectangle, 0.40, 0.40);
+        var onlyB = Type(RevitShape.Rectangle, 0.25, 0.25, "b");
+
+        Assert.Equal(0.45, beam.RecipeFor(Type(RevitShape.Rectangle, 0.25, 0.5, "b", "h"), true)!.Parameters["h"]);
+        Assert.Null(beam.RecipeFor(onlyB, true));
+        Assert.Equal(0.40, Assert.Single(square.RecipeFor(onlyB, true)!.Parameters).Value);
+        Assert.Null(beam.RecipeFor(Type(RevitShape.Round, 0.3, 0.3, "b"), true));
+        Assert.Null(square.RecipeFor(onlyB, false));
+    }
+
+    [Fact]
+    public void Section_typed_in_reacao_goes_with_its_shape()
+    {
+        // Pilar de exemplo no Revit do João: "Retângulo 0,3 x 0,3" não achava o tipo "300 x 300mm".
+        Assert.True(SectionInRevit(new RectangleSection(0.30, 0.30).ToCoreSection()).Matches(new RevitSection("300 x 300mm", "Concreto-Quadrado-Coluna", RevitShape.Rectangle, 0.30, 0.30)));
+        Assert.Equal(RevitShape.Rectangle, SectionInRevit(new RectangleSection(0.30, 0.45).ToCoreSection()).Shape);
+        Assert.Equal(RevitShape.Round, SectionInRevit(new CircleSection(0.40).ToCoreSection()).Shape);
+        Assert.Equal(RevitShape.Other, SectionInRevit(new CircularTubeSection(0.40, 0.01).ToCoreSection()).Shape);
+    }
+
+    private static RevitSection SectionInRevit(string profile) => SectionInRevit(ProfileCatalogs.FindAll(profile).First().ToCoreSection());
+
+    private static RevitSection SectionInRevit(Section section)
+    {
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), section, SteelGrades.A572Grade50.ToCoreMaterial()));
+        return RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()).Sections[0];
     }
 
     [Fact]

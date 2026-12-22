@@ -161,6 +161,12 @@ public class SteelMemberDesignerTests
         var concrete = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, material: new Material("C30", 30e6) { Kind = MaterialKind.CastInPlaceConcrete }).Model, forces));
         Assert.Equal("MATERIAL_NAO_ACO", concrete.Notes.Single().Id);
 
+        // Material sem tipo (arquivo antigo, exemplo do galpão): o nome do catálogo de aços basta; outro nome continua recusado.
+        var untyped = new SteelMemberDesigner().Check(Beam(W460, material: SteelGrades.A572Grade50.ToCoreMaterial() with { Kind = MaterialKind.Unspecified }).Model, forces);
+        Assert.DoesNotContain(untyped.Single().Notes, n => n.Id == "MATERIAL_NAO_ACO");
+        var unknown = new SteelMemberDesigner().Check(Beam(W460, material: new Material("Liga X", 200e6)).Model, forces);
+        Assert.Equal("MATERIAL_NAO_ACO", unknown.Single().Notes.Single().Id);
+
 
         // Critério do tipo de barra (formato 14): a barra sem ajuste próprio herda "fora do dimensionamento".
         var (withCriterion, member) = Beam(W460);
@@ -197,5 +203,32 @@ public class SteelMemberDesignerTests
         Assert.Equal(2, BucklingLengths.WeakAxis(braced, 6));
         Assert.Equal(6, BucklingLengths.WeakAxis(new MemberDesign(), 6));
         Assert.Equal(3, BucklingLengths.WeakAxis(braced with { BucklingZ = new BucklingAxis { Factor = 0.5 } }, 6));
+    }
+
+    /// <summary>
+    /// Tirante só de tração (AxialLimit.TensionOnly): a compressão pequena do par de contraventamento frouxo, mantido
+    /// com metade da rigidez (ADR 00191), não é esforço de projeto. Só a tração é verificada, com a nota TIRANTE_SO_TRACAO;
+    /// a mesma barra sem o limite verifica a compressão.
+    /// </summary>
+    [Fact]
+    public void Tirante_so_de_tracao_ignora_a_compressao_do_par_frouxo()
+    {
+        MemberCheckResult Run(AxialLimit limit)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { AxialLimit = limit });
+            var forces = new Forces(new()
+            {
+                [(1, "ELU1")] = [new(0, 50, 0, 0, 0, 0, 0), new(6, 50, 0, 0, 0, 0, 0)],
+                [(1, "ELU2")] = [new(0, -2.3, 0, 0, 0, 0, 0), new(6, -2.3, 0, 0, 0, 0, 0)],
+            }, new DesignCombination("ELU1", true), new DesignCombination("ELU2", true));
+            return Assert.Single(new SteelMemberDesigner().Check(model, forces));
+        }
+
+        var tie = Run(AxialLimit.TensionOnly);
+        Assert.DoesNotContain(tie.Checks, c => c.Id == "nbr8800.compressao");
+        Assert.Contains(tie.Checks, c => c.Id == "nbr8800.tracao");
+        Assert.Contains(tie.Notes, n => n.Id == "TIRANTE_SO_TRACAO");
+        Assert.Contains(Run(AxialLimit.None).Checks, c => c.Id == "nbr8800.compressao");
     }
 }

@@ -75,7 +75,7 @@ public class WindMultiSpanTests
         var expected = new[] { "a*", "b*", "c*", "d*", "x*", "z*" };
         for (var i = 0; i < 6; i++)
             Assert.Equal(ce[expected[i]], Ce(m, g, 10 + i, UpOf(m, 10 + i)), 6);
-        Assert.Contains(g.Warnings, w => w.StartsWith("Telhado múltiplo: 3 tramos"));
+        Assert.Contains(g.Warnings, w => w.StartsWith("Telhado múltiplo: 3 tramos") && w.Contains("túnel virtual"));
 
         // Vento a 180°: a* passa a ser a água de x = 25 a 30, voltada para +X.
         var back = Run(m, 180);

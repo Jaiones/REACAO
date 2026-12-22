@@ -39,7 +39,8 @@ Três fatos definiram o desenho:
    retângulo ou do círculo; senão, as propriedades do tipo de família. Material: aço da biblioteca pelo nome, concreto pelo
    fck, senão E e G do Revit. Sem isso a barra é pulada com aviso; nada é presumido.
 7. **A volta nunca apaga.** O add-in compara o pacote com o projeto (`RevitPlan`), mostra o resumo e só então cria e
-   atualiza. Barra que só existe no Revit é listada; tipo de família não carregado também, sem trocar por parecido.
+   atualiza. Barra que só existe no Revit é listada; tipo de família que falta é criado na
+   família certa, com as cotas do perfil (`RevitTypeRecipe`), ou listado se ela não existe, sem trocar por parecido.
 8. **Torção solta nas duas pontas** (o "Pinned" do Revit) fica presa no início, porque a barra giraria no próprio eixo.
 9. **O add-in entra no SardoAddin** (decisão do João, 22/12/2026), o add-in de Revit que ele já tem. A `Reacao.Revit.dll`
    é uma biblioteca que qualquer add-in do Revit 2026 carrega: `ReacaoRibbon.AddTo(painel)` põe os dois botões no painel
