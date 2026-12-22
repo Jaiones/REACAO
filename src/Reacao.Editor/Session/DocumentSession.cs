@@ -58,8 +58,17 @@ public sealed class DocumentSession
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    // O arquivo é lido e gravado só pelo núcleo (ModelFile, formato 4 com os dados gerais do projeto, ADR 0047).
-    private static ModelDocument Read(string json) => ModelBridge.FromModel(ModelFile.FromJson(json));
+    /// <summary>Seções de aço ligadas ao catálogo na última abertura (e as que ficaram sem par), para avisar o usuário.</summary>
+    public Catalog.CatalogLinkReport LastCatalogLinks { get; private set; } = Catalog.CatalogLinkReport.None;
+
+    // O arquivo é lido e gravado só pelo núcleo (ModelFile, formato 4 com os dados gerais do projeto, ADR 0047). Seções
+    // sem referência ao catálogo (arquivos antigos, importados) são ligadas aqui; a referência entra no próximo Salvar.
+    private ModelDocument Read(string json)
+    {
+        var (document, report) = Catalog.CatalogLinks.Link(ModelBridge.FromModel(ModelFile.FromJson(json)));
+        LastCatalogLinks = report;
+        return document;
+    }
 
     private static string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(document));
 

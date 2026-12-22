@@ -59,12 +59,25 @@ public sealed partial class MainWindowViewModel
             Ribbon.IsLocked = false;
             RefreshTexts();
             RememberRecent(path);
+            if (CatalogLinkMessage() is { Length: > 0 } links)
+                Message = links;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             ForgetRecent(path);
             await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], e.Message);
         }
+    }
+
+    /// <summary>O que a abertura ligou ao catálogo e o que ficou sem par; vazio quando todas as seções já apontavam para ele.</summary>
+    private string CatalogLinkMessage()
+    {
+        var r = Session.LastCatalogLinks;
+        return string.Join(" ", new[]
+        {
+            r.Linked.Count > 0 ? _l.Format("catalogLink.linked", string.Join(", ", r.Linked.Take(20))) : "",
+            r.Unmatched.Count > 0 ? _l.Format("catalogLink.unmatched", string.Join(", ", r.Unmatched.Take(20))) : "",
+        }.Where(t => t.Length > 0));
     }
 
     /// <summary>Exemplo do comando Abrir exemplo: o galpão com mezanino, com as funções do programa em uso.</summary>
@@ -82,6 +95,8 @@ public sealed partial class MainWindowViewModel
         _refitViews = true;
         Session.OpenJson(Examples.Read(file));
         Ribbon.IsLocked = false;
+        if (CatalogLinkMessage() is { Length: > 0 } links)
+            Message = links;
     }
 
     /// <summary>Salva; devolve falso se o usuário cancelou ou se a gravação falhou.</summary>

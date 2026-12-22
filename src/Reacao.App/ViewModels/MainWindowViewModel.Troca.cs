@@ -73,7 +73,8 @@ public sealed partial class MainWindowViewModel
         ExampleName = Path.GetFileNameWithoutExtension(path);
         RefreshTexts();
         Message = _l.Format("exchange.imported", model.Nodes.Count, model.Members.Count, warnings.Count) +
-            (warnings.Count > 0 ? " " + string.Join(" ", warnings.Take(3)) : "");
+            (warnings.Count > 0 ? " " + string.Join(" ", warnings.Take(3)) : "") +
+            (CatalogLinkMessage() is { Length: > 0 } links ? " " + links : "");
     }
 
     public void UpdateFromRevit() => Track(UpdateFromRevitAsync());
