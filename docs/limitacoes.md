@@ -449,6 +449,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Flambagem e 2ª ordem pela ponte com rótula ou mola | A barra fica com a Kg só da corda: divida as barras comprimidas. |
 | Flambagem com seção variável ou sólidos, com barra de um só sentido, ou com casca em nó dependente de restrição | Bloqueia. |
 | 2ª ordem pela ponte com OpenSees anterior à 3.8 | O `-geomNonlinear` não existe e as barras contínuas ficam na 1ª ordem; o resultado sai com o aviso `OPENSEES_VERSAO_ANTIGA`. |
+| Barra com cortante e trecho rígido pela ponte, com ligação geral ou em nó dependente de restrição | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
 | Grandes deslocamentos pela ponte: só o esforço normal das barras | `LargeDisplacementRequest` compara deslocamentos, reações e o esforço normal (nas pontas como −N e N); os demais esforços do Reação nessa análise estão nos eixos da barra deformada e não vão à comparação. |
 | Grandes deslocamentos pela ponte com carga de barra em barra com nó duplicado, ligação geral ou seção variável | Bloqueia: a carga de barra vai aos nós pelas forças de engastamento na geometria inicial (como no Reação), e nessas barras a ponta está num nó auxiliar. Nas demais barras, peso próprio e cargas de barra passam (galpão do ELU 02 e pórtico com rótula: iguais em 10⁻⁵ e 10⁻⁷). |

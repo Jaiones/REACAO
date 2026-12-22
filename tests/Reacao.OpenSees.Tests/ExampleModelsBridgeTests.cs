@@ -20,7 +20,7 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
     /// Modelo de análise do exemplo, como o programa o calcula (placas e panos resolvidos), sem os pares de
     /// contraventamento, que o Reação trata com meia rigidez (catálogo, "pares-contraventamento").
     /// </summary>
-    private static StructuralModel Example(string name, bool plainTies = false)
+    private static StructuralModel Example(string name, bool plainTies = false, int divisions = 1)
     {
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Modelos", name + ".reacao")).Replace("\"bracingPairs\"", "\"semPares\"");
         if (plainTies)
@@ -28,7 +28,8 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
             text = text.Replace("\"TensionOnly\"", "\"None\"");
         }
 
-        var (model, messages, _) = AnalysisRunner.Prepare(ModelBridge.FromModel(ModelFile.FromJson(text)));
+        var document = ModelBridge.FromModel(ModelFile.FromJson(text));
+        var (model, messages, _) = AnalysisRunner.Prepare(document with { Analysis = document.Analysis with { MemberDivisions = divisions } });
         Assert.True(model is not null, string.Join(" | ", messages.Select(m => m.Code)));
         return model;
     }
@@ -48,6 +49,28 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
         // Com uma barra por lado, a combinação de gravidade passa da carga crítica dos pilares na 2ª ordem; a ELU 02 não.
         var wind = Ultimate(shed).Single(c => c.Name.StartsWith("ELU 02", StringComparison.Ordinal));
         await AssertAgreesAsync(shed, new EngineAnalysis[] { new StaticAnalysis(wind, SecondOrder: true) }, tolerance: 1e-5);
+    }
+
+    /// <summary>
+    /// Flambagem com as barras divididas em 4, como o programa calcula. A sucção do vento (ELU 02), que com uma barra por
+    /// lado dava 2,6·10⁶, mostra a flambagem dentro da barra (41,7). A diferença de até 0,8% vem dos trechos com rótula,
+    /// que na ponte só têm a rigidez geométrica da corda. São 6 modos porque, com 3, o Reação não acha os positivos da ELU 02.
+    /// </summary>
+    [Fact]
+    public async Task Flambagem_do_galpao_20x18_com_barras_divididas()
+    {
+        var shed = Example("galpao-20x18", plainTies: true, divisions: AnalysisRunner.BucklingDivisions);
+        var analyses = Ultimate(shed).Select(c => (EngineAnalysis)new BucklingRequest(c, 6)).ToArray();
+        var (report, reacao, opensees) = await CompareAsync(shed, analyses);
+        Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
+        Assert.Equal(3, reacao.Bucklings.Count);
+        foreach (var (own, other) in reacao.Bucklings.Zip(opensees.Results.Bucklings))
+        {
+            Output.WriteLine($"{own.Analysis}: {string.Join(" ", own.Factors.Select(f => f.ToString("G6")))} × {string.Join(" ", other.Factors.Select(f => f.ToString("G6")))}");
+            Assert.All(own.Factors.Zip(other.Factors).Take(4), f => Assert.Equal(1, f.Second / f.First, 0.01));
+        }
+
+        Assert.Equal(41.69, reacao.Bucklings.Single(b => b.Analysis.StartsWith("ELU 02", StringComparison.Ordinal)).Factors[0], 0.01);
     }
 
     [Fact]
