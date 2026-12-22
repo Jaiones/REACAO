@@ -706,6 +706,14 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Z simples Comiaço | Prática | A tabela do fabricante tem uma coluna de enrijecedor (a = 15 mm) e pesos que só fecham com ele; vale o desenho do Z simples (decisão do João), com h e b da tabela e ri = t adotado. A massa calculada não confere com o peso da tabela. |
 | Cantoneira enrijecida e cartola inclinada | Sem dados | Formatos prontos no motor, sem série: não há tabela de fabricante brasileiro (buscas em 19/12 e 22/12/2026; a NBR 6355 e os catálogos de terças, como o da Meincol, não têm esses formatos; só aparecem em teses, como corpos de prova). O usuário digita as cotas. |
 
+## Catálogo: linhas de corrente no gerador de galpão (22/12/2026)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Verificação das correntes | Média | As correntes (barra redonda, só tração) entram no modelo e na análise, mas a fachada de aço ainda não verifica a barra redonda (SECAO_PENDENTE); pedido à Normas. |
+| Travamento só na mesa superior | Prática | As correntes travam a mesa superior da terça (L_b e K·L do eixo fraco). Na sucção do vento a mesa inferior fica comprimida e destravada; com o L_b informado à mão ou com linha de corrente também na mesa inferior. |
+| Travamentos na coordenada da peça | Prática | As posições das correntes ficam em metros a partir do início da terça (a peça), não de cada parte; editar o critério de uma parte à mão recusa posições maiores que a parte. |
+
 ## Catálogo: componentes de laje (ADR 0132)
 
 | Limitação | Peso | Detalhe |
