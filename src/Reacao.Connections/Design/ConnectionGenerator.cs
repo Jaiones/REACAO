@@ -98,14 +98,19 @@ public static class ConnectionGenerator
         // O dimensionamento pelos elementos finitos (o que pesa) fica para depois e roda em paralelo, uma ligação por núcleo.
         // Ligações do mesmo tipo entre os mesmos perfis e na mesma face saem iguais: a escada roda só na de maior esforço
         // do grupo, e as outras pegam o mesmo degrau.
-        var sizing = new Dictionary<int, (string Group, double Weight, Func<int, GenericConnection> Rung, int Rungs, IReadOnlyList<MemberLoad> Loads)>();
+        var sizing = new Dictionary<int, (string Group, double Weight, Func<int, GenericConnection> Rung, int Rungs, IReadOnlyList<MemberLoad> Loads, IReadOnlyList<IReadOnlyList<MemberLoad>> Also)>();
         GenericConnection Later(int id, string group, GenericConnection first, IReadOnlyList<MemberLoad> loads, bool byShear, IReadOnlyList<Func<GenericConnection>> ladder)
         {
             var weight = loads.Sum(l => byShear ? l.Force.Length : l.Moment.Length + 1e-3 * l.Force.Length);
-            sizing[id] = (group, weight, i => ladder[i](), ladder.Count, loads);
+            // Rígidas: também as combinações de maior cortante e maior normal, que a verificação roda (ConnectionChecks.ByFem).
+            IReadOnlyList<IReadOnlyList<MemberLoad>> also = byShear || forces is null ? []
+                : [.. ConnectionSizing.GoverningLoadSets(model, forces, first).Skip(1).Select(x => x.Loads)];
+            sizing[id] = (group, weight, i => ladder[i](), ladder.Count, loads, also);
             return first;
         }
 
+        // Degraus em registro (chapa de extremidade no topo do pilar): a escada dos elementos finitos é a deles como genérica.
+        var records = new Dictionary<int, IReadOnlyList<SteelConnection>>();
         string Group(string kind, Member support, Member beam, SupportFace face) => $"{kind}|{support.Section.Name}|{beam.Section.Name}|{face}";
 
         var made = Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
@@ -163,7 +168,21 @@ public static class ConnectionGenerator
                         [.. new[] { 0.0095, 0.0125, 0.016, 0.019 }.Select(t => (Func<GenericConnection>)(() => ClassicTemplates.SeatedAngle(model, id, node, support.Id, beam.Id, t)))]);
             }
 
-            var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V);
+            var shear = forces is null ? 0 : ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V;
+            var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, shear);
+            // Topo do pilar: a chapa de extremidade com a chapa de topo também pelos elementos finitos (a alavanca na mesa
+            // da ponta do pilar tracionava os parafusos além da conta da norma, que só lê a cortante). Sobe na escada da
+            // norma (chapa, depois diâmetro) e devolve o registro.
+            if (top && forces is not null && c is EndPlateConnection plate
+                && ConnectionSizing.GoverningLoads(model, forces, plate, byShear: true) is { } topLoads)
+            {
+                var ladder = ConnectionSizing.Ladder(plate).Where(r => ConnectionChecks.Check(model, r, shear).Trail?.Verdict is not { Ok: false }).Prepend(plate).Distinct().ToList();
+                records[id] = ladder;
+                Later(id, Group("topo|" + ConnectionSizing.Key(plate), support, beam, face), Model.ConnectionTemplates.ToGeneric(model, plate), topLoads, true,
+                    [.. ladder.Select(r => (Func<GenericConnection>)(() => Model.ConnectionTemplates.ToGeneric(model, r)))]);
+                return plate;
+            }
+
             return preference.Welded && c is ShearPlateConnection p && !top ? ConnectionSizing.Welded(model, p) : c;
         }, created =>
         {
@@ -179,7 +198,7 @@ public static class ConnectionGenerator
                         var lead = g.MaxBy(x => x.Value.Weight).Value;
                         // A norma (método dos componentes e montagem) filtra antes dos elementos finitos.
                         var rung = ConnectionSizing.Rung(model, [.. Enumerable.Range(0, lead.Rungs).Select(lead.Rung)], lead.Loads, femMesh, width,
-                            forces is null ? null : c => ConnectionSizing.NormUtilization(model, forces, c));
+                            forces is null ? null : c => ConnectionSizing.NormUtilization(model, forces, c), lead.Also);
                         return g.Select(x => (x.Key, rung));
                     })
                     .ToDictionary(x => x.Key, x => x.rung);
@@ -190,7 +209,7 @@ public static class ConnectionGenerator
                 throw;
             }
 
-            return [.. created.Select(c => sizing.TryGetValue(c.Id, out var s) ? s.Rung(rungs[c.Id]) : c)];
+            return [.. created.Select(c => !sizing.TryGetValue(c.Id, out var s) ? c : records.TryGetValue(c.Id, out var r) ? r[rungs[c.Id]] : s.Rung(rungs[c.Id]))];
         }).Finished(model, preference, forces);
 
         // Contraventamento com cartela e emendas de tubo (ADR 0165), com números depois das ligações de viga.
@@ -395,6 +414,21 @@ public static class ConnectionGenerator
                         top = false;
                     }
                 }
+                else if (Seat(beam, beams, node.Id) is { } bracket)
+                {
+                    // Viga biapoiada sobre a ponta do consolo (viga de rolamento da ponte): assentada na mesa dele, com um
+                    // par de enrijecedores por consolo (na primeira viga do nó).
+                    created.Add(Model.ClassicTemplates.RunwaySeat(model, next, node.Id, bracket.Id, beam.Id,
+                        stiffener: !created.Any(x => x.Node == node.Id && x.SupportingMember == bracket.Id)));
+                    keys[next] = $"assento|{beam.Section.Name}|{bracket.Section.Name}";
+                    next++;
+                    continue;
+                }
+                else if (beams.Any(r => Seat(r, beams, node.Id) == beam))
+                {
+                    // Ponta do consolo: é ela que apoia (acima).
+                    continue;
+                }
                 else
                 {
                     // Viga principal: as duas vigas alinhadas no nó (direções opostas), que não incluem esta viga.
@@ -585,6 +619,23 @@ public static class ConnectionGenerator
         0 => false,
         _ => choice,
     };
+
+    /// <summary>
+    /// O consolo que apoia a viga <paramref name="beam"/> pela mesa de cima: a viga chega articulada (ponta liberada no eixo
+    /// forte) a um nó sem pilar onde termina, perpendicular a ela, outra viga I que não está liberada ali nem continua
+    /// além do nó (ponta de balanço). Nulo se não houver.
+    /// </summary>
+    private static Member? Seat(Member beam, IReadOnlyList<Member> beams, int node)
+    {
+        if (Strong(beam, node) is not 0.0 || !Classic(beam))
+        {
+            return null;
+        }
+
+        var d = Direction(beam, node);
+        return beams.FirstOrDefault(a => a != beam && Classic(a) && Math.Abs(Dot(Direction(a, node), d)) < 0.1 && Strong(a, node) is not 0.0
+            && !beams.Any(b => b != a && Dot(Direction(b, node), Direction(a, node)) < -0.99));
+    }
 
     /// <summary>
     /// No cruzamento de duas linhas de vigas, a linha <paramref name="mine"/> é a principal (passa e apoia a outra): a de

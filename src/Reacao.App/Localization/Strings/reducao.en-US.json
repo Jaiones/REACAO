@@ -17,5 +17,6 @@
   "reduction.use.default": "reducible use",
   "reduction.noColumns": "No vertical columns in the model.",
   "reduction.noCase": "Choose the computed live load case.",
-  "reduction.summary": "{0} column lines, case {1}. Floors with the same use count together; non-reducible ones keep αₙ = 1. The reduction does not enter the combinations."
+  "reduction.summary": "{0} column lines, case {1}. Floors with the same use count together; non-reducible ones keep αₙ = 1. The reduction does not enter the combinations.",
+  "edit.reductionFloors": "floor uses for load reduction"
 }

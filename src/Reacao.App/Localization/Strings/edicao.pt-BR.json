@@ -574,5 +574,7 @@
   "composite.data.WeldLength": "Solda: comprimento do trecho",
   "composite.data.WeldSpacing": "Solda: espaçamento dos trechos",
   "composite.data.WeldLeg": "Solda: perna do filete",
-  "composite.data.SwapLegs": "Encostar a outra aba"
+  "composite.data.SwapLegs": "Encostar a outra aba",
+  "picker.second": "Segundo perfil",
+  "picker.second.same": "o mesmo perfil"
 }

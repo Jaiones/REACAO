@@ -565,21 +565,44 @@ public static class EndPlateMomentDesign
             return null;
         }
 
-        var sides = new Dictionary<bool, (Result? R, string? Why)>();
-        (Result? R, string? Why) Side(bool top)
+        // Pilar interno com viga rígida na outra mesa: o painel da alma leva os dois momentos, β = |1 − M_b2/M_b1| ≤ 2
+        // (EN 1993-1-8, 5.3(9)) na mesma combinação (achado da ponte OpenSees, 22/12: com β = 1 o colapso ficava a 0,74 da
+        // norma no joelho com mísula dos dois lados).
+        var other = model.Connections.OfType<GenericConnection>().FirstOrDefault(o => o.Id != g.Id && o.Node == g.Node
+            && o.SupportingMember == g.SupportingMember && o.Face == SupportFace.ColumnFlange && o.SupportedMember != g.SupportedMember
+            && o.Template is { } ot && ConnectionGenerator.RigidTemplates.Contains(ot));
+        var partner = other is null ? null : model.Members.FirstOrDefault(m => m.Id == other.SupportedMember && (m.Start.Id == g.Node || m.End.Id == g.Node));
+        var axis = Axis(beam, 1);
+        double Applied(Member m, SectionForces f) => -(m.Start.Id == g.Node ? 1 : -1) * f.My * Dot(Axis(m, 1), axis);
+        double Beta(string combination, SectionForces f)
         {
-            if (!sides.TryGetValue(top, out var x))
+            if (partner is null || forces.Stations(partner.Id, combination) is not { Count: > 0 } ps)
+            {
+                return 1;
+            }
+
+            var m1 = Applied(beam, f);
+            var m2 = Applied(partner, partner.Start.Id == g.Node ? ps[0] : ps[^1]);
+            return Math.Abs(m1) < 1e-9 ? 1 : Math.Min(2, Math.Abs(1 + m2 / m1));
+        }
+
+        var sides = new Dictionary<(bool, double), (Result? R, string? Why)>();
+        Joint Of(bool top, double beta) => From(model, g, top) is var j && j.Column is { } col && beta != 1 ? j with { Column = col with { Beta = beta } } : From(model, g, top);
+        (Result? R, string? Why) Side(bool top, double beta)
+        {
+            beta = Math.Round(beta, 3);
+            if (!sides.TryGetValue((top, beta), out var x))
             {
                 try
                 {
-                    x = (Resistance(From(model, g, top)), null);
+                    x = (Resistance(Of(top, beta)), null);
                 }
                 catch (ArgumentException e)
                 {
                     x = (null, e.Message);
                 }
 
-                sides[top] = x;
+                sides[(top, beta)] = x;
             }
 
             return x;
@@ -590,8 +613,9 @@ public static class EndPlateMomentDesign
             .Select(x => (x.Name, Stations: forces.Stations(beam.Id, x.Name)))
             .Where(x => x.Stations.Count > 0)
             .Select(x => (x.Name, F: beam.Start.Id == g.Node ? x.Stations[0] : x.Stations[^1]))
-            .Select(x => (x.Name, M: x.F.My, x.F.N, V: x.F.Vz, Side: Side(x.F.My < 0)))
-            .Select(x => (x.Name, x.M, x.N, x.V, x.Side, U: x.Side.R is { } r ? Utilization(r, x.M, x.N, x.V) : double.PositiveInfinity))
+            .Select(x => (x.Name, M: x.F.My, x.F.N, V: x.F.Vz, Beta: Math.Round(Beta(x.Name, x.F), 3)))
+            .Select(x => (x.Name, x.M, x.N, x.V, x.Beta, Side: Side(x.M < 0, x.Beta)))
+            .Select(x => (x.Name, x.M, x.N, x.V, x.Beta, x.Side, U: x.Side.R is { } r ? Utilization(r, x.M, x.N, x.V) : double.PositiveInfinity))
             .DefaultIfEmpty()
             .MaxBy(x => x.U);
         if (worst.Name is null)
@@ -613,10 +637,18 @@ public static class EndPlateMomentDesign
             };
         }
 
-        var step = Resistance(From(model, g, worst.M < 0), worst.M, worst.N, worst.V).Trail;
-        step.Title = $"Momento resistente pelo método dos componentes ({worst.Name}, {tension}, M_Sd = {Math.Abs(worst.M):F1} kN·m)";
+        var step = Resistance(Of(worst.M < 0, worst.Beta), worst.M, worst.N, worst.V).Trail;
+        step.Title = $"Momento resistente pelo método dos componentes ({worst.Name}, {tension}, M_Sd = {Math.Abs(worst.M):F1} kN·m{(partner is null ? "" : $", β = {worst.Beta:F2}")})";
         return step;
     }
+
+    private static double[] Axis(Member m, int row)
+    {
+        var a = m.LocalAxes();
+        return [a[row, 0], a[row, 1], a[row, 2]];
+    }
+
+    private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
     /// <summary>Maior aproveitamento de <paramref name="r"/> com o momento, a normal (somada acima de 5% de N_pl, a favor: sempre) e a cortante.</summary>
     private static double Utilization(Result r, double m, double n, double v) => Math.Max(

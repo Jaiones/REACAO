@@ -130,6 +130,41 @@ public sealed class SectionArrangementTests : IDisposable
     }
 
     [Fact]
+    public void Second_profile_is_offered_saved_and_reopened()
+    {
+        // I com U de capa: a disposição pede o segundo perfil e já vem com um U que monta.
+        var vm = new SectionPickerViewModel(PtBr, "W 200 x 15,0");
+        vm.SelectArrangement(vm.Arrangements.Single(a => a.Option.Arrangement == CompositeArrangement.CapChannel));
+        Assert.True(vm.HasSecond);
+        Assert.DoesNotContain(vm.SecondChoices, c => c.Value is null);
+        Assert.True(vm.Composite is not null, vm.CompositeError + " / " + vm.SelectedSecond?.Label);
+        Assert.Equal(vm.SelectedSecond!.Value, vm.Composite!.Second);
+        var reference = vm.Result!.Profile!;
+        Assert.Equal(vm.SelectedSecond.Value!.Designation, reference.Second);
+
+        var again = new SectionPickerViewModel(PtBr, vm.Result.Name);
+        again.OpenComposite(reference);
+        Assert.Equal(CompositeArrangement.CapChannel, again.SelectedArrangement!.Option.Arrangement);
+        Assert.Equal(vm.Result, again.Result);
+
+        // Duplo de peças diferentes: "o mesmo perfil" primeiro; outro da família muda a área.
+        var pair = new SectionPickerViewModel(PtBr, "U 152 x 12,2");
+        pair.SelectArrangement(pair.Arrangements.Single(a => a.Option.Arrangement == CompositeArrangement.DoubleBox));
+        Assert.Null(pair.SecondChoices[0].Value);
+        var area = pair.Composite!.Properties.Area;
+        // A lista só traz os que montam: o caixão pede a mesma altura.
+        Assert.All(pair.SecondChoices.Skip(1), c => Assert.Equal(pair.Selected!.Profile.Properties.Height, c.Value!.Properties.Height, 6));
+        var other = pair.SecondChoices.First(c => c.Value is { } p && p != pair.Selected!.Profile);
+        pair.SelectedSecond = other;
+        Assert.Equal(other.Value, pair.Composite!.Second);
+        Assert.NotEqual(area, pair.Composite.Properties.Area);
+
+        // Disposição de um perfil só: sem a escolha.
+        pair.SelectArrangement(pair.Arrangements[0]);
+        Assert.False(pair.HasSecond);
+    }
+
+    [Fact]
     public void Every_arrangement_of_every_shape_has_a_drawing_and_builds_with_the_defaults()
     {
         // Tela de 08/12 (noite), item 3: "Com chapas laterais" e "Com mísula" vinham sem desenho.
