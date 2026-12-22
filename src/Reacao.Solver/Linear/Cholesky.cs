@@ -35,6 +35,13 @@ public sealed class Cholesky
         _n = order.Length;
     }
 
+    /// <summary>
+    /// Menor razão entre o pivô e o coeficiente da diagonal antes da eliminação, com o índice original da incógnita:
+    /// −log10 da razão é o número de algarismos perdidos naquela incógnita (quase mecanismo ou rigidezes muito
+    /// desproporcionais; Bathe, Finite Element Procedures, 2ª ed., seção 8.2.6).
+    /// </summary>
+    public (double Ratio, int Index) WorstPivot { get; private init; } = (1, -1);
+
     /// <summary>Coeficientes guardados no perfil.</summary>
     internal long Stored => _rows.Sum(r => (long)r.Length);
 
@@ -63,6 +70,7 @@ public sealed class Cholesky
         }
 
         var tolerance = relativeTolerance * Math.Max(maxDiagonal, double.Epsilon);
+        var (worst, worstIndex) = (1.0, -1);
         var first = new int[n];
         var rows = new double[n][];
         for (var i = 0; i < n; i++)
@@ -141,12 +149,17 @@ public sealed class Cholesky
                     return null;
                 }
 
+                if (s < worst * row[^1])
+                {
+                    (worst, worstIndex) = (s / row[^1], order[i]);
+                }
+
                 row[^1] = Math.Sqrt(s);
             }
         }
 
         failedIndex = -1;
-        return new Cholesky(rows, first, order);
+        return new Cholesky(rows, first, order) { WorstPivot = (worst, worstIndex) };
     }
 
     /// <summary>

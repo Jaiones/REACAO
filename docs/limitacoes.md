@@ -71,6 +71,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Fissura girante: a história de cada eixo segue a ordem das tensões principais (prática corrente; teste de Willam
   confere).
 - Atrito da protensão avaliado no ponto médio de cada trecho do cabo: precisão que melhora com a discretização.
+- Mecanismo e mal condicionamento: o pivô é comparado com 10⁻¹² da maior diagonal do modelo, então rigidezes mais de 10¹² vezes desproporcionais (barra "rígida" com E exagerado) acusam mecanismo falso; entre 10 e 12 algarismos perdidos sai o aviso MAL_CONDICIONADO com o nó. Parte sem apoio e nó sobre barra são avisos da verificação; nas placas a ligação é estimada pela caixa do contorno (pode calar o aviso, nunca acusar à toa).
 - Cascas em camadas: a diferença para o material homogêneo é integrada com as funções de forma simples (bilineares no
   quadrilátero, lineares no triângulo).
 - Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
