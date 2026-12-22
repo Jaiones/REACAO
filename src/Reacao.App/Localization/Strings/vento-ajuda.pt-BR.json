@@ -60,5 +60,15 @@
   "windtools.members.directions": "Direções: digite ângulos em graus separados por espaço (0 90).",
   "windtools.members.case": "Vento nas barras {0}°",
   "windtools.members.line": "{0}: área de sombra {1} m²",
-  "edit.memberWind": "gerar vento nas barras"
+  "edit.memberWind": "gerar vento nas barras",
+  "edit.setNeighbors": "edificações vizinhas",
+  "wind.neighbors": "Edificações vizinhas (6.4.4)",
+  "wind.neighbors.help": "Blocos retangulares pelo canto (x, y), largura em X, profundidade em Y e altura, com a base no terreno do modelo. O gerador de vento usa o lado e o afastamento delas; o túnel virtual as põe como sólidos.",
+  "wind.neighbor.row": "{0}: canto ({1}; {2}), {3} × {4} m, altura {5} m",
+  "wind.neighbor.remove": "Tirar",
+  "wind.neighbor.add": "Acrescentar",
+  "wind.neighbor.width": "largura X",
+  "wind.neighbor.depth": "profund. Y",
+  "wind.neighbor.height": "altura",
+  "wind.neighbor.error": "Digite x e y, largura e profundidade positivas e a altura, em metros."
 }
