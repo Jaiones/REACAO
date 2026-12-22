@@ -14,9 +14,9 @@ namespace Reacao.Connections.Tests;
 /// </summary>
 public class ShedAccessoriesTests
 {
-    private static Section S(string designation) => ProfileCatalogs.FindAll(designation).First().ToCoreSection();
+    internal static Section S(string designation) => ProfileCatalogs.FindAll(designation).First().ToCoreSection();
 
-    private static readonly Material Steel = SteelGrades.MR250.ToCoreMaterial();
+    internal static readonly Material Steel = SteelGrades.MR250.ToCoreMaterial();
 
     // Tração n em toda barra, nas duas pontas.
     private sealed class Axial(double n) : IDesignForces

@@ -120,4 +120,25 @@ public sealed class P398ComparisonTests
         var r = EndPlateMomentDesign.Resistance(C1());
         Assert.Equal(expected, r.Stiffness, expected * 0.01);
     }
+
+    [Fact]
+    public void Linhas_mostram_o_modo_que_governa_e_a_montagem_do_exemplo_C1_passa()
+    {
+        // SCI P398, exemplo C.1, folha 19: linha 1 pela chapa estendida (modo 1 do T equivalente da chapa, 377 kN); o
+        // memorial nomeia o modo de cada linha. O detalhe do livro (M24, gabarito 100, 40 mm da mesa) cabe nos limites de
+        // montagem: 2,7·d = 64,8 mm, e_mín = 30 mm (NBR 8800, Tabela 16) e meia arruela ISO 7089 = 22 mm até o pé da solda.
+        var r = EndPlateMomentDesign.Resistance(C1());
+        var row1 = Assert.Single(r.Trail.All(), s => s.Id == "ligacao.momento.linha1");
+        Assert.Contains("modo", row1.Comment);
+        var assembly = Assert.Single(r.Trail.All(), s => s.Id == "ligacao.momento.montagem");
+        Assert.All(assembly.Steps, s => Assert.True(s.Verdict!.Ok, s.Title));
+        Assert.Equal(0.028, Assert.Single(assembly.Steps, s => s.Id.EndsWith(".arruela")).Value, 1e-9);
+
+        // Gabarito de 60 mm (menor que 2,7·d) e linha a 30 mm da mesa (arruela bate na solda de 12 mm): reprovam.
+        var tight = EndPlateMomentDesign.Resistance(C1() with { Gauge = 0.060, Rows = new[] { -0.030, 0.060, 0.150, 0.5331 - 0.0156 - 0.045 } });
+        var failed = Assert.Single(tight.Trail.All(), s => s.Id == "ligacao.momento.montagem").Steps.Where(s => !s.Verdict!.Ok).Select(s => s.Id).ToList();
+        Assert.Contains("ligacao.momento.montagem.gabarito", failed);
+        Assert.Contains("ligacao.momento.montagem.arruela", failed);
+        Assert.False(tight.Trail.Verdict!.Ok);
+    }
 }
