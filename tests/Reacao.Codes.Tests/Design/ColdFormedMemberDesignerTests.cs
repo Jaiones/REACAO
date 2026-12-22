@@ -380,4 +380,39 @@ public class ColdFormedMemberDesignerTests
         Assert.Equal(0.8 / flanges / vrd, res.Checks.Single(c => c.Id == "nbr14762.cortante.mesas").Utilization, 9);
         Assert.DoesNotContain(res.Notes, n => n.Id == "NBR14762_CORTANTE_Y");
     }
+
+    /// <summary>
+    /// Cantoneira dobrada de abas iguais fletida (9.8.2) nos eixos principais. M_y local de 0,3 kN·m vira M_1 = M_2 =
+    /// 0,3·cos 45°. Eixo maior (de simetria): M_e = r_0·√(N_ey·N_ez) de 9.8.2.2 com C_b = 1 e L_b = 3 m, N_ey pela inércia
+    /// menor; eixo menor sem FLT. M_ℓ = 0,43·π²·E/(12·(1 − ν²)·(b/t)²)·W, aba como elemento AL (Tabela 5). Contas à mão;
+    /// a resistência final sai de Nbr14762Members.Flexure, que tem teste próprio.
+    /// </summary>
+    [Fact]
+    public void Cantoneira_dobrada_com_flexao_nos_eixos_principais()
+    {
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.ColdFormedAngle).Profiles.MaxBy(q => q["a"])!;
+        var a = (ColdFormedAngleSection)profile.Section;
+        var p = profile.Properties;
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), profile.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()));
+        var forces = new Forces([new(0, 0, 0, 0.4, 0, 0, 0), new(1.5, 0, 0, 0, 0, 0.3, 0), new(3, 0, 0, -0.4, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var m = 0.3 * Math.Sqrt(0.5);
+        var x0 = Math.Sqrt(2) * (p.CentroidX - a.T / 2);
+        var r0 = Math.Sqrt((p.I1 + p.I2) / p.Area + x0 * x0);
+        var ney = Math.PI * Math.PI * A572.E * p.I2 / 9;
+        var nez = (Math.PI * Math.PI * A572.E * (p.Cw ?? 0) / 9 + A572.G * p.J) / (r0 * r0);
+        var me = r0 * Math.Sqrt(ney * nez);
+        double Ml(double w) => 0.43 * Math.PI * Math.PI * A572.E / (12 * 0.91 * Math.Pow((a.A - a.T - a.InnerRadius) / a.T, 2)) * w;
+        var m1Rd = Nbr14762Members.Flexure(p.W1!.Value, p.W1.Value, Ml(p.W1.Value), me, null, A572).Resistance;
+        var m2Rd = Nbr14762Members.Flexure(p.W2!.Value, p.W2.Value, Ml(p.W2.Value), null, null, A572).Resistance;
+
+        Assert.Equal(m / m1Rd, r.Checks.Single(c => c.Id == "nbr14762.flexao.maior").Utilization, 6);
+        Assert.Equal(m / m2Rd, r.Checks.Single(c => c.Id == "nbr14762.flexao.menor").Utilization, 6);
+        Assert.Equal(m / m1Rd + m / m2Rd, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 6);
+        Assert.Contains(r.Checks, c => c.Id == "nbr14762.cortante");
+        Assert.Empty(r.Notes.Where(n => n.Kind == CriteriaIssueKind.Error));
+    }
 }
