@@ -40,6 +40,12 @@ internal static class ColdFormedMemberDesigner
         /// </summary>
         public bool AxialOnly { get; init; }
 
+        /// <summary>Verifica M_z (9.8.2 em torno do eixo vertical, nos dois sentidos): U, U enrijecido e cartola.</summary>
+        public bool MinorAxis { get; init; }
+
+        /// <summary>U e U enrijecido: j do Anexo E para M_z (o eixo vertical é perpendicular ao de simetria); nulo na cartola.</summary>
+        public double? MinorJ { get; init; }
+
         /// <summary>Cartola: j do Anexo E e as faixas com as abas comprimidas (momento negativo); nulo nas demais.</summary>
         public (double J, bool ShearCenterAbove, Func<StripSection> StripsDown)? Hat { get; init; }
     }
@@ -82,15 +88,24 @@ internal static class ColdFormedMemberDesigner
                 () => StripSection.Hat(h.Bw - h.T, h.Bf - h.T, h.D - h.T / 2, h.T))
             {
                 Webs = 2,
+                MinorAxis = true,
                 Hat = (Nbr14762Members.HatJ(h.Bf - h.T, h.Bw - h.T, h.D - h.T / 2, h.T, p.Ix), (p.ShearCenterY ?? p.CentroidY) > p.CentroidY,
                     () => StripSection.Hat(h.Bw - h.T, h.Bf - h.T, h.D - h.T / 2, h.T, upsideDown: true)),
             },
             ColdFormedLippedChannelSection u => new("U enrijecido", key + $"|{u.Bw}|{u.Bf}|{u.D}", u.Bw, u.Bf, u.D, u.T, u.InnerRadius,
                 LocalBucklingCase.LippedChannelZOrHat, FlexuralLocalCase.LippedChannelOrZ, LateralBucklingShape.Symmetric, Channel(),
-                () => StripSection.LippedChannel(u.Bw - u.T, u.Bf - u.T, u.D - u.T / 2, u.T)),
+                () => StripSection.LippedChannel(u.Bw - u.T, u.Bf - u.T, u.D - u.T / 2, u.T))
+            {
+                MinorAxis = true,
+                MinorJ = Nbr14762Members.ChannelJ(u.Bw - u.T, u.Bf - u.T, u.D - u.T / 2, u.T, p.Iy),
+            },
             ColdFormedChannelSection u => new("U simples", key + $"|{u.Bw}|{u.Bf}", u.Bw, u.Bf, 0, u.T, u.InnerRadius,
                 LocalBucklingCase.PlainChannelOrZ, FlexuralLocalCase.PlainChannelOrZ, LateralBucklingShape.Symmetric, Channel(),
-                () => StripSection.LippedChannel(u.Bw - u.T, u.Bf - u.T / 2, 0, u.T)),
+                () => StripSection.LippedChannel(u.Bw - u.T, u.Bf - u.T / 2, 0, u.T))
+            {
+                MinorAxis = true,
+                MinorJ = Nbr14762Members.ChannelJ(u.Bw - u.T, u.Bf - u.T / 2, 0, u.T, p.Iy),
+            },
             ColdFormedLippedZSection z => new("Z enrijecido", key + $"|{z.Bw}|{z.TopFlange}|{z.BottomFlange}|{z.TopLip}|{z.BottomLip}|{z.LipAngleDegrees}",
                 z.Bw, Math.Min(z.TopFlange, z.BottomFlange), Math.Min(z.TopLip, z.BottomLip), z.T, z.InnerRadius,
                 LocalBucklingCase.LippedChannelZOrHat, FlexuralLocalCase.LippedChannelOrZ, LateralBucklingShape.PointSymmetricZ, Zee(),
@@ -215,8 +230,14 @@ internal static class ColdFormedMemberDesigner
         if (shape.Hat is not null && all.Any(a => a.F.My != 0))
             notes.Add(new(CriteriaIssueKind.Note, "NBR14762_CARTOLA_ANEXO_E", "Cartola: M_e pelo Anexo E com C_m = 1,0 (a favor da segurança) e k_ℓ da flexão pelas faixas finitas (a Tabela 12 não tem a cartola).", Nbr14762.Ref("9.8.2.2 e Anexo E")));
 
+        double? mzRd = null;
         if (all.Any(a => a.F.Mz != 0))
-            notes.Add(new(CriteriaIssueKind.Error, "NBR14762_FLEXAO_Y", $"Flexão em torno do eixo de menor inércia do {shape.Name} ainda não verificada pela fachada.", Nbr14762.Ref("9.8.2")));
+        {
+            if (shape.MinorAxis)
+                mzRd = MinorFlexure();
+            else
+                notes.Add(new(CriteriaIssueKind.Error, "NBR14762_FLEXAO_Y", $"Flexão em torno do eixo de menor inércia do {shape.Name} ainda não verificada pela fachada.", Nbr14762.Ref("9.8.2")));
+        }
 
         var webFlat = bw - 2 * (t + shape.InnerRadius);
         var vx = Max(f => Math.Abs(f.Vz));
@@ -246,10 +267,14 @@ internal static class ColdFormedMemberDesigner
                     (worstMv, atMv) = (s, (c, f));
             }
 
-            var nRd = f.N >= 0 ? nt : nc;
-            if (MxRd(f.My) is { } mr2 && nRd is { } nr && f.N != 0 && f.My != 0)
+            // 9.9 com M_x e M_y; sem força axial, vale para a flexão oblíqua.
+            var nRd = f.N == 0 ? 1.0 : f.N > 0 ? nt : nc;
+            var mxr = f.My == 0 ? 1.0 : MxRd(f.My);
+            var mzr = f.Mz == 0 ? (double?)null : mzRd;
+            var bending = (f.My != 0 ? 1 : 0) + (f.Mz != 0 ? 1 : 0);
+            if (nRd is { } nr && mxr is { } mr2 && (f.Mz == 0 || mzr is not null) && (f.N != 0 ? bending >= 1 : bending == 2))
             {
-                var s = Nbr14762Members.Combined(f.N, nr, f.My, mr2);
+                var s = Nbr14762Members.Combined(f.N, nr, f.My, mr2, f.Mz, mzr);
                 if (worstNm is null || s.Value > worstNm.Value)
                     (worstNm, atNm) = (s, (c, f));
             }
@@ -259,6 +284,42 @@ internal static class ColdFormedMemberDesigner
             add("nbr14762.momento-cortante", "Momento e cortante", Nbr14762.Ref("9.8.4"), atMv, worstMv);
         if (worstNm is not null)
             add("nbr14762.interacao", "Força axial e flexão", Nbr14762.Ref("9.9"), atNm, worstNm);
+        // M_z (9.8.2 em torno do eixo vertical): o sinal do M_z local não diz de que lado do perfil é a compressão sem a
+        // orientação da seção na barra; os dois sentidos são calculados e vale o menor M_Rd, a favor da segurança. M_ℓ e
+        // M_dist das faixas finitas sob essa flexão; M_e do Anexo E no U (eixo vertical perpendicular ao de simetria) e de
+        // 9.8.2.2 com os eixos trocados na cartola (fletida em torno do eixo de simetria).
+        double? MinorFlexure()
+        {
+            var mz = Max(f => Math.Abs(f.Mz));
+            var lx = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
+            var swapped = section with { Ix = section.Iy, Iy = section.Ix };
+            var scRight = (p.ShearCenterX ?? p.CentroidX) > p.CentroidX;
+            (double Rd, CalcStep Trail)? worst = null;
+            foreach (var right in new[] { true, false })
+            {
+                var (bent, wcStrip) = shape.Strips().BendingAboutZ(right);
+                var sig = FiniteStrip.Signature(bent, MinHalfWave, MaxHalfWave, e: steel.E);
+                if (sig.Local is not { } local)
+                {
+                    notes.Add(new(CriteriaIssueKind.Error, "NBR14762_FLEXAO_Y", $"M_z no {shape.Name}: as faixas finitas não dão mínimo local para M_ℓ; flexão em torno do eixo de menor inércia não verificada.", Nbr14762.Ref("9.8.2.1")));
+                    return null;
+                }
+
+                var wc = right ? p.Iy / (p.Width - p.CentroidX) : p.Iy / p.CentroidX;
+                var me = shape.MinorJ is { } jz
+                    ? Nbr14762Members.MonosymmetricLateralMoment(new CompressionSection(p.Area, p.Iy, p.Ix, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, Y0: section.X0), lx, length, steel, jz, right == scRight)
+                    : Nbr14762Members.ElasticLateralMoment(swapped, lx, length, steel, LateralBucklingShape.Symmetric);
+                double? dist = shape.D > 0 && sig.Distortional is { } dm ? dm.CriticalStress * wcStrip : null;
+                var r = Nbr14762Members.Flexure(p.Wy, wc, local.CriticalStress * wcStrip, me, dist, steel, Math.Abs(mz.F.Mz));
+                if (worst is null || r.Resistance < worst.Value.Rd)
+                    worst = (r.Resistance, r.Trail);
+            }
+
+            worst!.Value.Trail.Comment = "Flexão em torno do eixo vertical: o menor M_Rd entre os dois sentidos (compressão na alma ou nas pontas das mesas).";
+            add("nbr14762.flexao.y", "Flexão em y", Nbr14762.Ref("9.8.2"), mz, worst.Value.Trail);
+            return worst.Value.Rd;
+        }
+
         // k_ℓ pela tabela ou, fora dos intervalos dela, pela análise de estabilidade elástica que a norma admite
         // (faixas finitas): k_ℓ = σ_ℓ/[π²·E/(12·(1 − ν²)·(b_w/t)²)], com σ_ℓ no primeiro mínimo da curva de assinatura.
         // Sem caso na tabela (table nulo), direto pelas faixas.
