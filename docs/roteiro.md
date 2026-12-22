@@ -38,7 +38,7 @@ Desde 19/12/2026 as fases da v0.4 à v0.8 andam em paralelo, e o João decidiu (
 - [x] C2, flexão de viga T: mesa comprimida com bloco na mesa (retângulo bf) ou na alma (mesa + alma retangular), armadura mínima pelo W0 da seção T (17.3.5.2.1), em `Concrete/Beams/TeeBeamFlexure`
 - [x] C2, fissuração: abertura wk (17.3.3.2) com σs no estádio II (αe = 15), η1 da Tabela 8.2, limites do ELS-W (Tabela 13.4) e dispensa pela Tabela 17.2, em `Concrete/Beams/BeamCracking`
 - [x] C2, torção de seção T ou L: repartição de TSd pelos retângulos na proporção de a³·b (17.5.1.4.2), em `BeamTorsion.Share`
-- [ ] C2: ponderação da rigidez em vigas contínuas (Figura 17.3); trilha de cálculo
+- [x] C2: ponderação da rigidez em vigas contínuas (Figura 17.3, na flecha com trilha, #727; `ContinuousBeam` 14.6.6.1, #449)
 - [x] C3, 2ª ordem local de pilar retangular: M1d,mín (11.3.3.4.3), γn (Tabela 13.1), αb e λ1 (15.8.2), pilar-padrão com curvatura e com κ aproximados (15.8.3.3.2 e 15.8.3.3.3), até λ = 90, em `Concrete/Columns/ColumnSecondOrder`
 - [x] C3, flexão composta normal e oblíqua: seção retangular com barras quaisquer, parábola-retângulo por fibras e domínios de deformação (17.2.2), envoltória (Mx, My) sob Nd e aproveitamento, em `Concrete/Columns/RectangularColumnSection`
 - [x] C3, detalhamento: armadura longitudinal mínima e máxima (17.3.5.3), diâmetros e espaçamentos de barras e estribos (18.4.2 e 18.4.3), em `Concrete/Columns/ColumnDetailing`; excentricidade de fluência ecc (15.8.4) em `ColumnSecondOrder.CreepEccentricity`
