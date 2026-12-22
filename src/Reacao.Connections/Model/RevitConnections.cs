@@ -68,7 +68,9 @@ public static class RevitConnections
         (nameof(ClassicTemplates.ApexHaunch), "Apex haunch", null),
         (nameof(ClassicTemplates.SkewedClipAngle), "Clip angle - skewed", null),
         ("WeldedShearPlate", "Shear plate", null),
-        ("StairEndPlate", "Stair end plate with cope", null),
+        (nameof(ClassicTemplates.StairEndPlate), "Stair end plate with cope", null),
+        ("StairClipAngle", "Stair angle at the top", null),
+        ("PlatformPlate", "Platform plate", null),
         ("FlatBracingTensionBolt", null, "arranjo do Revit ainda não conferido (Flat bracing with tension bolt)"),
         ("FoldedCleat", null, "arranjo do Revit ainda não conferido (Tube connection with folded cleat)"),
     };

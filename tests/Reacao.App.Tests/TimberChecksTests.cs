@@ -92,13 +92,12 @@ public sealed class TimberChecksTests : IDisposable
         _s.Vm.OpenCriteria(CriteriaSection.Timber);
         var c = _s.Vm.Criteria!;
         Assert.False(c.HasTimberCriteria);
-        c.LinkTimberByRoleCommand.Execute(null);
-        c.Refresh(_s.Vm.Session.Document);
-        Assert.True(c.HasTimberCriteria);
+        Assert.True(c.CanEditTimber); // a barra de madeira sem critério ganha o do tipo dela ao escolher a opção
         Assert.Equal(1, c.TimberLoadClass); // padrão: longa duração
         Assert.Equal(5, c.TimberLoadClasses.Count);
 
         c.TimberLoadClass = 3;
+        Assert.True(c.HasTimberCriteria);
         c.TimberMoisture = 2;
         c.TimberGlued = true;
 

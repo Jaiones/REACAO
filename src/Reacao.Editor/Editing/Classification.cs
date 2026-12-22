@@ -60,20 +60,45 @@ public static class Classification
     /// Grupo de ligação do nó pelas barras que chegam nele: semirrígido vence rotulado, que vence engastado. Nó sem
     /// barras nem cascas é solto. (O apoio é um grupo à parte: um nó com apoio aparece nos dois.)
     /// </summary>
-    public static NodeGroup JointGroup(ModelDocument d, int nodeId)
+    public static NodeGroup JointGroup(ModelDocument d, int nodeId) => JointGroups(d).GetValueOrDefault(nodeId, NodeGroup.Free);
+
+    /// <summary>
+    /// Grupo de ligação de todos os nós numa passada pelas barras e cascas (o painel Projeto conta os grupos a cada
+    /// edição: nó a nó, olhando todas as barras, levava segundos num prédio de milhares de barras).
+    /// </summary>
+    public static IReadOnlyDictionary<int, NodeGroup> JointGroups(ModelDocument d)
     {
-        var kinds = d.Members.Values.Where(m => m.Start.Id == nodeId || m.End.Id == nodeId).Select(m => AtNode(m, nodeId)).ToList();
-        if (kinds.Count == 0)
-            return d.Shells.Values.Any(s => s.Nodes.Any(n => n.Id == nodeId)) ? NodeGroup.Rigid : NodeGroup.Free;
-        if (kinds.Contains(JointKind.SemiRigid))
-            return NodeGroup.SemiRigid;
-        return kinds.Contains(JointKind.Pinned) ? NodeGroup.Pinned : NodeGroup.Rigid;
+        var groups = new Dictionary<int, NodeGroup>(d.Nodes.Count);
+        void Add(int node, JointKind kind)
+        {
+            var g = kind switch { JointKind.SemiRigid => NodeGroup.SemiRigid, JointKind.Pinned => NodeGroup.Pinned, _ => NodeGroup.Rigid };
+            // Semirrígido vence rotulado, que vence engastado (a ordem do enum não serve: Rigid é o primeiro).
+            static int Rank(NodeGroup x) => x switch { NodeGroup.SemiRigid => 2, NodeGroup.Pinned => 1, _ => 0 };
+            groups[node] = groups.TryGetValue(node, out var old) && Rank(old) >= Rank(g) ? old : g;
+        }
+
+        foreach (var m in d.Members.Values)
+        {
+            Add(m.Start.Id, Of(m.ConnectionAtStart));
+            Add(m.End.Id, Of(m.ConnectionAtEnd));
+        }
+
+        foreach (var s in d.Shells.Values)
+            foreach (var n in s.Nodes)
+                groups.TryAdd(n.Id, NodeGroup.Rigid);
+        foreach (var id in d.Nodes.Keys)
+            groups.TryAdd(id, NodeGroup.Free);
+        return groups;
     }
 
     /// <summary>Nós de um grupo.</summary>
-    public static IReadOnlyList<int> Nodes(ModelDocument d, NodeGroup group) => group == NodeGroup.Supported
-        ? d.Supports.Keys.ToList()
-        : d.Nodes.Keys.Where(id => JointGroup(d, id) == group).ToList();
+    public static IReadOnlyList<int> Nodes(ModelDocument d, NodeGroup group)
+    {
+        if (group == NodeGroup.Supported)
+            return d.Supports.Keys.ToList();
+        var groups = JointGroups(d);
+        return d.Nodes.Keys.Where(id => groups[id] == group).ToList();
+    }
 
     /// <summary>
     /// Tipo de apoio pelas restrições, na lista das ferramentas; nulo para molas ou combinações fora da lista (o painel

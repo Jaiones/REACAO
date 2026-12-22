@@ -119,6 +119,6 @@ public class CircularColumnTests
         // Estribo circular: π·(D − 2c − φt) + 2·máx(5φt, 5 cm) = π·0,335 + 0,10.
         var marks = ColumnDetailing.Schedule(3, 0.40, 0.40, 0.03, new AdoptedBars(8, 0.010), new AdoptedStirrups(0.005, 0.12), circle: true);
         Assert.Equal(Math.PI * 0.335 + 0.10, marks[1].Length, 9);
-        Assert.Equal(26, marks[1].Quantity); // ⌊3/0,12⌋ + 1
+        Assert.Equal(25, marks[1].Quantity); // ⌊3/0,12⌋, o primeiro a s/2 do pé
     }
 }

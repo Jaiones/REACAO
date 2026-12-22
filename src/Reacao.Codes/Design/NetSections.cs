@@ -19,6 +19,7 @@ public sealed record NetChain(IReadOnlyList<double> HoleThicknesses, IReadOnlyLi
 /// <param name="ConnectedArea">A_c dos elementos ligados (m²), piso do C_t em 5.2.5-c.</param>
 /// <param name="Welded">Ligação soldada (sem furos na seção).</param>
 /// <param name="Drilled">Furos broqueados (sem os 2,0 mm de 5.2.4.1-a).</param>
+/// <param name="Tube">Perfil tubular ligado por chapa no rasgo: C_t pela 5.2.5-d (e_c do tubo e ℓ_c do rasgo).</param>
 public sealed record NetSectionData(
     double HoleDimension,
     IReadOnlyList<NetChain> Chains,
@@ -26,7 +27,8 @@ public sealed record NetSectionData(
     double? Eccentricity = null,
     double? ConnectedArea = null,
     bool Welded = false,
-    bool Drilled = false)
+    bool Drilled = false,
+    bool Tube = false)
 {
     /// <summary>A_n (5.2.4.1): A_g menos os furos da linha mais s²/(4g)·t de cada diagonal, na pior linha; até A_g.</summary>
     public double NetArea(double grossArea)
@@ -38,10 +40,14 @@ public sealed record NetSectionData(
         return Math.Min(grossArea, net);
     }
 
-    /// <summary>C_t (5.2.5): 1 com todos os elementos ligados; senão 1 − e_c/ℓ_c, não menor que A_c/A_g, até 1.</summary>
+    /// <summary>
+    /// C_t (5.2.5): 1 com todos os elementos ligados; no tubo, a expressão de 5.2.5-d; senão 1 − e_c/ℓ_c, não menor que
+    /// A_c/A_g, até 1.
+    /// </summary>
     public double Ct(double grossArea) =>
         Eccentricity is not { } ec || ConnectionLength is not { } lc || lc <= 0
             ? 1.0
+            : Tube ? Nbr8800Tension.CtTube(ec, lc)
             : Math.Clamp(Math.Max(1 - ec / lc, (ConnectedArea ?? 0) / grossArea), 0, 1);
 }
 

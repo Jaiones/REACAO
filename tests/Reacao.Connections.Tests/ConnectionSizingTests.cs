@@ -1,5 +1,6 @@
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Xunit;
 
@@ -15,6 +16,33 @@ public class ConnectionSizingTests
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
             new[] { new SectionForces(0, 0, 0, v, 0, 0, 0), new SectionForces(6, 0, 0, -v, 0, 0, 0) };
+    }
+
+    /// <summary>Momento <paramref name="start"/> e <paramref name="end"/> (kN·m) nas pontas de todas as barras, com cortante de 50 kN.</summary>
+    private sealed class Moments(double start, double end) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, 0, 0, 50, 0, start, 0), new SectionForces(6, 0, 0, -50, 0, end, 0) };
+    }
+
+    [Fact]
+    public void Rigidas_do_mesmo_grupo_saem_iguais_pela_de_maior_esforco()
+    {
+        // Pórtico de dois pilares com a viga nos topos: as duas pontas são o mesmo grupo (perfis e face), com momentos bem
+        // diferentes; o dimensionamento roda na de maior momento e as duas saem iguais, aguentando a maior.
+        var model = ClassicTemplatesTests.Top();
+        model.AddMember(new Member(3, model.AddNode(4, 6, 0, 0), model.GetNode(2), model.GetMember(1).Section, model.GetMember(1).Material));
+        var forces = new Moments(-120, 10);
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true), forces, femMesh: 0.06);
+        var rigid = made.Connections.OfType<GenericConnection>().Where(c => c.SupportedMember == 2).ToList();
+        Assert.Equal(2, rigid.Count);
+        Assert.Equal(ConnectionSizing.Key(rigid[0]), ConnectionSizing.Key(rigid[1]));
+        Assert.Contains(made.Groups, g => g.Count == 2 && rigid.All(c => g.Contains(c.Id)));
+        var heavy = rigid.Single(c => c.Node == 1);
+        var loads = ConnectionSizing.GoverningLoads(model, forces, heavy)!;
+        Assert.All(ConnectionFem.Check(model, heavy, ConnectionFem.Analyze(model, heavy, loads, 0.06)).Where(x => x.Part > 0), x => Assert.True(x.Ok, x.Title));
     }
 
     [Fact]
