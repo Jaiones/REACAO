@@ -523,8 +523,8 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 
 | Assunto | Como está |
 | --- | --- |
-| P-Delta em modelo com laje | Cada iteração de cada combinação fatora uma matriz nova: é a análise mais demorada do prédio de 8 pavimentos |
-| Memória em modelo grande | O cálculo em paralelo guarda mais matrizes ao mesmo tempo: o prédio de 8 pavimentos chega a 1,4 GB durante a análise |
+| P-Delta em modelo com laje | Cada iteração de cada combinação fatora uma matriz nova: o prédio de 8 pavimentos (10 combinações) leva quase 3 minutos. Com mais de mil elementos de casca as combinações saem uma de cada vez, para caber na memória |
+| Memória em modelo grande | O cálculo em paralelo guarda mais matrizes ao mesmo tempo: o prédio de 8 pavimentos chega a 1,4 GB na análise linear e a 1,9 GB no P-Delta |
 | Fatorações guardadas | Até 32, ou 400 MB ao todo; modelo grande com muitos conjuntos de tirantes frouxos volta a fatorar |
 
 ## Revit (ADR 0180)
