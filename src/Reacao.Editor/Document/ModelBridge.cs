@@ -69,6 +69,7 @@ public static class ModelBridge
             SeismicCases = model.SeismicCases.ToImmutableList(),
             Connections = model.Connections.ToImmutableList(),
             WindTunnel = model.WindTunnel.ToImmutableList(),
+            NeighborBuildings = model.NeighborBuildings.ToImmutableList(),
             Foundations = model.Foundations.ToImmutableList(),
             Reinforcements = model.Reinforcements.ToImmutableList(),
             SlabReinforcements = model.SlabReinforcements.ToImmutableList(),
@@ -216,6 +217,7 @@ public static class ModelBridge
         model.SeismicCases = doc.SeismicCases;
         model.Connections = doc.Connections;
         model.WindTunnel = doc.WindTunnel;
+        model.NeighborBuildings = doc.NeighborBuildings;
         model.Foundations = doc.Foundations;
         model.Reinforcements = doc.Reinforcements;
         model.SlabReinforcements = doc.SlabReinforcements;
