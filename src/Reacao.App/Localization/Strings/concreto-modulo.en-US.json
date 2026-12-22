@@ -52,7 +52,7 @@
   "concreteModule.imperfection.ratio": "θ1 = 1/(100·√H), between 1/300 and 1/200, with H the model height: 1/{0}.",
   "concreteModule.direction.x": "Along X",
   "concreteModule.direction.y": "Along Y",
-  "concreteModule.analysis.note": "P-Delta and out-of-plumb apply to the whole model. The physical non-linearity stiffness reduction (15.7.3) is not in the analysis yet.",
+  "concreteModule.analysis.note": "P-Delta, sway imperfection and physical nonlinearity apply to the whole model. The approximate physical nonlinearity writes stiffness factors on the members (see the inspector); plate slabs keep full stiffness.",
   "concreteModule.exposure": "Exposure class (Table 6.1)",
   "concreteModule.exposure.1": "I · weak (rural, submerged)",
   "concreteModule.exposure.2": "II · moderate (urban)",
@@ -73,5 +73,7 @@
   "edit.reinforcement": "Reinforcement of member {0}",
   "concreteModule.bars.longitudinal": "Longitudinal (even, 4 or more)",
   "concreteModule.error.columnBars": "Type the count (even, 4 or more) and φ in mm, and the tie φ in mm and spacing in cm.",
-  "concreteModule.bars.saved": "Reinforcement saved in the file; \"Back to automatic\" removes it."
+  "concreteModule.bars.saved": "Reinforcement saved in the file; \"Back to automatic\" removes it.",
+  "concreteModule.nonlinearity": "Approximate physical nonlinearity (15.7.3): beam EI × 0.4 and column EI × 0.8",
+  "edit.physicalNonlinearity": "Physical nonlinearity (15.7.3)"
 }
