@@ -524,7 +524,8 @@ Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito 
 
 | Assunto | Como está |
 | --- | --- |
-| Teste dentro do Revit | Pendente: o mapeamento é testado no CI sem o Revit; o add-in depende do computador do João |
+| Teste dentro do Revit | Feito em 22/12/2026 no Revit 2026, pela ponte do SardoAddin, numa cópia do exemplo estrutural da Autodesk (1.014 barras): envio, volta com barra movida, seção trocada e barra nova, e nova ida sem diferenças. Falta clicar nos botões e testar pilar girado, material, apoios e armaduras |
+| Apoios sem modelo analítico | O pé de pilar sobre fundação entra engastado, com aviso para conferir |
 | Atualizar pelo Revit | Barra casa pelo número. Lajes, paredes, panos e linhas de corte não acompanham barra que mudou de lugar; liberações, justificação e apoios do Revit só valem para barra nova ou nó sem apoio; barra apagada no Revit fica no modelo e é listada |
 | Armaduras | Não vão no pacote ainda (10.1e) |
 | Ligações | Não vão no pacote ainda (10.1d) |

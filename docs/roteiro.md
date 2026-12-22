@@ -103,7 +103,7 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 - [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa
 - [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo
 - [ ] 10.1f: detalhamento no template de estrutura do João (escopo a combinar depois de ler o projeto de referência)
-- [ ] Teste dentro do Revit (computador do João)
+- [x] Teste das barras dentro do Revit 2026 (22/12, cópia do exemplo da Autodesk, 1.014 barras)
 
 ## Ligações (v0.8, paralela)
 

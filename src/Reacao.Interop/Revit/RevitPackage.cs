@@ -58,6 +58,11 @@ public sealed record RevitGrid(string Name, double StartX, double StartY, double
 public sealed record RevitSection(string Name, string Family = "", RevitShape Shape = RevitShape.Other, double Width = 0, double Height = 0,
     double Area = 0, double StrongInertia = 0, double WeakInertia = 0, double Torsion = 0, double Warping = 0)
 {
+    /// <summary>Espessuras da mesa e da alma do perfil I; zero nos outros formatos.</summary>
+    public double FlangeThickness { get; init; }
+
+    public double WebThickness { get; init; }
+
     /// <summary>
     /// A mesma seção: o nome bate ou, no retângulo e no círculo, as cotas batem ("300 x 450mm" do Revit é o "Ret 30x45" do Reação).
     /// </summary>
@@ -149,7 +154,7 @@ public sealed record RevitPackage
     /// <summary>Armaduras das barras de concreto; só no pacote que sai do Reação.</summary>
     public IReadOnlyList<RevitRebar> Rebars { get; init; } = [];
 
-    /// <summary>Maior número de barra usado pelo Reação, com os trechos entre nós; zero no pacote que sai do Revit.</summary>
+    /// <summary>Maior número de barra usado; no pacote do Reação, contando os trechos entre nós.</summary>
     public int LastNumber { get; init; }
 
     /// <summary>O que quem escreveu o pacote não conseguiu levar.</summary>
