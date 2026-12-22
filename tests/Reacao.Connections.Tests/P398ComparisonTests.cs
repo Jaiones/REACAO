@@ -141,4 +141,22 @@ public sealed class P398ComparisonTests
         Assert.Contains("ligacao.momento.montagem.arruela", failed);
         Assert.False(tight.Trail.Verdict!.Ok);
     }
+
+    [Fact]
+    public void Normal_acima_de_5_por_cento_soma_ao_momento_e_cortante_vai_nos_parafusos()
+    {
+        // EN 1993-1-8, 6.2.7.1(2) e (3), em forma fechada sobre o exemplo C.1 (A = 0,00866 m², f_y = 275 MPa, γ = 1:
+        // N_pl = 2381 kN). N = 100 kN de tração (4,2%) fica dispensada; N = 300 kN soma N/N_j,Rd, com N_j,Rd = soma das
+        // linhas tracionadas antes do corte (377 + 320 + 291 = 988 kN, folha 19). Cortante (Tabela 3.4): 4 linhas,
+        // 3 tracionadas, F_v,Rd = 100 kN: V_j,Rd = 2·100·(1 + 3·0,4/1,4) = 371,4 kN.
+        var j = C1() with { BoltShear = 100, BeamArea = 0.00866 };
+        var free = EndPlateMomentDesign.Resistance(j, 300, axial: 100, shear: 200);
+        var step = Assert.Single(free.Trail.All(), s => s.Id == "ligacao.momento.normal");
+        Assert.Equal(300 / free.Moment, step.Value, 1e-9);
+        var r = EndPlateMomentDesign.Resistance(j, 300, axial: 300, shear: 200);
+        Assert.InRange(r.Tension, 985, 992); // 988 com os valores arredondados do livro
+        Assert.Equal(300 / r.Moment + 300 / r.Tension, Assert.Single(r.Trail.All(), s => s.Id == "ligacao.momento.normal").Value, 1e-9);
+        Assert.Equal(200 * (1 + 3 * 0.4 / 1.4), r.Shear, 1e-6);
+        Assert.Equal(200 / r.Shear, Assert.Single(r.Trail.All(), s => s.Id == "ligacao.momento.cortante").Verdict!.Utilization, 1e-9);
+    }
 }

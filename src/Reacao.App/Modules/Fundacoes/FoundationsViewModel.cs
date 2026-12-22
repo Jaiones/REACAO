@@ -137,6 +137,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [ObservableProperty] private string _cover = "0,05";
     [ObservableProperty] private string _fck = "25";
     [ObservableProperty] private string _soil = "300";
+
+    /// <summary>Aterro sobre a fundação (formato 38) e atrito base–solo μ (formato 42); vazio = não informado.</summary>
+    [ObservableProperty] private string _fillHeight = "";
+    [ObservableProperty] private string _fillUnitWeight = "";
+    [ObservableProperty] private string _soilFriction = "";
     [ObservableProperty] private string _piles = "4";
     [ObservableProperty] private string _spacing = "1,2";
     [ObservableProperty] private string _pileDiameter = "0,4";
@@ -330,6 +335,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
         Fck = Num(f.Fck / 1000);
         if (f.SoilPressure is { } soil)
             Soil = Num(soil);
+        FillHeight = f.FillHeight is { } fh ? Num(fh) : "";
+        FillUnitWeight = f.FillUnitWeight is { } fw ? Num(fw) : "";
+        SoilFriction = f.SoilFriction is { } mu ? Num(mu) : "";
         if (f.Piles is { Count: > 0 } piles)
         {
             Piles = piles.Count.ToString(CultureInfo.InvariantCulture);
@@ -425,7 +433,23 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         var id = SelectedSaved?.Value.Id ?? FoundationEdits.NextId(_document);
         var column = new FoundationColumn(node, v[3], v[4]);
-        var f = new Foundation(id, Kind.Value, [column], v[0], v[1], v[2], v[5], v[6] * 1000);
+        double? Optional(string s, out bool bad)
+        {
+            bad = s.Trim().Length > 0 && Parse(s) is null;
+            return bad ? null : Parse(s);
+        }
+
+        var (fill, fillWeight, mu) = (Optional(FillHeight, out var b1), Optional(FillUnitWeight, out var b2), Optional(SoilFriction, out var b3));
+        if (b1 || b2 || b3 || fill is < 0 || fillWeight is <= 0 || (UsesSoil && mu is not null and not (> 0 and <= 1)))
+        {
+            Error = _l["foundations.error.number"];
+            return null;
+        }
+
+        var f = new Foundation(id, Kind.Value, [column], v[0], v[1], v[2], v[5], v[6] * 1000)
+        {
+            FillHeight = fill is > 0 ? fill : null, FillUnitWeight = fill is > 0 ? fillWeight : null, SoilFriction = UsesSoil ? mu : null,
+        };
         if (IsPileCap)
         {
             if (!(int.TryParse(Piles.Trim(), out var count) && count >= 1 && Read(Spacing, PileDiameter, PileCapacity) is { } p))

@@ -196,6 +196,11 @@ public static class ConnectionGenerator
         // Contraventamento com cartela e emendas de tubo (ADR 0165), com números depois das ligações de viga.
         var braces = Model.BracingTemplates.Generate(model, preference, forces, splices, nodes,
             model.Connections.Concat(made.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
+        // O par de barras já ligado no nó (joelho no topo do pilar) não ganha outra ligação (topo de pilarete sob a viga).
+        bool Same(SteelConnection a, SteelConnection b) => a.Node == b.Node
+            && new[] { a.SupportingMember, a.SupportedMember }.Order().SequenceEqual(new[] { b.SupportingMember, b.SupportedMember }.Order());
+        braces = braces with { Connections = [.. braces.Connections.Where(c => !made.Connections.Any(m => Same(m, c)))] };
+        braces = braces with { Groups = [.. braces.Groups.Select(g => (IReadOnlyList<int>)[.. g.Where(id => braces.Connections.Any(c => c.Id == id))]).Where(g => g.Count > 0)] };
         // Chapa de apoio de terça que cruza a chapa de topo do pilar no beiral: sobe para cima dela.
         IReadOnlyList<SteelConnection> beams = [.. model.Connections, .. made.Connections];
         braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, beams) : c)] };
@@ -273,7 +278,9 @@ public static class ConnectionGenerator
             // Terças, diagonais, correntes e o pilarete de oitão sob a cumeeira têm ligação própria: só as vigas contam.
             var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m) && m.Design?.Role != MemberRole.Column)
                 .OrderBy(m => m.Id).ToList();
-            if (here.Count != 2 || !here.All(m => Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name)
+            // As duas já ligadas no nó (joelhos no topo do pilar do meio de duas naves): a junta entre elas cruzaria os joelhos.
+            if (here.Count != 2 || !here.All(m => Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name
+                || here.All(m => made.Any(c => c.Node == node.Id && c.SupportedMember == m.Id)))
             {
                 continue;
             }
@@ -394,6 +401,13 @@ public static class ConnectionGenerator
                     support = beams.FirstOrDefault(a => a != beam && beams.Any(b => b != a && b != beam
                         && Dot(Direction(a, node.Id), Direction(b, node.Id)) < -0.99) && Math.Abs(Dot(Direction(a, node.Id), d)) < 0.99);
                     face = SupportFace.GirderWeb;
+                    // Cruzamento de duas linhas de vigas: só a principal passa; a linha desta viga só se apoia se não for ela
+                    // (senão cada linha apoiaria a outra e as cantoneiras se cruzariam).
+                    var mine = beams.FirstOrDefault(b => b != beam && Dot(Direction(b, node.Id), d) < -0.99);
+                    if (support is not null && mine is not null && Main([support, .. beams.Where(b => b != support && Dot(Direction(b, node.Id), Direction(support, node.Id)) < -0.99)], [beam, mine], node.Id))
+                    {
+                        continue;
+                    }
                 }
 
                 if (support is null || !Classic(support) || !Fits(beam, support, face))
@@ -571,6 +585,17 @@ public static class ConnectionGenerator
         0 => false,
         _ => choice,
     };
+
+    /// <summary>
+    /// No cruzamento de duas linhas de vigas, a linha <paramref name="mine"/> é a principal (passa e apoia a outra): a de
+    /// pontas contínuas no nó, depois a mais alta, depois a de menor número.
+    /// </summary>
+    private static bool Main(IReadOnlyList<Member> other, IReadOnlyList<Member> mine, int node)
+    {
+        (int, double, int) Key(IReadOnlyList<Member> line) => (line.Count(m => Strong(m, node) is double k && double.IsPositiveInfinity(k)),
+            line.Max(m => ConnectionChecks.Dimension(m, "d") ?? 0), -line.Min(m => m.Id));
+        return Key(mine).CompareTo(Key(other)) > 0;
+    }
 
     /// <summary>Barra que entra na geração: pórtico, não contraventamento, terça nem tirante.</summary>
     private static bool Framing(Member m) =>

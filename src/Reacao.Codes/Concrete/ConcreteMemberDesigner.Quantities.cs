@@ -219,10 +219,10 @@ public sealed partial class ConcreteMemberDesigner
                 slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments) is { } r ? ScheduleOf(r) : []);
         }).ToList();
 
-        // Fundações: bloco a × b × h, fôrma das faces laterais e as mesmas barras que vão para o Revit (sem as esperas,
+        // Fundações: volume (tronco de pirâmide na piramidal), fôrma das faces laterais até h0 e as mesmas barras que vão para o Revit (sem as esperas,
         // que são do pilar).
-        var foundations = model.Foundations.OrderBy(f => f.Id).Select(f => new ConcreteElementQuantity(f.Id, f.A * f.B * f.H,
-            2 * (f.A + f.B) * f.H, FoundationRebars(model, f.Id) is { } r ? ScheduleOf(r) : [])).ToList();
+        var foundations = model.Foundations.OrderBy(f => f.Id).Select(f => new ConcreteElementQuantity(f.Id, Foundations.FoundationDesigner.Volume(f),
+            2 * (f.A + f.B) * (f.IsSloped ? f.EdgeHeight!.Value : f.H), FoundationRebars(model, f.Id) is { } r ? ScheduleOf(r) : [])).ToList();
 
         return new ConcreteQuantities(list) { Slabs = slabs, Foundations = foundations };
     }

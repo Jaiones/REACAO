@@ -84,6 +84,8 @@ public static partial class AssistantReports
             new("Biela junto ao apoio contra fcd3 do nó CCT (22.3.2), aproveitamento", R(r.StrutStress / r.StrutLimit), r.StrutOk),
         };
         var outside = new List<string> { "ancoragem do tirante (22.5.1.4.1 e 22.5.2.4.3)", "aparelho de apoio" };
+        if (hd == 0)
+            outside.Insert(0, "Hd = 0: a força horizontal mínima no topo (NBR 9062) não foi considerada; informe hd");
         if (r.VeryShort)
             outside.Insert(0, "a < 0,5·d: consolo muito curto, que a norma prefere pelo atrito-cisalhamento (22.5.1.3), não calculado");
         return Element(name, checks,

@@ -119,5 +119,19 @@
   "gen.shed.naves": "Side-by-side bays",
   "gen.shed.mezzanineWidth": "Mezzanine: width (m; 0 = none)",
   "gen.shed.mezzanineHeight": "Mezzanine: floor height (m)",
-  "gen.shed.steelSheeting": "Steel sheeting screwed to purlins and girts (NBR 14762, Annex F)"
+  "gen.shed.steelSheeting": "Steel sheeting screwed to purlins and girts (NBR 14762, Annex F)",
+  "gen.crane.enable": "Overhead crane (brackets, runway beams and crane positions)",
+  "gen.crane.intro": "Two wheels per side. Vertical impact, transverse and longitudinal forces from NBR 6120:2019 (Annex C); runway beam deflection L/600, or L/800 from 200 kN lifted (NBR 8800, Table C.1).",
+  "gen.crane.operation": "Crane control",
+  "gen.crane.pendant": "Pendant or remote control",
+  "gen.crane.cab": "Cab",
+  "gen.crane.height": "Rail height (m)",
+  "gen.crane.wheelSpacing": "Wheel spacing (m)",
+  "gen.crane.maxWheel": "Maximum wheel load (kN)",
+  "gen.crane.minWheel": "Minimum wheel load (kN)",
+  "gen.crane.lifted": "Lifted load (kN)",
+  "gen.crane.trolley": "Trolley and hoist weight (kN)",
+  "gen.crane.total": "Total crane weight (kN, optional)",
+  "gen.crane.beam": "Runway beam section",
+  "gen.crane.invalid": "Check the crane data: positive sizes and loads, minimum load up to the maximum and rail below the eave."
 }

@@ -677,12 +677,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// <summary>
     /// Compostas laminadas que a fachada verifica, ou nulo (outra disposição, peças diferentes, ligação genérica):
     /// dupla cantoneira em T, dois U em I ou em caixão (abas para dentro, soldados), I com chapas laterais e I com
-    /// chapas nas mesas (platabandas). Os dados da composta vêm em mm.
+    /// chapas nas mesas (platabandas), U de capa (segundo perfil). Os dados da composta vêm em mm.
     /// </summary>
     private static Composite? CompositeOf(Section section, CatalogProfile profile, ProfileFamily family)
     {
         if (section.Profile is not { Arrangement: { } arrangementName } r || family.Fabrication != Fabrication.Rolled
-            || r.Second is not null && r.Second != r.Designation
+            || r.Second is not null && r.Second != r.Designation && arrangementName != nameof(CompositeArrangement.CapChannel)
             || !Enum.TryParse<CompositeArrangement>(arrangementName, out var arrangement)
             || !Enum.TryParse<CompositeConnection>(r.Connection, out var connection))
             return null;
@@ -768,33 +768,25 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 double bs = Mm(nameof(CompositeData.PlateWidth)), ts = Mm(nameof(CompositeData.PlateThickness));
                 double bi = Mm(nameof(CompositeData.BottomPlateWidth)), ti = Mm(nameof(CompositeData.BottomPlateThickness));
                 (double B, double T) Flange(double b, double t) => t > 0 ? ((i.Bf * i.Tf + b * t) / (i.Tf + t), i.Tf + t) : (i.Bf, i.Tf);
-                var (bTop, tTop) = Flange(bs, ts);
-                var (bBot, tBot) = Flange(bi, ti);
-                var d = i.D + ts + ti;
-                var sagging = new MonoISection(d, bTop, tTop, bBot, tBot, i.Tw);
-                var hogging = new MonoISection(d, bBot, tBot, bTop, tTop, i.Tw);
-                var web = new ISection(i.D, i.Bf, i.Tf, i.Tw, i.D - 2 * i.Tf - 2 * i.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx);
-                // Centro de cisalhamento da seção I monossimétrica em relação ao centro geométrico (5.3.5.2).
-                double iTop = tTop * Math.Pow(bTop, 3) / 12, iBot = tBot * Math.Pow(bBot, 3) / 12;
-                var h0 = d - tTop / 2 - tBot / 2;
-                var shearCenter = tBot / 2 + h0 * iTop / (iTop + iBot);
-                var y0 = shearCenter - sagging.Centroid;
-                var compression = new CompressionSection(section.Area, section.InertiaY, section.InertiaZ, section.TorsionConstant,
-                    section.WarpingConstant > 0 ? section.WarpingConstant : h0 * h0 * iTop * iBot / (iTop + iBot),
-                    Math.Abs(y0) < 1e-9 ? SectionSymmetry.Double : SectionSymmetry.MonoY, 0, y0)
-                {
-                    Elements =
-                    [
-                        new PlateElement("mesa superior", bTop / 2, tTop, PlateGroup.AL4, 2),
-                        new PlateElement("mesa inferior", bBot / 2, tBot, PlateGroup.AL4, 2),
-                        new PlateElement("alma", web.H, i.Tw, PlateGroup.AA2),
-                    ],
-                };
-                return new((steel, _) => new(compression,
-                    (lb, cb, m, hog) => Nbr8800FlexureShapes.MonoSymmetricI(hog ? hogging : sagging, steel, lb, cb, m),
-                    m => Nbr8800FlexureShapes.MinorAxis(web, steel, moment: m),
-                    new("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Flexure.Shear(web, steel, shear: v)),
-                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(web, steel, v))), section.Area);
+                return MonoI(section, i, p, Flange(bs, ts), Flange(bi, ti), i.D + ts + ti, [], null);
+            }
+
+            case (CompositeArrangement.CapChannel, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI
+                && r.Second is { } second && ProfileCatalogs.FindAll(second).FirstOrDefault(c => c.Shape is ProfileShape.TaperedFlangeChannel) is { } cap:
+            {
+                // U de capa (viga de rolamento): alma do U deitada sobre a mesa superior, abas para baixo. Como nas
+                // platabandas, mesa superior equivalente de espessura t_f + t_w,U que conserva a área da mesa mais o U
+                // (a inércia lateral fica um pouco abaixo da real, a favor da segurança). Em M_z resistem o I e o U
+                // (eixo forte do U), com a FLM das mesas do I e das abas do U.
+                double dc = cap["d"] * 1e-3, bc = cap["bf"] * 1e-3, twc = cap["tw"] * 1e-3, tfc = cap["tf"] * 1e-3;
+                if (dc - 2 * tfc < i.Bf)
+                    return null;
+                var c = cap.Properties;
+                var top = ((i.Bf * i.Tf + c.Area) / (i.Tf + twc), i.Tf + twc);
+                var web = I(i, p);
+                return MonoI(section, i, p, top, (i.Bf, i.Tf), i.D + twc,
+                    [new PlateElement("abas do U", bc - twc, tfc, PlateGroup.AL4, 2)],
+                    (steel, m) => Nbr8800FlexureShapes.CapChannelMinorAxis(web, c.Ix, c.Zx, dc, bc, tfc, steel, m));
             }
 
             case (CompositeArrangement.DoubleBox, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI && (spacing is not null || gap == 0):
@@ -879,6 +871,37 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         }
 
         static ISection I(CatalogI i, Reacao.Catalogs.Sections.SectionProperties p) => new(i.D, i.Bf, i.Tf, i.Tw, i.D - 2 * i.Tf - 2 * i.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx);
+
+        // I monossimétrico de mesas equivalentes (platabandas, U de capa): FLT e FLM pela Tabela D.1 (D.2.8), compressão
+        // com o centro de cisalhamento de 5.3.5.2 e, sem outra regra, M_z e cortante só no I.
+        static Composite MonoI(Section section, CatalogI i, Reacao.Catalogs.Sections.SectionProperties p, (double B, double T) top, (double B, double T) bottom,
+            double d, PlateElement[] extra, Func<CodeSteel, double?, FlexureResult>? minor)
+        {
+            var sagging = new MonoISection(d, top.B, top.T, bottom.B, bottom.T, i.Tw);
+            var hogging = new MonoISection(d, bottom.B, bottom.T, top.B, top.T, i.Tw);
+            var web = I(i, p);
+            double iTop = top.T * Math.Pow(top.B, 3) / 12, iBot = bottom.T * Math.Pow(bottom.B, 3) / 12;
+            var h0 = d - top.T / 2 - bottom.T / 2;
+            var shearCenter = bottom.T / 2 + h0 * iTop / (iTop + iBot);
+            var y0 = shearCenter - sagging.Centroid;
+            var compression = new CompressionSection(section.Area, section.InertiaY, section.InertiaZ, section.TorsionConstant,
+                section.WarpingConstant > 0 ? section.WarpingConstant : h0 * h0 * iTop * iBot / (iTop + iBot),
+                Math.Abs(y0) < 1e-9 ? SectionSymmetry.Double : SectionSymmetry.MonoY, 0, y0)
+            {
+                Elements =
+                [
+                    new PlateElement("mesa superior", top.B / 2, top.T, PlateGroup.AL4, 2),
+                    new PlateElement("mesa inferior", bottom.B / 2, bottom.T, PlateGroup.AL4, 2),
+                    new PlateElement("alma", web.H, i.Tw, PlateGroup.AA2),
+                    .. extra,
+                ],
+            };
+            return new((steel, _) => new(compression,
+                (lb, cb, m, hog) => Nbr8800FlexureShapes.MonoSymmetricI(hog ? hogging : sagging, steel, lb, cb, m),
+                m => minor is null ? Nbr8800FlexureShapes.MinorAxis(web, steel, moment: m) : minor(steel, m),
+                new("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Flexure.Shear(web, steel, shear: v)),
+                new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(web, steel, v))), section.Area);
+        }
 
         static ShearResult TwiceShear(ShearResult one, double? shear)
         {
