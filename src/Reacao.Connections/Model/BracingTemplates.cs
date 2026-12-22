@@ -319,11 +319,12 @@ public static class BracingTemplates
                 .Select(c => (c.U + cut.From * nu, c.V + cut.From * nv)).ToList();
         }
 
-        // Pé de pilar no apoio: a cartela para no nível do nó, apoiada na placa de base (a placa é de outra ligação).
-        if (support is { } col && model.Supports.Any(x => x.Node.Id == node) && model.Members.First(m => m.Id == col) is var column
-            && Direction(column, node) is var up && up.Z >= Math.Cos(25 * Math.PI / 180))
+        // Pé de pilar no apoio: a cartela e as chapas das diagonais param no nível do nó, apoiadas na placa de base (a placa é de outra ligação).
+        Vector3? baseUp = support is { } col && model.Supports.Any(x => x.Node.Id == node) && model.Members.First(m => m.Id == col) is var column
+            && Direction(column, node) is var up && up.Z >= Math.Cos(25 * Math.PI / 180) ? up : null;
+        if (baseUp is { } up0)
         {
-            outline = Clip(outline, Vector3.Dot(up, first.Frame.U), Vector3.Dot(up, first.Frame.V));
+            outline = Clip(outline, Vector3.Dot(up0, first.Frame.U), Vector3.Dot(up0, first.Frame.V));
         }
 
         // Comprimento da solda no apoio: extensão, ao longo da face, dos cantos da cartela que estão nela. Os cantos de outra
@@ -338,6 +339,8 @@ public static class BracingTemplates
         foreach (var x in items)
         {
             var (s, l, g, p, brace) = (x.Section, x.Layout, x.Geometry, x.Plane, x.Id);
+            IReadOnlyList<(double U, double V)> AboveBase(IReadOnlyList<(double U, double V)> r) =>
+                baseUp is { } b ? Clip(r, Vector3.Dot(b, x.Frame.U), Vector3.Dot(b, x.Frame.V)) : r;
             // Leva o empilhamento próprio da diagonal (cartela em GussetOffset) para a cartela comum; espelha se a normal vira.
             var flip = Vector3.Dot(x.Frame.N, first.Frame.N) < 0;
             var shift = o0 - GussetOffset(s, l);
@@ -365,7 +368,7 @@ public static class BracingTemplates
                 // Chapas de emenda dos dois lados da cartela e da alma; parafusos na cartela e na alma.
                 // shortcut: sem chapa de enchimento quando a alma é mais fina que a cartela; desenhar o enchimento se pedirem.
                 var (end, h) = (g.TubeEnd + 2 * l.EndDistance + (l.Bolts - 1) * l.Pitch, BracingDesign.ISplicePlateHeight(s) / 2);
-                var rect = new[] { (g.Start, -h), (end, -h), (end, h), (g.Start, h) };
+                var rect = AboveBase(new[] { (g.Start, -h), (end, -h), (end, h), (g.Start, h) });
                 foreach (var (o, name) in new[] { (l.Gusset / 2, "Chapa de emenda (1)"), (-l.Gusset / 2 - l.Tab, "Chapa de emenda (2)") })
                 {
                     parts.Add(Next());
@@ -383,7 +386,7 @@ public static class BracingTemplates
             if (tabbed)
             {
                 var (end, h) = (g.TubeEnd + l.WeldLength, s.Width / 2);
-                var rect = new[] { (g.Start, -h), (end, -h), (end, h), (g.Start, h) };
+                var rect = AboveBase(new[] { (g.Start, -h), (end, -h), (end, h), (g.Start, h) });
                 foreach (var (o, name) in sandwich
                     ? new[] { (l.Gusset / 2, "Chapa no rasgo do tubo (1)"), (-l.Gusset / 2 - l.Tab, "Chapa no rasgo do tubo (2)") }
                     : new[] { (-l.Tab / 2, "Chapa no rasgo do tubo") })
