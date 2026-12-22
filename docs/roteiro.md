@@ -341,6 +341,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 36 (frente Formato, ADR 0260): abertura dominante do vento (pano e razão de áreas, NBR 6123 6.3.2.2), pedido do Vento; tela pela Interface A
 - [x] Formato 37 (frente Formato, ADR 0261): perfis do usuário usados no modelo levados no arquivo (designação, formato, cotas, material) e f_y/f_u opcionais no material, pedido do Catálogo; a junção com o cadastro do computador é do Catálogo
 - [x] Formato 38 (frente Formato, ADR 0262): aterro sobre a fundação (altura e peso específico do solo), pedido do Concreto
+- [x] IFC diante do que entrou depois dele (frente Formato, 22/12): aviso de lajes, paredes, fundações, ligações, armaduras, vento e sismo que ficam só no .reacao; tipo do material e f_y/f_u vão e voltam; IFC cortado (travava a leitura) e de arquitetura recusados com motivo
 - [x] DXF do modelo (frente Formato, 22/12): nome de camada sem vírgula nem crase (o AutoCAD recusa); vírgula decimal vira ponto e o catálogo acha o perfil na volta; acentos conferidos (DXF 2018 em UTF-8)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
