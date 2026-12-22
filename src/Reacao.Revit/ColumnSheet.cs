@@ -207,12 +207,13 @@ public static class ColumnSheet
         var marks = rebars.GroupBy(r => r.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.AsString() ?? "").OrderByDescending(g => g.Key, StringComparer.Ordinal).ToList();
         var start = Beside(view, column, view.RightDirection, 18) + view.UpDirection * raise;
         var style = TextStyle(doc);
+        var points = marks.ConvertAll(m => Points(view, m));
         for (var row = 0; row < marks.Count; row++)
         {
             var at = start + view.UpDirection * (Paper(10) * view.Scale * (row - (marks.Count - 1) / 2.0));
             var note = TextNote.Create(doc, view.Id, at, Callout(doc, marks[row].Key, [.. marks[row]]), style);
             var leader = note.AddLeader(TextNoteLeaderTypes.TNLT_STRAIGHT_L);
-            leader.End = Nearest(view, marks[row], at);
+            leader.End = Target(points[row], points.Where((_, i) => i != row).SelectMany(o => o).ToList(), at);
         }
     }
 
@@ -229,14 +230,26 @@ public static class ColumnSheet
         return $"{quantity} {mark} ø{diameter}{spacing}{length}";
     }
 
-    /// <summary>Ponto dos vergalhões que aparece mais perto de <paramref name="from"/> na vista, no plano dela.</summary>
-    private static XYZ Nearest(View view, IEnumerable<Rebar> rebars, XYZ from)
+    /// <summary>
+    /// Ponta da linha de chamada: entre os pontos mais folgados das outras posições, o mais perto do texto, para não ficar
+    /// em cima de outra barra.
+    /// </summary>
+    private static XYZ Target(List<XYZ> own, List<XYZ> others, XYZ text)
+    {
+        var free = own.ConvertAll(p => (Point: p, Clear: others.Select(o => o.DistanceTo(p)).DefaultIfEmpty(0).Min()));
+        var enough = 0.7 * free.Select(f => f.Clear).DefaultIfEmpty(0).Max();
+        return free.Where(f => f.Clear >= enough).Select(f => f.Point).MinBy(p => p.DistanceTo(text)) ?? text;
+    }
+
+    /// <summary>Pontos ao longo dos vergalhões, no plano da vista e sem os que se repetem nele.</summary>
+    private static List<XYZ> Points(View view, IEnumerable<Rebar> rebars)
     {
         XYZ Flat(XYZ p) => p - view.ViewDirection * (p - view.Origin).DotProduct(view.ViewDirection);
         return rebars
             .SelectMany(r => Enumerable.Range(0, r.NumberOfBarPositions).SelectMany(i => r.GetTransformedCenterlineCurves(false, true, false, MultiplanarOption.IncludeOnlyPlanarCurves, i)))
-            .SelectMany(c => Enumerable.Range(1, 19).Select(k => Flat(c.Evaluate(k / 20.0, true))))
-            .MinBy(p => p.DistanceTo(from)) ?? from;
+            .SelectMany(c => Enumerable.Range(1, 39).Select(k => Flat(c.Evaluate(k / 40.0, true))))
+            .DistinctBy(p => (Math.Round(p.X, 2), Math.Round(p.Y, 2), Math.Round(p.Z, 2)))
+            .ToList();
     }
 
     /// <summary>O tipo de texto do projeto mais perto de 2,5 mm.</summary>
