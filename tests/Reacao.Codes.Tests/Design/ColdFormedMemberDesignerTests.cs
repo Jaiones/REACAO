@@ -415,4 +415,28 @@ public class ColdFormedMemberDesignerTests
         Assert.Contains(r.Checks, c => c.Id == "nbr14762.cortante");
         Assert.Empty(r.Notes.Where(n => n.Kind == CriteriaIssueKind.Error));
     }
+
+    /// <summary>
+    /// Terça com correntes só na mesa superior: M_y &gt; 0 (gravidade, mesa de cima comprimida) usa os trechos entre
+    /// correntes, M_y &lt; 0 (sucção) usa a mesa de baixo, sem travamento (L_b = L). 9.8.2.2 com C_b = 1.
+    /// </summary>
+    [Fact]
+    public void Terca_com_correntes_so_na_mesa_de_cima()
+    {
+        double U(MemberDesign design, double moment)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = design });
+            var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 0, 0, 0, 0, moment, 0), new(6, 0, 0, 0, 0, moment, 0)])));
+            return r.Checks.Single(c => c.Id == "nbr14762.flexao.x").Utilization;
+        }
+
+        FlangeBracing Braced() => new() { BracePositions = [2.0, 4.0] };
+        var topOnly = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = Braced() } };
+        var both = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = Braced(), Bottom = Braced() } };
+        var none = new MemberDesign { Role = MemberRole.Purlin };
+        Assert.Equal(U(both, 2), U(topOnly, 2), 9);
+        Assert.Equal(U(none, -2), U(topOnly, -2), 9);
+        Assert.True(U(topOnly, -2) > U(topOnly, 2));
+    }
 }
