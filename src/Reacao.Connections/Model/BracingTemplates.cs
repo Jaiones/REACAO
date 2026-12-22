@@ -97,7 +97,13 @@ public static class BracingTemplates
         }
 
         var back = Setback(model, node, brace, support, d);
-        return back > 0 && sx > 0.2
+        if (back > 0 && sx <= 0.2)
+        {
+            // Diagonal quase perpendicular a um apoio que termina na face de outra barra: a cartela cairia dentro dela.
+            return null;
+        }
+
+        return back > 0
             ? new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu, nv, face, back + EndPlateAllowance + Gap, sx, sv)
             : new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu, nv, face);
     }
@@ -122,7 +128,10 @@ public static class BracingTemplates
             return 0;
         }
 
-        var others = model.Members.Where(m => m != brace && m != support && (m.Start.Id == node || m.End.Id == node) && Framing(m)).ToList();
+        // O pilar é quem fica no nó: a viga encosta na face dele e não ocupa a cartela que vai no pilar.
+        static bool Upright(Member m, int node) => Math.Abs(Direction(m, node).Z) >= Math.Cos(25 * Math.PI / 180);
+        var others = model.Members.Where(m => m != brace && m != support && (m.Start.Id == node || m.End.Id == node) && Framing(m)
+            && !(Upright(support, node) && !Upright(m, node))).ToList();
         if (others.Count == 0 || others.Any(m => Vector3.Dot(Direction(m, node), d) < -0.99))
         {
             return 0;
@@ -935,7 +944,7 @@ public static class BracingTemplates
                 continue;
             }
 
-            var braces = here.Where(m => IsBrace(m, node.Id)).ToList();
+            var braces = here.Where(m => IsBrace(m, node.Id) || IsStrut(m, node.Id, here)).ToList();
             BraceLayout SizeAt(Member brace, GussetPlane plane)
             {
                 var s = BracingDesign.Section(brace)!;
@@ -1035,6 +1044,15 @@ public static class BracingTemplates
         var z = Math.Abs(Direction(m, node).Z);
         return m.Design?.Role is MemberRole.Brace or MemberRole.Tie || (z > Math.Sin(25 * Math.PI / 180) && z < Math.Cos(25 * Math.PI / 180));
     }
+
+    /// <summary>
+    /// Escora de contraventamento: tubo deitado (não pilar) num nó onde chega diagonal de contraventamento, como a escora
+    /// de beiral. Vai para a cartela como as diagonais (só esforço normal).
+    /// </summary>
+    private static bool IsStrut(Member m, int node, IReadOnlyList<Member> here) =>
+        m.Design?.Role is not (MemberRole.Column or MemberRole.Purlin) && BracingDesign.Section(m) is { Tube: true }
+        && Math.Abs(Direction(m, node).Z) <= Math.Sin(25 * Math.PI / 180)
+        && here.Any(o => o != m && o.Design?.Role is MemberRole.Brace or MemberRole.Tie);
 
     /// <summary>Preferência do apoio: viga I, pilar I, outra barra I, qualquer outra.</summary>
     private static int Rank(Member m, int node)
