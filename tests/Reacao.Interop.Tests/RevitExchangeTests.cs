@@ -99,6 +99,7 @@ public class RevitExchangeTests
         model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), section, SteelGrades.A572Grade50.ToCoreMaterial()));
 
         var package = RevitExchange.Export(model).Package;
+        Assert.Equal((345e3, 450e3), (package.Materials.Single(m => m.Kind == RevitMaterialKind.Steel).Fy, package.Materials.Single(m => m.Kind == RevitMaterialKind.Steel).Fu)); // ASTM A572 Grau 50
         Assert.Equal(1, Math.Abs(package.Bars[0].Up.Y), 9);
         Assert.True(package.Sections[0].StrongInertia > package.Sections[0].WeakInertia);
 
