@@ -126,6 +126,10 @@ namespace Reacao.Core.IO;
 /// macaco, caso de carga, perdas e dados do aço).
 /// </para>
 /// <para>
+/// Versão 36 (ADR 0260): abertura dominante do vento (<c>wind.dominantOpening</c>: pano e razão de áreas), nula quando
+/// não há.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -133,7 +137,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 35;
+    public const int FormatVersion = 36;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";

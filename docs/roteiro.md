@@ -322,6 +322,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 35 (frente Formato, ADR 0259): cabos de pós-tração da laje (traçado, excentricidades, força, caso, perdas e aço), pedido do Motor e do Concreto
 - [x] Arquivos antigos (frente Formato, 22/12): os dois exemplos abertos como formatos 1 a 35, calculados e verificados; nomes de perfis, catálogos e aços conferem (o parafuso "ASTM A325" ficou com o #707); corrigido o aço sem tipo no arquivo (exemplo do galpão), que a fachada da NBR 8800 recusava: agora vale o nome do catálogo de aços
 - [x] Arquivo danificado (frente Formato, 22/12): recusa em português com linha e lista do defeito (cortado, valor inválido, lista nula, referência que não existe); abrir aponta a cópia automática do mesmo projeto
+- [x] Formato 36 (frente Formato, ADR 0260): abertura dominante do vento (pano e razão de áreas, NBR 6123 6.3.2.2), pedido do Vento; tela pela Interface A
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
