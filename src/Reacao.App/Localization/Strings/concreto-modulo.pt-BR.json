@@ -88,5 +88,19 @@
   "concreteModule.quantity.column": "Pilar",
   "concreteModule.quantity.total": "Total: {0} m³ de concreto, {1} m² de fôrma, {2} kg de aço ({3} kg/m³)",
   "concreteModule.quantity.slab": "Laje",
-  "concreteModule.quantity.foundation": "Fundação"
+  "concreteModule.quantity.foundation": "Fundação",
+  "edit.slabReinforcement": "Armaduras da laje {0}",
+  "concreteModule.tab.slabs": "Lajes",
+  "concreteModule.slabs": "Lajes de concreto",
+  "concreteModule.slab.item": "Laje {0} · h = {1} cm",
+  "concreteModule.slab.header": "Camada: φ (mm) e espaçamento (cm); vazio = automática",
+  "concreteModule.slab.bottomX": "Inferior em x",
+  "concreteModule.slab.bottomY": "Inferior em y",
+  "concreteModule.slab.topX": "Superior em x",
+  "concreteModule.slab.topY": "Superior em y",
+  "concreteModule.slab.required": "As necessária (cm²/m, com as mínimas): inferior x {0}, y {1}; superior x {2}, y {3}",
+  "concreteModule.slab.error": "Digite φ e espaçamento positivos nas duas caixas da camada, ou deixe as duas vazias.",
+  "concreteModule.slab.none": "O modelo não tem lajes de concreto.",
+  "concreteModule.slab.layer": "{0}: {1}",
+  "concreteModule.slab.mesh": "Malha no retângulo do contorno; superior corrida (negativos sobre os apoios vêm depois)."
 }
