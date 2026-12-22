@@ -232,6 +232,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Escora de beiral em tubo na cartela do pilar e terça de U laminado na chapa de apoio (ADR 0165); exemplo do mezanino com as terças U 152 como terça
 - [x] Treliça em cantoneira dupla (2L): cartela entre as cantoneiras, banzo na cartela do pilar, terça sobre banzo de cantoneira; base de pilar cresce em planta pelo contato no concreto (ADR 0165)
 - [x] Nó soldado de treliça em tubo circular (K/N e T/Y, EN 1993-1-8 tabela 7.2), banzo de tubo na cartela do pilar e terça sobre tubo (ADR 0165)
+- [x] Canto de tesoura em tubo, montante de ponta sobre chapa de topo do pilar, terça de tubo retangular soldada no banzo circular e nó KT (ADR 0165)
 - [x] Placa de base de pilar tubular (CHS e RHS) no gerador, pela área efetiva do SCI P358 cap. 7 com o concreto da NBR 8800 6.6.5 (`TubeBaseDesign`, `BracingTemplates.TubeBase`); item "Tube base plate" da lista do Revit
 - [x] Tubo entre duas chapas (sanduíche) na cartela: parafusos em corte duplo, cada chapa com metade da força, cartela centrada (`BraceLayout.Sandwich`); item "Sandwich plates" da lista do Revit
 - [x] Cartela comum para várias diagonais no mesmo apoio, plano e lado (`BracingTemplates.Gusset`, formato 31 com `OtherMembers`): contorno convexo das cartelas, cada diagonal verificada sozinha e a solda no apoio com a soma das forças; itens "Gusset plate" de 2 a 4 diagonais da lista do Revit

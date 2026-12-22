@@ -44,6 +44,22 @@ public class TubeTrussTests
         Assert.Equal(60 / face, trail[0].Verdict!.Utilization, 9); // a face governa (≈ 81 kN contra 120 kN da punção)
     }
 
+    /// <summary>
+    /// Terça de tubo sobre banzo circular, conta fechada da tabela 7.5 (chapa longitudinal): banzo Ø 114,3 × 4,75, contato
+    /// de 50 mm (η = 0,437), banzo sem compressão: N_Rd = 5·f_y·t₀²·(1 + 0,25·η)/1,10.
+    /// </summary>
+    [Fact]
+    public void Terca_de_tubo_no_banzo_circular_segue_a_tabela_7_5()
+    {
+        var (d0, t0) = (0.1143, 0.00475);
+        var expected = 5 * 250e3 * t0 * t0 * (1 + 0.25 * 0.05 / d0) / 1.10;
+        var trail = TubePurlinDesign.Check(d0, t0, 0.0017, "MR250", 0, new TubePurlinLayout(0.05, 0.004), 10, 1, 1);
+        var face = trail.All().Single(x => x.Title == "Plastificação da face do banzo sob a terça");
+        Assert.Equal(expected, face.Value, 6);
+        Assert.Equal(10 / expected, face.Verdict!.Utilization, 9);
+        Assert.True(trail.Verdict!.Ok);
+    }
+
     /// <summary>Diagonais grossas demais para o banzo se sobrepõem (g &lt; t₁ + t₂): o nó sai reprovado pelo domínio, com o motivo.</summary>
     [Fact]
     public void Diagonais_sobrepostas_reprovam_pelo_dominio()
@@ -55,6 +71,57 @@ public class TubeTrussTests
         Assert.False(range.Verdict!.Ok);
         Assert.Contains("sobrepõem", range.Comment);
         Assert.False(trail.Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Nó KT em conta fechada (tabela 7.3): banzo Ø 168,3 × 4,75, montante Ø 48,3 × 3,0 no meio e diagonais Ø 60,3 × 3,0
+    /// a 45°, uma comprimida (40 kN) e outra tracionada (40 kN), montante tracionado (20 kN). Pés a ±(d₀/2)·cotg 45° ± d/(2·sen 45°):
+    /// afastamento de 17,4 mm de cada lado. N_Rd·sen θ = k_g·k_p·f_y·t₀²·(1,8 + 10,2·d_m/d₀)/1,10 com d_m a média e g o maior;
+    /// as trações somam 20 + 40·sen 45° = 48,3 kN.
+    /// </summary>
+    [Fact]
+    public void No_KT_soma_as_componentes_de_mesmo_sinal()
+    {
+        var (d0, t0) = (0.1683, 0.00475);
+        var s45 = Math.Sqrt(0.5);
+        var braces = new[]
+        {
+            new TubeBrace(1, 0.0603, 0.003, Math.PI / 4, 0, 40, 0.005) { Lean = -s45 },
+            new TubeBrace(2, 0.0483, 0.003, Math.PI / 2, 20, 0, 0.005),
+            new TubeBrace(3, 0.0603, 0.003, Math.PI / 4, 40, 0, 0.005) { Lean = s45 },
+        };
+        var gaps = TubeJointDesign.Gaps(d0, braces);
+        var gap = d0 / 2 - 0.0603 / (2 * s45) - 0.0483 / 2;
+        Assert.All(gaps, x => Assert.Equal(gap, x, 9));
+        Assert.Equal(0.01736, gap, 5);
+        var gamma = d0 / (2 * t0);
+        var kg = Math.Pow(gamma, 0.2) * (1 + 0.024 * Math.Pow(gamma, 1.2) / (1 + Math.Exp(0.5 * gap / t0 - 1.33)));
+        var resist = kg * 250e3 * t0 * t0 * (1.8 + 10.2 * ((0.0603 * 2 + 0.0483) / 3) / d0) / 1.10;
+        var area = Math.PI * (d0 * d0 - Math.Pow(d0 - 2 * t0, 2)) / 4;
+        var trail = TubeJointDesign.Check(d0, t0, area, "MR250", 0, braces, "MR250").All().ToList();
+        var tension = trail.Single(x => x.Title == "Plastificação da face do banzo (soma das trações)");
+        Assert.Equal(resist, tension.Value, 6);
+        Assert.Equal((20 + 40 * s45) / resist, tension.Verdict!.Utilization, 9);
+        Assert.True(trail.Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+    }
+
+    /// <summary>Banzo contínuo com montante e duas diagonais do mesmo lado: uma ligação só, nó KT com as três barras.</summary>
+    [Fact]
+    public void Montante_entre_duas_diagonais_sai_num_no_KT()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (chord, web, post) = (P("Tubo Ø 168,30 x 4,75"), P("Tubo Ø 60,30 x 3,00"), P("Tubo Ø 48,30 x 3,00"));
+        var n = new[] { model.AddNode(1, -1, 0, 0), model.AddNode(2, 0, 0, 0), model.AddNode(3, 1, 0, 0), model.AddNode(4, -1, 0, 1), model.AddNode(5, 0, 0, 1), model.AddNode(6, 1, 0, 1) };
+        model.AddMember(new Member(1, n[0], n[1], chord, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, n[1], n[2], chord, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(3, n[1], n[3], web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, n[1], n[4], post, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(5, n[1], n[5], web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), nodes: new HashSet<int> { 2 });
+        var joint = Assert.Single(made.Connections.OfType<GenericConnection>());
+        Assert.Equal(nameof(BracingTemplates.TubeJoint), joint.Template);
+        Assert.Equal(3, BracingTemplates.ReadTubeJoint(model, joint)!.Value.Braces.Count);
     }
 
     private sealed class Axial(Func<int, double> n) : IDesignForces
@@ -74,41 +141,51 @@ public class TubeTrussTests
     /// diagonais soldadas direto no banzo (nós K), banzos e a diagonal de ponta na cartela do pilar, terças na chapa de
     /// apoio sobre o tubo. Nada se cruza e as verificações passam.
     /// </summary>
-    [Fact]
-    public void Cobertura_em_tubos_sai_toda_ligada()
+    /// <remarks>
+    /// Com <paramref name="endPost"/>, o pilar para no banzo de baixo e um montante Ø 60,3 sobe até o banzo de cima: o
+    /// montante assenta numa chapa de topo do pilar e, em cima, é soldado no banzo prolongado e tampado (canto em T).
+    /// </remarks>
+    /// <remarks>Com <paramref name="boxPurlin"/>, as terças são tubos 100 × 50 soldados direto em cima do banzo (EN 1993-1-8, tabela 7.5).</remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Cobertura_em_tubos_sai_toda_ligada(bool endPost, bool boxPurlin)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
-        var (chord, web, column, purlin) = (P("Tubo Ø 114,30 x 4,75"), P("Tubo Ø 60,30 x 3,00"), P("Tubo 100 x 100 x 4,75"), P("Ue 150 x 60 x 20 x 2,25"));
+        var (chord, web, column, purlin) = (P("Tubo Ø 114,30 x 4,75"), P("Tubo Ø 60,30 x 3,00"), P("Tubo 100 x 100 x 4,75"), P(boxPurlin ? "Tubo 100 x 50 x 3,00" : "Ue 150 x 60 x 20 x 2,25"));
         var (id, nid) = (1, 1);
         Node N(double x, double y, double z) => model.Nodes.FirstOrDefault(n => Math.Abs(n.X - x) + Math.Abs(n.Y - y) + Math.Abs(n.Z - z) < 1e-9) ?? model.AddNode(nid++, x, y, z);
         void Bar(double x0, double z0, double x1, double z1, Section s, MemberRole role, double y0 = 0, double y1 = 0) =>
             model.AddMember(new Member(id++, N(x0, y0, z0), N(x1, y1, z1), s, steel) { Design = new MemberDesign { Role = role } });
-        var bottom = new[] { 0, 0.75, 2.25, 3.75, 5.25, 6 };
-        for (var i = 0; i < 4; i++)
+        // Warren: o banzo de seis nós fica embaixo; com montante de ponta, em cima (as diagonais de ponta saem do pé do montante).
+        var (six, five) = (new[] { 0, 0.75, 2.25, 3.75, 5.25, 6 }, new[] { 0, 1.5, 3, 4.5, 6 });
+        var (zSix, zFive) = endPost ? (5.0, 4.0) : (4.0, 5.0);
+        for (var i = 0; i + 1 < five.Length; i++)
         {
-            Bar(1.5 * i, 5, 1.5 * (i + 1), 5, chord, MemberRole.Beam);
+            Bar(five[i], zFive, five[i + 1], zFive, chord, MemberRole.Beam);
         }
 
-        for (var i = 0; i + 1 < bottom.Length; i++)
+        for (var i = 0; i + 1 < six.Length; i++)
         {
-            Bar(bottom[i], 4, bottom[i + 1], 4, chord, MemberRole.Beam);
+            Bar(six[i], zSix, six[i + 1], zSix, chord, MemberRole.Beam);
         }
 
-        for (var i = 1; i < bottom.Length - 1; i++)
+        for (var i = 1; i < six.Length - 1; i++)
         {
-            Bar(bottom[i], 4, bottom[i] - 0.75, 5, web, MemberRole.Brace);
-            Bar(bottom[i], 4, bottom[i] + 0.75, 5, web, MemberRole.Brace);
+            Bar(six[i], zSix, six[i] - 0.75, zFive, web, MemberRole.Brace);
+            Bar(six[i], zSix, six[i] + 0.75, zFive, web, MemberRole.Brace);
         }
 
         foreach (var x in new[] { 0.0, 6 })
         {
             Bar(x, 0, x, 4, column, MemberRole.Column);
-            Bar(x, 4, x, 5, column, MemberRole.Column);
+            Bar(x, 4, x, 5, endPost ? web : column, endPost ? MemberRole.Brace : MemberRole.Column);
             model.AddSupport(Support.Pinned(N(x, 0, 0)));
         }
 
-        foreach (var x in new[] { 1.5, 3, 4.5 })
+        foreach (var x in (endPost ? six : five)[1..^1])
         {
             Bar(x, 5, x, 5, purlin, MemberRole.Purlin, 0, 5);
         }
@@ -128,7 +205,9 @@ public class TubeTrussTests
             }
         }
 
-        Assert.Equal(7, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeJoint)));
+        Assert.Equal(endPost ? 9 : 7, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeJoint)));
+        Assert.Equal(endPost ? 2 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeCap)));
+        Assert.Equal(boxPurlin ? 3 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubePurlin)));
         Assert.Empty(ConnectionInterference.Find(model));
         Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Problem} {r.Trail?.Verdict?.Utilization}"));
     }
