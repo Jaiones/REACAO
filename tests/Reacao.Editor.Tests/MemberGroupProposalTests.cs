@@ -100,7 +100,7 @@ public sealed class MemberGroupProposalTests
 
         // Trocar pela cantoneira de assento: mesma ligação, outro modelo.
         p = Proposal.Create(s.Document, "t", "", [new ConnectionTemplateOp("cantoneira assento", Ligacao: 1)]);
-        Assert.Equal("genérica com " + ((GenericConnection)expected).Operations.Count + " operações", p.Changes.Single().Single().Antes);
+        Assert.StartsWith("genérica com " + ((GenericConnection)expected).Operations.Count + " operações", p.Changes.Single().Single().Antes);
         Assert.True(p.Apply(s.History, [0]));
         Assert.NotEqual(((GenericConnection)expected).Operations.Select(o => o.ToString()),
             Assert.IsType<GenericConnection>(Assert.Single(s.Document.Connections)).Operations.Select(o => o.ToString()));

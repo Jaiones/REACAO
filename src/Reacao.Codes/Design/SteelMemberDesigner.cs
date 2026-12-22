@@ -75,16 +75,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (family.Fabrication == Fabrication.ColdFormed && !tube)
             return WithPiece(ColdFormed(m, profile, grade, design, forces, combinations, length), piece);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
-        var doubleAngle = DoubleAngleTee(m.Section, profile, family);
-        if (m.Section.Profile?.Arrangement is not null && doubleAngle is null)
-            return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica só a dupla cantoneira laminada em T, de cantoneiras iguais, por enquanto.");
-        if (doubleAngle is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
+        var composite = CompositeOf(m.Section, profile, family);
+        if (m.Section.Profile?.Arrangement is not null && composite is null)
+            return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, I com chapas laterais e I com platabandas, laminados e de peças iguais, por enquanto.");
+        if (composite is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
             return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net), piece);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
         Capacities cap;
         try
         {
-            if ((doubleAngle is { } da ? (lying ? null : da.Capacities(steel, length)) : Build(profile, family, steel, lying, length)) is not { } built)
+            if ((composite is { } cs ? (lying ? null : cs.Capacities(steel, length)) : Build(profile, family, steel, lying, length)) is not { } built)
                 return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas, U laminado, T em pé, cantoneira simples e tubos circulares e retangulares por enquanto.");
             cap = built;
         }
@@ -116,7 +116,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (all.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas.");
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
-        if ((profile.Section is CatalogTee || doubleAngle is not null) && all.Any(t => t.F.Mz != 0 || t.F.Vy != 0))
+        if ((profile.Section is CatalogTee || composite is { MajorAxisOnly: true }) && all.Any(t => t.F.Mz != 0 || t.F.Vy != 0))
             return Refuse(m, SteelDesignCode.Nbr8800, "T_EIXO_DA_ALMA", $"Perfil \"{profile.Designation}\" com M_z ou V_y (em torno do eixo da alma): a fachada verifica o T e a dupla cantoneira em T só fletidos em torno do eixo paralelo à mesa.");
 
         var checks = new List<MemberCheck>();
@@ -147,7 +147,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double? nt = null;
         if (tension.F.N > 0)
         {
-            var r = Tension(m, doubleAngle is null ? p.Area : 2 * p.Area, net, steel, tension.F.N, notes);
+            var r = Tension(m, composite?.Area ?? p.Area, net, steel, tension.F.N, notes);
             nt = r.Resistance;
             Add("nbr8800.tracao", "Tração", Nbr8800.Ref("5.2.2"), tension, r.Trail);
         }
@@ -266,52 +266,162 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         public Func<double, BuiltUpMember>? BuiltUp { get; init; }
     }
 
-    /// <summary>
-    /// Dupla cantoneira laminada em T, de cantoneiras iguais (catálogo: abas horizontais embaixo, mesa no −z local).
-    /// </summary>
-    private sealed record DoubleAngleT(BuiltUpSections.Angle Angle, double Gap, CompositeConnection Connection, double? Spacing)
-    {
-        public Capacities Capacities(CodeSteel steel, double length)
-        {
-            var a = Angle;
-            // Abas verticais para cima: M_y > 0 comprime as pontas delas (D.2.4).
-            return new(BuiltUpSections.DoubleAngleT(a, Gap),
-                (lb, _, m, hogging) => Nbr8800FlexureShapes.DoubleAngle(a, Gap, steel, lb, !hogging, m),
-                _ => throw new NotSupportedException("dupla cantoneira fletida em torno do eixo de simetria."),
-                new("nbr8800.cortante.abas", "Cortante nas abas verticais", v => Nbr8800Shear.DoubleAngle(a, steel, v)),
-                new("nbr8800.cortante.mesa", "Cortante nas abas horizontais", _ => throw new NotSupportedException("cortante nas abas horizontais.")))
-            {
-                // Ligadas continuamente trabalham como uma peça; com presilhas ou solda intermitente valem 5.3.6.1 a 5.3.6.3.
-                BuiltUp = Spacing is { } l
-                    ? L => new BuiltUpMember(BuiltUpKind.TwoAnglesT, BuiltUpConnection.WeldedOrPretensioned, l, a.MinRadius, Math.Max(0, (int)Math.Ceiling(L / l - 1e-9) - 1))
-                    : null,
-            };
-        }
-    }
+    /// <summary>Seção composta que a fachada verifica: resistências pelo comprimento, área bruta e se só flete no eixo maior.</summary>
+    private sealed record Composite(Func<CodeSteel, double, Capacities> Capacities, double Area, bool MajorAxisOnly);
 
-    /// <summary>Dupla cantoneira em T que a fachada verifica, ou nulo (outra disposição, cantoneiras diferentes, ligação genérica).</summary>
-    private static DoubleAngleT? DoubleAngleTee(Section section, CatalogProfile profile, ProfileFamily family)
+    /// <summary>
+    /// Compostas laminadas que a fachada verifica, ou nulo (outra disposição, peças diferentes, ligação genérica):
+    /// dupla cantoneira em T, dois U em I ou em caixão (abas para dentro, soldados), I com chapas laterais e I com
+    /// chapas nas mesas (platabandas). Os dados da composta vêm em mm.
+    /// </summary>
+    private static Composite? CompositeOf(Section section, CatalogProfile profile, ProfileFamily family)
     {
-        if (section.Profile is not { Arrangement: nameof(CompositeArrangement.DoubleTee) } r || profile.Section is not AngleSection angle
-            || family.Fabrication != Fabrication.Rolled || r.Second is not null && r.Second != r.Designation
+        if (section.Profile is not { Arrangement: { } arrangementName } r || family.Fabrication != Fabrication.Rolled
+            || r.Second is not null && r.Second != r.Designation
+            || !Enum.TryParse<CompositeArrangement>(arrangementName, out var arrangement)
             || !Enum.TryParse<CompositeConnection>(r.Connection, out var connection))
             return null;
-        double D(string key) => r.Data?.TryGetValue(key, out var v) == true ? v : 0;
+        double Mm(string key) => (r.Data?.TryGetValue(key, out var v) == true ? v : 0) * 1e-3;
+        var p = profile.Properties;
+        // Com presilhas ou solda intermitente valem 5.3.6.1 a 5.3.6.3, pelo espaçamento gravado; soldadas, uma peça só.
         double? spacing = connection switch
         {
             CompositeConnection.Welded => null,
-            CompositeConnection.BattenPlates when D(nameof(CompositeData.BattenSpacing)) > 0 => D(nameof(CompositeData.BattenSpacing)),
-            CompositeConnection.IntermittentWeld when D(nameof(CompositeData.WeldSpacing)) > 0 => D(nameof(CompositeData.WeldSpacing)),
+            CompositeConnection.BattenPlates when Mm(nameof(CompositeData.BattenSpacing)) > 0 => Mm(nameof(CompositeData.BattenSpacing)),
+            CompositeConnection.IntermittentWeld when Mm(nameof(CompositeData.WeldSpacing)) > 0 => Mm(nameof(CompositeData.WeldSpacing)),
             _ => -1,
         };
         if (spacing < 0)
             return null;
-        var p = profile.Properties;
-        var swap = D(nameof(CompositeData.SwapLegs)) != 0;
-        var a = swap
-            ? new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, angle.B, angle.A, angle.T, p.Rmin)
-            : new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, angle.A, angle.B, angle.T, p.Rmin);
-        return new DoubleAngleT(a, D(nameof(CompositeData.Separation)), connection, spacing);
+        Func<double, BuiltUpMember>? BuiltUp(BuiltUpKind kind, double rmin) => spacing is { } l
+            ? L => new BuiltUpMember(kind, BuiltUpConnection.WeldedOrPretensioned, l, rmin, Math.Max(0, (int)Math.Ceiling(L / l - 1e-9) - 1))
+            : null;
+        var gap = Mm(nameof(CompositeData.Separation));
+
+        switch (arrangement, profile.Section)
+        {
+            case (CompositeArrangement.DoubleTee, AngleSection angle):
+            {
+                var swap = Mm(nameof(CompositeData.SwapLegs)) != 0;
+                var a = swap
+                    ? new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, angle.B, angle.A, angle.T, p.Rmin)
+                    : new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, angle.A, angle.B, angle.T, p.Rmin);
+                // Abas horizontais embaixo no catálogo: M_y > 0 comprime as pontas das abas verticais (D.2.4).
+                return new((steel, _) => new(BuiltUpSections.DoubleAngleT(a, gap),
+                    (lb, _, m, hogging) => Nbr8800FlexureShapes.DoubleAngle(a, gap, steel, lb, !hogging, m),
+                    _ => throw new NotSupportedException("dupla cantoneira fletida em torno do eixo de simetria."),
+                    new("nbr8800.cortante.abas", "Cortante nas abas verticais", v => Nbr8800Shear.DoubleAngle(a, steel, v)),
+                    new("nbr8800.cortante.mesa", "Cortante nas abas horizontais", _ => throw new NotSupportedException("cortante nas abas horizontais.")))
+                { BuiltUp = BuiltUp(BuiltUpKind.TwoAnglesT, a.MinRadius) }, 2 * p.Area, true);
+            }
+
+            case (CompositeArrangement.DoubleI, TaperedChannelSection u):
+            {
+                // Dois U costas com costas: um I de mesas 2·b_f + folga e alma 2·t_w. Sem solda contínua, a flexão em x
+                // é a soma dos dois U, cada um com a sua FLT (as presilhas não formam a seção I).
+                var welded = spacing is null;
+                // Área e inércia da composta gravadas na seção (calculadas pelo catálogo com a folga).
+                var (area, iy) = (section.Area, section.InertiaZ);
+                var h = u.D - 2 * u.Tf - 2 * u.RootRadius;
+                var both = new ISection(u.D, 2 * u.Bf + gap, u.Tf, 2 * u.Tw, h, area, 2 * p.Ix, iy, 2 * p.J, 2 * p.Wx, 2 * p.Zx);
+                var one = new ISection(u.D, u.Bf, u.Tf, u.Tw, h, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, Channel: true);
+                var compression = new CompressionSection(area, 2 * p.Ix, iy, 2 * p.J, both.Cw)
+                {
+                    Elements =
+                    [
+                        new PlateElement("mesa", u.Bf, u.Tf, PlateGroup.AL4, 4),
+                        new PlateElement("alma", h, welded ? 2 * u.Tw : u.Tw, PlateGroup.AA2, welded ? 1 : 2),
+                    ],
+                };
+                return new((steel, _) => new(compression,
+                    (lb, cb, m, _) => welded
+                        ? Nbr8800Flexure.Resistance(both, steel, lb, cb, m)
+                        : Twice(Nbr8800Flexure.Resistance(one, steel, lb, cb, m is { } x ? x / 2 : null), m),
+                    m => Nbr8800FlexureShapes.MinorAxis(both, steel, moment: m),
+                    new("nbr8800.cortante.alma", "Cortante nas almas", v => Nbr8800Flexure.Shear(both, steel, shear: v)),
+                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(both, steel, v)))
+                { BuiltUp = BuiltUp(BuiltUpKind.TwoChannelsI, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)) }, area, false);
+            }
+
+            case (CompositeArrangement.DoubleBox, TaperedChannelSection u) when connection == CompositeConnection.Welded && gap == 0:
+            {
+                // Dois U de abas para dentro, pontas soldadas: caixão soldado de largura 2·b_f (D.2.7).
+                return Box(2 * u.Bf, u.D, u.Tf, u.Tw, 2 * p.Area);
+            }
+
+            case (CompositeArrangement.SidePlates, CatalogI i) when connection == CompositeConnection.Welded:
+            {
+                // Chapas laterais fechando as mesas: caixão com as chapas como almas; a alma do I fica de fora das
+                // resistências à flexão (a favor da segurança).
+                var tp = Mm(nameof(CompositeData.PlateThickness));
+                return tp > 0 ? Box(i.Bf + 2 * tp, i.D, i.Tf, tp, section.Area) : null;
+            }
+
+            case (CompositeArrangement.FlangePlates, CatalogI i) when connection == CompositeConnection.Welded:
+            {
+                // Chapa soldada sobre a mesa: mesa equivalente de espessura t_f + t_p e largura que conserva a área.
+                double bs = Mm(nameof(CompositeData.PlateWidth)), ts = Mm(nameof(CompositeData.PlateThickness));
+                double bi = Mm(nameof(CompositeData.BottomPlateWidth)), ti = Mm(nameof(CompositeData.BottomPlateThickness));
+                (double B, double T) Flange(double b, double t) => t > 0 ? ((i.Bf * i.Tf + b * t) / (i.Tf + t), i.Tf + t) : (i.Bf, i.Tf);
+                var (bTop, tTop) = Flange(bs, ts);
+                var (bBot, tBot) = Flange(bi, ti);
+                var d = i.D + ts + ti;
+                var sagging = new MonoISection(d, bTop, tTop, bBot, tBot, i.Tw);
+                var hogging = new MonoISection(d, bBot, tBot, bTop, tTop, i.Tw);
+                var web = new ISection(i.D, i.Bf, i.Tf, i.Tw, i.D - 2 * i.Tf - 2 * i.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx);
+                // Centro de cisalhamento da seção I monossimétrica em relação ao centro geométrico (5.3.5.2).
+                double iTop = tTop * Math.Pow(bTop, 3) / 12, iBot = tBot * Math.Pow(bBot, 3) / 12;
+                var h0 = d - tTop / 2 - tBot / 2;
+                var shearCenter = tBot / 2 + h0 * iTop / (iTop + iBot);
+                var y0 = shearCenter - sagging.Centroid;
+                var compression = new CompressionSection(section.Area, section.InertiaY, section.InertiaZ, section.TorsionConstant,
+                    section.WarpingConstant > 0 ? section.WarpingConstant : h0 * h0 * iTop * iBot / (iTop + iBot),
+                    Math.Abs(y0) < 1e-9 ? SectionSymmetry.Double : SectionSymmetry.MonoY, 0, y0)
+                {
+                    Elements =
+                    [
+                        new PlateElement("mesa superior", bTop / 2, tTop, PlateGroup.AL4, 2),
+                        new PlateElement("mesa inferior", bBot / 2, tBot, PlateGroup.AL4, 2),
+                        new PlateElement("alma", web.H, i.Tw, PlateGroup.AA2),
+                    ],
+                };
+                return new((steel, _) => new(compression,
+                    (lb, cb, m, hog) => Nbr8800FlexureShapes.MonoSymmetricI(hog ? hogging : sagging, steel, lb, cb, m),
+                    m => Nbr8800FlexureShapes.MinorAxis(web, steel, moment: m),
+                    new("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Flexure.Shear(web, steel, shear: v)),
+                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(web, steel, v))), section.Area, false);
+            }
+
+            default:
+                return null;
+        }
+
+        static Composite Box(double b, double h, double tf, double tw, double area)
+        {
+            var major = new BoxSection(b, h, tf, tw, false);
+            var minor = new BoxSection(h, b, tw, tf, false);
+            var compression = new CompressionSection(area, major.Ix, major.Iy, major.J, 0)
+            {
+                Elements =
+                [
+                    new PlateElement("mesa", major.FlangeFlat, tf, PlateGroup.AA2, 2),
+                    new PlateElement("alma", major.WebFlat, tw, PlateGroup.AA2, 2),
+                ],
+            };
+            return new((steel, _) => new(compression,
+                (lb, cb, m, _) => Nbr8800FlexureShapes.Box(major, steel, lb, cb, m),
+                m => Nbr8800FlexureShapes.Box(minor, steel, 0, 1.0, m),
+                new("nbr8800.cortante.z", "Cortante nas almas", v => Nbr8800Shear.Box(major, steel, v)),
+                new("nbr8800.cortante.y", "Cortante nas mesas", v => Nbr8800Shear.Box(minor, steel, v))), area, false);
+        }
+
+        static FlexureResult Twice(FlexureResult one, double? moment)
+        {
+            one.Trail.Title += " (dois U, cada um com metade do momento)";
+            one.Trail.Value = 2 * one.Resistance;
+            one.Trail.Verdict = moment is { } m ? Nbr8800.Verdict(m, 2 * one.Resistance) : null;
+            return one with { Resistance = 2 * one.Resistance };
+        }
     }
 
     /// <summary>Monta as resistências da seção; nulo quando a fachada ainda não verifica a seção nessa disposição.</summary>

@@ -1,0 +1,124 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
+using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
+using CompositeConnection = Reacao.Catalogs.Profiles.CompositeConnection;
+
+namespace Reacao.Codes.Tests.Design;
+
+/// <summary>
+/// Compostas laminadas na fachada (NBR 8800:2024): dois U em I (5.3.6 com K_i = 0,75 quando há presilhas; D.2.1 soldados,
+/// soma dos dois U sem solda contínua), caixão soldado de dois U e I com chapas laterais (D.2.7, caixão soldado) e I com
+/// platabandas (D.2.2, I monossimétrico). A fachada monta a seção e chama as funções da norma, que têm testes próprios.
+/// Viga de 4 m com M = 20 kN·m no meio e V = 10 kN nas pontas.
+/// </summary>
+public class SteelMemberDesignerCompositeTests
+{
+    private static readonly CodeSteel A572 = new(345e3, 450e3, 200e6, 77e6);
+
+    private static readonly SectionForces[] Span = [new(0, 0, 0, 10, 0, 0, 0), new(2, 0, 0, 0, 0, 20, 0), new(4, 0, 0, -10, 0, 0, 0)];
+
+    private static (ProfileCatalog Catalog, CatalogProfile Profile) Find(string designation) => ProfileCatalogs.All
+        .SelectMany(c => c.Profiles.Select(p => (Catalog: c, Profile: p))).First(t => t.Profile.Designation == designation);
+
+    private sealed class Forces(SectionForces[] stations) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
+    }
+
+    /// <summary>Seção do núcleo como o editor grava a composta (CompositeReferences.ToSection), com os dados em mm.</summary>
+    private static Section Composite(string designation, CompositeArrangement arrangement, CompositeConnection connection, CompositeData data, Dictionary<string, double> mm)
+    {
+        var (catalog, profile) = Find(designation);
+        return new CompositeSection(profile, arrangement, connection, data).ToCoreSection() with
+        {
+            Profile = new CatalogReference(catalog.Name, profile.Designation) { Arrangement = arrangement.ToString(), Connection = connection.ToString(), Data = mm },
+        };
+    }
+
+    private static MemberCheckResult Check(Section section, SectionForces[]? stations = null)
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 4, 0, 0);
+        var design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 4 }, Bottom = new() { UnbracedLength = 4 } } };
+        model.AddMember(new Member(1, a, b, section, SteelGrades.A572Grade50.ToCoreMaterial()) { Design = design });
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces(stations ?? Span)));
+        Assert.Equal(SteelDesignCode.Nbr8800, r.Code);
+        return r;
+    }
+
+    private static double Flexure(MemberCheckResult r) => r.Checks.Single(c => c.Id == "nbr8800.flexao.x").Utilization;
+
+    [Fact]
+    public void Dois_U_em_I_soldados_e_com_presilhas()
+    {
+        var (_, profile) = Find("U 152 x 12,2");
+        var u = (Reacao.Catalogs.Sections.TaperedChannelSection)profile.Section;
+        var q = profile.Properties;
+        var welded = Composite("U 152 x 12,2", CompositeArrangement.DoubleI, CompositeConnection.Welded, new CompositeData(), []);
+        var h = u.D - 2 * u.Tf - 2 * u.RootRadius;
+        var both = new Reacao.Codes.Nbr.ISection(u.D, 2 * u.Bf, u.Tf, 2 * u.Tw, h, welded.Area, 2 * q.Ix, welded.InertiaZ, 2 * q.J, 2 * q.Wx, 2 * q.Zx);
+
+        Assert.Equal(20 / Nbr8800Flexure.Resistance(both, A572, 4).Resistance, Flexure(Check(welded)), 9);
+
+        // Presilhas a cada 500 mm: flexão pela soma dos dois U e compressão de barra composta (5.3.6).
+        var battens = Composite("U 152 x 12,2", CompositeArrangement.DoubleI, CompositeConnection.BattenPlates,
+            new CompositeData { Separation = 10, BattenWidth = 100, BattenHeight = 120, BattenThickness = 8, BattenSpacing = 500 },
+            new() { ["Separation"] = 10, ["BattenSpacing"] = 500 });
+        var one = new Reacao.Codes.Nbr.ISection(u.D, u.Bf, u.Tf, u.Tw, h, q.Area, q.Ix, q.Iy, q.J, q.Wx, q.Zx, Channel: true);
+        Assert.Equal(20 / (2 * Nbr8800Flexure.Resistance(one, A572, 4).Resistance), Flexure(Check(battens)), 9);
+        var strut = Check(battens, [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)]);
+        Assert.Contains(strut.Checks.Single(c => c.Id == "nbr8800.compressao").Trail.All(), t => t.Norm?.Item?.StartsWith("5.3.6", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    public void Caixao_de_dois_U_e_I_com_chapas_laterais()
+    {
+        var (_, uProfile) = Find("U 152 x 12,2");
+        var u = (Reacao.Catalogs.Sections.TaperedChannelSection)uProfile.Section;
+        var box = Composite("U 152 x 12,2", CompositeArrangement.DoubleBox, CompositeConnection.Welded, new CompositeData(), []);
+        Assert.Equal(20 / Nbr8800FlexureShapes.Box(new BoxSection(2 * u.Bf, u.D, u.Tf, u.Tw, false), A572, 4).Resistance, Flexure(Check(box)), 9);
+
+        var (_, w) = Find("W 460 x 52,0");
+        var i = (Reacao.Catalogs.Sections.ISection)w.Section;
+        var side = Composite("W 460 x 52,0", CompositeArrangement.SidePlates, CompositeConnection.Welded,
+            new CompositeData { PlateThickness = 10 }, new() { ["PlateThickness"] = 10 });
+        Assert.Equal(20 / Nbr8800FlexureShapes.Box(new BoxSection(i.Bf + 0.02, i.D, i.Tf, 0.01, false), A572, 4).Resistance, Flexure(Check(side)), 9);
+    }
+
+    [Fact]
+    public void I_com_platabanda_so_em_cima_muda_com_o_sentido_do_momento()
+    {
+        var (_, w) = Find("W 460 x 52,0");
+        var i = (Reacao.Catalogs.Sections.ISection)w.Section;
+        var plated = Composite("W 460 x 52,0", CompositeArrangement.FlangePlates, CompositeConnection.Welded,
+            new CompositeData { PlateWidth = 200, PlateThickness = 12 }, new() { ["PlateWidth"] = 200, ["PlateThickness"] = 12 });
+        var bTop = (i.Bf * i.Tf + 0.2 * 0.012) / (i.Tf + 0.012);
+        var sagging = new MonoISection(i.D + 0.012, bTop, i.Tf + 0.012, i.Bf, i.Tf, i.Tw);
+        var hogging = new MonoISection(i.D + 0.012, i.Bf, i.Tf, bTop, i.Tf + 0.012, i.Tw);
+
+        Assert.Equal(20 / Nbr8800FlexureShapes.MonoSymmetricI(sagging, A572, 4).Resistance, Flexure(Check(plated)), 9);
+        var negative = Check(plated, [new(0, 0, 0, 10, 0, 0, 0), new(2, 0, 0, 0, 0, -20, 0), new(4, 0, 0, -10, 0, 0, 0)]);
+        Assert.Equal(20 / Nbr8800FlexureShapes.MonoSymmetricI(hogging, A572, 4).Resistance, Flexure(negative), 9);
+        var strut = Check(plated, [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)]);
+        Assert.Contains(strut.Checks.Single(c => c.Id == "nbr8800.compressao").Trail.All(), t => t.Norm?.Item == "5.3.5.2");
+    }
+
+    [Fact]
+    public void Composta_fora_do_alcance_volta_nao_verificada()
+    {
+        var cross = Composite("W 460 x 52,0", CompositeArrangement.DoubleCross, CompositeConnection.Welded, new CompositeData(), []);
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), cross, SteelGrades.A572Grade50.ToCoreMaterial()));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces(Span)));
+
+        Assert.Contains(r.Notes, n => n.Id == "SECAO_PENDENTE");
+    }
+}
