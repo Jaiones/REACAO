@@ -5,7 +5,7 @@
   "slabPrestressDesign.col.value": "Resultado",
   "slabPrestressDesign.ultimate": "ELU flexão",
   "slabPrestressDesign.cracking": "ELS-W fissuras",
-  "slabPrestressDesign.where": "{0}, x = {1} m, faixa {2}, face {3}",
+  "slabPrestressDesign.where": "{0} = {1} m, faixa {2}, face {3}",
   "slabPrestressDesign.top": "superior",
   "slabPrestressDesign.bottom": "inferior",
   "slabPrestressDesign.ultimateValue": "Md = {0} kN·m, As = {1} cm²/m, x/d = {2}",

@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.App.Localization;
 using Reacao.App.Modules.Concreto;
 using Reacao.Codes.Concrete;
@@ -22,7 +23,11 @@ public sealed class ConcreteStairTankTests
         var expected = Stair.Design([StairSegment.Landing(1.2), new StairSegment(2.5, 0.17, 0.28)], 0.12, 1, 3, new ConcreteDesignParameters(25));
         Assert.Contains($"As principal = {N(expected.Main.As * 1e4)} cm²/m", vm.StairResult, StringComparison.Ordinal);
         Assert.Contains($"Md = {N(expected.Md)} kN·m/m", vm.StairResult, StringComparison.Ordinal);
-        Assert.Contains("Não verificados aqui: flecha e abertura de fissura.", vm.StairResult, StringComparison.Ordinal);
+        // Serviço pelo núcleo (Stair.Service, contas em StairAndTankTests) com o Ecs do C25 e φ 10.
+        var service = Stair.Service([StairSegment.Landing(1.2), new StairSegment(2.5, 0.17, 0.28)], 0.12, 1, 3, new ConcreteDesignParameters(25),
+            Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial().ElasticModulus, expected.Main.As, 0.010);
+        Assert.Contains($"flecha {N(service.Deflection * 1000, "0.#")} mm (limite {N(service.DeflectionLimit * 1000, "0.#")} mm)", vm.StairResult, StringComparison.Ordinal);
+        Assert.Contains($"fissura {N(service.CrackWidth * 1000, "0.###")} mm", vm.StairResult, StringComparison.Ordinal);
 
         vm.StairRiser = "0";
         vm.DesignStairCommand.Execute(null);

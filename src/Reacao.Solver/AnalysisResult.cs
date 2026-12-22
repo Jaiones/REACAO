@@ -642,7 +642,8 @@ public sealed class AnalysisResult : IResultState
         var m = _model.GetMember(memberId);
         var (xy, xz) = FreeCurvature(memberId);
         return MemberDeflection.Along(m, xs, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
-            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId));
+            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId),
+            polynomialForces: SecondOrder?.ContainsKey(memberId) != true);
     }
 
     /// <summary>Curvaturas livres da barra (gradiente de temperatura) nos planos x–y e x–z.</summary>

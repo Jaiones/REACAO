@@ -461,6 +461,19 @@ public class SteelMemberDesignerTests
         var allowable = Math.Max(Math.Pow(329 * 44e8 / 2e6, 0.333), 69) * 1000;
         Assert.Equal(range / allowable, r.Checks.Single(c => c.Id == "nbr8800.fadiga").Utilization, 9);
         Assert.DoesNotContain(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
+
+        // Sem as chaves, a barra carregada pelas posições da ponte fica com a fadiga pendente (não sai "atende" limpo).
+        var bare = new StructuralModel();
+        var beam = bare.AddMember(new Member(1, bare.AddNode(1, 0, 0, 0), bare.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+        });
+        var wheel = bare.AddLoadCase(new LoadCase("P1"));
+        wheel.Add(new MemberPointLoad(beam, LoadDirection.GlobalZ, -100, 3));
+        bare.AddLoadGroup("Ponte", LoadGroupRelation.Alternative, wheel, bare.AddLoadCase(new LoadCase("P2")));
+        var pending = new SteelMemberDesigner().Check(bare, forces).Single();
+        Assert.Contains(pending.Pending(), n => n.Id == "FADIGA_PONTE_NAO_VERIFICADA");
+        Assert.DoesNotContain(pending.Checks, c => c.Id == "nbr8800.fadiga");
     }
 
     /// <summary>
