@@ -154,6 +154,45 @@ public class ColdFormedMemberDesignerTests
     }
 
     [Fact]
+    public void Terca_com_telha_na_mesa_de_cima_usa_o_Anexo_F_na_succao()
+    {
+        // NBR 14762:2010, Anexo F, Tabela F.1: U enrijecido biapoiado, R = 0,70 (b_w ≤ 165 mm), 0,65 (até 216) ou 0,40
+        // (até 292); M_Rd = R·W_ef·f_y/1,10. Primeiro Ue do catálogo dentro das condições a) a e) do anexo.
+        var ue = ProfileCatalogs.All.SelectMany(c => c.Families).Where(f => f.Shape == ProfileShape.ColdFormedLippedChannel).SelectMany(f => f.Profiles)
+            .First(q =>
+            {
+                var c = (ColdFormedLippedChannelSection)q.Section;
+                var flat = c.Bf - 2 * (c.InnerRadius + c.T);
+                return c.Bw <= 0.292 && c.Bw / c.T is >= 60 and <= 170 && c.Bw / c.Bf is >= 2.8 and <= 4.5 && flat / c.T is >= 16 and <= 43;
+            });
+        StructuralModel Model(bool panel)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Purlin },
+                Criterion = new CriterionLink("terça") { Options = new Dictionary<string, string> { [ColdFormedKeys.PanelOnTensionFlange] = panel ? "true" : "false" } },
+            });
+            return model;
+        }
+        // Sucção: M_y < 0 comprime a mesa de baixo.
+        var forces = new Forces([new(0, 0, 0, -1, 0, 0, 0), new(3, 0, 0, 0, 0, -1.5, 0), new(6, 0, 0, 1, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Model(true), forces));
+        var free = Assert.Single(new SteelMemberDesigner().Check(Model(false), forces));
+
+        var bw = ((ColdFormedLippedChannelSection)ue.Section).Bw * 1000;
+        var expectedR = bw <= 165 ? 0.70 : bw <= 216 ? 0.65 : 0.40;
+        var step = r.Checks.Single(c => c.Id == "nbr14762.flexao.x").Trail;
+        Assert.Equal("nbr14762.flexao.x.painel", step.Id);
+        Assert.Equal(expectedR, step.Symbols.Single(s => s.Name == "R").Value);
+        Assert.Equal(expectedR * step.Symbols.Single(s => s.Name == "W_ef·f_y/γ").Value, step.Value, 9);
+        Assert.Equal(1.5 / step.Value, r.Checks.Single(c => c.Id == "nbr14762.flexao.x").Utilization, 9);
+        // Com a mesa de baixo livre em 6 m, a FLT reduz bem mais que o Anexo F.
+        Assert.True(free.Checks.Single(c => c.Id == "nbr14762.flexao.x").Utilization > r.Checks.Single(c => c.Id == "nbr14762.flexao.x").Utilization);
+    }
+
+    [Fact]
     public void Terca_em_aco_zincado_ZAR_345_e_verificada_com_o_fy_do_ZAR()
     {
         // ZAR 345 da ABNT NBR 7008-1 (fy = 345 MPa, fu = 430 MPa), o aço das terças galvanizadas dos catálogos.
