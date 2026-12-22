@@ -388,9 +388,32 @@ public static class ConnectionGenerator
         }
 
         created = finish?.Invoke(created) ?? created;
+        created = SharedCaps(model, created);
         // Chave do grupo: perfis e face, e (nas de viga) tipo e medidas depois do dimensionamento.
         var groups = created.GroupBy(c => keys[c.Id].EndsWith('|') ? keys[c.Id] + ConnectionSizing.Key(c) : keys[c.Id]).Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
         return new GeneratedConnections(created, groups);
+    }
+
+    /// <summary>
+    /// Topo do pilar com viga nas duas mesas: a chapa de topo é uma só, a da primeira ligação do nó (achado da thread de
+    /// contraventamentos, 22/12: as duas tampas se cruzavam); as outras ficam só com o pilar prolongado.
+    /// </summary>
+    private static List<SteelConnection> SharedCaps(StructuralModel model, List<SteelConnection> created)
+    {
+        bool Top(SteelConnection c) => c.Face == SupportFace.ColumnFlange && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } s
+            && Model.ConnectionTemplates.ColumnTop(model, c.Node, s);
+        bool Cap(ConnectionOperation o, int support) => o is StiffenerOperation st && st.Member == support && Math.Abs(st.Position - st.Thickness / 2) < 1e-9;
+        var capped = model.Connections.Where(Top).Select(c => c.Node).ToHashSet();
+        return [.. created.Select(c =>
+        {
+            if (!Top(c) || capped.Add(c.Node))
+            {
+                return c;
+            }
+
+            var g = c as GenericConnection ?? Model.ConnectionTemplates.ToGeneric(model, c);
+            return g.Operations.Any(o => Cap(o, c.SupportingMember)) ? new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !Cap(o, c.SupportingMember))], g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template } : c;
+        })];
     }
 
     /// <summary>Modelos prontos que transmitem momento (os outros, e as ligações por registro fora a emenda, são articulados).</summary>

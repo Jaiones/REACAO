@@ -377,6 +377,28 @@ public class ClassicTemplatesTests
         Assert.Empty(ConnectionGenerator.Mismatches(model, pinned));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Topo_do_pilar_com_viga_nas_duas_mesas_tem_uma_chapa_de_topo_so(bool continuous)
+    {
+        // Pilar de cobertura com viga dos dois lados: as duas ligações prolongam o pilar, a chapa de topo é só da primeira.
+        var model = Top();
+        var beam = model.GetMember(2);
+        var other = new Member(3, model.AddNode(4, -6, 0, 3), model.GetNode(1), beam.Section, beam.Material);
+        model.AddMember(continuous ? other : other.WithConnections(EndConnection.Rigid, EndConnection.Pinned));
+        if (!continuous)
+        {
+            model.ReplaceMember(beam.WithConnections(EndConnection.Pinned, EndConnection.Rigid));
+        }
+
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections;
+        Assert.Equal(2, made.Count);
+        var all = made.Select(c => c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c)).ToList();
+        Assert.All(all, g => Assert.Contains(g.Operations, o => o is ExtendOperation { Member: 1 }));
+        Assert.Single(all.SelectMany(g => g.Operations.OfType<StiffenerOperation>().Where(st => st.Member == 1 && Math.Abs(st.Position - st.Thickness / 2) < 1e-9)));
+    }
+
     [Fact]
     public void Ligacoes_que_contradizem_as_pontas_das_barras_sao_listadas()
     {
