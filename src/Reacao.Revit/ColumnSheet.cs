@@ -130,7 +130,7 @@ public static class ColumnSheet
         // Seção com as cotas em cima e à esquerda; à direita, o detalhe de dobra de cada estribo e grampo.
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
         var x = Left + 14 + wide / 2;
-        Place(doc, sheet, section, Middle(corners), x, up - 30 - high / 2, "A", SectionMargin);
+        Place(doc, sheet, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin);
         Dimension(doc, section, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
         Dimension(doc, section, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
         var next = x + wide / 2 + SectionMargin + 2;
@@ -149,7 +149,7 @@ public static class ColumnSheet
         var half = Width(sideH) / 2;
         var center = next + 30 + half;
         var foot = Middle(corners) is var m ? new XYZ(m.X, m.Y, bottom) : XYZ.Zero;
-        Place(doc, sheet, sideH, foot, center, down, "H");
+        var placeH = Place(doc, sheet, sideH, foot, center, down, "H", half, 13);
         Elevations(doc, sideH, corners, faces, warnings);
         next = half + 14;
         foreach (var group in longitudinal.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -164,12 +164,17 @@ public static class ColumnSheet
 
         half = Width(sideB) / 2;
         center += next + half;
-        Place(doc, sheet, sideB, foot, center, down, "B");
+        var placeB = Place(doc, sheet, sideB, foot, center, down, "B", half, 13);
         Zones(doc, sideB, corners, transverse.Where(r => !IsTie(r)).ToList(), style, warnings);
         Dimension(doc, sideB, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
+        // Na vista de montagem só há a montagem: sem recorte ela cresce sozinha com o pilar, e a cota de altura não some.
+        (sideH.CropBoxActive, sideB.CropBoxActive) = (false, false);
+        doc.Regenerate();
+        placeH();
+        placeB();
         if (center + half + 30 > sheetWidth - 10)
             warnings.Add("O desenho passa da largura da folha: use um carimbo maior.");
-        return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(up - high - 75), 0);
+        return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(up - high - 80), 0);
     }
 
     /// <summary>Detalhe de dobra nativo da barra, em escala, centrado no ponto.</summary>
@@ -436,17 +441,28 @@ public static class ColumnSheet
         view.get_Parameter(BuiltInParameter.VIEWER_ANNOTATION_CROP_ACTIVE)?.Set(0);
     }
 
-    /// <summary>Põe a vista na folha com o ponto do modelo no ponto do papel (mm); a marca vai no título e na seta da vista na seção.</summary>
-    private static void Place(Document doc, ViewSheet sheet, View view, XYZ model, double x, double y, string mark, double margin = 1)
+    /// <summary>
+    /// Põe a vista na folha com o ponto do modelo no ponto do papel (mm) e o título à esquerda e abaixo dele (mm); a marca vai
+    /// no título e na seta da vista na seção.
+    /// </summary>
+    /// <returns>O que repõe vista e título no lugar quando o contorno da vista muda.</returns>
+    private static Action Place(Document doc, ViewSheet sheet, View view, XYZ model, double x, double y, string mark, double titleLeft, double titleBelow)
     {
         var target = new XYZ(sheet.Outline.Min.U + Paper(x), sheet.Outline.Min.V + Paper(y), 0);
         var viewport = Viewport.Create(doc, sheet.Id, view.Id, target);
-        doc.Regenerate();
-        var now = viewport.GetProjectionToSheetTransform().OfPoint(view.GetModelToProjectionTransforms()[0].GetModelToProjectionTransform().OfPoint(model));
-        viewport.SetBoxCenter(viewport.GetBoxCenter() + new XYZ(target.X - now.X, target.Y - now.Y, 0));
-        viewport.LabelOffset = new XYZ(Paper(margin), Paper(Math.Min(0, margin - 13)), 0);
         viewport.LabelLineLength = Paper(24);
         viewport.get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.Set(mark);
+        doc.Regenerate();
+        Settle();
+        return Settle;
+
+        void Settle()
+        {
+            var now = viewport.GetProjectionToSheetTransform().OfPoint(view.GetModelToProjectionTransforms()[0].GetModelToProjectionTransform().OfPoint(model));
+            viewport.SetBoxCenter(viewport.GetBoxCenter() + new XYZ(target.X - now.X, target.Y - now.Y, 0));
+            using var box = viewport.GetBoxOutline();
+            viewport.LabelOffset = new XYZ(target.X - Paper(titleLeft) - box.MinimumPoint.X, target.Y - Paper(titleBelow) - box.MinimumPoint.Y, 0);
+        }
     }
 
     /// <summary>Sólidos do pilar; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
