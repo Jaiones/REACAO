@@ -1,6 +1,6 @@
 # Benchmarks de validação
 
-Cada teste automático compara o Reação com uma solução conhecida. Livros e normas não ficam no repositório; os testes citam a fonte.
+Cada teste automático compara o Reação com uma solução conhecida. Livros e normas não ficam no repositório; os testes citam a fonte. O resumo por área, com o valor publicado, o do Reação e a causa de cada diferença, está em [validacao.md](validacao.md).
 
 ## Validação pública (roteiro 10.3)
 
@@ -1267,3 +1267,59 @@ Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SC
 | Solda da alma | a ≥ 0,4·t_w (resistência total) | só para V/2 por cordão | Mesma diferença de critério da chapa de cisalhamento |
 
 O que a comparação achou: o grupo de parafusos e o cisalhamento das chapas batem a menos da norma. Há uma falta contra a segurança, a pressão de contato na alma da viga apoiada sem a borda da ponta da viga. Faltam também duas verificações que o P358 faz: a alma da viga apoiada ao cisalhamento junto aos parafusos (Check 4) e a alma do apoio (Check 10). As duas foram enviadas à frente Ligações.
+
+## Bases de pilar: SCI P460 (Eurocode 3) contra a NBR 8800
+
+Fonte: SCI P460, *Joints in Steel Construction: Column Bases* (SCI, 2026), exemplo resolvido 1 (p. 53–54): pilar 305 × 305 × 137 UC com contraventamento, placa 600 × 600, concreto C30, força axial equivalente na mesa mais carregada 5081 kN e cortante 321 kN. Teste: `ConnectionsTests.Base_do_exemplo_1_do_SCI_P460_pede_placa_mais_grossa_que_o_eurocodigo`. No Reação: AR350, quatro chumbadores M30 em A36, a_1 = (600 − d)/4 para ℓ_x = ℓ_y = 600.
+
+| Verificação | P460 | Reação | Causa da diferença |
+|---|---|---|---|
+| Espessura mínima da placa | 49,9 mm (f_y = 335 acima de 40 mm, área efetiva com c = 128) | 52,9 mm (caso C1, σ_c,Sd = 14,1 MPa contra σ_c,Rd = 18,2) | A NBR 6.7.2.2 flete a placa em balanço desde a face do perfil, com a pressão na placa toda; o EC3 só na faixa c em volta do perfil. Reação 6% mais grossa |
+| Atrito na base (compressão de 3917 kN) | C_f,d·N = 0,3 × 3917 = 1175 kN | 0,45/1,35 × 3917 = 1306 kN (6.7.2.2-a, abaixo do limite τ_c,Rd·A) | Coeficiente de atrito 0,45 na NBR contra 0,3 no EC3 (11% acima) |
+
+Sem achado contra a segurança. A queda do f_y com a espessura (acima de 16 e de 40 mm) é dos aços europeus da EN 10025 usados no P460. Os aços brasileiros e ASTM do catálogo têm o mesmo f_y mínimo em toda a faixa fornecida (A36 até 150 mm, A572 Gr.50 até 101,6 mm, NBR 6648 CG 250), como conferiu a frente Normas.
+
+## Ligações de momento: SCI P398 (Eurocode 3) contra a malha de elementos finitos
+
+Fonte: SCI P398, *Joints in Steel Construction: Moment-Resisting Joints to Eurocode 3* (SCI/BCSA, 2013), exemplo C.1 (chapa de extremidade estendida, pilar sem enrijecedor, folhas 1 a 23): viga 533 × 210 × 92 UKB em pilar 254 × 254 × 107 UKC, chapa 670 × 250 × 25, M24 8.8, gabarito 100. Resistências das linhas 377, 320 e 144 kN (a 3ª reduzida pela compressão da alma do pilar, 841 kN), M_j,Rd = 416 kN·m. Teste: `P398ComparisonTests`, com W 530 × 92,0 e W 250 × 101,0, chapa em MR250 e `ConnectionFem` (malha 40 mm).
+
+| Grandeza, com M = 416 kN·m | P398 | Reação (malha) | Causa da diferença |
+|---|---|---|---|
+| Linha 1 (acima da mesa) | resistência 377 kN | 484 kN (2 × 242), tração 1,20 de F_t,Rd | O P398 limita a linha pelo T-stub com plastificação e redistribuição; a malha é elástica linear e concentra a tração na 1ª linha |
+| Linha 2 | 320 kN | 315 kN (2 × 157,5), 0,78 | Mesma ordem |
+| Linha 3 | 144 kN | 183 kN (2 × 91,7), 0,46 | A malha não reduz pela alma do pilar; acusa a alma pelo von Mises linear (1,44) |
+| Ligação | atende com 416 kN·m | não atende (parafusos da linha 1 a 1,20; 1,46 com o cortante) | Elástico contra plástico: o Reação fica do lado da segurança |
+
+Sem achado contra a segurança: no momento resistente do P398 o Reação reprova a ligação. A diferença (cerca de 20% na linha 1) é o custo de verificar parafusos pela análise linear (`shortcut` da 8.8b na frente Ligações, até o parafuso ter a mola não linear da norma).
+
+## Concreto: exemplos resolvidos de Bastos (NBR 6118:2023)
+
+Fonte: notas de aula do prof. Paulo S. Bastos (UNESP Bauru), públicas em wwwp.feb.unesp.br/pbastos, todas já pela NBR 6118:2023, então não há diferença de edição: "Flexão normal simples – vigas" (out/2023), "Dimensionamento de vigas de concreto armado à força cortante" (mar/2025) e "Sapatas de fundação" (out/2023). Os pilares vêm da nota "Pilares de concreto armado" (mai/2017), ainda pela edição de 2014; o pilar-padrão (15.8.3.3.2), o momento mínimo e o λ1 têm as mesmas expressões na de 2023, então também ali a diferença de edição é nula. Teste: `BastosExamplesTests`.
+
+| Exemplo | Bastos | Reação | Diferença |
+|---|---|---|---|
+| Flexão, 1º (20 × 50, d = 47, C20, Mk = 100 kN·m) | x = 18,1 cm; As = 8,10 cm²; As,mín = 1,50 | 18,1; 8,10; 1,50 | nenhuma |
+| Flexão, 3º (22 × 60, d = 55, C25, Mk = −150 kN·m) | x = 16,2 cm; As = 9,95 cm²; As,mín = 1,98 | 16,2; 9,95; 1,98 | nenhuma |
+| Cortante, 1, modelo I (14 × 50, d = 46, C25, VSd = 153 kN) | VRd2 = 279,5; Vc0 = 49,6; Asw/s = 5,73 cm²/m; mínima 1,44 | iguais | nenhuma |
+| Cortante, 1, modelo II, θ = 30° | VRd2 = 242,0; Vc1 = 22,9; Asw/s = 4,17 | iguais | nenhuma |
+| Sapata rígida, 1 e 2 (pilar 80 × 20, Nk = 1250 kN, 265 × 205 × 70, d = 65, C25) | rígida; tirante pelas bielas 444,7 kN nas duas direções; τSd = 1,35 MPa contra τRd2 = 4,34 | rígida; 444,7; τSd 1,31; τRd2 4,34 | O Reação desconta da força no pilar a reação do solo sob ele (3%), como faz a própria `ColumnFaceShear`; Bastos não desconta |
+| Pilar intermediário, 1 (50 × 20, ℓe = 280, Nd = 1100 kN, C20) | λy = 48,4; M1d,mín = 23,10; Md,tot = 40,08 kN·m; ábaco A-4: As = 12,49 cm² | 48,5; 23,10; 40,08; com 12,49 cm² a seção por fibras dá aproveitamento 0,98 | nenhuma (a leitura do ábaco fica 2% a favor) |
+| Pilar de extremidade, 1 (20 × 70, Nd = 1554 kN, M1d,A = −M1d,B = 21,70) | αb = 1 (M1d,A abaixo do mínimo); Md,tot = 56,43 kN·m; As = 18,40 cm² | αb = 1; 56,49; As de 18,40 cm² fica entre 0,95 e 1,05 de aproveitamento | Bastos arredonda ν para 0,78 (0,777); +0,1% no Reação |
+| Pilar de canto, 1 (20 × 50, Nd = 1148 kN) | Md,tot = 41,42 e 34,44 kN·m | 41,5; 34,44 | mesmo arredondamento de ν; o As do ábaco fica fora da cópia pública |
+
+Sem achado contra a segurança. O 1º exemplo de sapata usa o método do CEB-70 para os momentos (As 15,01 e 16,20 cm²). O Reação dimensiona pelas bielas (exemplo 2, As = 1,4·444,7/43,48 = 14,32 cm² por direção), um pouco menos que o CEB-70, como mostra o próprio Bastos.
+
+## Aço: relatório do CYPE 3D (NBR 8800)
+
+Fonte: relatório de verificação de barra do CYPE 3D publicado em calculistadeaco.com.br ("Relatorio-CYPE-VIGA.pdf", 2017, pela NBR 8800:2008): W 250 × 44,8 em A572 Gr.50, barra de 2 m com mesas destravadas em 4 m (β = 2), C_b = 1. O teste usa as propriedades e as unidades do relatório para comparar só o cálculo. Teste: `CypeSteelComparisonTests`.
+
+| Verificação | CYPE 3D | Reação | Diferença |
+|---|---|---|---|
+| FLT (λ, λp, λr, Mr) | 114,42; 42,38; 139,35; 13,249 tf·m | 114,42; 42,38; 139,40; 13,249 | E de 2.038.736 kgf/cm² no CYPE contra 200 GPa |
+| M_x,Rd (governa a FLT) | 13,849 tf·m | 13,852 | nenhuma |
+| FLM e FLA | 19,062 tf·m (plástico) | 19,061 | nenhuma |
+| Cortante | V_Rd = 38,780 tf; λp = 59,22 | 38,780; λp = 61,21 | Edição: a NBR 8800:2024 usa k_v = 5,34 sem enrijecedores; a de 2008 usava 5,0. Sem efeito aqui (alma compacta) |
+| Compressão (L_z = 4 m) | N_ez = 248,539 tf; χ = 0,711; N_c,Rd = 130,926 tf | 248,74; 0,711; 130,96 | C_w de I_y·(d − t_f)²/4, 0,1% acima do do CYPE |
+| Flexocompressão (N = 2,230 tf, M = 16,767 tf·m) | 1,219, não passa | 1,219 | nenhuma |
+
+Sem achado contra a segurança. Barra comprimida isolada, viga com FLT e flexocompressão batem a menos de 0,1%.
