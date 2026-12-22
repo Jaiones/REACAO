@@ -1,0 +1,531 @@
+using Reacao.Codes;
+using Reacao.Codes.Nbr;
+using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+
+namespace Reacao.Connections.Design;
+
+/// <summary>
+/// Resistência ao momento da chapa de extremidade parafusada (estendida ou rente, com ou sem mísula) na mesa do pilar ou
+/// contra outra chapa (cumeeira), pelo método dos componentes da EN 1993-1-8:2005, 6.2.7 (a NBR 8800 não traz o
+/// cálculo; os γ e a tração do parafuso entram pela NBR). Cada linha tracionada é um T equivalente (6.2.4, Tabela 6.2,
+/// modos 1 a 3 com o efeito alavanca, método 2 com e_w = d_w/4) na mesa do pilar (Tabelas 6.4 e 6.5) e na chapa
+/// (Tabela 6.6, α da Figura 6.11), sozinha e em grupo com as de cima; mais a alma do pilar à tração (6.2.6.3) e a
+/// alma da viga à tração (6.2.6.8). A compressão é o menor entre a alma do pilar (6.2.6.2, ou o enrijecedor) e a mesa
+/// da viga (6.2.6.7); o painel da alma do pilar ao cisalhamento (6.2.6.1) limita a soma com β (5.3). As forças das
+/// linhas caem de baixo para cima até o equilíbrio e M_j,Rd = Σ h_r·F_tr,Rd (6.25). Sequência como no SCI P398, seção 2.
+/// <para>
+/// Medidas em m, forças em kN, tensões em kN/m². Só as linhas acima da meia altura da viga contam à tração (as de baixo
+/// ficam para a cortante, como no P398).
+/// </para>
+/// </summary>
+public static class EndPlateMomentDesign
+{
+    private const string Prefix = "ligacao.momento";
+
+    /// <summary>Pilar com a chapa na mesa. Enrijecedores na altura das mesas da viga, de largura <paramref name="StiffenerWidth"/> (de um lado da alma).</summary>
+    /// <param name="Beta">β da Tabela 5.4: 1 na ligação de um lado só, 0 com momentos iguais e opostos dos dois lados.</param>
+    public sealed record ColumnSide(double Depth, double Width, double Flange, double Web, double Root, double Fy,
+        bool TensionStiffener = false, bool CompressionStiffener = false, double StiffenerWidth = 0, double StiffenerThickness = 0,
+        double Snipe = 0.015, double StiffenerWeld = 0.008, double Beta = 1);
+
+    /// <summary>A ligação.</summary>
+    /// <param name="Depth">Altura da viga na chapa, com a mísula (m).</param>
+    /// <param name="BeamMoment">M_c,Rd da viga (kN·m), para a mesa comprimida (6.2.6.7).</param>
+    /// <param name="Extension">Chapa acima da face externa da mesa tracionada (m).</param>
+    /// <param name="Below">Chapa além da face externa da mesa comprimida (m).</param>
+    /// <param name="BoltTension">F_t,Rd de um parafuso (kN).</param>
+    /// <param name="HeadWidth">Largura da cabeça ou da arruela, d_w (m).</param>
+    /// <param name="Rows">Da face externa da mesa tracionada a cada linha de parafusos (m), positivo para dentro da viga, negativo na parte estendida.</param>
+    /// <param name="CompressionWeld">Perna da solda da mesa comprimida (m); nula = a da mesa tracionada.</param>
+    /// <param name="Column">Pilar; nulo na cumeeira (chapa contra chapa igual, só o lado da viga conta).</param>
+    public sealed record Joint(double Depth, double BeamWidth, double BeamFlange, double BeamWeb, double BeamFy, double BeamMoment,
+        double PlateWidth, double PlateThickness, double PlateFy, double Extension, double Below, double FlangeWeld, double WebWeld,
+        double Gauge, double BoltTension, double HeadWidth, IReadOnlyList<double> Rows, ColumnSide? Column,
+        double GammaM0 = Nbr8800.GammaA1, double GammaM1 = Nbr8800.GammaA1, double? CompressionWeld = null);
+
+    /// <summary>Forças efetivas das linhas tracionadas (de cima para baixo), braços até o centro da mesa comprimida, compressão e M_j,Rd (kN·m).</summary>
+    public sealed record Result(IReadOnlyList<double> RowForces, IReadOnlyList<double> Levers, double Compression, double Moment, CalcStep Trail);
+
+    /// <summary>T equivalente: comprimentos efetivos não circular (nc) e circular (cp), m, n, e soma das trações dos parafusos.</summary>
+    private readonly record struct TStub(double Nc, double Cp, double M, double N, double Ew, double T, double Fy, double Bolts);
+
+    /// <summary>Menor dos três modos da Tabela 6.2 (kN) e o ℓ_eff do modo que governa (para a alma tracionada).</summary>
+    private static (double F, double Length) Resist(TStub s, double gammaM0)
+    {
+        var l1 = Math.Min(s.Nc, s.Cp);
+        var mpl1 = 0.25 * l1 * s.T * s.T * s.Fy / gammaM0;
+        var mpl2 = 0.25 * s.Nc * s.T * s.T * s.Fy / gammaM0;
+        var f1 = (8 * s.N - 2 * s.Ew) * mpl1 / (2 * s.M * s.N - s.Ew * (s.M + s.N));
+        var f2 = (2 * mpl2 + s.N * s.Bolts) / (s.M + s.N);
+        var f3 = s.Bolts;
+        return f1 <= f2 && f1 <= f3 ? (f1, l1) : (Math.Min(f2, f3), s.Nc);
+    }
+
+    /// <summary>α da Figura 6.11 pelas expressões do SCI P398, apêndice G (entre 4,45 e 8).</summary>
+    internal static double Alpha(double lambda1, double lambda2)
+    {
+        static double Curve(double a, double l2)
+        {
+            var l1Lim = 1.25 / (a - 2.75);
+            var l2Lim = a * l1Lim / 2;
+            return l2 >= l2Lim ? l1Lim : l1Lim + (1 - l1Lim) * Math.Pow(1 - l2 / l2Lim, 0.185 * Math.Pow(a, 1.785));
+        }
+
+        if (Curve(8, lambda2) >= lambda1)
+        {
+            return 8;
+        }
+
+        if (Curve(4.45, lambda2) <= lambda1)
+        {
+            return 4.45;
+        }
+
+        var (lo, hi) = (4.45, 8.0);
+        for (var i = 0; i < 60; i++)
+        {
+            var mid = (lo + hi) / 2;
+            (lo, hi) = Curve(mid, lambda2) > lambda1 ? (mid, hi) : (lo, mid);
+        }
+
+        return (lo + hi) / 2;
+    }
+
+    /// <summary>ω da Tabela 6.3 para a largura efetiva <paramref name="b"/> da alma do pilar.</summary>
+    private static double Omega(ColumnSide c, double avc, double b)
+    {
+        var w1 = 1 / Math.Sqrt(1 + 1.3 * Math.Pow(b * c.Web / avc, 2));
+        var w2 = 1 / Math.Sqrt(1 + 5.2 * Math.Pow(b * c.Web / avc, 2));
+        return c.Beta switch
+        {
+            <= 0.5 => 1,
+            < 1 => w1 + 2 * (1 - c.Beta) * (1 - w1),
+            <= 1 => w1,
+            < 2 => w1 + (c.Beta - 1) * (w2 - w1),
+            _ => w2,
+        };
+    }
+
+    /// <summary>Calcula M_j,Rd e monta a trilha; com <paramref name="moment"/> (M_Sd, kN·m) põe o veredito.</summary>
+    public static Result Resistance(Joint j, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(j);
+        var rows = j.Rows.Where(y => y < j.Depth / 2).OrderBy(y => y).ToArray();
+        if (rows.Length == 0)
+        {
+            throw new ArgumentException("Nenhuma linha de parafusos na metade tracionada da viga.");
+        }
+
+        var n = rows.Length;
+        var bolts = 2 * j.BoltTension; // duas colunas por linha
+        var ew = j.HeadWidth / 4;
+        var w = j.Gauge;
+        var ep = (j.PlateWidth - w) / 2;
+        var levers = rows.Select(y => j.Depth - j.BeamFlange / 2 - y).ToArray();
+
+        // Chapa: m e e da parte abaixo da mesa (Tabela 6.6) e o α da primeira linha abaixo dela.
+        var mp = (w - j.BeamWeb) / 2 - 0.8 * j.WebWeld;
+        var np = Math.Min(ep, 1.25 * mp);
+        var first = Array.FindIndex(rows, y => y > j.BeamFlange);
+        var alphaP = first < 0 ? 0 : Alpha(mp / (mp + ep), (rows[first] - j.BeamFlange - 0.8 * j.FlangeWeld) / (mp + ep));
+        if (!(mp > 0) || !(ep > 0))
+        {
+            throw new ArgumentException("O gabarito dos parafusos não cabe entre a alma da viga e as bordas da chapa.");
+        }
+
+        TStub Plate(double nc, double cp, double count) => new(nc, cp, mp, np, ew, j.PlateThickness, j.PlateFy, count * bolts);
+
+        // Linha sozinha na chapa.
+        TStub PlateAlone(int r)
+        {
+            var y = rows[r];
+            if (y < 0)
+            {
+                var mx = -y - 0.8 * j.FlangeWeld;
+                var ex = j.Extension + y;
+                if (!(mx > 0) || !(ex > 0))
+                {
+                    throw new ArgumentException("Linha da parte estendida fora da chapa ou sobre a solda da mesa.");
+                }
+
+                var cp = Math.Min(2 * Math.PI * mx, Math.Min(Math.PI * mx + w, Math.PI * mx + 2 * ep));
+                var nc = Math.Min(Math.Min(4 * mx + 1.25 * ex, ep + 2 * mx + 0.625 * ex), Math.Min(0.5 * j.PlateWidth, 0.5 * w + 2 * mx + 0.625 * ex));
+                return new TStub(nc, cp, mx, Math.Min(ex, 1.25 * mx), ew, j.PlateThickness, j.PlateFy, bolts);
+            }
+
+            return r == first ? Plate(alphaP * mp, 2 * Math.PI * mp, 1) : Plate(4 * mp + 1.25 * ep, 2 * Math.PI * mp, 1);
+        }
+
+        // Grupo i..k abaixo da mesa (a mesa separa a parte estendida).
+        TStub PlateGroup(int i, int k)
+        {
+            var (nc, cp) = (0.0, 0.0);
+            for (var r = i; r <= k; r++)
+            {
+                double Pitch() => r == i ? rows[i + 1] - rows[i] : r == k ? rows[k] - rows[k - 1] : (rows[r + 1] - rows[r - 1]) / 2;
+                var p = Pitch();
+                if (r == i && r == first)
+                {
+                    (nc, cp) = (nc + 0.5 * p + alphaP * mp - (2 * mp + 0.625 * ep), cp + Math.PI * mp + p);
+                }
+                else if (r == i || r == k)
+                {
+                    (nc, cp) = (nc + 2 * mp + 0.625 * ep + 0.5 * p, cp + Math.PI * mp + p);
+                }
+                else
+                {
+                    (nc, cp) = (nc + p, cp + 2 * p);
+                }
+            }
+
+            return Plate(nc, cp, k - i + 1);
+        }
+
+        // Pilar: m, e, n da mesa; enrijecedor de tração na altura da mesa da viga divide as linhas em zonas.
+        var c = j.Column;
+        double mc = 0, nCol = 0, avc = 0, ec = 0;
+        var alphaC = new double[n];
+        var zone = new int[n];
+        var adjacent = new bool[n];
+        if (c is not null)
+        {
+            mc = (w - c.Web) / 2 - 0.8 * c.Root;
+            ec = (c.Width - w) / 2;
+            nCol = Math.Min(Math.Min(ec, ep), 1.25 * mc);
+            if (!(mc > 0) || !(ec > 0))
+            {
+                throw new ArgumentException("O gabarito dos parafusos não cabe entre a alma e as bordas da mesa do pilar.");
+            }
+
+            var area = 2 * c.Width * c.Flange + (c.Depth - 2 * c.Flange) * c.Web + (4 - Math.PI) * c.Root * c.Root;
+            avc = area - 2 * c.Width * c.Flange + (c.Web + 2 * c.Root) * c.Flange;
+            if (c.TensionStiffener)
+            {
+                var s = j.BeamFlange / 2; // centro da mesa tracionada da viga
+                for (var r = 0; r < n; r++)
+                {
+                    zone[r] = rows[r] < s ? 0 : 1;
+                }
+
+                foreach (var r in new[] { Array.FindLastIndex(rows, y => y < s), Array.FindIndex(rows, y => y >= s) }.Where(r => r >= 0))
+                {
+                    adjacent[r] = true;
+                    var m2 = Math.Abs(rows[r] - s) - c.StiffenerThickness / 2 - 0.8 * c.StiffenerWeld;
+                    alphaC[r] = Alpha(mc / (mc + ec), Math.Max(m2, 0) / (mc + ec));
+                }
+            }
+        }
+
+        TStub Col(double nc, double cp, double count) => new(nc, cp, mc, nCol, ew, c!.Flange, c.Fy, count * bolts);
+
+        double Web(double length) => Omega(c!, avc, length) * length * c!.Web * c.Fy / j.GammaM0;
+
+        TStub ColumnAlone(int r) => adjacent[r] ? Col(alphaC[r] * mc, 2 * Math.PI * mc, 1) : Col(4 * mc + 1.25 * ec, 2 * Math.PI * mc, 1);
+
+        TStub ColumnGroup(int i, int k)
+        {
+            var (nc, cp) = (0.0, 0.0);
+            for (var r = i; r <= k; r++)
+            {
+                var p = r == i ? rows[i + 1] - rows[i] : r == k ? rows[k] - rows[k - 1] : (rows[r + 1] - rows[r - 1]) / 2;
+                if ((r == i || r == k) && adjacent[r])
+                {
+                    (nc, cp) = (nc + 0.5 * p + alphaC[r] * mc - (2 * mc + 0.625 * ec), cp + Math.PI * mc + p);
+                }
+                else if (r == i || r == k)
+                {
+                    (nc, cp) = (nc + 2 * mc + 0.625 * ec + 0.5 * p, cp + Math.PI * mc + p);
+                }
+                else
+                {
+                    (nc, cp) = (nc + p, cp + 2 * p);
+                }
+            }
+
+            return Col(nc, cp, k - i + 1);
+        }
+
+        var root = new CalcStep
+        {
+            Id = Prefix,
+            Title = "Momento resistente pelo método dos componentes",
+            Norm = new NormReference("EN 1993-1-8", "2005", "6.2.7"),
+            Books = new[] { new BookReference("sci-p398", "seção 2 e exemplo C.1") },
+        };
+
+        var forces = new double[n];
+        for (var r = 0; r < n; r++)
+        {
+            var parts = new List<(string Name, double F)>();
+            var plate = Resist(PlateAlone(r), j.GammaM0);
+            parts.Add(("chapa à flexão", plate.F));
+            if (rows[r] > j.BeamFlange)
+            {
+                parts.Add(("alma da viga à tração", plate.Length * j.BeamWeb * j.BeamFy / j.GammaM0));
+            }
+
+            if (c is not null)
+            {
+                var flange = Resist(ColumnAlone(r), j.GammaM0);
+                parts.Add(("mesa do pilar à flexão", flange.F));
+                if (!adjacent[r])
+                {
+                    parts.Add(("alma do pilar à tração", Web(flange.Length)));
+                }
+
+                for (var i = r - 1; i >= 0 && zone[i] == zone[r]; i--)
+                {
+                    var g = Resist(ColumnGroup(i, r), j.GammaM0);
+                    var above = forces.Skip(i).Take(r - i).Sum();
+                    parts.Add(($"pilar com as linhas {i + 1} a {r + 1}", Math.Min(g.F, Web(g.Length)) - above));
+                }
+            }
+
+            for (var i = r - 1; i >= 0 && rows[i] > j.BeamFlange && rows[r] > j.BeamFlange; i--)
+            {
+                var g = Resist(PlateGroup(i, r), j.GammaM0);
+                parts.Add(($"chapa com as linhas {i + 1} a {r + 1}", g.F - forces.Skip(i).Take(r - i).Sum()));
+            }
+
+            // 6.2.7.2(9): linha de cima acima de 1,9·F_t,Rd limita as de baixo pela distribuição triangular.
+            for (var x = 0; x < r; x++)
+            {
+                if (forces[x] > 1.9 * j.BoltTension)
+                {
+                    parts.Add(($"triangular pela linha {x + 1}", forces[x] * levers[r] / levers[x]));
+                }
+            }
+
+            var governing = parts.MinBy(p => p.F);
+            forces[r] = Math.Max(governing.F, 0);
+            root.Add(new CalcStep
+            {
+                Id = $"{Prefix}.linha{r + 1}",
+                Title = $"Linha {r + 1} tracionada: F_tr,Rd",
+                Formula = "menor resistência da linha sozinha e em grupo, menos as linhas de cima",
+                Symbols = parts.Select(p => new TrailSymbol("F", p.F, "kN", p.Name)).ToArray(),
+                Value = forces[r],
+                Unit = "kN",
+                Norm = new NormReference("EN 1993-1-8", "2005", "6.2.7.2(6)"),
+                Comment = $"Governa: {governing.Name}.",
+            });
+        }
+
+        // Compressão: alma do pilar (ou enrijecedor) e mesa da viga; painel da alma ao cisalhamento com β.
+        var compression = new List<(string Name, double F)> { ("mesa e alma da viga à compressão", j.BeamMoment / (j.Depth - j.BeamFlange)) };
+        if (c is not null)
+        {
+            var sp = j.PlateThickness + Math.Min(j.PlateThickness, Math.Max(j.Below, 0));
+            var beff = j.BeamFlange + 2 * (j.CompressionWeld ?? j.FlangeWeld) + 5 * (c.Flange + c.Root) + sp;
+            if (c.CompressionStiffener)
+            {
+                compression.Add(("enrijecedor e alma do pilar à compressão",
+                    (2 * (c.StiffenerWidth - c.Snipe) * c.StiffenerThickness + beff * c.Web) * c.Fy / j.GammaM0));
+            }
+            else
+            {
+                var dwc = c.Depth - 2 * (c.Flange + c.Root);
+                var lambdaP = 0.932 * Math.Sqrt(beff * dwc * c.Fy / (200e6 * c.Web * c.Web));
+                var rho = lambdaP <= 0.72 ? 1 : (lambdaP - 0.2) / (lambdaP * lambdaP);
+                var omega = Omega(c, avc, beff);
+                // shortcut: k_wc = 1 (compressão do pilar não reduz); ligar com N do pilar quando a ponta o trouxer.
+                compression.Add(("alma do pilar à compressão",
+                    Math.Min(omega * beff * c.Web * c.Fy / j.GammaM0, omega * rho * beff * c.Web * c.Fy / j.GammaM1)));
+            }
+
+            if (c.Beta > 0)
+            {
+                compression.Add(("painel da alma do pilar ao cisalhamento", 0.9 * c.Fy * avc / (Math.Sqrt(3) * j.GammaM0) / c.Beta));
+            }
+        }
+
+        var fc = compression.MinBy(x => x.F);
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.compressao",
+            Title = "Compressão: F_c,Rd",
+            Formula = "menor entre a alma do pilar, a mesa da viga e o painel V_wp,Rd/β",
+            Symbols = compression.Select(p => new TrailSymbol("F", p.F, "kN", p.Name)).ToArray(),
+            Value = fc.F,
+            Unit = "kN",
+            Norm = new NormReference("EN 1993-1-8", "2005", "6.2.7.2(7)"),
+            Comment = $"Governa: {fc.Name}.",
+        });
+
+        // Equilíbrio: corta das linhas de baixo para cima até Σ F_tr,Rd ≤ F_c,Rd.
+        var excess = forces.Sum() - fc.F;
+        for (var r = n - 1; r >= 0 && excess > 0; r--)
+        {
+            var cut = Math.Min(forces[r], excess);
+            forces[r] -= cut;
+            excess -= cut;
+        }
+
+        var mj = forces.Zip(levers, (f, h) => f * h).Sum();
+        var resistance = new CalcStep
+        {
+            Id = $"{Prefix}.mj",
+            Title = "Momento resistente da ligação M_j,Rd",
+            Formula = "M_j,Rd = Σ h_r·F_tr,Rd",
+            Symbols = forces.Select((f, r) => new TrailSymbol($"F_t{r + 1}", f, "kN", $"h = {levers[r] * 1000:F0} mm")).ToArray(),
+            Value = mj,
+            Unit = "kN·m",
+            Norm = new NormReference("EN 1993-1-8", "2005", "6.2.7.2(1)"),
+            Verdict = moment is { } m ? new TrailVerdict(Math.Abs(m) <= mj, Math.Abs(m) / mj) : null,
+        };
+        root.Add(resistance);
+        return new Result(forces, levers, fc.F, mj, Parts.Close(root));
+    }
+
+    /// <summary>Modelos prontos verificados aqui, além dos elementos finitos.</summary>
+    internal static readonly string[] Templates =
+        { nameof(ClassicTemplates.ExtendedEndPlate), nameof(ClassicTemplates.HaunchedKnee), nameof(ClassicTemplates.ApexHaunch) };
+
+    /// <summary>
+    /// Verifica a chapa estendida, o joelho com mísula (na mesa do pilar) e a cumeeira com mísula por <see cref="Resistance"/>
+    /// em todas as combinações últimas, com o lado tracionado pelo sinal do momento de eixo forte na ponta da viga; devolve
+    /// o passo da combinação de maior aproveitamento, ou nulo quando o modelo pronto não se mede aqui (joelho na alma,
+    /// viga deitada, sem combinação).
+    /// </summary>
+    public static CalcStep? Governing(StructuralModel model, IDesignForces forces, GenericConnection g)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(g);
+        if (g.Template is not { } t || !Templates.Contains(t) || (t != nameof(ClassicTemplates.ApexHaunch) && g.Face != SupportFace.ColumnFlange))
+        {
+            return null;
+        }
+
+        var beam = model.Members.FirstOrDefault(m => m.Id == g.SupportedMember);
+        if (beam is null || beam.Section.AxisOnLocalY == SectionAxis.Y || (beam.Start.Id != g.Node && beam.End.Id != g.Node))
+        {
+            return null;
+        }
+
+        var sides = new Dictionary<bool, (Result? R, string? Why)>();
+        (Result? R, string? Why) Side(bool top)
+        {
+            if (!sides.TryGetValue(top, out var x))
+            {
+                try
+                {
+                    x = (Resistance(From(model, g, top)), null);
+                }
+                catch (ArgumentException e)
+                {
+                    x = (null, e.Message);
+                }
+
+                sides[top] = x;
+            }
+
+            return x;
+        }
+
+        // My positivo traciona a face −z (de baixo) da viga em pé.
+        var worst = forces.Combinations.Where(x => x.Ultimate)
+            .Select(x => (x.Name, Stations: forces.Stations(beam.Id, x.Name)))
+            .Where(x => x.Stations.Count > 0)
+            .Select(x => (x.Name, M: (beam.Start.Id == g.Node ? x.Stations[0] : x.Stations[^1]).My))
+            .Select(x => (x.Name, x.M, Side: Side(x.M < 0)))
+            .Select(x => (x.Name, x.M, x.Side, U: x.Side.R is { } r ? Math.Abs(x.M) / r.Moment : double.PositiveInfinity))
+            .DefaultIfEmpty()
+            .MaxBy(x => x.U);
+        if (worst.Name is null)
+        {
+            return null;
+        }
+
+        var tension = worst.M < 0 ? "mesa de cima tracionada" : "mesa de baixo tracionada";
+        if (worst.Side.R is not { } governing)
+        {
+            return new CalcStep
+            {
+                Id = Prefix,
+                Title = $"Momento resistente pelo método dos componentes ({worst.Name}, {tension})",
+                Comment = worst.Side.Why,
+                Value = Math.Abs(worst.M),
+                Unit = "kN·m",
+                Verdict = new TrailVerdict(false, 1),
+            };
+        }
+
+        var step = Resistance(From(model, g, worst.M < 0), worst.M).Trail;
+        step.Title = $"Momento resistente pelo método dos componentes ({worst.Name}, {tension}, M_Sd = {Math.Abs(worst.M):F1} kN·m)";
+        return step;
+    }
+
+    /// <summary>
+    /// Lê a ligação para <see cref="Resistance"/>: a chapa de extremidade da viga (a primeira chapa no plano y–z dela), as
+    /// linhas dos parafusos que a atravessam, medidas no plano da chapa a partir da face externa da mesa tracionada, e o
+    /// pilar com os enrijecedores; na cumeeira, sem pilar. F_t,Rd do parafuso pela NBR 8800, 6.3.3.1.
+    /// </summary>
+    internal static Joint From(StructuralModel model, GenericConnection g, bool topTension)
+    {
+        g = ConnectionOperations.Prepared(model, g);
+        var beam = model.Members.First(m => m.Id == g.SupportedMember);
+        double D(Member m, string n) => ConnectionChecks.Dimension(m, n) ?? throw new ArgumentException($"A barra {m.Id} precisa de perfil I de catálogo.");
+        var (h, bf, tf, tw) = (D(beam, "d"), D(beam, "bf"), D(beam, "tf"), D(beam, "tw"));
+        var plate = g.Operations.OfType<PlateOperation>().FirstOrDefault(p => p.At.Member == beam.Id && p.At.Plane == PartPlane.YZ)
+            ?? throw new ArgumentException("Sem chapa de extremidade na viga.");
+        var pf = ConnectionGeometry.Frame(model, g.Node, plate.At);
+        var bfr = ConnectionGeometry.Frame(model, g.Node, new PartPlacement(beam.Id, 0, 0, 0, PartPlane.XZ));
+        double V(Vector3 q) => Vector3.Dot(q - pf.Origin, pf.V);
+        double Face(double z)
+        {
+            // A face da viga (linha z = cte ao longo do eixo) cortada pelo plano da chapa, em v da chapa.
+            var q0 = bfr.Origin + bfr.V * z;
+            var s = Vector3.Dot(pf.Origin - q0, pf.N) / Vector3.Dot(bfr.U, pf.N);
+            return V(q0 + bfr.U * s);
+        }
+
+        var (maxV, minV) = (plate.Outline.Max(q => q.V), plate.Outline.Min(q => q.V));
+        var (vTop, vBottom) = (Face(h / 2), Face(-h / 2));
+        var sign = vTop >= vBottom ? 1.0 : -1.0;
+        (vTop, vBottom, maxV, minV) = sign > 0 ? (vTop, vBottom, maxV, minV) : (-vTop, -vBottom, -minV, -maxV);
+        // shortcut: a mísula sai do contorno da chapa, que passa 25 mm da mesa da mísula nos modelos prontos.
+        vBottom = Math.Min(vBottom, minV + 0.025);
+
+        var boltOps = g.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(plate.Id)).ToList();
+        if (boltOps.Count == 0 || boltOps.Any(b => b.Layout.Columns != 2))
+        {
+            throw new ArgumentException("A chapa precisa de parafusos em duas colunas.");
+        }
+
+        var layout = boltOps[0].Layout;
+        var rowsV = boltOps.SelectMany(b =>
+        {
+            var f = ConnectionGeometry.Frame(model, g.Node, b.At);
+            return Enumerable.Range(0, b.Layout.Rows).Select(i => sign * V(f.Origin + f.V * ((i - (b.Layout.Rows - 1) / 2.0) * b.Layout.Pitch)));
+        }).ToList();
+        var welds = g.Operations.OfType<WeldOperation>().Where(w => w.Part == plate.Id).Select(w => w.Weld.Leg).DefaultIfEmpty(0.006).ToList();
+        var steel = ConnectionMaterials.Steel(plate.Steel);
+        var beamSteel = ConnectionMaterials.Steel(beam.Material.Name);
+        var zx = bf * tf * (h - tf) + tw * (h - 2 * tf) * (h - 2 * tf) / 4;
+        var bolt = Nbr8800Connections.BoltTension(layout.Diameter, ConnectionMaterials.Bolt(layout.Grade)).Resistance;
+
+        ColumnSide? column = null;
+        if (g.Template != nameof(ClassicTemplates.ApexHaunch))
+        {
+            var support = model.Members.First(m => m.Id == g.SupportingMember);
+            var fy = ConnectionMaterials.Steel(support.Material.Name).Fy;
+            // shortcut: enrijecedor no pilar conta nas duas mesas da viga (os modelos prontos põem os dois, ou a chapa
+            // de topo no lugar do de cima); ler a posição quando houver modelo com um só.
+            var stiffener = g.Operations.OfType<StiffenerOperation>().Where(x => x.Member == support.Id).MaxBy(x => x.Thickness);
+            var (cb, ctw) = (D(support, "bf"), D(support, "tw"));
+            column = new ColumnSide(D(support, "d"), cb, D(support, "tf"), ctw, ConnectionChecks.Dimension(support, "r") ?? 0, fy,
+                stiffener is not null, stiffener is not null, (cb - ctw) / 2, stiffener?.Thickness ?? 0, stiffener?.Chamfer ?? 0.015);
+        }
+
+        var width = plate.Outline.Max(q => q.U) - plate.Outline.Min(q => q.U);
+        var depth = vTop - vBottom;
+        var rows = rowsV.Select(v => topTension ? vTop - v : v - vBottom).ToList();
+        return new Joint(depth, bf, tf, tw, beamSteel.Fy, zx * beamSteel.Fy / Nbr8800.GammaA1, width, plate.Thickness, steel.Fy,
+            topTension ? maxV - vTop : vBottom - minV, topTension ? vBottom - minV : maxV - vTop, welds.Max(), welds.Min(),
+            layout.Gauge, bolt, 1.65 * layout.Diameter, rows, column); // d_w ≈ 1,65·d (cabeça sextavada, nos cantos)
+    }
+}

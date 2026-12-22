@@ -80,8 +80,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         });
     }
 
-    /// <summary>Momento de torção abaixo disto (kN·m) é ruído numérico do modelo, como M_z e V_y residuais.</summary>
-    private const double TorqueNoise = 1e-6;
+    /// <summary>
+    /// Momento de torção até 1 N·m (kN·m) é ruído numérico do modelo 3D (terça presa nas duas pontas sem liberar a torção),
+    /// não esforço de projeto; com 1e-6 qualquer formado a frio de pórtico 3D ficava sem verificação (achado do Catálogo).
+    /// </summary>
+    private const double TorqueNoise = 1e-3;
 
     /// <summary>
     /// Torção (5.5.2): sem ela a barra saía "atende" com qualquer T. Tubos pelo momento resistente de 5.5.2.1 e a

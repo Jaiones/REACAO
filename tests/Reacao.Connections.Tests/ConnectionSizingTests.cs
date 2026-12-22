@@ -56,8 +56,56 @@ public class ConnectionSizingTests
         var r = Assert.Single(ConnectionChecks.Run(model, forces));
         Assert.Null(r.Problem);
         var expected = ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, ConnectionSizing.GoverningLoads(model, forces, g)!, 0.05));
-        Assert.Equal(expected.Count, r.Trail!.Steps.Count);
-        Assert.Equal(expected.Max(x => x.Utilization), r.Trail.Verdict!.Utilization, 1e-9);
+        // Mais o passo da norma (método dos componentes, 60 kN·m sobre o M_j,Rd), e o maior dos dois governa.
+        Assert.Equal(expected.Count + 1, r.Trail!.Steps.Count);
+        var norm = Assert.Single(r.Trail.Steps, s => s.Id == "ligacao.momento");
+        Assert.Equal(Math.Max(expected.Max(x => x.Utilization), norm.Verdict!.Utilization), r.Trail.Verdict!.Utilization, 1e-9);
+    }
+
+    [Fact]
+    public void Chapa_estendida_tambem_se_verifica_pelo_metodo_dos_componentes()
+    {
+        // Leitura da chapa estendida do modelo pronto (VS 450 × 51 no topo do CS 300 × 62): altura da viga, 90 mm de
+        // chapa acima da mesa tracionada, linhas a 45 mm acima da mesa e a 45 e 135 mm abaixo dela (da face de baixo da
+        // mesa de 9,5 mm). A linha junto à mesa comprimida fica de fora (metade de baixo).
+        var model = ClassicTemplatesTests.Top();
+        var g = ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange);
+        var j = EndPlateMomentDesign.From(model, g, topTension: true);
+        Assert.Equal(0.450, j.Depth, 1e-6);
+        Assert.Equal(0.090, j.Extension, 1e-6);
+        Assert.Equal(0.025, j.Below, 1e-6);
+        Assert.Equal(new[] { -0.045, 0.0545, 0.1445, 0.3955 }, j.Rows.Order().Select(x => Math.Round(x, 4)));
+        Assert.NotNull(j.Column);
+        Assert.True(j.Column!.TensionStiffener);
+
+        // Na verificação do modelo, o passo da norma entra com o momento da combinação; com momento grande ele reprova.
+        model.Connections = new SteelConnection[] { g };
+        var r = EndPlateMomentDesign.Resistance(j);
+        var ok = EndPlateMomentDesign.Governing(model, new Moments(-0.9 * r.Moment, 0), g)!;
+        Assert.True(ok.Verdict!.Ok);
+        Assert.Equal(0.9, ok.Verdict.Utilization, 1e-6);
+        Assert.False(EndPlateMomentDesign.Governing(model, new Moments(-1.1 * r.Moment, 0), g)!.Verdict!.Ok);
+
+        // Momento positivo traciona a mesa de baixo, que só tem uma linha: resistência menor.
+        var bottom = EndPlateMomentDesign.Resistance(EndPlateMomentDesign.From(model, g, topTension: false));
+        Assert.True(bottom.Moment < 0.6 * r.Moment);
+    }
+
+    [Fact]
+    public void Articulada_de_registro_com_momento_na_ponta_reprova()
+    {
+        // Achado da ponte OpenSees (22/12): a chapa de cisalhamento só lê a cortante e saía "atende" com a ponta
+        // contínua. Com 60 kN·m na ponta ela reprova; com a ponta sem momento, o passo não aparece.
+        var model = ConnectionGeneratorTests.Model();
+        model.Connections = new SteelConnection[] { ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2) };
+        var free = Assert.Single(ConnectionChecks.Run(model, new Forces(20)));
+        Assert.True(free.Trail!.Verdict!.Ok);
+        Assert.DoesNotContain(free.Trail.All(), x => x.Id == "ligacao.momento-na-articulada");
+
+        var hogging = Assert.Single(ConnectionChecks.Run(model, new Moments(-60, -60)));
+        Assert.False(hogging.Trail!.Verdict!.Ok);
+        var step = Assert.Single(hogging.Trail.All(), x => x.Id == "ligacao.momento-na-articulada");
+        Assert.Equal(60, step.Value, 1e-9);
     }
 
     [Fact]
