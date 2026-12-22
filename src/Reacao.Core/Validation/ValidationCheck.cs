@@ -93,6 +93,8 @@ public static partial class ModelValidator
         new("DIAFRAGMAS", "Diafragmas rígidos", "Rigid diaphragms", ValidationStage.Model,
             new[] { "DIAFRAGMA_INVALIDO" },
             new[] { "DIAFRAGMA_POUCOS_NOS", "DIAFRAGMA_NO_REPETIDO", "DIAFRAGMA_FORA_DA_COTA", "DIAFRAGMA_APOIO_INCLINADO", "DIAFRAGMA_APOIO_NO_PLANO" }),
+        new("COMBINACOES", "Casos com carga nas combinações", "Loaded cases in the combinations", ValidationStage.Model,
+            new[] { "CASO_FORA_DAS_COMBINACOES" }, new[] { "CASO_FORA_DAS_COMBINACOES" }),
         new("CARGAS", "Cargas dos casos", "Load case loads", ValidationStage.LoadCase,
             new[] { "CARGA_FORA_DO_MODELO", "CARGA_NAO_FINITA" }, new[] { "CARGA_FORA_DO_MODELO", "CARGA_PESO_PROPRIO_NAO_FINITO", "CARGA_NAO_FINITA" }),
         new("CARGAS_NO_PLANO", "Cargas no plano do modelo plano", "Loads in the plane of a plane model", ValidationStage.Analysis,

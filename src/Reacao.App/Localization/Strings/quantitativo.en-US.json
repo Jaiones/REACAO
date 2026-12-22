@@ -27,5 +27,8 @@
   "quantities.col.embedment": "Embedment (m)",
   "quantities.col.leg": "Leg (mm)",
   "quantities.summary": "Members: {0} kg. Connections: {1} kg of plates and welds, {2} bolts and anchors.",
-  "quantities.skipped": "Connections left out of the quantities: {0}."
+  "quantities.skipped": "Connections left out of the quantities: {0}.",
+  "quantities.tab.pieces": "Pieces",
+  "quantities.col.pieceLength": "Piece length (m)",
+  "quantities.rate": "Total steel: {0} kg over {1} m² of plan, {2} kg/m²."
 }

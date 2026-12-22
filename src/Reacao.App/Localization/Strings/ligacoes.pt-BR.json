@@ -203,7 +203,7 @@
   "connections.fem.stress": "{0}: maior σ_vM/f_y = {1} (análise linear elástica).",
   "connections.fem.plastic.ok": "{0}: atende, maior deformação plástica {1} % (limite 5 %).",
   "connections.fem.plastic.fail": "{0}: não atende, maior deformação plástica {1} % passa de 5 %.",
-  "connections.fem.plastic.mechanism": "{0}: não atende, a ligação vira mecanismo antes da carga toda. {1}",
+  "connections.fem.plastic.mechanism": "{0}: inconclusivo, a análise plástica não convergiu antes da carga toda (pode ser mecanismo ou dificuldade numérica; tente outra malha ou mais passos). {1}",
   "connections.fem.col.piece": "Peça",
   "connections.fem.col.stress": "σ_vM (MPa)",
   "connections.fem.col.value": "σ/f_y ou ε̄p",

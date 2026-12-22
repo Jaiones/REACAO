@@ -14,7 +14,6 @@ namespace Reacao.Mcp.Tests;
 public sealed class OmissionRegressionTests
 {
     // Casos ligados à espera da correção da frente dona: tirar o Skip quando o PR dela entrar no main.
-    private const string EsperaConcreto = "Aguarda a correção da frente Concreto (viga tracionada)";
     private const string EsperaMotor = "Aguarda o aviso CASO_FORA_DAS_COMBINACOES da frente Motor";
 
     /// <summary>Balanço de 3 m no eixo X a z = 3, engastado, com G (peso próprio), Q na ponta e combinações geradas.</summary>
@@ -75,7 +74,7 @@ public sealed class OmissionRegressionTests
         NotSilent("Ret 20x40", "C30", "\"fx\":0,\"fy\":0,\"fz\":-300", "compress", vertical: true);
 
     // Viga de concreto tracionada (frente Concreto): flexão simples sem a tração.
-    [Fact(Skip = EsperaConcreto)]
+    [Fact]
     public void Viga_de_concreto_tracionada() =>
         NotSilent("Ret 20x40", "C30", "\"fx\":30,\"fy\":0,\"fz\":-10", "tração");
 

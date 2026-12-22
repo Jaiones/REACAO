@@ -27,5 +27,8 @@
   "quantities.col.embedment": "Ancoragem (m)",
   "quantities.col.leg": "Perna (mm)",
   "quantities.summary": "Barras: {0} kg. Ligações: {1} kg de chapas e solda, {2} parafusos e chumbadores.",
-  "quantities.skipped": "Ligações fora do quantitativo: {0}."
+  "quantities.skipped": "Ligações fora do quantitativo: {0}.",
+  "quantities.tab.pieces": "Peças",
+  "quantities.col.pieceLength": "Comprimento da peça (m)",
+  "quantities.rate": "Aço total: {0} kg em {1} m² de planta, {2} kg/m²."
 }

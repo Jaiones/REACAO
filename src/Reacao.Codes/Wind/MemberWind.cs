@@ -144,6 +144,40 @@ public sealed class MemberWind
     }
 
     /// <summary>
+    /// Ca de reticulado plano isolado de barras de seção circular (Figura 13) pelo índice de área exposta φ e pelo
+    /// Reynolds das barras, Re = 70 000·Vk·d (<see cref="Reynolds"/>). φ abaixo de 0,1 usa a curva de 0,1; acima de 0,6
+    /// e Re acima de 2·10⁶ ficam fora da figura.
+    /// </summary>
+    public double CircularPlaneLattice(double phi, double reynolds) => FromFigure(CircularData.Reticulado, phi, reynolds);
+
+    /// <summary>
+    /// Ca de torre reticulada de barras de seção circular (8.5): seção quadrada com vento perpendicular a duas faces
+    /// (Figura 16) ou segundo uma diagonal (Figura 17), e triangular equilátera com vento de qualquer direção (Figura 18,
+    /// qualquer valor triangular de <paramref name="wind"/>). φ abaixo da menor curva usa ela; acima de 0,6 e Re acima de
+    /// 2·10⁶ ficam fora da figura.
+    /// </summary>
+    public double CircularTower(TowerWind wind, double phi, double reynolds)
+    {
+        var t = CircularData.Torres;
+        return FromFigure(wind switch { TowerWind.SquareFace => t.QuadradaFace, TowerWind.SquareDiagonal => t.QuadradaDiagonal, _ => t.Triangular }, phi, reynolds);
+    }
+
+    private (MemberWindData.CircularFigureData Reticulado, MemberWindData.CircularTowersData Torres) CircularData =>
+        (_d.ReticuladoCircular ?? throw new NotSupportedException("Figura 13 não cadastrada nesta edição."),
+         _d.TorresCirculares ?? throw new NotSupportedException("Figuras 16 a 18 não cadastradas nesta edição."));
+
+    // Cada curva é reta por trechos em log Re; entre as curvas, linear em φ.
+    private static double FromFigure(MemberWindData.CircularFigureData f, double phi, double reynolds)
+    {
+        if (!(phi >= 0 && phi <= f.Phi[^1] + 1e-12)) throw new ArgumentOutOfRangeException(nameof(phi), $"{f.Figura}: φ de 0 a {f.Phi[^1]}.");
+        if (!(reynolds > 0 && reynolds <= f.Curvas[0].Re[^1] * (1 + 1e-9)))
+            throw new ArgumentOutOfRangeException(nameof(reynolds), $"{f.Figura}: Re = {reynolds:0.##E+0} fora da figura (até {f.Curvas[0].Re[^1]:0.#E+0}); informe o Ca.");
+        var x = Math.Log10(reynolds);
+        var ca = f.Curvas.Select(c => Along(c.Re.Select(Math.Log10).ToList(), c.Ca, x)).ToList();
+        return Along(f.Phi, ca, phi);
+    }
+
+    /// <summary>
     /// Kα da torre quadrada com vento a α graus da perpendicular à face (8.5): 1 + α/125 até 20° e 1,16 de 20° a 45°.
     /// Na torre triangular a força é a mesma em qualquer direção (Kα = 1).
     /// </summary>
@@ -235,6 +269,28 @@ internal sealed class MemberWindData
     public ShieldingData Protecao { get; set; } = new();
     public TowerData Torres { get; set; } = new();
     public CablesData? Cabos { get; set; }
+    public CircularFigureData? ReticuladoCircular { get; set; }
+    public CircularTowersData? TorresCirculares { get; set; }
+
+    internal sealed class CircularFigureData
+    {
+        public string Figura { get; set; } = string.Empty;
+        public List<double> Phi { get; set; } = new();
+        public List<CircularCurve> Curvas { get; set; } = new();
+    }
+
+    internal sealed class CircularCurve
+    {
+        public List<double> Re { get; set; } = new();
+        public List<double> Ca { get; set; } = new();
+    }
+
+    internal sealed class CircularTowersData
+    {
+        public CircularFigureData QuadradaFace { get; set; } = new();
+        public CircularFigureData QuadradaDiagonal { get; set; } = new();
+        public CircularFigureData Triangular { get; set; } = new();
+    }
 
     internal sealed class FlatBarsData
     {

@@ -72,7 +72,10 @@ internal static class Parts
     };
 
     /// <summary>Pressão de contato e rasgamento por furo, com ℓ_f na direção da cortante.</summary>
-    internal static CalcStep Bearing(BoltGroup g, double thickness, Codes.Nbr.SteelGrade steel, double force, string title, bool edge)
+    /// <param name="end">Do centro do furo à ponta da peça na direção da barra (m), quando o momento do grupo empurra o
+    /// parafuso para ela (alma da viga na chapa de cisalhamento); infinito, sem essa borda.</param>
+    internal static CalcStep Bearing(BoltGroup g, double thickness, Codes.Nbr.SteelGrade steel, double force, string title, bool edge,
+        double end = double.PositiveInfinity)
     {
         var hole = Nbr8800Connections.Hole(g.Diameter, HoleKind.Standard).Width;
         var clear = g.Rows > 1 ? g.Pitch - hole : double.PositiveInfinity;
@@ -80,6 +83,8 @@ internal static class Parts
         {
             clear = Math.Min(clear, g.EdgeDistance - hole / 2);
         }
+
+        clear = Math.Min(clear, end - hole / 2);
 
         return Nbr8800Connections.Bearing(clear, g.Diameter, thickness, steel, force: force).Trail.Titled(title);
     }

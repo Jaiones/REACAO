@@ -137,7 +137,7 @@ public static class ConnectionChecks
             return c switch
             {
                 DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
-                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material.Name, shear), null),
+                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material.Name, shear, Dimension(beam, "d") ?? 0, ts, support.Material.Name), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),
             };

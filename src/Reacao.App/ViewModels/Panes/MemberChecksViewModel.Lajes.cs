@@ -93,7 +93,7 @@ public sealed partial class MemberChecksViewModel
         foreach (var d in deck)
         {
             var g = d.Result?.Governing;
-            var status = d.Error ?? _l["checks.status." + d.Result!.Status];
+            var status = d.Error ?? StatusOf(d.Result!);
             DeckRows.Add(new DeckRow(d.Name, d.Product, d.Strips.ToString(c), d.Error is null ? d.Span.ToString("0.##", c) : "",
                 g?.Title ?? "", g?.Combination ?? "", g is null ? "" : g.Utilization.ToString("0.00", c), status));
         }

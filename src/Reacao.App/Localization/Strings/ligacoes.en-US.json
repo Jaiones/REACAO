@@ -203,7 +203,7 @@
   "connections.fem.stress": "{0}: largest σ_vM/f_y = {1} (linear elastic analysis).",
   "connections.fem.plastic.ok": "{0}: OK, largest plastic strain {1} % (limit 5 %).",
   "connections.fem.plastic.fail": "{0}: not OK, largest plastic strain {1} % exceeds 5 %.",
-  "connections.fem.plastic.mechanism": "{0}: not OK, the connection becomes a mechanism before the full load. {1}",
+  "connections.fem.plastic.mechanism": "{0}: inconclusive, the plastic analysis did not converge before the full load (a mechanism or a numerical difficulty; try another mesh or more steps). {1}",
   "connections.fem.col.piece": "Part",
   "connections.fem.col.stress": "σ_vM (MPa)",
   "connections.fem.col.value": "σ/f_y or ε̄p",
