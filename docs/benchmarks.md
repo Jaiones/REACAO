@@ -1068,6 +1068,29 @@ Fonte: Hibbeler, Análise das Estruturas, 8ª ed., Tabela 13.1 (mísulas retas, 
 
 O Exemplo 13.1 do livro usa mísulas parabólicas (Tabela 13.2), que a lei de inércia do motor não reproduz numa barra só; não foi usado.
 
+## Vento: exemplos resolvidos de livro (NBR 6123, `WindTextbookTests`)
+
+Galpões de livro refeitos de ponta a ponta: gerador de casos (q, Ce, Cpi nos panos), carga que os panos levam às barras
+e, na treliça, os esforços. Os livros usam a edição de 1988; o gerador roda com a de 2023 (os dados de 1988 do Reação
+não têm telhados), e para estes dois galpões os Cpe de paredes e telhado coincidem nas duas edições. A diferença que
+sobra está no q e vem de escolha do livro.
+
+| Exemplo | O que se compara | Livro | Reação | Diferença |
+|---|---|---|---|---|
+| Pinheiro, *Estruturas Metálicas*, 2ª ed., cap. 11 (galpão 30 × 20 m, 15°, Manaus) | Carga no pilar de barlavento do pórtico intermediário, Cpi +0,2 | 0,91 kN/m | 0,97 kN/m | +6%: o livro usa S2 = 0,72 abaixo de 3 m; a de 2023 não deixa S2 cair abaixo do de 5 m |
+| idem | Águas, Cpi +0,2 e −0,3 (Ce − Cpi = 1,2; 0,6; 0,7; 0,1) | 2,74 / 1,37 / 1,60 / 0,23 kN/m | 2,58 / 1,29 / 1,50 / 0,21 kN/m | −5,7%: o livro toma q a 10 m; o Reação, na cumeeira (7,68 m) |
+| idem | Resultante vertical no pórtico, Cpi +0,2 | 41,10 kN | 38,70 kN | −5,7%, idem |
+| Calil e Molina (eds.), *Coberturas em Estruturas de Madeira*, PINI, 2010, cap. 2 (treliça Howe de 12 m) | Esforços nas 29 barras, VENTO 01, com as cargas nodais do livro | Tabela 2.5 | até 0,6% | só arredondamento das cargas |
+| idem | Sucção nas águas e esforços com o vento do Reação (Cpi +0,1) | q = 0,434 kN/m² (S2 = 0,80) | q = 0,424 kN/m² (S2 = 0,791 na cumeeira) | −2,2% em tudo, na razão do q |
+
+Achado: a treliça de Calil e Molina mostrou um erro do gerador. A altura h das Tabelas 6 a 8 era o ponto mais alto das
+paredes, e o oitão sobe até a cumeeira; com h = 6,61 m em vez de 5 m o galpão passava para h/b > 1/2 e a água de
+sotavento recebia −0,6 em vez de −0,4. Agora h é o topo horizontal mais alto das paredes.
+
+Não refeitos: Pinheiro, cap. 12 (shed, tabela de coeficientes ilegível no PDF), Pfeil & Pfeil 8.7.1 (o livro já dá
+o q pronto) e os exemplos de casca e cúpula da PINI (sem os dados do S2). Edifício alto e cobertura isolada resolvidos
+não há nos livros do acervo.
+
 ## Ponte OpenFOAM: prisma contra a NBR 6123:2023 (F.4, ADR 0230)
 
 Prisma de 40 × 20 × 6 m, cobertura plana, um pano por zona das Tabelas 6 e 7 da NBR 6123:2023 (h/b = 0,3, a/b = 2),
