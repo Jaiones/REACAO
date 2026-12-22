@@ -307,7 +307,9 @@ public static partial class ConnectionFem
         var sections = Sections(linear);
         try
         {
-            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], sections, new LayeredShellOptions { Steps = steps })[^1];
+            // Até 1/8 do passo: acima da resistência a análise só rasteja (passos de 1/64 com dez iterações cada) e a
+            // resposta é a mesma, não atende.
+            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], sections, new LayeredShellOptions { Steps = steps, MaxHalvings = 3 })[^1];
             var parts = linear.ShellPart.GroupBy(p => p.Value).Select(g =>
             {
                 var ep = g.Max(p => last.PlasticStrain.GetValueOrDefault(p.Key));
