@@ -455,14 +455,25 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 // A telha parafusada trava as terças no plano da cobertura: em cada linha de corrente, os nós das terças andam
                 // juntos na horizontal perpendicular à terça (Ux). Sem isso a terça comprimida pelo contraventamento fica solta
                 // no eixo fraco entre pórticos quando a corrente afrouxa, e a P-Delta perde a rigidez.
+                // A linha fica presa ao nó da cumeeira do pórtico anterior (a telha leva o esforço ao pórtico), senão anda
+                // inteira em Ux e só a flexão fraca das terças a segura.
+                var frameYs = Cumulative(bays).Select(y => origin.Y + y).ToList();
                 var rows = lines.Where(l => l.SagRod && Math.Abs(l.Start.Y - l.End.Y) < 1e-9 && Math.Abs(l.Start.X - l.End.X) > 1e-9)
-                    .GroupBy(l => Math.Round(l.Start.Y, 6));
+                    .GroupBy(l => (Y: Math.Round(l.Start.Y, 6), Nave: (int)Math.Floor((Math.Min(l.Start.X, l.End.X) - origin.X) / span + 1e-9)));
                 foreach (var row in rows)
                 {
+                    var frameY = frameYs.Last(y => y < row.Key.Y);
+                    var ridgeNode = DrawEdits.NodeAt(d, new Vec3(origin.X + span * (row.Key.Nave + 0.5), frameY, origin.Z + ridge));
+                    // Nó da fila do meio (beiral comum a duas naves) fica só na trava da primeira nave.
+                    var taken = d.EqualConstraints.SelectMany(c => c.Nodes).Select(n => n.Id).ToHashSet();
                     var nodes = row.SelectMany(l => new[] { l.Start, l.End }).Select(p => DrawEdits.NodeAt(d, p)).OfType<Node>()
-                        .DistinctBy(n => n.Id).OrderBy(n => n.X).ToList();
-                    if (nodes.Count > 1)
-                        d = d with { EqualConstraints = d.EqualConstraints.Add(new EqualConstraint($"Telha y = {row.Key:0.###}", nodes, [true, false, false, false, false, false])) };
+                        .DistinctBy(n => n.Id).Where(n => !taken.Contains(n.Id)).OrderBy(n => n.X).ToList();
+                    if (nodes.Count > 1 && ridgeNode is not null)
+                        d = d with
+                        {
+                            EqualConstraints = d.EqualConstraints.Add(new EqualConstraint($"Telha y = {row.Key.Y:0.###}", [ridgeNode, .. nodes],
+                                [true, false, false, false, false, false])),
+                        };
                 }
             }
 
