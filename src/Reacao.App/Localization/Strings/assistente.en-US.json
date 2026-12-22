@@ -67,6 +67,7 @@
   "gen.shed.summary": "{0} frame(s): {1} members, {2} purlins and {3} rods.",
   "gen.shed.invalid": "Shed measures: type numbers (bays as for grid lines, 5x6).",
   "gen.shed.done": "Shed generated: {0} members. Undo with Ctrl+Z.",
+  "gen.shed.panels": "Load panels on the walls and roof (for wind and area loads)"
   "gen.kind.space": "Building (space frame)",
   "gen.spansY": "Spans along Y (m)",
   "gen.space.intro": "Spans and heights in metres. Columns at every grid crossing and beams both ways on every floor, from the origin; the chosen support goes at the base. The sketch shows the frame on the first grid line along X. Generate is one undo step.",

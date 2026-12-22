@@ -67,6 +67,7 @@
   "gen.shed.summary": "{0} pórtico(s): {1} barras, {2} terças e {3} tirantes.",
   "gen.shed.invalid": "Medidas do galpão: digite números (módulos como nos eixos, 5x6).",
   "gen.shed.done": "Galpão gerado: {0} barras. Dá para desfazer (Ctrl+Z).",
+  "gen.shed.panels": "Panos de carga nas paredes e na cobertura (para o vento e cargas de área)"
   "gen.kind.space": "Prédio (pórtico espacial)",
   "gen.spansY": "Vãos ao longo de Y (m)",
   "gen.space.intro": "Vãos e alturas em metros. Pilares em cada cruzamento de eixos e vigas nas duas direções em cada pavimento, a partir da origem; o apoio escolhido vai na base. O esboço mostra o pórtico do primeiro eixo ao longo de X. Gerar é um passo do desfazer.",

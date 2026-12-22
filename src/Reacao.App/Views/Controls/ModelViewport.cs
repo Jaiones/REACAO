@@ -152,6 +152,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
         DrawResults(ctx, f);
         DrawNodes(ctx, f, hover, selection);
+        DrawNodeColors(ctx, f);
         DrawJoints(ctx, f);
         DrawSupports(ctx, f);
         DrawPanels(ctx, f);
@@ -229,6 +230,21 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 ctx.DrawRectangle(markFill, markPen, rect);
         }
     }
+
+    /// <summary>Ligações verificadas: nó pintado pelo aproveitamento (verde atende, vermelho não, cinza sem verificar).</summary>
+    private void DrawNodeColors(DrawingContext ctx, Frame f)
+    {
+        if (_vm!.Display.NodeColorOverride is not { Count: > 0 } colors)
+            return;
+        foreach (var n in f.Nodes)
+        {
+            if (!n.InRange || !colors.TryGetValue(n.Id, out var c))
+                continue;
+            ctx.DrawEllipse(FaceBrush(Color.FromUInt32(c)), _nodeColorPen, new Point(n.P.X, n.P.Y), 7, 7);
+        }
+    }
+
+    private static readonly Pen _nodeColorPen = new(Brushes.White, 1.5);
 
     /// <summary>Legenda da escala de cores: barra vertical com o deslocamento de zero ao máximo, na unidade da tela.</summary>
     private void DrawColorLegend(DrawingContext ctx, double max)

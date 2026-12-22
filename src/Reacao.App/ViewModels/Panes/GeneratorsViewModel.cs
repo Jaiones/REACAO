@@ -95,6 +95,9 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _purlinSection;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _braceSection;
 
+    /// <summary>Panos de carga nas paredes e na cobertura: sem eles o vento não tem onde agir.</summary>
+    [ObservableProperty] private bool _shedPanels = true;
+
     /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
     public bool SketchAlongY => IsFrame && (bool)Direction.Value;
 
@@ -230,7 +233,7 @@ public sealed partial class GeneratorsViewModel : Document
                 var i = ShedInput!.Value;
                 var n = ShedLines.Count;
                 var done = _execute(GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
-                    PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value));
+                    PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels));
                 (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n), false) : ("", false);
                 return done;
             }
