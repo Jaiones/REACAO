@@ -262,10 +262,11 @@ public static partial class SlabChecks
     /// <summary>
     /// ELS-W das lajes com protensão parcial apoiadas em vigas (Tabela 13.4: wk ≤ 0,2 mm na frequente; a laje lisa fica só
     /// com o ELS-F, Nota 2): nas mesmas faixas e estações do ELU, N e M da combinação frequente com a protensão depois de
-    /// todas as perdas, a passiva da faixa (a do ELU, ao menos a mínima da Tabela 19.1 com a ativa) e σs pelo
-    /// <see cref="PrestressedSlabCracking"/>; wk pelo 17.3.3.2 com φ de 10 mm e Acr até 7,5φ, sem passar de h/2.
+    /// todas as perdas, a passiva da faixa e σs pelo <see cref="PrestressedSlabCracking"/>; wk pelo 17.3.3.2 com Acr até
+    /// 7,5φ, sem passar de h/2. A passiva é a malha adotada (formato 34, φ e espaçamento da camada, x por fora e y por
+    /// dentro) e, sem ela, a do ELU com piso na mínima da Tabela 19.1 com a ativa e φ de 10 mm.
     /// Pior estação por faixa, face e combinação.
-    /// shortcut: φ fixo de 10 mm e passiva do ELU, não a adotada; cabo aderente também tratado como força externa.
+    /// shortcut: malha adotada uniforme na laje (sem reforço de faixa); cabo aderente também tratado como força externa.
     /// </summary>
     public static IReadOnlyList<PrestressedCrackRow> PrestressedCracking(StructuralModel document, ResultSet set)
     {
@@ -283,7 +284,7 @@ public static partial class SlabChecks
                 continue; // laje lisa: só ELS-F (Nota 2 da Tabela 13.4)
             var concrete = new ConcreteDesignParameters(fck);
             var h = plate.Thickness;
-            var d = h - cover - Bar / 2;
+            var adopted = Reacao.Codes.Concrete.ConcreteMemberDesigner.SlabLayers(document, plate.Id);
             var losses = plate.Tendons!.GroupBy(t => t.LoadCase).ToDictionary(g => g.Key, g => g.Max(t => t.LongTermLosses));
             var bonded = plate.Tendons!.All(t => t.Bonded) ? SlabPrestress.Bonded : SlabPrestress.Unbonded;
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
@@ -334,14 +335,25 @@ public static partial class SlabChecks
                             var face = top ? -m : m;
                             if (face <= 0)
                                 continue;
+                            // Camada adotada da face e direção: x por fora, y por dentro da x.
+                            (Reacao.Codes.Concrete.Detailing.SlabLayer? layer, Reacao.Codes.Concrete.Detailing.SlabLayer? outer) = (direction, top) switch
+                            {
+                                ('x', false) => (adopted.BottomX, null),
+                                ('y', false) => (adopted.BottomY, adopted.BottomX),
+                                ('x', true) => (adopted.TopX, null),
+                                _ => (adopted.TopY, adopted.TopX),
+                            };
+                            var phi = layer?.Diameter ?? Bar;
+                            var d = h - cover - (outer?.Diameter ?? (layer is null && direction == 'y' ? Bar : 0)) - phi / 2;
                             var same = designed.Where(r => r.From == band.From && r.To == band.To && r.Top == top).ToList();
                             var ap = designed.Where(r => r.From == band.From && r.To == band.To).Select(r => r.Ap).DefaultIfEmpty(0).Max();
                             var min = SlabMinimumSteel.PerMeter(top ? SlabSteelPosition.Negative : SlabSteelPosition.PositiveTwoWay, h, d, concrete,
                                 prestress: bonded, activeSteel: ap / width) * width;
-                            var steel = Math.Max(same.Select(r => r.Result.As).Where(double.IsFinite).DefaultIfEmpty(0).Max(), min);
+                            var steel = layer is not null ? layer.AreaPerMeter * width
+                                : Math.Max(same.Select(r => r.Result.As).Where(double.IsFinite).DefaultIfEmpty(0).Max(), min);
                             var sigma = steel > 0 ? PrestressedSlabCracking.SteelStress(width, h, d, steel, n, face) : double.PositiveInfinity;
-                            var acr = Math.Min(h - d + 7.5 * Bar, h / 2) * width;
-                            var wk = sigma <= 0 ? 0 : double.IsFinite(sigma) ? BeamCracking.Width(Bar, sigma, steel / acr, concrete).Wk : double.PositiveInfinity;
+                            var acr = Math.Min(h - d + 7.5 * phi, h / 2) * width;
+                            var wk = sigma <= 0 ? 0 : double.IsFinite(sigma) ? BeamCracking.Width(phi, sigma, steel / acr, concrete).Wk : double.PositiveInfinity;
                             var row = new PrestressedCrackRow(plate.Id, plate.Name ?? "", combination.Name, direction, station, band.Strip, band.From, band.To,
                                 top, n, face, steel, sigma, wk, PrestressedSlabCracking.PartialLimit);
                             var index = rows.FindIndex(x => x.Plate == plate.Id && x.Direction == direction && x.From == band.From && x.To == band.To

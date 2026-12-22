@@ -227,6 +227,11 @@ public sealed class SlabChecksTests
         var bare = Build(1e-6);
         var plain = SlabChecks.PrestressedCracking(bare, Run(bare)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
         Assert.True(plain.SteelStress / plain.As > row.SteelStress / row.As);
+
+        // Malha adotada (formato 34): φ 12,5 c/ 10 por baixo em x passa a ser a armadura da conta, π·0,0125²/4/0,10 por metro.
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.0125, 0.10) }];
+        var adopted = SlabChecks.PrestressedCracking(model, Run(model)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
+        Assert.Equal(Math.PI * 0.0125 * 0.0125 / 4 / 0.10 * 2, adopted.As, 9);
     }
 
     [Fact]
