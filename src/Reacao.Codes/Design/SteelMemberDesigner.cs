@@ -61,6 +61,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
+            result = FilledTube(model, member, result, forces, ultimate, piece?.Length ?? member.Length);
             result = WithTorsion(member, result, slack ? new TensionOnlyForces(forces) : forces, ultimate, piece?.Length ?? member.Length);
             if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
                 return result;
@@ -83,6 +84,64 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             }
             return result with { Checks = result.Checks.Concat(deflection).ToList(), Notes = notes };
         });
+    }
+
+    /// <summary>
+    /// Pilar misto de tubo preenchido (Anexo M) quando o critério traz o f_ck do enchimento: a compressão e a interação
+    /// do tubo de aço dão lugar às da seção mista (modelo de cálculo I); cortante e torção ficam no tubo (M.5.1.2-a).
+    /// </summary>
+    private static MemberCheckResult FilledTube(StructuralModel model, Member m, MemberCheckResult result, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    {
+        var options = model.EffectiveDesignOptions(m);
+        if (result.Code != SteelDesignCode.Nbr8800 || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
+            || !options.TryGetValue(CompositeColumnKeys.Fck, out var text) || string.IsNullOrWhiteSpace(text))
+            return result;
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var fck) || fck <= 0)
+            return Refuse(m, SteelDesignCode.Nbr8800, "CRITERIO_INVALIDO", $"\"{CompositeColumnKeys.Fck}\" deve ser um número positivo (MPa), não \"{text}\".");
+        if (Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade || m.Section.Profile?.Arrangement is not null
+            || profile.Section is not (CircularTubeSection or RectangularTubeSection))
+            return result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO_SO_TUBO", "Pilar misto só com tubo de aço preenchido, isolado: a barra foi verificada como aço só.", Nbr8800.Ref("Anexo M"))).ToList() };
+        var p = profile.Properties;
+        var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(fck);
+        var tube = profile.Section switch
+        {
+            CircularTubeSection c => new FilledTube(true, c.D, c.D, c.T, 0, p.Area, p.Ix, p.Iy, p.Zx, p.Zy, concrete.Fck, concrete.SecantModulus),
+            RectangularTubeSection r => new FilledTube(false, r.H, r.B, r.T, r.R, p.Area, p.Ix, p.Iy, p.Zx, p.Zy, concrete.Fck, concrete.SecantModulus),
+            _ => throw new InvalidOperationException(),
+        };
+        var design = model.EffectiveDesign(m);
+        var lx = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
+        var ly = BucklingLengths.WeakAxis(design, length);
+        var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).Where(t => t.F.N < 0).ToList();
+        var kept = result.Checks.Where(c => c.Id is not ("nbr8800.compressao" or "nbr8800.interacao") && !c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal)).ToList();
+        try
+        {
+            CalcStep? worst = null;
+            (string C, SectionForces F) at = (string.Empty, default!);
+            foreach (var t in all)
+            {
+                var (mx, my) = lying ? (t.F.Mz, t.F.My) : (t.F.My, t.F.Mz);
+                var step = Nbr8800CompositeColumn.Interaction(tube, steel, lx, ly, -t.F.N, mx, my);
+                if (worst is null || step.Verdict!.Utilization > worst.Verdict!.Utilization)
+                    (worst, at) = (step, t);
+            }
+
+            if (worst is null)
+                return result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO_SEM_COMPRESSAO", "Tubo preenchido sem compressão nas combinações: verificado como aço só.", Nbr8800.Ref("Anexo M"))).ToList() };
+            var axial = worst.Find("nbr8800.pilarmisto.compressao")!;
+            axial.Verdict = new TrailVerdict(-at.F.N <= axial.Value, -at.F.N / axial.Value);
+            kept.Add(new MemberCheck("nbr8800.pilarmisto.compressao", axial.Title, axial.Norm!, at.C, at.F.X, axial.Verdict.Utilization, axial) { Forces = at.F });
+            kept.Add(new MemberCheck("nbr8800.pilarmisto.interacao", worst.Title, worst.Norm!, at.C, at.F.X, worst.Verdict!.Utilization, worst) { Forces = at.F });
+        }
+        catch (NotSupportedException e)
+        {
+            return Refuse(m, SteelDesignCode.Nbr8800, "PILAR_MISTO_FORA", $"Tubo preenchido \"{profile.Designation}\": {e.Message}");
+        }
+
+        var note = new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO", $"Pilar misto de tubo preenchido com concreto de f_ck = {fck:0.#} MPa, sem armadura, pelo modelo de cálculo I; a introdução de cargas (M.2) e a fase antes do concreto endurecer (M.1.3-i) ficam com o usuário.", Nbr8800.Ref("Anexo M"));
+        return result with { Checks = kept, Notes = result.Notes.Append(note).ToList() };
     }
 
     /// <summary>
