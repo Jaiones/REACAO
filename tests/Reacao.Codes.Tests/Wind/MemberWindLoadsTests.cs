@@ -97,4 +97,77 @@ public class MemberWindLoadsTests
         var s3 = code.S3(2).Value;
         Assert.Equal(0.613 * Math.Pow(40 * s2 * s3, 2) / 1000, q(11), 1e-9);
     }
+
+    private static readonly Section Square = Section.Plane("quadrada", 1e-2, 1e-5) with { Bounds = new SectionBounds(-0.05, 0.05, -0.05, 0.05) };
+
+    // Treliça plana no plano y = cte: banzos de 10 m, montantes de 1 m em x = 0, 5 e 10, diagonais em V.
+    private static IEnumerable<Member> Truss(int first, double y) =>
+    [
+        Bar(first, 0, y, 0, 10, y, 0, Square), Bar(first + 1, 0, y, 1, 10, y, 1, Square),
+        Bar(first + 2, 0, y, 0, 0, y, 1, Square), Bar(first + 3, 5, y, 0, 5, y, 1, Square), Bar(first + 4, 10, y, 0, 10, y, 1, Square),
+        Bar(first + 5, 0, y, 0, 5, y, 1, Square), Bar(first + 6, 5, y, 1, 10, y, 0, Square),
+    ];
+
+    /// <summary>
+    /// Duas treliças paralelas (8.3 e 8.4), conferidas à mão: barras de 0,10 m, L = 2·10 + 3·1 + 2·√26 = 33,198 m,
+    /// Ae = 3,3198 m², contorno 10 × 1 = 10 m², φ = 0,332. Figura 12 (faces planas): Ca = 1,684. Figura 14 com
+    /// e/hb = 2/1 = 2: patamar 0,4 e η = 1,1 − 0,7·0,332/0,6 = 0,7127. Com q = 1: F1 = 1,684·3,3198 = 5,590 kN e
+    /// F2 = 0,7127·5,590 = 3,984 kN.
+    /// </summary>
+    [Fact]
+    public void Duas_trelicas_paralelas_conferidas_a_mao()
+    {
+        var w = MemberWindLoads.PlaneLattices("V", Truss(1, 0).Concat(Truss(11, 2)), Nbr6123.Edition2023, _ => 1.0, 90);
+        Assert.All(w.Case.UniformLoads, l => Assert.Equal(LoadDirection.GlobalY, l.Direction));
+        double F(int from) => w.Case.UniformLoads.Where(l => l.Member.Id >= from && l.Member.Id < from + 7).Sum(l => l.Value * l.Member.Length);
+        var ae = 0.1 * (23 + 2 * Math.Sqrt(26));
+        Assert.Equal(1.684 * ae, F(1), 2e-3);
+        Assert.Equal(0.7127 * 1.684 * ae, F(11), 2e-3);
+        Assert.Equal(2 * ae, w.ShadowArea, 1e-9);
+        Assert.Contains(w.Warnings, t => t.Contains("φ = 0,332") || t.Contains("φ = 0.332"));
+    }
+
+    [Fact]
+    public void Reticulado_paralelo_ao_vento_e_recusado() =>
+        Assert.Throws<ArgumentException>(() => MemberWindLoads.PlaneLattices("V", Truss(1, 0), Nbr6123.Edition2023, _ => 1.0, 0));
+
+    // Torre quadrada 2 × 2 m, 4 m de altura: 4 montantes, horizontais em z = 0, 2 e 4 e uma diagonal por painel em cada face.
+    private static List<Member> SquareTower()
+    {
+        var corners = new[] { (0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0) };
+        var list = new List<Member>();
+        var id = 1;
+        for (var k = 0; k < 4; k++)
+        {
+            var (x0, y0) = corners[k];
+            var (x1, y1) = corners[(k + 1) % 4];
+            list.Add(Bar(id++, x0, y0, 0, x0, y0, 4, Square));
+            foreach (var z in new[] { 0.0, 2, 4 }) list.Add(Bar(id++, x0, y0, z, x1, y1, z, Square));
+            list.Add(Bar(id++, x0, y0, 0, x1, y1, 2, Square));
+            list.Add(Bar(id++, x1, y1, 2, x0, y0, 4, Square));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Torre quadrada (8.5), conferida à mão. Face de barlavento (x = 0): 2 montantes de 4 m, 3 horizontais de 2 m e
+    /// 2 diagonais de 2√2 m; Ae = 0,1·19,657 = 1,9657 m² sobre 8 m², φ = 0,2457. Figura 15: Ca = 2,717; Fa = Ca·q·Ae
+    /// = 5,341 kN com q = 1. A 45° (vento na diagonal), Kα = 1,16: Fa = 6,196 kN.
+    /// </summary>
+    [Fact]
+    public void Torre_quadrada_conferida_a_mao()
+    {
+        static double Resultant(MemberWindCase w)
+        {
+            var fx = w.Case.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalX).Sum(l => l.Value * l.Member.Length);
+            var fy = w.Case.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalY).Sum(l => l.Value * l.Member.Length);
+            return Math.Sqrt(fx * fx + fy * fy);
+        }
+        var ae = 0.1 * (8 + 6 + 4 * Math.Sqrt(2));
+        var w0 = MemberWindLoads.Tower("V", SquareTower(), Nbr6123.Edition2023, TowerSection.Square, _ => 1.0, 0);
+        Assert.Equal(ae, w0.ShadowArea, 1e-9);
+        Assert.Equal(2.717 * ae, Resultant(w0), 3e-3);
+        var w45 = MemberWindLoads.Tower("V", SquareTower(), Nbr6123.Edition2023, TowerSection.Square, _ => 1.0, 45);
+        Assert.Equal(1.16 * 2.717 * ae, Resultant(w45), 4e-3);
+    }
 }
