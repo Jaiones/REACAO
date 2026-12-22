@@ -228,7 +228,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Ponto mais próximo em perspectiva | Vem da tela e escorrega um pouco na vista em perspectiva. |
 | Plano dos nós criados pelo clique | Ficam no plano da vista; na 3D, no plano horizontal da cota mais baixa do modelo. |
 | Mover e copiar sólidos | Sólidos não são selecionáveis, então não se movem nem se copiam pela seleção (só pelos nós, sem as cargas deles). Um nó de casca, sólido, diafragma ou vínculo que cai sobre outro ao mover não se funde. |
-| Cota do medir | A medida não fica desenhada. |
+| Cota do medir | Só a última medida fica desenhada, e some ao trocar de ferramenta; não vira cota gravada no arquivo. |
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
 | Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
 | Cargas em cascas pela tela | Só a pressão. |
@@ -249,7 +249,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Cascas de arquivos antigos | Aparecem como faces planas. |
 | Desenho de sólidos | Sólidos aparecem pelas faces externas, sombreadas como as cascas; a face interna (dividida entre dois sólidos) não se desenha, e o tetraedro de 10 nós é desenhado pelos cantos (sem a curvatura das arestas). Sem camada própria para esconder sólidos. |
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
-| Grupos de flecha | Não têm tela. |
+| Grupos de flecha | Não têm tela própria: a peça (Unir em peça) já verifica a flecha com o vão da peça inteira; grupos com limite próprio só pelo arquivo. |
 | Lista do Verificar | Usa a lista oficial do Motor (`ModelValidator.Checks`, #70), com os títulos dele e a contagem do que foi olhado; o Verificar roda as etapas do modelo e das cargas de cada caso, e as da análise (cargas no plano do modelo plano) só aparecem ao calcular. |
 | Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento. |
 | Camadas de cascas | Cascas entram em camadas só pelo arquivo. |

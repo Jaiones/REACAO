@@ -753,7 +753,7 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (e.PropertyName == nameof(InteractionState.Tool))
             SnapPreview = null;
-        if (e.PropertyName == nameof(InteractionState.Typed))
+        if (e.PropertyName is nameof(InteractionState.Typed) or nameof(InteractionState.Measured))
             Redraw();
         if (e.PropertyName is nameof(InteractionState.LastPoint) or nameof(InteractionState.Tool))
             OnPropertyChanged(nameof(ShowDynamicInput));
