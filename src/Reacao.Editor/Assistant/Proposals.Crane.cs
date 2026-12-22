@@ -12,7 +12,7 @@ namespace Reacao.Editor.Assistant;
 /// (ABNT NBR 8800:2024, Tabela C.1). <c>Operacao</c>: pendente (controle pendente ou remoto) ou cabine.
 /// </summary>
 public sealed record PonteRolante(double Altura, string SecaoViga, double DistanciaRodas, double CargaMaxRoda, double CargaMinRoda,
-    double CargaIcada, double PesoTrole, double? PesoTotal = null, string Operacao = "pendente", double Afastamento = 0.5, double Passo = 1)
+    double CargaIcada, double PesoTrole, double? PesoTotal = null, string Operacao = "pendente", double Afastamento = 0.5, double? Passo = null)
 {
     private CraneOperation Mode => Operacao?.Trim().ToLowerInvariant() switch
     {
@@ -25,7 +25,7 @@ public sealed record PonteRolante(double Altura, string SecaoViga, double Distan
     {
         Check();
         return $"eixo da viga a {Altura:0.###} m, {SecaoViga}, rodas a {DistanciaRodas:0.###} m, {CargaMaxRoda:0.##}/{CargaMinRoda:0.##} kN por roda, " +
-            $"{CargaIcada:0.##} kN içados, casos a cada {Passo:0.###} m no grupo da ponte (NBR 6120:2019, Anexo C)";
+            $"{CargaIcada:0.##} kN içados, {(Passo is { } p ? $"casos a cada {p:0.###} m" : "casos nas posições críticas de cada vão")} no grupo da ponte (NBR 6120:2019, Anexo C)";
     }
 
     internal GeneratorEdits.ShedCrane ToCrane(Section beam)
@@ -40,7 +40,7 @@ public sealed record PonteRolante(double Altura, string SecaoViga, double Distan
 
     private void Check()
     {
-        double[] v = [Altura, DistanciaRodas, CargaMaxRoda, CargaMinRoda, CargaIcada, PesoTrole, PesoTotal ?? 0, Afastamento, Passo];
+        double[] v = [Altura, DistanciaRodas, CargaMaxRoda, CargaMinRoda, CargaIcada, PesoTrole, PesoTotal ?? 0, Afastamento, Passo ?? 1];
         if (v.Any(x => !double.IsFinite(x) || x < 0) || Altura <= 0 || CargaMaxRoda <= 0 || CargaIcada <= 0 || Passo <= 0 || CargaMinRoda > CargaMaxRoda)
             throw new ProposalException("Ponte rolante: altura, cargas e passo positivos, distância entre rodas e pesos não negativos e carga mínima por roda até a máxima.");
         _ = Mode;

@@ -37,9 +37,57 @@ public static class Nbr6120Crane
     /// <returns>O grupo de casos alternativos.</returns>
     public static LoadGroup AddPositions(StructuralModel model, IReadOnlyList<Member> runwayA, IReadOnlyList<Member> runwayB, CraneWheels crane, double step, string name = "Ponte")
     {
+        Nbr8800.Positive(step);
+        return AddPositions(model, runwayA, runwayB, crane, travel =>
+        {
+            var positions = new List<double>();
+            for (var s = 0.0; s <= travel + 1e-9; s += step)
+                positions.Add(Math.Min(s, travel));
+            if (travel - positions[^1] > 1e-9)
+                positions.Add(travel);
+            return positions;
+        }, name);
+    }
+
+    /// <summary>
+    /// Monta só as posições críticas da ponte em cada vão do caminho (os apoios são as pontas das barras do primeiro
+    /// caminho): cada roda sobre cada apoio (reação máxima) e, em cada vão, o meio do vão a meia distância entre uma roda e
+    /// a resultante das rodas (momento máximo da viga biapoiada, teorema de Barré). Poucas posições mantêm as combinações
+    /// da NBR 8681 abaixo do limite, ao contrário de um passo fino.
+    /// </summary>
+    public static LoadGroup AddCriticalPositions(StructuralModel model, IReadOnlyList<Member> runwayA, IReadOnlyList<Member> runwayB, CraneWheels crane,
+        string name = "Ponte")
+    {
+        ArgumentNullException.ThrowIfNull(runwayA);
+        var supports = new List<double> { 0 };
+        foreach (var m in runwayA)
+            supports.Add(supports[^1] + m.Length);
+        return AddPositions(model, runwayA, runwayB, crane, travel => CriticalPositions(supports, crane.WheelOffsets, travel), name);
+    }
+
+    /// <summary>
+    /// Posições críticas da primeira roda (m, de 0 a <paramref name="travel"/>, sem repetir): cada roda sobre cada apoio e,
+    /// em cada vão, o meio do vão a meia distância entre cada roda e a resultante (rodas de carga igual).
+    /// </summary>
+    public static IReadOnlyList<double> CriticalPositions(IReadOnlyList<double> supports, IReadOnlyList<double> wheelOffsets, double travel)
+    {
+        var resultant = wheelOffsets.Average();
+        var found = new List<double>();
+        foreach (var s in supports)
+            foreach (var off in wheelOffsets)
+                found.Add(s - off);
+        foreach (var (s0, s1) in supports.Zip(supports.Skip(1)))
+            foreach (var off in wheelOffsets)
+                found.Add((s0 + s1) / 2 - (resultant + off) / 2);
+        return found.Select(x => Math.Round(x, 9)).Where(x => x >= -1e-9 && x <= travel + 1e-9).Select(x => Math.Clamp(x, 0, travel))
+            .Order().Aggregate(new List<double>(), (list, x) => { if (list.Count == 0 || x - list[^1] > 1e-3) list.Add(x); return list; });
+    }
+
+    private static LoadGroup AddPositions(StructuralModel model, IReadOnlyList<Member> runwayA, IReadOnlyList<Member> runwayB, CraneWheels crane,
+        Func<double, IReadOnlyList<double>> positionsFor, string name)
+    {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(crane);
-        Nbr8800.Positive(step);
         if (crane.WheelOffsets.Count == 0 || crane.WheelOffsets[0] != 0 || crane.WheelOffsets.Zip(crane.WheelOffsets.Skip(1)).Any(p => p.Second <= p.First))
             throw new ArgumentException("As rodas começam em 0 e seguem em ordem crescente.", nameof(crane));
         if (crane.MaxWheelLoad < 0 || crane.MinWheelLoad < 0 || crane.Impact < 0 || crane.TransversePerSide < 0 || crane.LongitudinalPerSide < 0)
@@ -52,11 +100,7 @@ public static class Nbr6120Crane
         if (travel < -1e-9)
             throw new ArgumentException("A ponte não cabe no caminho de rolamento.");
 
-        var positions = new List<double>();
-        for (var s = 0.0; s <= travel + 1e-9; s += step)
-            positions.Add(Math.Min(s, travel));
-        if (travel - positions[^1] > 1e-9)
-            positions.Add(travel);
+        var positions = positionsFor(Math.Max(0, travel));
 
         var n = crane.WheelOffsets.Count;
         var factor = 1 + crane.Impact;
