@@ -152,7 +152,11 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.False(g.CanGenerate);
         g.ShedGablePostsText = "0";
         Assert.True(g.Generate());
-        Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+        // Mesmo resultado do Editor (as longarinas do oitão se dividem nos pilaretes ao unir os nós).
+        var expected = GeneratorEdits.Shed(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, g.ColumnSection!, g.BeamSection!, g.PurlinSection!,
+            g.BraceSection!, g.Material!, SupportType.Fixed, true, 1, g.SagRodSection, 3, g.GirtSection, true, g.GablePostSection, true)
+            .Apply(Reacao.Editor.Document.ModelDocument.Empty());
+        Assert.Equal(expected.Members.Count, _s.Vm.Session.Document.Members.Count);
     }
 
     // Teste de usuário novo (22/12): a treliça só existia pelo assistente; agora está na galeria, com tesoura triangular.
