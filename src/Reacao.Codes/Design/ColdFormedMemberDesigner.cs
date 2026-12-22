@@ -403,6 +403,7 @@ internal static class ColdFormedMemberDesigner
                     if (shape.Webs > 1)
                         step.Comment += $" {shape.Webs} almas: F_Sd e F_Rd por alma.";
                     add("nbr14762.enrugamento", "Força concentrada no apoio", Nbr14762.Ref("Anexo D"), support, step);
+                    notes.Add(new(CriteriaIssueKind.Note, "NBR14762_ENRUGAMENTO_SO_PONTAS", "Força concentrada verificada só nos apoios de extremidade: apoio interno (terça contínua ou com transpasse), cargas concentradas no vão e a interação com o momento não são verificados.", Nbr14762.Ref("Anexo D")));
                 }
                 catch (ArgumentOutOfRangeException e)
                 {
