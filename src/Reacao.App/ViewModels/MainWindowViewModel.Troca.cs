@@ -136,7 +136,7 @@ public sealed partial class MainWindowViewModel
             }
             else if (extension == "dxf")
             {
-                (text, warnings) = (DxfModel.Export(model), [_l["exchange.dxf.lost"]]);
+                (text, warnings) = (DxfModel.Export(model), Lost(_l["exchange.dxf.lost"], ExchangeLosses.Warning(model, ExchangeParts.None)));
             }
             else if (extension == RevitPackage.Extension)
             {
@@ -146,7 +146,7 @@ public sealed partial class MainWindowViewModel
             }
             else
             {
-                (text, warnings) = (ModelCsv.Write(model), [_l["exchange.csv.lost"]]);
+                (text, warnings) = (ModelCsv.Write(model), Lost(_l["exchange.csv.lost"], ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates | ExchangeParts.LoadPanels | ExchangeParts.Shells)));
             }
 
             await File.WriteAllTextAsync(path, text);
@@ -158,4 +158,6 @@ public sealed partial class MainWindowViewModel
             await Dialogs.ShowErrorAsync(_l["exchange.export.error"], e.Message);
         }
     }
+
+    private static IReadOnlyList<string> Lost(string fields, string? parts) => parts is null ? [fields] : [parts, fields];
 }

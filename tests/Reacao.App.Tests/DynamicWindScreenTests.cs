@@ -13,7 +13,7 @@ public sealed class DynamicWindScreenTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private static string Tower(int storeys)
+    internal static string Tower(int storeys, double tonnes = 20)
     {
         var m = new StructuralModel();
         var steel = new Material("aço", 2.0e8, 78.5, 7.7e7, 1.2e-5, 7.85);
@@ -24,7 +24,7 @@ public sealed class DynamicWindScreenTests : IDisposable
         m.AddSupport(Support.Fixed(nodes[0]));
         var dead = new LoadCase("G") { Nature = LoadNature.Permanent };
         foreach (var n in nodes.Skip(1))
-            dead.Add(new NodalLoad(n, Fz: -20 * 9.80665));
+            dead.Add(new NodalLoad(n, Fz: -tonnes * 9.80665));
         m.AddLoadCase(dead);
         m.Wind = new WindSettings { V0 = 40, Category = "III" };
         return ModelFile.ToJson(m);
@@ -49,6 +49,7 @@ public sealed class DynamicWindScreenTests : IDisposable
         vm.SaveCommand.Execute(null);
         var saved = Assert.Single(_s.Vm.Session.Document.LoadCases, c => c.Nature == LoadNature.Wind);
         Assert.Equal(10, saved.Loads.Count);
+        Assert.Contains("Sem 2º modo", vm.Summary, StringComparison.Ordinal); // 2º modo fora da Figura 25 com 20 t
         _s.Vm.Session.History.Undo();
         Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.Nature == LoadNature.Wind);
     }

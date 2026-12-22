@@ -44,7 +44,7 @@ public sealed class PrestressMemorialTests
         var rows = SlabChecks.Prestressed(m, set);
         var doc = ProjectMemorial.Build(m, set, ApostilaLevel.Technical);
         var table = Assert.Single(Assert.Single(doc.Chapters, c => c.Title == "Lajes e punção").Tables,
-            t => t.Title.StartsWith("Lajes protendidas", StringComparison.Ordinal));
+            t => t.Title.StartsWith("Lajes protendidas: tensões", StringComparison.Ordinal));
         Assert.Equal(rows.Count, table.Rows.Count);
         Assert.Contains(table.Rows, r => r[2] == "ato");
         Assert.Contains(table.Rows, r => r[2] == "QP");

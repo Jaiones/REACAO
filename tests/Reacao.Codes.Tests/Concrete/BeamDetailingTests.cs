@@ -198,18 +198,52 @@ public class ConcreteBeamDetailTests
             var source = detail.Result.Bars.First(b => b.Mark == bar.Mark);
             var straight = bar.Points.Skip(source.HookStart ? 1 : 0).Take(2).ToList();
             Assert.Equal(source.End - source.Start, (straight[1] - straight[0]).Length, 9);
+            // Camada 1 junto à face; a 2 uma barra e um espaçamento livre (18.3.2.2) acima.
             if (source.Bottom)
-                Assert.True(straight[0].Z <= -0.25 + r.Cover + t + bar.Diameter / 2 + 1e-9);
+                Assert.Equal(-0.25 + r.Cover + t + bar.Diameter / 2 + (bar.Layer - 1) * (bar.Diameter + Math.Max(Math.Max(0.020, bar.Diameter), 1.2 * 0.019)),
+                    straight[0].Z, 9);
             if (source.HookStart)
                 Assert.Equal(BeamDetailing.MandrelDiameter(bar.Diameter) / 2 + bar.Diameter / 2 + 8 * bar.Diameter,
                     (bar.Points[1] - bar.Points[0]).Length, 9);
         }
+
+        // Seção olhando todas as marcas (pedido do Revit): duas barras que se sobrepõem no comprimento nunca ocupam a mesma
+        // posição. Aqui 2 N1 + N2 + N3 de φ 12,5 embaixo, e na largura de 20 cm cabem 4 por camada (cobrimento 3 cm,
+        // estribo 5 mm, espaçamento livre 1,2·19 mm = 2,28 cm: 4·1,25 + 3·2,28 = 11,8 ≤ 13 cm).
+        foreach (var (p, q) in bars.SelectMany((p, i) => bars.Skip(i + 1).Select(q => (p, q))))
+        {
+            var (pa, pb, qa, qb) = (p.Points.Min(x => x.X), p.Points.Max(x => x.X), q.Points.Min(x => x.X), q.Points.Max(x => x.X));
+            if (pa < qb && qa < pb)
+                Assert.NotEqual(Seat(p), Seat(q));
+        }
+        Assert.All(bars, b => Assert.Equal(1, b.Layer));
 
         var s = r.Bars.Single(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup);
         var sides = Enumerable.Range(0, 4).Select(i => (s.Points[(i + 1) % 4] - s.Points[i]).Length).Order().ToList();
         Assert.Equal(0.20 - 2 * r.Cover - t, sides[0], 9);
         Assert.Equal(0.50 - 2 * r.Cover - t, sides[3], 9);
         Assert.Equal((detail.Result.StirrupCount, detail.Stirrups.Spacing, 1.0), (s.Count, s.Spacing, s.Direction.X));
+    }
+
+    // Posição da barra na seção (y, z): o trecho reto tem dois pontos na mesma cota; os ganchos saem dela.
+    private static (double Y, double Z) Seat(Reacao.Codes.Concrete.RebarPlacement b) =>
+        (Math.Round(b.Points[0].Y, 6), b.Points.GroupBy(p => Math.Round(p.Z, 6)).First(g => g.Count() >= 2).Key);
+
+    [Fact]
+    public void BeamBarsThatDoNotFitGoToTheSecondLayerWithoutSharingAPlace()
+    {
+        // 6 φ 16 embaixo em 20 cm: cabem 3 por camada (3·1,6 + 2·2,28 = 9,4 ≤ 13 cm; 4 dariam 13,2 cm). No meio do vão as
+        // seis estão juntas: três na camada 1, junto à face, e três na 2, um φ e uma folga acima; nunca duas no mesmo lugar.
+        var (model, forces) = Beam();
+        model.Reinforcements = [new Reacao.Core.Model.MemberReinforcement(1) { Bottom = new Reacao.Core.Model.BarSet(6, 0.016) }];
+        var r = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!;
+        var bottom = r.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && b.Diameter == 0.016).ToList();
+        var middle = bottom.Where(b => b.Points.Min(p => p.X) < 3 && b.Points.Max(p => p.X) > 3).ToList();
+        Assert.Equal(6, middle.Count);
+        Assert.Equal([3, 3], middle.GroupBy(b => b.Layer).OrderBy(g => g.Key).Select(g => g.Count()));
+        Assert.Equal(6, middle.Select(Seat).Distinct().Count());
+        var z1 = Seat(middle.First(b => b.Layer == 1)).Z;
+        Assert.Equal(0.016 + 0.0228, Seat(middle.First(b => b.Layer == 2)).Z - z1, 9);
     }
 
     [Fact]

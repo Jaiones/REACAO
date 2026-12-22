@@ -27,6 +27,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Avisos novos: carga de pano que ficou fora do cálculo e lajes sobrepostas.
 - Laje de steel deck (MF-50 e MF-75) entra no cálculo com o peso e a rigidez da chapa com o concreto; antes era calculada como maciça e ficava sem verificação.
 - Exportar IFC leva o vento e as outras cargas lançadas em panos, repartidas nas barras; antes os casos voltavam vazios.
+- P-Delta com muitas combinações gasta bem menos memória: o prédio de concreto de 8 pavimentos com 112 combinações calcula em cerca de 4 minutos, com pico de 6,4 GB (antes, mais de 15 minutos).
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).
 - Troca de perfil pela família do catálogo, com nova análise e verificação.

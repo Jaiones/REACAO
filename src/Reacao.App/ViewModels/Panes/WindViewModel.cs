@@ -158,6 +158,7 @@ public sealed partial class WindViewModel : Document
         var changed = !_loaded || !Equals(d.Wind, _document.Wind);
         _document = d;
         _loaded = true;
+        RefreshNeighbors();
         OnPropertyChanged(nameof(HasPanels));
         var walls = d.LoadPanels.Values.Where(p => Reacao.Core.Model.Plate.IsVertical(p.Outline)).Select(p => p.Id).ToList();
         if (!OpeningPanels.Select(c => c.Value).SequenceEqual([null, .. walls.Cast<int?>()]))
