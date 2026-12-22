@@ -89,6 +89,33 @@ public class PurlinDesignTests
     /// I_p = 4·0,02² + 2·(0,02² + 0,02²) = 0,0032 m²; braço 0,010 + 0,025 + 0,020 = 0,055 m; N = 4, V = 3, M = 1:
     /// M_t = 1 + 3·0,055 = 1,165 kN·m e F = √[(1 + 1,165·0,02/0,0032)² + (0,75 + 1,165·0,02/0,0032)²] = 11,536 kN.
     /// </summary>
+    /// <summary>
+    /// Terça de beiral sobre o nó do pilar (pilar e tesoura W 410 terminando no nó, tesoura a 10 %): a chapa de topo do
+    /// pilar sobe acima da mesa da tesoura, e a chapa de apoio da terça sobe junto, até a face de cima dela, sem cruzar.
+    /// </summary>
+    [Fact]
+    public void Terca_de_beiral_apoia_acima_da_chapa_de_topo_do_pilar()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Of(string d) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == d).ToCoreSection();
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var eave = model.AddNode(2, 0, 0, 8);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), eave, Of("W 410 x 46,1"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, eave, model.AddNode(3, 3, 0, 8.3), Of("W 410 x 46,1"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(3, eave, model.AddNode(4, 0, 6, 8), purlin, steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), new Shear(4, 6, 0.5));
+        var cleat = Assert.IsType<GenericConnection>(Assert.Single(made.Connections, c => c is GenericConnection { Template: nameof(PurlinTemplates.Cleat) }));
+        model.Connections = made.Connections;
+        Assert.Empty(ConnectionInterference.Find(model));
+        var plate = cleat.Operations.OfType<PlateOperation>().Single();
+        Assert.True(plate.Outline.Min(q => Math.Abs(q.V)) > 0.403 / 2 + 0.005, $"base {plate.Outline.Min(q => Math.Abs(q.V))}"); // acima da mesa (d/2 = 201,5 mm)
+        Assert.Single(PurlinTemplates.Read(model, cleat));
+    }
+
     [Fact]
     public void Emenda_de_terca_pelo_grupo_elastico()
     {

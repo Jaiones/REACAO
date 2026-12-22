@@ -1,4 +1,6 @@
 {
   "properties.load": "Load",
-  "properties.header.loads": "LOADS ({0})"
+  "properties.header.loads": "LOADS ({0})",
+  "newProject.case.dead": "Self weight",
+  "newProject.case.live": "Live load"
 }

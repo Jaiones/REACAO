@@ -13,6 +13,8 @@
         <ResourceInclude Source="avares://Reacao/Themes/Colors.axaml" />
         <ResourceInclude Source="avares://Reacao/Themes/Icons.axaml" />
       </ResourceDictionary.MergedDictionaries>
+      <!-- O tema reserva 32 px da seta de ordenação em todo cabeçalho de tabela, mesmo sem seta, e corta o título. -->
+      <x:Double x:Key="DataGridSortIconMinWidth">0</x:Double>
     </ResourceDictionary>
   </Application.Resources>
 

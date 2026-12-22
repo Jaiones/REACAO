@@ -161,6 +161,12 @@ public class SteelMemberDesignerTests
         var concrete = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, material: new Material("C30", 30e6) { Kind = MaterialKind.CastInPlaceConcrete }).Model, forces));
         Assert.Equal("MATERIAL_NAO_ACO", concrete.Notes.Single().Id);
 
+        // Material sem tipo (arquivo antigo, exemplo do galpão): o nome do catálogo de aços basta; outro nome continua recusado.
+        var untyped = new SteelMemberDesigner().Check(Beam(W460, material: SteelGrades.A572Grade50.ToCoreMaterial() with { Kind = MaterialKind.Unspecified }).Model, forces);
+        Assert.DoesNotContain(untyped.Single().Notes, n => n.Id == "MATERIAL_NAO_ACO");
+        var unknown = new SteelMemberDesigner().Check(Beam(W460, material: new Material("Liga X", 200e6)).Model, forces);
+        Assert.Equal("MATERIAL_NAO_ACO", unknown.Single().Notes.Single().Id);
+
 
         // Critério do tipo de barra (formato 14): a barra sem ajuste próprio herda "fora do dimensionamento".
         var (withCriterion, member) = Beam(W460);
