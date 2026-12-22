@@ -12,7 +12,7 @@ namespace Reacao.Revit;
 public static class FoundationSheet
 {
     /// <summary>Papel (mm) entre uma barra destacada e a seguinte, com a etiqueta e os ganchos.</summary>
-    private const double Row = 18;
+    private const double Row = 21;
 
     /// <summary>Número gravado na fundação pelo Reação; nulo se o elemento não é fundação ou não veio dele.</summary>
     internal static int? NumberOf(Element element) => element is Floor floor && ModelReader.IsFoundation(floor) ? BarNumbers.Of(floor) : null;
@@ -69,7 +69,7 @@ public static class FoundationSheet
         AssemblyDetailViewOrientation[] sides = [AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB];
         // No bloco o recorte deixa ver o começo das estacas; na sapata ele sai depois, para o corte crescer com ela.
         List<XYZ> shown = [.. corners, .. ends, .. cap ? corners.Select(p => p - XYZ.BasisZ * (Paper(12) * scale)) : []];
-        List<View> sections = [Facing(cap ? "Corte A-A" : "Corte", shown, 1, v => Math.Abs(v.RightDirection.DotProduct(a)) > 0.99, sides)];
+        List<View> sections = [Facing("Corte A-A", shown, 1, v => Math.Abs(v.RightDirection.DotProduct(a)) > 0.99, sides)];
         if (cap)
             sections.Add(Facing("Corte B-B", shown, 1, v => Math.Abs(v.RightDirection.DotProduct(b)) > 0.99, sides));
         var cuts = new ElementId(BuiltInCategory.OST_Sections);
@@ -102,8 +102,11 @@ public static class FoundationSheet
         // Onde há seta de corte, no meio do lado, a cota passa dela.
         var (halfA, halfB) = (PaperOf(sizeA) / 2, PaperOf(sizeB) / 2);
         var (x, y) = (Left + halfA, sheetHeight - Top - halfB);
-        Dimension(doc, plan, corners, faces, right, up, cap ? 17 : 9, style, "lado a", warnings);
-        Dimension(doc, plan, corners, faces, up, -right, 17, style, "lado b", warnings);
+        Dimension(doc, plan, corners, faces, right, up, cap ? 25 : 9, style, "lado a", warnings);
+        Dimension(doc, plan, corners, faces, up, -right, cap ? 25 : 17, style, "lado b", warnings);
+        var piles = ModelReader.Piles(doc, foundation);
+        PileSpacing(doc, plan, corners, piles, right, up, style, warnings);
+        PileSpacing(doc, plan, corners, piles, up, -right, style, warnings);
         var below = halfB + (cap ? 22 : 14);
         foreach (var mark in Marks(cap ? loops : alongA))
         {
@@ -114,18 +117,18 @@ public static class FoundationSheet
                 Bend(doc, plan, mark.First(), details, at, warnings);
             else
                 BendAlong(doc, plan, mark.First(), details, at, right, warnings);
-            Tag(doc, plan, mark.First(), TagOf(mark), at - up * (Paper(tall / 2 + 9) * scale), TagOrientation.Horizontal, warnings);
+            Tag(doc, plan, mark.First(), TagOf(mark), at - up * (Paper(tall / 2 + 12) * scale), TagOrientation.Horizontal, warnings);
             below += tall / 2 + Row;
         }
 
         var aside = halfA + 22;
         // As esperas de canto dobram na diagonal, fora do plano dos cortes: o Revit só as desdobra na planta.
-        foreach (var mark in cap ? Marks(starters) : [.. Marks(alongB), .. Marks(starters)])
+        foreach (var (mark, along) in Marks(cap ? [] : alongB).Select(m => (m, up)).Concat(Marks(starters).Select(m => (m, right))))
         {
             var at = InPlane(plan, middle) + right * (Paper(aside) * scale);
-            BendAlong(doc, plan, mark.First(), details, at, up, warnings);
-            Tag(doc, plan, mark.First(), TagOf(mark), at + right * (Paper(9) * scale), TagOrientation.Vertical, warnings);
-            aside += Row;
+            BendAlong(doc, plan, mark.First(), details, at, along, warnings);
+            Tag(doc, plan, mark.First(), TagOf(mark), at + right * (Paper(12) * scale), TagOrientation.Vertical, warnings);
+            aside += Row + 6;
         }
 
         Place(doc, sheet, plan, middle, x, y, "1", halfA, below + 10);
@@ -168,6 +171,27 @@ public static class FoundationSheet
         if (next - Between > sheetWidth || foot < 60)
             warnings.Add("O desenho passa do tamanho da folha: use um carimbo maior.");
         return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(foot - 15), 0);
+    }
+
+    /// <summary>Cota de eixo a eixo das estacas, presa a elas; uma por posição na direção.</summary>
+    private static void PileSpacing(Document doc, View view, List<XYZ> corners, List<FamilyInstance> piles, XYZ along, XYZ side, DimensionType style, List<string> warnings)
+    {
+        var rows = piles.GroupBy(p => Math.Round(((LocationPoint)p.Location).Point.DotProduct(along), 3)).OrderBy(g => g.Key).Select(g => g.First()).ToList();
+        if (rows.Count < 2)
+            return;
+        Try(warnings, "Cota entre estacas", () =>
+        {
+            var references = new ReferenceArray();
+            foreach (var pile in rows)
+            {
+                var center = Math.Abs(pile.HandOrientation.DotProduct(along)) > 0.99 ? FamilyInstanceReferenceType.CenterLeftRight : FamilyInstanceReferenceType.CenterFrontBack;
+                references.Append(pile.GetReferences(center).FirstOrDefault() ?? throw new InvalidOperationException("a família de estaca não tem plano de centro"));
+            }
+
+            var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(17) * view.Scale);
+            using var line = Line.CreateBound(origin - along, origin + along);
+            doc.Create.NewDimension(view, line, references, style);
+        });
     }
 
     private static List<IGrouping<string, Rebar>> Marks(List<Rebar> rebars) => rebars.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();

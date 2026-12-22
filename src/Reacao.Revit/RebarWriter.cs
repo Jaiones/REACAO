@@ -40,6 +40,7 @@ internal sealed class RebarWriter(Document doc)
 
     public void Apply(IReadOnlyList<RebarHost> targets)
     {
+        Remember(Existing(doc, targets).ToHashSet());
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(RebarBarType)).Cast<RebarBarType>().ToList();
         using var hookCollector = new FilteredElementCollector(doc);
@@ -85,7 +86,7 @@ internal sealed class RebarWriter(Document doc)
                 pending.Add((r, type, hook));
             }
 
-            Hold(target, kept);
+            Hold(target, kept, already: true);
             if (kept.Count > 0)
                 doc.Regenerate();
             var moved = kept.Where(k => Distance(k.Rebar, k.Source) > ModelReader.ToFeet(Tolerance)).ToList();
@@ -158,6 +159,35 @@ internal sealed class RebarWriter(Document doc)
     {
         static string Plain(string name) => RevitNames.Key(name).Replace("-", "", StringComparison.Ordinal);
         return Plain(type.Name).Contains(Plain(r.Steel), StringComparison.Ordinal);
+    }
+
+    private readonly List<(ElementId Detail, XYZ Position, double Rotation)> _details = [];
+
+    private void Remember(HashSet<ElementId> rebars)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        foreach (var detail in collector.OfCategory(BuiltInCategory.OST_RebarBendingDetails).WhereElementIsNotElementType().Where(RebarBendingDetail.IsBendingDetail))
+        {
+            if (rebars.Contains(RebarBendingDetail.GetHost(detail).ElementId))
+                _details.Add((detail.Id, RebarBendingDetail.GetPosition(detail), RebarBendingDetail.GetRotation(detail)));
+        }
+    }
+
+    /// <summary>
+    /// Devolve ao lugar os detalhes de dobra das folhas: o Revit os leva para cima da peça quando a barra muda. Em transação própria,
+    /// porque isso só acontece ao gravar a mudança.
+    /// </summary>
+    public void RestoreDetails()
+    {
+        foreach (var (id, position, rotation) in _details)
+        {
+            if (doc.GetElement(id) is not { } detail)
+                continue;
+            if (!RebarBendingDetail.GetPosition(detail).IsAlmostEqualTo(position))
+                RebarBendingDetail.SetPosition(detail, position);
+            if (Math.Abs(RebarBendingDetail.GetRotation(detail) - rotation) > 1e-9)
+                RebarBendingDetail.SetRotation(detail, rotation);
+        }
     }
 
     /// <summary>O vergalhão da mesma posição e do mesmo jeito (estribo ou barra) mais perto do lugar pedido.</summary>
@@ -240,7 +270,8 @@ internal sealed class RebarWriter(Document doc)
     /// Prende a posição de cada barra ao longo da peça na face de ponta mais próxima. Sozinho, o Revit encosta as pontas no
     /// estribo vizinho: a barra sai do lugar e encurta quando os estribos mudam.
     /// </summary>
-    private void Hold(RebarHost target, List<(RevitRebar Source, Rebar Rebar)> created)
+    /// <param name="already">As barras já foram presas quando criadas: só se mexe na que saiu do lugar.</param>
+    private void Hold(RebarHost target, List<(RevitRebar Source, Rebar Rebar)> created, bool already = false)
     {
         var axes = target.Axes;
         if (axes.Count == 0 && created.Select(c => c.Source).FirstOrDefault(r => r.Stirrup) is { } stirrup)
@@ -251,6 +282,8 @@ internal sealed class RebarWriter(Document doc)
         var failed = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var ((source, rebar), axis) in created.SelectMany(c => axes.Select(a => (c, a))))
         {
+            if (already && Reach(rebar, axis) is var (now, end) && Reach(source, axis) is var (first, last) && Math.Max(Math.Abs(now - first), Math.Abs(end - last)) < 1e-5)
+                continue;
             try
             {
                 using var manager = rebar.GetRebarConstraintsManager();

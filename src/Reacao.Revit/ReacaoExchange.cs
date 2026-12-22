@@ -65,6 +65,7 @@ public static class ReacaoExchange
         {
             var writer = new RebarWriter(doc);
             Step("Armaduras do Reação", () => writer.Apply(hosts));
+            Step("Detalhes de dobra do Reação", writer.RestoreDetails);
             warnings.AddRange(writer.Check());
         }
 

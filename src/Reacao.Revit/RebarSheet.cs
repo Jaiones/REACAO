@@ -119,16 +119,18 @@ internal static class RebarSheet
     internal static void Bend(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, List<string> warnings) =>
         Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () => RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, 0));
 
-    /// <summary>Como <see cref="Bend"/>, com a barra desenhada na direção pedida: na planta ela é vista de cima, e o Revit escolhe o giro.</summary>
+    /// <summary>
+    /// Desdobra na planta uma barra de pé. O Revit a deita na direção em que ela corre, com o que sobe à esquerda; aqui essa direção
+    /// vira <paramref name="along"/>.
+    /// </summary>
     internal static void BendAlong(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, XYZ along, List<string> warnings) =>
         Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () =>
         {
-            var detail = RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, 0);
-            doc.Regenerate();
-            var box = detail.get_BoundingBox(view) ?? throw new InvalidOperationException($"o Revit não o desenhou em {view.Name}");
-            List<XYZ> corners = [box.Min, box.Max, new(box.Min.X, box.Max.Y, box.Min.Z), new(box.Max.X, box.Min.Y, box.Min.Z)];
-            if (Extent(corners, along) < Extent(corners, view.ViewDirection.CrossProduct(along)))
-                RebarBendingDetail.SetRotation(detail, Math.PI / 2);
+            var axis = Axis(rebar);
+            var runs = axis[^1] - axis[0];
+            runs = (runs - view.ViewDirection * runs.DotProduct(view.ViewDirection)).Normalize();
+            var angle = Math.Atan2(view.ViewDirection.DotProduct(runs.CrossProduct(along)), runs.DotProduct(along));
+            RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, Math.Abs(angle) < 1e-6 ? 0 : angle);
         });
 
     /// <summary>Etiqueta da posição, sem linha de chamada, numa barra só: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
@@ -261,7 +263,8 @@ internal static class RebarSheet
         if (!types.Exists(t => t.FamilyName == TagFamily) && File.Exists(file) && doc.LoadFamily(file))
             types = Loaded();
         var own = types.Where(t => t.FamilyName == TagFamily).ToList();
-        var type = own.FirstOrDefault(t => t.Name.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? own.FirstOrDefault(t => t.Name.Contains("chamada", StringComparison.OrdinalIgnoreCase)) ?? types.FirstOrDefault(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_RebarTags)))
+        // A da malha é a da viga mais o espaçamento: sem ela, a da viga ainda mostra a quantidade.
+        var type = new[] { name, name == "malha" ? "viga" : name, "chamada" }.Select(n => own.Find(t => t.Name.Contains(n, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(t => t is not null) ?? types.FirstOrDefault(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_RebarTags)))
             ?? types.FirstOrDefault() ?? throw new InvalidOperationException("Não há etiqueta de vergalhão carregada no projeto.");
         var missing = $"A etiqueta \"{TagFamily}\" não está no projeto: as chamadas saem com a etiqueta padrão.";
         if (own.Count == 0 && !warnings.Contains(missing))
