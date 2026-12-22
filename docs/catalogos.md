@@ -281,8 +281,9 @@ As propriedades de todos os perfis com valor de tabela no repositório foram rec
   - Tubos, U e Ue com massa nominal da tira: ArcelorMittal Contagem, Meincol e metalons.
   - U de 8 pol. com a mesa da NBR 15980.
   - UB 610 e HL 1100, com inércia tabelada calculada com outro raio.
-  - Cantoneiras AISC: J sem a concordância e Iz sem o raio da ponta (ver limitacoes.md).
-- **Sem tabela no repositório:** Comiaço, o complemento do CYPE e 8 dos 11 T Gerdau. Das cantoneiras AISC, o teste traz quatro, e a base inteira foi conferida só nesta rodada.
+  - Cantoneiras AISC: J sem a concordância (ver limitacoes.md). O raio da ponta passou a ser r2 = r1/2, e com ele Iz ficou até 3,7 % acima da tabela; antes, com r2 = 0, chegava a 8,8 %.
+  - Perfis T Gerdau: as dez bitolas com propriedades na lâmina foram conferidas. A área da lâmina conta a concordância, até 2 % acima da de cantos vivos. O Iy do T 7/8 x 1/8" é erro de impressão: o W e o r da própria lâmina dão 0,30 cm⁴, e não 0,33.
+- **Sem tabela no repositório:** Comiaço e o complemento do CYPE. As 76 cantoneiras AISC estão no teste com a base inteira.
 
 ## O que ficou de fora
 
