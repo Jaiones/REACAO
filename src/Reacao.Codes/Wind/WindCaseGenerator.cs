@@ -404,7 +404,7 @@ public static class WindCaseGenerator
         var cls = buildingClass ?? code.ClassFor(Math.Max(size, zTop - ground));
         var s3 = code.S3(s3Group).Value;
         var q = code.DynamicPressure(code.CharacteristicSpeed(v0, s1, code.S2(category, cls, Math.Max(zTop - ground, Tolerance)).Value, s3));
-        warnings.Add($"Cobertura isolada (7.2, sem paredes): q = {q:0.###} kN/m² no topo ({zTop - ground:0.##} m acima do nó mais baixo), categoria {category}, classe {cls}; Cpi não se aplica. Vento paralelo à geratriz (atrito, 7.2.2) não é gerado.");
+        warnings.Add($"Cobertura isolada (7.2, sem paredes): q = {q:0.###} kN/m² no topo ({zTop - ground:0.##} m acima do nó mais baixo), categoria {category}, classe {cls}; Cpi não se aplica.");
         if (!oneSlope && !gable)
         {
             warnings.Add("Cobertura isolada sem vento: só uma água ou duas águas simétricas com a cumeeira em cima (Tabelas 24 e 25).");
@@ -430,7 +430,18 @@ public static class WindCaseGenerator
             var w = new Vector3(Math.Round(Math.Cos(rad)), Math.Round(Math.Sin(rad)), 0);
             if (slopeAxis != Vector3.Zero && Math.Abs(Vector3.Dot(w, slopeAxis)) < 0.5)
             {
-                warnings.Add($"Vento a {direction:0}°: paralelo à geratriz da cobertura isolada, sem caso (o atrito de 7.2.2 não é gerado).");
+                // Atrito (7.2.2): Ft = c·q·a·b na direção do vento, nas duas faces juntas; por área do pano, c·q·cos θ.
+                if (d.Atrito is not { } f)
+                {
+                    warnings.Add($"Vento a {direction:0}°: paralelo à geratriz da cobertura isolada, sem caso (atrito não cadastrado nesta edição).");
+                    continue;
+                }
+                var drag = new LoadCase($"Vento {direction:0}° cobertura isolada atrito") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
+                drag.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}° paralelo à geratriz, atrito Ft = {f.Coeficiente:0.0#}·q·a·b ({f.Item}), q = {q:0.###} kN/m².";
+                foreach (var (panel, normal, _) in roofs)
+                    drag.Add(new PanelLoad(panel.Id, f.Coeficiente * q * Math.Abs(normal.Z) * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
+                cases.Add(new WindCase(drag, direction, 0));
+                warnings.Add($"Vento a {direction:0}°: paralelo à geratriz, atrito da cobertura isolada com Ft = {f.Coeficiente:0.0#}·q·a·b ({f.Item}).");
                 continue;
             }
             var along = points.Select(p => Vector3.Dot(p, w)).ToList();
@@ -520,8 +531,15 @@ public static class WindCaseGenerator
 internal sealed class IsolatedRoofData
 {
     public double AlturaMinima { get; set; }
+    public FrictionData? Atrito { get; set; }
     public OneSlopeData UmaAgua { get; set; } = new();
     public TwoSlopeData DuasAguas { get; set; } = new();
+
+    internal sealed class FrictionData
+    {
+        public string Item { get; set; } = "";
+        public double Coeficiente { get; set; }
+    }
 
     internal sealed class OneSlopeData
     {
