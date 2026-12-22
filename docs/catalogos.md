@@ -230,8 +230,8 @@ O catálogo `europa-en.json` traz o campo `"origem": "Europa"`, e a biblioteca m
 
 Decisão do João em 19/12/2026 (4.6a): nenhum fabricante brasileiro publica cantoneira laminada de abas desiguais, e a NBR 15980 só padroniza abas iguais; além da europeia, entra a série americana.
 
-- **Fonte:** AISC Shapes Database v16.0 (Steel Construction Manual, 16ª ed., Tabela 1-7), lida da base do pacote efficalc 1.2.7 (licença MIT). Só as cotas: abas, espessura e o raio da raiz r1 = kdes − t. A AISC não publica o raio das pontas: r2 = 0.
-- **Conferência:** área dentro de 0,5 % nas bitolas grandes e até 3 % nas pequenas (tabela arredondada a três algarismos); A, Ix, Iy, rz, tg α e centroide dentro de 2 % em quatro bitolas no teste.
+- **Fonte:** AISC Shapes Database v16.0 (Steel Construction Manual, 16ª ed., Tabela 1-7), lida da base do pacote efficalc 1.2.7 (licença MIT). Só as cotas: abas, espessura e o raio da raiz r1 = kdes − t. A AISC não publica o raio das pontas: r2 = r1/2 (até t), como nas cantoneiras laminadas dos outros catálogos.
+- **Conferência:** as 76 cantoneiras contra a base AISC inteira (teste `Serie_inteira_contra_a_base_AISC`): A até 1,5 %, Ix e Iy até 3 % e Iz até 3,7 %. Com r2 = 0 a inércia mínima ficava até 8,8 % acima da tabela, contra a segurança na flambagem; r2 = r1/2 foi o raio que equilibrou os quatro valores (22/12/2026).
 - **Designação:** a da AISC em polegadas, `L 8 x 6 x 1`, `L 6 x 4 x 1/2`.
 
 ## Alumínio da Aluminum Association (origem "EUA")
