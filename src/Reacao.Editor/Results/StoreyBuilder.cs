@@ -24,7 +24,8 @@ public sealed record StoreyInput(
 /// Os pavimentos vêm de <see cref="Levels"/> (diafragma, nível escolhido ou barra horizontal ligada a pilar). O
 /// andar acima de um pavimento é cortado nos nós desse pavimento (<see cref="AnalysisResult.SectionCut"/>): o que passa
 /// pelo corte é a compressão ΣN_Sd e o cortante ΣH_Sd do andar, e a carga e a força de cada pavimento são a diferença
-/// entre o andar de baixo e o de cima. O deslocamento do pavimento é a média dos nós dele.
+/// entre o andar de baixo e o de cima. O deslocamento do pavimento é a média dos nós dele quando o pavimento é rígido
+/// (laje plana ou diafragma); sem isso, o maior entre os topos de pilar, e o do andar o maior entre os pilares.
 /// </summary>
 public static class StoreyBuilder
 {
@@ -45,7 +46,6 @@ public static class StoreyBuilder
             .Where(z => z > z0 + Tolerance).ToList();
         if (chosen.Count == 0)
         {
-            bool Column(Member m) => Math.Abs(m.End.Z - m.Start.Z) > 0.7 * m.Length;
             var columnNodes = model.Members.Where(Column).SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
             chosen = model.Members.Where(m => Math.Abs(m.Start.Z - m.End.Z) < Tolerance && (columnNodes.Contains(m.Start.Id) || columnNodes.Contains(m.End.Id)))
                 .Select(m => m.Start.Z).Where(z => z > z0 + Tolerance).ToList();
@@ -123,8 +123,58 @@ public static class StoreyBuilder
         var sign = Math.Abs(cuts[0].H) > 1e-8 * Math.Max(1, Math.Abs(cuts[0].N)) ? Math.Sign(cuts[0].H) : 0;
         if (sign == 0)
             return null;
-        var u = below.Select(z => model.Nodes.Where(n => Math.Abs(n.Z - z) < Tolerance)
-            .Select(n => Translation(state, n.Id, axis)).DefaultIfEmpty(0).Average() * sign).ToList();
+        // Pavimento rígido (laje plana ou diafragma): os nós andam juntos e vale a média. Sem ele (cobertura de galpão,
+        // pórticos soltos) cada pórtico anda o seu: a média dos nós subestimaria o deslocamento do pórtico mais flexível
+        // e daria γz e B2 contra a segurança; vale o maior deslocamento entre os topos de pilar da cota.
+        var columns = model.Members.Where(Column).ToList();
+        bool Rigid(double z) =>
+            model.Shells.Any(sh => sh.Nodes.All(n => Math.Abs(n.Z - z) < Tolerance))
+            || model.Diaphragms.Any(d => d.Nodes.Any(n => Math.Abs(n.Z - z) < Tolerance));
+        List<Node> Tops(double z) => columns.Select(m => m.Start.Z > m.End.Z ? m.Start : m.End)
+            .Where(n => Math.Abs(n.Z - z) < Tolerance).DistinctBy(n => n.Id).ToList();
+        double Level(double z)
+        {
+            var nodes = model.Nodes.Where(n => Math.Abs(n.Z - z) < Tolerance).ToList();
+            var tops = Rigid(z) ? [] : Tops(z);
+            return tops.Count > 0
+                ? tops.Max(n => sign * Translation(state, n.Id, axis))
+                : nodes.Select(n => Translation(state, n.Id, axis)).DefaultIfEmpty(0).Average() * sign;
+        }
+
+        // Deslocamento do eixo do pilar na cota z, descendo pelos pilares a partir do topo (interpolado no trecho que
+        // atravessa a cota sem nó).
+        double? Foot(Node top, double z)
+        {
+            var node = top;
+            while (node.Z > z + Tolerance)
+            {
+                var m = columns.FirstOrDefault(c => (c.Start.Id == node.Id && c.End.Z < node.Z - Tolerance) || (c.End.Id == node.Id && c.Start.Z < node.Z - Tolerance));
+                if (m is null)
+                    return null;
+                var lower = m.Start.Id == node.Id ? m.End : m.Start;
+                if (lower.Z < z - Tolerance)
+                {
+                    var t = (node.Z - z) / (node.Z - lower.Z);
+                    return (1 - t) * Translation(state, node.Id, axis) + t * Translation(state, lower.Id, axis);
+                }
+
+                node = lower;
+            }
+
+            return Translation(state, node.Id, axis);
+        }
+
+        double Drift(int i)
+        {
+            var mean = Level(below[i + 1]) - Level(below[i]);
+            if (Rigid(below[i + 1]))
+                return mean;
+            var each = Tops(below[i + 1]).Select(n => Foot(n, below[i]) is { } foot ? sign * (Translation(state, n.Id, axis) - foot) : (double?)null)
+                .Where(d => d is not null).Select(d => d!.Value).DefaultIfEmpty(mean).Max();
+            return Math.Max(mean, each);
+        }
+
+        var u = below.Select(Level).ToList();
         var storeys = new List<StoreyData>();
         var drifts = new List<StoreyDrift>();
         for (var i = 0; i < levels.Count; i++)
@@ -135,11 +185,14 @@ public static class StoreyBuilder
             // Andar sem cortante (os pavimentos das terças numa cobertura inclinada, com o vento na outra direção) não tem
             // B2 (C.2.3 divide por ΣH_Sd): fica de fora da classificação.
             if (sign * h > 1e-8 * Math.Max(1, Math.Abs(n)))
-                drifts.Add(new StoreyDrift(below[i + 1] - below[i], Math.Max(0, u[i + 1] - u[i]), Math.Max(0, n), sign * h, frame ? Math.Max(0, n) : 0));
+                drifts.Add(new StoreyDrift(below[i + 1] - below[i], Math.Max(0, Drift(i)), Math.Max(0, n), sign * h, frame ? Math.Max(0, n) : 0));
         }
 
         return new StoreyInput(storeys, drifts, levels[^1] - z0, u[^1], cuts[0].N, sign * cuts[0].H);
     }
+
+    /// <summary>Pilar: barra mais em pé que deitada (o eixo a menos de ~45° da vertical).</summary>
+    private static bool Column(Member m) => Math.Abs(m.End.Z - m.Start.Z) > 0.7 * m.Length;
 
     private static bool Inclined(Member m)
     {
