@@ -99,7 +99,7 @@ public sealed record GenerateConnectionsOp(bool Soldada = false, bool Rigida = f
                 : "Não há ligação clássica a gerar nesses nós.");
     }
 
-    private static string Kind(SteelConnection c) => c switch
+    internal static string Kind(SteelConnection c) => c switch
     {
         ShearPlateConnection => "chapa de cisalhamento",
         DoubleAngleConnection => "duas cantoneiras",

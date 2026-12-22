@@ -360,3 +360,11 @@ def gerar_ligacoes(soldada=False, rigida=False, nos=None, emendas=False):
     if nos is not None:
         op["nos"] = list(nos)
     return op
+
+
+def modelo_ligacao(modelo, ligacao=None, no=0, apoio=0, apoiada=0, face="mesa"):
+    """Modelo pronto da biblioteca de Ligações pelo nome (troca a ligacao dada ou acrescenta no nó)."""
+    op = {"tipo": "modelo_ligacao", "modelo": modelo, "no": no, "apoio": apoio, "apoiada": apoiada, "face": face}
+    if ligacao is not None:
+        op["ligacao"] = ligacao
+    return op

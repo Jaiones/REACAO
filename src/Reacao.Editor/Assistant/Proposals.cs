@@ -46,6 +46,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(MemberGroupOp), "agrupar_barras")]
 [JsonDerivedType(typeof(PieceOp), "unir_peca")]
 [JsonDerivedType(typeof(GenerateConnectionsOp), "gerar_ligacoes")]
+[JsonDerivedType(typeof(ConnectionTemplateOp), "modelo_ligacao")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
