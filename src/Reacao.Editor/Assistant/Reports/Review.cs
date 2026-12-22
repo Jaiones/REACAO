@@ -1,0 +1,74 @@
+using Reacao.Codes.Design;
+using Reacao.Editor.Document;
+using Reacao.Editor.Reports;
+using Reacao.Editor.Results;
+
+namespace Reacao.Editor.Assistant;
+
+public static partial class AssistantReports
+{
+    private static readonly HashSet<string> LostLoadCodes = ["CARGA_FORA_DO_MODELO", "CARGA_FORA_DO_PLANO", "CASO_FORA_DAS_COMBINACOES"];
+    private static readonly HashSet<string> LooseCodes = ["NO_SOLTO", "NOS_SOLTOS", "NOS_COINCIDENTES", "NO_SOBRE_BARRA", "PARTE_SEM_APOIO", "SEM_APOIOS"];
+
+    /// <summary>
+    /// Revisão do modelo antes de entregar: o que se perde ou fica de fora sem parar o cálculo. Junta numa lista só as
+    /// mensagens do cálculo que dizem isso (cargas sem destino, nós soltos, panos sem vento), o que as verificações de
+    /// barra não cobrem (<see cref="DesignCoverage"/>) e as barras não verificadas ou que atendem com pendência, com as
+    /// mesmas regras da tela. Só leitura; nada é calculado aqui além do que o solver e a norma já dão.
+    /// </summary>
+    public static ReviewReport Review(ModelDocument document, string source)
+    {
+        var result = AnalysisRunner.Run(document, version: 0);
+        var messages = Messages(result);
+        var lost = messages.Where(m => LostLoadCodes.Contains(m.Codigo) || IsLostByAnalysis(m)).ToList();
+        var loose = messages.Where(m => LooseCodes.Contains(m.Codigo)).ToList();
+        var wind = messages.Where(m => m.Codigo == "PANO_SEM_VENTO").Select(m => m.Texto).ToList();
+        if (document.LoadPanels.Count > 0 && !document.LoadCases.Any(c => c.WindOrigin is not null))
+            wind.Add($"{document.LoadPanels.Count} pano(s) de carga e nenhum caso de vento gerado: proponha gerar_vento ou confirme que não há vento.");
+
+        var model = ModelBridge.ToModel(document);
+        var notChecked = new List<int>();
+        var pending = new List<string>();
+        string? checksNotice = null;
+        if (result.Model is null)
+            checksNotice = "O modelo não calculou: as verificações não rodaram (veja as mensagens).";
+        else if (new ResultDesignForces(result) is var forces && !forces.Combinations.Any(c => c.Ultimate))
+            checksNotice = NoUltimate(document);
+        else
+        {
+            var (results, _) = Design(model, forces, null);
+            notChecked.AddRange(results.Where(r => r.Status == CheckStatus.NotChecked).Select(r => r.MemberId).Order());
+            pending.AddRange(results.Where(r => r.Pending().Count > 0).OrderBy(r => r.MemberId)
+                .Select(r => $"barra {r.MemberId}: {string.Join("; ", r.Pending().Select(n => n.Message))}"));
+        }
+
+        var used = lost.Concat(loose).Select(m => m.Codigo).Append("PANO_SEM_VENTO").ToHashSet();
+        var others = messages.Where(m => !used.Contains(m.Codigo) && !IsLostByAnalysis(m)
+            && m.Severidade is nameof(MessageSeverity.Error) or nameof(MessageSeverity.Warning)).ToList();
+        var omitted = new ReviewChecks(DesignCoverage.Outside(model), notChecked, pending, checksNotice);
+        var clean = lost.Count == 0 && loose.Count == 0 && wind.Count == 0 && others.Count == 0 && omitted.Fora.Count == 0
+            && notChecked.Count == 0 && pending.Count == 0 && checksNotice is null;
+        return new ReviewReport(source, clean, lost, loose, wind, omitted, others);
+    }
+
+    // As cargas que o modelo de análise deixa de fora chegam como nota MODELO_DE_ANALISE (AnalysisModel.Notes não tem
+    // código por assunto): estas são as frases dele que dizem carga perdida.
+    private static bool IsLostByAnalysis(MessageInfo m) =>
+        m.Codigo == "MODELO_DE_ANALISE" && (m.Texto.Contains("ignorada", StringComparison.Ordinal)
+            || m.Texto.Contains("ficaram fora", StringComparison.Ordinal));
+}
+
+/// <summary>
+/// Revisão do modelo: <c>Limpo</c> só quando nada abaixo tem item. Cargas sem destino (fora do modelo, fora das
+/// combinações, de pano sem barra), nós soltos ou partes sem apoio, panos sem vento, o que as verificações deixam de
+/// fora e as demais mensagens de erro ou aviso do cálculo.
+/// </summary>
+public sealed record ReviewReport(string Arquivo, bool Limpo, IReadOnlyList<MessageInfo> CargasSemDestino, IReadOnlyList<MessageInfo> NosSoltos,
+    IReadOnlyList<string> PanosSemVento, ReviewChecks VerificacoesOmitidas, IReadOnlyList<MessageInfo> OutrasMensagens);
+
+/// <summary>
+/// O que não foi verificado: partes do modelo fora das verificações de barra, barras não verificadas, barras que
+/// atendem com pendência (com o que falta) e, se as verificações não rodaram, o motivo.
+/// </summary>
+public sealed record ReviewChecks(IReadOnlyList<string> Fora, IReadOnlyList<int> BarrasNaoVerificadas, IReadOnlyList<string> BarrasComPendencia,
+    string? Aviso);

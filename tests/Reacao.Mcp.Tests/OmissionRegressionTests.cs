@@ -22,6 +22,7 @@ namespace Reacao.Mcp.Tests;
 public sealed class OmissionRegressionTests
 {
     // Casos ligados à espera da correção da frente dona: tirar o Skip quando o PR dela entrar no main.
+    private const string EsperaNormas = "Aguarda a frente Normas (flecha sem combinação de serviço: nem verificação nem nota)";
     private const string EsperaVento = "Aguarda o PR da frente Vento (cumeeira paralela ao lado menor com o Ce de EG na água inteira)";
 
     /// <summary>Balanço de 3 m no eixo X a z = 3, engastado, com G (peso próprio), Q na ponta e combinações geradas.</summary>
@@ -166,5 +167,35 @@ public sealed class OmissionRegressionTests
         foreach (var roof in new[] { 5, 6 })
             Assert.True(Math.Abs(along.Single(l => l.Panel == roof).Value) >= 0.8 * g.DynamicPressure - 1e-6,
                 $"Água {roof} com vento ao longo da cumeeira abaixo do Ce de EG.");
+    }
+
+    // Viga de aço só com combinação última (frente Normas): sem combinação de serviço a flecha não é verificada e a
+    // barra saía "atende" sem nota; a nota FLECHA_NAO_VERIFICADA só aparecia quando havia combinação de serviço.
+    [Fact(Skip = EsperaNormas)]
+    public void Flecha_sem_combinacao_de_servico()
+    {
+        Section Of(string designation) =>
+            (ProfileCatalogs.Gerdau.TryFind(designation, out var p) ? p : throw new InvalidOperationException()).ToCoreSection();
+        var m = new StructuralModel();
+        var a = m.AddNode(1, 0, 0, 3);
+        var b = m.AddNode(2, 6, 0, 3);
+        var beam = m.AddMember(new Member(1, a, b, Of("W 460 x 52,0"), SteelGrades.A572Grade50.ToCoreMaterial()));
+        m.AddSupport(new Support(a, [true, true, true, true, false, false]));
+        m.AddSupport(new Support(b, [false, true, true, false, false, false]));
+        var q = m.AddLoadCase(new LoadCase("Q"));
+        q.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -10));
+        m.AddCombination("ELU", (q, 1.4));
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "reacao-omissao-" + Guid.NewGuid().ToString("N") + ".reacao");
+        ModelFile.Save(m, path);
+        try
+        {
+            var row = DesignTools.Checks(path, barra: 1).Barras.Single();
+            Assert.True(row.Situacao != "atende" || row.Notas.Any(n => n.Contains("flecha", StringComparison.OrdinalIgnoreCase)),
+                "Viga sem combinação de serviço saiu \"atende\" sem nota de flecha.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }

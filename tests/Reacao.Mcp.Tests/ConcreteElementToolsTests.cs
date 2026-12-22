@@ -1,0 +1,84 @@
+using ModelContextProtocol;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Stairs;
+using Reacao.Codes.Concrete.Walls;
+using Reacao.Mcp.Tools;
+using Xunit;
+
+namespace Reacao.Mcp.Tests;
+
+/// <summary>
+/// Elementos de concreto à parte pelo assistente (reacao_elemento_concreto): os números são os das contas do Codes,
+/// sem conta própria, e a situação nunca é só "atende" quando a conta deixa parte da norma de fora. Os dados são os dos
+/// testes do Codes: muro em conta fechada de Rankine (RetainingWallTests), consolo pelo equilíbrio do modelo de bielas
+/// da NBR 6118:2023, 22.5 (CorbelTests), escada de Carvalho e Pinheiro, vol. 2, Pini, 2009 (StairAndTankTests) e
+/// furos de 13.2.5.1 (BeamHoleTests).
+/// </summary>
+public sealed class ConcreteElementToolsTests
+{
+    [Fact]
+    public void Muro_repete_o_calculo_e_diz_o_que_nao_verificou()
+    {
+        var r = ConcreteTools.Element("muro", new()
+        {
+            ["altura"] = 3, ["fuste"] = 0.25, ["ponta"] = 0.6, ["talao"] = 1.4, ["base"] = 0.4, ["peso_solo"] = 18,
+            ["atrito_solo"] = 30, ["atrito_base"] = 0.5, ["solo_admissivel"] = 200, ["sobrecarga"] = 10, ["fck"] = 25,
+        });
+        var direct = RetainingWall.Check(new RetainingWallGeometry(3, 0.25, 0.6, 1.4, 0.4), new RetainingSoil(18, 30, 0.5, 200, 10),
+            new ConcreteDesignParameters(25));
+
+        Assert.Equal(Math.Round(direct.Overturning, 3), r.Verificacoes[0].Valor);
+        Assert.Equal(Math.Round(direct.Sliding, 3), r.Verificacoes[1].Valor);
+        Assert.Equal(Math.Round(direct.StemSteel * 1e4, 2), r.Valores.Single(v => v.Nome.StartsWith("As do fuste")).Valor);
+        Assert.Equal(direct.StabilityOk && direct.MaxPressure <= 200 ? "atende com pendência" : "não atende", r.Situacao);
+        Assert.Contains(r.NaoVerificado, n => n.Contains("empuxo passivo"));
+    }
+
+    [Fact]
+    public void Consolo_e_dente_gerber_repetem_o_modelo_de_bielas()
+    {
+        var data = new Dictionary<string, double> { ["fd"] = 300, ["hd"] = 60, ["a"] = 0.25, ["b"] = 0.30, ["h"] = 0.50, ["d"] = 0.45, ["apoio"] = 0.15, ["fck"] = 30 };
+        var r = ConcreteTools.Element("consolo", data);
+        var direct = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30));
+        Assert.Equal(Math.Round(direct.Tie, 3), r.Valores.Single(v => v.Nome == "Força no tirante").Valor);
+        Assert.Equal("atende com pendência", r.Situacao);
+        Assert.Contains(r.NaoVerificado, n => n.Contains("ancoragem do tirante"));
+
+        var gerber = ConcreteTools.Element("dente_gerber", data);
+        Assert.Equal(Math.Round(300 / (500_000 / 1.15) * 1e4, 2), gerber.Valores.Single(v => v.Nome.StartsWith("Suspensão")).Valor);
+    }
+
+    [Fact]
+    public void Escada_repete_o_lance_biapoiado()
+    {
+        var r = ConcreteTools.Element("escada", new()
+        {
+            ["vao"] = 3.6, ["espelho"] = 0.175, ["piso"] = 0.28, ["h"] = 0.12, ["revestimento"] = 1, ["uso"] = 3, ["fck"] = 25,
+        });
+        var direct = Stair.Design(3.6, 0.175, 0.28, 0.12, 1, 3, new ConcreteDesignParameters(25));
+        Assert.Equal(Math.Round(direct.Md, 3), r.Valores.Single(v => v.Nome == "Md").Valor);
+        Assert.Equal("atende com pendência", r.Situacao);
+        Assert.Contains(r.NaoVerificado, n => n.Contains("flecha"));
+    }
+
+    [Fact]
+    public void Furo_perto_da_face_nao_atende_e_furo_dispensado_ainda_pede_o_detalhamento()
+    {
+        Dictionary<string, double> Hole(double size, double face, double support) => new()
+        {
+            ["tamanho"] = size, ["ate_face"] = face, ["ate_apoio"] = support, ["zona_tracionada"] = 1, ["h"] = 0.60, ["cobrimento"] = 0.03,
+        };
+        Assert.Equal("não atende", ConcreteTools.Element("furo_viga", Hole(0.15, 0.04, 1.0)).Situacao);
+        var exempt = ConcreteTools.Element("furo_viga", Hole(0.10, 0.08, 1.5));
+        Assert.Equal("atende com pendência", exempt.Situacao);
+        Assert.DoesNotContain(exempt.NaoVerificado, n => n.Contains("seção remanescente"));
+    }
+
+    [Fact]
+    public void Dado_que_falta_e_pedido_em_vez_de_inventado()
+    {
+        var e = Assert.Throws<McpException>(() => ConcreteTools.Element("consolo", new() { ["fd"] = 300 }));
+        Assert.Contains("hd", e.Message);
+    }
+}
