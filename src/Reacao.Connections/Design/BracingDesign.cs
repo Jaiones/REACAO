@@ -741,6 +741,62 @@ public static class BracingDesign
         return best!;
     }
 
+    /// <summary>Junta à trilha o passo de <see cref="AxialOnly"/>, quando houver.</summary>
+    private static CalcStep Flag(CalcStep trail, IDesignForces forces, Member m, int node)
+    {
+        if (AxialOnly(forces, [m], node) is { } unread)
+        {
+            trail.Add(unread);
+            Parts.Close(trail);
+        }
+
+        return trail;
+    }
+
+    /// <summary>
+    /// A cartela, a emenda e o cruzamento só leem a força normal da diagonal. Na ponta, em alguma combinação última, cortante
+    /// acima de 0,2·N_ref (a resultante nos parafusos cresceria mais de 2%), momento acima de 0,5 kN·m e de 0,02 m·N_ref, ou
+    /// torção acima de 0,5 kN·m dão um passo que reprova, em vez de "atende" calado (diagonal sem rótula no modelo, ou barra
+    /// que trabalha à flexão). N_ref é a maior normal da barra no nó, e não menos que 25 kN: a menor ligação da escada
+    /// (dois parafusos de 16 mm) resiste a bem mais, então o peso próprio de uma diagonal pouco carregada não reprova.
+    /// </summary>
+    internal static CalcStep? AxialOnly(IDesignForces forces, IEnumerable<Member> braces, int node)
+    {
+        var found = new Dictionary<string, (double Value, string Unit, string Combination, int Member)>();
+        foreach (var m in braces)
+        {
+            var ends = forces.Combinations.Where(k => k.Ultimate).Select(k => (k.Name, S: forces.Stations(m.Id, k.Name))).Where(x => x.S.Count > 0)
+                .Select(x => (x.Name, F: m.Start.Id == node ? x.S[0] : x.S[^1])).ToList();
+            var n = Math.Max(25, ends.Select(x => Math.Abs(x.F.N)).DefaultIfEmpty().Max());
+            foreach (var (combination, f) in ends)
+            {
+                var (v, mo, t) = (Math.Max(Math.Abs(f.Vy), Math.Abs(f.Vz)), Math.Max(Math.Abs(f.My), Math.Abs(f.Mz)), Math.Abs(f.T));
+                foreach (var (name, value, unit, relevant) in new[]
+                {
+                    ("cortante", v, "kN", v > 0.2 * n),
+                    ("momento fletor", mo, "kN·m", mo > 0.5 && mo > 0.02 * n),
+                    ("torção", t, "kN·m", t > 0.5),
+                })
+                {
+                    if (relevant && (!found.TryGetValue(name, out var y) || value > y.Value))
+                    {
+                        found[name] = (value, unit, combination, m.Id);
+                    }
+                }
+            }
+        }
+
+        return found.Count == 0 ? null : new CalcStep
+        {
+            Id = "ligacao.nao-verificado",
+            Title = "Esforços não verificados",
+            Comment = string.Join("; ", found.Select(x => $"{x.Key} = {x.Value.Value:F1} {x.Value.Unit} na barra {x.Value.Member} ({x.Value.Combination})"))
+                + ": a ligação da diagonal só confere a força normal. Solte as pontas da diagonal no modelo ou verifique como genérica pelos elementos finitos.",
+            Value = found.Values.Max(x => x.Value),
+            Verdict = new TrailVerdict(false, 1),
+        };
+    }
+
     /// <summary>Maior tração e maior compressão (kN, positivas) na ponta da barra no nó, nas combinações últimas, e a combinação de maior |N|.</summary>
     public static (string Combination, double Tension, double Compression) GoverningAxial(IDesignForces forces, Member m, int node)
     {
@@ -956,15 +1012,15 @@ public static class BracingDesign
             if (BracingTemplates.ReadSplice(model, c) is { } splice)
             {
                 var (name, tension, _) = GoverningAxial(forces, splice.Tube, c.Node);
-                return (name.Length > 0 ? name : null, CheckSplice(splice.Section.Width, splice.Section.Thickness, splice.Section.Area, splice.Tube.Material.Name,
-                    splice.Layout, tension, c.Id), null);
+                return (name.Length > 0 ? name : null, Flag(CheckSplice(splice.Section.Width, splice.Section.Thickness, splice.Section.Area, splice.Tube.Material.Name,
+                    splice.Layout, tension, c.Id), forces, splice.Tube, c.Node), null);
             }
 
             if (BracingTemplates.ReadBoxSplice(model, c) is { } box)
             {
                 var (name, tension, _) = GoverningAxial(forces, box.Tube, c.Node);
-                return (name.Length > 0 ? name : null, CheckBoxSplice(box.Section.Width, box.Section.Depth, box.Section.Thickness, box.Section.Area,
-                    box.Tube.Material.Name, box.Layout, tension, c.Id), null);
+                return (name.Length > 0 ? name : null, Flag(CheckBoxSplice(box.Section.Width, box.Section.Depth, box.Section.Thickness, box.Section.Area,
+                    box.Tube.Material.Name, box.Layout, tension, c.Id), forces, box.Tube, c.Node), null);
             }
 
             if (BracingTemplates.ReadRailPost(model, c) is { } rail)
@@ -1110,8 +1166,8 @@ public static class BracingDesign
             if (BracingTemplates.ReadDirect(model, c) is { } direct)
             {
                 var (name, tension, compression) = GoverningAxial(forces, direct.Brace, c.Node);
-                return (name.Length > 0 ? name : null, CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material.Name, direct.Brace.Material.Name,
-                    tension, compression, c.Id), null);
+                return (name.Length > 0 ? name : null, Flag(CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material.Name, direct.Brace.Material.Name,
+                    tension, compression, c.Id), forces, direct.Brace, c.Node), null);
             }
 
             if (BracingTemplates.ReadAll(model, c) is { Count: > 0 } braces)
@@ -1122,7 +1178,13 @@ public static class BracingDesign
                     return (Name: name, Force: Math.Max(tension, compression),
                         Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material.Name, tension, compression, c.Id));
                 }).ToList();
+                if (braces.All(b => !forces.Combinations.Any(k => k.Ultimate && forces.Stations(b.Brace.Id, k.Name).Count > 0)))
+                {
+                    return (null, null, $"Ligação {c.Id}: sem esforços nas diagonais.");
+                }
+
                 var worst = checks.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
+                var unread = AxialOnly(forces, braces.Select(b => b.Brace), c.Node);
                 // Chapa de nó aparafusada na perna de cantoneira: os parafusos na perna pela resultante das barras.
                 var legBolts = BracingTemplates.LegBoltsOf(c) is { } lb && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legMember
                     ? BracingTemplates.LegLap(model, c.Node, braces[0].Brace, legMember, braces[0].Layout.Gusset) is { } lap
@@ -1132,6 +1194,12 @@ public static class BracingDesign
                     : null;
                 if (checks.Count == 1 && legBolts is null)
                 {
+                    if (unread is not null)
+                    {
+                        worst.Trail.Add(unread);
+                        Parts.Close(worst.Trail);
+                    }
+
                     return (worst.Name.Length > 0 ? worst.Name : null, worst.Trail, null);
                 }
 
@@ -1141,6 +1209,11 @@ public static class BracingDesign
                     (worst.Trail.Title, worst.Trail.Id) = ($"Diagonal {braces[0].Brace.Id}", $"{Prefix}.diagonal{braces[0].Brace.Id}");
                     one.Add(worst.Trail);
                     one.Add(legBolts!);
+                    if (unread is not null)
+                    {
+                        one.Add(unread);
+                    }
+
                     return (worst.Name.Length > 0 ? worst.Name : null, Parts.Close(one), null);
                 }
 
@@ -1163,6 +1236,11 @@ public static class BracingDesign
                 {
                     root.Add(Nbr8800Connections.FilletWeld(weld.Weld.Leg, Nbr8800Connections.FilletEffectiveLength(weld.Weld.Length, weld.Weld.Leg), Fw,
                         force: checks.Sum(x => x.Force) / 2).Trail.Titled("Solda da cartela no apoio, todas as diagonais, por cordão"));
+                }
+
+                if (unread is not null)
+                {
+                    root.Add(unread);
                 }
 
                 return (worst.Name.Length > 0 ? worst.Name : null, Parts.Close(root), null);
