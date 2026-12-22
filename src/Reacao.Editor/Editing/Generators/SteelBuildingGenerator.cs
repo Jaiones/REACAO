@@ -8,7 +8,8 @@ namespace Reacao.Editor.Editing;
 
 /// <summary>
 /// Laje mista de steel deck do prédio: altura da fôrma, espessura do concreto acima dela (m) e f_ck (MPa). Os conectores
-/// são pinos com cabeça de <see cref="StudDiameter"/> (m) e f_u <see cref="StudFu"/> (MPa) a cada <see cref="StudSpacing"/> (m).
+/// são pinos com cabeça de <see cref="StudDiameter"/> (m) e f_u <see cref="StudFu"/> (MPa) a cada <see cref="StudSpacing"/> (m),
+/// em pares nas vigas principais (nervuras paralelas à viga, onde cabe a fileira dupla e o grau de interação pede mais).
 /// </summary>
 public sealed record DeckSlab(double FormHeight, double TopThickness, double Fck, double StudDiameter = 0.019, double StudFu = 415, double StudSpacing = 0.3);
 
@@ -150,7 +151,7 @@ public static partial class GeneratorEdits
                     var own = deck is not null && c.Options is not null ? new Dictionary<string, string>
                     {
                         ["composite.beamSpacing"] = F(c.Spacing),
-                        ["composite.stud.count"] = F(Math.Max(1, Math.Floor(length / 2 / deck.StudSpacing))),
+                        ["composite.stud.count"] = F((c.Name == "Prédio · vigas principais" ? 2 : 1) * Math.Max(1, Math.Floor(length / 2 / deck.StudSpacing))),
                     } : null;
                     members = members.SetItem(id, m.With(criterion: (new CriterionLink(c.Name)
                     {
