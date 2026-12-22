@@ -215,7 +215,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var tube = profile.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube && m.Section.Profile?.Arrangement is null
             && family.Fabrication is Fabrication.Rolled or Fabrication.Welded or Fabrication.ColdFormed;
         if (family.Fabrication == Fabrication.ColdFormed && !tube)
-            return WithPiece(ColdFormed(m, profile, grade, design, forces, combinations, length), piece);
+            return WithPiece(ColdFormed(m, profile, grade, design, options, forces, combinations, length), piece);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var composite = CompositeOf(m.Section, profile, family);
         if (composite is null && m.Section.Profile is { Connection: nameof(CompositeConnection.BattenPlates) or nameof(CompositeConnection.IntermittentWeld) } loose
@@ -902,8 +902,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     }
 
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); U, Z, cartola e cantoneira simples em pé.</summary>
-    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
+        double? bearing = null;
+        if (options.TryGetValue(ColdFormedKeys.BearingLength, out var bl) && !string.IsNullOrWhiteSpace(bl))
+        {
+            if (!double.TryParse(bl, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var c) || c < 0)
+                return Refuse(m, SteelDesignCode.Nbr14762, "CRITERIO_INVALIDO", $"\"{ColdFormedKeys.BearingLength}\" deve ser um número não negativo, não \"{bl}\".");
+            bearing = c > 0 ? c : null;
+        }
+
         if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
             || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido, a cartola e a cantoneira simples, isolados, por enquanto.");
@@ -931,6 +939,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             ColdFormedMemberDesigner.Check(shape, profile.Properties, steel, design, length, all,
                 (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
                 notes,
+                bearing,
                 // C_b pelo diagrama só no perfil em pé e medido na própria barra (no deitado e na peça vale C_b = 1).
                 m.Section.AxisOnLocalY != SectionAxis.Y && Math.Abs(length - m.Length) < 1e-9 ? (c, x) => forces.ForcesAt(m.Id, c, x) : null);
         }
@@ -990,10 +999,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var area = profile.Properties.Area;
         var d = Math.Sqrt(4 * area / Math.PI);
         var checks = new List<MemberCheck>();
+        CriteriaIssue? pretension = null;
         void Add(string id, string title, (string C, SectionForces F) at, CalcStep trail) =>
             checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail) { Forces = at.F });
         var tension = all.MaxBy(t => t.F.N);
-        if (Nbr8800.Slenderness(m, false, d / 4, design, length) is { Exempt: false } sl)
+        var slender = Nbr8800.Slenderness(m, false, d / 4, design, length);
+        if (slender is { Exempt: true })
+            pretension = new(CriteriaIssueKind.Note, "BARRA_PRETENSIONADA", $"Barra marcada como montada com pré-tensão: fora do limite L/r ≤ 300 (L/r = {slender.Ratio:0}). Condição: a barra deve ser efetivamente tracionada na montagem (esticador, porca ou luva), e isso precisa constar no projeto.", Nbr8800.Ref("5.2.8.1"));
+        if (slender is { Exempt: false } sl)
             Add("nbr8800.esbeltez", "Esbeltez da barra tracionada", tension, new CalcStep
             {
                 Id = "nbr8800.esbeltez",
@@ -1022,6 +1035,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         {
             new(CriteriaIssueKind.Note, "BARRA_REDONDA_ROSCA", "Barra redonda verificada também como barra rosqueada nas pontas (6.3.3.1), com o diâmetro nominal do perfil.", Nbr8800.Ref("6.3.3.1")),
         };
+        if (pretension is not null)
+            notes.Add(pretension);
         static double Moment(SectionForces f) => Math.Sqrt(f.My * f.My + f.Mz * f.Mz);
         if (all.Any(t => Moment(t.F) != 0))
         {
