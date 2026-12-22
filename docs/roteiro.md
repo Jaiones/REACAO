@@ -102,7 +102,7 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 - [x] 10.1c: atualizar o modelo aberto pelo pacote (`RevitEdits`, comando Atualizar pelo Revit): posições, perfis, materiais, giro e barras novas; cargas, critérios e ligações das pontas ficam, e nada é apagado
 - [x] Add-in dentro do SardoAddin (decisão do João, 22/12): botões por `ReacaoRibbon.AddTo` e troca sem janelas em `ReacaoExchange`
 - [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa
-- [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo
+- [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo (já vai no pacote, `RevitRebars`, e o add-in cria o Rebar; falta testar no Revit)
 - [ ] 10.1f: detalhamento no template de estrutura do João (escopo a combinar depois de ler o projeto de referência)
 - [x] Teste das barras dentro do Revit 2026 (22/12, cópia do exemplo da Autodesk, 1.014 barras)
 

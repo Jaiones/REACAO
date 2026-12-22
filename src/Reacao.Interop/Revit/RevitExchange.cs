@@ -37,13 +37,25 @@ public static class RevitExchange
         // Retângulo e círculo não dizem o material: madeira quando todas as barras da seção são de madeira.
         var timber = package.Bars.GroupBy(b => b.Section).Where(g => g.All(b => package.MaterialOf(b).Kind == RevitMaterialKind.Timber)).Select(g => g.Key).ToHashSet();
         var sections = package.Sections.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => SectionOf(g.First(), timber.Contains(g.Key)));
+        var used = package.Bars.Select(b => b.Section).ToHashSet();
+        foreach (var s in package.Sections.Where(s => used.Contains(s.Name)).DistinctBy(s => s.Name))
+        {
+            if (ProfileOf(s.Name) is { } profile && Differences(s, profile) is { Length: > 0 } differences)
+                warnings.Add($"Tipo {s.Name} do Revit com medida diferente do {profile.Designation} do catálogo ({differences}); vale o do catálogo.");
+            else if (ProfileOf(s.Name) is null && !IsConsistent(s))
+                warnings.Add($"Tipo {s.Name} do Revit com inércia que não combina com a área e a altura: " + (sections[s.Name] is null
+                    ? "barras puladas. Corrija o tipo no Revit ou cadastre o perfil."
+                    : "calculada pelas medidas do perfil, sem os raios de concordância."));
+        }
+
         var materials = package.Materials.GroupBy(m => m.Name).ToDictionary(g => g.Key, g => MaterialOf(g.First()));
         var points = new NodeFinder(model);
         var bars = new List<(RevitBar Bar, Section Section, Material Material, Node Start, Node End)>();
         var (noSection, noMaterial) = (new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
         foreach (var b in package.Bars.OrderBy(b => b.Id))
         {
-            var section = sections.GetValueOrDefault(b.Section) ?? SectionOf(new RevitSection(b.Section), false);
+            if (!sections.TryGetValue(b.Section, out var section))
+                sections[b.Section] = section = SectionOf(new RevitSection(b.Section), false);
             var material = materials.GetValueOrDefault(b.Material) ?? MaterialOf(new RevitMaterial(b.Material));
             if (section is null)
                 noSection.Add(b.Section);
@@ -60,19 +72,23 @@ public static class RevitExchange
             bars.Add((b, section, material, points.At(OnAxis(b.Start, b)), points.At(OnAxis(b.End, b))));
         }
 
-        // Ponta que quase encosta no meio de outra barra vai para o eixo dela, para a barra contínua não ficar quebrada.
+        // Ponta que quase encosta no meio de outra barra vai para o eixo dela, para a barra contínua não ficar quebrada. Entre
+        // vários eixos vale o mais afastado: nos outros a ponta já está, e no cruzamento ela só anda ao longo deles.
         RevitPoint OnAxis(RevitPoint p, RevitBar own)
         {
+            var best = p;
             foreach (var o in package.Bars)
             {
                 if (o.Id != own.Id && o.Length > 2 * Tolerance && Along(o.Start, o.End, p) is { } t)
                 {
                     var k = t / o.Length;
-                    return new RevitPoint(o.Start.X + k * (o.End.X - o.Start.X), o.Start.Y + k * (o.End.Y - o.Start.Y), o.Start.Z + k * (o.End.Z - o.Start.Z));
+                    var q = new RevitPoint(o.Start.X + k * (o.End.X - o.Start.X), o.Start.Y + k * (o.End.Y - o.Start.Y), o.Start.Z + k * (o.End.Z - o.Start.Z));
+                    if (q.DistanceTo(p) > best.DistanceTo(p))
+                        best = q;
                 }
             }
 
-            return p;
+            return best;
         }
 
         if (noSection.Count > 0)
@@ -81,29 +97,39 @@ public static class RevitExchange
             warnings.Add($"Materiais sem módulo de elasticidade no Revit, barras puladas: {string.Join(", ", noMaterial)}.");
 
         var next = package.Bars.Select(b => b.Id).DefaultIfEmpty(0).Max() + 1;
+        // shortcut: cada barra varre todos os nós e cada ponta, todas as barras; passar para uma grade se modelos com dezenas de milhares de barras ficarem lentos.
+        var chains = bars.Select(b => (b.Bar, b.Section, b.Material, Nodes: model.Nodes.Where(n => n != b.Start && n != b.End)
+            .Select(n => (Node: n, T: Along(PointOf(b.Start), PointOf(b.End), PointOf(n)))).Where(x => x.T is not null).OrderBy(x => x.T).Select(x => x.Node)
+            .Prepend(b.Start).Append(b.End).ToList())).ToList();
+
+        // Barra repetida no Revit: fica a mais comprida. A outra sai inteira, porque cortada voltaria menor ao Revit.
         var pairs = new HashSet<(int, int)>();
-        foreach (var (b, section, material, start, end) in bars)
+        var repeated = new SortedSet<int>();
+        foreach (var c in chains.OrderByDescending(c => c.Bar.Length).ThenBy(c => c.Bar.Id))
         {
-            // shortcut: cada barra varre todos os nós e cada ponta, todas as barras; passar para uma grade se modelos com dezenas de milhares de barras ficarem lentos.
-            var chain = model.Nodes.Where(n => n != start && n != end)
-                .Select(n => (Node: n, T: Along(PointOf(start), PointOf(end), PointOf(n)))).Where(x => x.T is not null).OrderBy(x => x.T).Select(x => x.Node)
-                .Prepend(start).Append(end).ToList();
+            var own = c.Nodes.Zip(c.Nodes.Skip(1), (a, b) => (Math.Min(a.Id, b.Id), Math.Max(a.Id, b.Id))).ToList();
+            if (own.Any(pairs.Contains))
+                repeated.Add(c.Bar.Id);
+            else
+                pairs.UnionWith(own);
+        }
+
+        if (repeated.Count > 0)
+            warnings.Add($"Barras sobre outra mais comprida no Revit, puladas; confira se estão repetidas: {string.Join(", ", repeated)}.");
+        foreach (var (b, section, material, chain) in chains.Where(c => !repeated.Contains(c.Bar.Id)))
+        {
             var ids = new List<int>();
             for (var i = 0; i + 1 < chain.Count; i++)
             {
-                if (!pairs.Add((Math.Min(chain[i].Id, chain[i + 1].Id), Math.Max(chain[i].Id, chain[i + 1].Id))))
-                {
-                    warnings.Add($"Barra {b.Id}: trecho sobre outra barra, pulado.");
-                    continue;
-                }
-
-                var id = ids.Count == 0 ? b.Id : next++;
+                var id = i == 0 ? b.Id : next++;
                 model.AddMember(Segment(id, chain[i], chain[i + 1], section, material, b, i == 0, i + 2 == chain.Count));
                 ids.Add(id);
             }
 
             if (ids.Count > 1 && MemberPieces.Chain(model, ids).Members is { } ordered)
                 model.SetPiece(new MemberPiece($"Revit {b.Id}", ordered));
+            else if (ids.Count > 1)
+                warnings.Add($"Barra {b.Id}: os nós sobre ela não ficaram alinhados e ela virou {ids.Count} barras; ao voltar para o Revit, iriam {ids.Count} barras no lugar de uma.");
         }
 
         foreach (var s in package.Supports)
@@ -307,18 +333,52 @@ public static class RevitExchange
         return r.Any(x => x) ? r : null;
     }
 
+    /// <summary>Perfil pela designação métrica ou, na série W, pela em polegadas ("W18X55").</summary>
+    private static CatalogProfile? ProfileOf(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault() ?? RevitTypeMap.Find(name);
+
+    /// <summary>Cotas do tipo do Revit a mais de 3% das do catálogo: o nome do tipo diz uma coisa e a geometria, outra.</summary>
+    private static string Differences(RevitSection s, CatalogProfile profile)
+    {
+        var (width, height) = profile.ToCoreSection().Bounds is { } b ? (b.YMax - b.YMin, b.ZMax - b.ZMin) : (0, 0);
+        double Dim(string key) => profile.Dimensions.TryGetValue(key, out var mm) ? mm / 1000 : 0;
+        return string.Join("; ", new[] { ("altura", s.Height, height), ("largura", s.Width, width), ("mesa", s.FlangeThickness, Dim("tf")), ("alma", s.WebThickness, Dim("tw")) }
+            .Where(x => x.Item2 > 0 && x.Item3 > 0 && Math.Abs(x.Item2 / x.Item3 - 1) > 0.03)
+            .Select(x => $"{x.Item1} {x.Item2 * 1000:0.##} e {x.Item3 * 1000:0.##} mm"));
+    }
+
     /// <summary>Seção pelo nome no catálogo; senão pelas cotas (retângulo e círculo) ou pelas propriedades do Revit.</summary>
     private static Section? SectionOf(RevitSection s, bool timber)
     {
-        if (ProfileCatalogs.FindAll(s.Name).FirstOrDefault() is { } profile)
+        if (ProfileOf(s.Name) is { } profile)
             return profile.ToCoreSection();
         if (s.Shape == RevitShape.Rectangle && s.Width > 0 && s.Height > 0)
             return ConcreteSections.Create(timber ? ProfileShape.TimberRectangle : ProfileShape.ConcreteRectangle, Millimeters(("b", s.Width), ("h", s.Height))).ToCoreSection();
         if (s.Shape == RevitShape.Round && s.Height > 0)
             return ConcreteSections.Create(timber ? ProfileShape.TimberCircle : ProfileShape.ConcreteCircle, Millimeters(("d", s.Height))).ToCoreSection();
+        if (!IsConsistent(s))
+        {
+            if (!(s.Width > 0 && s.FlangeThickness > 0 && s.WebThickness > 0))
+                return null;
+            var i = ConcreteSections.Create(ProfileShape.ParallelFlangeI,
+                Millimeters(("d", s.Height), ("bf", s.Width), ("tw", s.WebThickness), ("tf", s.FlangeThickness))).ToCoreSection();
+            return new Section(s.Name, i.Area, i.InertiaY, i.InertiaZ, i.TorsionConstant, WarpingConstant: i.WarpingConstant) { AxisOnLocalY = SectionAxis.X };
+        }
+
         return s.Area > 0 && s.StrongInertia > 0 && s.WeakInertia > 0 && s.Torsion > 0
             ? new Section(s.Name, s.Area, s.StrongInertia, s.WeakInertia, s.Torsion, WarpingConstant: s.Warping) { AxisOnLocalY = SectionAxis.X }
             : null;
+    }
+
+    /// <summary>
+    /// Inércia possível para a área e a altura. O raio de giração não passa de h/2, e os perfis de aço ficam perto de
+    /// 0,4h; abaixo de 0,2h a inércia é de outro tipo, como nas famílias W do modelo de exemplo do Revit 2026.
+    /// </summary>
+    private static bool IsConsistent(RevitSection s)
+    {
+        if (!(s.Area > 0 && s.StrongInertia > 0 && s.Height > 0) || s.Shape != RevitShape.Other)
+            return true;
+        var ratio = s.StrongInertia / (s.Area * s.Height * s.Height);
+        return ratio is > 0.04 and < 0.25 || (s.Width > s.Height && s.StrongInertia < 0.25 * s.Area * s.Width * s.Width && ratio >= 0.25);
     }
 
     private static Dictionary<string, double> Millimeters(params (string Name, double Meters)[] dims) =>
@@ -366,7 +426,7 @@ public static class RevitExchange
         var flat = s.AxisOnLocalY == SectionAxis.Y;
         var (y, z) = s.Bounds is { } b ? (b.YMax - b.YMin, b.ZMax - b.ZMin) : (0, 0);
         return new RevitSection(NameOf(s), "", shape, flat ? z : y, flat ? y : z, s.Area, flat ? s.InertiaZ : s.InertiaY, flat ? s.InertiaY : s.InertiaZ,
-            s.TorsionConstant, s.WarpingConstant);
+            s.TorsionConstant, s.WarpingConstant) { Alias = profile?.Alias ?? "" };
     }
 
     private static RevitMaterial MaterialTo(Material m) => new(

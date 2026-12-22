@@ -536,7 +536,10 @@ Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito 
 | Versão do Revit | Só a 2026 (.NET 8) |
 | Ligação semirrígida e mola de apoio | Só solto ou preso; a rigidez não vai |
 | Justificação lateral (esquerda e direita) | Só a vertical (topo, centro, base); a lateral fica no centro |
-| Seção com o mesmo nome no catálogo | Fica o perfil do catálogo do Reação, mesmo que a família do Revit tenha cotas diferentes |
+| Seção com o mesmo nome no catálogo | Fica o perfil do catálogo do Reação; cota da família a mais de 3% da do catálogo sai em aviso |
+| Tipo do Revit com inércia impossível | Os tipos W do modelo de exemplo do Revit 2026 repetem a inércia de outro perfil. Sem perfil no catálogo, a seção sai das medidas do I (sem raios de concordância) ou, sem as espessuras, as barras são puladas com aviso |
+| Barra repetida no Revit | Fica a mais comprida; a outra é pulada inteira, com aviso, mesmo que só parte dela esteja sobreposta |
+| Armadura no Revit | Pilares retangulares e circulares e vigas, com o modelo calculado. O estribo do topo de um lance pode cair no mesmo ponto do primeiro do lance de cima, e a espera sobe reta, no mesmo lugar das barras de cima |
 
 ## Ligações montadas (ADR 0160)
 
