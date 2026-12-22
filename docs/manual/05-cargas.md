@@ -28,6 +28,20 @@ Em **Cargas > Aplicar**:
 4. **Gerar** cria um caso por direção e por Cpi sobre os panos de carga. Telhados de várias águas, beirais,
    vizinhança e atrito entram sozinhos; os avisos aparecem no resumo.
 
+Outras opções da mesma tela:
+
+- **Atrito (6.1.5)**: escolha o acabamento da cobertura e das paredes, ou desligue.
+- **Excentricidade (6.1.4)**: gera também os casos com a força de arrasto deslocada (e+ e e−).
+- **Abertura dominante**: escolha o pano de parede que fica aberto e a razão de áreas; o Cpi passa a ser calculado
+  por direção.
+- **Edificações vizinhas (6.4.4)**: acrescente blocos dando o canto (x, y), a largura em X, a profundidade em Y e a
+  altura. A base fica no terreno do modelo. O gerador e o túnel virtual levam os blocos em conta; para tirar um bloco,
+  use **Tirar** ao lado dele.
+- **Vento nas barras**: selecione as barras (treliça, torre ou barras isoladas) e gere os casos pela Seção 8, com a
+  área de sombra de cada perfil.
+- **Calculadoras**: muros e placas isoladas, mudança de rugosidade, desprendimento de vórtices e cabos, com o vento
+  gravado no projeto.
+
 ## Sismo (NBR 15421)
 
 **Cargas > Gerar > Sismo NBR 15421**: zona, classe do terreno, I, R e Cd, ou um espectro digitado. Os casos sísmicos

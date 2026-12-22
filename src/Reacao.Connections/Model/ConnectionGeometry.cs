@@ -29,6 +29,23 @@ public static class ConnectionGeometry
     }
 
     /// <summary>
+    /// Planos de referência (formato 32) como um quadrado de lado <paramref name="size"/> centrado na origem da colocação,
+    /// uma face só e sem espessura: na vista ficam como plano auxiliar, e cortam a barra como uma chapa
+    /// (<see cref="ConnectionOperations.Start"/>). Part = número da operação.
+    /// </summary>
+    public static IReadOnlyList<PartSolid> ReferencePlanes(StructuralModel model, GenericConnection c, double size = 0.6)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var h = size / 2;
+        return ConnectionOperations.Prepared(model, c).Operations.OfType<ReferencePlaneOperation>()
+            .Select(p => Frame(model, c.Node, p.At) is var f
+                ? new PartSolid(p.Id, [new[] { f.Origin - f.U * h - f.V * h, f.Origin + f.U * h - f.V * h, f.Origin + f.U * h + f.V * h, f.Origin - f.U * h + f.V * h }])
+                : null!)
+            .ToList();
+    }
+
+    /// <summary>
     /// Perfil adicional (formato 32) como prisma da seção ao longo de u do plano, com a alma no plano: altura em v e
     /// largura na normal. Perfil que não está em nenhum catálogo não aparece.
     /// </summary>

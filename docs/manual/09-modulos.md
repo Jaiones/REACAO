@@ -24,12 +24,24 @@ Selecione um nó com apoio e abra **Análise > Módulos > Fundações**: sapata 
 sobre estacas. As abas Cargas, Seção, Armadura e Cálculo detalhado mostram a verificação pela NBR 6118. A fundação
 gravada aparece no 3D principal.
 
+Na aba de geometria há também a altura e o peso do **aterro** sobre a fundação (entram no peso que estabiliza) e o
+**atrito base–solo μ = tg δ**. Com o μ informado, a sapata também é verificada ao deslizamento em serviço.
+
 ![Fundações no 3D](imagens/vista-3d-fundacoes.png)
 
 ## Concreto
 
 **Resultados > Dimensionamento > Detalhar concreto** abre a viga ou o pilar selecionado: seção com os esforços,
 armaduras editáveis, cortes e lista de ferros.
+
+Abas do módulo:
+
+- **Quantitativo**: volume, fôrma e aço por tipo de peça, com a taxa de aço (kg/m³). A taxa fora da faixa usual
+  aparece com ⚠.
+- **Escada e reservatório**: escada com patamares (lance biapoiado) e parede de reservatório, por metro, com o limite
+  de abertura de fissura editável.
+- **Muro, consolo e furo**: muro de arrimo (tombamento, deslizamento, tensão no solo, ponta e talão), consolo curto e
+  dente Gerber, e furo em viga.
 
 ## Túnel virtual (OpenFOAM)
 

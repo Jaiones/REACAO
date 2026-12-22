@@ -16,6 +16,18 @@ contraventamento em X dos módulos das pontas, com os apoios na base.
 digite os vãos em X (`3x6`), os vãos em Y (`2x5`) e as alturas dos pavimentos (`3x3`), de baixo para cima. A opção de panos de carga, ligada por padrão, põe um pano por vão
 em cada piso, na cobertura e nas fachadas: é neles que entram a sobrecarga e o vento.
 
+Opções do galpão:
+
+- **Linhas de corrente por módulo**: as terças se dividem nas correntes (barra redonda, só à tração) e a mesa
+  superior fica travada nelas.
+- **Longarinas por parede** e **pilaretes nos oitões**, cada um com a sua seção. A seção escolhida fica guardada
+  quando você troca de tipo de gerador.
+- **Naves** lado a lado, **mezanino** (largura e altura; 0 desliga) e **telha de aço** na cobertura e nas paredes.
+
+No **Prédio**, a opção de estrutura de aço troca as lajes por steel deck: digite as vigas secundárias por vão, a
+altura da fôrma, a capa de concreto e o fck. Pilares, vigas principais, secundárias e contraventamento têm cada um a sua
+seção.
+
 ## Nós e barras
 
 - **Modelo > Desenhar > Nó**: clique na vista (snap na grade, nos nós e no meio das barras) ou digite as coordenadas.
@@ -53,6 +65,8 @@ com o desenho e as propriedades. Na aba de disposição escolha a rotação, per
 - **Modelo > Editar**: Mover, Copiar, Espelhar, Matriz, Medir e Excluir (Delete).
 - **Unir em peça** junta barras alinhadas numa peça verificada inteira (flambagem e Lb). Barras unidas aparecem em negrito.
 - **Agrupar** liga barras: mudar a seção, o material, as liberações ou o tipo de uma muda as do grupo.
+- **Madeira**: numa barra de madeira, o painel Propriedades mostra a peça composta (lâminas, tipo e ligação entre
+  elas); num nó, a ligação de madeira (por pinos, com o tipo, o diâmetro e o número de pinos, ou por entalhe). Valores impossíveis são recusados antes de gravar.
 
 ![Seleção por janela](imagens/selecao-janela-arrastando.png)
 ![Edição em lote](imagens/inspetor-em-lote.png)

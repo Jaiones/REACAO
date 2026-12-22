@@ -10,6 +10,8 @@
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
       <CheckBox Content="{l:Tr optgroups.drift}" IsChecked="{Binding LimitDrift}" IsEnabled="{Binding !IsBusy}" />
       <TextBox Text="{Binding DriftText}" Width="60" IsEnabled="{Binding LimitDrift}" />
+      <CheckBox Content="{l:Tr optgroups.secondOrder}" IsChecked="{Binding SecondOrder}" IsEnabled="{Binding !IsBusy}" Margin="12,0,0,0"
+                ToolTip.Tip="{l:Tr optgroups.secondOrder.tip}" />
     </StackPanel>
     <CheckBox DockPanel.Dock="Top" Content="{l:Tr optgroups.byUserGroups}" IsChecked="{Binding ByUserGroups}"
               IsVisible="{Binding HasUserGroups}" IsEnabled="{Binding !IsBusy}" Margin="0,0,0,8" />

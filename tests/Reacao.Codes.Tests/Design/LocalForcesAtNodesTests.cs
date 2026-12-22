@@ -86,6 +86,7 @@ public sealed class LocalForcesAtNodesTests
         }
 
         Assert.Contains(heavy.Notes, n => n.Id == "ENRIJECEDOR_NECESSARIO" && n.Message.Contains("50 x 8 mm") && n.Message.Contains("apoio"));
+        Assert.True(PendingChecks.IsPending(heavy.Notes.First(n => n.Id == "ENRIJECEDOR_NECESSARIO"))); // "atende com pendência" quando o resto atende
     }
 
     [Fact]

@@ -163,3 +163,56 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
         return string.Join("; ", parts);
     }
 }
+
+/// <summary>
+/// Cabo de pós-tração numa laje (formato 35): traçado em planta no plano da laje (m), excentricidade em cada ponto (m,
+/// positiva para o lado da normal), força no macaco (kN), caso que recebe as cargas equivalentes, área total (m²), perdas
+/// (atrito μ, ondulação k em 1/m, cravação em m, encurtamento elástico e perdas progressivas como fração), aderência e grau.
+/// Os números são do projeto do usuário; as cargas equivalentes e as verificações saem do Motor e do Concreto. Cabo de
+/// mesmo nome na laje é trocado.
+/// </summary>
+public sealed record SlabTendonOp(int Laje, string Nome, IReadOnlyList<double[]> Tracado, IReadOnlyList<double> Excentricidades, double Forca, string Caso,
+    double? Area = null, double Atrito = 0, double Ondulacao = 0, double Cravacao = 0, double EncurtamentoElastico = 0, double PerdasProgressivas = 0,
+    bool DuasPontas = false, bool Aderente = false, string Grau = "parcial", double? Fptk = null) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (plate, t) = Build(d);
+        var old = plate.Tendons?.FirstOrDefault(x => x.Name == Nome);
+        return [new ProposalChange($"laje {Laje}, cabo {Nome}", old is null ? "—" : "trocado",
+            $"{Tracado.Count} pontos, P = {F(Forca)} kN no caso {t.LoadCase}" + (Area is { } a ? $", A_p = {F(a * 1e4)} cm²" : "") +
+            $", {(Aderente ? "aderente" : "engraxado")}, protensão {Grau}")];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (plate, t) = Build(d);
+        var next = plate with { Tendons = [.. (plate.Tendons ?? []).Where(x => x.Name != Nome), t] };
+        return new EditCommand("edit.setPlate", doc => doc with { Plates = doc.Plates.SetItem(Laje, next) }, Laje);
+    }
+
+    private (Plate Plate, SlabTendon Tendon) Build(ModelDocument d)
+    {
+        if (!d.Plates.TryGetValue(Laje, out var plate))
+            throw new ProposalException($"A laje {Laje} não existe.");
+        var c = d.LoadCases.FirstOrDefault(x => string.Equals(x.Name, Caso, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ProposalException($"Não existe o caso de carga \"{Caso}\". Crie antes com acrescentar_caso.");
+        if (Tracado is null || Tracado.Any(p => p is not { Length: 3 }) || Excentricidades is null || Excentricidades.Count != Tracado.Count)
+            throw new ProposalException("Cada ponto do traçado é [x, y, z] em m, com uma excentricidade por ponto.");
+        Finite("Cabo", [.. Tracado.SelectMany(p => p), .. Excentricidades, Forca, Area ?? 0, Atrito, Ondulacao, Cravacao, EncurtamentoElastico, PerdasProgressivas, Fptk ?? 0]);
+        var level = Grau?.Trim().ToLowerInvariant() switch
+        {
+            "completa" => PrestressLevel.Complete,
+            "limitada" => PrestressLevel.Limited,
+            "parcial" => PrestressLevel.Partial,
+            _ => throw new ProposalException($"Grau de protensão \"{Grau}\" desconhecido: use completa, limitada ou parcial."),
+        };
+        var t = new SlabTendon(Nome, [.. Tracado.Select(p => new Vector3(p[0], p[1], p[2]))], [.. Excentricidades], Forca, c.Name)
+        {
+            Area = Area, Friction = Atrito, Wobble = Ondulacao, AnchorSlip = Cravacao, ElasticShortening = EncurtamentoElastico,
+            LongTermLosses = PerdasProgressivas, BothEnds = DuasPontas, Bonded = Aderente, Prestressing = level, Fptk = Fptk * 1000,
+        };
+        var errors = (plate with { Tendons = [.. (plate.Tendons ?? []).Where(x => x.Name != Nome), t] }).Validate();
+        return errors.Count > 0 ? throw new ProposalException(errors[0]) : (plate, t);
+    }
+}

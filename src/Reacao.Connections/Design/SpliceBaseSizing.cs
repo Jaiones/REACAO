@@ -14,7 +14,7 @@ public static class SpliceBaseSizing
     private static readonly double[] BoltDiameters = { 0.016, 0.020, 0.022, 0.024, 0.027 };
     private static readonly double[] PlateThicknesses = { 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025, 0.0315, 0.0375 };
     private static readonly double[] AnchorDiameters = { 0.019, 0.022, 0.025, 0.032 };
-    private static readonly double[] BasePlates = { 0.025, 0.0315, 0.0375, 0.045, 0.050 };
+    private static readonly double[] BasePlates = { 0.025, 0.0315, 0.0375, 0.045, 0.050, 0.0635, 0.075 };
 
     /// <summary>
     /// Emenda: para cada diâmetro (mesa e alma juntos, furos a 3·d), mais colunas na alma (até 2), mais linhas na alma
