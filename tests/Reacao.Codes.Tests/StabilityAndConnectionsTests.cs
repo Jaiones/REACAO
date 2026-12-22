@@ -15,27 +15,6 @@ public class StabilityAndConnectionsTests
     private static readonly ISection W460 = new(0.450, 0.152, 0.0108, 0.0076, 0.404, 66.6e-4, 21370e-8, 634e-8, 21.79e-8, 950e-6, 1096e-6);
 
     /// <summary>
-    /// Maior autovalor da matriz de segunda diferença (2 na diagonal, −1 ao lado): 2 − 2·cos(nπ/(n+1)); e de uma cheia,
-    /// J + 3·I (J só de uns): n + 3. Golub e Van Loan, Matrix Computations, 4ª ed., 4.8.
-    /// </summary>
-    [Fact]
-    public void Largest_eigenvalue_matches_the_closed_forms()
-    {
-        const int n = 25;
-        var (tri, full) = (new double[n, n], new double[n, n]);
-        for (var i = 0; i < n; i++)
-            for (var j = 0; j < n; j++)
-            {
-                tri[i, j] = i == j ? 2 : Math.Abs(i - j) == 1 ? -1 : 0;
-                full[i, j] = i == j ? 4 : 1;
-            }
-
-        Assert.Equal(2 - 2 * Math.Cos(n * Math.PI / (n + 1)), FiniteStrip.LargestEigenvalue(tri), 12);
-        Assert.Equal(n + 3, FiniteStrip.LargestEigenvalue(full), 11);
-        Assert.Equal(-7, FiniteStrip.LargestEigenvalue(new double[,] { { -7 } }), 12);
-    }
-
-    /// <summary>
     /// Placa de 100 × 2 mm apoiada nas bordas, meia onda igual à largura: σ_cr = 4·π²·E/(12·(1 − ν²))·(t/b)² =
     /// 289,22 MPa (Timoshenko e Gere, 1961, seção 9.2). Tubo quadrado 100 × 4 (linha média) com 5 m: Euler
     /// π²·E·I/(A·L²) = 131,6 MPa.

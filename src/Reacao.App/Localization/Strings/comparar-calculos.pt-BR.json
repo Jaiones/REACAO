@@ -1,0 +1,16 @@
+{
+  "cmd.results.compareRuns": "Comparar com o anterior",
+  "tip.results.compareRuns": "Mostra lado a lado o cálculo anterior e o atual do modelo: massa das barras, maior deslocamento e maior aproveitamento (quando a verificação rodou). Útil depois de trocar perfis.",
+  "runs.title": "Cálculo anterior × atual",
+  "runs.needTwo": "Calcule o modelo de novo depois de uma mudança para ter dois cálculos a comparar.",
+  "runs.col.quantity": "Grandeza",
+  "runs.col.before": "Anterior",
+  "runs.col.after": "Atual",
+  "runs.col.change": "Variação",
+  "runs.mass": "Massa das barras (kg)",
+  "runs.displacement": "Maior deslocamento (mm)",
+  "runs.utilization": "Maior aproveitamento",
+  "runs.atMember": "{0} (barra {1}, {2})",
+  "runs.atNode": "{0} (nó {1}, {2})",
+  "runs.notChecked": "não verificado"
+}

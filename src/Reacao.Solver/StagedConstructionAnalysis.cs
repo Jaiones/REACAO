@@ -10,7 +10,7 @@ public sealed record ConstructionStage(string Name)
 {
     public IReadOnlyList<Member> Add { get; init; } = Array.Empty<Member>();
     public IReadOnlyList<Member> Remove { get; init; } = Array.Empty<Member>();
-    /// <summary>Cascas que entram nesta etapa (só na análise em etapas com grandes deslocamentos).</summary>
+    /// <summary>Cascas que entram nesta etapa (na análise linear e na de grandes deslocamentos; fora dela, até a etapa, não têm rigidez nem peso).</summary>
     public IReadOnlyList<ShellElement> AddShells { get; init; } = Array.Empty<ShellElement>();
 
     /// <summary>Cascas que saem nesta etapa (só na análise em etapas com grandes deslocamentos).</summary>
@@ -241,13 +241,15 @@ public static class StagedConstructionAnalysis
     /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
     private static IReadOnlyList<CombinedResult> RunCore(StructuralModel model, IReadOnlyList<ConstructionStage> stages)
     {
-        if (stages.Any(st => st.StagesSurfaces))
+        if (stages.Any(st => st.RemoveShells.Count + st.AddSolids.Count + st.RemoveSolids.Count > 0))
         {
             throw new NotSupportedException(
-                "Na construção em etapas linear as cascas e os sólidos estão na estrutura desde o início; para fazê-los entrar e sair por etapa use LargeDisplacementAnalysis.RunStaged.");
+                "Na construção em etapas linear as cascas só entram (não saem) e os sólidos estão na estrutura desde o início; para os outros casos use LargeDisplacementAnalysis.RunStaged.");
         }
 
         var inactive = model.Members.Select(m => m.Id).ToHashSet();
+        // Cascas citadas em alguma etapa ficam fora até a sua; as outras estão na estrutura desde o início.
+        var shellsOut = stages.SelectMany(st => st.AddShells).Select(sh => sh.Id).ToHashSet();
         var parts = new List<(AnalysisResult, double, IReadOnlySet<int>)>();
         var results = new List<CombinedResult>();
         foreach (var stage in stages)
@@ -279,9 +281,21 @@ public static class StagedConstructionAnalysis
                 inactive.Remove(m.Id);
             }
 
+            foreach (var sh in stage.AddShells)
+            {
+                shellsOut.Remove(sh.Id);
+            }
+
             var active = new HashSet<int>(inactive);
+            var shellsNow = new HashSet<int>(shellsOut);
             var increment = LinearStaticAnalysis.RunOnce(
-                model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = active }, out _);
+                model, loadCase, new LinearStaticAnalysis.SolveOptions
+                {
+                    Inactive = active,
+                    InactiveShells = shellsNow,
+                    ShellScale = shellsNow.ToDictionary(id => id, _ => 0.0),
+                    ShellsWithoutSelfWeight = shellsNow,
+                }, out _);
             parts.Add((increment, 1.0, active));
             results.Add(new CombinedResult(stage.Name, parts.ToList(), active, increment.Diagnostics));
         }

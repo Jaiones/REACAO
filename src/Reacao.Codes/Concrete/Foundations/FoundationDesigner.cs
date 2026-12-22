@@ -105,7 +105,7 @@ public static partial class FoundationDesigner
         // Solo com o peso da sapata; combinação que traciona a base inteira (N + W ≤ 0) dá aproveitamento infinito.
         var service = loads.Where(l => !l.Ultimate).ToList();
         if (service.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço: o solo não foi verificado."));
+            notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço: o solo não foi verificado."));
         else
             checks.Add(Worst(service.Select(l =>
             {
@@ -123,7 +123,7 @@ public static partial class FoundationDesigner
 
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
         if (ultimate.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+            notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
         else
             checks.Add(Worst(ultimate.Select(l =>
             {
@@ -149,7 +149,7 @@ public static partial class FoundationDesigner
 
         if (Uplift(loads, f.Weight, "a sapata") is { } uplift)
             checks.Add(uplift);
-        return new(nodeId, null, checks, notes);
+        return WithSliding(new(nodeId, null, checks, notes), loads);
     }
 
     public static MemberCheckResult PileCapCheck(int nodeId, PileCapData c, IReadOnlyList<FoundationLoad> loads)
@@ -169,7 +169,7 @@ public static partial class FoundationDesigner
 
         var service = loads.Where(l => !l.Ultimate).ToList();
         if (service.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
+            notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
         else
             checks.Add(Worst(service.Select(l =>
             {
@@ -184,7 +184,7 @@ public static partial class FoundationDesigner
 
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
         if (ultimate.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+            notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
         else
         {
             var columnArea = c.Ap * c.Bp;
@@ -202,7 +202,7 @@ public static partial class FoundationDesigner
 
         if (UpliftNote(loads) is { } note)
             notes.Add(note);
-        return new(nodeId, null, checks, notes);
+        return WithSliding(new(nodeId, null, checks, notes), loads);
     }
 
     private static MemberCheck Strut(string id, string title, FoundationLoad l, double stress, double limit, PileCapResult cap) =>
@@ -217,6 +217,14 @@ public static partial class FoundationDesigner
         loads.Where(l => l.Ultimate && l.N < 0).MinBy(l => l.N) is { } w
             ? new(CriteriaIssueKind.Error, "ARRANCAMENTO", $"A combinação {w.Combination} traciona o pilar (Nd = {w.N:0.##} kN): as estacas trabalham à tração e o bloco não foi verificado nela.")
             : null;
+
+    // shortcut: sem μ solo-concreto no critério, o deslizamento (NBR 6122) fica como nota; virar verificação quando o critério tiver μ.
+    // O tombamento já aparece: resultante fora da base dá aproveitamento infinito no solo ou nas estacas.
+    internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
+        r.Notes.Any(n => n.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
+            ? r
+            : r with { Notes = [.. r.Notes, new(CriteriaIssueKind.Note, "DESLIZAMENTO",
+                $"Força horizontal na base (até {Math.Sqrt(h.Ha * h.Ha + h.Hb * h.Hb):0.##} kN em {h.Combination}): o deslizamento no solo e o esforço lateral nas estacas não foram verificados (NBR 6122).")] };
 
     private static MemberCheck Worst(IEnumerable<MemberCheck> checks) => checks.MaxBy(k => k.Utilization)!;
 

@@ -24,6 +24,12 @@ public interface IDialogs
     /// <summary>Janelinha de troca de perfil pela família do catálogo; devolve a seção escolhida ou nulo.</summary>
     Task<Reacao.Core.Model.Section?> PickReplacementAsync(ViewModels.Panes.ProfileSwapViewModel swap) =>
         Task.FromResult<Reacao.Core.Model.Section?>(null);
+
+    /// <summary>Janela da troca pelo mais leve por grupo; verdadeiro quando o usuário aplica.</summary>
+    Task<bool> ConfirmGroupOptimizationAsync(ViewModels.Panes.GroupOptimizeViewModel optimize) => Task.FromResult(false);
+
+    /// <summary>Quadro do cálculo anterior ao lado do atual.</summary>
+    Task ShowRunComparisonAsync(string title, IReadOnlyList<ViewModels.RunComparisonRow> rows) => Task.CompletedTask;
 }
 
 /// <summary>Seleção de arquivos .reacao. Devolve nulo se o usuário cancelar.</summary>

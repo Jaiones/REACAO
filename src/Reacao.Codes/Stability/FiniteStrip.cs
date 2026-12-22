@@ -444,95 +444,119 @@ public static class FiniteStrip
             }
         }
 
-        // Y = L⁻¹·Kg (substituição direta por colunas); C = L⁻¹·Yᵀ.
-        var y = new double[n, n];
-        for (var col = 0; col < n; col++)
-            for (var i = 0; i < n; i++)
-            {
-                var v = kg[i, col];
-                for (var p = 0; p < i; p++) v -= l[i, p] * y[p, col];
-                y[i, col] = v / l[i, i];
-            }
-
-        var cm = new double[n, n];
-        for (var col = 0; col < n; col++)
-            for (var i = 0; i < n; i++)
-            {
-                var v = y[col, i];
-                for (var p = 0; p < i; p++) v -= l[i, p] * cm[p, col];
-                cm[i, col] = v / l[i, i];
-            }
-
-        var mu = LargestEigenvalue(cm);
+        var mu = LargestEigenvalue(l, kg);
         if (mu <= 0) throw new InvalidOperationException("Sem flambagem sob compressão.");
         return 1 / mu;
     }
 
     /// <summary>
-    /// Maior autovalor de uma matriz simétrica (destruída): tridiagonal por reflexões de Householder e bisseção com a
-    /// sequência de Sturm (Golub e Van Loan, Matrix Computations, 8.3 e 8.4). Só o maior interessa à tensão crítica.
+    /// Maior autovalor de C = L⁻¹·Kg·L⁻ᵀ por Lanczos com reortogonalização completa, sem montar C: cada passo é uma
+    /// substituição em Lᵀ, um produto por Kg e uma substituição em L (n² cada). Montar C e diagonalizar por Jacobi custava
+    /// ~1,5 s por perfil dobrado na troca de perfil. Os valores de Ritz da tridiagonal saem por bisseção (sequência de
+    /// Sturm); para quando o maior deles estabiliza ou o subespaço se esgota.
     /// </summary>
-    internal static double LargestEigenvalue(double[,] a)
+    private static double LargestEigenvalue(double[,] l, double[,] kg)
     {
-        var n = a.GetLength(0);
-        for (var i = 0; i < n; i++)
-            for (var j = i + 1; j < n; j++)
-                a[i, j] = a[j, i] = (a[i, j] + a[j, i]) / 2;
-        var d = new double[n];
-        var e = new double[n]; // e[i] liga i a i + 1
-        var v = new double[n];
-        var w = new double[n];
-        for (var k = 0; k < n - 1; k++)
+        var n = l.GetLength(0);
+        double[] Apply(double[] v)
         {
-            d[k] = a[k, k];
-            double norm = 0;
-            for (var i = k + 1; i < n; i++) norm += a[i, k] * a[i, k];
-            norm = Math.Sqrt(norm);
-            if (norm == 0) continue;
-            var alpha = a[k + 1, k] > 0 ? -norm : norm;
-            e[k] = alpha;
-            for (var i = k + 1; i < n; i++) v[i] = a[i, k];
-            v[k + 1] -= alpha;
-            double vv = 0;
-            for (var i = k + 1; i < n; i++) vv += v[i] * v[i];
-            double vw = 0;
-            for (var i = k + 1; i < n; i++)
+            var w = new double[n];
+            for (var i = n - 1; i >= 0; i--)
             {
-                double sum = 0;
-                for (var j = k + 1; j < n; j++) sum += a[i, j] * v[j];
-                w[i] = 2 * sum / vv;
-                vw += v[i] * w[i];
+                var x = v[i];
+                for (var p = i + 1; p < n; p++) x -= l[p, i] * w[p];
+                w[i] = x / l[i, i];
             }
 
-            // A ← H·A·H com w ← w − (vᵀw/vᵀv)·v.
-            for (var i = k + 1; i < n; i++) w[i] -= vw / vv * v[i];
-            for (var i = k + 1; i < n; i++)
-                for (var j = k + 1; j < n; j++)
-                    a[i, j] -= v[i] * w[j] + w[i] * v[j];
+            var z = new double[n];
+            for (var i = 0; i < n; i++)
+            {
+                var x = 0.0;
+                for (var j = 0; j < n; j++) x += kg[i, j] * w[j];
+                z[i] = x;
+            }
+
+            for (var i = 0; i < n; i++)
+            {
+                var x = z[i];
+                for (var p = 0; p < i; p++) x -= l[i, p] * z[p];
+                z[i] = x / l[i, i];
+            }
+
+            return z;
         }
 
-        d[n - 1] = a[n - 1, n - 1];
-        double lo = double.NegativeInfinity, hi = double.NegativeInfinity;
-        for (var i = 0; i < n; i++)
+        // Vetor inicial sem simetria, para não ser ortogonal ao modo procurado.
+        var q = Enumerable.Range(0, n).Select(i => 1 + 0.5 * Math.Sin(1.7 * i + 0.3)).ToArray();
+        var norm0 = Math.Sqrt(q.Sum(x => x * x));
+        for (var i = 0; i < n; i++) q[i] /= norm0;
+        var basis = new List<double[]>();
+        var alpha = new List<double>();
+        var beta = new List<double>();
+        double previous = double.NaN;
+        var stable = 0;
+        for (var step = 0; step < n; step++)
         {
-            lo = Math.Max(lo, d[i]);
-            hi = Math.Max(hi, d[i] + Math.Abs(e[i]) + (i > 0 ? Math.Abs(e[i - 1]) : 0));
+            basis.Add(q);
+            var r = Apply(q);
+            var a = 0.0;
+            for (var i = 0; i < n; i++) a += r[i] * q[i];
+            alpha.Add(a);
+            // Reortogonalização completa (duas passadas): estável mesmo com autovalores próximos.
+            for (var pass = 0; pass < 2; pass++)
+                foreach (var v in basis)
+                {
+                    var c = 0.0;
+                    for (var i = 0; i < n; i++) c += r[i] * v[i];
+                    for (var i = 0; i < n; i++) r[i] -= c * v[i];
+                }
+
+            var largest = LargestTridiagonal(alpha, beta);
+            stable = Math.Abs(largest - previous) <= 1e-13 * Math.Abs(largest) ? stable + 1 : 0;
+            previous = largest;
+            var b = Math.Sqrt(r.Sum(x => x * x));
+            if (stable >= 3 || b <= 1e-14 * Math.Abs(largest))
+                return largest;
+            beta.Add(b);
+            q = r.Select(x => x / b).ToArray();
         }
 
-        while (true)
+        return previous;
+    }
+
+    /// <summary>Maior autovalor da tridiagonal simétrica (diagonal <paramref name="d"/>, fora dela <paramref name="e"/>) por bisseção.</summary>
+    private static double LargestTridiagonal(IReadOnlyList<double> d, IReadOnlyList<double> e)
+    {
+        var m = d.Count;
+        double lo = double.MaxValue, hi = double.MinValue;
+        for (var i = 0; i < m; i++)
         {
-            var mid = lo + (hi - lo) / 2;
-            if (mid <= lo || mid >= hi) return hi;
-            if (Below(mid)) hi = mid;
-            else lo = mid;
+            var radius = (i > 0 ? Math.Abs(e[i - 1]) : 0) + (i < m - 1 ? Math.Abs(e[i]) : 0);
+            lo = Math.Min(lo, d[i] - radius);
+            hi = Math.Max(hi, d[i] + radius);
         }
 
-        // Todos os autovalores abaixo de x: todos os pivôs de T − x·I são negativos.
-        bool Below(double x)
+        // Quantos autovalores abaixo de x (sequência de Sturm).
+        int Below(double x)
         {
-            var q = d[0] - x;
-            for (var i = 1; q < 0 && i < n; i++) q = d[i] - x - e[i - 1] * e[i - 1] / q;
-            return q < 0;
+            var count = 0;
+            var u = 1.0;
+            for (var i = 0; i < m; i++)
+            {
+                u = d[i] - x - (i > 0 ? e[i - 1] * e[i - 1] / u : 0);
+                if (u == 0) u = 1e-300;
+                if (u < 0) count++;
+            }
+
+            return count;
         }
+
+        for (var it = 0; it < 200 && hi - lo > 1e-15 * Math.Max(Math.Abs(hi), Math.Abs(lo)); it++)
+        {
+            var mid = (lo + hi) / 2;
+            if (Below(mid) == m) hi = mid; else lo = mid;
+        }
+
+        return (lo + hi) / 2;
     }
 }

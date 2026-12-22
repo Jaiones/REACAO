@@ -30,6 +30,10 @@ public static class ReacaoRibbon
         {
             ToolTip = "Lê o pacote gravado por Arquivo > Exportar para o Revit, mostra o que muda e cria ou atualiza as barras. Nada é apagado.",
         });
-        return [send, receive];
+        var sheet = (PushButton)panel.AddItem(new PushButtonData("ReacaoColumnSheet", "Folha do\npilar", path, typeof(ColumnSheetCommand).FullName)
+        {
+            ToolTip = "Cria a folha de armação dos pilares selecionados: seção, estribos desdobrados, vistas H e B, comprimentos, faixas de estribo e níveis.",
+        });
+        return [send, receive, sheet];
     }
 }

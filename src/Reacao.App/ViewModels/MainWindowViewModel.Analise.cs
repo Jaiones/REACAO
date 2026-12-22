@@ -241,6 +241,7 @@ public sealed partial class MainWindowViewModel
 
     private void ApplyResults(Reacao.Editor.Results.ResultSet set, Reacao.Editor.Document.ModelDocument doc)
     {
+        RememberRun(set, doc);
         LastResults = set;
         _resultsDocument = doc;
         Dock.Messages!.Show(set.Messages);

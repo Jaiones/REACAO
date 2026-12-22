@@ -48,7 +48,7 @@ public class FoundationDesignerTests
     [Fact]
     public void TheFootingWeightHoldsTheBaseUnderALightColumnWithWind()
     {
-        var r = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 20, Ma: 30)]);
+        var r = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 20, Ma: 30), new("ELS", false, 15, Ma: 20)]);
         var strut = r.Checks.Single(k => k.Id == "BIELA_PILAR");
         var equivalent = 2 * 74 / (3 * 2 * (1 - 30 / 74.0)) * 4 - 54;
         Assert.Equal(equivalent, strut.Trail.Symbols.Single(s => s.Name == "Nd,eq").Value, 9);
@@ -57,6 +57,26 @@ public class FoundationDesignerTests
         // Tombamento de verdade (e > a/2 com o peso) segue infinito.
         var over = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 20, Ma: 80)]);
         Assert.True(double.IsPositiveInfinity(over.Checks.Single(k => k.Id == "BIELA_PILAR").Utilization));
+    }
+
+    [Fact]
+    public void MissingCombinationsLeaveTheFoundationNotCheckedAndHorizontalForceIsNoted()
+    {
+        // Só ELU: o solo não foi conferido, então a sapata não pode sair "atende" (erro SEM_SERVICO).
+        var onlyUltimate = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 1400)]);
+        Assert.Contains(onlyUltimate.Notes, n => n.Id == "SEM_SERVICO" && n.Kind == CriteriaIssueKind.Error);
+        Assert.Equal(CheckStatus.NotChecked, onlyUltimate.Status);
+
+        var cap = new PileCapData(2, 0.6, 0, 0.8, 0.4, 0.4, 0.4, 600, 0.05, 30);
+        var onlyService = FoundationDesigner.PileCapCheck(1, cap, [new("ELS", false, 500)]);
+        Assert.Contains(onlyService.Notes, n => n.Id == "SEM_ELU" && n.Kind == CriteriaIssueKind.Error);
+        Assert.Equal(CheckStatus.NotChecked, onlyService.Status);
+
+        // Com ELU só de tração as bielas não existem e o ARRANCAMENTO cobre a combinação: aí SEM_ELU é só nota.
+        // Força horizontal: sem μ no critério, o deslizamento fica como nota com a maior H (3-4-5 = 50 kN).
+        var pushed = FoundationDesigner.Footing(1, Footing, [new("ELS", false, 1000, Ha: 30, Hb: 40), new("ELU", true, 1400, Ha: 6)]);
+        var sliding = Assert.Single(pushed.Notes, n => n.Id == "DESLIZAMENTO");
+        Assert.Contains("50 kN em ELS", sliding.Message);
     }
 
     [Fact]

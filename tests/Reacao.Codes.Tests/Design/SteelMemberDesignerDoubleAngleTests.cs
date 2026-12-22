@@ -90,16 +90,6 @@ public class SteelMemberDesignerDoubleAngleTests
         Assert.Contains(missing, note.Message, StringComparison.Ordinal);
     }
 
-    // A análise devolve M_z de 1e-16 na diagonal rotulada: é ruído de conta, e a barra tem que ser verificada.
-    [Fact]
-    public void Ruido_da_analise_no_outro_eixo_nao_impede_a_verificacao()
-    {
-        var r = Check(CompositeConnection.Welded, [new(0, -50, 1e-15, 0, 0, 0, 3e-16), new(2, -50, 0, 0, 0, 0, 0)]);
-        Assert.Contains(r.Checks, c => c.Id == "nbr8800.compressao");
-        r = Check(CompositeConnection.Welded, [new(0, -50, 0, 0, 0, 0, 0.01), new(2, -50, 0, 0, 0, 0, 0)]);
-        Assert.Contains(r.Notes, n => n.Id == "T_EIXO_DA_ALMA");
-    }
-
     [Fact]
     public void Momento_positivo_comprime_a_ponta_das_abas_verticais()
     {
@@ -112,6 +102,34 @@ public class SteelMemberDesignerDoubleAngleTests
         var flexure = r.Checks.Single(c => c.Id == "nbr8800.flexao.x");
         Assert.Equal(0.5 / Nbr8800FlexureShapes.DoubleAngle(Angle, Gap, A36, 2, stemTipCompressed: true).Resistance, flexure.Utilization, 9);
         Assert.Equal(1 / Nbr8800Shear.DoubleAngle(Angle, A36).Resistance, r.Checks.Single(c => c.Id == "nbr8800.cortante.abas").Utilization, 9);
+    }
+
+    [Fact]
+    public void Banzo_de_trelica_com_M_z_e_V_y_verifica_o_eixo_de_simetria()
+    {
+        // Caso da thread de testes: banzo comprimido com um M_z pequeno do modelo; antes era recusado (T_EIXO_DA_ALMA).
+        var r = Check(CompositeConnection.Welded, [new(0, -100, 0.2, 0, 0, 0, 0.1), new(2, -100, 0.2, 0, 0, 0, -0.1)]);
+
+        Assert.DoesNotContain(r.Notes, n => n.Id == "T_EIXO_DA_ALMA");
+        var minor = Nbr8800FlexureShapes.DoubleAngleMinorAxis(Angle, Gap, A36, 2);
+        Assert.Equal(0.1 / minor.Resistance, r.Checks.Single(c => c.Id == "nbr8800.flexao.y").Utilization, 9);
+        Assert.Equal(0.2 / Nbr8800Shear.DoubleAngleFlange(Angle, A36).Resistance, r.Checks.Single(c => c.Id == "nbr8800.cortante.mesa").Utilization, 9);
+        Assert.Contains(r.Checks, c => c.Id == "nbr8800.interacao");
+    }
+
+    [Fact]
+    public void Eixo_de_simetria_pela_mesa_do_I_com_Z_das_duas_cantoneiras()
+    {
+        // Solução fechada: abas compactas (b/t ≤ 0,38·√(E/f_y) = 10,7) e eixo de simetria mais rígido que x: sem FLT
+        // curta, M_Rd = min(Z·f_y; 1,5·W·f_y)/γ_a1 com Z = 2·A·(a/2 + x̄) e W = I_y/(b + a/2).
+        var a = new BuiltUpSections.Angle(Area: 9.4e-4, Ix: 4.5e-7, Iy: 4.5e-7, Xc: 0.0179, Yc: 0.0179, J: 1.9e-8, VerticalLeg: 0.0635, HorizontalLeg: 0.0635, Thickness: 0.00794, MinRadius: 0.0125);
+        var section = BuiltUpSections.DoubleAngleT(a, Gap);
+        var z = 2 * a.Area * (Gap / 2 + a.Xc);
+        var w = section.Iy / (a.HorizontalLeg + Gap / 2);
+        var r = Nbr8800FlexureShapes.DoubleAngleMinorAxis(a, Gap, A36, 0.01);
+
+        Assert.True(section.Iy > section.Ix);
+        Assert.Equal(Math.Min(z, 1.5 * w) * 250e3 / 1.10, r.Resistance, 6);
     }
 
     [Fact]

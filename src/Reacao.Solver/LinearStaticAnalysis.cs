@@ -414,6 +414,12 @@ public static class LinearStaticAnalysis
         /// <summary>Fatoração da última matriz reduzida, para reaproveitar quando a próxima for igual; nulo = não guarda.</summary>
         public FactorCache? Factors { get; init; }
 
+        /// <summary>
+        /// Cascas fora da estrutura (construção em etapas): um nó que só toca barras e cascas desligadas fica parado.
+        /// A rigidez e o peso delas saem por <see cref="ShellScale"/> (zero) e <see cref="ShellsWithoutSelfWeight"/>.
+        /// </summary>
+        public IReadOnlySet<int>? InactiveShells { get; init; }
+
         /// <summary>Cascas e sólidos fora da estrutura (construção em etapas): não recebem o peso próprio.</summary>
         public IReadOnlySet<int>? ShellsWithoutSelfWeight { get; init; }
 
@@ -1340,9 +1346,9 @@ public static class LinearStaticAnalysis
             }
         }
 
-        if (off.Count > 0)
+        if (off.Count > 0 || options.InactiveShells is { Count: > 0 })
         {
-            // Nó só com barras desligadas (ainda não construído ou já removido): fica parado até entrar na estrutura.
+            // Nó só com barras e cascas desligadas (ainda não construído ou já removido): fica parado até entrar na estrutura.
             var alive = new HashSet<int>();
             var attached = new HashSet<int>();
             foreach (var m in model.Members)
@@ -1354,6 +1360,24 @@ public static class LinearStaticAnalysis
                     alive.Add(m.Start.Id);
                     alive.Add(m.End.Id);
                 }
+            }
+
+            foreach (var shell in model.Shells)
+            {
+                var on = options.InactiveShells?.Contains(shell.Id) != true;
+                foreach (var n in shell.Nodes)
+                {
+                    attached.Add(n.Id);
+                    if (on)
+                    {
+                        alive.Add(n.Id);
+                    }
+                }
+            }
+
+            foreach (var n in model.Solids.SelectMany(solid => solid.Nodes))
+            {
+                alive.Add(n.Id);
             }
 
             foreach (var node in nodes.Where(x => attached.Contains(x.Id) && !alive.Contains(x.Id)))
