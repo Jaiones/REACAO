@@ -22,6 +22,9 @@ public sealed class ConcretePiecesTests
         var r = RetainingWall.Check(new(3, 0.25, 0.6, 1.4, 0.4), new(18, 30, 0.5, 200, 10), new ConcreteDesignParameters(25));
         Assert.Contains($"Tombamento FS = {N(r.Overturning)}", vm.WallResult, StringComparison.Ordinal);
         Assert.Contains($"As = {N(r.StemSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
+        Assert.Contains($"Ponta: Md = {N(r.ToeMd)} kN·m/m, As = {N(r.ToeSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
+        Assert.Contains($"Talão: Md = {N(Math.Abs(r.HeelMd))} kN·m/m, As = {N(r.HeelSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
+        Assert.True(r.ToeSteel > 0 && r.HeelSteel > 0);
     }
 
     [Fact]

@@ -495,13 +495,15 @@ public static class WindCaseGenerator
     {
         if (roofs.Count == 0) return null;
         var gutter = roofs.Min(r => r.Panel.Outline.Min(p => p.Z));
-        var raised = walls.Where(i => i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3 && Math.Abs(i.Panel.Outline.Min(p => p.Z) - gutter) < 1e-3).ToList();
-        // dois tramos: shed de duas águas com duas faces verticais, ou duas águas por tramo (quatro águas).
-        if (roofs.Count + raised.Count < 4) return null;
+        var above = walls.Where(i => i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3 && Math.Abs(i.Panel.Outline.Min(p => p.Z) - gutter) < 1e-3).ToList();
         foreach (var axis in new[] { new Vector3(1, 0, 0), new Vector3(0, 1, 0) })
         {
             var across = axis;
             var perp = new Vector3(across.Y, across.X, 0);
+            // faces verticais dos tramos olham ao longo do corte; os oitões acima da calha (normal ao longo das cumeeiras) são parede.
+            var raised = above.Where(i => Math.Abs(Vector3.Dot(i.Normal, perp)) < 0.05).ToList();
+            // dois tramos: shed de duas águas com duas faces verticais, ou duas águas por tramo (quatro águas).
+            if (roofs.Count + raised.Count < 4) continue;
             if (!roofs.Concat(raised).All(r => Math.Abs(Vector3.Dot(r.Normal, perp)) < 0.05 && Math.Abs(Vector3.Dot(r.Normal, across)) > 0.05)) continue;
             // Água vertical olha para longe da água inclinada que termina no topo dela.
             var outward = new Dictionary<LoadPanel, Vector3>();
