@@ -53,5 +53,5 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 - A criação dos tipos de perfil que faltam.
 - As ligações criadas como ligação padrão do Revit. Saem com as medidas padrão dele, e o add-in avisa para acertar chapas e
   parafusos pelo memorial.
-- A folha do pilar (`ColumnSheet.Create`), que monta elevação, seção, 3D, cotas, identificadores e tabela de ferros no
+- A folha do pilar (`ColumnSheet.Create`), que monta elevação, seção, 3D, cotas, chamadas da armadura e tabela de ferros no
   carimbo do projeto. Ainda não tem botão: quem chama é a ponte do SardoAddin.

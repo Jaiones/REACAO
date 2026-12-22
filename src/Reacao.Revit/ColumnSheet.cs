@@ -1,3 +1,4 @@
+using System.Globalization;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 using Reacao.Interop.Revit;
@@ -13,6 +14,9 @@ public static class ColumnSheet
 {
     private const int ElevationScale = 20;
     private const int SectionScale = 10;
+
+    /// <summary>Letra do corte: vai no título da seção e na marca de corte da elevação.</summary>
+    private const string SectionMark = "A";
 
     /// <summary>Largura da tabela de ferros (mm), a da coluna do carimbo.</summary>
     private const double TableWidth = 160;
@@ -46,7 +50,7 @@ public static class ColumnSheet
             var elevation = AssemblyViewUtils.CreateDetailSection(doc, id, AssemblyDetailViewOrientation.ElevationFront);
             var section = AssemblyViewUtils.CreateDetailSection(doc, id, AssemblyDetailViewOrientation.HorizontalDetail);
             var model = AssemblyViewUtils.Create3DOrthographic(doc, id);
-            (elevation.Name, section.Name, model.Name) = ($"Pilar {bar} - Elevação", $"Pilar {bar} - Seção", $"Pilar {bar} - 3D");
+            (elevation.Name, section.Name, model.Name) = ($"Pilar {bar} - Elevação", $"Pilar {bar} - Seção {SectionMark}", $"Pilar {bar} - 3D");
             (elevation.Scale, section.Scale, model.Scale) = (ElevationScale, SectionScale, ElevationScale);
             foreach (var view in new View[] { elevation, section, model })
                 view.DetailLevel = ViewDetailLevel.Fine;
@@ -72,8 +76,12 @@ public static class ColumnSheet
             Dimension(doc, elevation, column, faces, XYZ.BasisZ, "altura", warnings);
             Dimension(doc, section, column, faces, frame.BasisX, "largura", warnings);
             Dimension(doc, section, column, faces, frame.BasisY, "comprimento", warnings);
-            Tags(doc, elevation, column, shown, warnings);
-            Tags(doc, section, column, shown, warnings);
+
+            // Na elevação as chamadas sobem para longe da marca do corte, que fica no meio da altura.
+            var box = column.get_BoundingBox(null);
+            Callouts(doc, elevation, column, shown, (box.Max.Z - box.Min.Z) / 4);
+            Callouts(doc, section, column, shown, 0);
+            warnings.Add("As chamadas da armadura são textos: se mudar um vergalhão à mão, corrija a chamada dele. A tabela de ferros se atualiza sozinha.");
 
             var schedule = Schedule(doc, id, $"Pilar {bar} - Tabela de ferros", warnings);
             sheet = AssemblyViewUtils.CreateSheet(doc, id, block.Id);
@@ -83,8 +91,9 @@ public static class ColumnSheet
             // shortcut: margens de 30 e 10 mm e coluna do carimbo de 160 mm à direita, como nas folhas do Dubairro; medir o carimbo quando houver outro.
             var (left, top) = (sheet.Outline.Min.U + Paper(45), sheet.Outline.Max.V - Paper(25));
             var tall = Place(doc, sheet, elevation, left, top);
-            var cut = Place(doc, sheet, section, left + tall.Width + Paper(30), top);
-            Place(doc, sheet, model, left + tall.Width + Paper(30), top - cut.Height - Paper(35));
+            var next = left + tall.Width + Paper(90);
+            var cut = Place(doc, sheet, section, next, top, SectionMark);
+            Place(doc, sheet, model, next, top - cut.Height - Paper(45));
             ScheduleSheetInstance.Create(doc, sheet.Id, schedule.Id, new XYZ(sheet.Outline.Max.U - Paper(10 + TableWidth + 3), sheet.Outline.Max.V - Paper(20), 0));
         });
 
@@ -116,15 +125,18 @@ public static class ColumnSheet
     }
 
     /// <summary>Põe a vista na folha com o canto superior esquerdo no ponto e o título embaixo dela; devolve o tamanho.</summary>
-    private static (double Width, double Height) Place(Document doc, ViewSheet sheet, View view, double left, double top)
+    private static (double Width, double Height) Place(Document doc, ViewSheet sheet, View view, double left, double top, string mark = "")
     {
         var viewport = Viewport.Create(doc, sheet.Id, view.Id, new XYZ(left, top, 0));
         doc.Regenerate();
         using var box = viewport.GetBoxOutline();
         var (width, height) = (box.MaximumPoint.X - box.MinimumPoint.X, box.MaximumPoint.Y - box.MinimumPoint.Y);
         viewport.SetBoxCenter(viewport.GetBoxCenter() + new XYZ(left - box.MinimumPoint.X, top - box.MaximumPoint.Y, 0));
-        viewport.LabelOffset = new XYZ(0, -Paper(6), 0);
+        // Abaixo da cota, que fica fora do recorte.
+        viewport.LabelOffset = new XYZ(0, -Paper(16), 0);
         viewport.LabelLineLength = Math.Max(width, Paper(40));
+        if (mark.Length > 0)
+            viewport.get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.Set(mark);
         return (width, height);
     }
 
@@ -186,36 +198,53 @@ public static class ColumnSheet
         return point - view.ViewDirection * (point - view.Origin).DotProduct(view.ViewDirection);
     }
 
-    /// <summary>Um identificador por posição (N1, N2…), com linha de chamada, em coluna à direita do pilar.</summary>
-    private static void Tags(Document doc, View view, FamilyInstance column, List<Rebar> rebars, List<string> warnings)
+    /// <summary>
+    /// Uma chamada por posição, como "2x20 N3 ø5 c/150 C=335", em coluna à direita do pilar e com linha até a barra.
+    /// </summary>
+    // shortcut: texto fixo, porque os identificadores do projeto mostram o número do Revit e não a marca da tabela; trocar por IndependentTag quando houver família que leia a marca.
+    private static void Callouts(Document doc, View view, FamilyInstance column, List<Rebar> rebars, double raise)
     {
-        var marks = rebars.GroupBy(r => r.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.AsString() ?? r.Id.ToString()).OrderByDescending(g => g.Key, StringComparer.Ordinal).ToList();
-        var start = Beside(view, column, view.RightDirection, 18);
+        var marks = rebars.GroupBy(r => r.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.AsString() ?? "").OrderByDescending(g => g.Key, StringComparer.Ordinal).ToList();
+        var start = Beside(view, column, view.RightDirection, 18) + view.UpDirection * raise;
+        var style = TextStyle(doc);
         for (var row = 0; row < marks.Count; row++)
         {
             var at = start + view.UpDirection * (Paper(10) * view.Scale * (row - (marks.Count - 1) / 2.0));
-
-            // Desde o Revit 2023 o identificador vai numa barra do conjunto, não no conjunto; a do meio é a mais perto do corte.
-            var bars = marks[row].First().GetSubelements();
-            var error = "o conjunto não tem barras";
-            var done = false;
-            foreach (var bar in bars.OrderBy(b => Math.Abs(bars.IndexOf(b) - bars.Count / 2)))
-            {
-                try
-                {
-                    IndependentTag.Create(doc, view.Id, bar.GetReference(), addLeader: true, TagMode.TM_ADDBY_CATEGORY, TagOrientation.Horizontal, at);
-                    done = true;
-                    break;
-                }
-                catch (Autodesk.Revit.Exceptions.ApplicationException e)
-                {
-                    error = e.Message;
-                }
-            }
-
-            if (!done)
-                warnings.Add($"Identificador {marks[row].Key} em {view.Name}: {error}");
+            var note = TextNote.Create(doc, view.Id, at, Callout(doc, marks[row].Key, [.. marks[row]]), style);
+            var leader = note.AddLeader(TextNoteLeaderTypes.TNLT_STRAIGHT_L);
+            leader.End = Nearest(view, marks[row], at);
         }
+    }
+
+    private static string Callout(Document doc, string mark, List<Rebar> sets)
+    {
+        var counts = sets.Select(r => r.NumberOfBarPositions).ToList();
+        var quantity = counts.Count > 1 && counts[0] > 1 && counts.TrueForAll(c => c == counts[0]) ? $"{counts.Count}x{counts[0]}" : $"{counts.Sum()}";
+        var type = (RebarBarType)doc.GetElement(sets[0].GetTypeId());
+        var diameter = (ModelReader.ToMeters(type.BarNominalDiameter) * 1000).ToString("0.#", CultureInfo.InvariantCulture);
+        string Length(double feet) => UnitFormatUtils.Format(doc.GetUnits(), SpecTypeId.ReinforcementLength, feet, false);
+        var spacings = sets.Where(r => r.NumberOfBarPositions > 1).Select(r => Length(r.MaxSpacing)).Distinct().ToList();
+        var spacing = spacings.Count == 1 ? $" c/{spacings[0]}" : "";
+        var length = sets[0].get_Parameter(BuiltInParameter.REBAR_ELEM_LENGTH) is { } l ? $" C={Length(l.AsDouble())}" : "";
+        return $"{quantity} {mark} ø{diameter}{spacing}{length}";
+    }
+
+    /// <summary>Ponto dos vergalhões que aparece mais perto de <paramref name="from"/> na vista, no plano dela.</summary>
+    private static XYZ Nearest(View view, IEnumerable<Rebar> rebars, XYZ from)
+    {
+        XYZ Flat(XYZ p) => p - view.ViewDirection * (p - view.Origin).DotProduct(view.ViewDirection);
+        return rebars
+            .SelectMany(r => Enumerable.Range(0, r.NumberOfBarPositions).SelectMany(i => r.GetTransformedCenterlineCurves(false, true, false, MultiplanarOption.IncludeOnlyPlanarCurves, i)))
+            .SelectMany(c => Enumerable.Range(1, 19).Select(k => Flat(c.Evaluate(k / 20.0, true))))
+            .MinBy(p => p.DistanceTo(from)) ?? from;
+    }
+
+    /// <summary>O tipo de texto do projeto mais perto de 2,5 mm.</summary>
+    private static ElementId TextStyle(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(TextNoteType)).MinBy(t => Math.Abs((t.get_Parameter(BuiltInParameter.TEXT_SIZE)?.AsDouble() ?? 1) - Paper(2.5)))?.Id
+            ?? doc.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType);
     }
 
     private static ViewSchedule Schedule(Document doc, ElementId assembly, string name, List<string> warnings)
