@@ -890,10 +890,20 @@ public static class ClassicTemplates
             new WeldOperation(5, 1, b, true, p.WebWeld),
         };
 
-        // Recortes: cada face do banzo (±h/2 no z local), entre a ponta e o ponto 10 mm além da ponta da mesa da viga,
-        // contra a face de dentro da mesa do mesmo lado (10 mm de folga). Ponta = eixo na face de fora da chapa.
+        StairCopes(ops, id, beam, girder, axis, zs, n, gf.N, (at + t) / cos);
+        return new GenericConnection(id, node, s, b, SupportFace.ColumnWeb, ops) { Template = nameof(StairEndPlate) };
+    }
+
+    /// <summary>
+    /// Recortes do banzo de escada: cada face (±h/2 no z local), entre a ponta (<paramref name="tip"/>, medida no eixo) e o
+    /// ponto 10 mm além da ponta da mesa da viga, contra a face de dentro da mesa do mesmo lado (10 mm de folga).
+    /// </summary>
+    private static void StairCopes(List<ConnectionOperation> ops, int id, Member beam, Member girder, Vector3 axis, Vector3 zs, Vector3 n, Vector3 up0, double tip)
+    {
+        var (b, s, h) = (beam.Id, girder.Id, Dim(beam, "d"));
+        var cos = Vector3.Dot(axis, n);
+        var vertical = Math.Abs(Vector3.Dot(zs, up0));
         var (gd, gbf, gtf) = (Dim(girder, "d"), Dim(girder, "bf"), Dim(girder, "tf"));
-        var tip = (at + t) / cos;
         var limit = gd / 2 - gtf - 0.010;
         foreach (var side in new[] { 1, -1 })
         {
@@ -904,8 +914,8 @@ public static class ClassicTemplates
                 continue;
             }
 
-            double Z(double along) => Vector3.Dot(axis * along + face, gf.N);
-            var up = Math.Sign(Vector3.Dot(zs, gf.N) * side);
+            double Z(double along) => Vector3.Dot(axis * along + face, up0);
+            var up = Math.Sign(Vector3.Dot(zs, up0) * side);
             var excess = Math.Max(up * Z(tip), up * Z(end)) - limit;
             if (excess <= 0)
             {
@@ -920,8 +930,124 @@ public static class ClassicTemplates
 
             ops.Add(new CopeOperation(ops.Count + 1, b, end - tip, depth, side > 0));
         }
+    }
 
-        return new GenericConnection(id, node, s, b, SupportFace.ColumnWeb, ops) { Template = nameof(StairEndPlate) };
+    /// <summary>
+    /// Banzo de escada na alma de viga por cantoneira (Revit "Stair angle at the top"): o banzo é cortado reto, afastado
+    /// da alma o bastante para a quina não encostar nela, e uma cantoneira liga as almas: a aba na viga é retangular, a aba
+    /// no banzo é um paralelogramo no plano da alma dele, com os lados verticais e a altura acompanhando a inclinação.
+    /// Uma coluna de parafusos em cada aba, dos valores iniciais da cantoneira dupla; recortes nas mesas como na chapa.
+    /// </summary>
+    public static GenericConnection StairClipAngle(StructuralModel model, int id, int node, int supportingMember, int supportedMember,
+        double thickness = 0.008, double leg = 0.090, string steel = "ASTM A36")
+    {
+        var (beam, girder, h, _, tf, tw, at) = Dimensions(model, id, supportingMember, supportedMember, SupportFace.ColumnWeb);
+        var (b, s) = (beam.Id, girder.Id);
+        if (girder.Section.AxisOnLocalY == SectionAxis.Y)
+        {
+            throw new ArgumentException($"Ligação {id}: a viga {s} precisa estar em pé.");
+        }
+
+        var bolts = ConnectionDefaults.DoubleAngle(model, id, node, s, b, SupportFace.ColumnWeb).BeamBolts;
+        var height = (bolts.Rows - 1) * bolts.Pitch + 2 * bolts.EndDistance;
+        var gf = ConnectionGeometry.Frame(model, node, new PartPlacement(s, 0, 0, 0, PartPlane.XY));
+        var bf0 = ConnectionGeometry.Frame(model, node, new PartPlacement(b, 0, 0, 0, PartPlane.XY));
+        var (axis, zs) = (bf0.U, bf0.N);
+        var sn = Vector3.Dot(axis, gf.V) >= 0 ? 1 : -1;
+        var n = gf.V * sn;
+        var cos = Vector3.Dot(axis, n);
+        var vertical = Math.Abs(Vector3.Dot(zs, gf.N));
+        if (cos < 0.1 || vertical < 0.3 || Math.Abs(Vector3.Dot(bf0.V, n)) > 0.05)
+        {
+            throw new ArgumentException($"Ligação {id}: o banzo {b} precisa chegar à alma sem obliquidade em planta e não inclinado demais.");
+        }
+
+        // Altura do eixo do banzo a cada distância d da alma da viga (medida na normal da alma).
+        var slope = Vector3.Dot(axis, gf.N) / cos;
+        var (gd, gbf, gtf) = (Dim(girder, "d"), Dim(girder, "bf"), Dim(girder, "tf"));
+        var cut = (at + Gap + h / 2 * Math.Abs(Vector3.Dot(zs, n))) / cos;
+        var d0 = at + thickness;
+        var length = Math.Max(leg, cut * cos + 2 * bolts.EndDistance - d0);
+        var (d1, db) = (d0 + length, d0 + length - bolts.EndDistance);
+        var reach = Math.Max(Math.Abs(slope * d0), Math.Abs(slope * Math.Min(d1, gbf / 2 + 0.010)));
+        if (height > (h - 2 * tf) / vertical - 0.010 || reach + height / 2 > gd / 2 - gtf - 0.005)
+        {
+            throw new ArgumentException($"Ligação {id}: a cantoneira não cabe entre as mesas do banzo {b} e da viga {s}.");
+        }
+
+        // Aba no banzo no plano y–z da viga (normal x local, cresce para +x), encostada na face +x da alma do banzo.
+        var outline = new[] { (d0, -1), (d1, -1), (d1, 1), (d0, 1) }
+            .Select(q => (U: sn * q.Item1, V: slope * q.Item1 + q.Item2 * height / 2)).ToList();
+        if (sn < 0)
+        {
+            outline.Reverse();
+        }
+
+        var supportY = sn > 0 ? at + thickness : -at;
+        var ops = new List<ConnectionOperation>
+        {
+            new CutOperation(1, b, cut),
+            new PlateOperation(2, outline, thickness, steel, new PartPlacement(s, tw / 2, 0, 0, PartPlane.YZ)),
+            PlateOperation.Rectangle(3, leg, height, thickness, steel, new PartPlacement(s, tw / 2 + leg / 2, supportY, slope * d0, PartPlane.XZ)),
+            new ContactOperation(4, 2, 3, ContactKind.Welded),
+            new BoltOperation(5, bolts, new PartPlacement(s, tw / 2, sn * db, slope * db, PartPlane.YZ), new[] { 2, -b }),
+            new BoltOperation(6, bolts, new PartPlacement(s, tw / 2 + leg - bolts.EndDistance, supportY, slope * d0, PartPlane.XZ), new[] { 3, -s }),
+        };
+        StairCopes(ops, id, beam, girder, axis, zs, n, gf.N, cut);
+        return new GenericConnection(id, node, s, b, SupportFace.ColumnWeb, ops) { Template = nameof(StairClipAngle) };
+    }
+
+    /// <summary>
+    /// Chapa de plataforma (Revit "Platform plate"): uma chapa ajustada entre as mesas da viga de apoio, soldada na alma e
+    /// nas mesas como um enrijecedor, sai além da ponta da mesa e recebe a viga secundária parafusada na alma, cortada reta
+    /// além da mesa (sem recorte). Parafusos, espessura e solda dos valores iniciais da chapa de cisalhamento.
+    /// </summary>
+    public static GenericConnection PlatformPlate(StructuralModel model, int id, int node, int supportingMember, int supportedMember)
+    {
+        var (beam, girder, h, _, tf, tw, at) = Dimensions(model, id, supportingMember, supportedMember, SupportFace.ColumnWeb);
+        var (b, s) = (beam.Id, girder.Id);
+        if (girder.Section.AxisOnLocalY == SectionAxis.Y)
+        {
+            throw new ArgumentException($"Ligação {id}: a viga {s} precisa estar em pé.");
+        }
+
+        var shear = ConnectionDefaults.ShearPlate(model, id, node, s, b, SupportFace.ColumnWeb);
+        var bolts = shear.Bolts;
+        var gf = ConnectionGeometry.Frame(model, node, new PartPlacement(s, 0, 0, 0, PartPlane.XY));
+        var axis = ConnectionGeometry.Frame(model, node, new PartPlacement(b, 0, 0, 0, PartPlane.XY)).U;
+        var sn = Vector3.Dot(axis, gf.V) >= 0 ? 1 : -1;
+        if (sn * Vector3.Dot(axis, gf.V) < 0.99)
+        {
+            throw new ArgumentException($"Ligação {id}: a viga {b} precisa chegar reta e horizontal na alma da viga {s}.");
+        }
+
+        var (gd, gbf, gtf) = (Dim(girder, "d"), Dim(girder, "bf"), Dim(girder, "tf"));
+        var clear = gd / 2 - gtf;
+        var hp = Math.Max(shear.Plate.Height, (bolts.Rows - 1) * bolts.Pitch + 2 * bolts.EndDistance);
+        if (hp > Math.Min(2 * clear, h - 2 * tf - 0.010))
+        {
+            throw new ArgumentException($"Ligação {id}: a chapa não cabe entre as mesas da viga {b}.");
+        }
+
+        var cut = gbf / 2 + Gap;
+        var (tip, end) = (gbf / 2, cut + 2 * bolts.EndDistance);
+        // Plano y–z da viga de apoio (normal x local, cresce para +x), encostada na face +x da alma da viga secundária.
+        var outline = new[] { (at, -clear), (tip, -clear), (tip, -hp / 2), (end, -hp / 2), (end, hp / 2), (tip, hp / 2), (tip, clear), (at, clear) }
+            .Select(q => (U: sn * q.Item1, V: q.Item2)).ToList();
+        if (sn < 0)
+        {
+            outline.Reverse();
+        }
+
+        var t = shear.Plate.Thickness;
+        var ops = new List<ConnectionOperation>
+        {
+            new CutOperation(1, b, cut),
+            new PlateOperation(2, outline, t, shear.Plate.Steel, new PartPlacement(s, tw / 2, 0, 0, PartPlane.YZ)),
+            new WeldOperation(3, 2, s, true, shear.Weld with { Length = 2 * clear + 2 * (tip - at) }),
+            new BoltOperation(4, bolts, new PartPlacement(s, tw / 2, sn * (cut + bolts.EndDistance), 0, PartPlane.YZ), new[] { 2, -b }),
+        };
+        return new GenericConnection(id, node, s, b, SupportFace.ColumnWeb, ops) { Template = nameof(PlatformPlate) };
     }
 
     /// <summary>
