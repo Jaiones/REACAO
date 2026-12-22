@@ -213,7 +213,7 @@ public static class ColumnSheet
             var at = start + view.UpDirection * (Paper(10) * view.Scale * (row - (marks.Count - 1) / 2.0));
             var note = TextNote.Create(doc, view.Id, at, Callout(doc, marks[row].Key, [.. marks[row]]), style);
             var leader = note.AddLeader(TextNoteLeaderTypes.TNLT_STRAIGHT_L);
-            leader.End = Target(points[row], points.Where((_, i) => i != row).SelectMany(o => o).ToList(), at);
+            leader.End = Target(points[row], points.Where((_, i) => i != row).SelectMany(o => o).ToList(), at, Paper(3) * view.Scale);
         }
     }
 
@@ -234,10 +234,11 @@ public static class ColumnSheet
     /// Ponta da linha de chamada: entre os pontos mais folgados das outras posições, o mais perto do texto, para não ficar
     /// em cima de outra barra.
     /// </summary>
-    private static XYZ Target(List<XYZ> own, List<XYZ> others, XYZ text)
+    private static XYZ Target(List<XYZ> own, List<XYZ> others, XYZ text, double clearance)
     {
         var free = own.ConvertAll(p => (Point: p, Clear: others.Select(o => o.DistanceTo(p)).DefaultIfEmpty(0).Min()));
-        var enough = 0.7 * free.Select(f => f.Clear).DefaultIfEmpty(0).Max();
+        // Folga de sobra não vale uma linha comprida.
+        var enough = Math.Min(0.7 * free.Select(f => f.Clear).DefaultIfEmpty(0).Max(), clearance);
         return free.Where(f => f.Clear >= enough).Select(f => f.Point).MinBy(p => p.DistanceTo(text)) ?? text;
     }
 

@@ -15,11 +15,19 @@
  "materials": [
   {
    "name": "ASTM A572 Grau 50",
-   "kind": "steel"
+   "kind": "steel",
+   "elasticModulus": 200000000.0,
+   "shearModulus": 77000000.0,
+   "unitWeight": 77,
+   "thermalExpansion": 1.2e-05
   },
   {
    "name": "C30",
    "kind": "concrete",
+   "elasticModulus": 26838405.317753144,
+   "shearModulus": 11182668.882397143,
+   "unitWeight": 25,
+   "thermalExpansion": 1e-05,
    "fck": 30
   }
  ],

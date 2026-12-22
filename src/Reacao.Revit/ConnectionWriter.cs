@@ -22,7 +22,7 @@ internal sealed class ConnectionWriter(Document doc)
         var existing = collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>()
             .Where(c => BarNumbers.Of(c) is not null).GroupBy(c => BarNumbers.Of(c)!.Value).ToDictionary(g => g.Key, g => g.First());
 
-        var created = new List<StructuralConnectionHandler>();
+        var created = 0;
         foreach (var c in connections)
         {
             if (existing.TryGetValue(c.Number, out var here))
@@ -52,7 +52,7 @@ internal sealed class ConnectionWriter(Document doc)
                 BarNumbers.Set(handler, c.Number);
                 step.Commit();
                 types[c.TypeId] = type;
-                created.Add(handler);
+                created++;
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException e)
             {
@@ -61,22 +61,18 @@ internal sealed class ConnectionWriter(Document doc)
             }
         }
 
-        if (created.Count == 0)
-            return _warnings;
-        // O Revit monta as chapas ao regenerar e não avisa quando não consegue: a ligação fica no modelo só como símbolo.
-        doc.Regenerate();
-        var empty = created.Where(IsEmpty).ToList();
-        if (empty.Count > 0)
-        {
-            _warnings.Add($"Ligações que o Revit criou sem chapas nem parafusos, só com o símbolo: {string.Join(", ", empty.Select(c => $"{BarNumbers.Of(c)} ({c.Name})"))}. Confira se as barras servem para esse tipo.");
-        }
-
-        if (created.Count > empty.Count)
-            _warnings.Add($"{created.Count - empty.Count} ligação(ões) criada(s) com as medidas padrão do Revit: acerte chapas e parafusos pelo memorial do Reação.");
+        if (created > 0)
+            _warnings.Add($"{created} ligação(ões) criada(s) com as medidas padrão do Revit: acerte chapas e parafusos pelo memorial do Reação. O Revit monta as peças depois de receber; compare de novo o pacote para ver se alguma ficou sem elas.");
         return _warnings;
     }
 
-    private static bool IsEmpty(StructuralConnectionHandler connection) => connection.GetSubelements().Count == 0;
+    /// <summary>Ligações do Reação que estão no projeto sem chapa nem parafuso; só vale depois de o Revit montar as peças, fora da transação que as criou.</summary>
+    public static List<string> Empty(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>()
+            .Where(c => BarNumbers.Of(c) is not null && c.GetSubelements().Count == 0).Select(c => $"{BarNumbers.Of(c)} ({c.Name})").ToList();
+    }
 
     /// <summary>Ponta da barra mais perto do nó: 0 no início, 1 no fim.</summary>
     private int EndOf(ElementId bar, RevitPoint point)
