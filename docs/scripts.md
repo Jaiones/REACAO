@@ -47,6 +47,7 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `cor_caso(caso, cor)` | cor do caso de carga em `#RRGGBB`; `None` volta à automática |
 | `ligacao(ligacao, no, apoio, apoiada, face, **pecas)` | ligação de aço (chapa de cisalhamento, cantoneiras ou chapa de extremidade) com as peças em m |
 | `ligacoes()` | as ligações de aço do modelo aberto, com as peças em mm |
+| `fundacoes()` | as fundações do modelo aberto com a verificação e as armaduras editadas |
 | `tipo_laje(laje, sistema, direcao, **dados)` | tipo da laje (maciça, nervurada, treliçada, vigota, alveolar, steel deck, protendida) com os nomes do catálogo de lajes |
 | `agrupar_barras(nome, barras)` | grupo de barras: mudar uma muda as outras |
 | `unir_peca(barras, nome)` | barras alinhadas viram uma peça verificada como um elemento só |
