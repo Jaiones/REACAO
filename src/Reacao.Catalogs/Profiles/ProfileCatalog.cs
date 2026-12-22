@@ -71,7 +71,11 @@ public sealed partial class ProfileCatalog
 
     public override string ToString() => Name;
 
-    internal static string Key(string? designation)
+    /// <summary>
+    /// Chave de comparação de designações: maiúsculas, sem espaços, "×" como "X", vírgula como ponto e sem zeros à direita
+    /// ("W 310x38,70" e "W310X38.7" dão a mesma chave). Serve para achar o perfil por nomes escritos de outro jeito.
+    /// </summary>
+    public static string Key(string? designation)
     {
         var s = (designation ?? "").ToUpperInvariant();
         s = s.Replace("(H)", "").Replace("*", "").Replace("Ø", "").Replace("×", "X").Replace("\"", "").Replace("”", "");
