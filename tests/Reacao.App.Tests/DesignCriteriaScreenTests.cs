@@ -96,7 +96,7 @@ public sealed class DesignCriteriaScreenTests : IDisposable
         copy.RemoveCommand.Execute(null);
         Assert.DoesNotContain(criteria.ConcreteCriteria, r => r.Name == copy.Name);
 
-        Assert.Equal(5, criteria.TimberMaterials.Count);
+        Assert.Equal(Reacao.Catalogs.Materials.TimberClasses.All.Count, criteria.TimberMaterials.Count); // folhosas D20–D60 e coníferas C14–C50
         Assert.Equal(0, criteria.UnlinkedTimber);
     }
 }

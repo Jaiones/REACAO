@@ -20,8 +20,9 @@ public sealed record TimberClass(string Name, double Fc0k, double Fv0k, double E
 /// <summary>
 /// Classes de resistência das folhosas (dicotiledôneas) de florestas nativas, ABNT NBR 7190-1:2022, definidas em
 /// ensaios de corpos de prova isentos de defeitos. Valores conferidos em duas reproduções da tabela da norma
-/// (Pinto e Trindade, UFMS, 2024, Quadro 1; Borges e Trindade, UFMS, 2024, Tabela 5). shortcut: as classes das
-/// coníferas ficam de fora até a norma estar na pasta; acrescentar quando chegar.
+/// (Pinto e Trindade, UFMS, 2024, Quadro 1; Borges e Trindade, UFMS, 2024, Tabela 5) e na própria norma (Tabela 2).
+/// As coníferas C14 a C50 vêm da Tabela 3 (classes definidas em ensaios de peças estruturais): fc,0,k, fv,k, E0,m e
+/// a densidade média ρm, a 12 % de umidade.
 /// </summary>
 public static class TimberClasses
 {
@@ -33,8 +34,22 @@ public static class TimberClasses
     public static TimberClass D50 { get; } = new("D50", 50 * MPa, 7 * MPa, 16_500 * MPa, 850);
     public static TimberClass D60 { get; } = new("D60", 60 * MPa, 8 * MPa, 19_500 * MPa, 1000);
 
-    /// <summary>Todas as classes, da menor para a maior.</summary>
-    public static IReadOnlyList<TimberClass> All { get; } = [D20, D30, D40, D50, D60];
+    public static TimberClass C14 { get; } = new("C14", 16 * MPa, 3 * MPa, 7_000 * MPa, 350);
+    public static TimberClass C16 { get; } = new("C16", 17 * MPa, 3.2 * MPa, 8_000 * MPa, 370);
+    public static TimberClass C18 { get; } = new("C18", 18 * MPa, 3.4 * MPa, 9_000 * MPa, 380);
+    public static TimberClass C20 { get; } = new("C20", 19 * MPa, 3.6 * MPa, 9_500 * MPa, 390);
+    public static TimberClass C22 { get; } = new("C22", 20 * MPa, 3.8 * MPa, 10_000 * MPa, 410);
+    public static TimberClass C24 { get; } = new("C24", 21 * MPa, 4 * MPa, 11_000 * MPa, 420);
+    public static TimberClass C27 { get; } = new("C27", 22 * MPa, 4 * MPa, 12_000 * MPa, 450);
+    public static TimberClass C30 { get; } = new("C30", 23 * MPa, 4 * MPa, 12_000 * MPa, 460);
+    public static TimberClass C35 { get; } = new("C35", 25 * MPa, 4 * MPa, 13_000 * MPa, 480);
+    public static TimberClass C40 { get; } = new("C40", 26 * MPa, 4 * MPa, 14_000 * MPa, 500);
+    public static TimberClass C45 { get; } = new("C45", 27 * MPa, 4 * MPa, 15_000 * MPa, 520);
+    public static TimberClass C50 { get; } = new("C50", 29 * MPa, 4 * MPa, 16_000 * MPa, 550);
+
+    /// <summary>Todas as classes: folhosas e depois coníferas, cada grupo da menor para a maior.</summary>
+    public static IReadOnlyList<TimberClass> All { get; } =
+        [D20, D30, D40, D50, D60, C14, C16, C18, C20, C22, C24, C27, C30, C35, C40, C45, C50];
 
     /// <summary>Classe pelo nome (sem diferença de maiúsculas), ou nulo.</summary>
     public static TimberClass? Find(string name) => All.FirstOrDefault(c => string.Equals(c.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));

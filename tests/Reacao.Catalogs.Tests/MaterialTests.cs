@@ -35,6 +35,10 @@ public class MaterialTests
     [InlineData("D40", 40, 6, 14500, 750)]
     [InlineData("D50", 50, 7, 16500, 850)]
     [InlineData("D60", 60, 8, 19500, 1000)]
+    // ABNT NBR 7190-1:2022, Tabela 3 (coníferas, ensaios de peças estruturais): fc,0,k, fv,k, E0,m e ρm.
+    [InlineData("C14", 16, 3, 7000, 350)]
+    [InlineData("C24", 21, 4, 11000, 420)]
+    [InlineData("C50", 29, 4, 16000, 550)]
     public void Madeira_classes_das_folhosas(string name, double fc0k, double fv0k, double e0, double density)
     {
         var c = TimberClasses.Find(name.ToLowerInvariant())!;
