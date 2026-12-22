@@ -73,6 +73,9 @@
     <DataTemplate DataType="panes:MemberChecksViewModel">
       <views:MemberChecksView />
     </DataTemplate>
+    <DataTemplate DataType="panes:ConnectionChecksViewModel">
+      <views:ConnectionChecksView />
+    </DataTemplate>
     <DataTemplate DataType="panes:MemorialViewModel">
       <views:MemorialView />
     </DataTemplate>

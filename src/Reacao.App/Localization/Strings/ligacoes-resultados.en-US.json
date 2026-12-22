@@ -1,0 +1,9 @@
+{
+  "connchecks.title": "Connection checks",
+  "connchecks.none": "The model has no connections. Create them in the Connections module (Analysis > Connections).",
+  "connchecks.tip": "Pick a connection to see its trail and its node in the drawing; double-click opens it in the Connections module.",
+  "connchecks.col.id": "Conn.",
+  "connchecks.col.node": "Node",
+  "connchecks.col.shear": "V_Sd (kN)",
+  "tip.design.connections": "Checks the model's connections for the computed ultimate combinations: utilization, governing combination and calculation trail of each connection."
+}
