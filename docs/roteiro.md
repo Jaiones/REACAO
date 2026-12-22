@@ -268,6 +268,7 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Memorial: cargas de laje e de pano entram na contagem de cada caso (o vento saía com 0 cargas), e o resumo traz lajes, paredes e panos
 - [x] Exemplo completo redimensionado: pilares W 360 x 51,0, terças em tubo 100 x 100 x 4,75 e tirantes L 63,50 x 4,76 montados com pré-tensão; as 63 barras de aço atendem (antes, 39 reprovavam)
 - [x] Janela de Fundações: trocar de nó não leva as reações do nó anterior, editar o modelo não apaga o que foi digitado, tabela com 246 combinações de 5,5 s para 0,6 s e barras sugeridas a no máximo 20 cm
+- [x] Verificar modelo e a análise avisam quando um pano escolhido para o vento fica sem pressão em todos os casos gerados (telhado fora das tabelas da norma)
 - [ ] Trazer o memorial e o P-Delta do prédio para poucos segundos
 
 ## Ponte OpenFOAM (paralela)
