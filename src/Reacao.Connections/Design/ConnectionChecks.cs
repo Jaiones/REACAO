@@ -29,8 +29,17 @@ public static class ConnectionChecks
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var results = new List<ConnectionCheckResult>();
+        // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
+        var fem = model.Connections.OfType<GenericConnection>().Where(g => BracingDesign.Governing(model, forces, g) is null)
+            .AsParallel().Select(g => (g.Id, Result: ByFem(model, forces, g))).ToDictionary(x => x.Id, x => x.Result);
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
+            if (fem.TryGetValue(c.Id, out var byFem))
+            {
+                results.Add(byFem);
+                continue;
+            }
+
             // Contraventamento com cartela e emenda de tubo (ADR 0165): pela força axial da diagonal.
             if (c is GenericConnection generic && BracingDesign.Governing(model, forces, generic) is { } brace)
             {
@@ -90,6 +99,35 @@ public static class ConnectionChecks
         return results;
     }
 
+    /// <summary>
+    /// Ligação genérica sem trilha própria: elementos finitos (<see cref="ConnectionFem.Check"/>) na combinação de maior
+    /// momento na ponta da barra apoiada (de maior cortante nas articuladas), malha de 50 mm como no gerador.
+    /// </summary>
+    private static ConnectionCheckResult ByFem(StructuralModel model, IDesignForces forces, GenericConnection g)
+    {
+        var byShear = g.Template is not { } t || !ConnectionGenerator.RigidTemplates.Contains(t);
+        try
+        {
+            if (ConnectionSizing.GoverningLoads(model, forces, g, byShear) is not { } loads)
+            {
+                return new(g, null, 0, null, $"Ligação {g.Id}: sem combinação última na barra apoiada.");
+            }
+
+            var root = new CalcStep { Id = "ligacao.mef", Title = $"Ligação {g.Id}: elementos finitos{(g.Template is { } name ? $" ({name})" : "")}" };
+            var i = 0;
+            foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05)))
+            {
+                root.Add(new CalcStep { Id = $"ligacao.mef.{i++}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+            }
+
+            return new(g, null, 0, Parts.Close(root), null);
+        }
+        catch (ArgumentException e)
+        {
+            return new(g, null, 0, null, $"Ligação {g.Id}: {e.Message}");
+        }
+    }
+
     /// <summary>Combinação última de maior cortante na alma, na ponta da barra apoiada que fica no nó da ligação.</summary>
     internal static (string Name, double V) GoverningShear(StructuralModel model, IDesignForces forces, SteelConnection c, Member beam)
     {
@@ -139,6 +177,7 @@ public static class ConnectionChecks
                 DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
                 ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material.Name, shear, Dimension(beam, "d") ?? 0, ts, support.Material.Name), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
+                GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),
             };
         }
