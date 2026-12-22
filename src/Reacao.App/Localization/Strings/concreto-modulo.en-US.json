@@ -185,5 +185,8 @@
   "concreteModule.rate.Lajes": "Slabs",
   "concreteModule.rate.Fundações": "Foundations",
   "concreteModule.wall.heelTop": "at the top",
-  "concreteModule.wall.heelBottom": "at the bottom"
+  "concreteModule.wall.heelBottom": "at the bottom",
+  "concreteModule.stair.notChecked": "Not checked here: deflection and crack width.",
+  "concreteModule.wall.shearNotChecked": "Not checked here: shear in the stem, toe and heel.",
+  "concreteModule.corbel.noHorizontal": "Hd = 0: no horizontal force was considered; check shrinkage, temperature and braking at the bearing."
 }
