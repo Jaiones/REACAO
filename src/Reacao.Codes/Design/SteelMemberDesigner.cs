@@ -197,16 +197,20 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         // Flexão em x por trecho destravado de cada mesa e por combinação: Cb do diagrama do trecho (5.4.2.3), salvo o
         // informado. Sem esforços nos pontos do trecho, Cb = 1, a favor da segurança.
-        var segments = new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
-            .SelectMany(f =>
+        // Cada trecho é da mesa que ele trava: os da mesa superior valem para M_y > 0 (mesa superior comprimida) e os da
+        // inferior para M_y < 0. Correntes só na mesa de cima não ajudam na sucção, e a mesa de baixo destravada não
+        // pesa na gravidade.
+        var segments = new[] { (Top: true, F: design.LateralBuckling?.Top), (Top: false, F: design.LateralBuckling?.Bottom) }
+            .SelectMany(t =>
             {
+                var f = t.F;
                 // Lb informado sem posições: vale na barra toda, e o Cb fica 1 (não se sabe onde está o trecho).
                 if (f?.UnbracedLength is { } given)
-                    return new[] { (A: 0.0, B: length, Lb: given) };
+                    return new[] { (A: 0.0, B: length, Lb: given, t.Top) };
                 var start = 0.0;
-                return (f ?? new FlangeBracing()).Segments(length).Select(lb => (A: (start += lb) - lb, B: start, Lb: lb)).ToArray();
+                return (f ?? new FlangeBracing()).Segments(length).Select(lb => (A: (start += lb) - lb, B: start, Lb: lb, t.Top)).ToArray();
             })
-            .Distinct().ToList();
+            .ToList();
         // Na peça, os trechos correm ao longo da peça: só os que cobrem a barra contam, e o C_b lê o diagrama das vizinhas.
         var (ownA, ownB) = piece?.Range ?? (0.0, length);
         double Px(double x) => piece?.ToPiece(x) ?? x;
@@ -225,14 +229,15 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var stations = byCombination[c].ToList();
             for (var i = 0; i < segments.Count; i++)
             {
-                var (a, b, lbi) = segments[i];
+                var (a, b, lbi, top) = segments[i];
                 if (b < ownA - 1e-9 || a > ownB + 1e-9)
                     continue;
                 var known = Math.Abs(b - a - lbi) < 1e-9;
                 var xs = new[] { 0.25, 0.5, 0.75 }.Select(k => a + k * lbi).ToList();
                 var pts = xs.Select(x => known ? ForcesAt(c, x) : null).ToList();
                 var ownPts = pts.Where((q, j) => q is not null && xs[j] >= ownA - 1e-9 && xs[j] <= ownB + 1e-9).Select(q => q!);
-                var inside = stations.Where(f => Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9).Concat(ownPts).ToList();
+                var inside = stations.Where(f => Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9).Concat(ownPts)
+                    .Where(f => top ? f.My > 0 : f.My < 0).ToList();
                 if (inside.Count == 0)
                     continue;
                 var peak = inside.MaxBy(f => Math.Abs(f.My))!;
@@ -251,7 +256,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         double MxRd(string c, double x, bool hogging) =>
             Enumerable.Range(0, segments.Count)
-                .Where(i => Px(x) >= segments[i].A - 1e-9 && Px(x) <= segments[i].B + 1e-9 && lbCbAt.ContainsKey((c, i)))
+                .Where(i => segments[i].Top == !hogging && Px(x) >= segments[i].A - 1e-9 && Px(x) <= segments[i].B + 1e-9 && lbCbAt.ContainsKey((c, i)))
                 .Select(i => Major(lbCbAt[(c, i)].Lb, lbCbAt[(c, i)].Cb, hogging))
                 .DefaultIfEmpty(Major(length, 1.0, hogging)).Min();
         var my = Max(f => Math.Abs(f.Mz));

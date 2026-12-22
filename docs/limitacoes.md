@@ -431,6 +431,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Dimensionamento por barra: tração | Prática | A área líquida efetiva vem dos furos das ligações pela `INetSections` (frente Ligações) na pior ponta; sem ligação conhecida, A_n = A_g e C_t = 1 com nota. Não há o limite A_n ≤ 0,85·A_g das chapas de emenda nem o C_t de solda só transversal (5.2.5-b). |
 | Furos das ligações na área líquida (`ConnectionNetSections`) | Prática | Perfil I de catálogo e diagonais de cantoneira, U e barra chata nos modelos prontos de contraventamento (um furo por seção, e_c e aba ligada da leitura); tubo com o rasgo da chapa e o C_t de 5.2.5-d; barra chata soldada fica com C_t = 1; linhas de ruptura retas por seção, sem ziguezague; furo padrão da Tab. 14; ligação soldada vale como seção toda ligada. |
 | Dimensionamento por barra: Cb | Prática | O Cb sai do diagrama de cada trecho destravado (5.4.2.3) só quando a fonte de esforços dá os pontos do trecho (`IDesignForces.ForcesAt`); sem eles, ou com o Lb informado sem as posições dos travamentos, vale Cb = 1, a favor da segurança. |
+| Dimensionamento por barra: L_b por mesa | Prática | Na FLT, os trechos destravados da mesa superior valem para M_y > 0 (mesa de cima comprimida) e os da inferior para M_y < 0, na NBR 8800 e na NBR 14762. A terça com correntes só na mesa de cima ganha na gravidade e, na sucção, usa a mesa de baixo. O sinal segue a convenção local da barra; numa barra com os eixos locais invertidos, informe os travamentos pela mesa que fica em cima no eixo local. |
 | Dimensionamento por barra: flechas | Prática | A fachada verifica só a flecha total, no pior caso das combinações de serviço, com a flecha que a fonte dá. A flecha ativa espera a definição de quais casos entram na parcela depois da construção. |
 | Dimensionamento por barra: peça (ADR 00197) | Prática | Numa barra de peça, K·L, L_b padrão e vão da flecha são os da peça inteira, e o C_b lê os momentos nos quartos do trecho nas barras vizinhas; o momento que governa cada barra é o dela mesma. Peça recusada pelo `MemberPieces.Chain` volta para a barra sozinha com a nota PECA_RECUSADA. |
 | Estabilidade global: dados de pavimento | Prática | γz, α e B2 (`GlobalStability`) recebem os pavimentos e andares já montados; a tela de estabilidade global (4.4d, PR #262) os monta a partir do modelo e do resultado, por combinação e direção. Pavimento é laje (diafragma) ou nível escolhido com nós; sem nenhum, a barra horizontal que chega a um pilar, de modo que as terças de um galpão não viram pavimento. |
@@ -731,6 +732,12 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Compostas fora da troca por grupo | Prática | Grupos de perfis compostos (dupla cantoneira, duplo U, I com chapas) e grupos que misturam famílias ficam de fora e são listados; a troca de uma barra já cobre a composta. |
 | Busca dentro da família | Prática | O perfil vem da família do catálogo do atual (W fica W, U fica U). Trocar de família, por exemplo de cantoneira para barra redonda, fica com o usuário. |
 | Tempo no modelo grande | Prática | Cada grupo testa a família do mais leve ao mais pesado, em lotes paralelos, a cada cálculo; o galpão com mezanino (77 barras) leva cerca de 50 s, a maior parte na família das cantoneiras. |
+## Catálogo: lista de material (22/12/2026)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Área em planta da taxa de aço | Prática | A taxa kg/m² usa o contorno convexo das barras em planta: num prédio em L conta o canto vazio, e num prédio de vários andares conta a área de um pavimento só. |
+| Comprimento das peças | Prática | A peça vale pelo comprimento deformável da barra (nó a nó, menos os trechos rígidos), sem folga de corte nem o recorte da ligação. |
 
 ## Catálogo: componentes de laje (ADR 0132)
 

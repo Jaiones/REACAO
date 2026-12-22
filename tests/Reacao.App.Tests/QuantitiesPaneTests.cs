@@ -41,4 +41,33 @@ public sealed class QuantitiesPaneTests : IDisposable
         _s.Vm.Session.History.Execute(Reacao.Editor.Editing.ModelEdits.DeleteMembers([model.Members.First().Id]));
         Assert.NotEqual(before, vm.Members[^1].B);
     }
+
+    // Conta à mão no galpão 20 × 18 m: barras e comprimentos tirados do arquivo, massa pela massa nominal do catálogo
+    // (kg/m da tabela da Gerdau: W 360 × 32,9; W 410 × 46,1; U 152 × 12,2; L 50,80 × 4,76 com 3,65 kg/m).
+    // A massa do Reação sai da área pela geometria (raios de laminação equivalentes): fica a menos de 1 % da nominal.
+    [Fact]
+    public async Task Galpao_bate_com_a_conta_a_mao()
+    {
+        await _s.Vm.OpenExampleAsync("galpao-20x18.reacao");
+        Assert.True(_s.Vm.Registry.Run("report.quantities"));
+        var vm = _s.Vm.QuantitiesPane!;
+        var model = ModelBridge.ToModel(_s.Vm.Session.Document);
+
+        var pieces = Quantities.Pieces(model.Members);
+        Assert.Equal(16, pieces.Single(p => p.Section == "W 410 x 46,1").Count);
+        Assert.Equal(5.08, pieces.Single(p => p.Section == "W 410 x 46,1").Length, 2);
+        Assert.Equal(8, pieces.Single(p => p.Section == "W 360 x 32,9" && p.Length == 6.0).Count);
+        Assert.Equal(15, pieces.Single(p => p.Section == "U 152 x 12,2" && p.Length == 6.0).Count);
+        Assert.Equal(8, pieces.Single(p => p.Section == "L 50,80 x 4,76").Count);
+
+        double hand = 32.9 * 8 * 6 + 46.1 * 16 * 5.0804 + 12.2 * 15 * 6 + 3.65 * 8 * 8.4853;
+        var steel = Quantities.SteelMass(model.Members);
+        Assert.InRange(steel / hand, 0.99, 1.01);
+        Assert.Equal(360, Quantities.PlanArea(model.Members), 6); // 20 × 18 m
+        Assert.InRange(steel / 360, 18.3, 18.8);
+        Assert.Equal(pieces.Count, vm.Pieces.Count);
+        Assert.Contains("kg/m²", vm.Message, StringComparison.Ordinal);
+        Assert.Contains("# Peças iguais\n", vm.Csv(), StringComparison.Ordinal);
+        Assert.Contains("# Resumo do aço\n", vm.Csv(), StringComparison.Ordinal);
+    }
 }

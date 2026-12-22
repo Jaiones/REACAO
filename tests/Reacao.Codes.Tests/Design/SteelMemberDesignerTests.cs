@@ -233,6 +233,28 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
+    /// Travamento só da mesa superior (correntes da terça): na FLT (5.4.2 e Anexo D) os trechos da mesa de cima valem
+    /// para M_y &gt; 0, que comprime essa mesa, e os da mesa de baixo para M_y &lt; 0. Com M_y &gt; 0 o resultado é o da viga
+    /// travada nas duas mesas; com M_y &lt; 0, o da viga sem travamento.
+    /// </summary>
+    [Fact]
+    public void Flt_usa_os_trechos_da_mesa_comprimida()
+    {
+        FlangeBracing Braced() => new() { BracePositions = [2.0, 4.0] };
+        double U(LateralBuckling lt, double moment)
+        {
+            var (model, _) = Beam(W460, new MemberDesign { LateralBuckling = lt });
+            var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0, moment, 0), new(3, 0, 0, 0, 0, moment, 0), new(6, 0, 0, 0, 0, moment, 0)] }, new DesignCombination("ELU", true));
+            return Assert.Single(new SteelMemberDesigner().Check(model, forces)).Checks.Single(c => c.Id == "nbr8800.flexao.x").Utilization;
+        }
+
+        var topOnly = new LateralBuckling { Top = Braced() };
+        Assert.Equal(U(new LateralBuckling { Top = Braced(), Bottom = Braced() }, 200), U(topOnly, 200), 9);
+        Assert.Equal(U(new LateralBuckling(), -200), U(topOnly, -200), 9);
+        Assert.True(U(topOnly, -200) > U(topOnly, 200));
+    }
+
+    /// <summary>
     /// Aço do usuário (formato 37, ADR 0261): fora do catálogo, o f_y e o f_u do material valem; com nome do catálogo,
     /// o f_y digitado vale sobre o do catálogo. Tração no escoamento da seção bruta, N_t,Rd = A_g·f_y/1,10 (NBR 8800:2024, 5.2.2).
     /// </summary>
