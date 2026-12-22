@@ -63,6 +63,263 @@ public static class MemberWindLoads
     }
 
     /// <summary>
+    /// Reticulados planos paralelos (8.3 e 8.4) com o vento perpendicular aos planos. Os planos saem das barras: cada
+    /// grupo de barras com as duas pontas à mesma distância ao longo do vento e contorno de área não nula. Em cada plano,
+    /// φ = Ae/A (A = área do contorno convexo dos nós projetados) e o Ca de cada barra vem da Figura 12 (faces planas)
+    /// ou da Figura 13 (tubo e barra redonda, Re = 70 000·Vk·d com Vk de q na cota da barra), proporcional às áreas de
+    /// sombra. O primeiro plano a barlavento recebe o Ca cheio; cada plano seguinte é multiplicado por η (Figura 14)
+    /// pelo φ do plano anterior e por e/hb (e = afastamento, hb = altura do plano anterior, a menor dimensão do seu
+    /// contorno). Barras fora dos planos (ligações entre eles) recebem o Ca do φ do primeiro plano, sem proteção.
+    /// </summary>
+    public static MemberWindCase PlaneLattices(string name, IEnumerable<Member> members, Nbr6123 code, Func<double, double> pressure, double direction)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(pressure);
+        var list = members?.ToList() ?? throw new ArgumentNullException(nameof(members));
+        var bars = new MemberWind(code);
+        var wind = Direction(direction);
+        var across = new Vector3(-wind.Y, wind.X, 0);
+        double S(Node n) => n.X * wind.X + n.Y * wind.Y;
+        var planes = list.Where(m => Math.Abs(S(m.Start) - S(m.End)) < 1e-3)
+            .GroupBy(m => Math.Round(S(m.Start), 3)).OrderBy(g => g.Key)
+            .Select(g => (S: g.Key, Members: g.ToList(), Contour: Contour(g, across)))
+            .Where(p => p.Contour.Area > 1e-6).ToList();
+        if (planes.Count == 0) throw new ArgumentException("Nenhum reticulado plano perpendicular ao vento: 8.4 trata o vento perpendicular aos planos.", nameof(direction));
+        var load = new LoadCase(name) { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
+        var warnings = new List<string>();
+        var phis = planes.Select(p => p.Members.Sum(m => (ShadowWidth(m, wind) ?? 0) * m.Length) / p.Contour.Area).ToList();
+        var inPlane = new HashSet<Member>();
+        var area = 0.0;
+        for (var k = 0; k < planes.Count; k++)
+        {
+            var eta = k == 0 ? 1.0 : bars.Shielding(Math.Min(phis[k - 1], 1), (planes[k].S - planes[k - 1].S) / planes[k - 1].Contour.Depth);
+            warnings.Add($"Reticulado {k + 1}: φ = {phis[k]:0.###}{(k == 0 ? "" : $", η = {eta:0.###} (Figura 14, e/hb = {(planes[k].S - planes[k - 1].S) / planes[k - 1].Contour.Depth:0.##})")}.");
+            foreach (var m in planes[k].Members)
+            {
+                inPlane.Add(m);
+                area += Apply(load, warnings, m, bars, code, Math.Min(phis[k], 1), eta, pressure, wind);
+            }
+        }
+        var others = list.Where(m => !inPlane.Contains(m)).ToList();
+        foreach (var m in others) area += Apply(load, warnings, m, bars, code, Math.Min(phis[0], 1), 1, pressure, wind);
+        if (others.Count > 0) warnings.Add($"{others.Count} barra(s) fora dos reticulados planos com o Ca do primeiro, sem proteção.");
+        return new MemberWindCase(load, area, warnings);
+    }
+
+    /// <summary>
+    /// Torre reticulada de seção quadrada ou triangular equilátera (8.5): Fa = Ca·q·Ae, com Ae a área de sombra da face
+    /// de barlavento (barras com as duas pontas nessa face) e φ = Ae/A pelo contorno dela. Ca pela Figura 15 (faces
+    /// planas, com Kα na quadrada: 1 + α/125 até 1,16) ou pelas Figuras 16 a 18 (tubo e barra redonda; na quadrada com
+    /// vento oblíquo, linear em α entre a Figura 16, α = 0°, e a 17, α = 45°). A força vai para todas as barras dadas,
+    /// proporcional à área de sombra de cada uma na direção do vento, de modo que a soma é Ca·q·Ae.
+    /// <paramref name="faceDirection"/> é a direção em planta (graus) da normal externa de uma das faces. Para torre de
+    /// φ variável na altura, chame por trecho.
+    /// </summary>
+    public static MemberWindCase Tower(
+        string name, IEnumerable<Member> members, Nbr6123 code, TowerSection section, Func<double, double> pressure, double direction, double faceDirection = 0)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(pressure);
+        var list = members?.ToList() ?? throw new ArgumentNullException(nameof(members));
+        var bars = new MemberWind(code);
+        var wind = Direction(direction);
+        var step = section == TowerSection.Square ? 90 : 120;
+        var normals = Enumerable.Range(0, 360 / step).Select(k => Direction(faceDirection + k * step)).ToList();
+        var n = normals.MinBy(v => Vector3.Dot(v, wind));
+        var alpha = Math.Acos(Math.Clamp(-Vector3.Dot(n, wind), -1, 1)) * 180 / Math.PI;
+        // Face de barlavento: em cada cota, os nós mais avançados na normal dela (vale para torre afunilada).
+        var nodes = list.SelectMany(m => new[] { m.Start, m.End }).Distinct().ToList();
+        double D(Node p) => p.X * n.X + p.Y * n.Y;
+        var front = nodes.GroupBy(p => Math.Round(p.Z, 3)).ToDictionary(g => g.Key, g => g.Max(D));
+        bool OnFace(Node p) => D(p) >= front[Math.Round(p.Z, 3)] - 1e-3;
+        var face = list.Where(m => OnFace(m.Start) && OnFace(m.End)).ToList();
+        var contour = Contour(face, new Vector3(-n.Y, n.X, 0));
+        if (!(contour.Area > 1e-6)) throw new ArgumentException("A face de barlavento da torre não tem contorno: confira as barras e a direção das faces.", nameof(members));
+        var ae = face.Sum(m => (ShadowWidth(m, n * -1) ?? 0) * m.Length);
+        var phi = Math.Min(ae / contour.Area, 1);
+        var all = list.Sum(m => (ShadowWidth(m, wind) ?? 0) * m.Length);
+        if (!(all > 0)) throw new ArgumentException("As barras não têm área de sombra.", nameof(members));
+        var kAlpha = bars.TowerAngleFactor(section, alpha);
+        var load = new LoadCase(name) { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
+        var warnings = new List<string> { $"Torre {(section == TowerSection.Square ? "quadrada" : "triangular")}: face de barlavento com φ = {phi:0.###} e Ae = {ae:0.###} m², α = {alpha:0.#}°{(section == TowerSection.Square ? $", Kα = {kAlpha:0.###} nas barras de faces planas" : "")}." };
+        double Ca(Member m, double z)
+        {
+            if (!IsCircular(m.Section)) return bars.Tower(section, phi) * kAlpha;
+            var re = bars.Reynolds(Math.Sqrt(pressure(z) / code.DynamicPressure(1)), m.Section.Bounds!.YMax - m.Section.Bounds.YMin);
+            if (section == TowerSection.Triangle) return bars.CircularTower(TowerWind.TriangleFace, phi, re);
+            var t = Math.Min(alpha, 90 - alpha) / 45;
+            return (1 - t) * bars.CircularTower(TowerWind.SquareFace, phi, re) + t * bars.CircularTower(TowerWind.SquareDiagonal, phi, re);
+        }
+        foreach (var m in list) Apply(load, warnings, m, pressure, wind, z => Ca(m, z) * ae / all);
+        return new MemberWindCase(load, ae, warnings);
+    }
+
+    /// <summary>
+    /// Barras isoladas (8.1): cada barra recebe Fx = Cx·q·K·c e Fy = Cy·q·K·c por metro, com Cx e Cy da Tabela 26 pela
+    /// forma do perfil e pelo ângulo do vento no plano da seção, ou Ca da Tabela 27 (tubo e barra redonda, Re pela
+    /// cota da barra). Formas: I e H entre as colunas de mesas 0,48c e c pela razão bf/d (c = d), U pela coluna de abas
+    /// 0,43c, tubo retangular, chapa e seção sem perfil (retângulo envolvente) entre chapa 0,1c, retângulo 0,5c e quadrado
+    /// pela razão dos lados (c = lado maior). Cantoneira, T, trilho, Z e cartola ficam sem vento, com aviso. A Tabela 26
+    /// vale para vento perpendicular à barra; com o vento a α do eixo, usa-se a componente normal (fator sen²α, como nos
+    /// cabos da 8.2). K da Tabela 28 por ℓ/c; o padrão de dois extremos obstruídos dá K = 1 (a favor da segurança).
+    /// </summary>
+    public static MemberWindCase IsolatedBars(
+        string name, IEnumerable<Member> members, Nbr6123 code, Func<double, double> pressure, double direction, int obstructedEnds = 2)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(pressure);
+        var list = members?.ToList() ?? throw new ArgumentNullException(nameof(members));
+        var bars = new MemberWind(code);
+        var wind = Direction(direction);
+        var load = new LoadCase(name) { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
+        var warnings = new List<string>();
+        var area = 0.0;
+        foreach (var m in list)
+        {
+            if (m.Section.Bounds is not { } b)
+            {
+                warnings.Add($"Barra {m.Id} sem vento: a seção \"{m.Section.Name}\" não tem dimensões.");
+                continue;
+            }
+            var r = m.LocalAxes();
+            var x = new Vector3(r[0, 0], r[0, 1], r[0, 2]);
+            var ly = new Vector3(r[1, 0], r[1, 1], r[1, 2]);
+            var lz = new Vector3(r[2, 0], r[2, 1], r[2, 2]);
+            var normal = wind - x * Vector3.Dot(wind, x);
+            var sin = normal.Length;
+            if (sin < Tolerance) continue;
+            var z = (m.StartPoint.Z + m.EndPoint.Z) / 2;
+            var q = pressure(z) * sin * sin;
+            var (wy, wz) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
+            var shape = Shape(m.Section);
+            Vector3 force;
+            double c;
+            if (shape is ProfileShape.CircularTube or ProfileShape.RoundBar)
+            {
+                c = wy;
+                var vk = Math.Sqrt(pressure(z) / code.DynamicPressure(1)) * sin;
+                var k = bars.Reduction(bars.CircularRegime(vk, c), m.Length / c, obstructedEnds);
+                force = normal * (1 / sin) * (bars.CircularBar(vk, c) * q * k * c);
+            }
+            else
+            {
+                // eixos da figura da Tabela 26 no plano da seção: Y ao longo de c, X perpendicular.
+                var upright = m.Section.AxisOnLocalY != SectionAxis.Y;
+                (Vector3 X, Vector3 Y, double C, double Ratio, int Family) f;
+                switch (shape)
+                {
+                    case ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI:
+                        f = upright ? (ly, lz, wz, wy / wz, 1) : (lz, ly, wy, wz / wy, 1);
+                        break;
+                    case ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel or ProfileShape.ColdFormedLippedChannel:
+                        // abertura do U para o lado das abas (o mais longe do centroide); na figura o vento a 0° entra na abertura.
+                        var (web, depth, wide, lo, hi) = upright ? (ly, lz, wz, b.YMin, b.YMax) : (lz, ly, wy, b.ZMin, b.ZMax);
+                        f = (hi > -lo ? web * -1 : web, depth, wide, 0, 2);
+                        break;
+                    case null or ProfileShape.FlatBar or ProfileShape.RectangularTube:
+                        f = wz >= wy ? (ly, lz, wz, wy / wz, 0) : (lz, ly, wy, wz / wy, 0);
+                        break;
+                    default:
+                        warnings.Add($"Barra {m.Id} sem vento: a forma {shape} não tem coluna na Tabela 26 neste cálculo.");
+                        continue;
+                }
+                var (ux, uy) = (Vector3.Dot(normal, f.X) / sin, Vector3.Dot(normal, f.Y) / sin);
+                double cx, cy;
+                if (f.Family == 2)
+                {
+                    var a = Math.Atan2(Math.Abs(uy), ux) * 180 / Math.PI;
+                    (cx, cy, _) = bars.FlatBar(FlatBarShape.Channel, a);
+                    cy *= Math.Sign(uy);
+                }
+                else
+                {
+                    var a = Math.Atan2(Math.Abs(uy), Math.Abs(ux)) * 180 / Math.PI;
+                    (cx, cy) = f.Family == 1
+                        ? Blend(bars, a, f.Ratio, (0.48, FlatBarShape.NarrowI), (1.0, FlatBarShape.WideI))
+                        : Blend(bars, a, f.Ratio, (0.1, FlatBarShape.Plate), (0.5, FlatBarShape.Rectangle), (1.0, FlatBarShape.Square));
+                    (cx, cy) = (cx * Math.Sign(ux), cy * Math.Sign(uy));
+                }
+                c = f.C;
+                var k = bars.Reduction(BarSection.FlatFaces, m.Length / c, obstructedEnds);
+                force = (f.X * cx + f.Y * cy) * (q * k * c);
+            }
+            if (Math.Abs(force.X) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, force.X));
+            if (Math.Abs(force.Y) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalY, force.Y));
+            if (Math.Abs(force.Z) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, force.Z));
+            area += c * m.Length;
+        }
+        return new MemberWindCase(load, area, warnings);
+    }
+
+    private static ProfileShape? Shape(Section section) =>
+        section.Profile is { } reference && ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is { } catalog
+            && catalog.TryFind(reference.Designation, out var profile) ? profile.Shape : null;
+
+    // Cx e Cy (Tabela 26) entre colunas vizinhas pela razão de forma, linear; fora da faixa vale a coluna da ponta.
+    private static (double Cx, double Cy) Blend(MemberWind bars, double alpha, double ratio, params (double Ratio, FlatBarShape Shape)[] columns)
+    {
+        var t = Math.Clamp(ratio, columns[0].Ratio, columns[^1].Ratio);
+        var i = Math.Max(1, Array.FindIndex(columns, c => c.Ratio >= t));
+        var (a, b) = (columns[i - 1], columns[i]);
+        var w = (t - a.Ratio) / (b.Ratio - a.Ratio);
+        var (ax, ay, _) = bars.FlatBar(a.Shape, alpha);
+        var (bx, by, _) = bars.FlatBar(b.Shape, alpha);
+        return (ax + w * (bx - ax), ay + w * (by - ay));
+    }
+
+    private static Vector3 Direction(double degrees)
+    {
+        var rad = degrees * Math.PI / 180;
+        return new Vector3(Math.Cos(rad), Math.Sin(rad), 0);
+    }
+
+    // Ca da barra no reticulado plano: Figura 12 ou 13 conforme a seção, vezes η.
+    private static double Apply(LoadCase load, List<string> warnings, Member m, MemberWind bars, Nbr6123 code, double phi, double eta, Func<double, double> pressure, Vector3 wind) =>
+        Apply(load, warnings, m, pressure, wind, z => eta * (IsCircular(m.Section)
+            ? bars.CircularPlaneLattice(phi, bars.Reynolds(Math.Sqrt(pressure(z) / code.DynamicPressure(1)), m.Section.Bounds!.YMax - m.Section.Bounds.YMin))
+            : bars.PlaneLattice(phi)));
+
+    // Carga Ca(z)·q(z)·c·sen α por metro na direção do vento, com z no meio da barra; devolve a área de sombra.
+    private static double Apply(LoadCase load, List<string> warnings, Member m, Func<double, double> pressure, Vector3 wind, Func<double, double> ca)
+    {
+        var width = ShadowWidth(m, wind);
+        if (width is null)
+        {
+            warnings.Add($"Barra {m.Id} sem vento: a seção \"{m.Section.Name}\" não tem dimensões (perfil de catálogo ou contorno).");
+            return 0;
+        }
+        if (width.Value < Tolerance) return 0;
+        var z = (m.StartPoint.Z + m.EndPoint.Z) / 2;
+        var f = ca(z) * pressure(z) * width.Value;
+        if (Math.Abs(wind.X) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, f * wind.X));
+        if (Math.Abs(wind.Y) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalY, f * wind.Y));
+        return width.Value * m.Length;
+    }
+
+    // Contorno convexo dos nós das barras projetados no plano (u, z), u ao longo de `across`: área e menor dimensão.
+    private static (double Area, double Depth) Contour(IEnumerable<Member> members, Vector3 across)
+    {
+        var pts = members.SelectMany(m => new[] { m.Start, m.End }).Select(p => (U: p.X * across.X + p.Y * across.Y, p.Z))
+            .Distinct().OrderBy(p => p.U).ThenBy(p => p.Z).ToList();
+        if (pts.Count < 3) return (0, 0);
+        double Cross((double U, double Z) o, (double U, double Z) a, (double U, double Z) b) => (a.U - o.U) * (b.Z - o.Z) - (a.Z - o.Z) * (b.U - o.U);
+        var hull = new List<(double U, double Z)>();
+        foreach (var pass in new[] { pts, Enumerable.Reverse(pts).ToList() })
+        {
+            var start = hull.Count;
+            foreach (var p in pass)
+            {
+                while (hull.Count >= start + 2 && Cross(hull[^2], hull[^1], p) <= 0) hull.RemoveAt(hull.Count - 1);
+                hull.Add(p);
+            }
+            hull.RemoveAt(hull.Count - 1);
+        }
+        var area = 0.0;
+        for (var i = 0; i < hull.Count; i++) area += hull[i].U * hull[(i + 1) % hull.Count].Z - hull[(i + 1) % hull.Count].U * hull[i].Z;
+        return (Math.Abs(area) / 2, Math.Min(pts.Max(p => p.U) - pts.Min(p => p.U), pts.Max(p => p.Z) - pts.Min(p => p.Z)));
+    }
+
+    /// <summary>
     /// Área de sombra por metro de barra, c·sen α (m²/m), para o vento na direção unitária <paramref name="wind"/>. Tubo
     /// e barra redonda do catálogo dão c = d; as demais seções usam o retângulo envolvente (<see cref="Section.Bounds"/>)
     /// projetado na reta perpendicular ao vento dentro do plano da seção. Nulo quando a seção não tem dimensões.
@@ -85,11 +342,5 @@ public static class MemberWindLoads
         return (wy * Math.Abs(Vector3.Dot(p, y)) + wz * Math.Abs(Vector3.Dot(p, z))) * sin;
     }
 
-    private static bool IsCircular(Section section)
-    {
-        if (section.Profile is not { } reference) return false;
-        var catalog = ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog);
-        return catalog is not null && catalog.TryFind(reference.Designation, out var profile)
-            && profile.Shape is ProfileShape.CircularTube or ProfileShape.RoundBar;
-    }
+    private static bool IsCircular(Section section) => Shape(section) is ProfileShape.CircularTube or ProfileShape.RoundBar;
 }
