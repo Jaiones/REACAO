@@ -33,6 +33,13 @@ public class RevitConnectionsTests
     }
 
     [Fact]
+    public void Todo_tipo_da_tabela_tem_o_identificador_do_Revit()
+    {
+        Assert.All(RevitConnections.Table.Where(r => r.Revit is not null), r => Assert.True(RevitConnections.Guids.ContainsKey(r.Revit!), r.Revit));
+        Assert.Equal(RevitConnections.Guids.Count, RevitConnections.Guids.Values.Distinct().Count());
+    }
+
+    [Fact]
     public void Modelos_sem_correspondente_dizem_por_que()
     {
         Assert.All(RevitConnections.Table, r => Assert.True(r.Revit is null != (r.Missing is null), r.Reacao));

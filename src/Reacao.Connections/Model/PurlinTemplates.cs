@@ -31,7 +31,7 @@ public static class PurlinTemplates
 
         var a = model.Members.FirstOrDefault(m => m.Id == support) ?? throw new ArgumentException($"Barra {support} fora do modelo.");
         var first = model.Members.FirstOrDefault(m => m.Id == purlins[0]) ?? throw new ArgumentException($"Barra {purlins[0]} fora do modelo.");
-        var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça formada a frio de catálogo.");
+        var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça de catálogo (formada a frio ou U laminado).");
         var (plane, up, top) = WebPlane(model, node, first, a);
         var (w, h) = (l.Width / 2, l.Height(s));
         double V(double height) => up * (top + height);
@@ -183,7 +183,7 @@ public static class PurlinTemplates
         ArgumentNullException.ThrowIfNull(l);
         var ma = model.Members.FirstOrDefault(m => m.Id == a) ?? throw new ArgumentException($"Barra {a} fora do modelo.");
         var mb = model.Members.FirstOrDefault(m => m.Id == b) ?? throw new ArgumentException($"Barra {b} fora do modelo.");
-        var s = PurlinDesign.Section(ma) ?? throw new ArgumentException($"A barra {a} não é terça formada a frio de catálogo.");
+        var s = PurlinDesign.Section(ma) ?? throw new ArgumentException($"A barra {a} não é terça de catálogo (formada a frio ou U laminado).");
         if (Vector3.Dot(Direction(ma, node), Direction(mb, node)) > -0.99)
         {
             throw new ArgumentException($"As terças {a} e {b} não estão em linha.");

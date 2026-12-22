@@ -33,7 +33,7 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
 - Paralelo e andamento: depois do `checkMesh`, o `decomposePar` divide a malha pelos núcleos físicos (`lscpu`, ou
   `nproc`), e o solver roda com `mpirun -np <n> ... -parallel`. Com um núcleo, ele roda sozinho. O `log.*` volta à pasta do caso a
   cada 5 s, e o `IProgress<OpenFoamProgress>` recebe a etapa, a iteração do solver e a fração da direção (o solver vale
-  82% dela). Iterações: 500 na malha grossa, 800 na média e 1200 na fina. No galpão 40 × 20 × 8 m, malha grossa (188 mil
+  82% dela). Iterações: 300 na malha grossa, 800 na média e 1200 na fina, sem correção de não ortogonalidade na pressão (`nNonOrthogonalCorrectors 0`). No exemplo `galpao-mezanino`, cada direção leva cerca de 1 min com 4 núcleos (22/12/2026). Antes, com 500 iterações e uma correção, levava 1 min 30 s, e o Cp mudou até 0,01. Nos panos das formas da F.4 (T, U, shed), o Cp de 300 iterações ficou a até 0,01 do de 500. No galpão 40 × 20 × 8 m, malha grossa (188 mil
   células) com 4 núcleos, a v2506 levou 4 min 26 s com 1000 iterações. O Cp das iterações 400 a 500 ficou a até
   0,003 do Cp das iterações 800 a 1000.
 - Ideias do manual do RWIND Simulation (Dlubal, que também usa o OpenFOAM em regime permanente):

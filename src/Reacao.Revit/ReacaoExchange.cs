@@ -49,6 +49,12 @@ public static class ReacaoExchange
             warnings.AddRange(new RebarWriter(doc).Apply(incoming.Package.Rebars));
         }
 
+        if (incoming.Package.Connections.Count > 0)
+        {
+            doc.Regenerate();
+            warnings.AddRange(new ConnectionWriter(doc).Apply(incoming.Package.Connections));
+        }
+
         Commit(transaction);
         return warnings;
     }
@@ -64,5 +70,6 @@ public static class ReacaoExchange
 public sealed record IncomingPackage(RevitPackage Package, RevitPlan Plan, IReadOnlyList<string> Notes)
 {
     public string Summary => $"{Plan.Create.Count} barra(s) a criar, {Plan.Update.Count} a atualizar e {Plan.Unchanged} sem mudança." +
-        (Package.Rebars.Count > 0 ? $" {Package.Rebars.Count} conjunto(s) de armadura." : "");
+        (Package.Rebars.Count > 0 ? $" {Package.Rebars.Count} conjunto(s) de armadura." : "") +
+        (Package.Connections.Count > 0 ? $" {Package.Connections.Count} ligação(ões)." : "");
 }
