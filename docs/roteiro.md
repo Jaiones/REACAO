@@ -117,7 +117,7 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 - [x] Tipos de perfil que faltam no projeto do Revit: o pacote leva a família e os parâmetros (`RevitTypeRecipe`) e o add-in cria o tipo (`FamilyTypes`); falta conferir no Revit
 - [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa (vão no pacote com o identificador do tipo, `RevitJoints` e `RevitConnections.Guids`, e o add-in as cria, `ConnectionWriter`; oito tipos testados no Revit 2026; faltam testar os outros, as medidas das chapas e parafusos e a volta do Revit para o Reação)
 - [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo (já vai no pacote, `RevitRebars`, e o add-in cria o Rebar; pilar testado no Revit 2026, falta a viga)
-- [ ] 10.1f: detalhamento nativo na base do projeto do João, começando pela folha do pilar (`ColumnSheet`: montagem, elevação, seção, 3D, cotas, chamadas da armadura e tabela de ferros; testada no Revit 2026); falta aprovar o exemplo com o João
+- [ ] 10.1f: detalhamento nativo na base do projeto do João, começando pela folha do pilar (`ColumnSheet`: seção 1:20 com estribos desdobrados, vistas H e B em 1:25, barra por fora, faixas e níveis, no padrão que o João mandou); falta aprovar o exemplo com o João
 - [x] Teste das barras dentro do Revit 2026 (22/12, cópia do exemplo da Autodesk, 1.014 barras)
 
 ## Ligações (v0.8, paralela)

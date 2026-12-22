@@ -56,6 +56,11 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 - O botão "Folha do pilar", que cria a folha de armação de cada pilar selecionado, e a escala menor para pilar alto ou largo.
 - As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
 
-Já conferidos nele: a folha do pilar (elevação, seção, 3D, cotas, chamadas da armadura e tabela de ferros no carimbo do
-projeto), o material que falta criado com as propriedades do Reação e as oito ligações do exemplo. As ligações saem com as
+A folha do pilar segue o padrão do João: seção em 1:20 com os estribos e grampos desdobrados ao lado, Vista H e Vista B em
+1:25, a barra longitudinal por fora com os comprimentos, as faixas de estribo cotadas e os níveis tracejados, tudo em cm. As
+vistas, os vergalhões e as cotas acompanham o modelo; os desdobramentos, as chamadas e os níveis são linhas e textos da folha.
+As cores e os traços ficam nos estilos de linha "Reação Contorno", "Reação Armadura" e "Reação Nível" e na cota "Reação cm",
+que o projeto pode mudar.
+
+Já conferidos nele: o material que falta criado com as propriedades do Reação e as oito ligações do exemplo. As ligações saem com as
 medidas padrão do Revit: acerte chapas e parafusos pelo memorial.
