@@ -1168,6 +1168,15 @@ public static class BracingTemplates
             foreach (var (_, support, purlins) in PurlinTemplates.Find(model, node.Id, existing))
             {
                 var ps = PurlinDesign.Section(purlins[0])!;
+                // Mão-francesa onde a mesa inferior da tesoura I comprime no nó (momento negativo): trava essa mesa de lado.
+                if (forces is not null && model.Members.First(m => m.Id == support) is var flyOn && flyOn.Design?.Role != MemberRole.Column
+                    && PurlinTemplates.FlyGeometry(flyOn).Geometry is { } fly && FlyBraceDesign.Hogging(forces, flyOn, node.Id).Moment is < 0 and var hog)
+                {
+                    var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog, flyOn.Length, ps.Thickness, purlins[0].Material.Name);
+                    created.Add(PurlinTemplates.FlyBrace(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), flyLayout));
+                    keys[next++] = $"maofrancesa|{flyOn.Section.Name}|{purlins.Count}|{flyLayout}";
+                }
+
                 PurlinLayout layout;
                 if (forces is null)
                 {

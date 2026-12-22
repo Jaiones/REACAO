@@ -172,3 +172,10 @@ A cartela comprimida centrada (tubo soldado, sanduíche, cantoneira dupla e diag
 
 A barra redonda que chega inclinada ao nó de uma viga I (tesoura), sem seguir a direção dela, atravessa a alma dessa viga por um furo (d + 1,5 mm) e fecha com arruela (biselada do lado inclinado) e porca. Usa o mesmo modelo pronto da linha de corrente (`PurlinTemplates.SagRod`), agora com a viga como barra atravessada. A verificação também é a da corrente: tração na rosca (NBR 8800, 6.3.3.1) e alma sob a arruela, com a tração inteira contra a alma, a favor da segurança. A corrente, paralela à tesoura, continua na terça. O esticador fica no meio da barra, fora do nó, e não é gerado.
 
+## Adendo (22/12): mão-francesa da terça na tesoura
+
+Onde a terça apoia numa tesoura I e a tesoura tem momento negativo no nó (mesa inferior comprimida, perto do joelho ou na sucção do vento), o gerador põe uma mão-francesa em cada terça do nó (`PurlinTemplates.FlyBrace`). A mão-francesa é uma cantoneira a 45° no plano da alma da terça, aparafusada nela e, embaixo, numa chapa soldada na alma e na mesa inferior da tesoura.
+
+- **Verificação** (`FlyBraceDesign`). A contenção nodal segue a AISC 360-22, Apêndice 6, 6.3.2a, porque a NBR 8800 não dá a força e a rigidez do travamento. A força é P_br = 0,02·M_r/h_o, levada ao longo da cantoneira. A rigidez exigida, β_br = 10·M_r/(0,75·L_br·h_o), é comparada com a rigidez axial da cantoneira projetada. A cantoneira comprimida é verificada pela NBR 8800 5.3.5.4.2, o parafuso ao corte e a pressão de contato na cantoneira, na alma da terça e na chapa. A cantoneira vai de L 38 a L 76, a menor que passa.
+- **Flambagem lateral.** As ligações passam a informar ao dimensionamento das barras onde a mesa inferior está travada (`IFlangeBraces`, implementado por `ConnectionNetSections`). Na tesoura definida como peça, cada nó de dentro com mão-francesa vira um travamento da mesa inferior. Isso encurta o L_b dos trechos com momento negativo e aparece na nota MAO_FRANCESA.
+
