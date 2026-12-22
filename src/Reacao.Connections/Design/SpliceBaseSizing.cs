@@ -35,15 +35,17 @@ public static class SpliceBaseSizing
         ColumnBaseConnection last = c;
         foreach (var x in BaseLadder(c))
         {
-            if (Passes(model, forces, x))
+            var check = Check(model, forces, x);
+            if (check is { Result.Ok: true })
             {
                 return x;
             }
 
-            // O maior dente decide se vale tentar os menores (uma conta a mais por degrau).
-            if (c.ShearLug is null && bf is { } w && Passes(model, forces, WithLug(x, Lugs(w).Last())))
+            // Os dentes só entram quando a cortante passa do atrito; o mais raso que passar (dente fundo pede chapa grossa).
+            if (c.ShearLug is null && bf is { } w && check is { } k && k.Shear > k.Result.ShearResistance
+                && Lugs(w).Select(l => WithLug(x, l)).FirstOrDefault(y => Passes(model, forces, y)) is { } lugged)
             {
-                return Lugs(w).Select(l => WithLug(x, l)).First(y => Passes(model, forces, y));
+                return lugged;
             }
 
             last = x;
@@ -79,6 +81,18 @@ public static class SpliceBaseSizing
         }
 
         return last;
+    }
+
+    private static ColumnBaseCheck? Check(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
+        try
+        {
+            return ColumnBaseDesign.Governing(model, forces, c).Check;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     private static bool Passes(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)

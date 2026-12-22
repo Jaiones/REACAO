@@ -101,4 +101,28 @@ public class ColumnBaseDesignTests
         Assert.Equal(0.025, sized.PlateThickness, 9);
         Assert.True(ColumnBaseDesign.Governing(model, new Sliding(), sized).Check!.Result.Ok);
     }
+
+    private sealed class Uplift : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        // Sucção do vento: tração de 10 kN no pilar e cortante de 50 kN; sem compressão não há atrito.
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, 10, 30, 40, 0, 0, 0), new SectionForces(3, 10, 30, 40, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// Com tração no pilar não há atrito (6.7.2.3) e a cortante vai toda para o dente. O dente mais raso da escada
+    /// (b_v = 100 mm) pede t_pv,min = √(2·50·0,125/(0,250·250/1,1)) = 14,8 mm, então sai com 16 mm. Um dente fundo pediria
+    /// chapa mais grossa que a placa de 25 mm, por isso a escada vai do mais raso ao mais fundo.
+    /// </summary>
+    [Fact]
+    public void Com_tracao_no_pilar_o_dente_mais_raso_que_passa()
+    {
+        var (model, c) = Model();
+        var sized = SpliceBaseSizing.Size(model, new Uplift(), c);
+        Assert.Equal(new ShearLug(0.10, 0.25, 0.016), sized.ShearLug);
+        Assert.Equal(0.025, sized.PlateThickness, 9);
+        Assert.True(ColumnBaseDesign.Governing(model, new Uplift(), sized).Check!.Result.Ok);
+    }
 }
