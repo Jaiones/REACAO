@@ -49,6 +49,7 @@
   "foundations.edge.gap": "Folga entre a face do pilar e a divisa (m)",
   "foundations.combined.node2": "Nó do segundo pilar (o interno, na divisa)",
   "foundations.combined.n2": "N do segundo pilar, serviço (kN)",
+  "foundations.note.oldResults": "As reações desta tabela são de uma análise anterior. Traga-as de novo do modelo.",
   "foundations.error.noService": "Falta uma linha de serviço (sem Última) para o pré-dimensionamento.",
   "foundations.pair.done": "Pré-dimensionamento pela maior carga de serviço do pilar 1. A armadura sai das verificações de sapata e de viga.",
   "foundations.edge.width": "Largura b da sapata",

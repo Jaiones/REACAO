@@ -54,6 +54,12 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
     /// <summary>Tensão admissível do solo (kN/m², serviço). Obrigatória nas sapatas.</summary>
     public double? SoilPressure { get; init; }
 
+    /// <summary>Altura do aterro sobre a fundação, a partir do topo da sapata ou do bloco (m; formato 38, ADR 0262). Nula = sem aterro.</summary>
+    public double? FillHeight { get; init; }
+
+    /// <summary>Peso específico do solo do aterro (kN/m³); nulo com altura informada = o padrão de quem calcula (18).</summary>
+    public double? FillUnitWeight { get; init; }
+
     /// <summary>Nó do pilar interno que recebe a viga alavanca (sapata de divisa).</summary>
     public int? LeverNode { get; init; }
 
@@ -93,6 +99,8 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
         Positive(Fck, "o f_ck");
         if (Cover >= H) errors.Add($"{what}: o cobrimento precisa ser menor que a altura.");
         if (!double.IsFinite(Rotation) || !double.IsFinite(OffsetX) || !double.IsFinite(OffsetY)) errors.Add($"{what}: posição inválida.");
+        if (FillHeight is { } fh && !(fh >= 0 && double.IsFinite(fh)) || FillUnitWeight is { } fw && !(fw > 0 && double.IsFinite(fw)))
+            errors.Add($"{what}: a altura do aterro não pode ser negativa e o peso específico do aterro precisa ser maior que zero.");
         if (Columns.Count != (Kind == FoundationKind.CombinedFooting ? 2 : 1))
             errors.Add($"{what}: {(Kind == FoundationKind.CombinedFooting ? "a sapata associada tem dois pilares" : "um pilar só")}.");
         if (Columns.Select(c => c.Node).Distinct().Count() != Columns.Count) errors.Add($"{what}: pilar repetido.");

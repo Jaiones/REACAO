@@ -17,7 +17,7 @@ public sealed partial class MainWindowViewModel
         {
             OpenFoam = new OpenFoamViewModel(_l, () => OpenFoamBridge, _settings.OpenFoamPath,
                 path => Update(_settings with { OpenFoamPath = string.IsNullOrWhiteSpace(path) ? null : path.Trim() }),
-                edit => Session.History.Execute(edit));
+                edit => Session.History.Execute(edit), ApplyWindCases);
             var vm = OpenFoam;
             Session.Changed += (_, _) => vm.Refresh(Session.Document); // o resultado de cada direção volta pelo documento
             ResultsView.WindMap = null;

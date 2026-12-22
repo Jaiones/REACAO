@@ -56,8 +56,8 @@ public sealed class FullExampleTests : IDisposable
         await _s.Vm.LastOperation;
         var rows = _s.Vm.MemberChecks!.Rows;
         Assert.Equal(d.Members.Values.Count(m => m.Material.Kind == MaterialKind.Steel), rows.Count);
-        // Os perfis I/H (pilares e vigas W) verificam de fato; U laminado e cantoneira ainda não estão na fachada.
-        Assert.All(rows.Where(r => r.Section.StartsWith('W')), r => Assert.NotEqual(Reacao.Codes.Design.CheckStatus.NotChecked, r.Result.Status));
+        // O exemplo passa na própria verificação: é a primeira estrutura que o usuário vê.
+        Assert.All(rows, r => Assert.True(r.Result.Status == Reacao.Codes.Design.CheckStatus.Ok, $"Barra {r.Member}: {r.Status} ({r.Utilization}, {r.Governing})"));
         Assert.DoesNotContain(rows, r => r.Result.Notes.Any(n => n.Id == "SECAO_SEM_CATALOGO"));
     }
 }

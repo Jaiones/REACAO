@@ -21,7 +21,8 @@ public sealed class DxfRoundTripTests
     private static readonly Section Column = new("W 200 x 26,6", 3.4e-3, 2.6e-5, 3.3e-6, 6.6e-8);
     private static readonly Section Beam = new("W 250 x 32,7", 4.2e-3, 4.9e-5, 4.7e-6, 1.0e-7);
 
-    private static Section? Find(string name) => name == Column.Name ? Column : name == Beam.Name ? Beam : null;
+    // A camada leva o ponto decimal (o AutoCAD recusa vírgula no nome); o catálogo acha "26.6" como "26,6".
+    private static Section? Find(string name) => name.Replace('.', ',') is var n && n == Column.Name ? Column : n == Beam.Name ? Beam : null;
 
     private static StructuralModel Frame()
     {
@@ -129,5 +130,20 @@ public sealed class DxfRoundTripTests
         var quarter = read.Model.Nodes.Where(n => n.Z == 3).ToList();
         Assert.Equal(7, quarter.Count);
         Assert.Contains(quarter, n => Math.Abs(n.X - 20) < 1e-9 && Math.Abs(n.Y - 2) < 1e-9);
+    }
+
+    [Fact]
+    public void LayerNamesOpenInAutoCadAndKeepAccents()
+    {
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 4, 0, 0);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(2), Beam with { Name = "Seção soldada `VS` 300, ø 38,7" }, Steel));
+        var dxf = DxfModel.Export(m);
+
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(dxf));
+        var layer = DxfReader.Read(stream).Layers.Single(l => l.Name.StartsWith("Se", StringComparison.Ordinal)).Name;
+        Assert.Equal("Seção soldada _VS_ 300_ ø 38.7", layer);
+        Assert.DoesNotContain(layer, c => "<>/\\\":;?*|=',`".Contains(c));
     }
 }

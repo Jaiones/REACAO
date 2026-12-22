@@ -21,7 +21,7 @@ public static class MaterialEdits
         var n = m.Name.ToUpperInvariant();
         if (n.StartsWith('C') && n.Length <= 4 && n.Skip(1).All(char.IsDigit))
             return MaterialKind.CastInPlaceConcrete;
-        if (n.Contains("ASTM") || n.Contains("AÇO") || n.Contains("ACO") || n.StartsWith("MR") || n.StartsWith("AR") || n.StartsWith("BR")
+        if (n.Contains("ASTM") || n.Contains("AÇO") || n.Contains("ACO") || n.StartsWith("MR") || n.StartsWith("AR") || n.StartsWith("BR") || n.StartsWith("ZAR")
             || n.Contains("A36") || n.Contains("A572") || n.Contains("STEEL"))
             return MaterialKind.Steel;
         return MaterialKind.Unspecified;
