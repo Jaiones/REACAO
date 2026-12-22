@@ -2,6 +2,8 @@
 
 Uma fase de cada vez: a próxima só começa quando a anterior está testada, validada e publicada. Toda fase termina com testes automáticos, benchmarks de livro, registro do que foi feito e uma versão publicada.
 
+Desde 19/12/2026 as fases da v0.4 à v0.8 andam em paralelo, e o João decidiu (22/12/2026) não publicar as versões intermediárias: tudo segue no `main` e a próxima versão publicada é a v1.0. O que falta para ela está separado no roteiro das versões do projeto; o resumo do que já entrou está no [CHANGELOG](../CHANGELOG.md).
+
 | Versão | Fase | Conteúdo |
 | --- | --- | --- |
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
@@ -65,14 +67,14 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] C4: tipos de laje pelo SlabSystem (formato 19): geometria e nervura em T da nervurada, vigota protendida e alveolar pela tabela do fabricante (`SlabTypeDesign`)
 - [x] C4: treliçada e vigota de concreto armado como T com a capa, cortante da nervura (critério de laje ou de viga, 13.2.4.2), cortante de laje sem estribo (19.4.1, `SlabShear.VRd1`) e mínimas de lajes protendidas, aderentes e não aderentes (Tabela 19.1)
 - [ ] C4: treliçada e vigota convencional como T com a capa (depois da grelha do Motor); lajes protendidas na Tabela 19.1
-- [ ] C4: sapatas associadas e de divisa; bielas de bloco com estacas fora de polígono regular
+- [x] C4: sapatas associadas e de divisa; blocos com estacas em qualquer arranjo (#449)
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
 - [x] C5: escolha de bitolas para a As (menor área com duas barras ou mais, uma camada primeiro, espaçamento de 18.3.2.2, `BarChoice`)
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
 - [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão, cortante pelo modelo I e torção com a cortante, 17.5.1 e 17.7.2.2) e pilares retangulares até λ = 200 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada até 90, pelo diagrama M, N, 1/r até 140 e pelo método geral acima, com a fluência de 15.8.4 pela Tabela 8.1 e a combinação quase permanente; 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
 - [x] Tela do concreto: vigas T e L pela designação do catálogo (mesa comprimida no momento positivo, alma no negativo, torção repartida pelos retângulos)
-- [ ] Tela do concreto: seção circular, escolha de bitolas e lajes
+- [ ] Tela do concreto: seção circular e escolha de bitolas (aba Lajes e Punção no #587)
 - [x] Fachada das fundações para a janela do módulo (`FoundationDesigner.Footing` e `PileCapCheck`): esforços por combinação com horizontais, solo com descolamento e estacas em serviço, bielas e tirantes no ELU, no mesmo `MemberCheckResult` das barras
 
 ## Interop: IFC (v0.6, paralela)
@@ -140,7 +142,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Grupos de barras (Interface A, pedido do João 20/12, formato 29): Modelo › Agrupar junta as barras selecionadas num grupo, e mudar seção, material, liberações, giro, tipo ou verificação de uma muda as outras no mesmo passo de desfazer (`MemberGroupEdits.Sync` no histórico); os nós e as excentricidades são de cada barra. A aba Grupos do painel Projeto lista os grupos e seleciona as barras; Desagrupar desfaz
 - [x] Soldas no 3D da janela de Ligações (Interface A, pedido do João 20/12): os cordões de `ConnectionGeometry.Welds` em cor de palha, desenhados por cima das peças para não sumirem na ordem por profundidade; com a verificação, a cor do aproveitamento
 - [x] Entrada da janela de Ligações (Interface A, pedido do João 20/12): abre com a estrutura em 3D (botão Estrutura), com a mesma seleção da janela principal, para escolher as barras da ligação; a janela principal fica travada enquanto o módulo está aberto
-- [ ] 8.4 parte 2 (fluxo da ADR 0161): gerar ligações e grupos, modelo pronto pela compatibilidade, esforços editáveis por combinação (8.7a), resultado por peça, memorial; barras com o perfil e parafusos na vista 3D
+- [x] 8.4 parte 2 (fluxo da ADR 0161): gerar ligações e grupos, modelo pronto pela compatibilidade, esforços editáveis por combinação (8.7a), resultado por peça, memorial; barras com o perfil e parafusos na vista 3D (#422, #434, #440, #444, #463, #467, #468)
 - [x] Fundações parte 1 (Interface A, ADR 0131): aba Modelo › Fundações abre o módulo em janela própria; sapata isolada rígida num nó de apoio com esforços por combinação (reações do último resultado ou digitados): solo com descolamento no serviço, tirantes e τSd junto ao pilar no ELU (`SpreadFooting`); dados só na janela
 - [x] Fundações parte 2 (Interface A): a janela usa a fachada `FoundationDesigner` (#436): sapata ou bloco sobre estacas, abas Cargas (N, Ma, Mb, Ha, Hb por combinação, reações com o sinal da ação do pilar), Seção e Cálculo detalhado (verificação que governa e a trilha), avisos da fachada
 - [x] Fundações parte 3a (Interface A): sapata de divisa com viga alavanca e sapata associada de dois pilares na janela (`AssociatedFootings`, #449), pré-dimensionadas pela maior carga de serviço, com a trilha do equilíbrio; N do segundo pilar pela reação do modelo
@@ -188,7 +190,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Diagonal em perfil I (marcada como contraventamento ou tirante) emendada na cartela por duas chapas, com parafusos em corte duplo na cartela e na alma (`BracingDesign.CheckISplice`); item "Bracing I splice, plates double" da lista do Revit
 - [x] Longarina de fechamento (terça com papel de terça num nó só de pilar): chapa de apoio soldada na face de fora do pilar, longe do centro do modelo; item "Side rail connection bolts" da lista do Revit
 - [ ] Lista do Revit, parte C (`ligacoes/ligacoes-padrao-revit.md` no projeto): cartela de 2 a 4 diagonais, cruzamento em X, cartela no pilar e na base, ligação direta, terças e longarinas, tubos com chapas sanduíche e cantoneiras; os de três ou mais barras esperam o formato com barras adicionais
-- [ ] 8.8 (ADR 0163, seguir o CYPE Connect): 8.8a verificação de parafusos, soldas e chapas pelos elementos finitos; 8.8b parafuso com molas da EN 1993-1-8 e aço com encruamento E/1000; 8.8c curva momento-rotação; 8.8d cargas (valor mínimo no filtro, modelo por barra, ponto de aplicação, pela resistência da barra); 8.8e listagens (resumo, verificações, forças nos chumbadores); 8.8f operações novas (enrijecedor, perfil adicional, plano de referência, abertura em perfil, chapa frontal, recortar chapa, bloco de concreto)
+- [x] 8.8 (ADR 0163, seguir o CYPE Connect): 8.8a verificação pelos elementos finitos (#495); 8.8b molas do parafuso da EN 1993-1-8 (#498); 8.8c curva momento-rotação (#536); 8.8d cargas (#522, #525); 8.8e listagens (#523); 8.8f em parte: enrijecedor e bloco de concreto (#527), barras adicionais (#561, #570), chapas recortadas (#488)
+- [ ] 8.8f, o que falta das operações novas: plano de referência, abertura em perfil, chapa frontal
 - [x] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem; conferência da malha linear no OpenSees (`ConnectionFemBridgeTests`: chapa de extremidade, chapa de cisalhamento e base)
 
 ## Ponte OpenFOAM (paralela)
