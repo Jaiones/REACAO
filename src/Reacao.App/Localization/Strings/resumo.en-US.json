@@ -1,0 +1,21 @@
+{
+  "cmd.results.summary": "Project summary",
+  "tip.results.summary": "Project summary on one screen: per group what passes and what fails, the list of what needs attention (click takes you to the element), the open items and the steel and concrete rates. Same calculations as the report.",
+  "summary.title": "Project summary",
+  "summary.refresh": "Refresh",
+  "summary.items": "What needs attention (click to see it in 3D)",
+  "summary.rates": "Rates",
+  "summary.pendencies": "Open items of the project",
+  "summary.fails": "fails",
+  "summary.pending": "with open items",
+  "summary.notChecked": "not checked",
+  "summary.col.group": "Group",
+  "summary.col.ok": "Pass",
+  "summary.col.pending": "With open items",
+  "summary.col.fails": "Fail",
+  "summary.col.notChecked": "Not checked",
+  "summary.col.status": "Status",
+  "summary.col.element": "Element",
+  "summary.col.governing": "Governing check",
+  "summary.message": "{0} elements: {1} fail and {2} with open items or not checked; {3} open items outside the elements."
+}

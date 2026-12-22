@@ -1,0 +1,13 @@
+{
+  "slabPrestressDesign.title": "Lajes protendidas: flexão no ELU (17.2.2 e 17.2.4.1) e abertura de fissuras com protensão parcial (ELS-W, 17.3.3.2), na estação que governa de cada faixa e face",
+  "slabPrestressDesign.col.check": "Verificação",
+  "slabPrestressDesign.col.where": "Faixa e estação",
+  "slabPrestressDesign.col.value": "Resultado",
+  "slabPrestressDesign.ultimate": "ELU flexão",
+  "slabPrestressDesign.cracking": "ELS-W fissuras",
+  "slabPrestressDesign.where": "{0}, x = {1} m, faixa {2}, face {3}",
+  "slabPrestressDesign.top": "superior",
+  "slabPrestressDesign.bottom": "inferior",
+  "slabPrestressDesign.ultimateValue": "Md = {0} kN·m, As = {1} cm²/m, x/d = {2}",
+  "slabPrestressDesign.crackingValue": "wk = {0} mm (limite {1} mm), σs = {2} MPa"
+}
