@@ -675,6 +675,14 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Alveolares | Prática | Painéis TATU e BPM com altura, largura e peso próprio. Só a TATU publica a inércia. Área de concreto e alvéolos ficam de fora. Os pesos da TATU 12 e 16 diferem entre as páginas da fonte (2,10 e 2,45 contra 2,20 e 2,55 kN/m²): ficaram os da tabela geométrica. |
 | Vigotas e enchimentos | Prática | Enchimentos genéricos de lajota cerâmica e EPS pelas medidas usuais do Gibi de Lajes Treliçadas (Gerdau): alturas de 7 a 25 cm e três larguras; o EPS entra com 1 m de comprimento. Vigotas de trilho ou protendidas não têm série: o usuário cadastra. |
 
+## Catálogo: conferência das propriedades (22/12/2026)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| J das cantoneiras | Prática | J da linha média, sem a concordância da raiz: nas cantoneiras AISC fica de 2 % a 10 % abaixo da tabela, mais nas abas finas (L 3 x 2 x 3/16). Falta fórmula fechada para a concordância de cantoneiras e U (roteiro do Catálogo). |
+| Inércia mínima das cantoneiras AISC | Prática | Iz pelo contorno com r1 = kdes − t e r2 = 0 fica até 9 % acima da tabela nas abas finas, com A, Ix e Iy dentro de 3 %. As cotas conferem com a base inteira. A diferença vem do raio da ponta, que a AISC não publica. |
+| Famílias sem tabela de propriedades no repositório | Prática | Z simples Comiaço, complemento do CYPE (U Midas, Ue ArcelorMittal, Z enrijecido, tubos e cantoneira), T Gerdau (3 de 11 bitolas no teste). Essas famílias são conferidas só pela geometria e pela massa. As tabelas completas estão nos catálogos da pasta do João ou na biblioteca do CYPE. |
+
 ## Formato do arquivo (frente Formato)
 
 Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). Decisões nas ADRs 0057 e 0058.
