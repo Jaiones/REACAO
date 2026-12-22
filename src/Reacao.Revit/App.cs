@@ -1,4 +1,3 @@
-using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 
 namespace Reacao.Revit;
@@ -8,7 +7,7 @@ public sealed class App : IExternalApplication
 {
     public Result OnStartup(UIControlledApplication application)
     {
-        ReacaoRibbon.AddTo(application.CreateRibbonPanel("Reação"), application.ActiveAddInId);
+        ReacaoRibbon.AddTo(application.CreateRibbonPanel("Reação"));
         return Result.Succeeded;
     }
 
@@ -18,13 +17,10 @@ public sealed class App : IExternalApplication
 /// <summary>Botões do Reação, para o painel deste add-in ou o de outro que use esta biblioteca (ADR 0180).</summary>
 public static class ReacaoRibbon
 {
-    /// <param name="addIn">Identificação do add-in que chama (<c>application.ActiveAddInId</c>); sem ela, o total de barras das etiquetas não se refaz sozinho.</param>
     /// <returns>Os botões criados, para quem chama pôr os ícones dele.</returns>
-    public static IReadOnlyList<PushButton> AddTo(RibbonPanel panel, AddInId? addIn = null)
+    public static IReadOnlyList<PushButton> AddTo(RibbonPanel panel)
     {
         ArgumentNullException.ThrowIfNull(panel);
-        if (addIn is not null)
-            BarTotals.Register(addIn);
         var path = typeof(ReacaoRibbon).Assembly.Location;
         var send = (PushButton)panel.AddItem(new PushButtonData("ReacaoSend", "Enviar ao\nReação", path, typeof(SendCommand).FullName)
         {
@@ -36,7 +32,7 @@ public static class ReacaoRibbon
         });
         var sheet = (PushButton)panel.AddItem(new PushButtonData("ReacaoColumnSheet", "Folha do\npilar", path, typeof(ColumnSheetCommand).FullName)
         {
-            ToolTip = "Cria a folha de armação dos pilares selecionados: seção, vistas H e B, detalhes de dobra, faixas de estribo e níveis, que acompanham a armadura.",
+            ToolTip = "Cria a folha de armação dos pilares selecionados: seção, estribos desdobrados, vistas H e B, comprimentos, faixas de estribo e níveis.",
         });
         return [send, receive, sheet];
     }

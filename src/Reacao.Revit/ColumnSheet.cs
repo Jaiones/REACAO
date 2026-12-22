@@ -53,7 +53,6 @@ public static class ColumnSheet
             (sheet.SheetNumber, sheet.Name) = (number, $"Armação do pilar {bar}");
             // Sem regenerar, a folha nova ainda não tem contorno.
             doc.Regenerate();
-            Try(warnings, "Total de barras por posição", () => BarTotals.Prepare(doc));
             Draw(doc, sheet, assembly.Id, bar, column, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
         });
 
@@ -127,9 +126,11 @@ public static class ColumnSheet
             var at = InPlane(section, Middle(corners)) + section.RightDirection * (Paper(next + width1 / 2 - x) * section.Scale);
             Bend(doc, section, shape.First(), details, at, warnings);
             var under = at - section.UpDirection * (Extent(axis, section.UpDirection) / 2 + Paper(13) * section.Scale);
-            Tag(doc, section, [.. shape], tag, under, TagOrientation.Horizontal, warnings);
+            Tag(doc, section, shape.First(), tag, under, TagOrientation.Horizontal, warnings);
             next += width1;
         }
+
+        Table(doc, sheet, assembly, bar, Left, up - 20 - high - 45, warnings);
 
         // Vista H com os níveis à esquerda e as barras longitudinais à direita; Vista B com as faixas de estribo.
         var half = Width(sideH) / 2;
@@ -144,7 +145,7 @@ public static class ColumnSheet
             var at = InPlane(sideH, Middle(corners)) + sideH.RightDirection * (Paper(next) * sideH.Scale);
             at = new XYZ(at.X, at.Y, (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2);
             Bend(doc, sideH, group.First(), details, at, warnings);
-            Tag(doc, sideH, [.. group], tag, at + sideH.RightDirection * (Paper(5) * sideH.Scale), TagOrientation.Vertical, warnings);
+            Tag(doc, sideH, group.First(), tag, at + sideH.RightDirection * (Paper(5) * sideH.Scale), TagOrientation.Vertical, warnings);
             next += 16;
         }
 
@@ -161,17 +162,54 @@ public static class ColumnSheet
     private static void Bend(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, List<string> warnings) =>
         Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () => RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, 0));
 
-    /// <summary>Uma etiqueta para todos os vergalhões da posição, sem linha de chamada.</summary>
-    private static void Tag(Document doc, View view, List<Rebar> rebars, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings) =>
-        Try(warnings, $"Etiqueta de {MarkOf(rebars[0])}", () =>
+    /// <summary>Etiqueta da posição, sem linha de chamada, numa barra só: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
+    private static void Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings) =>
+        Try(warnings, $"Etiqueta de {MarkOf(rebar)}", () =>
         {
             // Desde o Revit 2023 a etiqueta marca o subelemento, não o conjunto.
-            var references = rebars.SelectMany(r => r.GetSubelements()).Select(s => s.GetReference()).ToList();
-            var tag = IndependentTag.Create(doc, type, view.Id, references[0], false, orientation, at);
-            if (references.Count > 1)
-                tag.AddReferences(references.Skip(1).ToList());
-            tag.HasLeader = false;
+            var tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[0].GetReference(), false, orientation, at);
             tag.TagHeadPosition = at;
+        });
+
+    /// <summary>Tabela de ferros nativa da montagem: uma linha por posição e bitola, com o total de barras somado pelo Revit.</summary>
+    private static void Table(Document doc, ViewSheet sheet, ElementId assembly, int bar, double x, double y, List<string> warnings) =>
+        Try(warnings, "Tabela de ferros", () =>
+        {
+            var table = AssemblyViewUtils.CreateSingleCategorySchedule(doc, assembly, new ElementId(BuiltInCategory.OST_Rebar));
+            table.Name = $"Pilar {bar} - Ferros";
+            var definition = table.Definition;
+            definition.ClearFields();
+            var available = definition.GetSchedulableFields();
+            ScheduleField? Column(BuiltInParameter parameter, string heading, double millimeters, ForgeTypeId? unit = null, double accuracy = 1, bool total = false)
+            {
+                if (available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) is not { } source)
+                {
+                    warnings.Add($"Tabela de ferros: o Revit não tem o campo {heading}.");
+                    return null;
+                }
+
+                var field = definition.AddField(source);
+                (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(millimeters), ScheduleHorizontalAlignment.Center);
+                if (total && field.CanTotal())
+                    field.DisplayType = ScheduleFieldDisplayType.Totals;
+                if (unit is not null)
+                {
+                    using var format = new FormatOptions(unit) { Accuracy = accuracy };
+                    field.SetFormatOptions(format);
+                }
+
+                return field;
+            }
+
+            var mark = Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 14);
+            var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", 28);
+            Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 16, total: true);
+            Column(BuiltInParameter.REBAR_ELEM_LENGTH, "Comp. (cm)", 22, UnitTypeId.Centimeters);
+            Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", 20, UnitTypeId.Meters, 0.01, total: true);
+            foreach (var field in new[] { mark, type }.OfType<ScheduleField>())
+                definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
+            definition.IsItemized = false;
+            ScheduleSheetInstance.Create(doc, sheet.Id, table.Id, new XYZ(sheet.Outline.Min.U + Paper(x), sheet.Outline.Min.V + Paper(y), 0));
         });
 
     /// <summary>Cota de nível nativa na base e no topo do concreto, à esquerda da vista.</summary>

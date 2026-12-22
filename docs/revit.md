@@ -16,7 +16,7 @@ Quem já tem um add-in do Revit 2026, como o SardoAddin, não precisa do `Reacao
 
 1. Referencie `src/Reacao.Revit/Reacao.Revit.csproj` (ou a `Reacao.Revit.dll`) no projeto dele, em .NET 8, e entregue a
    DLL na mesma pasta.
-2. No `OnStartup`, chame `Reacao.Revit.ReacaoRibbon.AddTo(painel, application.ActiveAddInId)` com o painel onde os botões devem aparecer.
+2. No `OnStartup`, chame `Reacao.Revit.ReacaoRibbon.AddTo(painel)` com o painel onde os botões devem aparecer.
 3. Remova o `Reacao.addin` avulso, se estiver instalado, para os botões não aparecerem duas vezes.
 
 Antes de entregar esse add-in a terceiros, veja a parte de licença da ADR 0180.
@@ -57,7 +57,7 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 - As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
 
 A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
-em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, cotas em cm e
+em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, tabela de ferros, cotas em cm e
 cotas de nível. A intenção é a folha acompanhar a armadura sem depender do add-in; isso e o novo arranjo ainda não foram
 conferidos no Revit. As chamadas usam a família de etiqueta "Reação Vergalhão"; sem ela no projeto, saem com a etiqueta padrão.
 

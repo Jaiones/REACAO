@@ -43,7 +43,7 @@ Três fatos definiram o desenho:
    família certa, com as cotas do perfil (`RevitTypeRecipe`), ou listado se ela não existe, sem trocar por parecido.
 8. **Torção solta nas duas pontas** (o "Pinned" do Revit) fica presa no início, porque a barra giraria no próprio eixo.
 9. **O add-in entra no SardoAddin** (decisão do João, 22/12/2026), o add-in de Revit que ele já tem. A `Reacao.Revit.dll`
-   é uma biblioteca que qualquer add-in do Revit 2026 carrega: `ReacaoRibbon.AddTo(painel, application.ActiveAddInId)` põe os botões no painel
+   é uma biblioteca que qualquer add-in do Revit 2026 carrega: `ReacaoRibbon.AddTo(painel)` põe os dois botões no painel
    dele, e os comandos e a lógica não dependem do `App` nem do `Reacao.addin`. Esses dois só servem ao uso avulso. O
    número da barra gravado no elemento é o mesmo nos dois casos.
 
@@ -52,7 +52,8 @@ Três fatos definiram o desenho:
     etiquetas, cotas e níveis (`ColumnSheet`). Nada é linha ou texto solto, para a folha acompanhar a armadura mesmo sem o
     add-in; onde o aspecto nativo difere da folha de referência, vale o nativo. A regra serve a pilares, vigas, lajes,
     fundações e ligações. O arranjo parte da folha de referência que o João mandou e do exemplo EX-02, aprovado em
-    22/12/2026. A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá.
+    22/12/2026. O total de barras de cada posição fica na tabela de ferros do Revit, que soma sozinha (escolha do João,
+    22/12/2026): a etiqueta mostra a quantidade de um conjunto só. A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá.
 
 ## Licença ao entrar em outro add-in
 
