@@ -275,34 +275,41 @@ internal static class ColdFormedMemberDesigner
         // Flexão em x. U e Z são simétricos em relação ao eixo x: um só valor. Na cartola, cada sinal do momento comprime
         // um lado (positivo: a mesa no alto; negativo: as abas), com W_c, k_ℓ, M_dist e C_s próprios.
         double? mxRdPos = null, mxRdNeg = null;
-        var lb = new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
-            .Select(f => (f ?? new FlangeBracing()).Segments(length).Max()).Max();
-        foreach (var sagging in shape.Hat is null ? new bool?[] { null } : new bool?[] { true, false })
+        // L_b da mesa comprimida: M_y > 0 comprime a mesa de cima (trechos de LateralBuckling.Top), M_y < 0 a de baixo.
+        double Lb(FlangeBracing? f) => (f ?? new FlangeBracing()).Segments(length).Max();
+        (double Lb, CalcStep Trail, (string C, SectionForces F) At)? single = null;
+        foreach (var sagging in new[] { true, false })
         {
-            var group = all.Where(a => sagging is null ? a.F.My != 0 : sagging.Value ? a.F.My > 0 : a.F.My < 0).ToList();
+            var group = all.Where(a => sagging ? a.F.My > 0 : a.F.My < 0).ToList();
             if (group.Count == 0)
                 continue;
+            var lb = Lb(sagging ? design.LateralBuckling?.Top : design.LateralBuckling?.Bottom);
             var mx = group.MaxBy(a => Math.Abs(a.F.My));
-            var down = sagging == false;
-            var strips = down ? shape.Hat!.Value.StripsDown : shape.Strips;
-            var wc = sagging is null ? p.Wx : down ? p.Ix / p.CentroidY : p.Ix / (p.Height - p.CentroidY);
+            var hat = shape.Hat;
+            var down = hat is not null && !sagging;
+            var strips = down ? hat!.Value.StripsDown : shape.Strips;
+            var wc = hat is null ? p.Wx : down ? p.Ix / p.CentroidY : p.Ix / (p.Height - p.CentroidY);
             double? StripK() => FiniteStrip.Signature(strips().BendingAboutX().Section, MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t);
             var klf = TableOrStrips(shape.FlexLocal is { } fl ? () => Nbr14762Members.LocalCoefficient(fl, bf / bw, d / bw) : null, StripK, "12");
             var ml = Nbr14762Members.LocalMoment(klf, bw, t, wc, steel.E);
-            var me = shape.Hat is { } hat
-                ? Nbr14762Members.MonosymmetricLateralMoment(section, lb, lb, steel, hat.J, hat.ShearCenterAbove == !down)
+            var me = hat is { } h
+                ? Nbr14762Members.MonosymmetricLateralMoment(section, lb, lb, steel, h.J, h.ShearCenterAbove == !down)
                 : Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, shape.Lateral, design.LateralBuckling?.Cb ?? 1.0);
             var r = Nbr14762Members.Flexure(p.Wx, wc, ml, me, down ? mDistDown : mDist, steel, Math.Abs(mx.F.My));
-            if (sagging != false)
+            if (sagging)
                 mxRdPos = r.Resistance;
-            if (sagging != true)
-                mxRdNeg = r.Resistance;
-            if (sagging is null)
-                add("nbr14762.flexao.x", "Flexão em x", Nbr14762.Ref("9.8.2"), mx, r.Trail);
             else
+                mxRdNeg = r.Resistance;
+            if (hat is not null)
                 add(down ? "nbr14762.flexao.x.negativo" : "nbr14762.flexao.x", down ? "Flexão em x (abas comprimidas)" : "Flexão em x (mesa comprimida)",
                     Nbr14762.Ref("9.8.2 e Anexo E"), mx, r.Trail);
+            else if (single is null || (r.Trail.Verdict?.Utilization ?? 0) > (single.Value.Trail.Verdict?.Utilization ?? 0))
+                single = (lb, r.Trail, mx);
         }
+
+        // U e Z: um só registro de flexão em x, o sentido que governa.
+        if (single is { } sx)
+            add("nbr14762.flexao.x", "Flexão em x", Nbr14762.Ref("9.8.2"), sx.At, sx.Trail);
 
         double? MxRd(double my) => my >= 0 ? mxRdPos : mxRdNeg;
         if (shape.Hat is not null && all.Any(a => a.F.My != 0))
