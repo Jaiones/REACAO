@@ -780,6 +780,8 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Galpão de 40 m | Prática | Pórtico de alma cheia de 40 m, base rotulada, pé-direito de 10 m e q = 0,8 kN/m² sai com cerca de 58 kg/m²: o gerador não faz treliça nem viga de altura variável. |
 | Naves no gerador | Prática | Naves iguais lado a lado (mesmo vão, altura e módulos); a fila do meio fica sem parede e com uma terça de beiral só (sem calha nem duas terças). O vento das naves internas é o do usuário. |
 | Mezanino no gerador | Prática | Um mezanino junto da parede esquerda da 1ª nave, em toda a extensão; vigas biapoiadas, a principal rotulada só no plano dela no pilar do mezanino (o eixo fraco segura o giro do pilar). A laje não entra como travamento da mesa das secundárias (L_b da viga inteira, a favor da segurança) nem como diafragma; a carga do piso é do usuário. |
+| Prédio de aço no gerador | Prática | Vigas rotuladas (torção solta no início), pilares contínuos, X em todos os pavimentos dos vãos escolhidos das quatro fachadas, diafragma rígido por piso e panos de carga numa direção (X). A laje não entra como placa (não tira carga das secundárias). Malha retangular, mesma planta em todos os pisos, fôrma sempre com nervuras ao longo de X. |
+| Troca pelo mais leve no prédio | Média | Espera o #890 da Normas (conectores pela peça e flecha da viga mista com I_ef); o teste da troca no prédio entra depois dele. |
 
 ## Catálogo: componentes de laje (ADR 0132)
 
