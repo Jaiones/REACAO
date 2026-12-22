@@ -215,8 +215,35 @@ public sealed record BoltOperation(int Id, BoltGroup Layout, PartPlacement At, I
 /// <param name="Weld">O cordão.</param>
 public sealed record WeldOperation(int Id, int Part, int Target, bool TargetIsMember, FilletWeld Weld) : ConnectionOperation(Id);
 
-/// <summary>Furo de diâmetro <paramref name="Diameter"/> (m) na chapa <paramref name="Part"/>, no ponto (u, v) do plano dela.</summary>
-public sealed record HoleOperation(int Id, int Part, double U, double V, double Diameter) : ConnectionOperation(Id);
+/// <summary>
+/// Furo de diâmetro <paramref name="Diameter"/> (m) na peça <paramref name="Part"/>, no ponto (u, v) do plano dela. Na
+/// barra da ligação (−id, abertura no perfil; formato 32, ADR 0256) u é a distância ao nó ao longo da barra e v a
+/// medida a partir do eixo na face do <see cref="Face"/>: a altura na alma ou a largura na mesa.
+/// </summary>
+public sealed record HoleOperation(int Id, int Part, double U, double V, double Diameter) : ConnectionOperation(Id)
+{
+    /// <summary>Face do perfil onde fica a abertura na barra (formato 32): alma (padrão, nula) ou uma das mesas.</summary>
+    public PartFace? Face { get; init; }
+
+    /// <summary>Largura em u da abertura retangular (formato 32); nula = furo circular.</summary>
+    public double? Width { get; init; }
+
+    /// <summary>Altura em v da abertura retangular (formato 32); nula = furo circular.</summary>
+    public double? Height { get; init; }
+}
+
+/// <summary>
+/// Perfil adicional (formato 32, ADR 0256): trecho de <paramref name="Length"/> (m) do perfil <paramref name="Profile"/>
+/// (designação do catálogo), com o eixo ao longo de u do plano de <paramref name="At"/> e a alma no plano. Peça com
+/// número positivo, como a chapa: mísula, console, perfil de enrijecimento.
+/// </summary>
+public sealed record ProfileOperation(int Id, string Profile, string Steel, double Length, PartPlacement At) : ConnectionOperation(Id);
+
+/// <summary>
+/// Plano de referência (formato 32, ADR 0256): o plano de <paramref name="At"/>, sem espessura nem material. Só serve de
+/// face para <see cref="CutOperation.Part"/> e <see cref="ExtendOperation.Part"/>.
+/// </summary>
+public sealed record ReferencePlaneOperation(int Id, PartPlacement At) : ConnectionOperation(Id);
 
 /// <summary>Chumbadores (formato 23): grupo perpendicular ao plano de <paramref name="At"/>, atravessando as peças, com o comprimento de ancoragem no concreto (m).</summary>
 public sealed record AnchorOperation(int Id, BoltGroup Layout, PartPlacement At, IReadOnlyList<int> Parts, double Embedment) : ConnectionOperation(Id);
@@ -239,7 +266,14 @@ public sealed record CutOperation(int Id, int Member, double Distance) : Connect
 /// Prolonga a barra <paramref name="Distance"/> (m) além do nó, no sentido contrário ao do <see cref="CutOperation"/>
 /// (o "Ajustar barra": por exemplo, o pilar sobe até a mesa de cima da viga; formato 28, ADR 0252).
 /// </summary>
-public sealed record ExtendOperation(int Id, int Member, double Distance) : ConnectionOperation(Id);
+public sealed record ExtendOperation(int Id, int Member, double Distance) : ConnectionOperation(Id)
+{
+    /// <summary>
+    /// Peça ou plano de referência até cuja face a barra vai (formato 32, ADR 0256); <see cref="Distance"/> passa a ser a
+    /// folga (0 = encostada). Nula = prolongamento pela distância.
+    /// </summary>
+    public int? Part { get; init; }
+}
 
 /// <summary>
 /// Ligação genérica (8.5): as barras que chegam ao nó e a lista ordenada de operações. Os modelos prontos (chapa de
@@ -266,7 +300,8 @@ public sealed record GenericConnection : SteelConnection
         OtherMembers = otherMembers is { Count: > 0 } ? otherMembers : null;
         members.Remove(0); // apoio na fundação (base como genérica): peças só no pilar
         var seen = new HashSet<int>();
-        var plates = new HashSet<int>();
+        var plates = new HashSet<int>(); // peças com número: chapas e perfis adicionais
+        var planes = new HashSet<int>();
         foreach (var op in operations)
         {
             string Where() => $"Ligação {id}, operação {op.Id}";
@@ -295,6 +330,19 @@ public sealed record GenericConnection : SteelConnection
                     }
 
                     plates.Add(p.Id);
+                    break;
+                case ProfileOperation pr:
+                    Placement(pr.At, Where());
+                    if (string.IsNullOrWhiteSpace(pr.Profile) || string.IsNullOrWhiteSpace(pr.Steel) || !(pr.Length > 0) || double.IsInfinity(pr.Length))
+                    {
+                        throw new ArgumentException($"{Where()}: perfil adicional sem designação, aço ou comprimento.");
+                    }
+
+                    plates.Add(pr.Id);
+                    break;
+                case ReferencePlaneOperation rp:
+                    Placement(rp.At, Where());
+                    planes.Add(rp.Id);
                     break;
                 case StiffenerOperation st:
                     // Posição negativa só na barra que apoia: passa do nó para a continuação do pilar (formato 30).
@@ -341,9 +389,10 @@ public sealed record GenericConnection : SteelConnection
 
                     break;
                 case HoleOperation h:
-                    if (!plates.Contains(h.Part) || !(h.Diameter > 0) || !double.IsFinite(h.U) || !double.IsFinite(h.V))
+                    if (!Known(h.Part) || !double.IsFinite(h.U) || !double.IsFinite(h.V) || (h.Face is { } holeFace && (h.Part > 0 || holeFace == PartFace.End))
+                        || (h.Width is null && h.Height is null ? !(h.Diameter > 0) : !(h.Width > 0) || !(h.Height > 0) || double.IsInfinity(h.Width!.Value + h.Height!.Value)))
                     {
-                        throw new ArgumentException($"{Where()}: o furo precisa de uma chapa já criada e diâmetro positivo.");
+                        throw new ArgumentException($"{Where()}: o furo precisa de uma peça já criada ou barra da ligação e de diâmetro, ou largura e altura, positivos; a face só vale na barra (alma ou mesa).");
                     }
 
                     break;
@@ -368,9 +417,14 @@ public sealed record GenericConnection : SteelConnection
 
                     break;
                 case ExtendOperation e:
-                    if (!members.Contains(e.Member) || !(e.Distance > 0) || double.IsInfinity(e.Distance))
+                    if (!members.Contains(e.Member) || !(e.Part is null ? e.Distance > 0 : e.Distance >= 0) || double.IsInfinity(e.Distance))
                     {
                         throw new ArgumentException($"{Where()}: prolongamento fora das barras da ligação ou sem comprimento.");
+                    }
+
+                    if (e.Part is { } upTo && (upTo == -e.Member || !(Known(upTo) || planes.Contains(upTo))))
+                    {
+                        throw new ArgumentException($"{Where()}: o prolongamento até a peça precisa de uma peça, plano de referência ou outra barra da ligação.");
                     }
 
                     break;
@@ -380,9 +434,9 @@ public sealed record GenericConnection : SteelConnection
                         throw new ArgumentException($"{Where()}: corte fora das barras da ligação ou com distância negativa.");
                     }
 
-                    if (c.Part is { } by && (by == -c.Member || !Known(by)))
+                    if (c.Part is { } by && (by == -c.Member || !(Known(by) || planes.Contains(by))))
                     {
-                        throw new ArgumentException($"{Where()}: o corte pela peça precisa de uma chapa já criada ou de outra barra da ligação.");
+                        throw new ArgumentException($"{Where()}: o corte pela peça precisa de uma peça, plano de referência ou outra barra da ligação.");
                     }
 
                     break;
@@ -431,6 +485,12 @@ public sealed record GenericConnection : SteelConnection
 
     private readonly IReadOnlyList<ConnectionMemberModel>? memberModels;
 
+    /// <summary>
+    /// Chave do modelo pronto de onde a ligação veio, para a janela dar nome e desenho (formato 32, ADR 0256); nula =
+    /// montada à mão. Valores livres, preenchidos pelos geradores.
+    /// </summary>
+    public string? Template { get; init; }
+
     /// <summary>Demais barras que chegam ao nó, além da apoiada e da que apoia (formato 31, ADR 0255); nula = nenhuma.</summary>
     public IReadOnlyList<int>? OtherMembers { get; }
 
@@ -439,11 +499,11 @@ public sealed record GenericConnection : SteelConnection
 
     /// <summary>A ligação com a operação acrescentada no fim.</summary>
     public GenericConnection With(ConnectionOperation op) =>
-        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Append(op).ToList(), OtherMembers) { MemberModels = MemberModels };
+        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Append(op).ToList(), OtherMembers) { MemberModels = MemberModels, Template = Template };
 
     /// <summary>
     /// A ligação sem a operação <paramref name="id"/>. Recusa (pelo construtor) se outra operação depende dela.
     /// </summary>
     public GenericConnection Without(int id) =>
-        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Where(o => o.Id != id).ToList(), OtherMembers) { MemberModels = MemberModels };
+        new(Id, Node, SupportingMember, SupportedMember, Face, Operations.Where(o => o.Id != id).ToList(), OtherMembers) { MemberModels = MemberModels, Template = Template };
 }
