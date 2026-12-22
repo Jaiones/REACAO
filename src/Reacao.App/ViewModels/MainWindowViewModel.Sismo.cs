@@ -11,7 +11,7 @@ public sealed partial class MainWindowViewModel
     public void OpenSeismic()
     {
         if (Seismic?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(Seismic))
-            Seismic = new SeismicViewModel(_l, edit => Session.History.Execute(edit)) { Results = () => LastResults };
+            Seismic = new SeismicViewModel(_l, edit => Session.History.Execute(edit)) { Results = () => CurrentResults() };
         Seismic.Refresh(Session.Document);
         Dock.AddDocument(Seismic);
     }

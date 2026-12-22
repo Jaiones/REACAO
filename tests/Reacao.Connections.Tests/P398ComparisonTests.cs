@@ -53,4 +53,71 @@ public sealed class P398ComparisonTests
         Assert.InRange(first, 1.0, 1.4);
         Assert.True(second < first);
     }
+
+    /// <summary>Exemplo C.1 do SCI P398 (folhas 1 a 23) em m, kN e kN/m², com γ = 1 e F_t,Rd = 203 kN como no livro.</summary>
+    internal static EndPlateMomentDesign.Joint C1(EndPlateMomentDesign.ColumnSide? column = null) => new(
+        Depth: 0.5331, BeamWidth: 0.2093, BeamFlange: 0.0156, BeamWeb: 0.0101, BeamFy: 275e3, BeamMoment: 649,
+        PlateWidth: 0.250, PlateThickness: 0.025, PlateFy: 265e3, Extension: 0.090, Below: 0.670 - 0.090 - 0.5331,
+        FlangeWeld: 0.012, WebWeld: 0.008, Gauge: 0.100, BoltTension: 203, HeadWidth: 0.03955,
+        Rows: new[] { -0.040, 0.060, 0.150, 0.5331 - 0.0156 - 0.045 },
+        Column: column ?? new EndPlateMomentDesign.ColumnSide(0.2667, 0.2588, 0.0205, 0.0128, 0.0127, 265e3, Beta: 0),
+        GammaM0: 1, GammaM1: 1, CompressionWeld: 0.008);
+
+    [Fact]
+    public void Metodo_dos_componentes_reproduz_o_exemplo_C1_do_P398()
+    {
+        // SCI P398, exemplo C.1, folhas 8 a 23: linhas 377, 320 e 291 kN (folha 19); compressão da alma do pilar 841 kN
+        // (folha 20); equilíbrio corta a linha 3 para 144 kN e M_j,Rd = 416 kN·m (folhas 22 e 23). A 4ª linha (junto da
+        // mesa comprimida) fica para a cortante. O α da linha 2 sai 7,4 pelas expressões do apêndice G (o livro lê 7,5
+        // no gráfico), o que não muda nenhuma linha: ela é limitada pelo grupo do pilar.
+        var r = EndPlateMomentDesign.Resistance(C1(), moment: 400);
+        Assert.Equal(3, r.RowForces.Count);
+        Assert.Equal(377, r.RowForces[0], 1.0);
+        Assert.Equal(320, r.RowForces[1], 1.5);
+        Assert.Equal(144, r.RowForces[2], 2.0);
+        Assert.Equal(841, r.Compression, 2.0);
+        Assert.Equal(416, r.Moment, 1.5);
+        Assert.True(r.Trail.Verdict!.Ok);
+        Assert.False(EndPlateMomentDesign.Resistance(C1(), moment: 430).Trail.Verdict!.Ok);
+    }
+
+    [Fact]
+    public void Enrijecedor_de_compressao_do_exemplo_C2_tira_o_corte_das_linhas()
+    {
+        // SCI P398, exemplo C.2 (folhas 3 e 4): enrijecedores de 110 × 15 com chanfro de 15 mm: N_c,Rd = 1595 kN, nenhuma
+        // linha é cortada e M_j,Rd = 565·377 + 465·320 + 375·291 = 471 kN·m.
+        var column = new EndPlateMomentDesign.ColumnSide(0.2667, 0.2588, 0.0205, 0.0128, 0.0127, 265e3,
+            CompressionStiffener: true, StiffenerWidth: 0.110, StiffenerThickness: 0.015, Beta: 0);
+        var r = EndPlateMomentDesign.Resistance(C1(column));
+        Assert.Equal(291, r.RowForces[2], 1.5);
+        Assert.Equal(1254, r.Compression, 2.0); // a mesa da viga (folha 21) passa a governar
+        Assert.Equal(471, r.Moment, 2.0);
+    }
+
+    [Theory]
+    [InlineData(0.34, 0.31, 7.5)] // exemplo C.1, folha 9
+    [InlineData(0.31, 0.30, 7.7)] // exemplo C.3, folha 3
+    public void Alfa_pelas_expressoes_do_apendice_G_confere_com_o_grafico(double lambda1, double lambda2, double alpha) =>
+        Assert.InRange(EndPlateMomentDesign.Alpha(lambda1, lambda2), alpha - 0.3, alpha + 0.3);
+
+    [Fact]
+    public void Rigidez_inicial_do_exemplo_C1_pela_tabela_6_11_em_forma_fechada()
+    {
+        // EN 1993-1-8:2005, 6.3 e Tabela 6.11, com os ℓ_eff de cada linha sozinha tirados do SCI P398, exemplo C.1
+        // (folhas 4 a 13): mesa do pilar 210 mm nas três linhas (m = 33,4); chapa 125 mm na linha estendida (m_x = 30,4) e
+        // 243 mm nas outras duas (m = 38,6). β = 0 (sem painel), parafuso A_s = 0,75·A_b e L_b = t_p + t_fc + 8 + 0,75·d.
+        static double K(double leff, double t, double m) => 0.9 * leff * t * t * t / (m * m * m);
+        const double dc = 0.2667 - 2 * (0.0205 + 0.0127), twc = 0.0128, tfc = 0.0205, tp = 0.025, d = 0.024;
+        var kb = 1.6 * 0.75 * Math.PI * d * d / 4 / (tp + tfc + 0.008 + 0.75 * d);
+        var plate = new[] { K(0.125, tp, 0.0304), K(0.243, tp, 0.0386), K(0.243, tp, 0.0386) };
+        var h = new[] { 0.5331 - 0.0078 + 0.040, 0.5331 - 0.0078 - 0.060, 0.5331 - 0.0078 - 0.150 };
+        var keff = plate.Select(kp => 1 / (1 / kp + 1 / kb + 1 / K(0.210, tfc, 0.0334) + dc / (0.7 * 0.210 * twc))).ToArray();
+        var zeq = keff.Zip(h, (k, z) => k * z * z).Sum() / keff.Zip(h, (k, z) => k * z).Sum();
+        var keq = keff.Zip(h, (k, z) => k * z).Sum() / zeq;
+        var beffc = 0.0156 + 2 * 0.008 + 5 * (0.0205 + 0.0127) + 2 * tp;
+        var expected = 200e6 * zeq * zeq / (1 / keq + dc / (0.7 * beffc * twc));
+
+        var r = EndPlateMomentDesign.Resistance(C1());
+        Assert.Equal(expected, r.Stiffness, expected * 0.01);
+    }
 }

@@ -17,7 +17,18 @@ public sealed record TubeCapLayout(double Width, double Plate, double ColumnWeld
 /// </summary>
 public static class TubeCapDesign
 {
-    private static double Perimeter(BraceSection s) => s.Shape == BraceShape.CircularTube ? Math.PI * s.Width : 2 * (s.Width + s.Depth);
+    /// <summary>
+    /// Filete em volta da seção na chapa: π·d no tubo circular; no perfil I, as mesas por fora e por dentro e a alma dos
+    /// dois lados; na cantoneira, as bordas das duas abas (2L: as duas); nos demais, o retângulo envolvente.
+    /// </summary>
+    internal static double Perimeter(BraceSection s) => s.Shape switch
+    {
+        BraceShape.CircularTube => Math.PI * s.Width,
+        BraceShape.ISection => 2 * s.Depth + 2 * (s.Depth - s.Thickness) + 2 * (s.Width - 2 * s.Flange),
+        BraceShape.Angle => 2 * (s.Width + s.Depth),
+        BraceShape.DoubleAngle => 4 * (s.Width + s.Depth),
+        _ => 2 * (s.Width + s.Depth),
+    };
 
     /// <summary>Verifica a chapa de topo para a maior tração e a maior cortante no montante (kN).</summary>
     public static CalcStep Check(BraceSection column, BraceSection post, TubeCapLayout l, double tension, double shear, int id = 0)
@@ -31,7 +42,7 @@ public static class TubeCapDesign
         root.Add(Nbr8800Connections.FilletWeld(l.PostWeld, Perimeter(post), BracingDesign.Fw, force: force).Trail.Titled("Solda do montante na chapa"));
         var ring = l.Plate * Perimeter(post);
         root.Add(Nbr8800Connections.ElementShear(ring, ring, ConnectionMaterials.Steel(BracingDesign.Steel), force: tension).Trail.Titled("Chapa rasgada em volta do montante"));
-        var thick = Math.Max(column.Thickness, post.Thickness);
+        var thick = Math.Max(Math.Max(column.Thickness, column.Flange), post.Thickness);
         root.Add(new CalcStep
         {
             Id = "ligacao.chapa-topo-tubo.espessura",

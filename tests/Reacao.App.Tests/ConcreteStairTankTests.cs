@@ -1,0 +1,43 @@
+using Reacao.App.Localization;
+using Reacao.App.Modules.Concreto;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Stairs;
+using Reacao.Codes.Concrete.Tanks;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+// Aba Escada e reservatório do módulo Concreto: a tela só lê os campos e chama Stair.Design e WaterTankWall (contas
+// conferidas em StairAndTankTests, Carvalho e Pinheiro vol. 2 e solução fechada da parede). Aqui confere que os campos
+// chegam em m e kN e que o resultado mostra os números do núcleo.
+public sealed class ConcreteStairTankTests
+{
+    private static string N(double v, string f = "0.##") => v.ToString(f, new System.Globalization.CultureInfo("pt-BR"));
+
+    [Fact]
+    public void Stair_with_landing_uses_the_core_design()
+    {
+        var vm = new ConcreteModuleViewModel(new Localizer());
+        vm.DesignStairCommand.Execute(null);
+        var expected = Stair.Design([StairSegment.Landing(1.2), new StairSegment(2.5, 0.17, 0.28)], 0.12, 1, 3, new ConcreteDesignParameters(25));
+        Assert.Contains($"As principal = {N(expected.Main.As * 1e4)} cm²/m", vm.StairResult, StringComparison.Ordinal);
+        Assert.Contains($"Md = {N(expected.Md)} kN·m/m", vm.StairResult, StringComparison.Ordinal);
+
+        vm.StairRiser = "0";
+        vm.DesignStairCommand.Execute(null);
+        Assert.StartsWith("Digite números positivos", vm.StairResult, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Tank_wall_shows_wet_and_dry_face_with_the_typed_crack_limit()
+    {
+        var vm = new ConcreteModuleViewModel(new Localizer()) { TankPropped = true, TankCrack = "0,2" };
+        vm.DesignTankWallCommand.Execute(null);
+        var c = new ConcreteDesignParameters(25);
+        var f = WaterTankWall.Forces(2, TankWallSupport.Propped);
+        var wet = WaterTankWall.Steel(f.BaseMoment, 0.15, 0.12, 0.010, c, 0.2e-3);
+        var dry = WaterTankWall.Steel(f.SpanMoment, 0.15, 0.12, 0.010, c, 0.2e-3);
+        Assert.Contains($"As = {N(wet.As * 1e4)} cm²/m", vm.TankResult, StringComparison.Ordinal);
+        Assert.Contains($"No vão (face seca): M = {N(f.SpanMoment)} kN·m/m, As = {N(dry.As * 1e4)} cm²/m", vm.TankResult, StringComparison.Ordinal);
+    }
+}

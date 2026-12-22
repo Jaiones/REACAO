@@ -46,5 +46,19 @@
   "wind.opening.panel": "Wall: panel {0}",
   "wind.opening.ratio": "ratio",
   "wind.opening.hint": "Wall panel with the dominant opening and the ratio of its area to the sum of the other openings. Cpi follows the code from the opening position in each direction.",
-  "wind.error.opening": "Enter the dominant opening ratio, greater than zero."
+  "wind.error.opening": "Enter the dominant opening ratio, greater than zero.",
+  "windtools.members": "Wind on members",
+  "windtools.members.help": "NBR 6123 Section 8: wind acts directly on the selected members (parallel plane lattices, lattice tower or isolated bars), with q from the project wind. One case per direction, in an alternative group \"Vento nas barras\"; generating again redoes the cases with the same name.",
+  "windtools.members.kind": "Type",
+  "windtools.members.lattices": "Parallel plane lattices (8.3 and 8.4)",
+  "windtools.members.square": "Square lattice tower (8.5)",
+  "windtools.members.triangle": "Triangular lattice tower (8.5)",
+  "windtools.members.isolated": "Isolated bars (8.2)",
+  "windtools.members.directionsLabel": "Wind directions (degrees, 0 = +X)",
+  "windtools.members.generate": "Generate cases on the selected members",
+  "windtools.members.none": "Select the members in the model before generating.",
+  "windtools.members.directions": "Directions: type angles in degrees separated by spaces (0 90).",
+  "windtools.members.case": "Wind on members {0}°",
+  "windtools.members.line": "{0}: shadow area {1} m²",
+  "edit.memberWind": "generate wind on members"
 }

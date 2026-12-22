@@ -21,10 +21,13 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var timber = model.Members.Where(m => m.Material.Kind == MaterialKind.Timber && (memberIds is null || memberIds.Contains(m.Id))).Select(m => m.Id).ToList();
+        var joints = TimberBuiltUpDesign.Joints(model, forces, ultimate);
         return MemberChecksRunner.Each(model, timber, cancellationToken, m =>
         {
             var piece = DesignPiece.Of(model, m, out var pieceNote);
             var r = CheckMember(model, m, forces, ultimate, piece?.Length ?? m.Length);
+            if (joints.TryGetValue(m.Id, out var j))
+                r = r with { Checks = r.Checks.Concat(j.Checks).ToList(), Notes = r.Notes.Concat(j.Notes).ToList() };
             return pieceNote is null ? r : r with { Notes = r.Notes.Append(pieceNote).ToList() };
         });
     }
@@ -60,7 +63,12 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             return Refuse(m, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         if (TimberClasses.Find(m.Material.Name) is not { } timber)
             return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não é uma classe da NBR 7190-1 (D20 a D60, C14 a C50): sem f_c0,k e f_v0,k.");
-        if (!m.IsPrismatic || Solid.Of(m.Section) is not { } sec)
+        // Peça composta do modelo (formato 40): a viga vai ao método γ; a coluna de peças afastadas usa a seção das n peças
+        // juntas (b = n·b_1, h = h_1, com h na direção z local) e a esbeltez efetiva de 6.8.2 em torno de z.
+        var builtUp = model.TimberBuiltUps.FirstOrDefault(b => b.Member == m.Id);
+        var spaced = builtUp is { Kind: TimberBuiltUpKind.SpacedColumn, Pieces: { } n } ? (N: n, builtUp.Layers[0].B, builtUp.Layers[0].H) : default((int N, double B, double H)?);
+        var solid = spaced is { } sp ? new Solid(false, sp.N * sp.B, sp.H) : Solid.Of(m.Section);
+        if (!m.IsPrismatic || (solid is null && builtUp?.Kind != TimberBuiltUpKind.Beam))
             return Refuse(m, "SECAO_NAO_MACICA", "A verificação de madeira cobre seções maciças retangulares e circulares de barra prismática, por enquanto.");
         TimberCriteria criteria;
         try
@@ -79,7 +87,16 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             return Refuse(m, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
 
         var s = Nbr7190.Strengths(timber, criteria.Load, criteria.Moisture, criteria.Product);
-        var a = m.Section.Area;
+        if (builtUp?.Kind == TimberBuiltUpKind.Beam)
+        {
+            var (bc, bn) = TimberBuiltUpDesign.Beam(builtUp, timber, s, length, all);
+            if (Deflection(model, m, forces, criteria, length) is { } bd)
+                bc.Add(bd);
+            return new MemberCheckResult(m.Id, null, bc, bn);
+        }
+
+        var sec = solid!;
+        var a = spaced is { } sa ? sa.N * sa.B * sa.H : m.Section.Area;
         var notes = new List<CriteriaIssue>
         {
             new(CriteriaIssueKind.Note, "MADEIRA_KMOD", $"k_mod = {s.Kmod:0.00} (classe de carregamento {(int)criteria.Load + 1} e de umidade {criteria.Moisture}), γ_w = 1,4 nas tensões normais e 1,8 no cisalhamento.", Nbr7190.Ref("5.8.4 e 5.8.5")),
@@ -93,8 +110,19 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         // Esbeltez nos dois eixos (6.5.3), com L_0 = K_E·L.
         var l0y = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
         var l0z = (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length);
-        var lambdaY = l0y / Math.Sqrt(m.Section.InertiaY / a);
+        var lambdaY = spaced is { } sy ? l0y * Math.Sqrt(12) / sy.H : l0y / Math.Sqrt(m.Section.InertiaY / a);
         var lambdaZ = l0z / Math.Sqrt(m.Section.InertiaZ / a);
+        if (spaced is { } sz)
+        {
+            if (TimberBuiltUpDesign.Eta(builtUp!, criteria.Load) is not { } eta || builtUp!.SpacerSpacing is not { } l1)
+                return Refuse(m, "MADEIRA_COMPOSTA_DADOS", "Coluna de peças afastadas: falta a distância entre espaçadores, ou a ligação está fora da Tabela 12 (parafuso só com espaçadores interpostos).");
+            var column = Nbr7190Composite.Spaced(sz.N, sz.B, sz.H, builtUp.Gap ?? 0, l0z, l1, eta, builtUp.Interposed);
+            lambdaZ = column.Effective;
+            notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_COLUNA_AFASTADA",
+                $"Coluna de {sz.N} peças afastadas: λ_ef,z = √(λ² + η·(n/2)·λ_1²) = {column.Effective:0.#} (η = {eta:0.#}, λ_1 = {column.Lambda1:0.#})"
+                + (column.LocalExempt ? "; trechos entre espaçadores dispensados da verificação local." : "; trechos entre espaçadores fora da dispensa de 6.8.2: verifique cada peça entre espaçadores.")
+                + " A flexão em z usa as peças juntas, sem o afastamento (a favor da segurança).", Nbr7190.Ref("6.8.2", "Tabela 12")));
+        }
         var relY = Nbr7190.RelativeSlenderness(lambdaY, s);
         var relZ = Nbr7190.RelativeSlenderness(lambdaZ, s);
         var kcy = Nbr7190.Kc(relY, s.BetaC);
@@ -246,8 +274,10 @@ public sealed class TimberMemberDesigner : IMemberDesigner
 
         notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
         var deflection = Deflection(model, m, forces, criteria, length);
-        if (deflection is null && forces.Combinations.Any(c => !c.Ultimate))
-            notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (Tabela 21 como guia) ou sem a flecha da combinação de serviço.", Nbr7190.Ref("8.2")));
+        if (deflection is null)
+            notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
+                ? "Flecha não verificada: sem limite de flecha nos critérios da barra (Tabela 21 como guia) ou sem a flecha da combinação de serviço."
+                : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr7190.Ref("8.2")));
         if (deflection is not null)
         {
             checks.Add(deflection);

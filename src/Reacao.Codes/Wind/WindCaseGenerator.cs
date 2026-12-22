@@ -16,7 +16,43 @@ public sealed record WindNeighbor(Vector3 Side, double Gap, double Height);
 
 // A abertura dominante (6.3.2.2) é a WindDominantOpening do Core (formato 36, ADR 0260).
 
-public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double DynamicPressure, IReadOnlyList<string> Warnings);
+public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double DynamicPressure, IReadOnlyList<string> Warnings, WindMemorial? Memorial = null);
+
+/// <summary>Uma cota do perfil de velocidades: z acima da base (m), S2, Vk (m/s) e q (kN/m²).</summary>
+public sealed record WindProfilePoint(double Z, double S2, double Vk, double Q);
+
+/// <summary>
+/// Um pano numa direção: tipo (parede, telhado...), tabela de onde veio o coeficiente, zonas que o pano toca, Ce médio na
+/// área (já com o fv da vizinhança; na platibanda é o Cf de muro) e q médio na área (kN/m²). Pressão líquida = q·(Ce − Cpi).
+/// </summary>
+public sealed record WindPanelTrace(double Direction, int Panel, string Kind, string Source, string Zones, double Ce, double Q);
+
+/// <summary>
+/// Memorial rastreável do vento (pedido para conferir um caso inteiro à mão): dados de entrada, fatores e perfil de q,
+/// coeficientes de cada pano com a tabela de origem. <see cref="ToText"/> monta o texto em PT-BR.
+/// </summary>
+public sealed record WindMemorial(
+    string Code, double V0, double S1, string Category, string Class, int S3Group, double S3, double Eave, double Height,
+    double PlanA, double PlanB, IReadOnlyList<double> Cpi, IReadOnlyList<WindProfilePoint> Profile, IReadOnlyList<WindPanelTrace> Panels)
+{
+    public string ToText()
+    {
+        var c = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        var sb = new System.Text.StringBuilder();
+        void L(FormattableString f) => sb.AppendLine(f.ToString(c));
+        L($"Vento: {Code}");
+        L($"V0 = {V0:0.##} m/s; S1 = {S1:0.###}; categoria {Category}, classe {Class}; S3 = {S3:0.##} (grupo {S3Group}).");
+        L($"Planta {PlanA:0.##} × {PlanB:0.##} m (a × b), h = {Eave:0.##} m na parede, topo a {Height:0.##} m. Cpi: {string.Join("; ", Cpi.Select(x => x.ToString("0.0#", c)))}.");
+        L($"Vk = V0·S1·S2·S3; q = 0,613·Vk² (5.4):");
+        foreach (var p in Profile) L($"  z = {p.Z:0.##} m: S2 = {p.S2:0.###}, Vk = {p.Vk:0.##} m/s, q = {p.Q:0.###} kN/m²");
+        foreach (var d in Panels.GroupBy(t => t.Direction))
+        {
+            L($"Vento a {d.Key:0}°:");
+            foreach (var t in d) L($"  pano {t.Panel} ({t.Kind}): {t.Source}, zona {t.Zones}, Ce médio = {t.Ce:0.###}, q médio = {t.Q:0.###} kN/m²");
+        }
+        return sb.ToString();
+    }
+}
 
 /// <summary>
 /// Gera os casos de vento da NBR 6123 sobre os panos de carga (5.1c do roteiro, ADR 0120) para uma edificação de planta
@@ -150,12 +186,25 @@ public static class WindCaseGenerator
         double QAt(Func<double, double> s2, double z) => code.DynamicPressure(code.CharacteristicSpeed(v0, s1, s2(Math.Max(z - z0, Tolerance)), s3));
         Func<double, double> classS2 = z => code.S2(category, cls, z).Value;
         var q = QAt(classS2, zTop);
+        var profile = Levels(height, eave).Select(z =>
+        {
+            var s2z = classS2(Math.Max(z, Tolerance));
+            var vk = code.CharacteristicSpeed(v0, s1, s2z, s3);
+            return new WindProfilePoint(z, s2z, vk, code.DynamicPressure(vk));
+        }).ToList();
+        var trace = new List<WindPanelTrace>();
         warnings.Add($"q = {q:0.###} kN/m² no topo ({height:0.##} m), categoria {category}, classe {cls}; nas paredes q varia com a cota. Pano que cruza zonas de Ce ou faixas de altura recebe a média na área (a resultante se conserva; divida o pano para ver o pico local).");
 
         // 9.1: com T1 > 1 s vale o vento dinâmico, que o gerador não aplica. T1 pelas expressões da Tabela 31.
         if (code.Raw.Dinamico is not null)
         {
-            var slow = new DynamicWind(code).BuildingTypes.Where(t => t.Period is not null && t.Period(height) > code.Raw.Dinamico.Limites.PeriodoSemEfeito).ToList();
+            // tipos da Tabela 31 pelo material das barras (concreto, aço, madeira); sem material informado, todos.
+            var kinds = model.Members.Select(m => m.Material.Kind).Where(k => k != MaterialKind.Unspecified).ToHashSet();
+            bool Fits(DynamicBuildingType t) => kinds.Count == 0
+                || t.Id.Contains("concreto") && (kinds.Contains(MaterialKind.CastInPlaceConcrete) || kinds.Contains(MaterialKind.PrecastConcrete))
+                || t.Id.Contains("aco") && kinds.Contains(MaterialKind.Steel)
+                || t.Id.Contains("madeira") && kinds.Contains(MaterialKind.Timber);
+            var slow = new DynamicWind(code).BuildingTypes.Where(t => Fits(t) && t.Period is not null && t.Period(height) > code.Raw.Dinamico.Limites.PeriodoSemEfeito).ToList();
             if (slow.Count > 0)
                 warnings.Add($"Altura de {height:0.#} m: pela Tabela 31, T1 passa de {code.Raw.Dinamico.Limites.PeriodoSemEfeito:0.#} s em {string.Join("; ", slow.Select(t => $"{t.Description.ToLowerInvariant()} ({t.Period!(height):0.##} s)"))}. Nesses casos vale o vento dinâmico (Seção 9), que estes casos estáticos não incluem.");
         }
@@ -190,7 +239,7 @@ public static class WindCaseGenerator
         if (ridgeSwapped)
         {
             ridgeOk = true;
-            warnings.Add("Telhado com a cumeeira paralela ao lado menor: a norma não cobre (Tabelas 7 e 8 pedem a cumeeira ao longo do lado maior). O gerador aplica a tabela com as zonas pelo vão e pela cumeeira; confira pelo túnel virtual.");
+            warnings.Add("Telhado com a cumeeira paralela ao lado menor: a norma não cobre (Tabelas 7 e 8 pedem a cumeeira ao longo do lado maior). O gerador aplica a tabela com as zonas pelo vão e pela cumeeira e, com o vento ao longo da cumeeira, dá à água inteira o Ce da faixa de barlavento (EG), porque o túnel virtual deu ali −0,56 a −0,65 contra −0,2 a −0,4 da tabela; confira pelo túnel virtual.");
         }
         else if (roofs.Count > 0 && multi is null && !ridgeOk)
             warnings.Add("Telhado sem vento: a cumeeira não é paralela a um lado da planta (caso fora da Tabela 7).");
@@ -273,13 +322,17 @@ public static class WindCaseGenerator
             var roofFriction = multi is null || Math.Abs(Vector3.Dot(w, multi.Across)) < 0.5;
             if (friction > 0 && frictionStart < l2)
                 warnings.Add($"Vento a {direction:0}°: atrito (6.1.5) com Cf = {friction:0.0#} além de {frictionStart:0.##} m da borda de barlavento (ℓ2 = {l2:0.##} m).");
-            double WallCe(Vector3 point, double facing)
+            double WallCe(Vector3 point, double facing) => WallZone(point, facing).Ce;
+            (double Ce, string Zone) WallZone(Vector3 point, double facing)
             {
                 var s = Vector3.Dot(point, w) - start;
                 return alpha0
-                    ? facing < -0.5 ? wallCe.C0 : facing > 0.5 ? wallCe.D0 : s <= x ? wallCe.A1B1 : s <= a / 2 ? wallCe.A2B2 : wallCe.A3B3 ?? wallCe.A2B2
-                    : facing < -0.5 ? wallCe.A90 : facing > 0.5 ? wallCe.B90 : s <= Math.Min(2 * eave, b / 2) ? wallCe.C1D1 : wallCe.C2D2;
+                    ? facing < -0.5 ? (wallCe.C0, "C") : facing > 0.5 ? (wallCe.D0, "D") : s <= x ? (wallCe.A1B1, "A1/B1") : s <= a / 2 ? (wallCe.A2B2, "A2/B2") : (wallCe.A3B3 ?? wallCe.A2B2, "A3/B3")
+                    : facing < -0.5 ? (wallCe.A90, "A") : facing > 0.5 ? (wallCe.B90, "B") : s <= Math.Min(2 * eave, b / 2) ? (wallCe.C1D1, "C1/D1") : (wallCe.C2D2, "C2/D2");
             }
+            string[] roofNames = roofCe is null || multi is not null ? []
+                : oneSlope ? (roofAlongX ? Math.Abs(w.X) > 0.5 : Math.Abs(w.Y) > 0.5) ? ["H/L até b/2", "H/L de b/2 a a/2", "I/J"] : ["H/I", "L/J"]
+                : (roofAlongX ? Math.Abs(w.X) > 0.5 : Math.Abs(w.Y) > 0.5) ? ["E/G", "F/H", "I/J"] : ["E/F", "G/H"];
 
             // Excentricidade (6.1.4): e = 0,075 (0,15 com vizinhos) da largura da face batida, nos dois sentidos. A pressão
             // nas faces de barlavento e sotavento varia linearmente na largura B, 1 + 12·e·t/B², o que desloca a resultante
@@ -300,8 +353,12 @@ public static class WindCaseGenerator
                         ? new[] { roofCe.Ce["0:HL-ate-b/2"], roofCe.Ce["0:HL-de-b/2-a-a/2"], roofCe.Ce["0:IJ"] }
                         : new[] { roofCe.Ce[(Vector3.Dot(w, upslope) < 0 ? "90:" : "-90:") + "HI"], roofCe.Ce[(Vector3.Dot(w, upslope) < 0 ? "90:" : "-90:") + "LJ"] })
                     : (roofAlpha0 ? new[] { roofCe.Ce["0:EG"], roofCe.Ce["0:FH"], roofCe.Ce["0:IJ"] } : new[] { roofCe.Ce["90:EFI"], roofCe.Ce["90:GHJ"] });
+            // Cumeeira curta (paralela ao lado menor): o túnel (Ponte OpenFOAM, 20 × 30 a 15 × 45 m) deu sucção quase
+            // uniforme na água, −0,56 a −0,65 na zona IJ contra −0,2 a −0,4 da tabela; a água inteira leva o Ce de barlavento (EG).
+            if (ridgeSwapped && roofAlpha0 && roofZone.Length == 3) roofZone[1] = roofZone[2] = Math.Min(roofZone[0], Math.Min(roofZone[1], roofZone[2]));
             // Os panos são independentes: integra em paralelo e mantém a ordem.
             var found = new (LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)?[info.Count];
+            var zonesOf = new SortedSet<string>?[info.Count];
             try
             {
                 Parallel.For(0, info.Count, k =>
@@ -311,24 +368,23 @@ public static class WindCaseGenerator
                     if (!isWall && (roofCe is null && multi is null || parapets.Any(i => i.Panel == panel))) return;
                     var outward = outwardOf[panel];
                     var facing = Vector3.Dot(outward, w);
+                    var zones = zonesOf[k] = [];
                     double CeAt(Vector3 point)
                     {
                         var s = Vector3.Dot(point, w) - start;
-                        if (isWall) return WallCe(point, facing);
-                        if (multi is not null) return multi.Ce(point, outward, w);
+                        if (isWall) { var (ce, zone) = WallZone(point, facing); zones.Add(zone); return ce; }
+                        if (multi is not null) { zones.Add("múltiplo"); return multi.Ce(point, outward, w); }
+                        int i;
                         if (oneSlope)
-                        {
                             // Tabela 8: H e I na metade do beiral alto; α = 90° quando o vento vem do lado alto.
-                            var high = Vector3.Dot(point - center, upslope) >= 0;
-                            return roofAlpha0
-                                ? roofZone[s <= rb / 2 ? 0 : s <= ra / 2 ? 1 : 2]
-                                : roofZone[high ? 0 : 1];
+                            i = roofAlpha0 ? s <= rb / 2 ? 0 : s <= ra / 2 ? 1 : 2 : Vector3.Dot(point - center, upslope) >= 0 ? 0 : 1;
+                        else
+                        {
+                            var windward = theta < 0.5 ? s <= rb / 2 : facing < 0;
+                            i = roofAlpha0 ? s <= roofX ? 0 : s <= ra / 2 ? 1 : 2 : windward ? 0 : 1;
                         }
-
-                        var windward = theta < 0.5 ? s <= rb / 2 : facing < 0;
-                        return roofAlpha0
-                            ? roofZone[s <= roofX ? 0 : s <= ra / 2 ? 1 : 2]
-                            : roofZone[windward ? 0 : 1];
+                        zones.Add(roofNames[i]);
+                        return roofZone[i];
                     }
 
                     // Ce − Cpi positivo empurra para dentro (contra a normal externa).
@@ -339,9 +395,9 @@ public static class WindCaseGenerator
                         var ecc = shifted ? ce * 12 * e * Vector3.Dot(p - center, across) / (width * width) : 0;
                         if (isWall) { var qz = Q(p.Z); return (qz * ce, qz * ecc, qz); }
                         // Beiral: embaixo age o Ce da parede abaixo dele, não o Cpi.
-                        return Overhang(p) is { } u
-                            ? (qTop * (ce - WallCe(u.Point, Vector3.Dot(u.Outward, w))), 0, 0)
-                            : (qTop * ce, 0, qTop);
+                        if (Overhang(p) is not { } u) return (qTop * ce, 0, qTop);
+                        zones.Add("beiral");
+                        return (qTop * (ce - WallCe(u.Point, Vector3.Dot(u.Outward, w))), 0, 0);
                     });
                     var drag = friction > 0 && frictionStart < l2 && (isWall ? Math.Abs(facing) < 0.5 : roofFriction && Math.Abs(facing) < 0.9)
                         ? AreaAverage(panel.Outline, p => (Vector3.Dot(p, w) - start > frictionStart ? friction * (isWall ? Q(p.Z) : qTop) : 0, 0, 0)).S0
@@ -365,9 +421,25 @@ public static class WindCaseGenerator
                 var top = o.Max(p => p.Z);
                 var cf = ParapetCf(code, length, top - o.Min(p => p.Z), warnings);
                 if (cf > 0) parapetLoads.Add((panel, cf * Q(top) * Vector3.Dot(w, normal)));
+                trace.Add(new WindPanelTrace(direction, panel.Id, "platibanda", $"{code.Designation}:{code.Edition}, 7.1, Tabela 23 (Cf de muro, sem Cpi)", "muro", cf, Q(top)));
             }
 
             var terms = found.OfType<(LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)>().ToList();
+            for (var k = 0; k < found.Length; k++)
+            {
+                if (found[k] is not { } t) continue;
+                var isWall = wallSet.Contains(t.Panel);
+                var lantern = lanterns.Any(l => l.Panel == t.Panel);
+                var (kind, table) = isWall ? ("parede", "6.2.2, Tabela 6")
+                    : multi is not null ? (multi.Raised.Any(r => r.Panel == t.Panel) ? "face vertical de telhado múltiplo" : "telhado múltiplo", "Tabela 12")
+                    : lantern ? ("lanternim", oneSlope ? "Tabela 8 (zona do telhado)" : "Tabela 7 (zona do telhado)")
+                    : ("telhado", oneSlope ? "Tabela 8" : "Tabela 7");
+                var fv = near.Count > 0 ? "; com fv (6.4.4)" : "";
+                if (zonesOf[k]!.Contains("beiral")) fv += "; no beiral, Ce menos o Ce da parede abaixo e sem Cpi (Nota 1 da Tabela 7)";
+                var q0 = isWall ? t.S2 : qTop;
+                trace.Add(new WindPanelTrace(direction, t.Panel.Id, kind, $"{code.Designation}:{code.Edition}, {table}, α = {(alpha0 ? 0 : 90)}°{fv}",
+                    string.Join(" + ", zonesOf[k]!), Math.Round(t.S0 / q0, 4), q0));
+            }
 
             // Abertura dominante (6.3.2.2): a barlavento, Cpi pela razão de áreas; paralela ao vento na faixa de alta sucção
             // (A1, B1, C1, D1), pela outra tabela de razões; nos demais casos, o Ce médio da face onde ela está.
@@ -380,10 +452,12 @@ public static class WindCaseGenerator
                 var c = o.Facing < -0.5 ? code.Coefficients.InternalPressure(Permeability.DominantOpeningWindward, opening.Ratio)[0]
                     : highSuction ? code.Coefficients.InternalPressure(Permeability.DominantOpeningHighSuction, opening.Ratio)[0]
                     : Math.Round(o.S0 / o.S2, 3);
-                cpiHere = [c];
+                // Portão aberto e fechado: além do Cpi da abertura, os Cpi informados valem com ela fechada, e o pior dos
+                // dois sai da combinação (a favor da segurança, porque o portão pode estar de um jeito ou de outro na tempestade).
+                cpiHere = [c, .. cpi.Where(x => Math.Abs(x - c) > 1e-9)];
                 warnings.Add($"Vento a {direction:0}°: abertura dominante no pano {opening.Panel} "
                     + (o.Facing < -0.5 ? "a barlavento" : highSuction ? "em zona de alta sucção" : o.Facing > 0.5 ? "a sotavento" : "em face paralela ao vento")
-                    + $", Cpi = {c:0.0##} (6.3.2.2).");
+                    + $", Cpi = {c:0.0##} (6.3.2.2) aberta; fechada, os Cpi informados.");
             }
 
             foreach (var (c, side) in cpiHere.SelectMany(c => (eccentric ? new[] { 1, -1 } : [0]).Select(side => (c, side))))
@@ -416,7 +490,17 @@ public static class WindCaseGenerator
             }
         }
 
-        return new WindGeneration(cases, qMax, warnings);
+        var memorial = new WindMemorial($"{code.Designation}:{code.Edition}", v0, s1, category.ToString(), cls.ToString(), s3Group, s3,
+            eave, height, a, b, cpi, profile, trace);
+        return new WindGeneration(cases, qMax, warnings, memorial);
+    }
+
+    /// <summary>Cotas do perfil do memorial: de 5 em 5 m (10 m acima de 50 m), mais a parede (h) e o topo.</summary>
+    private static IEnumerable<double> Levels(double height, double eave)
+    {
+        var step = height > 50 ? 10 : 5;
+        return Enumerable.Range(1, (int)(height / step)).Select(i => i * (double)step).Append(eave).Append(height)
+            .Where(z => z > 0 && z <= height + 1e-9).Select(z => Math.Round(z, 3)).Distinct().Order();
     }
 
     // Telhado múltiplo reconhecido (Tabelas 10 a 12): `Spans` tramos iguais ao longo de `Across`, cumeeiras perpendiculares
@@ -484,13 +568,17 @@ public static class WindCaseGenerator
         List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> roofs, List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> walls,
         double z0, double x0, double x1, double y0, double y1, Nbr6123 code, List<string> warnings)
     {
-        if (roofs.Count < 3) return null;
+        if (roofs.Count == 0) return null;
         var gutter = roofs.Min(r => r.Panel.Outline.Min(p => p.Z));
-        var raised = walls.Where(i => i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3 && Math.Abs(i.Panel.Outline.Min(p => p.Z) - gutter) < 1e-3).ToList();
+        var above = walls.Where(i => i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3 && Math.Abs(i.Panel.Outline.Min(p => p.Z) - gutter) < 1e-3).ToList();
         foreach (var axis in new[] { new Vector3(1, 0, 0), new Vector3(0, 1, 0) })
         {
             var across = axis;
             var perp = new Vector3(across.Y, across.X, 0);
+            // faces verticais dos tramos olham ao longo do corte; os oitões acima da calha (normal ao longo das cumeeiras) são parede.
+            var raised = above.Where(i => Math.Abs(Vector3.Dot(i.Normal, perp)) < 0.05).ToList();
+            // dois tramos: shed de duas águas com duas faces verticais, ou duas águas por tramo (quatro águas).
+            if (roofs.Count + raised.Count < 4) continue;
             if (!roofs.Concat(raised).All(r => Math.Abs(Vector3.Dot(r.Normal, perp)) < 0.05 && Math.Abs(Vector3.Dot(r.Normal, across)) > 0.05)) continue;
             // Água vertical olha para longe da água inclinada que termina no topo dela.
             var outward = new Dictionary<LoadPanel, Vector3>();

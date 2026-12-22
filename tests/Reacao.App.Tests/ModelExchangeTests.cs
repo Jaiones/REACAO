@@ -76,7 +76,8 @@ public sealed class ModelExchangeTests : IDisposable
         Assert.Equal(model.Connections.Count, connections.Count);
         var text = Reacao.Interop.Ifc.IfcPhysicalExporter.Export(model, _ => null, "galpão", connections).Text;
         var db = new GeometryGym.Ifc.DatabaseIfc(new StringReader(text));
-        Assert.Equal(connections.Count, db.OfType<GeometryGym.Ifc.IfcElementAssembly>().Count());
+        // Ligação só de solda entre barras desenhadas no eixo (terça de tubo soldada na mesa) não tem peça para desenhar.
+        Assert.Equal(connections.Count(c => c.Pieces.Count > 0), db.OfType<GeometryGym.Ifc.IfcElementAssembly>().Count());
         Assert.NotEmpty(db.OfType<GeometryGym.Ifc.IfcPlate>());
         Assert.Contains(db.OfType<GeometryGym.Ifc.IfcMechanicalFastener>(), f => f.PredefinedType == GeometryGym.Ifc.IfcMechanicalFastenerTypeEnum.BOLT);
         Assert.Contains(db.OfType<GeometryGym.Ifc.IfcMechanicalFastener>(), f => f.PredefinedType == GeometryGym.Ifc.IfcMechanicalFastenerTypeEnum.ANCHORBOLT);

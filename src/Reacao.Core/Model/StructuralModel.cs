@@ -86,6 +86,15 @@ public sealed class StructuralModel
     /// <summary>Armaduras adotadas das lajes (formato 34, ADR 0258).</summary>
     public IReadOnlyList<SlabReinforcement> SlabReinforcements { get; set; } = Array.Empty<SlabReinforcement>();
 
+    /// <summary>Edificações vizinhas (formato 41, ADR 0265), para o vento e o túnel virtual.</summary>
+    public IReadOnlyList<NeighborBuilding> NeighborBuildings { get; set; } = Array.Empty<NeighborBuilding>();
+
+    /// <summary>Peças compostas de madeira (formato 40, ADR 0264).</summary>
+    public IReadOnlyList<MemberTimberBuiltUp> TimberBuiltUps { get; set; } = Array.Empty<MemberTimberBuiltUp>();
+
+    /// <summary>Ligações de madeira nos nós (formato 40, ADR 0264).</summary>
+    public IReadOnlyList<TimberJoint> TimberJoints { get; set; } = Array.Empty<TimberJoint>();
+
     /// <summary>Perfis do usuário levados no arquivo (formato 37, ADR 0261); valem no modelo sobre o cadastro do computador.</summary>
     public IReadOnlyList<ProfileDefinition> ProfileDefinitions { get; set; } = Array.Empty<ProfileDefinition>();
 

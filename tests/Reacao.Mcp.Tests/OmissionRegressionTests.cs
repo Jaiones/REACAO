@@ -1,3 +1,11 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Nbr;
+using Reacao.Codes.Wind;
+using Reacao.Connections.Design;
+using Reacao.Core.IO;
+using Reacao.Core.Model;
 using Reacao.Editor.Session;
 using Reacao.Mcp.Tools;
 using Xunit;
@@ -13,9 +21,6 @@ namespace Reacao.Mcp.Tests;
 /// </summary>
 public sealed class OmissionRegressionTests
 {
-    // Casos ligados à espera da correção da frente dona: tirar o Skip quando o PR dela entrar no main.
-    private const string EsperaMotor = "Aguarda o aviso CASO_FORA_DAS_COMBINACOES da frente Motor";
-
     /// <summary>Balanço de 3 m no eixo X a z = 3, engastado, com G (peso próprio), Q na ponta e combinações geradas.</summary>
     private static (string Path, int Member) Cantilever(string section, string material, string tipLoad, double length = 3,
         bool vertical = false, bool selfWeight = true, string? afterCombinations = null)
@@ -89,7 +94,7 @@ public sealed class OmissionRegressionTests
         NotSilent("W 200 x 26,6", "MR250", "\"fx\":0,\"fy\":0,\"fz\":-10", "flecha");
 
     // Caso criado depois das combinações (frente Motor): ficava fora sem aviso.
-    [Fact(Skip = EsperaMotor)]
+    [Fact]
     public void Caso_fora_das_combinacoes()
     {
         var (path, _) = Cantilever("W 200 x 26,6", "MR250", "\"fx\":0,\"fy\":0,\"fz\":-0.5",
@@ -102,5 +107,61 @@ public sealed class OmissionRegressionTests
         {
             File.Delete(path);
         }
+    }
+
+    // Ligação articulada de registro com momento na ponta (ponte OpenSees, frente Ligações): a cantoneira dupla numa
+    // viga engastada no pilar saía "atende" só pela cortante, com o momento de eixo forte ignorado.
+    [Fact]
+    public void Articulada_com_momento_na_ponta_nao_atende()
+    {
+        Section Of(string designation) =>
+            (ProfileCatalogs.Gerdau.TryFind(designation, out var p) ? p : throw new InvalidOperationException()).ToCoreSection();
+        var steel = SteelGrades.A572Grade50.ToCoreMaterial();
+        var m = new StructuralModel();
+        var top = m.AddNode(1, 0, 0, 3);
+        var far = m.AddNode(2, 6, 0, 3);
+        var foot = m.AddNode(3, 0, 0, 0);
+        m.AddMember(new Member(1, foot, top, Of("W 250 x 73,0"), steel));
+        var beam = m.AddMember(new Member(2, top, far, Of("W 460 x 52,0"), steel)); // ponta rígida: o momento chega à ligação
+        m.AddSupport(Support.Fixed(foot));
+        m.AddSupport(new Support(far, [true, true, true, true, false, false]));
+        var load = m.AddLoadCase(new LoadCase("Q"));
+        load.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -20));
+        m.AddCombination("ELU", (load, 1.0));
+        var bolts = new BoltGroup(0.019, "ASTM F3125 A325", 3, 1, 0.075, 0, 0.04, 0.035);
+        m.Connections = [new DoubleAngleConnection(1, 1, 1, 2, SupportFace.ColumnFlange, new AngleCleat(0.076, 0.076, 0.008, 0.23, "ASTM A36"), bolts, bolts)];
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "reacao-omissao-" + Guid.NewGuid().ToString("N") + ".reacao");
+        ModelFile.Save(m, path);
+        try
+        {
+            var row = ConnectionTools.Connections(path).Ligacoes.Single();
+            Assert.False(row.Atende == true, "Cantoneira dupla com momento de eixo forte na ponta saiu \"atende\".");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    // Cumeeira paralela ao lado menor (túnel OpenFOAM, #848): com vento ao longo da cumeeira a zona IJ da Tabela 7 dava
+    // −0,20/−0,40 contra −0,56 a −0,64 no túnel. Planta 20 × 30 m, beiral 6 m, θ = 10°: a água inteira tem de levar
+    // pelo menos o Ce de EG (−0,8, NBR 6123:2023, Tabela 7, h/b ≤ 1/2), com Cpi = 0.
+    [Fact]
+    public void Cumeeira_paralela_ao_lado_menor_nao_alivia_a_agua()
+    {
+        static Vector3 P(double x, double y, double z) => new(x, y, z);
+        var zr = 6 + 15 * Math.Tan(10 * Math.PI / 180);
+        var m = new StructuralModel();
+        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(20, 0, 0), P(20, 0, 6), P(0, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(2, [P(0, 30, 0), P(0, 30, 6), P(20, 30, 6), P(20, 30, 0)]));
+        m.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 6), P(0, 15, zr), P(0, 30, 6), P(0, 30, 0)]));
+        m.SetLoadPanel(new LoadPanel(4, [P(20, 0, 0), P(20, 30, 0), P(20, 30, 6), P(20, 15, zr), P(20, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(5, [P(0, 0, 6), P(20, 0, 6), P(20, 15, zr), P(0, 15, zr)]));
+        m.SetLoadPanel(new LoadPanel(6, [P(0, 15, zr), P(20, 15, zr), P(20, 30, 6), P(0, 30, 6)]));
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [0], [0]);
+        var along = g.Cases.Single(c => c.Direction == 0).Case.PanelLoads;
+        foreach (var roof in new[] { 5, 6 })
+            Assert.True(Math.Abs(along.Single(l => l.Panel == roof).Value) >= 0.8 * g.DynamicPressure - 1e-6,
+                $"Água {roof} com vento ao longo da cumeeira abaixo do Ce de EG.");
     }
 }

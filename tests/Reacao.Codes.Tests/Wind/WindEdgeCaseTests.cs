@@ -102,17 +102,20 @@ public class WindEdgeCaseTests
         m.SetLoadPanel(new LoadPanel(6, [P(0, 0, 6), P(40, 0, 6), P(40, 20, 6), P(0, 20, 6)]));
         var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [0],
             opening: new WindDominantOpening(1, 3));
-        Assert.Equal(4, g.Cases.Count);
-        Assert.Equal(0.6, g.Cases.Single(c => c.Direction == 90).Cpi, 9);
-        Assert.Equal(-0.5, g.Cases.Single(c => c.Direction == 270).Cpi, 9);
-        Assert.Equal(-0.9, g.Cases.Single(c => c.Direction == 0).Cpi, 9);
-        Assert.Equal(-0.2, g.Cases.Single(c => c.Direction == 180).Cpi, 9);
+        // Aberta, o Cpi da abertura; fechada, o Cpi informado (0): oito casos, o pior sai da combinação.
+        Assert.Equal(8, g.Cases.Count);
+        Assert.Equal(4, g.Cases.Count(c => c.Cpi == 0));
+        double Open(double d) => g.Cases.Single(c => c.Direction == d && c.Cpi != 0).Cpi;
+        Assert.Equal(0.6, Open(90), 9);
+        Assert.Equal(-0.5, Open(270), 9);
+        Assert.Equal(-0.9, Open(0), 9);
+        Assert.Equal(-0.2, Open(180), 9);
         Assert.Throws<ArgumentException>(() => WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III,
             BuildingClass.B, 3, [0], opening: new WindDominantOpening(6, 3)));
 
         // Pelo arquivo (formato 36): a abertura gravada em WindSettings chega ao gerador.
         m.Wind = new WindSettings { V0 = 30, Category = "III", BuildingClass = "B", S3Group = 3, Cpi = [0], DominantOpening = new WindDominantOpening(1, 3) };
-        Assert.Equal(0.6, WindCaseGenerator.Generate(m).Cases.Single(c => c.Direction == 90).Cpi, 9);
+        Assert.Equal([0.6, 0], WindCaseGenerator.Generate(m).Cases.Where(c => c.Direction == 90).Select(c => c.Cpi));
     }
 
     /// <summary>
@@ -202,6 +205,17 @@ public class WindEdgeCaseTests
             WindCaseGenerator.Generate(Tower(h), Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0], directions: [90]).Warnings;
         Assert.Contains(Warnings(60), w => w.StartsWith("Altura de 60 m") && w.Contains("aço soldada"));
         Assert.DoesNotContain(Warnings(12), w => w.StartsWith("Altura de"));
+
+        // Com 24 m, só o aço soldado passa (0,29·√24 − 0,4 = 1,02 s); concreto aporticado dá 0,05 + 0,015·24 = 0,41 s.
+        // O tipo sai do material das barras: prédio de concreto não recebe o aviso do aço (achado da frente Testes).
+        IReadOnlyList<string> With(MaterialKind kind)
+        {
+            var m = Tower(24);
+            m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 24), Section.Plane("pilar", 0.1, 1e-3), new Material("m", 2e7, 25, 1e7) { Kind = kind }));
+            return WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0], directions: [90]).Warnings;
+        }
+        Assert.DoesNotContain(With(MaterialKind.CastInPlaceConcrete), w => w.StartsWith("Altura de"));
+        Assert.Contains(With(MaterialKind.Steel), w => w.StartsWith("Altura de 24 m") && w.Contains("aço soldada"));
     }
 
     /// <summary>
@@ -209,7 +223,7 @@ public class WindEdgeCaseTests
     /// θ = 10°), que a Tabela 7 não cobre: o gerador aplica a tabela com as zonas pelo vão e pela cumeeira e avisa.
     /// Na mão, h/b = 6/20 = 0,3 (linha h/b ≤ 1/2, θ = 10°): EFI −1,2, GHJ −0,4, EG −0,8, FH −0,6; Nota 3 com a/b = 1,5:
     /// IJ = −0,4. Vento a 0° (ao longo da cumeeira): x = min(máx(30/3; 20/4); 2·6) = 10 m de EG e o resto (a/2 = 10 m)
-    /// em IJ, média −0,6 em cada água. Vento a 90°: água de barlavento −1,2 e de sotavento −0,4.
+    /// em IJ, que com a cumeeira curta leva o Ce da EG (túnel virtual: −0,57 contra −0,4 da tabela); média −0,8 em cada água. Vento a 90°: água de barlavento −1,2 e de sotavento −0,4.
     /// </summary>
     [Fact]
     public void Cumeeira_paralela_ao_lado_menor_usa_a_Tabela_7_pelo_vao()
@@ -226,8 +240,8 @@ public class WindEdgeCaseTests
         var q = g.DynamicPressure;
         Assert.Contains(g.Warnings, w => w.StartsWith("Telhado com a cumeeira paralela ao lado menor"));
         var at0 = g.Cases.Single(c => c.Direction == 0);
-        Assert.Equal(0.6 * q, Math.Abs(Load(at0, 5)), 3);
-        Assert.Equal(0.6 * q, Math.Abs(Load(at0, 6)), 3);
+        Assert.Equal(0.8 * q, Math.Abs(Load(at0, 5)), 3);
+        Assert.Equal(0.8 * q, Math.Abs(Load(at0, 6)), 3);
         var at90 = g.Cases.Single(c => c.Direction == 90);
         Assert.Equal(0.4 * q, Math.Abs(Load(at90, 6)), 3);
         Assert.Equal(1.2 * q, Math.Abs(Load(at90, 5)), 3);

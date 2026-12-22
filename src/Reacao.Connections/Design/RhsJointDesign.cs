@@ -42,7 +42,27 @@ public static class RhsJointDesign
         return fa.Lo + fa.Hi < fb.Lo + fb.Hi ? fb.Lo - fa.Hi : fa.Lo - fb.Hi;
     }
 
-    /// <summary>Verifica o nó: banzo h₀ (no plano) × b₀ × t₀, maior compressão no banzo (kN) e uma ou duas diagonais do mesmo lado.</summary>
+    /// <summary>
+    /// Afastamentos entre pés vizinhos ao longo do banzo de altura <paramref name="h0"/> (eixos cruzando o eixo dele): o pé
+    /// fica em x = (h₀/2)·cotg α ± h_i/(2·sen α), α o ângulo com sinal entre a diagonal e o banzo.
+    /// </summary>
+    public static IReadOnlyList<double> Gaps(double h0, IReadOnlyList<RhsBrace> braces)
+    {
+        ArgumentNullException.ThrowIfNull(braces);
+        var feet = braces.Select(b =>
+        {
+            var sin = Math.Sin(b.Angle);
+            var center = h0 / 2 * b.Lean / sin;
+            return (Lo: center - b.H / (2 * sin), Hi: center + b.H / (2 * sin));
+        }).OrderBy(f => f.Lo + f.Hi).ToList();
+        return feet.Zip(feet.Skip(1), (a, b) => b.Lo - a.Hi).ToList();
+    }
+
+    /// <summary>
+    /// Verifica o nó: banzo h₀ (no plano) × b₀ × t₀, maior compressão no banzo (kN) e de uma a três diagonais do mesmo
+    /// lado (T/Y, K/N, KT). Diagonais sobrepostas no eixo do banzo: o nó é afastado até o afastamento mínimo
+    /// (<see cref="TubeJointDesign.Offset"/>) e a excentricidade entra no domínio de validade.
+    /// </summary>
     public static CalcStep Check(double h0, double b0, double t0, double chordArea, string chordSteel, double chordCompression, IReadOnlyList<RhsBrace> braces,
         string braceSteel, int id = 0)
     {
@@ -50,15 +70,16 @@ public static class RhsJointDesign
         var fy0 = ConnectionMaterials.Steel(chordSteel).Fy;
         var fyi = ConnectionMaterials.Steel(braceSteel).Fy;
         var g = Nbr8800.GammaA1;
-        var k = braces.Count == 2;
-        var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: nó soldado em tubo retangular ({(k ? "K/N" : braces.Count == 1 ? "T/Y" : "KT")})" };
-        if (braces.Count is < 1 or > 2)
+        var k = braces.Count >= 2;
+        var kt = braces.Count == 3;
+        var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: nó soldado em tubo retangular ({(kt ? "KT" : k ? "K/N" : "T/Y")})" };
+        if (braces.Count is < 1 or > 3)
         {
             root.Add(new CalcStep
             {
                 Id = Prefix + ".fora",
                 Title = "Tipo de nó",
-                Comment = "Nó com três ou mais diagonais do mesmo lado em banzo retangular ainda não é verificado pelo Reação.",
+                Comment = "Nó com quatro ou mais diagonais do mesmo lado em banzo retangular ainda não é verificado pelo Reação.",
                 Verdict = new TrailVerdict(false, 99),
             });
             return Parts.Close(root);
@@ -66,7 +87,13 @@ public static class RhsJointDesign
 
         var beta = braces.Sum(b => b.B) / (braces.Count * b0);
         var gamma = b0 / (2 * t0);
-        var gap = k ? Gap(h0, braces[0], braces[1]) : double.NaN;
+        // Afastamento mínimo entre pés vizinhos: t_i + t_j (o maior par) e 0,5·(1 − β)·b₀; o fabricante afasta o nó até ele.
+        var touch = kt ? 2 * braces.Max(b => b.Thickness) : braces.Sum(b => b.Thickness);
+        var need = Math.Max(touch, 0.5 * (1 - beta) * b0);
+        var e = k ? TubeJointDesign.Offset(x => Gaps(h0 + 2 * x, braces), need) : 0;
+        var gaps = k ? Gaps(h0 + 2 * e, braces) : [];
+        // KT: o maior afastamento entra nas fórmulas (cisalhamento do banzo a favor da segurança).
+        var gap = k ? gaps.Max() : double.NaN;
 
         // Domínio de validade (tabela 7.8).
         var limits = new List<(string Name, double Value, double Min, double Max)>
@@ -83,8 +110,14 @@ public static class RhsJointDesign
 
         if (k)
         {
-            limits.Add(("g/(t₁ + t₂)", gap / (braces[0].Thickness + braces[1].Thickness), 1, double.PositiveInfinity));
-            limits.Add(("g/b₀", gap / b0, 0.5 * (1 - beta), 1.5 * (1 - beta)));
+            foreach (var (x, i) in gaps.Select((x, i) => (x, i)))
+            {
+                var tag = kt ? $"g_{i + 1}" : "g";
+                limits.Add((kt ? $"{tag}/(2·t_máx)" : "g/(t₁ + t₂)", x / touch, 1, double.PositiveInfinity));
+                limits.Add(($"{tag}/b₀", x / b0, 0.5 * (1 - beta), 1.5 * (1 - beta)));
+            }
+
+            limits.Add(TubeJointDesign.EccentricityLimit(e, h0, "h₀"));
         }
         else
         {
@@ -99,9 +132,7 @@ public static class RhsJointDesign
             Symbols = limits.Select(x => new TrailSymbol(x.Name, x.Value, "", double.IsPositiveInfinity(x.Max) ? $"≥ {x.Min:0.###}" : $"{x.Min:0.###} a {x.Max:0.###}")).ToArray(),
             Value = worst,
             Norm = Range,
-            Comment = k && gap < braces[0].Thickness + braces[1].Thickness
-                ? "As diagonais se sobrepõem no banzo: afaste os nós (excentricidade) ou use diagonais menores."
-                : "Fora do domínio as equações das tabelas 7.10 e 7.11 não valem.",
+            Comment = TubeJointDesign.OffsetComment(e, h0, k ? gaps.Min() : 0, k && gaps.Min() < touch, "Fora do domínio as equações das tabelas 7.10 e 7.11 não valem.", "h₀"),
             Verdict = new TrailVerdict(worst == 0, worst),
         });
 
@@ -126,9 +157,29 @@ public static class RhsJointDesign
 
             if (k)
             {
-                var face = round * 8.9 * kn * fy0 * t0 * t0 * Math.Sqrt(gamma) / sin * (braces.Sum(x => x.B + x.H) / (4 * b0)) / g;
-                Add("Plastificação da face do banzo", "N_i,Rd = 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·(b₁ + b₂ + h₁ + h₂)/(4·b₀)/γ_a1", face, K,
-                    new TrailSymbol("k_n", kn, "", $"n = {n:0.000}"), new TrailSymbol("γ", gamma, "", "b₀/(2·t₀)"));
+                var face = round * 8.9 * kn * fy0 * t0 * t0 * Math.Sqrt(gamma) / sin * (braces.Sum(x => x.B + x.H) / (2 * braces.Count * b0)) / g;
+                if (kt)
+                {
+                    // KT (tabela 7.13): as componentes normais das diagonais de mesmo sinal somam contra a da barra i,
+                    // com (b₁ + b₂ + b₃ + h₁ + h₂ + h₃)/(6·b₀); as envoltórias juntam todas as trações e todas as compressões.
+                    var sum = Math.Max(braces.Sum(x => x.Tension * Math.Sin(x.Angle)), braces.Sum(x => x.Compression * Math.Sin(x.Angle)));
+                    root.Add(new CalcStep
+                    {
+                        Id = Prefix + ".modo",
+                        Title = $"Plastificação da face do banzo, soma das diagonais (barra {b.Member})",
+                        Formula = "Σ N_j·sen θ_j/sen θ_i ≤ 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·Σ(b_j + h_j)/(6·b₀)/γ_a1",
+                        Symbols = new[] { new TrailSymbol("k_n", kn, "", $"n = {n:0.000}"), new TrailSymbol("Σ N·sen θ", sum, "kN", "mesmo sinal") },
+                        Value = face,
+                        Unit = "kN",
+                        Norm = new NormReference("EN 1993-1-8", "2005", "7.5.2.1", "Tabela 7.13"),
+                        Verdict = new TrailVerdict(sum / sin <= face, sum / sin / face),
+                    });
+                }
+                else
+                {
+                    Add("Plastificação da face do banzo", "N_i,Rd = 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·(b₁ + b₂ + h₁ + h₂)/(4·b₀)/γ_a1", face, K,
+                        new TrailSymbol("k_n", kn, "", $"n = {n:0.000}"), new TrailSymbol("γ", gamma, "", "b₀/(2·t₀)"));
+                }
 
                 // Cisalhamento do banzo no afastamento: A_v = (2·h₀ + α·b₀)·t₀, α = 1/√(1 + 4·g²/(3·t₀²)) (α = 0 com diagonal circular).
                 var alpha = b.Circular ? 0 : 1 / Math.Sqrt(1 + 4 * gap * gap / (3 * t0 * t0));

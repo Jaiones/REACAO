@@ -100,6 +100,9 @@ public sealed record ModelDocument
     /// <summary>Resultados do túnel virtual por direção (formato 22, ADR 0246).</summary>
     public ImmutableList<WindTunnelDirection> WindTunnel { get; init; } = ImmutableList<WindTunnelDirection>.Empty;
 
+    /// <summary>Edificações vizinhas (formato 41).</summary>
+    public ImmutableList<NeighborBuilding> NeighborBuildings { get; init; } = ImmutableList<NeighborBuilding>.Empty;
+
     /// <summary>Fundações (formato 24, ADR 0248).</summary>
     public ImmutableList<Foundation> Foundations { get; init; } = ImmutableList<Foundation>.Empty;
 
@@ -108,6 +111,12 @@ public sealed record ModelDocument
 
     /// <summary>Armaduras adotadas das lajes (formato 34, ADR 0258).</summary>
     public ImmutableList<SlabReinforcement> SlabReinforcements { get; init; } = ImmutableList<SlabReinforcement>.Empty;
+
+    /// <summary>Peças compostas de madeira (formato 40).</summary>
+    public ImmutableList<MemberTimberBuiltUp> TimberBuiltUps { get; init; } = ImmutableList<MemberTimberBuiltUp>.Empty;
+
+    /// <summary>Ligações de madeira nos nós (formato 40).</summary>
+    public ImmutableList<TimberJoint> TimberJoints { get; init; } = ImmutableList<TimberJoint>.Empty;
 
     /// <summary>Perfis do usuário levados no arquivo (formato 37, ADR 0261).</summary>
     public ImmutableList<ProfileDefinition> ProfileDefinitions { get; init; } = ImmutableList<ProfileDefinition>.Empty;

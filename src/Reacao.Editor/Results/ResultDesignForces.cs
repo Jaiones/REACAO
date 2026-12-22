@@ -133,6 +133,10 @@ public sealed class ResultDesignForces : IDesignForces
         return max;
     }
 
+    /// <summary>Deslocamento do nó (m) na combinação; nulo quando a combinação ou o nó não existem.</summary>
+    public Vec3? NodeDisplacement(int nodeId, string combination) =>
+        _states.TryGetValue(combination, out var result) ? NodeDisplacement(result, nodeId) : null;
+
     private static Vec3? NodeDisplacement(ResultState result, int nodeId)
     {
         try

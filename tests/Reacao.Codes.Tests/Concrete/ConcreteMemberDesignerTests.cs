@@ -261,4 +261,82 @@ public class ConcreteMemberDesignerTests
         Assert.False(ConcreteMemberDesigner.IsConcrete(SteelGrades.A572Grade50.ToCoreMaterial()));
         Assert.True(ConcreteMemberDesigner.IsConcrete(Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial()));
     }
+
+    private sealed class Frequent(SectionForces[] ultimate, SectionForces[] frequent) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("FREQ", false)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? ultimate : frequent;
+    }
+
+    [Fact]
+    public void BeamCrackWidthIsCheckedOnTheFrequentCombinationAndMissingServiceIsPending()
+    {
+        // Viga 20 × 50, C30, CAA II (wk,lim = 0,3 mm, Tabela 13.4): ELU +120 kN·m no meio, frequente +70 kN·m. Conta de
+        // 17.3.3.2 à mão: As do ELU, bitola da BarChoice, σs no estádio II e Acr até 7,5φ do eixo.
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.AddCombination(new LoadCombination("FREQ", []) { Kind = CombinationKind.ServiceFrequent });
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model,
+            new Frequent([new(0, 0, 0, 90, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -90, 0, 0, 0)], [new(2.5, 0, 0, 0, 0, 70, 0)])));
+        var check = r.Checks.Single(k => k.Id == "FISSURACAO");
+        var c = new ConcreteDesignParameters(30);
+        var steel = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 120, c).As;
+        var phi = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(steel, 0.20, 0.03, 0.005, 0.019).Diameter;
+        var sigma = BeamCracking.SteelStress(0.20, 0.455, steel, 70);
+        var wk = BeamCracking.Width(phi, sigma, steel / (0.20 * Math.Min(0.045 + 7.5 * phi, 0.25)), c).Wk;
+        Assert.Equal(wk / 0.3e-3, check.Utilization, 9);
+        // Sem a quase permanente, a flecha fica como pendência declarada (atende com pendência), nunca some.
+        Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha"));
+    }
+
+    [Fact]
+    public void ColumnChecksShearAndThinColumnIsAmplifiedByGammaN()
+    {
+        // Pilar 15 × 40, C30, 3 m: γn = 1,95 − 0,05·15 = 1,20 (Tabela 13.1). Vz = 40 kN com bw = 0,15 e d = 0,40 − c − 1,5 cm.
+        var model = Model(0.15, 0.40, MemberRole.Column, 3);
+        var forces = new Forces([new(0, -300, 0, 40, 0, 20, 0), new(3, -300, 0, 40, 0, -20, 0)]);
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, forces));
+        Assert.Contains(r.Notes, n => n.Id == "GAMA_N" && n.Message.Contains("1,20"));
+        var shear = r.Checks.Single(k => k.Id == "CORTANTE");
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var expected = BeamShear.ModelI(0.15, 0.40 - edge, 1.2 * 40, new ConcreteDesignParameters(30));
+        Assert.Equal(1.2 * 40 / expected.VRd2, shear.Utilization, 9);
+        Assert.Equal(1.2 * 300, r.Checks.Single(k => k.Id == "FLEXO_COMPRESSAO").Trail.Symbols.Single(x => x.Name == "Nd").Value, 9);
+    }
+
+    [Fact]
+    public void Continuous_beam_matches_a_hand_calculation_step_by_step()
+    {
+        // Viga contínua de dois vãos iguais de 6 m, 20 × 50, C30, CA-50, CAA II, carga de 20 kN/m mais o peso próprio.
+        // Conta à mão independente, sem as rotinas do programa:
+        // 1) Esforços da viga contínua de dois vãos iguais com carga uniforme (Martha, Análise de Estruturas, 2. ed.):
+        //    reação extrema 3qL/8, momento no apoio interno −qL²/8, cortante junto a ele 5qL/8.
+        const double L = 6;
+        var qd = 1.4 * (20 + 25 * 0.20 * 0.50); // γf = 1,4 (11.7.1): 31,5 kN/m
+        var stations = Enumerable.Range(0, 13).Select(i => 0.5 * i)
+            .Select(x => new SectionForces(x, 0, 0, 3 * qd * L / 8 - qd * x, 0, 3 * qd * L * x / 8 - qd * x * x / 2, 0)).ToArray();
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam, L), new Forces(stations)));
+
+        // 2) Flexão no apoio interno (17.2.2, bloco retangular 0,8x com 0,85·fcd; fck ≤ 50 MPa): d = 50 − 3 − 0,5 − 1 = 45,5 cm.
+        const double b = 0.20, d = 0.455, fcd = 30_000 / 1.4, fyd = 500_000 / 1.15;
+        var md = qd * L * L / 8; // 141,75 kN·m
+        // 0,68·b·fcd·x·(d − 0,4x) = Md → 0,272·b·fcd·x² − 0,68·b·fcd·d·x + Md = 0, menor raiz.
+        double a2 = 0.272 * b * fcd, a1 = -0.68 * b * fcd * d;
+        var x = (-a1 - Math.Sqrt(a1 * a1 - 4 * a2 * md)) / (2 * a2);
+        Assert.True(x / d <= 0.45); // 14.6.4.3: dutilidade sem armadura de compressão
+        var asHand = Math.Max(md / (fyd * (d - 0.4 * x)), 0.0015 * b * 0.50); // ρmín = 0,150 % (Tabela 17.3)
+        var flexure = r.Checks.Single(k => k.Id == "FLEXAO");
+        Assert.Equal(md, flexure.Trail.Symbols.Single(s => s.Name == "Md").Value, 6);
+        Assert.Equal(asHand * 1e4, flexure.Trail.Symbols.Single(s => s.Name == "As").Value, 3);
+
+        // 3) Cortante junto ao apoio interno (17.4.2.2, modelo I): VRd2 = 0,27·αv2·fcd·b·d; Vc = Vc0 = 0,6·fctd·b·d;
+        //    Asw/s = (VSd − Vc)/(0,9·d·fywd), no mínimo 0,2·fctm/fywk·b (17.4.1.1.1).
+        var vd = 5 * qd * L / 8;
+        var vrd2 = 0.27 * (1 - 30 / 250.0) * fcd * b * d;
+        var fctm = 0.3 * Math.Pow(30, 2.0 / 3) * 1000;
+        var vc = 0.6 * (0.7 * fctm / 1.4) * b * d;
+        var asw = Math.Max((vd - vc) / (0.9 * d * fyd), 0.2 * fctm / 500_000 * b);
+        var shear = r.Checks.Single(k => k.Id == "CORTANTE");
+        Assert.Equal(vd / vrd2, shear.Utilization, 6);
+        Assert.Equal(asw * 1e4, shear.Trail.Symbols.Single(s => s.Name == "Asw/s").Value, 3);
+    }
 }

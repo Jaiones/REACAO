@@ -100,6 +100,39 @@ public class DynamicWindTests
     /// 150·3^0,15) = 437,162; Σψx² = 200·0,25 + 200·1 = 250; X̂1 = q̄0·437,162/250·ξ·200·0,5 = 81,655·ξ kN;
     /// X̂2 = 163,309·ξ kN; cada nó leva 1/4 da cota.
     /// </summary>
+    /// <summary>
+    /// 2º modo no mesmo prédio (9.4.3 e 9.4.4): forma +1 em z = 15 e −1 no topo (o sinal vira: topo +1), f2 = 1 Hz.
+    /// Na mão: médias iguais às do 1º modo; Σβx = 1,3·(−300·1,5^0,15 + 150·3^0,15) = −184,52; Σψx² = 400;
+    /// FH = q̄0·(−184,52/400)·ξ2 = −0,21541·ξ2; X̂1 = FH·200·(−1) = 43,082·ξ2 e X̂2 = −43,082·ξ2, com ξ2 = ξ2*·C2
+    /// (ξ2* pela Figura 21 em V̄p/(f2·L) = 27,6/1800, C2 pela Figura 25 com h = 30 m).
+    /// </summary>
+    [Fact]
+    public void Segundo_modo_confere_a_mao()
+    {
+        var m = new StructuralModel();
+        var id = 0;
+        var masses = new Dictionary<int, double>();
+        var shape = new Dictionary<int, double>();
+        foreach (var (z, x) in new[] { (0.0, 0.0), (15.0, 1.0), (30.0, -1.0) })
+            foreach (var (px, py) in new[] { (0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0) })
+            {
+                m.AddNode(++id, px, py, z);
+                masses[id] = z > 0 ? 50 : 0;
+                shape[id] = x;
+            }
+        var c = Wind.AlongWindCase(m, 0, masses, shape, 1.0, 40, 1, 1, TerrainCategory.II, 0.01, 1.3, mode: 2);
+        var reduced = 27.6 / 1800;
+        var xi2 = Wind.DynamicFactor(TerrainCategory.II, 0.01, 30, reduced, 0.5) * Wind.SecondModeCorrection(30, reduced);
+        Assert.Equal(xi2, c.Xi, 9);
+        Assert.Equal(205.670, c.Levels[0].Mean, 3);
+        Assert.Equal(43.082 * xi2, c.Levels[0].Fluctuating, 2);
+        Assert.Equal(-43.082 * xi2, c.Levels[1].Fluctuating, 2);
+        Assert.Contains("2º modo", c.Case.Name);
+        Assert.Contains(c.Warnings, w => w.Contains("9.4.4"));
+        // 9.4.4: os efeitos dos dois modos se combinam pela raiz da soma dos quadrados.
+        Assert.Equal([5.0, 13.0], DynamicWind.Srss([3.0, 5.0], [4.0, 12.0]));
+    }
+
     [Fact]
     public void Caso_dinamico_pela_forma_modal_confere_a_mao()
     {

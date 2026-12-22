@@ -141,6 +141,18 @@ namespace Reacao.Core.IO;
 /// Versão 39 (ADR 0263): efeito construtivo na análise (<c>analysis.constructionSequence</c>), omitido quando é falso.
 /// </para>
 /// <para>
+/// Versão 40 (ADR 0264): peças compostas de madeira (<c>timberBuiltUps</c>, por barra) e ligações de madeira nos nós
+/// (<c>timberJoints</c>: pinos ou entalhe), para a NBR 7190-1:2022.
+/// </para>
+/// <para>
+/// Versão 41 (ADR 0265): edificações vizinhas (<c>neighborBuildings</c>: contorno da base em lista plana x, y, o z do
+/// terreno e a altura), para o vento (NBR 6123 6.4.4) e o túnel virtual.
+/// </para>
+/// <para>
+/// Versão 42 (ADR 0266): coeficiente de atrito base–solo da fundação (<c>foundations[].soilFriction</c>), nulo quando não
+/// informado.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -148,7 +160,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 39;
+    public const int FormatVersion = 42;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -266,9 +278,13 @@ public static class ModelFile
             Wind = model.Wind,
             SeismicCases = model.SeismicCases.Count == 0 ? null : model.SeismicCases.Select(SeismicDto.From).ToList(),
             WindTunnel = model.WindTunnel.Count == 0 ? null : model.WindTunnel.Select(TunnelDto.From).ToList(),
+            NeighborBuildings = model.NeighborBuildings.Count == 0 ? null : model.NeighborBuildings.Select(NeighborDto.From).ToList(),
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.Nodes.Any(n => n.Id == id))).ToList() is { Count: > 0 } foundations ? foundations : null,
             Reinforcements = model.Reinforcements.Where(r => model.Members.Any(m => m.Id == r.Member)).ToList() is { Count: > 0 } bars ? bars : null,
             SlabReinforcements = model.SlabReinforcements.Where(r => model.Plates.Any(p => p.Id == r.Plate)).ToList() is { Count: > 0 } meshes ? meshes : null,
+            TimberBuiltUps = model.TimberBuiltUps.Where(t => model.Members.Any(m => m.Id == t.Member)).ToList() is { Count: > 0 } builtUps ? builtUps : null,
+            TimberJoints = model.TimberJoints.Where(j => model.Nodes.Any(n => n.Id == j.Node) && j.Members.All(id => model.Members.Any(m => m.Id == id)))
+                .ToList() is { Count: > 0 } joints ? joints : null,
             Profiles = model.ProfileDefinitions.Count == 0 ? null : model.ProfileDefinitions.ToList(),
             Connections = model.Connections
                 .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).Concat((c as GenericConnection)?.OtherMembers ?? []).All(id => model.Members.Any(m => m.Id == id)))
@@ -804,6 +820,13 @@ public static class ModelFile
                 model.SeismicCases = seismic.Select(c => c.ToCase()).ToList();
             }
 
+            if (file.NeighborBuildings is { } neighbors)
+            {
+                model.NeighborBuildings = neighbors.Select(n => n.ToBuilding()).ToList();
+                if (model.NeighborBuildings.SelectMany(n => n.Validate()).FirstOrDefault() is { } neighborError)
+                    throw new InvalidDataException(neighborError);
+            }
+
             if (file.WindTunnel is { } tunnel)
             {
                 model.WindTunnel = tunnel.Select(t => t.ToDirection()).ToList();
@@ -859,6 +882,38 @@ public static class ModelFile
                 }
 
                 model.SlabReinforcements = slabBars;
+            }
+
+            if (file.TimberBuiltUps is { } builtUps)
+            {
+                if (builtUps.GroupBy(t => t.Member).FirstOrDefault(g => g.Count() > 1) is { } twiceBuiltUp)
+                    throw new InvalidDataException($"A peça composta da barra {twiceBuiltUp.Key} está repetida.");
+                foreach (var t in builtUps)
+                {
+                    if (!model.Members.Any(m => m.Id == t.Member))
+                        throw new InvalidDataException($"Peça composta de madeira: a barra {t.Member} não existe.");
+                    if (t.Validate() is { Count: > 0 } builtUpErrors)
+                        throw new InvalidDataException(builtUpErrors[0]);
+                }
+
+                model.TimberBuiltUps = builtUps;
+            }
+
+            if (file.TimberJoints is { } timberJoints)
+            {
+                if (timberJoints.GroupBy(j => j.Id).FirstOrDefault(g => g.Count() > 1) is { } twiceJoint)
+                    throw new InvalidDataException($"A ligação de madeira {twiceJoint.Key} está repetida.");
+                foreach (var j in timberJoints)
+                {
+                    if (!model.Nodes.Any(n => n.Id == j.Node))
+                        throw new InvalidDataException($"Ligação de madeira {j.Id}: o nó {j.Node} não existe.");
+                    if (j.Members?.FirstOrDefault(id => !model.Members.Any(m => m.Id == id)) is { } missing && missing != 0)
+                        throw new InvalidDataException($"Ligação de madeira {j.Id}: a barra {missing} não existe.");
+                    if (j.Validate() is { Count: > 0 } jointErrors)
+                        throw new InvalidDataException(jointErrors[0]);
+                }
+
+                model.TimberJoints = timberJoints;
             }
 
             if (file.Profiles is { } profiles)
@@ -1158,11 +1213,20 @@ public static class ModelFile
         /// <summary>Armaduras adotadas das lajes (formato 34).</summary>
         public List<SlabReinforcement>? SlabReinforcements { get; set; }
 
+        /// <summary>Peças compostas de madeira (formato 40).</summary>
+        public List<MemberTimberBuiltUp>? TimberBuiltUps { get; set; }
+
+        /// <summary>Ligações de madeira (formato 40).</summary>
+        public List<TimberJoint>? TimberJoints { get; set; }
+
         /// <summary>Perfis do usuário usados no modelo (formato 37).</summary>
         public List<ProfileDefinition>? Profiles { get; set; }
 
         /// <summary>Resultados do túnel virtual (formato 22).</summary>
         public List<TunnelDto>? WindTunnel { get; set; }
+
+        /// <summary>Edificações vizinhas (formato 41).</summary>
+        public List<NeighborDto>? NeighborBuildings { get; set; }
 
         /// <summary>Ligações de aço (formato 18).</summary>
         public List<ConnectionDto>? Connections { get; set; }
@@ -1988,6 +2052,26 @@ public static class ModelFile
     private sealed record GridAxisDto(string Name, double StartX, double StartY, double EndX, double EndY, double? MinZ, double? MaxZ);
 
     private sealed record GroupDto(string Name, LoadGroupRelation Relation, int[] Cases);
+
+    /// <summary>Edificação vizinha (formato 41): contorno em lista plana x, y numa linha, o z do terreno e a altura.</summary>
+    private sealed class NeighborDto
+    {
+        public double[] Footprint { get; set; } = [];
+        public double Z { get; set; }
+        public double Height { get; set; }
+
+        public static NeighborDto From(NeighborBuilding n) => new()
+        {
+            Footprint = n.Footprint.SelectMany(p => new[] { p.X, p.Y }).ToArray(),
+            Z = n.Footprint.Count > 0 ? n.Footprint[0].Z : 0,
+            Height = n.Height,
+        };
+
+        public NeighborBuilding ToBuilding() =>
+            Footprint is null || Footprint.Length % 2 != 0
+                ? throw new InvalidDataException("Edificação vizinha: o contorno precisa de pares x, y.")
+                : new(Enumerable.Range(0, Footprint.Length / 2).Select(i => new Vector3(Footprint[2 * i], Footprint[2 * i + 1], Z)).ToList(), Height);
+    }
 
     private sealed record ImperfectionDto(int Source, LoadDirection Direction, double Angle);
 

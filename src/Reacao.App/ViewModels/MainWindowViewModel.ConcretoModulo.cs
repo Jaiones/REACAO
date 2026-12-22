@@ -26,7 +26,7 @@ public sealed partial class MainWindowViewModel
     {
         if (ConcreteModule is null)
         {
-            ConcreteModule = new ConcreteModuleViewModel(_l, () => LastResults, edit => Session.History.Execute(edit));
+            ConcreteModule = new ConcreteModuleViewModel(_l, () => CurrentResults(d => d with { DesignCriteria = [] }), edit => Session.History.Execute(edit));
             Session.Changed += (_, _) => ConcreteModule.Refresh(Session.Document);
         }
 
