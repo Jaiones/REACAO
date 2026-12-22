@@ -247,6 +247,12 @@ public static class AnalysisRunner
     /// </summary>
     public static bool UseConnectionStiffness { get; set; } = true;
 
+    /// <summary>
+    /// Carga concentrada no steel deck com capa repartida pelas faixas na largura efetiva (EN 1994-1-1 9.4.3, pelo Anexo N
+    /// da NBR 8800). Desligada, a carga fica no nó da capa.
+    /// </summary>
+    public static bool SpreadDeckPointLoads { get; set; } = true;
+
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         StructuralModel model;
@@ -308,7 +314,9 @@ public static class AnalysisRunner
             Reacao.Core.Preprocessing.AnalysisModel analysis;
             try
             {
-                analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(model);
+                analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(model, deckLoadWidth: SpreadDeckPointLoads
+                    ? (topping, position, span, width) => Reacao.Codes.Nbr.Nbr8800CompositeSlab.LoadWidth(0, topping, 0, position, span, width)
+                    : null);
             }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException)
             {
