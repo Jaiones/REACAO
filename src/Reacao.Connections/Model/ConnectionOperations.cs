@@ -159,5 +159,5 @@ public static class ConnectionOperations
     }
 
     private static GenericConnection With(GenericConnection g, IReadOnlyList<ConnectionOperation> operations) =>
-        new(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, operations, g.OtherMembers) { MemberModels = g.MemberModels };
+        new(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, operations, g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template };
 }

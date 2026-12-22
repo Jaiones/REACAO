@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Reação</Name>
+    <Assembly>Reacao\Reacao.Revit.dll</Assembly>
+    <AddInId>6e0b7a52-8f3c-4b1e-9d57-2a4c1f60b8d3</AddInId>
+    <FullClassName>Reacao.Revit.App</FullClassName>
+    <VendorId>REACAO</VendorId>
+    <VendorDescription>Projeto Reação, https://github.com/Jaiones/REACAO</VendorDescription>
+  </AddIn>
+</RevitAddIns>

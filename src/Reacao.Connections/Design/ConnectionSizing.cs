@@ -104,7 +104,7 @@ public static class ConnectionSizing
         var ops = g.Operations.Select(o => o is BoltOperation b
             ? new WeldOperation(b.Id, plate, p.SupportedMember, true, p.Weld with { Length = 2 * p.Plate.Height })
             : o).ToList();
-        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops);
+        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops) { Template = "WeldedShearPlate" };
     }
 
     /// <summary>

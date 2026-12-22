@@ -81,6 +81,103 @@ public class SlabTypeAnalysisTests
         Assert.Contains(built.Notes, n => n.Contains("64 elementos"));
     }
 
+    /// <summary>
+    /// Região maciça de 3,1 × 3,1 m fora da grade de 0,5 m: a malha passa pelos cantos dela e os elementos com a
+    /// espessura da região somam exatamente a área dela (geometria, sem fonte).
+    /// </summary>
+    [Fact]
+    public void Malha_segue_o_contorno_da_regiao()
+    {
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, Square, 0.12, Concrete, 0.5)
+        {
+            Regions = new[] { new SlabRegion(SlabRegionKind.Solid, new[] { new Vector3(2.2, 2.2, 0), new Vector3(5.3, 2.2, 0), new Vector3(5.3, 5.3, 0), new Vector3(2.2, 5.3, 0) }) { Thickness = 0.18 } },
+        });
+
+        var shells = AnalysisModel.Build(model).Model.Shells;
+        static double Area(ShellElement s)
+        {
+            var p = s.Nodes;
+            var a = 0.0;
+            for (var i = 0; i < p.Count; i++)
+                a += p[i].X * p[(i + 1) % p.Count].Y - p[(i + 1) % p.Count].X * p[i].Y;
+            return Math.Abs(a) / 2;
+        }
+
+        Assert.Equal(3.1 * 3.1, shells.Where(s => s.Thickness == 0.18).Sum(Area), 9);
+        Assert.Equal(64, shells.Sum(Area), 9);
+    }
+
+    /// <summary>
+    /// Rebaixo de 2 × 2 m e 0,10 m no meio de uma maciça de 0,12 m de 8 × 8 m, simplesmente apoiada, malha de 0,5 m: os
+    /// 16 elementos descem 0,10 m, os 16 nós do contorno do rebaixo ficam ligados ao plano por corpo rígido e os 9
+    /// internos só existem embaixo. As reações somam a carga (equilíbrio). Com degrau quase nulo a flecha no centro volta à
+    /// da laje plana, w = 0,00406·q·a⁴/D (Timoshenko e Woinowsky-Krieger, 2ª ed., art. 30, tabela 8), em 1%; com o
+    /// degrau de 0,10 m a laje fica mais rígida (binário de membrana no degrau), entre 70% e 95% da plana.
+    /// </summary>
+    [Fact]
+    public void Rebaixo_desloca_o_plano_e_liga_o_degrau()
+    {
+        var model = new StructuralModel();
+        var box = new[] { new Vector3(3, 3, 0), new Vector3(5, 3, 0), new Vector3(5, 5, 0), new Vector3(3, 5, 0) };
+        model.SetPlate(new Plate(1, Square, 0.12, Concrete, 0.5) { Regions = new[] { new SlabRegion(SlabRegionKind.Recess, box) { Offset = -0.10 } } });
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+
+        var built = AnalysisModel.Build(model);
+        var analysis = built.Model;
+        Assert.Equal(16, analysis.Shells.Count(sh => sh.Nodes.All(n => Math.Abs(n.Z + 0.10) < 1e-12)));
+        Assert.Equal(16, analysis.RigidBodies.Count);
+        Assert.Equal(16 + 9, analysis.Nodes.Count(n => Math.Abs(n.Z + 0.10) < 1e-12));
+        Assert.Contains(built.Notes, n => n.Contains("rebaixo") && n.Contains("corpo rígido"));
+
+        SimplySupport(analysis);
+        var r = LinearStaticAnalysis.Run(analysis, analysis.LoadCases[0]);
+        Near(Q * A * A, analysis.Supports.Sum(sp => r.Reaction(sp.Node.Id).Fz), relative: 1e-9);
+        double Centre(StructuralModel m, AnalysisResult res) => -res.Displacement(m.Nodes.Single(n => Math.Abs(n.X - A / 2) < 1e-9 && Math.Abs(n.Y - A / 2) < 1e-9).Id).Uz;
+        var flat = 0.00406 * Q * Math.Pow(A, 4) / (Ev * 0.12 * 0.12 * 0.12 / (12 * (1 - Nu * Nu)));
+
+        // Degrau quase nulo: volta à laje plana (os elos não mudam a flexão).
+        var thin = new StructuralModel();
+        thin.SetPlate(new Plate(1, Square, 0.12, Concrete, 0.5) { Regions = new[] { new SlabRegion(SlabRegionKind.Recess, box) { Offset = -0.0001 } } });
+        thin.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+        var thinModel = AnalysisModel.Build(thin).Model;
+        SimplySupport(thinModel);
+        Near(flat, Centre(thinModel, LinearStaticAnalysis.Run(thinModel, thinModel.LoadCases[0])), relative: 0.01);
+
+        // Degrau de 0,10 m: o anel em volta e o miolo rebaixado trabalham como binário de membrana, e a laje enrijece.
+        var w = Centre(analysis, r);
+        Assert.InRange(w, 0.7 * flat, 0.95 * flat);
+    }
+
+    /// <summary>
+    /// Fator de rigidez da placa (formato 33, NBR 6118 15.7.3): D = f·E·t³/12(1−ν²), então a flecha da laje apoiada é a
+    /// de Timoshenko e Woinowsky-Krieger (2ª ed., art. 30, tabela 8) dividida por f, também numa região maciça.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fator_de_rigidez_divide_a_flecha(bool region)
+    {
+        double Deflection(double factor)
+        {
+            var model = new StructuralModel();
+            model.SetPlate(new Plate(1, Square, region ? 0.10 : 0.12, Concrete, 0.5)
+            {
+                StiffnessFactor = factor,
+                Regions = region ? new[] { new SlabRegion(SlabRegionKind.Solid, Square) { Thickness = 0.12 } } : null,
+            });
+            model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+            var analysis = AnalysisModel.Build(model).Model;
+            SimplySupport(analysis);
+            var r = LinearStaticAnalysis.Run(analysis, analysis.LoadCases[0]);
+            return -r.Displacement(analysis.Nodes.Single(n => Math.Abs(n.X - A / 2) < 1e-9 && Math.Abs(n.Y - A / 2) < 1e-9).Id).Uz;
+        }
+
+        var flat = 0.00406 * Q * Math.Pow(A, 4) / (Ev * 0.12 * 0.12 * 0.12 / (12 * (1 - Nu * Nu)));
+        Near(flat, Deflection(1), relative: 0.01);
+        Near(flat / 0.4, Deflection(0.4), relative: 0.01);
+    }
+
     /// <summary>Tipo ainda sem modelo próprio (vigota) e rebaixo: calcula como maciça e avisa nas notas.</summary>
     [Fact]
     public void Tipo_unidirecional_e_rebaixo_ainda_avisam()
@@ -95,7 +192,7 @@ public class SlabTypeAnalysisTests
         var built = AnalysisModel.Build(model);
         Assert.All(built.Model.Shells, s => Assert.Equal(0.12, s.Thickness));
         Assert.Contains(built.Notes, n => n.Contains("PrecastJoist") && n.Contains("maciça") && n.Contains("entre-eixo"));
-        Assert.Contains(built.Notes, n => n.Contains("rebaixo"));
+        Assert.Contains(built.Notes, n => n.Contains("rebaixo") && n.Contains("deslocados"));
     }
 }
 

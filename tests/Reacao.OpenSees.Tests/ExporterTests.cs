@@ -224,6 +224,35 @@ public class ExporterTests
     }
 
     /// <summary>
+    /// Cargas concentrada e de lado na casca, com solução fechada: num retângulo 2 × 1 m a força se divide pelas funções
+    /// bilineares, e a carga linear no lado de comprimento L dá (2·q1 + q2)·L/6 e (q1 + 2·q2)·L/6 (Cook, Malkus e Plesha,
+    /// 3ª ed., forças nodais consistentes). Ponto fora do elemento bloqueia.
+    /// </summary>
+    [Fact]
+    public void Carga_concentrada_e_de_lado_na_casca()
+    {
+        var model = new StructuralModel();
+        var nodes = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, 2, 0, 0), model.AddNode(3, 2, 1, 0), model.AddNode(4, 0, 1, 0) };
+        var shell = model.AddShell(new ShellElement(1, nodes[0], nodes[1], nodes[2], nodes[3], 0.1, PendingFeaturesBridgeTests.Concrete));
+        model.AddSupport(Support.Fixed(nodes[0]));
+        model.AddSupport(Support.Fixed(nodes[3]));
+        string Script(LoadCase c) => OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(c) }).Script!;
+
+        var point = Script(new LoadCase("P").Add(new ShellPointLoad(shell, new Vector3(0.5, 0.25, 0), new Vector3(0, 0, -16))));
+        Assert.Contains("ops.load(1, 0.0, 0.0, -9.0,", point);
+        Assert.Contains("ops.load(2, 0.0, 0.0, -3.0,", point);
+        Assert.Contains("ops.load(3, 0.0, 0.0, -1.0,", point);
+        Assert.Contains("ops.load(4, 0.0, 0.0, -3.0,", point);
+
+        var edge = Script(new LoadCase("q").Add(new ShellEdgeLoad(shell, 0, new Vector3(0, 0, -3)) { ForceAtEnd = new Vector3(0, 0, -9) }));
+        Assert.Contains("ops.load(1, 0.0, 0.0, -5.0,", edge);
+        Assert.Contains("ops.load(2, 0.0, 0.0, -7.0,", edge);
+
+        var outside = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(new LoadCase("fora").Add(new ShellPointLoad(shell, new Vector3(2.1, 0.5, 0), new Vector3(0, 0, -1)))) });
+        Assert.Contains("força concentrada fora da casca (caso \"fora\")", Blocked(outside));
+    }
+
+    /// <summary>
     /// Tirantes em 2ª ordem (issue #101): o galpão com diagonais só de tração exporta; o peso do tirante vai aos nós e
     /// as forças de engastamento vão para a tabela que o script soma às pontas. A flambagem com
     /// tirantes continua bloqueada.

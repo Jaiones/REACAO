@@ -305,6 +305,7 @@ public sealed class Nbr6123
         public AnnexBData? AnexoB { get; set; }
         public NeighborData? Vizinhanca { get; set; }
         public PlateData? MurosEPlacas { get; set; }
+        public Wind.VortexData? Vortices { get; set; }
         public Wind.MemberWindData? Barras { get; set; }
         public Wind.IsolatedRoofData? CoberturasIsoladas { get; set; }
     }

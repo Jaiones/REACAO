@@ -45,7 +45,8 @@ public sealed record ApostilaElement(string Name, string? Code, IReadOnlyList<Me
         {
             SteelDesignCode.Nbr8800 => "ABNT NBR 8800",
             SteelDesignCode.Nbr14762 => "ABNT NBR 14762",
-            _ => null,
+            // Concreto e madeira não têm código de aço: a norma vem das verificações (NBR 6118, NBR 7190-1).
+            _ => result.Checks.FirstOrDefault()?.Reference.Code,
         },
         result.Checks,
         result.Notes);

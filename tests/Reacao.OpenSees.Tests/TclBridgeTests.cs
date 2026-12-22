@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "histórico com engastamento", "dinâmica com tirantes" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "histórico com engastamento", "dinâmica com tirantes" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -137,6 +137,12 @@ public class TclBridgeTests : BridgeTestBase
                 m.AddSupport(Support.RollerX(beam.Start));
                 var l = m.AddLoadCase(new LoadCase("q").Add(new MemberDistributedLoad(beam, LoadDirection.GlobalZ, -10, -10)).Add(new NodalLoad(beam.Start, Fx: 5, Fz: -40)));
                 return (m, new EngineAnalysis[] { new StaticAnalysis(l) });
+            }
+
+            case "radier":
+            {
+                var (m, l) = PendingFeaturesBridgeTests.RaftOnSoil();
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l), new ModalRequest(3, lumped) });
             }
 
             case "tirantes":

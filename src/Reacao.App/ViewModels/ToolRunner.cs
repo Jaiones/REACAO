@@ -730,7 +730,7 @@ public sealed partial class ToolRunner : ObservableObject
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
     public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.UnderlayMeasure or ToolMode.UnderlayMove or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
     public static ElementKinds PickKinds(ToolMode t) => t switch
@@ -763,7 +763,7 @@ public sealed partial class ToolRunner : ObservableObject
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening)
             _i.Selection = SelectionSet.Empty;
         _outline.Clear();
         _i.Outline = [];
@@ -788,12 +788,9 @@ public sealed partial class ToolRunner : ObservableObject
             return;
         }
 
-        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel && _outline.Count >= 3)
+        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening && _outline.Count >= 3)
         {
-            if (_i.Tool == ToolMode.Plate)
-                FinishPlate();
-            else
-                FinishPanel();
+            FinishOutline();
             return;
         }
 
@@ -803,7 +800,7 @@ public sealed partial class ToolRunner : ObservableObject
     /// <summary>Esc: volta uma etapa; na primeira, sai da ferramenta.</summary>
     public void Escape()
     {
-        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel && _outline.Count > 0)
+        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening && _outline.Count > 0)
         {
             // Esc tira o último canto; sem cantos, sai.
             _outline.RemoveAt(_outline.Count - 1);
@@ -836,10 +833,10 @@ public sealed partial class ToolRunner : ObservableObject
             case ToolMode.Node:
                 return PlaceNode(p);
 
-            case ToolMode.Plate or ToolMode.LoadPanel:
-                // Clique no primeiro canto (com três ou mais) fecha o contorno e gera a placa ou o pano.
+            case ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening:
+                // Clique no primeiro canto (com três ou mais) fecha o contorno e gera a placa, o pano ou a abertura.
                 if (_outline.Count >= 3 && (p - _outline[0]).Length < 1e-3)
-                    return _i.Tool == ToolMode.Plate ? FinishPlate() : FinishPanel();
+                    return FinishOutline();
                 if (_outline.Count > 0 && (p - _outline[^1]).Length < 1e-3)
                     return false;
                 _outline.Add(p);
@@ -1071,6 +1068,33 @@ public sealed partial class ToolRunner : ObservableObject
         if (report is { } r)
             Message = r.Connected ? _l.Format("tool.plate.object", r.Shells) : _l.Format("tool.plate.objectLoose", r.Shells);
 
+        _outline.Clear();
+        _i.Outline = [];
+        _i.LastPoint = null;
+        Step = 0;
+        RefreshPrompt();
+        return true;
+    }
+
+    private bool FinishOutline() => _i.Tool switch
+    {
+        ToolMode.Plate => FinishPlate(),
+        ToolMode.LoadPanel => FinishPanel(),
+        _ => FinishOpening(),
+    };
+
+    /// <summary>Fecha a abertura e vaza a laje que a contém (uma edição, com desfazer).</summary>
+    public bool FinishOpening()
+    {
+        var (plate, problem) = PlateEdits.OpeningTarget(_session.Document, [.. _outline]);
+        if (plate is not { } id)
+        {
+            Message = _l[problem!];
+            return false;
+        }
+
+        _session.History.Execute(PlateEdits.AddOpening([.. _outline]));
+        Message = _l.Format("tool.opening.done", id);
         _outline.Clear();
         _i.Outline = [];
         _i.LastPoint = null;

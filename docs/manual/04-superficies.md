@@ -8,6 +8,18 @@ de cascas e se liga às barras. Em Propriedades escolha a espessura, o material 
 ![Laje como objeto](imagens/laje-objeto.png)
 ![Laje com a malha](imagens/laje-malha.png)
 
+## Abertura
+
+**Modelo > Superfícies > Abertura** vaza a laje (shaft, escada, furo de passagem):
+
+1. Clique os cantos da abertura, todos dentro da laje e no plano dela.
+2. Feche no primeiro canto ou com Enter. A abertura aparece vazada, com o X do desenho de formas.
+
+A malha do cálculo contorna a abertura. Para tirar, selecione a laje e clique em **Tirar** ao lado da abertura,
+em Propriedades.
+
+![Laje com abertura](imagens/laje-abertura.png)
+
 ## Parede
 
 **Modelo > Superfícies > Parede**: clique a linha de base em planta; a parede sobe na altura indicada na ferramenta,

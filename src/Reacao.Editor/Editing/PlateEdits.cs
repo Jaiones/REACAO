@@ -225,6 +225,79 @@ public static class PlateEdits
             return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.SetItem(index, pp with { Value = -pp.Value }) }) };
         }, 1);
 
+    /// <summary>
+    /// Laje que recebe a abertura de contorno <paramref name="outline"/>: a menor cujo plano contém todos os cantos, com eles
+    /// dentro do contorno e fora das aberturas que já existem. Nulo com a chave do texto quando nenhuma serve.
+    /// </summary>
+    public static (int? Plate, string? Problem) OpeningTarget(ModelDocument d, IReadOnlyList<Vec3> outline)
+    {
+        if (outline.Count < 3)
+            return (null, "plate.error.points");
+        if (Normal(outline).Length < 1e-9)
+            return (null, "plate.error.collinear");
+        var target = d.Plates.Values
+            .Where(p => p.Outline.Count >= 3)
+            .Select(p => (Plate: p, Corners: p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList()))
+            .Where(x =>
+            {
+                var n = Normal(x.Corners).Normalized();
+                var tolerance = 1e-3 * Math.Max(1, Extent(x.Corners));
+                if (!outline.All(v => Math.Abs(Vec3.Dot(v - x.Corners[0], n)) <= tolerance))
+                    return false;
+                var holes = (x.Plate.Openings ?? []).Select(o => o.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList()).ToList();
+                return outline.All(v => Inside(x.Corners, n, v) && !holes.Any(h => Inside(h, n, v)))
+                    && holes.All(h => h.All(v => !Inside(outline, n, v)));
+            })
+            .OrderBy(x => Core.Model.PlaneGeometry.Area(x.Plate.Outline))
+            .Select(x => (int?)x.Plate.Id)
+            .FirstOrDefault();
+        return target is null ? (null, "plate.opening.outside") : (target, null);
+    }
+
+    /// <summary>Abre a abertura na laje que a contém (uma edição); sem laje que a contenha, nada muda.</summary>
+    public static EditCommand AddOpening(IReadOnlyList<Vec3> outline) =>
+        new("edit.addOpening", d =>
+        {
+            if (OpeningTarget(d, outline).Plate is not { } id)
+                return d;
+            var p = d.Plates[id];
+            IReadOnlyList<Vector3> hole = outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList();
+            return d with { Plates = d.Plates.SetItem(id, p with { Openings = [.. p.Openings ?? [], hole] }) };
+        }, 1);
+
+    /// <summary>Tira a abertura <paramref name="index"/> da laje (uma edição).</summary>
+    public static EditCommand RemoveOpening(int plateId, int index) =>
+        new("edit.removeOpening", d =>
+        {
+            if (!d.Plates.TryGetValue(plateId, out var p) || p.Openings is not { } o || index < 0 || index >= o.Count)
+                return d;
+            var rest = o.Where((_, i) => i != index).ToList();
+            return d with { Plates = d.Plates.SetItem(plateId, p with { Openings = rest.Count == 0 ? null : rest }) };
+        }, 1);
+
+    /// <summary>Ponto dentro do polígono (no plano de normal <paramref name="n"/>), pela regra par-ímpar; a borda conta como dentro.</summary>
+    private static bool Inside(IReadOnlyList<Vec3> polygon, Vec3 n, Vec3 p)
+    {
+        var u = (polygon[1] - polygon[0]).Normalized();
+        var v = Vec3.Cross(n, u);
+        (double X, double Y) Flat(Vec3 q) => (Vec3.Dot(q - polygon[0], u), Vec3.Dot(q - polygon[0], v));
+        var pts = polygon.Select(Flat).ToList();
+        var (x, y) = Flat(p);
+        var inside = false;
+        for (int i = 0, j = pts.Count - 1; i < pts.Count; j = i++)
+        {
+            var (a, b) = (pts[i], pts[j]);
+            var cross = (b.X - a.X) * (y - a.Y) - (b.Y - a.Y) * (x - a.X);
+            if (Math.Abs(cross) <= 1e-9 && x >= Math.Min(a.X, b.X) - 1e-9 && x <= Math.Max(a.X, b.X) + 1e-9
+                && y >= Math.Min(a.Y, b.Y) - 1e-9 && y <= Math.Max(a.Y, b.Y) + 1e-9)
+                return true;
+            if ((a.Y > y) != (b.Y > y) && x < (b.X - a.X) * (y - a.Y) / (b.Y - a.Y) + a.X)
+                inside = !inside;
+        }
+
+        return inside;
+    }
+
     /// <summary>Apaga as lajes e as cargas delas em todos os casos.</summary>
     public static EditCommand DeletePlates(IReadOnlyCollection<int> ids) =>
         new("edit.deletePlates", d =>

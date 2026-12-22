@@ -184,7 +184,8 @@ public static partial class OpenSeesExporter
             Line("]");
             Line();
             Line("_executa()");
-            return w.ToString();
+            // O texto fixo vem com as quebras do arquivo-fonte, que no Windows podem ser CRLF.
+            return w.Replace("\r\n", "\n").ToString();
         }
 
         private static string RenderPython(Stmt s) => s switch
@@ -308,7 +309,8 @@ public static partial class OpenSeesExporter
 
             Line();
             Line("executa");
-            return w.ToString();
+            // O texto fixo vem com as quebras do arquivo-fonte, que no Windows podem ser CRLF.
+            return w.Replace("\r\n", "\n").ToString();
         }
 
         private static string RenderTcl(Stmt s) => s switch

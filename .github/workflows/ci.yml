@@ -18,6 +18,8 @@ jobs:
           global-json-file: global.json
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
+      # Add-in do Revit (ADR 0180): fora da solução; aqui só compila contra as referências da API.
+      - run: dotnet build src/Reacao.Revit -c Release
       - run: dotnet test --no-build -c Release --verbosity normal
       # Validação pública (roteiro 10.3): falha se algum caso de referência sair da tolerância.
       - run: dotnet run --project tests/Reacao.Benchmarks --no-build -c Release -- --sem-opensees

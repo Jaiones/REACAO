@@ -135,6 +135,12 @@ public static partial class OpenSeesExporter
                 body.Add(new Cmd("node", new[] { I(ground), D(n.X), D(n.Y), D(n.Z) }, _inclined.ContainsKey(id) ? $"terreno do apoio inclinado do nó {id}" : $"terreno das molas do nó {id}"));
             }
 
+            foreach (var (id, ground) in _shellGround)
+            {
+                var n = _model.GetNode(id);
+                body.Add(new Cmd("node", new[] { I(ground), D(n.X), D(n.Y), D(n.Z) }, $"terreno da base elástica das cascas no nó {id}"));
+            }
+
             if (_solidOnly.Count > 0 || _solidTwin.Count > 0)
             {
                 body.Add(new Remark("Nós de sólidos: três graus de liberdade (translações)"));
@@ -183,7 +189,7 @@ public static partial class OpenSeesExporter
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, Ndf(id)).ToArray()));
             }
 
-            foreach (var ground in _plans.Where(p => p.Foundation is not null).SelectMany(p => p.Foundation!.Value.Grounds))
+            foreach (var ground in _plans.Where(p => p.Foundation is not null).SelectMany(p => p.Foundation!.Value.Grounds).Concat(_shellGround.Values))
             {
                 body.Add(new FixStmt(ground, Enumerable.Repeat(true, 6).ToArray()));
             }
@@ -553,6 +559,25 @@ public static partial class OpenSeesExporter
                 foreach (var s in _shellPlans)
                 {
                     body.Add(new Cmd("element", new[] { S("ASDShellQ4"), I(s.Tag) }.Concat(s.Shell.Nodes.Select(n => I(_nodeTag[n.Id]))).Append(I(1000 + s.Section)).ToArray(), $"casca {s.Shell.Id}"));
+                }
+
+                if (_shellGround.Count > 0)
+                {
+                    // Matriz consistente kᵢⱼ = k·∫NᵢNⱼ dA montada por molas: −kᵢⱼ entre cada par de nós e Σⱼkᵢⱼ de cada nó ao terreno.
+                    body.Add(new Remark("Base elástica das cascas: molas na normal que somam a matriz consistente de Winkler (as negativas ligam os nós entre si)"));
+                    foreach (var s in _shellPlans.Where(s => s.Springs.Length > 0))
+                    {
+                        var integrals = ShellShapeIntegrals(s.Shell);
+                        var (x, _, z, _) = s.Shell.LocalAxes();
+                        for (var p = 0; p < ShellPairs.Length; p++)
+                        {
+                            var (i, j) = ShellPairs[p];
+                            var area = i == j ? Enumerable.Range(0, 4).Sum(k => integrals[i, k]) : -integrals[i, j];
+                            var from = i == j ? _shellGround[s.Shell.Nodes[i].Id] : _nodeTag[s.Shell.Nodes[i].Id];
+                            body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(s.Shell.FoundationModulus * area) }));
+                            body.Add(new Cmd("element", new[] { S("zeroLength"), I(s.Springs[p]), I(from), I(_nodeTag[s.Shell.Nodes[j].Id]), S("-mat"), I(material), S("-dir"), I(1), S("-orient"), D(Clean(z.X)), D(Clean(z.Y)), D(Clean(z.Z)), D(Clean(x.X)), D(Clean(x.Y)), D(Clean(x.Z)) }, p == 0 ? $"base da casca {s.Shell.Id}" : null));
+                        }
+                    }
                 }
             }
 
@@ -1059,30 +1084,98 @@ public static partial class OpenSeesExporter
                     Add(direction, l.NodeValues ?? Enumerable.Repeat(l.Value, s.Nodes.Count).ToArray());
                 }
 
-                for (var i = 0; i < s.Nodes.Count; i++)
+                foreach (var l in c.ShellPointLoads.Where(l => ReferenceEquals(l.Shell, s)))
                 {
-                    if (total[i, 0] != 0 || total[i, 1] != 0 || total[i, 2] != 0)
+                    var shape = ShellShapeAt(s, l.Point)!; // fora do elemento já bloqueou no planejamento
+                    for (var i = 0; i < s.Nodes.Count; i++)
                     {
-                        yield return (s.Nodes[i].Id, new[] { total[i, 0], total[i, 1], total[i, 2] });
+                        total[i, 0] += shape[i] * l.Force.X;
+                        total[i, 1] += shape[i] * l.Force.Y;
+                        total[i, 2] += shape[i] * l.Force.Z;
                     }
                 }
+
+                // Elemento empenado: a força atua na projeção do nó no plano médio, a −h·z do nó (como no Reação).
+                var (_, _, height) = ShellPlane(s);
+                var z = s.LocalAxes().Z;
+                for (var i = 0; i < s.Nodes.Count; i++)
+                {
+                    var force = new Vector3(total[i, 0], total[i, 1], total[i, 2]);
+                    if (!force.IsZero)
+                    {
+                        var moment = Vector3.Cross(z * -height[i], force);
+                        yield return (s.Nodes[i].Id, new[] { force.X, force.Y, force.Z, moment.X, moment.Y, moment.Z });
+                    }
+                }
+
+                foreach (var l in c.ShellEdgeLoads.Where(l => ReferenceEquals(l.Shell, s)))
+                {
+                    // Carga linear no lado: (2·q1 + q2)·L/6 no primeiro nó e (q1 + 2·q2)·L/6 no segundo.
+                    var a = s.Nodes[l.Edge];
+                    var b = s.Nodes[(l.Edge + 1) % s.Nodes.Count];
+                    var sixth = new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Length / 6;
+                    var end = l.ForceAtEnd ?? l.Force;
+                    var fa = (l.Force * 2 + end) * sixth;
+                    var fb = (l.Force + end * 2) * sixth;
+                    yield return (a.Id, new[] { fa.X, fa.Y, fa.Z });
+                    yield return (b.Id, new[] { fb.X, fb.Y, fb.Z });
+                }
+            }
+        }
+
+        /// <summary>Nós do quadrilátero no plano médio (x, y) e a distância de cada um a ele (elemento empenado).</summary>
+        private static (double[] X, double[] Y, double[] Height) ShellPlane(ShellElement s)
+        {
+            var (x, y, z, center) = s.LocalAxes();
+            var d = s.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z) - center).ToArray();
+            return (d.Select(p => Vector3.Dot(p, x)).ToArray(), d.Select(p => Vector3.Dot(p, y)).ToArray(), d.Select(p => Vector3.Dot(p, z)).ToArray());
+        }
+
+        /// <summary>
+        /// Funções de forma do quadrilátero bilinear num ponto global, projetado no plano médio (coordenadas naturais
+        /// por Newton); nulo quando o ponto cai fora do elemento, com a folga do Reação (10⁻⁶).
+        /// </summary>
+        private static double[]? ShellShapeAt(ShellElement s, Vector3 point)
+        {
+            var (ex, ey, _, center) = s.LocalAxes();
+            var (px, py, _) = ShellPlane(s);
+            var (x, y) = (Vector3.Dot(point - center, ex), Vector3.Dot(point - center, ey));
+            var xi = new[] { -1.0, 1.0, 1.0, -1.0 };
+            var eta = new[] { -1.0, -1.0, 1.0, 1.0 };
+            var n = new double[4];
+            double a = 0, b = 0;
+            for (var iteration = 0; iteration < 30; iteration++)
+            {
+                double rx = x, ry = y, xa = 0, xb = 0, ya = 0, yb = 0;
+                for (var k = 0; k < 4; k++)
+                {
+                    n[k] = 0.25 * (1 + xi[k] * a) * (1 + eta[k] * b);
+                    rx -= n[k] * px[k];
+                    ry -= n[k] * py[k];
+                    xa += 0.25 * xi[k] * (1 + eta[k] * b) * px[k];
+                    ya += 0.25 * xi[k] * (1 + eta[k] * b) * py[k];
+                    xb += 0.25 * eta[k] * (1 + xi[k] * a) * px[k];
+                    yb += 0.25 * eta[k] * (1 + xi[k] * a) * py[k];
+                }
+
+                var det = xa * yb - xb * ya;
+                var (da, db) = ((yb * rx - xb * ry) / det, (xa * ry - ya * rx) / det);
+                if (Math.Abs(da) + Math.Abs(db) < 1e-13)
+                {
+                    break;
+                }
+
+                a += da;
+                b += db;
             }
 
+            return Math.Abs(a) <= 1 + 1e-6 && Math.Abs(b) <= 1 + 1e-6 ? n : null;
         }
 
         /// <summary>∫ Nᵢ·Nⱼ dA no plano do quadrilátero bilinear (Gauss 2 × 2, exato).</summary>
         private static double[,] ShellShapeIntegrals(ShellElement s)
         {
-            var (x, y, _, center) = s.LocalAxes();
-            var px = new double[4];
-            var py = new double[4];
-            for (var k = 0; k < 4; k++)
-            {
-                var d = new Vector3(s.Nodes[k].X - center.X, s.Nodes[k].Y - center.Y, s.Nodes[k].Z - center.Z);
-                px[k] = d.X * x.X + d.Y * x.Y + d.Z * x.Z;
-                py[k] = d.X * y.X + d.Y * y.Y + d.Z * y.Z;
-            }
-
+            var (px, py, _) = ShellPlane(s);
             var result = new double[4, 4];
             var g = 1 / Math.Sqrt(3);
             var xi = new[] { -1.0, 1.0, 1.0, -1.0 };
