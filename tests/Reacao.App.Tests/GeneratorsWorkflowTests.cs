@@ -66,6 +66,14 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Equal(12, d.Supports.Count);
         Assert.Equal(3 * 2 * 3 + 2 * (3 + 2) * 3, d.LoadPanels.Count); // pisos e cobertura por vão, fachadas por vão e pavimento
 
+        // Sem vento gravado (V0 vazio não abre de novo); a tela do vento põe só o envelope: os 2 pisos internos ficam fora.
+        Assert.Null(d.Wind);
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        _s.Vm.Wind!.V0 = "30";
+        _s.Vm.Wind.GenerateCommand.Execute(null);
+        Assert.Equal(d.LoadPanels.Count - 3 * 2 * 2, _s.Vm.Session.Document.Wind!.Panels!.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
         g.SpansYText = "2x";
         Assert.False(g.CanGenerate);
         Assert.StartsWith("Vãos ao longo de Y (m): ", g.Summary, StringComparison.Ordinal);
