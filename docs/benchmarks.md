@@ -1090,6 +1090,25 @@ Não refeitos: Pinheiro, cap. 12 (shed, tabela de coeficientes ilegível no PDF)
 o q pronto) e os exemplos de casca e cúpula da PINI (sem os dados do S2). Edifício alto e cobertura isolada resolvidos
 não há nos livros do acervo.
 
+## Vento dinâmico: edifício alto resolvido (NBR 6123, `WindTallBuildingTests`)
+
+Fonte: SANTOS, R. M. P. *Análise estrutural de um edifício de múltiplos pavimentos considerando a ação do vento via
+método estático, simplificado e discreto conforme NBR 6123*. TCC, UTFPR Campo Mourão, 2019, Tabelas 12 (p. 72) e 14
+(p. 74), no repositório RIUT da UTFPR. Edifício de 21 pavimentos (h = 79,8 m), V0 = 45 m/s, Categoria IV, Ca = 1,4,
+f1 = 0,27 Hz, ζ = 2 %. O trabalho usa a edição de 1988.
+
+| Grandeza | TCC | Reação | Diferença |
+|---|---|---|---|
+| q(z) do modelo contínuo simplificado (9.3.2), 21 cotas | 217,53 a 1802,81 N/m² | idem | menos de 0,05 % |
+| Força média do modelo discreto (9.4.3), 21 cotas | 23,18 a 91,98 kN | idem | menos de 0,05 % |
+| Força flutuante do modelo discreto | 3,08 a 101,92 kN | idem | até 4 % nos andares de baixo (forma modal com duas casas no TCC) |
+| Força total, 0° | 2611,1 kN | a menos de 0,5 % | nenhuma |
+
+O teste usa o ξ = 1,53 do TCC para comparar só o cálculo; a fórmula de q(z), p e bm (Tabela 32) não mudaram de 1988 para
+2023. Com as mesmas entradas, a Figura 23 b) da 2023 dá ξ perto de 3,6, e o Reação usa esse valor. A figura de 1988 não
+foi conferida (fora do acervo), então não se sabe se a diferença vem da mudança de edição ou de uma leitura errada no TCC.
+Não há pressões por zona nem aberturas no exemplo.
+
 ## Ponte OpenFOAM: prisma contra a NBR 6123:2023 (F.4, ADR 0230)
 
 Prisma de 40 × 20 × 6 m, cobertura plana, um pano por zona das Tabelas 6 e 7 da NBR 6123:2023 (h/b = 0,3, a/b = 2),
