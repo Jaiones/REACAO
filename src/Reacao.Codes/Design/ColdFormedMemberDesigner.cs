@@ -251,6 +251,9 @@ internal static class ColdFormedMemberDesigner
             var r = Nbr14762.Compression(section, lengths, steel, axialForce: -compression.F.N, mse: mse);
             nc = r.Resistance;
             add("nbr14762.compressao", "Compressão", Nbr14762.Ref("9.7.2"), compression, r.Trail);
+            // O limite KL/r ≤ 200 entra no status, não só na trilha da compressão.
+            if (r.Trail.Steps.FirstOrDefault(c => c.Id == "nbr14762.compressao.esbeltez") is { } slender)
+                add("nbr14762.esbeltez.compressao", "Esbeltez da barra comprimida", Nbr14762.Ref("9.7.4"), compression, slender);
             if (nDist is { } nd)
             {
                 var dist = Nbr14762.Distortional(p.Area, nd, steel, -compression.F.N);

@@ -60,10 +60,103 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
+            result = WithTorsion(member, result, slack ? new TensionOnlyForces(forces) : forces, ultimate, piece?.Length ?? member.Length);
             return result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
                 ? result
                 : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() };
         });
+    }
+
+    /// <summary>Momento de torção abaixo disto (kN·m) é ruído numérico do modelo, como M_z e V_y residuais.</summary>
+    private const double TorqueNoise = 1e-6;
+
+    /// <summary>
+    /// Torção (5.5.2): sem ela a barra saía "atende" com qualquer T. Tubos pelo momento resistente de 5.5.2.1 e a
+    /// interação de 5.5.2.2 (com os aproveitamentos já calculados, a favor da segurança); perfis abertos laminados por
+    /// tensões (5.5.2.3), com τ de Saint-Venant na chapa mais grossa, τ = T·t_máx/J, e σ = |N|/A + |M_x|/W_x + |M_y|/W_y.
+    /// O resto (NBR 14762, compostas, seções sem espessura conhecida) volta não verificado, com o motivo.
+    /// </summary>
+    private static MemberCheckResult WithTorsion(Member m, MemberCheckResult result, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    {
+        if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
+            return result;
+        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
+        if (all.Count == 0 || all.Max(t => Math.Abs(t.F.T)) <= TorqueNoise)
+            return result;
+        var peak = all.MaxBy(t => Math.Abs(t.F.T));
+        MemberCheckResult Unchecked(string why) => result with
+        {
+            Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Error, "TORCAO_NAO_VERIFICADA",
+                $"Momento de torção de {Math.Abs(peak.F.T):0.###} kN·m na barra: {why}")).ToList(),
+        };
+        MemberCheckResult With(string id, string title, (string C, SectionForces F) at, CalcStep trail, CriteriaIssue? note = null) => result with
+        {
+            Checks = result.Checks.Append(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0, trail) { Forces = at.F }).ToList(),
+            Notes = note is null ? result.Notes : result.Notes.Append(note).ToList(),
+        };
+        if (result.Code != SteelDesignCode.Nbr8800)
+            return Unchecked("a NBR 14762 não traz verificação de torção. Verifique à parte ou tire a torção do modelo (liberação na ponta).");
+        if (Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade)
+            return Unchecked("seção ou aço sem dados para a torção.");
+        if (m.Section.Profile?.Arrangement is not null)
+            return Unchecked("a fachada ainda não verifica torção em perfis compostos.");
+        var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+        var p = profile.Properties;
+        double U(Func<MemberCheck, bool> pick) => result.Checks.Where(pick).Select(c => c.Utilization).DefaultIfEmpty(0).Max();
+        CalcStep? tube = profile.Section switch
+        {
+            CircularTubeSection c => Nbr8800Torsion.CircularTube(c.D, c.T, length, steel, Math.Abs(peak.F.T)),
+            RectangularTubeSection r => Nbr8800Torsion.RectangularTube(r.B, r.H, r.T, steel, torque: Math.Abs(peak.F.T)),
+            _ => null,
+        };
+        if (tube is not null)
+        {
+            var ut = tube.Verdict!.Utilization;
+            if (ut > 0.20)
+            {
+                // (N/N_Rd + M/M_Rd) + (V/V_Rd + T/T_Rd)², com os maiores aproveitamentos da barra (envoltória).
+                var un = U(c => c.Id is "nbr8800.compressao" or "nbr8800.tracao");
+                var um = U(c => c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal));
+                var uv = U(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal));
+                var value = un + um + Math.Pow(uv + ut, 2);
+                tube.Add(new CalcStep
+                {
+                    Id = "nbr8800.torcao.interacao",
+                    Title = "Interação com a torção",
+                    Formula = "(N_Sd/N_Rd + M_Sd/M_Rd) + (V_Sd/V_Rd + T_Sd/T_Rd)² ≤ 1,0",
+                    Symbols = [new("N_Sd/N_Rd", un, "", "maior da barra"), new("M_Sd/M_Rd", um, "", "maior da barra"), new("V_Sd/V_Rd", uv, "", "maior da barra"), new("T_Sd/T_Rd", ut, "", "torção")],
+                    Value = value,
+                    Norm = Nbr8800.Ref("5.5.2.2"),
+                    Comment = "Aproveitamentos tomados nos piores pontos de cada esforço, a favor da segurança.",
+                });
+                tube.Verdict = new TrailVerdict(value <= 1, Math.Max(ut, value));
+            }
+
+            return With("nbr8800.torcao", "Torção", peak, tube);
+        }
+
+        double? tmax = profile.Section switch
+        {
+            CatalogI i => Math.Max(i.Tf, i.Tw),
+            TaperedChannelSection u => Math.Max(u.Tf, u.Tw),
+            CatalogTee t => Math.Max(t.Tf, t.Tw),
+            AngleSection a => a.T,
+            _ => null,
+        };
+        if (tmax is not { } tm || !(p.J > 0) || !(p.Wx > 0) || !(p.Wy > 0))
+            return Unchecked("a fachada não tem a espessura das chapas desta seção para a tensão de torção.");
+        var worst = all.Select(t =>
+            {
+                var tau = Math.Abs(t.F.T) * tm / p.J;
+                var sigma = Math.Abs(t.F.N) / p.Area + Math.Abs(t.F.My) / p.Wx + Math.Abs(t.F.Mz) / p.Wy;
+                var step = Nbr8800Torsion.Stresses(sigma, tau, steel);
+                return (At: t, Step: step, Tau: tau);
+            })
+            .MaxBy(x => x.Step.Value);
+        worst.Step.Comment = $"τ_T = T·t_máx/J = {worst.Tau / 1000:0.#} MPa (Saint-Venant, t_máx = {tm * 1000:0.#} mm); σ pela soma dos valores absolutos.";
+        return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step,
+            new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SAINT_VENANT",
+                "Torção do perfil aberto só por Saint-Venant: com o empenamento impedido (engaste, ligação rígida) as tensões normais de empenamento não entram; use o empenamento por Vlasov (ADR 0054) à parte.", Nbr8800.Ref("5.5.2.3")));
     }
 
     /// <summary>Esforços de barra só de tração, com o N negativo trocado por zero.</summary>
