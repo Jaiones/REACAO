@@ -487,9 +487,11 @@ public static class WindCaseGenerator
         List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> roofs, List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> walls,
         double z0, double x0, double x1, double y0, double y1, Nbr6123 code, List<string> warnings)
     {
-        if (roofs.Count < 3) return null;
+        if (roofs.Count == 0) return null;
         var gutter = roofs.Min(r => r.Panel.Outline.Min(p => p.Z));
         var raised = walls.Where(i => i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3 && Math.Abs(i.Panel.Outline.Min(p => p.Z) - gutter) < 1e-3).ToList();
+        // dois tramos: shed de duas águas com duas faces verticais, ou duas águas por tramo (quatro águas).
+        if (roofs.Count + raised.Count < 4) return null;
         foreach (var axis in new[] { new Vector3(1, 0, 0), new Vector3(0, 1, 0) })
         {
             var across = axis;
