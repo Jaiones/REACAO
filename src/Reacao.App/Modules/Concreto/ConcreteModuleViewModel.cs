@@ -426,7 +426,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             Checks.Add(new DetailingRow(c.Title, c.Item, $"{Num(c.Required * scale)} {unit}".Trim(), $"{Num(c.Provided * scale)} {unit}".Trim(), c.Ok));
         }
 
-        var marks = ColumnDetailing.Schedule(model.GetMember(id).Length, detail.Width, detail.Height, detail.Cover, bars, stirrups);
+        var marks = ColumnDetailing.Schedule(model.GetMember(id).Length, detail.Width, detail.Height, detail.Cover, bars, stirrups, detail.Lap);
         foreach (var s in BarSchedule.Summary(marks))
             Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
         TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
@@ -458,6 +458,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         foreach (var m in q.Members)
             QuantityRows.Add(new QuantityRow(m.MemberId, _l[m.Role == MemberRole.Column ? "concreteModule.quantity.column" : "concreteModule.quantity.beam"],
                 Num(m.Volume, "0.000"), Num(m.Formwork), m.Marks.Count == 0 ? "—" : Num(m.SteelMass, "0.0")));
+        foreach (var (rows, kind) in new[] { (q.Slabs, "concreteModule.quantity.slab"), (q.Foundations, "concreteModule.quantity.foundation") })
+            foreach (var e in rows)
+                QuantityRows.Add(new QuantityRow(e.Id, _l[kind], Num(e.Volume, "0.000"), Num(e.Formwork), e.Marks.Count == 0 ? "—" : Num(e.SteelMass, "0.0")));
         foreach (var s in q.Summary)
             Quantities.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
         QuantityText = _l.Format("concreteModule.quantity.total", Num(q.Volume, "0.00"), Num(q.Formwork, "0.0"), Num(q.SteelMass, "0.0"),
