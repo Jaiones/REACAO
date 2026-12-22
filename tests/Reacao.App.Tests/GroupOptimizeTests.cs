@@ -98,4 +98,19 @@ public sealed class GroupOptimizeTests : IDisposable
         optimize.Rows.Single().Include = false;
         Assert.Null(optimize.Accept());
     }
+
+    [Fact]
+    public void Drift_limit_is_h_over_300_by_default_and_off_when_unticked_or_invalid()
+    {
+        _s.Vm.Session.OpenJson(Beams());
+        var optimize = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document);
+        Assert.Equal(300, optimize.DriftRatio);
+        optimize.DriftText = "abc";
+        Assert.Null(optimize.DriftRatio);
+        optimize.DriftText = "500";
+        Assert.Equal(500, optimize.DriftRatio);
+        optimize.LimitDrift = false;
+        Assert.Null(optimize.DriftRatio);
+        optimize.Cancel();
+    }
 }

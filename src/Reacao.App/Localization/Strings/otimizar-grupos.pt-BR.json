@@ -24,5 +24,8 @@
   "optgroups.apply": "Aplicar",
   "optgroups.stop": "Parar",
   "optgroups.close": "Fechar",
-  "optgroups.applied": "{0} grupo(s) trocado(s). Cálculo e verificação refeitos."
+  "optgroups.applied": "{0} grupo(s) trocado(s). Cálculo e verificação refeitos.",
+  "optgroups.drift": "Limitar o deslocamento do topo dos pilares a H /",
+  "optgroups.drift.ok": "Deslocamento do topo: {0} do limite H/{1}.",
+  "optgroups.drift.over": "Deslocamento do topo passa do limite H/{1} ({0}): a rigidez do pórtico governa."
 }
