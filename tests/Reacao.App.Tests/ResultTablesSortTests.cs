@@ -15,9 +15,12 @@ public class ResultTablesSortTests
     public void Clicking_a_value_column_sorts_the_rows_by_value()
     {
         var vm = new ResultTablesViewModel(Localizer.Instance);
-        vm.Displacements.Add(new ResultGridRow(1, null, "", [0.002, 0, 0, 0, 0, 0]));
-        vm.Displacements.Add(new ResultGridRow(2, null, "", [-0.010, 0, 0, 0, 0, 0]));
-        vm.Displacements.Add(new ResultGridRow(3, null, "", [0.005, 0, 0, 0, 0, 0]));
+        vm.Displacements =
+        [
+            new ResultGridRow(1, null, "", [0.002, 0, 0, 0, 0, 0]),
+            new ResultGridRow(2, null, "", [-0.010, 0, 0, 0, 0, 0]),
+            new ResultGridRow(3, null, "", [0.005, 0, 0, 0, 0, 0]),
+        ];
         var view = new ResultTablesView { DataContext = vm };
         var window = new Window { Content = view };
         window.Show();

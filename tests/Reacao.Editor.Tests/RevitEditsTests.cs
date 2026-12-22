@@ -147,7 +147,7 @@ public class RevitEditsTests
     /// <summary>A atualização leva ao mesmo modelo que importar do zero: o Revit não veria nada a mudar.</summary>
     private static void AssertSameAsImport(ModelDocument d, RevitPackage package)
     {
-        var plan = RevitPlan.Compare(package, RevitExchange.Export(ModelBridge.ToModel(d)).Package, package.Bars.Select(b => new RevitSection(b.Section)).ToList());
+        var plan = RevitPlan.Compare(package, RevitExchange.Export(ModelBridge.ToModel(d)).Package, _ => true);
         Assert.Empty(plan.Create);
         Assert.Empty(plan.Update);
         Assert.Empty(plan.OnlyInRevit);

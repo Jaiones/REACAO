@@ -66,15 +66,55 @@ public sealed record RevitSection(string Name, string Family = "", RevitShape Sh
     /// <summary>Segundo nome do perfil ("W 18 x 55" para o W 460 x 82,0): o template do Revit pode usar qualquer um dos dois.</summary>
     public string Alias { get; init; } = "";
 
+    /// <summary>Cotas do tipo no Revit (m), pelo nome do parâmetro. Só no pacote que sai do Revit.</summary>
+    public IReadOnlyDictionary<string, double> Parameters { get; init; } = new Dictionary<string, double>();
+
+    /// <summary>Famílias do template que fazem esta seção, para o add-in criar o tipo que falta. Só no pacote que sai do Reação.</summary>
+    public IReadOnlyList<RevitTypeRecipe> Recipes { get; init; } = [];
+
     /// <summary>
-    /// A mesma seção: um dos nomes bate ou, no retângulo e no círculo, as cotas batem ("300 x 450mm" do Revit é o "Ret 30x45" do Reação).
+    /// Parâmetros que fazem esta seção na família do tipo <paramref name="loaded"/>; nulo se a família não serve. O concreto usa
+    /// b e h em qualquer família de concreto da mesma forma (só b na de pilar quadrado e na redonda).
+    /// </summary>
+    /// <param name="concrete">A família e o material da barra são de concreto.</param>
+    public RevitTypeRecipe? RecipeFor(RevitSection loaded, bool concrete)
+    {
+        if (Recipes.FirstOrDefault(r => r.Family == loaded.Family) is { } recipe)
+            return recipe;
+        if (!concrete || Shape == RevitShape.Other || Shape != loaded.Shape || !(Height > 0) || !loaded.Parameters.ContainsKey("b"))
+            return null;
+        if (Shape == RevitShape.Round)
+            return new RevitTypeRecipe(loaded.Family, new Dictionary<string, double> { ["b"] = Height });
+        if (loaded.Parameters.ContainsKey("h"))
+            return new RevitTypeRecipe(loaded.Family, new Dictionary<string, double> { ["b"] = Width, ["h"] = Height });
+        return Math.Abs(Width - Height) < 0.0005 && Math.Abs(loaded.Width - loaded.Height) < 0.0005
+            ? new RevitTypeRecipe(loaded.Family, new Dictionary<string, double> { ["b"] = Width })
+            : null;
+    }
+
+    /// <summary>
+    /// A mesma seção: um dos nomes bate, as cotas batem no retângulo e no círculo ("300 x 450mm" do Revit é o "Ret 30x45" do
+    /// Reação) ou o tipo é da família do template com as mesmas cotas ("C100x50x17x2.65" é o "UE 100 x 50 x 17 x 2,65").
     /// </summary>
     public bool Matches(RevitSection o) =>
         RevitNames.Key(Name) == RevitNames.Key(o.Name)
         || (Alias.Length > 0 && RevitNames.Key(Alias) == RevitNames.Key(o.Name))
         || (o.Alias.Length > 0 && RevitNames.Key(o.Alias) == RevitNames.Key(Name))
         || (Shape != RevitShape.Other && Shape == o.Shape && Height > 0 && Math.Abs(Height - o.Height) < 0.0005
-            && (Shape == RevitShape.Round || Math.Abs(Width - o.Width) < 0.0005));
+            && (Shape == RevitShape.Round || Math.Abs(Width - o.Width) < 0.0005))
+        || Recipes.Any(r => r.Fits(o))
+        || o.Recipes.Any(r => r.Fits(this));
+}
+
+/// <summary>Família do Revit e as cotas (m) dos parâmetros de tipo que dão a seção nela.</summary>
+public sealed record RevitTypeRecipe(string Family, IReadOnlyDictionary<string, double> Parameters)
+{
+    /// <summary>Valores que acompanham o tipo criado, mas não o identificam (raios e centroide).</summary>
+    public IReadOnlyDictionary<string, double> Derived { get; init; } = new Dictionary<string, double>();
+
+    /// <summary>O tipo é desta família e tem estas cotas: meio milímetro nas medidas e um décimo na espessura, que separa 2,65 de 3,00.</summary>
+    public bool Fits(RevitSection type) => type.Family == Family && Parameters.Count > 0
+        && Parameters.All(p => type.Parameters.TryGetValue(p.Key, out var v) && Math.Abs(v - p.Value) < (p.Key == "t" ? 0.0001 : 0.0005));
 }
 
 /// <summary>Material com E e G em kN/m², γ em kN/m³ e fck em MPa; zero = o Revit não informou.</summary>
@@ -204,7 +244,7 @@ public sealed record RevitPackage
         if (p.Version > CurrentVersion)
             throw new InvalidDataException($"O pacote é da versão {p.Version}, mais nova que a {CurrentVersion} que este programa lê. Atualize o programa.");
         if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Rebars is null || p.Connections is null || p.Warnings is null
-            || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null || s.Alias is null) || p.Materials.Any(m => m?.Name is null)
+            || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null || s.Alias is null || s.Parameters is null || s.Recipes is null || s.Recipes.Any(r => r?.Family is null || r.Parameters is null || r.Derived is null)) || p.Materials.Any(m => m?.Name is null)
             || p.Supports.Any(s => s?.Point is null || s.Fixed is not { Count: 6 }))
             throw new InvalidDataException("O pacote do Revit está incompleto.");
         foreach (var b in p.Bars)
@@ -228,7 +268,7 @@ public sealed record RevitPackage
 /// <param name="Create">Barras que o Revit ainda não tem.</param>
 /// <param name="Update">Barras com geometria, seção, material ou giro diferentes.</param>
 /// <param name="OnlyInRevit">Números das barras do Revit que o pacote não traz.</param>
-/// <param name="MissingSections">Seções sem tipo de família carregado: as barras delas ficam fora de Create e Update.</param>
+/// <param name="MissingSections">Seções sem tipo de família, nem família para criar o tipo: as barras delas ficam fora de Create e Update.</param>
 public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<RevitBar> Update, int Unchanged, IReadOnlyList<int> OnlyInRevit,
     IReadOnlyList<string> MissingSections)
 {
@@ -237,8 +277,8 @@ public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<Rev
 
     /// <param name="current">O que está no Revit agora.</param>
     /// <param name="incoming">O que veio do Reação.</param>
-    /// <param name="loadedTypes">Tipos de família carregados no projeto do Revit.</param>
-    public static RevitPlan Compare(RevitPackage current, RevitPackage incoming, IReadOnlyList<RevitSection> loadedTypes)
+    /// <param name="hasType">O projeto do Revit tem o tipo de família da barra ou pode criá-lo.</param>
+    public static RevitPlan Compare(RevitPackage current, RevitPackage incoming, Func<RevitBar, bool> hasType)
     {
         var here = current.Bars.ToDictionary(b => b.Id);
         var (create, update, missing, unchanged) = (new List<RevitBar>(), new List<RevitBar>(), new SortedSet<string>(StringComparer.Ordinal), 0);
@@ -247,7 +287,7 @@ public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<Rev
             var old = here.GetValueOrDefault(b.Id);
             if (old is not null && SamePlace(old, b) && current.SectionOf(old).Matches(incoming.SectionOf(b)) && current.MaterialOf(old).Matches(incoming.MaterialOf(b)))
                 unchanged++;
-            else if (!loadedTypes.Any(incoming.SectionOf(b).Matches))
+            else if (!hasType(b))
                 missing.Add(b.Section);
             else
                 (old is null ? create : update).Add(b);

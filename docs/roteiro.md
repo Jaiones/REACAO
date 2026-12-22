@@ -110,6 +110,7 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 - [x] 10.1b: add-in do Revit 2026 (`src/Reacao.Revit`, `docs/revit.md`): Enviar ao Reação e Receber do Reação, com número da barra no elemento, resumo antes de aplicar e nada apagado; compila no CI contra as referências da API
 - [x] 10.1c: atualizar o modelo aberto pelo pacote (`RevitEdits`, comando Atualizar pelo Revit): posições, perfis, materiais, giro e barras novas; cargas, critérios e ligações das pontas ficam, e nada é apagado
 - [x] Add-in dentro do SardoAddin (decisão do João, 22/12): botões por `ReacaoRibbon.AddTo` e troca sem janelas em `ReacaoExchange`
+- [x] Tipos de perfil que faltam no projeto do Revit: o pacote leva a família e os parâmetros (`RevitTypeRecipe`) e o add-in cria o tipo (`FamilyTypes`); falta conferir no Revit
 - [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa (já vão no pacote, `RevitJoints`; falta o add-in criá-las, o que depende dos nomes e identificadores dos tipos no Revit do João)
 - [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo (já vai no pacote, `RevitRebars`, e o add-in cria o Rebar; falta testar no Revit)
 - [ ] 10.1f: detalhamento nativo na base do projeto do João, começando pela folha do pilar (`ColumnSheet`: montagem, elevação, seção, 3D, cotas, identificadores e tabela de ferros); falta testar no Revit e aprovar o exemplo com o João
@@ -249,6 +250,9 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Modal e flambagem sem fatorar a mesma matriz duas vezes e com os vetores em paralelo: modal do prédio de mais de 60 s para 17 s
 - [x] Verificação das barras em paralelo e pilar de concreto pela aresta da envoltória na direção do momento: prédio de mais de 4 min para 11 s
 - [x] Telas sem busca quadrática: Verificar modelo do galpão de 2,9 s para 0,4 s, árvore do projeto a cada edição, tabelas de resultado e troca de estado
+- [x] Verificação do aço com o desaprumo h/333 ligado: a seção da ponta caía fora do trecho destravado e a flexão usava Cb = 1 (aproveitamento até 67% maior que o certo); com a barra dividida no cálculo, a verificação parava com erro
+- [x] Redução de cargas da NBR 6120 com o desaprumo ligado: a tela não achava os pilares; o caso proposto passa a ser o variável
+- [x] Tabelas de todas as telas com cabeçalhos e textos inteiros, abas dos painéis no tamanho do texto, motivo da ligação não verificada por extenso
 - [ ] Trazer o memorial e o P-Delta do prédio para poucos segundos
 
 ## Ponte OpenFOAM (paralela)
@@ -320,6 +324,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Assistente de vento na tela (5.1d, Interface A): aba Cargas › Vento NBR 6123 com edição, V0, S1, categoria, classe, grupo do S3, Cpi e direções; gerar grava os dados e troca os casos gerados antes num passo do desfazer, guardando a chave do caso de mesma direção e Cpi (as combinações continuam valendo)
 - [x] Tela de vento mais guiada (5.1d, Interface A): mapa do Brasil (estados do Natural Earth, domínio público) para marcar o local, S1 pela situação do terreno (plano, vale protegido ou talude com z, d e θ, calculado pelo `Nbr6123.S1Slope`), Cpi pela situação das aberturas, e figura desenhada no programa com texto de ajuda para cada categoria, classe, S1 e Cpi; isopletas da frente Vento desenhadas no mapa e o clique preenche o V0 (edição de 2023)
 - [x] Vento conferido contra livros (frente Vento, 22/12): galpão de duas águas do Pinheiro até as cargas no pórtico e treliça Howe de Calil e Molina até os esforços nas barras (`WindTextbookTests`, docs/benchmarks.md); corrigida a altura h do gerador, que tomava o topo do oitão; gerador 17× mais rápido em modelo grande (6016 panos e 16 casos: 27 s → 1,6 s)
+- [x] Casos de borda do gerador de vento (frente Vento, 22/12): platibanda com a força de muro da Tabela 23, sem Cpi e fora da altura h; uma água com pé-direito desigual conferida à mão (`WindEdgeCaseTests`). Falta Cpi por direção com abertura dominante (precisa de formato novo)
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60
 - [x] Seção digitada fora do catálogo desenhada como o retângulo de mesma área e mesma I_y, em vez de linha (Interface A); as paramétricas seguem pela forma
 - [x] Mover e copiar lajes, panos e cascas com as cargas deles (5.4b, Interface A): no espelho a ordem dos vértices se inverte para a normal e as pressões ficarem do mesmo lado, e a carga de borda troca começo e fim

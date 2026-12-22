@@ -172,6 +172,9 @@ internal static class ModelReader
         return curve.GetEndPoint(0).DistanceTo(start) <= curve.GetEndPoint(1).DistanceTo(start) ? (first, second) : (second, first);
     }
 
+    /// <summary>Cotas de tipo que identificam a seção nas famílias de concreto e nas do template (RevitTypeRecipe).</summary>
+    private static readonly string[] DimensionNames = ["b", "h", "d", "t", "B", "D", "H"];
+
     private static readonly string[] RoundNames = ["redond", "circular", "round"];
 
     private static RevitSection SectionOf(FamilySymbol symbol)
@@ -207,6 +210,7 @@ internal static class ModelReader
         {
             FlangeThickness = Get(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_FLANGETHICKNESS, UnitTypeId.Meters),
             WebThickness = Get(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_WEBTHICKNESS, UnitTypeId.Meters),
+            Parameters = DimensionNames.Select(n => (Name: n, Value: Named(n))).Where(p => p.Value > 0).ToDictionary(p => p.Name, p => p.Value),
         };
     }
 

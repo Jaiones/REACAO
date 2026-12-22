@@ -192,7 +192,10 @@ public sealed partial class MemberChecksViewModel
     internal static string? Substitute(string formula, IReadOnlyDictionary<string, double> values, CultureInfo c)
     {
         var missing = false;
-        var text = Symbol.Replace(formula, m =>
+        // Símbolo composto (L/r, (L/r)_lim) entra inteiro, antes de "L" e "r" sozinhos.
+        var compound = values.Keys.Where(k => Symbol.Match(k) is not { Success: true, Index: 0 } w || w.Length != k.Length)
+            .OrderByDescending(k => k.Length).Select(k => @"(?<![\p{L}0-9_])" + System.Text.RegularExpressions.Regex.Escape(k) + @"(?![\p{L}0-9_]|\)_)");
+        var text = System.Text.RegularExpressions.Regex.Replace(formula, string.Join('|', compound.Append(Symbol.ToString())), m =>
         {
             if (m.Value == "π")
                 return m.Value;
