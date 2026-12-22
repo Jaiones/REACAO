@@ -62,13 +62,14 @@ public static class ReacaoExchange
         }
 
         var model = new ModelWriter(doc, incoming.Package);
+        var writer = new RebarWriter(doc);
+        writer.Remember(RebarHost.Of(doc, incoming.Package));
         Step("Barras do Reação", () => warnings.AddRange(model.Apply(incoming.Plan)));
         warnings.AddRange(model.Reshape());
 
         // Noutra transação: o Revit só recua as pontas das vigas que se encontram ao gravar, e levaria junto a armadura presa a elas.
         if (incoming.Package.Rebars.Count > 0 || incoming.Package.Slabs.Any(s => s.EdgeThickness > 0 || s.Rebars.Count > 0))
         {
-            var writer = new RebarWriter(doc);
             Step("Armaduras do Reação", () =>
             {
                 warnings.AddRange(model.Pyramids());
@@ -76,10 +77,8 @@ public static class ReacaoExchange
             });
             if (writer.Moved)
             {
-                var first = writer;
-                writer = new RebarWriter(doc);
-                Step("Detalhes de dobra do Reação", first.RestoreDetails);
-                warnings.AddRange(first.Warnings);
+                warnings.AddRange(writer.Warnings);
+                writer = new RebarWriter(doc, writer);
                 Step("Posição das armaduras do Reação", () => writer.Apply(RebarHost.Of(doc, incoming.Package)));
             }
 

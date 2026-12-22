@@ -32,6 +32,10 @@ internal sealed record RebarHost(string Name, Element? Element, IReadOnlyList<Re
 /// </summary>
 internal sealed class RebarWriter(Document doc)
 {
+    /// <summary>Continua o anterior, com o que ele guardou das folhas.</summary>
+    public RebarWriter(Document doc, RebarWriter before)
+        : this(doc) => (_details, _labels, _heirs) = (before._details, before._labels, before._heirs);
+
     /// <summary>Quanto a barra pode ficar fora do lugar do pacote antes de ser refeita (m): o Revit encosta a do pilar na dobra do estribo.</summary>
     private const double Tolerance = 0.020;
 
@@ -40,7 +44,6 @@ internal sealed class RebarWriter(Document doc)
 
     public void Apply(IReadOnlyList<RebarHost> targets)
     {
-        Remember(Existing(doc, targets).ToHashSet());
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(RebarBarType)).Cast<RebarBarType>().ToList();
         using var hookCollector = new FilteredElementCollector(doc);
@@ -98,7 +101,7 @@ internal sealed class RebarWriter(Document doc)
             var moved = kept.Where(k => Distance(k.Rebar, k.Source) > ModelReader.ToFeet(Tolerance)).ToList();
             kept = kept.Except(moved).ToList();
             var gone = old.Concat(moved.Select(m => m.Rebar)).ToList();
-            var ghosts = gone.Select(r => (r.Id, Mark: RebarSheet.MarkOf(r), At: RebarSheet.Axis(r)[0])).ToList();
+            var ghosts = gone.Select(r => (r.Id, Mark: RebarSheet.MarkOf(r), At: RebarSheet.Axis(r)[0], moved.Find(m => m.Rebar.Id == r.Id).Source)).ToList();
             if (moved.Count > 0)
             {
                 string Off((RevitRebar Source, Rebar Rebar) m) => string.Join("; ", target.Axes.Select(a => (Here: Reach(m.Rebar, a), There: Reach(m.Source, a)))
@@ -117,7 +120,7 @@ internal sealed class RebarWriter(Document doc)
             Hold(target, created);
             foreach (var ghost in ghosts)
             {
-                if (created.Where(c => c.Source.Mark == ghost.Mark).MinBy(c => ModelWriter.Feet(c.Source.Points[0]).DistanceTo(ghost.At)).Rebar is { } heir)
+                if (created.Where(c => ghost.Source is null ? c.Source.Mark == ghost.Mark : ReferenceEquals(c.Source, ghost.Source)).MinBy(c => ModelWriter.Feet(c.Source.Points[0]).DistanceTo(ghost.At)).Rebar is { } heir)
                     _heirs[ghost.Id] = heir.Id;
             }
 
@@ -219,9 +222,10 @@ internal sealed class RebarWriter(Document doc)
     private readonly List<SheetTag> _labels = [];
     private readonly Dictionary<ElementId, ElementId> _heirs = [];
 
-    /// <summary>Detalhes de dobra e etiquetas das folhas, antes de mexer nas barras.</summary>
-    private void Remember(HashSet<ElementId> rebars)
+    /// <summary>Detalhes de dobra e etiquetas das folhas. Vai antes de mudar a peça, que já leva as barras e as etiquetas junto.</summary>
+    public void Remember(IEnumerable<RebarHost> targets)
     {
+        var rebars = Existing(doc, targets);
         using var collector = new FilteredElementCollector(doc);
         foreach (var detail in collector.OfCategory(BuiltInCategory.OST_RebarBendingDetails).WhereElementIsNotElementType().Where(RebarBendingDetail.IsBendingDetail))
         {
@@ -232,7 +236,7 @@ internal sealed class RebarWriter(Document doc)
         using var filter = new ElementClassFilter(typeof(IndependentTag));
         foreach (var rebar in rebars.Select(doc.GetElement).Cast<Rebar>())
         {
-            foreach (var tag in rebar.GetDependentElements(filter).Select(doc.GetElement).OfType<IndependentTag>())
+            foreach (var tag in rebar.GetDependentElements(filter).Select(doc.GetElement).OfType<IndependentTag>().Where(t => !RebarBendingDetail.IsBendingDetail(t)))
             {
                 RebarPresentationMode? mode = doc.GetElement(tag.OwnerViewId) is View view && rebar.CanApplyPresentationMode(view) ? rebar.GetPresentationMode(view) : null;
                 _labels.Add(new(tag.Id, tag.OwnerViewId, tag.GetTypeId(), tag.TagHeadPosition, tag.TagOrientation, tag.HasLeader, mode,
@@ -259,7 +263,7 @@ internal sealed class RebarWriter(Document doc)
                 if (center is not null)
                     centers.Add((detail, center));
             }
-            else if (_heirs.TryGetValue(rebar, out var heir))
+            else if (HeirOf(rebar) is { } heir)
             {
                 RebarSheet.Try(_warnings, $"Detalhe de dobra de {RebarSheet.MarkOf((Rebar)doc.GetElement(heir))}, refaça na folha",
                     () => RebarBendingDetail.Create(doc, view, heir, 0, (RebarBendingDetailType)doc.GetElement(type), position, rotation));
@@ -286,7 +290,7 @@ internal sealed class RebarWriter(Document doc)
                 if (!label.Zone && !IsSlab(label.Rebar) && !tag.TagHeadPosition.IsAlmostEqualTo(label.Head))
                     tag.TagHeadPosition = label.Head;
             }
-            else if (_heirs.TryGetValue(label.Rebar, out var heir) && doc.GetElement(heir) is Rebar bar)
+            else if (HeirOf(label.Rebar) is { } heir && doc.GetElement(heir) is Rebar bar)
             {
                 if (label.Zone)
                 {
@@ -337,6 +341,15 @@ internal sealed class RebarWriter(Document doc)
         return box is null ? null : (box.Min + box.Max) / 2;
     }
 
+    /// <summary>A barra que ficou no lugar da apagada; nula se a posição deixou de existir.</summary>
+    private ElementId? HeirOf(ElementId rebar)
+    {
+        ElementId? heir = null;
+        while (_heirs.TryGetValue(heir ?? rebar, out var next))
+            heir = next;
+        return heir;
+    }
+
     private bool IsSlab(ElementId rebar) => doc.GetElement(rebar) is Rebar bar && doc.GetElement(bar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor);
 
     /// <summary>
@@ -346,7 +359,7 @@ internal sealed class RebarWriter(Document doc)
     private static Rebar? Nearest(List<Rebar> old, RevitRebar r, bool anyMark)
     {
         if (!anyMark)
-            return old.Where(o => RebarSheet.MarkOf(o) == r.Mark && RebarSheet.IsTransverse(o) == r.Stirrup).MinBy(o => Distance(o, r));
+            return old.Where(o => RebarSheet.MarkOf(o) == r.Mark && RebarSheet.IsTransverse(o) == r.Stirrup).MinBy(o => 10 * Distance(o, r, shape: true) + Distance(o, r));
         var along = (ModelWriter.Feet(r.Points[^1]) - ModelWriter.Feet(r.Points[^2])).Normalize();
         return old.Where(o =>
         {
@@ -390,7 +403,8 @@ internal sealed class RebarWriter(Document doc)
     }
 
     /// <summary>Maior distância entre os vértices da primeira barra do conjunto e os do pacote, em pés.</summary>
-    private static double Distance(Rebar rebar, RevitRebar source)
+    /// <param name="shape">Só a forma: as duas com o meio no mesmo ponto. Separa as esperas de canto, que dobram para lados diferentes.</param>
+    private static double Distance(Rebar rebar, RevitRebar source, bool shape = false)
     {
         var curves = rebar.GetShapeDrivenAccessor().ComputeDrivingCurves();
         var wanted = source.Points.Select(ModelWriter.Feet).ToList();
@@ -401,6 +415,12 @@ internal sealed class RebarWriter(Document doc)
         }
 
         var here = curves.SelectMany(c => new[] { c.GetEndPoint(0), c.GetEndPoint(1) }).ToList();
+        if (shape)
+        {
+            var (a, b) = (RebarSheet.Middle(here), RebarSheet.Middle(wanted));
+            (here, wanted) = (here.Select(p => p - a).ToList(), wanted.Select(p => p - b).ToList());
+        }
+
         return Math.Max(wanted.Max(w => here.Min(w.DistanceTo)), here.Max(h => wanted.Min(h.DistanceTo)));
     }
 
