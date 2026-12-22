@@ -131,7 +131,7 @@ internal sealed class RebarWriter(Document doc)
             rebar.GetShapeDrivenAccessor().SetLayoutAsNumberWithSpacing(r.Count, ModelReader.ToFeet(r.Spacing), barsOnNormalSide: true, includeFirstBar: true, includeLastBar: true);
         BarNumbers.Set(rebar, r.Bar);
         // A etiqueta da viga lê a camada dos Comentários.
-        rebar.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(r.Layer > 0 ? $"({r.Layer}c)" : $"Reação {r.Mark}");
+        rebar.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(r.Layer > 0 ? $"({r.Layer}c)" : "");
 
         // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
         rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.Set(r.Mark);
