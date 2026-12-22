@@ -639,6 +639,7 @@ Guia de uso em `docs/normas.md`; decisões nas ADRs 0040 a 0050.
 - [x] Combinações da NBR 8681: ELU normal, especial ou de construção e excepcional; ELS quase permanente, frequente e rara (ADR 0042)
 - [x] Coeficientes γ e ψ como dados, cada valor com item e tabela de origem (NBR 8681:2025, Tabelas 1 a 7 e notas da Tabela 6, conferidas contra o texto)
 - [x] NBR 8681: redução de ψ2 em incêndio, silos e reservatórios com fatores 1,0 e fatores de fadiga (Tabela 7)
+- [x] NBR 8681: caso dos cabos da laje protendida com γp = 1,2/0,9 sem classe informada (Tabela 3; NBR 6118, 11.7.1; pedido da IA, 22/12)
 - [x] Cargas de uso e pesos de materiais da NBR 6120:2019 como dados consultáveis (Tabela 10, 190 linhas; Tabela 1, 64 linhas; conferidas contra o texto)
 - [x] NBR 6120:2019: componentes construtivos como dados consultáveis (Tabelas 2 a 9, 192 linhas: alvenarias, divisórias, revestimentos, telhas, telhados, enchimentos, forros e tubos; conferidas contra o texto)
 - [x] NBR 6120:2019, seção 6: divisórias sem posição definida, guarda-corpos, coberturas, garagens, impacto em pilares, empilhadeiras, helipontos, pisos industriais, porta-paletes e redução de cargas variáveis (Tabelas 11 a 19, com as regras de aplicação)
