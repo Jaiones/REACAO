@@ -79,7 +79,9 @@ public sealed class MemberGroupProposalTests
         var p = Proposal.Create(s.Document, "t", "", [new GenerateConnectionsOp()]);
         Assert.Equal(expected.Count, p.Changes.Single().Count);
         Assert.True(p.Apply(s.History, [0]));
-        Assert.Equal(expected, s.Document.Connections);
+        // Pontas contínuas saem rígidas, genéricas com lista de operações: compara pelo nó, barra e modelo pronto.
+        static string Shape(SteelConnection x) => $"{x.Node}:{x.SupportedMember}:{(x as GenericConnection)?.Template}";
+        Assert.Equal(expected.Select(Shape), s.Document.Connections.Select(Shape));
 
         Assert.Throws<ProposalException>(() => new GenerateConnectionsOp().Describe(s.Document)); // nada mais a gerar
         Assert.Throws<ProposalException>(() => new GenerateConnectionsOp(Nos: [99]).Describe(s.Document));

@@ -102,6 +102,35 @@ public class ColumnBaseDesignTests
         Assert.True(ColumnBaseDesign.Governing(model, new Sliding(), sized).Check!.Result.Ok);
     }
 
+    private sealed class Crushing : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        // Compressão centrada de 2000 kN, sem cortante nem momento.
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, -2000, 0, 0, 0, 0, 0), new SectionForces(3, -2000, 0, 0, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// Contato no concreto (6.7.1.5-d), caso C1: σ_c,Rd = 0,85·25/1,4 = 15,18 MPa. A placa de partida (ℓ_x = 250 + 4·40 =
+    /// 410 mm, ℓ_y = 200 + 2·40 = 280 mm) leva 15 179·0,41·0,28 = 1742,5 kN, menos que 2000 kN: o aproveitamento sai pelo
+    /// menos 2000/1742,5 = 1,148 (antes ficava só com a espessura) e o dimensionamento aumenta a placa em planta (a_1 de 65 mm:
+    /// 510 × 330 mm, 2554,6 kN), porque chumbador e espessura não mudam o contato.
+    /// </summary>
+    [Fact]
+    public void Contato_no_concreto_aumenta_a_placa_em_planta()
+    {
+        var (model, c) = Model();
+        var (bare, _) = ColumnBaseDesign.Governing(model, new Crushing(), c);
+        Assert.False(bare!.Result.Ok);
+        Assert.Equal(2000 / (0.41 * 0.28), bare.Result.BearingStress, 3);
+        Assert.True(bare.Result.Trail.Verdict!.Utilization >= 2000 / (0.85 * 25e3 / 1.4 * 0.41 * 0.28) - 1e-9);
+
+        var sized = SpliceBaseSizing.Size(model, new Crushing(), c);
+        Assert.Equal(0.065, sized.A1, 9);
+        Assert.True(ColumnBaseDesign.Governing(model, new Crushing(), sized).Check!.Result.Ok);
+    }
+
     private sealed class Uplift : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
