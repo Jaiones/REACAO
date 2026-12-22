@@ -44,6 +44,9 @@ public sealed record ApostilaElement(string Name, string? Code, IReadOnlyList<Me
         : Governing!.Utilization <= 1.0 ? CheckStatus.Ok
         : CheckStatus.Fails;
 
+    /// <summary>Atende, mas parte da verificação não foi feita (<see cref="PendingChecks"/>).</summary>
+    public bool Pending => Status == CheckStatus.Ok && Notes.Any(PendingChecks.IsPending);
+
     /// <summary>Elemento a partir do resultado do dimensionamento de uma barra.</summary>
     public static ApostilaElement From(MemberCheckResult result) => new(
         $"Barra {result.MemberId}",
@@ -66,6 +69,9 @@ public sealed record MemorialTable(string Title, IReadOnlyList<string> Header, I
 {
     /// <summary>Índices das linhas que não atendem (destacadas em vermelho).</summary>
     public IReadOnlySet<int> Failing { get; init; } = new HashSet<int>();
+
+    /// <summary>Índices das linhas que atendem com pendência (destacadas em laranja).</summary>
+    public IReadOnlySet<int> Pending { get; init; } = new HashSet<int>();
 }
 
 /// <summary>
@@ -105,6 +111,25 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
 
     /// <summary>Capítulos de fora do Codes (vento, sismo, lajes, punção), depois das ações e antes do quadro.</summary>
     public IReadOnlyList<MemorialChapter> Chapters { get; init; } = [];
+
+    /// <summary>
+    /// O que o projeto ainda não tem verificado fora dos elementos (lajes, paredes, apoios sem fundação, nós sem ligação,
+    /// avisos do cálculo); vai na abertura, em "Pendências do projeto", junto dos elementos não verificados ou com pendência.
+    /// </summary>
+    public IReadOnlyList<string> Outside { get; init; } = [];
+
+    /// <summary>Linhas de "Pendências do projeto": por grupo, os elementos não verificados e os com pendência; depois <see cref="Outside"/>.</summary>
+    public IReadOnlyList<string> PendingSummary() =>
+    [
+        .. Elements.GroupBy(e => e.Group).SelectMany(g => new[]
+        {
+            g.Where(e => e.Status == CheckStatus.NotChecked).Select(e => e.Name).ToList() is { Count: > 0 } n
+                ? $"{g.Key}: {n.Count} não {(n.Count == 1 ? "verificado" : "verificados")} ({string.Join(", ", n)})." : null,
+            g.Where(e => e.Pending).Select(e => e.Name).ToList() is { Count: > 0 } p
+                ? $"{g.Key}: {p.Count} {(p.Count == 1 ? "atende" : "atendem")} com pendência ({string.Join(", ", p)}); a nota de cada um diz o que falta." : null,
+        }).OfType<string>(),
+        .. Outside,
+    ];
 
     /// <summary>
     /// Barra de exemplo da análise (ADR 0019, item 4.3), com os números do motor
@@ -172,7 +197,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         h.Append("<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>").Append(E(title)).Append("</title>")
             .Append("<style>body{font-family:sans-serif;max-width:60em;margin:auto}table{border-collapse:collapse;margin:.4em 0;max-width:100%}td,th{border:1px solid #999;padding:2px 6px;overflow-wrap:anywhere}")
             .Append("th{background:#eee}caption{text-align:left;font-weight:bold;padding:.3em 0}.num{text-align:right;white-space:nowrap}")
-            .Append(".falha{color:#b00}details{margin-left:1em}.formula{font-family:serif;font-style:italic}.comentario{color:#555}")
+            .Append(".falha{color:#b00}.pendente{color:#a65f00}details{margin-left:1em}.formula{font-family:serif;font-style:italic}.comentario{color:#555}")
             // Na impressão: tabela sem linha partida, cabeçalho repetido em cada página e título preso ao que vem depois.
             .Append("figure.fig{margin:6px 0;break-inside:avoid}figure.fig svg{max-width:100%;height:auto}@media print{body{max-width:none;font-size:10pt}tr,summary,.formula{break-inside:avoid}thead{display:table-header-group}h2,h3{break-after:avoid}}</style>")
             // Os passos fechados somem no papel: abre todos antes de imprimir.
@@ -180,6 +205,18 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         h.Append("<h1>").Append(E(title)).Append("</h1>");
         var section = 0;
         string Heading(string text) => $"<h2>{++section}. {E(text)}</h2>";
+
+        // Abertura: o que ainda não foi verificado, antes de tudo (o memorial é assinado).
+        if (PendingSummary() is { Count: > 0 } pending)
+        {
+            h.Append(Heading("Pendências do projeto")).Append("<p class=\"pendente\">Itens sem verificação completa neste memorial:</p><ul>");
+            foreach (var line in pending)
+            {
+                h.Append("<li>").Append(E(line)).Append("</li>");
+            }
+
+            h.Append("</ul>");
+        }
 
         // 1. Dados, hipóteses e critérios.
         var m = Data.Model;
@@ -287,10 +324,11 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             Table(h, new MemorialTable(groups.Count > 1 ? group.Key : string.Empty,
                 ["Elemento", "Norma", "Verificação que governa", "Combinação", "x (m)", "Aproveitamento", "Situação"],
                 rows.Select(e => e.Governing is { } g
-                    ? (IReadOnlyList<string>)[e.Name, e.Code ?? "—", string.IsNullOrEmpty(g.Reference.Item) ? g.Title : $"{g.Title} ({g.Reference.Item})", g.Combination, N(g.X), g.Utilization.ToString("0.00", PtBr), Status(e.Status)]
-                    : [e.Name, e.Code ?? "—", e.Notes.FirstOrDefault()?.Message ?? "—", "—", "—", "—", Status(e.Status)]).ToList())
+                    ? (IReadOnlyList<string>)[e.Name, e.Code ?? "—", string.IsNullOrEmpty(g.Reference.Item) ? g.Title : $"{g.Title} ({g.Reference.Item})", g.Combination, N(g.X), g.Utilization.ToString("0.00", PtBr), Status(e)]
+                    : [e.Name, e.Code ?? "—", e.Notes.FirstOrDefault()?.Message ?? "—", "—", "—", "—", Status(e)]).ToList())
             {
                 Failing = rows.Select((e, i) => (e, i)).Where(t => t.e.Status == CheckStatus.Fails).Select(t => t.i).ToHashSet(),
+                Pending = rows.Select((e, i) => (e, i)).Where(t => t.e.Pending).Select(t => t.i).ToHashSet(),
             });
         }
 
@@ -398,7 +436,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         h.Append("</tr></thead><tbody>");
         for (var i = 0; i < t.Rows.Count; i++)
         {
-            h.Append(t.Failing.Contains(i) ? "<tr class=\"falha\">" : "<tr>");
+            h.Append(t.Failing.Contains(i) ? "<tr class=\"falha\">" : t.Pending.Contains(i) ? "<tr class=\"pendente\">" : "<tr>");
             foreach (var cell in t.Rows[i])
             {
                 h.Append(IsNumber(cell) ? "<td class=\"num\">" : "<td>").Append(E(cell)).Append("</td>");
@@ -457,6 +495,8 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         LoadNature.Seismic => "sismo",
         _ => "sem natureza",
     };
+
+    private static string Status(ApostilaElement e) => e.Pending ? "atende com pendência" : Status(e.Status);
 
     private static string Status(CheckStatus s) => s switch
     {
