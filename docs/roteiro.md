@@ -350,6 +350,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] IFC com lajes e paredes (frente Formato, 22/12): superfícies do modelo analítico com contorno, aberturas, espessura, material e pressão, ida e volta
 - [x] IFC físico para compatibilização (frente Formato, 22/12): barras com o perfil real, lajes, paredes e fundações como sólidos com nome e material, em arquivo separado do analítico; conferido no IfcOpenShell
 - [x] IFC físico completo (frente Formato, 22/12): ligações (chapas, parafusos, chumbadores, soldas e cortes das barras), nervuras, capitéis, rebaixos e estacas; galpão com 60 ligações em 1,7 MB e 0,3 s
+- [x] Formato 39 (frente Formato, 22/12, ADR 0263): efeito construtivo gravado em `analysis.constructionSequence`
 - [x] DXF do modelo (frente Formato, 22/12): nome de camada sem vírgula nem crase (o AutoCAD recusa); vírgula decimal vira ponto e o catálogo acha o perfil na volta; acentos conferidos (DXF 2018 em UTF-8)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
