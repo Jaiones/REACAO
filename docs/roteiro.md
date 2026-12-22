@@ -2,7 +2,27 @@
 
 Uma fase de cada vez: a próxima só começa quando a anterior está testada, validada e publicada. Toda fase termina com testes automáticos, benchmarks de livro, registro do que foi feito e uma versão publicada.
 
-Desde 19/12/2026 as fases da v0.4 à v0.8 andam em paralelo, e o João decidiu (22/12/2026) não publicar as versões intermediárias: tudo segue no `main` e a próxima versão publicada é a v1.0. O que falta para ela está separado no roteiro das versões do projeto; o resumo do que já entrou está no [CHANGELOG](../CHANGELOG.md).
+Desde 19/12/2026 as fases da v0.4 à v0.8 andam em paralelo, e o João decidiu (22/12/2026) não publicar as versões intermediárias: tudo segue no `main` e a próxima versão publicada é a v1.0. O que falta para ela está logo abaixo; o resumo do que já entrou está no [CHANGELOG](../CHANGELOG.md).
+
+### O que falta para a v1.0 (conferido contra o main em 22/12/2026)
+
+As frentes fazem:
+
+- Revit: 10.1d (os outros tipos de ligação padrão, as medidas de chapas e parafusos e a volta do Revit para o Reação), 10.1e e 10.1f nas lajes e fundações (vergalhão nativo e folha; a sapata piramidal do formato 43 como laje deformada).
+- Fundações: a sapata piramidal no cálculo do Concreto (peso, flexão, cortante e punção com a altura variável, h0 mínimo) e na janela e na vista 3D; botão do ajuste automático da sapata na janela.
+- Ligações: 8.8f (plano de referência que corta e chapa frontal).
+- Motor: P-Delta do prédio em poucos segundos (falta a montagem da rigidez geométrica, refeita a cada iteração).
+- Normas: barras de alumínio pelo Aluminum Design Manual da AA (escolha do João em 22/12), com o material de alumínio no catálogo.
+- Telas que faltam (Interface A): segundo perfil na janela de seção (4.7c) e os usos dos pisos da redução de cargas gravados pela tela (4.1c).
+- Revisão final de `docs/limitacoes.md`, deste roteiro e do CHANGELOG, e o texto da v1.0.
+
+Dependem do João:
+
+- Teste dos instaladores e do OpenSees (OpenSeesPy e OpenSees.exe) no Windows dele.
+- Imagem ou parâmetros, no Revit 2026, das ligações que a Autodesk só descreve pelo nome (Platform T, cumeeira dupla, Post double beam, embed, gauge lines) e das duas da parte C (tubo com cantoneira dobrada, contraventamento chato com parafuso de tração).
+- Um IFC de Robot, SAP2000 ou Tekla para conferir a leitura.
+- Tabelas de fabricante brasileiro para Z simples, cantoneira enrijecida e cartola.
+- Contas para publicar o cliente Python e a API, assinatura de código dos instaladores (se quiser) e o aval para a tag `V1.0.0`.
 
 | Versão | Fase | Conteúdo |
 | --- | --- | --- |
@@ -402,7 +422,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 40 (frente Formato, 22/12, ADR 0264): peças compostas (`timberBuiltUps`) e ligações de madeira (`timberJoints`) para a NBR 7190-1:2022; a verificação por barra usa os dois registros (`TimberBuiltUpDesign`: viga pelo método γ, coluna de peças afastadas, pinos e entalhe no nó)
 - [x] Formato 41 (frente Formato, 22/12, ADR 0265): edificações vizinhas (`neighborBuildings`) para o vento e o túnel virtual
 - [x] Formato 42 (frente Formato, 22/12, ADR 0266): atrito base–solo da fundação (`foundations[].soilFriction`) para o deslizamento
-- [x] Formato 43 (frente Formato, 22/12, ADR 0267): sapata piramidal (`foundations[].edgeHeight` = h0 na borda, `topMargin` = folga do topo em volta do pilar), só na sapata isolada; o cálculo é do Concreto e a laje deformada no Revit é da frente Revit
+- [x] Formato 43 (frente Formato, 22/12, ADR 0267): sapata piramidal (`foundations[].edgeHeight` = h0 na borda, `topMargin` = folga do topo em volta do pilar), só na sapata isolada; o cálculo é do Concreto e a laje deformada no Revit é da frente Revit. A janela de Fundações mantém a rampa ao editar as outras medidas (antes a perdia ao gravar)
 - [x] Auditoria do arquivo (frente Formato, 22/12): modelo com todas as listas preenchidas passa por salvar, abrir e salvar sem perda, e apagar barra, nó, placa ou pano citado por outro registro deixa arquivo que abre igual (`FileRoundTripAuditTests`); os 56 exemplos do histórico (formatos 1 a 42) abrem sem perder nada; Salvar recusa modelo que não abriria de volta e mantém o arquivo anterior; grupo de flecha esvaziado não grava mais `[]`; leitura e gravação acham nós, barras e placas por índice em vez de busca linear; IFC, CSV e DXF contam no primeiro aviso o que ficou só no `.reacao` (`ExchangeLosses`)
 - [x] Desfazer, refazer e cópia automática em modelo grande (frente Formato, 22/12): pórtico de 47 200 barras, 30 edições; desfazer tudo volta ao aberto e refazer ao editado sem diferença, e a cópia automática recuperada numa sessão nova é igual ao modelo antes da queda (`LargeModelRecoveryTests`; cópia de 13 MB grava em 0,3 s e recupera em 0,5 s)
 - [x] DXF do modelo (frente Formato, 22/12): nome de camada sem vírgula nem crase (o AutoCAD recusa); vírgula decimal vira ponto e o catálogo acha o perfil na volta; acentos conferidos (DXF 2018 em UTF-8)
