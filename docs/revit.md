@@ -44,12 +44,12 @@ Perfis W, tubos e barras redondas precisam do tipo carregado, porque as família
 
 ## Conferir no Revit
 
-A troca de barras foi testada no Revit 2026 em 22/12/2026. Estes pontos ainda não foram conferidos dentro dele:
+A troca de barras e a armação do pilar como Rebar foram testadas no Revit 2026 em 22/12/2026. O exemplo
+`docs/exemplos/pilar-revit.rvtreacao` é um pilar de 30 × 30 cm em dois lances de 3 m, com esforços só de demonstração, e
+precisa de uma família de pilar de concreto quadrado ou retangular. Estes pontos ainda não foram conferidos dentro dele:
 
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - As propriedades dos materiais e os apoios e liberações do modelo analítico.
 - A criação dos tipos de perfil que faltam.
-- As armaduras criadas como Rebar. Para testar, receba `docs/exemplos/pilar-revit.rvtreacao`: pilar de 30 × 30 cm em dois lances
-  de 3 m, com esforços só de demonstração. Precisa de uma família de pilar de concreto quadrado ou retangular.
 - A folha do pilar (`ColumnSheet.Create`), que monta elevação, seção, 3D, cotas, identificadores e tabela de ferros no
   carimbo do projeto. Ainda não tem botão: quem chama é a ponte do SardoAddin.
