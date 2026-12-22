@@ -18,7 +18,7 @@ public enum RebarKind
 /// <c>Points</c> é o polígono fechado pelo eixo do estribo; estribo circular: <c>Points</c> = [centro] e
 /// <see cref="Radius"/> &gt; 0 (círculo no plano normal a <see cref="Direction"/>). O conjunto repete a forma
 /// <see cref="Count"/> vezes a cada <see cref="Spacing"/> ao longo de <see cref="Direction"/> (unitário), a partir dela.
-/// O polígono do estribo começa no canto dos ganchos e não repete o primeiro ponto. Cada barra do modelo é um lance:
+/// A seção fica onde a disposição da barra a põe (ponto de inserção e deslocamentos). O polígono do estribo começa no canto dos ganchos e não repete o primeiro ponto. Cada barra do modelo é um lance:
 /// num pilar dividido em trechos, as longitudinais de trechos seguidos ficam nas mesmas posições em planta e a de baixo
 /// leva a espera (traspasse) quando outro pilar sobe do nó de cima.
 /// </summary>
@@ -54,14 +54,14 @@ public sealed partial class ConcreteMemberDesigner
             return null;
 
         // Pé embaixo: x vai do ponto mais baixo ao mais alto.
-        var (bottom, top) = m.StartPoint.Z <= m.EndPoint.Z ? (m.StartPoint, m.EndPoint) : (m.EndPoint, m.StartPoint);
+        var (offStart, offEnd) = AxisOffsets(m);
+        var (bottom, top) = m.StartPoint.Z <= m.EndPoint.Z ? (m.StartPoint + offStart, m.EndPoint + offEnd) : (m.EndPoint + offEnd, m.StartPoint + offStart);
         var axes = m.LocalAxes();
         var ey = new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]);
         var ez = new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]);
         var ex = (top - bottom).Normalized();
         var (b, h, c) = (detail.Width, detail.Height, detail.Cover);
         var (bars, stirrups) = (detail.Bars, detail.Stirrups);
-        // shortcut: seção centrada no eixo da barra (sem ponto de inserção deslocado).
         Vector3 At(Vector3 origin, double y, double z) => origin + ey * (y - b / 2) + ez * (z - h / 2);
 
         var positions = detail.Circle
@@ -104,8 +104,9 @@ public sealed partial class ConcreteMemberDesigner
         var ey = new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]);
         var ez = new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]);
         var (b, h, c, t) = (detail.Width, detail.Height, detail.Cover, detail.Stirrups.Diameter);
-        // shortcut: seção centrada no eixo da barra (sem ponto de inserção deslocado).
-        Vector3 At(double x, double y, double z) => m.StartPoint + ex * x + ey * (y - b / 2) + ez * (z - h / 2);
+        var (offStart, offEnd) = AxisOffsets(m);
+        Vector3 At(double x, double y, double z) =>
+            m.StartPoint + ex * x + offStart + (offEnd - offStart) * (x / m.Length) + ey * (y - b / 2) + ez * (z - h / 2);
 
         var list = new List<RebarPlacement>();
         var aggregate = 0.019;
@@ -142,4 +143,49 @@ public sealed partial class ConcreteMemberDesigner
             (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
         return new MemberRebars(memberId, c, list);
     }
+
+    /// <summary>
+    /// Barras gravadas da fundação (formato 24) para o Revit, no mesmo formato das barras (<c>MemberId</c> = número da
+    /// fundação). Em planta o centro é o primeiro pilar mais o deslocamento, com o giro do eixo a; o topo fica no nó do
+    /// pilar. "a" corre na direção a e se repete em b, "b" o contrário, por cima da camada "a"; "tirante" do bloco corre
+    /// em a numa faixa da largura da estaca no centro. Barras retas de face a face menos os cobrimentos.
+    /// shortcut: sem ganchos nas pontas nem tirantes sobre cada par de estacas; posições de outro nome ficam de fora.
+    /// </summary>
+    public static MemberRebars? FoundationRebars(StructuralModel model, int foundationId)
+    {
+        if (model.Foundations.FirstOrDefault(f => f.Id == foundationId) is not { Columns: [var first, ..] } f)
+            return null;
+        var node = model.GetNode(first.Node);
+        var (ua, ub) = (new Vector3(Math.Cos(f.Rotation), Math.Sin(f.Rotation), 0), new Vector3(-Math.Sin(f.Rotation), Math.Cos(f.Rotation), 0));
+        var center = new Vector3(node.X + f.OffsetX, node.Y + f.OffsetY, node.Z - f.H);
+        var c = f.Cover;
+        var bars = f.Bars ?? [];
+        var phiA = bars.Where(x => Is(x, "a") || Is(x, "tirante")).Select(x => x.Diameter).DefaultIfEmpty(0).Max();
+        var list = new List<RebarPlacement>();
+        foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
+        {
+            var alongA = Is(bar, "a") || Is(bar, "tirante");
+            if (!alongA && !Is(bar, "b"))
+                continue;
+            var (dir, across, length, width) = alongA ? (ua, ub, f.A, f.B) : (ub, ua, f.B, f.A);
+            if (Is(bar, "tirante"))
+                width = Math.Max(f.PileDiameter ?? 0.2, 0.2) + 2 * c;
+            var z = c + (alongA ? 0 : phiA) + bar.Diameter / 2;
+            var free = width - 2 * c - bar.Diameter;
+            var spacing = bar.Count > 1 ? free / (bar.Count - 1) : 0;
+            var start = center + across * (bar.Count > 1 ? -free / 2 : 0) + new Vector3(0, 0, z);
+            var half = length / 2 - c;
+            list.Add(new RebarPlacement($"F{f.Id}.{i + 1}", RebarKind.Longitudinal, bar.Diameter, [start - dir * half, start + dir * half],
+                0, 0, BeamDetailing.MandrelDiameter(bar.Diameter), bar.Count, spacing, across));
+        }
+
+        return new MemberRebars(f.Id, c, list);
+
+        static bool Is(FoundationBars b, string name) => b.Position.Trim().Equals(name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Do nó ao centroide em cada ponta: ponto de inserção e deslocamentos da disposição (ADR 0050), mesmo quando a
+    // disposição é só desenho, porque a armadura vai onde o concreto está.
+    private static (Vector3 Start, Vector3 End) AxisOffsets(Member m) =>
+        m.Placement is { IsNeutral: false } p ? p.AxisOffsets(m, m.Section.Bounds) : (Vector3.Zero, Vector3.Zero);
 }
