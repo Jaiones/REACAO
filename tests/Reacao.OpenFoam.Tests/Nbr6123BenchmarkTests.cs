@@ -49,12 +49,20 @@ public class Nbr6123BenchmarkTests
     /// na ordem do contorno, a partir de y = 0 (6 é o oitão x = 0); o pano 7 é a cobertura plana inteira, côncava.
     /// O gerador do 5.1c trata a planta em L pelo retângulo envolvente (ADR 0120, decisão 11).
     /// </summary>
-    internal static StructuralModel LPlan()
+    internal static StructuralModel LPlan() => FlatPlan([(0, 0), (40, 0), (40, 10), (20, 10), (20, 20), (0, 20)]);
+
+    /// <summary>Planta em T: barra de 40 × 10 m em y ≤ 10 e haste de 10 × 20 m em 15 ≤ x ≤ 25; mesma numeração do L.</summary>
+    internal static StructuralModel TPlan() => FlatPlan([(0, 0), (40, 0), (40, 10), (25, 10), (25, 30), (15, 30), (15, 10), (0, 10)]);
+
+    /// <summary>Planta em U: 40 × 20 m com o pátio 20 × 12 m aberto para +y (10 ≤ x ≤ 30, y ≥ 8).</summary>
+    internal static StructuralModel UPlan() => FlatPlan([(0, 0), (40, 0), (40, 20), (30, 20), (30, 8), (10, 8), (10, 20), (0, 20)]);
+
+    /// <summary>Paredes de 6 m na ordem do contorno (anti-horário visto de cima), a partir de y = 0, e a cobertura plana num pano só.</summary>
+    private static StructuralModel FlatPlan((double X, double Y)[] o)
     {
         var m = new StructuralModel();
         var id = 0;
         const double h = 6;
-        (double X, double Y)[] o = [(0, 0), (40, 0), (40, 10), (20, 10), (20, 20), (0, 20)];
         for (var i = 0; i < o.Length; i++)
         {
             var (a, b) = (o[i], o[(i + 1) % o.Length]);
@@ -62,6 +70,48 @@ public class Nbr6123BenchmarkTests
         }
 
         m.SetLoadPanel(new LoadPanel(++id, o.Select(p => new Vector3(p.X, p.Y, h)).ToArray()));
+        return m;
+    }
+
+    /// <summary>
+    /// Galpão de 30 × 20 m com três tramos de a' = 10 m ao longo de x, calha a 6 m e cumeeira a 8 m (a geometria dos
+    /// testes do gerador, Tabelas 10 e 12 da NBR 6123:2023), fechado para o CFD: panos 1 e 2 são os oitões y = 0 e
+    /// y = 20, recortados pelo perfil do telhado; 3 e 4 as paredes x = 0 e x = 30; 10 a 15 as águas na ordem de x.
+    /// Simétrico: duas águas por tramo. Shed: água subindo para +x e face vertical de 6 a 8 m no fim de cada tramo.
+    /// </summary>
+    internal static StructuralModel MultiSpan(bool shed)
+    {
+        var m = new StructuralModel();
+        var top = new List<(double X, double Z)> { (0, 6) };
+        for (var k = 0; k < 3; k++)
+        {
+            var x = 10.0 * k;
+            if (shed) top.AddRange([(x + 10, 8), (x + 10, 6)]);
+            else top.AddRange([(x + 5, 8), (x + 10, 6)]);
+        }
+
+        if (shed) top.RemoveAt(top.Count - 1); // o oitão sobe direto de (30, 0) a (30, 8), sem vértice alinhado
+        var front = new List<Vector3> { new(0, 0, 0), new(30, 0, 0) };
+        front.AddRange(Enumerable.Reverse(top).Select(t => new Vector3(t.X, 0, t.Z)));
+        m.SetLoadPanel(new LoadPanel(1, front.ToArray()));
+        m.SetLoadPanel(new LoadPanel(2, Enumerable.Reverse(front).Select(v => v with { Y = 20 }).ToArray()));
+        m.SetLoadPanel(new LoadPanel(3, [new(0, 20, 0), new(0, 0, 0), new(0, 0, 6), new(0, 20, 6)]));
+        m.SetLoadPanel(new LoadPanel(4, [new(30, 0, 0), new(30, 20, 0), new(30, 20, 6), new(30, 0, 6)]));
+        for (var k = 0; k < 3; k++)
+        {
+            var x = 10.0 * k;
+            if (shed)
+            {
+                m.SetLoadPanel(new LoadPanel(10 + 2 * k, [new(x, 0, 6), new(x + 10, 0, 8), new(x + 10, 20, 8), new(x, 20, 6)]));
+                m.SetLoadPanel(new LoadPanel(11 + 2 * k, [new(x + 10, 0, 6), new(x + 10, 20, 6), new(x + 10, 20, 8), new(x + 10, 0, 8)]));
+            }
+            else
+            {
+                m.SetLoadPanel(new LoadPanel(10 + 2 * k, [new(x, 0, 6), new(x + 5, 0, 8), new(x + 5, 20, 8), new(x, 20, 6)]));
+                m.SetLoadPanel(new LoadPanel(11 + 2 * k, [new(x + 5, 0, 8), new(x + 10, 0, 6), new(x + 10, 20, 6), new(x + 5, 20, 8)]));
+            }
+        }
+
         return m;
     }
 
@@ -79,7 +129,8 @@ public class Nbr6123BenchmarkTests
 
     /// <summary>
     /// Zonas a barlavento de cada direção: no prisma, o oitão x = 0 (panos 7 e 9) a 0° e a parede y = 0 (1, 3, 5) a 90°;
-    /// no L, o oitão x = 0 (pano 6) a 0° e a parede y = 0 (pano 1) a 90°.
+    /// no L, o oitão x = 0 (pano 6) a 0° e a parede y = 0 (pano 1) a 90°. T, U e telhados múltiplos ("T", "U",
+    /// "múltiplo", "shed") rodam pelo mesmo teste, mas saem do critério em panos onde o gerador erra (benchmarks.md).
     /// </summary>
     [Theory]
     [InlineData("prisma", 0.0, new[] { 7, 9 })]
@@ -92,7 +143,7 @@ public class Nbr6123BenchmarkTests
         Assert.SkipWhen(string.IsNullOrWhiteSpace(bashrc) || Environment.GetEnvironmentVariable("REACAO_OPENFOAM_VALIDACAO") != "1",
             "Validação longa: precisa de REACAO_OPENFOAM e REACAO_OPENFOAM_VALIDACAO=1.");
         var installation = OpenFoamLocator.Locate(bashrc)!;
-        var model = shape == "L" ? LPlan() : Prism();
+        var model = shape switch { "L" => LPlan(), "T" => TPlan(), "U" => UPlan(), "múltiplo" => MultiSpan(false), "shed" => MultiSpan(true), _ => Prism() };
         var foamCase = OpenFoamCaseBuilder.Build(model, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, direction, installation.Line, MeshLevel.Coarse);
         var dir = Path.Combine(Path.GetTempPath(), "reacao-of-validacao-" + Guid.NewGuid().ToString("N"));
         try

@@ -41,4 +41,7 @@ A troca de barras foi testada no Revit 2026 em 22/12/2026. Estes pontos ainda n�
 
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - As propriedades dos materiais e os apoios e liberações do modelo analítico.
-- As armaduras criadas como Rebar.
+- As armaduras criadas como Rebar. Para testar, receba `docs/exemplos/pilar-revit.rvtreacao`: pilar de 30 × 30 cm em dois lances
+  de 3 m, com esforços só de demonstração. Precisa de uma família de pilar de concreto com o tipo 300 × 300 mm.
+- A folha do pilar (`ColumnSheet.Create`), que monta elevação, seção, 3D, cotas, identificadores e tabela de ferros no
+  carimbo do projeto. Ainda não tem botão: quem chama é a ponte do SardoAddin.

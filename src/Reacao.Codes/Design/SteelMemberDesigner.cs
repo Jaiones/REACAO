@@ -37,20 +37,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        var results = new List<MemberCheckResult>();
-        foreach (var member in model.Members.Where(m => memberIds is null || memberIds.Contains(m.Id)).OrderBy(m => m.Id))
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var piece = DesignPiece.Of(model, member, out var pieceNote);
             var result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate, piece, netSections);
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
-            results.Add(result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
+            return result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
                 ? result
-                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() });
-        }
-
-        return results;
+                : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() };
+        });
     }
 
     private static MemberCheckResult Refuse(Member m, SteelDesignCode? code, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
@@ -62,7 +58,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var length = piece?.Length ?? m.Length;
         if (design.ExcludeFromDesign)
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
-        if (m.Material.Kind != MaterialKind.Steel)
+        // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
+        // como o concreto Cxx no ConcreteMemberDesigner.
+        if (m.Material.Kind != MaterialKind.Steel && !(m.Material.Kind == MaterialKind.Unspecified && SteelGrades.Find(m.Material.Name) is not null))
             return Refuse(m, null, "MATERIAL_NAO_ACO", $"O material \"{m.Material.Name}\" não é aço; a fachada só dimensiona aço por enquanto.");
         if (SteelGrades.Find(m.Material.Name) is not { } grade)
             return Refuse(m, SteelDesignCode.Nbr8800, "ACO_SEM_FY", $"O aço \"{m.Material.Name}\" não está no catálogo de aços: sem f_y e f_u.");
@@ -110,7 +108,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             notes.Add(new(CriteriaIssueKind.Note, "TUBO_COM_COSTURA_NBR8800", "Tubo com costura verificado pela NBR 8800 (paredes pela Tabela F.1, tubo circular por 5.3.4.3, D.2.6 e D.2.7)."));
         var p = profile.Properties;
         var lx = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
-        var ly = (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length);
+        var ly = BucklingLengths.WeakAxis(design, length);
 
         // Envoltória: para cada esforço, o maior valor e onde ocorre.
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
@@ -179,10 +177,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         SectionForces? ForcesAt(string c, double x) =>
             piece is null ? forces.ForcesAt(m.Id, c, x) : piece.At(x) is { } q ? forces.ForcesAt(q.Id, c, q.X) : null;
         var lbCbAt = new Dictionary<(string C, int Seg), (double Lb, double Cb)>();
+        // M_Rd só depende de L_b, C_b e do sentido; a interação pede em cada estação de cada combinação, e montar a trilha
+        // a cada pedido custava ~150 ms por barra (troca de perfil com 99 perfis levava segundos).
+        var majorRd = new Dictionary<(double Lb, double Cb, bool Hogging), double>();
+        double Major(double lb, double cb, bool hogging) =>
+            majorRd.TryGetValue((lb, cb, hogging), out var r) ? r : majorRd[(lb, cb, hogging)] = cap.Major(lb, cb, null, hogging).Resistance;
+        var byCombination = all.ToLookup(t => t.Combination, t => t.F);
         (double U, string C, SectionForces F, double Lb, double Cb)? flex = null;
         foreach (var c in combinations)
         {
-            var stations = all.Where(t => t.Combination == c).Select(t => t.F).ToList();
+            var stations = byCombination[c].ToList();
             for (var i = 0; i < segments.Count; i++)
             {
                 var (a, b, lbi) = segments[i];
@@ -201,7 +205,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     ?? (pts.All(q => q is not null) && peak.My != 0
                         ? Math.Min(3.0, Nbr8800Flexure.Cb(mMax, pts[0]!.My, pts[1]!.My, pts[2]!.My))
                         : 1.0);
-                var rd = cap.Major(lbi, cbi, null, peak.My < 0).Resistance;
+                var rd = Major(lbi, cbi, peak.My < 0);
                 lbCbAt[(c, i)] = (lbi, cbi);
                 var u = Math.Abs(peak.My) / rd;
                 if (peak.My != 0 && (flex is null || u > flex.Value.U))
@@ -212,10 +216,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double MxRd(string c, double x, bool hogging) =>
             Enumerable.Range(0, segments.Count)
                 .Where(i => Px(x) >= segments[i].A - 1e-9 && Px(x) <= segments[i].B + 1e-9 && lbCbAt.ContainsKey((c, i)))
-                .Select(i => cap.Major(lbCbAt[(c, i)].Lb, lbCbAt[(c, i)].Cb, null, hogging).Resistance)
-                .DefaultIfEmpty(cap.Major(length, 1.0, null, hogging).Resistance).Min();
+                .Select(i => Major(lbCbAt[(c, i)].Lb, lbCbAt[(c, i)].Cb, hogging))
+                .DefaultIfEmpty(Major(length, 1.0, hogging)).Min();
         var my = Max(f => Math.Abs(f.Mz));
-        double MyRd() => cap.Minor(null).Resistance;
+        double? minorRd = null;
+        double MyRd() => minorRd ??= cap.Minor(null).Resistance;
         if (flex is { } fx)
             Add("nbr8800.flexao.x", "Flexão em x", Nbr8800.Ref("5.4.2"), (fx.C, fx.F), cap.Major(fx.Lb, fx.Cb, Math.Abs(fx.F.My), fx.F.My < 0).Trail);
         if (Math.Abs(my.F.Mz) > 0)

@@ -24,6 +24,8 @@ public sealed class ProposalTools
         "acrescentar_caso {nome, natureza: permanente|variavel|vento|temperatura|excepcional|sismo, pesoProprio (só permanente)}: caso vazio; γ e ψ ficam com a NBR 8681; " +
         "acrescentar_carga_nodal {caso,nos,fx,fy,fz,mx,my,mz} em kN e kN·m, eixos globais; " +
         "acrescentar_carga_barra {caso, barras, valor em kN/m, direcao X|Y|Z globais (padrão Z, para cima: peso é negativo) ou x|y|z locais}: carga uniforme; " +
+        "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
+        "carga_laje {caso, lajes [números], valor em kN/m² na vertical (peso negativo)}; abertura {contorno [[x,y,z],...]}: abertura na laje que contém o contorno; " +
         "gerar_combinacoes {}: combinações da NBR 8681 pelas naturezas dos casos, como o botão Gerar da tabela (troca as geradas, mantém as do usuário); " +
         "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus} por coordenadas; " +
         "alterar_barras {barras, e só o que muda: secao, material, tipoBarra, funcao, rotacao}; " +

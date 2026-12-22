@@ -1,0 +1,365 @@
+using System.Globalization;
+using Reacao.Codes;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Foundations;
+using Reacao.Codes.Design;
+using Reacao.Codes.Memorial;
+using Reacao.Codes.Nbr;
+using Reacao.Codes.Timber;
+using Reacao.Codes.Trail;
+using Reacao.Connections.Design;
+using Reacao.Core.Model;
+using Reacao.Editor.Results;
+using Reacao.Solver;
+
+namespace Reacao.Editor.Reports;
+
+/// <summary>
+/// Memorial do projeto inteiro (10.2b): junta numa <see cref="ApostilaDocument"/> as verificações de cada material e
+/// elemento, com os resultados do último cálculo. São barras de aço, concreto e madeira, ligações e fundações, com o
+/// vento, o sismo, as lajes e a punção em capítulos. Nenhuma conta é nova: cada parte chama a verificação da sua tela.
+/// </summary>
+public static class ProjectMemorial
+{
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+
+    public const string SteelGroup = "Barras de aço";
+    public const string ConcreteGroup = "Barras de concreto";
+    public const string TimberGroup = "Barras de madeira";
+    public const string ConnectionGroup = "Ligações";
+    public const string FoundationGroup = "Fundações";
+
+    /// <summary>Monta o memorial. <paramref name="document"/> é o modelo do documento (barras inteiras, números da tela).</summary>
+    /// <param name="exampleMember">Barra da análise explicada (só no nível apostila); nula: a de maior aproveitamento.</param>
+    public static ApostilaDocument Build(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(set);
+        var forces = new ResultDesignForces(set);
+        var ultimate = forces.Combinations.Any(c => c.Ultimate);
+        var results = new List<MemberCheckResult>();
+        var elements = new List<ApostilaElement>();
+        if (ultimate)
+        {
+            void Members(IMemberDesigner designer, Func<Member, bool> which, string group)
+            {
+                var ids = document.Members.Where(which).Select(m => m.Id).ToList();
+                if (ids.Count == 0)
+                    return;
+                var checks = designer.Check(document, forces, ids);
+                results.AddRange(checks);
+                elements.AddRange(checks.OrderBy(r => r.MemberId).Select(r => ApostilaDocument.Named(document, r) with { Group = group }));
+            }
+
+            Members(new SteelMemberDesigner(new ConnectionNetSections(document)),
+                m => m.Material.Kind != MaterialKind.Timber && !ConcreteMemberDesigner.IsConcrete(m.Material), SteelGroup);
+            Members(new ConcreteMemberDesigner(), m => ConcreteMemberDesigner.IsConcrete(m.Material), ConcreteGroup);
+            Members(new TimberMemberDesigner(), m => m.Material.Kind == MaterialKind.Timber, TimberGroup);
+            elements.AddRange(Connections(document, forces));
+        }
+
+        elements.AddRange(Foundations(document, set, forces));
+
+        var chapters = new List<MemorialChapter>();
+        if (Wind(document) is { } wind)
+            chapters.Add(wind);
+        if (Seismic(document) is { } seismic)
+            chapters.Add(seismic);
+        if (ultimate && Slabs(document, set) is { } slabs)
+            chapters.Add(slabs);
+        if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
+            chapters.Add(steel);
+
+        var doc = new ApostilaDocument(level, MemorialBuilder.Build(document), elements) { Chapters = chapters };
+        if (level != ApostilaLevel.Tutorial)
+            return doc;
+        var member = exampleMember ?? results.Where(r => r.Checks.Count > 0).MaxBy(r => r.Utilization)?.MemberId ?? document.Members.FirstOrDefault()?.Id;
+        var caseResult = set.States.FirstOrDefault(s => s.Kind == ResultKind.Case && s.State is AnalysisResult)?.State as AnalysisResult;
+        return member is { } mid && caseResult is not null && set.Model!.Members.Any(m => m.Id == mid)
+            ? doc with { Analysis = MemberWalkthroughBuilder.Explain(set.Model!, caseResult, mid) }
+            : doc;
+    }
+
+    private static string N(double v, string format = "0.##") => double.IsFinite(v) ? v.ToString(format, PtBr) : "—";
+
+    private static string Kind(SteelConnection c) => c switch
+    {
+        ShearPlateConnection => "chapa de cisalhamento",
+        DoubleAngleConnection => "dupla cantoneira",
+        EndPlateConnection => "chapa de topo",
+        ColumnBaseConnection => "base de pilar",
+        SpliceConnection => "emenda",
+        _ => "ligação genérica",
+    };
+
+    /// <summary>Ligações de aço (ConnectionChecks), com a trilha da verificação que governa.</summary>
+    private static IEnumerable<ApostilaElement> Connections(StructuralModel model, IDesignForces forces)
+    {
+        if (model.Connections.Count == 0)
+            yield break;
+        foreach (var r in ConnectionChecks.Run(model, forces))
+        {
+            var c = r.Connection;
+            var name = $"Ligação {c.Id} ({Kind(c)}, nó {c.Node})";
+            if (r.Problem is not null || r.Trail is null)
+            {
+                yield return new ApostilaElement(name, null, [], [new(CriteriaIssueKind.Error, "LIGACAO", r.Problem ?? "Ligação não verificada.")])
+                {
+                    Group = ConnectionGroup,
+                };
+                continue;
+            }
+
+            // a raiz resume a ligação; governa o passo com o maior aproveitamento abaixo dela
+            var verdicts = r.Trail.All().Where(s => s.Verdict is not null && !ReferenceEquals(s, r.Trail)).ToList();
+            if (verdicts.Count == 0 && r.Trail.Verdict is not null)
+                verdicts.Add(r.Trail);
+            var governing = verdicts.MaxBy(s => s.Verdict!.Utilization);
+            var norm = governing?.Norm ?? r.Trail.Norm ?? new NormReference("ABNT NBR 8800", "2024");
+            var check = new MemberCheck(r.Trail.Id, governing?.Title ?? r.Trail.Title, norm, r.Combination ?? "", 0,
+                governing?.Verdict?.Utilization ?? 0, r.Trail);
+            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup };
+        }
+    }
+
+    /// <summary>
+    /// Lista de ferros das fundações (<see cref="ConcreteMemberDesigner.FoundationRebars"/>, a mesma do módulo Fundações):
+    /// cada posição com bitola, quantidade e comprimento pela soma dos trechos, e o resumo por bitola (<see cref="BarSchedule"/>).
+    /// </summary>
+    private static MemorialChapter? FoundationSteel(StructuralModel model, IDesignForces? forces)
+    {
+        var marks = new List<(int Foundation, BarMark Mark)>();
+        foreach (var f in model.Foundations.OrderBy(f => f.Id))
+        {
+            if (ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars)
+                continue;
+            marks.AddRange(rebars.Bars.Select(b => (f.Id, new BarMark(b.Mark, b.Diameter, b.Count,
+                b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum()))));
+        }
+
+        if (marks.Count == 0)
+            return null;
+        var all = marks.Select(m => m.Mark).ToList();
+        return new MemorialChapter("Armadura das fundações",
+            ["Posições das barras de cada fundação, com a armadura gravada ou, sem ela, a do detalhamento automático; massa pela massa linear nominal do aço (NBR 6118:2023, 8.3.3), sem perda de corte e dobra."],
+            [
+                new MemorialTable("Lista de ferros", ["Fundação", "Posição", "φ (mm)", "Quant.", "Compr. unit. (m)", "Massa (kg)"],
+                    marks.Select(m => (IReadOnlyList<string>)[m.Foundation.ToString(PtBr), m.Mark.Mark, N(m.Mark.Diameter * 1000, "0.#"),
+                        m.Mark.Quantity.ToString(PtBr), N(m.Mark.Length), N(m.Mark.Mass, "0.0")]).ToList()),
+                new MemorialTable($"Resumo por bitola (total {N(all.Sum(m => m.Mass), "0.0")} kg)", ["φ (mm)", "Comprimento (m)", "Massa (kg)"],
+                    BarSchedule.Summary(all).Select(l => (IReadOnlyList<string>)[N(l.Diameter * 1000, "0.#"), N(l.Length, "0.0"), N(l.Mass, "0.0")]).ToList()),
+            ])
+        {
+            Norms = [new NormReference("ABNT NBR 6118", "2023", "8.3.3")],
+        };
+    }
+
+    /// <summary>
+    /// Fundações gravadas (formato 24) verificadas por <see cref="FoundationDesigner.Check"/> com as reações de cada
+    /// combinação, nos eixos a e b da fundação, como a janela de Fundações faz.
+    /// </summary>
+    private static IEnumerable<ApostilaElement> Foundations(StructuralModel model, ResultSet set, IDesignForces forces)
+    {
+        foreach (var f in model.Foundations.OrderBy(f => f.Id))
+        {
+            var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+            IReadOnlyList<FoundationLoad> LoadsAt(int node)
+            {
+                var loads = new List<FoundationLoad>();
+                foreach (var c in forces.Combinations)
+                {
+                    if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
+                        continue;
+                    NodeReaction r;
+                    try
+                    {
+                        r = Reaction(state, node);
+                    }
+                    catch (KeyNotFoundException)
+                    {
+                        continue;
+                    }
+
+                    // O pilar age na fundação com o oposto da reação (ver FoundationsViewModel), girado para a e b.
+                    double ma = -r.My, mb = r.Mx, ha = -r.Fx, hb = -r.Fy;
+                    loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
+                        ha * cos + hb * sin, -ha * sin + hb * cos));
+                }
+
+                return loads;
+            }
+
+            var result = FoundationDesigner.Check(f, LoadsAt, n => model.Nodes.FirstOrDefault(x => x.Id == n) is { } p ? (p.X, p.Y) : (0, 0));
+            var kind = f.Kind switch
+            {
+                FoundationKind.Footing => "sapata isolada",
+                FoundationKind.EdgeFooting => "sapata de divisa",
+                FoundationKind.CombinedFooting => "sapata associada",
+                _ => "bloco sobre estacas",
+            };
+            var node = f.Columns.Count > 0 ? f.Columns[0].Node : 0;
+            yield return ApostilaElement.From(result) with
+            {
+                Name = $"Fundação {f.Id} ({kind}, nó {node}, {N(f.A)} × {N(f.B)} × {N(f.H)} m)",
+                Group = FoundationGroup,
+            };
+        }
+    }
+
+    private readonly record struct NodeReaction(double Fx, double Fy, double Fz, double Mx, double My);
+
+    private static NodeReaction Reaction(IResultState state, int node)
+    {
+        var r = state.Reaction(node);
+        return new(r.Fx, r.Fy, r.Fz, r.Mx, r.My);
+    }
+
+    /// <summary>Vento da NBR 6123: os dados do projeto e a pressão dinâmica no topo, com S1, S2 e S3 citados.</summary>
+    private static MemorialChapter? Wind(StructuralModel model)
+    {
+        if (model.Wind is not { } w || w.Validate().Count > 0)
+            return null;
+        var code = w.Edition switch
+        {
+            "NBR6123:2023" => Nbr6123.Edition2023,
+            "NBR6123:1988" => Nbr6123.Edition1988,
+            _ => null,
+        };
+        var paragraphs = new List<string>();
+        var tables = new List<MemorialTable>();
+        var norms = new List<NormReference>();
+        var rows = new List<IReadOnlyList<string>>
+        {
+            new[] { "Velocidade básica V0", N(w.V0, "0.#") + " m/s", "" },
+            new[] { "Categoria de rugosidade", w.Category, "" },
+            new[] { "Grupo do S3", w.S3Group.ToString(PtBr), "" },
+            new[] { "Cpi", string.Join("; ", w.Cpi.Select(c => N(c))), "" },
+            new[] { "Direções", string.Join("; ", w.Directions.Select(d => N(d, "0") + "°")), "" },
+        };
+        if (code is not null && model.Nodes.Count > 0)
+        {
+            var zTop = model.Nodes.Max(n => n.Z) - model.Nodes.Min(n => n.Z);
+            var plan = Math.Max(model.Nodes.Max(n => n.X) - model.Nodes.Min(n => n.X), model.Nodes.Max(n => n.Y) - model.Nodes.Min(n => n.Y));
+            var largest = Math.Max(plan, zTop);
+            var buildingClass = w.BuildingClass is { } bc ? Enum.Parse<BuildingClass>(bc) : code.ClassFor(largest);
+            var s2 = code.S2(Enum.Parse<TerrainCategory>(w.Category), buildingClass, Math.Max(zTop, 0.1));
+            var s3 = code.S3(w.S3Group);
+            var vk = code.CharacteristicSpeed(w.V0, w.S1, s2.Value, s3.Value);
+            var q = code.DynamicPressure(vk);
+            rows.Add([$"Classe da edificação (maior dimensão {N(largest)} m)", buildingClass.ToString(), ""]);
+            rows.Add(["S1", N(w.S1, "0.###"), ""]);
+            rows.Add([$"S2 no topo (z = {N(zTop)} m)", N(s2.Value, "0.###"), s2.Source.ToString()]);
+            rows.Add(["S3", N(s3.Value, "0.###"), s3.Source.ToString()]);
+            rows.Add(["Vk = V0·S1·S2·S3", N(vk, "0.#") + " m/s", ""]);
+            rows.Add(["q = 0,613·Vk²", N(q, "0.###") + " kN/m²", ""]);
+            norms.AddRange([s2.Source, s3.Source]);
+            paragraphs.Add($"Vento pela {code.Designation}:{code.Edition}. Os casos de vento foram gerados nos panos de carga com as pressões de cada direção e Cpi; a pressão no topo resume a ação.");
+        }
+        else
+        {
+            paragraphs.Add($"Vento pela {w.Edition}.");
+        }
+
+        tables.Add(new MemorialTable("Dados do vento", ["Grandeza", "Valor", "Fonte"], rows));
+        var cases = model.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        if (cases.Count > 0)
+        {
+            tables.Add(new MemorialTable("Casos de vento gerados", ["Caso", "Direção", "Cpi"],
+                cases.Select(c => (IReadOnlyList<string>)[c.Name, N(c.WindOrigin!.Direction, "0") + "°", N(c.WindOrigin.Cpi)]).ToList()));
+        }
+
+        return new MemorialChapter("Vento", paragraphs, tables) { Norms = norms };
+    }
+
+    /// <summary>Sismo: espectros e direções dos casos sísmicos (NBR 15421), com os parâmetros gravados no espectro.</summary>
+    private static MemorialChapter? Seismic(StructuralModel model)
+    {
+        if (model.SeismicCases.Count == 0)
+            return null;
+        var rows = model.SeismicCases.Select(c =>
+        {
+            var parameters = c.Spectrum is ISpectrumParameters { Parameters: { Count: > 0 } p }
+                ? string.Join("; ", p.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv =>
+                    $"{kv.Key} = {(double.TryParse(kv.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? N(v, "0.###") : kv.Value)}"))
+                : "—";
+            return (IReadOnlyList<string>)[c.Name, $"X {N(c.FactorX)}; Y {N(c.FactorY)}; Z {N(c.FactorZ)}",
+                c.Directions == DirectionCombination.Srss ? "raiz da soma dos quadrados" : "regra dos 100/30", N(c.Damping * 100, "0.#") + " %", parameters];
+        }).ToList();
+        return new MemorialChapter("Sismo",
+            ["Análise espectral com os casos abaixo; os modos e as combinações das direções são do motor de análise."],
+            [new MemorialTable("Casos sísmicos", ["Caso", "Fatores por direção", "Combinação das direções", "Amortecimento", "Parâmetros do espectro"], rows)])
+        {
+            Norms = [new NormReference("ABNT NBR 15421", "2006")],
+        };
+    }
+
+    /// <summary>Lajes maciças, nervuradas e punção (as mesmas contas da tela do concreto, <see cref="SlabChecks"/>).</summary>
+    private static MemorialChapter? Slabs(StructuralModel model, ResultSet set)
+    {
+        var flexure = SlabChecks.Flexure(model, set);
+        var ribbed = SlabChecks.Ribbed(model, set);
+        var punching = SlabChecks.PunchingChecks(model, set);
+        if (flexure.Count == 0 && ribbed.Count == 0 && punching.Count == 0)
+            return null;
+        static string Cm2(double m2) => N(m2 * 1e4, "0.00");
+        var tables = new List<MemorialTable>();
+        if (flexure.Count > 0)
+        {
+            tables.Add(new MemorialTable("Lajes maciças: armadura de flexão (Wood e Armer, direções locais da malha)",
+                ["Laje", "h (cm)", "Md inf. x / y (kN·m/m)", "Md sup. x / y (kN·m/m)", "As inf. x / y (cm²/m)", "As sup. x / y (cm²/m)", "As,mín inf. / sup. (cm²/m)", "Situação"],
+                flexure.Select(r => (IReadOnlyList<string>)[r.Name, N(r.Thickness * 100, "0.#"),
+                    $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
+                    $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
+                    r.Error ?? "atende"]).ToList())
+            {
+                Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (ribbed.Count > 0)
+        {
+            tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: nervura mais solicitada como viga T",
+                ["Laje", "Nervuras", "Md+ (kN·m)", "As+ (cm²)", "Md− (kN·m)", "As− (cm²)", "Vd (kN)", "Cortante", "Situação"],
+                ribbed.Select(r => (IReadOnlyList<string>)[r.Name, r.Ribs == 0 ? "casca equivalente" : r.Ribs.ToString(PtBr),
+                    N(r.MdPositive), Cm2(r.AsPositive), N(r.MdNegative), Cm2(r.AsNegative), N(r.Vd), N(r.ShearUtilization, "0.00"),
+                    r.Error ?? (!r.GeometryOk ? "geometria fora de 13.2.4.2" : r.Ok ? "atende" : "NÃO ATENDE")]).ToList())
+            {
+                Failing = ribbed.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (punching.Count > 0)
+        {
+            static string Position(PunchingRow r) => (r.Position switch
+            {
+                PunchingPosition.Edge => "borda",
+                PunchingPosition.Corner => "canto",
+                _ => "interno",
+            }) + (r.Case switch
+            {
+                PunchingCase.Capital => ", com capitel",
+                PunchingCase.Openings => ", com aberturas",
+                _ => "",
+            });
+            tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
+                ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Situação"],
+                punching.Select(r => (IReadOnlyList<string>)[r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, N(r.Fsd, "0.#"),
+                    $"{N(r.Result.TauSdC / 1000, "0.00")} / {N(r.Result.TauRd2 / 1000, "0.00")}",
+                    $"{N(r.Result.TauSdC1 / 1000, "0.00")} / {N(r.Result.TauRd1 / 1000, "0.00")}",
+                    r.Result.NeedsReinforcement ? Cm2(r.Result.AswRequired) : "—",
+                    !r.Ok ? "NÃO ATENDE" : r.Result.NeedsReinforcement ? "armar punção" : "atende"]).ToList())
+            {
+                Failing = punching.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        return new MemorialChapter("Lajes e punção",
+            ["Lajes de concreto pela NBR 6118:2023: maciças pelos esforços das cascas da malha, nervuradas pela nervura em T e punção nos pilares que apoiam a laje direto."],
+            tables)
+        {
+            Norms = [new NormReference("ABNT NBR 6118", "2023", "19.3.3.2"), new NormReference("ABNT NBR 6118", "2023", "19.5"),
+                new NormReference("ABNT NBR 6118", "2023", "13.2.4.2")],
+        };
+    }
+}

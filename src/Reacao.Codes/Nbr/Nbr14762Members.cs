@@ -159,6 +159,24 @@ public static class Nbr14762Members
     }
 
     /// <summary>
+    /// Parâmetro j do U simples (c_m = 0) e do U enrijecido (Anexo E, E.2.1 com β_w, β_f e β_ℓ de E.2.1.1 e E.2.1.2 a e b),
+    /// pela linha média: a_m alma, b_m mesa, c_m enrijecedor, t espessura e I_y a inércia em torno do eixo perpendicular ao
+    /// de simetria (o eixo paralelo à alma).
+    /// </summary>
+    public static double ChannelJ(double am, double bm, double cm, double t, double iy)
+    {
+        Nbr8800.Positive(am, bm, t, iy);
+        var xm = bm * (bm + 2 * cm) / (am + 2 * bm + 2 * cm);
+        var x0 = bm * (3 * am * am * bm + cm * (6 * am * am - 8 * cm * cm))
+            / (am * am * am + 6 * am * am * bm + cm * (8 * cm * cm - 12 * am * cm + 6 * am * am)) + xm;
+        var d = bm - xm;
+        var betaW = -(t * xm * am * am * am / 12 + t * Math.Pow(xm, 3) * am);
+        var betaF = t / 2 * (Math.Pow(d, 4) - Math.Pow(xm, 4)) + t * am * am / 4 * (d * d - xm * xm);
+        var betaL = cm == 0 ? 0 : 2 * cm * t * Math.Pow(d, 3) + 2.0 / 3 * t * d * (Math.Pow(am / 2, 3) - Math.Pow(am / 2 - cm, 3));
+        return (betaW + betaF + betaL) / (2 * iy) + x0;
+    }
+
+    /// <summary>
     /// Parâmetro j da cartola (Anexo E, E.2.1 com β_w, β_f e β_ℓ de E.2.1.1 e E.2.1.2 c), pela linha média: a_m mesa entre
     /// as almas, b_m alma, c_m aba, t espessura e I_y a inércia em torno do eixo perpendicular ao de simetria.
     /// </summary>

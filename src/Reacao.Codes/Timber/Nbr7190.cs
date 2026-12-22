@@ -56,6 +56,18 @@ public static class Nbr7190
 
     public static NormReference Ref(string item, string? table = null) => new(Code, Edition, item, table);
 
+    /// <summary>
+    /// Coeficiente de fluência ϕ da madeira serrada, roliça, MLC, MLCC e LVL (8.1, Tabela 20): 0,6 na classe de umidade 1,
+    /// 0,8 nas classes 2 e 3 e 2,0 na classe 4.
+    /// </summary>
+    public static double Creep(int moistureClass) => moistureClass switch
+    {
+        1 => 0.6,
+        2 or 3 => 0.8,
+        4 => 2.0,
+        _ => throw new ArgumentOutOfRangeException(nameof(moistureClass), moistureClass, "Classe de umidade de 1 a 4."),
+    };
+
     /// <summary>k_mod1 da madeira serrada, roliça, MLC, MLCC e LVL (Tabela 4).</summary>
     public static double Kmod1(TimberLoadClass load) => load switch
     {

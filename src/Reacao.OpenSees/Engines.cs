@@ -57,8 +57,9 @@ public record ModalRequest(int Modes, ModalOptions? Options = null) : EngineAnal
 /// <paramref name="Steps"/> passos iguais. O resultado é o do último passo: deslocamentos, reações e, nas barras, só o
 /// esforço normal (em <see cref="MemberEndForces.FxI"/> = −N e <see cref="MemberEndForces.FxJ"/> = N; os demais
 /// componentes ficam nulos), porque os esforços do Reação nessa análise estão nos eixos da barra deformada.
+/// <paramref name="Cables"/>: barras de treliça tratadas como cabo com catenária; o normal é o da ponta mais tracionada.
 /// </summary>
-public sealed record LargeDisplacementRequest(LoadCase LoadCase, int Steps = 10) : EngineAnalysis
+public sealed record LargeDisplacementRequest(LoadCase LoadCase, int Steps = 10, IReadOnlyList<CableElement>? Cables = null) : EngineAnalysis
 {
     public override string Name => LoadCase.Name + " (grandes deslocamentos)";
 }
@@ -162,7 +163,7 @@ public static class ReacaoEngine
                         diagnostics.AddRange(r.Diagnostics);
                         break;
                     case LargeDisplacementRequest ld:
-                        var last = LargeDisplacementAnalysis.Run(model, ld.LoadCase, ld.Steps)[^1];
+                        var last = LargeDisplacementAnalysis.Run(model, ld.LoadCase, ld.Steps, cables: ld.Cables)[^1];
                         statics.Add(new EngineStaticResult(
                             ld.Name,
                             last.Displacements,

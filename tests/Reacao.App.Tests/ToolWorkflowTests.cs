@@ -195,6 +195,9 @@ public sealed class ToolWorkflowTests : IDisposable
         T.Point(new Vec3(3, 0, 4), Front);
         Assert.Equal("Distância 5,000 m · ΔX 3,000 · ΔY 0,000 · ΔZ 4,000", _s.Vm.Message);
         Assert.Equal(ToolMode.Measure, I.Tool); // continua medindo
+        Assert.Equal((new Vec3(0, 0, 0), new Vec3(3, 0, 4)), I.Measured); // a cota fica na vista
+        _s.Vm.StartTool(ToolMode.Select);
+        Assert.Null(I.Measured);
     }
 
     [Fact]

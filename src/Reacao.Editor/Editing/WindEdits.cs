@@ -68,6 +68,7 @@ public static class WindEdits
 
             foreach (var stale in d.LoadCases.Where(c => c.WindOrigin is not null && !used.Contains(c.Key)).Select(c => c.Key).ToList())
                 d = PropertyEdits.DeleteLoadCase(stale).Apply(d);
+            return AlternativeGroup(d);
 
             // Um vento de cada vez (direção e Cpi): sem o grupo alternativo, cada caso entrava como ação própria e a NBR 8681
             // passava de 2000 combinações já com oito casos.
@@ -77,4 +78,21 @@ public static class WindEdits
                 .ToImmutableList();
             return d with { LoadGroups = keys.Length > 1 ? groups.Add(new LoadGroupEntry(WindGroup, LoadGroupRelation.Alternative, keys)) : groups };
         }, generated.Count);
+
+    /// <summary>Nome do grupo que junta os casos de vento gerados.</summary>
+    public const string GroupName = "Vento";
+
+    /// <summary>
+    /// Os casos de vento gerados se excluem (uma direção e um C_pi de cada vez): sem o grupo alternativo, a NBR 8681 os
+    /// combina como ações independentes e passa de milhares de combinações. O grupo é refeito a cada geração; se o
+    /// usuário já pôs algum caso de vento num grupo dele, fica como está.
+    /// </summary>
+    private static ModelDocument AlternativeGroup(ModelDocument d)
+    {
+        var groups = d.LoadGroups.Where(g => g.Name != GroupName).ToImmutableList();
+        var wind = d.LoadCases.Where(c => c.WindOrigin is not null).Select(c => c.Key).ToImmutableArray();
+        if (wind.Length > 1 && !groups.Any(g => g.CaseKeys.Any(wind.Contains)))
+            groups = groups.Add(new LoadGroupEntry(GroupName, LoadGroupRelation.Alternative, wind));
+        return d with { LoadGroups = groups };
+    }
 }

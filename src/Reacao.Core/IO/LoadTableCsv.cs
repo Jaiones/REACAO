@@ -35,6 +35,10 @@ public sealed record LoadTableImport(IReadOnlyList<LoadCase> CreatedCases, int L
 /// <item><c>recalque</c>: alvo = nó com apoio; direção UX, UY, UZ, RX, RY ou RZ, nos eixos do apoio.</item>
 /// <item><c>pressao-casca</c>: alvo = elemento de casca; direção LZ (normal local) ou X, Y, Z globais; valor por área.</item>
 /// <item><c>temperatura-casca</c>: alvo = elemento de casca; direção <c>U</c> (uniforme) ou <c>G</c> (gradiente na espessura).</item>
+/// <item><c>pressao-placa</c> e <c>pano</c>: alvo = placa ou pano; direção LZ (normal) ou X, Y, Z globais; valor por área.</item>
+/// <item><c>peso-proprio</c>: o caso inclui o peso próprio; valor = fator (alvo e direção ignorados). Só em caso novo
+/// ou em caso que já tem peso próprio com o mesmo fator.</item>
+/// <item><c>caso</c>: só cria o caso, sem carga (alvo, direção e valor ignorados).</item>
 /// </list>
 /// <para>Separador de colunas: ponto e vírgula, tabulação ou vírgula, reconhecido pelo cabeçalho. Com ponto e
 /// vírgula ou tabulação, o decimal pode ser vírgula ou ponto; com vírgula, só ponto. Linhas vazias e as que começam
@@ -110,7 +114,7 @@ public static partial class LoadTableCsv
 
         // Primeiro monta tudo em casos provisórios; só mexe no modelo se nenhuma linha tiver erro.
         var existing = model.LoadCases.ToDictionary(c => Normalize(c.Name), c => c, StringComparer.Ordinal);
-        var staged = new Dictionary<string, (LoadCase Stage, LoadCase? Target, string Name, LoadNature Nature)>(StringComparer.Ordinal);
+        var staged = new Dictionary<string, (LoadCase Stage, LoadCase? Target, string Name, LoadNature Nature, double? SelfWeight)>(StringComparer.Ordinal);
         var order = new List<string>();
         var count = 0;
         for (var n = header + 1; n < lines.Length; n++)
@@ -144,7 +148,7 @@ public static partial class LoadTableCsv
                 if (!staged.TryGetValue(key, out var entry))
                 {
                     existing.TryGetValue(key, out var target);
-                    entry = (new LoadCase(caseName), target, caseName, nature);
+                    entry = (new LoadCase(caseName), target, caseName, nature, null);
                     staged[key] = entry;
                     order.Add(key);
                 }
@@ -162,6 +166,18 @@ public static partial class LoadTableCsv
                 }
 
                 var type = Normalize(Cell("tipo"));
+                if (type == "caso")
+                    continue;
+                if (type is "peso-proprio" or "pesoproprio")
+                {
+                    var factor = ParseNumber(Cell("valor"), "valor", separator);
+                    if (entry.Target is { } t && (!t.IncludeSelfWeight || t.SelfWeightFactor != factor))
+                        throw new FormatException($"O caso \"{entry.Name}\" já existe com outro peso próprio; a tabela não o muda.");
+                    entry.SelfWeight = factor;
+                    staged[key] = entry;
+                    continue;
+                }
+
                 var id = ParseInt(Cell("alvo"), "alvo");
                 var direction = Normalize(Cell("direcao"));
                 var value = ParseNumber(Cell("valor"), "valor", separator);
@@ -171,7 +187,7 @@ public static partial class LoadTableCsv
                 switch (type)
                 {
                     case "nodal":
-                        var node = model.Nodes.FirstOrDefault(x => x.Id == id) ?? throw new FormatException($"O nó {id} não existe no modelo.");
+                        var node = model.FindNode(id) ?? throw new FormatException($"O nó {id} não existe no modelo.");
                         var f = new double[6];
                         var component = Array.IndexOf(new[] { "fx", "fy", "fz", "mx", "my", "mz" }, direction);
                         if (component < 0)
@@ -219,8 +235,8 @@ public static partial class LoadTableCsv
                         entry.Stage.Add(new MemberElongation(Member(model, id), value));
                         break;
                     case "recalque":
-                        var supported = model.Nodes.FirstOrDefault(x => x.Id == id) ?? throw new FormatException($"O nó {id} não existe no modelo.");
-                        if (!model.Supports.Any(x => ReferenceEquals(x.Node, supported)))
+                        var supported = model.FindNode(id) ?? throw new FormatException($"O nó {id} não existe no modelo.");
+                        if (model.GetSupport(supported.Id) is null)
                         {
                             throw new FormatException($"O nó {id} não tem apoio; recalque só vale em nó apoiado.");
                         }
@@ -254,9 +270,31 @@ public static partial class LoadTableCsv
                             _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para temperatura em casca (use U ou G)."),
                         });
                         break;
+                    case "pressao-placa" or "pressaoplaca":
+                        _ = model.FindPlate(id) ?? throw new FormatException($"A placa {id} não existe no modelo.");
+                        entry.Stage.Add(new PlatePressure(id, value, direction switch
+                        {
+                            "lz" or "localz" or "normal" => ShellLoadDirection.LocalZ,
+                            "x" or "gx" or "globalx" => ShellLoadDirection.GlobalX,
+                            "y" or "gy" or "globaly" => ShellLoadDirection.GlobalY,
+                            "z" or "gz" or "globalz" => ShellLoadDirection.GlobalZ,
+                            _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para pressão em placa (use LZ, X, Y ou Z)."),
+                        }));
+                        break;
+                    case "pano":
+                        _ = model.FindLoadPanel(id) ?? throw new FormatException($"O pano {id} não existe no modelo.");
+                        entry.Stage.Add(new PanelLoad(id, value, direction switch
+                        {
+                            "lz" or "localz" or "normal" => LoadDirection.LocalZ,
+                            "x" or "gx" or "globalx" => LoadDirection.GlobalX,
+                            "y" or "gy" or "globaly" => LoadDirection.GlobalY,
+                            "z" or "gz" or "globalz" => LoadDirection.GlobalZ,
+                            _ => throw new FormatException($"Direção \"{Cell("direcao")}\" inválida para carga de pano (use LZ, X, Y ou Z)."),
+                        }));
+                        break;
                     default:
                         throw new FormatException(
-                            $"Tipo \"{Cell("tipo")}\" desconhecido (use nodal, uniforme, distribuida, pontual, momento, momento-distribuido, temperatura, alongamento, recalque, pressao-casca ou temperatura-casca).");
+                            $"Tipo \"{Cell("tipo")}\" desconhecido (use nodal, uniforme, distribuida, pontual, momento, momento-distribuido, temperatura, alongamento, recalque, pressao-casca, temperatura-casca, pressao-placa, pano, peso-proprio ou caso).");
                 }
 
                 count++;
@@ -275,10 +313,10 @@ public static partial class LoadTableCsv
         var created = new List<LoadCase>();
         foreach (var key in order)
         {
-            var (stage, target, name, nature) = staged[key];
+            var (stage, target, name, nature, selfWeight) = staged[key];
             if (target is null)
             {
-                target = model.AddLoadCase(new LoadCase(name) { Nature = nature });
+                target = model.AddLoadCase(new LoadCase(name, selfWeight is not null) { Nature = nature, SelfWeightFactor = selfWeight ?? 1.0 });
                 created.Add(target);
             }
             else if (target.Nature == LoadNature.Unspecified)
@@ -297,13 +335,15 @@ public static partial class LoadTableCsv
             foreach (var l in stage.SupportDisplacements) { target.Add(l); }
             foreach (var l in stage.ShellPressures) { target.Add(l); }
             foreach (var l in stage.ShellTemperatures) { target.Add(l); }
+            foreach (var l in stage.PlatePressures) { target.Add(l); }
+            foreach (var l in stage.PanelLoads) { target.Add(l); }
         }
 
         return new(created, count, errors);
     }
 
     private static Member Member(StructuralModel model, int id) =>
-        model.Members.FirstOrDefault(x => x.Id == id) ?? throw new FormatException($"A barra {id} não existe no modelo.");
+        model.FindMember(id) ?? throw new FormatException($"A barra {id} não existe no modelo.");
 
     private static ShellElement Shell(StructuralModel model, int id) =>
         model.Shells.FirstOrDefault(x => x.Id == id) ?? throw new FormatException($"O elemento de casca {id} não existe no modelo.");

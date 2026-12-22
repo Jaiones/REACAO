@@ -348,8 +348,101 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
         Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Analysis} {s.MaxRelativeDifference:E2}")));
     }
 
+    /// <summary>
+    /// Trecho rígido nas pontas com carga concentrada: a ElasticTimoshenkoBeam ignora o -jntOffset sem aviso (as rotações
+    /// saíam até 30% erradas), então o trecho vai por nó e rigidLink. Com a mola de rotação (formulado em forças), as
+    /// forças de engastamento levam ao nó o momento r × F.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, 1e-9)]
+    [InlineData(true, false, 1e-3)]
+    [InlineData(false, true, 5e-3)]
+    public async Task Trecho_rigido_em_1a_e_2a_ordem(bool shear, bool spring, double secondOrder)
+    {
+        var model = new StructuralModel();
+        var steel = new Material("aço", 2e8, 78.5, 7.7e7);
+        var section = shear ? new Section("s", 0.01, 1e-4, 6e-5, 2e-4, 0.004, 0.005) : new Section("s", 0.01, 1e-4, 6e-5, 2e-4);
+        Node a = model.AddNode(1, 0, 0, 0), b = model.AddNode(2, 0, 0, 4), c = model.AddNode(3, 6, 1, 4), d = model.AddNode(4, 6, 1, 0);
+        model.AddMember(new Member(1, a, b, section, steel));
+        var top = model.AddMember(new Member(2, b, c, section, steel)
+        {
+            OffsetAtStart = new Vector3(0.3, 0, -0.25), OffsetAtEnd = new Vector3(-0.3, 0, -0.25),
+            ConnectionAtStart = spring ? new EndConnection(My: 5000) : EndConnection.Rigid,
+        });
+        model.AddMember(new Member(3, d, c, section, steel) { OffsetAtEnd = new Vector3(0, 0, -0.4) });
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.Fixed(d));
+        var load = model.AddLoadCase(new LoadCase("q", includeSelfWeight: true)
+            .Add(new MemberUniformLoad(top, LoadDirection.GlobalZ, -30))
+            .Add(new MemberPointLoad(top, LoadDirection.GlobalZ, -20, 1.5))
+            .Add(new NodalLoad(b, Fx: 10, Fy: 4, Fz: -300)));
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) });
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }, secondOrder);
+        if (!shear && !spring)
+        {
+            await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, 1e-8);
+        }
+    }
+
     // ----------------------------------------------------------------------------------------------------------------
     // Cascas e sólidos
+
+    /// <summary>
+    /// Parede em balanço de 1,5 × 3 m, e = 0,12 m, com 400 kN de compressão no topo e forças laterais nas duas direções
+    /// (<paramref name="n"/> cascas na largura, o dobro na altura).
+    /// </summary>
+    internal static (StructuralModel Model, LoadCase Load) Wall(int n)
+    {
+        var model = new StructuralModel();
+        var concrete = new Material("concreto", 28e6, 0, 28e6 / 2.4);
+        var grid = new Node[n + 1, 2 * n + 1];
+        for (var j = 0; j <= 2 * n; j++)
+        {
+            for (var i = 0; i <= n; i++)
+            {
+                grid[i, j] = model.AddNode(j * (n + 1) + i + 1, 1.5 * i / n, 0, 1.5 * j / n);
+            }
+        }
+
+        for (var j = 0; j < 2 * n; j++)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                model.AddShell(new ShellElement(j * n + i + 1, grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1], 0.12, concrete));
+            }
+        }
+
+        var load = model.AddLoadCase(new LoadCase("P + H"));
+        for (var i = 0; i <= n; i++)
+        {
+            model.AddSupport(Support.Fixed(grid[i, 0]));
+            var share = (i == 0 || i == n ? 0.5 : 1.0) / n;
+            load.Add(new NodalLoad(grid[i, 2 * n], Fx: 5 * share, Fy: 2 * share, Fz: -400 * share));
+        }
+
+        return (model, load);
+    }
+
+    /// <summary>
+    /// Casca comprimida: 2ª ordem e flambagem. O primeiro fator fica entre o do pilar em balanço, π²·E·I/(4·L²·P), e o da
+    /// faixa de placa, com E/(1 − ν²) (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., caps. 2 e 9), e os dois
+    /// motores coincidem. A tangente do ASDShellQ4 -corotational (3.8) não tem a rigidez geométrica: ela sai da força interna.
+    /// </summary>
+    [Fact]
+    public async Task Parede_comprimida_em_segunda_ordem_e_flambagem()
+    {
+        var (model, load) = Wall(8);
+        var (second, _, _) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }, tolerance: 3e-3);
+        Assert.True(second.Agrees);
+
+        var (_, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 2) });
+        var column = Math.PI * Math.PI * 28e6 * 1.5 * Math.Pow(0.12, 3) / 12 / (4 * 9 * 400);
+        var own = reacao.Bucklings[0].Factors;
+        var other = opensees.Results.Bucklings[0].Factors;
+        Assert.InRange(other[0], column, column / (1 - 0.04));
+        Assert.Equal(1, other[0] / own[0], 5e-4);
+        Assert.Equal(1, other[1] / own[1], 5e-3);
+    }
 
     /// <summary>
     /// Chapa dobrada em L (dois painéis de 2 × 2 quadriláteros, um deles inclinado e com malha irregular) engastada numa

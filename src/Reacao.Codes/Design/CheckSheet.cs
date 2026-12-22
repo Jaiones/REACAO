@@ -67,7 +67,7 @@ public sealed record CheckSheet(SheetHeader Header, CheckStatus Status, IReadOnl
             m.Section.Area, m.Section.InertiaY, m.Section.InertiaZ, m.Section.TorsionConstant,
             [
                 new("K_yL_y", "comprimento de flambagem em torno de y local", (d.BucklingY ?? new BucklingAxis()).EffectiveLength(length), "m"),
-                new("K_zL_z", "comprimento de flambagem em torno de z local", (d.BucklingZ ?? new BucklingAxis()).EffectiveLength(length), "m"),
+                new("K_zL_z", "comprimento de flambagem em torno de z local", BucklingLengths.WeakAxis(d, length), "m"),
                 new("L_b,sup", "maior trecho destravado da mesa superior", Lb(lb?.Top), "m"),
                 new("L_b,inf", "maior trecho destravado da mesa inferior", Lb(lb?.Bottom), "m"),
                 new("C_b", "fator de modificação do momento (nulo = calculado pelo diagrama)", lb?.Cb, ""),

@@ -224,6 +224,12 @@ public sealed record LoadLabelPrim(Vec2 P, double Value, bool IsNodal)
 {
     /// <summary>Valor de momento (kN·m), para a unidade de exibição.</summary>
     public bool IsMoment { get; init; }
+
+    /// <summary>Ação imposta (temperatura, alongamento, recalque): escrita como "símbolo = valor unidade", sem conversão.</summary>
+    public (string Symbol, string Unit)? Imposed { get; init; }
+
+    /// <summary>Linha no mesmo ponto, de cima para baixo.</summary>
+    public int Row { get; init; }
 }
 
 /// <summary>Elemento atingido por um clique.</summary>

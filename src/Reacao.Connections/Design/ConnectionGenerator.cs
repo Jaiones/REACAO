@@ -29,6 +29,22 @@ public sealed record ConnectionPreference(bool Welded = false, bool Rigid = fals
 /// <param name="Groups">Números das ligações de cada grupo: mesmos perfis, mesma face e mesmo tipo.</param>
 public sealed record GeneratedConnections(IReadOnlyList<SteelConnection> Connections, IReadOnlyList<IReadOnlyList<int>> Groups);
 
+/// <summary>Como a ligação contradiz a ponta da barra no cálculo.</summary>
+public enum ConnectionMismatchKind
+{
+    /// <summary>Ligação articulada numa ponta contínua (sem liberação de momento no eixo forte).</summary>
+    PinnedOnContinuousEnd,
+
+    /// <summary>Ligação rígida numa ponta liberada.</summary>
+    RigidOnReleasedEnd,
+
+    /// <summary>Ponta contínua de barra que não passa direto pelo nó, sem nenhuma ligação (por exemplo, cumeeira).</summary>
+    ContinuousWithoutConnection,
+}
+
+/// <summary>Ligação (ou falta dela) que contradiz a ponta da barra <paramref name="Member"/> no nó.</summary>
+public sealed record ConnectionMismatch(ConnectionMismatchKind Kind, int Node, int Member, int? Connection);
+
 /// <summary>
 /// Geração automática das ligações (roteiro 8.7b, ADR 0161): em cada nó, cada viga que termina nele ganha uma ligação
 /// no pilar (na mesa ou na alma, pela direção da viga) ou, sem pilar, na viga principal que passa pelo nó. Vigas que já
@@ -78,6 +94,19 @@ public static class ConnectionGenerator
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(preference);
+        // O dimensionamento pelos elementos finitos (o que pesa) fica para depois e roda em paralelo, uma ligação por núcleo.
+        // Ligações do mesmo tipo entre os mesmos perfis e na mesma face saem iguais: a escada roda só na de maior esforço
+        // do grupo, e as outras pegam o mesmo degrau.
+        var sizing = new Dictionary<int, (string Group, double Weight, Func<int, GenericConnection> Rung, int Rungs, IReadOnlyList<MemberLoad> Loads)>();
+        GenericConnection Later(int id, string group, GenericConnection first, IReadOnlyList<MemberLoad> loads, bool byShear, IReadOnlyList<Func<GenericConnection>> ladder)
+        {
+            var weight = loads.Sum(l => byShear ? l.Force.Length : l.Moment.Length + 1e-3 * l.Force.Length);
+            sizing[id] = (group, weight, i => ladder[i](), ladder.Count, loads);
+            return first;
+        }
+
+        string Group(string kind, Member support, Member beam, SupportFace face) => $"{kind}|{support.Section.Name}|{beam.Section.Name}|{face}";
+
         var made = Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
         {
             // Rígida soldada na mesa do pilar contínuo: viga soldada direto, com o filete dimensionado pelos elementos finitos.
@@ -86,7 +115,8 @@ public static class ConnectionGenerator
                 var welded = ClassicTemplates.WeldedBeam(model, id, node, support.Id, beam.Id);
                 return forces is null || ConnectionSizing.GoverningLoads(model, forces, welded) is not { } weldLoads
                     ? welded
-                    : ConnectionSizing.SizeByFem(model, ClassicTemplates.WeldLegs.Select(leg => ClassicTemplates.WeldedBeam(model, id, node, support.Id, beam.Id, leg)), weldLoads, femMesh);
+                    : Later(id, Group("solda", support, beam, face), welded, weldLoads, false,
+                        [.. ClassicTemplates.WeldLegs.Select(leg => (Func<GenericConnection>)(() => ClassicTemplates.WeldedBeam(model, id, node, support.Id, beam.Id, leg)))]);
             }
 
             // Rígida parafusada na mesa do pilar (e a soldada no topo dele): chapa de extremidade estendida, dimensionada
@@ -101,7 +131,8 @@ public static class ConnectionGenerator
                 var first = Make(0.019, 0.022);
                 return forces is null || ConnectionSizing.GoverningLoads(model, forces, first) is not { } loads
                     ? first
-                    : ConnectionSizing.SizeByFem(model, Make, loads, femMesh);
+                    : Later(id, Group(sloped ? "joelho" : "estendida", support, beam, face), first, loads, false,
+                        [.. ConnectionSizing.PlateRungs.Select(r => (Func<GenericConnection>)(() => Make(r.Thickness, r.Diameter)))]);
             }
 
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
@@ -120,11 +151,36 @@ public static class ConnectionGenerator
                 var seat = ClassicTemplates.SeatedAngle(model, id, node, support.Id, beam.Id);
                 return forces is null || ConnectionSizing.GoverningLoads(model, forces, seat, byShear: true) is not { } seatLoads
                     ? seat
-                    : ConnectionSizing.SizeByFem(model, new[] { 0.0095, 0.0125, 0.016, 0.019 }.Select(t => ClassicTemplates.SeatedAngle(model, id, node, support.Id, beam.Id, t)), seatLoads, femMesh);
+                    : Later(id, Group("assento", support, beam, face), seat, seatLoads, true,
+                        [.. new[] { 0.0095, 0.0125, 0.016, 0.019 }.Select(t => (Func<GenericConnection>)(() => ClassicTemplates.SeatedAngle(model, id, node, support.Id, beam.Id, t)))]);
             }
 
             var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V);
             return preference.Welded && c is ShearPlateConnection p && !top ? ConnectionSizing.Welded(model, p) : c;
+        }, created =>
+        {
+            Dictionary<int, int> rungs;
+            try
+            {
+                var groups = sizing.GroupBy(x => x.Value.Group).ToList();
+                var width = Math.Max(1, Environment.ProcessorCount / Math.Max(1, groups.Count));
+                rungs = groups
+                    .AsParallel()
+                    .SelectMany(g =>
+                    {
+                        var lead = g.MaxBy(x => x.Value.Weight).Value;
+                        var rung = ConnectionSizing.Rung(model, [.. Enumerable.Range(0, lead.Rungs).Select(lead.Rung)], lead.Loads, femMesh, width);
+                        return g.Select(x => (x.Key, rung));
+                    })
+                    .ToDictionary(x => x.Key, x => x.rung);
+            }
+            catch (AggregateException e) when (e.InnerExceptions.Count == 1)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+                throw;
+            }
+
+            return [.. created.Select(c => sizing.TryGetValue(c.Id, out var s) ? s.Rung(rungs[c.Id]) : c)];
         }).Finished(model, preference, forces);
 
         // Contraventamento com cartela e emendas de tubo (ADR 0165), com números depois das ligações de viga.
@@ -237,7 +293,7 @@ public static class ConnectionGenerator
     };
 
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
-        Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose)
+        Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose, Func<List<SteelConnection>, List<SteelConnection>>? finish = null)
     {
         var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
         var existing = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
@@ -296,7 +352,7 @@ public static class ConnectionGenerator
                 }
 
                 created.Add(c);
-                keys[next] = $"{beam.Section.Name}|{support.Section.Name}|{face}|{ConnectionSizing.Key(c)}";
+                keys[next] = $"{beam.Section.Name}|{support.Section.Name}|{face}|";
                 next++;
             }
         }
@@ -307,12 +363,14 @@ public static class ConnectionGenerator
         foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => !taken.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
         {
             var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
+            // No pé do pilar, a diagonal de contraventamento (cartela própria, que para na placa) não tira a base.
+            var footing = here.Where(Framing).ToList();
             SteelConnection? c = null;
-            if (supported.Contains(node.Id) && here.Count == 1 && Math.Abs(Direction(here[0], node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
-                && ConnectionChecks.Dimension(here[0], "d") is not null)
+            if (supported.Contains(node.Id) && footing.Count == 1 && footing[0] is var foot && Math.Abs(Direction(foot, node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
+                && ConnectionChecks.Dimension(foot, "d") is not null)
             {
-                c = ConnectionDefaults.ColumnBase(model, next, node.Id, here[0].Id);
-                keys[next] = $"base|{here[0].Section.Name}";
+                c = ConnectionDefaults.ColumnBase(model, next, node.Id, foot.Id);
+                keys[next] = $"base|{foot.Section.Name}";
             }
             else if (splices && !supported.Contains(node.Id) && here.Count == 2 && here[0].Section.Name == here[1].Section.Name
                 && Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99 && ConnectionChecks.Dimension(here[0], "d") is not null)
@@ -328,8 +386,92 @@ public static class ConnectionGenerator
             }
         }
 
-        var groups = created.GroupBy(c => keys[c.Id]).Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
+        created = finish?.Invoke(created) ?? created;
+        // Chave do grupo: perfis e face, e (nas de viga) tipo e medidas depois do dimensionamento.
+        var groups = created.GroupBy(c => keys[c.Id].EndsWith('|') ? keys[c.Id] + ConnectionSizing.Key(c) : keys[c.Id]).Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
         return new GeneratedConnections(created, groups);
+    }
+
+    /// <summary>Modelos prontos que transmitem momento (os outros, e as ligações por registro fora a emenda, são articulados).</summary>
+    private static readonly HashSet<string> RigidTemplates =
+    [
+        nameof(ClassicTemplates.ExtendedEndPlate), nameof(ClassicTemplates.WeldedBeam), nameof(ClassicTemplates.MomentFlangePlates),
+        nameof(ClassicTemplates.MomentFlangeTees), nameof(ClassicTemplates.HaunchedKnee), nameof(ClassicTemplates.ApexHaunch),
+        nameof(ClassicTemplates.MitredJoint), nameof(ClassicTemplates.MomentBeamToBeam), nameof(ClassicTemplates.EndPlateSplice),
+    ];
+
+    /// <summary>
+    /// Ligações que contradizem as pontas das barras no cálculo (barras de pórtico em perfil I de catálogo, eixo forte):
+    /// articulada em ponta contínua, rígida em ponta liberada, e ponta contínua sem ligação num nó onde a barra não
+    /// passa direto (sem outra barra alinhada do mesmo perfil), como a cumeeira. Ponta semirrígida (mola) não entra.
+    /// Nas rígidas de ponta com ponta (cumeeira, viga quebrada, emenda) confere as duas barras.
+    /// </summary>
+    public static IReadOnlyList<ConnectionMismatch> Mismatches(StructuralModel model, IEnumerable<SteelConnection> connections)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(connections);
+        var all = connections.ToList();
+        var members = model.Members.ToDictionary(m => m.Id);
+        // Rigidez da ponta no eixo forte: +∞ contínua, 0 liberada, outro valor semirrígida.
+        double? Strong(Member m, int node)
+        {
+            if (m.Start.Id != node && m.End.Id != node)
+            {
+                return null;
+            }
+
+            var e = m.Start.Id == node ? m.ConnectionAtStart : m.ConnectionAtEnd;
+            return m.Section.AxisOnLocalY == SectionAxis.Y ? e.Mz : e.My;
+        }
+
+        bool Checked(Member m) => Framing(m) && Classic(m);
+        var found = new List<ConnectionMismatch>();
+        foreach (var c in all.Where(c => c is not ColumnBaseConnection))
+        {
+            var rigid = c is SpliceConnection || c is GenericConnection { Template: { } t } && RigidTemplates.Contains(t);
+            var ends = c is SpliceConnection || c is GenericConnection { Template: nameof(ClassicTemplates.ApexHaunch) or nameof(ClassicTemplates.MitredJoint) or nameof(ClassicTemplates.EndPlateSplice) or nameof(ClassicTemplates.ShearSplice) }
+                ? new[] { c.SupportedMember, c.SupportingMember } : new[] { c.SupportedMember };
+            foreach (var id in ends)
+            {
+                if (!members.TryGetValue(id, out var m) || !Checked(m) || Strong(m, c.Node) is not { } k)
+                {
+                    continue;
+                }
+
+                if (rigid && k == 0)
+                {
+                    found.Add(new ConnectionMismatch(ConnectionMismatchKind.RigidOnReleasedEnd, c.Node, id, c.Id));
+                }
+                else if (!rigid && double.IsPositiveInfinity(k))
+                {
+                    found.Add(new ConnectionMismatch(ConnectionMismatchKind.PinnedOnContinuousEnd, c.Node, id, c.Id));
+                }
+            }
+        }
+
+        foreach (var node in model.Nodes.OrderBy(n => n.Id))
+        {
+            var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m)).OrderBy(m => m.Id).ToList();
+            if (here.Count < 2)
+            {
+                continue;
+            }
+
+            var covered = all.Where(c => c.Node == node.Id)
+                .SelectMany(c => new[] { c.SupportingMember, c.SupportedMember }.Concat(c is GenericConnection { OtherMembers: { } others } ? others : []))
+                .ToHashSet();
+            foreach (var m in here.Where(m => Classic(m) && !covered.Contains(m.Id) && Strong(m, node.Id) is { } k && double.IsPositiveInfinity(k)))
+            {
+                // Barra que passa direto pelo nó (a outra metade alinhada, do mesmo perfil): é contínua, não pede ligação.
+                var through = here.Any(o => o != m && o.Section.Name == m.Section.Name && Dot(Direction(o, node.Id), Direction(m, node.Id)) < -0.99);
+                if (!through)
+                {
+                    found.Add(new ConnectionMismatch(ConnectionMismatchKind.ContinuousWithoutConnection, node.Id, m.Id, null));
+                }
+            }
+        }
+
+        return found;
     }
 
     /// <summary>Barra que entra na geração: pórtico, não contraventamento, terça nem tirante.</summary>

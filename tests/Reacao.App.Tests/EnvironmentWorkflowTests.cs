@@ -87,4 +87,30 @@ public sealed class EnvironmentWorkflowTests : IDisposable
         Assert.True(_shell.Vm.IsDirty);
         Assert.NotEqual(File.ReadAllText(a), File.ReadAllText(copy)); // o arquivo do usuário fica como estava
     }
+
+    [Fact]
+    public async Task Copy_left_by_a_crash_is_announced_recovered_as_unsaved_and_dropped_after_saving()
+    {
+        var a = await SaveExampleAs("a.reacao");
+        _shell.Vm.Session.History.Execute(ModelEdits.MoveNodes([2], 0, 0, 0.5));
+        var copy = _shell.Vm.AutoSave()!;
+
+        // "Queda": o programa volta sem fechar o projeto; a cópia continua lá.
+        _d.Answers.Enqueue(Reacao.App.Services.SaveChoice.Discard);
+        await _shell.Vm.NewProjectAsync();
+        _shell.Vm.AnnounceRecoverableCopies();
+        Assert.Equal([copy], _shell.Vm.RecoverableCopies);
+        Assert.Contains("Recuperar", _shell.Vm.Message);
+        Assert.True(_shell.Vm.Registry.Get("file.recover").IsEnabled);
+
+        await _shell.Vm.RecoverCopyAsync(copy);
+        Assert.Null(_shell.Vm.Session.FilePath);
+        Assert.True(_shell.Vm.IsDirty); // fechar sem salvar pergunta antes
+        Assert.Equal(0.5, _shell.Vm.Session.Document.Nodes[2].Z - ModelFile.Load(a).GetNode(2).Z, 9);
+
+        _d.SavePaths.Enqueue(Path.Combine(_dir, "recuperado.reacao"));
+        Assert.True(await _shell.Vm.SaveProjectAsync(saveAs: true));
+        Assert.False(File.Exists(copy));
+        Assert.Empty(_shell.Vm.RecoverableCopies);
+    }
 }

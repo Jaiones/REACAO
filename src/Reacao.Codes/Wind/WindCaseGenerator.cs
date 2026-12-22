@@ -123,14 +123,16 @@ public static class WindCaseGenerator
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
             }))
-            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação que pode ficar contra a segurança na cobertura: confira a planta em L, T ou U pelo túnel virtual OpenFOAM).");
+            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação que pode ficar contra a segurança na cobertura e nas paredes junto ao canto reentrante: confira a planta em L, T ou U pelo túnel virtual OpenFOAM).");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
             warnings.Add("Beiral: a face de baixo recebe o Ce da parede logo abaixo (Nota 1 da Tabela 7), no lugar do Cpi.");
         if (walls.Count == 0 && neighbors is { Count: > 0 })
             warnings.Add("Vizinhança ignorada: a cobertura isolada (7.2) não tem fator de vizinhança na norma.");
         if (walls.Count == 0)
             return IsolatedRoof(model, code, v0, s1, category, buildingClass, s3Group, directions, roofs, center, warnings);
-        var eave = walls.Count > 0 ? walls.Max(w => w.Panel.Outline.Max(p => p.Z)) - z0 : height;
+        // Altura da parede (h das Tabelas 6 a 8): topo horizontal mais alto das paredes. O oitão sobe até a cumeeira
+        // pelas bordas inclinadas, que não contam; sem borda horizontal no topo, vale o ponto mais alto do pano.
+        var eave = walls.Max(w => WallTop(w.Panel.Outline)) - z0;
 
         // q varia com a cota (S2 em z) nas paredes; o telhado usa q no topo. Cada pano recebe a média de q·(Ce − Cpi) na
         // sua área, que conserva a resultante quando o pano cruza zonas de Ce ou faixas de altura.
@@ -188,6 +190,12 @@ public static class WindCaseGenerator
             return f;
         }
 
+        // Face externa de cada pano, uma vez só: a paridade da planta percorre todas as paredes.
+        var wallSet = walls.Select(i => i.Panel).ToHashSet();
+        var outwardOf = info.ToDictionary(i => i.Panel, i => wallSet.Contains(i.Panel)
+            ? Outward(i.Normal, i.Center)
+            : multi?.Outward.GetValueOrDefault(i.Panel) ?? Up(i.Normal));
+
         var cases = new List<WindCase>();
         var qMax = 0.0;
         foreach (var direction in directions)
@@ -208,7 +216,9 @@ public static class WindCaseGenerator
                 s2 = z => code.S2ForInterval(category, t, z).Value;
                 warnings.Add($"Vento a {direction:0}°: face frontal de {frontal:0.#} m > {code.IntervalAnnexMinimum:0} m, S2 com t = {t:0.#} s (Anexo A), q no topo = {QAt(s2, zTop):0.###} kN/m².");
             }
-            double Q(double z) => QAt(s2, z);
+            // Os pontos de integração repetem as cotas de pano para pano: guarda q por cota.
+            var qCache = new System.Collections.Concurrent.ConcurrentDictionary<double, double>();
+            double Q(double z) => qCache.GetOrAdd(z, zz => QAt(s2, zz));
             var qTop = Q(zTop);
             qMax = Math.Max(qMax, qTop);
 
@@ -235,18 +245,25 @@ public static class WindCaseGenerator
             var across = new Vector3(-w.Y, w.X, 0);
             if (eccentric)
                 warnings.Add($"Vento a {direction:0}°: casos com excentricidade ±{e:0.##} m (6.1.4{(near.Count > 0 ? ", com vizinhos" : "")}) no lugar do centrado, que fica entre os dois.");
-            foreach (var (c, side) in cpi.SelectMany(c => (eccentric ? new[] { 1, -1 } : [0]).Select(side => (c, side))))
+            // Por pano, uma integração só por direção. A pressão média é linear no Cpi e no sentido da excentricidade:
+            // média de q·(Ce·(1 + lado·k·t) − Cpi) = S0 + lado·S1 − Cpi·S2 (no beiral, o Ce da parede abaixo entra em S0).
+            // Ce do telhado desta direção, lidos da tabela uma vez (a busca por chave em cada ponto de integração pesa).
+            double[] roofZone = roofCe is null || multi is not null ? []
+                : oneSlope
+                    ? (alpha0
+                        ? new[] { roofCe.Ce["0:HL-ate-b/2"], roofCe.Ce["0:HL-de-b/2-a-a/2"], roofCe.Ce["0:IJ"] }
+                        : new[] { roofCe.Ce[(Vector3.Dot(w, upslope) < 0 ? "90:" : "-90:") + "HI"], roofCe.Ce[(Vector3.Dot(w, upslope) < 0 ? "90:" : "-90:") + "LJ"] })
+                    : (alpha0 ? new[] { roofCe.Ce["0:EG"], roofCe.Ce["0:FH"], roofCe.Ce["0:IJ"] } : new[] { roofCe.Ce["90:EFI"], roofCe.Ce["90:GHJ"] });
+            // Os panos são independentes: integra em paralelo e mantém a ordem.
+            var found = new (LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)?[info.Count];
+            try
             {
-                var tag = side == 0 ? "" : side > 0 ? " e+" : " e−";
-                var (thrust, arm) = (0.0, 0.0);
-                var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}{tag}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
-                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m²"
-                    + (side == 0 ? "." : $", resultante deslocada {side * e:+0.##;-0.##} m na direção {(Math.Abs(across.X) > 0.5 ? "X" : "Y")} (6.1.4).");
-                foreach (var (panel, normal, centroid) in info)
+                Parallel.For(0, info.Count, k =>
                 {
-                    var isWall = walls.Any(i => i.Panel == panel);
-                    if (!isWall && roofCe is null && multi is null) continue;
-                    var outward = isWall ? Outward(normal, centroid) : multi?.Outward.GetValueOrDefault(panel) ?? Up(normal);
+                    var (panel, normal, centroid) = info[k];
+                    var isWall = wallSet.Contains(panel);
+                    if (!isWall && roofCe is null && multi is null) return;
+                    var outward = outwardOf[panel];
                     var facing = Vector3.Dot(outward, w);
                     double CeAt(Vector3 point)
                     {
@@ -258,39 +275,60 @@ public static class WindCaseGenerator
                             // Tabela 8: H e I na metade do beiral alto; α = 90° quando o vento vem do lado alto.
                             var high = Vector3.Dot(point - center, upslope) >= 0;
                             return alpha0
-                                ? roofCe!.Ce[s <= b / 2 ? "0:HL-ate-b/2" : s <= a / 2 ? "0:HL-de-b/2-a-a/2" : "0:IJ"]
-                                : roofCe!.Ce[(Vector3.Dot(w, upslope) < 0 ? "90:" : "-90:") + (high ? "HI" : "LJ")];
+                                ? roofZone[s <= b / 2 ? 0 : s <= a / 2 ? 1 : 2]
+                                : roofZone[high ? 0 : 1];
                         }
 
                         var windward = theta < 0.5 ? s <= b / 2 : facing < 0;
                         return alpha0
-                            ? roofCe!.Ce[s <= x ? "0:EG" : s <= a / 2 ? "0:FH" : "0:IJ"]
-                            : roofCe!.Ce[windward ? "90:EFI" : "90:GHJ"];
+                            ? roofZone[s <= x ? 0 : s <= a / 2 ? 1 : 2]
+                            : roofZone[windward ? 0 : 1];
                     }
 
                     // Ce − Cpi positivo empurra para dentro (contra a normal externa).
-                    var inward = AreaAverage(panel.Outline, p =>
+                    var shifted = eccentric && isWall && Math.Abs(facing) > 0.5;
+                    var (avg0, avg1, avg2) = AreaAverage(panel.Outline, p =>
                     {
                         var ce = CeAt(p) * Fv(isWall, outward, w, p);
-                        if (side != 0 && isWall && Math.Abs(facing) > 0.5)
-                            ce *= 1 + 12 * side * e * Vector3.Dot(p - center, across) / (width * width);
-                        if (isWall) return Q(p.Z) * (ce - c);
+                        var ecc = shifted ? ce * 12 * e * Vector3.Dot(p - center, across) / (width * width) : 0;
+                        if (isWall) { var qz = Q(p.Z); return (qz * ce, qz * ecc, qz); }
                         // Beiral: embaixo age o Ce da parede abaixo dele, não o Cpi.
-                        return qTop * (ce - (Overhang(p) is { } u ? WallCe(u.Point, Vector3.Dot(u.Outward, w)) : c));
+                        return Overhang(p) is { } u
+                            ? (qTop * (ce - WallCe(u.Point, Vector3.Dot(u.Outward, w))), 0, 0)
+                            : (qTop * ce, 0, qTop);
                     });
-                    load.Add(new PanelLoad(panel.Id, -inward * Math.Sign(Vector3.Dot(normal, outward)), LoadDirection.LocalZ));
-                    if (side > 0 && isWall && Math.Abs(facing) > 0.5)
+                    var drag = friction > 0 && frictionStart < l2 && (isWall ? Math.Abs(facing) < 0.5 : roofFriction && Math.Abs(facing) < 0.9)
+                        ? AreaAverage(panel.Outline, p => (Vector3.Dot(p, w) - start > frictionStart ? friction * (isWall ? Q(p.Z) : qTop) : 0, 0, 0)).S0
+                        : 0;
+                    found[k] = (panel, normal, centroid, isWall ? facing : 0, outward, avg0, avg1, avg2, drag);
+                });
+            }
+            catch (AggregateException ae) when (ae.InnerExceptions.Count == 1)
+            {
+                // Mesmo erro que a versão sequencial daria, sem o invólucro do Parallel.
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.InnerExceptions[0]).Throw();
+            }
+            var terms = found.OfType<(LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)>().ToList();
+
+            foreach (var (c, side) in cpi.SelectMany(c => (eccentric ? new[] { 1, -1 } : [0]).Select(side => (c, side))))
+            {
+                var tag = side == 0 ? "" : side > 0 ? " e+" : " e−";
+                var (thrust, arm) = (0.0, 0.0);
+                var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}{tag}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
+                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m²"
+                    + (side == 0 ? "." : $", resultante deslocada {side * e:+0.##;-0.##} m na direção {(Math.Abs(across.X) > 0.5 ? "X" : "Y")} (6.1.4).");
+                foreach (var t in terms)
+                {
+                    var inward = t.S0 + side * t.S1 - c * t.S2;
+                    load.Add(new PanelLoad(t.Panel.Id, -inward * Math.Sign(Vector3.Dot(t.Normal, t.Outward)), LoadDirection.LocalZ));
+                    if (side > 0 && Math.Abs(t.Facing) > 0.5)
                     {
-                        var push = -inward * PlaneGeometry.Area(panel.Outline) * facing;
-                        (thrust, arm) = (thrust + push, arm + push * Vector3.Dot(centroid - center, across));
+                        var push = -inward * PlaneGeometry.Area(t.Panel.Outline) * t.Facing;
+                        (thrust, arm) = (thrust + push, arm + push * Vector3.Dot(t.Centroid - center, across));
                     }
 
-                    if (friction > 0 && frictionStart < l2 && (isWall ? Math.Abs(facing) < 0.5 : roofFriction && Math.Abs(facing) < 0.9))
-                    {
-                        var drag = AreaAverage(panel.Outline, p => Vector3.Dot(p, w) - start > frictionStart ? friction * (isWall ? Q(p.Z) : qTop) : 0);
-                        if (drag > 0)
-                            load.Add(new PanelLoad(panel.Id, drag * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
-                    }
+                    if (t.Drag > 0)
+                        load.Add(new PanelLoad(t.Panel.Id, t.Drag * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
                 }
 
                 cases.Add(new WindCase(load, direction, c));
@@ -305,6 +343,18 @@ public static class WindCaseGenerator
 
     // Telhado múltiplo reconhecido (Tabelas 10 a 12): `Spans` tramos iguais ao longo de `Across`, cumeeiras perpendiculares
     // a ele; nos assimétricos as águas íngremes (ou verticais) olham para −Across.
+    private static double WallTop(IReadOnlyList<Vector3> outline)
+    {
+        var top = double.NegativeInfinity;
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var (p, q) = (outline[i], outline[(i + 1) % outline.Count]);
+            if (Math.Abs(p.Z - q.Z) < 1e-6) top = Math.Max(top, p.Z);
+        }
+
+        return double.IsFinite(top) ? top : outline.Max(p => p.Z);
+    }
+
     private sealed record MultiSpanGeometry(
         Nbr6123 Code, MultiSpanRoof Type, double Theta, Vector3 Across, int Spans, double Gutter, (double X0, double X1, double Y0, double Y1) Plan,
         IReadOnlyList<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> Raised, IReadOnlyDictionary<LoadPanel, Vector3> Outward)
@@ -396,7 +446,7 @@ public static class WindCaseGenerator
                 warnings.Add($"Telhado sem vento: {e.Message.Split(" (Parameter")[0]}");
                 return null;
             }
-            warnings.Add($"Telhado múltiplo: {spans} tramos de {width:0.##} m, θ = {theta:0.#}°, {code.Coefficients.MultiSpan(type.Value, theta, 90).Source.Table}; Cpe médios das bordas (hachuras) não aplicados.");
+            warnings.Add($"Telhado múltiplo: {spans} tramos de {width:0.##} m, θ = {theta:0.#}°, {code.Coefficients.MultiSpan(type.Value, theta, 90).Source.Table}; Cpe médios das bordas (hachuras) não aplicados (no túnel virtual, shed e duas águas múltiplas tiveram águas com sucção maior que a tabela: confira pelo túnel virtual OpenFOAM).");
             return result;
         }
         return null;
@@ -515,9 +565,13 @@ public static class WindCaseGenerator
     /// <see cref="Subdivisions"/>² triângulos menores avaliados no centro.
     /// </summary>
     // shortcut: o leque supõe pano convexo (os panos do gerador são retângulos e trapézios); triangular de verdade se vierem panos côncavos.
-    private static double AreaAverage(IReadOnlyList<Vector3> outline, Func<Vector3, double> f)
+    private static double AreaAverage(IReadOnlyList<Vector3> outline, Func<Vector3, double> f) => AreaAverage(outline, p => (f(p), 0, 0)).S0;
+
+    /// <summary>Médias na área de três grandezas de uma vez (triângulos em leque, 12 × 12 subtriângulos cada).</summary>
+    private static (double S0, double S1, double S2) AreaAverage(IReadOnlyList<Vector3> outline, Func<Vector3, (double, double, double)> f)
     {
-        double sum = 0, area = 0;
+        double s0 = 0, s1 = 0, s2 = 0, area = 0;
+        void Add(double weight, (double A, double B, double C) v) => (s0, s1, s2) = (s0 + weight * v.A, s1 + weight * v.B, s2 + weight * v.C);
         for (var t = 1; t + 1 < outline.Count; t++)
         {
             var (p0, e1, e2) = (outline[0], outline[t] - outline[0], outline[t + 1] - outline[0]);
@@ -528,12 +582,14 @@ public static class WindCaseGenerator
             for (var i = 0; i < n; i++)
                 for (var j = 0; i + j < n; j++)
                 {
-                    sum += at / (n * n) * f(p0 + e1 * ((i + 1 / 3.0) / n) + e2 * ((j + 1 / 3.0) / n));
-                    if (i + j < n - 1) sum += at / (n * n) * f(p0 + e1 * ((i + 2 / 3.0) / n) + e2 * ((j + 2 / 3.0) / n));
+                    Add(at / (n * n), f(p0 + e1 * ((i + 1 / 3.0) / n) + e2 * ((j + 1 / 3.0) / n)));
+                    if (i + j < n - 1) Add(at / (n * n), f(p0 + e1 * ((i + 2 / 3.0) / n) + e2 * ((j + 2 / 3.0) / n)));
                 }
             area += at;
         }
-        return area > 0 ? sum / area : f(Centroid(outline));
+        if (area > 0) return (s0 / area, s1 / area, s2 / area);
+        var (a, b, c) = f(Centroid(outline));
+        return (a, b, c);
     }
 
     private const int Subdivisions = 12;

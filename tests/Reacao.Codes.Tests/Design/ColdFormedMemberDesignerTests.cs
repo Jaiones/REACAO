@@ -67,14 +67,69 @@ public class ColdFormedMemberDesignerTests
     }
 
     [Fact]
-    public void Compressao_inclui_a_distorcional_e_flexao_em_y_fica_nao_verificada()
+    public void Compressao_inclui_a_distorcional_e_flexao_em_y_entra_na_interacao()
     {
         var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(), new Forces([new(0, -5, 0, 0, 0, 0, 0), new(6, -5, 0, 0, 0, 0, 0.1)])));
 
         Assert.Contains(r.Checks, c => c.Id == "nbr14762.compressao");
         Assert.Contains(r.Checks, c => c.Id == "nbr14762.distorcional");
-        Assert.Contains(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
-        Assert.Equal(CheckStatus.NotChecked, r.Status);
+        var flexY = r.Checks.Single(c => c.Id == "nbr14762.flexao.y");
+        var nc = r.Checks.Single(c => c.Id == "nbr14762.compressao").Utilization;
+        var dist = r.Checks.Single(c => c.Id == "nbr14762.distorcional").Utilization;
+        // 9.9: N/N_Rd + M_y/M_y,Rd na seção de x = 6 m, com N_Rd o menor entre global e distorcional.
+        Assert.Equal(Math.Max(nc, dist) + flexY.Utilization, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
+    }
+
+    /// <summary>
+    /// j do U enrijecido e do U simples (NBR 14762:2010, Anexo E, E.2.1.2 a e b) contra a definição de E.2.1 integrada na
+    /// linha média, com x no eixo de simetria (horizontal) e o centro de torção (do lado da alma) no lado negativo. UE 200 x
+    /// 75 x 25 x 2,65 e U 150 x 50 x 3,00 com raio zero.
+    /// </summary>
+    [Theory]
+    [InlineData(0.200, 0.075, 0.025, 0.00265)]
+    [InlineData(0.150, 0.050, 0.0, 0.003)]
+    public void U_j_do_anexo_E_confere_com_a_integral(double bw, double bf, double d, double t)
+    {
+        ColdFormedSectionBase u = d > 0 ? new ColdFormedLippedChannelSection(bw, bf, d, t, 0) : new ColdFormedChannelSection(bw, bf, t, 0);
+        var p = u.Properties;
+        double am = bw - t, bm = d > 0 ? bf - t : bf - t / 2, cm = d > 0 ? d - t / 2 : 0;
+        // Linha média: x da alma (x = 0) para as mesas, y vertical a partir do meio da alma.
+        var line = new List<(double X, double Y)>();
+        if (cm > 0) line.Add((bm, -am / 2 + cm));
+        line.AddRange([(bm, -am / 2), (0, -am / 2), (0, am / 2), (bm, am / 2)]);
+        if (cm > 0) line.Add((bm, am / 2 - cm));
+        double Integral(Func<double, double, double> f) => Enumerable.Range(0, line.Count - 1).Sum(k =>
+        {
+            var (a, b) = (line[k], line[k + 1]);
+            var len = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+            return t * len / 6 * (f(a.X, a.Y) + 4 * f((a.X + b.X) / 2, (a.Y + b.Y) / 2) + f(b.X, b.Y));
+        });
+        var xc = Integral((x, _) => x) / Integral((_, _) => 1);
+        var iy = Integral((_, y) => y * y);
+        var x0 = p.CentroidX - p.ShearCenterX!.Value;
+        Assert.True(x0 > 0);
+        var numeric = (Integral((x, _) => Math.Pow(x - xc, 3)) + Integral((x, y) => (x - xc) * y * y)) / (2 * iy) + x0;
+
+        Assert.Equal(numeric, Nbr14762Members.ChannelJ(am, bm, cm, t, iy), Math.Abs(numeric) * 0.02);
+    }
+
+    /// <summary>
+    /// Terça em U enrijecido com M_z (telhado inclinado): M_z verificado pela 9.8.2 nos dois sentidos, com M_ℓ e M_dist
+    /// das faixas finitas sob flexão em torno do eixo vertical; vale o menor. Flexão oblíqua pela 9.9 sem força axial.
+    /// </summary>
+    [Fact]
+    public void Terca_com_M_z_verifica_a_flexao_em_y_e_a_flexao_obliqua()
+    {
+        var forces = new Forces([new(0, 0, 0, 1.5, 0, 0, 0), new(3, 0, 0, 0, 0, 2.25, 0.3), new(6, 0, 0, -1.5, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(), forces));
+
+        var x = r.Checks.Single(c => c.Id == "nbr14762.flexao.x");
+        var y = r.Checks.Single(c => c.Id == "nbr14762.flexao.y");
+        Assert.InRange(y.Utilization, 0.01, 1);
+        Assert.Equal(x.Utilization + y.Utilization, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 9);
+        Assert.Equal(CheckStatus.Ok, r.Status);
     }
 
     /// <summary>
@@ -222,5 +277,28 @@ public class ColdFormedMemberDesignerTests
         var expected = Nbr14762.Compression(section, new UnbracedLengths(3, 3, 3), A572).Resistance;
         Assert.Equal(8 / expected, compression.Utilization, 6);
         Assert.Empty(r.Notes.Where(n => n.Kind == CriteriaIssueKind.Error));
+    }
+
+    /// <summary>
+    /// Terça Z com M_z (9.8.2 em torno do eixo vertical): sem FLT, porque fletida em torno do eixo de menor inércia a
+    /// barra não flamba lateralmente; M_ℓ e M_dist das faixas finitas. O M_Rd não passa do escoamento da seção bruta,
+    /// W_y·f_y/1,10, e a 9.9 soma as duas flexões.
+    /// </summary>
+    [Theory]
+    [InlineData(ProfileShape.ColdFormedZ)]
+    [InlineData(ProfileShape.ColdFormedLippedZ)]
+    public void Terca_Z_com_M_z_verifica_a_flexao_em_y(ProfileShape shape)
+    {
+        var profile = Largest(shape);
+        var p = profile.Properties;
+        var forces = new Forces([new(0, 0, 0, 1.5, 0, 0, 0), new(3, 0, 0, 0, 0, 2.25, 0.2), new(6, 0, 0, -1.5, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(profile), forces));
+
+        var x = r.Checks.Single(c => c.Id == "nbr14762.flexao.x");
+        var y = r.Checks.Single(c => c.Id == "nbr14762.flexao.y");
+        Assert.InRange(0.2 / y.Utilization, 0.01, p.Wy * A572.Fy / 1.10 + 1e-9);
+        Assert.Equal(x.Utilization + y.Utilization, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
     }
 }

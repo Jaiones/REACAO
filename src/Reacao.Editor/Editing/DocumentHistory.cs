@@ -147,11 +147,25 @@ public sealed class DocumentHistory
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Passos que ficam mesmo com a memória apertada.</summary>
+    public const int MinSteps = 20;
+
+    /// <summary>
+    /// Verdadeiro quando a memória está apertada. Num modelo grande, trocar a seção de todas as barras guarda ~12 MB por
+    /// passo (47 mil barras); com o padrão, passa da metade da memória disponível depois da última coleta.
+    /// </summary>
+    public Func<bool> MemoryTight { get; set; } = () =>
+        GC.GetGCMemoryInfo() is { TotalAvailableMemoryBytes: > 0 } info && info.HeapSizeBytes > info.TotalAvailableMemoryBytes / 2;
+
     private void Push(Step step)
     {
         _undo.AddLast(step);
         if (_undo.Count > MaxSteps)
             _undo.RemoveFirst();
+        // Memória apertada: os passos mais antigos saem (um quarto de cada vez) antes que falte memória e o programa caia.
+        if (_undo.Count > MinSteps && MemoryTight())
+            for (var drop = Math.Max(1, (_undo.Count - MinSteps) / 4); drop > 0; drop--)
+                _undo.RemoveFirst();
     }
 
     private sealed record Step(ModelDocument Before, long BeforeVersion, EditCommand Command);

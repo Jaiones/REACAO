@@ -354,6 +354,8 @@ internal sealed class ShellMatrices : IShellMatrices
     /// <summary>Deformação livre de membrana, igual nas duas direções (retração), somada à térmica.</summary>
     public void SetFreeStrain(double strain) => _free = strain;
 
+    public IShellMatrices Copy() => (IShellMatrices)MemberwiseClone();
+
     public double[] ThermalLoad(double temperature, double gradient)
     {
         _temperature = temperature;

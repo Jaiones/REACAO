@@ -122,7 +122,7 @@ public static class Nbr8800
         }
 
         var ly = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(l);
-        var lz = (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(l);
+        var lz = Design.BucklingLengths.WeakAxis(design, l);
         var ratio = minRadius is { } rmin ? Math.Max(ly, lz) / rmin : Math.Max(ly / ry, lz / rz);
         return new SlendernessCheck(member.Id, true, ratio, CompressionLimit, false, Ref("5.3.7.1"));
     }

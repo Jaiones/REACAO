@@ -20,18 +20,19 @@ public sealed record ExportReport(string Arquivo, string Formato, IReadOnlyList<
 public sealed class ExportTools
 {
     [McpServerTool(Name = "reacao_exportar", Idempotent = true, Destructive = false)]
-    [Description("Grava o modelo em IFC4 (modelo analítico), DXF (barras como linhas 3D, seção na camada) ou CSV (o mesmo de reacao_csv; com resultados = true, também um segundo arquivo com os resultados do solver). Só grava na pasta que o usuário indicou nesta conversa: nunca escolha a pasta por conta própria. Não substitui arquivo existente, a não ser com substituir = true a pedido do usuário. Devolva ao usuário os caminhos gravados e os avisos.")]
+    [Description("Grava o memorial de cálculo em HTML (memorial; nível resumo, tecnico ou didatico) ou o modelo em IFC4 (modelo analítico), DXF (barras como linhas 3D, seção na camada) ou CSV (o mesmo de reacao_csv; com resultados = true, também um segundo arquivo com os resultados do solver). Só grava na pasta que o usuário indicou nesta conversa: nunca escolha a pasta por conta própria. Não substitui arquivo existente, a não ser com substituir = true a pedido do usuário. Devolva ao usuário os caminhos gravados e os avisos.")]
     public static ExportReport Export(
-        [Description("ifc, dxf ou csv")] string formato,
+        [Description("memorial, ifc, dxf ou csv")] string formato,
         [Description("Pasta absoluta, já existente, que o usuário indicou para gravar")] string pasta,
         [Description("Nome do arquivo sem extensão; vazio para o nome do modelo")] string? nome = null,
         [Description("true só se o usuário pediu para substituir um arquivo existente")] bool substituir = false,
         [Description("CSV: true para gravar também os resultados calculados pelo solver")] bool resultados = false,
-        [Description(ReadTools.PathHelp)] string? path = null)
+        [Description(ReadTools.PathHelp)] string? path = null,
+        [Description("Memorial: resumo (cliente e prefeitura), tecnico (revisor) ou didatico (estudo)")] string nivel = "tecnico")
     {
         var format = (formato ?? "").Trim().ToLowerInvariant();
-        if (format is not ("ifc" or "dxf" or "csv"))
-            throw new McpException($"Formato \"{formato}\" desconhecido: use ifc, dxf ou csv.");
+        if (format is not ("memorial" or "ifc" or "dxf" or "csv"))
+            throw new McpException($"Formato \"{formato}\" desconhecido: use memorial, ifc, dxf ou csv.");
         if (string.IsNullOrWhiteSpace(pasta) || !Path.IsPathFullyQualified(pasta))
             throw new McpException("A pasta precisa ser um caminho absoluto indicado pelo usuário.");
         if (!Directory.Exists(pasta))
@@ -52,6 +53,18 @@ public sealed class ExportTools
                 var ifc = IfcExporter.Export(model, name);
                 files.Add((Target(".ifc"), ifc.Text));
                 warnings.AddRange(ifc.Warnings);
+                break;
+            case "memorial":
+                var level = (nivel ?? "").Trim().ToLowerInvariant().Replace("é", "e", StringComparison.Ordinal).Replace("á", "a", StringComparison.Ordinal) switch
+                {
+                    "resumo" => Reacao.Codes.Memorial.ApostilaLevel.Summary,
+                    "tecnico" => Reacao.Codes.Memorial.ApostilaLevel.Technical,
+                    "didatico" => Reacao.Codes.Memorial.ApostilaLevel.Tutorial,
+                    _ => throw new McpException($"Nível \"{nivel}\" desconhecido: use resumo, tecnico ou didatico."),
+                };
+                var html = AssistantReports.Memorial(document, level)
+                    ?? throw new McpException("O modelo não calcula: veja reacao_mensagens_verificacao antes do memorial.");
+                files.Add((Target(".html"), html));
                 break;
             case "dxf":
                 files.Add((Target(".dxf"), DxfModel.Export(model)));
@@ -77,7 +90,7 @@ public sealed class ExportTools
             try
             {
                 // CSV com BOM, como a exportação da tela, para o Excel ler os acentos.
-                File.WriteAllText(target, text, format == "csv" ? new System.Text.UTF8Encoding(true) : new System.Text.UTF8Encoding(false));
+                File.WriteAllText(target, text, format is "csv" or "memorial" ? new System.Text.UTF8Encoding(true) : new System.Text.UTF8Encoding(false));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

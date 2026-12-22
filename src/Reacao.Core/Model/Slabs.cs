@@ -155,3 +155,95 @@ public sealed record SlabRegion(SlabRegionKind Kind, IReadOnlyList<Vector3> Outl
     /// <summary>Deslocamento do plano (m), no rebaixo.</summary>
     public double? Offset { get; init; }
 }
+
+/// <summary>Grau de protensão da laje (NBR 6118, Tabela 13.4).</summary>
+public enum PrestressLevel
+{
+    /// <summary>Protensão completa.</summary>
+    Complete,
+
+    /// <summary>Protensão limitada.</summary>
+    Limited,
+
+    /// <summary>Protensão parcial.</summary>
+    Partial,
+}
+
+/// <summary>
+/// Cabo de pós-tração da laje (formato 35, ADR 0259). O Motor lança no caso <paramref name="LoadCase"/> as cargas
+/// equivalentes com a força depois das perdas imediatas (atrito, cravação e encurtamento elástico); o Concreto aplica as
+/// perdas progressivas e confere o ato na verificação.
+/// </summary>
+/// <param name="Name">Nome do cabo.</param>
+/// <param name="Path">Pontos do traçado em planta, no plano da placa (m), na ordem do cabo.</param>
+/// <param name="Eccentricities">Excentricidade em cada ponto, em relação ao plano médio (m): positiva para o lado da normal da placa.</param>
+/// <param name="JackingForce">Força no macaco (kN).</param>
+/// <param name="LoadCase">Nome do caso que recebe as cargas equivalentes.</param>
+public sealed record SlabTendon(string Name, IReadOnlyList<Vector3> Path, IReadOnlyList<double> Eccentricities, double JackingForce, string LoadCase)
+{
+    /// <summary>Coeficiente de atrito μ entre cabo e bainha (1/rad).</summary>
+    public double Friction { get; init; }
+
+    /// <summary>Coeficiente de perda por ondulação k (1/m).</summary>
+    public double Wobble { get; init; }
+
+    /// <summary>Cravação da ancoragem (m).</summary>
+    public double AnchorSlip { get; init; }
+
+    /// <summary>Perda por encurtamento elástico, fração da força (0 a 1).</summary>
+    public double ElasticShortening { get; init; }
+
+    /// <summary>Perdas progressivas (fluência, retração e relaxação), fração da força (0 a 1), usadas pelo Concreto.</summary>
+    public double LongTermLosses { get; init; }
+
+    /// <summary>Verdadeiro quando o macaco puxa pelas duas pontas.</summary>
+    public bool BothEnds { get; init; }
+
+    /// <summary>Área total do cabo (m²), já somadas todas as cordoalhas; nula = não informada.</summary>
+    public double? Area { get; init; }
+
+    /// <summary>Número de cordoalhas, só informativo (não multiplica <see cref="Area"/>).</summary>
+    public int? Strands { get; init; }
+
+    /// <summary>Resistência característica à tração do aço de protensão (kN/m²).</summary>
+    public double? Fptk { get; init; }
+
+    /// <summary>Resistência característica ao escoamento do aço de protensão (kN/m²).</summary>
+    public double? Fpyk { get; init; }
+
+    /// <summary>Módulo de elasticidade do aço de protensão (kN/m²).</summary>
+    public double Ep { get; init; } = 195e6;
+
+    /// <summary>Verdadeiro para cabo aderente; falso para cordoalha engraxada.</summary>
+    public bool Bonded { get; init; }
+
+    /// <summary>Grau de protensão.</summary>
+    public PrestressLevel Prestressing { get; init; } = PrestressLevel.Partial;
+
+    /// <summary>Idade do concreto no ato da protensão (dias); nula = não informada.</summary>
+    public double? TransferAge { get; init; }
+
+    /// <summary>Cobrimento do cabo (m); nulo = o do critério da laje.</summary>
+    public double? Cover { get; init; }
+
+    /// <summary>Erros dos valores e do traçado; vazio quando está tudo certo. A existência do caso fica com quem lança as cargas.</summary>
+    public IEnumerable<string> Validate(string where)
+    {
+        var what = $"{where}, cabo \"{Name}\"";
+        if (Path.Count < 2)
+            yield return $"{what}: o traçado precisa de pelo menos 2 pontos.";
+        if (Eccentricities.Count != Path.Count)
+            yield return $"{what}: informe uma excentricidade por ponto do traçado.";
+        if (!(JackingForce > 0) || double.IsInfinity(JackingForce))
+            yield return $"{what}: a força no macaco precisa ser maior que zero.";
+        if (string.IsNullOrWhiteSpace(LoadCase))
+            yield return $"{what}: informe o caso que recebe as cargas.";
+        if (!(Friction >= 0) || !(Wobble >= 0) || !(AnchorSlip >= 0))
+            yield return $"{what}: atrito, ondulação e cravação não podem ser negativos.";
+        if (!(ElasticShortening is >= 0 and < 1) || !(LongTermLosses is >= 0 and < 1))
+            yield return $"{what}: as perdas são frações de 0 a 1 (exclusive).";
+        if (Area is { } a && !(a > 0) || Strands is < 1 || Fptk is { } f && !(f > 0) || Fpyk is { } y && !(y > 0) || !(Ep > 0)
+            || TransferAge is { } t && !(t > 0) || Cover is { } c && !(c >= 0))
+            yield return $"{what}: área, cordoalhas, resistências, módulo e idade precisam ser positivos, e o cobrimento não negativo.";
+    }
+}

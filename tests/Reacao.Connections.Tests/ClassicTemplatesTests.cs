@@ -125,6 +125,10 @@ public class ClassicTemplatesTests
         Assert.True(t > 0.016 || d > 0.020);
         var failing = ConnectionFem.Check(model, big, ConnectionFem.Analyze(model, big, loads, 0.06)).Where(x => x.Part > 0 && !x.Ok).Select(x => $"{x.Part} {x.Title}: {x.Utilization:0.00}").ToList();
         Assert.True(failing.Count == 0, string.Join("; ", failing));
+
+        // Degraus em paralelo (de 3 em 3 depois do primeiro) dão o mesmo degrau da subida um a um.
+        var ladder = ConnectionSizing.PlateRungs.Take(7).Select(r => Make(r.Thickness, r.Diameter)).ToList();
+        Assert.Equal(ConnectionSizing.Rung(model, ladder, loads, 0.06), ConnectionSizing.Rung(model, ladder, loads, 0.06, width: 3));
     }
 
     [Fact]
@@ -362,6 +366,27 @@ public class ClassicTemplatesTests
         Assert.All(made.Connections.Where(c => c.Node != 2), c => Assert.Contains(((GenericConnection)c).Operations, o => o is PlateOperation { At.Plane: PartPlane.XZ }));
         // Articulada: sem cumeeira.
         Assert.DoesNotContain(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections, c => c.Node == 2);
+    }
+
+    [Fact]
+    public void Ligacoes_que_contradizem_as_pontas_das_barras_sao_listadas()
+    {
+        var model = Portal();
+        model.AddMember(new Member(4, model.AddNode(5, 20, 0, 0), model.GetNode(4), model.GetMember(1).Section, model.GetMember(1).Material));
+
+        // Pórtico contínuo gerado rígido: nada contradiz.
+        Assert.Empty(ConnectionGenerator.Mismatches(model, ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections));
+
+        // Gerado articulado: as vigas contínuas nos joelhos ficam com ligação articulada e a cumeeira sem ligação.
+        var pinned = ConnectionGenerator.Mismatches(model, ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections);
+        Assert.Equal(new[] { (1, 2), (4, 3) }, pinned.Where(x => x.Kind == ConnectionMismatchKind.PinnedOnContinuousEnd).Select(x => (x.Node, x.Member)).Order());
+        Assert.Equal(new[] { 2, 3 }, pinned.Where(x => x.Kind == ConnectionMismatchKind.ContinuousWithoutConnection && x.Node == 2).Select(x => x.Member).Order());
+
+        // Viga liberada no joelho com ligação rígida.
+        var released = new Member(2, model.GetNode(1), model.GetNode(2), model.GetMember(2).Section, model.GetMember(2).Material) { ConnectionAtStart = EndConnection.Pinned };
+        model.ReplaceMember(released);
+        var knee = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2);
+        Assert.Equal(ConnectionMismatchKind.RigidOnReleasedEnd, Assert.Single(ConnectionGenerator.Mismatches(model, [knee]), x => x.Connection == 1).Kind);
     }
 
     [Fact]

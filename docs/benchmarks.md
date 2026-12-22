@@ -1068,6 +1068,29 @@ Fonte: Hibbeler, Análise das Estruturas, 8ª ed., Tabela 13.1 (mísulas retas, 
 
 O Exemplo 13.1 do livro usa mísulas parabólicas (Tabela 13.2), que a lei de inércia do motor não reproduz numa barra só; não foi usado.
 
+## Vento: exemplos resolvidos de livro (NBR 6123, `WindTextbookTests`)
+
+Galpões de livro refeitos de ponta a ponta: gerador de casos (q, Ce, Cpi nos panos), carga que os panos levam às barras
+e, na treliça, os esforços. Os livros usam a edição de 1988; o gerador roda com a de 2023 (os dados de 1988 do Reação
+não têm telhados), e para estes dois galpões os Cpe de paredes e telhado coincidem nas duas edições. A diferença que
+sobra está no q e vem de escolha do livro.
+
+| Exemplo | O que se compara | Livro | Reação | Diferença |
+|---|---|---|---|---|
+| Pinheiro, *Estruturas Metálicas*, 2ª ed., cap. 11 (galpão 30 × 20 m, 15°, Manaus) | Carga no pilar de barlavento do pórtico intermediário, Cpi +0,2 | 0,91 kN/m | 0,97 kN/m | +6%: o livro usa S2 = 0,72 abaixo de 3 m; a de 2023 não deixa S2 cair abaixo do de 5 m |
+| idem | Águas, Cpi +0,2 e −0,3 (Ce − Cpi = 1,2; 0,6; 0,7; 0,1) | 2,74 / 1,37 / 1,60 / 0,23 kN/m | 2,58 / 1,29 / 1,50 / 0,21 kN/m | −5,7%: o livro toma q a 10 m; o Reação, na cumeeira (7,68 m) |
+| idem | Resultante vertical no pórtico, Cpi +0,2 | 41,10 kN | 38,70 kN | −5,7%, idem |
+| Calil e Molina (eds.), *Coberturas em Estruturas de Madeira*, PINI, 2010, cap. 2 (treliça Howe de 12 m) | Esforços nas 29 barras, VENTO 01, com as cargas nodais do livro | Tabela 2.5 | até 0,6% | só arredondamento das cargas |
+| idem | Sucção nas águas e esforços com o vento do Reação (Cpi +0,1) | q = 0,434 kN/m² (S2 = 0,80) | q = 0,424 kN/m² (S2 = 0,791 na cumeeira) | −2,2% em tudo, na razão do q |
+
+Achado: a treliça de Calil e Molina mostrou um erro do gerador. A altura h das Tabelas 6 a 8 era o ponto mais alto das
+paredes, e o oitão sobe até a cumeeira; com h = 6,61 m em vez de 5 m o galpão passava para h/b > 1/2 e a água de
+sotavento recebia −0,6 em vez de −0,4. Agora h é o topo horizontal mais alto das paredes.
+
+Não refeitos: Pinheiro, cap. 12 (shed, tabela de coeficientes ilegível no PDF), Pfeil & Pfeil 8.7.1 (o livro já dá
+o q pronto) e os exemplos de casca e cúpula da PINI (sem os dados do S2). Edifício alto e cobertura isolada resolvidos
+não há nos livros do acervo.
+
 ## Ponte OpenFOAM: prisma contra a NBR 6123:2023 (F.4, ADR 0230)
 
 Prisma de 40 × 20 × 6 m, cobertura plana, um pano por zona das Tabelas 6 e 7 da NBR 6123:2023 (h/b = 0,3, a/b = 2),
@@ -1142,3 +1165,34 @@ planta em L pelo retângulo envolvente (ADR 0120, decisão 11). Teste: `Nbr6123B
 Todos os panos têm o mesmo sinal da norma e passam no critério do prisma. As faces dentro do recorte, que o
 retângulo envolvente não enxerga, ficam a até 0,13 do Ce. A 90° a cobertura em L sai com sucção média 0,15 maior que
 a do gerador. Nesse caso o gerador fica contra a segurança, e vale conferir pelo túnel virtual.
+
+### Plantas em T e U e telhados múltiplos
+
+Mesmo procedimento do L (malha grossa, v2506, 4 núcleos, 22/12/2026; 9 rodadas em 38 min, entre 2 min 40 s e
+7 min cada). Modelos em `Nbr6123BenchmarkTests`: `TPlan` (barra 40 × 10 m e haste 10 × 20 m), `UPlan` (40 × 20 m
+com pátio 20 × 12 m aberto para +y), ambos de 6 m com cobertura plana; `MultiSpan` com três tramos de 10 m num
+galpão de 30 × 20 m, calha a 6 m e cumeeira a 8 m, em duas águas (Tabela 10, θ = 21,8°) ou shed com face vertical
+(Tabela 12, θ = 11,3°), fechado pelos oitões recortados. O gerador reconheceu os dois telhados múltiplos. Todas as
+rodadas saíram estáveis, menos a do U a 90°, em que as pontas dos braços oscilam (σ = 0,21).
+
+A tabela traz só os panos em que o OpenFOAM dá carga mais desfavorável que o gerador, por mais de 0,1. Nos demais
+panos a diferença fica abaixo de 0,15, ou o OpenFOAM dá menos sucção que a norma.
+
+| Forma e vento | Pano | Ce do gerador | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| T, 0° | Parede y = 10 entre o oitão e a haste (olha para +y) | −0,70 | +0,21 |
+| T, 90° | Paredes laterais da haste e pontas da barra | −0,40 a −0,43 | −0,59 a −0,60 |
+| U, 0° | Face interna do pátio em x = 30 (olha para o vento) | +0,70 | −0,20 |
+| U, 0° | Face interna do pátio em x = 10 | −0,30 | −0,44 |
+| U, 90° | Cobertura | −0,65 | −0,82 |
+| Duas águas, 90° (ao longo das cumeeiras) | As seis águas | −0,49 | −0,63 a −0,68 |
+| Shed, 0° (vento subindo as águas) | 1ª e 2ª águas | −0,20; −0,10 | −0,60; −0,30 |
+| Shed, 90° | As três águas | −0,49 | −0,58 a −0,63 |
+| Shed, 180° (vento contra as faces verticais) | Face vertical x = 10 | +0,17 | −0,41 |
+| Shed, 180° | 2ª água; face x = 20; 3ª água | −0,20; −0,53; −0,63 | −0,56; −0,78; −0,78 |
+
+Nas plantas côncavas, o retângulo envolvente erra o canto reentrante. A face que ele trata como barlavento ou zona
+A1 pode estar abrigada (U, 0°) ou receber estagnação (T, 0°), e aí o sinal se inverte. Nos telhados múltiplos, o
+gerador não aplica os Cpe médios das bordas (hachuras das Tabelas 10 a 12). Isso explica parte da sucção maior
+pelo CFD, sobretudo com o vento ao longo das cumeeiras. RANS permanente costuma subestimar a sucção nas
+separações, então a sucção real tende a ser ainda maior. Já a malha mudou o Cp em até 0,03 no estudo do prisma. Para essas formas, o túnel virtual é a referência a usar.
