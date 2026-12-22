@@ -69,8 +69,9 @@ public sealed class DesignToolsTests
         Assert.Equal("ELU", row.Governa!.Combinacao);
         Assert.Null(row.Verificacoes);
 
-        // O sinal do cortante não muda o módulo verificado; confere-se com os dois sinais.
-        foreach (var sign in new[] { 1.0, -1.0 })
+        // V = resultante à esquerda da seção (docs/convencoes.md): no apoio de baixo, V(0) > 0. O sinal importa nas forças
+        // localizadas do apoio (5.7): com V(0) < 0 a viga puxaria o apoio e a mesa ficaria tracionada.
+        foreach (var sign in new[] { 1.0 })
         {
             var direct = Assert.Single(new SteelMemberDesigner().Check(Beam(), new ClosedForm(sign), cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(direct.Utilization, row.Aproveitamento!.Value, 6);
