@@ -28,5 +28,5 @@
   "optgroups.drift": "Limitar o deslocamento do topo dos pilares a H /",
   "optgroups.drift.ok": "Deslocamento do topo: {0} do limite H/{1}.",
   "optgroups.drift.over": "Deslocamento do topo passa do limite H/{1} ({0}): a rigidez do pórtico governa.",
-  "optgroups.firstOrder": "A troca rodou em 1ª ordem: confira o modelo com a análise P-Delta antes de aceitar."
+  "optgroups.firstOrder": "A P-Delta não fechou todas as combinações e a troca terminou em 1ª ordem: confira o modelo com a análise P-Delta antes de aceitar."
 }
