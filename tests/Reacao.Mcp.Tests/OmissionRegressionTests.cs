@@ -22,7 +22,6 @@ namespace Reacao.Mcp.Tests;
 public sealed class OmissionRegressionTests
 {
     // Casos ligados à espera da correção da frente dona: tirar o Skip quando o PR dela entrar no main.
-    private const string EsperaLigacoes = "Aguarda o #862 da frente Ligações (articulada de registro com momento reprova)";
     private const string EsperaVento = "Aguarda o PR da frente Vento (cumeeira paralela ao lado menor com o Ce de EG na água inteira)";
 
     /// <summary>Balanço de 3 m no eixo X a z = 3, engastado, com G (peso próprio), Q na ponta e combinações geradas.</summary>
@@ -115,7 +114,7 @@ public sealed class OmissionRegressionTests
 
     // Ligação articulada de registro com momento na ponta (ponte OpenSees, frente Ligações): a cantoneira dupla numa
     // viga engastada no pilar saía "atende" só pela cortante, com o momento de eixo forte ignorado.
-    [Fact(Skip = EsperaLigacoes)]
+    [Fact]
     public void Articulada_com_momento_na_ponta_nao_atende()
     {
         Section Of(string designation) =>
