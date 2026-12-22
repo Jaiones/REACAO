@@ -7,7 +7,12 @@ internal static class SampleModels
 {
     public static readonly Material Steel = new("Aço", 200e6, 78.5, 77e6, 1.2e-5, 7.85);
     public static readonly Material Concrete = new("C30", 26e6, 25, 10.8e6, 1e-5, 2.5);
-    public static readonly Section W = new("W 310 x 32,7", 4.2e-3, 6.57e-5, 7.27e-6, 1.3e-7, 2e-3, 2.5e-3, 1.6e-7);
+    // Com a referência ao catálogo, como grava o programa hoje: sem ela, abrir o arquivo liga a seção ao catálogo e o
+    // arquivo salvo deixa de ser igual ao original (CatalogLinks).
+    public static readonly Section W = new("W 310 x 32,7", 4.2e-3, 6.57e-5, 7.27e-6, 1.3e-7, 2e-3, 2.5e-3, 1.6e-7)
+    {
+        Profile = new CatalogReference(Reacao.Catalogs.Profiles.ProfileCatalogs.Gerdau.Name, "W 310 x 32,7"),
+    };
     public static readonly Section Wsmall = new("W 200 x 15", 1.9e-3, 1.3e-5, 0.9e-6, 0.4e-7);
 
     /// <summary>Modelo com tudo o que o arquivo guarda.</summary>

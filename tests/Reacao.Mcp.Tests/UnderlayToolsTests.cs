@@ -231,6 +231,25 @@ public sealed class UnderlayToolsTests
     }
 
     [Fact]
+    public void Paredes_que_se_cruzam_fecham_a_sala_e_a_linha_sobre_o_pilar_nao_o_parte()
+    {
+        // Sala 300 × 100 desenhada com quatro linhas soltas que passam dos cantos (sem ponta comum): fecha pelo cruzamento,
+        // centro (150, 50) → (6,5; 10,5) m. Pilar 20 × 20 em (500, 0)–(520, 20) com o eixo da parede passando no meio:
+        // sai inteiro, centro (510, 10) → (10,1; 10,1) m, e não as duas metades. Escala 0,01, origem (5, 10).
+        Line L(double x1, double y1, double x2, double y2) => new(new XYZ(x1, y1, 0), new XYZ(x2, y2, 0)) { Layer = new Layer("PAR") };
+        var (model, _) = Fixture(true,
+            L(-20, 0, 320, 0), L(-20, 100, 320, 100), L(0, -20, 0, 120), L(300, -20, 300, 120),
+            Closed("PAR", (500, 0), (520, 0), (520, 20), (500, 20)),
+            L(480, 10, 540, 10));
+
+        var c = Assert.Single(UnderlayTools.ReadUnderlay(model, ["PAR"])).Contornos!;
+
+        Assert.Equal(2, c.Count);
+        Assert.Contains(new ContourInfo("PAR", "retangulo", 6.5, 10.5, 3, 1, null), c);
+        Assert.Contains(new ContourInfo("PAR", "retangulo", 10.1, 10.1, 0.2, 0.2, null), c);
+    }
+
+    [Fact]
     public void Contorno_vira_pilar_no_centro_sem_a_ia_calcular()
     {
         // O caminho do assistente: pega o centro do contorno e propõe o pilar ali; a cota vem da máscara.

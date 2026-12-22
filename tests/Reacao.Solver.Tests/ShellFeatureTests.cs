@@ -1,3 +1,4 @@
+using Reacao.Core.Loading;
 using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 using Xunit;
@@ -1245,7 +1246,7 @@ public class ShellFeatureTests
         var path = Enumerable.Range(0, n + 1).Select(i => mesh.Grid[i, 1]!).ToList();
         var eccentricities = path.Select(node => -4 * sag * node.X * (span - node.X) / (span * span)).ToList();
         var lc = new LoadCase("protensão");
-        var forces = PrestressLoads.AddTo(lc, new ShellTendon(path, V(0, 0, 1), eccentricities, force));
+        var forces = ShellTendonLoads.AddTo(lc, new ShellTendon(path, V(0, 0, 1), eccentricities, force));
         Assert.All(forces, p => Near(force, p)); // sem perdas
         var r = LinearStaticAnalysis.Run(model, lc);
         Assert.True(r.Equilibrium.IsSatisfied());
@@ -1265,7 +1266,7 @@ public class ShellFeatureTests
         Near(-force * sag / width, middle.Mx, relative: 0.03);
 
         // Com atrito a força cai ao longo do cabo: desvio total 8·f/L e comprimento L.
-        var friction = PrestressLoads.AddTo(new LoadCase("atrito"), new ShellTendon(path, V(0, 0, 1), eccentricities, force)
+        var friction = ShellTendonLoads.AddTo(new LoadCase("atrito"), new ShellTendon(path, V(0, 0, 1), eccentricities, force)
         {
             CurvatureFriction = 0.2, Wobble = 0.002,
         });
@@ -1533,7 +1534,7 @@ public class ShellFeatureTests
             return 10 * 2 * (s - 0.5) * (s - 1) + 10 * 4 * s * (s - 1) + 3 * 2 * s * (s - 0.5);
         }).ToList();
         var lc = new LoadCase("protensão");
-        var forces = PrestressLoads.AddTo(lc, new ShellTendon(path, V(0, 0, 1), eccentricities, 220)
+        var forces = ShellTendonLoads.AddTo(lc, new ShellTendon(path, V(0, 0, 1), eccentricities, 220)
         {
             CurvatureFriction = 0.15, Wobble = 0.0001, OtherLosses = 4.6 / 220, Columns = columns,
         });

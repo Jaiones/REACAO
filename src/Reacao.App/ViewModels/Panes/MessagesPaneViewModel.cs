@@ -56,7 +56,7 @@ public sealed partial class MessagesPaneViewModel : Tool
     public bool HasNoMessages => Rows.Count == 0;
 
     /// <summary>Clique numa mensagem com elementos.</summary>
-    public event EventHandler<IReadOnlyList<EntityRef>>? EntitiesActivated;
+    public event EventHandler<MessageRow>? EntitiesActivated;
 
     public void Show(IReadOnlyList<ResultMessage> messages)
     {
@@ -81,7 +81,7 @@ public sealed partial class MessagesPaneViewModel : Tool
         }
 
         if (row.HasEntities)
-            EntitiesActivated?.Invoke(this, row.Entities);
+            EntitiesActivated?.Invoke(this, row);
     }
 
     private string Text(ResultMessage m) => m.Code switch
