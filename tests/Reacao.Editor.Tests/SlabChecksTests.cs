@@ -185,6 +185,7 @@ public sealed class SlabChecksTests
         Assert.Equal(2 * Ap, withP.Ap, 12);
         var sigmaPd = PrestressedSlabFlexure.SigmaPd(false, P / Ap, PrestressedSlabFlexure.UnbondedIncrease(30, 2 * Ap, B, 0.13, double.PositiveInfinity), 0.9 * 1_900_000);
         Assert.Equal(sigmaPd, withP.Result.SigmaPd, 6);
+        Assert.Equal((0.13, double.PositiveInfinity), (Math.Round(withP.Dp, 9), withP.Span));
         Assert.True(withP.Ok);
         Assert.Equal(plain.AsPerMeter, withP.AsPerMeter, 0.03 * plain.AsPerMeter);
     }
@@ -232,6 +233,8 @@ public sealed class SlabChecksTests
         model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.0125, 0.10) }];
         var adopted = SlabChecks.PrestressedCracking(model, Run(model)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
         Assert.Equal(Math.PI * 0.0125 * 0.0125 / 4 / 0.10 * 2, adopted.As, 9);
+        Assert.Equal((0.0125, (double?)0.10), (adopted.Diameter, adopted.Spacing));
+        Assert.Equal((0.010, (double?)null), (row.Diameter, row.Spacing));
     }
 
     [Fact]

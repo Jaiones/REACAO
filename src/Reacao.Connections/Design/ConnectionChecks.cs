@@ -28,6 +28,14 @@ public static class ConnectionChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
+        // Sem combinação última com resultado (análise não rodou ou parou num mecanismo), nada é verificado: cada
+        // ligação sai com o problema, em vez de "atende" com esforço zero.
+        if (!forces.Combinations.Any(c => c.Ultimate))
+        {
+            return model.Connections.OrderBy(c => c.Id)
+                .Select(c => new ConnectionCheckResult(c, null, 0, null, "Sem combinação última com resultados: rode a análise e corrija os erros dela antes de verificar as ligações.")).ToList();
+        }
+
         var results = new List<ConnectionCheckResult>();
         // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
         var fem = model.Connections.OfType<GenericConnection>().Where(g => BracingDesign.Governing(model, forces, g) is null)

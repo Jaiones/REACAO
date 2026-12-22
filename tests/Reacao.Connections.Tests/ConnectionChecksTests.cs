@@ -47,6 +47,23 @@ public class ConnectionChecksTests
         }
     }
 
+    private sealed class NoResults : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELS", false) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => [];
+    }
+
+    [Fact]
+    public void Sem_combinacao_ultima_com_resultado_a_ligacao_nao_atende_com_esforco_zero()
+    {
+        // Análise parada num mecanismo: nenhuma combinação última. A ligação sai com o problema, sem trilha de "atende".
+        var (model, _) = Model();
+        var r = Assert.Single(ConnectionChecks.Run(model, new NoResults()));
+        Assert.Null(r.Trail);
+        Assert.Contains("rode a análise", r.Problem);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
