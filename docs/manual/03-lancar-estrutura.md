@@ -13,7 +13,8 @@ Na mesma janela, **Galpão** monta o galpão de duas águas de uma vez: vão, m�
 contraventamento em X dos módulos das pontas, com os apoios na base.
 
 **Prédio (pórtico espacial)** monta pilares em cada cruzamento de eixos e vigas nas duas direções em cada pavimento:
-digite os vãos em X (`3x6`), os vãos em Y (`2x5`) e as alturas dos pavimentos (`3x3`), de baixo para cima.
+digite os vãos em X (`3x6`), os vãos em Y (`2x5`) e as alturas dos pavimentos (`3x3`), de baixo para cima. A opção de panos de carga, ligada por padrão, põe um pano por vão
+em cada piso, na cobertura e nas fachadas: é neles que entram a sobrecarga e o vento.
 
 ## Nós e barras
 

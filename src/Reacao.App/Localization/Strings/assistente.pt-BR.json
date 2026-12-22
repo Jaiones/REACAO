@@ -72,5 +72,6 @@
   "gen.spansY": "Vãos ao longo de Y (m)",
   "gen.space.intro": "Vãos e alturas em metros. Pilares em cada cruzamento de eixos e vigas nas duas direções em cada pavimento, a partir da origem; o apoio escolhido vai na base. O esboço mostra o pórtico do primeiro eixo ao longo de X. Gerar é um passo do desfazer.",
   "gen.space.summary": "{0} vão(s) em X × {1} em Y × {2} pavimento(s): {3} barras, {4} pilares por pavimento.",
-  "gen.space.done": "Prédio gerado: {0} barras. Dá para desfazer (Ctrl+Z)."
+  "gen.space.done": "Prédio gerado: {0} barras. Dá para desfazer (Ctrl+Z).",
+  "gen.space.panels": "Panos de carga nos pisos, na cobertura e nas fachadas (para o vento e a sobrecarga)"
 }

@@ -67,6 +67,9 @@
         <TextBlock Text="{l:Tr gen.heights}" Classes="mute" FontSize="11.5" />
         <TextBox Classes="field inspector" Text="{Binding HeightsText}" FontSize="12" />
         <TextBlock Text="{l:Tr gen.repeat.tip}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+        <CheckBox IsChecked="{Binding ShedPanels}" FontSize="12" IsVisible="{Binding IsSpace}">
+          <TextBlock Text="{l:Tr gen.space.panels}" TextWrapping="Wrap" />
+        </CheckBox>
         </StackPanel>
         <Grid ColumnDefinitions="*,8,*" Margin="0,6,0,0">
           <StackPanel Spacing="4" IsVisible="{Binding IsFrame}">

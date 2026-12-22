@@ -95,7 +95,7 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _purlinSection;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _braceSection;
 
-    /// <summary>Panos de carga nas paredes e na cobertura: sem eles o vento não tem onde agir.</summary>
+    /// <summary>Panos de carga do galpão ou do prédio (paredes/fachadas, pisos e cobertura): sem eles o vento não tem onde agir.</summary>
     [ObservableProperty] private bool _shedPanels = true;
 
     /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
@@ -242,7 +242,7 @@ public sealed partial class GeneratorsViewModel : Document
             {
                 var m = GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count;
                 var built = _execute(GeneratorEdits.SpaceFrame(Origin!.Value, Spans, SpansY, Heights, ColumnSection!, BeamSection!, Material!,
-                    (SupportType)Support.Value));
+                    (SupportType)Support.Value, ShedPanels));
                 (Message, MessageIsError) = built ? (L.Format("gen.space.done", m), false) : ("", false);
                 return built;
             }

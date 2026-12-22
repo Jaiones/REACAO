@@ -64,6 +64,7 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         var d = _s.Vm.Session.Document;
         Assert.Equal(87, d.Members.Count);
         Assert.Equal(12, d.Supports.Count);
+        Assert.Equal(3 * 2 * 3 + 2 * (3 + 2) * 3, d.LoadPanels.Count); // pisos e cobertura por vão, fachadas por vão e pavimento
 
         g.SpansYText = "2x";
         Assert.False(g.CanGenerate);
@@ -71,6 +72,7 @@ public sealed class GeneratorsWorkflowTests : IDisposable
 
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.Members);
+        Assert.Empty(_s.Vm.Session.Document.LoadPanels);
     }
 
     // Galpão pela tela (ADR 0094, GeneratorEdits.Shed): usuário novo monta o galpão sem desenhar barra a barra.
