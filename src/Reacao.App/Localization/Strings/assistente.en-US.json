@@ -66,5 +66,10 @@
   "gen.shed.brace": "Bracing rod section",
   "gen.shed.summary": "{0} frame(s): {1} members, {2} purlins and {3} rods.",
   "gen.shed.invalid": "Shed measures: type numbers (bays as for grid lines, 5x6).",
-  "gen.shed.done": "Shed generated: {0} members. Undo with Ctrl+Z."
+  "gen.shed.done": "Shed generated: {0} members. Undo with Ctrl+Z.",
+  "gen.kind.space": "Building (space frame)",
+  "gen.spansY": "Spans along Y (m)",
+  "gen.space.intro": "Spans and heights in metres. Columns at every grid crossing and beams both ways on every floor, from the origin; the chosen support goes at the base. The sketch shows the frame on the first grid line along X. Generate is one undo step.",
+  "gen.space.summary": "{0} span(s) in X × {1} in Y × {2} floor(s): {3} members, {4} columns per floor.",
+  "gen.space.done": "Building generated: {0} members. You can undo it (Ctrl+Z)."
 }

@@ -46,6 +46,33 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Equal(before.Nodes.Count, _s.Vm.Session.Document.Nodes.Count);
     }
 
+    // Prédio pela tela (GeneratorEdits.SpaceFrame): o usuário novo monta o pórtico espacial sem desenhar pórtico a pórtico.
+    [Fact]
+    public void Building_is_generated_from_an_empty_project_as_one_undo_step()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "space");
+        Assert.True(g.IsSpace);
+        (g.SpansText, g.SpansYText, g.HeightsText) = ("3x6", "2x5", "3x3");
+
+        // 4 × 3 = 12 pilares por pavimento em 3 pavimentos; vigas: 3·3 em X e 4·2 em Y por pavimento.
+        Assert.Equal("3 vão(s) em X × 2 em Y × 3 pavimento(s): 87 barras, 12 pilares por pavimento.", g.Summary);
+        Assert.Equal(4 * 3 + 3 * 3, g.Lines.Count); // esboço: o pórtico do primeiro eixo
+        Assert.True(g.Generate());
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(87, d.Members.Count);
+        Assert.Equal(12, d.Supports.Count);
+
+        g.SpansYText = "2x";
+        Assert.False(g.CanGenerate);
+        Assert.StartsWith("Vãos ao longo de Y (m): ", g.Summary, StringComparison.Ordinal);
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Empty(_s.Vm.Session.Document.Members);
+    }
+
     // Galpão pela tela (ADR 0094, GeneratorEdits.Shed): usuário novo monta o galpão sem desenhar barra a barra.
     [Fact]
     public void Shed_is_generated_from_an_empty_project_as_one_undo_step()
