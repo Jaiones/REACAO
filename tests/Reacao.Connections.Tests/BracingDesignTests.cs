@@ -126,6 +126,31 @@ public class BracingDesignTests
         return model;
     }
 
+    private sealed class Bent(double n, double m) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            memberId == 3 ? [new SectionForces(0, n, 0, 0, 0, 0, m), new SectionForces(1, n, 0, 0, 0, 0, m)] : [new SectionForces(0, 0, 0, 0, 0, 0, 0), new SectionForces(1, 0, 0, 0, 0, 0, 0)];
+    }
+
+    /// <summary>
+    /// A cartela só lê a força normal da diagonal. Diagonal I sem rótula, com 150 kN e 6 kN·m na ponta (acima de
+    /// 0,02 m·150 = 3 kN·m): a verificação reprova com "Esforços não verificados" em vez de atender calada; com 2 kN·m, atende.
+    /// </summary>
+    [Theory]
+    [InlineData(6.0, false)]
+    [InlineData(2.0, true)]
+    public void Momento_na_ponta_da_diagonal_nao_passa_calado(double moment, bool ok)
+    {
+        var w = new Section("W 150 x 13,0", 0.00166, 1e-6, 1e-6, 1e-8) { Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == "W 150 x 13,0")).Name, "W 150 x 13,0") };
+        var model = Frame(w, new MemberDesign { Role = MemberRole.Brace });
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150)).Connections;
+        var result = Assert.Single(ConnectionChecks.Run(model, new Bent(150, moment)));
+        Assert.Equal(ok, result.Trail!.Verdict!.Ok);
+        Assert.Equal(!ok, result.Trail.All().Any(x => x.Id == "ligacao.nao-verificado"));
+    }
+
     private sealed class Axial(double n) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true), new DesignCombination("ELU2", true) };
