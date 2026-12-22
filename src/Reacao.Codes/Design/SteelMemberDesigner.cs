@@ -1129,10 +1129,25 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var angle = shortVertical
                 ? new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, a.A, a.B, a.T, p.Rmin)
                 : new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, a.B, a.A, a.T, p.Rmin);
-            var r = Nbr8800Compression.SingleAngle(angle, length, steel, axialForce: -compression.F.N);
+            // Nó de torre numa das pontas (ligação lida no modelo): comprimento equivalente da treliça espacial.
+            var space = net is not null && new[] { net.At(m.Id, true), net.At(m.Id, false) }.Any(e => e?.SpaceTruss == true);
+            // Perna (pilar) de cantoneira: recebe a força pelas duas abas no nó, sem a excentricidade da aba única; flambagem
+            // por flexão e flexo-torção nos eixos principais (5.3.2 e 5.3.5.3), com o comprimento entre nós.
+            var leg = design.Role == MemberRole.Column;
+            var r = leg
+                ? Nbr8800Compression.Resistance(Nbr8800Compression.AnglePrincipal(angle).Section with { Elements = new[]
+                    {
+                        new PlateElement("aba vertical", angle.VerticalLeg, angle.Thickness, PlateGroup.AL3),
+                        new PlateElement("aba horizontal", angle.HorizontalLeg, angle.Thickness, PlateGroup.AL3),
+                    } }, new UnbracedLengths(length, length, length), steel, axialForce: -compression.F.N)
+                : Nbr8800Compression.SingleAngle(angle, length, steel, spaceTruss: space, axialForce: -compression.F.N);
             nc = r.Resistance;
             Add("nbr8800.compressao", "Compressão", compression, r.Trail);
-            notes.Add(new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida considerada conectada pela aba menor, com o comprimento da barra entre pontos de trabalho (5.3.5.4.2)."));
+            notes.Add(leg
+                ? new(CriteriaIssueKind.Note, "CANTONEIRA_PERNA", "Cantoneira com papel de pilar (perna de torre): carregada pelas duas abas no nó, sem o comprimento equivalente da aba única; flambagem por flexão e flexo-torção nos eixos principais (5.3.2 e 5.3.5.3).")
+                : space
+                ? new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida de treliça espacial (torre), considerada conectada pela aba menor, com a excentricidade da ligação pelo comprimento equivalente de 5.3.5.4.3.")
+                : new(CriteriaIssueKind.Note, "CANTONEIRA_UMA_ABA", "Cantoneira comprimida considerada conectada pela aba menor, com o comprimento da barra entre pontos de trabalho (5.3.5.4.2)."));
         }
         else if (compression.F.N < 0)
         {
