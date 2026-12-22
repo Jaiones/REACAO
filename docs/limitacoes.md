@@ -557,7 +557,7 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 
 | Assunto | Como está |
 | --- | --- |
-| P-Delta em modelo com laje | Cada iteração de cada combinação monta a matriz de novo: o prédio de 8 pavimentos com malha em todas as lajes (31 mil incógnitas, 10 combinações) leva cerca de 22 s (177 s antes da fatoração esparsa). O que pesa agora é a montagem das cascas em `LinearStaticAnalysis.RunOnce` |
+| P-Delta em modelo com laje | Cada iteração de cada combinação monta a matriz de novo: o prédio de 8 pavimentos com malha em todas as lajes (31 mil incógnitas, 10 combinações) leva cerca de 22 s (177 s antes da fatoração esparsa). No prédio de concreto de 24 × 15 m (8 pavimentos, 11 520 cascas, 112 combinações), o refinamento com a fatoração anterior parava no piso do arredondamento (3·10⁻¹²) e fatorava de novo em toda iteração; agora aceita esse piso, e as cargas das cascas ficam guardadas entre as iterações, sem copiar a rigidez de cada casca. 8 combinações em paralelo: 57 s → 37 s, 29 → 21 GB alocados, pico de 9,7 → 6,0 GB. O que pesa agora: a fatoração direta que confirma a iteração convergida, a recuperação dos esforços das cascas a cada iteração e a montagem (rigidez geométrica e soma na matriz esparsa) |
 | Memória em modelo grande | O cálculo em paralelo guarda mais matrizes ao mesmo tempo: o prédio de 8 pavimentos chega a 1,0 GB na análise linear e a 2,3 GB no P-Delta |
 | Fatorações guardadas | Até 32, ou 400 MB ao todo; modelo grande com muitos conjuntos de tirantes frouxos volta a fatorar |
 | Gerador de treliça | Ainda não existe: o pórtico treliçado se desenha à mão e se repete com a matriz |
