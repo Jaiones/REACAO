@@ -231,6 +231,36 @@ public sealed class WindAssistantTests : IDisposable
         Assert.True(back.Wind.Eccentric);
     }
 
+    // Formato 36: abertura dominante (6.3.2.2) escolhida na tela entre os panos de parede, gravada e relida.
+    [Fact]
+    public void Dominant_opening_is_picked_among_the_wall_panels_and_saved()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        var d = _s.Vm.Session.Document;
+        var walls = d.LoadPanels.Values.Where(p => Reacao.Core.Model.Plate.IsVertical(p.Outline)).Select(p => (int?)p.Id).ToList();
+        Assert.Equal([null, .. walls], w.OpeningPanels.Select(c => c.Value));
+        Assert.False(w.HasOpening);
+        w.V0 = "30";
+        w.OpeningPanel = w.OpeningPanels[1];
+        w.OpeningRatio = "";
+        w.GenerateCommand.Execute(null);
+        Assert.Equal(_s.L["wind.error.opening"], w.Error);
+
+        w.OpeningRatio = "3";
+        w.GenerateCommand.Execute(null);
+        Assert.Equal("", w.Error);
+        Assert.Equal(new Reacao.Core.Model.WindDominantOpening(walls[0]!.Value, 3), _s.Vm.Session.Document.Wind!.DominantOpening);
+        var back = ModelFile.FromJson(ModelFile.ToJson(ModelBridge.ToModel(_s.Vm.Session.Document)));
+        Assert.Equal(3, back.Wind!.DominantOpening!.Ratio);
+
+        // Sem abertura de novo: o campo volta a nulo.
+        w.OpeningPanel = w.OpeningPanels[0];
+        w.GenerateCommand.Execute(null);
+        Assert.Null(_s.Vm.Session.Document.Wind!.DominantOpening);
+    }
+
     [Fact]
     public void Model_without_panels_is_refused()
     {
