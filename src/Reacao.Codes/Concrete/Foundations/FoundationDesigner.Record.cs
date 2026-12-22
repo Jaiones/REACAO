@@ -15,6 +15,13 @@ public static partial class FoundationDesigner
     public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY)
     {
         ArgumentNullException.ThrowIfNull(f);
+        var result = CheckRecord(f, loadsAt, nodeXY);
+        return f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result;
+    }
+
+    private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY)
+    {
+        ArgumentNullException.ThrowIfNull(f);
         var column = f.Columns.Count > 0 ? f.Columns[0] : null;
         var node = column?.Node ?? 0;
         if (f.Validate() is { Count: > 0 } errors || column is null)
@@ -57,7 +64,7 @@ public static partial class FoundationDesigner
         var service = loads.Where(l => !l.Ultimate && l.N > 0).ToList();
         if (service.Count == 0)
             return new(node, null, Uplift(loads, weight, "a sapata") is { } up ? [up] : [],
-                [new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado.")]);
+                [new(loads.Any(l => !l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado.")]);
 
         if (f.Kind == FoundationKind.EdgeFooting)
         {
@@ -88,7 +95,7 @@ public static partial class FoundationDesigner
         var checks = new List<MemberCheck>();
         var pairs = service.Select(l => (L1: l, L2: loads2.FirstOrDefault(x => !x.Ultimate && x.Combination == l.Combination))).Where(p => p.L2 is { N: > 0 }).ToList();
         if (pairs.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem a mesma combinação de serviço nos dois pilares: o solo não foi verificado."));
+            notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem a mesma combinação de serviço nos dois pilares: o solo não foi verificado."));
         else
             checks.Add(Worst(pairs.Select(p =>
             {
@@ -151,7 +158,7 @@ public static partial class FoundationDesigner
 
         var service = loads.Where(l => !l.Ultimate).ToList();
         if (service.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
+            notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
         else
             checks.Add(Worst(service.Select(l =>
             {
@@ -169,7 +176,7 @@ public static partial class FoundationDesigner
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
         if (ultimate.Count == 0)
         {
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+            notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
             return new(node, null, checks, notes);
         }
 

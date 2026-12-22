@@ -650,6 +650,10 @@ public static class FiberFrameAnalysis
         /// <summary>Estado das leis de torção e de cortante (z e y) da seção, constantes no elemento.</summary>
         public FiberState[] SpringCommitted { get; } = new FiberState[3];
         public FiberState[] SpringTrial { get; } = new FiberState[3];
+
+        /// <summary>Elemento formulado em forças: estado das leis de cortante (z e y) em cada ponto de integração.</summary>
+        public FiberState[][] ShearCommitted { get; set; } = Array.Empty<FiberState[]>();
+        public FiberState[][] ShearTrial { get; set; } = Array.Empty<FiberState[]>();
     }
 
     public static IReadOnlyList<FiberStep> Run(
@@ -692,13 +696,6 @@ public static class FiberFrameAnalysis
 
         var plane = model.Space == ModelSpace.PlaneXZ;
         var (fbPoints, fbWeights) = options.ForceBased ? Lobatto(options.IntegrationPoints) : (Points, Weights);
-        if (options.ForceBased && sections.Values.Any(sec => sec.ShearLawY is not null || sec.ShearLawZ is not null))
-        {
-            // shortcut: no elemento em forças o cortante é elástico (energia complementar V²/GA); a lei de cortante pede
-            // a deformação de cortante na compatibilidade da seção, com V(x) não linear sob carga no vão.
-            throw new NotSupportedException("O elemento formulado em forças aceita só cortante elástico.");
-        }
-
         if (model.Shells.Count + model.Solids.Count > 0 || model.HasConstraints)
         {
             throw new NotSupportedException("A análise com fibras vale para pórticos (planos ou espaciais), sem cascas, sólidos nem restrições entre nós.");
@@ -783,8 +780,11 @@ public static class FiberFrameAnalysis
                     element.ElasticPoint = Enumerable.Range(0, np).Select(g => options.HingeLength is not null && g > 0 && g < np - 1).ToArray();
                     element.Committed = Enumerable.Range(0, np).Select(_ => new FiberState[fbs.Fibers.Count]).ToArray();
                     element.Trial = Enumerable.Range(0, np).Select(_ => new FiberState[fbs.Fibers.Count]).ToArray();
-                    element.E = Enumerable.Range(0, np).Select(_ => new double[3]).ToArray();
-                    element.ECommitted = Enumerable.Range(0, np).Select(_ => new double[3]).ToArray();
+                    // Deformações da seção: ε0, κ, χ e as distorções γz e γy (usadas só com lei de cortante).
+                    element.E = Enumerable.Range(0, np).Select(_ => new double[5]).ToArray();
+                    element.ECommitted = Enumerable.Range(0, np).Select(_ => new double[5]).ToArray();
+                    element.ShearCommitted = Enumerable.Range(0, np).Select(_ => new FiberState[2]).ToArray();
+                    element.ShearTrial = Enumerable.Range(0, np).Select(_ => new FiberState[2]).ToArray();
                 }
                 else if (element.Section is { } fibers)
                 {
@@ -1310,6 +1310,7 @@ public static class FiberFrameAnalysis
                             for (var g = 0; g < e.E.Length; g++)
                             {
                                 e.E[g].CopyTo(e.ECommitted[g], 0);
+                                e.ShearTrial[g].CopyTo(e.ShearCommitted[g], 0);
                             }
                         }
 
@@ -1462,6 +1463,9 @@ public static class FiberFrameAnalysis
             -span[1] * length * length * s * (1 - s) / 2,
         };
 
+        // Cortante particular V_p = dM_p/dx = −q·L·(1 − 2s)/2 nos dois planos.
+        double ParticularShear(int plane, double s) => -span[2 - plane] * length * (1 - 2 * s) / 2;
+
         // Deformações básicas: v0 = alongamento; v1 = θy1 + (w2 − w1)/L e v2 = −θy2 − (w2 − w1)/L (conjugadas de M em
         // κ = w″, M = (1 − s)·q1 + s·q2); v3 = −θz1 + (v2 − v1)/L e v4 = θz2 − (v2 − v1)/L (χ = v″).
         var a = new double[5, 12];
@@ -1488,11 +1492,14 @@ public static class FiberFrameAnalysis
             }
         }
 
-        // Cortante elástico: energia complementar V²·L/(2·G·As), com V = (q2 − q1)/L em cada plano.
+        // Cortante elástico: energia complementar V²·L/(2·G·As), com V = (q2 − q1)/L em cada plano. Com lei de
+        // cortante na seção, a distorção γ entra em cada ponto (abaixo) e o plano sai daqui.
+        var section = e.Section!;
+        var laws = new[] { section.ShearLawZ, section.ShearLawY };
         var shear = new double[5, 5];
         foreach (var (i, rigidity) in new[] { (1, rigidityZ), (3, rigidityY) })
         {
-            if (rigidity > 0)
+            if (rigidity > 0 && laws[i / 2] is null)
             {
                 var c = 1 / (rigidity * length);
                 shear[i, i] += c;
@@ -1502,7 +1509,6 @@ public static class FiberFrameAnalysis
             }
         }
 
-        var section = e.Section!;
         var np = e.Xi!.Length;
         // Seção com fibras num plano só: flexão lateral elástica (com rigidez fictícia quando a barra não a tem; no
         // modelo plano esses graus estão impedidos).
@@ -1530,8 +1536,12 @@ public static class FiberFrameAnalysis
 
             var unbalance = 0.0;
             var work = 0.0;
+            // Arredondamento de V dividido por uma tangente de cortante pequena (patamar) entra em γ e na compatibilidade.
+            var noise = 0.0;
             var sectionFlexibility = new double[np][,];
             var linear = new double[np][];
+            var shearLinear = new double[np][];
+            var shearFlexibility = new double[np][];
             for (var g = 0; g < np; g++)
             {
                 var s = (e.Xi[g] + 1) / 2;
@@ -1567,6 +1577,8 @@ public static class FiberFrameAnalysis
                 }
 
                 linear[g] = new double[3];
+                shearLinear[g] = new double[2];
+                shearFlexibility[g] = new double[2];
                 for (var i = 0; i < 3; i++)
                 {
                     for (var j = 0; j < 3; j++)
@@ -1606,11 +1618,52 @@ public static class FiberFrameAnalysis
                         }
                     }
                 }
+
+                // Lei de cortante (agregador de seção, sem acoplamento com as fibras): V = (q2 − q1)/L + V_p em
+                // equilíbrio exato; a distorção γ do ponto entra na compatibilidade com b_v = [−1/L, 1/L], como no
+                // elemento de Marini e Spacone (ACI Structural Journal, 2006).
+                for (var plane = 0; plane < 2; plane++)
+                {
+                    if (laws[plane] is not { } law)
+                    {
+                        continue;
+                    }
+
+                    var i = 1 + 2 * plane;
+                    var gamma = strains[g][3 + plane];
+                    var initial = law.InitialModulus;
+                    var shearTarget = (q[i + 1] - q[i]) / length + ParticularShear(plane, s);
+                    var (force, tangent) = (initial * gamma, initial);
+                    if (!e.ElasticPoint[g])
+                    {
+                        (force, tangent, e.ShearTrial[g][plane]) = law.Evaluate(gamma, e.ShearCommitted[g][plane]);
+                    }
+
+                    if (Math.Abs(tangent) < 1e-6 * initial)
+                    {
+                        tangent = tangent < 0 ? -1e-6 * initial : 1e-6 * initial;
+                    }
+
+                    var slip = (shearTarget - force) / tangent;
+                    var next = gamma + slip;
+                    shearLinear[g][plane] = next;
+                    shearFlexibility[g][plane] = 1 / tangent;
+                    unbalance += Math.Abs((shearTarget - force) * slip);
+                    work += (Math.Abs(force) + Math.Abs(shearTarget)) * Math.Abs(gamma);
+                    noise += 1e-14 * Math.Abs(shearTarget / tangent) * weight / length;
+                    computed[i] -= weight * next / length;
+                    computed[i + 1] += weight * next / length;
+                    var c = weight / (tangent * length * length);
+                    flexibility[i, i] += c;
+                    flexibility[i + 1, i + 1] += c;
+                    flexibility[i, i + 1] -= c;
+                    flexibility[i + 1, i] -= c;
+                }
             }
 
             var gap = Enumerable.Range(0, 5).Max(r => Math.Abs(v[r] - computed[r]));
             var scale = v.Max(Math.Abs) + 1e-300;
-            if (iteration > 0 && unbalance <= 1e-14 * work + 1e-30 && gap <= 1e-10 * scale + 1e-18)
+            if (iteration > 0 && unbalance <= 1e-14 * work + 1e-30 && gap <= 1e-10 * scale + noise + 1e-18)
             {
                 converged = true;
                 break;
@@ -1644,6 +1697,15 @@ public static class FiberFrameAnalysis
                     }
 
                     strains[g][i] = sum;
+                }
+
+                for (var plane = 0; plane < 2; plane++)
+                {
+                    var i = 1 + 2 * plane;
+                    if (laws[plane] is not null)
+                    {
+                        strains[g][3 + plane] = shearLinear[g][plane] + shearFlexibility[g][plane] * (dq[i + 1] - dq[i]) / length;
+                    }
                 }
             }
         }

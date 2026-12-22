@@ -20,5 +20,8 @@
   "exchange.import.dxf": "Import DXF",
   "exchange.export.dxf": "Export DXF",
   "exchange.csv.lost": "CSV does not carry offsets, haunches, design criteria, solids, or plate openings, slab type, regions and tendons (the .reacao file keeps everything).",
-  "exchange.dxf.lost": "DXF carries only the member wireframe and the section as the layer name: material, roll angle, end connections, supports and loads are left out."
+  "exchange.dxf.lost": "DXF carries only the member wireframe and the section as the layer name: material, roll angle, end connections, supports and loads are left out.",
+  "cmd.file.exportIfcPhysical": "Export physical IFC",
+  "tip.file.exportIfcPhysical": "Writes the pieces as solids (members with their real profile, slabs, walls and footings, with material and name) to a separate IFC, for coordination with architecture and services.",
+  "exchange.physical.skipped": "{0} connection(s) whose pieces could not be built (missing member or part) were left out of the physical IFC."
 }

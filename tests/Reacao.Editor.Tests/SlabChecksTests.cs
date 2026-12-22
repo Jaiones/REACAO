@@ -189,6 +189,80 @@ public sealed class SlabChecksTests
         Assert.Equal(plain.AsPerMeter, withP.AsPerMeter, 0.03 * plain.AsPerMeter);
     }
 
+    [Fact]
+    public void Partial_prestress_checks_crack_width_with_the_tendon_force()
+    {
+        // Faixa biapoiada 4 × 2 sobre viga (não é lisa), protensão parcial: ELS-W na frequente (Tabela 13.4, wk ≤ 0,2 mm). Dois
+        // cabos retos de 150 kN a 5 cm abaixo do meio: N ≈ −300 kN e M = q·x·(L − x)/2·B − 15 kN·m na faixa; σs no estádio II
+        // com N (17.3.3.2). Sem os cabos (força desprezível) a mesma passiva fica mais tracionada.
+        StructuralModel Build(double force)
+        {
+            const double L = 4, B = 2;
+            var (m, q) = Slab(L, B);
+            m.SetPlate(m.Plates.Single() with
+            {
+                Tendons = [.. new[] { 0.5, 1.5 }.Select(y => new SlabTendon($"C{y}", [new(0, y, 0), new(L, y, 0)], [-0.05, -0.05], force, "P") { Area = 1.4e-4 })],
+            });
+            var id = 1;
+            for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+            {
+                foreach (var x in new[] { 0.0, L })
+                    m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [x == 0, true, true, false, false, false]));
+            }
+
+            m.AddMember(new Member(100, m.GetNode(1), m.GetNode(3), new Section("viga", 1e-4, 1e-10, 1e-10, 1e-10), C30)
+                { Design = new MemberDesign { Role = MemberRole.Beam } });
+            var p = new LoadCase("P");
+            m.AddLoadCase(p);
+            m.AddCombination(new LoadCombination("FREQ", [(q, 1.0), (p, 1.0)]) { Kind = CombinationKind.ServiceFrequent });
+            return m;
+        }
+
+        var model = Build(150);
+        var row = SlabChecks.PrestressedCracking(model, Run(model)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
+        Assert.Equal(-300, row.N, 0.03 * 300);
+        Assert.Equal(Q * row.Station * (4 - row.Station) / 2 * 2 - 15, row.M, 0.03 * Q * 16 / 8 * 2);
+        Assert.Equal(0.2e-3, row.WkLimit);
+        Assert.True(row.SteelStress > 0 && row.Wk > 0);
+        var bare = Build(1e-6);
+        var plain = SlabChecks.PrestressedCracking(bare, Run(bare)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
+        Assert.True(plain.SteelStress / plain.As > row.SteelStress / row.As);
+
+        // Malha adotada (formato 34): φ 12,5 c/ 10 por baixo em x passa a ser a armadura da conta, π·0,0125²/4/0,10 por metro.
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.0125, 0.10) }];
+        var adopted = SlabChecks.PrestressedCracking(model, Run(model)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
+        Assert.Equal(Math.PI * 0.0125 * 0.0125 / 4 / 0.10 * 2, adopted.As, 9);
+    }
+
+    [Fact]
+    public void Column_and_middle_strips_follow_figure_14_9()
+    {
+        // Filas de pilares em 2 e 8 numa laje de 0 a 10: ℓ/4 = 1,5 entre elas; na borda até 2 m, limitado a 1,5 (NBR 6118:2023,
+        // 14.7.8, Figura 14.9). Sobra faixa central na borda, no meio e na outra borda.
+        Assert.Equal([(0, 0.5, "central"), (0.5, 3.5, "pilar"), (3.5, 6.5, "central"), (6.5, 9.5, "pilar"), (9.5, 10, "central")],
+            SlabChecks.Strips([2, 8, 8.001], 0, 10));
+        Assert.Equal([(0, 10, "laje")], SlabChecks.Strips([], 0, 10));
+    }
+
+    [Fact]
+    public void Prestressed_flat_slab_is_designed_in_column_and_middle_strips()
+    {
+        // Laje lisa 4 × 4 com pilar no centro e um cabo pela fila do pilar: em x, faixa de pilar 1,5 a 2,5 (ℓ/4 de cada lado)
+        // com o cabo, e duas centrais sem ele; o momento negativo sobre o pilar concentra-se na faixa do pilar.
+        var m = FlatSlab(p => p with
+        {
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(4, 2, 0)], [0, 0], 1, "P") { Area = 1e-4 }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        var rows = SlabChecks.PrestressedUltimate(m, Run(m)).Where(r => r.Direction == 'x' && r.Combination == "ELU").ToList();
+        var column = rows.Single(r => r.Strip == "pilar" && r.Top);
+        Assert.Equal((1.5, 2.5), (column.From, column.To));
+        Assert.Equal(1.0, column.Width, 9);
+        var middle = rows.Where(r => r.Strip == "central" && r.Top).ToList();
+        Assert.Equal(2, middle.Count);
+        Assert.True(column.Md / column.Width > middle.Max(r => r.Md / r.Width));
+    }
+
     // Laje lisa 4 × 4 m apoiada nos cantos, com um pilar 30 × 30 de 3 m no centro.
     private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null)
     {
