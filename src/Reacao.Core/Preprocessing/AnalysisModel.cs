@@ -485,7 +485,7 @@ public sealed class AnalysisModel
         if (strips)
         {
             // Faixa (40 cm no CYPECAD): retângulo com a inércia da faixa e a área que dá o peso do catálogo.
-            spacing = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
+            spacing = sys.StripWidthIn(plate.Outline);
             // Com capa em casca, a faixa fica com a inércia menos a da capa, que a casca já tem (como na nervura T).
             var inertia = sys.InertiaPerMeter!.Value * spacing - (sys.Topping is > 0 and var hf ? spacing * hf * hf * hf / 12 : 0);
             if (!(inertia > 0))
@@ -598,7 +598,6 @@ public sealed class AnalysisModel
     private static void StripLoads(StructuralModel model, Plate plate, IReadOnlyList<int> strips, List<string> notes)
     {
         var sys = plate.System!;
-        var w = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
         var normal = PlaneGeometry.Normal(plate.Outline);
         var direction = sys.Direction ?? (plate.Outline[1] - plate.Outline[0]);
         var across = Vector3.Cross(normal, (direction - normal * Vector3.Dot(direction, normal)).Normalized());
