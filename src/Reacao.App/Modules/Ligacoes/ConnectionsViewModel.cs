@@ -635,9 +635,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 _ => false,
             })
                 off.Add(o.Id);
-        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !off.Contains(o.Id))])
+        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !off.Contains(o.Id))], g.OtherMembers)
         {
             MemberModels = g.MemberModels,
+            Template = g.Template,
         };
     }
 
@@ -661,7 +662,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
-        if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops) { MemberModels = g.MemberModels })))
+        if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops, g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template })))
         {
             Status = c is GenericConnection ? "" : _l["connections.op.toGeneric"];
             Load(Current);

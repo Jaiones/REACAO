@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using Reacao.Codes.Design;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
@@ -26,7 +27,7 @@ public static partial class AssistantReports
             return new ChecksReport(source, [], Messages(result),
                 "Não há combinação última calculada: a verificação usa as combinações ELU do modelo.");
 
-        var results = new SteelMemberDesigner().Check(model, forces, barra is { } one ? [one] : null);
+        var results = new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, barra is { } one ? [one] : null);
         var members = model.Members.ToDictionary(m => m.Id);
         var rows = results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization)
             .Select(r => Row(r, members[r.MemberId].Section.Name, detailed: barra is not null)).ToList();
