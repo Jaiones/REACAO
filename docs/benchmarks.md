@@ -1508,3 +1508,20 @@ Achados:
   e os deslocamentos de 2ª ordem batem com o WC a 0,5 %, o que indica que a referência é que está errada.
 - **Pórticos 5 a 8:** o Px da planilha de modelo tem o sinal trocado em relação aos resultados. Com o sinal trocado,
   o LA bate a 0,004 %. A correção está anotada em cada arquivo.
+
+## Carga de área chega certa às barras e às lajes (`AreaLoadBalanceTests`, 22/12)
+
+Em quatro planos (horizontal, telhado de 10°, 30° girado em planta, parede), pela montagem do modelo de análise:
+força total q·A na direção da carga (global ou normal), momento nulo em torno do centroide onde o caminho é
+estaticamente exato, e a parcela de cada barra.
+
+| Caso | Confere | Resultado |
+| --- | --- | --- |
+| Uma direção, vigas a 0, 2, 5 e 6 m, viga da borda maior que o pano | q·b·L por viga (b = 1,0; 2,5; 2,0; 0,5 m), laterais sem carga, momento nulo | Dentro de 2 células da grade do pano (0,06 m em 6 m) |
+| Uma direção em paralelogramo | q·A/2 em cada viga, momento nulo | 0,5% |
+| Duas direções em retângulo 8 × 5 m | Trapézios q·13,75 e triângulos q·6,25 (retas a 45°, NBR 6118, 14.7.6.1) | 1% |
+| Duas direções em L (côncavo) | Força total, nada fora, as seis barras carregadas | Exato |
+| Laje 6 × 4 m com abertura 2 × 1 m | Pressão das cascas = q·22 m², momento nulo no centroide da área líquida | 10⁻⁹ |
+
+Nó arredondado a 0,1 mm (como a tela grava) em pano inclinado fica no teste do #955 (`PanelNormalLoadTests`).
+
