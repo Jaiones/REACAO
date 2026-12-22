@@ -202,7 +202,7 @@ Identificador: `base-elastica` (passo da trilha: `opensees.diferenca.base-elasti
 | **Desvio esperado** | Com 128 trechos: viga com βL = 5 até 10⁻⁴; estaca inclinada com base crescente até 5·10⁻⁴ (testes da ponte). |
 | **Aparece em** | deslocamentos, rotações, esforços nas pontas |
 
-As molas concentradas convergem para a base contínua com o quadrado do trecho (h²); a matriz consistente também, mais depressa. Com 128 trechos, deslocamentos, reações e esforços nas pontas diferem de 10⁻⁵ a 5·10⁻⁴ da escala de cada grandeza (mais na estaca de solo rígido); a diferença é da discretização, não erro de um dos motores. Na 2ª ordem e na flambagem o Reação usa a rigidez geométrica da barra sem a base, e a diferença é maior com barra comprida: divida a barra. Só a base que age nos dois sentidos passa pela ponte.
+As molas concentradas convergem para a base contínua com o quadrado do trecho (h²); a matriz consistente também, mais depressa. Com 128 trechos, deslocamentos, reações e esforços nas pontas diferem de 10⁻⁵ a 5·10⁻⁴ da escala de cada grandeza (mais na estaca de solo rígido); a diferença é da discretização, não erro de um dos motores. Na flambagem o Reação usa a rigidez geométrica cúbica da barra sem a base, e a diferença é maior com barra comprida: divida a barra. Só a base que age nos dois sentidos passa pela ponte.
 
 *Lumped springs converge to the continuous foundation with h²; the consistent matrix converges faster. With 128 segments, displacements, reactions and end forces differ by 1e-5 to 5e-4 of each quantity's scale.*
 

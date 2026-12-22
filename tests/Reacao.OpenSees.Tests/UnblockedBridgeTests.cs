@@ -127,8 +127,14 @@ public class UnblockedBridgeTests : BridgeTestBase
     {
         double Critical(int m) => Math.PI * Math.PI * 2e4 / 100 * (m * m + 5000 * 1e4 / (m * m * Math.Pow(Math.PI, 4) * 2e4)) / 10000;
         var (model, load) = CompressedPile(4);
-        var (second, _, _) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }, tolerance: 2e-2);
-        Assert.True(second.Agrees, string.Join(" | ", second.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));
+        foreach (var divisions in new[] { 1, 4 })
+        {
+            var (pile, compression) = CompressedPile(divisions);
+            var (second, _, _) = await CompareAsync(pile, new EngineAnalysis[] { new StaticAnalysis(compression, SecondOrder: true) }, tolerance: 2e-3);
+            // Com uma barra só, os momentos nas pontas rotuladas são zero, e a comparação relativa veria só arredondamento.
+            Assert.All(second.Summaries.Where(s => divisions > 1 || s.Quantity != ComparedQuantity.EndMoment), s => Assert.True(s.MaxRelativeDifference < 2e-3, $"{divisions} barra(s): {s.Quantity} {s.MaxRelativeDifference:E2}"));
+        }
+
         var (_, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 2) });
         // O Reação usa a rigidez geométrica da barra sem a base (cúbica entre os nós), daí a folga maior.
         Assert.All(new[] { 2, 3 }, m =>
@@ -137,7 +143,7 @@ public class UnblockedBridgeTests : BridgeTestBase
             Assert.Equal(1, reacao.Bucklings[0].Factors[m - 2] / Critical(m), 3e-2);
         });
 
-        // Uma barra só: o OpenSees segue na fórmula. O Reação dá 1,22 (docs/limitacoes.md, base elástica em 2ª ordem).
+        // Uma barra só: o OpenSees segue na fórmula. O Reação dá 1,22 (docs/limitacoes.md, flambagem da barra sobre base elástica).
         var (single, one) = CompressedPile(1);
         var run = await OpenSeesBridge.RunAsync(single, new EngineAnalysis[] { new BucklingRequest(one, 1) }, OpenSeesAvailability.Require(), cancellationToken: Token);
         Assert.Equal(1, run.Results.Bucklings[0].Factors[0] / Critical(2), 1e-3);
