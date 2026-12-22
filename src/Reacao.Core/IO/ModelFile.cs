@@ -122,6 +122,10 @@ namespace Reacao.Core.IO;
 /// em x e y locais, com diâmetro e espaçamento).
 /// </para>
 /// <para>
+/// Versão 35 (ADR 0259): cabos de pós-tração da laje (<c>plates[].tendons</c>: traçado, excentricidades, força no
+/// macaco, caso de carga, perdas e dados do aço).
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -129,7 +133,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 34;
+    public const int FormatVersion = 35;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -279,6 +283,17 @@ public static class ModelFile
                 LocalAxisX = x.LocalAxisX is { } ax ? Full(ax) : null,
                 Kind = x.Kind == PlateKind.Slab ? null : x.Kind,
                 StiffnessFactor = x.StiffnessFactor == 1 ? null : x.StiffnessFactor,
+                Tendons = x.Tendons is { Count: > 0 } tendons
+                    ? tendons.Select(t => new SlabTendonDto
+                    {
+                        Name = t.Name, Path = t.Path.Select(Full).ToArray(), Eccentricities = t.Eccentricities.ToArray(),
+                        JackingForce = t.JackingForce, LoadCase = t.LoadCase, Friction = t.Friction, Wobble = t.Wobble,
+                        AnchorSlip = t.AnchorSlip, ElasticShortening = t.ElasticShortening, LongTermLosses = t.LongTermLosses,
+                        BothEnds = t.BothEnds ? true : null, Area = t.Area, Strands = t.Strands, Fptk = t.Fptk, Fpyk = t.Fpyk,
+                        Ep = t.Ep == 195e6 ? null : t.Ep, Bonded = t.Bonded ? true : null,
+                        Prestressing = t.Prestressing, TransferAge = t.TransferAge, Cover = t.Cover,
+                    }).ToList()
+                    : null,
                 SlabSystem = x.System is { } sys ? new SlabSystemDto
                 {
                     Type = sys.Type, Direction = sys.Direction is { } dir ? Full(dir) : null, TwoWay = sys.TwoWay ? true : null,
@@ -556,6 +571,14 @@ public static class ModelFile
                     } : null,
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                     StiffnessFactor = x.StiffnessFactor ?? 1,
+                    Tendons = x.Tendons?.Select(t => new SlabTendon(t.Name ?? "", (t.Path ?? []).Select(Vector).ToList(), t.Eccentricities ?? [],
+                        t.JackingForce, t.LoadCase ?? "")
+                    {
+                        Friction = t.Friction, Wobble = t.Wobble, AnchorSlip = t.AnchorSlip, ElasticShortening = t.ElasticShortening,
+                        LongTermLosses = t.LongTermLosses, BothEnds = t.BothEnds ?? false, Area = t.Area, Strands = t.Strands,
+                        Fptk = t.Fptk, Fpyk = t.Fpyk, Ep = t.Ep ?? 195e6, Bonded = t.Bonded ?? false, Prestressing = t.Prestressing,
+                        TransferAge = t.TransferAge, Cover = t.Cover,
+                    }).ToList(),
                 });
             }
 
@@ -1121,6 +1144,33 @@ public static class ModelFile
 
         /// <summary>Fator da rigidez à flexão (formato 33); nulo = 1.</summary>
         public double? StiffnessFactor { get; set; }
+
+        /// <summary>Cabos de pós-tração (formato 35).</summary>
+        public List<SlabTendonDto>? Tendons { get; set; }
+    }
+
+    private sealed class SlabTendonDto
+    {
+        public string? Name { get; set; }
+        public double[][]? Path { get; set; }
+        public double[]? Eccentricities { get; set; }
+        public double JackingForce { get; set; }
+        public string? LoadCase { get; set; }
+        public double Friction { get; set; }
+        public double Wobble { get; set; }
+        public double AnchorSlip { get; set; }
+        public double ElasticShortening { get; set; }
+        public double LongTermLosses { get; set; }
+        public bool? BothEnds { get; set; }
+        public double? Area { get; set; }
+        public int? Strands { get; set; }
+        public double? Fptk { get; set; }
+        public double? Fpyk { get; set; }
+        public double? Ep { get; set; }
+        public bool? Bonded { get; set; }
+        public PrestressLevel Prestressing { get; set; } = PrestressLevel.Partial;
+        public double? TransferAge { get; set; }
+        public double? Cover { get; set; }
     }
 
     private sealed class SlabSystemDto

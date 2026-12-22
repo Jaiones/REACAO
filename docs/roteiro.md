@@ -165,6 +165,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Aba Cargas da janela de Ligações (Interface A, 22/12): valor mínimo do filtro de esforços (`ConnectionForces.At(..., minimum)`) e modelo de cálculo por barra da genérica (N, Vy, Vz, Mx, My, Mz e distância da carga ao nó, `MemberModels`); joelho com mísula na lista com nome e desenho
 - [x] Nome e desenho dos modelos prontos gerados pela chave `GenericConnection.Template` (Interface A, formato 32, 22/12): cumeeira, viga quebrada, ligações dos dois lados da alma, emendas, bases, cartela, X, diagonal direta, tubos e terças; sem chave conhecida, "Genérica"
 - [x] Cota do Medir (Interface A, 22/12): a última medida fica desenhada na vista, com traços nas pontas e o comprimento, até trocar de ferramenta
+- [x] Temperatura, alongamento e recalque desenhados na vista (Interface A, 22/12): valor escrito no meio da barra ou no nó, empilhado quando há mais de um (`SceneModel.Imposed`)
 - [x] Calculadoras de vento na tela (Interface A, 22/12): abas "Mudança de rugosidade (5.5)" (S2 a x metros da mudança, com Vk e q do vento do projeto) e "Vórtices, seção circular (Seção 10)" (esbeltez, Vcr, dispensa pela velocidade média no topo, deslocamento de pico e FL) em Cálculos avulsos, sobre `Nbr6123.S2AfterRoughnessChange` e `VortexShedding` da frente Vento
 - [x] Fios, cabos e torres na tela de vento (Interface A, 22/12): abas "Fios e cabos (8.2, Tabela 29)" (Ca pelo Reynolds, força por metro com sen²α, q do projeto ou digitado) e "Torre: força nas faces (Tabela 30)" em Cálculos avulsos, sobre `MemberWind` da frente Vento (#659)
 - [x] Momento nodal desenhado na vista (Interface A, 22/12): seta de ponta dupla saindo do nó pelo vetor do momento (regra da mão direita), com o valor na unidade de momento; selecionável como as outras cargas
@@ -255,6 +256,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.4, parte 1: prisma 40 × 20 × 6 m contra as Tabelas 6 e 7 da NBR 6123:2023, zona a zona, nas direções 0° e 90° (benchmarks.md)
 - [x] F.4, parte 2a: estudo de malha no prisma (grossa x média, até 0,03; benchmarks.md)
 - [x] F.4, parte 2c: galpão em L contra o gerador (planta côncava, benchmarks.md)
+- [x] F.4, parte 2d: plantas em T e U e telhados múltiplos (duas águas e shed) contra o gerador (benchmarks.md)
 - [ ] F.4, parte 2b: ensaios de túnel publicados (cubo de Silsoe, base TPU), quando houver os dados
 - [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
@@ -305,6 +307,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 32 (frente Formato, ADR 0256): perfil adicional (mísula, console), plano de referência, prolongar barra até a peça e abertura no perfil (rasgo para chapa passante)
 - [x] Formato 33 (frente Formato, ADR 0257): fator da rigidez à flexão da placa (NBR 6118 15.7.3), coeficiente de atrito e excentricidade do vento
 - [x] Formato 34 (frente Formato, ADR 0258): armaduras adotadas das lajes (malhas inferior e superior em x e y locais)
+- [x] Formato 35 (frente Formato, ADR 0259): cabos de pós-tração da laje (traçado, excentricidades, força, caso, perdas e aço), pedido do Motor e do Concreto
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
@@ -344,6 +347,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Quantitativo das ligações pelo assistente: `reacao_quantitativos` traz chapas, parafusos, chumbadores e solda das ligações gravadas (`ConnectionQuantities`, 5.3a)
 - [x] Assistente de ponta a ponta (galpão e prédio do modelo vazio até as verificações, `EndToEndTests`): propostas `acrescentar_caso`, `acrescentar_carga_barra` e `gerar_combinacoes`; `reacao_verificacoes` lista as 40 barras mais solicitadas com o resumo de todas (prédio de 1.330 barras: de 664 kB para menos de 64 kB) e explica a barra sem esforço
 - [x] Ponta a ponta no resto do projeto (`EndToEndTests`): propostas `acrescentar_pano`, `carga_laje` e `abertura`; memorial em HTML por `reacao_exportar` (resumo, técnico, didático); `reacao_verificacoes` usa a NBR 6118 nas barras de concreto; casos de vento gerados entram num grupo alternativo "Vento" (sem ele a NBR 8681 passava de 2000 combinações); avisos claros para combinação faltando, mecanismo e carga em unidade trocada
+- [x] Fluxo do assistente conferido à mão (`EndToEndHandTests`): balanço com qL e qL⁴/8EI, tirante com A_g f_y/γ_a1, equilíbrio vertical do galpão (peso próprio e terças) e do prédio de concreto com abertura na laje; respostas enxutas: mensagens repetidas por caso e por ligação agrupadas (galpão com vento: de 172 para 9) , trilha da estabilidade só na linha que governa cada direção e `reacao_resultados` de um estado com os apoios, a soma das reações e os 40 nós que mais se deslocam (prédio de 1.330 barras: de 64 kB para 10 kB)
 - [x] Vento pelo assistente no formato 33 (ADR 0257): `gerar_vento` e `vento()` gravam o atrito C_f e a excentricidade de 6.1.4 nos dados do vento
 - [x] Madeira pelo assistente (ADR 0202): `reacao_verificacoes` usa o `TimberMemberDesigner` nas barras de madeira e a proposta `criterio_madeira` grava as classes de carregamento e umidade e a madeira colada
 - [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido

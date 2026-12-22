@@ -825,6 +825,14 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var l = Localizer.Instance;
         foreach (var label in f.LoadLabels)
         {
+            if (label.Imposed is var (symbol, unit))
+            {
+                var t = new FormattedText($"{symbol} = {label.Value.ToString("+0.###;−0.###", l.Culture)} {unit}", l.Culture,
+                    FlowDirection.LeftToRight, face, 10.5, brush);
+                ctx.DrawText(t, P(label.P) - new Vector(t.Width / 2, t.Height + 2 - label.Row * (t.Height + 1)));
+                continue;
+            }
+
             var text = new FormattedText(_vm!.Display.Units.Format(label.Value,
                     label.IsMoment ? Reacao.Editor.Scene.Quantity.Moment : label.IsNodal ? Reacao.Editor.Scene.Quantity.Force : Reacao.Editor.Scene.Quantity.ForcePerLength, l.Culture), l.Culture,
                 FlowDirection.LeftToRight, face, 10.5, brush);
