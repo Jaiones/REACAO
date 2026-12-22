@@ -192,9 +192,6 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var (lambdaY, lambdaZ) = circle ? (4 * leY / b, 4 * leZ / b) : (leY * Math.Sqrt(12) / h, leZ * Math.Sqrt(12) / b);
         if (Math.Max(lambdaY, lambdaZ) > 200)
             return Refuse(m, "PILAR_ESBELTO", "Pilar com λ > 200, fora do que a norma permite (15.8.1): aumente a seção ou trave o pilar.");
-        // shortcut: pilar circular só até λ = 90 (curvatura aproximada); a fluência e o M, N, 1/r do círculo vêm depois.
-        if (circle && Math.Max(lambdaY, lambdaZ) > 90)
-            return Refuse(m, "PILAR_CIRCULAR_ESBELTO", "Pilar circular com λ > 90 ainda não é verificado (só até a curvatura aproximada, 15.8.3.3.2).");
 
         // 15.8.4: acima de λ = 90 a fluência entra como ecc, com Msg e Nsg da combinação quase permanente.
         double eccY = 0, eccZ = 0, phi = 0;
@@ -207,6 +204,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 return Refuse(m, "SEM_QUASE_PERMANENTE",
                     "Pilar com λ > 90: a fluência (15.8.4) pede os esforços da combinação quase permanente; gere as combinações de serviço e calcule de novo.");
             var nsg = -qp.Min(f => f.N);
+            // 2Ac/u: no círculo dá D/2, o mesmo do quadrado D × D.
             phi = ConcreteCreep.Coefficient(concrete.FckMPa, criteria.Humidity, ConcreteCreep.RectangleNotionalThicknessCm(b, h), criteria.LoadingAge);
             // Eci = Ecs/αi (8.2.8): o material guarda o módulo secante da análise.
             var eci = m.Material.ElasticModulus / Math.Min(1, 0.8 + 0.2 * concrete.FckMPa / 80);
@@ -214,9 +212,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             try
             {
                 if (nsg > 0 && lambdaY > 90)
-                    eccY = ColumnSecondOrder.CreepEccentricity(qp.Max(f => Math.Abs(f.My)), nsg, ea, phi, eci, b * h * h * h / 12, leY);
+                    eccY = ColumnSecondOrder.CreepEccentricity(qp.Max(f => Math.Abs(f.My)), nsg, ea, phi, eci, circle ? Math.PI * Math.Pow(b, 4) / 64 : b * h * h * h / 12, leY);
                 if (nsg > 0 && lambdaZ > 90)
-                    eccZ = ColumnSecondOrder.CreepEccentricity(qp.Max(f => Math.Abs(f.Mz)), nsg, ea, phi, eci, h * b * b * b / 12, leZ);
+                    eccZ = ColumnSecondOrder.CreepEccentricity(qp.Max(f => Math.Abs(f.Mz)), nsg, ea, phi, eci, circle ? Math.PI * Math.Pow(b, 4) / 64 : h * b * b * b / 12, leZ);
             }
             catch (ArgumentException)
             {
@@ -311,7 +309,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         return steel =>
         {
-            var section = Section(other, side, edge, steel, concrete);
+            var section = Section(other, side, edge, steel, concrete, circle);
             try
             {
                 var r = lambda <= 140

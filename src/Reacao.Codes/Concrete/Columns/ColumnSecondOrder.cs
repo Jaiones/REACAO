@@ -130,7 +130,7 @@ public static class ColumnSecondOrder
         var h = section.Height;
         nd = Math.Abs(nd);
         if (!(le > 0 && nd > 0)) throw new ArgumentException("Exige ℓe e força normal de compressão maiores que zero.");
-        var lambda = le * Math.Sqrt(12) / h;
+        var lambda = le / section.Gyration;
         if (lambda > 140)
             throw new ArgumentOutOfRangeException(nameof(le), lambda, "λ > 140: exige o método geral (15.8.3.2).");
         if (lambda > 90 && creepEccentricity is null)
@@ -166,7 +166,7 @@ public static class ColumnSecondOrder
         var h = section.Height;
         nd = Math.Abs(nd);
         if (!(le > 0 && nd > 0 && segments >= 4)) throw new ArgumentException("Exige ℓe e força normal de compressão maiores que zero.");
-        var lambda = le * Math.Sqrt(12) / h;
+        var lambda = le / section.Gyration;
         if (lambda > 200) throw new ArgumentOutOfRangeException(nameof(le), lambda, "λ > 200 (15.8.1).");
         if (lambda > 90 && creepEccentricity is null)
             throw new ArgumentException("λ > 90: a fluência é obrigatória (15.8.4); informe ecc.", nameof(creepEccentricity));

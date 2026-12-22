@@ -13,14 +13,14 @@ public sealed class ConcreteSectionView : Control
 {
     public static readonly StyledProperty<ConcreteBeamDetail?> DetailProperty = AvaloniaProperty.Register<ConcreteSectionView, ConcreteBeamDetail?>(nameof(Detail));
 
-    public static readonly StyledProperty<(double B, double H, double Cover, int Count, double Diameter)?> ColumnProperty =
-        AvaloniaProperty.Register<ConcreteSectionView, (double B, double H, double Cover, int Count, double Diameter)?>(nameof(Column));
+    public static readonly StyledProperty<(double B, double H, double Cover, int Count, double Diameter, bool Circle)?> ColumnProperty =
+        AvaloniaProperty.Register<ConcreteSectionView, (double B, double H, double Cover, int Count, double Diameter, bool Circle)?>(nameof(Column));
 
     static ConcreteSectionView() => AffectsRender<ConcreteSectionView>(DetailProperty, ColumnProperty);
 
     public ConcreteBeamDetail? Detail { get => GetValue(DetailProperty); set => SetValue(DetailProperty, value); }
 
-    public (double B, double H, double Cover, int Count, double Diameter)? Column { get => GetValue(ColumnProperty); set => SetValue(ColumnProperty, value); }
+    public (double B, double H, double Cover, int Count, double Diameter, bool Circle)? Column { get => GetValue(ColumnProperty); set => SetValue(ColumnProperty, value); }
 
     public override void Render(DrawingContext context)
     {
@@ -32,10 +32,22 @@ public sealed class ConcreteSectionView : Control
         var origin = new Point((Bounds.Width - b * scale) / 2, (Bounds.Height - h * scale) / 2);
         Point P(double y, double z) => new(origin.X + y * scale, origin.Y + (h - z) * scale);
         var concrete = new Pen(Brushes.Gray, 1.5);
-        context.DrawRectangle(new SolidColorBrush(Color.FromArgb(40, 160, 160, 160)), concrete, new Rect(P(0, h), P(b, 0)));
+        var fill = new SolidColorBrush(Color.FromArgb(40, 160, 160, 160));
         var s = cover + stirrup / 2;
-        context.DrawRectangle(null, new Pen(Brushes.SteelBlue, Math.Max(1, stirrup * scale)), new Rect(P(s, h - s), P(b - s, s)));
+        var stirrupPen = new Pen(Brushes.SteelBlue, Math.Max(1, stirrup * scale));
         var bar = Brushes.IndianRed;
+        if (Column is { Circle: true } circle)
+        {
+            context.DrawEllipse(fill, concrete, P(b / 2, b / 2), b / 2 * scale, b / 2 * scale);
+            context.DrawEllipse(null, stirrupPen, P(b / 2, b / 2), (b / 2 - s) * scale, (b / 2 - s) * scale);
+            foreach (var (y, z) in Reacao.Codes.Concrete.Detailing.ColumnDetailing.CircularPositions(b, cover, stirrup, circle.Diameter, circle.Count))
+                context.DrawEllipse(bar, null, P(y, z), Math.Max(2, circle.Diameter / 2 * scale), Math.Max(2, circle.Diameter / 2 * scale));
+            Text(context, $"Ø {b * 100:0.#}", new Point(origin.X + b * scale / 2 - 14, origin.Y + h * scale + 4), Brushes.Gray);
+            return;
+        }
+
+        context.DrawRectangle(fill, concrete, new Rect(P(0, h), P(b, 0)));
+        context.DrawRectangle(null, stirrupPen, new Rect(P(s, h - s), P(b - s, s)));
         void Row(int count, double diameter, double z)
         {
             var free = b - 2 * (cover + stirrup) - diameter;
