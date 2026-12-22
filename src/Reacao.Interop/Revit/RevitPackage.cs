@@ -121,6 +121,12 @@ public sealed record RevitTypeRecipe(string Family, IReadOnlyDictionary<string, 
 public sealed record RevitMaterial(string Name, RevitMaterialKind Kind = RevitMaterialKind.Other, double ElasticModulus = 0, double ShearModulus = 0,
     double UnitWeight = 0, double ThermalExpansion = 0, double Fck = 0)
 {
+    /// <summary>Escoamento do aço (kN/m²); 0 = o pacote não traz.</summary>
+    public double Fy { get; init; }
+
+    /// <summary>Ruptura do aço (kN/m²); 0 = o pacote não traz.</summary>
+    public double Fu { get; init; }
+
     /// <summary>O mesmo material: o nome bate, um aço contém o nome do outro ("Aço ASTM A992" e "ASTM A992") ou os dois são concreto de mesmo fck.</summary>
     public bool Matches(RevitMaterial o)
     {
@@ -173,7 +179,7 @@ public sealed record RevitRebar(int Bar, string Mark, bool Stirrup, double Diame
 /// <summary>Ligação padrão do Revit (Structural Connection). Medidas em m, com as chaves neutras de RevitConnections ("plate.thickness").</summary>
 /// <param name="Number">Número da ligação no Reação.</param>
 /// <param name="Type">Nome do tipo na biblioteca do Revit, em inglês.</param>
-/// <param name="Bars">Elementos do Revit pelo número da barra, a principal primeiro.</param>
+/// <param name="Bars">Elementos do Revit pelo número da barra, na ordem que o catálogo do Revit pede para o tipo; fora dela a ligação sai sem peças.</param>
 /// <param name="Point">Nó da ligação: diz em que ponta das barras ela fica.</param>
 public sealed record RevitConnection(int Number, string Type, IReadOnlyList<int> Bars, RevitPoint Point, IReadOnlyDictionary<string, double> Values,
     IReadOnlyDictionary<string, string> Texts)
