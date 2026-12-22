@@ -153,6 +153,9 @@ public sealed class RectangularColumnSection
     /// <summary>Altura da seção, em Y, m.</summary>
     public double Height => _h;
 
+    /// <summary>Raio de giração na direção da flexão: h/√12 no retângulo, D/4 no círculo.</summary>
+    public double Gyration => _circle ? _b / 4 : _h / Math.Sqrt(12);
+
     /// <summary>Compressão centrada máxima (encurtamento uniforme εc2).</summary>
     public double MaxCompression => Resultant(Math.PI / 2, 1e4 * _h).N;
 

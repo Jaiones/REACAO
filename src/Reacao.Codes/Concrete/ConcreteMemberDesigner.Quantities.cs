@@ -7,7 +7,7 @@ namespace Reacao.Codes.Concrete;
 /// <summary>Pilar detalhado para a janela do elemento: seção, armaduras adotadas, As necessária e verificações.</summary>
 /// <param name="Lap">Espera das barras para a emenda com o pilar de cima (m); zero no último lance.</param>
 public sealed record ConcreteColumnDetail(double Width, double Height, double Cover, AdoptedBars Bars, AdoptedStirrups Stirrups,
-    double RequiredArea, MemberCheck Check, IReadOnlyList<DetailingCheck> Checks, double Lap = 0)
+    double RequiredArea, MemberCheck Check, IReadOnlyList<DetailingCheck> Checks, double Lap = 0, bool Circle = false)
 {
     /// <summary>Flexo-compressão e detalhamento atendem.</summary>
     public bool Ok => Check.Ok && Checks.All(c => c.Ok);
@@ -53,7 +53,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
 public sealed partial class ConcreteMemberDesigner
 {
     /// <summary>
-    /// Detalha um pilar retangular de concreto com as barras dadas ou, nas nulas, com as automáticas: 8 barras iguais de
+    /// Detalha um pilar retangular ou circular (Width = Height = D, <c>Circle</c>) de concreto com as barras dadas ou, nas nulas, com as automáticas: 8 barras iguais de
     /// φ ≥ 10 mm que cobrem a As da flexo-compressão e o estribo de <see cref="ColumnDetailing.AutoStirrups"/>. Null se
     /// a barra não é pilar retangular de concreto com verificação de flexo-compressão.
     /// </summary>
@@ -61,8 +61,11 @@ public sealed partial class ConcreteMemberDesigner
         AdoptedStirrups? stirrups = null)
     {
         var m = model.GetMember(memberId);
-        if (model.EffectiveDesign(m).Role != MemberRole.Column || !IsConcrete(m.Material) || WebOf(m) is not var (b, h))
+        var diameter = CircleOf(m);
+        if (model.EffectiveDesign(m).Role != MemberRole.Column || !IsConcrete(m.Material)
+            || (diameter is { } dd ? (dd, dd) : WebOf(m)) is not var (b, h))
             return null;
+        var circle = diameter is not null;
         var result = new ConcreteMemberDesigner().Check(model, forces, [memberId]).FirstOrDefault();
         if (result?.Checks.FirstOrDefault(c => c.Id == "FLEXO_COMPRESSAO") is not { } check)
             return null;
@@ -95,8 +98,9 @@ public sealed partial class ConcreteMemberDesigner
             var lap = ContinuesAbove(model, m) && Fck(m.Material) is { } fck
                 ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), double.IsFinite(required) ? required : bars.Area, bars.Area)
                 : 0;
-            return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check,
-                ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate), lap);
+            return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, circle
+                ? ColumnDetailing.CheckCircular(b, cover, required, bars, stirrups, criteria.Aggregate)
+                : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate), lap, circle);
         }
         catch (ArgumentException)
         {
@@ -123,8 +127,10 @@ public sealed partial class ConcreteMemberDesigner
         foreach (var m in model.Members.Where(m => IsConcrete(m.Material)).OrderBy(m => m.Id))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (WebOf(m) is not var (b, h))
+            var diameter = CircleOf(m);
+            if ((diameter is { } dd ? (dd, dd) : WebOf(m)) is not var (b, h))
                 continue;
+            var section = diameter is null ? b * h : Math.PI * b * b / 4;
             var role = model.EffectiveDesign(m).Role;
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
             AdoptedBars? Bars(BarSet? s) => s is null ? null : new AdoptedBars(s.Count, s.Diameter);
@@ -133,9 +139,9 @@ public sealed partial class ConcreteMemberDesigner
             double formwork;
             if (role == MemberRole.Column)
             {
-                formwork = 2 * (b + h) * m.Length;
+                formwork = (diameter is null ? 2 * (b + h) : Math.PI * b) * m.Length;
                 if (DetailColumn(model, m.Id, forces, Bars(saved?.Longitudinal), stirrups) is { } c)
-                    marks = ColumnDetailing.Schedule(m.Length, b, h, c.Cover, c.Bars, c.Stirrups, c.Lap);
+                    marks = ColumnDetailing.Schedule(m.Length, b, h, c.Cover, c.Bars, c.Stirrups, c.Lap, c.Circle);
             }
             else
             {
@@ -144,7 +150,7 @@ public sealed partial class ConcreteMemberDesigner
                     marks = d.Result.Schedule(d.Stirrups);
             }
 
-            list.Add(new ConcreteMemberQuantity(m.Id, role, b * h * m.Length, formwork, marks));
+            list.Add(new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks));
         }
 
         // Lajes: área do contorno menos as aberturas × espessura; fôrma do fundo. Sem barras (a armadura vem das cascas).

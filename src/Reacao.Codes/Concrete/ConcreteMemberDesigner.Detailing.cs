@@ -86,6 +86,11 @@ public sealed partial class ConcreteMemberDesigner
         }
     }
 
+    // Seção circular: caixa quadrada com área πD²/4 (1 %); devolve D.
+    private static double? CircleOf(Member m) =>
+        m.Section.Bounds is { } r && r.YMax - r.YMin is var d && d > 0 && Math.Abs(r.ZMax - r.ZMin - d) <= 1e-3 * d
+            && Math.Abs(m.Section.Area - Math.PI * d * d / 4) <= 0.01 * m.Section.Area ? d : null;
+
     // Alma da viga: o retângulo da seção ou bw × h da designação T ou L do catálogo.
     private static (double B, double H)? WebOf(Member m)
     {
