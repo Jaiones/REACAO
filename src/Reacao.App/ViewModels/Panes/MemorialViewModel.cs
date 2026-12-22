@@ -79,6 +79,7 @@ public sealed partial class MemorialViewModel : Document
             {
                 var forces = new ResultDesignForces(set);
                 var concrete = model.Members.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).Select(m => m.Id).ToList();
+                var timber = model.Members.Where(m => m.Material.Kind == MaterialKind.Timber).Select(m => m.Id).ToList();
                 var steel = model.Members.Where(m => m.Material.Kind != MaterialKind.Timber && !ConcreteMemberDesigner.IsConcrete(m.Material))
                     .Select(m => m.Id).ToList();
                 var results = new List<MemberCheckResult>();
@@ -88,6 +89,8 @@ public sealed partial class MemorialViewModel : Document
                         results.AddRange(new SteelMemberDesigner().Check(model, forces, steel));
                     if (concrete.Count > 0)
                         results.AddRange(new ConcreteMemberDesigner().Check(model, forces, concrete));
+                    if (timber.Count > 0)
+                        results.AddRange(new Reacao.Codes.Timber.TimberMemberDesigner().Check(model, forces, timber));
                 }
 
                 var doc = ApostilaDocument.Build(model, results.OrderBy(r => r.MemberId), level);
