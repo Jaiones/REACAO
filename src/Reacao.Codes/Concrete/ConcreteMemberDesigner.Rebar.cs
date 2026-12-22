@@ -521,7 +521,8 @@ public sealed partial class ConcreteMemberDesigner
             var (dir, across, length) = alongA ? (ua, ub, f.A) : (ub, ua, f.B);
             var phi = bar.Diameter;
             var z = c + wrap + (alongA ? 0 : phiA + liftA) + phi / 2;
-            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi, f.H - 2 * c - 2 * wrap);
+            // Na piramidal o gancho fica na borda, onde a altura é h0.
+            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi, (f.IsSloped ? f.EdgeHeight!.Value : f.H) - 2 * c - 2 * wrap);
             var half = length / 2 - c - phi / 2;
 
             var rows = Rows(alongA);
