@@ -30,14 +30,14 @@ public static partial class FoundationDesigner
                 // shortcut: sapata isolada só centrada no pilar; deslocada vira divisa ou associada; tratar a excentricidade quando a tela pedir.
                 if (Math.Abs(oa) > 1e-6 || Math.Abs(ob) > 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "Sapata isolada fora do centro do pilar: use sapata de divisa ou associada.")]);
-                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value), loads);
+                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) }, loads);
 
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
                 return Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
-                        f.PileCapacity!.Value, f.Cover, fck) { Weight = ConcreteUnitWeight * f.A * f.B * f.H }, loads)
+                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) }, loads)
                     : PileCapAnyLayout(node, f, piles, column, fck, loads);
         }
 
@@ -53,7 +53,7 @@ public static partial class FoundationDesigner
         var side = alongA ? column.Ap : column.Bp;
         var e = Math.Abs(f.OffsetX * ux + f.OffsetY * uy);
         var soil = f.SoilPressure!.Value;
-        var weight = ConcreteUnitWeight * f.A * f.B * f.H;
+        var weight = WeightOf(f);
         var service = loads.Where(l => !l.Ultimate && l.N > 0).ToList();
         if (service.Count == 0)
             return new(node, null, Uplift(loads, weight, "a sapata") is { } up ? [up] : [],
@@ -102,7 +102,7 @@ public static partial class FoundationDesigner
                 var u = q is { } x ? x.Max / soil : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo da sapata associada", Norm with { Item = "22.6" }, p.L1.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com os dois pilares", "σmáx ≤ σadm", u,
-                        Sym("N1", p.L1.N, "kN", "pilar 1"), Sym("N2", p.L2.N, "kN", "pilar 2"), Sym("W", weight, "kN", "peso próprio da sapata"),
+                        Sym("N1", p.L1.N, "kN", "pilar 1"), Sym("N2", p.L2.N, "kN", "pilar 2"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
                         Sym("s1", s1, "m", "pilar 1 a partir do centro"),
                         Sym("s2", s2, "m", "pilar 2 a partir do centro"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", q?.Max ?? double.NaN, "kPa", "maior tensão"),
@@ -144,7 +144,7 @@ public static partial class FoundationDesigner
             var (ma, mb) = l.AtBase(f.H);
             // N no pilar (origem) e não no centroide: Mx += −N·cy, My += −N·cx.
             // O peso do bloco atua no centroide das estacas; só em serviço (no ELU as bielas levam só a carga do pilar).
-            var w = l.Ultimate ? 0 : ConcreteUnitWeight * f.A * f.B * f.H;
+            var w = l.Ultimate ? 0 : WeightOf(f);
             try { return PileCap.Reactions(piles, l.N + w, mb - l.N * cy, ma - l.N * cx); }
             catch (ArgumentException) { return null; }
         }
