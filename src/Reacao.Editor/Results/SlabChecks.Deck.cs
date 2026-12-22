@@ -29,10 +29,10 @@ public static partial class SlabChecks
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var built = AnalysisModel.Build(document);
-        return plates.Select(p => DeckOf(p, built.PlateRibs.GetValueOrDefault(p.Id) ?? [], forces, ultimate, built.Model)).ToList();
+        return plates.Select(p => DeckOf(p, built.PlateRibs.GetValueOrDefault(p.Id) ?? [], forces, ultimate)).ToList();
     }
 
-    private static DeckSlabRow DeckOf(Plate plate, IReadOnlyList<int> strips, ResultDesignForces forces, IReadOnlyList<string> ultimate, StructuralModel analysis)
+    private static DeckSlabRow DeckOf(Plate plate, IReadOnlyList<int> strips, ResultDesignForces forces, IReadOnlyList<string> ultimate)
     {
         var sys = plate.System! with { StripWidth = plate.System!.StripWidthIn(plate.Outline) }; // a largura que o cálculo usou
         var name = string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name;
@@ -52,23 +52,13 @@ public static partial class SlabChecks
         foreach (var id in strips)
         {
             var span = ultimate.SelectMany(c => forces.Stations(id, c)).Select(s => s.X).DefaultIfEmpty(0).Max();
-            // A faixa leva a parte da capa em casca (WithTopping) para a laje mista inteira.
-            var factor = WithTopping(analysis.GetMember(id), sys.StripWidth!.Value, sys.Topping ?? 0);
-            var r = Nbr8800CompositeSlabStrip.Check(id, sys, data, span, new Scaled(forces, factor));
+            // A faixa já leva a flexão da laje mista inteira (a capa em casca fica só com a membrana, ADR 00199).
+            var r = Nbr8800CompositeSlabStrip.Check(id, sys, data, span, forces);
             if (worst is null || r.Utilization > worst.Value.Result.Utilization)
                 worst = (r, span);
         }
 
         return new DeckSlabRow(plate.Id, name, product, strips.Count, worst!.Value.Span, data, worst.Value.Result,
             worst.Value.Result.Checks.Count == 0 ? worst.Value.Result.Notes.FirstOrDefault()?.Message ?? "Faixa não verificada." : null);
-    }
-
-    /// <summary>Esforços da faixa vezes o fator da capa (momento e cortante).</summary>
-    private sealed class Scaled(IDesignForces inner, double factor) : IDesignForces
-    {
-        public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
-
-        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
-            inner.Stations(memberId, combination).Select(f => f with { My = factor * f.My, Vz = factor * f.Vz }).ToList();
     }
 }
