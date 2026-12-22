@@ -119,7 +119,7 @@ public sealed class TimberChecksTests : IDisposable
         _s.Vm.RunAnalysisNow();
         Assert.True(_s.Vm.Registry.Run("report.memorial"));
         var doc = (await _s.Vm.Memorial!.BuildAsync())!;
-        var wood = Assert.Single(doc.Elements, e => e.Name == "Barra 2");
+        var wood = Assert.Single(doc.Elements, e => e.Name.StartsWith("Barra 2 ", StringComparison.Ordinal));
         Assert.NotEmpty(wood.Checks);
         Assert.Equal(CheckStatus.Ok, wood.Status);
     }
