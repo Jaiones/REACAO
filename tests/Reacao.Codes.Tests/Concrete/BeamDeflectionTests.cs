@@ -71,4 +71,41 @@ public class BeamDeflectionTests
         // ρ' = 0,5 %: divide por 1,25.
         Assert.Equal(1.3227 / 1.25, BeamDeflection.CreepFactor(1, 0.005), 3);
     }
+
+    [Fact]
+    public void TeeBeamWithoutOverhangIsTheRectangleWithAlphaOnePointTwo()
+    {
+        // bf = bw: a T vira o retângulo; só o α de Mr muda, 1,2 em vez de 1,5 (17.3.1).
+        var c25 = new ConcreteDesignParameters(25);
+        var rect = BeamDeflection.Stiffness(0.2, 0.5, 0.45, 6e-4, 80, c25, 24e6);
+        var tee = BeamDeflection.TeeStiffness(0.2, 0.1, 0.2, 0.5, 0.45, 6e-4, 80, c25, 24e6, flangeCompressed: true);
+        Assert.Equal(rect.Ic, tee.Ic, 12);
+        Assert.Equal(rect.III, tee.III, 12);
+        Assert.Equal(rect.XII, tee.XII, 12);
+        Assert.Equal(rect.Mr * 1.2 / 1.5, tee.Mr, 9);
+    }
+
+    [Fact]
+    public void TeeBeamNeutralAxisBelowTheFlange()
+    {
+        // bf = 0,8, hf = 0,05, bw = 0,2, h = 0,5, d = 0,45, As = 12 cm², αe = 210/24: x passa da mesa; a linha neutra anula o
+        // momento estático (bw·x²/2 + (bf − bw)·hf·(x − hf/2) = αe·As·(d − x)) e III soma alma, abas e aço (Steiner).
+        var c25 = new ConcreteDesignParameters(25);
+        var (bf, hf, bw, h, d, As) = (0.8, 0.05, 0.2, 0.5, 0.45, 12e-4);
+        var ae = 210.0 / 24;
+        var r = BeamDeflection.TeeStiffness(bf, hf, bw, h, d, As, 200, c25, 24e6, flangeCompressed: true);
+        var x = r.XII;
+        Assert.True(x > hf);
+        Assert.Equal(0, bw * x * x / 2 + (bf - bw) * hf * (x - hf / 2) - ae * As * (d - x), 9);
+        Assert.Equal(bw * x * x * x / 3 + (bf - bw) * hf * hf * hf / 12 + (bf - bw) * hf * (x - hf / 2) * (x - hf / 2) + ae * As * (d - x) * (d - x), r.III, 12);
+        // Seção bruta: centro de gravidade a 0,1587 m do topo; Mr = 1,2·fctm·Ic/(h − ycg).
+        var ycg = (bf * hf * hf / 2 + bw * (h - hf) * (hf + (h - hf) / 2)) / (bf * hf + bw * (h - hf));
+        var ic = bf * hf * hf * hf / 12 + bf * hf * Math.Pow(ycg - hf / 2, 2) + bw * Math.Pow(h - hf, 3) / 12 + bw * (h - hf) * Math.Pow(hf + (h - hf) / 2 - ycg, 2);
+        Assert.Equal(ic, r.Ic, 12);
+        Assert.Equal(1.2 * c25.Fctm * ic / (h - ycg), r.Mr, 9);
+        // Mesa tracionada (apoio): alma comprimida, retângulo bw, e yt até o topo.
+        var support = BeamDeflection.TeeStiffness(bf, hf, bw, h, d, As, 200, c25, 24e6, flangeCompressed: false);
+        Assert.Equal(BeamDeflection.Stiffness(bw, h, d, As, 200, c25, 24e6).XII, support.XII, 12);
+        Assert.Equal(1.2 * c25.Fctm * ic / ycg, support.Mr, 9);
+    }
 }

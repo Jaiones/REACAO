@@ -1,0 +1,6 @@
+{
+  "slabService.title": "Lajes maciças em serviço: flecha com Branson e fluência (17.3.2.1, limite ℓx/250 da Tabela 13.3) e abertura de fissuras na combinação frequente (17.3.3.2, Tabela 13.4). Pede combinações quase permanente e frequente.",
+  "slabService.col.deflection": "Flecha / limite (mm)",
+  "slabService.col.factors": "Branson · fluência",
+  "slabService.col.wk": "wk / limite (mm)"
+}

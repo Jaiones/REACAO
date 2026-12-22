@@ -15,6 +15,9 @@ public static class TimberCriteriaKeys
 
     /// <summary>Madeira colada (MLC, MLCC ou LVL) em vez de serrada ou roliça: muda o βc (6.5.5).</summary>
     public const string Glued = "timber.glued";
+
+    /// <summary>Extensão a' do apoio, medida ao longo da barra (m), para a compressão normal às fibras (6.3.3); 0 = não informada.</summary>
+    public const string BearingLength = "timber.bearingLength";
 }
 
 /// <summary>Critério de madeira da barra, lido das opções com as chaves de <see cref="TimberCriteriaKeys"/>.</summary>
@@ -25,6 +28,9 @@ public sealed record TimberCriteria(TimberLoadClass Load, int Moisture, TimberPr
 {
     /// <summary>Padrões: longa duração, umidade classe 1 e madeira serrada.</summary>
     public static TimberCriteria Default { get; } = new(TimberLoadClass.Long, 1, TimberProduct.Solid);
+
+    /// <summary>Extensão a' do apoio (m); nula quando não informada.</summary>
+    public double? Bearing { get; init; }
 
     public static TimberCriteria For(StructuralModel model, Member member) => FromOptions(model.EffectiveDesignOptions(member));
 
@@ -44,6 +50,10 @@ public sealed record TimberCriteria(TimberLoadClass Load, int Moisture, TimberPr
             c = c with { Product = bool.TryParse(g, out var b)
                 ? b ? TimberProduct.Glued : TimberProduct.Solid
                 : throw new FormatException($"\"{TimberCriteriaKeys.Glued}\" deve ser true ou false, não \"{g}\".") };
+        if (options.TryGetValue(TimberCriteriaKeys.BearingLength, out var ap))
+            c = c with { Bearing = Number(TimberCriteriaKeys.BearingLength, ap) is var n && n >= 0
+                ? n > 0 ? n : null
+                : throw new FormatException($"\"{TimberCriteriaKeys.BearingLength}\" deve ser zero ou positivo, não \"{ap}\".") };
         return c;
     }
 
@@ -75,6 +85,10 @@ public static class TimberCriteriaFields
             new($"Coeficiente K_E em {axis}: L_0 = K_E·L.", $"Factor K_E about {axis}: L_0 = K_E·L.", Nbr7190.Ref("6.5.3", "Tabela 7")));
         var checkOnly = new CriteriaField(CriteriaKeys.CheckOnly, new("Só verificar", "Check only", null), CriteriaFieldKind.Boolean, string.Empty, false,
             new("Verifica a seção sem trocá-la por outra no dimensionamento.", "Checks the section without replacing it during design.", null));
-        return [load, moisture, glued, Buckling(CriteriaKeys.BucklingY, "y"), Buckling(CriteriaKeys.BucklingZ, "z"), checkOnly];
+        var bearing = new CriteriaField(TimberCriteriaKeys.BearingLength, new("Comprimento do apoio a' (m)", "Bearing length a' (m)", null),
+            CriteriaFieldKind.Number, "m", 0.0,
+            new("Extensão do apoio ao longo da barra, para a compressão normal às fibras; 0 mostra só o comprimento mínimo.",
+                "Bearing length along the member, for compression perpendicular to the grain; 0 only reports the minimum length.", Nbr7190.Ref("6.3.3")));
+        return [load, moisture, glued, bearing, Buckling(CriteriaKeys.BucklingY, "y"), Buckling(CriteriaKeys.BucklingZ, "z"), checkOnly];
     }
 }

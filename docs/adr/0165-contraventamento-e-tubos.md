@@ -82,3 +82,31 @@ Gerar o galpão de 30 × 72 m e conferir as chapas de ligações vizinhas levou 
 - `ConnectionInterference.Find` confere, nó a nó, cada par de chapas de ligações diferentes pelo teorema do eixo separador (normais das faces e produtos das arestas, cada corpo convexo separado). Encosto abaixo de 1 mm não conta. `ConnectionChecks.Run` acrescenta o passo "Interferência", que reprova as duas ligações e diz qual peça cruza qual.
 
 No galpão de 30 × 72 m (259 ligações) e no galpão com mezanino (56), a geração sai sem interferência e todas as verificações passam.
+
+## Adendo (22/12): escora de beiral em tubo e terça de U laminado
+
+- Um tubo deitado que não é pilar nem terça, num nó onde chega diagonal de contraventamento, é tratado como escora. Ele vai para a cartela como as diagonais, só com esforço normal. É o caso da escora de beiral.
+- Quando a diagonal ou a escora fica quase perpendicular a um apoio que termina na face de outra barra, esse apoio é recusado, porque a cartela cairia dentro da outra barra. A escora de beiral, por exemplo, não vai para a viga que encosta no pilar.
+- O pilar é a barra que fica no nó. Por isso a viga que encosta na mesa dele não recua a cartela que vai no pilar.
+- O U laminado (NBR 15980) entra como terça na chapa de apoio. A alma e as abas são tratadas como retângulos, sem os raios. A alma é verificada pela NBR 8800 qualquer que seja a espessura (`PurlinSection.HotRolled`).
+- No exemplo do galpão com mezanino, as terças U 152 passam a ter papel de terça, com o critério "Aço, terça". Antes eram vigas.
+
+## Adendo (22/12): treliça em cantoneira dupla e base que cresce em planta
+
+Gerar e revisar um galpão treliçado, um prédio de aço com X e chevron e uma cobertura em tubos levou a estas mudanças:
+- **Cantoneira dupla.** A 2L costas com costas (perfil composto `DoubleTee`) passa a ser uma forma própria, `BraceShape.DoubleAngle`. A cartela fica entre as duas cantoneiras e a ligação é centrada. Os parafusos trabalham em corte duplo. A pressão de contato e o rasgamento são verificados em cada cantoneira, com metade da força. A cartela comprimida é tratada como elemento centrado, com K = 0,65. As outras disposições compostas ficam sem cartela; antes eram lidas como uma cantoneira só.
+- **Banzo em 2L.** A cartela da treliça, no plano das abas verticais, entra entre as cantoneiras até o eixo do banzo. Fora desse plano, como no contravento da cobertura, ela fica na face do banzo.
+- **Banzo que chega ao pilar.** O banzo de cantoneira que termina no nó, sem continuar do outro lado, vai para a cartela como uma diagonal.
+- **Terça sobre banzo de cantoneira.** A terça também apoia em banzo de cantoneira. A chapa de apoio vai na face de cima, pelo retângulo envolvente da seção.
+- **Base de pilar.** A escada da base passa a aumentar a placa em planta (a_1 até +100 mm) depois de esgotar chumbadores e espessuras. É o que resolve o contato no concreto (NBR 8800, 6.7.1.5-d). O aproveitamento da base agora inclui σ_c/σ_c,Rd; antes, uma base reprovada pelo contato aparecia com 0,69.
+
+O galpão treliçado (180 ligações) sai sem interferência e com todas as verificações passando. No prédio, sobram dois casos do topo de pilar da cobertura, passados à frente de Ligações: as chapas de topo duplicadas das duas vigas e a viga perpendicular sem ligação. A cobertura em tubos ainda não tem nó soldado de tubo em tubo (próximo item).
+
+## Adendo (22/12): nó soldado de treliça em tubo circular
+
+- **Nó de tubo em tubo.** Onde um banzo de tubo circular (CHS) continua e chegam diagonais de tubo circular de diâmetro até o do banzo, o gerador solda cada diagonal direto no banzo, sem chapa (`BracingTemplates.TubeJoint`). Duas diagonais do mesmo lado formam um nó K/N com afastamento; as demais saem como nós T/Y.
+- **Verificação.** `TubeJointDesign` segue a EN 1993-1-8:2005, 7.4: tabela 7.1 para o domínio de validade e tabela 7.2 para a plastificação da face do banzo e a punção. É a mesma família de equações da NBR 16239, com γ_a1 = 1,10. O k_p usa a maior compressão do banzo, sem descontar as componentes das diagonais, o que fica a favor da segurança. O filete em volta da diagonal é verificado com comprimento π·d. Diagonais sobrepostas (g < t₁ + t₂) reprovam pelo domínio, com o motivo.
+- **Banzo de tubo no pilar.** O banzo CHS que termina no nó vai para a cartela como uma diagonal, quando a barra tem diagonal de tubo circular em algum dos seus nós.
+- **Terça sobre tubo.** A terça também apoia em banzo tubular, com a chapa de apoio na face de cima.
+
+Resultado na cobertura em tubos (3 tesouras Warren de 15 m, 66 ligações): tudo ligado e zero interferência. O que reprova tem motivo: com banzo Ø 114,3 × 4,75, a face do banzo plastifica (até 1,65); com 6,35 a face passa e sobra a solda de duas diagonais Ø 60,3 × 3,0, que já estão acima da própria resistência ao escoamento.

@@ -40,7 +40,7 @@ public sealed partial class GeneratorsViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["gen.title"];
-        Kinds = [new(l["gen.kind.frame"], null, "frame"), new(l["gen.kind.shed"], null, "shed"), new(l["gen.kind.truss"], "0.5"), new(l["gen.kind.grid"], "0.5")];
+        Kinds = [new(l["gen.kind.frame"], null, "frame"), new(l["gen.kind.shed"], null, "shed"), new(l["gen.kind.space"], null, "space"), new(l["gen.kind.truss"], "0.5"), new(l["gen.kind.grid"], "0.5")];
         _kind = Kinds[0];
         Directions = [new(l["gen.dir.x"], false), new(l["gen.dir.y"], true)];
         Supports = [new(l["support.fixed"], SupportType.Fixed), new(l["support.pinned"], SupportType.Pinned)];
@@ -72,10 +72,19 @@ public sealed partial class GeneratorsViewModel : Document
 
     /// <summary>Gerador escolhido na galeria.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsShed), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
+    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
     private GeneratorKind _kind;
 
     public bool IsShed => Kind.Key == "shed";
+
+    /// <summary>Prédio: pórtico espacial (GeneratorEdits.SpaceFrame) com vãos em X e em Y.</summary>
+    public bool IsSpace => Kind.Key == "space";
+
+    public bool IsFrame => Kind.Key == "frame";
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _spansYText = "2x5";
+
+    private IReadOnlyList<double> SpansY => ReferenceGenerator.ParseSpacings(SpansYText).Spacings ?? [];
 
     // Galpão de duas águas (GeneratorEdits.Shed): vão, módulos, pilar, cumeeira e trechos entre terças por água.
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Spans), nameof(Summary), nameof(CanGenerate))] private string _shedSpanText = "20";
@@ -86,11 +95,11 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _purlinSection;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _braceSection;
 
-    /// <summary>Panos de carga nas paredes e na cobertura: sem eles o vento não tem onde agir.</summary>
+    /// <summary>Panos de carga do galpão ou do prédio (paredes/fachadas, pisos e cobertura): sem eles o vento não tem onde agir.</summary>
     [ObservableProperty] private bool _shedPanels = true;
 
     /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
-    public bool SketchAlongY => !IsShed && (bool)Direction.Value;
+    public bool SketchAlongY => IsFrame && (bool)Direction.Value;
 
     private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins)? ShedInput =>
         Num(ShedSpanText) is { } span && ReferenceGenerator.ParseSpacings(ShedBaysText).Spacings is { Count: > 0 } bays
@@ -138,7 +147,8 @@ public sealed partial class GeneratorsViewModel : Document
 
             try
             {
-                return GeneratorEdits.PlaneFrameLines(Origin!.Value, Spans, Heights, (bool)Direction.Value);
+                // Prédio: o esboço é o pórtico do primeiro eixo ao longo de X.
+                return GeneratorEdits.PlaneFrameLines(Origin!.Value, Spans, Heights, !IsSpace && (bool)Direction.Value);
             }
             catch (ArgumentException)
             {
@@ -150,6 +160,8 @@ public sealed partial class GeneratorsViewModel : Document
     public string Summary => Problem() ?? (Lines.Count == 0 ? L["gen.invalid"]
         : IsShed ? L.Format("gen.shed.summary", ShedInput!.Value.Bays.Count + 1, ShedLines.Count,
             ShedLines.Count(l => l.Role == MemberRole.Purlin), ShedLines.Count(l => l.Role == MemberRole.Tie))
+        : IsSpace ? L.Format("gen.space.summary", Spans.Count, SpansY.Count, Heights.Count,
+            GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count, (Spans.Count + 1) * (SpansY.Count + 1))
         : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1));
 
     public bool CanGenerate => Lines.Count > 0 && ColumnSection is not null && BeamSection is not null && Material is not null
@@ -168,6 +180,8 @@ public sealed partial class GeneratorsViewModel : Document
         var (heights, e2) = ReferenceGenerator.ParseSpacings(HeightsText);
         if (e2 is not null || heights!.Count == 0)
             return L["gen.heights"] + ": " + (e2 ?? L["gen.invalid"]);
+        if (IsSpace && ReferenceGenerator.ParseSpacings(SpansYText) is var (spansY, e3) && (e3 is not null || spansY!.Count == 0))
+            return L["gen.spansY"] + ": " + (e3 ?? L["gen.invalid"]);
         return Origin is null ? L["gen.origin.invalid"] : null;
     }
 
@@ -222,6 +236,15 @@ public sealed partial class GeneratorsViewModel : Document
                     PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels));
                 (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n), false) : ("", false);
                 return done;
+            }
+
+            if (IsSpace)
+            {
+                var m = GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count;
+                var built = _execute(GeneratorEdits.SpaceFrame(Origin!.Value, Spans, SpansY, Heights, ColumnSection!, BeamSection!, Material!,
+                    (SupportType)Support.Value, ShedPanels));
+                (Message, MessageIsError) = built ? (L.Format("gen.space.done", m), false) : ("", false);
+                return built;
             }
 
             var count = Lines.Count;

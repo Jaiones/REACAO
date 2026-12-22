@@ -148,6 +148,14 @@ public sealed class ResultsWorkflowTests : IDisposable
         var row = messages.Rows.First(r => r.IsError && r.HasEntities);
         messages.ActivateCommand.Execute(row);
         Assert.False(_s.Vm.Interaction.Selection.IsEmpty);
+        // Marcado em vermelho (erro) por cima do desenho, com os mesmos nós e barras; some quando a seleção muda.
+        var flagged = Assert.IsType<FlaggedElements>(_s.Vm.Interaction.Flagged);
+        Assert.True(flagged.IsError);
+        Assert.Equal(_s.Vm.Interaction.Selection.Nodes.Count, flagged.Points.Count);
+        Assert.Equal(_s.Vm.Interaction.Selection.Members.Count, flagged.Segments.Count);
+        _s.Vm.Interaction.Selection = SelectionSet.Empty;
+        Assert.Null(_s.Vm.Interaction.Flagged);
+        messages.ActivateCommand.Execute(row);
         Assert.Contains("erro", messages.Title);
 
         _s.Vm.Registry.Run("edit.undo");

@@ -33,24 +33,24 @@
   ],
   "sections": [
     {
-      "name": "W 360 x 32,9",
-      "area": 0.004208210657883068,
-      "inertiaY": 8.357675235242163E-05,
-      "inertiaZ": 2.911749469215415E-06,
-      "torsionConstant": 9.157135802512282E-08,
+      "name": "W 360 x 51,0",
+      "area": 0.00647977065788307,
+      "inertiaY": 0.00014221172560193596,
+      "inertiaZ": 9.682896661247748E-06,
+      "torsionConstant": 2.4662176372882115E-07,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 8.439724034955065E-08,
+      "warpingConstant": 2.854604113516121E-07,
       "axisOnLocalY": "X",
       "profile": {
         "catalog": "Gerdau \u2014 Perfis estruturais W e HP",
-        "designation": "W 360 x 32,9"
+        "designation": "W 360 x 51,0"
       },
       "bounds": {
-        "yMin": -0.0635,
-        "yMax": 0.0635,
-        "zMin": -0.17450000000000018,
-        "zMax": 0.17449999999999985
+        "yMin": -0.0855,
+        "yMax": 0.0855,
+        "zMin": -0.17749999999999994,
+        "zMax": 0.17750000000000005
       }
     },
     {
@@ -96,45 +96,24 @@
       }
     },
     {
-      "name": "U 152 x 12,2",
-      "area": 0.0015491237961908029,
-      "inertiaY": 5.45431351351456E-06,
-      "inertiaZ": 2.856044860074199E-07,
-      "torsionConstant": 2.9270132999950474E-08,
+      "name": "L 63,50 x 4,76",
+      "area": 0.0005905537743824031,
+      "inertiaY": 2.1971814794119772E-07,
+      "inertiaZ": 2.1971814794119753E-07,
+      "torsionConstant": 4.3945351714133326E-09,
       "shearAreaY": 0,
       "shearAreaZ": 0,
-      "warpingConstant": 1.2556819582620853E-09,
-      "axisOnLocalY": "X",
-      "profile": {
-        "catalog": "ABNT NBR 15980:2011 \u2014 Perfis laminados U e I (padr\u00E3o americano)",
-        "designation": "U 152 x 12,2"
-      },
-      "bounds": {
-        "yMin": -0.012936642135922197,
-        "yMax": 0.03583335786407781,
-        "zMin": -0.07620000000000002,
-        "zMax": 0.07619999999999999
-      }
-    },
-    {
-      "name": "L 50,80 x 4,76",
-      "area": 0.00046621614499676246,
-      "inertiaY": 1.1038443587548781E-07,
-      "inertiaZ": 1.1038443587548813E-07,
-      "torsionConstant": 3.4814036812799986E-09,
-      "shearAreaY": 0,
-      "shearAreaZ": 0,
-      "warpingConstant": 6.801781998089754E-13,
+      "warpingConstant": 1.3680387207537473E-12,
       "axisOnLocalY": "X",
       "profile": {
         "catalog": "ArcelorMittal \u2014 Perfis laminados",
-        "designation": "L 50,80 x 4,76"
+        "designation": "L 63,50 x 4,76"
       },
       "bounds": {
-        "yMin": -0.014130886633415487,
-        "yMax": 0.03666911336658451,
-        "zMin": -0.014130886633415496,
-        "zMax": 0.0366691133665845
+        "yMin": -0.01708903835387523,
+        "yMax": 0.04641096164612477,
+        "zMin": -0.017089038353875225,
+        "zMax": 0.04641096164612478
       }
     },
     {
@@ -970,7 +949,7 @@
       "id": 28,
       "start": 3,
       "end": 10,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -994,17 +973,17 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
       "id": 29,
       "start": 10,
       "end": 17,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1028,17 +1007,17 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
       "id": 30,
       "start": 17,
       "end": 24,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1062,17 +1041,17 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
       "id": 31,
       "start": 4,
       "end": 11,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1096,17 +1075,17 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
       "id": 32,
       "start": 11,
       "end": 18,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1130,17 +1109,17 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
       "id": 33,
       "start": 18,
       "end": 25,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1164,17 +1143,17 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
       "id": 34,
       "start": 5,
       "end": 12,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1198,17 +1177,17 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
       "id": 35,
       "start": 12,
       "end": 19,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1232,17 +1211,17 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
       "id": 36,
       "start": 19,
       "end": 26,
-      "section": 3,
+      "section": 2,
       "material": 0,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1266,10 +1245,10 @@
       "inertiaVariation": "Linear",
       "axialLimit": "None",
       "design": {
-        "role": "Beam"
+        "role": "Purlin"
       },
       "criterion": {
-        "name": "A\u00E7o, viga"
+        "name": "A\u00E7o, ter\u00E7a"
       }
     },
     {
@@ -1378,7 +1357,7 @@
       "id": 40,
       "start": 1,
       "end": 9,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1396,7 +1375,7 @@
       "id": 41,
       "start": 8,
       "end": 2,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1414,7 +1393,7 @@
       "id": 42,
       "start": 15,
       "end": 23,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1432,7 +1411,7 @@
       "id": 43,
       "start": 22,
       "end": 16,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1450,7 +1429,7 @@
       "id": 44,
       "start": 7,
       "end": 13,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1468,7 +1447,7 @@
       "id": 45,
       "start": 14,
       "end": 6,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1486,7 +1465,7 @@
       "id": 46,
       "start": 21,
       "end": 27,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1504,7 +1483,7 @@
       "id": 47,
       "start": 28,
       "end": 20,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1522,7 +1501,7 @@
       "id": 48,
       "start": 29,
       "end": 30,
-      "section": 5,
+      "section": 4,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1540,7 +1519,7 @@
       "id": 49,
       "start": 31,
       "end": 32,
-      "section": 5,
+      "section": 4,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1558,7 +1537,7 @@
       "id": 50,
       "start": 33,
       "end": 34,
-      "section": 5,
+      "section": 4,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1576,7 +1555,7 @@
       "id": 51,
       "start": 35,
       "end": 36,
-      "section": 5,
+      "section": 4,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1594,7 +1573,7 @@
       "id": 52,
       "start": 37,
       "end": 38,
-      "section": 5,
+      "section": 4,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1612,7 +1591,7 @@
       "id": 53,
       "start": 39,
       "end": 40,
-      "section": 5,
+      "section": 4,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1630,7 +1609,7 @@
       "id": 54,
       "start": 30,
       "end": 34,
-      "section": 6,
+      "section": 5,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1648,7 +1627,7 @@
       "id": 55,
       "start": 34,
       "end": 38,
-      "section": 6,
+      "section": 5,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1666,7 +1645,7 @@
       "id": 56,
       "start": 32,
       "end": 36,
-      "section": 6,
+      "section": 5,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1684,7 +1663,7 @@
       "id": 57,
       "start": 36,
       "end": 40,
-      "section": 6,
+      "section": 5,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1702,7 +1681,7 @@
       "id": 58,
       "start": 30,
       "end": 32,
-      "section": 6,
+      "section": 5,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1720,7 +1699,7 @@
       "id": 59,
       "start": 34,
       "end": 36,
-      "section": 6,
+      "section": 5,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1738,7 +1717,7 @@
       "id": 60,
       "start": 38,
       "end": 40,
-      "section": 6,
+      "section": 5,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1756,7 +1735,7 @@
       "id": 61,
       "start": 31,
       "end": 35,
-      "section": 7,
+      "section": 6,
       "material": 2,
       "behavior": "Frame",
       "rollAngle": 0,
@@ -1774,7 +1753,7 @@
       "id": 62,
       "start": 2,
       "end": 10,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1792,7 +1771,7 @@
       "id": 63,
       "start": 3,
       "end": 9,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1810,7 +1789,7 @@
       "id": 64,
       "start": 3,
       "end": 11,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1828,7 +1807,7 @@
       "id": 65,
       "start": 4,
       "end": 10,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1846,7 +1825,7 @@
       "id": 66,
       "start": 4,
       "end": 12,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1864,7 +1843,7 @@
       "id": 67,
       "start": 5,
       "end": 11,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1882,7 +1861,7 @@
       "id": 68,
       "start": 5,
       "end": 13,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1900,7 +1879,7 @@
       "id": 69,
       "start": 6,
       "end": 12,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1918,7 +1897,7 @@
       "id": 70,
       "start": 16,
       "end": 24,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1936,7 +1915,7 @@
       "id": 71,
       "start": 17,
       "end": 23,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1954,7 +1933,7 @@
       "id": 72,
       "start": 17,
       "end": 25,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1972,7 +1951,7 @@
       "id": 73,
       "start": 18,
       "end": 24,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -1990,7 +1969,7 @@
       "id": 74,
       "start": 18,
       "end": 26,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -2008,7 +1987,7 @@
       "id": 75,
       "start": 19,
       "end": 25,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -2026,7 +2005,7 @@
       "id": 76,
       "start": 19,
       "end": 27,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -2044,7 +2023,7 @@
       "id": 77,
       "start": 20,
       "end": 26,
-      "section": 4,
+      "section": 3,
       "material": 1,
       "behavior": "Truss",
       "rollAngle": 0,
@@ -8307,10 +8286,18 @@
       }
     },
     {
+      "name": "A\u00E7o, ter\u00E7a",
+      "material": "Steel",
+      "design": {
+        "role": "Purlin"
+      }
+    },
+    {
       "name": "A\u00E7o, tirante",
       "material": "Steel",
       "design": {
-        "role": "Tie"
+        "role": "Tie",
+        "pretensioned": true
       }
     },
     {

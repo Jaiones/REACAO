@@ -77,6 +77,15 @@ public sealed partial class InteractionState : ObservableObject
     [ObservableProperty]
     private SelectionSet _selection = SelectionSet.Empty;
 
+    /// <summary>
+    /// Elementos da mensagem escolhida no painel Mensagens, marcados por cima do desenho (laranja no aviso, vermelho no
+    /// erro); some quando a seleção muda.
+    /// </summary>
+    [ObservableProperty]
+    private FlaggedElements? _flagged;
+
+    partial void OnSelectionChanged(SelectionSet value) => Flagged = null;
+
     [ObservableProperty]
     private ElementKinds _filter = ElementKinds.All;
 
@@ -201,3 +210,6 @@ public enum SelectionModifier
     Add,
     Toggle,
 }
+
+/// <summary>Nós (pontos) e barras (segmentos) de uma mensagem, com a gravidade dela.</summary>
+public sealed record FlaggedElements(IReadOnlyList<Vec3> Points, IReadOnlyList<(Vec3 A, Vec3 B)> Segments, bool IsError);

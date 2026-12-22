@@ -1,6 +1,7 @@
 using Reacao.Core.Model;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Session;
 using Xunit;
 
@@ -59,5 +60,40 @@ public sealed class SpaceFrameGeneratorTests
         Assert.Equal(4 + 4, s.Document.Members.Count);
         Assert.True(s.History.Undo());
         Assert.Empty(s.Document.Members);
+    }
+
+    // Teste de usuário novo (22/12): o prédio gerado já recebe o vento e a carga de piso pelos panos, sem desenhar pano a
+    // pano. Contagem fechada: nx·ny·p panos de piso e cobertura e 2(nx + ny)·p de fachada; área de piso nx·ny vãos por
+    // pavimento e a de fachada 2(Lx + Ly)·H.
+    [Fact]
+    public void Predio_com_panos_ja_recebe_o_vento_e_a_carga_de_piso()
+    {
+        var w = SampleModels.Frame().Members.First();
+        double[] sx = [6, 6], sy = [5], h = [3, 3];
+        var d = Reacao.Editor.Editing.GeneratorEdits.SpaceFrame(new Reacao.Editor.Scene.Vec3(0, 0, 0), sx, sy, h, w.Section, w.Section, w.Material,
+            SupportType.Fixed, loadPanels: true).Apply(ModelDocument.Empty());
+        int nx = 2, ny = 1, p = 2;
+        Assert.Equal(nx * ny * p + 2 * (nx + ny) * p, d.LoadPanels.Count);
+        var horizontal = d.LoadPanels.Values.Where(x => x.Outline.All(v => v.Z == x.Outline[0].Z)).ToList();
+        Assert.Equal(nx * ny * p, horizontal.Count);
+        Assert.Equal(12 * 5 * p, horizontal.Sum(x => Area(x.Outline)), 6);
+        Assert.Equal(2 * (12 + 5) * 6, d.LoadPanels.Values.Except(horizontal).Sum(x => Area(x.Outline)), 6);
+
+        // O vento só no envelope: cobertura e fachadas; o piso do meio não recebe pressão.
+        var floor = horizontal.Where(x => x.Outline[0].Z < 6).Select(x => x.Id).ToHashSet();
+        Assert.Equal(nx * ny, floor.Count);
+        Assert.Equal(d.LoadPanels.Keys.Where(k => !floor.Contains(k)).Order(), d.Wind!.Panels!.Order());
+        var model = ModelBridge.ToModel(d with { Wind = d.Wind with { V0 = 30 } });
+        var cases = Reacao.Codes.Wind.WindCaseGenerator.Generate(model).Cases;
+        Assert.NotEmpty(cases);
+        Assert.All(cases, c => Assert.DoesNotContain(c.Case.PanelLoads, l => floor.Contains(l.Panel)));
+    }
+
+    private static double Area(IReadOnlyList<Vector3> o)
+    {
+        var n = new Reacao.Editor.Scene.Vec3(0, 0, 0);
+        for (var i = 0; i < o.Count; i++)
+            n += Reacao.Editor.Scene.Vec3.Cross(new(o[i].X, o[i].Y, o[i].Z), new(o[(i + 1) % o.Count].X, o[(i + 1) % o.Count].Y, o[(i + 1) % o.Count].Z));
+        return n.Length / 2;
     }
 }

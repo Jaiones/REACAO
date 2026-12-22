@@ -18,6 +18,12 @@ public sealed record PunchingCheckRow(int Member, string Slab, string Position, 
 /// <summary>Steel deck: a faixa que governa (Anexo N da NBR 8800), já formatada.</summary>
 public sealed record DeckRow(string Slab, string Sheet, string Strips, string Span, string Governing, string Combination, string Utilization, string Status);
 
+/// <summary>Laje maciça em serviço: flecha e fissuras já formatadas (mm).</summary>
+public sealed record SlabServiceCheckRow(string Slab, string Deflection, string Factors, string Wk, string Status);
+
+/// <summary>Laje protendida: tensões da pior seção de uma situação (MPa), já formatadas.</summary>
+public sealed record PrestressCheckRow(string Slab, string Situation, string Combination, string Stresses, string Limits, string Utilization, string Status);
+
 // Abas Lajes e Punção da tela do concreto (pendência da Interface B): as contas vêm de SlabChecks (Reacao.Editor).
 public sealed partial class MemberChecksViewModel
 {
@@ -35,9 +41,50 @@ public sealed partial class MemberChecksViewModel
 
     public bool HasDeck => DeckRows.Count > 0;
 
-    private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck) CheckSlabs(
+    /// <summary>Flecha e fissuração das lajes maciças (SlabChecks.Serviceability).</summary>
+    public ObservableCollection<SlabServiceCheckRow> ServiceRows { get; } = [];
+
+    public bool HasService => ServiceRows.Count > 0;
+
+    /// <summary>Tensões das lajes protendidas (SlabChecks.Prestressed).</summary>
+    public ObservableCollection<PrestressCheckRow> PrestressRows { get; } = [];
+
+    public bool HasPrestress => PrestressRows.Count > 0;
+
+    private void FillPrestress(IReadOnlyList<PrestressedSlabRow> rows)
+    {
+        PrestressRows.Clear();
+        var c = _l.Culture;
+        string Mpa(double kn) => (kn / 1000).ToString("0.00", c);
+        foreach (var r in rows)
+            PrestressRows.Add(new PrestressCheckRow(r.Name, $"{r.Check.Situation} ({r.Check.Item})", r.Combination,
+                $"{Mpa(r.Check.Top)} / {Mpa(r.Check.Bottom)}", $"{Mpa(r.Check.CompressionLimit)} / {Mpa(r.Check.TensionLimit)}",
+                r.Check.Utilization.ToString("0.00", c), _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        OnPropertyChanged(nameof(HasPrestress));
+    }
+
+    private void FillService(IReadOnlyList<SlabServiceRow> rows)
+    {
+        ServiceRows.Clear();
+        var c = _l.Culture;
+        string Mm(double m, string f = "0.0") => (m * 1000).ToString(f, c);
+        foreach (var r in rows)
+        {
+            var name = string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name;
+            ServiceRows.Add(r.Error is { } e
+                ? new SlabServiceCheckRow(name, "", "", "", e)
+                : new SlabServiceCheckRow(name, $"{Mm(r.Deflection)} / {Mm(r.DeflectionLimit)}",
+                    $"{r.StiffnessFactor.ToString("0.00", c)} · {r.CreepFactor.ToString("0.00", c)}", $"{Mm(r.Wk, "0.00")} / {Mm(r.WkLimit)}",
+                    _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        }
+
+        OnPropertyChanged(nameof(HasService));
+    }
+
+    private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck, IReadOnlyList<SlabServiceRow> Service, IReadOnlyList<PrestressedSlabRow> Prestress) CheckSlabs(
         ResultSet set, StructuralModel model) =>
-        IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set), SlabChecks.SteelDeck(model, set)) : ([], [], [], []);
+        IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set), SlabChecks.SteelDeck(model, set), SlabChecks.Serviceability(model, set),
+            SlabChecks.Prestressed(model, set)) : ([], [], [], [], [], []);
 
     private void FillDeck(IReadOnlyList<DeckSlabRow> deck)
     {

@@ -242,11 +242,32 @@ public static partial class ConnectionFem
     /// Flambagem linear (8.6d): a malha e o contato da análise linear (<see cref="Analyze"/>), com a rigidez geométrica
     /// das tensões de membrana das cascas (<see cref="BucklingAnalysis"/>). Como no CYPE Connect, devolve só os fatores
     /// e os modos, sem limite: quem projeta julga o primeiro fator.
+    /// A ponta de cada barra carregada fica presa para o lado (y local) e na torção (x local), como o resto da barra a
+    /// prende na estrutura; sem isso o primeiro modo da articulada é o trecho tombando de lado, preso só pelas
+    /// cantoneiras ou pela chapa (fator espúrio, achado da conferência de 22/12). Na base nada muda. <paramref name="holdEnds"/>
+    /// falso deixa a malha livre.
     /// </summary>
     public static FemBucklingResult Buckling(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, int modes = 3, double meshSize = 0.025,
-        double depths = 2, double concreteModulus = DefaultConcreteModulus)
+        double depths = 2, double concreteModulus = DefaultConcreteModulus, bool holdEnds = true)
     {
         var linear = Analyze(model, c, loads, meshSize, depths, concreteModulus);
+        if (holdEnds && c.SupportingMember != 0) // na base o pilar já sai soldado na placa: nada a segurar
+        {
+            foreach (var (id, master) in linear.EndNodes)
+            {
+                var axes = model.Members.First(m => m.Id == id).LocalAxes();
+                double Along(int row, Vector3 v) => axes[row, 0] * v.X + axes[row, 1] * v.Y + axes[row, 2] * v.Z;
+                var mine = loads.Where(l => l.Member == id).ToList();
+                // shortcut: com força lateral ou torção na ponta, prender levaria a carga direto ao apoio; fica livre.
+                if (mine.Any(l => Math.Abs(Along(1, l.Force)) > 1e-9 || Math.Abs(Along(0, l.Moment)) > 1e-9))
+                {
+                    continue;
+                }
+
+                linear.Mesh.AddSupport(new Support(linear.Mesh.GetNode(master), [false, true, false, true, false, false]) { Axes = axes });
+            }
+        }
+
         return new FemBucklingResult(BucklingAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], modes), linear);
     }
 
@@ -376,6 +397,12 @@ public static partial class ConnectionFem
 
         public (StructuralModel, LoadCase) Build(IReadOnlyList<MemberLoad> loads)
         {
+            // shortcut: perfil adicional (formato 32) só na vista; malhá-lo como alma e mesas quando uma ligação pronta usar.
+            if (c.Operations.OfType<ProfileOperation>().FirstOrDefault() is { } profile)
+            {
+                throw new ArgumentException($"Ligação {c.Id}: o perfil adicional {profile.Id} ainda não entra nos elementos finitos.");
+            }
+
             var bolts = BoltPoints().ToList();
             _bolts.AddRange(bolts.Select(b => (b.Point, b.Axis, b.Parts)));
             _fixed.Add(c.SupportingMember);

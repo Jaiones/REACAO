@@ -14,14 +14,32 @@ public sealed record IfcImportResult(StructuralModel Model, IReadOnlyList<string
 /// </summary>
 public static class IfcImporter
 {
+    private static int Physical(DatabaseIfc db) =>
+        db.OfType<IfcBeam>().Count() + db.OfType<IfcColumn>().Count() + db.OfType<IfcSlab>().Count() + db.OfType<IfcWall>().Count()
+        + db.OfType<IfcMember>().Count() + db.OfType<IfcFooting>().Count();
+
     public static IfcImportResult Import(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        using var reader = new StringReader(text);
-        var db = new DatabaseIfc(reader);
+        // A GeometryGym fica em laço quando a última instrução não termina em ";" (arquivo cortado): recusa antes.
+        if (!text.TrimEnd().EndsWith(';'))
+            throw new InvalidDataException("O arquivo IFC está vazio ou incompleto: o texto termina no meio. Ele pode ter sido cortado numa cópia.");
+        DatabaseIfc db;
+        try
+        {
+            using var reader = new StringReader(text);
+            db = new DatabaseIfc(reader);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            throw new InvalidDataException($"O arquivo IFC não pôde ser lido ({e.GetType().Name}).", e);
+        }
+
         var warnings = new List<string>();
         var analysis = db.OfType<IfcStructuralAnalysisModel>().FirstOrDefault()
-            ?? throw new InvalidDataException("O arquivo IFC não tem modelo analítico (IfcStructuralAnalysisModel).");
+            ?? throw new InvalidDataException(Physical(db) is > 0 and var n
+                ? $"O IFC tem {n} elemento(s) físico(s) (vigas, pilares, lajes, paredes), mas não tem modelo analítico (IfcStructuralAnalysisModel). O Reação lê só o modelo analítico: exporte-o do programa de origem, ou use o IFC como referência."
+                : "O arquivo IFC não tem modelo analítico (IfcStructuralAnalysisModel).");
         if (db.OfType<IfcStructuralAnalysisModel>().Count() > 1)
         {
             warnings.Add("O arquivo tem mais de um modelo analítico; só o primeiro foi lido.");
@@ -387,7 +405,13 @@ public static class IfcImporter
                 p.GetValueOrDefault(IfcNames.UnitWeight) * force / Math.Pow(length, 3),
                 p.GetValueOrDefault("ShearModulus") * stress,
                 p.GetValueOrDefault("ThermalExpansionCoefficient"),
-                p.GetValueOrDefault("MassDensity") * mass / IfcExporter.Kilo / Math.Pow(length, 3));
+                p.GetValueOrDefault("MassDensity") * mass / IfcExporter.Kilo / Math.Pow(length, 3))
+            {
+                Kind = mp.Material.HasProperties.SelectMany(x => x.Properties.Values).OfType<IfcPropertySingleValue>()
+                    .FirstOrDefault(x => x.Name == IfcNames.Kind)?.NominalValue?.Value is string k && Enum.TryParse<MaterialKind>(k, out var kind) ? kind : MaterialKind.Unspecified,
+                Fy = p.TryGetValue(IfcNames.Fy, out var fy) ? fy * stress : null,
+                Fu = p.TryGetValue(IfcNames.Fu, out var fu) ? fu * stress : null,
+            };
         }
 
         return (section, material);
@@ -398,7 +422,7 @@ public static class IfcImporter
         var values = new Dictionary<string, double>();
         foreach (var p in properties.OfType<IfcPropertySingleValue>())
         {
-            if (p.NominalValue?.Value is IConvertible v)
+            if (p.NominalValue?.Value is IConvertible v and not string)
             {
                 values[p.Name] = v.ToDouble(CultureInfo.InvariantCulture);
             }

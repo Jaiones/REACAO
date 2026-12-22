@@ -126,6 +126,18 @@ namespace Reacao.Core.IO;
 /// macaco, caso de carga, perdas e dados do aço).
 /// </para>
 /// <para>
+/// Versão 36 (ADR 0260): abertura dominante do vento (<c>wind.dominantOpening</c>: pano e razão de áreas), nula quando
+/// não há.
+/// </para>
+/// <para>
+/// Versão 37 (ADR 0261): perfis do usuário usados no modelo (<c>profiles</c>: designação, formato, cotas em mm, material
+/// e classe da madeira), que valem no modelo sobre o cadastro do computador.
+/// </para>
+/// <para>
+/// Versão 38 (ADR 0262): aterro sobre a fundação (<c>foundations[].fillHeight</c> em m e <c>fillUnitWeight</c> em kN/m³),
+/// nulos quando não há.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -133,7 +145,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 35;
+    public const int FormatVersion = 38;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -254,6 +266,7 @@ public static class ModelFile
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.Nodes.Any(n => n.Id == id))).ToList() is { Count: > 0 } foundations ? foundations : null,
             Reinforcements = model.Reinforcements.Where(r => model.Members.Any(m => m.Id == r.Member)).ToList() is { Count: > 0 } bars ? bars : null,
             SlabReinforcements = model.SlabReinforcements.Where(r => model.Plates.Any(p => p.Id == r.Plate)).ToList() is { Count: > 0 } meshes ? meshes : null,
+            Profiles = model.ProfileDefinitions.Count == 0 ? null : model.ProfileDefinitions.ToList(),
             Connections = model.Connections
                 .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).Concat((c as GenericConnection)?.OtherMembers ?? []).All(id => model.Members.Any(m => m.Id == id)))
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
@@ -441,6 +454,13 @@ public static class ModelFile
         // Lista gravada como null (arquivo editado à mão) é recusada com a lista nomeada, em vez de cair mais adiante.
         if (file.Sections is null || file.Nodes is null || file.Members is null || file.Materials is null)
             throw new InvalidDataException("O arquivo está danificado: falta a lista de nós, barras, seções ou materiais.");
+        foreach (var mat in file.Materials)
+        {
+            if (mat.Fy is { } fy && !(fy > 0 && double.IsFinite(fy)) || mat.Fu is { } fu && !(fu > 0 && double.IsFinite(fu)))
+                throw new InvalidDataException($"Material \"{mat.Name}\": f_y e f_u precisam ser maiores que zero.");
+            if (mat.Fu < mat.Fy)
+                throw new InvalidDataException($"Material \"{mat.Name}\": f_u não pode ser menor que f_y.");
+        }
 
         // Seção composta (formato 11): disposição e ligação vêm juntas, e os dados são finitos e não negativos.
         foreach (var s in file.Sections)
@@ -838,6 +858,15 @@ public static class ModelFile
                 model.SlabReinforcements = slabBars;
             }
 
+            if (file.Profiles is { } profiles)
+            {
+                if (profiles.GroupBy(x => x.Designation).FirstOrDefault(g => g.Count() > 1) is { } twiceProfile)
+                    throw new InvalidDataException($"O perfil do usuário \"{twiceProfile.Key}\" está repetido.");
+                if (profiles.SelectMany(x => x.Validate()).FirstOrDefault() is { } profileError)
+                    throw new InvalidDataException(profileError);
+                model.ProfileDefinitions = profiles;
+            }
+
             if (file.Connections is { } links)
             {
                 if (links.GroupBy(c => c.Id).FirstOrDefault(g => g.Count() > 1) is { } twice)
@@ -1125,6 +1154,9 @@ public static class ModelFile
 
         /// <summary>Armaduras adotadas das lajes (formato 34).</summary>
         public List<SlabReinforcement>? SlabReinforcements { get; set; }
+
+        /// <summary>Perfis do usuário usados no modelo (formato 37).</summary>
+        public List<ProfileDefinition>? Profiles { get; set; }
 
         /// <summary>Resultados do túnel virtual (formato 22).</summary>
         public List<TunnelDto>? WindTunnel { get; set; }

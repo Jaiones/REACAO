@@ -15,6 +15,7 @@ using Reacao.App.ViewModels.Panes;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Session;
+using Reacao.Editor.Scene;
 
 namespace Reacao.App.ViewModels;
 
@@ -101,6 +102,7 @@ public sealed partial class MainWindowViewModel
         IsRunning = true;
         Ribbon.RefreshState();
         _analysisCancel = new CancellationTokenSource();
+        var combined = GenerateMissingCombinations();
         var doc = Session.Document;
         var version = Session.History.Version;
         // Sem contexto de interface (testes), o aviso de progresso chega numa thread qualquer e podia sobrescrever o resumo
@@ -131,6 +133,10 @@ public sealed partial class MainWindowViewModel
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
+                if (!set.HasResults && ModelScan.IsPlanarIn3D(doc))
+                    Message += " " + _l["scan.planarIn3d"];
+                if (combined > 0 && set.HasResults)
+                    Message += " " + _l.Format("analysis.combinationsGenerated", combined);
                 return;
             }
 
@@ -168,6 +174,23 @@ public sealed partial class MainWindowViewModel
             _analysisCancel = null;
             Ribbon.RefreshState();
         }
+    }
+
+    /// <summary>
+    /// Teste de usuário novo (22/12): quem calcula sem nenhuma combinação não consegue verificar as barras ("calcule com
+    /// pelo menos uma combinação última"). Sem combinação alguma e com casos de natureza definida, Calcular gera as da
+    /// NBR 8681 antes, num passo do desfazer. Devolve quantas gerou.
+    /// </summary>
+    private int GenerateMissingCombinations()
+    {
+        var d = Session.Document;
+        if (d.Combinations.Count > 0 || !d.LoadCases.Any(c => c.Nature != Reacao.Core.Model.LoadNature.Unspecified))
+            return 0;
+        var (entries, _, failed) = Reacao.Editor.Editing.CombinationEdits.Nbr8681(d);
+        if (failed || entries.Count == 0)
+            return 0;
+        Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.ReplaceGenerated(entries));
+        return entries.Count;
     }
 
     /// <summary>Última comparação dos motores (documento criado na primeira comparação).</summary>
@@ -284,6 +307,24 @@ public sealed partial class MainWindowViewModel
     }
 
     public bool HasResults => ResultsView.IsActive;
+
+    /// <summary>
+    /// Mensagem escolhida no painel: seleciona os elementos, marca-os em laranja (aviso) ou vermelho (erro) e enquadra a
+    /// vista neles, para achar o nó ou a barra com problema num modelo grande.
+    /// </summary>
+    public void ShowMessageEntities(MessageRow row)
+    {
+        SelectEntities(row.Entities);
+        var d = Session.Document;
+        static Vec3 At(Reacao.Core.Model.Node n) => new(n.X, n.Y, n.Z);
+        var points = Interaction.Selection.Nodes.Where(d.Nodes.ContainsKey).Select(n => At(d.Nodes[n])).ToList();
+        var segments = Interaction.Selection.Members.Where(d.Members.ContainsKey)
+            .Select(m => (At(d.Members[m].Start), At(d.Members[m].End))).ToList();
+        if (points.Count + segments.Count == 0)
+            return;
+        Interaction.Flagged = new FlaggedElements(points, segments, row.Severity == Reacao.Editor.Results.MessageSeverity.Error);
+        ActiveView?.FitTo(points.Concat(segments.SelectMany(s => new[] { s.Item1, s.Item2 })).ToList());
+    }
 
     /// <summary>Seleciona os elementos citados por uma mensagem.</summary>
     public void SelectEntities(IReadOnlyList<Reacao.Core.Diagnostics.EntityRef> entities)
