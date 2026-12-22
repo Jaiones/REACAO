@@ -120,4 +120,14 @@ public sealed class ApostilaTests
         Assert.Contains(tutorial.Bibliography, b => b.Id == "logan-2007");
         Assert.True(html.IndexOf("Análise explicada", StringComparison.Ordinal) < html.IndexOf("Quadro de aproveitamentos", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void ElementWithoutSteelCodeTakesTheNormFromItsChecks()
+    {
+        var step = new CalcStep { Id = "nbr7190.tracao", Title = "Tração" };
+        var check = new MemberCheck("nbr7190.tracao", "Tração", new NormReference("ABNT NBR 7190-1", "2022", "6.3.2"), "ELU 1", 0.0, 0.5, step);
+
+        Assert.Equal("ABNT NBR 7190-1", ApostilaElement.From(new MemberCheckResult(7, null, [check], [])).Code);
+        Assert.Null(ApostilaElement.From(new MemberCheckResult(8, null, [], [])).Code);
+    }
 }
