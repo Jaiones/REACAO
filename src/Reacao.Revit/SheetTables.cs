@@ -33,7 +33,7 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
         var doc = data.GetDocument();
         var assemblies = data.GetModifiedElementIds().Concat(data.GetAddedElementIds()).Select(doc.GetElement)
             .Select(e => e is Rebar bar ? AssemblyOf(doc, bar) : e as AssemblyInstance).OfType<AssemblyInstance>()
-            .Where(a => a.GetMemberIds().Any(m => doc.GetElement(m) is FamilyInstance column && BarNumbers.Of(column) is not null))
+            .Where(a => a.GetMemberIds().Any(m => doc.GetElement(m) is FamilyInstance host && BarNumbers.Of(host) is not null))
             .Select(a => a.Id).ToHashSet();
         if (assemblies.Count == 0)
             return;
@@ -57,9 +57,9 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
 
     public string GetUpdaterName() => "Reação: tabela de ferros na folha";
 
-    public string GetAdditionalInformation() => "Redesenha a tabela de ferros da folha quando a armadura do pilar muda.";
+    public string GetAdditionalInformation() => "Redesenha a tabela de ferros da folha quando a armadura muda.";
 
-    /// <summary>Durante a edição da montagem o vergalhão pode estar fora dela: vale a do pilar.</summary>
+    /// <summary>Durante a edição da montagem o vergalhão pode estar fora dela: vale a da peça.</summary>
     private static AssemblyInstance? AssemblyOf(Document doc, Rebar bar) =>
         (doc.GetElement(bar.AssemblyInstanceId) ?? doc.GetElement(doc.GetElement(bar.GetHostId())?.AssemblyInstanceId ?? ElementId.InvalidElementId)) as AssemblyInstance;
 }

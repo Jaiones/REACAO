@@ -55,14 +55,20 @@ public static class LinearStaticAnalysis
     /// Fatorações das outras análises do mesmo modelo (outros casos e combinações), reaproveitadas quando a matriz
     /// reduzida se repete, como com o mesmo conjunto de barras desligadas; nulo = começa um conjunto novo.
     /// </param>
-    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors)
+    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors) => Run(model, loadCase, factors, out _);
+
+    /// <summary>A mesma análise, com a última fatoração usada, de onde a 2ª ordem parte.</summary>
+    internal static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors, out Cholesky? nearby)
     {
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
             || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         if (limited.Count == 0 && !oneSided)
         {
-            return RunOnce(model, loadCase, new SolveOptions { Factors = factors }, out _);
+            var once = new SolveOptions { Factors = factors };
+            var single = RunOnce(model, loadCase, once, out _);
+            nearby = once.Nearby;
+            return single;
         }
 
         // Barras só de tração ou só de compressão e base elástica que descola: análise não linear por tentativas.
@@ -84,9 +90,10 @@ public static class LinearStaticAnalysis
             AnalysisResult result;
             Snapshot snapshot;
             MechanismException? mechanism = null;
+            SolveOptions used;
             try
             {
-                result = RunOnce(model, loadCase, Options(false), out snapshot);
+                result = RunOnce(model, loadCase, used = Options(false), out snapshot);
             }
             catch (MechanismException e) when (limited.Any(m => inactive.Contains(m.Id)))
             {
@@ -94,7 +101,7 @@ public static class LinearStaticAnalysis
                 // vertical), a resposta é deslocamento nulo nela: resolve de novo com as barras frouxas guardando uma
                 // rigidez residual. Se a carga passar por elas, é mecanismo de verdade (conferido na convergência).
                 mechanism = e;
-                result = RunOnce(model, loadCase, Options(true), out snapshot);
+                result = RunOnce(model, loadCase, used = Options(true), out snapshot);
                 solves++;
             }
 
@@ -132,6 +139,7 @@ public static class LinearStaticAnalysis
                             .Append(("total", model.Shells.Count(sh => sh.FoundationModulus > 0))).ToArray()));
                 }
 
+                nearby = used.Nearby;
                 return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells, solves) { Factors = factors });
             }
 
