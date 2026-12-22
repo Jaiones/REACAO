@@ -127,6 +127,16 @@ public static class BracingDesign
     internal const double Fw = 485e3;
     private static readonly double Tan30 = Math.Tan(Math.PI / 6);
 
+    /// <summary>
+    /// Contorno da barra para assentar numa chapa: <see cref="Section"/>, ou o perfil I de catálogo em qualquer papel (o
+    /// pilar sob a chapa de topo); nulo se nenhum.
+    /// </summary>
+    public static BraceSection? Footprint(Member m) =>
+        Section(m) ?? (ConnectionChecks.Dimension(m, "d") is { } d && ConnectionChecks.Dimension(m, "bf") is { } bf
+            && ConnectionChecks.Dimension(m, "tw") is { } tw && ConnectionChecks.Dimension(m, "tf") is { } tf
+                ? new BraceSection(BraceShape.ISection, m.Section.Area, d, tw, 0, bf, tf)
+                : null);
+
     /// <summary>A seção da diagonal pelo perfil de catálogo; nula fora das formas aceitas.</summary>
     public static BraceSection? Section(Member m)
     {
@@ -910,15 +920,28 @@ public static class BracingDesign
             if (BracingTemplates.ReadTubeCap(model, c) is { } cap)
             {
                 var f = TubeBaseDesign.Governing(forces, cap.Post, c.Node);
-                return (f.Combination.Length > 0 ? f.Combination : null, TubeCapDesign.Check(Section(cap.Column)!, Section(cap.Post)!, cap.Layout, f.Tension, f.Shear, c.Id), null);
+                return (f.Combination.Length > 0 ? f.Combination : null, TubeCapDesign.Check(Footprint(cap.Column)!, Section(cap.Post)!, cap.Layout, f.Tension, f.Shear, c.Id), null);
             }
 
             if (BracingTemplates.ReadTubeJoint(model, c) is { } joint)
             {
                 var cs = Section(joint.Chord)!;
+                // Emenda de topo do banzo no nó: a ponta emendada pela resistência da seção bruta.
+                CalcStep Spliced(CalcStep trail)
+                {
+                    if (BracingTemplates.SplicedChord(model, c) is { } tail)
+                    {
+                        var f = GoverningAxial(forces, tail, c.Node);
+                        trail.Add(TubeJointDesign.ButtSplice(cs.Area, tail.Material.Name, Math.Max(f.Tension, f.Compression), tail.Id));
+                        return Parts.Close(trail);
+                    }
+
+                    return trail;
+                }
+
                 // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo).
                 var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == joint.Chord.Section.Name
-                        && BracingTemplates.Angle(m, joint.Chord, c.Node) < 0.01)
+                        && BracingTemplates.Angle(m, joint.Chord, c.Node) <= BracingTemplates.Kink + 1e-9)
                     .Max(m => GoverningAxial(forces, m, c.Node).Compression);
                 var webs = joint.Braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
                 var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
@@ -929,15 +952,15 @@ public static class BracingDesign
                             BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), BracingTemplates.Cos(x.Brace.Brace, joint.Chord, c.Node),
                             x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
                         : null).ToList();
-                    return (name.Length > 0 ? name : null, RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression,
-                        rhs!, joint.Braces[0].Brace.Material.Name, c.Id), null);
+                    return (name.Length > 0 ? name : null, Spliced(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression,
+                        rhs!, joint.Braces[0].Brace.Material.Name, c.Id)), null);
                 }
 
                 var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
                     BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
                     { Lean = BracingTemplates.Cos(x.Brace.Brace, joint.Chord, c.Node) }).ToList();
-                return (name.Length > 0 ? name : null, TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression, tubes,
-                    joint.Braces[0].Brace.Material.Name, c.Id), null);
+                return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression, tubes,
+                    joint.Braces[0].Brace.Material.Name, c.Id)), null);
             }
 
             if (PurlinTemplates.ReadLap(model, c) is { } lp)

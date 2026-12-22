@@ -102,6 +102,64 @@ public class TubeTrussTests
     }
 
     /// <summary>
+    /// Nó N com montante sobreposto à diagonal (eixos no eixo do banzo), conta fechada: banzo Ø 114,3 × 4,75, montante e
+    /// diagonal Ø 60,3 × 3,0 a 90° e 45°. Com e = 0, g = d₀/2 − d₁/2 − d₂/(2·sen 45°) = −15,6 mm. O fabricante afasta o nó
+    /// até g = t₁ + t₂ = 6 mm: g cresce 1:1 com e (cotg 90° + cotg 45°), e = 21,6 mm, arredondado a 22 mm (0,19·d₀,
+    /// dentro de −0,55·d₀ ≤ e ≤ 0,25·d₀ da EN 1993-1-8, 5.1.5(5)); g = 6,36 mm entra em k_g.
+    /// </summary>
+    [Fact]
+    public void No_N_sobreposto_ganha_afastamento_pela_excentricidade()
+    {
+        var (d0, t0, d1) = (0.1143, 0.00475, 0.0603);
+        var s45 = Math.Sqrt(0.5);
+        var braces = new[] { new TubeBrace(1, d1, 0.003, Math.PI / 2, 20, 0, 0.004), new TubeBrace(2, d1, 0.003, Math.PI / 4, 0, 28, 0.004) };
+        Assert.Equal(d0 / 2 - d1 / 2 - d1 / (2 * s45), TubeJointDesign.Gap(d0, braces[0], braces[1]), 9);
+        var gap = d0 / 2 + 0.022 - d1 / 2 - d1 / (2 * s45);
+        Assert.Equal(0.00636, gap, 5);
+        var area = Math.PI * (d0 * d0 - Math.Pow(d0 - 2 * t0, 2)) / 4;
+        var trail = TubeJointDesign.Check(d0, t0, area, "MR250", 0, braces, "MR250").All().ToList();
+        var range = trail.Single(x => x.Title == "Domínio de validade do nó");
+        Assert.True(range.Verdict!.Ok);
+        Assert.Equal(0.022 / d0, range.Symbols!.Single(x => x.Name == "e/d₀").Value, 9);
+        Assert.Contains("22 mm", range.Comment);
+        var kg = trail.First(x => x.Title == "Plastificação da face do banzo (barra 1)").Symbols!.Single(x => x.Name == "k_g");
+        Assert.Equal(TubeJointDesign.Kg(d0 / (2 * t0), gap, t0), kg.Value, 9);
+    }
+
+    /// <summary>
+    /// Nó KT em banzo quadrado, conta fechada da tabela 7.13: banzo 120 × 120 × 4,75, montante 50 × 50 × 3,0 no meio e
+    /// diagonais 50 × 50 × 3,0 a 35° dos dois lados. β = 0,417; afastamento mínimo 0,5·(1 − β)·b₀ = 35 mm. Os pés ficam a
+    /// (h₀/2 + e)·cotg 35° − b/(2·sen 35°) − b/2 um do outro: e = 12,5 mm, arredondado a 13 mm (0,108·h₀). Banzo
+    /// tracionado (k_n = 1): N_Rd·sen θ_i = 8,9·f_y·t₀²·√γ·(6·0,05)/(6·0,12)/1,10; as trações somam 20 + 40·sen 35°.
+    /// </summary>
+    [Fact]
+    public void No_KT_em_tubo_quadrado_soma_as_componentes()
+    {
+        var (b0, t0, b) = (0.12, 0.00475, 0.05);
+        var a = 35 * Math.PI / 180;
+        var braces = new[]
+        {
+            new RhsBrace(1, b, b, 0.003, false, a, -Math.Cos(a), 0, 40, 0.004),
+            new RhsBrace(2, b, b, 0.003, false, Math.PI / 2, 0, 20, 0, 0.004),
+            new RhsBrace(3, b, b, 0.003, false, a, Math.Cos(a), 40, 0, 0.004),
+        };
+        var e = (0.035 + b / (2 * Math.Sin(a)) + b / 2) / (Math.Cos(a) / Math.Sin(a)) - b0 / 2;
+        Assert.Equal(0.0125, e, 4);
+        var gap = (b0 / 2 + 0.013) * Math.Cos(a) / Math.Sin(a) - b / (2 * Math.Sin(a)) - b / 2;
+        Assert.All(RhsJointDesign.Gaps(b0 + 2 * 0.013, braces), x => Assert.Equal(gap, x, 9));
+        var trail = RhsJointDesign.Check(b0, b0, t0, 0.0022, "MR250", 0, braces, "MR250");
+        Assert.Contains("(KT)", trail.Title);
+        var all = trail.All().ToList();
+        var range = all.Single(x => x.Title == "Domínio de validade do nó");
+        Assert.True(range.Verdict!.Ok, range.Comment);
+        Assert.Equal(0.013 / b0, range.Symbols!.Single(x => x.Name == "e/h₀").Value, 9);
+        var face = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(b0 / (2 * t0)) * (6 * b / (6 * b0)) / 1.10;
+        var vertical = all.Single(x => x.Title == "Plastificação da face do banzo, soma das diagonais (barra 2)");
+        Assert.Equal(face, vertical.Value, 6);
+        Assert.Equal((20 + 40 * Math.Sin(a)) / face, vertical.Verdict!.Utilization, 9);
+    }
+
+    /// <summary>
     /// Nó KT em conta fechada (tabela 7.3): banzo Ø 168,3 × 4,75, montante Ø 48,3 × 3,0 no meio e diagonais Ø 60,3 × 3,0
     /// a 45°, uma comprimida (40 kN) e outra tracionada (40 kN), montante tracionado (20 kN). Pés a ±(d₀/2)·cotg 45° ± d/(2·sen 45°):
     /// afastamento de 17,4 mm de cada lado. N_Rd·sen θ = k_g·k_p·f_y·t₀²·(1,8 + 10,2·d_m/d₀)/1,10 com d_m a média e g o maior;

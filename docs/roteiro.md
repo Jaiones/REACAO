@@ -240,6 +240,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Canto de tesoura em tubo, montante de ponta sobre chapa de topo do pilar, terça de tubo retangular soldada no banzo circular e nó KT (ADR 0165)
 - [x] Nós de treliça em tubo quadrado e retangular (EN 1993-1-8, tabelas 7.8, 7.10 e 7.11), com diagonal retangular ou circular (ADR 0165)
 - [x] Ligações do galpão completo do gerador: linha de corrente na alma da terça e da longarina, topo do pilarete de oitão, junta da cumeeira com terças no nó (ADR 0165)
+- [x] Treliças Howe, Pratt e Warren do gerador ligadas por completo: chapa de nó no canto, montante sobre chapa de topo do pilar, emenda dos banzos a cada 12 m, nó de tubo afastado pela excentricidade e nó KT em tubo retangular (ADR 0165)
 - [x] Placa de base de pilar tubular (CHS e RHS) no gerador, pela área efetiva do SCI P358 cap. 7 com o concreto da NBR 8800 6.6.5 (`TubeBaseDesign`, `BracingTemplates.TubeBase`); item "Tube base plate" da lista do Revit
 - [x] Tubo entre duas chapas (sanduíche) na cartela: parafusos em corte duplo, cada chapa com metade da força, cartela centrada (`BraceLayout.Sandwich`); item "Sandwich plates" da lista do Revit
 - [x] Cartela comum para várias diagonais no mesmo apoio, plano e lado (`BracingTemplates.Gusset`, formato 31 com `OtherMembers`): contorno convexo das cartelas, cada diagonal verificada sozinha e a solda no apoio com a soma das forças; itens "Gusset plate" de 2 a 4 diagonais da lista do Revit

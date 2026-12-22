@@ -43,7 +43,7 @@ public static class BracingTemplates
     /// </remarks>
     internal sealed record GussetPlane(PartPlane Kind, double Nu, double Nv, double Face, double Back = 0, double Su = 0, double Sv = 0);
 
-    /// <summary>O plano da cartela entre a diagonal e o apoio; nulo se o apoio for quase paralelo à diagonal (menos de 15°).</summary>
+    /// <summary>O plano da cartela entre a diagonal e o apoio; nulo se o apoio for quase paralelo à diagonal (menos de 10°).</summary>
     internal static GussetPlane? PlaneOf(StructuralModel model, int node, Member brace, Member support)
     {
         var f = ConnectionGeometry.Frame(model, node, new PartPlacement(brace.Id, 0, 0, 0, PartPlane.XY));
@@ -64,7 +64,7 @@ public static class BracingTemplates
             (nu, nv) = (-nu, -nv);
         }
 
-        if (nu < Math.Sin(15 * Math.PI / 180))
+        if (nu < Math.Sin(10 * Math.PI / 180))
         {
             return null;
         }
@@ -216,15 +216,16 @@ public static class BracingTemplates
 
     /// <summary>
     /// Cruzamento em X: as diagonais que chegam ao nó (todas contraventamento) parafusadas ou soldadas numa chapa central,
-    /// sem barra de apoio. Cada diagonal para antes da faixa da diagonal mais perpendicular a ela. A primeira fica como
+    /// sem barra de apoio. Serve também de chapa de nó no canto da treliça de cantoneiras (duas ou mais barras, nenhuma
+    /// passando). Cada diagonal para antes da faixa da diagonal mais perpendicular a ela. A primeira fica como
     /// barra de apoio da ligação, a segunda como apoiada e as outras nas barras adicionais.
     /// </summary>
     public static GenericConnection Crossing(StructuralModel model, int id, int node, IReadOnlyList<(int Brace, BraceLayout Layout)> braces)
     {
         ArgumentNullException.ThrowIfNull(braces);
-        if (braces.Count < 3)
+        if (braces.Count < 2)
         {
-            throw new ArgumentException("O cruzamento precisa de ao menos três diagonais.");
+            throw new ArgumentException("A chapa de nó precisa de ao menos duas barras.");
         }
 
         return Build(model, id, node, null, braces, nameof(Crossing));
@@ -752,7 +753,12 @@ public static class BracingTemplates
     /// Com <paramref name="extend"/> &gt; 0 (canto da tesoura: o banzo termina no nó), o banzo passa do nó essa distância e
     /// leva uma tampa de 6 mm na ponta, para a diagonal assentar toda na parede.
     /// </remarks>
-    public static GenericConnection TubeJoint(StructuralModel model, int id, int node, int chord, IReadOnlyList<(int Brace, double WeldLeg)> braces, double extend = 0)
+    /// <param name="spliced">
+    /// Outra ponta do banzo emendada no nó (<see cref="ChordSplices"/>): soldada de topo no banzo, com penetração total
+    /// (perna = parede do banzo, no contorno); nula sem emenda.
+    /// </param>
+    public static GenericConnection TubeJoint(StructuralModel model, int id, int node, int chord, IReadOnlyList<(int Brace, double WeldLeg)> braces, double extend = 0,
+        int? spliced = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(braces);
@@ -769,6 +775,12 @@ public static class BracingTemplates
             ops.Add(new WeldOperation(ops.Count + 1, -brace, chord, true, new FilletWeld(leg, FootWeld(s, Angle(b, c, node)), BracingDesign.Fw)) { Name = $"Solda da barra {brace} no banzo" });
         }
 
+        if (spliced is { } other)
+        {
+            ops.Add(new WeldOperation(ops.Count + 1, -other, chord, true, new FilletWeld(cs.Thickness, cs.Shape == BraceShape.CircularTube ? Math.PI * d0 : 2 * (d0 + b0), BracingDesign.Fw))
+                { Name = "Emenda do banzo (penetração total)" });
+        }
+
         if (extend > 0)
         {
             ops.Add(new ExtendOperation(ops.Count + 1, chord, extend) { Name = "Prolongamento do banzo" });
@@ -776,7 +788,8 @@ public static class BracingTemplates
             ops.Add(new WeldOperation(ops.Count + 1, ops.Count, chord, true, new FilletWeld(0.004, cs.Shape == BraceShape.CircularTube ? Math.PI * d0 : 2 * (d0 + b0), BracingDesign.Fw)) { Name = "Solda da tampa" });
         }
 
-        return new GenericConnection(id, node, chord, braces[0].Brace, SupportFace.ColumnFlange, ops, braces.Skip(1).Select(x => x.Brace).ToList()) { Template = nameof(TubeJoint) };
+        return new GenericConnection(id, node, chord, braces[0].Brace, SupportFace.ColumnFlange, ops,
+            [.. braces.Skip(1).Select(x => x.Brace), .. spliced is { } tail ? new[] { tail } : []]) { Template = nameof(TubeJoint) };
     }
 
     /// <summary>
@@ -788,8 +801,8 @@ public static class BracingTemplates
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(l);
         var (c, p) = (model.Members.First(m => m.Id == column), model.Members.First(m => m.Id == post));
-        var (cs, ps) = (BracingDesign.Section(c)!, BracingDesign.Section(p)!);
-        double Perimeter(BraceSection s) => s.Shape == BraceShape.CircularTube ? Math.PI * s.Width : 2 * (s.Width + s.Depth);
+        var (cs, ps) = (BracingDesign.Footprint(c)!, BracingDesign.Section(p)!);
+        static double Perimeter(BraceSection s) => TubeCapDesign.Perimeter(s);
         var ops = new ConnectionOperation[]
         {
             PlateOperation.Rectangle(1, l.Width, l.Width, l.Plate, BracingDesign.Steel, new PartPlacement(column, -l.Plate, 0, 0, PartPlane.YZ)) with { Name = "Chapa de topo" },
@@ -862,6 +875,20 @@ public static class BracingTemplates
     internal static bool Weldable(BraceSection chord, BraceSection web) =>
         web.Tube && (chord.Shape == BraceShape.RectangularTube || web.Shape == BraceShape.CircularTube) && Breadth(web) <= Breadth(chord) + 1e-9;
 
+    /// <summary>
+    /// A outra ponta do banzo emendada de topo num nó de <see cref="TubeJoint"/> (barra adicional com a seção do banzo,
+    /// em linha com ele até <see cref="Kink"/>); nula sem emenda.
+    /// </summary>
+    public static Member? SplicedChord(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var chord = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+        return chord is null || c.Template != nameof(TubeJoint) ? null
+            : (c.OtherMembers ?? []).Select(i => model.Members.FirstOrDefault(m => m.Id == i))
+                .FirstOrDefault(m => m is not null && m.Section.Name == chord.Section.Name && Cos(m, chord, c.Node) < -Math.Cos(Kink));
+    }
+
     /// <summary>O banzo e as diagonais (barra, perna do filete) de um nó montado por <see cref="TubeJoint"/>; nulo se não for um.</summary>
     public static (Member Chord, IReadOnlyList<(Member Brace, double WeldLeg)> Braces)? ReadTubeJoint(StructuralModel model, GenericConnection c)
     {
@@ -874,7 +901,7 @@ public static class BracingTemplates
         }
 
         var braces = new List<(Member, double)>();
-        foreach (var id in new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []))
+        foreach (var id in new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Where(i => SplicedChord(model, c) is not { } sp || sp.Id != i))
         {
             var weld = c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.Part == -id && w.TargetIsMember && w.Target == chord.Id);
             var brace = model.Members.FirstOrDefault(m => m.Id == id);
@@ -1004,6 +1031,7 @@ public static class BracingTemplates
         var existing = model.Connections.SelectMany(c => new[] { c.SupportingMember, c.SupportedMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m))).ToHashSet();
         var taken = model.Connections.Select(c => c.Node).ToHashSet();
         var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        var chordSplices = splices ? ChordSplices(model) : new Dictionary<int, (int A, int B)>();
         var created = new List<SteelConnection>();
         var keys = new Dictionary<int, string>();
         foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => nodes is null || nodes.Contains(n.Id)))
@@ -1165,12 +1193,12 @@ public static class BracingTemplates
             if (!taken.Contains(node.Id) && frame.All(m => BracingDesign.Section(m) is { Tube: true }) && frame is var round
                 && round.Where(m => m.Design?.Role != MemberRole.Column).ToList() is var chords
                 && chords.SelectMany(a => chords.Where(b => b.Id > a.Id && a.Section.Name == b.Section.Name
-                    && Vector3.Dot(Direction(a, node.Id), Direction(b, node.Id)) < -0.99).Select(b => (A: a, B: b))).FirstOrDefault() is { A: not null } pair)
+                    && Vector3.Dot(Direction(a, node.Id), Direction(b, node.Id)) < -Math.Cos(Kink)).Select(b => (A: a, B: b))).FirstOrDefault() is { A: not null } pair)
             {
                 var axis = Direction(pair.A, node.Id);
                 var chordSection = BracingDesign.Section(pair.A)!;
                 var webs = round.Where(m => m != pair.A && m != pair.B && !existing.Contains((node.Id, m.Id))
-                    && Weldable(chordSection, BracingDesign.Section(m)!) && Math.Abs(Vector3.Dot(Direction(m, node.Id), axis)) < Math.Cos(30 * Math.PI / 180)).ToList();
+                    && Weldable(chordSection, BracingDesign.Section(m)!) && Math.Abs(Vector3.Dot(Direction(m, node.Id), axis)) < Math.Cos(10 * Math.PI / 180)).ToList();
                 Vector3 Side(Member m)
                 {
                     var d = Direction(m, node.Id);
@@ -1200,8 +1228,12 @@ public static class BracingTemplates
                         var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : BracingDesign.GoverningAxial(forces, w, node.Id);
                         return (w.Id, TubeJointDesign.WeldLeg(FootWeld(ws, Angle(w, pair.A, node.Id)), ws.Thickness, Math.Max(tension, compression)));
                     }).ToList();
-                    created.Add(TubeJoint(model, next, node.Id, pair.A.Id, legs));
-                    keys[next++] = $"no-tubo|{pair.A.Section.Name}|{string.Join("|", g.Zip(legs).Select(z => $"{z.First.Section.Name}|{z.Second.Item2}"))}";
+                    // A emenda do banzo vai com o primeiro grupo de diagonais do nó.
+                    int? joined = chordSplices.TryGetValue(node.Id, out var sp) && new[] { sp.A, sp.B }.Contains(pair.A.Id) && new[] { sp.A, sp.B }.Contains(pair.B.Id)
+                        && !existing.Contains((node.Id, pair.B.Id)) ? pair.B.Id : null;
+                    created.Add(TubeJoint(model, next, node.Id, pair.A.Id, legs, spliced: joined));
+                    keys[next++] = $"no-tubo|{pair.A.Section.Name}|{joined is not null}|{string.Join("|", g.Zip(legs).Select(z => $"{z.First.Section.Name}|{z.Second.Item2}"))}";
+                    existing.Add((node.Id, pair.B.Id));
                     foreach (var w in g)
                     {
                         existing.Add((node.Id, w.Id));
@@ -1253,12 +1285,15 @@ public static class BracingTemplates
                 }
             }
 
-            // Montante tubular sobre pilar tubular mais baixo, em linha e com outra seção: chapa de topo no pilar.
-            if (here.FirstOrDefault(m => m.Design?.Role == MemberRole.Column && BracingDesign.Section(m) is { Tube: true } && Direction(m, node.Id).Z <= -0.99) is { } lower
-                && here.FirstOrDefault(m => m != lower && BracingDesign.Section(m) is { Tube: true } && Direction(m, node.Id).Z >= 0.99 && m.Section.Name != lower.Section.Name) is { } upper
+            // Montante (tubo, cantoneira ou 2L) sobre pilar tubular ou I mais baixo, em linha e com outra seção (o montante de
+            // ponta da treliça apoiada no topo do pilar): chapa de topo no pilar. As outras barras do nó vão para a cartela.
+            if (here.FirstOrDefault(m => m.Design?.Role == MemberRole.Column && BracingDesign.Footprint(m) is { Tube: true } or { Shape: BraceShape.ISection }
+                    && Direction(m, node.Id).Z <= -0.99) is { } lower
+                && here.FirstOrDefault(m => m != lower && BracingDesign.Section(m) is { Tube: true } or { Shape: BraceShape.Angle or BraceShape.DoubleAngle }
+                    && Direction(m, node.Id).Z >= 0.99 && m.Section.Name != lower.Section.Name) is { } upper
                 && !existing.Contains((node.Id, upper.Id)))
             {
-                var (cs, ps) = (BracingDesign.Section(lower)!, BracingDesign.Section(upper)!);
+                var (cs, ps) = (BracingDesign.Footprint(lower)!, BracingDesign.Section(upper)!);
                 var f = forces is null ? null : TubeBaseDesign.Governing(forces, upper, node.Id);
                 var layout = TubeCapDesign.Size(cs, ps, f?.Tension ?? 0, f?.Shear ?? 0);
                 created.Add(TubeCap(model, next, node.Id, lower.Id, upper.Id, layout));
@@ -1266,7 +1301,9 @@ public static class BracingTemplates
                 existing.Add((node.Id, upper.Id));
             }
 
-            var braces = here.Where(m => IsBrace(m, node.Id, model) || IsStrut(m, node.Id, here)).ToList();
+            // Banzo de cantoneira emendado no nó: as duas pontas vão para a chapa de nó, como as diagonais.
+            var braces = here.Where(m => IsBrace(m, node.Id, model) || IsStrut(m, node.Id, here)
+                || (chordSplices.TryGetValue(node.Id, out var cut) && (m.Id == cut.A || m.Id == cut.B) && BracingDesign.Section(m) is { Tube: false })).ToList();
             BraceLayout SizeAt(Member brace, GussetPlane plane)
             {
                 var s = BracingDesign.Section(brace)!;
@@ -1286,6 +1323,18 @@ public static class BracingTemplates
                 var x = braces.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
                 created.Add(Crossing(model, next, node.Id, x));
                 keys[next++] = $"cruzamento|{string.Join("|", braces.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
+                continue;
+            }
+
+            // Nó sem barra de apoio (canto da treliça: ponta do banzo, montante e diagonal, todas de cantoneira): chapa de nó
+            // com todas parafusadas ou soldadas nela, como no cruzamento.
+            if (!supported.Contains(node.Id) && braces.Count >= 2 && here.Where(m => m.Design?.Role != MemberRole.Purlin).All(braces.Contains)
+                && !braces.Any(b => existing.Contains((node.Id, b.Id))) && Coplanar(braces, node.Id))
+            {
+                var ids = braces.Select(b => b.Id).ToList();
+                var x = braces.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
+                created.Add(Crossing(model, next, node.Id, x));
+                keys[next++] = $"chapa-no|{string.Join("|", braces.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
                 continue;
             }
 
@@ -1365,6 +1414,8 @@ public static class BracingTemplates
 
         var z = Math.Abs(Direction(m, node).Z);
         return m.Design?.Role is MemberRole.Brace or MemberRole.Tie || (z > Math.Sin(25 * Math.PI / 180) && z < Math.Cos(25 * Math.PI / 180))
+            // Barra de treliça (rotulada) que termina no nó: só esforço normal.
+            || (m.Behavior == MemberBehavior.Truss && m.Design?.Role != MemberRole.Column && !Continues(m, node, model))
             // Banzo de treliça em cantoneira que termina no nó (no pilar): só esforço normal, vai para a cartela como diagonal.
             || (BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle } && !Continues(m, node, model))
             // Banzo de treliça de tubo que termina no nó (no pilar), com diagonal tubular num dos seus nós: idem.
@@ -1374,10 +1425,17 @@ public static class BracingTemplates
                     && Angle(o, m, k) > 25 * Math.PI / 180)));
     }
 
-    /// <summary>A barra segue do outro lado do nó (outra barra alinhada, mesma seção): é o banzo contínuo, não uma ponta.</summary>
+    /// <summary>
+    /// A barra segue do outro lado do nó (outra barra da mesma seção, em linha ou dobrando até <see cref="Kink"/>): é o
+    /// banzo contínuo, não uma ponta. A dobra cobre o banzo curvo ou poligonal da treliça (Warren e Pratt com alturas
+    /// diferentes); a cumeeira mais inclinada fica como duas pontas.
+    /// </summary>
     private static bool Continues(Member m, int node, StructuralModel model) =>
         model.Members.Any(o => o != m && (o.Start.Id == node || o.End.Id == node) && o.Section.Name == m.Section.Name
-            && Vector3.Dot(Direction(o, node), Direction(m, node)) < -0.99);
+            && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink));
+
+    /// <summary>Maior dobra do banzo contínuo num nó (rad).</summary>
+    public const double Kink = 20 * Math.PI / 180;
 
     /// <summary>
     /// Escora de contraventamento: tubo deitado (não pilar) num nó onde chega diagonal de contraventamento, como a escora
@@ -1413,6 +1471,83 @@ public static class BracingTemplates
         var n = Vector3.Cross(d[0], other);
         n *= 1 / n.Length;
         return d.All(x => d.Any(y => Vector3.Dot(x, y) < -0.99) && Math.Abs(Vector3.Dot(x, n)) < 0.01);
+    }
+
+    /// <summary>Comprimento comercial da barra de banzo (m): cantoneira e tubo vêm em 6 ou 12 m.</summary>
+    public const double StockLength = 12;
+
+    /// <summary>
+    /// Emendas dos banzos de treliça (tubo, cantoneira ou 2L, fora pilar, terça e diagonal): cada linha de barras da mesma
+    /// seção que seguem uma na outra (<see cref="Continues"/>) e passa de <see cref="StockLength"/> é dividida em n =
+    /// ⌈L/12⌉ peças iguais, com a emenda no nó mais perto de cada divisão. Devolve, por nó, as duas pontas emendadas.
+    /// </summary>
+    public static IReadOnlyDictionary<int, (int A, int B)> ChordSplices(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var chords = model.Members.Where(m => m.Design?.Role is not (MemberRole.Column or MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie)
+            && BracingDesign.Section(m) is { Tube: true } or { Shape: BraceShape.Angle or BraceShape.DoubleAngle }).ToList();
+        static int Far(Member m, int node) => m.Start.Id == node ? m.End.Id : m.Start.Id;
+        Member? Next(Member m, int node) => chords
+            .Where(o => o != m && (o.Start.Id == node || o.End.Id == node) && o.Section.Name == m.Section.Name)
+            .Select(o => (o, Cos: Vector3.Dot(Direction(o, node), Direction(m, node))))
+            .Where(x => x.Cos < -Math.Cos(Kink)).OrderBy(x => x.Cos).Select(x => x.o).FirstOrDefault();
+
+        var result = new Dictionary<int, (int A, int B)>();
+        var seen = new HashSet<int>();
+        foreach (var m in chords.Where(m => !seen.Contains(m.Id)))
+        {
+            // Volta até a ponta da linha.
+            var (first, free) = (m, m.Start.Id);
+            for (var i = 0; i < chords.Count && Next(first, free) is { } back && back != m; i++)
+            {
+                (first, free) = (back, Far(back, free));
+            }
+
+            var line = new List<(Member Member, int End)>();
+            var (cur, at) = (first, Far(first, free));
+            for (var i = 0; i < chords.Count && seen.Add(cur.Id); i++)
+            {
+                line.Add((cur, at));
+                if (Next(cur, at) is not { } next)
+                {
+                    break;
+                }
+
+                (cur, at) = (next, Far(next, at));
+            }
+
+            var lengths = line.Select(x => x.Member.Length).ToList();
+            var total = lengths.Sum();
+            if (total <= StockLength + 1e-9 || line.Count < 2)
+            {
+                continue;
+            }
+
+            var cumulative = lengths.Select((_, i) => lengths.Take(i + 1).Sum()).ToList();
+            var pieces = (int)Math.Ceiling(total / StockLength - 1e-9);
+            for (var k = 1; k < pieces; k++)
+            {
+                var i = Enumerable.Range(0, line.Count - 1).MinBy(j => Math.Abs(cumulative[j] - k * total / pieces));
+                result[line[i].End] = (line[i].Member.Id, line[i + 1].Member.Id);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Todas as barras no mesmo plano pelo nó (a menos de 1°).</summary>
+    private static bool Coplanar(IReadOnlyList<Member> members, int node)
+    {
+        var d = members.Select(b => Direction(b, node)).ToList();
+        var other = d.FirstOrDefault(x => Math.Abs(Vector3.Dot(x, d[0])) < 0.99);
+        if (other == default)
+        {
+            return false;
+        }
+
+        var n = Vector3.Cross(d[0], other);
+        n *= 1 / n.Length;
+        return d.All(x => Math.Abs(Vector3.Dot(x, n)) < 0.02);
     }
 
     /// <summary>Quantas outras barras do nó ficam no plano da diagonal com o apoio (a menos de 5°).</summary>
