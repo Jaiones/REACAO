@@ -3,6 +3,10 @@ using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete;
 
+/// <summary>Momentos fletores de cálculo da laje num ponto (centro de uma casca), kN·m/m, nos eixos da placa: o mínimo
+/// (mais negativo) da envoltória das combinações últimas.</summary>
+public sealed record SlabMoment(Vector3 Point, double Mx, double My);
+
 public sealed partial class ConcreteMemberDesigner
 {
     /// <summary>Fração do maior vão menor (lx) das duas lajes que o negativo avança de cada lado do apoio (prática de projeto).</summary>
@@ -24,10 +28,13 @@ public sealed partial class ConcreteMemberDesigner
     /// e a área cortada volta como reforço no contorno (13.2.5): metade de cada lado, barras paralelas encostadas na
     /// abertura, com ℓb (9.4.2.4) além de cada canto.</item>
     /// </list>
-    /// shortcut: contorno e aberturas pelos retângulos envolventes; comprimento dos negativos pela regra prática de
-    /// 0,25·lx (sem cobrir o diagrama de momentos negativos de cada apoio).
+    /// Com <paramref name="moments"/>, cada negativo vai além do ponto em que o momento negativo zera, deslocado de
+    /// a_ℓ = 1,5d (19.4.1 e 18.3.2.3.1) e mais ℓb,nec mínimo (9.4.2.5), com as regras práticas acima como mínimo.
+    /// shortcut: contorno e aberturas pelos retângulos envolventes; o ponto de momento nulo sai dos centros das cascas
+    /// (interpolação entre a última negativa e a primeira positiva), não de cada faixa.
     /// </summary>
-    public static MemberRebars? SlabRebars(StructuralModel model, int plateId, (double BottomX, double BottomY, double TopX, double TopY)? required = null)
+    public static MemberRebars? SlabRebars(StructuralModel model, int plateId, (double BottomX, double BottomY, double TopX, double TopY)? required = null,
+        IReadOnlyList<SlabMoment>? moments = null)
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material))
             return null;
@@ -117,6 +124,26 @@ public sealed partial class ConcreteMemberDesigner
         var top = h / 2 - cover;
         var center = (X: (rect.X0 + rect.X1) / 2, Y: (rect.Y0 + rect.Y1) / 2);
         var outline = plate.Outline.Select(p => Local(frame, p)).ToList();
+        var samples = (moments ?? []).Where(m => Math.Abs(Vector3.Dot(m.Point - origin, ez)) < Math.Max(h, 1e-3))
+            .Select(m => (P: Local(frame, m.Point), m.Mx, m.My)).ToList();
+
+        // Distância da borda até onde o negativo precisa ir pelo diagrama, para o lado "side" (+1 ou −1); 0 sem momento negativo.
+        double Diagram(bool parallelToY, double line, double s0, double s1, double side, double phi)
+        {
+            var pts = samples.Select(x => (T: side * ((parallelToY ? x.P.X : x.P.Y) - line), S: parallelToY ? x.P.Y : x.P.X, M: parallelToY ? x.Mx : x.My))
+                .Where(x => x.T > 0 && x.S >= s0 - 1e-9 && x.S <= s1 + 1e-9)
+                .GroupBy(x => Math.Round(x.T, 3)).Select(g => (T: g.Key, M: g.Min(x => x.M))).OrderBy(x => x.T).ToList(); // faixa que governa
+            // Só a zona negativa que começa no apoio: do ponto mais perto da borda até o primeiro momento ≥ 0.
+            var run = pts.TakeWhile(x => x.M < 0).ToList();
+            if (run.Count == 0) return 0;
+            var last = run[^1];
+            var next = pts.Skip(run.Count).FirstOrDefault();
+            var zero = next.T > 0 ? last.T + (next.T - last.T) * -last.M / (next.M - last.M) : last.T;
+            var d = h - cover - phi / 2;
+            var anchor = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, 0, 1);
+            return zero + 1.5 * d + anchor;
+        }
+
         var others = model.Plates.Where(p => p.Id != plate.Id && p.Kind == PlateKind.Slab && IsConcrete(p.Material)
             && p.Outline.All(q => Math.Abs(Vector3.Dot(q - origin, ez)) < 1e-3)).ToList();
         for (var e = 0; e < outline.Count; e++)
@@ -140,14 +167,15 @@ public sealed partial class ConcreteMemberDesigner
                 var otherRect = Rect(Frame(plate), other.Outline);
                 var reach = NegativeReach * Math.Max(lx, Math.Min(otherRect.X1 - otherRect.X0, otherRect.Y1 - otherRect.Y0));
                 var n = (int)Math.Floor((o1 - o0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
-                list.Add(Bar("N3", phi, parallelToY, line - reach, line + reach, o0 + cover, z, n, layer.Spacing));
+                list.Add(Bar("N3", phi, parallelToY, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi)),
+                    line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi)), o0 + cover, z, n, layer.Spacing));
             }
             else
             {
                 // Sem continuidade: do apoio (4 cm além do eixo) para dentro, com gancho para baixo no apoio.
                 var n = (int)Math.Floor((s1 - s0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
                 var outer = line - inward * SlabDetailing.SupportExtension;
-                var inner = line + inward * EdgeReach * lx;
+                var inner = line + inward * Math.Max(EdgeReach * lx, Diagram(parallelToY, line, s0, s1, inward, phi));
                 var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), s0 + cover, z, n, layer.Spacing);
                 var leg = h - 2 * cover - phi;
                 var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];

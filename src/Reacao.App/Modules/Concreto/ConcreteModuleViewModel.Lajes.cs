@@ -108,7 +108,8 @@ public sealed partial class ConcreteModuleViewModel
             }
         }
 
-        if (ConcreteMemberDesigner.SlabRebars(model, item.Id, required) is { } rebars)
+        if (ConcreteMemberDesigner.SlabRebars(model, item.Id, required,
+                set.HasResults ? Reacao.Editor.Results.SlabChecks.Moments(model, set) : null) is { } rebars)
         {
             var marks = rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, b.Count,
                 b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum())).ToList();
