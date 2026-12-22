@@ -347,9 +347,9 @@ public static class AnalysisRunner
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
         bool secondOrder = false)
     {
-        // Com uma barra por lado, a rigidez geométrica cúbica perde o P-δ dentro da barra perto da carga crítica (3% a
-        // menos no deslocamento dos pórticos de Ziemian com α_cr ≈ 1,3; com 2 trechos, 0,5%). Só na 2ª ordem, as barras
-        // de pórtico vão em 2 trechos; o documento não muda.
+        // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
+        // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
+        // pórtico vão em 2 trechos; o documento não muda.
         var divided = secondOrder && document.Analysis.MemberDivisions < SecondOrderDivisions;
         if (divided)
             document = document with { Analysis = document.Analysis with { MemberDivisions = SecondOrderDivisions } };
