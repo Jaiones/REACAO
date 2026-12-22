@@ -85,7 +85,7 @@ COMANDOS = ['wipe', 'model', 'node', 'fix', 'equalDOF', 'rigidDiaphragm', 'rigid
             'geomTransf', 'section', 'beamIntegration', 'nDMaterial', 'load', 'eleLoad', 'sp', 'mass',
             'constraints', 'numberer', 'system', 'test', 'algorithm', 'integrator', 'analysis', 'analyze', 'reactions',
             'nodeDisp', 'nodeReaction', 'eleResponse', 'eigen', 'nodeEigenvector', 'remove', 'modalProperties',
-            'responseSpectrumAnalysis', 'rayleigh']
+            'responseSpectrumAnalysis', 'rayleigh', 'getLoadFactor']
 
 for _nome in COMANDOS:
     tcl.createcommand(_nome, _comando(_nome))

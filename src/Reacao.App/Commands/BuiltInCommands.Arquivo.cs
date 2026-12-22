@@ -1,3 +1,5 @@
+using Reacao.Interop.Revit;
+
 namespace Reacao.App.Commands;
 
 // Comandos da aba Arquivo. Cada aba num arquivo, para frentes em paralelo não mexerem no mesmo trecho.
@@ -24,6 +26,8 @@ public static partial class BuiltInCommands
         Ready(r, "file.exportCsv", RibbonTab.File, "exchange", "export", () => shell.ExportModel("csv"));
         Ready(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", () => shell.ImportModel("dxf"));
         Ready(r, "file.exportDxf", RibbonTab.File, "exchange", "export", () => shell.ExportModel("dxf"));
+        Ready(r, "file.importRevit", RibbonTab.File, "exchange", "import", () => shell.ImportModel(RevitPackage.Extension));
+        Ready(r, "file.exportRevit", RibbonTab.File, "exchange", "export", () => shell.ExportModel(RevitPackage.Extension));
         Ready(r, "report.memorial", RibbonTab.File, "report", "report", shell.OpenMemorial);
         Ready(r, "report.quantities", RibbonTab.File, "report", "table", shell.OpenQuantities);
         Ready(r, "app.theme", RibbonTab.File, "preferences", "theme", shell.ToggleTheme);

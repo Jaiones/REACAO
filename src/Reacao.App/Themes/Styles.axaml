@@ -7,6 +7,7 @@
     <Setter Property="FontSize" Value="13" />
     <Setter Property="Foreground" Value="{DynamicResource R.Text}" />
     <Setter Property="Background" Value="{DynamicResource R.Bg0}" />
+    <Setter Property="Icon" Value="avares://Reacao/Assets/Icones/programa.ico" />
   </Style>
 
   <!-- Ícones: traço único em grade de 24 px -->

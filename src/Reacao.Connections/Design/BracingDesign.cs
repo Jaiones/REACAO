@@ -852,6 +852,13 @@ public static class BracingDesign
                     box.Tube.Material.Name, box.Layout, tension, c.Id), null);
             }
 
+            if (BracingTemplates.ReadRailPost(model, c) is { } rail)
+            {
+                var f = RailingDesign.Governing(forces, rail.Post, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null, RailingDesign.Check(rail.Section, rail.Layout, ConnectionChecks.Dimension(rail.Beam, "tf")!.Value,
+                    rail.Beam.Material.Name, f.Tension, f.Shear, f.Moment, c.Id), null);
+            }
+
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)
             {
                 var f = TubeBaseDesign.Governing(forces, tubeBase.Column, c.Node);

@@ -73,8 +73,15 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
             'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
 
 
-def _coleta(indice):
-    # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação.
+def _engaste(indice, barra, fator):
+    engaste = ENGASTAMENTO.get(indice, {}).get(str(barra))
+    return engaste if engaste is None or fator is None else [fator * v for v in engaste]
+
+
+def _coleta(indice, fator=None):
+    # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação. fator: no histórico no
+    # tempo, o valor da função da carga no instante, que multiplica as forças de engastamento; nele nenhuma barra fica
+    # frouxa (análise linear).
     ops.reactions()
     nos = {str(n): _vetor6(ops.nodeDisp(t)) for n, (t, ndf) in NOS.items()}
     if not all(_finito(v) for v in nos.values()):
@@ -115,9 +122,9 @@ def _coleta(indice):
                 barras[str(b)] = (_ponta(g[0:3], [0.0, 0.0, 0.0], eixos, [0.0, 0.0, 0.0])[0:3] + [0.0, 0.0, 0.0]
                                   + _ponta(g[6:9], [0.0, 0.0, 0.0], eixos, [0.0, 0.0, 0.0])[0:3] + [0.0, 0.0, 0.0])
                 axial = barras[str(b)][6]
-            engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
+            engaste = _engaste(indice, b, fator)
             # Barra frouxa (esforço nulo): como no Reação, a carga dela foi aos nós e a barra fica sem esforço.
-            if engaste is not None and axial != 0.0:
+            if engaste is not None and (fator is not None or axial != 0.0):
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
         else:
             # Barra em cadeia (seção variável ou base elástica): início do primeiro elemento e fim do último. Na base
@@ -129,7 +136,7 @@ def _coleta(indice):
                 g = [a + b for a, b in zip(g[0:6], [float(v) for v in ops.eleResponse(m1, 'force')][6:12])] + g[6:12]
                 h = h[0:6] + [a + b for a, b in zip(h[6:12], [float(v) for v in ops.eleResponse(m2, 'force')][6:12])]
             barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(h[6:9], h[9:12], eixos, fim)
-            engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
+            engaste = _engaste(indice, b, fator)
             if engaste is not None:
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
     return nos, reacoes, barras
@@ -237,7 +244,7 @@ def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo
         retorno = ops.analyze(1, passo)
         if retorno != 0:
             raise RuntimeError('analyze devolveu %d no passo %d' % (retorno, k + 1))
-        atual = _coleta(indice)
+        atual = _coleta(indice, 0.0 if carga is None else ops.getLoadFactor(1))
         if not all(_finito(v) for v in atual[0].values()):
             raise RuntimeError('deslocamento não finito no passo %d' % (k + 1))
         if picos is None:
@@ -420,8 +427,16 @@ proc tabela_json {tabela} {
     return "{[join $r ,]}"
 }
 
-# Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação.
-proc coleta {indice} {
+# Forças de engastamento da barra, vezes o fator da carga no histórico no tempo (vazio = estática).
+proc engaste {indice barra fator} {
+    global ENGASTAMENTO
+    set r {}
+    foreach v [dict get $ENGASTAMENTO $indice $barra] { lappend r [expr {$fator eq "" ? $v : $fator * $v}] }
+    return $r
+}
+
+# Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação (ver o script Python).
+proc coleta {indice {fator ""}} {
     global NOS APOIOS BARRAS ENGASTAMENTO
     reactions
     set nos {}
@@ -468,8 +483,8 @@ proc coleta {indice} {
                 set v [concat [lrange [ponta [lrange $g 0 2] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0} [lrange [ponta [lrange $g 6 8] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0}]
                 set axial [lindex $v 6]
             }
-            if {$axial != 0.0 && [dict exists $ENGASTAMENTO $indice $b]} {
-                set e [dict get $ENGASTAMENTO $indice $b]
+            if {($fator ne "" || $axial != 0.0) && [dict exists $ENGASTAMENTO $indice $b]} {
+                set e [engaste $indice $b $fator]
                 set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
             }
         } else {
@@ -484,7 +499,7 @@ proc coleta {indice} {
             }
             set v [concat [ponta [lrange $g 0 2] [lrange $g 3 5] $eixos $inicio] [ponta [lrange $h 6 8] [lrange $h 9 11] $eixos $fim]]
             if {[dict exists $ENGASTAMENTO $indice $b]} {
-                set e [dict get $ENGASTAMENTO $indice $b]
+                set e [engaste $indice $b $fator]
                 set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
             }
         }
@@ -618,7 +633,7 @@ proc historico {indice nome massas carga soltos funcao base direcao passo passos
         set retorno [analyze 1 $passo]
         if {$retorno != 0} { error "analyze devolveu $retorno no passo $k" }
         set novos {}
-        foreach antes $picos atual [coleta $indice] {
+        foreach antes $picos atual [coleta $indice [expr {$carga eq "" ? 0.0 : [getLoadFactor 1]}]] {
             dict for {n v} $atual {
                 set maiores {}
                 foreach x $v y [expr {[dict exists $antes $n] ? [dict get $antes $n] : {}}] {

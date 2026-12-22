@@ -16,6 +16,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.14393
 LicenseFile=..\..\LICENSE
 UninstallDisplayIcon={app}\Reacao.exe
+SetupIconFile=..\..\src\Reacao.App\Assets\Icones\programa.ico
+; Avisa o Explorer do tipo .reacao registrado abaixo.
+ChangesAssociations=yes
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -31,6 +34,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
 Source: "{#Programa}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "..\..\src\Reacao.App\Assets\Icones\arquivo.ico"; DestDir: "{app}"; Flags: ignoreversion
+
+[Registry]
+; Duplo clique no .reacao abre o programa.
+Root: HKA; Subkey: "Software\Classes\.reacao"; ValueType: string; ValueData: "Reacao.Projeto"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\Reacao.Projeto"; ValueType: string; ValueData: "Projeto do Reação"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Reacao.Projeto\DefaultIcon"; ValueType: string; ValueData: "{app}\arquivo.ico"
+Root: HKA; Subkey: "Software\Classes\Reacao.Projeto\shell\open\command"; ValueType: string; ValueData: """{app}\Reacao.exe"" ""%1"""
 
 [Icons]
 Name: "{autoprograms}\Reação"; Filename: "{app}\Reacao.exe"

@@ -1,0 +1,8 @@
+{
+  "cmd.file.importRevit": "Importar do Revit",
+  "cmd.file.exportRevit": "Exportar para o Revit",
+  "tip.file.importRevit": "Abre o pacote gravado pelo add-in do Revit (barras, perfis, níveis, eixos e apoios) como projeto novo, não salvo.",
+  "tip.file.exportRevit": "Grava o pacote que o add-in lê para criar e atualizar as barras no Revit (cargas, placas e ligações não vão).",
+  "exchange.import.rvtreacao": "Importar do Revit",
+  "exchange.export.rvtreacao": "Exportar para o Revit"
+}

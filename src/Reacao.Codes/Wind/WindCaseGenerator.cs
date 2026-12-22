@@ -27,8 +27,8 @@ public static class WindCaseGenerator
     private const double Tolerance = 1e-6;
 
     /// <summary>
-    /// Coeficiente de atrito (6.1.5) que a geração pelos dados do modelo usa: 0,04, o de nervuras retangulares transversais
-    /// ao vento, a favor da segurança (o arquivo ainda não guarda o acabamento). Na chamada com parâmetros, o atrito só entra
+    /// Coeficiente de atrito (6.1.5) padrão da geração pelos dados do modelo (WindSettings.Friction nulo): 0,04, o de nervuras retangulares transversais
+    /// ao vento, a favor da segurança. Na chamada com parâmetros, o atrito só entra
     /// quando quem chama passa o Cf: 0,01 sem nervuras transversais, 0,02 com ondulações, 0,04 com nervuras retangulares.
     /// </summary>
     public const double DefaultFriction = 0.04;
@@ -49,7 +49,7 @@ public static class WindCaseGenerator
         return Generate(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
             w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels,
-            friction: DefaultFriction);
+            friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric);
     }
 
     public static WindGeneration Generate(
@@ -123,7 +123,7 @@ public static class WindCaseGenerator
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
             }))
-            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação, a favor da segurança nas faces reentrantes de barlavento).");
+            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação que pode ficar contra a segurança na cobertura: confira a planta em L, T ou U pelo túnel virtual OpenFOAM).");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
             warnings.Add("Beiral: a face de baixo recebe o Ce da parede logo abaixo (Nota 1 da Tabela 7), no lugar do Cpi.");
         if (walls.Count == 0 && neighbors is { Count: > 0 })

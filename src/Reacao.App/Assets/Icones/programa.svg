@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- O R do logotipo do programa (Icon.logo em Themes/Icons.axaml). -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#17191E"/>
+  <path transform="translate(173 141) scale(27.5)" d="M3 24V3h12a6.5 6.5 0 0 1 0 13H9l11 8 M9 9.5h6" fill="none" stroke="#E5383B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
