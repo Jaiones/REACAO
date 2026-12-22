@@ -1090,6 +1090,14 @@ Não refeitos: Pinheiro, cap. 12 (shed, tabela de coeficientes ilegível no PDF)
 o q pronto) e os exemplos de casca e cúpula da PINI (sem os dados do S2). Edifício alto e cobertura isolada resolvidos
 não há nos livros do acervo.
 
+## Vento: galpão de duas águas da PUC Goiás (`WindShedPucTests`)
+
+Fonte: SOUZA, L. A. F. *Determinação de pressão de vento em galpões não isolados*. Monografia, PUC Goiás, 2022,
+Tabelas 3.4 e 3.5 (p. 29–30), pela edição de 1988. Galpão de 30 × 20 m e 8 m de altura, com inclinações de 10 %, 15 % e
+20 % (θ = 5,71°, 8,53° e 11,31°), que caem entre as linhas da tabela. Os Cpe das paredes (A1 −0,8, A2 −0,5,
+A3 −0,35 interpolado, 0,7/−0,4 a 0° e a 90°) e os Ce do telhado interpolados em θ (EF −0,94/−1,11/−1,15,
+FH −0,43/−0,54/−0,60, GH −0,4, EG −0,8) batem com o Reação nas duas casas do trabalho.
+
 ## Vento dinâmico: edifício alto resolvido (NBR 6123, `WindTallBuildingTests`)
 
 Fonte: SANTOS, R. M. P. *Análise estrutural de um edifício de múltiplos pavimentos considerando a ação do vento via
