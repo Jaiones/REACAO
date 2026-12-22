@@ -477,14 +477,17 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [ ] Teste no Windows com o OpenSeesPy e com o OpenSees.exe (precisa da máquina do João)
 - [x] Roteiro 4.5c (issue #101, 2ª ordem com tirantes): já entregue nos PRs #108 e #112; nada novo na ponte
 - [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
-- [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³. Falta o caminho Tcl
-- [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta o caminho Tcl e a superposição modal
-- [x] Roteiro 7.3b, grandes deslocamentos: `LargeDisplacementRequest` pela ponte (Corotational e corotTruss, Newton em passos iguais; compara deslocamentos, reações e esforço normal); balanço plano igual em 10⁻⁸ e galpão com tirantes em 10⁻⁶ (tolerância do Newton). Falta o caminho Tcl
+- [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³
+- [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta a superposição modal
+- [x] Roteiro 7.3b, grandes deslocamentos: `LargeDisplacementRequest` pela ponte (Corotational e corotTruss, Newton em passos iguais; compara deslocamentos, reações e esforço normal); balanço plano igual em 10⁻⁸ e galpão com tirantes em 10⁻⁶ (tolerância do Newton)
 - [x] Roteiro 7.3c, primeira parte: nó dependente de duas restrições pela ponte (multiplicadores de Lagrange na estática e nos grandes deslocamentos; igual ao Reação). Base elástica em barra pela ponte (molas concentradas em 128 trechos, estática de 1ª ordem; desvio de 10⁻⁵ a 5·10⁻⁴, catalogado). Hexaedro pela ponte como `SSPbrick` (diferença catalogada: deslocamentos e períodos até 10⁻³, reações do engaste até 2%). O tetraedro de 10 nós segue bloqueado: o elemento do OpenSees 3.8 não passa no teste da placa
 - [x] Grandes deslocamentos pela ponte com carga de barra e peso próprio: forças de engastamento aos nós na geometria inicial, como no Reação (galpão com o ELU 02 inteiro e pórtico com rótula)
 - [x] Momentos, temperatura e variação de comprimento imposta em barra pela ponte, na estática de 1ª ordem: forças de engastamento aos nós e de volta às pontas no resultado, com rótula, mola de rotação e cortante (Timoshenko); conferem com o Reação em 10⁻⁹
 - [x] Tirante e escora em 2ª ordem pela ponte com a rigidez geométrica N/L (barra de seção agregada com transformação PDelta; a `corotTruss` foi medida e descartada): a escora deixa de bloquear e o tirante passa a dar a mesma diferença da treliça comum
 - [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
+- [x] Espectro, histórico no tempo, grandes deslocamentos e base elástica pelo executável Tcl (roteiro 7.3a a 7.3c): iguais ao Python em 10⁻¹⁰ com o executável simulado; o OpenSees.exe oficial segue sem teste (10.4)
+- [x] Tirantes e escoras pelo Tcl: colchete sobrando no script, que fazia o job semanal falhar (issue #578)
+- [x] Espectro com modo de período além do último ponto: a ponte dava resposta nula nesse modo (`-useLast` ignorado pelo OpenSees 3.8); agora vale o último valor, como no Reação
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
