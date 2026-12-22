@@ -5,8 +5,9 @@ using Reacao.Interop.Revit;
 namespace Reacao.Revit;
 
 /// <summary>Cria e atualiza no Revit as barras do <see cref="RevitPlan"/>. Precisa de transação aberta; nada é apagado.</summary>
-internal sealed class ModelWriter(Document doc, RevitPackage package, IReadOnlyList<LoadedType> types)
+internal sealed class ModelWriter(Document doc, RevitPackage package)
 {
+    private readonly FamilyTypes _types = new(doc, package);
     private readonly List<string> _warnings = [];
     private readonly SortedSet<string> _materialsMissing = new(StringComparer.Ordinal);
     private List<Level> _levels = [];
@@ -26,7 +27,7 @@ internal sealed class ModelWriter(Document doc, RevitPackage package, IReadOnlyL
             .GroupBy(x => x.Number!.Value).ToDictionary(g => g.Key, g => g.First().Bar);
         foreach (var bar in plan.Create)
         {
-            var instance = Create(bar, TypeOf(bar));
+            var instance = Create(bar, _types.Get(bar, _warnings));
             BarNumbers.Set(instance, bar.Id);
             Finish(instance, bar);
         }
@@ -34,7 +35,7 @@ internal sealed class ModelWriter(Document doc, RevitPackage package, IReadOnlyL
         foreach (var bar in plan.Update)
         {
             var instance = existing[bar.Id];
-            var type = TypeOf(bar);
+            var type = _types.Get(bar, _warnings);
             if (instance.Symbol.Id != type.Id)
                 instance.ChangeTypeId(type.Id);
             if (Move(instance, bar))
@@ -70,17 +71,6 @@ internal sealed class ModelWriter(Document doc, RevitPackage package, IReadOnlyL
             using var line = Line.CreateBound(Feet(new(g.StartX, g.StartY, 0)), Feet(new(g.EndX, g.EndY, 0)));
             Grid.Create(doc, line).Name = g.Name;
         }
-    }
-
-    private FamilySymbol TypeOf(RevitBar bar)
-    {
-        var section = package.SectionOf(bar);
-        var category = bar.Kind == RevitBarKind.Column ? BuiltInCategory.OST_StructuralColumns : BuiltInCategory.OST_StructuralFraming;
-        var symbol = types.FirstOrDefault(t => t.Section.Matches(section) && t.Symbol.Category?.BuiltInCategory == category)?.Symbol
-            ?? throw new System.IO.InvalidDataException($"A seção {bar.Section} não tem família de {(bar.Kind == RevitBarKind.Column ? "pilar" : "quadro")} estrutural carregada. Nada foi mudado.");
-        if (!symbol.IsActive)
-            symbol.Activate();
-        return symbol;
     }
 
     private FamilyInstance Create(RevitBar bar, FamilySymbol type)

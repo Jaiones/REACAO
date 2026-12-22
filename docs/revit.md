@@ -33,7 +33,14 @@ Antes de entregar esse add-in a terceiros, veja a parte de licença da ADR 0180.
    Nada é apagado, e Ctrl+Z desfaz tudo de uma vez.
 
 O perfil precisa ter a família carregada no Revit. O nome casa sem diferenciar espaço, vírgula e ponto: "W 310 x 38,7" e
-"W310X38.7" são o mesmo perfil.
+"W310X38.7" são o mesmo perfil. Falta só o tipo? O add-in o cria, duplicando outro da mesma família, e avisa antes de aplicar:
+
+- Concreto retangular ou circular: qualquer família de concreto da mesma forma com os parâmetros `b` e `h` (só `b` na de
+  pilar quadrado e na redonda). O tipo novo se chama "300 x 450 mm".
+- Perfis formados a frio U, C, Z enrijecido, U duplo em caixão e cantoneira de abas iguais: as famílias do template do
+  Supermercado Dubairro ("Perfil Tipo U - Simples", "Cantoneira - Simples" e as outras), com raios e centroide do catálogo.
+
+Perfis W, tubos e barras redondas precisam do tipo carregado, porque as famílias deles não têm cotas editáveis.
 
 ## Conferir no Revit
 
@@ -41,7 +48,8 @@ A troca de barras foi testada no Revit 2026 em 22/12/2026. Estes pontos ainda n�
 
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - As propriedades dos materiais e os apoios e liberações do modelo analítico.
+- A criação dos tipos de perfil que faltam.
 - As armaduras criadas como Rebar. Para testar, receba `docs/exemplos/pilar-revit.rvtreacao`: pilar de 30 × 30 cm em dois lances
-  de 3 m, com esforços só de demonstração. Precisa de uma família de pilar de concreto com o tipo 300 × 300 mm.
+  de 3 m, com esforços só de demonstração. Precisa de uma família de pilar de concreto quadrado ou retangular.
 - A folha do pilar (`ColumnSheet.Create`), que monta elevação, seção, 3D, cotas, identificadores e tabela de ferros no
   carimbo do projeto. Ainda não tem botão: quem chama é a ponte do SardoAddin.

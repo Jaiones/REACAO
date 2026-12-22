@@ -434,7 +434,36 @@ public static class RevitExchange
         var flat = s.AxisOnLocalY == SectionAxis.Y;
         var (y, z) = s.Bounds is { } b ? (b.YMax - b.YMin, b.ZMax - b.ZMin) : (0, 0);
         return new RevitSection(NameOf(s), "", shape, flat ? z : y, flat ? y : z, s.Area, flat ? s.InertiaZ : s.InertiaY, flat ? s.InertiaY : s.InertiaZ,
-            s.TorsionConstant, s.WarpingConstant) { Alias = profile?.Alias ?? "" };
+            s.TorsionConstant, s.WarpingConstant) { Alias = profile?.Alias ?? "", Recipes = RecipesOf(s) };
+    }
+
+    /// <summary>Famílias do template que fazem o perfil, pelo formato e pela disposição (simples, caixão ou dupla).</summary>
+    private static List<RevitTypeRecipe> RecipesOf(Section s)
+    {
+        if (s.Profile is null or { Second: not null } || ProfileCatalogs.FindAll(s.Profile.Designation).FirstOrDefault() is not { } profile)
+            return [];
+        var centroid = profile.Properties;
+        (string Family, (string, double)[] Centroid)? recipe = (profile.Shape, s.Profile.Arrangement) switch
+        {
+            (ProfileShape.ColdFormedChannel, null) => ("Perfil Tipo U - Simples", [("ey", centroid.CentroidX)]),
+            (ProfileShape.ColdFormedChannel, nameof(CompositeArrangement.DoubleBox)) => ("Perfil Tipo U- Duplo Caixão", [("ey", centroid.CentroidX)]),
+            (ProfileShape.ColdFormedLippedChannel, null) => ("Perfil Tipo C - Simples", [("ey", centroid.CentroidX)]),
+            (ProfileShape.ColdFormedLippedZ, null) => ("Perfil Tipo Z - Simples", []),
+            (ProfileShape.Angle, null) when !profile.Dimensions.ContainsKey("a") => ("Cantoneira - Simples", [("x", centroid.CentroidX), ("y", centroid.CentroidY)]),
+            _ => null,
+        };
+        if (recipe is not { } found)
+            return [];
+
+        // Raios e centroide entram ao criar, mas não identificam o tipo: no template eles vêm repetidos de outra bitola.
+        var values = RevitTypeMap.TypeFor(profile, RevitTypeMap.TemplateFamilies[found.Family]).Parameters;
+        return
+        [
+            new RevitTypeRecipe(found.Family, values.Where(v => v.Key is not ("r" or "R")).ToDictionary())
+            {
+                Derived = values.Where(v => v.Key is "r" or "R").Select(v => (v.Key, v.Value)).Concat(found.Centroid).ToDictionary(v => v.Item1, v => v.Item2),
+            },
+        ];
     }
 
     private static RevitMaterial MaterialTo(Material m) => new(
