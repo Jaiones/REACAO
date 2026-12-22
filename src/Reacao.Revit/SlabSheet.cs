@@ -242,6 +242,8 @@ public static class SlabSheet
         var hidden = new List<ElementId>();
         foreach (var grid in collector.OfClass(typeof(Grid)).Cast<Grid>().ToList())
         {
+            if (!grid.CanBeVisibleInView(view))
+                continue;
             if (grid.GetCurvesInView(DatumExtentType.Model, view).OfType<Line>().FirstOrDefault() is not { } line)
             {
                 hidden.Add(grid.Id);
