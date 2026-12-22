@@ -769,6 +769,10 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Topo do pilarete de oitão | Prática | O gerador solta a força axial e os momentos no topo do pilarete (furo oblongo vertical): ele só leva à viga a reação horizontal do vento. Com o pilarete escorando a viga da ponta, o pórtico do oitão desce menos que os internos e as terças do 1º módulo ficam comprimidas na gravidade; quem quiser esse apoio muda a ligação à mão. |
 | Mesa travada no pilar | Prática | Nos pilares e pilaretes divididos nas longarinas, os travamentos entram na mesa "de cima" do critério (Top); qual mesa é a externa depende do giro e não é conferido. |
 | Travamentos na coordenada da peça | Prática | As posições das correntes ficam em metros a partir do início da terça (a peça), não de cada parte; editar o critério de uma parte à mão recusa posições maiores que a parte. |
+| Deslocamento do topo na troca pelo mais leve | Prática | Com o limite H/n pedido, cada perfil candidato de pilar e viga em pé precisa de inércia maior ou igual à atual vezes a razão deslocamento/limite (deslocamento ∝ 1/I, pilares e vigas mudando juntos); a análise seguinte confere. Mede só pilares com o tipo Pilar, topo contra base de cada peça, nas combinações de serviço. A tela da troca ainda não passa o limite. |
+| Flecha do perfil em teste | Prática | Na troca pelo mais leve, a flecha calculada com o perfil atual é multiplicada pela razão das inércias I_y (atual/candidato); vale para flecha de flexão no eixo forte, que é o caso das terças e vigas. |
+| Terças na sucção | Média | Varredura de 22/12: com módulo de 7 m o otimizador só passa com Ue 300 x 100 x 25 x 4,25 e com 8 m nenhum Ue da NBR 6355 passa, porque a mesa inferior comprimida fica com L_b da terça inteira. O Anexo F da NBR 14762 (telha presa na mesa tracionada) está com a Normas; quando entrar, o gerador grava a chave nas terças com telha de aço. |
+| Galpão de 40 m | Prática | Pórtico de alma cheia de 40 m, base rotulada, pé-direito de 10 m e q = 0,8 kN/m² sai com cerca de 58 kg/m²: o gerador não faz treliça nem viga de altura variável. |
 
 ## Catálogo: componentes de laje (ADR 0132)
 
