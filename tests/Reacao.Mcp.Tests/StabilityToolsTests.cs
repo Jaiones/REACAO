@@ -10,8 +10,8 @@ namespace Reacao.Mcp.Tests;
 /// Estabilidade global para o assistente (roteiro 4.4d). Dois pilares engastados de 3 m ligados no topo por uma viga
 /// rotulada nas duas pontas: cada pilar é um balanço de rigidez k = 3·EI/h³ (flecha do balanço com carga na ponta,
 /// Martha, Análise de Estruturas, 2. ed., 2017, cap. 3). A viga leva F = H/(2 + k·L/EA) ao pilar de longe, e o pilar
-/// carregado anda u = (H − F)/k; sem laje nem diafragma vale o pilar que mais anda. A ferramenta, que passa pelo
-/// solver, tem de dar o γz, o α e o B2 da norma com esse u escrito à mão.
+/// carregado anda u = (H − F)/k e o outro F/k; sem laje nem diafragma γz, α e B2 usam a média dos topos do pórtico,
+/// H/(2k). A ferramenta, que passa pelo solver, tem de dar o γz, o α e o B2 da norma com esse deslocamento escrito à mão.
 /// </summary>
 public sealed class StabilityToolsTests
 {
@@ -65,7 +65,7 @@ public sealed class StabilityToolsTests
         Assert.Null(report.Imperfeicao);
 
         var k = 3 * E * Inertia / Math.Pow(H, 3);
-        var u = (Fh - Fh / (2 + k * 5 / (E * B * B))) / k;
+        var u = Fh / (2 * k);
         var gz = GlobalStability.GammaZ([new StoreyData(H, 2 * P, Fh, u)]);
         var alpha = GlobalStability.Alpha(H, 2 * P, GlobalStability.EquivalentStiffness(Fh, H, u), 1);
         var sway = GlobalStability.Sway([new StoreyDrift(H, u, 2 * P, Fh, 2 * P)]);

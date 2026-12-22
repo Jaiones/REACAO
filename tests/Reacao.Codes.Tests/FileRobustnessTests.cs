@@ -84,7 +84,10 @@ public class FileRobustnessTests
     [Fact]
     public void OlderExampleMigratesAndReopensUnchanged()
     {
-        var model = ModelFile.FromJson(Example("galpao-mezanino.reacao"), out var migration);
+        // O exemplo usa só campos do formato 21, em que nasceu.
+        var root = JsonNode.Parse(Example("galpao-mezanino.reacao"))!.AsObject();
+        root["format"] = 21;
+        var model = ModelFile.FromJson(root.ToJsonString(), out var migration);
         Assert.NotNull(migration);
         var json = ModelFile.ToJson(model);
         var again = ModelFile.FromJson(json, out var none);

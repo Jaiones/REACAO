@@ -168,6 +168,26 @@ public class DiagnosticTests
         Assert.All(parts, i => Assert.Equal(IssueSeverity.Warning, i.Severity));
     }
 
+    /// <summary>
+    /// A diagonal só de tração cruza as longarinas sem se ligar a elas, e dividida no nó (treliça) viraria mecanismo:
+    /// não há o que avisar. A mesma barra de treliça que também comprime continua com o aviso.
+    /// </summary>
+    [Theory]
+    [InlineData(AxialLimit.TensionOnly, 0)]
+    [InlineData(AxialLimit.None, 1)]
+    public void Tirante_que_cruza_um_no_nao_e_avisado(AxialLimit limit, int warnings)
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 6, 0, 6);
+        var mid = model.AddNode(3, 3, 0, 3);
+        var c = model.AddNode(4, 0, 0, 3);
+        model.AddMember(new Member(1, a, b, PlaneSection, Steel, MemberBehavior.Truss) { AxialLimit = limit });
+        model.AddMember(Frame3(2, c, mid));
+
+        Assert.Equal(warnings, ModelValidator.Validate(model).Count(i => i.Diagnostic.Code == "NO_SOBRE_BARRA"));
+    }
+
     [Fact]
     public void Erro_de_convergencia_traz_codigo_argumentos_e_no()
     {

@@ -82,8 +82,14 @@ public sealed class SpaceFrameGeneratorTests
         // O vento só no envelope: cobertura e fachadas; o piso do meio não recebe pressão.
         var floor = horizontal.Where(x => x.Outline[0].Z < 6).Select(x => x.Id).ToHashSet();
         Assert.Equal(nx * ny, floor.Count);
-        Assert.Equal(d.LoadPanels.Keys.Where(k => !floor.Contains(k)).Order(), d.Wind!.Panels!.Order());
-        var model = ModelBridge.ToModel(d with { Wind = d.Wind with { V0 = 30 } });
+        Assert.Equal(d.LoadPanels.Keys.Where(k => !floor.Contains(k)).Order(), Reacao.Editor.Editing.WindEdits.EnvelopePanels(d)!.Order());
+        // Sem V0 o gerador não grava vento: o arquivo abre de novo (antes dava "V0 precisa ser maior que zero").
+        Assert.Null(d.Wind);
+        Reacao.Core.IO.ModelFile.FromJson(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(d)), out _);
+        var model = ModelBridge.ToModel(d with
+        {
+            Wind = new WindSettings { V0 = 30, Cpi = [0.2, -0.3], S3Group = 3, Panels = Reacao.Editor.Editing.WindEdits.EnvelopePanels(d) },
+        });
         var cases = Reacao.Codes.Wind.WindCaseGenerator.Generate(model).Cases;
         Assert.NotEmpty(cases);
         Assert.All(cases, c => Assert.DoesNotContain(c.Case.PanelLoads, l => floor.Contains(l.Panel)));

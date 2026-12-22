@@ -69,6 +69,8 @@ public static class GeometricImperfection
             item["z"] = item["z"]!.GetValue<double>() + dz;
         }
 
-        return ModelFile.FromJson(root.ToJsonString(), out _);
+        var moved = ModelFile.FromJson(root.ToJsonString(), out _);
+        moved.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
+        return moved;
     }
 }

@@ -67,60 +67,8 @@ public static class PanelLoadDistribution
             }
         }
 
-        double minX = polygon.Min(p => p.X), maxX = polygon.Max(p => p.X);
-        double minY = polygon.Min(p => p.Y), maxY = polygon.Max(p => p.Y);
-        var h = Math.Max(maxX - minX, maxY - minY) / Math.Max(resolution, 1);
-        var nx = Math.Max(1, (int)Math.Round((maxX - minX) / h));
-        var ny = Math.Max(1, (int)Math.Round((maxY - minY) / h));
-        var hx = (maxX - minX) / nx;
-        var hy = (maxY - minY) / ny;
-
-        (double X, double Y) span = default;
-        if (panel.Distribution == PanelDistribution.OneWay)
-        {
-            var d = panel.SpanDirection ?? throw new ArgumentException($"Pano {panel.Id}: falta a direção do vão.", nameof(panel));
-            var s = (Vector3.Dot(d, u), Vector3.Dot(d, v));
-            var len = Math.Sqrt(s.Item1 * s.Item1 + s.Item2 * s.Item2);
-            span = (s.Item1 / len, s.Item2 / len);
-        }
-
-        // Empate (ponto à mesma distância de duas barras, sobre a bissetriz ou no meio do vão): a célula é repartida
-        // igualmente, para que pano e barras simétricos deem cargas simétricas.
-        var tie = 1e-9 * Math.Max(1, size);
-        var bins = new Dictionary<Member, double[]>();
-        var unassigned = 0.0;
-        var cellCount = 0;
-        for (var i = 0; i < nx; i++)
-        {
-            for (var j = 0; j < ny; j++)
-            {
-                var p = (X: minX + (i + 0.5) * hx, Y: minY + (j + 0.5) * hy);
-                if (!Inside(polygon, p))
-                {
-                    continue;
-                }
-
-                cellCount++;
-                var targets = panel.Distribution == PanelDistribution.TwoWay ? Nearest(bars, p, tie) : AlongSpan(bars, p, span, tie);
-                if (targets.Count == 0)
-                {
-                    unassigned += 1;
-                    continue;
-                }
-
-                foreach (var (index, t) in targets)
-                {
-                    var bar = bars[index];
-                    var count = Math.Max(1, (int)Math.Ceiling(Distance(bar.A, bar.B) / Math.Min(hx, hy) - 1e-9));
-                    if (!bins.TryGetValue(bar.Member, out var forces))
-                    {
-                        bins[bar.Member] = forces = new double[count];
-                    }
-
-                    forces[Math.Min(count - 1, (int)(t * count))] += 1.0 / targets.Count;
-                }
-            }
-        }
+        var shares = SharesOf(panel, polygon, bars, u, v, size, resolution);
+        var cellCount = shares.CellCount;
 
         // Cada célula vale q·(área exata / número de células): a força total é a do pano.
         var cellForce = cellCount == 0 ? 0 : load.Value * PlaneGeometry.Area(outline) / cellCount;
@@ -129,8 +77,14 @@ public static class PanelLoadDistribution
             ? new[] { (LoadDirection.GlobalX, normal.X), (LoadDirection.GlobalY, normal.Y), (LoadDirection.GlobalZ, normal.Z) }.Where(c => Math.Abs(c.Item2) > 1e-12).ToArray()
             : new[] { (load.Direction, 1.0) };
         var loads = new List<MemberDistributedLoad>();
-        foreach (var (member, forces) in bins.OrderBy(b => b.Key.Id))
+        for (var index = 0; index < bars.Count; index++)
         {
+            if (shares.Bins[index] is not { } forces)
+            {
+                continue;
+            }
+
+            var member = bars[index].Member;
             var length = member.Length;
             var step = length / forces.Length;
             var k = 0;
@@ -157,7 +111,79 @@ public static class PanelLoadDistribution
             }
         }
 
-        return new PanelDistributionResult(loads, unassigned * cellForce);
+        return new PanelDistributionResult(loads, shares.Unassigned * cellForce);
+    }
+
+    /// <summary>Quantas células do pano cada barra recebe, trecho a trecho: só geometria, vale para qualquer carga do pano.</summary>
+    private sealed record Shares(int Resolution, (int Id, (double X, double Y) A, (double X, double Y) B)[] Bars, double[]?[] Bins, double Unassigned, int CellCount);
+
+    // O mesmo pano aparece em todos os casos (vento, sobrecarga) e a cada edição do modelo na tela: a grade só é refeita
+    // quando muda uma barra do plano. O pano é imutável; mudou o pano, mudou a chave.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LoadPanel, Shares> Cache = new();
+
+    private static Shares SharesOf(LoadPanel panel, (double X, double Y)[] polygon,
+        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, Vector3 u, Vector3 v, double size, int resolution)
+    {
+        if (Cache.TryGetValue(panel, out var shares) && shares.Resolution == resolution && shares.Bars.Length == bars.Count
+            && shares.Bars.Zip(bars).All(x => x.First == (x.Second.Member.Id, x.Second.A, x.Second.B)))
+        {
+            return shares;
+        }
+
+        double minX = polygon.Min(p => p.X), maxX = polygon.Max(p => p.X);
+        double minY = polygon.Min(p => p.Y), maxY = polygon.Max(p => p.Y);
+        var h = Math.Max(maxX - minX, maxY - minY) / Math.Max(resolution, 1);
+        var nx = Math.Max(1, (int)Math.Round((maxX - minX) / h));
+        var ny = Math.Max(1, (int)Math.Round((maxY - minY) / h));
+        var hx = (maxX - minX) / nx;
+        var hy = (maxY - minY) / ny;
+
+        (double X, double Y) span = default;
+        if (panel.Distribution == PanelDistribution.OneWay)
+        {
+            var d = panel.SpanDirection ?? throw new ArgumentException($"Pano {panel.Id}: falta a direção do vão.", nameof(panel));
+            var s = (Vector3.Dot(d, u), Vector3.Dot(d, v));
+            var len = Math.Sqrt(s.Item1 * s.Item1 + s.Item2 * s.Item2);
+            span = (s.Item1 / len, s.Item2 / len);
+        }
+
+        // Empate (ponto à mesma distância de duas barras, sobre a bissetriz ou no meio do vão): a célula é repartida
+        // igualmente, para que pano e barras simétricos deem cargas simétricas.
+        var tie = 1e-9 * Math.Max(1, size);
+        var bins = new double[bars.Count][];
+        var unassigned = 0.0;
+        var cellCount = 0;
+        for (var i = 0; i < nx; i++)
+        {
+            for (var j = 0; j < ny; j++)
+            {
+                var p = (X: minX + (i + 0.5) * hx, Y: minY + (j + 0.5) * hy);
+                if (!Inside(polygon, p))
+                {
+                    continue;
+                }
+
+                cellCount++;
+                var targets = panel.Distribution == PanelDistribution.TwoWay ? Nearest(bars, p, tie) : AlongSpan(bars, p, span, tie);
+                if (targets.Count == 0)
+                {
+                    unassigned += 1;
+                    continue;
+                }
+
+                foreach (var (index, t) in targets)
+                {
+                    var bar = bars[index];
+                    var count = Math.Max(1, (int)Math.Ceiling(Distance(bar.A, bar.B) / Math.Min(hx, hy) - 1e-9));
+                    var forces = bins[index] ??= new double[count];
+                    forces[Math.Min(count - 1, (int)(t * count))] += 1.0 / targets.Count;
+                }
+            }
+        }
+
+        shares = new Shares(resolution, bars.Select(b => (b.Member.Id, b.A, b.B)).ToArray(), bins, unassigned, cellCount);
+        Cache.AddOrUpdate(panel, shares);
+        return shares;
     }
 
     private static List<(int Index, double T)> Nearest(

@@ -52,6 +52,132 @@ public class SteelMemberDesignerTests
 
     private static readonly CodeSteel A572 = new(345e3, 450e3, 200e6, 77e6);
 
+    /// <summary>
+    /// Viga mista pelo critério da barra, no exemplo de Pfeil, Estruturas de Aço, 8. ed., Problema 10.5.1 (p. 290-293):
+    /// W 460 × 52 em MR250, vão 9 m, vigas a 2,8 m, laje maciça de 10 cm, f_ck = 20 MPa, 31 conectores Ø 15,9 por
+    /// meio vão (interação completa): M_Rd = 450 kN·m. O E_c secante da NBR 6118:2023 para C20 é 21 287 MPa, o mesmo
+    /// do livro. M_Sd = 306 kN·m no meio do vão.
+    /// </summary>
+    [Fact]
+    public void Viga_mista_pelo_criterio_resiste_ao_momento_positivo_com_a_laje()
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 9, 0, 0);
+        var options = new Dictionary<string, string>
+        {
+            [CompositeBeamKeys.SlabThickness] = "0.10",
+            [CompositeBeamKeys.Fck] = "20",
+            [CompositeBeamKeys.BeamSpacing] = "2.8",
+            [CompositeBeamKeys.StudCount] = "31",
+            [CompositeBeamKeys.StudDiameter] = "0.0159",
+        };
+        model.AddMember(new Member(1, a, b, W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("viga de piso") { Options = options },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 136, 0, 0, 0), new(4.5, 0, 0, 0, 0, 306, 0), new(9, 0, 0, -136, 0, 0, 0)] }, new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var mixed = r.Checks.Single(c => c.Id == "nbr8800.mista");
+        var rd = 306 / mixed.Utilization;
+        Assert.InRange(rd, 445, 455);
+        var expected = Nbr8800CompositeBeam.Resistance(new CompositeBeam(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6),
+            new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.0159, 415e3), 31, false)).Resistance;
+        Assert.Equal(expected, rd, 0);
+        Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.flexao.x");
+        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
+    }
+
+    [Fact]
+    public void Viga_mista_com_momento_maximo_no_terco_conta_os_conectores_ate_o_terco()
+    {
+        // Vigas secundárias nos terços: o momento é máximo de 3 a 6 m e só os conectores do apoio ao terço contam
+        // (L.6.3.1.1.2): 14·3/4,5 = 9,3, arredondado para 9 (achado da ponte OpenSees com modelo de fibras).
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("viga de piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "20", [CompositeBeamKeys.BeamSpacing] = "2.8",
+                    [CompositeBeamKeys.StudCount] = "14", [CompositeBeamKeys.StudDiameter] = "0.019",
+                },
+            },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 100, 0, 0, 0), new(3, 0, 0, 0, 0, 300, 0), new(4.5, 0, 0, 0, 0, 300, 0), new(6, 0, 0, 0, 0, 300, 0), new(9, 0, 0, -100, 0, 0, 0)] },
+            new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var expected = Nbr8800CompositeBeam.Resistance(new CompositeBeam(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6),
+            new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.019, 415e3), 9, false)).Resistance;
+        Assert.Equal(expected, 300 / r.Checks.Single(c => c.Id == "nbr8800.mista").Utilization, 0);
+        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_CONECTORES");
+    }
+
+    [Fact]
+    public void Viga_de_piso_com_massa_do_piso_verifica_a_vibracao_pelo_caminhar()
+    {
+        // NBR 8800:2024, Anexo I (I.2.2 a I.2.4, Tabela I.1, modo A; I.1.7 com E_c = 38 GPa), contas à mão: W 460 x 52
+        // mista com laje maciça de 10 cm, vão 9 m, vigas a 2,8 m, piso de 27 m, m = 350 kg/m², β = 0,02, a_lim = 0,05.
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.BeamSpacing] = "2.8", [CompositeBeamKeys.StudCount] = "20",
+                    [VibrationKeys.FloorMass] = "350", [VibrationKeys.FloorWidth] = "27",
+                },
+            },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 50, 0, 0, 0), new(4.5, 0, 0, 0, 0, 100, 0), new(9, 0, 0, -50, 0, 0, 0)] },
+            new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var p = W460.Properties;
+        double d = 0.450, alpha = 200.0 / 38, bef = Math.Min(9.0 / 4, 2.8), tc = 0.10;
+        var ac = bef * tc / alpha;
+        var y = (p.Area * d / 2 + ac * (d + tc / 2)) / (p.Area + ac);
+        var ib = p.Ix + p.Area * Math.Pow(d / 2 - y, 2) + ac * tc * tc / 12 + ac * Math.Pow(d + tc / 2 - y, 2);
+        var isl = tc * tc * tc / 12 / alpha;
+        var delta = 350 * 9.81 * 2.8 / (384 * 200e9) * (5 * Math.Pow(9, 4) / ib + Math.Pow(2.8, 3) / isl) * 1000;
+        var f0 = 18 / Math.Sqrt(delta);
+        var bb = Math.Min(2 * 9 * Math.Pow(isl * 2.8 / ib, 0.25), 18);
+        var ap = 0.55 * 750 * Math.Exp(-0.35 * f0) / (2 * 0.5 * 350 * 9 * bb * 0.02);
+        var check = Assert.Single(r.Checks, c => c.Id == "nbr8800.vibracao");
+        Assert.Equal(f0, check.Trail.Find("nbr8800.vibracao.f0")!.Value, 6);
+        Assert.Equal(ap, check.Trail.Value, 6);
+        Assert.Equal(Math.Max(ap / 0.05, 3 / f0), check.Utilization, 6);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "VIBRACAO_NAO_VERIFICADA");
+    }
+
+    [Fact]
+    public void Viga_mista_sem_distancia_entre_vigas_volta_com_o_campo_que_falta()
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 6, 0, 0);
+        model.AddMember(new Member(1, a, b, W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Criterion = new CriterionLink("x") { Options = new Dictionary<string, string> { [CompositeBeamKeys.SlabThickness] = "0.1", [CompositeBeamKeys.StudCount] = "10" } },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(3, 0, 0, 0, 0, 100, 0)] }, new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var issue = Assert.Single(r.Notes, n => n.Id == "VIGA_MISTA_CRITERIO");
+        Assert.Contains(CompositeBeamKeys.BeamSpacing, issue.Message);
+    }
+
     [Fact]
     public void Viga_biapoiada_governa_a_flexao_no_meio_da_combinacao_maior()
     {

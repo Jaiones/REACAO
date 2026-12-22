@@ -3,7 +3,7 @@ namespace Reacao.Solver.Linear;
 /// <summary>
 /// Gradientes conjugados precondicionados para K·x = b com K simétrica positiva definida e esparsa. O
 /// precondicionador é o de Gauss-Seidel simétrico (SSOR com ω = 1), que não gasta memória além da matriz. Serve a
-/// modelos muito grandes, em que a fatoração em perfil não cabe na memória; em modelos pequenos e médios a
+/// modelos muito grandes, em que a fatoração não cabe na memória; em modelos pequenos e médios a
 /// fatoração direta é mais rápida e detecta mecanismos pelo pivô.
 /// Referências: Cook, Malkus e Plesha, 3ª ed., apêndice B (métodos iterativos); Saad, Iterative Methods for Sparse
 /// Linear Systems, 2ª ed., cap. 9 e 10.

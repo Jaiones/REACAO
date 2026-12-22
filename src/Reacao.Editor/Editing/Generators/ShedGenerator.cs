@@ -189,7 +189,7 @@ public static partial class GeneratorEdits
     /// seção <paramref name="girt"/> (sem ela, a da terça) deitada (giro de 90°, eixo forte para o vento na parede) e,
     /// com correntes, viram peças como as terças; os pilares divididos nas longarinas viram uma peça cada. Os pilaretes de
     /// oitão (<paramref name="gableEnds"/>) usam <paramref name="gablePost"/> (sem ela, a do pilar), girados 90° para
-    /// o vento no oitão. Os pilares e pilaretes divididos nas longarinas ficam travados nelas (K·L do eixo fraco).
+    /// o vento no oitão, com o topo em furo oblongo vertical (sem força axial nem momento para a viga). Os pilares e pilaretes divididos nas longarinas ficam travados nelas (K·L do eixo fraco).
     /// Com <paramref name="simplySupportedPurlins"/>, terças e longarinas ficam biapoiadas em cada módulo (momentos
     /// liberados nas pontas, como na ligação parafusada comum), sem momento negativo sobre os pórticos.
     /// </remarks>
@@ -223,6 +223,10 @@ public static partial class GeneratorEdits
                     d = d with { Members = d.Members.SetItem(id, tie.With(design: (tie.Design ?? new MemberDesign { Role = MemberRole.Tie }) with { Pretensioned = true })) };
                 if ((l.Girt || l.Post) && d.Members.TryGetValue(id, out var added))
                     d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: Math.PI / 2)) };
+                // Topo do pilarete com furo oblongo vertical, o detalhe usual: só leva à viga a reação horizontal do vento,
+                // sem escorar a viga da ponta (que senão desce menos que os pórticos internos e comprime as terças).
+                if (l.Post && !lines.Any(o => o.Post && o.Start == l.End) && d.Members.TryGetValue(id, out var postTop))
+                    d = d with { Members = d.Members.SetItem(id, postTop.WithConnections(postTop.ConnectionAtStart, new EndConnection(Fx: 0, My: 0, Mz: 0))) };
                 if (l.Piece >= 0 && d.Members.ContainsKey(id))
                     (pieces.TryGetValue(l.Piece, out var list) ? list : pieces[l.Piece] = []).Add(id);
             }

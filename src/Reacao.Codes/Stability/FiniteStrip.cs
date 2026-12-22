@@ -425,7 +425,7 @@ public static class FiniteStrip
         return r;
     }
 
-    // K·d = λ·Kg·d: Cholesky de K, C = L⁻¹·Kg·L⁻ᵀ, Jacobi; λ = 1/μ_max.
+    // K·d = λ·Kg·d: Cholesky de K, C = L⁻¹·Kg·L⁻ᵀ; λ = 1/μ_max.
     private static double SmallestPositive(double[,] k, double[,] kg)
     {
         var n = k.GetLength(0);

@@ -396,6 +396,9 @@ public static class LinearStaticAnalysis
         /// </summary>
         public Cholesky? Nearby { get; set; }
 
+        /// <summary>Fatoração de matriz parecida que só empresta a ordem de eliminação (o sistema é sempre fatorado).</summary>
+        public Cholesky? Ordering { get; init; }
+
         /// <summary>O que não muda entre as tentativas do mesmo modelo e caso (<see cref="Check"/>); nulo = prepara de novo.</summary>
         public CaseData? Case { get; init; }
 
@@ -843,7 +846,7 @@ public static class LinearStaticAnalysis
                 f[map[i]] -= feg[i];
                 for (var j = 0; j < MemberMatrices.Size; j++)
                 {
-                    k[map[i], map[j]] += kg[i, j];
+                    k.Add(map[i], map[j], kg[i, j]);
                 }
             }
 
@@ -1120,7 +1123,7 @@ public static class LinearStaticAnalysis
                 f[map[i]] += fe[i];
                 for (var j = 0; j < size; j++)
                 {
-                    k[map[i], map[j]] += ke[i, j];
+                    k.Add(map[i], map[j], ke[i, j]);
                 }
             }
 
@@ -1278,7 +1281,7 @@ public static class LinearStaticAnalysis
                 f[map[i]] += fe[i] + thermalNodal[i];
                 for (var j = 0; j < size; j++)
                 {
-                    k[map[i], map[j]] += ke[i, j];
+                    k.Add(map[i], map[j], ke[i, j]);
                 }
             }
 
@@ -1526,9 +1529,9 @@ public static class LinearStaticAnalysis
             ff[i] = fi;
             foreach (var (column, value) in k.Row(free[i]))
             {
-                if (position[column] >= 0)
+                if (position[column] >= 0 && value != 0.0)
                 {
-                    kff[i, position[column]] = value;
+                    kff.Append(i, position[column], value);
                 }
             }
 
@@ -1596,7 +1599,7 @@ public static class LinearStaticAnalysis
                     {
                         if (chol is null)
                         {
-                            chol = Cholesky.TryFactor(kq, out var failed);
+                            chol = Cholesky.TryFactor(kq, out var failed, like: options.Nearby ?? options.Ordering);
                             if (chol is null)
                             {
                                 var dof = independent[failed];
@@ -2134,7 +2137,7 @@ public static class LinearStaticAnalysis
                 {
                     foreach (var (column, cj) in transform[j])
                     {
-                        result[row, column] += ci * value * cj;
+                        result.Add(row, column, ci * value * cj);
                     }
                 }
             }
@@ -2229,9 +2232,9 @@ public static class LinearStaticAnalysis
         {
             foreach (var (column, value) in full.Row(free[i]))
             {
-                if (position[column] >= 0)
+                if (position[column] >= 0 && value != 0.0)
                 {
-                    reduced[i, position[column]] = value;
+                    reduced.Append(i, position[column], value);
                 }
             }
         }
@@ -2357,7 +2360,7 @@ public static class LinearStaticAnalysis
             var o = a + 3 * block;
 
             // Só as colunas com coeficientes nessas três linhas (a matriz é simétrica: são as mesmas linhas).
-            var columns = k.Row(o).Keys.Concat(k.Row(o + 1).Keys).Concat(k.Row(o + 2).Keys).Distinct().ToList();
+            var columns = k.Row(o).Concat(k.Row(o + 1)).Concat(k.Row(o + 2)).Select(c => c.Key).Distinct().ToList();
             foreach (var j in columns)
             {
                 for (var i = 0; i < 3; i++)

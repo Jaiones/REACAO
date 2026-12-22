@@ -93,10 +93,10 @@ public class ConnectionGeometrySolidsTests
         var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
         var weld = Assert.Single(ConnectionGeometry.Welds(model, c));
         Assert.Equal(c.Operations.OfType<WeldOperation>().Single().Id, weld.Part);
-        // Borda da chapa na face da mesa (x = 150 mm), filete de 6 mm para fora da mesa, dos dois lados da chapa.
+        // Borda da chapa na face da mesa (x = 150 mm), filete de 7 mm para fora da mesa (garganta ≥ 0,5·t_p da chapa de 9,5 mm), dos dois lados da chapa.
         var x = Span(weld, p => p.X);
         Assert.Equal(0.15, x.Min, 1e-9);
-        Assert.Equal(0.156, x.Max, 1e-9);
+        Assert.Equal(0.157, x.Max, 1e-9);
     }
 
     [Fact]
@@ -110,9 +110,9 @@ public class ConnectionGeometrySolidsTests
         var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
         var plate = ConnectionGeometry.Plates(model, c).Single();
         var weld = Assert.Single(ConnectionGeometry.Welds(model, c));
-        // O cordão cobre a borda inteira e dá a volta nas pontas (perna de 6 mm acima e abaixo).
-        Assert.Equal(Span(plate, p => p.Z).Min - 0.006, Span(weld, p => p.Z).Min, 1e-9);
-        Assert.Equal(Span(plate, p => p.Z).Max + 0.006, Span(weld, p => p.Z).Max, 1e-9);
+        // O cordão cobre a borda inteira e dá a volta nas pontas (perna de 7 mm acima e abaixo).
+        Assert.Equal(Span(plate, p => p.Z).Min - 0.007, Span(weld, p => p.Z).Min, 1e-9);
+        Assert.Equal(Span(plate, p => p.Z).Max + 0.007, Span(weld, p => p.Z).Max, 1e-9);
         var column3d = ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -1);
         Assert.Equal(3.6, Span(column3d, p => p.Z).Max, 1e-9);
         Assert.Equal(2.4, Span(column3d, p => p.Z).Min, 1e-9);

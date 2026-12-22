@@ -57,6 +57,9 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - TIMOSHENKO, S.; WOINOWSKY-KRIEGER, S. *Theory of Plates and Shells*. Coeficientes de placas retangulares.
 - ZIENKIEWICZ, O. C.; ZHU, J. Z. The superconvergent patch recovery and a posteriori error estimates. *IJNME*, 1992. Recuperação de esforços nos nós.
 - GEORGE, A.; LIU, J. W. *Computer Solution of Large Sparse Positive Definite Systems*. Prentice-Hall, 1981. Perfil e Cuthill-McKee.
+- AMESTOY, P. R.; DAVIS, T. A.; DUFF, I. S. *An Approximate Minimum Degree Ordering Algorithm*. SIAM J. Matrix Anal. Appl., v. 17, n. 4, 1996. Ordem de eliminação.
+- DUFF, I. S.; REID, J. K. *The Multifrontal Solution of Indefinite Sparse Symmetric Linear Equations*. ACM TOMS, v. 9, n. 3, 1983. Fatoração esparsa por frentes.
+- DAVIS, T. A. *Direct Methods for Sparse Linear Systems*. SIAM, 2006. Árvore de eliminação e fatoração simbólica.
 - DLUBAL SOFTWARE. *Verification Example 0073 — Analysis of Plates Subjected to Different Load Types*. 2017 (na pasta Manuais).
 - LEE, P. S.; BATHE, K. J. Development of MITC isotropic triangular shell finite elements. *Computers and Structures*, 2004. Elemento MITC3.
 - BATHE, K. J.; BOLOURCHI, S. Large displacement analysis of three-dimensional beam structures. *IJNME*, 1979; SIMO, J. C.; VU-QUOC, L., 1986; CRISFIELD, M. A., 1990. Viga curva de 45°.
