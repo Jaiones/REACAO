@@ -15,6 +15,9 @@ public sealed record RibbedRow(string Slab, string Type, string Ribs, string MdP
 public sealed record PunchingCheckRow(int Member, string Slab, string Position, string Fsd, string TauC, string TauC1, string Asw,
     double Utilization, string Combination, string Status);
 
+/// <summary>Steel deck: a faixa que governa (Anexo N da NBR 8800), já formatada.</summary>
+public sealed record DeckRow(string Slab, string Sheet, string Strips, string Span, string Governing, string Combination, string Utilization, string Status);
+
 // Abas Lajes e Punção da tela do concreto (pendência da Interface B): as contas vêm de SlabChecks (Reacao.Editor).
 public sealed partial class MemberChecksViewModel
 {
@@ -27,9 +30,29 @@ public sealed partial class MemberChecksViewModel
     /// <summary>A tabela das nervuradas só aparece quando o modelo tem alguma.</summary>
     public bool HasRibbed => RibbedRows.Count > 0;
 
-    private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching) CheckSlabs(
+    /// <summary>Lajes de steel deck; a grade só aparece quando o modelo tem alguma.</summary>
+    public ObservableCollection<DeckRow> DeckRows { get; } = [];
+
+    public bool HasDeck => DeckRows.Count > 0;
+
+    private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck) CheckSlabs(
         ResultSet set, StructuralModel model) =>
-        IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set)) : ([], [], []);
+        IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set), SlabChecks.SteelDeck(model, set)) : ([], [], [], []);
+
+    private void FillDeck(IReadOnlyList<DeckSlabRow> deck)
+    {
+        DeckRows.Clear();
+        var c = _l.Culture;
+        foreach (var d in deck)
+        {
+            var g = d.Result?.Governing;
+            var status = d.Error ?? _l["checks.status." + d.Result!.Status];
+            DeckRows.Add(new DeckRow(d.Name, d.Product, d.Strips.ToString(c), d.Error is null ? d.Span.ToString("0.##", c) : "",
+                g?.Title ?? "", g?.Combination ?? "", g is null ? "" : g.Utilization.ToString("0.00", c), status));
+        }
+
+        OnPropertyChanged(nameof(HasDeck));
+    }
 
     private void FillSlabs(IReadOnlyList<SlabFlexureRow> slabs, IReadOnlyList<RibbedSlabRow> ribbed, IReadOnlyList<PunchingRow> punching)
     {

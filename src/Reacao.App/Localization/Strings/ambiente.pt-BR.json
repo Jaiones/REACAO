@@ -5,5 +5,6 @@
   "cmd.file.recover": "Recuperar",
   "tip.file.recover": "Abre a cópia automática que ficou de uma sessão que não fechou bem (queda do programa ou falta de luz), como projeto não salvo; a seta lista as cópias.",
   "environment.recovered": "Cópia recuperada de {0}. Salve o projeto para não perdê-la.",
-  "environment.recoverable": "Há {0} cópia(s) automática(s) de uma sessão que não fechou bem: Arquivo > Recuperar abre a mais nova."
+  "environment.recoverable": "Há {0} cópia(s) automática(s) de uma sessão que não fechou bem: Arquivo > Recuperar abre a mais nova.",
+  "environment.damagedCopy": "Há uma cópia automática deste projeto ({0}): Arquivo > Recuperar abre essa cópia."
 }

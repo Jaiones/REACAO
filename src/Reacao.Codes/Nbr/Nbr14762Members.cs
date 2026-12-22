@@ -297,12 +297,13 @@ public static class Nbr14762Members
     }
 
     /// <summary>Força cortante resistente de cálculo de uma alma (9.8.3), k_v = 5 sem enrijecedores (ou a/h &gt; 3).</summary>
-    public static CalcStep Shear(double webFlat, double thickness, SteelGrade steel, double? stiffenerSpacing = null, double? shear = null)
+    /// <param name="bucklingCoefficient">k_v imposto (mesa com borda livre, por exemplo); nulo = o de 9.8.3.</param>
+    public static CalcStep Shear(double webFlat, double thickness, SteelGrade steel, double? stiffenerSpacing = null, double? shear = null, double? bucklingCoefficient = null)
     {
         Nbr8800.Positive(webFlat, thickness);
         var h = webFlat;
         var t = thickness;
-        var kv = stiffenerSpacing is { } a && a / h <= 3 ? 5 + 5 / Math.Pow(a / h, 2) : 5.0;
+        var kv = bucklingCoefficient ?? (stiffenerSpacing is { } a && a / h <= 3 ? 5 + 5 / Math.Pow(a / h, 2) : 5.0);
         var root = Math.Sqrt(steel.E * kv / steel.Fy);
         var ratio = h / t;
         var nominal = ratio <= 1.08 * root ? 0.6 * steel.Fy * h * t

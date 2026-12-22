@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "2ª ordem com cortante", "histórico com engastamento", "dinâmica com tirantes" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "2ª ordem com cortante", "parede", "histórico com engastamento", "dinâmica com tirantes", "cabos", "estaca comprimida", "casca com corpo rígido" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -130,6 +130,24 @@ public class TclBridgeTests : BridgeTestBase
                 return (m, new EngineAnalysis[] { new LargeDisplacementRequest(TensionBracingBridgeTests.Elu02(m, true).LoadCase) });
             }
 
+            case "cabos":
+            {
+                var (m, r) = CableBridgeTests.GuyedMast();
+                return (m, new EngineAnalysis[] { r });
+            }
+
+            case "casca com corpo rígido":
+            {
+                var (m, l) = PlatesBridgeTests.RigidHead();
+                return (m, new EngineAnalysis[] { new BucklingRequest(l, 3) });
+            }
+
+            case "estaca comprimida":
+            {
+                var (m, l) = UnblockedBridgeTests.CompressedPile(1);
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l, SecondOrder: true), new BucklingRequest(l, 2) });
+            }
+
             case "base elástica":
             {
                 var m = StructuralModel.Plane();
@@ -158,6 +176,12 @@ public class TclBridgeTests : BridgeTestBase
                 m.AddSupport(Support.Fixed(a));
                 m.AddSupport(Support.Fixed(d));
                 var l = m.AddLoadCase(new LoadCase("q", includeSelfWeight: true).Add(new MemberUniformLoad(top, LoadDirection.GlobalZ, -60)).Add(new NodalLoad(b, Fx: 10, Fy: 4, Fz: -500)));
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l, SecondOrder: true), new BucklingRequest(l, 3) });
+            }
+
+            case "parede":
+            {
+                var (m, l) = PendingFeaturesBridgeTests.Wall(2);
                 return (m, new EngineAnalysis[] { new StaticAnalysis(l, SecondOrder: true), new BucklingRequest(l, 3) });
             }
 

@@ -63,6 +63,20 @@ public sealed class FileWorkflowTests : IDisposable
 
     private string Path(string name) => System.IO.Path.Combine(_dir, name);
 
+    // Teste de usuário novo (22/12): projeto vazio sem caso nenhum obrigava a montar os casos antes de lançar cargas.
+    [Fact]
+    public async Task New_project_starts_with_self_weight_and_live_load_cases()
+    {
+        await _shell.Vm.NewProjectAsync();
+        var cases = _shell.Vm.Session.Document.LoadCases;
+        Assert.Equal(["Peso próprio", "Sobrecarga de uso"], cases.Select(c => c.Name));
+        Assert.Equal([Reacao.Core.Model.LoadNature.Permanent, Reacao.Core.Model.LoadNature.Variable], cases.Select(c => c.Nature));
+        Assert.True(cases[0].IncludeSelfWeight);
+        Assert.False(cases[1].IncludeSelfWeight);
+        Assert.False(_shell.Vm.IsDirty);
+        Assert.False(_shell.Vm.Session.History.CanUndo);
+    }
+
     [Fact]
     public async Task Example_opens_untitled_with_counts_in_the_project_pane()
     {
