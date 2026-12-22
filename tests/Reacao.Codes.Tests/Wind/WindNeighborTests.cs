@@ -74,4 +74,22 @@ public class WindNeighborTests
     [Fact]
     public void DiagonalSideIsRefused() =>
         Assert.Throws<ArgumentException>(() => Loads(0, new WindNeighbor(new Vector3(1, 1, 0), 10, 20)));
+
+    /// <summary>
+    /// Pelo arquivo (formato 41): bloco de 40 × 15 m a 10 m da parede y = 20, 20 m de altura, vira o vizinho a +Y com
+    /// s = 10 m e topo a 20 m, e dá as mesmas cargas da chamada direta. Bloco de canto (sem face confrontante) fica fora, com aviso.
+    /// </summary>
+    [Fact]
+    public void NeighborBuildingsFromTheFileReachTheGenerator()
+    {
+        Vector3 P(double x, double y) => new(x, y, 0);
+        var m = Shed();
+        m.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.0], Directions = [0] };
+        m.NeighborBuildings = [new NeighborBuilding([P(0, 30), P(40, 30), P(40, 45), P(0, 45)], 20), new NeighborBuilding([P(60, 40), P(70, 40), P(70, 50), P(60, 50)], 30)];
+        var g = WindCaseGenerator.Generate(m);
+        var direct = WindCaseGenerator.Generate(Shed(), Code, 30, 1, TerrainCategory.III, null, 3, [0.0], [0],
+            neighbors: [new WindNeighbor(new Vector3(0, 1, 0), 10, 20)], friction: WindCaseGenerator.DefaultFriction).Cases.Single().Case.PanelLoads;
+        Assert.Equal(direct, g.Cases.Single().Case.PanelLoads);
+        Assert.Contains(g.Warnings, w => w.StartsWith("Edificação vizinha 2: sem face confrontante"));
+    }
 }

@@ -60,5 +60,15 @@
   "windtools.members.directions": "Directions: type angles in degrees separated by spaces (0 90).",
   "windtools.members.case": "Wind on members {0}°",
   "windtools.members.line": "{0}: shadow area {1} m²",
-  "edit.memberWind": "generate wind on members"
+  "edit.memberWind": "generate wind on members",
+  "edit.setNeighbors": "neighbouring buildings",
+  "wind.neighbors": "Neighbouring buildings (6.4.4)",
+  "wind.neighbors.help": "Rectangular blocks by corner (x, y), width along X, depth along Y and height, standing on the model ground. The wind generator uses their side and gap; the virtual tunnel places them as solids.",
+  "wind.neighbor.row": "{0}: corner ({1}; {2}), {3} × {4} m, height {5} m",
+  "wind.neighbor.remove": "Remove",
+  "wind.neighbor.add": "Add",
+  "wind.neighbor.width": "width X",
+  "wind.neighbor.depth": "depth Y",
+  "wind.neighbor.height": "height",
+  "wind.neighbor.error": "Type x and y, positive width and depth and the height, in metres."
 }

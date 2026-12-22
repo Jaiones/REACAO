@@ -1986,32 +1986,7 @@ public static class LinearStaticAnalysis
             ShellResults = shellForces,
             SolidResults = solidData.ToDictionary(kv => kv.Key, kv => ScaleSolid(
                 kv.Value.Matrices.Stress(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key)), kv.Key)),
-            SolidNodeForce = id =>
-            {
-                var (matrices, map) = solidData[id];
-                var ke = matrices.Stiffness();
-                var factor = options.SolidScale is not null && options.SolidScale.TryGetValue(id, out var sc) ? sc : 1.0;
-                var force = new double[map.Length];
-                for (var i = 0; i < map.Length; i++)
-                {
-                    for (var j = 0; j < map.Length; j++)
-                    {
-                        force[i] += factor * ke[i, j] * u[map[j]];
-                    }
-                }
-
-                // Deformação imposta (temperatura, retração): a força nodal do elemento é K·(u − u_livre).
-                if (solidThermal.TryGetValue(id, out var imposedStrain) && imposedStrain != 0)
-                {
-                    var thermal = matrices.ThermalLoad(imposedStrain);
-                    for (var i = 0; i < map.Length; i++)
-                    {
-                        force[i] -= factor * thermal[i];
-                    }
-                }
-
-                return force;
-            },
+            SolidNodeForce = solidData.Count == 0 ? null : SolidNodeForces(solidData, solidThermal, options.SolidScale, u),
             SolidNodalResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices
                 .StressAtNodes(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key))
                 .Select(st => ScaleSolid(st, kv.Key)).ToArray()),
@@ -2019,6 +1994,40 @@ public static class LinearStaticAnalysis
             ShellNodalResults = shellNodal,
         };
     }
+
+    /// <summary>
+    /// Força nodal de cada sólido, sob demanda. Fica fora de <see cref="RunOnce"/> porque a função capturada lá segura todas
+    /// as variáveis do cálculo (matrizes, rigidez de cada casca) enquanto o resultado existir: 110 MB por combinação num
+    /// prédio de 8 pavimentos.
+    /// </summary>
+    private static Func<int, double[]> SolidNodeForces(
+        Dictionary<int, (SolidMatrices Matrices, int[] Map)> solidData, Dictionary<int, double> solidThermal, IReadOnlyDictionary<int, double>? scale, double[] u) =>
+        id =>
+        {
+            var (matrices, map) = solidData[id];
+            var ke = matrices.Stiffness();
+            var factor = scale is not null && scale.TryGetValue(id, out var sc) ? sc : 1.0;
+            var force = new double[map.Length];
+            for (var i = 0; i < map.Length; i++)
+            {
+                for (var j = 0; j < map.Length; j++)
+                {
+                    force[i] += factor * ke[i, j] * u[map[j]];
+                }
+            }
+
+            // Deformação imposta (temperatura, retração): a força nodal do elemento é K·(u − u_livre).
+            if (solidThermal.TryGetValue(id, out var imposedStrain) && imposedStrain != 0)
+            {
+                var thermal = matrices.ThermalLoad(imposedStrain);
+                for (var i = 0; i < map.Length; i++)
+                {
+                    force[i] -= factor * thermal[i];
+                }
+            }
+
+            return force;
+        };
 
     /// <summary>
     /// Monta a transformação dos diafragmas rígidos. Devolve nulo quando não há diafragma; nesse caso as incógnitas
