@@ -213,6 +213,52 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         }
 
         notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
+        if (Deflection(model, m, forces, criteria, length) is { } deflection)
+        {
+            checks.Add(deflection);
+            notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_FLECHA_FLUENCIA", "Flecha final como (1 + ϕ) vezes a maior flecha das combinações de serviço: igual à da norma na combinação quase permanente e a favor da segurança na rara. A análise deve usar E_0,med.", Nbr7190.Ref("8.1")));
+        }
+
         return new MemberCheckResult(m.Id, null, checks, notes);
+    }
+
+    /// <summary>
+    /// Flecha final com fluência (8.1 e 8.2): δ_fin = δ_inst·(1 + ϕ), com ϕ da Tabela 20 pela classe de umidade e δ_inst a
+    /// maior flecha das combinações de serviço; limite do critério da barra ou do grupo de flecha (Tabela 21 como guia).
+    /// </summary>
+    private static MemberCheck? Deflection(StructuralModel model, Member m, IDesignForces forces, TimberCriteria criteria, double length)
+    {
+        var group = model.DeflectionGroupOf(m.Id);
+        var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total;
+        var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : length;
+        if (limit?.Allowed(span) is not { } allowed)
+            return null;
+        var worst = forces.Combinations.Where(c => !c.Ultimate)
+            .Select(c => (c.Name, D: forces.Deflection(m.Id, c.Name)))
+            .Where(t => t.D is not null)
+            .MaxBy(t => Math.Abs(t.D!.Value));
+        if (worst.D is not { } d)
+            return null;
+        var phi = Nbr7190.Creep(criteria.Moisture);
+        var fin = Math.Abs(d) * (1 + phi);
+        var reference = Nbr7190.Ref("8.1 e 8.2", "Tabelas 20 e 21");
+        var trail = new CalcStep
+        {
+            Id = "nbr7190.flecha.final",
+            Title = "Flecha final com fluência",
+            Formula = "δ_fin = δ_inst·(1 + ϕ) ≤ δ_lim",
+            Symbols = new[]
+            {
+                new TrailSymbol("δ_inst", Math.Abs(d), "m", "maior flecha das combinações de serviço"),
+                new TrailSymbol("ϕ", phi, "", $"coeficiente de fluência, classe de umidade {criteria.Moisture}"),
+                new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : "comprimento da barra ou da peça"),
+                new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
+            },
+            Value = fin,
+            Unit = "m",
+            Norm = reference,
+            Verdict = new TrailVerdict(fin <= allowed, fin / allowed),
+        };
+        return new MemberCheck("nbr7190.flecha.final", "Flecha final", reference, worst.Name, m.Length / 2, fin / allowed, trail);
     }
 }

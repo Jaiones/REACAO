@@ -10,9 +10,16 @@ public static partial class OpenSeesExporter
         /// Barra cujo elemento do OpenSees não recebe com exatidão a carga concentrada ou em trecho: a de Timoshenko
         /// (ElasticTimoshenkoBeam ignora essas cargas) e a da ligação semirrígida (o elemento formulado em forças as
         /// integra por pontos de Gauss). Nelas a ponte leva as forças de engastamento aos nós e as devolve às pontas.
-        /// Só sem rigidez geométrica: na 2ª ordem e na flambagem a carga nodal equivalente perde o efeito da carga na barra, e segue bloqueada.
+        /// Vale também na 2ª ordem: a rigidez geométrica dos elementos só depende dos deslocamentos dos nós, e o Reação
+        /// leva as cargas da barra aos nós do mesmo jeito.
         /// </summary>
-        private bool UsesFixedEndLoads(MemberPlan p) => (p.Kind is ElementKind.Timoshenko or ElementKind.ForceBased || p.Chain is not null) && !HasGeometricStiffness;
+        private static bool UsesFixedEndLoads(MemberPlan p) =>
+            p.Foundation is null && (p.Kind is ElementKind.Timoshenko or ElementKind.ForceBased || p.Chain is not null);
+
+        /// <summary>Barra contínua (sem rótula nem nó duplicado) que na 2ª ordem e na flambagem vai como ElasticTimoshenkoBeam.</summary>
+        private static bool IsContinuousElastic(MemberPlan p) =>
+            p.Kind == ElementKind.Elastic && p.Foundation is null && p.DetachedStart is null && p.DetachedEnd is null && p.ReleaseY == 0 && p.ReleaseZ == 0
+            && (p.Member.OffsetAtStart.IsZero || p.OffsetStart is not null) && (p.Member.OffsetAtEnd.IsZero || p.OffsetEnd is not null);
 
         /// <summary>Cargas concentradas da barra num caso, nos eixos locais: as próprias e os pontos de Gauss das distribuídas que não ocupam a barra inteira com valor constante.</summary>
         private static List<(double X, double[] P)> LocalPointLoads(Member m, LoadCase c)
