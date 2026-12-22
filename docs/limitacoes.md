@@ -438,6 +438,9 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Ligações: Tabela 18 | Prática | As disposições construtivas da base não estão no programa: a_1 e a_2 são dados de entrada. |
 | Ligações: auto-atarraxantes | Prática | Pedem F_ss,Rk e F_ts,Rk do fabricante. |
 | Ligações: tubos | Prática | Ligações de tubos (NBR 16239) não estão incluídas. |
+| Ligações: viga de rolamento no consolo | Prática | O assento é verificado em forma fechada (parafusos, contato, alma da viga e enrijecedores do consolo), não pelos elementos finitos: no modelo de análise a viga e o consolo têm o eixo no mesmo nível, então a vista desenha a viga atravessando o consolo. Diâmetro fixo de 20 mm (sem escada); a solda dos enrijecedores e o consolo à flexão ficam com a verificação da barra. |
+| Ligações: chapa frontal | Prática | `ConnectionOperations.FrontPlate` põe a chapa perpendicular à ponta reta da barra I; ponta já cortada por chapa ou plano inclinado ainda não é seguida. A janela de Ligações ainda não tem o botão (Interface A). |
+| Ligações: β do painel | Prática | β = módulo de (1 − M_b2/M_b1), até 2, só com outra ligação rígida pronta (chapa estendida, joelho, soldada) na mesa oposta do mesmo pilar e no mesmo nó; ligação por registro ou na alma conta como um lado só. |
 | Viga alveolar: conferência | Média | Método próprio (ADR 0053), sem exemplo publicado para conferir: os exemplos do AISC, do SCI e do Eurocode usam métodos próprios. |
 | Viga alveolar: seções | Média | Só perfil I duplamente simétrico, sem reforço da abertura e sem laje; os dois pedem escolher um método numa ADR nova. |
 | Viga alveolar: simplificações | Prática | Interação linear no tê e montante como escora, a favor da segurança; a flambagem lateral usa a seção líquida (`CastellatedBeam.LateralTorsional`). |
