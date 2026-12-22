@@ -59,11 +59,10 @@ public sealed class StoreyBuilderTests
         Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
         Assert.Equal(300, input.Drifts[0].FrameAxialLoad, 6); // pórtico sem diagonal: R_s com todos os pilares
 
-        // Sem laje nem diafragma: o γz usa o topo de pilar que mais anda; o B2, a média dos topos do pórtico (aqui as duas
-        // diferem só pelo encurtamento da viga).
+        // Sem laje nem diafragma: γz e B2 pelo pórtico, com a média dos topos dele (aqui o pórtico é a estrutura toda).
         double Ux(int node) => result.Displacement(node).Ux;
-        var u1 = Math.Max(Ux(3), Ux(4));
-        var u2 = Math.Max(Ux(5), Ux(6));
+        var u1 = (Ux(3) + Ux(4)) / 2;
+        var u2 = (Ux(5) + Ux(6)) / 2;
         Assert.Equal(u1, input.Storeys[0].Displacement, 12);
         Assert.Equal((Ux(5) - Ux(3) + Ux(6) - Ux(4)) / 2, input.Drifts[1].Drift, 12);
 
@@ -169,8 +168,8 @@ public sealed class StoreyBuilderTests
     /// <summary>
     /// Cobertura sem diafragma: dois pilares em balanço (h = 6 m, EI e 2·EI) ligados no topo por uma escora rotulada
     /// na direção Y, vento H só no primeiro, em X. A escora não acopla os topos em X: u₁ = H·h³/(3·EI) e u₂ = 0 (viga em
-    /// balanço, Timoshenko e Gere, Mecânica dos Sólidos, vol. 1). O andar do B2 e o pavimento do γz usam o deslocamento
-    /// do pilar que mais anda (a média, u₁/2, daria B2 e γz contra a segurança).
+    /// balanço, Timoshenko e Gere, Mecânica dos Sólidos, vol. 1). O andar do B2 e o pavimento do γz são os do pórtico
+    /// carregado (a média do galpão, u₁/2, daria B2 e γz contra a segurança).
     /// </summary>
     [Fact]
     public void Roof_without_diaphragm_uses_the_most_flexible_frame()
@@ -207,7 +206,8 @@ public sealed class StoreyBuilderTests
     /// Dois pórticos iguais sem diafragma (pilares em balanço de 6 m em y = 0 e y = 6, escora rotulada entre os topos),
     /// a mesma força H em X em cada um, um com o triplo da carga vertical. Cada topo anda u = H·h³/(3·EI) (Timoshenko e
     /// Gere, Mecânica dos Sólidos, vol. 1) e o B2 de cada pórtico é 1/(1 − (u/h)·(N/H)) (ABNT NBR 8800, anexo C, C.2.3,
-    /// R_s = 0,85 com só pórtico rígido). Com as somas do galpão (4P e 2H) o B2 sairia o de 2P/H, contra a segurança.
+    /// R_s = 0,85 com só pórtico rígido); o γz do pórtico pesado é 1/(1 − 3P·u/(H·h)) (ABNT NBR 6118, 15.5.3). Com as
+    /// somas do galpão (4P e 2H) os dois sairiam os de 2P/H, contra a segurança.
     /// </summary>
     [Fact]
     public void Heavier_frame_governs_the_B2_without_diaphragm()
@@ -236,5 +236,8 @@ public sealed class StoreyBuilderTests
         Assert.Equal(3 * P, input.Drifts.Max(d => d.AxialLoad), 1e-6);
         var b2 = 1 / (1 - u / h * 3 * P / H / 0.85);
         Assert.Equal(b2, GlobalStability.Sway(input.Drifts).B2.Max(), 1e-3 * b2);
+        var gz = 1 / (1 - 3 * P * u / (H * h));
+        Assert.Equal(gz, GlobalStability.GammaZ(input.Storeys).GammaZ, 1e-3 * gz);
+        Assert.Equal(u, input.TopDisplacement, 1e-3 * u);
     }
 }
