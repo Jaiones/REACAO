@@ -5,7 +5,7 @@
   "slabPrestressDesign.col.value": "Result",
   "slabPrestressDesign.ultimate": "ULS bending",
   "slabPrestressDesign.cracking": "SLS-W cracks",
-  "slabPrestressDesign.where": "{0}, x = {1} m, strip {2}, {3} face",
+  "slabPrestressDesign.where": "{0} = {1} m, strip {2}, {3} face",
   "slabPrestressDesign.top": "top",
   "slabPrestressDesign.bottom": "bottom",
   "slabPrestressDesign.ultimateValue": "Md = {0} kN·m, As = {1} cm²/m, x/d = {2}",
