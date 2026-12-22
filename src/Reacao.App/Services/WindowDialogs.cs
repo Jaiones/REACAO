@@ -95,14 +95,14 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             (l["dialog.save.yes"], true, () => choice = SaveChoice.Save),
             (l["dialog.save.no"], false, () => choice = SaveChoice.Discard),
             (l["dialog.cancel"], false, () => choice = SaveChoice.Cancel));
-        await dialog.ShowDialog(owner);
+        await Escapable(dialog).ShowDialog(owner);
         return choice;
     }
 
     public async Task ShowErrorAsync(string title, string message)
     {
         var dialog = Build(title, message, (l["dialog.ok"], true, () => { }));
-        await dialog.ShowDialog(owner);
+        await Escapable(dialog).ShowDialog(owner);
     }
 
     public async Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null)
@@ -133,7 +133,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             window.Close();
         };
         view.Cancelled += (_, _) => window.Close();
-        await window.ShowDialog(owner);
+        await Escapable(window).ShowDialog(owner);
         return ok ? vm.Result : null;
     }
 
@@ -158,7 +158,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             window.Close();
         };
         view.Cancelled += (_, _) => window.Close();
-        await window.ShowDialog(owner);
+        await Escapable(window).ShowDialog(owner);
         return chosen;
     }
 
@@ -183,7 +183,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             window.Close();
         };
         view.Cancelled += (_, _) => window.Close();
-        await window.ShowDialog(owner);
+        await Escapable(window).ShowDialog(owner);
         return ok;
     }
 
@@ -210,7 +210,24 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = grid,
         };
-        await window.ShowDialog(owner);
+        await Escapable(window).ShowDialog(owner);
+    }
+
+    /// <summary>
+    /// Esc fecha o diálogo como Cancelar (qualidade de vida do João, 20/12: Esc sai de qualquer comando). A troca de
+    /// perfil e a troca pelo mais leve não tinham botão de cancelar com Esc.
+    /// </summary>
+    public static Window Escapable(Window window)
+    {
+        window.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Escape && !e.Handled)
+            {
+                e.Handled = true;
+                window.Close();
+            }
+        };
+        return window;
     }
 
     private static Window Build(string title, string message, params (string Text, bool Primary, Action OnClick)[] buttons)
