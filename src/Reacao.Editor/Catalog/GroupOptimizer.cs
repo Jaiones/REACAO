@@ -201,7 +201,9 @@ public static class GroupOptimizer
         var scaled = new ScaledDeflections(forces, members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
             ? t.Section.Area / trial.Area
             : current.Members[id].Section.InertiaY / trial.InertiaY),
-            members.ToDictionary(id => id, id => current.Members[id].Section.InertiaZ / trial.InertiaZ));
+            members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
+                ? t.Section.Area / trial.Area
+                : current.Members[id].Section.InertiaZ / trial.InertiaZ));
         return designer(model).Check(model, scaled, check ?? members, cancellationToken);
     }
 
@@ -216,8 +218,18 @@ public static class GroupOptimizer
 
         public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
 
-        public double? Deflection(int memberId, string combination) =>
-            inner.Deflection(memberId, combination) * (factors.TryGetValue(memberId, out var f) ? f : 1);
+        // A flecha total soma a vertical (cresce com I_y) e a horizontal (com I_z): escalar tudo por I_y errava a viga de
+        // rolamento, em que a horizontal governa (perfil estreito parecia atender e a troca ia e voltava).
+        public double? Deflection(int memberId, string combination)
+        {
+            var f = factors.TryGetValue(memberId, out var a) ? a : 1;
+            if (inner.Deflection(memberId, combination) is not { } total)
+                return null;
+            if (inner.DeflectionLocal(memberId, combination) is not { } d || d.Z * d.Z + d.Y * d.Y < 1e-30)
+                return total * f;
+            var g = lateral.TryGetValue(memberId, out var b) ? b : 1;
+            return total * Math.Sqrt((d.Z * d.Z * f * f + d.Y * d.Y * g * g) / (d.Z * d.Z + d.Y * d.Y));
+        }
 
         // Na flecha separada, a vertical cresce com I_y e a horizontal com I_z do perfil em teste.
         public (double Z, double Y)? DeflectionLocal(int memberId, string combination) =>
