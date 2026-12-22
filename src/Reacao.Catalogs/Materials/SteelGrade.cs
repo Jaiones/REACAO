@@ -122,7 +122,8 @@ public static class SteelGrades
     /// <summary>Procura pelo nome, ignorando maiúsculas e espaços.</summary>
     public static SteelGrade? Find(string name)
     {
-        static string Key(string s) => s.Replace(" ", "").Replace("-", "").ToUpperInvariant();
+        // "A572-50" e "ASTM A572 Gr. 50" acham o "ASTM A572 Grau 50", como o assistente sugere.
+        static string Key(string s) => s.ToUpperInvariant().Replace("ASTM", "").Replace("GRAU", "").Replace("GR", "").Replace(".", "").Replace(" ", "").Replace("-", "");
         return All.FirstOrDefault(g => Key(g.Name) == Key(name));
     }
 }
