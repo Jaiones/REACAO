@@ -63,7 +63,7 @@ public static class PrestressedSlabStresses
     /// <summary>
     /// Verificações de serviço do nível de protensão (Tabela 13.4) para uma combinação, com a protensão depois de todas
     /// as perdas. <paramref name="combination"/>: o tipo da combinação de serviço calculada. Vazio quando a tabela não pede
-    /// nada nessa combinação (ou pede o ELS-W da protensão parcial, que fica de fora).
+    /// nada nessa combinação (ou pede o ELS-W da protensão parcial, que vai pelo <see cref="PrestressedSlabCracking"/>).
     /// </summary>
     /// <param name="flatSlab">Laje lisa ou cogumelo: só o ELS-F na frequente (Tabela 13.4, Nota 2).</param>
     public static IEnumerable<SlabStressCheck> Service(double n, double m, double h, double fckMPa, PrestressLevel level,

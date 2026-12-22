@@ -274,7 +274,9 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
     /// Pós-tração da laje (formato 35): as cargas equivalentes do Reação contra o cabo de verdade no OpenSees, uma barra sem flexão por
     /// trecho, presa por braço rígido aos nós da laje e encurtada até a força do trecho. O cabo quase não tem rigidez, para a
     /// força não cair com a deformação da laje. Laje hiperestática (pilares e vigas), com três cabos: dois se cruzam e um
-    /// faz curva em planta. A força do trecho sai daqui pela fórmula de atrito P0·exp(−μ·α − k·s) (NBR 6118:2023, 9.6.3.3.2.2).
+    /// faz curva em planta. A força do trecho sai daqui pela fórmula de atrito P0·exp(−μ·α − k·s) (NBR 6118:2023, 9.6.3.3.2.2)
+    /// e pela conta à mão da cravação (9.6.3.3.2.3): no cabo x o recuo chega à outra ponta, no y para no caminho, e o curvo
+    /// tem macaco nas duas pontas.
     /// </summary>
     [Fact]
     public async Task Cabos_de_pos_tracao_na_laje()
@@ -287,9 +289,9 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
             };
         var tendons = new[]
         {
-            Tendon("x", 600, Enumerable.Range(0, 17).Select(i => (i * 0.5, 2.0, -0.04 * i * (16 - i) / 64)).ToArray()),
-            Tendon("y", 400, Enumerable.Range(0, 13).Select(i => (4.0, i * 0.5, 0.01 - 0.03 * i * (12 - i) / 36)).ToArray()),
-            Tendon("curvo", 500, (0, 3, 0), (2, 3.5, -0.03), (4, 4, -0.04), (6, 3.5, -0.03), (8, 3, 0)),
+            Tendon("x", 600, Enumerable.Range(0, 17).Select(i => (i * 0.5, 2.0, -0.04 * i * (16 - i) / 64)).ToArray()) with { AnchorSlip = 0.006, Area = 5.6e-4 },
+            Tendon("y", 400, Enumerable.Range(0, 13).Select(i => (4.0, i * 0.5, 0.01 - 0.03 * i * (12 - i) / 36)).ToArray()) with { AnchorSlip = 0.0005, Area = 2.8e-4 },
+            Tendon("curvo", 500, (0, 3, 0), (2, 3.5, -0.03), (4, 4, -0.04), (6, 3.5, -0.03), (8, 3, 0)) with { BothEnds = true },
         };
         var (equivalent, load) = Floor(p => p with { Tendons = tendons });
         var (bare, bareLoad) = Floor(p => p);
@@ -314,20 +316,47 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
                 (arms.TryGetValue(slab, out var list) ? list : arms[slab] = new List<Node>()).Add(end);
                 return end;
             }).ToList();
-            var (angle, distance) = (0.0, 0.0);
-            for (var i = 0; i + 1 < points.Count; i++)
+            // Atrito de cada ancoragem ativa, no meio do trecho.
+            var spans = points.Zip(points.Skip(1), (a, b) => b - a).ToList();
+            var total = spans.Sum(d => d.Length);
+            double Bend(int i) => Math.Atan2(Vector3.Cross(spans[i - 1], spans[i]).Length, Vector3.Dot(spans[i - 1], spans[i]));
+            double Middle(int i) => spans.Take(i).Sum(d => d.Length) + spans[i].Length / 2;
+            double Friction(double angle, double s) => tendon.JackingForce * Math.Exp(-friction * angle - wobble * s);
+            var forces = spans.Select((_, i) =>
             {
-                var d = points[i + 1] - points[i];
-                if (i > 0)
+                var first = Friction(Enumerable.Range(1, i).Sum(Bend), Middle(i));
+                return tendon.BothEnds ? Math.Max(first, Friction(Enumerable.Range(i + 1, spans.Count - 1 - i).Sum(Bend), total - Middle(i))) : first;
+            }).ToArray();
+            if (tendon.AnchorSlip > 0)
+            {
+                // Parábola: desvio constante por metro, P(s) = P0·e^(−c·s). O recuo w sai de Ep·Ap·δ = 2·∫₀ʷ (P(s) − P(w))·ds;
+                // se passa da outra ponta, a sobra se reparte por igual.
+                var c = friction * Bend(1) / spans[1].Length + wobble;
+                double P(double s) => tendon.JackingForce * Math.Exp(-c * s);
+                double Area(double w) => 2 * ((tendon.JackingForce - P(w)) / c - w * P(w));
+                var slip = tendon.Ep * tendon.Area!.Value * tendon.AnchorSlip;
+                var (w, over) = (total, 0.0);
+                if (Area(total) < slip)
                 {
-                    var before = points[i] - points[i - 1];
-                    angle += Math.Atan2(Vector3.Cross(before, d).Length, Vector3.Dot(before, d));
+                    over = (slip - Area(total)) / total;
+                }
+                else
+                {
+                    for (var (lo, hi) = (0.0, total); hi - lo > 1e-9;)
+                    {
+                        w = (lo + hi) / 2;
+                        if (Area(w) < slip) lo = w; else hi = w;
+                    }
                 }
 
-                var force = tendon.JackingForce * Math.Exp(-friction * angle - wobble * (distance + d.Length / 2)) * (1 - shortening);
-                distance += d.Length;
+                Output.WriteLine($"cabo {tendon.Name}: recuo da cravação {w:F2} m de {total:F2} m, sobra {over:F2} kN; ancoragem {forces[0]:F1} → {2 * P(w) - P(Middle(0)) - over:F1} kN");
+                forces = forces.Select((f, i) => Middle(i) < w ? 2 * P(w) - P(Middle(i)) - over : f).ToArray();
+            }
+
+            for (var i = 0; i < spans.Count; i++)
+            {
                 var member = model.AddMember(new Member(++nextMember, ends[i], ends[i + 1], section, wire));
-                tendonLoad.Add(new MemberElongation(member, -force * d.Length)); // EA = 1
+                tendonLoad.Add(new MemberElongation(member, -forces[i] * (1 - shortening) * spans[i].Length)); // EA = 1
             }
         }
 
