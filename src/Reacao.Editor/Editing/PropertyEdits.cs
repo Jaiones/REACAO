@@ -167,12 +167,17 @@ public static partial class PropertyEdits
         return cut > 0 ? t[..cut] : t;
     }
 
-    /// <summary>Combinação em texto, como "1,25 G + 1,5 Q" (vírgula decimal no português).</summary>
+    /// <summary>
+    /// Combinação em texto, como "1,25 G + 1,5 Q" (vírgula decimal no português). Quando dois casos têm o mesmo nome curto
+    /// (os oito "Vento"), vai o nome inteiro: o texto volta a ser lido na edição e não pode cair em outro caso.
+    /// </summary>
     public static string FormatTerms(IEnumerable<CombinationTerm> terms, IReadOnlyList<LoadCaseEntry> cases, CultureInfo culture)
     {
+        var shared = cases.GroupBy(c => ShortName(c.Name), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var parts = terms.Select(t =>
         {
-            var name = cases.FirstOrDefault(c => c.Key == t.CaseKey) is { } c ? ShortName(c.Name) : "?";
+            var name = cases.FirstOrDefault(c => c.Key == t.CaseKey) is not { } c ? "?" : shared.Contains(ShortName(c.Name)) ? c.Name.Trim() : ShortName(c.Name);
             return $"{t.Factor.ToString("0.###", culture)} {name}";
         });
         return string.Join(" + ", parts);
@@ -183,28 +188,52 @@ public static partial class PropertyEdits
 
     /// <summary>
     /// Lê "1,25 G + 1,5 Q" (fator opcional, padrão 1; aceita ·, * e ×; termos separados por +). O caso é achado pelo
-    /// nome inteiro ou pelo nome curto, sem diferenciar maiúsculas. Devolve o erro (o termo não entendido) se houver.
+    /// nome inteiro ou pelo nome curto, se só um caso o tem, sem diferenciar maiúsculas. O nome inteiro pode ter um +
+    /// ("Vento 0° Cpi +0.2"). Devolve o erro (o termo não entendido) se houver.
     /// </summary>
     public static (ImmutableArray<CombinationTerm> Terms, string? Error) ParseTerms(string text, IReadOnlyList<LoadCaseEntry> cases)
     {
         var list = ImmutableArray.CreateBuilder<CombinationTerm>();
-        foreach (var raw in (text ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        var pieces = (text ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < pieces.Length; i++)
         {
-            var m = TermPattern().Match(raw);
-            if (!m.Success)
-                return ([], raw);
-            var factor = 1.0;
-            if (m.Groups[1].Success
-                && !double.TryParse(m.Groups[1].Value.Replace(" ", "").Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out factor))
-                return ([], raw);
-            var reference = m.Groups[2].Value;
-            var c = cases.FirstOrDefault(x => string.Equals(x.Name, reference, StringComparison.OrdinalIgnoreCase))
-                    ?? cases.FirstOrDefault(x => string.Equals(ShortName(x.Name), reference, StringComparison.OrdinalIgnoreCase));
-            if (c is null)
-                return ([], raw);
-            list.Add(new CombinationTerm(c.Key, factor));
+            // O trecho mais comprido que dá um caso: o + que faz parte do nome não separa termos.
+            CombinationTerm? found = null;
+            for (var end = pieces.Length; found is null && end > i; end--)
+            {
+                found = ParseTerm(string.Join('+', pieces[i..end]), cases);
+                if (found is not null)
+                    i = end - 1;
+            }
+
+            if (found is not { } term)
+            {
+                if (string.IsNullOrWhiteSpace(pieces[i]))
+                    continue;
+                return ([], pieces[i].Trim());
+            }
+
+            list.Add(term);
         }
 
         return list.Count == 0 ? ([], text) : (list.ToImmutable(), null);
+    }
+
+    private static CombinationTerm? ParseTerm(string text, IReadOnlyList<LoadCaseEntry> cases)
+    {
+        var m = TermPattern().Match(text);
+        var factor = 1.0;
+        if (!m.Success || (m.Groups[1].Success
+            && !double.TryParse(m.Groups[1].Value.Replace(" ", "").Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out factor)))
+            return null;
+        var reference = m.Groups[2].Value;
+        var c = cases.FirstOrDefault(x => string.Equals(x.Name.Trim(), reference, StringComparison.OrdinalIgnoreCase));
+        if (c is null)
+        {
+            var named = cases.Where(x => string.Equals(ShortName(x.Name), reference, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+            c = named.Count == 1 ? named[0] : null;
+        }
+
+        return c is null ? null : new CombinationTerm(c.Key, factor);
     }
 }

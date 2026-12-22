@@ -108,6 +108,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return WithPiece(ColdFormed(m, profile, grade, design, forces, combinations, length), piece);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var composite = CompositeOf(m.Section, profile, family);
+        if (composite is null && m.Section.Profile is { Connection: nameof(CompositeConnection.BattenPlates) or nameof(CompositeConnection.IntermittentWeld) } loose
+            && !(loose.Data?.GetValueOrDefault(loose.Connection == nameof(CompositeConnection.BattenPlates) ? nameof(CompositeData.BattenSpacing) : nameof(CompositeData.WeldSpacing)) > 0))
+            return Refuse(m, SteelDesignCode.Nbr8800, "COMPOSTA_SEM_ESPACAMENTO", $"Perfil \"{profile.Designation}\" composto sem o espaçamento das {(loose.Connection == nameof(CompositeConnection.BattenPlates) ? "presilhas" : "soldas")}: informe-o na seção (ABNT NBR 8800:2024, 5.3.6).");
         if (m.Section.Profile?.Arrangement is not null && composite is null)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, dois I em caixão ou em cruz, I com chapas laterais, I com platabandas e alveolares, laminados e de peças iguais, por enquanto.");
         if (composite is null && profile.Shape == ProfileShape.RoundBar && m.Section.Profile?.Arrangement is null)
