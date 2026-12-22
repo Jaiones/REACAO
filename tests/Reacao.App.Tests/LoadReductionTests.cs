@@ -51,6 +51,17 @@ public sealed class LoadReductionTests : IDisposable
         foreach (var f in r.Floors)
             f.Reducible = false;
         Assert.Equal(-600, r.Rows[^1].Reduced, 6);
+
+        // Os usos ficam gravados no projeto sem invalidar o cálculo e voltam ao reabrir a tela.
+        r.Floors[1].Use = "escritórios";
+        var saved = _s.Vm.Session.Document.LoadReductionFloors;
+        Assert.Equal(6, saved.Count);
+        Assert.Equal(("escritórios", false), (saved[1].Use, saved[1].Reducible));
+        Assert.True(_s.Vm.HasResults);
+        _s.Vm.Dock.CloseDockable(r);
+        Assert.True(_s.Vm.Registry.Run("results.loadReduction"));
+        Assert.Equal("escritórios", _s.Vm.LoadReduction!.Floors[1].Use);
+        Assert.All(_s.Vm.LoadReduction.Floors, f => Assert.False(f.Reducible));
     }
 
     // Com a imperfeição h/333 o modelo calculado tem os pilares fora do prumo: a tela dizia "Nenhum pilar vertical".

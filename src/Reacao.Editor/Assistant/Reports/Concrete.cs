@@ -36,8 +36,21 @@ public static partial class AssistantReports
         var punching = SlabChecks.PunchingChecks(model, set).Select(p => new PunchingInfo(p.Column, p.Plate,
             p.Position switch { PunchingPosition.Interior => "interno", PunchingPosition.Edge => "borda", _ => "canto" },
             p.Combination, R(p.Fsd, 2), R(p.Utilization), p.Ok, p.Result.NeedsReinforcement, Cm2(p.Result.AswRequired))).ToList();
+        // Lajes com cabos: as mesmas linhas da tela e do memorial (tensões no ato e em serviço, ELU e ELS-W que governam).
+        var prestressed = SlabChecks.Prestressed(model, set).Select(r => new PrestressedSlabInfo(r.Plate, $"tensões, {r.Check.Situation}", r.Combination,
+                r.Direction.ToString(), R(r.Check.Utilization), r.Ok, $"topo {R(r.Check.Top / 1000, 2)} e base {R(r.Check.Bottom / 1000, 2)} MPa ({r.Check.Item})"))
+            .Concat(PrestressDesignSummary.Ultimate(SlabChecks.PrestressedUltimate(model, set)).Select(r => new PrestressedSlabInfo(r.Plate,
+                $"flexão no ELU, faixa {r.Strip}, face {(r.Top ? "superior" : "inferior")}", r.Combination, r.Direction.ToString(), null, r.Ok,
+                $"Md = {R(r.Md, 2)} kN·m em {R(r.Width, 2)} m, As = {Cm2(r.AsPerMeter)} cm²/m")))
+            .Concat(PrestressDesignSummary.Cracking(SlabChecks.PrestressedCracking(model, set)).Select(r => new PrestressedSlabInfo(r.Plate,
+                $"abertura de fissuras, faixa {r.Strip}, face {(r.Top ? "superior" : "inferior")}", r.Combination, r.Direction.ToString(),
+                R(r.WkLimit > 0 ? r.Wk / r.WkLimit : 0), r.Ok, $"wk = {R(r.Wk * 1000, 3)} mm, limite {R(r.WkLimit * 1000, 2)} mm")))
+            .ToList();
         return new ConcreteReport(source, members, total, slabs, punching, Messages(set),
-            "NBR 6118:2023 nas combinações últimas do cálculo; quantitativo com as armaduras gravadas ou automáticas.");
+            "NBR 6118:2023 nas combinações últimas do cálculo; quantitativo com as armaduras gravadas ou automáticas.")
+        {
+            Protendidas = prestressed,
+        };
     }
 }
 
@@ -86,4 +99,14 @@ public sealed record PunchingInfo(int Pilar, int Laje, string Posicao, string Co
 
 /// <summary>O concreto do modelo.</summary>
 public sealed record ConcreteReport(string Arquivo, IReadOnlyList<ConcreteMemberInfo> Barras, ConcreteTotal? Total, IReadOnlyList<SlabInfo> Lajes,
-    IReadOnlyList<PunchingInfo> Puncao, IReadOnlyList<MessageInfo> Mensagens, string Aviso);
+    IReadOnlyList<PunchingInfo> Puncao, IReadOnlyList<MessageInfo> Mensagens, string Aviso)
+{
+    /// <summary>Verificações das lajes com cabos de pós-tração; vazia sem cabos.</summary>
+    public IReadOnlyList<PrestressedSlabInfo> Protendidas { get; init; } = [];
+}
+
+/// <summary>
+/// Uma verificação de laje protendida: o que é, combinação ou situação, direção dos cabos, aproveitamento (nulo no ELU,
+/// que dá a armadura) e se atende, com o detalhe dos números.
+/// </summary>
+public sealed record PrestressedSlabInfo(int Laje, string Verificacao, string Combinacao, string Direcao, double? Aproveitamento, bool Atende, string Detalhe);
