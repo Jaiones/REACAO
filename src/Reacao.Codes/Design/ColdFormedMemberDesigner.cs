@@ -160,7 +160,7 @@ internal static class ColdFormedMemberDesigner
         {
             var lengths = new UnbracedLengths(
                 (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length),
-                (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length),
+                BucklingLengths.WeakAxis(design, length),
                 length);
             EffectiveSectionData? mse = null;
             if (shape.AxialOnly)
