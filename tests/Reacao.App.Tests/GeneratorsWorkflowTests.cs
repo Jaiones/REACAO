@@ -110,7 +110,7 @@ public sealed class GeneratorsWorkflowTests : IDisposable
 
     // Linhas de corrente (pedido da frente Catálogo, GeneratorEdits.Shed com sagRods): campo vazio ou 0 = sem correntes.
     [Fact]
-    public void Shed_with_sag_rods_asks_for_their_section_and_generates_them()
+    public void Shed_with_sag_rods_and_girts_asks_for_their_sections_and_generates_them()
     {
         _s.Vm.Registry.Run("file.new");
         _s.Vm.Registry.Run("model.generators");
@@ -128,6 +128,16 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.True(rods > 0);
         Assert.EndsWith($"Mais {rods} barras de corrente (só tração).", g.Summary, StringComparison.Ordinal);
 
+        Assert.True(g.Generate());
+        Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
+        // Longarinas: 3 trechos por parede dão duas linhas (1/3 e 2/3 da altura), com a seção da terça por padrão.
+        g.ShedGirtsText = "3";
+        Assert.True(g.HasGirts);
+        Assert.Equal(g.PurlinSection, g.GirtSection);
+        lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3);
+        Assert.Contains($"Mais {lines.Count(l => l.Girt)} longarinas de fechamento.", g.Summary, StringComparison.Ordinal);
         Assert.True(g.Generate());
         Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
     }

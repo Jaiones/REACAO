@@ -93,8 +93,13 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedRidgeText = "7,5";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedPurlinsText = "4";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasSagRods))] private string _shedSagRodsText = "0";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasGirts))] private string _shedGirtsText = "0";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _purlinSection;
     [ObservableProperty] private Section? _sagRodSection;
+    [ObservableProperty] private Section? _girtSection;
+
+    /// <summary>Longarinas de fechamento pedidas (girtSpaces ≥ 2): mostra a seção da longarina.</summary>
+    public bool HasGirts => ShedInput is { Girts: > 1 };
 
     /// <summary>Linhas de corrente pedidas (GeneratorEdits.ShedLines, sagRods): mostra a seção da corrente.</summary>
     public bool HasSagRods => ShedInput is { SagRods: > 0 };
@@ -106,11 +111,14 @@ public sealed partial class GeneratorsViewModel : Document
     /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
     public bool SketchAlongY => IsFrame && (bool)Direction.Value;
 
-    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins, int SagRods)? ShedInput =>
+    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins, int SagRods, int Girts)? ShedInput =>
         Num(ShedSpanText) is { } span && ReferenceGenerator.ParseSpacings(ShedBaysText).Spacings is { Count: > 0 } bays
         && Num(ShedEaveText) is { } eave && Num(ShedRidgeText) is { } ridge && int.TryParse(ShedPurlinsText.Trim(), out var n)
-        && (string.IsNullOrWhiteSpace(ShedSagRodsText) ? 0 : int.TryParse(ShedSagRodsText.Trim(), out var r) ? r : -1) is var rods and >= 0
-            ? (span, bays, eave, ridge, n, rods) : null;
+        && Count(ShedSagRodsText) is var rods and >= 0 && Count(ShedGirtsText) is var girts and >= 0
+            ? (span, bays, eave, ridge, n, rods, girts) : null;
+
+    /// <summary>Contagem opcional: vazio vale 0; texto inválido, −1.</summary>
+    private static int Count(string text) => string.IsNullOrWhiteSpace(text) ? 0 : int.TryParse(text.Trim(), out var v) ? v : -1;
 
     private IReadOnlyList<GeneratorEdits.ShedLine> ShedLines
     {
@@ -120,7 +128,7 @@ public sealed partial class GeneratorsViewModel : Document
                 return [];
             try
             {
-                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods);
+                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts);
             }
             catch (ArgumentException)
             {
@@ -165,7 +173,8 @@ public sealed partial class GeneratorsViewModel : Document
 
     public string Summary => Problem() ?? (Lines.Count == 0 ? L["gen.invalid"]
         : IsShed ? L.Format("gen.shed.summary", ShedInput!.Value.Bays.Count + 1, ShedLines.Count,
-            ShedLines.Count(l => l.Role == MemberRole.Purlin), ShedLines.Count(l => l.Role == MemberRole.Tie && !l.SagRod))
+            ShedLines.Count(l => l.Role == MemberRole.Purlin && !l.Girt), ShedLines.Count(l => l.Role == MemberRole.Tie && !l.SagRod))
+            + (HasGirts ? " " + L.Format("gen.shed.summary.girts", ShedLines.Count(l => l.Girt)) : "")
             + (HasSagRods ? " " + L.Format("gen.shed.summary.sagRods", ShedLines.Count(l => l.SagRod)) : "")
         : IsSpace ? L.Format("gen.space.summary", Spans.Count, SpansY.Count, Heights.Count,
             GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count, (Spans.Count + 1) * (SpansY.Count + 1))
@@ -197,7 +206,7 @@ public sealed partial class GeneratorsViewModel : Document
         var i = ShedInput!.Value;
         try
         {
-            GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods);
+            GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts);
             return null;
         }
         catch (ArgumentException e)
@@ -219,6 +228,8 @@ public sealed partial class GeneratorsViewModel : Document
             BraceSection = Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
         if (SagRodSection is null || !Sections.Contains(SagRodSection))
             SagRodSection = Sections.FirstOrDefault(s => s.Name.StartsWith("Redondo", StringComparison.OrdinalIgnoreCase)) ?? BraceSection;
+        if (GirtSection is null || !Sections.Contains(GirtSection))
+            GirtSection = PurlinSection;
         if (Material is null || !Materials.Contains(Material))
             Material = Materials.FirstOrDefault();
     }
@@ -242,7 +253,7 @@ public sealed partial class GeneratorsViewModel : Document
                 var i = ShedInput!.Value;
                 var n = ShedLines.Count;
                 var done = _execute(GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
-                    PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection));
+                    PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection, i.Girts, GirtSection));
                 (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n), false) : ("", false);
                 return done;
             }
@@ -295,6 +306,13 @@ public sealed partial class GeneratorsViewModel : Document
     {
         if (_pickSection is not null && await _pickSection(SagRodSection?.Name) is { } s)
             SagRodSection = Add(s);
+    }
+
+    [RelayCommand]
+    private async Task PickGirtSection()
+    {
+        if (_pickSection is not null && await _pickSection(GirtSection?.Name) is { } s)
+            GirtSection = Add(s);
     }
 
     [RelayCommand]
