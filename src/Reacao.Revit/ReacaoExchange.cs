@@ -34,9 +34,9 @@ public static class ReacaoExchange
         var rebuilt = RebarWriter.Existing(doc, RebarHost.Of(doc, package)).Count;
         if (rebuilt > 0)
             notes.Add($"{rebuilt} conjunto(s) de armadura que o Reação já tinha criado serão atualizados. Armadura lançada por você no Revit não muda.");
-        var known = ModelReader.Slabs(doc).Where(ModelReader.IsFoundation).Select(f => BarNumbers.Of(f)!.Value).ToHashSet();
-        if (package.Slabs.Where(s => known.Contains(s.Number)).Select(s => s.Number).ToList() is { Count: > 0 } again)
-            notes.Add($"Fundações que já estão no projeto e serão postas de acordo com o pacote: {string.Join(", ", again)}.");
+        var known = ModelReader.Slabs(doc).Select(f => (ModelReader.IsFoundation(f), BarNumbers.Of(f)!.Value)).ToHashSet();
+        if (package.Slabs.Where(s => known.Contains((s.Foundation, s.Number))).Select(s => $"{(s.Foundation ? "F" : "L")}{s.Number}").ToList() is { Count: > 0 } again)
+            notes.Add($"Lajes e fundações que já estão no projeto e serão postas de acordo com o pacote: {string.Join(", ", again)}.");
         if (package.Connections.Count > 0 && ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
             notes.Add($"Ligações no projeto sem chapas nem parafusos: {string.Join(", ", empty)}. O Revit monta as peças alguns segundos depois de receber: se acabou de receber, espere e compare de novo. Se continuar, as barras não servem para esse tipo.");
         return new IncomingPackage(package, plan, notes);
@@ -87,7 +87,7 @@ public static class ReacaoExchange
 public sealed record IncomingPackage(RevitPackage Package, RevitPlan Plan, IReadOnlyList<string> Notes)
 {
     public string Summary => $"{Plan.Create.Count} barra(s) a criar, {Plan.Update.Count} a atualizar e {Plan.Unchanged} sem mudança." +
-        (Package.Slabs.Count > 0 ? $" {Package.Slabs.Count} fundação(ões)." : "") +
+        (Package.Slabs.Count > 0 ? $" {Package.Slabs.Count} laje(s) e fundação(ões)." : "") +
         (Package.Rebars.Count + Package.Slabs.Sum(s => s.Rebars.Count) is > 0 and var sets ? $" {sets} conjunto(s) de armadura." : "") +
         (Package.Connections.Count > 0 ? $" {Package.Connections.Count} ligação(ões)." : "");
 }

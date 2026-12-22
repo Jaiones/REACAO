@@ -141,7 +141,7 @@ public static class FoundationSheet
         for (var i = 0; i < sections.Count; i++)
         {
             var (view, bars, half) = (sections[i], i == 0 ? alongA : alongB, i == 0 ? halfA : halfB);
-            var (over, under) = (PaperOf(depth) / 2 + (i == 0 ? PaperOf(rise) : 0) + 10, PaperOf(depth) / 2 + 12);
+            var (over, under) = (PaperOf(depth) / 2 + PaperOf(rise) + 10, PaperOf(depth) / 2 + (cap ? 12 : 18));
             foreach (var mark in Marks(cap ? bars : []))
             {
                 // As pernas apontam para dentro da peça; a etiqueta fica do lado do trecho reto.
@@ -165,6 +165,13 @@ public static class FoundationSheet
             var place = Place(doc, sheet, view, middle, center, line, i == 0 ? "A" : "B", half, -over);
             if (!cap)
             {
+                // Só o nome de cada posição, apontando a barra: a bitola e a quantidade estão na planta.
+                var label = TagType(doc, "marca", warnings);
+                var bottom = InPlane(view, middle) - XYZ.BasisZ * (depth / 2 + Paper(9) * scale);
+                var above = InPlane(view, middle) + XYZ.BasisZ * (depth / 2 + rise / 2) + view.RightDirection * (Paper(22) * scale);
+                foreach (var (mark, at) in Marks(alongA).Select(m => (m, bottom - view.RightDirection * (sizeA / 4)))
+                    .Concat(Marks(alongB).Select(m => (m, bottom + view.RightDirection * (sizeA / 4)))).Concat(Marks(starters).Select(m => (m, above))))
+                    Tag(doc, view, mark.First(), label, at, TagOrientation.Horizontal, warnings, leader: true);
                 view.CropBoxActive = false;
                 doc.Regenerate();
                 place();

@@ -133,12 +133,12 @@ internal static class RebarSheet
             RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, Math.Abs(angle) < 1e-6 ? 0 : angle);
         });
 
-    /// <summary>Etiqueta da posição, sem linha de chamada, numa barra só: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
-    internal static void Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings) =>
+    /// <summary>Etiqueta da posição numa barra só, sem linha de chamada se não for pedida: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
+    internal static void Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings, bool leader = false) =>
         Try(warnings, $"Etiqueta de {MarkOf(rebar)}", () =>
         {
             // Desde o Revit 2023 a etiqueta marca o subelemento, não o conjunto.
-            var tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[0].GetReference(), false, orientation, at);
+            var tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[0].GetReference(), leader, orientation, at);
             tag.TagHeadPosition = at;
         });
 
@@ -149,41 +149,47 @@ internal static class RebarSheet
         Try(warnings, "Tabela de ferros", () =>
         {
             table = AssemblyViewUtils.CreateSingleCategorySchedule(doc, assembly, new ElementId(BuiltInCategory.OST_Rebar));
-            table.Name = $"{char.ToUpperInvariant(name[0])}{name[1..]} - Ferros";
-            var definition = table.Definition;
-            definition.ClearFields();
-            var available = definition.GetSchedulableFields();
-            ScheduleField? Column(BuiltInParameter parameter, string heading, double millimeters, ForgeTypeId? unit = null, double accuracy = 1, bool total = false)
-            {
-                if (available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) is not { } source)
-                {
-                    warnings.Add($"Tabela de ferros: o Revit não tem o campo {heading}.");
-                    return null;
-                }
-
-                var field = definition.AddField(source);
-                (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(millimeters), ScheduleHorizontalAlignment.Center);
-                if (total && field.CanTotal())
-                    field.DisplayType = ScheduleFieldDisplayType.Totals;
-                if (unit is not null)
-                {
-                    using var format = new FormatOptions(unit) { Accuracy = accuracy };
-                    field.SetFormatOptions(format);
-                }
-
-                return field;
-            }
-
-            var mark = Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 14);
-            var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", 28);
-            Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 16, total: true);
-            Column(BuiltInParameter.REBAR_ELEM_LENGTH, "Comp. (cm)", 22, UnitTypeId.Centimeters);
-            Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", 20, UnitTypeId.Meters, 0.01, total: true);
-            foreach (var field in new[] { mark, type }.OfType<ScheduleField>())
-                definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
-            definition.IsItemized = false;
+            Fill(table, $"{char.ToUpperInvariant(name[0])}{name[1..]} - Ferros", warnings);
         });
         return table;
+    }
+
+    /// <summary>As colunas e a soma por posição de uma tabela de vergalhões.</summary>
+    internal static void Fill(ViewSchedule table, string name, List<string> warnings)
+    {
+        table.Name = name;
+        var definition = table.Definition;
+        definition.ClearFields();
+        var available = definition.GetSchedulableFields();
+        ScheduleField? Column(BuiltInParameter parameter, string heading, double millimeters, ForgeTypeId? unit = null, double accuracy = 1, bool total = false)
+        {
+            if (available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) is not { } source)
+            {
+                warnings.Add($"Tabela de ferros: o Revit não tem o campo {heading}.");
+                return null;
+            }
+
+            var field = definition.AddField(source);
+            (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(millimeters), ScheduleHorizontalAlignment.Center);
+            if (total && field.CanTotal())
+                field.DisplayType = ScheduleFieldDisplayType.Totals;
+            if (unit is not null)
+            {
+                using var format = new FormatOptions(unit) { Accuracy = accuracy };
+                field.SetFormatOptions(format);
+            }
+
+            return field;
+        }
+
+        var mark = Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 14);
+        var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", 28);
+        Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 16, total: true);
+        Column(BuiltInParameter.REBAR_ELEM_LENGTH, "Comp. (cm)", 22, UnitTypeId.Centimeters);
+        Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", 20, UnitTypeId.Meters, 0.01, total: true);
+        foreach (var field in new[] { mark, type }.OfType<ScheduleField>())
+            definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
+        definition.IsItemized = false;
     }
 
     /// <summary>Concreto cinza e armadura azul.</summary>

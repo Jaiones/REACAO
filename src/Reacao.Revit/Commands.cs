@@ -67,7 +67,7 @@ public sealed class ReceiveCommand : IExternalCommand
     }
 }
 
-/// <summary>Cria uma folha de armação para cada pilar, viga ou fundação selecionado que já recebeu armadura do Reação.</summary>
+/// <summary>Cria uma folha de armação para cada pilar, viga ou fundação selecionado, e uma por pavimento de laje, que já recebeu armadura do Reação.</summary>
 [Transaction(TransactionMode.Manual)]
 public sealed class ColumnSheetCommand : IExternalCommand
 {
@@ -82,12 +82,13 @@ public sealed class ColumnSheetCommand : IExternalCommand
             (ColumnSheet.NumberOf, "ARM-P", (d, n, s) => ColumnSheet.Create(d, n, s)),
             (BeamSheet.NumberOf, "ARM-V", (d, n, s) => BeamSheet.Create(d, n, s)),
             (FoundationSheet.NumberOf, "ARM-F", (d, n, s) => FoundationSheet.Create(d, n, s)),
+            (SlabSheet.NumberOf, "ARM-L", (d, n, s) => SlabSheet.Create(d, n, s)),
         ];
         var selected = ui.Selection.GetElementIds().Select(doc.GetElement).ToList();
         var parts = kinds.SelectMany(k => selected.Select(k.NumberOf).OfType<int>().Distinct().Order().Select(n => (Number: n, k.Code, k.Create))).ToList();
         if (parts.Count == 0)
         {
-            Messages.Show(Title, "Selecione um ou mais pilares, vigas ou fundações.", "Servem os que vieram do Reação com armadura.", []);
+            Messages.Show(Title, "Selecione um ou mais pilares, vigas, lajes ou fundações.", "Servem os que vieram do Reação com armadura.", []);
             return Result.Cancelled;
         }
 

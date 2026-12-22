@@ -31,18 +31,21 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
     public void Execute(UpdaterData data)
     {
         var doc = data.GetDocument();
-        var assemblies = data.GetModifiedElementIds().Concat(data.GetAddedElementIds()).Select(doc.GetElement)
-            .Select(e => e is Rebar bar ? AssemblyOf(doc, bar) : e as AssemblyInstance).OfType<AssemblyInstance>()
+        var changed = data.GetModifiedElementIds().Concat(data.GetAddedElementIds()).Select(doc.GetElement).ToList();
+        var assemblies = changed.Select(e => e is Rebar bar ? AssemblyOf(doc, bar) : e as AssemblyInstance).OfType<AssemblyInstance>()
             .Where(a => a.GetMemberIds().Any(m => doc.GetElement(m) is var host and (FamilyInstance or Floor) && BarNumbers.Of(host) is not null))
             .Select(a => a.Id).ToHashSet();
-        if (assemblies.Count == 0)
+        // A folha das lajes não tem montagem: a tabela dela é achada pelo nível.
+        var slabs = changed.OfType<Rebar>().Select(r => r.GetHostId()).Distinct().Select(doc.GetElement).OfType<Floor>()
+            .Where(f => BarNumbers.Of(f) is not null && !ModelReader.IsFoundation(f)).ToList();
+        if (assemblies.Count == 0 && slabs.Count == 0)
             return;
 
         using var collector = new FilteredElementCollector(doc);
         foreach (var copy in collector.OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>().ToList())
         {
             // Folha presa por outra pessoa no modelo compartilhado: mover a tabela barraria a mudança do vergalhão.
-            if (doc.GetElement(copy.ScheduleId) is not ViewSchedule table || !assemblies.Contains(table.AssociatedAssemblyInstanceId)
+            if (doc.GetElement(copy.ScheduleId) is not ViewSchedule table || !(assemblies.Contains(table.AssociatedAssemblyInstanceId) || SlabSheet.IsTable(table, slabs))
                 || (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, copy.Id) == CheckoutStatus.OwnedByOtherUser))
                 continue;
             var step = XYZ.BasisX / 304.8;

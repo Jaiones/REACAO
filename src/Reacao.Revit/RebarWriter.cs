@@ -77,7 +77,7 @@ internal sealed class RebarWriter(Document doc)
                 var hook = r.HookAngle > 0 ? hooks.FirstOrDefault(h => Math.Abs(h.HookAngle - r.HookAngle) < 0.01) : null;
                 if (r.HookAngle > 0 && hook is null)
                     noHook.Add($"{r.HookAngle * 180 / Math.PI:0}°");
-                if (Nearest(old, r) is { } rebar && Adjust(rebar, r, type))
+                if (Nearest(old, r, anyMark: host is Floor f && !ModelReader.IsFoundation(f)) is { } rebar && Adjust(rebar, r, type))
                 {
                     old.Remove(rebar);
                     kept.Add((r, rebar));
@@ -212,9 +212,21 @@ internal sealed class RebarWriter(Document doc)
         }
     }
 
-    /// <summary>O vergalhão da mesma posição e do mesmo jeito (estribo ou barra) mais perto do lugar pedido.</summary>
-    private static Rebar? Nearest(List<Rebar> old, RevitRebar r) =>
-        old.Where(o => RebarSheet.MarkOf(o) == r.Mark && RebarSheet.IsTransverse(o) == r.Stirrup).MinBy(o => Distance(o, r));
+    /// <summary>
+    /// O vergalhão da mesma posição e do mesmo jeito (estribo ou barra) mais perto do lugar pedido. Na laje a posição é do pavimento
+    /// inteiro e muda com as outras: vale o mais perto na mesma direção.
+    /// </summary>
+    private static Rebar? Nearest(List<Rebar> old, RevitRebar r, bool anyMark)
+    {
+        if (!anyMark)
+            return old.Where(o => RebarSheet.MarkOf(o) == r.Mark && RebarSheet.IsTransverse(o) == r.Stirrup).MinBy(o => Distance(o, r));
+        var along = (ModelWriter.Feet(r.Points[^1]) - ModelWriter.Feet(r.Points[^2])).Normalize();
+        return old.Where(o =>
+        {
+            var longest = RebarSheet.Longest(o);
+            return Math.Abs((longest.GetEndPoint(1) - longest.GetEndPoint(0)).Normalize().DotProduct(along)) > 0.99;
+        }).MinBy(o => Distance(o, r));
+    }
 
     /// <summary>Bitola, quantidade e espaçamento no vergalhão que já existe; as pontas ficam para <see cref="Hold"/>.</summary>
     private static bool Adjust(Rebar rebar, RevitRebar r, RebarBarType type)
@@ -260,6 +272,8 @@ internal sealed class RebarWriter(Document doc)
         rebar.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(r.Layer > 0 ? $"({r.Layer}c)" : "");
         // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
         rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.Set(r.Mark);
+        if (rebar.Document.GetElement(rebar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor))
+            rebar.get_Parameter(BuiltInParameter.NUMBER_PARTITION_PARAM)?.Set(SlabSheet.Partition(floor, top: ModelWriter.Feet(r.Points[^1]).Z > RebarSheet.Middle(RebarSheet.Corners(floor)).Z));
     }
 
     private Rebar? Create(RevitRebar r, Element host, string name, RebarBarType type, RebarHookType? hook)
