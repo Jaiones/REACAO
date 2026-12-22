@@ -269,11 +269,19 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         else
         {
             var unit = Reacao.Editor.Results.ShellMaps.Unit(map.Quantity);
-            DrawLegend(ctx, unit == "" ? map.Quantity.ToString() : map.Quantity + " (" + unit + ")", map.Min, map.Max, v => v.ToString("0.##", l.Culture));
+            var signed = Reacao.Editor.Results.ShellMaps.Signed(map.Quantity);
+            DrawLegend(ctx, unit == "" ? map.Quantity.ToString() : (signed ? l["stress.map." + map.Quantity] : map.Quantity.ToString()) + " (" + unit + ")",
+                map.Min, map.Max, v => v.ToString("0.##", l.Culture), signed);
+            if (signed) // tensão elástica, não a verificação da norma
+            {
+                var note = new FormattedText(l["stress.mapNote"], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10, Brush("R.Text2", Colors.Gray));
+                note.MaxTextWidth = 150;
+                ctx.DrawText(note, new Point(Bounds.Width - 160, 150 + 150 + 20));
+            }
         }
     }
 
-    private void DrawLegend(DrawingContext ctx, string titleText, double min, double max, Func<double, string> format)
+    private void DrawLegend(DrawingContext ctx, string titleText, double min, double max, Func<double, string> format, bool diverging = false)
     {
         var l = Localizer.Instance;
         var text = Brush("R.Text", Colors.White);
@@ -289,7 +297,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         for (var i = 0; i < steps; i++)
         {
             var t = 1 - (i + 0.5) / steps;
-            ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of(t))),
+            ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(diverging ? Reacao.Editor.Scene.ColorScale.Diverging(2 * t - 1) : Reacao.Editor.Scene.ColorScale.Of(t))),
                 new Rect(x, y + h * i / steps, w, h / steps + 0.6));
         }
 
@@ -313,6 +321,13 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             return;
         var l = Localizer.Instance;
         var white = Brushes.White;
+        if (_vm.Display.StressLegend is { } smax)
+        {
+            DrawStressLegend(ctx, smax);
+            DrawHoverNote(ctx, hover, notes);
+            return;
+        }
+
         var bands = MemberChecksViewModel.Bands;
         const double cell = 110, bh = 18;
         var x0 = Math.Max(8, (Bounds.Width - cell * (bands.Length + 2)) / 2);
@@ -333,13 +348,48 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             x = rect.Right;
         }
 
+        DrawHoverNote(ctx, hover, notes);
+    }
+
+    private void DrawHoverNote(DrawingContext ctx, PickHit? hover, IReadOnlyDictionary<int, string> notes)
+    {
         if (hover is not { Kind: PickKind.Member } h || !notes.TryGetValue(h.Id, out var note) || _pointer is not { } at)
             return;
+        var l = Localizer.Instance;
         var text = new FormattedText(note, l.Culture, FlowDirection.LeftToRight,
-            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 12, white);
+            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 12, Brushes.White);
         var box = new Rect(Math.Min(at.X + 14, Bounds.Width - text.Width - 16), at.Y + 18, text.Width + 12, text.Height + 8);
         ctx.DrawRectangle(new SolidColorBrush(Color.FromArgb(230, 20, 22, 28)), null, new RoundedRect(box, 4));
         ctx.DrawText(text, new Point(box.X + 6, box.Y + 4));
+    }
+
+    /// <summary>
+    /// Legenda da tensão normal nas barras: escala simétrica em torno de zero (azul compressão, vermelho tração), com o
+    /// aviso de que é tensão elástica e não a verificação da norma.
+    /// </summary>
+    private void DrawStressLegend(DrawingContext ctx, double max)
+    {
+        var l = Localizer.Instance;
+        const double w = 280, bh = 14, y0 = 14;
+        var x0 = Math.Max(8, (Bounds.Width - w) / 2);
+        const int steps = 40;
+        for (var i = 0; i < steps; i++)
+        {
+            var t = -1 + 2.0 * (i + 0.5) / steps;
+            ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Diverging(t))), new Rect(x0 + w * i / steps, y0, w / steps + 0.5, bh));
+        }
+
+        var fg = Brush("R.Text", Colors.White);
+        var mpa = max / 1000;
+        string N(double v) => v.ToString("0.#", l.Culture);
+        foreach (var (frac, label) in new[] { (0.0, "−" + N(mpa)), (0.5, "0"), (1.0, "+" + N(mpa)) })
+        {
+            var ft = new FormattedText(label, l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10, fg);
+            ctx.DrawText(ft, new Point(x0 + w * frac - ft.Width / 2, y0 + bh + 2));
+        }
+
+        var title = new FormattedText(l["stress.legend"], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, fg);
+        ctx.DrawText(title, new Point(x0 + (w - title.Width) / 2, y0 + bh + 16));
     }
 
     /// <summary>Marcador da sonda na deformada: bolinha no ponto e o |u| ao lado.</summary>
