@@ -69,8 +69,12 @@ internal static class MemberDeflection
             var cuts = (breaks ?? []).Concat(stiffness.Breaks).Where(c => c > 0 && c < s).Append(0).Append(s).Distinct().Order().ToArray();
             for (var c = 0; c + 1 < cuts.Length; c++)
             {
-                var h = (cuts[c + 1] - cuts[c]) / pieces;
-                for (var p = 0; p < pieces; p++)
+                // Os pedaços se repartem pelo comprimento: a barra com centenas de cargas do vento (cada uma um corte)
+                // fazia 32 pedaços em cada trecho e levava segundos; entre cortes o esforço é liso e cada pedaço
+                // continua com o tamanho que teria na barra inteira.
+                var n = Math.Max(1, (int)Math.Ceiling(pieces * (cuts[c + 1] - cuts[c]) / length - 1e-9));
+                var h = (cuts[c + 1] - cuts[c]) / n;
+                for (var p = 0; p < n; p++)
                 {
                     for (var g = 0; g < 4; g++)
                     {

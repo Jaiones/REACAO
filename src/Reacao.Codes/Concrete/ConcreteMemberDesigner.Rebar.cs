@@ -469,10 +469,14 @@ public sealed partial class ConcreteMemberDesigner
     /// os cobrimentos, com gancho de 90° para cima nas duas pontas (22.6.4.1.1 e 22.7.4.1.1; perna de D/2 + φ/2 + 8φ,
     /// 9.4.2.3, limitada à altura útil). No bloco com estacas, as barras ficam nas faixas sobre as estacas, de largura
     /// 1,2 vez o diâmetro (22.7.2.1-a): "a" nas filas de estacas em a, "b" nas filas em b, divididas por igual.
+    /// O que não cabe na faixa com a folga livre do 18.3.2.2 (agregado de 19 mm) vai para uma segunda camada
+    /// (<see cref="RebarPlacement.Layer"/> 1 e 2, mesma marca), e as camadas de cima sobem junto.
     /// Com <paramref name="forces"/>, entram as esperas do pilar de concreto que nasce em cada nó (22.6.4.1.2 e
     /// 22.7.4.1.4): as mesmas barras do pilar, do fundo (sobre as malhas) até o nó mais o traspasse comprimido
-    /// (9.5.2.3), com gancho de 90° no pé virado para fora.
-    /// Bloco com estacas numa linha só (22.7.4.1.5): estribos horizontais fechados no contorno ("F{id}.L") e barras
+    /// (9.5.2.3), com gancho de 90° no pé virado para fora, paralelo a a ou a b, e os estribos do pilar dentro da fundação
+    /// ("F{id}.T"; "F{id}.T1", "F{id}.T2" na associada).
+    /// Bloco com estacas numa linha só (22.7.4.1.5): estribos verticais fechados φ6,3 c/15 no plano transversal por fora
+    /// ("F{id}.V"; as demais barras ficam um φ para dentro deles), estribos horizontais fechados no contorno ("F{id}.L") e barras
     /// superiores ao longo da linha com ganchos para baixo ("F{id}.S").
     /// shortcut: quantidades de prática (lateral φ8 c/20; superior φ10 com 1/5 do tirante), não gravadas no registro;
     /// a malha de distribuição (22.7.4.1.2) também fica de fora. Entram quando a tela de Fundações as gravar.
@@ -490,6 +494,24 @@ public sealed partial class ConcreteMemberDesigner
         var phiA = bars.Where(x => Is(x, "a") || Is(x, "tirante")).Select(x => x.Diameter).DefaultIfEmpty(0).Max();
         var phiB = bars.Where(x => Is(x, "b")).Select(x => x.Diameter).DefaultIfEmpty(0).Max();
         var piles = f.Kind == FoundationKind.PileCap ? f.Piles ?? [] : [];
+        // Linha única de estacas: todas com o mesmo y local (linha em a) ou o mesmo x (linha em b).
+        var inLine = piles.Count >= 2 ? piles.All(p => Math.Abs(p.Y - piles[0].Y) < 1e-6) ? 'a'
+            : piles.All(p => Math.Abs(p.X - piles[0].X) < 1e-6) ? 'b' : ' ' : ' ';
+        // Bloco em linha: estribos verticais fechados por fora (φ6,3), e tudo o mais um φ para dentro deles.
+        const double phiV = 0.0063;
+        var wrap = inLine != ' ' ? phiV : 0;
+        // Faixas (centro em "across", largura): uma fila por posição das estacas na direção transversal.
+        List<(double Center, double Width)> Rows(bool alongA) => piles.Count > 0
+            ? piles.Select(p => alongA ? p.Y : p.X).Select(v => Math.Round(v, 3)).Distinct().Order()
+                .Select(v => (Center: v, Width: 1.2 * (f.PileDiameter ?? 0.3))).ToList()
+            : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * c)];
+        static double Gap(double phi) => Math.Max(Math.Max(0.02, phi), 1.2 * 0.019);
+        static int Fit(double width, double phi) => Math.Max(1, (int)Math.Floor((width + Gap(phi)) / (phi + Gap(phi)) + 1e-9));
+        // Elevação das camadas de cima quando o tirante em a (ou em b) tem segunda camada.
+        double Lift(bool alongA) => piles.Count > 0 && bars.Where(x => alongA ? Is(x, "a") || Is(x, "tirante") : Is(x, "b"))
+            .Any(x => Math.Ceiling((double)x.Count / Rows(alongA).Count) > Fit(Rows(alongA)[0].Width, x.Diameter))
+            ? (alongA ? phiA : phiB) + Gap(alongA ? phiA : phiB) : 0;
+        var (liftA, liftB) = (Lift(true), Lift(false));
         var list = new List<RebarPlacement>();
         foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
         {
@@ -498,37 +520,36 @@ public sealed partial class ConcreteMemberDesigner
                 continue;
             var (dir, across, length) = alongA ? (ua, ub, f.A) : (ub, ua, f.B);
             var phi = bar.Diameter;
-            var z = c + (alongA ? 0 : phiA) + phi / 2;
-            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi, f.H - 2 * c);
+            var z = c + wrap + (alongA ? 0 : phiA + liftA) + phi / 2;
+            // Na piramidal o gancho fica na borda, onde a altura é h0.
+            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi, (f.IsSloped ? f.EdgeHeight!.Value : f.H) - 2 * c - 2 * wrap);
             var half = length / 2 - c - phi / 2;
 
-            // Faixas (centro em "across", largura): uma fila por posição das estacas na direção transversal.
-            var rows = piles.Count > 0
-                ? piles.Select(p => alongA ? p.Y : p.X).Select(v => Math.Round(v, 3)).Distinct().Order()
-                    .Select(v => (Center: v, Width: 1.2 * (f.PileDiameter ?? 0.3))).ToList()
-                : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * c)];
+            var rows = Rows(alongA);
             var perRow = (int)Math.Ceiling((double)bar.Count / rows.Count);
             foreach (var (row, k) in rows.Select((r, k) => (r, k)))
             {
-                var n = Math.Min(perRow, bar.Count - k * perRow);
-                if (n <= 0) break;
-                var free = Math.Max(row.Width - (piles.Count > 0 ? 0 : phi), 0);
-                var spacing = n > 1 ? free / (n - 1) : 0;
-                var start = center + across * (row.Center - (n > 1 ? free / 2 : 0)) + up * z;
-                list.Add(new RebarPlacement($"F{f.Id}.{i + 1}", RebarKind.Longitudinal, phi,
-                    [start - dir * half + up * leg, start - dir * half, start + dir * half, start + dir * half + up * leg],
-                    0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, across));
+                var total = Math.Min(perRow, bar.Count - k * perRow);
+                if (total <= 0) break;
+                // No bloco, o que não cabe na faixa com a folga livre (18.3.2.2) vai para a segunda camada, φ + folga acima.
+                var lower = piles.Count > 0 ? Math.Min(total, Fit(row.Width, phi)) : total;
+                foreach (var (n, layer) in new[] { (lower, 1), (total - lower, 2) }.Where(x => x.Item1 > 0))
+                {
+                    var free = Math.Max(row.Width - (piles.Count > 0 ? 0 : phi), 0);
+                    var spacing = n > 1 ? free / (n - 1) : 0;
+                    var start = center + across * (row.Center - (n > 1 ? free / 2 : 0)) + up * (z + (layer - 1) * (phi + Gap(phi)));
+                    list.Add(new RebarPlacement($"F{f.Id}.{i + 1}", RebarKind.Longitudinal, phi,
+                        [start - dir * half + up * leg, start - dir * half, start + dir * half, start + dir * half + up * leg],
+                        0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, across) { Layer = piles.Count > 0 ? layer : 0 });
+                }
             }
         }
 
-        // Linha única de estacas: todas com o mesmo y local (linha em a) ou o mesmo x (linha em b).
-        var inLine = piles.Count >= 2 ? piles.All(p => Math.Abs(p.Y - piles[0].Y) < 1e-6) ? 'a'
-            : piles.All(p => Math.Abs(p.X - piles[0].X) < 1e-6) ? 'b' : ' ' : ' ';
         if (inLine != ' ')
         {
             const double phiL = 0.008, phiS = 0.010, pitch = 0.20;
-            var e = c + phiL / 2;
-            var (zLow, zTop) = (c + phiA + phiB + phiL / 2, f.H - c - phiL / 2);
+            var e = c + wrap + phiL / 2;
+            var (zLow, zTop) = (c + wrap + phiA + liftA + phiB + liftB + phiL / 2, f.H - c - wrap - phiL / 2);
             Vector3 At(double a, double b, double z) => center + ua * a + ub * b + up * z;
             var loops = Math.Max(1, (int)Math.Floor((zTop - zLow) / pitch) + 1);
             list.Add(new RebarPlacement($"F{f.Id}.L", RebarKind.Stirrup, phiL,
@@ -539,18 +560,28 @@ public sealed partial class ConcreteMemberDesigner
             var n = Math.Max(2, (int)Math.Ceiling(0.2 * tie / (Math.PI * phiS * phiS / 4)));
             var (dir, across, length, width) = inLine == 'a' ? (ua, ub, f.A, f.B) : (ub, ua, f.B, f.A);
             var half = length / 2 - c - phiL - phiS / 2;
-            var free = width - 2 * (c + phiL) - phiS;
-            var z = f.H - c - phiL - phiS / 2;
+            var free = width - 2 * (c + wrap + phiL) - phiS;
+            var z = f.H - c - wrap - phiL - phiS / 2;
             var leg = Math.Min(BeamDetailing.MandrelDiameter(phiS) / 2 + phiS / 2 + 8 * phiS, f.H - 2 * c);
             var start = center + across * (-free / 2) + up * z;
             list.Add(new RebarPlacement($"F{f.Id}.S", RebarKind.Longitudinal, phiS,
                 [start - dir * half - up * leg, start - dir * half, start + dir * half, start + dir * half - up * leg],
                 0, 0, BeamDetailing.MandrelDiameter(phiS), n, free / (n - 1), across));
+
+            // Estribos verticais fechados no plano transversal, distribuídos ao longo do tirante a cada 15 cm.
+            const double stride = 0.15;
+            var ev = c + phiV / 2;
+            var run = length - 2 * ev;
+            var vertical = (int)Math.Floor(run / stride + 1e-9) + 1;
+            Vector3 V(double t, double z2) => center + dir * (-length / 2 + ev) + across * t + up * z2;
+            list.Add(new RebarPlacement($"F{f.Id}.V", RebarKind.Stirrup, phiV,
+                [V(-width / 2 + ev, ev), V(width / 2 - ev, ev), V(width / 2 - ev, f.H - ev), V(-width / 2 + ev, f.H - ev)],
+                135, 0.05, 3 * phiV, vertical, run / (vertical - 1), dir));
         }
 
         if (forces is not null)
         {
-            var mesh = c + phiA + phiB;
+            var mesh = c + wrap + phiA + liftA + phiB + liftB;
             foreach (var column in f.Columns)
             {
                 var top = model.GetNode(column.Node);
@@ -565,12 +596,34 @@ public sealed partial class ConcreteMemberDesigner
                     var lap = Laps.Compression(phi, new ConcreteDesignParameters(fck), Math.PI * phi * phi / 4, Math.PI * phi * phi / 4);
                     // Gancho do pé para fora do centro do pilar; pilar sem excentricidade da barra aponta em a. A espera fica
                     // um φ para dentro, ao lado da barra do pilar que nasce na posição de projeto (traspasse por contato).
-                    var outward = new Vector3(foot.X - top.X, foot.Y - top.Y, 0) is { Length: > 1e-9 } o ? o.Normalized() : ua;
+                    // O pé fica paralelo a a ou a b (o maior componente; canto vai em a), porque o corte não desdobra dobra
+                    // diagonal.
+                    var radial = new Vector3(foot.X - top.X, foot.Y - top.Y, 0);
+                    var (alongA, alongB) = (Vector3.Dot(radial, ua), Vector3.Dot(radial, ub));
+                    var outward = Math.Abs(alongA) + 1e-9 >= Math.Abs(alongB) ? (alongA < 0 ? ua * -1 : ua) : (alongB < 0 ? ub * -1 : ub);
                     var (x, y) = (foot.X - outward.X * phi, foot.Y - outward.Y * phi);
                     var bottom = new Vector3(x, y, center.Z + mesh + phi / 2);
                     var leg = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
                     list.Add(new RebarPlacement($"F{f.Id}.E", RebarKind.Longitudinal, phi,
                         [bottom + outward * leg, bottom, new Vector3(x, y, top.Z + lap)], 0, 0, BeamDetailing.MandrelDiameter(phi)));
+                }
+
+                // Estribos do arranque dentro da fundação: os do pilar, do topo da malha + 5 cm até o nó, no espaçamento do
+                // pilar (no mínimo dois), para segurar as esperas na concretagem.
+                if (rebars.Bars.FirstOrDefault(x => x.Kind == RebarKind.Stirrup) is { Spacing: > 0 } stirrup)
+                {
+                    var from = center.Z + mesh + 0.05;
+                    var count = Math.Max(2, (int)Math.Floor((top.Z - from) / stirrup.Spacing + 1e-9) + 1);
+                    var pitch = count > 1 ? Math.Min(stirrup.Spacing, (top.Z - from) / (count - 1)) : stirrup.Spacing;
+                    var shift = new Vector3(0, 0, from - stirrup.Points[0].Z);
+                    list.Add(stirrup with
+                    {
+                        Mark = f.Columns.Count > 1 ? $"F{f.Id}.T{f.Columns.ToList().IndexOf(column) + 1}" : $"F{f.Id}.T",
+                        Points = [.. stirrup.Points.Select(v => v + shift)],
+                        Count = count,
+                        Spacing = pitch,
+                        Direction = up,
+                    });
                 }
             }
         }

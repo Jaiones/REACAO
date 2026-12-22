@@ -39,7 +39,7 @@ public sealed partial class MainWindowViewModel
         if (!HasResults)
             return;
         if (LoadReduction?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(LoadReduction))
-            LoadReduction = new LoadReductionViewModel(_l);
+            LoadReduction = new LoadReductionViewModel(_l) { Document = () => Session.Document, Run = e => Session.History.Execute(e) };
         LoadReduction.Show(ResultsView.Set);
         ShowsResultsOf(LoadReduction, ResultsView.Set);
         Dock.AddDocument(LoadReduction);

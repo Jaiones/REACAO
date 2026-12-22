@@ -41,7 +41,10 @@ public static class FlyBraceDesign
     /// <paramref name="moment"/> (kN·m), com trecho destravado <paramref name="lbr"/> ao lado (m); alma da terça de
     /// espessura <paramref name="purlinWeb"/> e aço <paramref name="purlinSteel"/>.
     /// </summary>
-    public static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, string purlinSteel, int id = 0)
+    /// <param name="purlinDepth">Altura da terça: o parafuso fica a meia altura da alma, e a distância até a mesa de baixo, na
+    /// direção da força, é o l_f do rasgamento na alma da terça; nula = a mesma borda da cantoneira.</param>
+    public static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, string purlinSteel, int id = 0,
+        double? purlinDepth = null)
     {
         ArgumentNullException.ThrowIfNull(l);
         if (!(length > 0) || !(reach > 0) || !(h0 > 0) || !(lbr > 0) || !(purlinWeb > 0))
@@ -94,19 +97,20 @@ public static class FlyBraceDesign
         root.Add(Nbr8800Connections.BoltShear(l.Bolt, bolt, true, 1, force: force).Trail.Titled("Parafuso, corte simples"));
         var clear = l.Edge - Nbr8800Connections.Hole(l.Bolt, HoleKind.Standard).Width / 2;
         root.Add(Nbr8800Connections.Bearing(clear, l.Bolt, a.T, steel, force: force).Trail.Titled("Pressão de contato na cantoneira"));
-        root.Add(Nbr8800Connections.Bearing(clear, l.Bolt, purlinWeb, ConnectionMaterials.Steel(purlinSteel), force: force).Trail.Titled("Pressão de contato na alma da terça"));
+        var web = purlinDepth is { } pd ? pd / 2 - Nbr8800Connections.Hole(l.Bolt, HoleKind.Standard).Width / 2 : clear;
+        root.Add(Nbr8800Connections.Bearing(web, l.Bolt, purlinWeb, ConnectionMaterials.Steel(purlinSteel), force: force).Trail.Titled("Pressão de contato na alma da terça"));
         root.Add(Nbr8800Connections.Bearing(clear, l.Bolt, FlyBraceLayout.Fin, steel, force: force).Trail.Titled("Pressão de contato na chapa da mesa inferior"));
         return Parts.Close(root);
     }
 
     /// <summary>A menor cantoneira (parafuso de 16 mm) que passa; a maior, se nenhuma passar.</summary>
-    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, string purlinSteel)
+    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, string purlinSteel, double? purlinDepth = null)
     {
         FlyBraceLayout? last = null;
         foreach (var angle in Angles)
         {
             last = new FlyBraceLayout(angle, 0.016);
-            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel).Verdict!.Ok)
+            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, purlinDepth: purlinDepth).Verdict!.Ok)
             {
                 return last;
             }
