@@ -23,6 +23,12 @@ public static class RevitJoints
                 continue;
             }
 
+            if (bars.Count != RevitConnections.BarsOf(spec.RevitType) && !(spec.RevitType == "Side rail connection bolts" && bars.Count > 2))
+            {
+                warnings.Add($"Ligação {spec.Connection} não vai para o Revit: {spec.RevitType} liga {RevitConnections.BarsOf(spec.RevitType)} elemento(s) dele, e aqui são {bars.Count}.");
+                continue;
+            }
+
             var node = model.GetNode(spec.Node);
             connections.Add(new RevitConnection(spec.Connection, spec.RevitType, bars, new RevitPoint(node.X, node.Y, node.Z), spec.Values, spec.Texts)
             {

@@ -487,7 +487,14 @@ public static class RevitExchange
         m.ElasticModulus, m.ShearModulus, m.UnitWeight, m.ThermalExpansion,
         // O modelo não guarda o fck: vem do nome que Concrete dá ("C30").
         m.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && m.Name.StartsWith('C')
-            && double.TryParse(m.Name.AsSpan(1), System.Globalization.CultureInfo.CurrentCulture, out var fck) ? fck : 0);
+            && double.TryParse(m.Name.AsSpan(1), System.Globalization.CultureInfo.CurrentCulture, out var fck) ? fck : 0)
+    {
+        // O modelo também não guarda a resistência do aço: vem da biblioteca, pelo nome.
+        Fy = GradeOf(m)?.Fy ?? 0,
+        Fu = GradeOf(m)?.Fu ?? 0,
+    };
+
+    private static SteelGrade? GradeOf(Material m) => SteelGrades.All.FirstOrDefault(g => RevitNames.MaterialKey(g.Name) == RevitNames.MaterialKey(m.Name));
 
     private static RevitPoint PointOf(Node n) => new(n.X, n.Y, n.Z);
 

@@ -371,7 +371,8 @@ internal sealed class LayeredPart : ElementPart
                     foreach (var eta in new[] { -Gauss, Gauss })
                     {
                         var (_, dx, dy, det) = quad.ShapeAt(xi, eta);
-                        points.Add((Strain(dx, dy, 4), det, section.ShearStrength > 0 ? quad.ShearRowsAt(xi, eta) : null));
+                        points.Add((Enhanced(Strain(dx, dy, 4), quad.IncompatibleAt(xi, eta), quad.MembraneRecover), det,
+                            section.ShearStrength > 0 ? quad.ShearRowsAt(xi, eta) : null));
                     }
                 }
 
@@ -424,6 +425,30 @@ internal sealed class LayeredPart : ElementPart
         public double[,] Tangent { get; private set; }
 
         public ShellForces Forces { get; private set; }
+
+        /// <summary>
+        /// B do quadrilátero com os modos incompatíveis da membrana condensados como na rigidez linear (QM6):
+        /// B̄ = B + G·X, com as amplitudes a = X·u da condensação elástica. Assim Σ w·B̄ᵀ·D·B̄ é exatamente a rigidez
+        /// linear do elemento e a parte em camadas tira dela só o que muda. Com o B bilinear puro, a diferença
+        /// K_QM6 − K_Q4 ficava negativa na flexão no plano quando a seção escoava, e a análise convergia para um giro
+        /// absurdo perto do colapso (achado da comparação com o OpenSees, chapa em balanço fletida no plano).
+        /// </summary>
+        private static double[,] Enhanced(double[,] b, double[,] g, double[,] recover)
+        {
+            for (var r = 0; r < 3; r++)
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    for (var a = 0; a < 4; a++)
+                    {
+                        b[r, 6 * i] -= g[r, a] * recover[a, 2 * i];
+                        b[r, 6 * i + 1] -= g[r, a] * recover[a, 2 * i + 1];
+                    }
+                }
+            }
+
+            return b;
+        }
 
         /// <summary>Deformações de membrana e curvaturas (6 × n) com as rotações da normal βx = θy e βy = −θx.</summary>
         private static double[,] Strain(double[] dx, double[] dy, int count)
