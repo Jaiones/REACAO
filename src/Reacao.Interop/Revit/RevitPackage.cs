@@ -1,0 +1,260 @@
+// Este arquivo é compilado também no add-in (src/Reacao.Revit, .NET 8): só biblioteca padrão, nada do núcleo.
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace Reacao.Interop.Revit;
+
+/// <summary>Papel da barra no Revit: decide a categoria (pilar ou quadro estrutural) ao criar.</summary>
+public enum RevitBarKind
+{
+    Beam,
+    Column,
+    Brace,
+}
+
+/// <summary>Contorno da seção no Revit, para montar a seção que não está no catálogo.</summary>
+public enum RevitShape
+{
+    Other,
+    Rectangle,
+    Round,
+}
+
+/// <summary>Material como o Revit classifica.</summary>
+public enum RevitMaterialKind
+{
+    Other,
+    Steel,
+    Concrete,
+    PrecastConcrete,
+    Timber,
+    Aluminum,
+}
+
+/// <summary>Ponto da seção sobre a linha da barra (justificação em z do Revit), sempre no centro da largura.</summary>
+public enum RevitJustification
+{
+    Centroid,
+    Top,
+    Center,
+    Bottom,
+}
+
+/// <summary>Ponto ou direção em metros, nos eixos do modelo (Z para cima, como nos dois programas).</summary>
+public sealed record RevitPoint(double X, double Y, double Z)
+{
+    public double DistanceTo(RevitPoint o) => Math.Sqrt((X - o.X) * (X - o.X) + (Y - o.Y) * (Y - o.Y) + (Z - o.Z) * (Z - o.Z));
+}
+
+public sealed record RevitLevel(string Name, double Elevation);
+
+/// <summary>Eixo reto em planta.</summary>
+public sealed record RevitGrid(string Name, double StartX, double StartY, double EndX, double EndY);
+
+/// <summary>Tipo de família. Cotas em m e propriedades em m², m⁴ e m⁶; zero = o Revit não informou.</summary>
+/// <param name="StrongInertia">Inércia no eixo de maior rigidez.</param>
+public sealed record RevitSection(string Name, string Family = "", RevitShape Shape = RevitShape.Other, double Width = 0, double Height = 0,
+    double Area = 0, double StrongInertia = 0, double WeakInertia = 0, double Torsion = 0, double Warping = 0)
+{
+    /// <summary>
+    /// A mesma seção: o nome bate ou, no retângulo e no círculo, as cotas batem ("300 x 450mm" do Revit é o "Ret 30x45" do Reação).
+    /// </summary>
+    public bool Matches(RevitSection o) =>
+        RevitNames.Key(Name) == RevitNames.Key(o.Name)
+        || (Shape != RevitShape.Other && Shape == o.Shape && Height > 0 && Math.Abs(Height - o.Height) < 0.0005
+            && (Shape == RevitShape.Round || Math.Abs(Width - o.Width) < 0.0005));
+}
+
+/// <summary>Material com E e G em kN/m², γ em kN/m³ e fck em MPa; zero = o Revit não informou.</summary>
+public sealed record RevitMaterial(string Name, RevitMaterialKind Kind = RevitMaterialKind.Other, double ElasticModulus = 0, double ShearModulus = 0,
+    double UnitWeight = 0, double ThermalExpansion = 0, double Fck = 0)
+{
+    /// <summary>O mesmo material: o nome bate, um aço contém o nome do outro ("Aço ASTM A992" e "ASTM A992") ou os dois são concreto de mesmo fck.</summary>
+    public bool Matches(RevitMaterial o)
+    {
+        var (a, b) = (RevitNames.MaterialKey(Name), RevitNames.MaterialKey(o.Name));
+        return a == b
+            || (Kind == RevitMaterialKind.Steel && o.Kind == Kind && a.Length > 0 && b.Length > 0 && (a.Contains(b) || b.Contains(a)))
+            || (Kind == o.Kind && Fck > 0 && Math.Abs(Fck - o.Fck) < 0.1);
+    }
+}
+
+/// <summary>Barra física: um elemento do Revit, que pode passar por vários nós.</summary>
+/// <param name="Id">
+/// Número da barra no Reação. O add-in grava esse número no elemento do Revit; é ele que casa as duas pontas da troca.
+/// </param>
+/// <param name="Up">Direção da altura da seção (a alma do perfil I), unitária e perpendicular ao eixo.</param>
+public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, RevitPoint End, RevitPoint Up, string Section, string Material)
+{
+    public RevitJustification Justification { get; init; }
+
+    /// <summary>Liberações no início (Fx, Fy, Fz, Mx, My, Mz; verdadeiro = solto); nulo = nada solto.</summary>
+    public IReadOnlyList<bool>? ReleasesAtStart { get; init; }
+
+    /// <summary>Liberações no fim, na mesma ordem.</summary>
+    public IReadOnlyList<bool>? ReleasesAtEnd { get; init; }
+
+    [JsonIgnore]
+    public double Length => Start.DistanceTo(End);
+}
+
+/// <summary>Apoio pontual: Ux, Uy, Uz, Rx, Ry, Rz (verdadeiro = fixo), nos eixos globais.</summary>
+public sealed record RevitSupport(RevitPoint Point, IReadOnlyList<bool> Fixed);
+
+/// <summary>Pacote de troca entre o Reação e o add-in do Revit (ADR 0180), em JSON, com metros, kN e radianos.</summary>
+public sealed record RevitPackage
+{
+    /// <summary>Extensão do arquivo, sem ponto.</summary>
+    public const string Extension = "rvtreacao";
+
+    /// <summary>Versão do pacote que este código escreve e a mais nova que lê.</summary>
+    public const int CurrentVersion = 1;
+
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    public int Version { get; init; } = CurrentVersion;
+    public string Project { get; init; } = "";
+    public IReadOnlyList<RevitLevel> Levels { get; init; } = [];
+    public IReadOnlyList<RevitGrid> Grids { get; init; } = [];
+    public IReadOnlyList<RevitSection> Sections { get; init; } = [];
+    public IReadOnlyList<RevitMaterial> Materials { get; init; } = [];
+    public IReadOnlyList<RevitBar> Bars { get; init; } = [];
+    public IReadOnlyList<RevitSupport> Supports { get; init; } = [];
+
+    /// <summary>Maior número de barra usado pelo Reação, com os trechos entre nós; zero no pacote que sai do Revit.</summary>
+    public int LastNumber { get; init; }
+
+    /// <summary>O que quem escreveu o pacote não conseguiu levar.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>Seção da barra; só com o nome quando o pacote não a descreve.</summary>
+    public RevitSection SectionOf(RevitBar bar) => Sections.FirstOrDefault(s => s.Name == bar.Section) ?? new RevitSection(bar.Section);
+
+    /// <summary>Material da barra; só com o nome quando o pacote não o descreve.</summary>
+    public RevitMaterial MaterialOf(RevitBar bar) => Materials.FirstOrDefault(m => m.Name == bar.Material) ?? new RevitMaterial(bar.Material);
+
+    public string ToJson() => JsonSerializer.Serialize(this, Options);
+
+    /// <summary>Lê o pacote; lança <see cref="InvalidDataException"/> se o arquivo não serve.</summary>
+    public static RevitPackage FromJson(string json)
+    {
+        RevitPackage? p;
+        try
+        {
+            p = JsonSerializer.Deserialize<RevitPackage>(json, Options);
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException($"O arquivo não é um pacote do Revit para o Reação: {e.Message}", e);
+        }
+
+        if (p is null || p.Version < 1)
+            throw new InvalidDataException("O arquivo não é um pacote do Revit para o Reação.");
+        if (p.Version > CurrentVersion)
+            throw new InvalidDataException($"O pacote é da versão {p.Version}, mais nova que a {CurrentVersion} que este programa lê. Atualize o programa.");
+        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Warnings is null
+            || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null) || p.Materials.Any(m => m?.Name is null)
+            || p.Supports.Any(s => s?.Point is null || s.Fixed is not { Count: 6 }))
+            throw new InvalidDataException("O pacote do Revit está incompleto.");
+        foreach (var b in p.Bars)
+        {
+            if (b?.Start is null || b.End is null || b.Up is null || b.Section is null || b.Material is null || b.Id < 1
+                || b.ReleasesAtStart is { Count: not 6 } || b.ReleasesAtEnd is { Count: not 6 })
+                throw new InvalidDataException($"A barra {b?.Id} do pacote do Revit está incompleta.");
+        }
+
+        if (p.Bars.GroupBy(b => b.Id).FirstOrDefault(g => g.Count() > 1) is { } repeated)
+            throw new InvalidDataException($"O pacote do Revit tem mais de uma barra com o número {repeated.Key}.");
+        return p;
+    }
+}
+
+/// <summary>O que muda no Revit ao receber um pacote do Reação. Nada é apagado: a sobra só é listada.</summary>
+/// <param name="Create">Barras que o Revit ainda não tem.</param>
+/// <param name="Update">Barras com geometria, seção, material ou giro diferentes.</param>
+/// <param name="OnlyInRevit">Números das barras do Revit que o pacote não traz.</param>
+/// <param name="MissingSections">Seções sem tipo de família carregado: as barras delas ficam fora de Create e Update.</param>
+public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<RevitBar> Update, int Unchanged, IReadOnlyList<int> OnlyInRevit,
+    IReadOnlyList<string> MissingSections)
+{
+    /// <summary>Diferença de posição que conta como mudança (m): a leitura no Reação encosta pontas até 5 mm, e isso não pode mover o Revit.</summary>
+    public const double Tolerance = 0.005001;
+
+    /// <param name="current">O que está no Revit agora.</param>
+    /// <param name="incoming">O que veio do Reação.</param>
+    /// <param name="loadedTypes">Tipos de família carregados no projeto do Revit.</param>
+    public static RevitPlan Compare(RevitPackage current, RevitPackage incoming, IReadOnlyList<RevitSection> loadedTypes)
+    {
+        var here = current.Bars.ToDictionary(b => b.Id);
+        var (create, update, missing, unchanged) = (new List<RevitBar>(), new List<RevitBar>(), new SortedSet<string>(StringComparer.Ordinal), 0);
+        foreach (var b in incoming.Bars)
+        {
+            var old = here.GetValueOrDefault(b.Id);
+            if (old is not null && SamePlace(old, b) && current.SectionOf(old).Matches(incoming.SectionOf(b)) && current.MaterialOf(old).Matches(incoming.MaterialOf(b)))
+                unchanged++;
+            else if (!loadedTypes.Any(incoming.SectionOf(b).Matches))
+                missing.Add(b.Section);
+            else
+                (old is null ? create : update).Add(b);
+        }
+
+        var ids = incoming.Bars.Select(b => b.Id).ToHashSet();
+        return new RevitPlan(create, update, unchanged, here.Keys.Where(id => !ids.Contains(id)).OrderBy(id => id).ToList(), missing.ToList());
+    }
+
+    private static bool SamePlace(RevitBar a, RevitBar b)
+    {
+        // Sentido trocado é a mesma barra.
+        var ends = (a.Start.DistanceTo(b.Start) <= Tolerance && a.End.DistanceTo(b.End) <= Tolerance)
+            || (a.Start.DistanceTo(b.End) <= Tolerance && a.End.DistanceTo(b.Start) <= Tolerance);
+        return ends && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
+    }
+}
+
+/// <summary>Comparação de nomes de perfil e de material entre os dois programas.</summary>
+public static class RevitNames
+{
+    /// <summary>"W 310 x 38,7", "W310X38.7" e "w310×38.70" dão a mesma chave.</summary>
+    public static string Key(string name)
+    {
+        var s = Regex.Replace(name.ToUpperInvariant().Replace("×", "X"), @"\d+(?:[.,]\d+)?",
+            m => double.Parse(m.Value.Replace(',', '.'), CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture));
+        return Regex.Replace(s, @"\s+", "");
+    }
+
+    /// <summary>Como <see cref="Key"/>, com "Grade" e "Grau" iguais.</summary>
+    public static string MaterialKey(string name) => Key(name).Replace("GRADE", "GRAU");
+}
+
+/// <summary>Numeração das barras no Revit (ADR 0180).</summary>
+public static class RevitNumbering
+{
+    /// <summary>
+    /// Números das barras na ordem dada (a mais antiga primeiro). Quem já tem número fica com ele; a cópia de um
+    /// elemento traz o mesmo número e recebe outro. Os novos começam depois de <paramref name="mark"/>, e a marca
+    /// devolvida deixa uma folga acima deles para os trechos e as barras que o Reação criar.
+    /// </summary>
+    public static (IReadOnlyList<int> Numbers, int Mark) Assign(IReadOnlyList<int?> stored, int mark)
+    {
+        var used = new HashSet<int>();
+        var numbers = stored.Select(n => n is { } v && v > 0 && used.Add(v) ? v : 0).ToArray();
+        var next = Math.Max(mark, used.DefaultIfEmpty(0).Max());
+        if (!numbers.Contains(0))
+            return (numbers, next);
+        for (var i = 0; i < numbers.Length; i++)
+        {
+            if (numbers[i] == 0)
+                numbers[i] = ++next;
+        }
+
+        return (numbers, next + 1000 + 10 * numbers.Length);
+    }
+}

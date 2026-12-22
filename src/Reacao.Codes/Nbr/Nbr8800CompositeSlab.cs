@@ -41,7 +41,7 @@ public sealed record DeckSection(double Height, double Thickness, double Area, d
         var z = t * (bottomLength * ep + topLength * (h - ep) + webLength / h * (ep * ep + (h - ep) * (h - ep)) / 2);
         var centroid = (topLength * h + webLength * h / 2) / total;
         return props is { } q
-            ? new DeckSection(h, t, q.Area / 1e6, q.Centroid / 1000, ep, z)
+            ? new DeckSection(h, t, q.Area / 1e6, q.Centroid is { } c ? c / 1000 : centroid, ep, z)
             : new DeckSection(h, t, total * t, centroid, ep, z);
     }
 }

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace Reacao.App.Modules.Ligacoes;
 
@@ -27,31 +28,61 @@ public sealed class ConnectionSketch : Control
         set => SetValue(KindProperty, value);
     }
 
-    private static readonly IBrush Steel = new SolidColorBrush(Color.FromRgb(0x9A, 0xA4, 0xB0));
-    private static readonly IBrush Plate = new SolidColorBrush(Color.FromRgb(0x4F, 0x8F, 0xD8));
-    private static readonly IBrush Bolt = new SolidColorBrush(Color.FromRgb(0x30, 0x30, 0x30));
-    private static readonly IBrush Weld = new SolidColorBrush(Color.FromRgb(0xE8, 0xC4, 0x3A));
-    private static readonly IBrush Concrete = new SolidColorBrush(Color.FromRgb(0xC8, 0xC2, 0xB6));
-    private static readonly IPen Edge = new Pen(new SolidColorBrush(Color.FromRgb(0x50, 0x58, 0x62)), 0.8);
+    /// <summary>Classe de cada desenho, para agrupar a lista e a folha (pedido do João, 22/12).</summary>
+    public static string ClassOf(string? kind) => kind switch
+    {
+        "DoubleSidedEndPlate" or "DoubleSidedClipAngles" or "MitredJoint" or "ApexHaunch" or "ThroughPlate" or "MomentBeamToBeam" or "WeldedShearPlate" => "beamBeam",
+        "splice" or "ShearSplice" or "EndPlateSplice" => "splices",
+        "columnBase" or "BaseWithTraverses" or "CornerBase" or "CutBase" or "TubeBase" => "bases",
+        "Brace" or "Gusset" or "Crossing" or "Direct" => "bracing",
+        "Cleat" or "Lap" or "Splice" => "purlins",
+        "TubeSplice" or "BoxSplice" => "tubes",
+        _ => "beamColumn",
+    };
+
+    /// <summary>Ordem das classes na lista e na folha.</summary>
+    public static readonly string[] Groups = ["beamColumn", "beamBeam", "splices", "bases", "bracing", "purlins", "tubes"];
+
+    // Aço em dois tons (mesa mais escura que a alma) para o perfil I se ler de longe; chapas azuis; solda laranja.
+    private static readonly IBrush Steel = new ImmutableSolidColorBrush(Color.FromRgb(0xB4, 0xBC, 0xC6));
+    private static readonly IBrush Flange = new ImmutableSolidColorBrush(Color.FromRgb(0x7C, 0x87, 0x94));
+    private static readonly IBrush Plate = new ImmutableSolidColorBrush(Color.FromRgb(0x3E, 0x82, 0xD6));
+    private static readonly IBrush Bolt = new ImmutableSolidColorBrush(Color.FromRgb(0x22, 0x26, 0x2B));
+    private static readonly IBrush BoltHead = new ImmutableSolidColorBrush(Color.FromRgb(0xE6, 0xE9, 0xED));
+    private static readonly IBrush Weld = new ImmutableSolidColorBrush(Color.FromRgb(0xF2, 0x9A, 0x1F));
+    private static readonly IBrush Concrete = new ImmutableSolidColorBrush(Color.FromRgb(0xD3, 0xCD, 0xC1));
+    private static readonly IPen Edge = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0x3A, 0x42, 0x4C)), 0.7);
+    private static readonly IPen Hatch = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0xA8, 0xA0, 0x92)), 0.5);
 
     public override void Render(DrawingContext ctx)
     {
         // Desenho numa caixa de 56 × 44 escalada para o tamanho do controle.
         var s = Math.Min(Bounds.Width / 56, Bounds.Height / 44);
         using var _ = ctx.PushTransform(Matrix.CreateScale(s, s));
-        void Box(IBrush b, double x, double y, double w, double h) => ctx.DrawRectangle(b, Edge, new Rect(x, y, w, h));
-        void Dot(double x, double y) => ctx.DrawEllipse(Bolt, null, new Point(x, y), 1.6, 1.6);
-        void Beam(double x, double w) // viga em elevação: mesas e alma
+        void Box(IBrush b, double x, double y, double w, double h)
         {
-            Box(Steel, x, 12, w, 3);
-            Box(Steel, x, 29, w, 3);
-            ctx.DrawRectangle(Steel, null, new Rect(x, 15, w, 14));
+            // Solda em faixa fina vira cordão: laranja com contorno escuro; o resto, caixa com aresta.
+            ctx.DrawRectangle(b, Edge, new Rect(x, y, w, h));
         }
 
-        void Column(double x) // pilar visto pela mesa
+        void Dot(double x, double y) // parafuso: cabeça clara com o furo escuro, lê-se como parafuso e não como ponto
         {
-            Box(Steel, x, 2, 4, 40);
+            ctx.DrawEllipse(Bolt, null, new Point(x, y), 1.8, 1.8);
+            ctx.DrawEllipse(BoltHead, null, new Point(x, y), 0.8, 0.8);
+        }
+
+        void Beam(double x, double w) // viga em elevação: alma clara, mesas escuras
+        {
+            ctx.DrawRectangle(Steel, Edge, new Rect(x, 15, w, 14));
+            Box(Flange, x, 12, w, 3);
+            Box(Flange, x, 29, w, 3);
+        }
+
+        void Column(double x) // pilar: mesa vista de lado (escura) e a alma atrás
+        {
             Box(Steel, x + 4, 2, 10, 40);
+            Box(Flange, x, 2, 4, 40);
+            Box(Flange, x + 13, 2, 1.5, 40);
         }
 
         switch (Kind)
@@ -100,6 +131,14 @@ public sealed class ConnectionSketch : Control
                 Box(Weld, 21, 12, 1.5, 20);
                 Beam(22.5, 31.5);
                 foreach (var y in new[] { 7.0, 17.0, 27.0, 37.0 })
+                    Dot(19.5, y);
+                break;
+            case "HaunchedKnee":
+                Column(4);
+                Box(Plate, 18, 6, 3, 36);
+                Beam(21, 33);
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(21, 32), new Point(21, 41), new Point(44, 32)], true)); // mísula
+                foreach (var y in new[] { 9.0, 17.0, 27.0, 38.0 })
                     Dot(19.5, y);
                 break;
             case "WeldedBeam":
@@ -176,12 +215,196 @@ public sealed class ConnectionSketch : Control
                 Dot(19.2, 27);
                 Dot(28, 22);
                 break;
+            // Modelos prontos gerados (chave do formato 32): vigas, emendas, bases, contraventamento e terças.
+            case "ApexHaunch":
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(2, 22), new Point(27, 10), new Point(27, 22), new Point(2, 34)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(54, 22), new Point(29, 10), new Point(29, 22), new Point(54, 34)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(27, 22), new Point(27, 32), new Point(12, 29)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(29, 22), new Point(29, 32), new Point(44, 29)], true));
+                Box(Plate, 26, 9, 1.5, 24);
+                Box(Plate, 28.5, 9, 1.5, 24);
+                foreach (var y in new[] { 13.0, 20.0, 29.0 })
+                    Dot(28, y);
+                break;
+            case "MitredJoint":
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(2, 18), new Point(26, 18), new Point(30, 30), new Point(2, 30)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(27, 18), new Point(52, 4), new Point(54, 14), new Point(31, 30)], true));
+                ctx.DrawLine(new Pen(Flange, 2), new Point(2, 18.5), new Point(26, 18.5));
+                ctx.DrawLine(new Pen(Flange, 2), new Point(2, 29.5), new Point(30, 29.5));
+                ctx.DrawLine(new Pen(Weld, 2), new Point(26.5, 18), new Point(30.5, 30));
+                break;
+            case "ThroughPlate":
+            case "MomentBeamToBeam":
+            case "WeldedShearPlate":
+                // Viga principal cortada (perfil I em seção) e a secundária chegando pela direita.
+                Box(Flange, 10, 6, 14, 3);
+                Box(Flange, 10, 35, 14, 3);
+                Box(Steel, 16, 9, 2, 26);
+                Beam(26, 28);
+                if (Kind == "WeldedShearPlate")
+                {
+                    Box(Plate, 18, 16, 15, 12);
+                    Box(Weld, 18, 16, 1.2, 12);
+                }
+                else
+                {
+                    Box(Plate, 2, 16, 31, 12); // atravessa a alma
+                    Dot(8, 20);
+                    Dot(8, 25);
+                }
+
+                Dot(29.5, 20);
+                Dot(29.5, 25);
+                if (Kind == "MomentBeamToBeam")
+                {
+                    Box(Plate, 2, 9.5, 36, 2.5);
+                    Box(Plate, 2, 32, 36, 2.5);
+                    Dot(32, 10.7);
+                    Dot(32, 33.2);
+                }
+
+                break;
+            case "DoubleSidedEndPlate":
+            case "DoubleSidedClipAngles":
+                Box(Steel, 25, 2, 6, 40); // alma da viga de apoio, vista de topo
+                Beam(2, 20);
+                Beam(36, 18);
+                var clip = Kind == "DoubleSidedClipAngles";
+                Box(Plate, 22, clip ? 15 : 10, 3, clip ? 14 : 24);
+                Box(Plate, 31, clip ? 15 : 10, 3, clip ? 14 : 24);
+                foreach (var y in clip ? new[] { 18.5, 25.5 } : new[] { 13.0, 22.0, 31.0 })
+                    Dot(28, y);
+                break;
+            case "ShearSplice":
+            case "EndPlateSplice":
+            case "Splice":
+                Beam(2, 25);
+                Beam(29, 25);
+                if (Kind == "EndPlateSplice")
+                {
+                    Box(Plate, 25, 9, 2, 26);
+                    Box(Plate, 27, 9, 2, 26);
+                    foreach (var y in new[] { 11.0, 18.0, 26.0, 33.0 })
+                        Dot(27, y);
+                }
+                else
+                {
+                    Box(Plate, 17, 16, 22, 12);
+                    foreach (var x in new[] { 20.5, 24.0, 32.0, 35.5 })
+                    {
+                        Dot(x, 19.5);
+                        Dot(x, 24.5);
+                    }
+                }
+
+                break;
+            case "BaseWithTraverses":
+            case "CornerBase":
+            case "CutBase":
+            case "TubeBase":
+                Box(Concrete, 6, 34, 44, 9);
+                for (var hx = 8.0; hx < 50; hx += 4)
+                    ctx.DrawLine(Hatch, new Point(hx, 43), new Point(hx + 3, 35));
+                if (Kind == "CutBase")
+                    ctx.DrawGeometry(Plate, Edge, new PolylineGeometry([new Point(16, 31), new Point(40, 31), new Point(44, 33.5), new Point(12, 33.5)], true));
+                else
+                    Box(Plate, Kind == "CornerBase" ? 18 : 12, 31, Kind == "CornerBase" ? 26 : 32, 3);
+                if (Kind == "TubeBase")
+                {
+                    Box(Steel, 22, 2, 12, 29);
+                    Box(Flange, 22, 2, 2, 29); // parede do tubo
+                    Box(Flange, 32, 2, 2, 29);
+                }
+                else
+                {
+                    Box(Steel, 23, 2, 10, 29);
+                    Box(Flange, 20, 2, 3, 29);
+                    Box(Flange, 33, 2, 3, 29);
+                }
+
+                if (Kind == "BaseWithTraverses")
+                {
+                    Box(Plate, 12, 21, 8, 10);
+                    Box(Plate, 36, 21, 8, 10);
+                }
+
+                foreach (var x in Kind == "CornerBase" ? new[] { 40.5 } : new[] { 15.5, 40.5 })
+                {
+                    ctx.DrawLine(new Pen(Bolt, 1.4), new Point(x, 28), new Point(x, 41));
+                    ctx.DrawRectangle(Bolt, null, new Rect(x - 2, 28.5, 4, 1.6));
+                }
+
+                break;
+            case "Brace":
+            case "Gusset":
+            case "Direct":
+                Box(Steel, 2, 34, 52, 8); // viga ou pilar de apoio
+                Box(Flange, 2, 34, 52, 2.5);
+                Box(Flange, 2, 40, 52, 2);
+                if (Kind != "Direct")
+                    ctx.DrawGeometry(Plate, Edge, new PolylineGeometry([new Point(14, 34), new Point(42, 34), new Point(38, 20), new Point(24, 16)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(30, 30), new Point(34, 26), new Point(52, 4), new Point(48, 2)], true));
+                if (Kind == "Gusset")
+                    ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(26, 30), new Point(22, 26), new Point(4, 4), new Point(8, 2)], true));
+                Dot(34, 28);
+                Dot(38.5, 22.5);
+                if (Kind == "Gusset")
+                {
+                    Dot(22, 28);
+                    Dot(17.5, 22.5);
+                }
+
+                break;
+            case "Crossing":
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(2, 4), new Point(6, 2), new Point(54, 40), new Point(50, 42)], true));
+                ctx.DrawGeometry(Steel, Edge, new PolylineGeometry([new Point(50, 2), new Point(54, 4), new Point(6, 42), new Point(2, 40)], true));
+                Box(Plate, 20, 14, 16, 16);
+                foreach (var (x, y) in new[] { (23.0, 17.0), (33.0, 17.0), (23.0, 27.0), (33.0, 27.0) })
+                    Dot(x, y);
+                break;
+            case "TubeSplice":
+            case "BoxSplice":
+                Box(Steel, 2, 14, 24, 16);
+                Box(Steel, 30, 14, 24, 16);
+                foreach (var x in new[] { 2.0, 30.0 })
+                {
+                    Box(Flange, x, 14, 24, 2); // paredes do tubo
+                    Box(Flange, x, 28, 24, 2);
+                }
+
+                Box(Plate, 25, 4, 3, 36);
+                Box(Plate, 28, 4, 3, 36);
+                Box(Weld, 23.8, 14, 1.2, 16);
+                Box(Weld, 31, 14, 1.2, 16);
+                Dot(28, 8);
+                Dot(28, 36);
+                break;
+            case "Cleat":
+            case "Lap":
+                Box(Steel, 2, 34, 52, 8); // tesoura ou viga de apoio
+                Box(Flange, 2, 34, 52, 2.5);
+                Box(Flange, 2, 40, 52, 2);
+                Box(Plate, 24, 18, 8, 16);
+                Box(Steel, Kind == "Lap" ? 4 : 2, 20, Kind == "Lap" ? 34 : 23, 10);
+                Box(Steel, Kind == "Lap" ? 18 : 31, 20, Kind == "Lap" ? 34 : 23, 10);
+                Box(Flange, 2, 20, 52, 1.5); // mesas da terça (perfil U enrijecido)
+                Box(Flange, 2, 28.5, 52, 1.5);
+                Dot(28, 25);
+                if (Kind == "Lap")
+                {
+                    Dot(20, 25);
+                    Dot(36, 25);
+                }
+
+                break;
             case "columnBase":
                 Box(Concrete, 6, 34, 44, 9);
+                for (var hx = 8.0; hx < 50; hx += 4)
+                    ctx.DrawLine(Hatch, new Point(hx, 43), new Point(hx + 3, 35));
                 Box(Plate, 12, 31, 32, 3);
-                Box(Steel, 20, 2, 3, 29);
                 Box(Steel, 23, 2, 10, 29);
-                Box(Steel, 33, 2, 3, 29);
+                Box(Flange, 20, 2, 3, 29);
+                Box(Flange, 33, 2, 3, 29);
                 foreach (var x in new[] { 15.5, 40.5 })
                 {
                     ctx.DrawLine(new Pen(Bolt, 1.4), new Point(x, 28), new Point(x, 41));

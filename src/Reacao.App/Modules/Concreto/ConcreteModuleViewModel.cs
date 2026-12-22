@@ -28,6 +28,9 @@ public sealed record BarRow(string Mark, string Face, int Quantity, string Diame
 /// <summary>Resumo por bitola: comprimento total e massa.</summary>
 public sealed record SummaryRow(string Diameter, string Length, string Mass);
 
+/// <summary>Linha do quantitativo: barra, tipo, volume (m³), fôrma (m²) e aço (kg).</summary>
+public sealed record QuantityRow(int Id, string Kind, string Volume, string Formwork, string Steel);
+
 /// <summary>Bitola da biblioteca: diâmetro, área e massa linear, marcada quando está na lista do projeto.</summary>
 public sealed partial class LibraryRow(double diameter, bool used) : ObservableObject
 {
@@ -83,6 +86,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _aggregate = "19";
     [ObservableProperty] private string _stirrup = "5";
     [ObservableProperty] private bool _pDelta;
+    [ObservableProperty] private bool _physicalNonlinearity;
     [ObservableProperty] private bool _imperfection;
     [ObservableProperty] private int _imperfectionDirection;
     [ObservableProperty] private string _settingsMessage = "";
@@ -125,6 +129,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         foreach (var d in Library)
             LibraryRows.Add(new LibraryRow(d, bars.Any(b => Math.Abs(b - d) < 1e-6)));
         PDelta = _document.Analysis.PDelta.Enabled;
+        PhysicalNonlinearity = ConcreteSettingsEdits.HasPhysicalNonlinearity(_document);
         Imperfection = _document.Analysis.Imperfection is not null;
         ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
         OnPropertyChanged(nameof(ImperfectionText));
@@ -192,10 +197,14 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             return;
         }
 
+        // Cada edição recarrega a tela pelo documento: lê tudo o que foi digitado antes da primeira.
+        var (pDelta, nonlinearity, imperfection, direction, ratio) =
+            (PDelta, PhysicalNonlinearity, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
         _run(ConcreteSettingsEdits.SetOptions(values));
-        _run(CriteriaEdits.SetPDelta(enabled: PDelta));
-        var dir = ImperfectionDirection == 1 ? (0.0, 1.0) : (1.0, 0.0);
-        _run(CriteriaEdits.SetImperfection(Imperfection ? new SwayImperfection(dir.Item1, dir.Item2, Math.Round(ImperfectionRatio())) : null));
+        _run(CriteriaEdits.SetPDelta(enabled: pDelta));
+        if (nonlinearity != ConcreteSettingsEdits.HasPhysicalNonlinearity(_document))
+            _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity));
+        _run(CriteriaEdits.SetImperfection(imperfection ? new SwayImperfection(direction == 1 ? 0 : 1, direction == 1 ? 1 : 0, ratio) : null));
         SettingsMessage = _l["concreteModule.settings.saved"];
     }
 
@@ -389,62 +398,74 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
 
     private void ShowColumn(StructuralModel model, ResultDesignForces forces, int id, MemberReinforcement? saved)
     {
-        var result = new ConcreteMemberDesigner().Check(model, forces, [id]).FirstOrDefault();
-        var check = result?.Checks.FirstOrDefault(c => c.Id == "FLEXO_COMPRESSAO");
-        if (result is null || check is null)
+        var detail = ConcreteMemberDesigner.DetailColumn(model, id, forces, Adopted(saved?.Longitudinal),
+            saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
+        if (detail is null)
         {
-            ElementMessage = result?.Notes.FirstOrDefault()?.Message ?? _l["concreteModule.error.column"];
+            ElementMessage = _l["concreteModule.error.column"];
             return;
         }
 
+        var check = detail.Check;
         double S(string name) => check.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value ?? double.NaN;
         string Num(double v, string f = "0.##") => double.IsFinite(v) ? v.ToString(f, _l.Culture) : "—";
         ForcesText = _l.Format("concreteModule.forces.column", Num(S("Nd")), Num(S("Md,tot,y")), Num(S("Md,tot,z")), check.Combination,
             Num(check.Utilization * 100));
-        var sheet = ConcreteMemberDesigner.Sheet(model, result);
-        var cover = sheet.Header.Details.FirstOrDefault(d => d.Symbol == "c_nom")?.Value ?? 0.03;
-        var (b, h) = (S("b"), S("h"));
-
-        // Automática: a da ficha (8 barras); gravada: a do arquivo.
-        var bars = Adopted(saved?.Longitudinal);
-        if (bars is null && sheet.Header.Details.FirstOrDefault(d => d.Symbol == "A_s,adot")?.Text is { } text && text.Split(" φ ") is [var n, var phi]
-            && double.TryParse(phi, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm))
-            bars = new AdoptedBars(int.Parse(n, CultureInfo.InvariantCulture), mm / 1000);
-        if (bars is null || !(b > 0 && h > 0))
-        {
-            ElementMessage = _l["concreteModule.fails"];
-            return;
-        }
-
-        ConcreteCriteria criteria;
-        try
-        {
-            criteria = ConcreteCriteria.For(model, model.GetMember(id));
-        }
-        catch (FormatException)
-        {
-            criteria = ConcreteCriteria.FromOptions(new Dictionary<string, string>());
-        }
-
-        var stirrups = saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs)
-            : ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter);
+        var (bars, stirrups) = (detail.Bars, detail.Stirrups);
         BottomCount = bars.Count.ToString(CultureInfo.InvariantCulture);
         BottomDiameter = Num(bars.Diameter * 1000, "0.#");
         TopCount = TopDiameter = "";
         StirrupDiameter = Num(stirrups.Diameter * 1000, "0.#");
         StirrupSpacing = Num(stirrups.Spacing * 100, "0.#");
-        StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(S("As")), stirrups.ToString());
-        ColumnSection = (b, h, cover, bars.Count, bars.Diameter);
-        var ok = check.Ok;
-        foreach (var c in ColumnDetailing.Check(b, h, cover, S("As") / 1e4, bars, stirrups, criteria.Aggregate))
+        StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(detail.RequiredArea * 1e4), stirrups.ToString());
+        ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter);
+        foreach (var c in detail.Checks)
         {
             var scale = c.Unit == "m" ? 100 : 1;
             var unit = c.Unit == "m" ? "cm" : c.Unit;
             Checks.Add(new DetailingRow(c.Title, c.Item, $"{Num(c.Required * scale)} {unit}".Trim(), $"{Num(c.Provided * scale)} {unit}".Trim(), c.Ok));
-            ok &= c.Ok;
         }
 
-        if (!ok)
+        var marks = ColumnDetailing.Schedule(model.GetMember(id).Length, detail.Width, detail.Height, detail.Cover, bars, stirrups, detail.Lap);
+        foreach (var s in BarSchedule.Summary(marks))
+            Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
+        TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
+        if (!detail.Ok)
             ElementMessage = _l["concreteModule.fails"];
     }
+
+    // ---------- Quantitativo ----------
+
+    public ObservableCollection<QuantityRow> QuantityRows { get; } = [];
+
+    [ObservableProperty] private string _quantityText = "";
+
+    /// <summary>Quantitativo do modelo: volume, fôrma e aço das vigas e pilares de concreto, e o aço por bitola.</summary>
+    [RelayCommand]
+    private void ComputeQuantities()
+    {
+        QuantityRows.Clear();
+        Quantities.Clear();
+        var set = _results();
+        if (!set.HasResults)
+        {
+            QuantityText = _l["concreteModule.error.noResults"];
+            return;
+        }
+
+        var q = ConcreteMemberDesigner.Quantities(ModelBridge.ToModel(_document), new ResultDesignForces(set));
+        string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);
+        foreach (var m in q.Members)
+            QuantityRows.Add(new QuantityRow(m.MemberId, _l[m.Role == MemberRole.Column ? "concreteModule.quantity.column" : "concreteModule.quantity.beam"],
+                Num(m.Volume, "0.000"), Num(m.Formwork), m.Marks.Count == 0 ? "—" : Num(m.SteelMass, "0.0")));
+        foreach (var (rows, kind) in new[] { (q.Slabs, "concreteModule.quantity.slab"), (q.Foundations, "concreteModule.quantity.foundation") })
+            foreach (var e in rows)
+                QuantityRows.Add(new QuantityRow(e.Id, _l[kind], Num(e.Volume, "0.000"), Num(e.Formwork), e.Marks.Count == 0 ? "—" : Num(e.SteelMass, "0.0")));
+        foreach (var s in q.Summary)
+            Quantities.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
+        QuantityText = _l.Format("concreteModule.quantity.total", Num(q.Volume, "0.00"), Num(q.Formwork, "0.0"), Num(q.SteelMass, "0.0"),
+            Num(q.Rate, "0"));
+    }
+
+    public ObservableCollection<SummaryRow> Quantities { get; } = [];
 }

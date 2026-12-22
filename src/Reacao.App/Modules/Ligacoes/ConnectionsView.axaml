@@ -149,7 +149,10 @@
                   IsVisible="{Binding Rows.Count}">
           <ComboBox.ItemTemplate>
             <DataTemplate x:DataType="m:ConnectionRow">
-              <TextBlock Text="{Binding Label}" FontSize="12.5" TextWrapping="Wrap" />
+              <DockPanel>
+                <m:ConnectionSketch DockPanel.Dock="Left" Kind="{Binding Kind}" Width="36" Height="28" Margin="0,0,6,0" />
+                <TextBlock Text="{Binding Label}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+              </DockPanel>
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
@@ -238,13 +241,16 @@
             <ItemsControl ItemsSource="{Binding Library}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:LibraryRow">
-                  <Grid ColumnDefinitions="48,110,*,60" Margin="0,2">
+                  <Panel>
+                  <TextBlock Text="{Binding Label}" IsVisible="{Binding IsHeader}" FontSize="12.5" FontWeight="SemiBold" Margin="0,8,0,2" />
+                  <Grid ColumnDefinitions="48,110,*,60" Margin="0,2" IsVisible="{Binding IsItem}">
                     <m:ConnectionSketch Kind="{Binding Kind}" Width="42" Height="33" />
                     <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Margin="4,0,0,0" />
                     <TextBlock Grid.Column="2" Text="{Binding Status}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Classes="text2" />
                     <Button Grid.Column="3" Content="{l:Tr connections.library.use}" IsEnabled="{Binding Fits}" HorizontalAlignment="Right"
                             Command="{Binding $parent[ItemsControl].((m:ConnectionsViewModel)DataContext).UseTemplateCommand}" CommandParameter="{Binding}" />
                   </Grid>
+                  </Panel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -263,6 +269,30 @@
             <StackPanel Orientation="Horizontal" Spacing="8" >
               <TextBlock Text="{l:Tr connections.forces.title}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
               <ComboBox ItemsSource="{Binding ForceFilters}" SelectedItem="{Binding ForceChoice}" MinWidth="200" />
+              <TextBlock Text="{l:Tr connections.forces.minimum}" VerticalAlignment="Center" FontSize="12" />
+              <TextBox Text="{Binding ForceMinimum}" Width="70" ToolTip.Tip="{l:Tr connections.forces.minimum.tip}" />
+            </StackPanel>
+            <!-- Modelo de cálculo por barra (genérica, formato 25): esforços que entram e distância da carga ao nó. -->
+            <StackPanel Spacing="4" IsVisible="{Binding HasMemberModels}">
+              <TextBlock Text="{l:Tr connections.memberModel.title}" FontSize="13" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding MemberModels}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="m:MemberModelRow">
+                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,1">
+                      <TextBlock Text="{Binding Member, StringFormat='#{0}'}" Width="40" VerticalAlignment="Center" FontSize="12" />
+                      <CheckBox Content="N" IsChecked="{Binding N}" />
+                      <CheckBox Content="Vy" IsChecked="{Binding Vy}" />
+                      <CheckBox Content="Vz" IsChecked="{Binding Vz}" />
+                      <CheckBox Content="Mx" IsChecked="{Binding Mx}" />
+                      <CheckBox Content="My" IsChecked="{Binding My}" />
+                      <CheckBox Content="Mz" IsChecked="{Binding Mz}" />
+                      <TextBlock Text="{l:Tr connections.memberModel.distance}" VerticalAlignment="Center" FontSize="12" />
+                      <TextBox Text="{Binding Distance}" Width="60" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Content="{l:Tr connections.memberModel.apply}" Command="{Binding ApplyMemberModelsCommand}" HorizontalAlignment="Left" />
             </StackPanel>
             <Grid ColumnDefinitions="60,140,70,70,70,70,70,70,60,32" IsVisible="{Binding EndForces.Count}">
               <TextBlock Grid.Column="0" Text="{l:Tr connections.forces.col.member}" Classes="text2" FontSize="12" HorizontalAlignment="Left" />

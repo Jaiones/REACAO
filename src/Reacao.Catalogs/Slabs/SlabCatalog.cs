@@ -113,7 +113,7 @@ public sealed record DeckProperties(
     [property: JsonPropertyName("area")] double Area,
     [property: JsonPropertyName("inercia")] double Inertia,
     [property: JsonPropertyName("modulo")] double SectionModulus,
-    [property: JsonPropertyName("centroide")] double Centroid);
+    [property: JsonPropertyName("centroide")] double? Centroid = null);
 
 /// <summary>
 /// Catálogo de componentes de laje (ADR 0132): treliças, vigotas, enchimentos, cubetas, painéis alveolares e steel deck.
@@ -170,7 +170,7 @@ public sealed class SlabCatalog
             {
                 if (props.Count != d.Thicknesses.Count)
                     throw new InvalidDataException($"{d.Designation}: uma linha de propriedades para cada espessura.");
-                foreach (var q in props) Positive(d.Designation, q.DesignThickness, q.Area, q.Inertia, q.SectionModulus, q.Centroid);
+                foreach (var q in props) Positive(d.Designation, q.DesignThickness, q.Area, q.Inertia, q.SectionModulus, q.Centroid ?? 1);
             }
             if (d.DevelopedPerMeter is null && (d.Pitch ?? d.TopWidth ?? d.RibBaseWidth) is not null)
                 throw new InvalidDataException($"{d.Designation}: informe passo, larguraSuperior e larguraInferior juntos.");

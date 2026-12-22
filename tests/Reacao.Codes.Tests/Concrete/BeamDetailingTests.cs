@@ -109,4 +109,49 @@ public class ConcreteBeamDetailTests
         Assert.Equal(new AdoptedBars(2, 0.010), edited.Bottom);
         Assert.False(edited.Result.Checks.Single(c => c.Id == "AS_INFERIOR").Ok);
     }
+
+    [Fact]
+    public void ModelQuantitiesUseSavedReinforcement()
+    {
+        // Viga 20 × 50 × 6 m: volume 0,6 m³; fôrma de fundo e lados (0,2 + 2·0,5)·6 = 7,2 m².
+        var (model, forces) = Beam();
+        var auto = ConcreteMemberDesigner.Quantities(model, forces);
+        var row = Assert.Single(auto.Members);
+        Assert.Equal(0.6, row.Volume, 9);
+        Assert.Equal(7.2, row.Formwork, 9);
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        Assert.Equal(detail.Result.Schedule(detail.Stirrups).Sum(m => m.Mass), auto.SteelMass, 9);
+        Assert.Equal(auto.SteelMass / 0.6, auto.Rate, 9);
+
+        // Armadura gravada no arquivo (formato 26) entra no lugar da automática.
+        model.Reinforcements = [new Reacao.Core.Model.MemberReinforcement(1) { Bottom = new Reacao.Core.Model.BarSet(4, 0.016) }];
+        var saved = ConcreteMemberDesigner.Quantities(model, forces);
+        Assert.Contains(saved.Summary, l => Math.Abs(l.Diameter - 0.016) < 1e-9);
+    }
+
+    [Fact]
+    public void ModelQuantitiesIncludeSlabsAndFoundations()
+    {
+        var (model, forces) = Beam();
+        var c30 = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Vector3 V(double x, double y) => new(x, y, 3);
+        // Laje 4 × 5 com abertura 1 × 1 e 12 cm: (20 − 1)·0,12 = 2,28 m³ e 19 m² de fôrma.
+        model.SetPlate(new Reacao.Core.Model.Plate(1, [V(0, 0), V(4, 0), V(4, 5), V(0, 5)], 0.12, c30, 0.5)
+            { Openings = [[V(1, 1), V(2, 1), V(2, 2), V(1, 2)]] });
+        // Sapata 2 × 1,5 × 0,5 com cobrimento 5 cm: 1,5 m³, fôrma 2·(2 + 1,5)·0,5 = 3,5 m²;
+        // 10 φ 12,5 em "a" com 2 − 0,1 = 1,9 m e 8 φ 12,5 em "b" com 1,5 − 0,1 = 1,4 m.
+        model.Foundations = [new Reacao.Core.Model.Foundation(1, Reacao.Core.Model.FoundationKind.Footing, [new(1, 0.2, 0.2)], 2, 1.5, 0.5, 0.05, 30_000)
+            { Bars = [new("a", 0.0125, 10), new("b", 0.0125, 8)] }];
+
+        var q = ConcreteMemberDesigner.Quantities(model, forces);
+        var slab = Assert.Single(q.Slabs);
+        Assert.Equal(2.28, slab.Volume, 9);
+        Assert.Equal(19, slab.Formwork, 9);
+        var footing = Assert.Single(q.Foundations);
+        Assert.Equal(1.5, footing.Volume, 9);
+        Assert.Equal(3.5, footing.Formwork, 9);
+        Assert.Equal([1.9, 1.4], footing.Marks.Select(m => Math.Round(m.Length, 9)));
+        Assert.Equal(0.6 + 2.28 + 1.5, q.Volume, 9);
+        Assert.Equal(q.Members[0].SteelMass + footing.SteelMass, q.SteelMass, 9);
+    }
 }

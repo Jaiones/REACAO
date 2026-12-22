@@ -2,9 +2,49 @@
 
 Registro das versões publicadas. O roteiro está em [docs/roteiro.md](docs/roteiro.md).
 
-## Não publicado (v0.4)
+## Não publicado (no main desde a V0.3.0)
 
-Nada ainda.
+O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo as frentes da v0.5 à v0.8, o concreto e a ponte OpenFOAM. O que segue é o resumo por área; o detalhe de cada item, com o PR, está em [docs/roteiro.md](docs/roteiro.md).
+
+> **Aviso técnico.** Ferramenta em desenvolvimento, de caráter educacional. Os resultados devem ser verificados por profissional legalmente habilitado antes de qualquer uso em projeto.
+
+### Aço e estabilidade (v0.4)
+
+- Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
+- Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
+- Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).
+- Troca de perfil pela família do catálogo, com nova análise e verificação.
+- Apostila do cálculo em três níveis e memorial na tela (ADR 0019).
+
+### Vento, sismo e interface (v0.5 e v0.7)
+
+- NBR 6123:2023 (padrão; 1988 como alternativa) no gerador de casos: S1, S2, S3, Cpe e Cpi, coberturas, telhados múltiplos, força de atrito, vizinhança, vento dinâmico; tela guiada com mapa do Brasil e isopletas.
+- NBR 15421: espectro de resposta, casos sísmicos e forças horizontais equivalentes com torção acidental.
+- Paredes como objeto (formato 17), tipos de laje (formatos 19 e 21), cascas em camadas com plasticidade.
+- Seleção, edição, snaps, apoio inclinado, tabelas e CSV, cor por caso, vista 3D em OpenGL, cartão de progresso com Cancelar, início pela aba Arquivo, exemplo completo do galpão.
+
+### Instaladores (v1.0)
+
+- Ícone próprio do programa e do arquivo `.reacao`.
+- Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro e o `.reacao` ligado ao programa pelo duplo clique, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
+
+### Formatos e interoperabilidade (v0.6)
+
+- CSV de ida e volta, IFC4 (GeometryGym, MIT) e DXF; pacote público de benchmarks rodando no CI.
+- Formato do `.reacao` do 13 ao 31, cada um com migração do anterior.
+
+### Ligações e fundações (v0.8, módulos auxiliares)
+
+- Módulo de Ligações em janela própria (ADR 0100, 0160 a 0165), num fluxo inspirado no CYPE Connect: árvore de operações, esforços automáticos das combinações, geração automática com modelos prontos, dimensionamento automático, emendas, bases de pilar, contraventamentos e tubos; elementos finitos de casca da ligação (linear, elastoplástico, rigidez à rotação, flambagem) e verificação por eles; rigidez das ligações de volta à análise.
+- Módulo de Fundações em janela própria (ADR 0131): sapatas isoladas, de divisa e associadas, blocos sobre estacas, gravados no arquivo (formato 24).
+
+### Concreto (NBR 6118:2023)
+
+- Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
+
+### Ponte OpenFOAM
+
+- CFD de vento com o OpenFOAM instalado pelo usuário (ADR 0230): caso gerado, rodado e lido, Cp virando casos de vento, túnel virtual na tela com resultado guardado no arquivo (formato 22).
 
 ## V0.3.0 — IA no lançamento (08/12/2026)
 

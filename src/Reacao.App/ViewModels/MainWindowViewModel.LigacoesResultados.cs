@@ -1,0 +1,34 @@
+using Reacao.App.ViewModels.Panes;
+using Reacao.Editor.Editing;
+
+namespace Reacao.App.ViewModels;
+
+// Verificação das ligações na aba Resultados: faixa de baixo, como as barras; o duplo clique abre o módulo Ligações.
+public sealed partial class MainWindowViewModel
+{
+    public ConnectionChecksViewModel? ConnectionChecks { get; private set; }
+
+    public void OpenConnectionChecks() => Track(OpenConnectionChecksAsync());
+
+    public async Task OpenConnectionChecksAsync()
+    {
+        if (!HasResults)
+            return;
+        if (ConnectionChecks?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(ConnectionChecks))
+        {
+            ConnectionChecks = new ConnectionChecksViewModel(_l)
+            {
+                SelectNode = node =>
+                {
+                    Interaction.Tool = ToolMode.Select;
+                    Interaction.Selection = SelectionSet.Of(nodes: [node]);
+                },
+                OpenConnection = _ => OpenConnections(), // a seleção do nó já leva o módulo à ligação
+            };
+        }
+
+        Dock.ActivateView(Dock.View3D);
+        Dock.AddBottom(ConnectionChecks);
+        await ConnectionChecks.RunAsync(ResultsView.Set);
+    }
+}

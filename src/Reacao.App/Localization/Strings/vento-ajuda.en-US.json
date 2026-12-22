@@ -31,5 +31,14 @@
   "wind.help.cpi.two": "Two opposite faces with windows or doors and the other two closed. Wind normal to the permeable face gives Cpi = +0.2; normal to the closed face, −0.3. One case for each.",
   "wind.help.cpi.four": "All four faces with similar openings: Cpi = −0.3 or 0, whichever is worse. One case for each.",
   "wind.help.cpi.custom": "For a dominant opening or another situation, type the computed Cpi values separated by semicolons.",
-  "wind.map.v0": "V0 ≈ {0} m/s from the map (check the code)"
+  "wind.map.v0": "V0 ≈ {0} m/s from the map (check the code)",
+  "wind.friction": "Friction (6.1.5)",
+  "wind.friction.hint": "Friction coefficient on faces parallel to the wind, for elongated buildings. Without data, use 0.04 (conservative).",
+  "wind.friction.0.00": "No friction",
+  "wind.friction.0.01": "0.01: smooth surface, no transverse ribs",
+  "wind.friction.0.02": "0.02: with corrugations across the wind",
+  "wind.friction.0.04": "0.04: with rectangular ribs across the wind",
+  "wind.eccentric": "Eccentricity (6.1.4)",
+  "wind.eccentric.check": "Generate cases with eccentric forces",
+  "wind.eccentric.hint": "For building torsion: each direction gets the e+ and e− cases, with the force shifted from the center."
 }

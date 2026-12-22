@@ -69,7 +69,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Text="{l:Tr concreteModule.schedule}" FontWeight="SemiBold" Margin="0,6,0,0" IsVisible="{Binding IsBeam}" />
+            <TextBlock Text="{l:Tr concreteModule.schedule}" FontWeight="SemiBold" Margin="0,6,0,0" />
             <ItemsControl ItemsSource="{Binding Bars}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:BarRow">
@@ -115,6 +115,7 @@
           <TabItem Header="{l:Tr concreteModule.settings.analysis}">
             <StackPanel Spacing="8" Margin="12,0,0,0" MaxWidth="560" HorizontalAlignment="Left">
               <CheckBox IsChecked="{Binding PDelta}" Content="{l:Tr concreteModule.pDelta}" />
+              <CheckBox IsChecked="{Binding PhysicalNonlinearity}" Content="{l:Tr concreteModule.nonlinearity}" />
               <CheckBox IsChecked="{Binding Imperfection}" Content="{l:Tr concreteModule.imperfection}" />
               <ComboBox ItemsSource="{Binding Directions}" SelectedIndex="{Binding ImperfectionDirection}" IsEnabled="{Binding Imperfection}" Width="200" />
               <TextBlock Text="{Binding ImperfectionText}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
@@ -167,6 +168,50 @@
             </StackPanel>
           </TabItem>
         </TabControl>
+      </DockPanel>
+    </TabItem>
+
+    <!-- Quantitativo do modelo: concreto, fôrma e aço das vigas e pilares. -->
+    <TabItem Header="{l:Tr concreteModule.tab.quantity}">
+      <DockPanel Margin="8">
+        <StackPanel DockPanel.Dock="Top" Spacing="6">
+          <TextBlock Text="{l:Tr concreteModule.quantity.note}" TextWrapping="Wrap" Classes="text2" FontSize="12" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="{l:Tr concreteModule.quantity.compute}" Command="{Binding ComputeQuantitiesCommand}" Classes="accent" />
+            <TextBlock Text="{Binding QuantityText}" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
+          </StackPanel>
+          <Grid ColumnDefinitions="60,90,90,90,90" Margin="0,6,0,0">
+            <TextBlock Text="{l:Tr concreteModule.quantity.member}" Classes="text2" FontSize="12" />
+            <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.quantity.kind}" Classes="text2" FontSize="12" />
+            <TextBlock Grid.Column="2" Text="{l:Tr concreteModule.quantity.volume}" Classes="text2" FontSize="12" />
+            <TextBlock Grid.Column="3" Text="{l:Tr concreteModule.quantity.formwork}" Classes="text2" FontSize="12" />
+            <TextBlock Grid.Column="4" Text="{l:Tr concreteModule.quantity.steel}" Classes="text2" FontSize="12" />
+          </Grid>
+        </StackPanel>
+        <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Quantities}" Margin="0,6,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="m:SummaryRow">
+              <TextBlock FontSize="12">
+                <Run Text="{Binding Diameter}" /><Run Text=": " /><Run Text="{Binding Length}" /><Run Text=" m · " /><Run Text="{Binding Mass}" /><Run Text=" kg" />
+              </TextBlock>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ScrollViewer>
+          <ItemsControl ItemsSource="{Binding QuantityRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="m:QuantityRow">
+                <Grid ColumnDefinitions="60,90,90,90,90" Margin="0,1">
+                  <TextBlock Text="{Binding Id}" />
+                  <TextBlock Grid.Column="1" Text="{Binding Kind}" />
+                  <TextBlock Grid.Column="2" Text="{Binding Volume}" />
+                  <TextBlock Grid.Column="3" Text="{Binding Formwork}" />
+                  <TextBlock Grid.Column="4" Text="{Binding Steel}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </DockPanel>
     </TabItem>
   </TabControl>

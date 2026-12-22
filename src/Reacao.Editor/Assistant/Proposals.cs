@@ -43,6 +43,12 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(CaseColorOp), "cor_caso")]
 [JsonDerivedType(typeof(ConnectionOp), "acrescentar_ligacao")]
 [JsonDerivedType(typeof(SlabSystemOp), "tipo_laje")]
+[JsonDerivedType(typeof(MemberGroupOp), "agrupar_barras")]
+[JsonDerivedType(typeof(PieceOp), "unir_peca")]
+[JsonDerivedType(typeof(GenerateConnectionsOp), "gerar_ligacoes")]
+[JsonDerivedType(typeof(ConnectionTemplateOp), "modelo_ligacao")]
+[JsonDerivedType(typeof(FoundationOp), "fundacao")]
+[JsonDerivedType(typeof(ReinforcementOp), "armadura")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>

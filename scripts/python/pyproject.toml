@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reacao"
-version = "0.3.0"
+version = "0.4.0"
 description = "Cliente Python do Reação: propõe alterações ao modelo aberto no aplicativo, aprovadas na tela (ADR 0094)."
 readme = { text = "Cliente do canal local do Reação. Uso e exemplos em docs/scripts.md do repositório.", content-type = "text/plain" }
 requires-python = ">=3.9"

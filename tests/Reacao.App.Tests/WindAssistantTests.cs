@@ -8,6 +8,7 @@ using Reacao.App.Localization;
 using Reacao.App.Settings;
 using Reacao.App.ViewModels;
 using Reacao.App.Views;
+using Reacao.Codes.Nbr;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
@@ -61,7 +62,7 @@ public sealed class WindAssistantTests : IDisposable
         Assert.Equal(9, d.LoadCases.Count);
         Assert.Equal(8, w.Cases.Count);
         var at0 = d.LoadCases.Single(c => c.WindOrigin == new WindCaseOrigin(0, 0.2));
-        Assert.Equal(6, at0.Loads.Count);
+        Assert.Equal(10, at0.Loads.Count); // 6 pressões e o atrito (6.1.5) em 4 panos
 
         // Uma combinação do usuário com o caso a 0°: regerar só a 0° e 90° mantém a chave e a combinação.
         _s.Vm.Session.History.Execute(PropertyEdits.AddCombination("C1", [new CombinationTerm(at0.Key, 1.4)]));
@@ -83,6 +84,63 @@ public sealed class WindAssistantTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Equal(9, _s.Vm.Session.Document.LoadCases.Count);
         Assert.All(w.Directions, r => Assert.True(r.IsChecked));
+    }
+
+    // Muro (7.1, Tabela 23): o Cf é o do Codes; a tela só multiplica por q·ℓ·ha.
+    [Fact]
+    public void Wall_calculation_uses_the_code_and_the_project_wind()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        var t = w.Tools;
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("V0", t.WallResult); // sem vento gravado
+
+        t.WallQ = "1";
+        t.CalculateWallCommand.Execute(null);
+        var cf = Nbr6123.Edition2023.Coefficients.WallOrPlate(10, 2.5, 0, false)[0].Cf;
+        Assert.Contains($"F = Cf·q·ℓ·ha = {(cf * 25).ToString("0.0", new System.Globalization.CultureInfo("pt-BR"))} kN", t.WallResult);
+        Assert.Contains("Tabela 23", t.WallResult);
+
+        w.V0 = "30";
+        w.GenerateCommand.Execute(null);
+        t.WallQ = "";
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("na cota 2,5 m", t.WallResult);
+
+        t.WallHeight = "-1";
+        t.CalculateWallCommand.Execute(null);
+        Assert.Contains("inválidas", t.WallResult);
+    }
+
+    // Formato 33: Cf de atrito (6.1.5) e excentricidade (6.1.4) escolhidos na tela, gravados e usados na geração.
+    [Fact]
+    public void Friction_and_eccentricity_are_saved_and_used()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        Assert.Equal(0.04, w.Friction!.Value);
+        Assert.False(w.Eccentric);
+        w.V0 = "30";
+        w.Friction = w.Frictions.Single(f => f.Value == 0);
+        w.GenerateCommand.Execute(null);
+        Assert.Equal("", w.Error);
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(0, d.Wind!.Friction);
+        Assert.Equal(6, d.LoadCases.Single(c => c.WindOrigin == new WindCaseOrigin(0, 0.2)).Loads.Count); // só as pressões
+        var plain = d.LoadCases.Count(c => c.WindOrigin is not null);
+
+        w.Eccentric = true;
+        w.GenerateCommand.Execute(null);
+        d = _s.Vm.Session.Document;
+        Assert.True(d.Wind!.Eccentric);
+        Assert.True(d.LoadCases.Count(c => c.WindOrigin is not null) > plain);
+
+        var back = ModelFile.FromJson(ModelFile.ToJson(ModelBridge.ToModel(d)));
+        Assert.Equal(0, back.Wind!.Friction);
+        Assert.True(back.Wind.Eccentric);
     }
 
     [Fact]

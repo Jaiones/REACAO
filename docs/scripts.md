@@ -12,6 +12,8 @@ pip install "git+https://github.com/Jaiones/REACAO#subdirectory=scripts/python"
 
 ou copie `scripts/python/reacao.py` para junto do seu script. Deixe o Reação aberto.
 
+Os pacotes (roteiro 10.5) já se montam: o fluxo `Pacotes` do GitHub Actions, rodado à mão, gera o `reacao` do PyPI e os NuGet da API (`Reacao.Core`, `Reacao.Solver`, `Reacao.Catalogs`, `Reacao.Codes`, `Reacao.Connections`) como artefato. A publicação só acontece com uma tag `V1.*` e os segredos `NUGET_API_KEY` e `PYPI_API_TOKEN` do mantenedor; até lá, use o `pip install` acima ou referencie os projetos.
+
 ```python
 import reacao
 
@@ -47,7 +49,15 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `cor_caso(caso, cor)` | cor do caso de carga em `#RRGGBB`; `None` volta à automática |
 | `ligacao(ligacao, no, apoio, apoiada, face, **pecas)` | ligação de aço (chapa de cisalhamento, cantoneiras ou chapa de extremidade) com as peças em m |
 | `ligacoes()` | as ligações de aço do modelo aberto, com as peças em mm |
+| `fundacoes()` | as fundações do modelo aberto com a verificação e as armaduras editadas |
+| `concreto()` | quantitativo do concreto, flexão das lajes e punção do modelo aberto |
 | `tipo_laje(laje, sistema, direcao, **dados)` | tipo da laje (maciça, nervurada, treliçada, vigota, alveolar, steel deck, protendida) com os nomes do catálogo de lajes |
+| `agrupar_barras(nome, barras)` | grupo de barras: mudar uma muda as outras |
+| `unir_peca(barras, nome)` | barras alinhadas viram uma peça verificada como um elemento só |
+| `gerar_ligacoes(soldada, rigida, nos, emendas)` | ligações clássicas que faltam, pelo gerador da janela de Ligações |
+| `modelo_ligacao(modelo, ligacao, no, apoio, apoiada, face)` | modelo pronto da biblioteca de Ligações pelo nome |
+| `fundacao(elemento, pilares, a, b, altura, fck, **dados)` | sapata, divisa, associada ou bloco sobre estacas, como a janela de Fundações grava |
+| `armadura(barra, inferior, superior, longitudinal, estribos)` | armadura adotada da viga ou do pilar de concreto |
 | `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30, ou "C30 pré-moldado") ou madeira com o G do engenheiro ("D30 G=750 MPa"). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
 | `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()`, `trocar_secao()`, `alterar_barras()` e nas seções de pilar e viga de `portico()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |

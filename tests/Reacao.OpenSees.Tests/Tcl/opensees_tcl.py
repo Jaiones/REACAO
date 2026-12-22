@@ -42,7 +42,19 @@ def _comando(nome):
     return chama
 
 
+def _timeSeries(*args):
+    # No Tcl os pontos de -time e -values vêm numa lista só; no OpenSeesPy, um argumento por ponto.
+    valores = []
+    for anterior, a in zip(('',) + args, args):
+        valores += [float(v) for v in tcl.splitlist(a)] if anterior in ('-time', '-values') else [_valor(a)]
+    ops.timeSeries(*valores)
+    return ''
+
+
 def _pattern(*args):
+    if args[0] == 'UniformExcitation':
+        ops.pattern(*[_valor(a) for a in args])
+        return ''
     corpo = args[-1]
     ops.pattern(*[_valor(a) for a in args[:-1]])
     tcl.eval(corpo)
@@ -70,12 +82,14 @@ def _version(*args):
 
 
 COMANDOS = ['wipe', 'model', 'node', 'fix', 'equalDOF', 'rigidDiaphragm', 'rigidLink', 'uniaxialMaterial', 'element',
-            'geomTransf', 'section', 'beamIntegration', 'nDMaterial', 'timeSeries', 'load', 'eleLoad', 'sp', 'mass',
+            'geomTransf', 'section', 'beamIntegration', 'nDMaterial', 'load', 'eleLoad', 'sp', 'mass',
             'constraints', 'numberer', 'system', 'test', 'algorithm', 'integrator', 'analysis', 'analyze', 'reactions',
-            'nodeDisp', 'nodeReaction', 'eleResponse', 'eigen', 'nodeEigenvector', 'remove']
+            'nodeDisp', 'nodeReaction', 'eleResponse', 'eigen', 'nodeEigenvector', 'remove', 'modalProperties',
+            'responseSpectrumAnalysis', 'rayleigh', 'getLoadFactor']
 
 for _nome in COMANDOS:
     tcl.createcommand(_nome, _comando(_nome))
+tcl.createcommand('timeSeries', _timeSeries)
 tcl.createcommand('pattern', _pattern)
 tcl.createcommand('printA', _printA)
 tcl.createcommand('version', _version)

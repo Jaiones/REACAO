@@ -77,7 +77,7 @@ public class Format23Tests
         var json = ModelFile.ToJson(Model());
         Assert.Contains("use 4 a 8", Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(json.Replace("\"anchors\": 4,", "\"anchors\": 3,"))).Message);
         Assert.Contains("barra 9", Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(json.Replace("\"memberB\": 2", "\"memberB\": 9"))).Message);
-        Assert.Contains("chapa já criada", Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(json.Replace("\"part\": 1,", "\"part\": 7,"))).Message);
+        Assert.Contains("peça já criada", Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(json.Replace("\"part\": 1,", "\"part\": 7,"))).Message);
         Assert.Throws<ArgumentException>(() => new ShearPlateConnection(9, 1, 0, 2, SupportFace.ColumnFlange, Plate, Bolts, new FilletWeld(0.006, 0.2, 485e3)));
     }
 }

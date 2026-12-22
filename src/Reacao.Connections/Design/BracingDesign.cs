@@ -24,6 +24,9 @@ public enum BraceShape
 
     /// <summary>Tubo retangular ou quadrado (RHS).</summary>
     RectangularTube,
+
+    /// <summary>Perfil I (só barra marcada como contraventamento ou tirante), com a alma no plano da cartela e chapas de emenda dos dois lados.</summary>
+    ISection,
 }
 
 /// <summary>A seção da diagonal como a ligação a vê (m, m²).</summary>
@@ -32,8 +35,9 @@ public enum BraceShape
 /// <param name="Width">Largura do elemento ligado no plano da cartela: aba, alma do U, largura da barra, diâmetro ou lado do tubo.</param>
 /// <param name="Thickness">Espessura do elemento ligado (parede, no tubo).</param>
 /// <param name="Eccentricity">e_c de 5.2.5: do plano da ligação ao centroide.</param>
-/// <param name="Depth">Outra dimensão (aba de fora, mesa do U, lado do tubo perpendicular à cartela).</param>
-public sealed record BraceSection(BraceShape Shape, double Area, double Width, double Thickness, double Eccentricity, double Depth)
+/// <param name="Depth">Outra dimensão (aba de fora, mesa do U, lado do tubo perpendicular à cartela, mesa do I).</param>
+/// <param name="Flange">Espessura da mesa, no perfil I; 0 nos outros.</param>
+public sealed record BraceSection(BraceShape Shape, double Area, double Width, double Thickness, double Eccentricity, double Depth, double Flange = 0)
 {
     /// <summary>Tubo: entra na cartela por um rasgo.</summary>
     public bool Tube => Shape is BraceShape.CircularTube or BraceShape.RectangularTube;
@@ -154,6 +158,15 @@ public static class BracingDesign
                 return new(BraceShape.Channel, area, d, tw, ec, bf);
             }
 
+            case ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI when m.Design?.Role is MemberRole.Brace or MemberRole.Tie:
+            {
+                var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
+                // e_c de 5.2.5 para a alma ligada: centroide de meio perfil (cortado no plano da alma) até esse plano.
+                var (flanges, web) = (bf * tf, (d - 2 * tf) * tw / 2);
+                var ec = (flanges * bf / 4 + web * tw / 4) / (flanges + web);
+                return new(BraceShape.ISection, area, d, tw, ec, bf, tf);
+            }
+
             case ProfileShape.FlatBar:
                 return new(BraceShape.Flat, area, D("b"), D("t"), D("t") / 2, D("t"));
             case ProfileShape.CircularTube:
@@ -187,6 +200,11 @@ public static class BracingDesign
         if (!l.Welded && (l.Bolts < 2 || !(l.Pitch > 0) || !(l.EndDistance > 0)))
         {
             throw new ArgumentException("A ligação parafusada precisa de ao menos dois parafusos, espaçamento e distância à ponta.");
+        }
+
+        if (s.Shape == BraceShape.ISection)
+        {
+            return CheckISplice(s, l, g, braceSteel, tension, compression, id);
         }
 
         var steel = ConnectionMaterials.Steel(braceSteel);
@@ -281,6 +299,64 @@ public static class BracingDesign
         }
         return Parts.Close(root);
     }
+
+    /// <summary>
+    /// Diagonal em perfil I com a alma no plano da cartela, emendada nela por duas chapas (uma de cada lado da alma e da
+    /// cartela), com uma linha de parafusos em corte duplo na cartela e outra na alma ("Bracing I splice" do Revit).
+    /// Verificações pela NBR 8800: I à tração com C_t da alma ligada (5.2.5-c), parafusos em corte duplo (6.3.3.2),
+    /// espaçamentos, pressão de contato na cartela, na alma e em cada chapa (6.3.3.3), chapas à tração e à compressão
+    /// entre as duas linhas de parafusos (6.5), cartela na largura de Whitmore à tração e à compressão (K = 0,65) e solda
+    /// da cartela no apoio.
+    /// </summary>
+    public static CalcStep CheckISplice(BraceSection s, BraceLayout l, BraceGeometry g, string braceSteel, double tension, double compression, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(l);
+        ArgumentNullException.ThrowIfNull(g);
+        if (s.Shape != BraceShape.ISection || l.Welded || l.Bolts < 2 || !(l.Tab > 0) || !(l.Pitch > 0) || !(l.EndDistance > 0))
+        {
+            throw new ArgumentException("A emenda do I na cartela precisa de perfil I, ao menos dois parafusos por linha e chapas de emenda.");
+        }
+
+        var steel = ConnectionMaterials.Steel(braceSteel);
+        var plate = ConnectionMaterials.Steel(Steel);
+        var n = Math.Max(tension, compression);
+        var root = new CalcStep { Id = Prefix + ".emenda-i", Title = $"Ligação {id}: diagonal I emendada na cartela" };
+        var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width);
+        var lc = (l.Bolts - 1) * l.Pitch;
+        var ct = Nbr8800Tension.CtOpenSection(s.Eccentricity, lc, (s.Width - 2 * s.Flange) * s.Thickness, s.Area);
+        root.Add(Nbr8800Tension.Resistance(s.Area, s.Area - hole * s.Thickness, ct, steel, tension).Trail.Titled("Diagonal à tração"));
+
+        var bolt = n / l.Bolts;
+        root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 2, force: bolt).Trail.Titled("Parafuso, corte duplo"));
+        var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
+        Parts.Spacing(root, group, Math.Min(Math.Min(l.Gusset, s.Thickness), l.Tab), Prefix + ".emenda-i");
+        var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
+        var clear = Math.Min(l.Pitch - std, l.EndDistance - std / 2);
+        root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, l.Gusset, plate, force: bolt).Trail.Titled("Pressão de contato na cartela"));
+        root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt).Trail.Titled("Pressão de contato na alma"));
+        root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, l.Tab, plate, force: bolt / 2).Trail.Titled("Pressão de contato em cada chapa de emenda"));
+
+        var h = ISplicePlateHeight(s);
+        root.Add(Nbr8800Connections.ElementTension(h * l.Tab, (h - hole) * l.Tab, plate, boltedSplicePlate: true, force: tension / 2).Trail.Titled("Cada chapa de emenda à tração"));
+        root.Add(Nbr8800Connections.ElementCompression(h * l.Tab, BracingTemplates.Gap + 2 * l.EndDistance, l.Tab / Math.Sqrt(12), plate, compression / 2).Trail
+            .Titled("Cada chapa de emenda à compressão, entre as linhas de parafusos"));
+
+        var whitmore = g.Whitmore * l.Gusset;
+        root.Add(Nbr8800Connections.ElementTension(whitmore, whitmore - hole * l.Gusset, plate, force: tension).Trail.Titled("Cartela à tração (largura de Whitmore)"));
+        root.Add(Nbr8800Connections.ElementCompression(whitmore, 0.65 * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
+            .Titled("Cartela à compressão (Whitmore, K = 0,65)"));
+        if (l.SupportWeldLeg > 0)
+        {
+            root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2).Trail
+                .Titled("Solda da cartela no apoio, por cordão (resultante)"));
+        }
+
+        return Parts.Close(root);
+    }
+
+    /// <summary>Altura das chapas de emenda do I: a alma livre entre as mesas, menos 10 mm de cada lado (raio e solda).</summary>
+    public static double ISplicePlateHeight(BraceSection s) => s.Width - 2 * s.Flange - 0.02;
 
     /// <summary>
     /// Diagonal (cantoneira ou chata) parafusada direto na mesa da barra de apoio, sem cartela: tração com C_t,
@@ -636,6 +712,24 @@ public static class BracingDesign
         ArgumentNullException.ThrowIfNull(s);
         // Rasgo do tubo com cerca de 1,3·D (C_t de 5.2.5 perto de 1); chapa no rasgo da espessura da cartela.
         var slot = Math.Ceiling(1.3 * s.Width / 0.01) * 0.01;
+        if (s.Shape == BraceShape.ISection)
+        {
+            // Perfil I: só parafusado, com as chapas de emenda da espessura da cartela.
+            foreach (var d in new[] { 0.016, 0.019, 0.022, 0.025 })
+            {
+                var (pitch, end) = (Math.Ceiling(3 * d / 0.005) * 0.005, Math.Ceiling(2 * d / 0.005) * 0.005);
+                for (var n = 2; n <= 8; n++)
+                {
+                    foreach (var t in Thicknesses)
+                    {
+                        yield return new BraceLayout(n, d, pitch, end, t, 0, 0, SupportLeg(t), t, true);
+                    }
+                }
+            }
+
+            yield break;
+        }
+
         if (welded)
         {
             var maxLeg = s.Tube ? double.MaxValue : Nbr8800Connections.MaxFilletLeg(s.Thickness);
@@ -756,6 +850,13 @@ public static class BracingDesign
                 var (name, tension, _) = GoverningAxial(forces, box.Tube, c.Node);
                 return (name.Length > 0 ? name : null, CheckBoxSplice(box.Section.Width, box.Section.Depth, box.Section.Thickness, box.Section.Area,
                     box.Tube.Material.Name, box.Layout, tension, c.Id), null);
+            }
+
+            if (BracingTemplates.ReadRailPost(model, c) is { } rail)
+            {
+                var f = RailingDesign.Governing(forces, rail.Post, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null, RailingDesign.Check(rail.Section, rail.Layout, ConnectionChecks.Dimension(rail.Beam, "tf")!.Value,
+                    rail.Beam.Material.Name, f.Tension, f.Shear, f.Moment, c.Id), null);
             }
 
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)

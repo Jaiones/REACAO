@@ -163,7 +163,8 @@ public static class LargeDisplacementAnalysis
                     continue;
                 }
 
-                if (++cuts > 10)
+                // Arredondamento não melhora dividindo o passo: duas tentativas bastam.
+                if (++cuts > (outcome == Outcome.BelowRoundoff ? 2 : 10))
                 {
                     if (outcome == Outcome.BelowRoundoff)
                     {
@@ -2490,15 +2491,74 @@ public static class LargeDisplacementAnalysis
         /// <summary>O último esmagamento ou inversão encontrado (para a mensagem de erro, sobrevive à volta do passo).</summary>
         public (int Solid, int Point, double Det)? LastInversion { get; private set; }
 
+        /// <summary>
+        /// Barras em paralelo: a tangente por diferenças centrais é o grosso do custo nos pórticos grandes. Cada lote
+        /// de barras monta numa matriz própria, e os lotes são somados na ordem (resultado igual em cada máquina).
+        /// O sinal dos Newtons locais é por thread, por isso é levado de volta à thread da montagem.
+        /// </summary>
+        private void AssembleMembers(SparseMatrix k, double[] inner)
+        {
+            var count = _elements.Count;
+            var chunks = Math.Min(Environment.ProcessorCount, count / 64);
+            if (chunks <= 1)
+            {
+                foreach (var e in _elements)
+                {
+                    e.Assemble(_u, _rotations, k, inner);
+                }
+
+                return;
+            }
+
+            var ks = new SparseMatrix[chunks];
+            var fs = new double[chunks][];
+            var failed = new string?[chunks];
+            var (u, rotations, n) = (_u, _rotations, _n);
+            try
+            {
+                Parallel.For(0, chunks, c =>
+                {
+                    LocalConvergence.Reset();
+                    ks[c] = new SparseMatrix(n);
+                    fs[c] = new double[n];
+                    for (var e = c * count / chunks; e < (c + 1) * count / chunks; e++)
+                    {
+                        _elements[e].Assemble(u, rotations, ks[c], fs[c]);
+                    }
+
+                    failed[c] = LocalConvergence.Failed ? LocalConvergence.Detail ?? string.Empty : null;
+                    LocalConvergence.Reset();
+                });
+            }
+            catch (AggregateException e) when (e.InnerExceptions.Count > 0)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerExceptions[0]).Throw();
+            }
+
+            for (var c = 0; c < chunks; c++)
+            {
+                if (failed[c] is { } detail)
+                {
+                    LocalConvergence.Fail(detail);
+                }
+
+                for (var i = 0; i < n; i++)
+                {
+                    inner[i] += fs[c][i];
+                    foreach (var (j, value) in ks[c].Row(i))
+                    {
+                        k[i, j] += value;
+                    }
+                }
+            }
+        }
+
         public void Assemble(out SparseMatrix k, out double[] inner)
         {
             Inversion = null;
             k = new SparseMatrix(_n);
             inner = new double[_n];
-            foreach (var e in _elements)
-            {
-                e.Assemble(_u, _rotations, k, inner);
-            }
+            AssembleMembers(k, inner);
 
             // Construção em etapas: incógnita que não recebe nenhum elemento ativo fica onde está (rigidez na resolução).
             _dead = _elements.Any(e => !e.Active) || AnySurfaceInactive ? DeadUnknowns() : null;
@@ -2706,7 +2766,7 @@ public static class LargeDisplacementAnalysis
             }
 
             StabilizeFreeRotations((i, j) => symmetric[i, j], (i, j, value) => symmetric[i, j] += value);
-            return ComplexSkyline.Solve(symmetric, null, rhs).Select(x => x.Real).ToArray();
+            return SkylineLdl.Factor(symmetric).Solve(rhs);
         }
 
         /// <summary>

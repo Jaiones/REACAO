@@ -128,6 +128,35 @@ public sealed class Nbr6123
     }
 
     /// <summary>
+    /// S2 a <paramref name="x"/> metros a sotavento de uma mudança de rugosidade (5.5), do terreno <paramref name="far"/>
+    /// (mais afastado, z01) para o <paramref name="local"/> (que circunda a edificação, z02). Acima de zx vale o S2 do
+    /// afastado. Para terreno mais rugoso (5.5.1), abaixo de zi vale o do local e entre zi e zx varia linearmente; para
+    /// menos rugoso (5.5.2), abaixo de zx vale o do local sem passar do S2 do afastado em zx.
+    /// </summary>
+    public WindFactor S2AfterRoughnessChange(TerrainCategory far, TerrainCategory local, double x, BuildingClass buildingClass, double z)
+    {
+        Positive(x, nameof(x));
+        Positive(z, nameof(z));
+        var d = _data.S2.MudancaRugosidade ?? throw new NotSupportedException("Mudança de rugosidade não cadastrada nesta edição.");
+        double Z0(TerrainCategory c) => _data.S2.Categorias.Single(r => r.Categoria == c.ToString()).Z0
+            ?? throw new NotSupportedException("Comprimento de rugosidade não cadastrado nesta edição.");
+        var (z01, z02) = (Z0(far), Z0(local));
+        var source = Ref(d.Item, d.Tabela);
+        double S(TerrainCategory c, double h) => S2(c, buildingClass, h).Value;
+        if (far == local) return new("S2", S(local, z), source);
+        var rougher = z01 < z02;
+        var side = rougher ? d.ParaMaisRugoso : d.ParaMenosRugoso;
+        var a = side.A[0] + side.A[1] * Math.Log(rougher ? z02 / z01 : z01 / z02);
+        var zx = a * z02 * Math.Pow(x / z02, side.ExpoenteX);
+        if (z >= zx) return new("S2", S(far, z), source);
+        if (!rougher) return new("S2", Math.Min(S(local, z), S(far, zx)), source);
+        var zi = side.Zi![0] * z02 * Math.Pow(x / z02, side.Zi[1]);
+        if (z <= zi) return new("S2", S(local, z), source);
+        var (si, sx) = (S(local, zi), S(far, zx));
+        return new("S2", si + (sx - si) * (z - zi) / (zx - zi), source);
+    }
+
+    /// <summary>
     /// Anexo A (A.1): S2 = bm·Fr·(z/10)^p para um intervalo de tempo <paramref name="seconds"/> qualquer, de 3 s a 1 h,
     /// com os parâmetros da Tabela A.1 interpolados linearmente entre as colunas. Mesmos limites de altura do <see cref="S2(TerrainCategory, BuildingClass, double)"/>.
     /// </summary>
@@ -275,8 +304,34 @@ public sealed class Nbr6123
         public AnnexAData? AnexoA { get; set; }
         public AnnexBData? AnexoB { get; set; }
         public NeighborData? Vizinhanca { get; set; }
+        public PlateData? MurosEPlacas { get; set; }
         public Wind.MemberWindData? Barras { get; set; }
         public Wind.IsolatedRoofData? CoberturasIsoladas { get; set; }
+    }
+
+    internal sealed class PlateData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public double AfastamentoElevado { get; set; }
+        public double BidimensionalSemPlacas { get; set; }
+        public double BidimensionalComPlacas { get; set; }
+        public List<PlateRow> Linhas { get; set; } = new();
+    }
+
+    internal sealed class PlateRow
+    {
+        public double LSobreH { get; set; }
+        public double E { get; set; }
+        public double? AlphaObliquo { get; set; }
+        public PlateCf Elevado { get; set; } = new();
+        public PlateCf NoSolo { get; set; } = new();
+    }
+
+    internal sealed class PlateCf
+    {
+        public double Cf90 { get; set; }
+        public double? CfObliquo { get; set; }
     }
 
     internal sealed class AnnexAData
@@ -487,6 +542,22 @@ public sealed class Nbr6123
         public List<CategoryRow> Categorias { get; set; } = new();
         public double AlturaMinima { get; set; }
         public double AlturaMinimaCategoriaV { get; set; }
+        public RoughnessChangeData? MudancaRugosidade { get; set; }
+    }
+
+    internal sealed class RoughnessChangeData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public RoughnessSide ParaMaisRugoso { get; set; } = new();
+        public RoughnessSide ParaMenosRugoso { get; set; } = new();
+    }
+
+    internal sealed class RoughnessSide
+    {
+        public double[] A { get; set; } = [];
+        public double ExpoenteX { get; set; }
+        public double[]? Zi { get; set; }
     }
 
     internal sealed class ClassRow
@@ -501,6 +572,7 @@ public sealed class Nbr6123
     {
         public string Categoria { get; set; } = string.Empty;
         public double Zg { get; set; }
+        public double? Z0 { get; set; }
         public double[] B { get; set; } = [];
         public double[] P { get; set; } = [];
     }

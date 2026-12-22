@@ -1,0 +1,9 @@
+{
+  "connchecks.title": "Verificações das ligações",
+  "connchecks.none": "O modelo não tem ligações. Crie-as no módulo Ligações (Análise > Ligações).",
+  "connchecks.tip": "Escolha uma ligação para ver a trilha e o nó no desenho; duplo clique abre o módulo Ligações nela.",
+  "connchecks.col.id": "Lig.",
+  "connchecks.col.node": "Nó",
+  "connchecks.col.shear": "V_Sd (kN)",
+  "tip.design.connections": "Verifica as ligações do modelo nas combinações últimas calculadas: aproveitamento, combinação que governa e trilha de cálculo de cada ligação."
+}

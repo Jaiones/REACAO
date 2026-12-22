@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Reacao.Core.Model;
 
 /// <summary>
@@ -33,10 +35,20 @@ public sealed record WindSettings
     /// <summary>Panos que recebem vento, pelo número; nulo = todos.</summary>
     public IReadOnlyList<int>? Panels { get; init; }
 
+    /// <summary>
+    /// Coeficiente de atrito C_f das superfícies paralelas ao vento (formato 33, ADR 0257); nulo = o padrão do gerador.
+    /// 0 desliga o atrito.
+    /// </summary>
+    public double? Friction { get; init; }
+
+    /// <summary>Gera também os casos com a excentricidade da NBR 6123 6.1.4 (e+ e e−; formato 33, ADR 0257).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Eccentric { get; init; }
+
     // Igualdade pelo conteúdo das listas (o record compararia por referência).
     public bool Equals(WindSettings? other) =>
         other is not null && Edition == other.Edition && V0.Equals(other.V0) && S1.Equals(other.S1) && Category == other.Category
-        && BuildingClass == other.BuildingClass && S3Group == other.S3Group && Cpi.SequenceEqual(other.Cpi)
+        && BuildingClass == other.BuildingClass && S3Group == other.S3Group && Friction.Equals(other.Friction) && Eccentric == other.Eccentric && Cpi.SequenceEqual(other.Cpi)
         && Directions.SequenceEqual(other.Directions)
         && (Panels is null ? other.Panels is null : other.Panels is not null && Panels.SequenceEqual(other.Panels));
 
@@ -60,6 +72,8 @@ public sealed record WindSettings
             errors.Add("Vento: informe ao menos uma direção.");
         if (Cpi.Any(c => !double.IsFinite(c)))
             errors.Add("Vento: Cpi inválido.");
+        if (Friction is { } cf && !(cf >= 0 && cf < 1))
+            errors.Add("Vento: o coeficiente de atrito vai de 0 a 1 (exclusive).");
         return errors;
     }
 }

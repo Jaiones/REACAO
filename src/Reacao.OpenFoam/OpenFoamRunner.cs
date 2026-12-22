@@ -17,7 +17,11 @@ public sealed record PanelPressureCoefficient(int Panel, double Direction, doubl
 public sealed record OpenFoamRun(IReadOnlyList<PanelPressureCoefficient> Coefficients, bool Stable, IReadOnlyList<string> Messages);
 
 /// <summary>Andamento de uma direção: etapa do OpenFOAM, fração da direção já feita (0 a 1) e o texto para a tela.</summary>
-public sealed record OpenFoamProgress(string Step, double Fraction, string Text);
+public sealed record OpenFoamProgress(string Step, double Fraction, string Text)
+{
+    /// <summary>Resíduo inicial da pressão nas iterações do solver lidas desde o aviso anterior (para o gráfico).</summary>
+    public IReadOnlyList<(int Iteration, double Residual)> Residuals { get; init; } = [];
+}
 
 /// <summary>
 /// Roda o caso num processo separado (ADR 0230, decisão 10): <c>blockMesh</c>, <c>snappyHexMesh -overwrite</c>,
@@ -37,7 +41,8 @@ public static class OpenFoamRunner
     /// oscilar; o que importa é a média, e o erro dela sai das médias de <see cref="Batches"/> lotes seguidos da janela
     /// (médias por lotes): uma oscilação em torno de um valor fixo dá erro pequeno, uma média que ainda anda dá erro grande.
     /// </summary>
-    public const double StabilityTolerance = 0.02;
+    /// A tolerância é a ordem da diferença de Cp entre as malhas grossa e média no prisma da F.4 (benchmarks.md).
+    public const double StabilityTolerance = 0.03;
 
     /// <summary>Lotes da janela nas médias por lotes.</summary>
     public const int Batches = 5;
@@ -104,7 +109,7 @@ public static class OpenFoamRunner
     }
 
     /// <summary>Iterações pedidas no <c>controlDict</c> do caso (o passo de tempo é 1).</summary>
-    internal static int EndTime(OpenFoamCase foamCase) =>
+    public static int EndTime(OpenFoamCase foamCase) =>
         int.Parse(Regex.Match(foamCase.Files["system/controlDict"], @"^\s*endTime\s+(\d+);", RegexOptions.Multiline).Groups[1].Value, CultureInfo.InvariantCulture);
 
     /// <summary>Última iteração escrita no log do solver ("Time = 120" ou "Time = 120s"), lida no fim do arquivo.</summary>
@@ -112,6 +117,25 @@ public static class OpenFoamRunner
         Regex.Matches(logTail, @"^Time = (\d+)", RegexOptions.Multiline) is { Count: > 0 } m
             ? int.Parse(m[^1].Groups[1].Value, CultureInfo.InvariantCulture)
             : null;
+
+    /// <summary>
+    /// Resíduo inicial da primeira solução da pressão em cada iteração ("Time = 120" ou "120s", depois "Solving for p,
+    /// Initial residual = ..."), como o gráfico de resíduo do RWIND.
+    /// </summary>
+    internal static IEnumerable<(int Iteration, double Residual)> PressureResiduals(string log)
+    {
+        int? time = null;
+        foreach (var line in log.Split('\n'))
+        {
+            if (Regex.Match(line, @"^Time = (\d+)") is { Success: true } t)
+                time = int.Parse(t.Groups[1].Value, CultureInfo.InvariantCulture);
+            else if (time is { } i && Regex.Match(line, @"Solving for p, Initial residual = ([-+.\deE]+)") is { Success: true } r)
+            {
+                yield return (i, double.Parse(r.Groups[1].Value, CultureInfo.InvariantCulture));
+                time = null;
+            }
+        }
+    }
 
     // O script devolve o log à pasta do caso a cada 5 s; aqui ele é lido no mesmo ritmo para mostrar a porcentagem.
     private static async Task WatchIterations(
@@ -138,9 +162,10 @@ public static class OpenFoamRunner
 
                 if (LastIteration(tail) is { } i && i != last)
                 {
+                    var residuals = PressureResiduals(tail).Where(r => r.Iteration > last).ToList();
                     last = i;
                     var done = Math.Min(1, (double)i / end);
-                    progress.Report(new OpenFoamProgress(solver, from + (to - from) * done, $"{solver}, iteração {i} de {end}"));
+                    progress.Report(new OpenFoamProgress(solver, from + (to - from) * done, $"{solver}, iteração {i} de {end}") { Residuals = residuals });
                 }
             }
         }

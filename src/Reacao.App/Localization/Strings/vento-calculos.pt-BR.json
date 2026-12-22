@@ -1,0 +1,16 @@
+{
+  "windtools.title": "Cálculos avulsos (fora do gerador)",
+  "windtools.intro": "Peças que não são panos de carga: o resultado é para consulta e para lançar a carga à mão. O q vem do vento gravado no projeto (o último Gerar), na cota do topo; digite um q para usar outro.",
+  "windtools.wall": "Muro ou placa (7.1, Tabela 23)",
+  "windtools.wall.length": "Comprimento ℓ (m)",
+  "windtools.wall.height": "Altura ha (m)",
+  "windtools.wall.gap": "Afastamento do solo (m)",
+  "windtools.wall.endPlates": "Com placas ou paredes nas pontas",
+  "windtools.q.typed": "q (kN/m²), vazio = do projeto",
+  "windtools.calculate": "Calcular",
+  "windtools.q": "q = {0} kN/m² na cota {1} m",
+  "windtools.wall.line": "α = {0}°: Cf = {1}, F = Cf·q·ℓ·ha = {2} kN, a {3} m da ponta de barlavento",
+  "windtools.error.q": "q inválido: digite um número positivo ou deixe vazio.",
+  "windtools.error.noWind": "Preencha o V0 do vento do projeto (acima) ou digite o q.",
+  "windtools.error.dimensions": "Dimensões inválidas: comprimento e altura positivos, afastamento zero ou positivo."
+}

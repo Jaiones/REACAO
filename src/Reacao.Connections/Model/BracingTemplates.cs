@@ -98,7 +98,7 @@ public static class BracingTemplates
             first = start + l.EndDistance;
             end = first + (l.Bolts - 1) * l.Pitch + l.EndDistance;
             whitmore = 2 * (l.Bolts - 1) * l.Pitch * Tan30;
-            if (s.Tube)
+            if (s.Tube || s.Shape == BraceShape.ISection)
             {
                 tube = end + Gap;
             }
@@ -122,7 +122,7 @@ public static class BracingTemplates
     public static GenericConnection Brace(StructuralModel model, int id, int node, int brace, int support, BraceLayout l)
     {
         ArgumentNullException.ThrowIfNull(l);
-        return Gusset(model, id, node, support, new[] { (brace, l) });
+        return Build(model, id, node, support, new[] { (brace, l) }, nameof(Brace));
     }
 
     /// <summary>
@@ -132,7 +132,7 @@ public static class BracingTemplates
     /// ou solda, como em <see cref="Brace"/>.
     /// </summary>
     public static GenericConnection Gusset(StructuralModel model, int id, int node, int support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces) =>
-        Build(model, id, node, support, braces);
+        Build(model, id, node, support, braces, nameof(Gusset));
 
     /// <summary>
     /// Cruzamento em X: as diagonais que chegam ao nó (todas contraventamento) parafusadas ou soldadas numa chapa central,
@@ -147,10 +147,10 @@ public static class BracingTemplates
             throw new ArgumentException("O cruzamento precisa de ao menos três diagonais.");
         }
 
-        return Build(model, id, node, null, braces);
+        return Build(model, id, node, null, braces, nameof(Crossing));
     }
 
-    private static GenericConnection Build(StructuralModel model, int id, int node, int? support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces)
+    private static GenericConnection Build(StructuralModel model, int id, int node, int? support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces, string template)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(braces);
@@ -204,7 +204,8 @@ public static class BracingTemplates
             var flip = Vector3.Dot(x.Frame.N, first.Frame.N) < 0;
             var shift = o0 - GussetOffset(s, l);
             double Off(double o, double thickness) => flip ? -o - thickness - shift : o + shift;
-            var tabbed = s.Tube && !l.Welded;
+            var spliced = s.Shape == BraceShape.ISection;
+            var tabbed = (s.Tube || spliced) && !l.Welded;
             var sandwich = tabbed && l.Sandwich;
             ops.Add(new CutOperation(Next(), brace, tabbed ? g.TubeEnd : g.Start) { Name = items.Count == 1 ? "Corte da diagonal" : $"Corte da diagonal {brace}" });
             if (ops.Count == 1)
@@ -217,6 +218,26 @@ public static class BracingTemplates
             }
 
             var parts = new List<int>();
+            if (spliced)
+            {
+                // Chapas de emenda dos dois lados da cartela e da alma; parafusos na cartela e na alma.
+                // shortcut: sem chapa de enchimento quando a alma é mais fina que a cartela; desenhar o enchimento se pedirem.
+                var (end, h) = (g.TubeEnd + 2 * l.EndDistance + (l.Bolts - 1) * l.Pitch, BracingDesign.ISplicePlateHeight(s) / 2);
+                var rect = new[] { (g.Start, -h), (end, -h), (end, h), (g.Start, h) };
+                foreach (var (o, name) in new[] { (l.Gusset / 2, "Chapa de emenda (1)"), (-l.Gusset / 2 - l.Tab, "Chapa de emenda (2)") })
+                {
+                    parts.Add(Next());
+                    ops.Add(new PlateOperation(parts[^1], rect, l.Tab, BracingDesign.Steel, Place(p, brace, 0, 0, Off(o, l.Tab))) { Name = name });
+                }
+
+                var group = new BoltGroup(l.Diameter, BracingDesign.Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
+                ops.Add(new BoltOperation(Next(), group, Place(p, brace, g.FirstBolt + (l.Bolts - 1) * l.Pitch / 2, 0, Off(0, 0)), new[] { parts[0], 2, parts[1] })
+                    { Name = "Parafusos na cartela" });
+                ops.Add(new BoltOperation(Next(), group, Place(p, brace, g.TubeEnd + l.EndDistance + (l.Bolts - 1) * l.Pitch / 2, 0, Off(0, 0)), new[] { parts[0], -brace, parts[1] })
+                    { Name = "Parafusos na alma" });
+                continue;
+            }
+
             if (tabbed)
             {
                 var (end, h) = (g.TubeEnd + l.WeldLength, s.Width / 2);
@@ -249,6 +270,7 @@ public static class BracingTemplates
         return new GenericConnection(id, node, supporting, rest[0].Id, SupportFace.ColumnFlange, ops, otherMembers: rest.Skip(1).Select(x => x.Id).ToList())
         {
             MemberModels = items.Select(x => new ConnectionMemberModel(x.Id, ForceComponents.N)).ToList(),
+            Template = template,
         };
     }
 
@@ -265,7 +287,7 @@ public static class BracingTemplates
     // shortcut: a cartela fica do lado −normal do elemento ligado, sem olhar para que lado o catálogo vira a aba de fora; ler o giro da seção quando o desenho pedir.
     private static double GussetOffset(BraceSection s, BraceLayout l)
     {
-        var tabbed = s.Tube && !l.Welded;
+        var tabbed = (s.Tube || s.Shape == BraceShape.ISection) && !l.Welded;
         return tabbed && l.Sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : s.Tube ? -l.Gusset / 2 : -s.Eccentricity - l.Gusset;
     }
 
@@ -372,6 +394,7 @@ public static class BracingTemplates
         };
         return new GenericConnection(id, node, support, brace, SupportFace.ColumnFlange, ops)
         {
+            Template = nameof(Direct),
             MemberModels = new[] { new ConnectionMemberModel(brace, ForceComponents.N) },
         };
     }
@@ -438,7 +461,7 @@ public static class BracingTemplates
                 new PartPlacement(a, 0, radius * Math.Cos(angle), radius * Math.Sin(angle), PartPlane.YZ), new[] { 1, 2 }));
         }
 
-        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops);
+        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops) { Template = nameof(TubeSplice) };
     }
 
     /// <summary>
@@ -481,7 +504,7 @@ public static class BracingTemplates
             }
         }
 
-        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops);
+        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops) { Template = nameof(BoxSplice) };
     }
 
     /// <summary>A emenda de tubo retangular montada por <see cref="BoxSplice"/>; nula se não for uma.</summary>
@@ -516,6 +539,59 @@ public static class BracingTemplates
     }
 
     /// <summary>
+    /// Montante tubular <paramref name="post"/> de guarda-corpo em pé sobre a viga <paramref name="beam"/>: placa quadrada
+    /// soldada na ponta do montante, apoiada na mesa de cima (d/2 acima do eixo da viga), e quatro parafusos nos cantos.
+    /// </summary>
+    public static GenericConnection RailPost(StructuralModel model, int id, int node, int post, int beam, RailPostLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(l);
+        var p = model.Members.FirstOrDefault(m => m.Id == post) ?? throw new ArgumentException($"Barra {post} fora do modelo.");
+        var b = model.Members.FirstOrDefault(m => m.Id == beam) ?? throw new ArgumentException($"Barra {beam} fora do modelo.");
+        if (BracingDesign.Section(p) is not { Tube: true } s || ConnectionChecks.Dimension(b, "d") is not { } d)
+        {
+            throw new ArgumentException($"O montante {post} precisa ser tubo e a viga {beam}, perfil I de catálogo.");
+        }
+
+        // shortcut: viga em pé e montante vertical (mesa de cima a d/2 do eixo); viga deitada ou montante inclinado pedem a face pela seção.
+        var (top, h) = (d / 2, l.Side / 2);
+        var ops = new ConnectionOperation[]
+        {
+            new PlateOperation(1, new[] { (-h, -h), (h, -h), (h, h), (-h, h) }, l.Plate, BracingDesign.Steel, new PartPlacement(post, top, 0, 0, PartPlane.YZ)) { Name = "Placa do montante" },
+            new CutOperation(2, post, top + l.Plate) { Name = "Corte do montante" },
+            new WeldOperation(3, 1, post, true, new FilletWeld(l.WeldLeg, RailingDesign.WeldLine(s).Perimeter, BracingDesign.Fw)) { Name = "Solda do montante na placa" },
+            new BoltOperation(4, new BoltGroup(l.Diameter, BracingDesign.Grade, 2, 2, l.Lever, l.Lever, l.Edge, l.Edge), new PartPlacement(post, top, 0, 0, PartPlane.YZ),
+                new[] { 1, -beam }) { Name = "Parafusos na mesa" },
+        };
+        return new GenericConnection(id, node, beam, post, SupportFace.ColumnFlange, ops)
+        {
+            MemberModels = new[] { new ConnectionMemberModel(post, ForceComponents.N | ForceComponents.Vy | ForceComponents.Vz | ForceComponents.My | ForceComponents.Mz) },
+            Template = nameof(RailPost),
+        };
+    }
+
+    /// <summary>O montante montado por <see cref="RailPost"/>: montante, viga, seção e medidas; nulo se não for um.</summary>
+    public static (Member Post, Member Beam, BraceSection Section, RailPostLayout Layout)? ReadRailPost(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var post = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == post?.Id);
+        var plate = ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == weld?.Part && x.At.Plane == PartPlane.YZ);
+        if (post is null || beam is null || weld is null || plate is null || BracingDesign.Section(post) is not { Tube: true } s
+            || ops.OfType<BoltOperation>().ToList() is not [var bolts] || bolts.Layout.Rows != 2 || bolts.Layout.Columns != 2
+            || !bolts.Parts.SequenceEqual(new[] { plate.Id, -beam.Id }))
+        {
+            return null;
+        }
+
+        var side = 2 * plate.Outline.Max(q => Math.Abs(q.U));
+        return (post, beam, s, new RailPostLayout(side, plate.Thickness, bolts.Layout.Diameter, (side - bolts.Layout.Pitch) / 2, weld.Weld.Leg));
+    }
+
+    /// <summary>
     /// Placa de base do pilar tubular <paramref name="column"/> (apoio na fundação): placa sob o pilar, quatro chumbadores
     /// nos cantos e filete em todo o contorno do tubo.
     /// </summary>
@@ -538,7 +614,7 @@ public static class BracingTemplates
                 { Name = "Chumbadores" },
             new WeldOperation(3, 1, column, true, new FilletWeld(l.WeldLeg, perimeter, BracingDesign.Fw)) { Name = "Solda do tubo na placa" },
         };
-        return new GenericConnection(id, node, 0, column, SupportFace.ColumnFlange, ops);
+        return new GenericConnection(id, node, 0, column, SupportFace.ColumnFlange, ops) { Template = nameof(TubeBase) };
     }
 
     /// <summary>
@@ -601,6 +677,23 @@ public static class BracingTemplates
         if ((crossing is null && onSupport is null) || gusset is null)
         {
             return null;
+        }
+
+        // I emendado: parafusos na cartela entre as duas chapas e parafusos na alma entre as mesmas chapas.
+        if (s.Shape == BraceShape.ISection)
+        {
+            var onGusset = ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Count == 3 && b.Parts[1] == gusset.Id);
+            var onWeb = onGusset is null ? null : ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.SequenceEqual(new[] { onGusset.Parts[0], -brace.Id, onGusset.Parts[2] }));
+            var splice = onGusset is null ? null : ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == onGusset.Parts[0]);
+            if (onWeb is null || splice is null || PlaneOf(model, c.Node, brace, support) is not { } ip)
+            {
+                return null;
+            }
+
+            var gb = onGusset!.Layout;
+            var il = new BraceLayout(gb.Columns, gb.Diameter, gb.Gauge, gb.EndDistance, gusset.Thickness, 0, 0, onSupport?.Weld.Leg ?? 0, splice.Thickness, true);
+            var ig = Geometry(ip, s, il);
+            return new BraceRead(brace, s, il, onSupport is null ? ig : ig with { SupportWeld = Math.Min(ig.SupportWeld, onSupport.Weld.Length) });
         }
 
         var onBrace = welds.FirstOrDefault(w => w.Target == brace.Id);
@@ -734,6 +827,22 @@ public static class BracingTemplates
 
                 created.Add(PurlinTemplates.Cleat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), layout));
                 keys[next++] = $"terca|{purlins[0].Section.Name}|{purlins.Count}|{layout}";
+            }
+
+            // Montante tubular em pé sobre viga I deitada (só a viga, inteira ou contínua, e o montante no nó).
+            if (!supported.Contains(node.Id) && !taken.Contains(node.Id) && here.Count is 2 or 3
+                && here.SingleOrDefault(m => BracingDesign.Section(m) is { Tube: true } && Direction(m, node.Id).Z >= 0.99) is { } upright
+                && here.Where(m => m != upright).ToList() is var beams
+                && beams.All(m => ConnectionChecks.Dimension(m, "tf") is not null && Math.Abs(Direction(m, node.Id).Z) < 0.1)
+                && (beams.Count == 1 || Vector3.Dot(Direction(beams[0], node.Id), Direction(beams[1], node.Id)) < -0.99))
+            {
+                var postSection = BracingDesign.Section(upright)!;
+                var flange = ConnectionChecks.Dimension(beams[0], "tf")!.Value;
+                var layout = forces is null ? RailingDesign.Ladder(postSection).First()
+                    : RailingDesign.Size(postSection, flange, beams[0].Material.Name, RailingDesign.Governing(forces, upright, node.Id));
+                created.Add(RailPost(model, next, node.Id, upright.Id, beams[0].Id, layout));
+                keys[next++] = $"montante|{upright.Section.Name}|{beams[0].Section.Name}|{layout}";
+                continue;
             }
 
             // Pé de pilar tubular (só ele no apoio): placa de base pela área efetiva (P358 cap. 7).

@@ -73,8 +73,15 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
             'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
 
 
-def _coleta(indice):
-    # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação.
+def _engaste(indice, barra, fator):
+    engaste = ENGASTAMENTO.get(indice, {}).get(str(barra))
+    return engaste if engaste is None or fator is None else [fator * v for v in engaste]
+
+
+def _coleta(indice, fator=None):
+    # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação. fator: no histórico no
+    # tempo, o valor da função da carga no instante, que multiplica as forças de engastamento; nele nenhuma barra fica
+    # frouxa (análise linear).
     ops.reactions()
     nos = {str(n): _vetor6(ops.nodeDisp(t)) for n, (t, ndf) in NOS.items()}
     if not all(_finito(v) for v in nos.values()):
@@ -115,9 +122,9 @@ def _coleta(indice):
                 barras[str(b)] = (_ponta(g[0:3], [0.0, 0.0, 0.0], eixos, [0.0, 0.0, 0.0])[0:3] + [0.0, 0.0, 0.0]
                                   + _ponta(g[6:9], [0.0, 0.0, 0.0], eixos, [0.0, 0.0, 0.0])[0:3] + [0.0, 0.0, 0.0])
                 axial = barras[str(b)][6]
-            engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
+            engaste = _engaste(indice, b, fator)
             # Barra frouxa (esforço nulo): como no Reação, a carga dela foi aos nós e a barra fica sem esforço.
-            if engaste is not None and axial != 0.0:
+            if engaste is not None and (fator is not None or axial != 0.0):
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
         else:
             # Barra em cadeia (seção variável ou base elástica): início do primeiro elemento e fim do último. Na base
@@ -129,7 +136,7 @@ def _coleta(indice):
                 g = [a + b for a, b in zip(g[0:6], [float(v) for v in ops.eleResponse(m1, 'force')][6:12])] + g[6:12]
                 h = h[0:6] + [a + b for a, b in zip(h[6:12], [float(v) for v in ops.eleResponse(m2, 'force')][6:12])]
             barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(h[6:9], h[9:12], eixos, fim)
-            engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
+            engaste = _engaste(indice, b, fator)
             if engaste is not None:
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
     return nos, reacoes, barras
@@ -162,7 +169,7 @@ def _espectro(indice, nome, modos, massas, periodos, aceleracoes, escala, direca
     # a combinação modal é feita no Reação, com as mesmas regras para os dois motores.
     resultado = _modal(indice, nome, modos, massas)
     ops.modalProperties()
-    ops.timeSeries('Path', 1, '-time', *periodos, '-values', *aceleracoes, '-factor', escala, '-useLast')
+    ops.timeSeries('Path', 1, '-time', *periodos, '-values', *aceleracoes, '-factor', escala)
     ops.system('UmfPack')
     ops.algorithm('Linear')
     ops.integrator('LoadControl', 0.0)
@@ -237,7 +244,7 @@ def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo
         retorno = ops.analyze(1, passo)
         if retorno != 0:
             raise RuntimeError('analyze devolveu %d no passo %d' % (retorno, k + 1))
-        atual = _coleta(indice)
+        atual = _coleta(indice, 0.0 if carga is None else ops.getLoadFactor(1))
         if not all(_finito(v) for v in atual[0].values()):
             raise RuntimeError('deslocamento não finito no passo %d' % (k + 1))
         if picos is None:
@@ -413,25 +420,31 @@ proc positivos {valores quantos} {
     return 1
 }
 
-proc estatica {indice nome segunda_ordem carga soltos} {
-    global NOS APOIOS BARRAS TOLERANCIA ENGASTAMENTO RESTRICOES
-    modelo [expr {$segunda_ordem ? "PDelta" : "Linear"}] -1 $soltos
-    timeSeries Linear 1
-    pattern Plain 1 1 [list $carga]
-    constraints $RESTRICOES
-    numberer RCM
-    system UmfPack
-    test NormDispIncr $TOLERANCIA 50
-    algorithm Newton
-    integrator LoadControl 1.0
-    analysis Static
-    set retorno [analyze 1]
-    if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou sem convergência)" }
+# Tabela {número -> valores} em JSON.
+proc tabela_json {tabela} {
+    set r {}
+    dict for {n v} $tabela { lappend r "\"$n\": [lista_json $v]" }
+    return "{[join $r ,]}"
+}
+
+# Forças de engastamento da barra, vezes o fator da carga no histórico no tempo (vazio = estática).
+proc engaste {indice barra fator} {
+    global ENGASTAMENTO
+    set r {}
+    foreach v [dict get $ENGASTAMENTO $indice $barra] { lappend r [expr {$fator eq "" ? $v : $fator * $v}] }
+    return $r
+}
+
+# Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação (ver o script Python).
+proc coleta {indice {fator ""}} {
+    global NOS APOIOS BARRAS ENGASTAMENTO
     reactions
     set nos {}
     dict for {n info} $NOS {
         lassign $info t ndf
-        lappend nos "\"$n\": [lista_json [vetor6 [nodeDisp $t]]]"
+        set v [vetor6 [nodeDisp $t]]
+        foreach x $v { numero $x }
+        dict set nos $n $v
     }
     set reacoes {}
     set inclinados {}
@@ -444,7 +457,7 @@ proc estatica {indice nome segunda_ordem carga soltos} {
         foreach r $soma f $fixos { lappend fixado [expr {$f ? $r : 0.0}] }
         set soma $fixado
         if {$terreno >= 0} { set soma [soma6 $soma [vetor6 [nodeReaction $terreno]]] }
-        lappend reacoes "\"$n\": [lista_json $soma]"
+        dict set reacoes $n $soma
     }
     if {[llength $inclinados] > 0} {
         foreach i $inclinados { remove element [lindex $i 3] }
@@ -453,7 +466,7 @@ proc estatica {indice nome segunda_ordem carga soltos} {
             lassign $i n t presos e
             set soma [vetor6 [nodeReaction $t]]
             foreach p $presos { set soma [soma6 $soma [vetor6 [nodeReaction $p]]] }
-            lappend reacoes "\"$n\": [lista_json $soma]"
+            dict set reacoes $n $soma
         }
     }
     set barras {}
@@ -470,28 +483,51 @@ proc estatica {indice nome segunda_ordem carga soltos} {
                 set v [concat [lrange [ponta [lrange $g 0 2] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0} [lrange [ponta [lrange $g 6 8] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0}]
                 set axial [lindex $v 6]
             }
-            if {$axial != 0.0 && [dict exists $ENGASTAMENTO $indice $b]} {
-                set e [dict get $ENGASTAMENTO $indice $b]
+            if {($fator ne "" || $axial != 0.0) && [dict exists $ENGASTAMENTO $indice $b]} {
+                set e [engaste $indice $b $fator]
                 set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
             }
         } else {
-            lassign $t t1 t2
+            # Barra em cadeia (seção variável ou base elástica): ver o script Python.
+            lassign $t t1 t2 m1 m2
             if {$t2 eq ""} {set t2 $t1}
             set g [eleResponse $t1 globalForce]
             set h [eleResponse $t2 globalForce]
+            if {$m1 ne ""} {
+                set g [concat [soma6 [lrange $g 0 5] [lrange [eleResponse $m1 force] 6 11]] [lrange $g 6 11]]
+                set h [concat [lrange $h 0 5] [soma6 [lrange $h 6 11] [lrange [eleResponse $m2 force] 6 11]]]
+            }
             set v [concat [ponta [lrange $g 0 2] [lrange $g 3 5] $eixos $inicio] [ponta [lrange $h 6 8] [lrange $h 9 11] $eixos $fim]]
             if {[dict exists $ENGASTAMENTO $indice $b]} {
-                set e [dict get $ENGASTAMENTO $indice $b]
+                set e [engaste $indice $b $fator]
                 set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
             }
         }
-        lappend barras "\"$b\": [lista_json $v]"
+        dict set barras $b $v
     }
-    return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"estatica\", \"segunda_ordem\": [expr {$segunda_ordem ? "true" : "false"}], \"ok\": true, \"nos\": {[join $nos ,]}, \"reacoes\": {[join $reacoes ,]}, \"barras\": {[join $barras ,]}, \"avisos\": \[\]}"
+    return [list $nos $reacoes $barras]
 }
 
-proc modal {indice nome modos massas} {
-    global NOS
+proc estatica {indice nome segunda_ordem carga soltos} {
+    global TOLERANCIA RESTRICOES
+    modelo [expr {$segunda_ordem ? "PDelta" : "Linear"}] -1 $soltos
+    timeSeries Linear 1
+    pattern Plain 1 1 [list $carga]
+    constraints $RESTRICOES
+    numberer RCM
+    system UmfPack
+    test NormDispIncr $TOLERANCIA 50
+    algorithm Newton
+    integrator LoadControl 1.0
+    analysis Static
+    set retorno [analyze 1]
+    if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou sem convergência)" }
+    lassign [coleta $indice] nos reacoes barras
+    return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"estatica\", \"segunda_ordem\": [expr {$segunda_ordem ? "true" : "false"}], \"ok\": true, \"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras], \"avisos\": \[\]}"
+}
+
+# Autovalores do modelo com as massas da análise e os avisos; as formas ficam no OpenSees.
+proc autovalores {indice modos massas} {
     modelo Linear $indice {}
     $massas
     constraints Transformation
@@ -502,6 +538,12 @@ proc modal {indice nome modos massas} {
         set autovalores [eigen -fullGenLapack $modos]
     }
     if {![positivos $autovalores $modos]} { error "eigen não devolveu $modos autovalores positivos: $autovalores" }
+    return [list $autovalores $avisos]
+}
+
+proc modal {indice nome modos massas} {
+    global NOS
+    lassign [autovalores $indice $modos $massas] autovalores avisos
     set formas {}
     for {set k 1} {$k <= $modos} {incr k} {
         set forma {}
@@ -512,6 +554,100 @@ proc modal {indice nome modos massas} {
         lappend formas "{[join $forma ,]}"
     }
     return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"modal\", \"ok\": true, \"autovalores\": [lista_json $autovalores], \"modos\": \[[join $formas ,]\], \"avisos\": \[[join $avisos ,]\]}"
+}
+
+# Resposta máxima de cada modo pelo responseSpectrumAnalysis (ver o script Python).
+proc espectro {indice nome modos massas periodos aceleracoes escala direcao} {
+    lassign [autovalores $indice $modos $massas] autovalores avisos
+    modalProperties
+    timeSeries Path 1 -time $periodos -values $aceleracoes -factor $escala
+    system UmfPack
+    algorithm Linear
+    integrator LoadControl 0.0
+    analysis Static
+    set respostas {}
+    for {set k 1} {$k <= $modos} {incr k} {
+        responseSpectrumAnalysis 1 $direcao -mode $k
+        lassign [coleta $indice] nos reacoes barras
+        lappend respostas "{\"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras]}"
+    }
+    return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"espectro\", \"ok\": true, \"autovalores\": [lista_json $autovalores], \"respostas\": \[[join $respostas ,]\], \"avisos\": \[[join $avisos ,]\]}"
+}
+
+# Grandes deslocamentos: Newton com a carga em passos iguais (ver o script Python).
+proc grandes {indice nome passos carga soltos} {
+    global BARRAS TOLERANCIA RESTRICOES
+    modelo Corotational -1 $soltos
+    timeSeries Linear 1
+    pattern Plain 1 1 [list $carga]
+    constraints $RESTRICOES
+    numberer RCM
+    system UmfPack
+    test NormDispIncr $TOLERANCIA 50
+    algorithm Newton
+    integrator LoadControl [expr {1.0 / $passos}]
+    analysis Static
+    set retorno [analyze $passos]
+    if {$retorno != 0} { error "analyze devolveu $retorno (sem convergência ou mecanismo)" }
+    lassign [coleta $indice] nos reacoes
+    set barras {}
+    dict for {b info} $BARRAS {
+        lassign $info t tipo
+        if {$tipo eq "trelica"} {
+            set normal [lindex [eleResponse $t axialForce] 0]
+        } else {
+            set normal [lindex [eleResponse [lindex $t 0] basicForce] 0]
+        }
+        dict set barras $b [list [expr {-$normal}] 0.0 0.0 0.0 0.0 0.0 $normal 0.0 0.0 0.0 0.0 0.0]
+    }
+    return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"grandes\", \"ok\": true, \"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras], \"avisos\": \[\]}"
+}
+
+# Newmark com Rayleigh, guardando os picos (ver o script Python). carga, funcao e base vazias = não há.
+proc historico {indice nome massas carga soltos funcao base direcao passo passos alfa beta} {
+    global TOLERANCIA
+    modelo Linear $indice $soltos
+    $massas
+    if {[llength $base] > 0} {
+        timeSeries Path 2 -time [lindex $base 0] -values [lindex $base 1]
+        pattern UniformExcitation 2 $direcao -accel 2
+    }
+    if {$carga ne ""} {
+        if {[llength $funcao] == 0} {
+            timeSeries Constant 1
+        } else {
+            timeSeries Path 1 -time [lindex $funcao 0] -values [lindex $funcao 1]
+        }
+        pattern Plain 1 1 [list $carga]
+    }
+    constraints Transformation
+    numberer RCM
+    system UmfPack
+    rayleigh $alfa 0.0 $beta 0.0
+    test NormDispIncr $TOLERANCIA 10
+    algorithm Linear
+    integrator Newmark 0.5 0.25
+    analysis Transient
+    set picos [list {} {} {}]
+    for {set k 1} {$k <= $passos} {incr k} {
+        set retorno [analyze 1 $passo]
+        if {$retorno != 0} { error "analyze devolveu $retorno no passo $k" }
+        set novos {}
+        foreach antes $picos atual [coleta $indice [expr {$carga eq "" ? 0.0 : [getLoadFactor 1]}]] {
+            dict for {n v} $atual {
+                set maiores {}
+                foreach x $v y [expr {[dict exists $antes $n] ? [dict get $antes $n] : {}}] {
+                    set x [expr {abs($x)}]
+                    lappend maiores [expr {$y ne "" && $y > $x ? $y : $x}]
+                }
+                dict set antes $n $maiores
+            }
+            lappend novos $antes
+        }
+        set picos $novos
+    }
+    lassign $picos nos reacoes barras
+    return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"historico\", \"ok\": true, \"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras], \"avisos\": \[\]}"
 }
 
 # Matriz do sistema depois de um passo linear (ver o script Python). Pede a matriz com -ret (todos os algarismos);

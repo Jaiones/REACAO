@@ -1,0 +1,410 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Slabs;
+using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
+
+namespace Reacao.Editor.Results;
+
+/// <summary>
+/// Armadura de flexão de uma laje maciça (NBR 6118:2023, 14.7 e 19.3.3.2): o maior momento de Wood e Armer de cada
+/// direção e face entre as cascas da laje e as combinações últimas, a armadura de cálculo e a adotada (a maior entre a
+/// de cálculo e a mínima). Momentos em kN·m/m, armaduras em m²/m, nas direções locais da malha.
+/// </summary>
+public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, double D,
+    double MdBottomX, double MdBottomY, double MdTopX, double MdTopY,
+    double AsBottomX, double AsBottomY, double AsTopX, double AsTopY, double AsMinBottom, double AsMinTop, string? Error)
+{
+    public bool Ok => Error is null;
+}
+
+/// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
+/// <param name="Position">Interno, borda ou canto, pela posição do nó no contorno da laje.</param>
+/// <param name="Fsd">Força de punção: o normal do pilar de baixo menos o do de cima, kN.</param>
+/// <param name="Utilization">O maior entre τSd/τRd2 no contorno C e τSd/τRd1 no C' (acima de 1 no C' pede armadura de punção).</param>
+public sealed record PunchingRow(int Column, int Plate, PunchingPosition Position, string Combination, double Fsd, double Msd1, double Msd2,
+    PunchingResult Result, double Utilization, PunchingCase Case = PunchingCase.Plain)
+{
+    /// <summary>A biela junto ao pilar não esmaga; a armadura de punção (se pedida) resolve o resto.</summary>
+    public bool Ok => Result.CrushingOk;
+}
+
+public enum PunchingPosition { Interior, Edge, Corner }
+
+/// <summary>Como o pilar interno foi verificado: sem nada, com capitel ou ábaco (19.5.2.5) ou com aberturas a menos de 8d (19.5.2.6).</summary>
+public enum PunchingCase { Plain, Capital, Openings }
+
+/// <summary>
+/// Nervurada, treliçada ou de vigota (NBR 6118:2023, 13.2.4.2): a nervura mais solicitada como viga T com mesa igual ao
+/// entre-eixo, na envoltória das combinações últimas. Momentos (kN·m) e cortante (kN) por nervura, armaduras em m².
+/// </summary>
+/// <param name="Ribs">Nervuras da grelha do cálculo; 0 na nervurada em duas direções, calculada como casca equivalente.</param>
+/// <param name="AsNegative">Armadura sobre o apoio (retângulo bw × h, mesa tracionada); 0 sem momento negativo.</param>
+/// <param name="ShearUtilization">VSd/VRd1 (critério de laje) ou VSd/VRd2 (de viga, com <paramref name="AswPerS"/>).</param>
+public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ribs, double D, double MdPositive, double AsPositive,
+    double MdNegative, double AsNegative, double Vd, double ShearUtilization, double? AswPerS, bool GeometryOk, bool FlexureOk, string? Error)
+{
+    public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1;
+}
+
+/// <summary>
+/// Lajes de concreto na tela da NBR 6118 (Interface B): flexão pelas cascas da malha e punção nos pilares que apoiam a
+/// laje direto, a partir das combinações últimas calculadas. As contas são do Reacao.Codes (<see cref="WoodArmer"/>,
+/// <see cref="SlabMinimumSteel"/>, <see cref="Punching"/>); aqui só se juntam os esforços do cálculo.
+/// </summary>
+public static partial class SlabChecks
+{
+    private const double Bar = 0.010; // bitola de referência da laje para a altura útil (eixo da 1ª camada a φ/2 do cobrimento)
+
+    /// <summary>Lajes de concreto do documento com cascas no cálculo (as treliçadas e alveolares ficam de fora).</summary>
+    public static IReadOnlyList<SlabFlexureRow> Flexure(StructuralModel document, ResultSet set) =>
+        Slabs(document).Select(p => FlexureOf(document, set, p, out _)).ToList();
+
+    /// <summary>Punção nos pilares de concreto que apoiam as lajes sem viga chegando no nó.</summary>
+    public static IReadOnlyList<PunchingRow> PunchingChecks(StructuralModel document, ResultSet set)
+    {
+        var rows = new List<PunchingRow>();
+        if (set.Model is null)
+            return rows;
+        var forces = new ResultDesignForces(set);
+        var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
+        foreach (var plate in Slabs(document))
+        {
+            if (Fck(plate.Material) is not { } fck)
+                continue;
+            var flexure = FlexureOf(document, set, plate, out var perShell);
+            if (!flexure.Ok)
+                continue;
+            var concrete = new ConcreteDesignParameters(fck);
+            var dx = flexure.D;
+            var dy = dx - Bar;
+            foreach (var node in document.Nodes.Where(n => OnPlane(plate, n)))
+            {
+                var columns = document.Members.Where(m => (m.Start == node || m.End == node) && IsColumn(document, m)).ToList();
+                // Com viga chegando no nó, a laje apoia na viga: não é punção.
+                if (columns.Count == 0 || document.Members.Any(m => (m.Start == node || m.End == node) && !IsColumn(document, m)))
+                    continue;
+                var below = columns.FirstOrDefault(m => m.End == node);
+                var above = columns.FirstOrDefault(m => m.Start == node);
+                var column = below ?? above!;
+                if (column.Section.Bounds is not { } b)
+                    continue;
+                // shortcut: c1 = largura (y local) e c2 = altura (z local) da seção, sem girar para a borda; com pilar girado em relação à borda, informar no memorial.
+                var (c1, c2) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
+                var position = PositionOf(plate, node);
+                var (rhoX, rhoY) = Rho(set.Model, node, perShell, flexure, dx, dy);
+                // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C (só pilar interno).
+                var capital = position == PunchingPosition.Interior ? Capital(document, plate, node, c1, c2, dx) : null;
+                var openings = position == PunchingPosition.Interior && capital is null ? Openings(plate, node, c1, c2, (dx + dy) / 2) : [];
+                var kind = capital is not null ? PunchingCase.Capital : openings.Length > 0 ? PunchingCase.Openings : PunchingCase.Plain;
+                PunchingRow? worst = null;
+                foreach (var combination in ultimate)
+                {
+                    var bottom = below is null ? null : forces.ForcesAt(below.Id, combination, below.Length);
+                    var top = above is null ? null : forces.ForcesAt(above.Id, combination, 0);
+                    var fsd = Math.Abs(bottom?.N ?? 0) - Math.Abs(top?.N ?? 0);
+                    var msd1 = Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
+                    var msd2 = Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
+                    var (result, u) = position switch
+                    {
+                        PunchingPosition.Corner => Plain(Punching.Corner(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, plate.Thickness)),
+                        PunchingPosition.Edge => Plain(Punching.Edge(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, plate.Thickness)),
+                        _ when capital is { } cap => WithCapital(Punching.InteriorWithCapital(c1, c2, cap.Lc, cap.Dc, cap.Dc, (dx + dy) / 2,
+                            rhoX, rhoY, fsd, concrete, msd1, msd2, cap.Thickness)),
+                        _ when openings.Length > 0 => Plain(Punching.InteriorWithOpenings(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, openings,
+                            msd1, msd2, plate.Thickness)),
+                        _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, plate.Thickness)),
+                    };
+                    if (worst is null || u > worst.Utilization)
+                        worst = new PunchingRow(column.Id, plate.Id, position, combination, fsd, msd1, msd2, result, u, kind);
+                }
+
+                if (worst is not null)
+                    rows.Add(worst);
+            }
+        }
+
+        return rows;
+    }
+
+    private static (PunchingResult, double) Plain(PunchingResult r) => (r, Math.Max(r.TauSdC / r.TauRd2, r.TauSdC1 / r.TauRd1));
+
+    // Com capitel vale o pior dos contornos exigidos (C e os C1', C2' que a norma pede).
+    private static (PunchingResult, double) WithCapital(CapitalPunchingResult r)
+    {
+        var (worst, u) = (r.AtColumn, 0.0);
+        foreach (var c in new[] { r.AtC1, r.AtC2 }.OfType<PunchingResult>())
+        {
+            if (c.TauSdC1 / c.TauRd1 > u)
+                (worst, u) = (c, c.TauSdC1 / c.TauRd1);
+        }
+
+        return (worst with { TauSdC = r.AtColumn.TauSdC, TauRd2 = r.AtColumn.TauRd2 }, Math.Max(r.AtColumn.TauSdC / r.AtColumn.TauRd2, u));
+    }
+
+    // Capitel (região Drop) que contém o pilar: ℓc é o menor balanço da face do pilar à borda (eixos X e Y globais).
+    private static (double Lc, double Dc, double Thickness)? Capital(StructuralModel document, Plate plate, Node node, double c1, double c2, double d)
+    {
+        var p = new Vector3(node.X, node.Y, node.Z);
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        foreach (var r in plate.Regions ?? [])
+        {
+            if (r.Kind != SlabRegionKind.Drop || r.Thickness is not { } t || t <= plate.Thickness || !Inside(r.Outline, p, normal))
+                continue;
+            var lc = Math.Min(Math.Min(r.Outline.Max(v => v.X) - node.X, node.X - r.Outline.Min(v => v.X)) - c1 / 2,
+                Math.Min(r.Outline.Max(v => v.Y) - node.Y, node.Y - r.Outline.Min(v => v.Y)) - c2 / 2);
+            if (lc > 0)
+                return (lc, d + (t - plate.Thickness), t);
+        }
+
+        return null;
+    }
+
+    // Aberturas da laje como retângulos com origem no centro do pilar (x global paralelo a c1); a conta descarta as longe.
+    private static SlabOpening[] Openings(Plate plate, Node node, double c1, double c2, double d) =>
+        (plate.Openings ?? []).Select(o => new SlabOpening(o.Min(v => v.X) - node.X, o.Min(v => v.Y) - node.Y, o.Max(v => v.X) - node.X, o.Max(v => v.Y) - node.Y))
+            .Where(o =>
+            {
+                var gx = Math.Max(0, Math.Max(o.MinX - c1 / 2, -c1 / 2 - o.MaxX));
+                var gy = Math.Max(0, Math.Max(o.MinY - c2 / 2, -c2 / 2 - o.MaxY));
+                return (gx > 0 || gy > 0) && Math.Sqrt(gx * gx + gy * gy) < 8 * d;
+            })
+            .ToArray();
+
+    /// <summary>Lajes nervuradas, treliçadas e de vigota de concreto armado (as protendidas e alveolares vão pela tabela do fabricante).</summary>
+    public static IReadOnlyList<RibbedSlabRow> Ribbed(StructuralModel document, ResultSet set)
+    {
+        var plates = document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist }
+            && ConcreteMemberDesigner.IsConcrete(p.Material)).OrderBy(p => p.Id).ToList();
+        if (plates.Count == 0 || set.Model is null)
+            return [];
+        var forces = new ResultDesignForces(set);
+        var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
+        // A grelha do cálculo é refeita do documento (mesma malha e mesmos números do modelo calculado).
+        var ribs = AnalysisModel.Build(document).PlateRibs;
+        return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id))).ToList();
+    }
+
+    private static RibbedSlabRow RibbedOf(StructuralModel document, ResultSet set, ResultDesignForces forces, IReadOnlyList<string> ultimate,
+        Plate plate, IReadOnlyList<int>? ribIds)
+    {
+        var sys = plate.System!;
+        var name = plate.Name ?? "";
+        RibbedSlabRow Fail(string error) => new(plate.Id, name, sys.Type, 0, 0, 0, 0, 0, 0, 0, 0, null, false, false, error);
+        if (Fck(plate.Material) is not { } fck || fck < 20 || fck > 90)
+            return Fail($"O nome do concreto \"{plate.Material.Name}\" não diz a classe (C20 a C90).");
+        if (sys.Validate("Laje").FirstOrDefault() is { } invalid)
+            return Fail(invalid);
+        if (sys is not { RibSpacing: { } s, RibWidth: { } bw, TotalHeight: { } h, Topping: { } hf } || !(bw < s && hf < h))
+            return Fail("Faltam o entre-eixo, a nervura, a altura total ou a capa.");
+        if (ultimate.Count == 0)
+            return Fail("Não há combinações últimas nos resultados.");
+        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var d = h - cover - Bar / 2;
+        if (!(d > hf))
+            return Fail("Nervura baixa demais para o cobrimento.");
+
+        double mPos = 0, mNeg = 0, v = 0;
+        var count = ribIds?.Count ?? 0;
+        if (count > 0)
+        {
+            foreach (var id in ribIds!)
+            {
+                foreach (var c in ultimate)
+                {
+                    foreach (var f in forces.Stations(id, c))
+                        (mPos, mNeg, v) = (Math.Max(mPos, f.My), Math.Min(mNeg, f.My), Math.Max(v, Math.Abs(f.Vz)));
+                }
+            }
+        }
+        else
+        {
+            // Nervurada em duas direções: casca equivalente; esforço por metro vezes o entre-eixo dá o de uma nervura.
+            var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+            var states = set.States.Where(x => x.State is not null && ultimate.Contains(x.Name)).ToList();
+            foreach (var sh in set.Model!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock))
+            {
+                foreach (var st in states)
+                {
+                    Reacao.Solver.ShellForces f;
+                    try
+                    {
+                        f = st.State!.Shell(sh.Id);
+                    }
+                    catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+                    {
+                        continue;
+                    }
+
+                    var m = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
+                    (mPos, mNeg, v) = (Math.Max(mPos, Math.Max(m.BottomX, m.BottomY) * s), Math.Min(mNeg, Math.Min(m.TopX, m.TopY) * s),
+                        Math.Max(v, Math.Max(Math.Abs(f.Qx), Math.Abs(f.Qy)) * s));
+                }
+            }
+
+            if (states.Count == 0 || mPos == 0 && mNeg == 0)
+                return Fail("A laje não tem esforços no cálculo (grelha ou casca).");
+        }
+
+        var concrete = new ConcreteDesignParameters(fck);
+        var positive = SlabTypeDesign.RibFlexure(sys, d, mPos, concrete);
+        var negative = mNeg < 0 ? Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(bw, h, d, h - d, -mNeg, concrete) : null;
+        var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, d, v, Math.Max(positive.As, 1e-6), concrete);
+        return new RibbedSlabRow(plate.Id, name, sys.Type, count, d, mPos, positive.As, mNeg, negative?.As ?? 0, v, shear, aswPerS,
+            SlabTypeDesign.Geometry(sys).Ok, !positive.ExceedsMaximum && negative?.ExceedsMaximum != true, null);
+    }
+
+    private static IEnumerable<Plate> Slabs(StructuralModel document) =>
+        document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && ConcreteMemberDesigner.IsConcrete(p.Material))
+            .OrderBy(p => p.Id);
+
+    private static bool IsColumn(StructuralModel model, Member m) =>
+        ConcreteMemberDesigner.IsConcrete(m.Material) && model.EffectiveDesign(m).Role == MemberRole.Column;
+
+    // Armadura adotada (m²/m) de cada casca da laje, envoltória das combinações últimas: base X, base Y, topo X, topo Y.
+    private static SlabFlexureRow FlexureOf(StructuralModel document, ResultSet set, Plate plate,
+        out Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell)
+    {
+        perShell = [];
+        var name = plate.Name ?? "";
+        SlabFlexureRow Fail(string error) => new(plate.Id, name, plate.Thickness, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
+        if (Fck(plate.Material) is not { } fck || fck < 20 || fck > 90)
+            return Fail($"O nome do concreto \"{plate.Material.Name}\" não diz a classe (C20 a C90).");
+        if (set.Model is null)
+            return Fail("Sem resultados.");
+        var h = plate.Thickness;
+        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        var d = h - cover - Bar / 2;
+        if (!(d > Bar && d < h))
+            return Fail("Laje fina demais para o cobrimento.");
+        var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+        var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+        if (shells.Count == 0)
+            return Fail("A laje não tem cascas no cálculo (malha renumerada ou laje por faixas).");
+        var forces = new ResultDesignForces(set);
+        var states = set.States.Where(s => s.State is not null && forces.Combinations.Any(c => c.Ultimate && c.Name == s.Name)).ToList();
+        if (states.Count == 0)
+            return Fail("Não há combinações últimas nos resultados.");
+
+        var concrete = new ConcreteDesignParameters(fck);
+        var dy = d - Bar;
+        double Steel(double md, double dd) => WoodArmer.SteelPerMeter(md, h, dd, concrete);
+        double bx = 0, by = 0, tx = 0, ty = 0;
+        foreach (var sh in shells)
+        {
+            double sbx = 0, sby = 0, stx = 0, sty = 0;
+            foreach (var st in states)
+            {
+                Reacao.Solver.ShellForces f;
+                try
+                {
+                    f = st.State!.Shell(sh.Id);
+                }
+                catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+                {
+                    continue;
+                }
+
+                var m = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
+                (sbx, sby, stx, sty) = (Math.Max(sbx, m.BottomX), Math.Max(sby, m.BottomY), Math.Min(stx, m.TopX), Math.Min(sty, m.TopY));
+            }
+
+            perShell[sh.Id] = (Steel(sbx, d), Steel(sby, dy), Steel(stx, d), Steel(sty, dy));
+            (bx, by, tx, ty) = (Math.Max(bx, sbx), Math.Max(by, sby), Math.Min(tx, stx), Math.Min(ty, sty));
+        }
+
+        var minBottom = SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, h, d, concrete);
+        var minTop = SlabMinimumSteel.PerMeter(SlabSteelPosition.Negative, h, d, concrete);
+        return new SlabFlexureRow(plate.Id, name, h, d, bx, by, tx, ty,
+            Math.Max(Steel(bx, d), minBottom), Math.Max(Steel(by, dy), minBottom),
+            Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null);
+    }
+
+    // ρ das armaduras de topo junto ao pilar: média das cascas que tocam o nó, com a mínima por baixo (19.5.3.2).
+    private static (double X, double Y) Rho(StructuralModel analysis, Node node,
+        Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell, SlabFlexureRow row, double dx, double dy)
+    {
+        var around = analysis.Shells.Where(s => perShell.ContainsKey(s.Id) && s.Nodes.Any(n => n.Id == node.Id)).Select(s => perShell[s.Id]).ToList();
+        var asx = around.Count == 0 ? row.AsTopX : Math.Max(around.Average(a => a.Tx), row.AsMinTop);
+        var asy = around.Count == 0 ? row.AsTopY : Math.Max(around.Average(a => a.Ty), row.AsMinTop);
+        return (asx / dx, asy / dy);
+    }
+
+    private static ConcreteCriteria Criteria(StructuralModel model)
+    {
+        var criterion = model.DesignCriteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
+        try
+        {
+            return criterion?.Options is { } o ? ConcreteCriteria.FromOptions(o) : ConcreteCriteria.Default;
+        }
+        catch (FormatException)
+        {
+            return ConcreteCriteria.Default;
+        }
+    }
+
+    private const double Tolerance = 1e-3;
+
+    private static bool OnPlane(Plate plate, Node n)
+    {
+        var p = new Vector3(n.X, n.Y, n.Z);
+        var o = plate.Outline[0];
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        if (Math.Abs(Vector3.Dot(p - o, normal)) > Tolerance)
+            return false;
+        return Inside(plate.Outline, p, normal) || EdgesThrough(plate, p) > 0;
+    }
+
+    private static PunchingPosition PositionOf(Plate plate, Node n)
+    {
+        var p = new Vector3(n.X, n.Y, n.Z);
+        return EdgesThrough(plate, p) switch
+        {
+            0 => PunchingPosition.Interior,
+            1 => PunchingPosition.Edge,
+            _ => PunchingPosition.Corner,
+        };
+    }
+
+    // Lados do contorno que passam pelo ponto (dois no vértice).
+    private static int EdgesThrough(Plate plate, Vector3 p)
+    {
+        var o = plate.Outline;
+        var count = 0;
+        for (var i = 0; i < o.Count; i++)
+        {
+            var (a, b) = (o[i], o[(i + 1) % o.Count]);
+            var ab = b - a;
+            var t = Math.Clamp(Vector3.Dot(p - a, ab) / Vector3.Dot(ab, ab), 0, 1);
+            if ((a + ab * t - p).Length <= Tolerance)
+                count++;
+        }
+
+        return count;
+    }
+
+    // Ponto no polígono, projetado no plano mais aberto da normal.
+    private static bool Inside(IReadOnlyList<Vector3> outline, Vector3 p, Vector3 normal)
+    {
+        var (ax, ay, az) = (Math.Abs(normal.X), Math.Abs(normal.Y), Math.Abs(normal.Z));
+        Func<Vector3, (double, double)> uv = az >= ax && az >= ay ? v => (v.X, v.Y) : ax >= ay ? v => (v.Y, v.Z) : v => (v.X, v.Z);
+        var (px, py) = uv(p);
+        var inside = false;
+        for (int i = 0, j = outline.Count - 1; i < outline.Count; j = i++)
+        {
+            var (xi, yi) = uv(outline[i]);
+            var (xj, yj) = uv(outline[j]);
+            if ((yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi)
+                inside = !inside;
+        }
+
+        return inside;
+    }
+
+    private static double? Fck(Material material) =>
+        ClassName().Match(material.Name) is { Success: true } m ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+
+    [GeneratedRegex(@"^C(\d{2})\b")]
+    private static partial Regex ClassName();
+}

@@ -95,6 +95,10 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
                 foreach (var r in rows)
                     Insert(r);
             }
+
+            // Antes de IsBusy = false: quem espera o fim da carga lê Selected logo em seguida.
+            if (Selected is { IsCurrent: true })
+                Selected = Rows.FirstOrDefault(r => r.Ok) ?? Selected;
         }
         catch (OperationCanceledException)
         {
@@ -105,8 +109,6 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
             IsBusy = false;
         }
 
-        if (Selected is { IsCurrent: true })
-            Selected = Rows.FirstOrDefault(r => r.Ok) ?? Selected;
         Message = _l["swap.note"];
     }
 

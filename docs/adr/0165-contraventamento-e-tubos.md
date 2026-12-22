@@ -51,3 +51,11 @@ Terça com papel de terça e perfil formado a frio (U, U enrijecido, Z, Z enrije
 ## Adendo (21/12): emenda de tubo retangular
 
 Duas barras de tubo retangular iguais e em linha num nó sem apoio, com emendas pedidas, ganham chapas de topo com duas linhas de parafusos por fora das faces de altura h (SCI P358 item 6.7). A chapa com os parafusos é conferida pelo T-stub com efeito de alavanca do P358, com f_y/γ_a1; parafusos, tubo e solda seguem a NBR 8800. Como no P358, a solda conta só as duas faces junto aos parafusos, mas vai em todo o contorno.
+
+## Adendo (22/12): diagonal em perfil I
+
+Perfil I só entra como diagonal quando a barra está marcada como contraventamento ou tirante, para não confundir vigas e pilares inclinados. A alma fica no plano da cartela e para antes dela; duas chapas de emenda, uma de cada lado, prendem a cartela e a alma com uma linha de parafusos em corte duplo em cada uma. O C_t da tração usa o centroide de meio perfil até o plano da alma (5.2.5-c).
+
+## Adendo (22/12): montante de guarda-corpo
+
+Tubo vertical que nasce num nó de viga I deitada (inteira ou contínua, sem outra barra) ganha uma placa quadrada soldada na ponta e quatro parafusos na mesa de cima. O momento na base vai para os parafusos como binário entre as duas linhas, a placa é conferida à flexão na face do montante e a solda em volta do tubo como linha (perímetro e módulo da linha). Os nomes de modelo pronto (formato 32) seguem o nome do método: RailPost.

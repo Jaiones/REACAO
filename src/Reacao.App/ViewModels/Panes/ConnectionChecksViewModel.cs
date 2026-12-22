@@ -1,0 +1,104 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Dock.Model.Mvvm.Controls;
+using Reacao.App.Localization;
+using Reacao.Codes.Trail;
+using Reacao.Connections.Design;
+using Reacao.Editor.Results;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>Uma ligação na aba de resultados: tipo, nó, combinação que governa, aproveitamento e a trilha.</summary>
+public sealed record ConnectionCheckLine(int Id, string Kind, int Node, string Combination, string Shear, double? Utilization, string Status, string Trail);
+
+/// <summary>
+/// Verificação das ligações do modelo na aba Resultados (pendência da Interface B, depois da 8.4): chama
+/// <see cref="ConnectionChecks.Run"/> com os esforços do último cálculo e lista cada ligação com o aproveitamento e a
+/// trilha. Escolher uma linha seleciona o nó; o duplo clique abre o módulo Ligações nela.
+/// </summary>
+public sealed partial class ConnectionChecksViewModel : Document
+{
+    private readonly Localizer _l;
+
+    public ConnectionChecksViewModel(Localizer l)
+    {
+        _l = l;
+        Id = "ConnectionChecks";
+        CanClose = true;
+        CanFloat = true;
+        Title = l["connchecks.title"];
+        l.LanguageChanged += (_, _) => Title = _l["connchecks.title"];
+    }
+
+    public ObservableCollection<ConnectionCheckLine> Rows { get; } = [];
+
+    [ObservableProperty]
+    private ConnectionCheckLine? _selected;
+
+    [ObservableProperty]
+    private string _message = "";
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    /// <summary>Seleciona o nó da ligação nas vistas.</summary>
+    public Action<int>? SelectNode { get; set; }
+
+    /// <summary>Abre o módulo Ligações na ligação (duplo clique).</summary>
+    public Action<int>? OpenConnection { get; set; }
+
+    partial void OnSelectedChanged(ConnectionCheckLine? value)
+    {
+        if (value is not null)
+            SelectNode?.Invoke(value.Node);
+    }
+
+    /// <summary>Verifica as ligações do modelo calculado em segundo plano.</summary>
+    public async Task RunAsync(ResultSet set)
+    {
+        Rows.Clear();
+        if (set.Model is not { } model)
+            return;
+        if (model.Connections.Count == 0)
+        {
+            Message = _l["connchecks.none"];
+            return;
+        }
+
+        var forces = new ResultDesignForces(set);
+        if (!forces.Combinations.Any(c => c.Ultimate))
+        {
+            Message = _l["checks.noCombinations"];
+            return;
+        }
+
+        IsBusy = true;
+        Message = _l["checks.running"];
+        try
+        {
+            var results = await Task.Run(() => ConnectionChecks.Run(model, forces));
+            var lines = results.Select(Line).OrderByDescending(r => r.Utilization ?? -1).ToList();
+            foreach (var line in lines)
+                Rows.Add(line);
+            Message = _l.Format("checks.summary", lines.Count(r => r.Utilization <= 1), lines.Count(r => r.Utilization > 1),
+                lines.Count(r => r.Utilization is null));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private ConnectionCheckLine Line(ConnectionCheckResult r)
+    {
+        var c = r.Connection;
+        var kind = _l["connections.kind." + Modules.Ligacoes.ConnectionsViewModel.KindOf(c)];
+        if (r.Problem is not null || r.Trail is null)
+            return new(c.Id, kind, c.Node, "", "", null, r.Problem ?? _l["checks.status.NotChecked"], "");
+        var verdicts = r.Trail.All().Select(s => s.Verdict).OfType<TrailVerdict>().ToList();
+        double? u = verdicts.Count == 0 ? null : Math.Round(verdicts.Max(v => v.Utilization), 3);
+        var ok = verdicts.All(v => v.Ok);
+        return new(c.Id, kind, c.Node, r.Combination ?? "", r.Shear > 0 ? r.Shear.ToString("0.0", _l.Culture) : "", u,
+            _l[u is null ? "checks.status.NotChecked" : ok ? "checks.status.Ok" : "checks.status.Fails"], r.Trail.ToText());
+    }
+}

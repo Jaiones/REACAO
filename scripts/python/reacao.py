@@ -145,6 +145,16 @@ def ligacoes():
     return _relatorio("ligacoes")["ligacoes"]
 
 
+def fundacoes():
+    """As fundações gravadas e a verificação pela NBR 6118 com as reações do cálculo; e as armaduras editadas."""
+    return _relatorio("fundacoes")
+
+
+def concreto():
+    """Quantitativo do concreto (volume, fôrma, aço), flexão das lajes e punção, calculados pelo Reação (NBR 6118)."""
+    return _relatorio("concreto")
+
+
 # ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----
 
 def no(x, y, z):
@@ -333,4 +343,52 @@ def tipo_laje(laje, sistema, direcao=None, **dados):
     if direcao is not None:
         op["direcao"] = list(direcao)
     op.update(dados)
+    return op
+
+
+def agrupar_barras(nome, barras):
+    """Grupo de barras (formato 29): ficam com as propriedades da primeira e mudar uma muda as outras."""
+    return {"tipo": "agrupar_barras", "nome": nome, "barras": list(barras)}
+
+
+def unir_peca(barras, nome=None):
+    """Barras alinhadas em cadeia viram uma peça verificada como um elemento só (formato 29)."""
+    op = {"tipo": "unir_peca", "barras": list(barras)}
+    if nome is not None:
+        op["nome"] = nome
+    return op
+
+
+def gerar_ligacoes(soldada=False, rigida=False, nos=None, emendas=False):
+    """Ligações clássicas que faltam, pelo gerador da janela de Ligações (parafusada ou soldada, articulada ou rígida)."""
+    op = {"tipo": "gerar_ligacoes", "soldada": soldada, "rigida": rigida, "emendas": emendas}
+    if nos is not None:
+        op["nos"] = list(nos)
+    return op
+
+
+def modelo_ligacao(modelo, ligacao=None, no=0, apoio=0, apoiada=0, face="mesa"):
+    """Modelo pronto da biblioteca de Ligações pelo nome (troca a ligacao dada ou acrescenta no nó)."""
+    op = {"tipo": "modelo_ligacao", "modelo": modelo, "no": no, "apoio": apoio, "apoiada": apoiada, "face": face}
+    if ligacao is not None:
+        op["ligacao"] = ligacao
+    return op
+
+
+def fundacao(elemento, pilares, a, b, altura, fck, **dados):
+    """Fundação (formato 24): elemento = "sapata", "divisa", "associada" ou "bloco"; pilares = [{"no", "ap", "bp"}];
+    medidas em m, fck em MPa. Os demais dados por nome: solo (kPa), cobrimento, rotacao (graus), deslocamento [x, y],
+    noAlavanca, estacas [[x, y], ...], diametroEstaca, cargaEstaca (kN), aco, fundacao (número, para trocar)."""
+    op = {"tipo": "fundacao", "elemento": elemento, "pilares": list(pilares), "a": a, "b": b, "altura": altura, "fck": fck}
+    op.update(dados)
+    return op
+
+
+def armadura(barra, inferior=None, superior=None, longitudinal=None, estribos=None):
+    """Armadura adotada da barra de concreto (formato 26): barras {"quantidade", "diametro"} e estribos
+    {"diametro", "espacamento", "ramos"}, em m. Sem nada, volta à escolha automática."""
+    op = {"tipo": "armadura", "barra": barra}
+    for nome, valor in (("inferior", inferior), ("superior", superior), ("longitudinal", longitudinal), ("estribos", estribos)):
+        if valor is not None:
+            op[nome] = valor
     return op

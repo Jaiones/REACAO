@@ -137,4 +137,19 @@ public class OpenFoamCaseTests
             Directory.Delete(dir, true);
         }
     }
+
+    /// <summary>
+    /// Cobertura em L (40 × 20 menos o canto 20 × 10, área 600 m²), começando num vértice de onde o leque
+    /// sairia do pano. Os triângulos somam a área do L sem sobrepor e todos apontam para cima.
+    /// </summary>
+    [Fact]
+    public void Concave_panel_is_triangulated_inside_its_outline()
+    {
+        var l = new List<Vector3> { new(20, 20, 6), new(0, 20, 6), new(0, 0, 6), new(40, 0, 6), new(40, 10, 6), new(20, 10, 6) };
+        var tris = OpenFoamCaseBuilder.Triangles(l);
+        Assert.Equal(4, tris.Count);
+        var up = tris.Select(t => Vector3.Cross(l[t.B] - l[t.A], l[t.C] - l[t.A]).Z / 2).ToList();
+        Assert.All(up, a => Assert.True(a > 0));
+        Assert.Equal(600, up.Sum(), 9);
+    }
 }

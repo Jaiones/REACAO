@@ -114,4 +114,40 @@ public sealed class StoreyBuilderTests
         m.AddLevel(new Level("Sem nós", 9));
         Assert.Equal([7.5], StoreyBuilder.Levels(m).Levels);
     }
+
+    /// <summary>
+    /// Pilar que passa pelo pavimento sem nó nele (galpão com mezanino): o pilar da esquerda vai inteiro de 0 a 6 m e o
+    /// pavimento de 3 m é só o do pilar da direita, com um balanço de 3 m. Pela estática do trecho acima de cada corte,
+    /// o 1º andar leva ΣN = 300 kN e ΣH = 15 kN e o 2º, 100 kN e 5 kN, como no pórtico com os dois pilares cortados.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Column_through_the_level_is_cut_by_its_internal_forces(int axis)
+    {
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var section = new Section("pilar", 0.01, 2e-4, 2e-4, 1e-6);
+        var n = new[] { m.AddNode(1, 0, 0, 0), m.AddNode(2, 6, 0, 0), m.AddNode(4, 6, 0, 3), m.AddNode(5, 0, 0, 6), m.AddNode(6, 6, 0, 6), m.AddNode(7, 9, 0, 3) };
+        var id = 1;
+        foreach (var (a, b) in new[] { (1, 5), (2, 4), (4, 6), (5, 6), (4, 7) })
+            m.AddMember(new Member(id++, m.GetNode(a), m.GetNode(b), section, steel));
+        m.AddSupport(new Support(n[0], [true, true, true, true, true, true]));
+        m.AddSupport(new Support(n[1], [true, true, true, true, true, true]));
+        var lc = new LoadCase("F");
+        lc.Add(new NodalLoad(m.GetNode(4), Fx: axis == 0 ? 10 : 0, Fy: axis == 1 ? 10 : 0, Fz: -100));
+        lc.Add(new NodalLoad(m.GetNode(7), Fz: -100));
+        lc.Add(new NodalLoad(m.GetNode(5), Fx: axis == 0 ? 5 : 0, Fy: axis == 1 ? 5 : 0, Fz: -50));
+        lc.Add(new NodalLoad(m.GetNode(6), Fz: -50));
+        m.AddLoadCase(lc);
+        var result = CombinationAnalysis.Run(m, m.AddCombination("ELU", (lc, 1.0)));
+
+        var input = StoreyBuilder.Build(m, result, axis)!;
+        Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
+        Assert.Equal(15, input.Drifts[0].StoreyShear, 6);
+        Assert.Equal(100, input.Drifts[1].AxialLoad, 6);
+        Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
+        Assert.Equal(200, input.Storeys[0].VerticalLoad, 6);
+        Assert.Equal(10, input.Storeys[0].HorizontalForce, 6);
+    }
 }
