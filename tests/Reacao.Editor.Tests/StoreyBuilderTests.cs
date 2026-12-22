@@ -79,4 +79,39 @@ public sealed class StoreyBuilderTests
         Assert.Equal(100, input.Drifts[1].FrameAxialLoad, 6);
         Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
     }
+
+    /// <summary>
+    /// Galpão de duas tesouras (pilares de 6 m, cumeeira a 7,5 m) com vigas de beiral no topo dos pilares e terças nas
+    /// cotas intermediárias das tesouras: só o beiral é pavimento. Com níveis escolhidos, valem os níveis que têm nós.
+    /// </summary>
+    [Fact]
+    public void Purlins_are_not_storeys_and_chosen_levels_win()
+    {
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var section = new Section("s", 0.01, 2e-4, 2e-4, 1e-6);
+        var id = 1;
+        var nodes = new Dictionary<(double, double, double), Node>();
+        Node N(double x, double y, double z) => nodes.TryGetValue((x, y, z), out var n) ? n : nodes[(x, y, z)] = m.AddNode(nodes.Count + 1, x, y, z);
+        void Bar(Node a, Node b) => m.AddMember(new Member(id++, a, b, section, steel));
+        foreach (var y in new[] { 0.0, 6.0 })
+        {
+            Bar(N(0, y, 0), N(0, y, 6));
+            Bar(N(10, y, 0), N(10, y, 6));
+            Bar(N(0, y, 6), N(5, y, 7.5));
+            Bar(N(5, y, 7.5), N(10, y, 6));
+            m.AddSupport(Support.Fixed(N(0, y, 0)));
+            m.AddSupport(Support.Fixed(N(10, y, 0)));
+        }
+
+        Bar(N(0, 0, 6), N(0, 6, 6));
+        Bar(N(10, 0, 6), N(10, 6, 6));
+        Bar(N(5, 0, 7.5), N(5, 6, 7.5));
+
+        Assert.Equal([6.0], StoreyBuilder.Levels(m).Levels);
+        m.AddLevel(new Level("Térreo", 0));
+        m.AddLevel(new Level("Cumeeira", 7.5));
+        m.AddLevel(new Level("Sem nós", 9));
+        Assert.Equal([7.5], StoreyBuilder.Levels(m).Levels);
+    }
 }

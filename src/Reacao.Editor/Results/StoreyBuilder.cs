@@ -21,7 +21,7 @@ public sealed record StoreyInput(
 
 /// <summary>
 /// Monta os pavimentos e andares de <see cref="GlobalStability"/> a partir do modelo de análise e de um resultado linear.
-/// Os pavimentos são as cotas das barras horizontais e das cascas planas acima da base (a menor cota com apoio). O
+/// Os pavimentos vêm de <see cref="Levels"/> (diafragma, nível escolhido ou barra horizontal ligada a pilar). O
 /// andar acima de um pavimento é cortado nos nós desse pavimento (<see cref="AnalysisResult.SectionCut"/>): o que passa
 /// pelo corte é a compressão ΣN_Sd e o cortante ΣH_Sd do andar, e a carga e a força de cada pavimento são a diferença
 /// entre o andar de baixo e o de cima. O deslocamento do pavimento é a média dos nós dele.
@@ -30,15 +30,29 @@ public static class StoreyBuilder
 {
     private const double Tolerance = 1e-3;
 
-    /// <summary>Cota da base e cotas dos pavimentos acima dela, de baixo para cima.</summary>
+    /// <summary>
+    /// Cota da base e cotas dos pavimentos acima dela, de baixo para cima. Pavimento é onde há diafragma (casca plana)
+    /// ou uma cota escolhida (nível do modelo) com nós. Sem nenhum dos dois, valem as cotas das barras horizontais que
+    /// chegam a um pilar: as terças de um telhado, apoiadas nas tesouras e não nos pilares, não viram pavimento.
+    /// </summary>
     public static (double Base, IReadOnlyList<double> Levels) Levels(StructuralModel model)
     {
         var supported = model.Supports.Select(s => s.Node.Z).DefaultIfEmpty(model.Nodes.Select(n => n.Z).DefaultIfEmpty(0).Min());
         var z0 = supported.Min();
-        var flat = model.Members.Where(m => Math.Abs(m.Start.Z - m.End.Z) < Tolerance).Select(m => m.Start.Z)
-            .Concat(model.Shells.Where(s => s.Nodes.All(n => Math.Abs(n.Z - s.Nodes[0].Z) < Tolerance)).Select(s => s.Nodes[0].Z));
+        bool HasNodes(double z) => model.Nodes.Any(n => Math.Abs(n.Z - z) < Tolerance);
+        var chosen = model.Levels.Select(l => l.Elevation).Where(HasNodes)
+            .Concat(model.Shells.Where(s => s.Nodes.All(n => Math.Abs(n.Z - s.Nodes[0].Z) < Tolerance)).Select(s => s.Nodes[0].Z))
+            .Where(z => z > z0 + Tolerance).ToList();
+        if (chosen.Count == 0)
+        {
+            bool Column(Member m) => Math.Abs(m.End.Z - m.Start.Z) > 0.7 * m.Length;
+            var columnNodes = model.Members.Where(Column).SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
+            chosen = model.Members.Where(m => Math.Abs(m.Start.Z - m.End.Z) < Tolerance && (columnNodes.Contains(m.Start.Id) || columnNodes.Contains(m.End.Id)))
+                .Select(m => m.Start.Z).Where(z => z > z0 + Tolerance).ToList();
+        }
+
         var levels = new List<double>();
-        foreach (var z in flat.Where(z => z > z0 + Tolerance).Order())
+        foreach (var z in chosen.Order())
         {
             if (levels.Count == 0 || z - levels[^1] > Tolerance)
                 levels.Add(z);
