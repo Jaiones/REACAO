@@ -136,7 +136,7 @@
   "concreteModule.calc.passes": "atende",
   "concreteModule.calc.fails": "NÃO atende",
   "concreteModule.wall": "Muro de arrimo em balanço (por metro)",
-  "concreteModule.wall.help": "Empuxo ativo de Rankine com terrapleno horizontal e sobrecarga; sem empuxo passivo. Fatores mínimos de prática: 2,0 ao tombamento e 1,5 ao deslizamento. Ponta e talão ainda não são dimensionados.",
+  "concreteModule.wall.help": "Empuxo ativo de Rankine com terrapleno horizontal e sobrecarga; sem empuxo passivo. Fatores mínimos de prática: 2,0 ao tombamento e 1,5 ao deslizamento.",
   "concreteModule.wall.height": "Altura do fuste acima da base (m)",
   "concreteModule.wall.stem": "Espessura do fuste (cm)",
   "concreteModule.wall.toe": "Ponta, à frente do fuste (m)",
@@ -147,7 +147,7 @@
   "concreteModule.soil.baseFriction": "Atrito solo-base μ",
   "concreteModule.soil.allowable": "Tensão admissível (kPa)",
   "concreteModule.soil.surcharge": "Sobrecarga no terrapleno (kN/m²)",
-  "concreteModule.wall.result": "Ka = {0}. Tombamento FS = {1}: {2}. Deslizamento FS = {3}: {4}. Pressão máxima na base {5} kPa: {6}. Fuste: Md = {7} kN·m/m, As = {8} cm²/m na face da terra.",
+  "concreteModule.wall.result": "Ka = {0}. Tombamento FS = {1}: {2}. Deslizamento FS = {3}: {4}. Pressão máxima na base {5} kPa: {6}. Fuste: Md = {7} kN·m/m, As = {8} cm²/m na face da terra. Ponta: Md = {9} kN·m/m, As = {10} cm²/m embaixo. Talão: Md = {11} kN·m/m, As = {12} cm²/m {13}.",
   "concreteModule.corbel": "Consolo curto ou dente Gerber (bielas e tirantes, 22.5)",
   "concreteModule.corbel.help": "Cargas de cálculo. Medidas em cm; a é a distância da carga à face do apoio.",
   "concreteModule.corbel.fd": "Fd vertical (kN)",
@@ -177,5 +177,7 @@
   "concreteModule.hole.face": "distância à face",
   "concreteModule.hole.a": "a) zona tracionada e a 2h do apoio",
   "concreteModule.hole.b": "b) até 12 cm e h/3",
-  "concreteModule.hole.c": "c) furos vizinhos a 2h entre faces"
+  "concreteModule.hole.c": "c) furos vizinhos a 2h entre faces",
+  "concreteModule.wall.heelTop": "em cima",
+  "concreteModule.wall.heelBottom": "embaixo"
 }
