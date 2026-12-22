@@ -77,6 +77,11 @@ estacas usam a família de estaca do projeto. A armadura adotada vai junto; as e
 traz planta com as malhas anotadas, cortes A-A e B-B com as barras destacadas e tabela de ferros. O exemplo
 `docs/exemplos/fundacao-revit.rvtreacao` tem uma sapata e um bloco de duas estacas, com carga só de demonstração.
 
+As lajes maciças de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2..., e com as malhas e os
+negativos do módulo de concreto: as malhas gravadas ou, com o modelo calculado, as do dimensionamento. As barras iguais de um pavimento
+têm a mesma posição. Com uma laje selecionada, **Folha de armação** cria uma folha só para todas as do nível: uma planta com a armadura
+inferior, outra com a superior e a tabela de ferros. `docs/exemplos/laje-revit.rvtreacao` tem duas lajes, uma com abertura.
+
 Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
 
