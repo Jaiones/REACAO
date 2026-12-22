@@ -61,7 +61,7 @@ public sealed class WindAssistantTests : IDisposable
         Assert.Equal(9, d.LoadCases.Count);
         Assert.Equal(8, w.Cases.Count);
         var at0 = d.LoadCases.Single(c => c.WindOrigin == new WindCaseOrigin(0, 0.2));
-        Assert.Equal(6, at0.Loads.Count);
+        Assert.Equal(10, at0.Loads.Count); // 6 pressões e o atrito (6.1.5) em 4 panos
 
         // Uma combinação do usuário com o caso a 0°: regerar só a 0° e 90° mantém a chave e a combinação.
         _s.Vm.Session.History.Execute(PropertyEdits.AddCombination("C1", [new CombinationTerm(at0.Key, 1.4)]));
