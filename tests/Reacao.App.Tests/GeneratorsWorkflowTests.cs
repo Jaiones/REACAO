@@ -66,6 +66,8 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         var d = _s.Vm.Session.Document;
         Assert.Equal(lines.Count, d.Members.Count);
         Assert.Equal(12, d.Supports.Count);
+        Assert.True(g.ShedPanels);
+        Assert.Equal(6, d.LoadPanels.Count); // duas paredes laterais, dois oitões e as duas águas: o vento já tem onde agir
         Assert.Contains(d.Members.Values, m => m.Section.Name == g.PurlinSection.Name);
 
         g.ShedRidgeText = "5";
@@ -74,6 +76,7 @@ public sealed class GeneratorsWorkflowTests : IDisposable
 
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.Members);
+        Assert.Empty(_s.Vm.Session.Document.LoadPanels);
     }
 
     [Fact]
