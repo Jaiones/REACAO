@@ -1,0 +1,173 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:Reacao.App.Modules.Concreto"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Modules.Concreto.ConcreteModuleView"
+             x:DataType="m:ConcreteModuleViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <TabControl SelectedIndex="{Binding TabIndex}" Margin="8">
+    <!-- Elemento: no jeito do Eberick, a lista à esquerda, a seção e a elevação no meio, armaduras e ferros à direita. -->
+    <TabItem Header="{l:Tr concreteModule.tab.element}">
+      <Grid ColumnDefinitions="230,*,380" Margin="0,8,0,0">
+        <DockPanel Margin="0,0,8,0">
+          <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteModule.members}" FontWeight="SemiBold" Margin="0,0,0,6" />
+          <ListBox ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember}" />
+        </DockPanel>
+
+        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,*" Margin="0,0,8,0">
+          <TextBlock Text="{Binding ForcesText}" TextWrapping="Wrap" FontSize="12.5" />
+          <Border Grid.Row="1" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6">
+            <m:ConcreteSectionView Detail="{Binding Detail}" Column="{Binding ColumnSection}" MinHeight="200" />
+          </Border>
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.elevation}" IsVisible="{Binding IsBeam}" FontWeight="SemiBold" Margin="0,4,0,0" />
+          <Border Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0" IsVisible="{Binding IsBeam}">
+            <m:ConcreteElevationView Detail="{Binding Detail}" MinHeight="180" />
+          </Border>
+        </Grid>
+
+        <ScrollViewer Grid.Column="2">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding ElementMessage}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
+            <StackPanel Spacing="6">
+              <TextBlock Text="{l:Tr concreteModule.bars.title}" FontWeight="SemiBold" />
+              <Grid ColumnDefinitions="*,60,60" RowDefinitions="Auto,Auto,Auto,Auto">
+                <TextBlock Text="{l:Tr concreteModule.bars.header}" Classes="text2" FontSize="12" Grid.ColumnSpan="3" />
+                <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.bars.bottom}" VerticalAlignment="Center" IsVisible="{Binding IsBeam}" />
+                <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.bars.longitudinal}" VerticalAlignment="Center" IsVisible="{Binding !IsBeam}" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding BottomCount}" Margin="2" />
+                <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding BottomDiameter}" Margin="2" />
+                <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.bars.top}" VerticalAlignment="Center" IsVisible="{Binding IsBeam}" />
+                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TopCount}" Margin="2" IsVisible="{Binding IsBeam}" />
+                <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding TopDiameter}" Margin="2" IsVisible="{Binding IsBeam}" />
+                <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.bars.stirrup}" VerticalAlignment="Center" />
+                <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding StirrupDiameter}" Margin="2" />
+                <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding StirrupSpacing}" Margin="2" />
+              </Grid>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="{l:Tr concreteModule.bars.apply}" Command="{Binding ApplyBarsCommand}" Classes="accent" />
+                <Button Content="{l:Tr concreteModule.bars.auto}" Command="{Binding AutoBarsCommand}" />
+              </StackPanel>
+            </StackPanel>
+            <TextBlock Text="{Binding StirrupText}" TextWrapping="Wrap" FontSize="12.5" />
+
+            <TextBlock Text="{l:Tr concreteModule.checks}" FontWeight="SemiBold" Margin="0,6,0,0" />
+            <ItemsControl ItemsSource="{Binding Checks}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:DetailingRow">
+                  <Grid ColumnDefinitions="18,*,Auto" Margin="0,2">
+                    <TextBlock Text="✓" IsVisible="{Binding Ok}" Foreground="{DynamicResource R.Ok}" />
+                    <TextBlock Text="✗" IsVisible="{Binding !Ok}" Foreground="{DynamicResource R.Danger}" />
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="12.5" />
+                      <TextBlock Text="{Binding Item}" Classes="text2" FontSize="11" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" FontSize="12" Margin="6,0,0,0">
+                      <Run Text="{Binding Required}" /><Run Text=" / " /><Run Text="{Binding Provided}" />
+                    </TextBlock>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Text="{l:Tr concreteModule.schedule}" FontWeight="SemiBold" Margin="0,6,0,0" IsVisible="{Binding IsBeam}" />
+            <ItemsControl ItemsSource="{Binding Bars}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:BarRow">
+                  <Grid ColumnDefinitions="34,52,22,52,*" Margin="0,1">
+                    <TextBlock Text="{Binding Mark}" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="1" Text="{Binding Face}" FontSize="12" />
+                    <TextBlock Grid.Column="2" Text="{Binding Quantity}" />
+                    <TextBlock Grid.Column="3" Text="{Binding Diameter}" />
+                    <TextBlock Grid.Column="4" FontSize="12" TextWrapping="Wrap">
+                      <Run Text="{Binding From}" /><Run Text=" → " /><Run Text="{Binding To}" /><Run Text=" m · " /><Run Text="{Binding Hooks}" /><Run Text=" · C = " /><Run Text="{Binding Length}" /><Run Text=" m" />
+                    </TextBlock>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding Summary}" Margin="0,4,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:SummaryRow">
+                  <TextBlock FontSize="12" Classes="text2">
+                    <Run Text="{Binding Diameter}" /><Run Text=": " /><Run Text="{Binding Length}" /><Run Text=" m · " /><Run Text="{Binding Mass}" /><Run Text=" kg" />
+                  </TextBlock>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding TotalText}" FontWeight="SemiBold" />
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </TabItem>
+
+    <!-- Configurações: só o concreto, separado do aço. -->
+    <TabItem Header="{l:Tr concreteModule.tab.settings}">
+      <DockPanel Margin="0,8,0,0">
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,8">
+          <TextBlock Text="{Binding CriteriaText}" TextWrapping="Wrap" FontSize="12.5" />
+          <Button Content="{l:Tr concreteModule.criteria.link}" Command="{Binding LinkCriteriaCommand}" IsVisible="{Binding CanLink}" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
+          <Button Content="{l:Tr concreteModule.settings.apply}" Command="{Binding ApplySettingsCommand}" Classes="accent" />
+          <TextBlock Text="{Binding SettingsMessage}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+        <TabControl TabStripPlacement="Left">
+          <TabItem Header="{l:Tr concreteModule.settings.analysis}">
+            <StackPanel Spacing="8" Margin="12,0,0,0" MaxWidth="560" HorizontalAlignment="Left">
+              <CheckBox IsChecked="{Binding PDelta}" Content="{l:Tr concreteModule.pDelta}" />
+              <CheckBox IsChecked="{Binding Imperfection}" Content="{l:Tr concreteModule.imperfection}" />
+              <ComboBox ItemsSource="{Binding Directions}" SelectedIndex="{Binding ImperfectionDirection}" IsEnabled="{Binding Imperfection}" Width="200" />
+              <TextBlock Text="{Binding ImperfectionText}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="{l:Tr concreteModule.analysis.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+          </TabItem>
+          <TabItem Header="{l:Tr concreteModule.settings.design}">
+            <Grid ColumnDefinitions="260,200" RowDefinitions="Auto,Auto,Auto,Auto,Auto" Margin="12,0,0,0">
+              <TextBlock Text="{l:Tr concreteModule.exposure}" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding Exposures}" SelectedIndex="{Binding Exposure}" HorizontalAlignment="Stretch" Margin="2" />
+              <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.cover}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Cover}" PlaceholderText="{l:Tr concreteModule.cover.table}" Margin="2" />
+              <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.rigorous}" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding Rigorous}" Margin="2" />
+              <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.humidity}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Humidity}" Margin="2" />
+              <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.loadingAge}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding LoadingAge}" Margin="2" />
+            </Grid>
+          </TabItem>
+          <TabItem Header="{l:Tr concreteModule.settings.detailing}">
+            <Grid ColumnDefinitions="260,200" RowDefinitions="Auto,Auto,Auto" Margin="12,0,0,0">
+              <TextBlock Text="{l:Tr concreteModule.aggregate}" VerticalAlignment="Center" />
+              <TextBox Grid.Column="1" Text="{Binding Aggregate}" Margin="2" />
+              <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.stirrup}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Stirrup}" Margin="2" />
+              <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{l:Tr concreteModule.detailing.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" MaxWidth="460" HorizontalAlignment="Left" />
+            </Grid>
+          </TabItem>
+          <TabItem Header="{l:Tr concreteModule.settings.library}">
+            <StackPanel Margin="12,0,0,0" Spacing="4">
+              <TextBlock Text="{l:Tr concreteModule.library.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left" />
+              <Grid ColumnDefinitions="40,80,110,110">
+                <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.library.bar}" Classes="text2" FontSize="12" />
+                <TextBlock Grid.Column="2" Text="{l:Tr concreteModule.library.area}" Classes="text2" FontSize="12" />
+                <TextBlock Grid.Column="3" Text="{l:Tr concreteModule.library.mass}" Classes="text2" FontSize="12" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding LibraryRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="m:LibraryRow">
+                    <Grid ColumnDefinitions="40,80,110,110">
+                      <CheckBox IsChecked="{Binding Used}" />
+                      <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding Area}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3" Text="{Binding Mass}" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </TabItem>
+        </TabControl>
+      </DockPanel>
+    </TabItem>
+  </TabControl>
+</UserControl>

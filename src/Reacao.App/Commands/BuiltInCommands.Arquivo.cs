@@ -13,9 +13,10 @@ public static partial class BuiltInCommands
         Ready(r, "file.save", RibbonTab.File, "project", "save", shell.SaveProject, gesture: "Ctrl+S", quick: true);
         Ready(r, "file.saveAs", RibbonTab.File, "project", "saveAs", shell.SaveProjectAs, gesture: "Ctrl+Shift+S");
         Ready(r, "file.openExample", RibbonTab.File, "project", "example", shell.OpenExample);
-        Ready(r, "edit.undo", RibbonTab.File, "history", "undo", shell.Undo, gesture: "Ctrl+Z", quick: true,
+        // Fora da faixa (João, 20/12): Desfazer e Refazer ficam no acesso rápido e em Ctrl+Z/Ctrl+Y; Recursos futuros, na busca.
+        Ready(r, "edit.undo", RibbonTab.File, "history", "undo", shell.Undo, gesture: "Ctrl+Z", quick: true, ribbon: false,
             canExecute: () => shell.CanUndo, detail: () => shell.UndoDetail);
-        Ready(r, "edit.redo", RibbonTab.File, "history", "redo", shell.Redo, gesture: "Ctrl+Y", quick: true,
+        Ready(r, "edit.redo", RibbonTab.File, "history", "redo", shell.Redo, gesture: "Ctrl+Y", quick: true, ribbon: false,
             canExecute: () => shell.CanRedo, detail: () => shell.RedoDetail);
         Ready(r, "file.importIfc", RibbonTab.File, "exchange", "ifc", () => shell.ImportModel("ifc"));
         Ready(r, "file.importCsv", RibbonTab.File, "exchange", "import", () => shell.ImportModel("csv"));
@@ -23,10 +24,10 @@ public static partial class BuiltInCommands
         Ready(r, "file.exportCsv", RibbonTab.File, "exchange", "export", () => shell.ExportModel("csv"));
         Ready(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", () => shell.ImportModel("dxf"));
         Ready(r, "file.exportDxf", RibbonTab.File, "exchange", "export", () => shell.ExportModel("dxf"));
-        Dev(r, "report.memorial", RibbonTab.File, "report", "report");
+        Ready(r, "report.memorial", RibbonTab.File, "report", "report", shell.OpenMemorial);
         Ready(r, "app.theme", RibbonTab.File, "preferences", "theme", shell.ToggleTheme);
         Ready(r, "app.language", RibbonTab.File, "preferences", "globe", shell.ToggleLanguage);
-        Ready(r, "app.futureFeatures", RibbonTab.File, "preferences", "eye", shell.ToggleFutureFeatures);
+        Ready(r, "app.futureFeatures", RibbonTab.File, "preferences", "eye", shell.ToggleFutureFeatures, ribbon: false);
         Ready(r, "app.openGl", RibbonTab.File, "preferences", "cube", shell.ToggleOpenGl, detail: () => shell.OpenGlDetail);
     }
 }

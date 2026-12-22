@@ -16,8 +16,16 @@ public sealed partial class MainWindowViewModel
     {
         if (Connections is null)
         {
-            Connections = new ConnectionsViewModel(_l, edit => Session.History.Execute(edit), () => LastResults);
-            Session.Changed += (_, _) => Connections.Refresh(Session.Document, Interaction.Selection);
+            Connections = new ConnectionsViewModel(_l, edit => Session.History.Execute(edit), () => LastResults, name => Files.PickExchangeSaveAsync(name, "txt"));
+            // Estrutura em 3D dentro do módulo, com a seleção da janela principal: escolher as barras sem sair dele.
+            var structure = new Panes.ViewDocumentViewModel(_l, Panes.ViewKind.ThreeD, Display, 1, Interaction, ResultsView);
+            structure.SetDocument(Session.Document, refit: true);
+            Connections.Structure = structure;
+            Session.Changed += (_, _) =>
+            {
+                structure.SetDocument(Session.Document, refit: false);
+                Connections.Refresh(Session.Document, Interaction.Selection);
+            };
             Interaction.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(InteractionState.Selection))
@@ -26,6 +34,8 @@ public sealed partial class MainWindowViewModel
         }
 
         Connections.Refresh(Session.Document, Interaction?.Selection ?? SelectionSet.Empty);
+        // Começa pela estrutura, a não ser que a seleção já seja de uma ligação (João, 20/12).
+        Connections.ShowStructure = Connections.Selected is null;
         ConnectionsRequested?.Invoke(Connections);
     }
 }

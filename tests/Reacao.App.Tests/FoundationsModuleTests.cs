@@ -1,5 +1,4 @@
 using Reacao.App.Modules.Fundacoes;
-using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
@@ -42,7 +41,7 @@ public sealed class FoundationsModuleTests : IDisposable
     }
 
     [Fact]
-    public void Brings_the_node_reactions_and_checks_soil_ties_and_diagonal_compression()
+    public void Brings_the_node_reactions_and_checks_through_the_concrete_facade()
     {
         var f = Open();
         Assert.Equal("1", f.Node);
@@ -53,26 +52,32 @@ public sealed class FoundationsModuleTests : IDisposable
         f.FromModelCommand.Execute(null);
         Assert.Equal("", f.Error);
         Assert.Equal(new[] { ("ELS", false), ("ELU", true) }, f.Loads.Select(l => (l.Name, l.Ultimate)));
-        var n = double.Parse(f.Loads[0].N, _s.L.Culture);
-        Assert.Equal(40 * 5 / 2.0, n, 1); // pórtico simétrico: metade da carga em cada pilar
+        Assert.Equal(40 * 5 / 2.0, double.Parse(f.Loads[0].N, _s.L.Culture), 1); // pórtico simétrico: metade em cada pilar
+        // Reação do pilar engastado: o pilar empurra a base para dentro do pórtico (+x) e a gira; a ação é o oposto da reação.
+        var r = _s.Vm.LastResults.States.Single(x => x.Name == "ELS").State!.Reaction(1);
+        Assert.Equal((-r.Fx).ToString("0.0", _s.L.Culture), f.Loads[0].Ha);
+        Assert.Equal((-r.My).ToString("0.0", _s.L.Culture), f.Loads[0].Ma);
 
         f.CheckCommand.Execute(null);
         Assert.Equal("", f.Error);
-        var soil = f.Checks.Single(c => c.Combination == "ELS" && c.Item == _s.L["foundations.check.soil"]);
-        var ma = double.Parse(f.Loads[0].Ma, _s.L.Culture);
-        var mb = double.Parse(f.Loads[0].Mb, _s.L.Culture);
-        var expected = SpreadFooting.SoilPressure(n, ma, mb, 2.0, 1.6)?.Max ?? SpreadFooting.SoilPressureBiaxial(n, ma, mb, 2.0, 1.6)!.Value.Max;
-        Assert.Equal(expected.ToString("0.0", _s.L.Culture), soil.Value);
-        Assert.True(soil.Ok);
-
-        var nd = double.Parse(f.Loads[1].N, _s.L.Culture);
-        var tie = SpreadFooting.Tie(nd, 2.0, 0.4, 0.55)!.Value;
-        Assert.StartsWith(tie.ToString("0.0", _s.L.Culture) + " kN", f.Checks.Single(c => c.Item == _s.L["foundations.check.tie.a"]).Value);
-        var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(nd, 2.0, 1.6, 0.4, 0.2, 0.55, new ConcreteDesignParameters(25));
-        var shear = f.Checks.Single(c => c.Item == _s.L["foundations.check.shear"]);
-        Assert.Equal((tauSd.ToString("0.0", _s.L.Culture), tauRd2.ToString("0.0", _s.L.Culture)), (shear.Value, shear.Limit));
+        var loads = f.Loads.Select(l => new FoundationLoad(l.Name, l.Ultimate, P(l.N), P(l.Ma), P(l.Mb), P(l.Ha), P(l.Hb))).ToList();
+        var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300), loads);
+        Assert.Equal(direct.Checks.Select(c => (c.Title, c.Combination, c.Utilization.ToString("0.00", _s.L.Culture))),
+            f.Checks.Select(c => (c.Item, c.Combination, c.Utilization)));
+        Assert.Equal(direct.Checks[0].Trail.ToText(), f.SelectedCheck!.Trail);
         Assert.Equal(_s.L["foundations.ok"], f.Summary);
+
+        // Bloco de 4 estacas com o mesmo carregamento.
+        f.Kind = f.Kinds[1];
+        Assert.True(f.IsPileCap);
+        f.CheckCommand.Execute(null);
+        var radius = 1.2 / (2 * Math.Sin(Math.PI / 4));
+        var cap = FoundationDesigner.PileCapCheck(1, new PileCapData(4, radius, Math.PI / 4, 0.6, 0.4, 0.2, 0.4, 600, 0.05, 25), loads);
+        Assert.Equal(cap.Checks.Select(c => c.Title), f.Checks.Select(c => c.Item));
+        Assert.Equal(cap.Notes.Select(n => n.Message), f.Notes);
     }
+
+    private double P(string s) => double.Parse(s, _s.L.Culture);
 
     [Fact]
     public void Typed_loads_flag_soil_overload_flexible_footing_and_bad_input()
@@ -81,12 +86,12 @@ public sealed class FoundationsModuleTests : IDisposable
         f.AddLoadCommand.Execute(null);
         f.Loads[0].N = "2000";
         f.CheckCommand.Execute(null);
-        Assert.False(f.Checks.Single(c => c.Item == _s.L["foundations.check.soil"]).Ok); // 625 kPa contra 300
-        Assert.Equal(_s.L.Format("foundations.fail", 1), f.Summary);
+        Assert.False(Assert.Single(f.Checks).Ok); // 625 kPa contra 300
+        Assert.Contains(f.Notes, n => n.StartsWith("Sem combinação última", StringComparison.Ordinal));
 
         f.H = "0,3"; // (2,0 − 0,4)/3 = 0,53 > 0,3
         f.CheckCommand.Execute(null);
-        Assert.StartsWith(_s.L["foundations.flexible"], f.Summary);
+        Assert.Contains(f.Notes, n => n.StartsWith("Sapata flexível", StringComparison.Ordinal));
 
         f.A = "x";
         f.CheckCommand.Execute(null);
@@ -97,6 +102,158 @@ public sealed class FoundationsModuleTests : IDisposable
         f.RemoveLoadCommand.Execute(f.Loads[0]);
         f.CheckCommand.Execute(null);
         Assert.Equal(_s.L["foundations.error.noLoads"], f.Error);
+    }
+
+    // Números de AssociatedFootings (conferidos em AssociatedFootingsTests da frente Concreto); aqui só a ligação da tela.
+    [Fact]
+    public void Edge_and_combined_footings_are_sized_with_the_largest_service_load()
+    {
+        var f = Open();
+        f.AddLoadCommand.Execute(null);
+        f.AddLoadCommand.Execute(null);
+        f.Loads[0].N = "600";
+        f.Loads[1].N = "900";
+        f.Loads[1].Ultimate = true; // a linha última não entra no pré-dimensionamento
+
+        f.Kind = f.Kinds[2];
+        Assert.True(f.IsEdge && f.IsPair && !f.IsCentered);
+        f.A = "1,6";
+        f.Ap = "0,3";
+        f.Gap = "0,05";
+        f.Span = "4,0";
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var e = AssociatedFootings.Edge(600, 4.0, 1.6, 0.3, 0.05, 300);
+        Assert.Equal(e.Width.ToString("0.00", _s.L.Culture) + " m", f.Checks[0].Utilization);
+        Assert.Equal(e.BeamMoment.ToString("0.00", _s.L.Culture) + " kN·m", f.Checks[4].Utilization);
+        Assert.All(f.Checks, c => Assert.Equal(f.Loads[0].Name, c.Combination));
+
+        // Com o nó do pilar interno, a sapata montada vai a FoundationDesigner.Check: b adotada (arredondada) ≥ necessária.
+        f.Node2 = "4";
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var solo = Assert.Single(f.Checks, x => x.Item == "Largura da sapata de divisa");
+        Assert.True(solo.Ok);
+        f.Node2 = "";
+
+        f.Kind = f.Kinds[3];
+        f.N2 = "800";
+        f.A = "5,0";
+        f.CheckCommand.Execute(null);
+        var c = AssociatedFootings.Combined(600, 0, 800, 4.0, 5.0, 300);
+        Assert.Equal(c.Width.ToString("0.00", _s.L.Culture) + " m", f.Checks[1].Utilization);
+        Assert.Equal(c.MaxNegative.ToString("0.00", _s.L.Culture) + " kN·m", f.Checks[4].Utilization);
+
+        f.A = "3,0"; // não alcança os dois pilares
+        f.CheckCommand.Execute(null);
+        Assert.NotEqual("", f.Error);
+
+        f.Loads.RemoveAt(0);
+        f.CheckCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.error.noService"], f.Error);
+    }
+
+    [Fact]
+    public void Combined_footing_takes_the_second_column_from_the_model()
+    {
+        var f = Open();
+        f.Kind = f.Kinds[3];
+        _s.Vm.RunAnalysisNow();
+        f.Node2 = "4";
+        f.FromModelCommand.Execute(null);
+        Assert.Equal(100, double.Parse(f.N2, _s.L.Culture), 1); // ELS: metade de 40 × 5
+    }
+
+    // Parte 3b: gravar no arquivo (formato 24, ADR 0248), ligada aos nós dos pilares, com desfazer.
+    [Fact]
+    public void Adopted_bars_follow_the_required_area_and_go_to_the_file()
+    {
+        var f = Open();
+        _s.Vm.RunAnalysisNow();
+        f.FromModelCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+
+        // As necessária de cada direção = a maior dos símbolos As,a / As,b das trilhas da fachada (cm²).
+        var loads = f.Loads.Select(l => new FoundationLoad(l.Name, l.Ultimate, P(l.N), P(l.Ma), P(l.Mb), P(l.Ha), P(l.Hb))).ToList();
+        var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300), loads);
+        double Max(string name) => direct.Checks.SelectMany(c => c.Trail.All()).SelectMany(t => t.Symbols).Where(x => x.Name == name).Max(x => x.Value);
+        Assert.Equal(new[] { "a", "b" }, f.Bars.Select(b => b.Position).Order());
+        Assert.Equal(Max("As,a"), f.Bars.Single(b => b.Position == "a").Required!.Value, 9);
+        Assert.Equal(Max("As,b"), f.Bars.Single(b => b.Position == "b").Required!.Value, 9);
+
+        f.SuggestBarsCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.All(f.Bars, b => Assert.True(b.Ok && b.Area >= b.Required));
+
+        var a = f.Bars.Single(b => b.Position == "a");
+        a.Count = "1";
+        a.Diameter = "6,3";
+        Assert.False(a.Ok); // menos que a necessária
+        a.Diameter = "16";
+        a.Count = "10";
+        a.Spacing = "150";
+        f.SaveCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var bars = _s.Vm.Session.Document.Foundations.Single().Bars!;
+        Assert.Equal(("a", 0.016, 10, 0.15), (bars[0].Position, bars[0].Diameter, bars[0].Count, bars[0].Spacing!.Value));
+
+        // Outro nó começa sem barras; voltar ao nó 1 relê as gravadas.
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [4] };
+        Assert.Empty(f.Bars);
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [1] };
+        Assert.Equal("10", f.Bars.Single(b => b.Position == "a").Count);
+
+        f.Bars[0].Count = "x";
+        f.SaveCommand.Execute(null);
+        Assert.Equal(_s.L.Format("foundations.error.bars", f.Bars[0].Position), f.Error);
+    }
+
+    [Fact]
+    public void Saves_foundations_in_the_file_and_reopens_them_by_node()
+    {
+        var f = Open();
+        f.SaveCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var saved = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal((Reacao.Core.Model.FoundationKind.Footing, 1, 2.0, 1.6, 25000.0, 300.0),
+            (saved.Kind, saved.Columns[0].Node, saved.A, saved.B, saved.Fck, saved.SoilPressure!.Value));
+        Assert.Equal(saved.Id, f.SelectedSaved!.Value.Id);
+
+        // Bloco de 4 estacas no nó 4: estacas no quadrado de lado igual ao espaçamento.
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [4] };
+        Assert.Null(f.SelectedSaved);
+        Assert.Equal("4", f.Node);
+        f.Kind = f.Kinds[1];
+        f.SaveCommand.Execute(null);
+        var cap = _s.Vm.Session.Document.Foundations.Single(x => x.Columns[0].Node == 4);
+        Assert.Equal(4, cap.Piles!.Count);
+        Assert.All(cap.Piles, p => Assert.Equal(0.6, Math.Abs(p.X), 9));
+
+        // Selecionar o nó 1 de novo abre a sapata gravada; a de divisa troca a mesma fundação.
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [1] };
+        Assert.Equal(saved.Id, f.SelectedSaved!.Value.Id);
+        Assert.True(f.IsFooting);
+        f.Kind = f.Kinds[2];
+        f.Node2 = "4";
+        f.A = "1,6";
+        f.Ap = "0,3";
+        f.Gap = "0,05";
+        f.SaveCommand.Execute(null);
+        var edge = _s.Vm.Session.Document.Foundations.Single(x => x.Id == saved.Id);
+        Assert.Equal((Reacao.Core.Model.FoundationKind.EdgeFooting, 4), (edge.Kind, edge.LeverNode!.Value));
+        Assert.Equal(1.6 / 2 - 0.05 - 0.3 / 2, edge.OffsetX, 9); // e na direção do nó 4 (+X)
+        Assert.Equal(0, edge.Rotation, 9);
+        Assert.Equal(2, _s.Vm.Session.Document.Foundations.Count);
+
+        f.Node2 = "1";
+        f.SaveCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.error.node2"], f.Error);
+
+        f.DeleteSavedCommand.Execute(null);
+        Assert.Single(_s.Vm.Session.Document.Foundations);
+        _s.Vm.Session.History.Undo();
+        Assert.Equal(2, _s.Vm.Session.Document.Foundations.Count);
     }
 }
 

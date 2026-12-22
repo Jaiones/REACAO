@@ -69,6 +69,8 @@ public static class ModelBridge
             SeismicCases = model.SeismicCases.ToImmutableList(),
             Connections = model.Connections.ToImmutableList(),
             WindTunnel = model.WindTunnel.ToImmutableList(),
+            Foundations = model.Foundations.ToImmutableList(),
+            Reinforcements = model.Reinforcements.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
             Analysis = model.Analysis with
             {
@@ -80,6 +82,8 @@ public static class ModelBridge
                 model.Analysis.Modal.StiffnessCase is { } sc && keys.TryGetValue(sc, out var sk) ? sk : null,
                 model.Analysis.Buckling.Case is { } bc && keys.TryGetValue(bc, out var bk) ? bk : null),
             DeflectionGroups = model.DeflectionGroups.ToImmutableList(),
+            MemberGroups = model.MemberGroups.ToImmutableList(),
+            Pieces = model.Pieces.ToImmutableList(),
             DesignCriteria = model.DesignCriteria.ToImmutableList(),
             BracingPairs = model.BracingPairs.ToImmutableList(),
             AssistantLog = model.AssistantLog.ToImmutableList(),
@@ -208,6 +212,8 @@ public static class ModelBridge
         model.SeismicCases = doc.SeismicCases;
         model.Connections = doc.Connections;
         model.WindTunnel = doc.WindTunnel;
+        model.Foundations = doc.Foundations;
+        model.Reinforcements = doc.Reinforcements;
         model.LoadReductionFloors = doc.LoadReductionFloors;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with
@@ -225,6 +231,12 @@ public static class ModelBridge
 
         foreach (var g in doc.DeflectionGroups)
             model.SetDeflectionGroup(g);
+
+        foreach (var g in doc.MemberGroups)
+            model.SetMemberGroup(g);
+
+        foreach (var p in doc.Pieces)
+            model.SetPiece(p);
 
         foreach (var c in doc.DesignCriteria)
             model.SetDesignCriterion(c);

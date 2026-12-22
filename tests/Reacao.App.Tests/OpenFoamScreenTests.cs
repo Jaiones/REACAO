@@ -29,7 +29,7 @@ public sealed class OpenFoamScreenTests : IDisposable
             Task.FromResult<OpenFoamInstallation?>(new OpenFoamInstallation("/opt/of/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native));
 
         public Task<OpenFoamRun> RunAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null)
         {
             Ran.Add(foamCase.Direction);
             var cps = foamCase.Panels.Select(p => new PanelPressureCoefficient(p, foamCase.Direction, p == 1 ? 0.77 : -0.4, 0.01)).ToList();

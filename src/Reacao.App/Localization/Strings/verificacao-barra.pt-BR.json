@@ -1,0 +1,7 @@
+{
+  "checks.hover": "Barra {0} · {1} · {2} · {3}",
+  "checks.legend": "Aproveitamento:",
+  "checks.legend.unchecked": "não verificada",
+  "checks.legend.ok": "atende (até 100 %)",
+  "checks.legend.fails": "não atende (> 100 %)"
+}

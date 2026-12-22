@@ -22,8 +22,9 @@ public sealed record MemberCheckRow(int Member, string Section, string Code, dou
 /// </summary>
 public sealed partial class MemberChecksViewModel : Document
 {
-    // Faixas de cor (ARGB): atende com folga, perto do limite, não atende, não verificada.
-    public const uint Comfortable = 0xFF3FA34D, Near = 0xFFE0A526, Failing = 0xFFD64545, Unchecked = 0xFF8A8F98;
+    // Cores do aproveitamento (ARGB), as mesmas da legenda: atende (até 100 %) e não atende (pedido do João, 20/12: só duas).
+    public static readonly uint[] Bands = [0xFF2E9E3E, 0xFFD64545];
+    public const uint Unchecked = 0xFF8A8F98;
 
     private readonly Localizer _l;
     private readonly IMemberDesigner _designer;
@@ -76,21 +77,47 @@ public sealed partial class MemberChecksViewModel : Document
     /// <summary>Seleciona a barra nas vistas.</summary>
     public Action<int>? SelectMember { get; set; }
 
+    /// <summary>Abre o detalhamento do elemento de concreto (duplo clique nas abas Vigas e Pilares).</summary>
+    public Action<int>? OpenElement { get; set; }
+
+    /// <summary>Abre a troca de perfil da barra (só no aço; a janela é do shell).</summary>
+    public Func<int, Task>? SwapProfile { get; set; }
+
+    [RelayCommand]
+    private Task SwapSelected() => Selected is { } row && SwapProfile is { } swap ? swap(row.Member) : Task.CompletedTask;
+
     partial void OnSelectedChanged(MemberCheckRow? value)
     {
         Trail = value is null ? "" : TrailOf(value.Result);
+        FillSheet(value);
         if (value is not null)
             SelectMember?.Invoke(value.Member);
     }
 
-    /// <summary>Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado.</summary>
-    public async Task RunAsync(ResultSet set)
+    /// <summary>Mostra a verificação da barra (clique no desenho); sem linha para ela, nada muda.</summary>
+    public void ShowMember(int member)
+    {
+        if (Rows.FirstOrDefault(r => r.Member == member) is not { } row || row == Selected)
+            return;
+        Selected = row;
+        SelectedBeam = BeamRows.FirstOrDefault(b => b.Row == row) ?? SelectedBeam;
+        SelectedColumn = ColumnRows.FirstOrDefault(c => c.Row == row) ?? SelectedColumn;
+    }
+
+    /// <summary>
+    /// Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado. As barras são as do
+    /// documento (<paramref name="document"/>): a barra que o cálculo dividiu em trechos é verificada inteira, com o
+    /// comprimento real e os esforços de todos os trechos (<see cref="ResultDesignForces"/> lê pelo número do documento).
+    /// </summary>
+    public async Task RunAsync(ResultSet set, StructuralModel document)
     {
         Rows.Clear();
         ClearConcrete();
         Trail = "";
-        if (set.Model is not { } model)
+        if (set.Model is null)
             return;
+        var model = document;
+        _model = model;
         IsBusy = true;
         Message = _l["checks.running"];
         try
@@ -115,6 +142,7 @@ public sealed partial class MemberChecksViewModel : Document
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
                 Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
             FillConcrete(model);
+            HoverNotes = Rows.ToDictionary(r => r.Member, HoverOf);
             Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));
             Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok), results.Count(r => r.Status == CheckStatus.Fails),
                 results.Count(r => r.Status == CheckStatus.NotChecked));
@@ -131,9 +159,18 @@ public sealed partial class MemberChecksViewModel : Document
     public static uint ColorOf(MemberCheckResult r) => r.Status switch
     {
         CheckStatus.NotChecked => Unchecked,
-        CheckStatus.Fails => Failing,
-        _ => r.Utilization > 0.9 ? Near : Comfortable,
+        CheckStatus.Fails => Bands[^1],
+        _ => BandOf(r.Utilization),
     };
+
+    /// <summary>Verde até 100 %, vermelho acima.</summary>
+    public static uint BandOf(double utilization) => Bands[utilization > 1 ? 1 : 0];
+
+    /// <summary>Texto de cada barra ao passar o mouse no 3D: aproveitamento e a verificação que governa.</summary>
+    public IReadOnlyDictionary<int, string> HoverNotes { get; private set; } = new Dictionary<int, string>();
+
+    private string HoverOf(MemberCheckRow row) => _l.Format("checks.hover", row.Member, row.Section,
+        row.Utilization is { } u ? u.ToString("P0", _l.Culture) : row.Status, row.Governing);
 
     private MemberCheckRow RowOf(MemberCheckResult r, string section) => new(
         r.MemberId,

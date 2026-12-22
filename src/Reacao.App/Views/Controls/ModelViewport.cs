@@ -24,6 +24,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     private ViewDocumentViewModel? _vm;
     private Frame? _frame;
     private Point? _last;
+    private Point? _pointer; // último ponto do cursor sobre a vista (rótulo da barra apontada)
     private DragMode _drag;
     private ViewOrientation? _cubeHover;
     private Point? _pressAt;
@@ -110,6 +111,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     var lp = IsHover(hover, PickKind.Member, l.Id) ? hoverLinePen
                         : selection.Members.Contains(l.Id) ? selectedLinePen
                         : f.MemberColors.TryGetValue(l.Id, out var lc) ? LayerPen(lc) : linePen;
+                    if (_vm.PieceMembers.Contains(l.Id))
+                        lp = new Pen(lp.Brush, lp.Thickness * 2, lineCap: PenLineCap.Round);
                     // Tirante (só tração) tracejado, para se ler de longe.
                     ctx.DrawLine(l.Kind == LineKind.Tie ? new Pen(lp.Brush, lp.Thickness, new DashStyle([5, 3.5], 0)) : lp, P(l.A), P(l.B));
                     break;
@@ -117,7 +120,10 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     // Cor da camada da barra (ADR 0026), senão a do tema.
                     var body = face.Kind == FaceKind.Member && f.MemberColors.TryGetValue(face.Id, out var fc) ? Color.FromUInt32(fc)
                         : face.Concrete ? concrete : steel;
-                    var baseColor = face.Kind == FaceKind.Shell
+                    if (face.Kind == FaceKind.Member && _vm.PieceMembers.Contains(face.Id))
+                        body = Mix(body, Colors.Black, 0.35); // peça: mais escura, o "negrito" com perfil
+                    var baseColor = face.Kind == FaceKind.Foundation ? concrete
+                        : face.Kind == FaceKind.Shell
                         ? selection.Shells.Contains(face.Id) ? Mix(shell, hoverColor, 0.8)
                         : IsHover(hover, PickKind.Shell, face.Id) ? Mix(shell, hoverColor, 0.55) : shell
                         : face.Kind == FaceKind.Solid
@@ -156,6 +162,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawOutline(ctx);
         DrawSnap(ctx);
         DrawBand(ctx);
+        DrawCheckOverlay(ctx, hover);
         DrawTriad(ctx, h);
         if (_vm.CanOrbit)
             DrawCube(ctx);
@@ -276,6 +283,43 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var ft = new FormattedText(format(v), l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10, text);
             ctx.DrawText(ft, new Point(x + w + 7, ty - ft.Height / 2));
         }
+    }
+
+    /// <summary>
+    /// Verificações por barra abertas: legenda das cores do aproveitamento em cima (as mesmas de
+    /// <see cref="MemberChecksViewModel.Bands"/>) e, sobre a barra apontada, o aproveitamento e a verificação que governa.
+    /// </summary>
+    private void DrawCheckOverlay(DrawingContext ctx, PickHit? hover)
+    {
+        if (_vm!.Display.MemberHoverNotes is not { } notes || _vm.Display.MemberColorOverride is null)
+            return;
+        var l = Localizer.Instance;
+        var white = Brushes.White;
+        var bands = MemberChecksViewModel.Bands;
+        const double cell = 110, bh = 18;
+        var x0 = Math.Max(8, (Bounds.Width - cell * (bands.Length + 1)) / 2);
+        var y0 = 14.0; // em cima: embaixo fica a barra de resultados da vista
+        var title = new FormattedText(l["checks.legend"], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, Brush("R.Text", Colors.White));
+        ctx.DrawText(title, new Point(x0 - title.Width - 8, y0 + (bh - title.Height) / 2));
+        string[] labels = [l["checks.legend.ok"], l["checks.legend.fails"], l["checks.legend.unchecked"]];
+        var x = x0;
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var color = i < bands.Length ? bands[i] : MemberChecksViewModel.Unchecked;
+            var ft = new FormattedText(labels[i], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 9.5, white);
+            var rect = new Rect(x, y0, Math.Max(cell, ft.Width + 10), bh);
+            ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(color)), rect);
+            ctx.DrawText(ft, new Point(rect.X + (rect.Width - ft.Width) / 2, rect.Y + (bh - ft.Height) / 2));
+            x = rect.Right;
+        }
+
+        if (hover is not { Kind: PickKind.Member } h || !notes.TryGetValue(h.Id, out var note) || _pointer is not { } at)
+            return;
+        var text = new FormattedText(note, l.Culture, FlowDirection.LeftToRight,
+            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 12, white);
+        var box = new Rect(Math.Min(at.X + 14, Bounds.Width - text.Width - 16), at.Y + 18, text.Width + 12, text.Height + 8);
+        ctx.DrawRectangle(new SolidColorBrush(Color.FromArgb(230, 20, 22, 28)), null, new RoundedRect(box, 4));
+        ctx.DrawText(text, new Point(box.X + 6, box.Y + 4));
     }
 
     /// <summary>Marcador da sonda na deformada: bolinha no ponto e o |u| ao lado.</summary>
@@ -1053,6 +1097,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         if (_vm is null)
             return;
         var pos = e.GetPosition(this);
+        _pointer = pos;
         if (_drag != DragMode.None && _last is { } last)
         {
             var d = pos - last;

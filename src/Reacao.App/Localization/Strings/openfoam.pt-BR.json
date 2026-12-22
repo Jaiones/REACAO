@@ -2,7 +2,7 @@
   "cmd.loads.openfoam": "Túnel virtual (OpenFOAM)",
   "tip.loads.openfoam": "Gera o caso de vento sobre os panos de carga, roda no OpenFOAM instalado na máquina e mostra o Cp médio de cada pano.",
   "openfoam.title": "Túnel virtual (OpenFOAM)",
-  "openfoam.intro": "Estudo auxiliar de vento por CFD (RANS k-ω SST) no OpenFOAM instalado na sua máquina, em processo separado. Usa os panos de carga e os dados de vento do projeto (assistente de vento da NBR 6123). O Cp sai referido a q(h) e não substitui os coeficientes da norma. Uma direção na malha média pode levar horas.",
+  "openfoam.intro": "Estudo auxiliar de vento por CFD (RANS k-ω SST) no OpenFOAM instalado na sua máquina, em processo separado. Usa os panos de carga e os dados de vento do projeto (assistente de vento da NBR 6123). O Cp sai referido a q(h) e não substitui os coeficientes da norma. O solver roda em todos os núcleos; na malha grossa uma direção leva poucos minutos, e a média (para confirmar) pode passar de meia hora.",
   "openfoam.path": "Instalação do OpenFOAM",
   "openfoam.path.hint": "Pasta ou etc/bashrc; vazio procura sozinho",
   "openfoam.locate": "Procurar",
@@ -33,5 +33,6 @@
   "openfoam.apply": "Gerar casos de vento com estes Cp",
   "openfoam.apply.tip": "Troca os casos de vento gerados pelos casos com o Cp do OpenFOAM nas direções rodadas, com os Cpi do assistente de vento. Avisa os panos com carga menor que a tabela da NBR 6123.",
   "openfoam.applied": "{0} caso(s) de vento gerado(s) com o Cp do OpenFOAM. Confira os avisos abaixo.",
-  "edit.windTunnel": "guardar o resultado do túnel virtual"
+  "edit.windTunnel": "guardar o resultado do túnel virtual",
+  "openfoam.step": "Etapa: {0}."
 }

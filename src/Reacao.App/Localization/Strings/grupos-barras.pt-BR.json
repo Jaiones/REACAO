@@ -1,0 +1,14 @@
+{
+  "cmd.model.groupMembers": "Agrupar",
+  "tip.model.groupMembers": "Agrupa as barras selecionadas: mudar a seção, o material, as liberações ou o tipo de uma muda as outras do grupo. Os nós de cada barra continuam dela.",
+  "cmd.model.ungroupMembers": "Desagrupar",
+  "tip.model.ungroupMembers": "Desfaz os grupos das barras selecionadas; as barras ficam como estão.",
+  "edit.memberGroup.create": "agrupar as barras em \"{0}\"",
+  "edit.memberGroup.remove": "desagrupar \"{0}\"",
+  "memberGroup.name": "Grupo {0}",
+  "memberGroup.needTwo": "Selecione pelo menos duas barras para agrupar.",
+  "memberGroup.created": "{0}: {1} barras agrupadas. Mudar uma muda as outras.",
+  "memberGroup.removed": "Desagrupado: {0}.",
+  "project.section.memberGroups": "GRUPOS DE BARRAS",
+  "project.item.noMemberGroups": "Nenhum grupo. Selecione barras e use Modelo › Agrupar."
+}

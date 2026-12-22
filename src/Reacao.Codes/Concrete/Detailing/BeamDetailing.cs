@@ -1,0 +1,210 @@
+using Reacao.Codes.Concrete.Beams;
+
+namespace Reacao.Codes.Concrete.Detailing;
+
+/// <summary>Ponto da envoltória de cálculo da viga: maior momento positivo (≥ 0), menor negativo (≤ 0) e maior |V|.</summary>
+public sealed record BeamEnvelopePoint(double X, double MPositive, double MNegative, double V);
+
+/// <summary>Barras longitudinais adotadas numa face: quantidade e diâmetro (m).</summary>
+public sealed record AdoptedBars(int Count, double Diameter)
+{
+    public double Area => Count * Math.PI * Diameter * Diameter / 4;
+
+    public override string ToString() => new ChosenBars(Count, Diameter, 1).ToString();
+}
+
+/// <summary>Estribo adotado: diâmetro, espaçamento (m) e número de ramos.</summary>
+public sealed record AdoptedStirrups(double Diameter, double Spacing, int Legs = 2)
+{
+    /// <summary>Asw/s, m²/m.</summary>
+    public double AreaPerLength => Legs * Math.PI * Diameter * Diameter / 4 / Spacing;
+
+    public override string ToString() => $"φ {Diameter * 1000:0.#} c/ {Spacing * 100:0.#}";
+}
+
+/// <summary>
+/// Posição de barras iguais na viga: face (inferior ou superior), quantidade, diâmetro, trecho em x (do nó inicial,
+/// m), ganchos nas pontas e comprimento desenvolvido de uma barra.
+/// </summary>
+public sealed record DetailedBar(string Mark, bool Bottom, int Quantity, double Diameter, double Start, double End, bool HookStart, bool HookEnd,
+    double Length, string Role)
+{
+    public BarMark ToMark() => new(Mark, Diameter, Quantity, Length);
+}
+
+/// <summary>Verificação do detalhamento: o que se exige, o que se adotou e o item da norma.</summary>
+public sealed record DetailingCheck(string Id, string Title, string Item, double Required, double Provided, string Unit, bool Ok);
+
+/// <summary>Detalhamento da viga: decalagem, barras com cortes e dobras, estribos e as verificações das armaduras adotadas.</summary>
+public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar> Bars, int StirrupCount, double StirrupLength,
+    IReadOnlyList<DetailingCheck> Checks)
+{
+    /// <summary>Lista de ferros (posições N1, N2… com os estribos por último) para o quantitativo de <see cref="BarSchedule"/>.</summary>
+    public IReadOnlyList<BarMark> Schedule(AdoptedStirrups stirrups) =>
+        [.. Bars.Select(b => b.ToMark()), new($"N{Bars.Count + 1}", stirrups.Diameter, StirrupCount, StirrupLength)];
+
+    public bool Ok => Checks.All(c => c.Ok);
+}
+
+/// <summary>
+/// Detalhamento de viga de um tramo pela ABNT NBR 6118:2023 a partir das armaduras adotadas (as que quem projeta escolhe
+/// ou edita): decalagem a_ℓ do modelo I (17.4.2.2-c), cobertura do diagrama de tração com o ponto de corte de cada
+/// barra a ℓb,nec do ponto em que ela passa a ser necessária e 10φ do ponto em que deixa de ser (18.3.2.3, Figura
+/// 18.3, com Rsd = Md/z e z = 0,9d), barras que chegam aos apoios (18.3.2.4-c: 1/3 ou 1/4 da do vão, no mínimo duas),
+/// ganchos em ângulo reto com ponta de 8φ e pino da Tabela 9.1 (9.4.2.3), estribos fechados com ganchos a 135° e ponta
+/// de 5φt ≥ 5 cm (9.4.6.1), espaçamento máximo e diâmetro do estribo (18.3.3.2). Aço CA-50.
+/// shortcut: um tramo por barra do modelo, medido entre os nós (largura dos apoios não modelada: as pontas ficam a um
+/// cobrimento do eixo); barras dobradas e emendas por traspasse ficam fora.
+/// </summary>
+public static class BeamDetailing
+{
+    private const double Fyk = 500_000;
+
+    public static BeamDetailingResult Detail(double length, double b, double h, double cover, IReadOnlyList<BeamEnvelopePoint> envelope,
+        AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete)
+    {
+        if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
+              && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
+            throw new ArgumentException("Exige vão, seção, cobrimento, envoltória com dois pontos, duas barras ou mais por face e estribo válido.");
+        var points = envelope.OrderBy(p => p.X).ToList();
+        var fyd = Nbr6118.Fyd(Fyk);
+        var d = h - cover - stirrups.Diameter - bottom.Diameter / 2;
+        var z = 0.9 * d;
+        var vMax = points.Max(p => Math.Abs(p.V));
+        var shear = BeamShear.ModelI(b, d, vMax, concrete);
+
+        // 17.4.2.2-c com estribos verticais (α = 90°): a_ℓ = d·VSd,máx/[2(VSd,máx − Vc)], entre 0,5d e d; d se |V| ≤ Vc.
+        var shift = vMax <= shear.Vc ? d : Math.Clamp(d * vMax / (2 * (vMax - shear.Vc)), 0.5 * d, d);
+
+        var checks = new List<DetailingCheck>();
+        var bars = new List<DetailedBar>();
+        var mPosMax = points.Max(p => p.MPositive);
+        var mNegMax = -points.Min(p => p.MNegative);
+        var mEnds = Math.Max(-points[0].MNegative, -points[^1].MNegative);
+
+        // Face inferior: barras corridas até os apoios (18.3.2.4-c) e as demais cortadas.
+        var asPos = Required(b, h, d, cover + stirrups.Diameter + bottom.Diameter / 2, mPosMax, concrete);
+        checks.Add(new("AS_INFERIOR", "Armadura inferior adotada cobre a de flexão (já com a mínima)", "17.2.2 e 17.3.5.2", asPos * 1e4, bottom.Area * 1e4, "cm²",
+            bottom.Area >= asPos - 1e-12));
+        var toSupports = Math.Max(2, (int)Math.Ceiling(bottom.Count * (mEnds > 0.5 * mPosMax ? 0.25 : 1.0 / 3) - 1e-9));
+        bars.AddRange(Face(true, bottom, toSupports, x => Shifted(points, x, shift, p => p.MPositive)));
+
+        // Face superior: negativas cortadas, duas corridas (porta-estribos); sem negativo, 2 φ 8 construtivas.
+        var upper = top ?? new AdoptedBars(2, 0.008);
+        var dTop = h - cover - stirrups.Diameter - upper.Diameter / 2;
+        var asNeg = mNegMax > 0 ? Required(b, h, dTop, cover + stirrups.Diameter + bottom.Diameter / 2, mNegMax, concrete) : 0;
+        if (mNegMax > 0)
+            checks.Add(new("AS_SUPERIOR", "Armadura superior adotada cobre a de flexão (já com a mínima)", "17.2.2 e 17.3.5.2", asNeg * 1e4, upper.Area * 1e4, "cm²",
+                upper.Area >= asNeg - 1e-12));
+        bars.AddRange(Face(false, upper, 2, x => Shifted(points, x, shift, p => -p.MNegative)));
+        for (var i = 0; i < bars.Count; i++)
+            bars[i] = bars[i] with { Mark = $"N{i + 1}" };
+
+        // Ancoragem nos apoios extremos (18.3.2.4-b e 18.3.2.4.1): Fsd = (a_ℓ/d)·Vd, com gancho; ≥ r + 5,5φ e 60 mm.
+        var vEnd = Math.Max(Math.Abs(points[0].V), Math.Abs(points[^1].V));
+        var atSupport = new AdoptedBars(toSupports, bottom.Diameter);
+        var lbNec = Anchorage.Necessary(bottom.Diameter, concrete, shift / d * vEnd / fyd, atSupport.Area, AnchorageEnd.Hook, Fyk);
+        var anchorage = Math.Max(Math.Max(lbNec, MandrelDiameter(bottom.Diameter) / 2 + 5.5 * bottom.Diameter), 0.060);
+        checks.Add(new("ANCORAGEM_APOIO", "Ancoragem das barras inferiores a partir da face do apoio extremo (com gancho)", "18.3.2.4.1",
+            anchorage, double.NaN, "m", true));
+
+        // Estribos: Asw/s, diâmetro de 5 mm a bw/10 e espaçamento máximo (18.3.3.2).
+        checks.Add(new("ESTRIBOS", "Estribos adotados cobrem Asw/s (modelo I, já com a mínima)", "17.4.2.2 e 17.4.1.1.1",
+            shear.AswPerS * 1e4, stirrups.AreaPerLength * 1e4, "cm²/m", stirrups.AreaPerLength >= shear.AswPerS - 1e-12));
+        var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
+        checks.Add(new("ESPACAMENTO", "Espaçamento dos estribos ≤ smáx", "18.3.3.2", sMax, stirrups.Spacing, "m", stirrups.Spacing <= sMax + 1e-9));
+        checks.Add(new("DIAMETRO_ESTRIBO", "Diâmetro do estribo entre 5 mm e bw/10", "18.3.3.2", b / 10, stirrups.Diameter, "m",
+            stirrups.Diameter >= 0.005 - 1e-9 && stirrups.Diameter <= b / 10 + 1e-9));
+        var fit = Layers(bottom, b, cover, stirrups.Diameter);
+        checks.Add(new("CAMADAS", "Barras inferiores cabem numa camada com o espaçamento livre", "18.3.2.2", 1, fit, "camadas", fit <= 1));
+
+        // Estribo fechado: perímetro pelo eixo e duas pontas de 135° com 5φt ≥ 5 cm (9.4.6.1).
+        var (sb, sh) = (b - 2 * cover - stirrups.Diameter, h - 2 * cover - stirrups.Diameter);
+        var stirrupLength = 2 * (sb + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05);
+        var count = (int)Math.Floor((length - 2 * cover) / stirrups.Spacing + 1e-9) + 1;
+
+        return new BeamDetailingResult(shift, bars, count, stirrupLength, checks);
+
+        // Barras de uma face: as "full" primeiras vão de ponta a ponta; cada uma das outras cobre o trecho em que o
+        // diagrama decalado passa da capacidade das que ficam, com ℓb e 10φ (Figura 18.3).
+        IEnumerable<DetailedBar> Face(bool isBottom, AdoptedBars set, int full, Func<double, double> moment)
+        {
+            var ends = (Start: cover, End: length - cover);
+            var hook = HookExtra(set.Diameter);
+            var straight = ends.End - ends.Start;
+            yield return new DetailedBar("", isBottom, Math.Min(full, set.Count), set.Diameter, ends.Start, ends.End, true, true, straight + 2 * hook,
+                isBottom ? "corrida até os apoios" : "corrida (porta-estribos)");
+            var bar = set.Area / set.Count;
+            var lb = Anchorage.Basic(set.Diameter, concrete, Fyk, goodBond: isBottom);
+            const int n = 400;
+            for (var k = full + 1; k <= set.Count; k++)
+            {
+                var below = (k - 1) * bar * fyd * z;
+                var at = k * bar * fyd * z;
+                var need = Enumerable.Range(0, n + 1).Select(i => length * i / n).Where(x => moment(x) > below + 1e-9).ToList();
+                if (need.Count == 0)
+                {
+                    yield return new DetailedBar("", isBottom, 1, set.Diameter, ends.Start, ends.End, true, true, straight + 2 * hook, "corrida (sobra)");
+                    continue;
+                }
+
+                var full2 = Enumerable.Range(0, n + 1).Select(i => length * i / n).Where(x => moment(x) >= at).ToList();
+                var (a1, a2) = full2.Count > 0 ? (full2[0], full2[^1]) : (need[need.Count / 2], need[need.Count / 2]);
+                var start = Math.Min(need[0] - 10 * set.Diameter, a1 - lb);
+                var end = Math.Max(need[^1] + 10 * set.Diameter, a2 + lb);
+                var (hookStart, hookEnd) = (start <= ends.Start, end >= ends.End);
+                (start, end) = (Math.Max(start, ends.Start), Math.Min(end, ends.End));
+                yield return new DetailedBar("", isBottom, 1, set.Diameter, start, end, hookStart, hookEnd,
+                    end - start + (hookStart ? hook : 0) + (hookEnd ? hook : 0), "cortada");
+            }
+        }
+    }
+
+    // As de tração da flexão retangular, já com a mínima.
+    private static double Required(double b, double h, double d, double dCompression, double moment, ConcreteDesignParameters concrete) =>
+        RectangularBeamFlexure.Design(b, h, d, dCompression, moment, concrete).As;
+
+    /// <summary>Envoltória da viga a partir das estações de cada combinação última (My e Vz da convenção do núcleo).</summary>
+    public static IReadOnlyList<BeamEnvelopePoint> Envelope(IEnumerable<IReadOnlyList<Design.SectionForces>> combinations) =>
+        combinations.SelectMany(c => c).GroupBy(f => Math.Round(f.X, 6))
+            .Select(g => new BeamEnvelopePoint(g.Key, Math.Max(0, g.Max(f => f.My)), Math.Min(0, g.Min(f => f.My)), g.Max(f => Math.Abs(f.Vz))))
+            .OrderBy(p => p.X).ToList();
+
+    /// <summary>Diâmetro do pino de dobramento dos ganchos, CA-50 (Tabela 9.1): 5φ abaixo de 20 mm, 8φ a partir dele.</summary>
+    public static double MandrelDiameter(double diameter) => (diameter < 0.020 - 1e-9 ? 5 : 8) * diameter;
+
+    /// <summary>Acréscimo de um gancho em ângulo reto ao comprimento reto: arco de 90° pelo eixo da barra e ponta de 8φ (9.4.2.3-c).</summary>
+    public static double HookExtra(double diameter) => Math.PI / 4 * (MandrelDiameter(diameter) + diameter) + 8 * diameter;
+
+    // Camadas pela BarChoice com a quantidade e o diâmetro adotados.
+    private static int Layers(AdoptedBars bars, double width, double cover, double stirrup)
+    {
+        try
+        {
+            return BarChoice.ForArea(bars.Area * (1 - 1e-9), width, cover, stirrup, diameters: [bars.Diameter]).Layers;
+        }
+        catch (ArgumentException)
+        {
+            return int.MaxValue;
+        }
+    }
+
+    // Diagrama decalado de a_ℓ: o maior momento num raio de a_ℓ, com a envoltória interpolada linearmente.
+    private static double Shifted(IReadOnlyList<BeamEnvelopePoint> points, double x, double shift, Func<BeamEnvelopePoint, double> value)
+    {
+        double At(double t)
+        {
+            if (t <= points[0].X) return value(points[0]);
+            if (t >= points[^1].X) return value(points[^1]);
+            var i = 1;
+            while (points[i].X < t) i++;
+            var (p, q) = (points[i - 1], points[i]);
+            return q.X - p.X < 1e-12 ? value(q) : value(p) + (value(q) - value(p)) * (t - p.X) / (q.X - p.X);
+        }
+
+        var best = At(x);
+        foreach (var p in points.Where(p => Math.Abs(p.X - x) <= shift))
+            best = Math.Max(best, value(p));
+        return Math.Max(Math.Max(best, At(x - shift)), At(x + shift));
+    }
+}

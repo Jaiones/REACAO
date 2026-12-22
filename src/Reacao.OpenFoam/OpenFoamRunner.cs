@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Reacao.OpenFoam;
 
@@ -12,8 +13,11 @@ namespace Reacao.OpenFoam;
 public sealed record PanelPressureCoefficient(int Panel, double Direction, double Cp, double StandardDeviation);
 
 /// <summary>Resultado de uma direção: Cp por pano, se o Cp se estabilizou e as mensagens para o memorial.</summary>
-/// <param name="Stable">Média do Cp na primeira e na segunda metade da janela diferem até <see cref="OpenFoamRunner.StabilityTolerance"/> em todos os panos.</param>
+/// <param name="Stable">Erro padrão da média do Cp (médias por lotes na janela) até <see cref="OpenFoamRunner.StabilityTolerance"/> em todos os panos.</param>
 public sealed record OpenFoamRun(IReadOnlyList<PanelPressureCoefficient> Coefficients, bool Stable, IReadOnlyList<string> Messages);
+
+/// <summary>Andamento de uma direção: etapa do OpenFOAM, fração da direção já feita (0 a 1) e o texto para a tela.</summary>
+public sealed record OpenFoamProgress(string Step, double Fraction, string Text);
 
 /// <summary>
 /// Roda o caso num processo separado (ADR 0230, decisão 10): <c>blockMesh</c>, <c>snappyHexMesh -overwrite</c>,
@@ -26,15 +30,37 @@ public static class OpenFoamRunner
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(2);
 
     /// <summary>Fração final das iterações usada na média do Cp.</summary>
-    public const double AveragingWindow = 0.2;
+    public const double AveragingWindow = 0.4;
 
-    /// <summary>Diferença máxima de Cp entre as metades da janela para o resultado contar como estável.</summary>
+    /// <summary>
+    /// Erro padrão máximo da média do Cp para o resultado contar como estável. A esteira do RANS permanente costuma
+    /// oscilar; o que importa é a média, e o erro dela sai das médias de <see cref="Batches"/> lotes seguidos da janela
+    /// (médias por lotes): uma oscilação em torno de um valor fixo dá erro pequeno, uma média que ainda anda dá erro grande.
+    /// </summary>
     public const double StabilityTolerance = 0.02;
 
-    /// <summary>Grava o caso em <paramref name="directory"/>, roda e lê os Cp.</summary>
+    /// <summary>Lotes da janela nas médias por lotes.</summary>
+    public const int Batches = 5;
+
+    // Etapas de uma direção: utilitário (nome do log), comando e fração da direção ao fim da etapa. O solver pesa mais.
+    // O decomposePar e o mpirun só entram com mais de um núcleo ($n, contado no script).
+    private static (string Log, string Command, double End)[] Steps(string solver) =>
+    [
+        ("blockMesh", "blockMesh", 0.02),
+        ("snappyHexMesh", "snappyHexMesh -overwrite", 0.15),
+        ("checkMesh", "checkMesh", 0.17),
+        ("decomposePar", "if [ \"$n\" -gt 1 ]; then sed -i \"s/^numberOfSubdomains .*/numberOfSubdomains $n;/\" system/decomposeParDict && " +
+                         "decomposePar -force && for d in processor*; do cp -r constant/boundaryData \"$d\"/constant/; done; else echo serial; fi", 0.18),
+        (solver, $"if [ \"$n\" -gt 1 ]; then mpirun -np \"$n\" {solver} -parallel; else {solver}; fi", 1.0),
+    ];
+
+    /// <summary>
+    /// Grava o caso em <paramref name="directory"/>, roda e lê os Cp. O solver roda em paralelo nos núcleos físicos da
+    /// máquina. <paramref name="progress"/> recebe cada etapa que começa e, no solver, a iteração.
+    /// </summary>
     public static async Task<OpenFoamRun> RunAsync(
         OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(foamCase);
@@ -42,26 +68,85 @@ public static class OpenFoamRunner
         var work = WorkDirectory(installation, directory);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout ?? DefaultTimeout);
-        var steps = new[] { "blockMesh", "snappyHexMesh -overwrite", "checkMesh", foamCase.Solver };
-        foreach (var step in steps)
+        var steps = Steps(foamCase.Solver);
+        var begin = 0.0;
+        for (var k = 0; k < steps.Length; k++)
         {
-            var (file, args) = Command(installation, directory, step, work, first: step == steps[0], last: step == steps[^1]);
+            var (utility, command, end) = steps[k];
+            var (file, args) = Command(installation, directory, command, work, first: k == 0, last: k == steps.Length - 1, log: utility);
+            progress?.Report(new OpenFoamProgress(utility, begin, utility));
             int code;
+            using var watch = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+            var iterations = utility == foamCase.Solver && progress is not null
+                ? WatchIterations(Path.Combine(directory, "log." + utility), EndTime(foamCase), utility, begin, end, progress, watch.Token)
+                : Task.CompletedTask;
             try
             {
                 code = await RunProcessAsync(file, args, limit.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new TimeoutException($"O OpenFOAM passou do tempo limite em {step} (pasta {directory}).");
+                throw new TimeoutException($"O OpenFOAM passou do tempo limite em {utility} (pasta {directory}).");
+            }
+            finally
+            {
+                await watch.CancelAsync().ConfigureAwait(false);
+                await iterations.ConfigureAwait(false);
             }
 
-            var utility = step.Split(' ')[0];
             if (code != 0)
                 throw new InvalidOperationException($"{utility} falhou (código {code}). Veja {Path.Combine(directory, "log." + utility)}.");
+            begin = end;
         }
 
+        progress?.Report(new OpenFoamProgress(foamCase.Solver, 1, foamCase.Solver));
         return Read(foamCase, directory);
+    }
+
+    /// <summary>Iterações pedidas no <c>controlDict</c> do caso (o passo de tempo é 1).</summary>
+    internal static int EndTime(OpenFoamCase foamCase) =>
+        int.Parse(Regex.Match(foamCase.Files["system/controlDict"], @"^\s*endTime\s+(\d+);", RegexOptions.Multiline).Groups[1].Value, CultureInfo.InvariantCulture);
+
+    /// <summary>Última iteração escrita no log do solver ("Time = 120" ou "Time = 120s"), lida no fim do arquivo.</summary>
+    internal static int? LastIteration(string logTail) =>
+        Regex.Matches(logTail, @"^Time = (\d+)", RegexOptions.Multiline) is { Count: > 0 } m
+            ? int.Parse(m[^1].Groups[1].Value, CultureInfo.InvariantCulture)
+            : null;
+
+    // O script devolve o log à pasta do caso a cada 5 s; aqui ele é lido no mesmo ritmo para mostrar a porcentagem.
+    private static async Task WatchIterations(
+        string log, int end, string solver, double from, double to, IProgress<OpenFoamProgress> progress, CancellationToken token)
+    {
+        var last = -1;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+                if (!File.Exists(log)) continue;
+                string tail;
+                try
+                {
+                    using var f = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    f.Seek(Math.Max(0, f.Length - 64 * 1024), SeekOrigin.Begin);
+                    tail = await new StreamReader(f).ReadToEndAsync(token).ConfigureAwait(false);
+                }
+                catch (IOException)
+                {
+                    continue; // o cp está trocando o arquivo
+                }
+
+                if (LastIteration(tail) is { } i && i != last)
+                {
+                    last = i;
+                    var done = Math.Min(1, (double)i / end);
+                    progress.Report(new OpenFoamProgress(solver, from + (to - from) * done, $"{solver}, iteração {i} de {end}"));
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     /// <summary>Lê o Cp de cada pano da saída do function object <c>surfaceFieldValue</c> gravada pelo caso.</summary>
@@ -80,12 +165,11 @@ public static class OpenFoamRunner
             var window = series.Skip(series.Count - Math.Max(10, (int)(series.Count * AveragingWindow))).ToList();
             var mean = window.Average();
             var sd = Math.Sqrt(window.Sum(c => (c - mean) * (c - mean)) / window.Count);
-            var half = window.Count / 2;
-            var drift = Math.Abs(window.Take(half).Average() - window.Skip(half).Average());
-            if (drift > StabilityTolerance)
+            var error = StandardError(window);
+            if (error > StabilityTolerance)
             {
                 stable = false;
-                messages.Add($"Pano {panel}: Cp ainda variando ({drift:0.###} entre as metades das últimas {window.Count} iterações).");
+                messages.Add($"Pano {panel}: Cp ainda variando (erro da média {error:0.###} nas últimas {window.Count} iterações).");
             }
 
             list.Add(new PanelPressureCoefficient(panel, foamCase.Direction, mean, sd));
@@ -93,6 +177,19 @@ public static class OpenFoamRunner
 
         messages.Add($"Cp pela média das últimas {AveragingWindow:P0} das iterações, com ½·Vk(h)² = {q:0.##} m²/s² (Vk(h) = {foamCase.Inlet.ReferenceSpeed:0.###} m/s).");
         return new OpenFoamRun(list, stable, messages);
+    }
+
+    // Médias por lotes: o desvio das médias de lotes seguidos, sobre √lotes, ou metade da diferença entre o primeiro e o
+    // último lote, o que for maior. Sobra do fim fica no último lote.
+    internal static double StandardError(IReadOnlyList<double> window)
+    {
+        var size = window.Count / Batches;
+        var means = Enumerable.Range(0, Batches)
+            .Select(b => window.Skip(b * size).Take(b == Batches - 1 ? int.MaxValue : size).Average()).ToList();
+        var mean = means.Average();
+        var spread = Math.Sqrt(means.Sum(m => (m - mean) * (m - mean)) / (Batches - 1) / Batches);
+        // Uma média que ainda anda aparece entre o primeiro e o último lote, mesmo com o desvio dos lotes pequeno.
+        return Math.Max(spread, Math.Abs(means[^1] - means[0]) / 2);
     }
 
     // Colunas: tempo (iteração) e a pressão cinemática média do patch; linhas com # são cabeçalho.
@@ -120,12 +217,16 @@ public static class OpenFoamRunner
     /// apaga a pasta de trabalho.
     /// </summary>
     internal static (string File, string[] Args) Command(
-        OpenFoamInstallation installation, string directory, string step, string? work = null, bool first = false, bool last = false)
+        OpenFoamInstallation installation, string directory, string step, string? work = null, bool first = false, bool last = false,
+        string? log = null)
     {
-        var log = "log." + step.Split(' ')[0];
-        // A pasta do caso pode estar no Windows; o wslpath a traduz dentro da distribuição.
-        var source = installation.Host == OpenFoamHost.Wsl ? $"\"$(wslpath -a {Quote(directory)})\"" : Quote(directory);
-        var script = $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; ";
+        log = "log." + (log ?? step.Split(' ')[0]);
+        // No WSL o processo já começa na pasta do caso (--cd traduz o caminho do Windows).
+        var source = installation.Host == OpenFoamHost.Wsl ? "\"$PWD\"" : Quote(directory);
+        // n = núcleos físicos (lscpu), ou os lógicos se o lscpu faltar; o OpenMPI recusa root sem as duas variáveis.
+        var script = $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; " +
+                     "n=$(lscpu -p=core 2>/dev/null | grep -v '^#' | sort -u | wc -l); [ \"$n\" -ge 1 ] 2>/dev/null || n=$(nproc); " +
+                     "export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1; ";
         if (work is null)
             script += $"cd {source} && {step} > {log} 2>&1";
         else
@@ -133,7 +234,9 @@ public static class OpenFoamRunner
             var w = Quote(work);
             script += $"src={source}; " +
                       (first ? $"rm -rf {w} && mkdir -p {w} && cp -a \"$src\"/. {w}/ || exit 1; " : "") +
-                      $"cd {w} || exit 1; {step} > {log} 2>&1; rc=$?; cp -f log.* \"$src\"/; " +
+                      $"cd {w} || exit 1; {step} > {log} 2>&1 & pid=$!; " +
+                      // O log volta à pasta do caso a cada 5 s, para a tela acompanhar a etapa.
+                      $"while kill -0 $pid 2>/dev/null; do sleep 5; cp -f {log} \"$src\"/ 2>/dev/null; done; wait $pid; rc=$?; cp -f log.* \"$src\"/; " +
                       "if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/; fi; " +
                       (last ? $"cd /; rm -rf {w}; " : "") + "exit $rc";
         }
@@ -141,8 +244,10 @@ public static class OpenFoamRunner
         return installation.Host switch
         {
             OpenFoamHost.Native => ("bash", ["-c", script]),
+            // --exec, não "--": com "--" o wsl.exe passa a linha pelo shell padrão, que expandia $src e $rc vazios antes do
+            // bash -c (o cp copiava a raiz "/" inteira para a pasta de trabalho e a etapa não terminava; relato do João, 20/12).
             OpenFoamHost.Wsl => ("wsl.exe", ["-d", installation.Distro ?? throw new InvalidOperationException("Distribuição do WSL não informada."),
-                "--", "bash", "-c", script]),
+                "--cd", directory, "--exec", "bash", "-c", script]),
             _ => throw new NotSupportedException("O blueCFD-Core ainda não roda pela ponte; use o WSL ou rode o Allrun do caso."),
         };
     }
@@ -151,9 +256,16 @@ public static class OpenFoamRunner
 
     private static async Task<int> RunProcessAsync(string file, string[] args, CancellationToken token)
     {
-        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var info = new ProcessStartInfo(file)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+        };
         foreach (var a in args) info.ArgumentList.Add(a);
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"Não consegui iniciar {file}.");
+        // Sem console e com a entrada fechada: o wsl.exe aberto por um programa de janela abria um console vazio e ficava
+        // parado esperando a entrada (relato do João, 19/12).
+        process.StandardInput.Close();
         var drain = Task.WhenAll(process.StandardOutput.ReadToEndAsync(token), process.StandardError.ReadToEndAsync(token));
         try
         {
@@ -207,12 +319,17 @@ public static class OpenFoamRunner
 
     private static async Task<string> CaptureAsync(string file, string[] args, Encoding encoding, CancellationToken token)
     {
-        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, StandardOutputEncoding = encoding };
+        var info = new ProcessStartInfo(file)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+            StandardOutputEncoding = encoding,
+        };
         foreach (var a in args) info.ArgumentList.Add(a);
         try
         {
             using var process = Process.Start(info);
             if (process is null) return "";
+            process.StandardInput.Close();
             var text = await process.StandardOutput.ReadToEndAsync(token).ConfigureAwait(false);
             await process.WaitForExitAsync(token).ConfigureAwait(false);
             return text;

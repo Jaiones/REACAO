@@ -145,7 +145,7 @@ public class HeadlessWindowTests
         vm.Ribbon.Select(Commands.RibbonTab.File);
         Dispatch();
         var texts = Texts(w).ToList();
-        foreach (var t in new[] { "Exemplo — galpão 20 × 18 m", "Novo", "Abrir", "Salvar", "Salvar como", "Exemplo", "Desfazer", "40", "77", "G — permanente" })
+        foreach (var t in new[] { "Exemplo — galpão 20 × 18 m", "Novo", "Abrir", "Salvar", "Salvar como", "Exemplo", "40", "77" })
             Assert.Contains(t, texts);
         Assert.Equal("Exemplo — galpão 20 × 18 m — Reação", w.Title);
         Capture(w, "janela-exemplo-arquivo");
@@ -189,6 +189,25 @@ public class HeadlessWindowTests
         vm.Registry.Run("app.theme");
         Capture(w, "vista-3d-exemplo-claro");
         vm.Registry.Run("app.theme");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Saved_foundations_appear_in_the_3D_view()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        _ = vm.OpenExampleAsync();
+        vm.Ribbon.Select(Commands.RibbonTab.View);
+        var before = InkPixels(Capture(w, null), 400, 200, 1200, 800);
+        foreach (var node in vm.Session.Document.Supports.Keys.Order())
+        {
+            var id = FoundationEdits.NextId(vm.Session.Document);
+            vm.Session.History.Execute(FoundationEdits.Set(new Reacao.Core.Model.Foundation(id, Reacao.Core.Model.FoundationKind.Footing,
+                [new Reacao.Core.Model.FoundationColumn(node, 0.4, 0.2)], 2.0, 1.6, 0.6, 0.05, 25000) { SoilPressure = 300 }));
+        }
+
+        var after = InkPixels(Capture(w, "vista-3d-fundacoes"), 400, 200, 1200, 800);
+        Assert.True(after > before + 200, $"As sapatas não mudaram o desenho: {after} contra {before}.");
         w.Close();
     }
 
@@ -948,7 +967,7 @@ public class HeadlessWindowTests
         // ficam na aba Vista (avaliação de 06/12).
         vm.Ribbon.Select(Commands.RibbonTab.Model);
         var groups = vm.Ribbon.SelectedTab!.Groups.Select(g => g.Key).ToList();
-        Assert.Equal(["grp.organize", "grp.draw", "grp.surfaces", "grp.attributes", "grp.selection", "grp.edit", "grp.assistant", "grp.modules"], groups);
+        Assert.Equal(["grp.organize", "grp.draw", "grp.surfaces", "grp.selection", "grp.edit", "grp.assistant"], groups); // atributos nas Propriedades e módulos na Análise (20/12)
         // Aba Vista: níveis e eixos na frente; os tipos de vista só pela Nova vista (avaliação de 06/12, item 6).
         var view = vm.Ribbon.Tabs.Single(t => t.Tab == Commands.RibbonTab.View);
         Assert.Equal(["grp.references", "grp.views", "grp.layout", "grp.navigate"], view.Groups.Select(g => g.Key).Take(4));

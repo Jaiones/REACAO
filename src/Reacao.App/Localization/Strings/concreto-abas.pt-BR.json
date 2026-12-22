@@ -18,5 +18,10 @@
   "concrete.status.kind.Fails": "não atende",
   "concrete.status.kind.Deviation": "desvio",
   "concrete.status.kind.Note": "nota",
-  "concrete.status.fails": "{0}: aproveitamento {1} na combinação {2}."
+  "concrete.status.fails": "{0}: aproveitamento {1} na combinação {2}.",
+  "concrete.col.adopted": "Adotada",
+  "concrete.bar.auto": "Bitola automática",
+  "concrete.bar.layers": "{0} em {1} camadas",
+  "concrete.bar.label": "Bitola da armadura longitudinal",
+  "concrete.element.tip": "Duplo clique abre o detalhamento do elemento"
 }

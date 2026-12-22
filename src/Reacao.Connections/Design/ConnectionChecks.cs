@@ -27,10 +27,30 @@ public static class ConnectionChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
-        var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var results = new List<ConnectionCheckResult>();
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
+            // Contraventamento com cartela e emenda de tubo (ADR 0165): pela força axial da diagonal.
+            if (c is GenericConnection generic && BracingDesign.Governing(model, forces, generic) is { } brace)
+            {
+                results.Add(new(c, brace.Combination, 0, brace.Trail, brace.Problem));
+                continue;
+            }
+
+            if (c is SpliceConnection splice)
+            {
+                var (combination, spliceTrail, why) = SpliceDesign.Governing(model, forces, splice);
+                results.Add(new(c, combination, 0, spliceTrail, why));
+                continue;
+            }
+
+            if (c is ColumnBaseConnection columnBase)
+            {
+                var (check, why) = ColumnBaseDesign.Governing(model, forces, columnBase);
+                results.Add(new(c, check?.Combination, check?.Shear ?? 0, check?.Result.Trail, why));
+                continue;
+            }
+
             var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
             if (beam is null || (beam.Start.Id != c.Node && beam.End.Id != c.Node))
             {
@@ -38,16 +58,7 @@ public static class ConnectionChecks
                 continue;
             }
 
-            var web = beam.Section.AxisOnLocalY == SectionAxis.Y ? (Func<SectionForces, double>)(f => f.Vy) : f => f.Vz;
-            var governing = ultimate
-                .Select(name =>
-                {
-                    var stations = forces.Stations(beam.Id, name);
-                    var end = stations.Count == 0 ? null : beam.Start.Id == c.Node ? stations[0] : stations[^1];
-                    return (Name: name, V: end is null ? 0 : Math.Abs(web(end)));
-                })
-                .DefaultIfEmpty((Name: "", V: 0))
-                .MaxBy(x => x.V);
+            var governing = GoverningShear(model, forces, c, beam);
             var (trail, problem) = Check(model, c, governing.V);
             results.Add(new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem));
         }
@@ -55,11 +66,31 @@ public static class ConnectionChecks
         return results;
     }
 
+    /// <summary>Combinação última de maior cortante na alma, na ponta da barra apoiada que fica no nó da ligação.</summary>
+    internal static (string Name, double V) GoverningShear(StructuralModel model, IDesignForces forces, SteelConnection c, Member beam)
+    {
+        var web = beam.Section.AxisOnLocalY == SectionAxis.Y ? (Func<SectionForces, double>)(f => f.Vy) : f => f.Vz;
+        return forces.Combinations.Where(x => x.Ultimate).Select(x => x.Name)
+            .Select(name =>
+            {
+                var stations = forces.Stations(beam.Id, name);
+                var end = stations.Count == 0 ? null : beam.Start.Id == c.Node ? stations[0] : stations[^1];
+                return (Name: name, V: end is null ? 0 : Math.Abs(web(end)));
+            })
+            .DefaultIfEmpty((Name: "", V: 0))
+            .MaxBy(x => x.V);
+    }
+
     /// <summary>Verifica a ligação para a cortante dada (kN). Devolve a trilha, ou o motivo de não verificar.</summary>
     public static (CalcStep? Trail, string? Problem) Check(StructuralModel model, SteelConnection c, double shear)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
+        if (c is ColumnBaseConnection or SpliceConnection)
+        {
+            return (null, $"Ligação {c.Id}: base e emenda precisam de N e M; use Run, ColumnBaseDesign ou SpliceDesign.");
+        }
+
         var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
         var support = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
         if (beam is null || support is null)

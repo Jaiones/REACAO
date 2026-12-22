@@ -71,15 +71,40 @@ public sealed partial class MainWindowViewModel
                 Interaction.Tool = ToolMode.Select;
                 Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [id]);
             };
+            if (!checks.IsConcrete)
+                checks.SwapProfile = SwapProfileAsync;
+            else
+                checks.OpenElement = OpenConcreteElement;
             checks.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(MemberChecksViewModel.Colors))
+                {
                     Display.MemberColorOverride = checks.Colors;
+                    Display.MemberHoverNotes = checks.Colors is null ? null : checks.HoverNotes;
+                    ResultsView.DesignView = checks.Colors is not null;
+                }
+            };
+            // Clicar a barra no desenho mostra a verificação dela embaixo.
+            Interaction.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(InteractionState.Selection) && Interaction.Selection.Members.Count == 1)
+                    checks.ShowMember(Interaction.Selection.Members.First());
+            };
+            // Fechar a faixa devolve as cores e os resultados normais.
+            Dock.DockableClosed += (_, e) =>
+            {
+                if (e.Dockable == checks)
+                    checks.ClearColorsCommand.Execute(null);
             };
         }
 
-        Dock.AddDocument(checks);
-        await checks.RunAsync(ResultsView.Set);
+        // Faixa embaixo, na frente das mensagens, e o 3D só com o dimensionamento (sem deformada, diagramas nem a barra
+        // de resultados) colorido pelo aproveitamento.
+        ResultsView.ShowDeformed = false;
+        ResultsView.DesignView = true;
+        Dock.ActivateView(Dock.View3D);
+        Dock.AddBottom(checks);
+        await checks.RunAsync(ResultsView.Set, Reacao.Editor.Document.ModelBridge.ToModel(Session.Document));
     }
 
     private void RefreshResultTables() =>

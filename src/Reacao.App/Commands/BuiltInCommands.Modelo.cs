@@ -19,14 +19,16 @@ public static partial class BuiltInCommands
         // O pano é um elemento do modelo (lançado ao lado da laje); as cargas dele ficam nas propriedades do pano.
         Ready(r, "loads.panel", RibbonTab.Model, "surfaces", "panel", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));
         Ready(r, "model.wall", RibbonTab.Model, "surfaces", "wall", () => shell.StartTool(ViewModels.ToolMode.Wall));
-        Ready(r, "model.section", RibbonTab.Model, "attributes", "section", shell.AssignSection, canExecute: () => shell.HasMemberSelection);
-        Ready(r, "model.releases", RibbonTab.Model, "attributes", "release", shell.OpenReleases, canExecute: () => shell.HasMemberSelection);
+        // Seção, liberações e tipo de barra ficam nas Propriedades da barra; aqui só pela busca e pelos atalhos (João, 20/12).
+        Ready(r, "model.section", RibbonTab.Model, "attributes", "section", shell.AssignSection, canExecute: () => shell.HasMemberSelection, ribbon: false);
+        Ready(r, "model.releases", RibbonTab.Model, "attributes", "release", shell.OpenReleases, canExecute: () => shell.HasMemberSelection, ribbon: false);
         r.Register(new AppCommand("model.memberDesign", RibbonTab.Model, "grp.attributes", "cmd.model.memberDesign", "beam", CommandStatus.Ready,
             CommandRegistry.CurrentVersion)
         {
             Execute = shell.OpenMemberDesign,
             TooltipKey = "tip.model.memberDesign",
             CanExecute = () => shell.HasMemberSelection,
+            InRibbon = false,
             // A seta ▾ abre direto em cada aba da janela (avaliação de 05/12, item 10).
             Menu = new[] { ("check", "verify"), ("buckling", "tab.buckling"), ("lateral", "tab.lateral"), ("deflection", "tab.deflection"), ("placement", "section") }
                 .Select((k, i) => new MenuEntry("cmd.model.memberDesign." + k.Item1, () => shell.OpenMemberDesignAt(i), k.Item2)).ToList(),
@@ -37,6 +39,9 @@ public static partial class BuiltInCommands
         Ready(r, "select.similar", RibbonTab.Model, "selection", "selectSimilar", shell.SelectSameSection, small: true,
             canExecute: () => shell.HasMemberSelection);
         Ready(r, "select.clear", RibbonTab.Model, "selection", "selectClear", shell.Escape, gesture: "Escape", small: true);
+        // Peça à mão (ADR 00197): barras alinhadas verificadas como uma só; a recusa explica o porquê.
+        Ready(r, "model.joinPiece", RibbonTab.Model, "edit", "beam", shell.JoinPiece, small: true, canExecute: () => shell.HasMemberSelection);
+        Ready(r, "model.splitPiece", RibbonTab.Model, "edit", "split", shell.SplitPiece, small: true, canExecute: () => shell.HasPieceSelection);
         Ready(r, "edit.move", RibbonTab.Model, "edit", "move", () => shell.StartTool(ViewModels.ToolMode.Move), small: true,
             canExecute: () => shell.HasSelection);
         Ready(r, "edit.copy", RibbonTab.Model, "edit", "copy", () => shell.StartTool(ViewModels.ToolMode.Copy), small: true,
@@ -48,11 +53,12 @@ public static partial class BuiltInCommands
         Ready(r, "edit.measure", RibbonTab.Model, "edit", "measure", () => shell.StartTool(ViewModels.ToolMode.Measure), small: true);
         Ready(r, "edit.delete", RibbonTab.Model, "edit", "delete", shell.DeleteSelection, gesture: "Delete", small: true,
             canExecute: () => shell.HasSelection);
+        // Grupos de barras do usuário: mudar uma muda as outras (João, 20/12).
+        Ready(r, "model.groupMembers", RibbonTab.Model, "edit", "layers", shell.GroupMembers, small: true, canExecute: () => shell.HasMemberSelection);
+        Ready(r, "model.ungroupMembers", RibbonTab.Model, "edit", "selectClear", shell.UngroupMembers, small: true,
+            canExecute: () => shell.HasGroupedMemberSelection);
         // Material e biblioteca (com os perfis do usuário) ficam na aba Configuração.
         Ready(r, "model.material", RibbonTab.Criteria, "catalog", "material", () => shell.OpenCriteria(ViewModels.Panes.CriteriaSection.Materials));
         Ready(r, "ai.assistant", RibbonTab.Model, "assistant", "assistant", shell.OpenProposals);
-        // Módulos auxiliares em janela própria (ADR 0100).
-        Ready(r, "model.connections", RibbonTab.Model, "modules", "connection", shell.OpenConnections);
-        Ready(r, "model.foundations", RibbonTab.Model, "modules", "foundation", shell.OpenFoundations);
     }
 }

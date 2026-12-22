@@ -1,0 +1,7 @@
+{
+  "checks.hover": "Member {0} · {1} · {2} · {3}",
+  "checks.legend": "Utilization:",
+  "checks.legend.unchecked": "not checked",
+  "checks.legend.ok": "passes (up to 100%)",
+  "checks.legend.fails": "fails (> 100%)"
+}

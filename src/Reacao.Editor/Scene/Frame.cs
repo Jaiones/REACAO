@@ -48,6 +48,9 @@ public sealed record DisplayOptions
 
     public bool ShowNodeNumbers { get; init; }
 
+    /// <summary>Pontos dos nós; desligado pelo olho do painel Projeto.</summary>
+    public bool ShowNodes { get; init; } = true;
+
     /// <summary>Símbolos das ligações nas pontas das barras: quadrado engastada, bolinha rotulada, triângulo semirrígida.</summary>
     public bool ShowJoints { get; init; } = true;
 
@@ -156,6 +159,9 @@ public enum FaceKind
 
     /// <summary>Face externa de um sólido.</summary>
     Solid,
+
+    /// <summary>Face de uma fundação gravada (sapata, bloco ou estaca), só desenho: não responde ao clique.</summary>
+    Foundation,
 }
 
 /// <summary>Primitiva do corpo do desenho, ordenada pela profundidade (pintor: de trás para a frente).</summary>
@@ -508,7 +514,7 @@ public sealed class Frame
         {
             for (var i = Body.Count - 1; i >= 0; i--)
             {
-                if (Body[i] is FacePrim face && Contains(face.Points, p))
+                if (Body[i] is FacePrim face && face.Kind != FaceKind.Foundation && Contains(face.Points, p))
                     return new PickHit(face.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, _ => PickKind.Solid }, face.Id);
             }
         }

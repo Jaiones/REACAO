@@ -1,0 +1,74 @@
+using Reacao.Codes.Concrete.Foundations;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Fundação gravada no modelo (formato 24) levada às funções de base, já testadas em conta fechada (ABNT NBR 6118:2023,
+/// 22.6 e 22.7; divisa e associada pelo equilíbrio de AssociatedFootings).
+/// </summary>
+public class FoundationRecordTests
+{
+    private static readonly (double, double)[] Nodes = [(0, 0), (0, 0), (5, 0), (4, 0)];
+
+    private static (double X, double Y) At(int n) => Nodes[n];
+
+    [Fact]
+    public void FootingGoesToTheFootingFacade()
+    {
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000), new("ELU", true, 1400)];
+        var r = FoundationDesigner.Check(f, _ => loads, At);
+        var direct = FoundationDesigner.Footing(1, new FootingData(2, 2, 0.6, 0.4, 0.4, 0.05, 30, 300), loads);
+        Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Select(k => k.Utilization));
+        Assert.Contains(FoundationDesigner.Check(f with { OffsetX = 0.2 }, _ => loads, At).Notes, n => n.Id == "SAPATA_DESLOCADA");
+    }
+
+    [Fact]
+    public void EdgeFootingComparesTheRequiredWidth()
+    {
+        // Sapata 2,0 (ao longo da viga) × 1,5, pilar 0,3 na divisa: e = 0,85, folga 0; viga até o nó 2, ℓ = 5.
+        var f = new Foundation(1, FoundationKind.EdgeFooting, [new(1, 0.3, 0.3)], 2, 1.5, 0.6, 0.05, 30_000)
+        { SoilPressure = 300, LeverNode = 2, OffsetX = 0.85 };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 800)], At);
+        var direct = AssociatedFootings.Edge(800, 5, 2, 0.3, 0, 300);
+        Assert.Equal(direct.Width / 1.5, r.Checks.Single(k => k.Id == "SOLO").Utilization, 9);
+    }
+
+    [Fact]
+    public void CombinedFootingCentredOnTheResultantHasUniformPressure()
+    {
+        // Pilares 600 e 400 kN a 4 m: resultante a 1,6 m do pilar 1; sapata 6 × 1 centrada nela, σ = 1000/6.
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 1.6 };
+        var r = FoundationDesigner.Check(f, n => [new("ELS", false, n == 1 ? 600 : 400)], At);
+        Assert.Equal(1000 / 6.0 / 200, r.Checks.Single(k => k.Id == "SOLO").Utilization, 3);
+    }
+
+    [Fact]
+    public void RegularPileCapGoesToBlevotAndAnyLayoutToTheGeneralModel()
+    {
+        var piles = new FoundationPile[] { new(0.6, 0.6), new(-0.6, 0.6), new(-0.6, -0.6), new(0.6, -0.6) };
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.4, 0.4)], 1.8, 1.8, 0.9, 0.05, 30_000)
+        { Piles = piles, PileDiameter = 0.4, PileCapacity = 400 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1200), new("ELU", true, 1680)];
+        var r = FoundationDesigner.Check(f, _ => loads, At);
+        var direct = FoundationDesigner.PileCapCheck(1, new PileCapData(4, 0.6 * Math.Sqrt(2), Math.PI / 4, 0.9, 0.4, 0.4, 0.4, 400, 0.05, 30), loads);
+        Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Select(k => k.Utilization).Select(u => Math.Round(u, 12)), new ToleranceComparer());
+
+        // Três estacas em L, pilar sobre a do canto deslocado: reações com o pilar fora do centroide.
+        var odd = f with { Piles = [new(0.8, 0), new(-0.4, 0), new(-0.4, 1.2)] };
+        var g = FoundationDesigner.Check(odd, _ => loads, At);
+        var expected = PileCap.Reactions([(0.8, 0), (-0.4, 0), (-0.4, 1.2)], 1200, -1200 * 0.4, -1200 * 0);
+        Assert.Equal(expected.Max() / 400, g.Checks.Single(k => k.Id == "ESTACAS").Utilization, 9);
+        Assert.Contains(g.Checks, k => k.Id == "BIELA_ESTACA");
+    }
+
+    private sealed class ToleranceComparer : IEqualityComparer<double>
+    {
+        public bool Equals(double x, double y) => Math.Abs(x - y) < 1e-9;
+
+        public int GetHashCode(double obj) => 0;
+    }
+}

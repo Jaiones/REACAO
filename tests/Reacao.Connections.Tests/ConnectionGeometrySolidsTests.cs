@@ -43,9 +43,9 @@ public class ConnectionGeometrySolidsTests
         Assert.Equal(0.6, Span(beam, p => p.X).Max, 1e-9);
         Assert.Equal(0.45, Span(beam, p => p.Z).Max - Span(beam, p => p.Z).Min, 1e-9);
 
-        // Pilar sem corte, do nó para baixo.
+        // Pilar que termina no nó: prolongado até a borda de cima da chapa (meia altura da viga, 225 mm acima do nó).
         var column = solids.Single(s => s.Part == -1);
-        Assert.Equal(3, Span(column, p => p.Z).Max, 1e-9);
+        Assert.Equal(3.225, Span(column, p => p.Z).Max, 1e-9);
         Assert.Equal(2.4, Span(column, p => p.Z).Min, 1e-9);
     }
 
@@ -63,5 +63,58 @@ public class ConnectionGeometrySolidsTests
         // Grade centrada na chapa: gabarito de 100 mm entre colunas.
         var y = Span(bolts, p => p.Y);
         Assert.Equal(0.1 + 2 * 1.7 * op.Layout.Diameter / 2, y.Max - y.Min, 1e-9);
+    }
+
+    [Fact]
+    public void Soldas_da_chapa_de_extremidade_ficam_na_ponta_da_viga()
+    {
+        // Ponta da viga (cortada a 159,5 mm) encostada na chapa: filetes de 6 mm entre x = 0,1595 e 0,1655, só no
+        // contorno do perfil; a solda das mesas (4) e a da alma (5) repartem as arestas, a da alma só na altura.
+        var (model, c) = EndPlate();
+        var welds = ConnectionGeometry.Welds(model, c).ToDictionary(w => w.Part);
+        Assert.Equal(new[] { 4, 5 }, welds.Keys.Order());
+        foreach (var w in welds.Values)
+        {
+            var x = Span(w, p => p.X);
+            Assert.Equal(0.1595, x.Min, 1e-9);
+            Assert.Equal(0.1595 + 0.006, x.Max, 1e-9);
+            Assert.All(w.Faces.SelectMany(f => f), p => Assert.InRange(p.Z, 3 - 0.225 - 0.006 - 1e-9, 3 + 0.225 + 0.006 + 1e-9));
+        }
+
+        // Alma: dois cordões verticais (um de cada lado), da face de dentro de uma mesa à da outra: 2 × 5 faces.
+        Assert.Equal(10, welds[5].Faces.Count);
+        Assert.Equal(0.45 - 2 * 0.0095, Span(welds[5], p => p.Z).Max - Span(welds[5], p => p.Z).Min, 1e-9);
+    }
+
+    [Fact]
+    public void Solda_da_chapa_de_cisalhamento_fica_na_mesa_do_pilar()
+    {
+        var model = EndPlate().Model;
+        var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
+        var weld = Assert.Single(ConnectionGeometry.Welds(model, c));
+        Assert.Equal(c.Operations.OfType<WeldOperation>().Single().Id, weld.Part);
+        // Borda da chapa na face da mesa (x = 150 mm), filete de 6 mm para fora da mesa, dos dois lados da chapa.
+        var x = Span(weld, p => p.X);
+        Assert.Equal(0.15, x.Min, 1e-9);
+        Assert.Equal(0.156, x.Max, 1e-9);
+    }
+
+    [Fact]
+    public void No_pilar_continuo_a_solda_corre_a_borda_inteira_da_chapa()
+    {
+        // Pilar que segue acima do nó (barra 4): o sólido do pilar passa do nó, e a borda vertical da chapa de
+        // cisalhamento, que sobe acima do nó, ganha o cordão inteiro, dos dois lados.
+        var model = EndPlate().Model;
+        var column = model.Members.First(m => m.Id == 1);
+        model.AddMember(new Member(4, model.Nodes.First(n => n.Id == 1), model.AddNode(4, 0, 0, 6), column.Section, column.Material));
+        var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
+        var plate = ConnectionGeometry.Plates(model, c).Single();
+        var weld = Assert.Single(ConnectionGeometry.Welds(model, c));
+        // O cordão cobre a borda inteira e dá a volta nas pontas (perna de 6 mm acima e abaixo).
+        Assert.Equal(Span(plate, p => p.Z).Min - 0.006, Span(weld, p => p.Z).Min, 1e-9);
+        Assert.Equal(Span(plate, p => p.Z).Max + 0.006, Span(weld, p => p.Z).Max, 1e-9);
+        var column3d = ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -1);
+        Assert.Equal(3.6, Span(column3d, p => p.Z).Max, 1e-9);
+        Assert.Equal(2.4, Span(column3d, p => p.Z).Min, 1e-9);
     }
 }

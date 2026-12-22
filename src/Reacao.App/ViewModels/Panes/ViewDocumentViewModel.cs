@@ -55,6 +55,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private IReadOnlyDictionary<int, uint>? _memberColorOverride;
 
+    /// <summary>Texto de cada barra ao passar o mouse (aproveitamento e verificação que governa); nulo sem verificação.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, string>? _memberHoverNotes;
+
     /// <summary>Máscaras DWG ligadas (barra de status) e os segmentos delas no modelo.</summary>
     [ObservableProperty]
     private bool _showUnderlay = true;
@@ -77,6 +81,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     /// <summary>Caso de carga cujas cargas aparecem nas vistas (chave do documento).</summary>
     [ObservableProperty]
     private int? _activeCaseKey;
+
+    /// <summary>Tipos ocultos pelo olho do painel Projeto: "nodes", "members", "supports", "plates", "shells", "panels", "solids".</summary>
+    [ObservableProperty]
+    private IReadOnlySet<string> _hiddenKinds = new HashSet<string>();
 }
 
 /// <summary>Plano escolhido numa planta, elevação ou corte (nulo = tudo).</summary>
@@ -102,7 +110,7 @@ public sealed partial class ViewDocumentViewModel : Document
             {
                 if (e.PropertyName is nameof(ResultsDisplay.Overlay) or nameof(ResultsDisplay.WindMap))
                     Invalidate();
-                if (e.PropertyName is nameof(ResultsDisplay.IsActive))
+                if (e.PropertyName is nameof(ResultsDisplay.IsActive) or nameof(ResultsDisplay.DesignView))
                 {
                     OnPropertyChanged(nameof(ShowResultsBar));
                     Invalidate();
@@ -139,7 +147,7 @@ public sealed partial class ViewDocumentViewModel : Document
     public ResultsDisplay? Results { get; }
 
     /// <summary>A barra de resultados (estado, esforço, escala) aparece sobre a vista quando há resultados.</summary>
-    public bool ShowResultsBar => Results?.IsActive ?? false;
+    public bool ShowResultsBar => Results is { IsActive: true, DesignView: false };
 
     /// <summary>Ponto que a ferramenta usaria agora (marcador de atração), ou nulo.</summary>
     [ObservableProperty]
@@ -388,12 +396,16 @@ public sealed partial class ViewDocumentViewModel : Document
         _ => 2,
     };
 
+    /// <summary>Barras unidas em peça: a vista as desenha em negrito, como no CYPE 3D (pedido do João, 20/12).</summary>
+    public IReadOnlySet<int> PieceMembers { get; private set; } = new HashSet<int>();
+
     /// <summary>Troca o modelo mostrado; com <paramref name="refit"/>, reenquadra (projeto novo ou aberto).</summary>
     public void SetDocument(ModelDocument document, bool refit)
     {
         var wasEmpty = _scene.IsEmpty;
         _document = document;
-        _scene = SceneModel.Build(document, loadCaseKey: Display.ActiveCaseKey);
+        PieceMembers = document.Pieces.SelectMany(p => p.Members).ToHashSet();
+        _scene = SceneModel.Build(document, loadCaseKey: Display.ActiveCaseKey).Without(Display.HiddenKinds);
         if (Isolated is { } only)
         {
             var k = _known;
@@ -438,7 +450,8 @@ public sealed partial class ViewDocumentViewModel : Document
             ShowGrid = Display.ShowGrid,
             ShowProfiles = Display.ShowProfiles,
             ShowSupports = Display.ShowSupports,
-            ShowNodeNumbers = Display.ShowNodeNumbers,
+            ShowNodeNumbers = Display.ShowNodeNumbers && !Display.HiddenKinds.Contains("nodes"),
+            ShowNodes = !Display.HiddenKinds.Contains("nodes"),
             ShowJoints = Display.ShowJoints,
             ShowLoads = Display.ShowLoads,
             ShowLayerColors = Display.ShowLayerColors,
@@ -802,6 +815,8 @@ public sealed partial class ViewDocumentViewModel : Document
                 ? _l.Format(panel.Distribution == Reacao.Core.Model.PanelDistribution.OneWay ? "hover.panel.oneWay" : "hover.panel.twoWay",
                     h.Id, PanelEdits.Area(panel).ToString("0.##", _l.Culture))
                 : "";
+        if (h.Kind == PickKind.Member && Display.MemberHoverNotes?.GetValueOrDefault(h.Id) is { } note)
+            return note;
         if (Results is { IsActive: true } r)
         {
             var probe = h.Kind == PickKind.Node ? r.ProbeNode(h.Id) : ProbeX(h.Id) is { } x ? r.ProbeMember(h.Id, x) : null;
@@ -894,7 +909,7 @@ public sealed partial class ViewDocumentViewModel : Document
 
     private void OnDisplayChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ViewDisplaySettings.ActiveCaseKey))
+        if (e.PropertyName is nameof(ViewDisplaySettings.ActiveCaseKey) or nameof(ViewDisplaySettings.HiddenKinds))
             SetDocument(_document, refit: false);
         else
             Invalidate();

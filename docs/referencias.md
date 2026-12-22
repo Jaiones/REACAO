@@ -103,6 +103,8 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 | Obra | Capítulos mais usados | Módulo |
 | --- | --- | --- |
 | PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático*. 8ª ed. LTC (NBR 8800:2008). | 2 a 7 (tração, compressão, flexão, flexocompressão), 3, 4 e 9 (ligações), anexos (perfis) | Dimensionamento aço, Ligações |
+| SCI P358. *Joints in Steel Construction: Simple Joints to Eurocode 3*. SCI e BCSA, 2014. | 6.8 e 6.9 (emenda de tubo circular com chapa de topo, exemplo 5), 8 (contraventamento, cartela e sua flambagem) | Ligações (ADR 0165) |
+| TAMBOLI, A. R. *Handbook of Structural Steel Connection Design and Details*. 3ª ed. McGraw-Hill. | 2 (ligações axiais, cartela de contraventamento) | Ligações (ADR 0165) |
 
 ## Catálogos de fabricantes
 
@@ -193,7 +195,7 @@ React Structures (handout AU 2015, ES10817-L), Robot Structural Analysis, CYPE 3
 
 ## Cadastro de bibliografia da trilha
 
-Os livros citados pela trilha de cálculo ficam em `src/Reacao.Codes/Data/bibliografia.json` (ADRs 0019 e 0052), com identificador, autores, título, edição, editora e ano. Cada passo cita pelo identificador; um teste confere que toda citação existe no cadastro. Para citar um livro novo, cadastre-o lá primeiro. Entradas atuais: Pfeil (8. ed., 2009), Darwin (AISC Design Guide 2), Lawson e Hicks (SCI P355), Veríssimo, Fakury e Ribeiro (2006), Kerdal e Nethercot (1984), Timoshenko e Gere (1961), Seaburg e Carter (AISC Design Guide 9), Cheung (1976) e Schafer e Ádány (2006).
+Os livros citados pela trilha de cálculo ficam em `src/Reacao.Codes/Data/bibliografia.json` (ADRs 0019 e 0052), com identificador, autores, título, edição, editora e ano. Cada passo cita pelo identificador; um teste confere que toda citação existe no cadastro. Para citar um livro novo, cadastre-o lá primeiro. Entradas atuais: Pfeil (8. ed., 2009), Darwin (AISC Design Guide 2), Lawson e Hicks (SCI P355), Veríssimo, Fakury e Ribeiro (2006), Kerdal e Nethercot (1984), Timoshenko e Gere (1961), Seaburg e Carter (AISC Design Guide 9), Cheung (1976) e Schafer e Ádány (2006) e o SCI P358 (2014).
 
 Edições usadas no dimensionamento em aço: **NBR 8800:2024** (errata 1, 2025) e **NBR 14762:2010**. Os exemplos de Pfeil seguem a NBR 8800:2008; os testes dizem onde a 2024 muda o resultado.
 

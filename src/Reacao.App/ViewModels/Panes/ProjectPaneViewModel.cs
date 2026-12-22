@@ -39,6 +39,9 @@ public sealed record ProjectTree(
     /// <summary>Camadas (nome, objetos, chave de seleção), na ordem do modelo (ADR 0026).</summary>
     public IReadOnlyList<(string Label, int Count, string Key)> Layers { get; init; } = [];
 
+    /// <summary>Grupos de barras do usuário (nome, barras, chave de seleção), formato 29.</summary>
+    public IReadOnlyList<(string Label, int Count, string Key)> UserMemberGroups { get; init; } = [];
+
     /// <summary>Panos de carga (rótulo, área arredondada, chave de seleção), ADR 0031.</summary>
     public IReadOnlyList<(string Label, int Count, string Key)> Panels { get; init; } = [];
 
@@ -84,6 +87,24 @@ public sealed partial class ProjectItemViewModel(string label, string icon, stri
     public bool IsActionable => Key.Length > 0;
 
     public string Label { get; } = label;
+
+    /// <summary>Tipo que o olho da linha mostra ou oculta nas vistas ("nodes", "members"...); nulo sem olho.</summary>
+    public string? VisibilityKind { get; init; }
+
+    public bool CanHide => VisibilityKind is not null;
+
+    /// <summary>O olho: desmarcado, o tipo some das vistas (só tela, nada muda no modelo).</summary>
+    [ObservableProperty]
+    private bool _isShown = true;
+
+    /// <summary>Quem guarda os tipos ocultos (o painel).</summary>
+    public Action<string, bool>? ShownChanged { get; init; }
+
+    partial void OnIsShownChanged(bool value)
+    {
+        if (VisibilityKind is { } k)
+            ShownChanged?.Invoke(k, value);
+    }
 
     public string Icon { get; } = icon;
 
@@ -218,6 +239,10 @@ public sealed partial class ProjectPaneViewModel : Tool
     [ObservableProperty]
     private string _activeLabel = "";
 
+    /// <summary>Rodapé do caso ativo: só com as cargas à vista ou na aba Cargas (a janela decide).</summary>
+    [ObservableProperty]
+    private bool _showActiveCase = true;
+
     [ObservableProperty]
     private string _filterWatermark = "";
 
@@ -320,15 +345,15 @@ public sealed partial class ProjectPaneViewModel : Tool
                 ]),
                 ("project.section.elements",
                 [
-                    .. Group("project.item.nodes", "node", N(s0.Nodes), "select:nodes", "nodes", _tree.NodeGroups, "node"),
-                    .. Group("project.item.members", "beam", N(s0.Members), "select:members", "members", _tree.MemberGroups, "beam"),
-                    .. Group("project.item.supports", "support", N(s0.Supports), "select:supports", "supports", _tree.SupportGroups, "support"),
-                    .. Group("project.item.plates", "slab", N(_tree.Plates.Count), _tree.Plates.Count == 0 ? "" : "select:plates", "plates",
-                        _tree.Plates, "slab"),
-                    Item("project.item.shells", "slab", N(s0.Shells)),
-                    .. Group("project.item.panels", "loadSurface", N(_tree.Panels.Count), _tree.Panels.Count == 0 ? "" : "select:panels", "panels",
-                        _tree.Panels, "loadSurface"),
-                    Item("project.item.solids", "cube", N(s0.Solids)),
+                    .. Eye("nodes", Group("project.item.nodes", "node", N(s0.Nodes), "select:nodes", "nodes", _tree.NodeGroups, "node")),
+                    .. Eye("members", Group("project.item.members", "beam", N(s0.Members), "select:members", "members", _tree.MemberGroups, "beam")),
+                    .. Eye("supports", Group("project.item.supports", "support", N(s0.Supports), "select:supports", "supports", _tree.SupportGroups, "support")),
+                    .. Eye("plates", Group("project.item.plates", "slab", N(_tree.Plates.Count), _tree.Plates.Count == 0 ? "" : "select:plates", "plates",
+                        _tree.Plates, "slab")),
+                    .. Eye("shells", [Item("project.item.shells", "slab", N(s0.Shells))]),
+                    .. Eye("panels", Group("project.item.panels", "loadSurface", N(_tree.Panels.Count), _tree.Panels.Count == 0 ? "" : "select:panels", "panels",
+                        _tree.Panels, "loadSurface")),
+                    .. Eye("solids", [Item("project.item.solids", "cube", N(s0.Solids))]),
                 ]),
                 ("project.section.attributes",
                 [
@@ -353,6 +378,10 @@ public sealed partial class ProjectPaneViewModel : Tool
                         _caseDetails.Select(x => (x.Name, x.Loads, "case:" + N(x.Key))).ToList(), "loadMember", _caseDetails.Select(x => x.Swatch).ToList()),
                     Item("project.item.combinations", "combination", N(s0.Combinations), "tables:combinations"),
                 ])],
+            "project.segment.groups" => [("project.section.memberGroups",
+                _tree.UserMemberGroups.Count == 0
+                    ? [Item("project.item.noMemberGroups", "beam", "")]
+                    : [.. _tree.UserMemberGroups.Select(g => new ProjectItemViewModel(g.Label, "beam", N(g.Count), 0, g.Key))])],
             _ => [],
         };
 
@@ -369,6 +398,43 @@ public sealed partial class ProjectPaneViewModel : Tool
     }
 
     private ProjectItemViewModel Item(string key, string icon, string count, string action = "") => new(_l[key], icon, count, 0, action);
+
+    private readonly HashSet<string> _hidden = [];
+
+    /// <summary>Tipos ocultos pelos olhos das linhas de Elementos (só tela).</summary>
+    public IReadOnlySet<string> HiddenKinds => _hidden;
+
+    /// <summary>Um olho mudou: a janela aplica <see cref="HiddenKinds"/> às vistas.</summary>
+    public event EventHandler? HiddenKindsChanged;
+
+    // Põe o olho na primeira linha (a do tipo); as filhas seguem sem olho.
+    private IEnumerable<ProjectItemViewModel> Eye(string kind, IEnumerable<ProjectItemViewModel> rows)
+    {
+        var first = true;
+        foreach (var r in rows)
+        {
+            if (!first)
+            {
+                yield return r;
+                continue;
+            }
+
+            first = false;
+            var eye = new ProjectItemViewModel(r.Label, r.Icon, r.Count, r.Level, r.Key, r.Group, r.IsExpanded)
+            {
+                VisibilityKind = kind,
+                IsShown = !_hidden.Contains(kind),
+                ShownChanged = SetShown,
+            };
+            yield return eye;
+        }
+    }
+
+    private void SetShown(string kind, bool shown)
+    {
+        if (shown ? _hidden.Remove(kind) : _hidden.Add(kind))
+            HiddenKindsChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>Linha com setinha e, se aberta (ou com filtro), as linhas filhas.</summary>
     private IEnumerable<ProjectItemViewModel> Group(string key, string icon, string count, string action, string group,

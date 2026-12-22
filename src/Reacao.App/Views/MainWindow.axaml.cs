@@ -51,6 +51,8 @@ public partial class MainWindow : Window
         vm.ConnectionsRequested += ShowConnections;
         vm.FoundationsRequested -= ShowFoundations;
         vm.FoundationsRequested += ShowFoundations;
+        vm.ConcreteModuleRequested -= ShowConcreteModule;
+        vm.ConcreteModuleRequested += ShowConcreteModule;
         // F3 liga e desliga o snap, F8 o ortogonal, F7 a grade (como no AutoCAD).
         foreach (var (key, toggle) in new[] { ("F3", "status.snap"), ("F8", "status.ortho"), ("F7", "status.grid") })
             KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(key), Command = new RelayCommand(() => vm.StatusBar.Toggle(toggle)) });
@@ -58,12 +60,19 @@ public partial class MainWindow : Window
         {
             var id = c.Id;
             var gesture = KeyGesture.Parse(c.Gesture!);
-            // Atalho sem Ctrl nem Alt (letra das ferramentas) não vale enquanto se digita num campo.
-            var plain = (gesture.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0;
+            // Atalho sem Ctrl nem Alt (letra das ferramentas) não vale enquanto se digita num campo; o Esc vale sempre e
+            // tira o foco do campo, para sair do comando e voltar à vista (pedido do João, 20/12).
+            var plain = (gesture.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0 && gesture.Key != Key.Escape;
+            var escape = gesture.Key == Key.Escape;
             KeyBindings.Add(new KeyBinding
             {
                 Gesture = gesture,
-                Command = new RelayCommand(() => vm.Registry.Run(id), () => !plain || FocusManager?.GetFocusedElement() is not TextBox),
+                Command = new RelayCommand(() =>
+                {
+                    vm.Registry.Run(id);
+                    if (escape)
+                        Focus();
+                }, () => !plain || FocusManager?.GetFocusedElement() is not TextBox),
             });
         }
     }
@@ -140,6 +149,8 @@ public partial class MainWindow : Window
     private void ShowConnections(Modules.Ligacoes.ConnectionsViewModel c) => Modules.Ligacoes.ConnectionsWindow.Show(this, c);
 
     private void ShowFoundations(Modules.Fundacoes.FoundationsViewModel f) => Modules.Fundacoes.FoundationsWindow.Show(this, f);
+
+    private void ShowConcreteModule(Modules.Concreto.ConcreteModuleViewModel c) => Modules.Concreto.ConcreteModuleWindow.Show(this, c);
 
     private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
     {

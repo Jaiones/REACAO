@@ -77,6 +77,37 @@ namespace Reacao.Core.IO;
 /// steel deck), opcionais.
 /// Versão 22 (ADR 0246): resultados do túnel virtual por direção (<c>windTunnel</c>), com os campos da janela do
 /// escoamento em listas planas de números numa linha só.
+/// Versão 23 (ADR 0247): base de pilar (<c>type</c> "columnBase", com <c>column</c>) e emenda ("splice", com
+/// <c>memberA</c> e <c>memberB</c>), sem face; operações <c>hole</c>, <c>anchors</c> e <c>cope</c> na ligação genérica.
+/// Versão 24 (ADR 0248): fundações do módulo Fundações (<c>foundations</c>: sapatas isolada, de divisa e associada e
+/// bloco sobre estacas, com as armaduras adotadas).
+/// </para>
+/// <para>
+/// Versão 25 (ADR 0249): propriedades por operação da ligação genérica (nome, ligada, chapa retangular, cantos,
+/// "encostada a", face e lado), enrijecedor, relação de contato, bloco de concreto e modelo de cálculo por barra.
+/// </para>
+/// <para>
+/// Versão 26 (ADR 0250): armaduras editadas das barras de concreto (<c>reinforcements</c>: inferior, superior,
+/// estribos e barras do pilar; nulo = automática).
+/// </para>
+/// <para>
+/// Versão 27 (ADR 0251): nas peças de parafusos, chumbadores e contato da ligação genérica a barra entra como −id; a
+/// leitura dos formatos anteriores troca o sinal pela regra do 26 (chapa já criada na primeira vez, senão barra).
+/// </para>
+/// <para>
+/// Versão 28 (ADR 0252): operação <c>extend</c> da ligação genérica (prolonga a barra além do nó, o "Ajustar barra").
+/// </para>
+/// <para>
+/// Versão 29 (ADR 0253): grupos de barras do usuário (<c>memberGroups</c>) e peças definidas à mão (<c>pieces</c>, ADR
+/// 00197), cada um com nome e barras; uma barra num grupo só e numa peça só. Corte da ligação pela face de uma peça
+/// (<c>part</c> no <c>cut</c>).
+/// </para>
+/// <para>
+/// Versão 30 (ADR 0254): a solda da ligação genérica aceita barra como peça soldada (<c>part</c> = −id), para a viga
+/// soldada direto no pilar; enrijecedor com posição negativa na continuação do pilar.
+/// </para>
+/// <para>
+/// Versão 31 (ADR 0255): peça da ligação em plano inclinado (<c>tilt</c> na posição: giro em torno do eixo u).
 /// </para>
 /// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
@@ -86,7 +117,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 22;
+    public const int FormatVersion = 31;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -204,8 +235,10 @@ public static class ModelFile
             Wind = model.Wind,
             SeismicCases = model.SeismicCases.Count == 0 ? null : model.SeismicCases.Select(SeismicDto.From).ToList(),
             WindTunnel = model.WindTunnel.Count == 0 ? null : model.WindTunnel.Select(TunnelDto.From).ToList(),
+            Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.Nodes.Any(n => n.Id == id))).ToList() is { Count: > 0 } foundations ? foundations : null,
+            Reinforcements = model.Reinforcements.Where(r => model.Members.Any(m => m.Id == r.Member)).ToList() is { Count: > 0 } bars ? bars : null,
             Connections = model.Connections
-                .Where(c => model.Nodes.Any(n => n.Id == c.Node) && model.Members.Any(m => m.Id == c.SupportingMember) && model.Members.Any(m => m.Id == c.SupportedMember))
+                .Where(c => model.Nodes.Any(n => n.Id == c.Node) && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).Concat((c as GenericConnection)?.OtherMembers ?? []).All(id => model.Members.Any(m => m.Id == id)))
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
             LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
@@ -217,6 +250,10 @@ public static class ModelFile
                 ? null
                 : model.DeflectionGroups.Select(g => g with { Members = g.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
                     .Where(g => g.Members.Count > 0).ToList(),
+            MemberGroups = model.MemberGroups.Select(g => g with { Members = g.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
+                .Where(g => g.Members.Count > 0).ToList() is { Count: > 0 } memberGroups ? memberGroups : null,
+            Pieces = model.Pieces.Select(x => x with { Members = x.Members.Where(id => model.Members.Any(m => m.Id == id)).ToList() })
+                .Where(x => x.Members.Count >= 2).ToList() is { Count: > 0 } pieces ? pieces : null,
             Plates = model.Plates.Count == 0 ? null : model.Plates.Select(x => new PlateDto
             {
                 Id = x.Id,
@@ -709,6 +746,39 @@ public static class ModelFile
                     throw new InvalidDataException($"Túnel virtual: direção {twiceDirection.Key:0.##}° repetida.");
             }
 
+            if (file.Foundations is { } footings)
+            {
+                if (footings.GroupBy(f => f.Id).FirstOrDefault(g => g.Count() > 1) is { } twiceFooting)
+                    throw new InvalidDataException($"A fundação {twiceFooting.Key} está repetida.");
+                foreach (var f in footings)
+                {
+                    if (f.Columns is null)
+                        throw new InvalidDataException($"Fundação {f.Id}: faltam os pilares.");
+                    if (f.Validate() is { Count: > 0 } footingErrors)
+                        throw new InvalidDataException(footingErrors[0]);
+                    foreach (var id in f.Nodes)
+                        if (!model.Nodes.Any(n => n.Id == id))
+                            throw new InvalidDataException($"Fundação {f.Id}: o nó {id} não existe.");
+                }
+
+                model.Foundations = footings;
+            }
+
+            if (file.Reinforcements is { } reinforcements)
+            {
+                if (reinforcements.GroupBy(r => r.Member).FirstOrDefault(g => g.Count() > 1) is { } twiceBars)
+                    throw new InvalidDataException($"A armadura da barra {twiceBars.Key} está repetida.");
+                foreach (var r in reinforcements)
+                {
+                    if (!model.Members.Any(m => m.Id == r.Member))
+                        throw new InvalidDataException($"Armadura: a barra {r.Member} não existe.");
+                    if (r.Validate() is { Count: > 0 } barErrors)
+                        throw new InvalidDataException(barErrors[0]);
+                }
+
+                model.Reinforcements = reinforcements;
+            }
+
             if (file.Connections is { } links)
             {
                 if (links.GroupBy(c => c.Id).FirstOrDefault(g => g.Count() > 1) is { } twice)
@@ -717,13 +787,16 @@ public static class ModelFile
                 {
                     if (!model.Nodes.Any(n => n.Id == c.Node))
                         throw new InvalidDataException($"Ligação {c.Id}: o nó {c.Node} não existe.");
-                    foreach (var member in new[] { c.SupportingMember, c.SupportedMember })
+                    foreach (var member in c.Members())
                     {
                         if (!model.Members.Any(m => m.Id == member))
                             throw new InvalidDataException($"Ligação {c.Id}: a barra {member} não existe.");
                     }
                 }
 
+                if (file.Format < 27)
+                    foreach (var c in links)
+                        c.SignMemberParts();
                 model.Connections = links.Select(c => c.ToConnection()).ToList();
             }
 
@@ -756,6 +829,21 @@ public static class ModelFile
             foreach (var g in file.DeflectionGroups ?? new())
             {
                 model.SetDeflectionGroup(g);
+            }
+
+            foreach (var g in file.MemberGroups ?? new())
+            {
+                if (g.Members?.FirstOrDefault(id => !model.Members.Any(m => m.Id == id)) is { } missing and not 0)
+                    throw new InvalidDataException($"Grupo de barras \"{g.Name}\": a barra {missing} não existe.");
+                model.SetMemberGroup(g);
+            }
+
+            // Sem conferir a geometria (ADR 00197): barra movida depois da união não impede abrir; quem usa a peça confere.
+            foreach (var x in file.Pieces ?? new())
+            {
+                if (x.Members?.FirstOrDefault(id => !model.Members.Any(m => m.Id == id)) is { } missing and not 0)
+                    throw new InvalidDataException($"Peça \"{x.Name}\": a barra {missing} não existe.");
+                model.SetPiece(x);
             }
 
             foreach (var e in file.Assistant ?? new())
@@ -926,6 +1014,12 @@ public static class ModelFile
         /// <summary>Casos sísmicos por espectro (formato 16).</summary>
         public List<SeismicDto>? SeismicCases { get; set; }
 
+        /// <summary>Fundações (formato 24).</summary>
+        public List<Foundation>? Foundations { get; set; }
+
+        /// <summary>Armaduras editadas (formato 26).</summary>
+        public List<MemberReinforcement>? Reinforcements { get; set; }
+
         /// <summary>Resultados do túnel virtual (formato 22).</summary>
         public List<TunnelDto>? WindTunnel { get; set; }
 
@@ -945,6 +1039,8 @@ public static class ModelFile
         public List<Level>? Levels { get; set; }
         public List<LayerDto>? Layers { get; set; }
         public List<DeflectionGroup>? DeflectionGroups { get; set; }
+        public List<MemberGroup>? MemberGroups { get; set; }
+        public List<MemberPiece>? Pieces { get; set; }
 
         /// <summary>Critérios de projeto por material e tipo de barra (formato 14).</summary>
         public List<DesignCriterion>? DesignCriteria { get; set; }
@@ -1239,9 +1335,34 @@ public static class ModelFile
         public string Type { get; set; } = string.Empty;
         public int Id { get; set; }
         public int Node { get; set; }
-        public int SupportingMember { get; set; }
-        public int SupportedMember { get; set; }
-        public SupportFace Face { get; set; }
+        public int? SupportingMember { get; set; }
+        public int? SupportedMember { get; set; }
+
+        /// <summary>Face do apoio; nula na base de pilar e na emenda (formato 23).</summary>
+        public SupportFace? Face { get; set; }
+
+        /// <summary>Pilar da base (formato 23).</summary>
+        public int? Column { get; set; }
+
+        /// <summary>Barras da emenda (formato 23).</summary>
+        public int? MemberA { get; set; }
+        public int? MemberB { get; set; }
+        public int? BaseType { get; set; }
+        public int? Anchors { get; set; }
+        public double? AnchorDiameter { get; set; }
+        public double? A1 { get; set; }
+        public double? A2 { get; set; }
+        public double? AnchorArm { get; set; }
+        public double? PlateThickness { get; set; }
+        public string? PlateSteel { get; set; }
+        public string? AnchorSteel { get; set; }
+        public double? Fck { get; set; }
+        public double? ConcreteAreaRatio { get; set; }
+        public ShearLug? ShearLug { get; set; }
+        public ConnectionPlate? FlangePlate { get; set; }
+        public BoltDto? FlangeBolts { get; set; }
+        public ConnectionPlate? WebPlate { get; set; }
+        public BoltDto? WebBolts { get; set; }
         public ConnectionPlate? Plate { get; set; }
         public AngleCleat? Angles { get; set; }
         public BoltDto? Bolts { get; set; }
@@ -1253,6 +1374,10 @@ public static class ModelFile
 
         /// <summary>Operações da ligação genérica (formato 20), na ordem.</summary>
         public List<OperationDto>? Operations { get; set; }
+        public List<ConnectionMemberModel>? MemberModels { get; set; }
+
+        /// <summary>Demais barras da ligação genérica (formato 31).</summary>
+        public int[]? OtherMembers { get; set; }
 
         public static ConnectionDto From(SteelConnection c)
         {
@@ -1269,7 +1394,23 @@ public static class ModelFile
                     (dto.Type, dto.Plate, dto.Bolts, dto.FlangeWeld, dto.WebWeld) = ("endPlate", e.Plate, BoltDto.From(e.Bolts), e.FlangeWeld, e.WebWeld);
                     break;
                 case GenericConnection g:
-                    (dto.Type, dto.Operations) = ("generic", g.Operations.Select(OperationDto.From).ToList());
+                    (dto.Type, dto.Operations, dto.MemberModels, dto.OtherMembers) = ("generic", g.Operations.Select(OperationDto.From).ToList(), g.MemberModels?.ToList(), g.OtherMembers?.ToArray());
+                    break;
+                case ColumnBaseConnection b:
+                    dto = new ConnectionDto
+                    {
+                        Type = "columnBase", Id = b.Id, Node = b.Node, Column = b.Column, BaseType = b.Type, Anchors = b.Anchors,
+                        AnchorDiameter = b.AnchorDiameter, A1 = b.A1, A2 = b.A2, AnchorArm = b.AnchorArm, PlateThickness = b.PlateThickness,
+                        PlateSteel = b.PlateSteel, AnchorSteel = b.AnchorSteel, Fck = b.Fck,
+                        ConcreteAreaRatio = b.ConcreteAreaRatio == 1 ? null : b.ConcreteAreaRatio, ShearLug = b.ShearLug,
+                    };
+                    break;
+                case SpliceConnection s:
+                    dto = new ConnectionDto
+                    {
+                        Type = "splice", Id = s.Id, Node = s.Node, MemberA = s.MemberA, MemberB = s.MemberB,
+                        FlangePlate = s.FlangePlate, FlangeBolts = BoltDto.From(s.FlangeBolts), WebPlate = s.WebPlate, WebBolts = BoltDto.From(s.WebBolts),
+                    };
                     break;
                 default:
                     throw new NotSupportedException($"Ligação {c.Id}: tipo {c.GetType().Name} sem forma no arquivo.");
@@ -1278,23 +1419,62 @@ public static class ModelFile
             return dto;
         }
 
+        /// <summary>
+        /// Até o formato 26 a lista de peças usava o mesmo número para chapa e barra: o número de uma chapa já criada,
+        /// na primeira vez, é a chapa; os demais viram barra (−id, formato 27).
+        /// </summary>
+        public void SignMemberParts()
+        {
+            var plates = new HashSet<int>();
+            foreach (var o in Operations ?? [])
+            {
+                if (o.Op == "plate")
+                    plates.Add(o.Id);
+                else if (o.Op is "bolts" or "anchors" or "contact" && o.Parts is { } parts)
+                {
+                    var used = new HashSet<int>();
+                    o.Parts = parts.Select(x => plates.Contains(x) && used.Add(x) ? x : -x).ToArray();
+                }
+            }
+        }
+
+        /// <summary>Barras a que a ligação se refere, para conferir que existem.</summary>
+        public int[] Members() => Type switch
+        {
+            "columnBase" => [Column ?? 0],
+            "splice" => [MemberA ?? 0, MemberB ?? 0],
+            "generic" => [.. SupportingMember == 0 ? [] : new[] { SupportingMember ?? 0 }, SupportedMember ?? 0, .. OtherMembers ?? []],
+            _ => [SupportingMember ?? 0, SupportedMember ?? 0],
+        };
+
         public SteelConnection ToConnection()
         {
             T Need<T>(T? part, string name) where T : class =>
                 part ?? throw new InvalidDataException($"Ligação {Id} ({Type}): falta \"{name}\".");
+            T Value<T>(T? value, string name) where T : struct =>
+                value ?? throw new InvalidDataException($"Ligação {Id} ({Type}): falta \"{name}\".");
+            var (supporting, supported, face) = (SupportingMember ?? 0, SupportedMember ?? 0, Face ?? SupportFace.ColumnFlange);
             try
             {
                 return Type switch
                 {
-                    "shearPlate" => new ShearPlateConnection(Id, Node, SupportingMember, SupportedMember, Face,
+                    "columnBase" => new ColumnBaseConnection(Id, Node, Value(Column, "column"), Value(BaseType, "baseType"), Value(Anchors, "anchors"),
+                        Value(AnchorDiameter, "anchorDiameter"), Value(A1, "a1"), Value(A2, "a2"), Value(PlateThickness, "plateThickness"),
+                        Need(PlateSteel, "plateSteel"), Need(AnchorSteel, "anchorSteel"), Value(Fck, "fck"), ConcreteAreaRatio ?? 1)
+                    {
+                        AnchorArm = AnchorArm, ShearLug = ShearLug,
+                    },
+                    "splice" => new SpliceConnection(Id, Node, Value(MemberA, "memberA"), Value(MemberB, "memberB"),
+                        Need(FlangePlate, "flangePlate"), Need(FlangeBolts, "flangeBolts").ToGroup(), Need(WebPlate, "webPlate"), Need(WebBolts, "webBolts").ToGroup()),
+                    "shearPlate" => new ShearPlateConnection(Id, Node, supporting, supported, face,
                         Need(Plate, "plate"), Need(Bolts, "bolts").ToGroup(), Need(Weld, "weld")),
-                    "doubleAngle" => new DoubleAngleConnection(Id, Node, SupportingMember, SupportedMember, Face,
+                    "doubleAngle" => new DoubleAngleConnection(Id, Node, supporting, supported, face,
                         Need(Angles, "angles"), Need(BeamBolts, "beamBolts").ToGroup(), Need(SupportBolts, "supportBolts").ToGroup()),
-                    "endPlate" => new EndPlateConnection(Id, Node, SupportingMember, SupportedMember, Face,
+                    "endPlate" => new EndPlateConnection(Id, Node, supporting, supported, face,
                         Need(Plate, "plate"), Need(Bolts, "bolts").ToGroup(), Need(FlangeWeld, "flangeWeld"), Need(WebWeld, "webWeld")),
-                    "generic" => new GenericConnection(Id, Node, SupportingMember, SupportedMember, Face,
-                        Need(Operations, "operations").Select(o => o.ToOperation(Id)).ToList()),
-                    _ => throw new InvalidDataException($"Ligação {Id}: tipo \"{Type}\" desconhecido (use shearPlate, doubleAngle, endPlate ou generic)."),
+                    "generic" => new GenericConnection(Id, Node, supporting, supported, face,
+                        Need(Operations, "operations").Select(o => o.ToOperation(Id)).ToList(), OtherMembers) { MemberModels = MemberModels },
+                    _ => throw new InvalidDataException($"Ligação {Id}: tipo \"{Type}\" desconhecido (use shearPlate, doubleAngle, endPlate, generic, columnBase ou splice)."),
                 };
             }
             catch (ArgumentException e)
@@ -1389,17 +1569,56 @@ public static class ModelFile
         public FilletWeld? Weld { get; set; }
         public int? Member { get; set; }
         public double? Distance { get; set; }
+        public double? U { get; set; }
+        public double? V { get; set; }
+        public double? Diameter { get; set; }
+        public double? Embedment { get; set; }
+        public double? Length { get; set; }
+        public double? Depth { get; set; }
+        public bool? Top { get; set; }
 
-        public static OperationDto From(ConnectionOperation o) => o switch
+        public string? Name { get; set; }
+        public bool? Enabled { get; set; }
+        public double? Width { get; set; }
+        public double? Height { get; set; }
+        public List<PlateCorner>? Corners { get; set; }
+        public double? Position { get; set; }
+        public double? Chamfer { get; set; }
+        public PartSide? Side { get; set; }
+        public bool? BothSides { get; set; }
+        public ContactKind? Kind { get; set; }
+        public double? A { get; set; }
+        public double? B { get; set; }
+        public double? H { get; set; }
+        public double? Fck { get; set; }
+
+        public static OperationDto From(ConnectionOperation o)
         {
-            PlateOperation p => new() { Op = "plate", Id = p.Id, Outline = p.Outline.Select(v => new[] { v.U, v.V }).ToArray(), Thickness = p.Thickness, Steel = p.Steel, At = PartAtDto.From(p.At) },
+            var dto = Shape(o);
+            (dto.Name, dto.Enabled) = (o.Name, o.Enabled ? null : false);
+            return dto;
+        }
+
+        private static OperationDto Shape(ConnectionOperation o) => o switch
+        {
+            PlateOperation { Shape: PlateShape.Rectangular } p => new() { Op = "plate", Id = p.Id, Width = p.Width, Height = p.Height, Thickness = p.Thickness, Steel = p.Steel, At = PartAtDto.From(p.At), Corners = p.Corners?.ToList() },
+            PlateOperation p => new() { Op = "plate", Id = p.Id, Outline = p.Outline.Select(v => new[] { v.U, v.V }).ToArray(), Thickness = p.Thickness, Steel = p.Steel, At = PartAtDto.From(p.At), Corners = p.Corners?.ToList() },
+            StiffenerOperation st => new() { Op = "stiffener", Id = st.Id, Member = st.Member, Position = st.Position, Thickness = st.Thickness, Chamfer = st.Chamfer, Steel = st.Steel, Side = st.Side == PartSide.Front ? null : st.Side, BothSides = st.BothSides ? true : null },
+            ContactOperation ct => new() { Op = "contact", Id = ct.Id, Parts = [ct.PartA, ct.PartB], Kind = ct.Kind },
+            ConcreteBlockOperation cb => new() { Op = "concrete", Id = cb.Id, A = cb.A, B = cb.B, H = cb.H, Fck = cb.Fck },
             BoltOperation b => new() { Op = "bolts", Id = b.Id, Layout = BoltDto.From(b.Layout), At = PartAtDto.From(b.At), Parts = b.Parts.ToArray() },
             WeldOperation w => new() { Op = "weld", Id = w.Id, Part = w.Part, Target = w.Target, TargetIsMember = w.TargetIsMember ? true : null, Weld = w.Weld },
-            CutOperation c => new() { Op = "cut", Id = c.Id, Member = c.Member, Distance = c.Distance },
+            CutOperation c => new() { Op = "cut", Id = c.Id, Member = c.Member, Distance = c.Distance, Part = c.Part },
+            ExtendOperation e => new() { Op = "extend", Id = e.Id, Member = e.Member, Distance = e.Distance },
+            HoleOperation h => new() { Op = "hole", Id = h.Id, Part = h.Part, U = h.U, V = h.V, Diameter = h.Diameter },
+            AnchorOperation a => new() { Op = "anchors", Id = a.Id, Layout = BoltDto.From(a.Layout), At = PartAtDto.From(a.At), Parts = a.Parts.ToArray(), Embedment = a.Embedment },
+            CopeOperation r => new() { Op = "cope", Id = r.Id, Member = r.Member, Length = r.Length, Depth = r.Depth, Top = r.Top ? true : null },
             _ => throw new NotSupportedException($"Operação {o.Id}: tipo {o.GetType().Name} sem forma no arquivo."),
         };
 
-        public ConnectionOperation ToOperation(int connection)
+        public ConnectionOperation ToOperation(int connection) => Build(connection) with { Name = Name, Enabled = Enabled ?? true };
+
+        private ConnectionOperation Build(int connection)
         {
             T Need<T>(T? value, string name) where T : class =>
                 value ?? throw new InvalidDataException($"Ligação {connection}, operação {Id} ({Op}): falta \"{name}\".");
@@ -1407,13 +1626,25 @@ public static class ModelFile
                 value ?? throw new InvalidDataException($"Ligação {connection}, operação {Id} ({Op}): falta \"{name}\".");
             return Op switch
             {
+                "plate" when Outline is null && Width is not null => PlateOperation.Rectangle(Id, Value(Width, "width"), Value(Height, "height"),
+                    Value(Thickness, "thickness"), Need(Steel, "steel"), Need(At, "at").ToPlacement()) with { Corners = Corners },
                 "plate" => new PlateOperation(Id,
                     Need(Outline, "outline").Select(v => v.Length == 2 ? (v[0], v[1]) : throw new InvalidDataException($"Ligação {connection}, operação {Id}: cada vértice do contorno é um par [u, v].")).ToList(),
-                    Value(Thickness, "thickness"), Need(Steel, "steel"), Need(At, "at").ToPlacement()),
+                    Value(Thickness, "thickness"), Need(Steel, "steel"), Need(At, "at").ToPlacement()) { Corners = Corners },
+                "stiffener" => new StiffenerOperation(Id, Value(Member, "member"), Value(Position, "position"), Value(Thickness, "thickness"),
+                    Chamfer ?? 0, Need(Steel, "steel"), Side ?? PartSide.Front, BothSides ?? false),
+                "contact" => Need(Parts, "parts") is [var a, var b]
+                    ? new ContactOperation(Id, a, b, Value(Kind, "kind"))
+                    : throw new InvalidDataException($"Ligação {connection}, operação {Id}: o contato liga duas peças."),
+                "concrete" => new ConcreteBlockOperation(Id, Value(A, "a"), Value(B, "b"), Value(H, "h"), Value(Fck, "fck")),
                 "bolts" => new BoltOperation(Id, Need(Layout, "layout").ToGroup(), Need(At, "at").ToPlacement(), Need(Parts, "parts")),
                 "weld" => new WeldOperation(Id, Value(Part, "part"), Value(Target, "target"), TargetIsMember ?? false, Need(Weld, "weld")),
-                "cut" => new CutOperation(Id, Value(Member, "member"), Value(Distance, "distance")),
-                _ => throw new InvalidDataException($"Ligação {connection}, operação {Id}: \"{Op}\" desconhecida (use plate, bolts, weld ou cut)."),
+                "cut" => new CutOperation(Id, Value(Member, "member"), Value(Distance, "distance")) { Part = Part },
+                "extend" => new ExtendOperation(Id, Value(Member, "member"), Value(Distance, "distance")),
+                "hole" => new HoleOperation(Id, Value(Part, "part"), Value(U, "u"), Value(V, "v"), Value(Diameter, "diameter")),
+                "anchors" => new AnchorOperation(Id, Need(Layout, "layout").ToGroup(), Need(At, "at").ToPlacement(), Need(Parts, "parts"), Value(Embedment, "embedment")),
+                "cope" => new CopeOperation(Id, Value(Member, "member"), Value(Length, "length"), Value(Depth, "depth"), Top ?? false),
+                _ => throw new InvalidDataException($"Ligação {connection}, operação {Id}: \"{Op}\" desconhecida (use plate, bolts, weld, cut, hole, anchors, cope, stiffener, contact, concrete ou extend)."),
             };
         }
     }
@@ -1426,11 +1657,21 @@ public static class ModelFile
         public double Z { get; set; }
         public PartPlane Plane { get; set; }
         public double? Rotation { get; set; }
+        public PartContact? Against { get; set; }
+        public int? Part { get; set; }
+        public PartFace? Face { get; set; }
+        public PartSide? Side { get; set; }
+        public double? Tilt { get; set; }
 
-        public static PartAtDto From(PartPlacement a) =>
-            new() { Member = a.Member, X = a.X, Y = a.Y, Z = a.Z, Plane = a.Plane, Rotation = a.Rotation == 0 ? null : a.Rotation };
+        public static PartAtDto From(PartPlacement a) => new()
+        {
+            Member = a.Member, X = a.X, Y = a.Y, Z = a.Z, Plane = a.Plane, Rotation = a.Rotation == 0 ? null : a.Rotation,
+            Against = a.Against == PartContact.Free ? null : a.Against, Part = a.Part, Face = a.Face, Side = a.Side == PartSide.Front ? null : a.Side,
+            Tilt = a.Tilt == 0 ? null : a.Tilt,
+        };
 
-        public PartPlacement ToPlacement() => new(Member, X, Y, Z, Plane, Rotation ?? 0);
+        public PartPlacement ToPlacement() =>
+            new(Member, X, Y, Z, Plane, Rotation ?? 0) { Against = Against ?? PartContact.Free, Part = Part, Face = Face, Side = Side ?? PartSide.Front, Tilt = Tilt ?? 0 };
     }
 
     /// <summary>Grupo de parafusos no arquivo: omite espaçamento e gabarito nulos (linha ou coluna única) e a rosca no plano de corte (padrão).</summary>

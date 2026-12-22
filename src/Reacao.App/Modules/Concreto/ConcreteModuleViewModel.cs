@@ -1,0 +1,450 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Reacao.App.Localization;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
+
+namespace Reacao.App.Modules.Concreto;
+
+/// <summary>Barra de concreto da lista do módulo: número, seção e tipo (viga ou pilar).</summary>
+public sealed record ConcreteMemberItem(int Id, string Section, bool IsColumn, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>Linha das verificações do detalhamento: o exigido e o adotado, com o item da norma.</summary>
+public sealed record DetailingRow(string Title, string Item, string Required, string Provided, bool Ok);
+
+/// <summary>Posição da lista de ferros: marca, face, quantidade, bitola, trecho, ganchos e comprimento.</summary>
+public sealed record BarRow(string Mark, string Face, int Quantity, string Diameter, string From, string To, string Hooks, string Length, string Role);
+
+/// <summary>Resumo por bitola: comprimento total e massa.</summary>
+public sealed record SummaryRow(string Diameter, string Length, string Mass);
+
+/// <summary>Bitola da biblioteca: diâmetro, área e massa linear, marcada quando está na lista do projeto.</summary>
+public sealed partial class LibraryRow(double diameter, bool used) : ObservableObject
+{
+    public double Diameter { get; } = diameter;
+
+    public string Name => $"φ {Diameter * 1000:0.#}";
+
+    public string Area => (Math.PI * Diameter * Diameter / 4 * 1e4).ToString("0.000", CultureInfo.CurrentCulture);
+
+    public string Mass => BarSchedule.LinearMass(Diameter).ToString("0.000", CultureInfo.CurrentCulture);
+
+    [ObservableProperty] private bool _used = used;
+}
+
+/// <summary>
+/// Módulo Concreto em janela própria (molde da ADR 0100), no jeito do Eberick: a aba Elemento mostra a seção da viga ou
+/// do pilar com os esforços, deixa editar as armaduras adotadas e traz os cortes, as dobras, os estribos e a lista de
+/// ferros (<see cref="ConcreteMemberDesigner.DetailBeam"/>); a aba Configurações guarda as opções do concreto separadas
+/// das do aço (análise, dimensionamento, detalhamento e biblioteca de bitolas) em todos os critérios de concreto.
+/// As armaduras editadas ficam na sessão (o arquivo ainda não as guarda).
+/// </summary>
+public sealed partial class ConcreteModuleViewModel : ObservableObject
+{
+    private static readonly double[] Library = [0.005, 0.0063, 0.008, 0.010, 0.0125, 0.016, 0.020, 0.025, 0.032, 0.040];
+
+    private readonly Localizer _l;
+    private readonly Func<ResultSet> _results;
+    private readonly Action<EditCommand>? _run;
+    private ModelDocument _document = ModelDocument.Empty();
+    private bool _loading;
+
+    public ConcreteModuleViewModel(Localizer l, Func<ResultSet>? results = null, Action<EditCommand>? run = null)
+    {
+        _l = l;
+        _results = results ?? (() => ResultSet.Empty);
+        _run = run;
+        Exposures = [.. Enumerable.Range(1, 4).Select(i => l["concreteModule.exposure." + i])];
+        Directions = [l["concreteModule.direction.x"], l["concreteModule.direction.y"]];
+    }
+
+    // ---------- Configurações ----------
+
+    public IReadOnlyList<string> Exposures { get; }
+
+    public IReadOnlyList<string> Directions { get; }
+
+    [ObservableProperty] private int _tabIndex;
+    [ObservableProperty] private int _exposure = 1;
+    [ObservableProperty] private string _cover = "";
+    [ObservableProperty] private bool _rigorous;
+    [ObservableProperty] private string _humidity = "70";
+    [ObservableProperty] private string _loadingAge = "30";
+    [ObservableProperty] private string _aggregate = "19";
+    [ObservableProperty] private string _stirrup = "5";
+    [ObservableProperty] private bool _pDelta;
+    [ObservableProperty] private bool _imperfection;
+    [ObservableProperty] private int _imperfectionDirection;
+    [ObservableProperty] private string _settingsMessage = "";
+    [ObservableProperty] private string _criteriaText = "";
+    [ObservableProperty] private bool _canLink;
+
+    public ObservableCollection<LibraryRow> LibraryRows { get; } = [];
+
+    /// <summary>θ1 = 1/(100·√H) entre 1/300 e 1/200 (11.3.3.4.1), com H a altura do modelo; o inverso vai para o cálculo.</summary>
+    public string ImperfectionText => _l.Format("concreteModule.imperfection.ratio", ImperfectionRatio().ToString("0", _l.Culture));
+
+    private double ImperfectionRatio()
+    {
+        var z = _document.Nodes.Values.Select(n => n.Z).DefaultIfEmpty(0).ToList();
+        var h = z.Max() - z.Min();
+        return h > 0 ? 1 / Math.Clamp(1 / (100 * Math.Sqrt(h)), 1.0 / 300, 1.0 / 200) : 300;
+    }
+
+    /// <summary>Lê as opções dos critérios de concreto do documento.</summary>
+    private void LoadSettings()
+    {
+        _loading = true;
+        var criteria = ConcreteSettingsEdits.Criteria(_document);
+        CriteriaText = criteria.Count == 0 ? _l["concreteModule.criteria.none"]
+            : _l.Format("concreteModule.criteria.list", string.Join("; ", criteria.Select(c => c.Name)));
+        CanLink = ConcreteIds(withoutCriterion: true).Count > 0;
+        var o = ConcreteCriteria.Default;
+        string? V(string key) => ConcreteSettingsEdits.Value(_document, key);
+        Exposure = int.TryParse(V(ConcreteCriteriaKeys.Exposure), out var e) && e is >= 1 and <= 4 ? e - 1 : (int)o.Exposure;
+        Cover = Mm(V(ConcreteCriteriaKeys.Cover));
+        Rigorous = bool.TryParse(V(ConcreteCriteriaKeys.RigorousControl), out var r) && r;
+        Humidity = V(ConcreteCriteriaKeys.Humidity) ?? "70";
+        LoadingAge = V(ConcreteCriteriaKeys.LoadingAge) ?? "30";
+        Aggregate = Mm(V(ConcreteCriteriaKeys.Aggregate)) is { Length: > 0 } a ? a : "19";
+        Stirrup = Mm(V(ConcreteCriteriaKeys.StirrupDiameter)) is { Length: > 0 } s ? s : "5";
+        var bars = V(ConcreteCriteriaKeys.BarDiameters) is { } list
+            ? list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm) ? mm / 1000 : 0).ToHashSet()
+            : BarChoice.Standard.ToHashSet();
+        LibraryRows.Clear();
+        foreach (var d in Library)
+            LibraryRows.Add(new LibraryRow(d, bars.Any(b => Math.Abs(b - d) < 1e-6)));
+        PDelta = _document.Analysis.PDelta.Enabled;
+        Imperfection = _document.Analysis.Imperfection is not null;
+        ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
+        OnPropertyChanged(nameof(ImperfectionText));
+        _loading = false;
+    }
+
+    // Opção em m guardada no critério, mostrada em mm.
+    private static string Mm(string? meters) =>
+        double.TryParse(meters, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? (m * 1000).ToString("0.#", CultureInfo.CurrentCulture) : "";
+
+    private List<int> ConcreteIds(bool withoutCriterion) =>
+        _document.Members.Values.Where(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
+                                            && (!withoutCriterion || m.Criterion is null)).Select(m => m.Id).ToList();
+
+    /// <summary>Liga as barras de concreto sem critério ao critério do tipo delas, criando "Concreto, viga" e os outros.</summary>
+    [RelayCommand]
+    private void LinkCriteria()
+    {
+        if (_run is null)
+            return;
+        _run(CriterionEdits.LinkByRole(ConcreteIds(withoutCriterion: true), [MaterialKind.CastInPlaceConcrete, MaterialKind.PrecastConcrete]));
+    }
+
+    /// <summary>Grava as configurações em todos os critérios de concreto (um passo do desfazer) e as da análise.</summary>
+    [RelayCommand]
+    private void ApplySettings()
+    {
+        SettingsMessage = "";
+        if (_run is null || _loading)
+            return;
+        double? Read(string text, double scale = 1) =>
+            string.IsNullOrWhiteSpace(text) ? null
+            : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v * scale : double.NaN;
+        string? Text(double? v) => v?.ToString("G6", CultureInfo.InvariantCulture);
+        var values = new Dictionary<string, string?>
+        {
+            [ConcreteCriteriaKeys.Exposure] = (Exposure + 1).ToString(CultureInfo.InvariantCulture),
+            [ConcreteCriteriaKeys.Cover] = Text(Read(Cover, 0.001)),
+            [ConcreteCriteriaKeys.RigorousControl] = Rigorous ? "true" : null,
+            [ConcreteCriteriaKeys.Humidity] = Text(Read(Humidity)),
+            [ConcreteCriteriaKeys.LoadingAge] = Text(Read(LoadingAge)),
+            [ConcreteCriteriaKeys.Aggregate] = Text(Read(Aggregate, 0.001)),
+            [ConcreteCriteriaKeys.StirrupDiameter] = Text(Read(Stirrup, 0.001)),
+            [ConcreteCriteriaKeys.BarDiameters] = string.Join(";", LibraryRows.Where(r => r.Used && r.Diameter >= 0.008).Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture))),
+        };
+
+        // Confere com a mesma leitura do cálculo antes de gravar: valor inválido não entra no arquivo.
+        try
+        {
+            if (values.Values.Any(v => v == "NaN"))
+                throw new FormatException(_l["concreteModule.error.number"]);
+            ConcreteCriteria.FromOptions(values.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!));
+            if (string.IsNullOrEmpty(values[ConcreteCriteriaKeys.BarDiameters]))
+                throw new FormatException(_l["concreteModule.error.bars"]);
+        }
+        catch (FormatException e)
+        {
+            SettingsMessage = e.Message;
+            return;
+        }
+
+        if (ConcreteSettingsEdits.Criteria(_document).Count == 0)
+        {
+            SettingsMessage = _l["concreteModule.criteria.none"];
+            return;
+        }
+
+        _run(ConcreteSettingsEdits.SetOptions(values));
+        _run(CriteriaEdits.SetPDelta(enabled: PDelta));
+        var dir = ImperfectionDirection == 1 ? (0.0, 1.0) : (1.0, 0.0);
+        _run(CriteriaEdits.SetImperfection(Imperfection ? new SwayImperfection(dir.Item1, dir.Item2, Math.Round(ImperfectionRatio())) : null));
+        SettingsMessage = _l["concreteModule.settings.saved"];
+    }
+
+    // ---------- Elemento ----------
+
+    public ObservableCollection<ConcreteMemberItem> Members { get; } = [];
+
+    [ObservableProperty] private ConcreteMemberItem? _selectedMember;
+    [ObservableProperty] private string _bottomCount = "";
+    [ObservableProperty] private string _bottomDiameter = "";
+    [ObservableProperty] private string _topCount = "";
+    [ObservableProperty] private string _topDiameter = "";
+    [ObservableProperty] private string _stirrupDiameter = "";
+    [ObservableProperty] private string _stirrupSpacing = "";
+    [ObservableProperty] private string _elementMessage = "";
+    [ObservableProperty] private string _forcesText = "";
+    [ObservableProperty] private string _stirrupText = "";
+    [ObservableProperty] private string _totalText = "";
+    [ObservableProperty] private bool _isBeam;
+    [ObservableProperty] private ConcreteBeamDetail? _detail;
+
+    /// <summary>Pilar: seção e barras para o desenho (8 barras iguais da verificação), sem edição por enquanto.</summary>
+    [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter)? _columnSection;
+
+    public ObservableCollection<DetailingRow> Checks { get; } = [];
+
+    public ObservableCollection<BarRow> Bars { get; } = [];
+
+    public ObservableCollection<SummaryRow> Summary { get; } = [];
+
+    /// <summary>Atualiza com o documento: lista das barras de concreto e configurações.</summary>
+    public void Refresh(ModelDocument document)
+    {
+        _document = document;
+        LoadSettings();
+        var keep = SelectedMember?.Id;
+        Members.Clear();
+        foreach (var m in document.Members.Values.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).OrderBy(m => m.Id))
+        {
+            var column = CriterionEdits.Effective(document, m).Role == MemberRole.Column;
+            Members.Add(new ConcreteMemberItem(m.Id, m.Section.Name, column,
+                _l.Format(column ? "concreteModule.member.column" : "concreteModule.member.beam", m.Id, m.Section.Name)));
+        }
+
+        SelectedMember = Members.FirstOrDefault(i => i.Id == keep) ?? Members.FirstOrDefault();
+    }
+
+    /// <summary>Abre na aba Elemento com a barra escolhida.</summary>
+    public void Show(int memberId)
+    {
+        TabIndex = 0;
+        if (Members.FirstOrDefault(i => i.Id == memberId) is { } item)
+            SelectedMember = item;
+    }
+
+    partial void OnSelectedMemberChanged(ConcreteMemberItem? value) => Recalculate(useEdited: true);
+
+    /// <summary>Grava no arquivo as armaduras digitadas (formato 26) e recalcula com elas.</summary>
+    [RelayCommand]
+    private void ApplyBars()
+    {
+        if (SelectedMember is not { } item || _run is null)
+            return;
+        double? Mm(string s) => double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v / 1000 : null;
+        int? N(string s, int min) => int.TryParse(s.Trim(), out var v) && v >= min ? v : null;
+        var error = _l[item.IsColumn ? "concreteModule.error.columnBars" : "concreteModule.error.bars.edit"];
+        if (N(BottomCount, item.IsColumn ? 4 : 2) is not { } nb || (item.IsColumn && nb % 2 != 0) || Mm(BottomDiameter) is not { } db
+            || Mm(StirrupDiameter) is not { } dt || Mm(StirrupSpacing) is not { } st)
+        {
+            ElementMessage = error;
+            return;
+        }
+
+        // Espaçamento digitado em cm: Mm leu como mm, ×10 passa a m.
+        var stirrups = new StirrupSet(dt, st * 10);
+        MemberReinforcement value;
+        if (item.IsColumn)
+            value = new MemberReinforcement(item.Id) { Longitudinal = new BarSet(nb, db), Stirrups = stirrups };
+        else
+        {
+            BarSet? top = string.IsNullOrWhiteSpace(TopCount) ? null
+                : N(TopCount, 2) is { } nt && Mm(TopDiameter) is { } dtop ? new BarSet(nt, dtop) : null;
+            if (!string.IsNullOrWhiteSpace(TopCount) && top is null)
+            {
+                ElementMessage = error;
+                return;
+            }
+
+            value = new MemberReinforcement(item.Id) { Bottom = new BarSet(nb, db), Top = top, Stirrups = stirrups };
+        }
+
+        if (value.Validate() is [var first, ..])
+        {
+            ElementMessage = first;
+            return;
+        }
+
+        _run(ReinforcementEdits.Set(value));
+        Recalculate(useEdited: true);
+        if (ElementMessage.Length == 0)
+            ElementMessage = _l["concreteModule.bars.saved"];
+    }
+
+    /// <summary>Apaga do arquivo as armaduras da barra e volta à escolha do programa.</summary>
+    [RelayCommand]
+    private void AutoBars()
+    {
+        if (SelectedMember is { } item && ReinforcementEdits.Of(_document, item.Id) is not null)
+            _run?.Invoke(ReinforcementEdits.Clear(item.Id));
+        Recalculate(useEdited: true);
+    }
+
+    private void Recalculate(bool useEdited)
+    {
+        ElementMessage = "";
+        Checks.Clear();
+        Bars.Clear();
+        Summary.Clear();
+        Detail = null;
+        ColumnSection = null;
+        ForcesText = StirrupText = TotalText = "";
+        IsBeam = SelectedMember is { IsColumn: false };
+        if (SelectedMember is not { } item)
+            return;
+        var set = _results();
+        if (!set.HasResults)
+        {
+            ElementMessage = _l["concreteModule.error.noResults"];
+            return;
+        }
+
+        var model = ModelBridge.ToModel(_document);
+        var forces = new ResultDesignForces(set);
+        if (item.IsColumn)
+        {
+            ShowColumn(model, forces, item.Id, useEdited ? ReinforcementEdits.Of(_document, item.Id) : null);
+            return;
+        }
+
+        var saved = useEdited ? ReinforcementEdits.Of(_document, item.Id) : null;
+        var detail = ConcreteMemberDesigner.DetailBeam(model, item.Id, forces, Adopted(saved?.Bottom), Adopted(saved?.Top),
+            saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
+        if (detail is null)
+        {
+            ElementMessage = _l["concreteModule.error.beam"];
+            return;
+        }
+
+        Detail = detail;
+        string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);
+        BottomCount = detail.Bottom.Count.ToString(CultureInfo.InvariantCulture);
+        BottomDiameter = Num(detail.Bottom.Diameter * 1000, "0.#");
+        TopCount = detail.Top?.Count.ToString(CultureInfo.InvariantCulture) ?? "";
+        TopDiameter = detail.Top is { } t ? Num(t.Diameter * 1000, "0.#") : "";
+        StirrupDiameter = Num(detail.Stirrups.Diameter * 1000, "0.#");
+        StirrupSpacing = Num(detail.Stirrups.Spacing * 100, "0.#");
+        ForcesText = _l.Format("concreteModule.forces.beam", Num(detail.Envelope.Max(p => p.MPositive)), Num(detail.Envelope.Min(p => p.MNegative)),
+            Num(detail.Envelope.Max(p => Math.Abs(p.V))), Num(detail.Result.Shift * 100, "0.#"));
+        foreach (var c in detail.Result.Checks)
+        {
+            var scale = c.Unit == "m" ? 100 : 1;
+            var unit = c.Unit == "m" ? "cm" : c.Unit;
+            Checks.Add(new DetailingRow(c.Title, c.Item, $"{Num(c.Required * scale)} {unit}".Trim(),
+                double.IsNaN(c.Provided) ? "—" : $"{Num(c.Provided * scale)} {unit}".Trim(), c.Ok));
+        }
+
+        foreach (var b in detail.Result.Bars)
+        {
+            var hooks = (b.HookStart, b.HookEnd) switch
+            {
+                (true, true) => _l["concreteModule.hooks.both"],
+                (true, false) => _l["concreteModule.hooks.start"],
+                (false, true) => _l["concreteModule.hooks.end"],
+                _ => _l["concreteModule.hooks.none"],
+            };
+            Bars.Add(new BarRow(b.Mark, _l[b.Bottom ? "concreteModule.face.bottom" : "concreteModule.face.top"], b.Quantity,
+                $"φ {Num(b.Diameter * 1000, "0.#")}", Num(b.Start), Num(b.End), hooks, Num(b.Length), b.Role));
+        }
+
+        var marks = detail.Result.Schedule(detail.Stirrups);
+        StirrupText = _l.Format("concreteModule.stirrups", marks[^1].Mark, detail.Result.StirrupCount, detail.Stirrups.ToString(),
+            Num(detail.Result.StirrupLength));
+        foreach (var s in BarSchedule.Summary(marks))
+            Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
+        TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
+        if (!detail.Result.Ok)
+            ElementMessage = _l["concreteModule.fails"];
+    }
+
+    private static AdoptedBars? Adopted(BarSet? set) => set is null ? null : new AdoptedBars(set.Count, set.Diameter);
+
+    private void ShowColumn(StructuralModel model, ResultDesignForces forces, int id, MemberReinforcement? saved)
+    {
+        var result = new ConcreteMemberDesigner().Check(model, forces, [id]).FirstOrDefault();
+        var check = result?.Checks.FirstOrDefault(c => c.Id == "FLEXO_COMPRESSAO");
+        if (result is null || check is null)
+        {
+            ElementMessage = result?.Notes.FirstOrDefault()?.Message ?? _l["concreteModule.error.column"];
+            return;
+        }
+
+        double S(string name) => check.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value ?? double.NaN;
+        string Num(double v, string f = "0.##") => double.IsFinite(v) ? v.ToString(f, _l.Culture) : "—";
+        ForcesText = _l.Format("concreteModule.forces.column", Num(S("Nd")), Num(S("Md,tot,y")), Num(S("Md,tot,z")), check.Combination,
+            Num(check.Utilization * 100));
+        var sheet = ConcreteMemberDesigner.Sheet(model, result);
+        var cover = sheet.Header.Details.FirstOrDefault(d => d.Symbol == "c_nom")?.Value ?? 0.03;
+        var (b, h) = (S("b"), S("h"));
+
+        // Automática: a da ficha (8 barras); gravada: a do arquivo.
+        var bars = Adopted(saved?.Longitudinal);
+        if (bars is null && sheet.Header.Details.FirstOrDefault(d => d.Symbol == "A_s,adot")?.Text is { } text && text.Split(" φ ") is [var n, var phi]
+            && double.TryParse(phi, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm))
+            bars = new AdoptedBars(int.Parse(n, CultureInfo.InvariantCulture), mm / 1000);
+        if (bars is null || !(b > 0 && h > 0))
+        {
+            ElementMessage = _l["concreteModule.fails"];
+            return;
+        }
+
+        ConcreteCriteria criteria;
+        try
+        {
+            criteria = ConcreteCriteria.For(model, model.GetMember(id));
+        }
+        catch (FormatException)
+        {
+            criteria = ConcreteCriteria.FromOptions(new Dictionary<string, string>());
+        }
+
+        var stirrups = saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs)
+            : ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter);
+        BottomCount = bars.Count.ToString(CultureInfo.InvariantCulture);
+        BottomDiameter = Num(bars.Diameter * 1000, "0.#");
+        TopCount = TopDiameter = "";
+        StirrupDiameter = Num(stirrups.Diameter * 1000, "0.#");
+        StirrupSpacing = Num(stirrups.Spacing * 100, "0.#");
+        StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(S("As")), stirrups.ToString());
+        ColumnSection = (b, h, cover, bars.Count, bars.Diameter);
+        var ok = check.Ok;
+        foreach (var c in ColumnDetailing.Check(b, h, cover, S("As") / 1e4, bars, stirrups, criteria.Aggregate))
+        {
+            var scale = c.Unit == "m" ? 100 : 1;
+            var unit = c.Unit == "m" ? "cm" : c.Unit;
+            Checks.Add(new DetailingRow(c.Title, c.Item, $"{Num(c.Required * scale)} {unit}".Trim(), $"{Num(c.Provided * scale)} {unit}".Trim(), c.Ok));
+            ok &= c.Ok;
+        }
+
+        if (!ok)
+            ElementMessage = _l["concreteModule.fails"];
+    }
+}

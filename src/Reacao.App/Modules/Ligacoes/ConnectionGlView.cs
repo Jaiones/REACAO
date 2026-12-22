@@ -50,7 +50,8 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         base.OnPropertyChanged(change);
         if (change.Property == PiecesProperty)
         {
-            _needsFit = true;
+            // Reenquadra só quando a geometria muda (outra ligação), não ao pintar ou destacar uma peça.
+            _needsFit |= !ReferenceEquals((change.OldValue as ConnectionPieces)?.Plates, (change.NewValue as ConnectionPieces)?.Plates);
             RequestNextFrameRendering();
         }
     }
@@ -70,10 +71,10 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
 
     private void OnAllowedChanged()
     {
-        // A preferência pode mudar fora da thread da tela (testes, outra janela): a vista se ajusta na dela.
-        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        // A preferência é global e pode mudar em outra thread (testes em paralelo, outra janela): a vista se ajusta na sua.
+        if (!CheckAccess())
         {
-            Avalonia.Threading.Dispatcher.UIThread.Post(OnAllowedChanged);
+            Dispatcher.Post(OnAllowedChanged);
             return;
         }
 
@@ -123,8 +124,10 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         var pieces = Pieces ?? ConnectionPieces.Empty;
         if (_mesh is null || !ReferenceEquals(_meshOf, pieces))
         {
-            _mesh = SceneMesh.FromPolygons(
-                pieces.Plates.SelectMany(s => s.Faces.Where(f => f.Length >= 3).Select(f => (s.Part, (IReadOnlyList<Vec3>)f.Select(V).ToArray()))),
+            // Com a malha de elementos finitos, cada casca é um grupo (id = posição na lista) pintado pela fração dela.
+            _mesh = SceneMesh.FromPolygons(pieces.FemFaces is { } fem
+                ? fem.Select((f, i) => (i, (IReadOnlyList<Vec3>)f.Corners.Select(V).ToArray()))
+                : pieces.Plates.Concat(pieces.Steel).Concat(pieces.Welds).SelectMany(s => s.Faces.Where(f => f.Length >= 3).Select(f => (s.Part, (IReadOnlyList<Vec3>)f.Select(V).ToArray()))),
                 pieces.Members.Select((m, i) => new MeshLine(i, LineKind.Member, V(m.From), V(m.To))));
             _meshOf = pieces;
         }
@@ -136,13 +139,33 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         }
 
         var plate = Pack(Res("R.Accent", Colors.IndianRed));
+        var steel = Pack(Res("R.Steel", Colors.LightSlateGray));
         var colors = new uint[_mesh.VertexCount];
         Array.Fill(colors, plate);
+        // Barras com o perfil e parafusos em cor de aço; ids das chapas e dos sólidos de aço não se repetem.
+        var steelIds = pieces.Steel.Select(s => s.Part).ToHashSet();
+        foreach (var gr in _mesh.Groups.Where(gr => steelIds.Contains(gr.Id)))
+            Array.Fill(colors, steel, gr.First, gr.Count);
+        var weldIds = pieces.Welds.Select(s => s.Part).ToHashSet();
+        foreach (var gr in _mesh.Groups.Where(gr => weldIds.Contains(gr.Id)))
+            Array.Fill(colors, Pack(ConnectionPieces.WeldColor), gr.First, gr.Count);
+        if (pieces.Utilization is { } used)
+        {
+            foreach (var gr in _mesh.Groups.Where(gr => used.ContainsKey(gr.Id)))
+                Array.Fill(colors, Pack(ConnectionPieces.UtilizationColor(used[gr.Id])), gr.First, gr.Count);
+        }
+
+        foreach (var gr in _mesh.Groups.Where(gr => gr.Id == pieces.Selected))
+            Array.Fill(colors, Pack(ConnectionPieces.SelectedColor), gr.First, gr.Count);
+        if (pieces.FemFaces is { } femFaces)
+        {
+            foreach (var gr in _mesh.Groups)
+                Array.Fill(colors, Pack(ConnectionPieces.FemColor(femFaces[gr.Id].Fraction)), gr.First, gr.Count);
+        }
         g.SetMesh(_mesh);
         g.SetColors(colors);
 
         var lines = new LineBatch();
-        var steel = Pack(Res("R.Steel", Colors.LightSlateGray));
         foreach (var l in _mesh.Lines)
             lines.Add(l.A, l.B, steel, 6);
 

@@ -89,6 +89,17 @@ public static class FrameBuilder
             body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Solid, sf.SolidId, pts.Average(p => p.D)));
         }
 
+        foreach (var ff in scene.FoundationFaces)
+        {
+            if (!ff.Corners.Any(InRange))
+                continue;
+            var pts = ff.Corners.Select(Proj).ToArray();
+            if (pts.Any(p => !p.V))
+                continue;
+            var n = Vec3.Cross(ff.Corners[1] - ff.Corners[0], ff.Corners[2] - ff.Corners[0]).Normalized();
+            body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Foundation, ff.SolidId, pts.Average(p => p.D)) { Concrete = true });
+        }
+
         // Pintor: o mais distante primeiro; os fantasmas (profundidade máxima) vão para o fundo.
         body.Sort((x, y) => y.Depth.CompareTo(x.Depth));
 
@@ -97,7 +108,7 @@ public static class FrameBuilder
         foreach (var n in scene.Nodes)
         {
             var p = Proj(n.Position);
-            if (!p.V)
+            if (!p.V || !options.ShowNodes)
                 continue;
             var inRange = InRange(n.Position);
             nodes.Add(new NodePrim(p.P, n.Id, inRange));
@@ -250,7 +261,7 @@ public static class FrameBuilder
             PlateMesh = options.PlateMesh.Select(e => e.Select(c => camera.Project(c, width, height)).ToList())
                 .Where(e => e.All(s => s.Visible)).Select(e => e.Select(s => s.Screen).ToArray()).ToList(),
             PanelSpans = spans,
-            PanelForces = forces,
+            PanelForces = options.ShowLoads ? forces : [],
             DeformedLines = result.Deformed ?? [],
             DeformedTraces = result.Traces ?? [],
             DeformedMax = result.MaxDisplacement,

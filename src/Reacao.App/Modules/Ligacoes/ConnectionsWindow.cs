@@ -19,14 +19,20 @@ public static class ConnectionsWindow
         var window = new Window
         {
             Title = Localizer.Instance["connections.title"],
-            Width = 1100,
-            Height = 720,
+            Width = 1440,
+            Height = 820,
             MinWidth = 800,
             MinHeight = 480,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new ConnectionsView { DataContext = vm },
         };
-        window.Closed += (_, _) => _open = null;
+        // A janela principal fica travada com o módulo aberto: nada se move na estrutura enquanto se modela a ligação.
+        owner.IsEnabled = false;
+        window.Closed += (_, _) =>
+        {
+            _open = null;
+            owner.IsEnabled = true;
+        };
         _open = window;
         window.Show(owner);
         return window;

@@ -79,16 +79,20 @@ public sealed class ResultDesignForces : IDesignForces
         return At(result, memberId, x);
     }
 
+    /// <summary>Barras da peça da barra (ADR 00197) quando ela ainda é uma cadeia alinhada; senão nulo (barra sozinha).</summary>
+    private IReadOnlyList<int>? PieceChain(int memberId) =>
+        _model.PieceOf(memberId) is { } piece ? MemberPieces.Chain(_model, piece.Members).Members : null;
+
     /// <summary>
     /// Maior flecha (m) em relação à reta entre as pontas da barra ou, quando ela está num grupo de flecha em cadeia,
-    /// entre as pontas do grupo: deslocamento menos o da corda no mesmo ponto, sem a parcela ao longo da corda.
+    /// entre as pontas do grupo (ou da peça, ADR 00197): deslocamento menos o da corda no mesmo ponto, sem a parcela ao longo da corda.
     /// Amostra a linha elástica em L/20 de cada barra.
     /// </summary>
     public double? Deflection(int memberId, string combination)
     {
         if (!_states.TryGetValue(combination, out var result) || Span(memberId) is not { } member)
             return null;
-        var chain = _model.DeflectionGroupOf(memberId)?.Members.Select(id => (Id: id, Span: Span(id))).ToList();
+        var chain = (_model.DeflectionGroupOf(memberId)?.Members ?? PieceChain(memberId))?.Select(id => (Id: id, Span: Span(id))).ToList();
         var members = chain is not null && chain.All(m => m.Span is not null)
             ? chain.Select(m => (m.Id, Span: m.Span!.Value)).ToList()
             : [(Id: memberId, Span: member)];

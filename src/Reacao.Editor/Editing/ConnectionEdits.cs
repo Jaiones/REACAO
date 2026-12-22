@@ -30,6 +30,13 @@ public static class ConnectionEdits
     public static EditCommand Add(SteelConnection c) =>
         new("edit.addConnection", d => d.Connections.Any(x => x.Id == c.Id) ? d : d with { Connections = d.Connections.Add(c) }, c.Id, c.Node);
 
+    /// <summary>Acrescenta várias ligações num passo do desfazer (geração automática, 8.7b); número repetido fica de fora.</summary>
+    public static EditCommand AddAll(IReadOnlyList<SteelConnection> list) =>
+        new("edit.generateConnections", d => d with
+        {
+            Connections = d.Connections.AddRange(list.Where(c => d.Connections.All(x => x.Id != c.Id))),
+        }, list.Count);
+
     /// <summary>Troca a ligação de mesmo número (tipo, face e medidas).</summary>
     public static EditCommand Replace(SteelConnection c) =>
         new("edit.connection", d => d.Connections.FindIndex(x => x.Id == c.Id) is var i and >= 0 && !Equals(d.Connections[i], c)

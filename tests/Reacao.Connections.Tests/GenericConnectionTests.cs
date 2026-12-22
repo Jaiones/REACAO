@@ -29,7 +29,7 @@ public class GenericConnectionTests
         new CutOperation(1, 2, 0.15),
         new PlateOperation(2, Rectangle, 0.02, "ASTM A36", new PartPlacement(2, x, 0, 0, PartPlane.YZ)),
         new WeldOperation(3, 2, 2, true, new FilletWeld(0.008, 0.4, 485e3)),
-        new BoltOperation(4, new BoltGroup(0.019, "ASTM F3125 A325", 2, 2, 0.3, 0.12, 0.05, 0.04), new PartPlacement(2, x, 0, 0, PartPlane.YZ), new[] { 2, 1 }),
+        new BoltOperation(4, new BoltGroup(0.019, "ASTM F3125 A325", 2, 2, 0.3, 0.12, 0.05, 0.04), new PartPlacement(2, x, 0, 0, PartPlane.YZ), new[] { 2, -1 }),
     });
 
     [Theory]

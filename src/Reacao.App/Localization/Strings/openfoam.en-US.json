@@ -2,7 +2,7 @@
   "cmd.loads.openfoam": "Virtual tunnel (OpenFOAM)",
   "tip.loads.openfoam": "Builds the wind case on the load panels, runs it on the OpenFOAM installed on this machine and shows the mean Cp of each panel.",
   "openfoam.title": "Virtual tunnel (OpenFOAM)",
-  "openfoam.intro": "Auxiliary CFD wind study (RANS k-ω SST) on the OpenFOAM installed on your machine, in a separate process. It uses the project's load panels and wind data (NBR 6123 wind assistant). Cp is referred to q(h) and does not replace the code's coefficients. One direction on the medium mesh can take hours.",
+  "openfoam.intro": "Auxiliary CFD wind study (RANS k-ω SST) on the OpenFOAM installed on your machine, in a separate process. It uses the project's load panels and wind data (NBR 6123 wind assistant). Cp is referred to q(h) and does not replace the code's coefficients. The solver runs on all cores; one direction on the coarse mesh takes a few minutes, and the medium mesh (to confirm) can take over half an hour.",
   "openfoam.path": "OpenFOAM installation",
   "openfoam.path.hint": "Folder or etc/bashrc; empty searches on its own",
   "openfoam.locate": "Find",
@@ -33,5 +33,6 @@
   "openfoam.apply": "Build wind cases with these Cp",
   "openfoam.apply.tip": "Replaces the generated wind cases with cases using the OpenFOAM Cp in the directions run, with the wind assistant's Cpi. Warns about panels with less load than the NBR 6123 table.",
   "openfoam.applied": "{0} wind case(s) built with the OpenFOAM Cp. Check the warnings below.",
-  "edit.windTunnel": "store the virtual tunnel result"
+  "edit.windTunnel": "store the virtual tunnel result",
+  "openfoam.step": "Step: {0}."
 }

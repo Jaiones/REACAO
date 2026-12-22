@@ -12,8 +12,12 @@ internal static class ComplexSkyline
 {
     /// <param name="real">Parte real (todos os coeficientes guardados).</param>
     /// <param name="imaginary">Parte imaginária, com o mesmo padrão ou um subconjunto dele; nulo = matriz real.</param>
+    /// <param name="perRow">
+    /// Pivô nulo relativo ao maior coeficiente da própria linha, e não da matriz: elos e molas muito rígidos (10⁹) não
+    /// fazem de uma rigidez pequena e legítima (casca plastificada, 10⁻³) um pivô nulo.
+    /// </param>
     /// <exception cref="InvalidOperationException">Pivô nulo: matriz singular.</exception>
-    public static Complex[] Solve(SparseMatrix real, SparseMatrix? imaginary, double[] rhs, double relativeTolerance = 1e-11)
+    public static Complex[] Solve(SparseMatrix real, SparseMatrix? imaginary, double[] rhs, double relativeTolerance = 1e-11, bool perRow = false)
     {
         var n = real.Size;
         var pattern = new SparseMatrix(n);
@@ -83,6 +87,9 @@ internal static class ComplexSkyline
         }
 
         var tolerance = relativeTolerance * Math.Max(scale, double.Epsilon);
+        double Tolerance(int i) => perRow
+            ? relativeTolerance * Math.Max(real.Row(order[i]).Concat(imaginary?.Row(order[i]) ?? Enumerable.Empty<KeyValuePair<int, double>>()).Max(v => Math.Abs(v.Value)), double.Epsilon)
+            : tolerance;
         for (var i = 0; i < n; i++)
         {
             var row = rows[i];
@@ -103,7 +110,7 @@ internal static class ComplexSkyline
                 }
                 else
                 {
-                    if (s.Magnitude <= tolerance)
+                    if (s.Magnitude <= Tolerance(i))
                     {
                         throw new InvalidOperationException("Matriz singular.").With("MATRIZ_SINGULAR");
                     }

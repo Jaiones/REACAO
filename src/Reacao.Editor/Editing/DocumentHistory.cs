@@ -56,6 +56,9 @@ public sealed class DocumentHistory
         if (!next.LayerAssignments.IsEmpty && LayerEdits.Prune(next) is var pruned && !ReferenceEquals(pruned, next.LayerAssignments))
             next = next with { LayerAssignments = pruned };
 
+        // Grupos de barras: a mudança de uma barra vai para as outras do grupo.
+        next = MemberGroupEdits.Sync(Current, next);
+
         if (_transaction is not null)
         {
             Current = next;

@@ -1,0 +1,53 @@
+# ADR 0165 — Contraventamento com cartela e ligações de tubos no gerador
+
+- Estado: aceita
+- Data: 2026-12-21
+- Frente: Ligações (v0.8), itens 4 e 5 do catálogo de ligações clássicas (ADR 0164)
+
+## Contexto
+
+O João pediu que o gerador monte e dimensione sozinho as ligações clássicas de contraventamento e de tubos, com o usuário escolhendo só parafuso ou solda e articulada ou rígida. As referências são o SCI P358 (*Simple joints to Eurocode 3*, 2014), cap. 6.8 (emenda de tubo circular com chapa de topo) e cap. 8 (contraventamento e cartela), e o Tamboli (*Handbook of Structural Steel Connection Design and Details*, 3ª ed.), cap. 2. Nenhum texto desses livros entra no repositório; as verificações são as da NBR 8800:2024.
+
+## Decisão
+
+1. **Sem formato novo.** As ligações são montadas como `GenericConnection` por `BracingTemplates` (corte da diagonal, cartela, soldas, parafusos, chapa no rasgo do tubo, chapas de topo). A verificação lê as operações de volta (`BracingTemplates.Read` e `ReadSplice`): a cartela é a chapa soldada na barra de apoio, a chapa do tubo é a outra chapa soldada na diagonal.
+2. **Tipos.**
+   - Diagonal em cantoneira, U ou barra chata sobreposta à cartela: parafusada (uma linha de parafusos ao longo da diagonal) ou soldada (dois cordões).
+   - Diagonal tubular (CHS ou RHS): soldada, com a cartela no rasgo do tubo (quatro cordões); parafusada, com uma chapa soldada no rasgo e parafusada na cartela.
+   - Emenda de tubo circular: duas chapas de topo e parafusos em círculo (P358 6.8). Na escolha soldada também sai a parafusada, porque o formato não tem solda entre duas barras.
+   - A escolha rígida não se aplica: contraventamento é articulado.
+3. **Cartela.** Fica no plano que contém a diagonal e a barra de apoio, soldada nesta por um lado com filete duplo ao longo da face (P358 8.4: resultante no cordão). O apoio preferido é a viga I, depois o pilar I, depois qualquer barra que não seja diagonal. A largura é a maior entre a peça ligada + 40 mm e a largura de Whitmore.
+4. **Verificações (`BracingDesign.Check`).** Diagonal à tração com C_t (5.2 e 5.2.5); parafusos ao corte, pressão de contato e espaçamentos (6.3); rasgamento da aba da cantoneira (6.5.6); cartela à tração na largura de Whitmore (6.5.3). Cartela à compressão: com sobreposição excêntrica, pelas linhas de plastificação do P358 8.5 (k_amp = 1,2, cartela apoiada numa borda; perfil sobreposto direto com β = 1 só na cartela); concêntrica (tubo com rasgo), como elemento comprimido (6.5.4) com K = 0,65 no comprimento livre (Thornton, como no Tamboli). Filetes (6.2.5) e cisalhamento da parede do tubo junto à solda (6.5.5). Emenda de tubo pelas verificações 2 a 5 do P358 6.8 com as resistências da NBR 8800 (chapa com γ_a1, parafusos por 6.3.3.1).
+5. **Dimensionamento.** Com os esforços, a ligação sobe uma escada: parafusada, diâmetro (16 a 25 mm), número de parafusos (2 a 8), espessura da cartela (8 a 19 mm) e, no tubo, o comprimento do rasgo; soldada, cartela, comprimento dos cordões e perna. Fica o primeiro degrau que passa na tração e na compressão máximas das combinações últimas na ponta da diagonal.
+6. **Ganchos.** `ConnectionGenerator.GeneratePreferred` acrescenta, depois das ligações de viga, as de `BracingTemplates.Generate` (diagonais marcadas como contraventamento ou tirante, ou inclinadas entre 25° e 65°, e emendas de tubo quando pedidas). `ConnectionChecks.Run` manda essas genéricas para `BracingDesign.Governing`.
+
+## Consequências
+
+- O rasgo do tubo não aparece na vista 3D (o formato não tem essa operação) e a chapa no rasgo atravessa o tubo no desenho.
+- A cartela fica do lado de trás do elemento ligado sem olhar para que lado o catálogo vira a aba de fora; no tubo retangular, o lado h fica no plano da cartela.
+- Não se verifica a barra de apoio sob a cartela nem o momento da excentricidade no apoio e no pilar (P358 8.4, figuras 8.8 e 8.9).
+- Só uma linha de parafusos; a distância lateral do furo à borda da cartela não é conferida.
+- A emenda de tubo retangular não existe ainda (o P358 6.8 trata só do circular).
+- O teste da emenda confere o exemplo 5 do P358 (item 6.9); a flambagem da cartela e o resto ficam com contas fechadas, porque o Tamboli e o Pinheiro estão na pasta do João e não puderam ser lidos daqui.
+
+## Adendo (21/12): placa de base de tubo
+
+Pé de pilar tubular (CHS ou RHS) sozinho num apoio ganha placa de base articulada com quatro chumbadores (`BracingTemplates.TubeBase`), verificada pela área efetiva do SCI P358 cap. 7 (verificações 1 a 4) com a pressão de contato do concreto da NBR 8800 6.6.5 e γ_a1 na espessura (`TubeBaseDesign`). O teste confere os exemplos 3 (RHS) e 4 (CHS) do P358.
+
+## Adendo (21/12): chapas sanduíche
+
+No tubo parafusado, a escada tenta, para o mesmo número de parafusos, duas chapas soldadas no rasgo, uma de cada lado da cartela, antes de aumentar a furação. Os parafusos passam a corte duplo, cada chapa leva metade da força, o rasgo corta o tubo em quatro pontos, e a compressão da cartela, agora centrada, segue a regra do tubo soldado (Whitmore com K = 0,65). A leitura reconhece o sanduíche por duas chapas soldadas no tubo e presas pelos mesmos parafusos.
+
+## Adendo (21/12): várias diagonais numa cartela
+
+Com o formato 31 (`GenericConnection.OtherMembers`), as diagonais que chegam ao mesmo apoio, no mesmo plano e do mesmo lado dele dividem uma cartela. A primeira é a barra apoiada; as outras vão nas barras adicionais. A cartela é o contorno convexo das cartelas de cada diagonal, com a maior espessura e a maior perna de solda, e a solda no apoio cobre a borda toda. Cada diagonal é verificada como se chegasse sozinha, e a solda comum leva a soma das maiores forças de cada diagonal, mesmo que venham de combinações diferentes, o que fica a favor da segurança. Diagonais de lados opostos do apoio continuam com cartelas separadas.
+
+No cruzamento em X (só quatro diagonais no nó, em duas retas), as quatro metades vão numa chapa central sem solda em barra. A primeira diagonal fica como barra de apoio da ligação, a segunda como apoiada e as outras nas barras adicionais. Cada diagonal para fora da faixa ocupada pela outra reta, do eixo à ponta da aba.
+
+## Adendo (21/12): terças na chapa de apoio
+
+Terça com papel de terça e perfil formado a frio (U, U enrijecido, Z, Z enrijecido) que chega a uma barra I quase perpendicular ganha uma chapa de apoio vertical, no plano da alma da terça, soldada na mesa de cima. Duas terças em linha dividem a chapa (a segunda nas barras adicionais). Parafusos comuns (A307) e alma da terça seguem a NBR 14762 10.3 até 4,75 mm, e a NBR 8800 acima disso. A chapa é verificada à flexão fora do plano pela cortante lateral na altura dos parafusos, e a solda leva esse momento como binário entre os dois filetes. A terça continua no eixo do nó, como no modelo de barras, e a chapa e os parafusos ficam acima da mesa.
+
+## Adendo (21/12): emenda de tubo retangular
+
+Duas barras de tubo retangular iguais e em linha num nó sem apoio, com emendas pedidas, ganham chapas de topo com duas linhas de parafusos por fora das faces de altura h (SCI P358 item 6.7). A chapa com os parafusos é conferida pelo T-stub com efeito de alavanca do P358, com f_y/γ_a1; parafusos, tubo e solda seguem a NBR 8800. Como no P358, a solda conta só as duas faces junto aos parafusos, mas vai em todo o contorno.

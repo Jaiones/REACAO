@@ -41,7 +41,11 @@ public sealed class PanelsWorkflowTests : IDisposable
         var panel = Assert.Single(_s.Vm.Session.Document.LoadPanels.Values);
         Assert.Equal(3, panel.Outline.Count);
 
-        // Duas direções: duas setas de vão; a carga do caso ativo: centro e meio caminho de cada canto.
+        // Duas direções: duas setas de vão; a carga do caso ativo: centro e meio caminho de cada canto. As setas da carga
+        // seguem o botão Cargas (João, 20/12).
+        _s.Vm.Display.ShowLoads = false;
+        Assert.Empty(_s.Vm.ActiveView!.BuildFrame(1000, 700).PanelForces);
+        _s.Vm.Display.ShowLoads = true;
         var f = _s.Vm.ActiveView!.BuildFrame(1000, 700);
         Assert.Equal(2, f.PanelSpans.Count);
         Assert.Equal(1 + 3, f.PanelForces.Count);

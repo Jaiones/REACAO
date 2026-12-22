@@ -14,14 +14,16 @@ internal static class Parts
     /// Maior força num parafuso do grupo, pelo método elástico: <paramref name="force"/> dividida igualmente, mais o
     /// momento force·e com a força proporcional à distância ao centro do grupo (Pfeil, 8. ed., item 3.4.2).
     /// </summary>
-    internal static double EccentricBoltForce(BoltGroup g, double force, double eccentricity)
+    /// <param name="moment">Momento a mais no grupo, somado a force·e (emenda: parcela da alma).</param>
+    /// <param name="axial">Força ao longo das colunas, dividida igualmente (emenda: parcela axial da alma).</param>
+    internal static double EccentricBoltForce(BoltGroup g, double force, double eccentricity, double moment = 0, double axial = 0)
     {
         var bolts = Positions(g).ToList();
         var polar = bolts.Sum(p => p.X * p.X + p.Y * p.Y);
-        var moment = force * eccentricity;
+        moment += force * eccentricity;
         return bolts.Max(p =>
         {
-            var fx = polar > 0 ? moment * p.Y / polar : 0;
+            var fx = Math.Abs(axial) / bolts.Count + (polar > 0 ? Math.Abs(moment * p.Y) / polar : 0);
             var fy = force / bolts.Count + (polar > 0 ? moment * p.X / polar : 0);
             return Math.Sqrt(fx * fx + fy * fy);
         });

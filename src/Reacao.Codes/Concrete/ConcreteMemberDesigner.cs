@@ -133,7 +133,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("hf", tee ? flange!.Thickness : double.NaN, "m", "espessura da mesa"),
                     Sym("d", d, "m", "altura útil"), Sym("As", flex.As * 1e4, "cm²", "armadura de tração (já com a mínima)"),
                     Sym("As'", flex.AsCompression * 1e4, "cm²", "armadura de compressão"), Sym("As,mín", flex.AsMin * 1e4, "cm²", "armadura mínima"),
-                    Sym("x/d", flex.X / d, "", "posição da linha neutra"), Sym("As,máx", maxAs * 1e4, "cm²", "4 % de Ac")));
+                    Sym("x/d", flex.X / d, "", "posição da linha neutra"), Sym("As,máx", maxAs * 1e4, "cm²", "4 % de Ac"))) { Forces = at.F };
         }
 
         var flexures = new[] { stations.MaxBy(s => s.F.My), stations.MinBy(s => s.F.My) }
@@ -149,7 +149,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         checks.Add(new MemberCheck("CORTANTE", "Força cortante (modelo I)", Norm with { Item = "17.4.2.2" }, shearAt.Combination, shearAt.F.X, uShear,
             Step("CORTANTE", "Compressão das bielas e estribos", "VSd ≤ VRd2", uShear,
                 Sym("VSd", vd, "kN", "cortante de cálculo"), Sym("VRd2", shear.VRd2, "kN", "resistência das bielas"),
-                Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))));
+                Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
 
         if (stations.Max(s => Math.Abs(s.F.Mz)) > 0.05 * Math.Max(md, 1e-9))
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLEXAO_OBLIQUA_VIGA", "A viga tem momento no plano de menor inércia: a flexão oblíqua de viga ainda não é verificada."));
@@ -172,7 +172,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
                     Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
                     Sym("A90/s", torsion.A90PerS * 1e4, "cm²/m", "estribo de torção, um ramo (já com a mínima)"),
-                    Sym("Asl", torsion.Asl * 1e4, "cm²", "armadura longitudinal de torção no perímetro (já com a mínima)"))));
+                    Sym("Asl", torsion.Asl * 1e4, "cm²", "armadura longitudinal de torção no perímetro (já com a mínima)"))) { Forces = twistAt.F });
         }
 
         if (stations.Max(s => Math.Abs(s.F.N)) > 0.1 * concrete.Fcd * b * h)
@@ -255,7 +255,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var asMin = nd > 0 ? ColumnDetailing.MinimumSteel(nd, ac) : 0.004 * ac;
-            if (worstSteel is { } known && asMin <= known && Passes(b, h, edge, nd, moments, concrete, known))
+            // Triagem com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
+            if (worstSteel is { } known && asMin <= known
+                && (Passes(b, h, edge, nd, moments, concrete, known, 8) || Passes(b, h, edge, nd, moments, concrete, known, 24)))
                 continue;
             var required = RequiredSteel(b, h, edge, nd, moments, concrete, out var reached);
             var asReq = Math.Max(required, asMin);
@@ -277,7 +279,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("ℓe,y", leY, "m", "comprimento de flambagem em torno de y"), Sym("ℓe,z", leZ, "m", "comprimento de flambagem em torno de z"),
                     Sym("As,mín", asMin * 1e4, "cm²", "armadura mínima (17.3.5.3.1)"),
                     Sym("As", reached ? asReq * 1e4 : double.NaN, "cm²", reached ? "armadura necessária" : "não passa nem com 8 % de Ac"),
-                    Sym("As,máx", 0.04 * ac * 1e4, "cm²", "4 % de Ac")));
+                    Sym("As,máx", 0.04 * ac * 1e4, "cm²", "4 % de Ac"))) { Forces = s.MinBy(f => f.N) };
         }
 
         return worst is null ? Refuse(m, "SEM_ESFORCOS", "O pilar não tem esforços nas combinações últimas.") : new MemberCheckResult(m.Id, null, [worst], notes);
@@ -325,8 +327,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     private static bool Passes(double b, double h, double edge, double nd, Func<double, (double Y, double Z)?> moments,
-        ConcreteDesignParameters concrete, double total) =>
-        moments(total) is { } mm && Section(b, h, edge, total, concrete).Utilization(nd, mm.Y, mm.Z) <= 1;
+        ConcreteDesignParameters concrete, double total, int directions = 72) =>
+        moments(total) is { } mm && Section(b, h, edge, total, concrete).Utilization(nd, mm.Y, mm.Z, directions) <= 1;
 
     // Área total de 8 barras iguais para utilização ≤ 1, por bissecção até 8 % de Ac (passo de 8 %/1024); os momentos
     // podem depender dela.

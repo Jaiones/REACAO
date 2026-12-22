@@ -11,8 +11,9 @@ public interface IOpenFoamService
     /// <summary>Acha a instalação pelo caminho das configurações (ou sozinho, com ele vazio); nula se não achar.</summary>
     Task<OpenFoamInstallation?> LocateAsync(string? configured, CancellationToken cancellationToken = default);
 
+    /// <param name="progress">Recebe o passo do OpenFOAM que começa (blockMesh, snappyHexMesh, checkMesh, decomposePar, solver) e a fração da direção.</param>
     Task<OpenFoamRun> RunAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null);
 }
 
 /// <summary>A ponte de verdade.</summary>
@@ -32,6 +33,6 @@ public sealed class OpenFoamService : IOpenFoamService
     }
 
     public Task<OpenFoamRun> RunAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory,
-        CancellationToken cancellationToken = default) =>
-        OpenFoamRunner.RunAsync(installation, foamCase, directory, cancellationToken: cancellationToken);
+        CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null) =>
+        OpenFoamRunner.RunAsync(installation, foamCase, directory, cancellationToken: cancellationToken, progress: progress);
 }

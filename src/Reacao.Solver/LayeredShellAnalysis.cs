@@ -15,6 +15,9 @@ public abstract record LayerMaterial
     /// </summary>
     internal abstract (double[] Stress, double[,] Tangent) Update(double[] strain, double[] committed, double[] trial);
 
+    /// <summary>Deformação plástica equivalente acumulada guardada no estado (zero nos materiais sem plasticidade).</summary>
+    internal virtual double PlasticStrain(double[] state) => 0;
+
     /// <summary>O material ajustado a um elemento de tamanho <paramref name="size"/> (regularização do amolecimento).</summary>
     internal virtual LayerMaterial ForLength(double size) => this;
 
@@ -38,14 +41,21 @@ public abstract record LayerMaterial
     /// escoamento e tangente consistente (Simo e Taylor, "A return mapping algorithm for plane stress
     /// elastoplasticity", IJNME, 1986). Guarda a deformação plástica: descarrega com o módulo elástico.
     /// </summary>
-    public static LayerMaterial VonMises(double modulus, double poisson, double yieldStress)
+    /// <param name="hardening">
+    /// Módulo plástico H do encruamento isotrópico linear (kN/m²): a tensão de escoamento passa a ser fy + H·ε̄p, com
+    /// ε̄p a deformação plástica equivalente acumulada. Zero (padrão) é perfeitamente plástico. Na tração uniaxial a
+    /// inclinação do trecho plástico é E·H/(E + H); para uma inclinação E_t, H = E·E_t/(E − E_t) (E_t = E/1000 dá
+    /// H = E/999).
+    /// </param>
+    public static LayerMaterial VonMises(double modulus, double poisson, double yieldStress, double hardening = 0)
     {
-        if (!(double.IsFinite(modulus) && modulus > 0) || !(poisson > -1 && poisson < 0.5) || !(double.IsFinite(yieldStress) && yieldStress > 0))
+        if (!(double.IsFinite(modulus) && modulus > 0) || !(poisson > -1 && poisson < 0.5) || !(double.IsFinite(yieldStress) && yieldStress > 0)
+            || !(double.IsFinite(hardening) && hardening >= 0))
         {
-            throw new ArgumentException($"Camada de von Mises: E e tensão de escoamento finitos e positivos, −1 < ν < 0,5 (recebeu E = {modulus}, ν = {poisson}, fy = {yieldStress}).");
+            throw new ArgumentException($"Camada de von Mises: E e tensão de escoamento finitos e positivos, H finito e não negativo, −1 < ν < 0,5 (recebeu E = {modulus}, ν = {poisson}, fy = {yieldStress}, H = {hardening}).");
         }
 
-        return new VonMisesLayer(modulus, poisson, yieldStress);
+        return new VonMisesLayer(modulus, poisson, yieldStress, hardening);
     }
 
     /// <summary>
@@ -90,10 +100,12 @@ public abstract record LayerMaterial
         }
     }
 
-    /// <summary>Estado: deformação plástica [εx, εy, γxy].</summary>
-    private sealed record VonMisesLayer(double Modulus, double Poisson, double YieldStress) : LayerMaterial
+    /// <summary>Estado: deformação plástica [εx, εy, γxy] e a deformação plástica equivalente acumulada.</summary>
+    private sealed record VonMisesLayer(double Modulus, double Poisson, double YieldStress, double Hardening) : LayerMaterial
     {
-        internal override int StateSize => 3;
+        internal override int StateSize => 4;
+
+        internal override double PlasticStrain(double[] state) => state[3];
 
         internal override (double[], double[,]) Update(double[] strain, double[] committed, double[] trial)
         {
@@ -104,7 +116,8 @@ public abstract record LayerMaterial
             double[,] elastic = { { c, c * Poisson, 0 }, { c * Poisson, c, 0 }, { 0, 0, g } };
             committed.CopyTo(trial, 0);
             double Mises(double a, double b, double t) => Math.Sqrt(a * a - a * b + b * b + 3 * t * t);
-            if (Mises(sx, sy, sxy) <= YieldStress * (1 + 1e-12))
+            var yieldNow = YieldStress + Hardening * committed[3];
+            if (Mises(sx, sy, sxy) <= yieldNow * (1 + 1e-12))
             {
                 return (new[] { sx, sy, sxy }, elastic);
             }
@@ -117,7 +130,9 @@ public abstract record LayerMaterial
                 var pp = p / (1 + a1 * gamma);
                 var qq = q / (1 + a2 * gamma);
                 var tt = sxy / (1 + a2 * gamma);
-                return Mises(pp + qq, pp - qq, tt) - YieldStress;
+                var mises = Mises(pp + qq, pp - qq, tt);
+                // Encruamento: Δε̄p = (2/3)·Δγ·σ̄ (Simo e Taylor, com P acima).
+                return mises - yieldNow - Hardening * 2.0 / 3 * gamma * mises;
             }
 
             double lo = 0, hi = 1e-12;
@@ -157,7 +172,12 @@ public abstract record LayerMaterial
                 trial[i] = committed[i] + gm * flow[i];
             }
 
-            // Tangente consistente: Ξ = (C⁻¹ + Δγ·P)⁻¹ e D = Ξ − (Ξ·n)(Ξ·n)ᵀ/(nᵀ·Ξ·n), com n = P·σ.
+            // Acréscimo equivalente √(2/3·Δεp:Δεp) = (2/3)·Δγ·σ̄, com Δεz = −(Δεx + Δεy) (fluxo sem variação de volume).
+            var equivalent = Mises(stress[0], stress[1], stress[2]);
+            trial[3] = committed[3] + 2.0 / 3 * gm * equivalent;
+
+            // Tangente consistente: Ξ = (C⁻¹ + Δγ·P)⁻¹ e D = Ξ − (Ξ·n)(Ξ·n)ᵀ/(nᵀ·Ξ·n + β), com n = P·σ e, com o
+            // encruamento, β = (4/9)·σ̄²·H/(1 − (2/3)·H·Δγ) (linearização da consistência com κ = fy + H·ε̄p).
             double[,] compliance =
             {
                 { 1 / Modulus + 2 * gm / 3, -Poisson / Modulus - gm / 3, 0 },
@@ -177,7 +197,8 @@ public abstract record LayerMaterial
                 xn[i] = xi[i, 0] * flow[0] + xi[i, 1] * flow[1] + xi[i, 2] * flow[2];
             }
 
-            var denominator = flow[0] * xn[0] + flow[1] * xn[1] + flow[2] * xn[2];
+            var denominator = flow[0] * xn[0] + flow[1] * xn[1] + flow[2] * xn[2]
+                + 4.0 / 9 * equivalent * equivalent * Hardening / (1 - 2.0 / 3 * Hardening * gm);
             for (var i = 0; i < 3; i++)
             {
                 for (var j = 0; j < 3; j++)
@@ -351,6 +372,20 @@ public sealed record LayeredShellOptions
 
     public double Tolerance { get; init; } = 1e-7;
     public int MaxIterations { get; init; } = 60;
+
+    /// <summary>
+    /// Pivô nulo da tangente relativo à própria linha (padrão: ao maior coeficiente da matriz). Use em malhas com elos
+    /// ou molas muito rígidos ao lado de cascas que plastificam, sobretudo com o controle de deslocamento: o teste pela
+    /// matriz declara colapso quando a flexão da casca plastificada fica abaixo de 10⁻¹¹ do elo. Com controle de carga,
+    /// o colapso de verdade passa a aparecer como não convergência, depois das divisões do passo (mais lento).
+    /// </summary>
+    public bool PivotPerRow { get; init; }
+
+    /// <summary>
+    /// Passo que não converge (ou tangente singular) encerra a análise devolvendo os passos já convergidos, em vez de
+    /// lançar a exceção; útil para traçar a curva até o colapso. Se nem o primeiro passo convergir, lança.
+    /// </summary>
+    public bool StopAtFailure { get; init; }
 }
 
 /// <summary>Estado convergido de um passo da análise de cascas em camadas.</summary>
@@ -360,6 +395,16 @@ public sealed record LayeredShellStep(
     IReadOnlyDictionary<int, SupportReaction> Reactions,
     IReadOnlyDictionary<int, ShellForces> Shells)
 {
+    /// <summary>
+    /// Maior deformação plástica equivalente acumulada de cada casca em camadas (entre camadas e pontos de integração),
+    /// ε̄p = Σ√(2/3·Δεp:Δεp); só as camadas de <see cref="LayerMaterial.VonMises"/> plastificam. É a grandeza do limite
+    /// de 5% da EN 1993-1-5, anexo C.8, para ligações por elementos finitos.
+    /// </summary>
+    public IReadOnlyDictionary<int, double> PlasticStrain { get; init; } = new Dictionary<int, double>();
+
+    /// <summary>Maior tensão de von Mises (kPa) de cada casca em camadas, entre camadas e pontos de integração.</summary>
+    public IReadOnlyDictionary<int, double> VonMises { get; init; } = new Dictionary<int, double>();
+
     /// <summary>
     /// Cortante que atravessa um contorno fechado no plano da laje (perímetro de controle da punção, ABNT NBR
     /// 6118:2023, item 19.5), como <see cref="AnalysisResult.ShearAcrossPerimeter"/>, com os cortantes de cada nó
@@ -469,16 +514,22 @@ public static class LayeredShellAnalysis
             control = row[0].Q;
         }
 
-        double[] Solve(SparseMatrix tangent, double[] rhs) => ComplexSkyline.Solve(tangent, null, rhs).Select(x => x.Real).ToArray();
-
         var scale = Math.Max(load.Max(Math.Abs), double.Epsilon);
         var results = new List<LayeredShellStep>();
         var lambda = 0.0;
         var origin = 0.0;
         var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
         // Um passo até o alvo (fator de carga ou deslocamento de controle) por Newton; falso se não convergir.
-        bool TryStep(double target)
+        bool TryStep(double target, bool modified)
         {
+            // Com controle de deslocamento, a tolerância vem do fator do início do passo: medida pelo fator corrente, um
+            // fator que dispara (λ = 10⁵ num patamar) afrouxaria o critério na mesma proporção e o passo seria aceito.
+            var start = lambda;
+            // Newton modificado: a fatoração da tangente (o grosso do custo) é reaproveitada enquanto o resíduo cair a
+            // menos de 30% da iteração anterior; senão a tangente é refeita. Com modified falso, Newton completo (Bathe, Finite Element Procedures, 2ª ed., 8.4.1).
+            SkylineLdl? lu = null;
+            double[]? byLoad = null;
+            var previous = double.MaxValue;
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
                 AnalysisScope.Check();
@@ -491,33 +542,42 @@ public static class LayeredShellAnalysis
                 part.Evaluate(q);
                 part.SubtractForces(residual);
                 var controlError = control < 0 ? 0.0 : target - q[control];
-                if (iteration > 1 && residual.Max(Math.Abs) <= options.Tolerance * Math.Max(Math.Abs(lambda) * scale, 1e-3 * part.MaxForce)
+                if (iteration > 1 && residual.Max(Math.Abs) <= options.Tolerance * Math.Max(Math.Abs(control < 0 || start == 0 ? lambda : start) * scale, 1e-3 * part.MaxForce)
                     && Math.Abs(controlError) <= 1e-10 * Math.Max(1e-12, Math.Abs(target)))
                 {
                     return true;
                 }
 
-                var tangent = new SparseMatrix(n);
-                for (var i = 0; i < n; i++)
-                {
-                    foreach (var (j, value) in k.Row(i))
-                    {
-                        tangent[i, j] = value;
-                    }
-                }
-
-                part.AddTangent(tangent);
+                var norm = residual.Max(Math.Abs);
+                var refresh = !modified || lu is null || norm > 0.3 * previous;
+                previous = norm;
                 double[] delta;
                 try
                 {
-                    var byResidual = Solve(tangent, residual);
+                    if (refresh)
+                    {
+                        var tangent = new SparseMatrix(n);
+                        for (var i = 0; i < n; i++)
+                        {
+                            foreach (var (j, value) in k.Row(i))
+                            {
+                                tangent[i, j] = value;
+                            }
+                        }
+
+                        part.AddTangent(tangent);
+                        lu = SkylineLdl.Factor(tangent, perRow: options.PivotPerRow);
+                        byLoad = null;
+                    }
+
+                    var byResidual = lu!.Solve(residual);
                     if (control < 0)
                     {
                         delta = byResidual;
                     }
                     else
                     {
-                        var byLoad = Solve(tangent, load);
+                        byLoad ??= lu!.Solve(load);
                         // Grau de controle que o carregamento não desloca (desligado, fora do plano da carga): a divisão
                         // daria um fator de carga sem sentido. Erro de entrada, não de convergência.
                         if (!(Math.Abs(byLoad[control]) > 1e-12 * byLoad.Max(Math.Abs)))
@@ -555,7 +615,17 @@ public static class LayeredShellAnalysis
                 lambda = to;
             }
 
-            if (TryStep(to))
+            // O Newton modificado pode se perder num patamar plástico: antes de dividir o passo, ele é refeito com a
+            // tangente nova em toda iteração.
+            var converged = TryStep(to, modified: true);
+            if (!converged)
+            {
+                savedQ.CopyTo(q, 0);
+                lambda = control < 0 ? to : savedLambda;
+                converged = TryStep(to, modified: false);
+            }
+
+            if (converged)
             {
                 part.Commit();
                 return;
@@ -580,7 +650,15 @@ public static class LayeredShellAnalysis
             {
                 AnalysisScope.Step(step - 1, options.Steps);
                 var target = origin + (destination - origin) * step / options.Steps;
-                Advance(origin + (destination - origin) * (step - 1) / options.Steps, target, 0, step);
+                try
+                {
+                    Advance(origin + (destination - origin) * (step - 1) / options.Steps, target, 0, step);
+                }
+                catch (InvalidOperationException) when (options.StopAtFailure && results.Count > 0)
+                {
+                    return results;
+                }
+
                 var deformed = LinearStaticAnalysis.RunOnce(model, homogeneous, Options((double[])q.Clone()), out _);
                 var extra = new Dictionary<int, double[]>();
                 part.AddNodeForces(extra);
@@ -598,7 +676,11 @@ public static class LayeredShellAnalysis
                 });
                 var shells = model.Shells.ToDictionary(sh => sh.Id, sh => part.Forces(sh.Id) ?? Sum(deformed.Shell(sh.Id), fixedState.Shell(sh.Id), factor));
                 results.Add(new LayeredShellStep(
-                    lambda, model.Nodes.ToDictionary(node => node.Id, node => deformed.Displacement(node.Id)), reactions, shells));
+                    lambda, model.Nodes.ToDictionary(node => node.Id, node => deformed.Displacement(node.Id)), reactions, shells)
+                {
+                    PlasticStrain = part.PlasticStrains,
+                    VonMises = part.VonMises,
+                });
             }
 
             origin = destination;

@@ -25,6 +25,9 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
     /// <summary>Área central das vistas (as divisões lado a lado criam outras ao lado desta).</summary>
     public DocumentDock? Views { get; private set; }
 
+    /// <summary>Faixa de baixo (mensagens); as verificações por barra abrem aqui, por cima das mensagens.</summary>
+    public ToolDock? Bottom { get; private set; }
+
     public override IRootDock CreateLayout()
     {
         var left = new ToolDock
@@ -53,7 +56,7 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         IDockable center = Views;
         if (Messages is not null)
         {
-            var bottom = new ToolDock
+            var bottom = Bottom = new ToolDock
             {
                 Id = "BottomDock",
                 Proportion = 0.18,
@@ -106,6 +109,29 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         SetActiveDockable(document);
         if (document.Owner is IDock owner)
             SetFocusedDockable(owner, document);
+    }
+
+    /// <summary>
+    /// Abre <paramref name="pane"/> na faixa de baixo, na frente das mensagens, e alarga a faixa para caber a conta; o 3D
+    /// fica em cima com as cores. Sem faixa de baixo (testes sem mensagens), vai para o grupo central.
+    /// </summary>
+    public void AddBottom(IDockable pane)
+    {
+        if (Bottom is null || Views is null)
+        {
+            AddDocument(pane);
+            return;
+        }
+
+        if (pane.Owner is null)
+            AddDockable(Bottom, pane);
+        SetActiveDockable(pane);
+        SetFocusedDockable(Bottom, pane);
+        if (Bottom.Proportion < 0.45)
+        {
+            Bottom.Proportion = 0.45;
+            Views.Proportion = 0.55;
+        }
     }
 
     /// <summary>Põe <paramref name="view"/> num grupo novo à direita do grupo de <paramref name="beside"/>.</summary>

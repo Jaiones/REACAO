@@ -6,7 +6,7 @@ namespace Reacao.Codes.Concrete.Foundations;
 /// 22.3) e compressão diagonal junto ao pilar pelo τRd2 de 19.5.3.1 (22.6.2.2 b). Unidades kN e m.
 /// Descolamento: <see cref="SoilPressureUniaxial"/> e <see cref="SoilPressureBiaxial"/>.
 /// shortcut: sapata flexível (punção pela 19.5 e flexão de placa) fica com <see cref="Slabs.Punching"/> e com a análise
-/// em casca; sapatas associadas e de divisa não.
+/// em casca; sapatas associadas e de divisa em <see cref="AssociatedFootings"/>.
 /// </summary>
 public static class SpreadFooting
 {
@@ -94,16 +94,24 @@ public static class SpreadFooting
             }
 
             for (var r = 0; r < 3; r++) g[r] -= target[r];
-            if (Math.Abs(g[0]) < 1e-10 * n && Math.Abs(g[1]) < 1e-10 * n * a && Math.Abs(g[2]) < 1e-10 * n * b)
-                return (p[0] + p[1] * a / 2 + p[2] * b / 2, (double)contact / (cells * cells));
+            // Resíduo relativo: força e momentos equilibrados a 1e-8 (a malha discreta não desce muito além disso).
+            var residual = Math.Max(Math.Abs(g[0]) / n, Math.Max(Math.Abs(g[1]) / (n * a), Math.Abs(g[2]) / (n * b)));
+            var result = (p[0] + p[1] * a / 2 + p[2] * b / 2, (double)contact / (cells * cells));
+            if (residual < 1e-8)
+                return result;
 
             var step = Solve3(h, g);
             var e0 = Energy(p);
-            for (var t = 1.0; t > 1e-6; t /= 2)
+            var moved = false;
+            for (var t = 1.0; t > 1e-6 && !moved; t /= 2)
             {
                 double[] trial = [p[0] - t * step[0], p[1] - t * step[1], p[2] - t * step[2]];
-                if (Energy(trial) < e0) { p = trial; break; }
+                if (Energy(trial) < e0) { p = trial; moved = true; }
             }
+
+            // Sem descida possível, o ponto é o mínimo na precisão da malha: aceita se o equilíbrio fecha a 0,1 %.
+            if (!moved)
+                return residual < 1e-3 ? result : throw new InvalidOperationException("A pressão no solo não convergiu.");
         }
 
         throw new InvalidOperationException("A pressão no solo não convergiu.");

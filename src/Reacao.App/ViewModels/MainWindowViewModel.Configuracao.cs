@@ -42,6 +42,7 @@ public sealed partial class MainWindowViewModel
         GetUnits = () => Units,
         SetUnits = u => Units = u,
         OpenEngines = OpenEngines,
+        OpenConcreteSettings = OpenConcreteSettings,
     };
 
     /// <summary>

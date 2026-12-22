@@ -1,0 +1,181 @@
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+
+namespace Reacao.Connections.Design;
+
+/// <summary>
+/// Dimensionamento automático das ligações articuladas geradas (ADR 0164): parte dos valores iniciais
+/// (<see cref="ConnectionDefaults"/>) e sobe, nesta ordem, a espessura da chapa (ou da cantoneira) e o diâmetro dos
+/// parafusos, até a verificação de <see cref="ConnectionChecks"/> passar na cortante dada. Para no primeiro degrau que
+/// passa; se nenhum passar, fica o de menor aproveitamento. A furação (linhas, passo e distâncias) é a dos valores
+/// iniciais.
+/// </summary>
+public static class ConnectionSizing
+{
+    private static readonly double[] Diameters = { 0.016, 0.020, 0.022, 0.024, 0.027 };
+    private static readonly double[] Thicknesses = { 0.0095, 0.0125, 0.016, 0.019 };
+
+    /// <summary>Os valores iniciais do tipo.</summary>
+    public static SteelConnection Start(StructuralModel model, ConnectionKind kind, int id, int node, int supportingMember, int supportedMember, SupportFace face) =>
+        kind switch
+        {
+            ConnectionKind.DoubleAngle => ConnectionDefaults.DoubleAngle(model, id, node, supportingMember, supportedMember, face),
+            ConnectionKind.EndPlate => ConnectionDefaults.EndPlate(model, id, node, supportingMember, supportedMember, face),
+            _ => ConnectionDefaults.ShearPlate(model, id, node, supportingMember, supportedMember, face),
+        };
+
+    /// <summary>A primeira ligação da escada que passa na cortante (kN), na ordem dos tipos dados.</summary>
+    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(kinds);
+        SteelConnection? best = null;
+        var lowest = double.MaxValue;
+        foreach (var c in kinds.SelectMany(Ladder))
+        {
+            var (trail, _) = ConnectionChecks.Check(model, c, shear);
+            if (trail?.Verdict is not { } verdict)
+            {
+                continue;
+            }
+
+            if (verdict.Ok)
+            {
+                return c;
+            }
+
+            if (verdict.Utilization < lowest)
+            {
+                (best, lowest) = (c, verdict.Utilization);
+            }
+        }
+
+        return best ?? kinds[0];
+    }
+
+    /// <summary>
+    /// Os degraus de um tipo, do mais leve ao mais pesado: para cada diâmetro, as espessuras. O filete acompanha a chapa:
+    /// 6 mm até 12,5 mm e 8 mm acima (escolha prática; a perna mínima da NBR 8800 fica abaixo disso).
+    /// </summary>
+    public static IEnumerable<SteelConnection> Ladder(SteelConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        var first = c switch
+        {
+            ShearPlateConnection p => p.Plate.Thickness,
+            EndPlateConnection p => p.Plate.Thickness,
+            DoubleAngleConnection a => a.Angles.Thickness,
+            _ => 0,
+        };
+        foreach (var d in Diameters)
+        {
+            foreach (var t in Thicknesses.Where(x => x > first + 1e-9).Prepend(first))
+            {
+                var leg = t > 0.0125 + 1e-9 ? 0.008 : 0.006;
+                switch (c)
+                {
+                    case ShearPlateConnection p:
+                        yield return new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                            p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = leg });
+                        break;
+                    case EndPlateConnection p:
+                        yield return new EndPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                            p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.FlangeWeld with { Leg = leg }, p.WebWeld with { Leg = leg });
+                        break;
+                    case DoubleAngleConnection a:
+                        yield return new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
+                            a.Angles with { Thickness = t }, a.BeamBolts with { Diameter = d }, a.SupportBolts with { Diameter = d });
+                        break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Articulada soldada: a chapa de cisalhamento dimensionada, soldada no apoio (como já vem) e na alma da viga no lugar
+    /// dos parafusos, com filete da mesma perna dos dois lados da chapa ao longo da altura dela.
+    /// </summary>
+    public static GenericConnection Welded(StructuralModel model, ShearPlateConnection p)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(p);
+        var g = ConnectionTemplates.ToGeneric(model, p);
+        var plate = g.Operations.OfType<PlateOperation>().First().Id;
+        var ops = g.Operations.Select(o => o is BoltOperation b
+            ? new WeldOperation(b.Id, plate, p.SupportedMember, true, p.Weld with { Length = 2 * p.Plate.Height })
+            : o).ToList();
+        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops);
+    }
+
+    /// <summary>
+    /// Dimensiona uma ligação genérica pelos elementos finitos (ADR 0164, como no fluxo de referência, ADR 0163): sobe o
+    /// diâmetro dos parafusos (20, 22, 24 e 27 mm, os métricos da NBR 8800, Tabela 14) e, em cada um, a espessura da chapa (16, 19, 25 e 31,5 mm) até a verificação
+    /// por peça (<see cref="ConnectionFem.Check"/>, análise linear) passar em todas as peças da ligação (as barras ficam
+    /// com o dimensionamento delas); se nenhum passar, fica o de menor
+    /// aproveitamento.
+    /// </summary>
+    /// <param name="make">Monta a ligação para a espessura (m) e o diâmetro (m).</param>
+    public static GenericConnection SizeByFem(StructuralModel model, Func<double, double, GenericConnection> make, IReadOnlyList<MemberLoad> loads, double meshSize = 0.05)
+    {
+        ArgumentNullException.ThrowIfNull(make);
+        return SizeByFem(model, new[] { 0.020, 0.022, 0.024, 0.027 }.SelectMany(d => new[] { 0.016, 0.019, 0.025, 0.0315 }.Select(t => make(t, d))), loads, meshSize);
+    }
+
+    /// <summary>
+    /// O primeiro degrau de <paramref name="ladder"/> (do mais leve ao mais pesado) que passa na verificação por peça
+    /// pelos elementos finitos (<see cref="ConnectionFem.Check"/>, análise linear, só as peças da ligação: chapas,
+    /// parafusos e soldas); se nenhum passar, o de menor aproveitamento.
+    /// </summary>
+    public static GenericConnection SizeByFem(StructuralModel model, IEnumerable<GenericConnection> ladder, IReadOnlyList<MemberLoad> loads, double meshSize = 0.05)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(ladder);
+        ArgumentNullException.ThrowIfNull(loads);
+        GenericConnection? best = null;
+        var lowest = double.MaxValue;
+        foreach (var c in ladder)
+        {
+            // As barras são do dimensionamento delas.
+            var checks = ConnectionFem.Check(model, c, ConnectionFem.Analyze(model, c, loads, meshSize)).Where(x => x.Part > 0).ToList();
+            if (checks.All(x => x.Ok))
+            {
+                return c;
+            }
+
+            var worst = checks.Select(x => x.Utilization).DefaultIfEmpty(0).Max();
+            if (worst < lowest || best is null)
+            {
+                (best, lowest) = (c, worst);
+            }
+        }
+
+        return best ?? throw new ArgumentException("Escada de dimensionamento vazia.", nameof(ladder));
+    }
+
+    /// <summary>
+    /// As cargas da combinação última de maior momento na ponta da barra apoiada (<see cref="ConnectionForces.At"/>,
+    /// <see cref="ConnectionFem.LoadsFrom"/>); nulo sem combinação.
+    /// </summary>
+    /// <param name="byShear">Pela maior cortante (articuladas), no lugar do maior momento.</param>
+    public static IReadOnlyList<MemberLoad>? GoverningLoads(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c, bool byShear = false)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(c);
+        var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
+        var governing = ends.Where(e => e.Member == c.SupportedMember)
+            .MaxBy(e => byShear ? Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz)
+                : Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
+        return governing is null ? null : ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination));
+    }
+
+    /// <summary>Chave de agrupamento: tipo, espessura e diâmetro (ligações iguais depois do dimensionamento).</summary>
+    internal static string Key(SteelConnection c) => c switch
+    {
+        ShearPlateConnection p => $"{nameof(ShearPlateConnection)}|{p.Plate.Thickness}|{p.Bolts.Diameter}",
+        EndPlateConnection p => $"{nameof(EndPlateConnection)}|{p.Plate.Thickness}|{p.Bolts.Diameter}",
+        DoubleAngleConnection a => $"{nameof(DoubleAngleConnection)}|{a.Angles.Thickness}|{a.BeamBolts.Diameter}",
+        GenericConnection g => $"{nameof(GenericConnection)}|{string.Join(";", g.Operations.OfType<PlateOperation>().Select(o => o.Thickness))}",
+        _ => c.GetType().Name,
+    };
+}
