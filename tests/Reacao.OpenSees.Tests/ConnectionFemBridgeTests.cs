@@ -63,20 +63,23 @@ public class ConnectionFemBridgeTests : BridgeTestBase
             "base com travessas" => (ClassicTemplates.BaseWithTraverses(model, ConnectionDefaults.ColumnBase(model, 1, 3, 1)), axial),
             _ => (ConnectionDefaults.ColumnBase(model, 1, 3, 1), axial),
         };
-        var fem = ConnectionFem.Analyze(model, c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c), new[] { load }, meshSize: 0.04);
+        // Joelho: viga até depois da ponta da mísula e lado com fila de nós sob a alma da mísula. Com 0,04 e 0,03 a fila não existe,
+        // a alma fica excêntrica na mesa e a força no plano da casca passa pelo giro fictício (18% nas soldas).
+        var knee = kind == "joelho com mísula";
+        var fem = ConnectionFem.Analyze(model, c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c), new[] { load }, meshSize: knee ? 0.035 : 0.04, depths: knee ? 3 : 2);
 
         // Quadrilátero do Reação × ASDShellQ4: deslocamentos, reações e forças nos parafusos, soldas e contato a 2% da maior
         // de cada grandeza. Rotações e momentos pequenos (giro no plano da casca, que cada formulação trata de um jeito)
         // a 10%.
-        // Nas duas últimas o desvio é maior: chapas unidas de topo passam às soldas o giro em torno da normal, que é fictício, e
-        // a mísula recortada tem triângulos, que pedem malha mais fina (docs/limitacoes.md). Giros e momentos das soldas só são impressos.
-        var loose = kind is "base com travessas" or "joelho com mísula";
+        // Nas duas últimas o desvio é maior: chapas unidas de topo passam às soldas o giro em torno da normal, que é fictício
+        // (docs/limitacoes.md). Giros e momentos das soldas só são impressos.
+        var loose = knee || kind == "base com travessas";
         var options = new ComparisonOptions
         {
-            RelativeTolerance = loose ? 0.1 : 0.02,
+            RelativeTolerance = kind == "base com travessas" ? 0.1 : 0.02,
             Tolerances = new Dictionary<ComparedQuantity, double>
             {
-                [ComparedQuantity.EndForce] = kind == "joelho com mísula" ? 0.2 : loose ? 0.1 : 0.02,
+                [ComparedQuantity.EndForce] = knee ? 0.06 : loose ? 0.1 : 0.02,
                 [ComparedQuantity.Rotation] = loose ? double.PositiveInfinity : 0.1,
                 [ComparedQuantity.ReactionMoment] = 0.1,
                 [ComparedQuantity.EndMoment] = loose ? double.PositiveInfinity : 0.1,

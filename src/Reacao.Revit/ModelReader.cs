@@ -241,7 +241,7 @@ internal static class ModelReader
     /// Material da barra. O "Por categoria" vem vazio na instância: vale o do tipo, depois o único da geometria e, por fim,
     /// o da categoria.
     /// </summary>
-    private static Material? MaterialElementOf(Document doc, FamilyInstance bar)
+    internal static Material? MaterialElementOf(Document doc, FamilyInstance bar)
     {
         ElementId?[] ids = [bar.StructuralMaterialId, bar.Symbol.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM)?.AsElementId()];
         return ids.Select(id => id is null ? null : doc.GetElement(id) as Material).FirstOrDefault(m => m is not null)

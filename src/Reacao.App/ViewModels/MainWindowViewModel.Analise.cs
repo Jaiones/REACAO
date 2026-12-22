@@ -133,6 +133,8 @@ public sealed partial class MainWindowViewModel
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
+                if (!set.HasResults && ModelScan.IsPlanarIn3D(doc))
+                    Message += " " + _l["scan.planarIn3d"];
                 if (combined > 0 && set.HasResults)
                     Message += " " + _l.Format("analysis.combinationsGenerated", combined);
                 return;

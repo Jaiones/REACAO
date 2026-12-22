@@ -33,6 +33,24 @@ public class RevitConnectionsTests
     }
 
     [Fact]
+    public void Quatro_diagonais_vao_em_volta_do_no()
+    {
+        // O X com as pontas fora de ordem: 1 e 2 são opostas.
+        var model = new StructuralModel();
+        var steel = new Material("Aço", 200e6, 77);
+        var section = new Section("S", 1e-3, 1e-6, 1e-6, 1e-8);
+        var center = model.AddNode(1, 0, 0, 0);
+        foreach (var (id, x, z) in new[] { (1, 1, 1), (2, -1, -1), (3, -1, 1), (4, 1, -1) })
+            model.AddMember(new Member(id, center, model.AddNode(id + 1, x, 0, z), section, steel));
+        var c = new GenericConnection(1, center.Id, 1, 2, SupportFace.ColumnFlange, [], otherMembers: [3, 4]) { Template = nameof(BracingTemplates.Crossing) };
+        var s = RevitConnections.Map(model, c);
+        Assert.Equal("Four diagonals - middle gusset plate", s.RevitType);
+        var at = s.Members.ToList();
+        Assert.Equal(2, Math.Abs(at.IndexOf(1) - at.IndexOf(2)));
+        Assert.Equal(RevitConnections.BarsOf(s.RevitType!), s.Members.Count);
+    }
+
+    [Fact]
     public void Todo_tipo_da_tabela_tem_o_identificador_do_Revit()
     {
         Assert.All(RevitConnections.Table.Where(r => r.Revit is not null), r => Assert.True(RevitConnections.Guids.ContainsKey(r.Revit!), r.Revit));

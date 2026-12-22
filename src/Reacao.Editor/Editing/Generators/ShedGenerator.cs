@@ -10,9 +10,11 @@ public static partial class GeneratorEdits
     /// Uma barra do galpão: pontas e função (pilar, viga, terça ou tirante do contraventamento). Com linhas de corrente,
     /// a terça de um módulo se divide nas correntes: <see cref="Piece"/> numera a terça inteira (as partes viram uma peça)
     /// e <see cref="SagRod"/> marca as correntes. <see cref="Girt"/> marca as longarinas de fechamento lateral (função de
-    /// terça, deitadas na parede); com longarinas, o pilar se divide nelas e também vira uma peça.
+    /// terça, deitadas na parede); com longarinas, o pilar se divide nelas e também vira uma peça. <see cref="Post"/> marca
+    /// os pilaretes de oitão (função de pilar, girados para o vento no oitão).
     /// </summary>
-    public readonly record struct ShedLine(Vec3 Start, Vec3 End, MemberRole Role, int Piece = -1, bool SagRod = false, bool Girt = false);
+    public readonly record struct ShedLine(Vec3 Start, Vec3 End, MemberRole Role, int Piece = -1, bool SagRod = false, bool Girt = false,
+        bool Post = false);
 
     /// <summary>
     /// Linhas de um galpão de duas águas (roteiro 5.2b). Pórticos transversais ao longo de X, com vão
@@ -24,10 +26,11 @@ public static partial class GeneratorEdits
     /// cada terça se divide nas correntes e as correntes ligam as terças vizinhas de beiral a beiral. Com
     /// <paramref name="girtSpaces"/> trechos por parede lateral, há uma longarina em cada divisão da altura do pilar (a de
     /// cima é a terça do beiral), dividida nas correntes como as terças, com correntes verticais da primeira longarina
-    /// até o beiral.
+    /// até o beiral. Com <paramref name="gableEnds"/>, os oitões ganham pilaretes nas divisões das terças (da base à
+    /// viga do pórtico da ponta) e longarinas nas mesmas alturas das laterais, de pilar a pilarete, sem correntes.
     /// </summary>
     public static IReadOnlyList<ShedLine> ShedLines(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
-        int sagRods = 0, int girtSpaces = 0)
+        int sagRods = 0, int girtSpaces = 0, bool gableEnds = false)
     {
         if (sagRods < 0)
             throw new ArgumentException("O número de linhas de corrente não pode ser negativo.");
@@ -73,6 +76,27 @@ public static partial class GeneratorEdits
             for (var i = 0; i < 2 * n; i++)
                 lines.Add(new(roofs[k][i], roofs[k][i + 1], MemberRole.Beam));
         }
+
+        if (gableEnds)
+            foreach (var k in new[] { 0, frames.Count - 1 })
+            {
+                var stations = new List<double> { 0 };
+                for (var i = 1; i < 2 * n; i++)
+                {
+                    var top = roofs[k][i];
+                    var foot = new Vec3(top.X, top.Y, frames[k].Z);
+                    var heights = girts.Select(z => foot + new Vec3(0, 0, z)).Prepend(foot).Append(top).ToList();
+                    for (var h = 0; h + 1 < heights.Count; h++)
+                        lines.Add(new(heights[h], heights[h + 1], MemberRole.Column, girts.Count > 0 ? piece : -1, Post: true));
+                    piece++;
+                    stations.Add(top.X - frames[k].X);
+                }
+
+                stations.Add(span);
+                foreach (var z in girts)
+                    for (var s = 0; s + 1 < stations.Count; s++)
+                        lines.Add(new(frames[k] + new Vec3(stations[s], 0, z), frames[k] + new Vec3(stations[s + 1], 0, z), MemberRole.Purlin, Girt: true));
+            }
 
         for (var k = 0; k < bays.Count; k++)
         {
@@ -157,13 +181,18 @@ public static partial class GeneratorEdits
     /// L_b (decisão de 22/12, <c>BucklingLengths.WeakAxis</c>). As correntes só trabalham à tração, com a seção
     /// <paramref name="sagRod"/> (sem ela, a do contraventamento). As longarinas (<paramref name="girtSpaces"/>) usam a
     /// seção <paramref name="girt"/> (sem ela, a da terça) deitada (giro de 90°, eixo forte para o vento na parede) e,
-    /// com correntes, viram peças como as terças; os pilares divididos nas longarinas viram uma peça cada.
+    /// com correntes, viram peças como as terças; os pilares divididos nas longarinas viram uma peça cada. Os pilaretes de
+    /// oitão (<paramref name="gableEnds"/>) usam <paramref name="gablePost"/> (sem ela, a do pilar), girados 90° para
+    /// o vento no oitão. Os pilares e pilaretes divididos nas longarinas ficam travados nelas (K·L do eixo fraco).
+    /// Com <paramref name="simplySupportedPurlins"/>, terças e longarinas ficam biapoiadas em cada módulo (momentos
+    /// liberados nas pontas, como na ligação parafusada comum), sem momento negativo sobre os pórticos.
     /// </remarks>
     public static EditCommand Shed(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
         Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false,
-        int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null)
+        int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null,
+        bool simplySupportedPurlins = false)
     {
-        var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces);
+        var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds);
         return new EditCommand("edit.generateShed", d =>
         {
             var pieces = new Dictionary<int, List<int>>();
@@ -171,6 +200,7 @@ public static partial class GeneratorEdits
             {
                 var section = l.Role switch
                 {
+                    MemberRole.Column when l.Post => gablePost ?? column,
                     MemberRole.Column => column,
                     MemberRole.Beam => rafter,
                     MemberRole.Purlin when l.Girt => girt ?? purlin,
@@ -180,21 +210,33 @@ public static partial class GeneratorEdits
                 };
                 var id = d.NextMemberId;
                 d = DrawEdits.AddMember(l.Start, l.End, section, material, MemberKinds.ForRole(l.Role), l.Role).Apply(d);
-                if (l.Girt && d.Members.TryGetValue(id, out var added))
+                if ((l.Girt || l.Post) && d.Members.TryGetValue(id, out var added))
                     d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: Math.PI / 2)) };
                 if (l.Piece >= 0 && d.Members.ContainsKey(id))
                     (pieces.TryGetValue(l.Piece, out var list) ? list : pieces[l.Piece] = []).Add(id);
             }
 
-            foreach (var ids in pieces.Values.Where(p => p.Count > 1))
+            if (simplySupportedPurlins)
             {
-                if (d.Members[ids[0]].Design?.Role == MemberRole.Column)
+                // Pontas de cada terça ou longarina no pórtico: a primeira e a última parte da peça, ou a barra inteira.
+                var spans = pieces.Values.Concat(d.Members.Values
+                    .Where(m => m.Design?.Role == MemberRole.Purlin && !pieces.Values.Any(p => p.Contains(m.Id))).Select(m => new List<int> { m.Id }))
+                    .Where(p => d.Members[p[0]].Design?.Role == MemberRole.Purlin);
+                var members = d.Members;
+                foreach (var span in spans)
                 {
-                    d = PieceEdits.Create(PieceEdits.NextName(d), ids).Apply(d);
-                    continue;
+                    var (first, last) = (members[span[0]], members[span[^1]]);
+                    members = members.SetItem(first.Id, first.WithConnections(EndConnection.Pinned, first.ConnectionAtEnd));
+                    last = members[last.Id];
+                    members = members.SetItem(last.Id, last.WithConnections(last.ConnectionAtStart, EndConnection.Pinned));
                 }
 
-                // Travamentos da mesa superior nas correntes, em metros a partir do início da terça (a peça).
+                d = d with { Members = members };
+            }
+
+            foreach (var ids in pieces.Values.Where(p => p.Count > 1))
+            {
+                // Travamentos da mesa superior nas correntes (ou nas longarinas, no pilar), em metros a partir do início da peça.
                 var parts = ids.Select(id => d.Members[id]).ToList();
                 var cuts = parts.Take(parts.Count - 1).Select((_, j) => parts.Take(j + 1).Sum(m => m.Length)).ToList();
                 var members = d.Members;

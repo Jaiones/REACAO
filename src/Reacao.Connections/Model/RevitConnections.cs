@@ -45,7 +45,7 @@ public static partial class RevitConnections
         (nameof(BracingTemplates.RailPost), "Railing post connection", null),
         (nameof(PurlinTemplates.Cleat), "Purlin connection", null),
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
-        (nameof(PurlinTemplates.Splice), "Double purlin splice plate connection", null),
+        (nameof(PurlinTemplates.Splice), "Shear splice plate", null),
         (nameof(ClassicTemplates.ExtendedEndPlate), "Moment connection", null),
         (nameof(ClassicTemplates.WeldedBeam), "Moment connection", null),
         (nameof(ClassicTemplates.SeatedAngle), "Column beam seat angle", null),
@@ -74,6 +74,34 @@ public static partial class RevitConnections
         ("FlatBracingTensionBolt", null, "arranjo do Revit ainda não conferido (Flat bracing with tension bolt)"),
         ("FoldedCleat", null, "arranjo do Revit ainda não conferido (Tube connection with folded cleat)"),
     };
+
+    /// <summary>
+    /// Quantas barras o tipo pede no catálogo do Revit 2026. Com outra quantidade ele cria a ligação sem chapa nem parafuso,
+    /// e não avisa.
+    /// </summary>
+    public static int BarsOf(string revitType) => revitType switch
+    {
+        "Base plate" or "Tube base plate" or "Corner base plate" or "Base plate cut" or "Base plate with traverse, bolted" or "Base plate with traverse, welded" => 1,
+        "Double side clip angle" or "Double side end plate with safety bolt" or "Through plate" or "Gusset plate for 2 diagonals" or "Gusset plate in center"
+            or "Two purlins with bolts" or "Two purlins with welds" or "Lap purlin plate" => 3,
+        "Gusset plate for 3 diagonals" or "Four diagonals - middle gusset plate" => 4,
+        _ => 2,
+    };
+
+    /// <summary>Barras do nó em volta dele, no plano das duas primeiras não paralelas: o Revit pede as quatro diagonais nessa ordem.</summary>
+    private static List<int> Around(StructuralModel model, int node, List<int> members)
+    {
+        var away = members.ConvertAll(id =>
+        {
+            var m = model.GetMember(id);
+            var (a, b) = m.Start.Id == node ? (m.Start, m.End) : (m.End, m.Start);
+            return new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Normalized();
+        });
+        var x = away[0];
+        var normal = away.Select(d => Vector3.Cross(x, d)).MaxBy(n => n.Length);
+        var y = Vector3.Cross(normal.Normalized(), x);
+        return members.Zip(away).OrderBy(p => Math.Atan2(Vector3.Dot(p.Second, y), Vector3.Dot(p.Second, x))).Select(p => p.First).ToList();
+    }
 
     /// <summary>A ligação como ligação padrão do Revit: tipo, barras na ordem, medidas; ou o motivo de não haver.</summary>
     public static RevitConnectionSpec Map(StructuralModel model, SteelConnection c)
@@ -114,6 +142,11 @@ public static partial class RevitConnections
                 break;
         }
 
+        if (type == "Four diagonals - middle gusset plate")
+        {
+            members = Around(model, c.Node, members);
+        }
+
         return new RevitConnectionSpec(c.Id, c.Node, type, members, values, texts, type is null ? missing ?? "sem correspondente" : null);
     }
 
@@ -135,11 +168,6 @@ public static partial class RevitConnections
                 if (reads.Any(r => r.Layout.Sandwich))
                 {
                     return ("Tube connection with sandwich plates", null);
-                }
-
-                if (model.Supports.Any(s => s.Node.Id == c.Node) && Vertical(c.SupportingMember))
-                {
-                    return ("Gusset plate to column and base plate", null);
                 }
 
                 var braces = 1 + (c.OtherMembers?.Count ?? 0);
