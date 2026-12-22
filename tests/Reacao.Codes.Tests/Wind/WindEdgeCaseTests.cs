@@ -109,6 +109,10 @@ public class WindEdgeCaseTests
         Assert.Equal(-0.2, g.Cases.Single(c => c.Direction == 180).Cpi, 9);
         Assert.Throws<ArgumentException>(() => WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III,
             BuildingClass.B, 3, [0], opening: new WindDominantOpening(6, 3)));
+
+        // Pelo arquivo (formato 36): a abertura gravada em WindSettings chega ao gerador.
+        m.Wind = new WindSettings { V0 = 30, Category = "III", BuildingClass = "B", S3Group = 3, Cpi = [0], DominantOpening = new WindDominantOpening(1, 3) };
+        Assert.Equal(0.6, WindCaseGenerator.Generate(m).Cases.Single(c => c.Direction == 90).Cpi, 9);
     }
 
     /// <summary>
