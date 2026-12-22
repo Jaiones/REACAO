@@ -22,15 +22,24 @@ internal static class MemberDeflection
 
     public static MemberPointDisplacement At(
         Member member, double x, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32,
+        double freeCurvatureXY = 0, double freeCurvatureXZ = 0, IEnumerable<double>? breaks = null, double freeStrainVariation = 0) =>
+        Along(member, [x], start, end, forces, pieces, freeCurvatureXY, freeCurvatureXZ, breaks, freeStrainVariation)[0];
+
+    /// <summary>
+    /// Os mesmos deslocamentos de <see cref="At"/> em vários pontos da barra, com a integral até a ponta feita uma vez só
+    /// (a deformada na tela pede 21 pontos por barra).
+    /// </summary>
+    public static MemberPointDisplacement[] Along(
+        Member member, IReadOnlyList<double> xs, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32,
         double freeCurvatureXY = 0, double freeCurvatureXZ = 0, IEnumerable<double>? breaks = null, double freeStrainVariation = 0)
     {
         start = Shifted(start, member.OffsetAtStart);
         end = Shifted(end, member.OffsetAtEnd);
 
         var length = member.Length;
-        if (x < 0 || x > length * (1 + 1e-12))
+        if (xs.Any(x => x < 0 || x > length * (1 + 1e-12)))
         {
-            throw new ArgumentOutOfRangeException(nameof(x), "O ponto precisa estar dentro da barra.");
+            throw new ArgumentOutOfRangeException("x", "O ponto precisa estar dentro da barra.");
         }
 
         var axes = member.LocalAxes();
@@ -85,22 +94,29 @@ internal static class MemberDeflection
             return sum;
         }
 
-        var atX = Integrals(x);
         var atEnd = Integrals(length);
-        var ratio = x / length;
-        // Deformação livre que varia linearmente no eixo, Δε·(x/L − 1/2): integrada e ajustada aos nós dá
-        // Δε·x·(x − L)/(2L) (a parte média já está no deslocamento dos nós).
-        var u = a[0] + atX[0] + ratio * (b[0] - a[0] - atEnd[0]) + freeStrainVariation * x * (x - length) / (2 * length);
-        // Curvatura livre κ (gradiente de temperatura), constante na barra: soma-se a M/EI. A integral dupla dá
-        // κ·x²/2 e o ajuste linear aos nós tira κ·L·x/2; sobra −κ·x·(L − x)/2.
-        var free = -x * (length - x) / 2;
-        var w = a[2] + atX[1] + ratio * (b[2] - a[2] - atEnd[1]) + freeCurvatureXZ * free;
-        var v = a[1] + atX[2] + ratio * (b[1] - a[1] - atEnd[2]) + freeCurvatureXY * free;
-        return new MemberPointDisplacement(
-            member.Id, x,
-            axes[0, 0] * u + axes[1, 0] * v + axes[2, 0] * w,
-            axes[0, 1] * u + axes[1, 1] * v + axes[2, 1] * w,
-            axes[0, 2] * u + axes[1, 2] * v + axes[2, 2] * w);
+        var points = new MemberPointDisplacement[xs.Count];
+        for (var i = 0; i < xs.Count; i++)
+        {
+            var x = xs[i];
+            var atX = Integrals(x);
+            var ratio = x / length;
+            // Deformação livre que varia linearmente no eixo, Δε·(x/L − 1/2): integrada e ajustada aos nós dá
+            // Δε·x·(x − L)/(2L) (a parte média já está no deslocamento dos nós).
+            var u = a[0] + atX[0] + ratio * (b[0] - a[0] - atEnd[0]) + freeStrainVariation * x * (x - length) / (2 * length);
+            // Curvatura livre κ (gradiente de temperatura), constante na barra: soma-se a M/EI. A integral dupla dá
+            // κ·x²/2 e o ajuste linear aos nós tira κ·L·x/2; sobra −κ·x·(L − x)/2.
+            var free = -x * (length - x) / 2;
+            var w = a[2] + atX[1] + ratio * (b[2] - a[2] - atEnd[1]) + freeCurvatureXZ * free;
+            var v = a[1] + atX[2] + ratio * (b[1] - a[1] - atEnd[2]) + freeCurvatureXY * free;
+            points[i] = new MemberPointDisplacement(
+                member.Id, x,
+                axes[0, 0] * u + axes[1, 0] * v + axes[2, 0] * w,
+                axes[0, 1] * u + axes[1, 1] * v + axes[2, 1] * w,
+                axes[0, 2] * u + axes[1, 2] * v + axes[2, 2] * w);
+        }
+
+        return points;
     }
 
     /// <summary>Translação da ponta do trecho rígido r preso ao nó: u + θ × r.</summary>

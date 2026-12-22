@@ -617,28 +617,32 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var neg = Res("R.DiagramNeg", Color.FromArgb(90, 229, 56, 59));
         var posBrush = new SolidColorBrush(pos);
         var negBrush = new SolidColorBrush(neg);
-        foreach (var d in f.DiagramFills)
-            ctx.DrawGeometry(d.Positive ? posBrush : negBrush, null, Poly(d.Points.Select(P).ToArray()));
-        var outline = new Pen(Brush("R.DiagramLine", Colors.SteelBlue), 1.2) { LineJoin = PenLineJoin.Round };
-        foreach (var line in f.DiagramLines)
-            for (var i = 0; i + 1 < line.Length; i++)
-                ctx.DrawLine(outline, P(line[i]), P(line[i + 1]));
+        // Um desenho por cor, e não um por trecho: com milhares de barras, um DrawLine por trecho travava a janela.
+        ctx.DrawGeometry(posBrush, null, Figures(f.DiagramFills.Where(d => d.Positive).Select(d => d.Points), closed: true));
+        ctx.DrawGeometry(negBrush, null, Figures(f.DiagramFills.Where(d => !d.Positive).Select(d => d.Points), closed: true));
+        Strokes(ctx, f.DiagramLines, Res("R.DiagramLine", Colors.SteelBlue), 1.2);
 
         var colored = _vm!.Results is { ColorScale: true } && f.DeformedMax > 0;
         if (colored)
         {
-            // Escala de cores: cada trecho com a cor do |u| médio das pontas (azul zero, vermelho o máximo).
+            // Escala de cores: cada trecho com a cor do |u| médio das pontas (azul zero, vermelho o máximo), em 64 faixas
+            // desenhadas uma vez cada.
+            const int steps = 64;
+            var bands = new List<Vec2[]>[steps + 1];
             foreach (var t in f.DeformedTraces)
             {
                 for (var i = 0; i + 1 < t.Points.Length; i++)
                 {
-                    var frac = (t.Magnitudes[i] + t.Magnitudes[i + 1]) / 2 / f.DeformedMax;
-                    var pen = new Pen(new SolidColorBrush(Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of(frac))), 3)
-                    {
-                        LineCap = PenLineCap.Round,
-                    };
-                    ctx.DrawLine(pen, P(t.Points[i]), P(t.Points[i + 1]));
+                    var frac = Math.Clamp((t.Magnitudes[i] + t.Magnitudes[i + 1]) / 2 / f.DeformedMax, 0, 1);
+                    (bands[(int)Math.Round(frac * steps)] ??= []).Add([t.Points[i], t.Points[i + 1]]);
                 }
+            }
+
+            for (var k = 0; k <= steps; k++)
+            {
+                if (bands[k] is not { } segments)
+                    continue;
+                Strokes(ctx, segments, Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of((double)k / steps)), 3);
             }
 
             if (f.Map is null)
@@ -646,10 +650,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         }
         else
         {
-            var deformed = new Pen(Brush("R.Deformed", Colors.Orange), 2) { LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            foreach (var line in f.DeformedLines)
-                for (var i = 0; i + 1 < line.Length; i++)
-                    ctx.DrawLine(deformed, P(line[i]), P(line[i + 1]));
+            Strokes(ctx, f.DeformedLines, Res("R.Deformed", Colors.Orange), 2);
         }
 
         DrawDeformedProbe(ctx, f);
@@ -1247,6 +1248,43 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         for (var i = 1; i < pts.Count; i++)
             c.LineTo(pts[i]);
         c.EndFigure(true);
+        return g;
+    }
+
+    /// <summary>Polilinhas de uma cor num desenho só (<see cref="StrokeBatch"/>).</summary>
+    private void Strokes(DrawingContext ctx, IEnumerable<Vec2[]> lines, Color color, double thickness)
+    {
+        var segments = new List<float>();
+        foreach (var line in lines)
+        {
+            for (var i = 0; i + 1 < line.Length; i++)
+            {
+                segments.Add((float)line[i].X);
+                segments.Add((float)line[i].Y);
+                segments.Add((float)line[i + 1].X);
+                segments.Add((float)line[i + 1].Y);
+            }
+        }
+
+        if (segments.Count > 0)
+            ctx.Custom(new StrokeBatch(new Rect(Bounds.Size), color.ToUInt32(), thickness, segments.ToArray()));
+    }
+
+    /// <summary>Várias polilinhas (ou polígonos, com <paramref name="closed"/>) numa geometria só, para um desenho só.</summary>
+    private static StreamGeometry Figures(IEnumerable<Vec2[]> lines, bool closed)
+    {
+        var g = new StreamGeometry();
+        using var c = g.Open();
+        foreach (var line in lines)
+        {
+            if (line.Length < 2)
+                continue;
+            c.BeginFigure(P(line[0]), closed);
+            for (var i = 1; i < line.Length; i++)
+                c.LineTo(P(line[i]));
+            c.EndFigure(closed);
+        }
+
         return g;
     }
 
