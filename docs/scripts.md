@@ -12,6 +12,8 @@ pip install "git+https://github.com/Jaiones/REACAO#subdirectory=scripts/python"
 
 ou copie `scripts/python/reacao.py` para junto do seu script. Deixe o Reação aberto.
 
+Os pacotes (roteiro 10.5) já se montam: o fluxo `Pacotes` do GitHub Actions, rodado à mão, gera o `reacao` do PyPI e os NuGet da API (`Reacao.Core`, `Reacao.Solver`, `Reacao.Catalogs`, `Reacao.Codes`, `Reacao.Connections`) como artefato. A publicação só acontece com uma tag `V1.*` e os segredos `NUGET_API_KEY` e `PYPI_API_TOKEN` do mantenedor; até lá, use o `pip install` acima ou referencie os projetos.
+
 ```python
 import reacao
 
@@ -48,6 +50,7 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `ligacao(ligacao, no, apoio, apoiada, face, **pecas)` | ligação de aço (chapa de cisalhamento, cantoneiras ou chapa de extremidade) com as peças em m |
 | `ligacoes()` | as ligações de aço do modelo aberto, com as peças em mm |
 | `fundacoes()` | as fundações do modelo aberto com a verificação e as armaduras editadas |
+| `concreto()` | quantitativo do concreto, flexão das lajes e punção do modelo aberto |
 | `tipo_laje(laje, sistema, direcao, **dados)` | tipo da laje (maciça, nervurada, treliçada, vigota, alveolar, steel deck, protendida) com os nomes do catálogo de lajes |
 | `agrupar_barras(nome, barras)` | grupo de barras: mudar uma muda as outras |
 | `unir_peca(barras, nome)` | barras alinhadas viram uma peça verificada como um elemento só |

@@ -35,6 +35,7 @@ Planta em DWG ou DXF: importe como máscara (aba Arquivo), confira escala e orig
 | `reacao_csv` | opcional: caminho e `resultados` | o modelo em CSV para planilha (ADR 0151): materiais, seções, nós, barras, apoios e cargas; com `resultados`, também deslocamentos, reações e esforços calculados pelo solver. Para trazer um CSV ao modelo, o assistente propõe `importar_csv` |
 | `reacao_ligacoes` | opcional: caminho e `ligacao` (número, para a trilha) | as ligações de aço do modelo (formato 18, ADR 0242): tipo, nó, barras ligadas, face, chapa ou cantoneiras, parafusos e soldas, em mm, e a verificação do `ConnectionChecks` (combinação última que governa, V_Sd, aproveitamento, se atende, ou o motivo de não verificar) |
 | `reacao_fundacoes` | opcional: caminho e `fundacao` (número, para as trilhas) | as fundações gravadas (formato 24, ADR 0248) com a verificação pela NBR 6118 do Reação nas reações de cada combinação, e as armaduras editadas das barras de concreto (formato 26) |
+| `reacao_concreto` | opcional: caminho | quantitativo das vigas e pilares de concreto (volume, fôrma, aço por bitola e taxa), flexão das lajes maciças e punção, pelas mesmas contas da tela NBR 6118 |
 | `reacao_exportar` | `formato` (ifc, dxf ou csv), `pasta` absoluta indicada pelo usuário; opcionais `nome`, `substituir`, `resultados` e caminho | grava o modelo em IFC4 (ADR 0150), DXF (ADR 0152) ou CSV (ADR 0151, com os resultados num segundo arquivo) só na pasta indicada; não substitui arquivo existente sem `substituir`; devolve os caminhos gravados e os avisos |
 
 Todo resultado diz o arquivo e o motor que o gerou. Os números de `reacao_resultados` são do solver; a IA não calcula nem arredonda nada.
@@ -48,6 +49,8 @@ São três peças, todas no mesmo computador:
 3. O **aplicativo** mostra as propostas, e o usuário aprova ou recusa na tela.
 
 ### Gerar o servidor
+
+Quem instalou o Reação pelo instalador já tem o servidor pronto; o caminho está em [instaladores.md](instaladores.md). Para gerar do código:
 
 ```bash
 dotnet publish src/Reacao.Mcp -c Release -r win-x64 -o C:\Reacao\mcp

@@ -114,6 +114,10 @@ namespace Reacao.Core.IO;
 /// peça (<c>part</c> no <c>extend</c>) e abertura no perfil (<c>hole</c> na barra −id, com <c>width</c>/<c>height</c> e <c>face</c>), modelo pronto de origem da ligação genérica (<c>template</c>).
 /// </para>
 /// <para>
+/// Versão 33 (ADR 0257): fator da rigidez à flexão da placa (<c>stiffnessFactor</c>, NBR 6118 15.7.3) e coeficiente de
+/// atrito e excentricidade do vento (<c>wind.friction</c>, <c>wind.eccentric</c>).
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -121,7 +125,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 32;
+    public const int FormatVersion = 33;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -269,6 +273,7 @@ public static class ModelFile
                 MeshSize = x.MeshSize,
                 LocalAxisX = x.LocalAxisX is { } ax ? Full(ax) : null,
                 Kind = x.Kind == PlateKind.Slab ? null : x.Kind,
+                StiffnessFactor = x.StiffnessFactor == 1 ? null : x.StiffnessFactor,
                 SlabSystem = x.System is { } sys ? new SlabSystemDto
                 {
                     Type = sys.Type, Direction = sys.Direction is { } dir ? Full(dir) : null, TwoWay = sys.TwoWay ? true : null,
@@ -525,6 +530,8 @@ public static class ModelFile
             var walls = 0;
             foreach (var x in file.Plates ?? new())
             {
+                if (x.StiffnessFactor is { } factor && !(factor > 0 && factor <= 1))
+                    throw new InvalidDataException($"Placa {x.Id}: o fator de rigidez à flexão vai de 0 (exclusive) a 1.");
                 var outline = x.Outline.Select(Vector).ToList();
                 // Antes do formato 17 a placa não tinha papel: a de plano vertical era a parede.
                 var kind = x.Kind ?? (file.Format < 17 && outline.Count >= 3 && Plate.IsVertical(outline) ? PlateKind.Wall : PlateKind.Slab);
@@ -543,6 +550,7 @@ public static class ModelFile
                         InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
                     } : null,
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
+                    StiffnessFactor = x.StiffnessFactor ?? 1,
                 });
             }
 
@@ -1087,6 +1095,9 @@ public static class ModelFile
 
         /// <summary>Regiões da laje (formato 19).</summary>
         public List<SlabRegionDto>? Regions { get; set; }
+
+        /// <summary>Fator da rigidez à flexão (formato 33); nulo = 1.</summary>
+        public double? StiffnessFactor { get; set; }
     }
 
     private sealed class SlabSystemDto

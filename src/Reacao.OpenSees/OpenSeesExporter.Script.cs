@@ -297,10 +297,13 @@ public static partial class OpenSeesExporter
                 var massArg = new Arg($"*_massa_barra(massa, {F(p.MassPerLength)})", $"{{*}}[massa_barra $massa {F(p.MassPerLength)}]");
                 if (p.Kind == ElementKind.Truss)
                 {
+                    // Na modal, no espectro e no histórico no tempo (massa informada) a barra de um só sentido trabalha nos
+                    // dois, como no Reação: são análises lineares da estrutura descarregada, sem barra frouxa.
+                    var slack = new Arg($"0.0 if massa is None else {F(e)}", $"[expr {{$massa < 0 ? 0.0 : {F(e)}}}]");
                     var materialArgs = p.AxialLimit switch
                     {
-                        AxialLimit.TensionOnly => new[] { S("Elastic"), I(++material), D(e), D(0.0), D(0.0) },
-                        AxialLimit.CompressionOnly => new[] { S("Elastic"), I(++material), D(0.0), D(0.0), D(e) },
+                        AxialLimit.TensionOnly => new[] { S("Elastic"), I(++material), D(e), D(0.0), slack },
+                        AxialLimit.CompressionOnly => new[] { S("Elastic"), I(++material), slack, D(0.0), D(e) },
                         _ => new[] { S("Elastic"), I(++material), D(e) },
                     };
                     body.Add(new Cmd("uniaxialMaterial", materialArgs, p.AxialLimit switch
@@ -340,7 +343,7 @@ public static partial class OpenSeesExporter
                     {
                         new Arg(
                             $"*(('dispBeamColumn', {p.Tag}, {i}, {j}, {p.Tag}, {p.Tag}) if transformacao in ('PDelta', 'PDeltaNL') else ('corotTruss' if transformacao == 'Corotational' else 'Truss', {truss}))",
-                            $"{{*}}[if {{$transformacao in {{PDelta PDeltaNL}}}} {{list dispBeamColumn {p.Tag} {i} {j} {p.Tag} {p.Tag}}} else {{concat [expr {{$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}}] {trussTcl}]}}]"),
+                            $"{{*}}[if {{$transformacao in {{PDelta PDeltaNL}}}} {{list dispBeamColumn {p.Tag} {i} {j} {p.Tag} {p.Tag}}} else {{concat [expr {{$transformacao eq \"Corotational\" ? \"corotTruss\" : \"Truss\"}}] {trussTcl}}}]"),
                     }));
                     continue;
                 }
@@ -627,10 +630,10 @@ public static partial class OpenSeesExporter
         /// </summary>
         private IEnumerable<(int Index, IReadOnlyList<(int Member, double[] Forces)> Members)> FixedEndTable() =>
             _analyses.Select((a, i) => (Analysis: a, Index: i))
-                .Where(x => x.Analysis is StaticAnalysis)
+                .Where(x => x.Analysis is StaticAnalysis or TimeHistoryRequest { History.Load: not null })
                 .Select(x =>
                 {
-                    var c = ((StaticAnalysis)x.Analysis).LoadCase;
+                    var c = x.Analysis is StaticAnalysis s ? s.LoadCase : ((TimeHistoryRequest)x.Analysis).History.Load!;
                     var list = _plans.Where(p => p.Kind == ElementKind.Truss && p.AxialLimit != AxialLimit.None)
                         .Select(p => (p.Member.Id, Q: UniformLocal(p.Member, c), p.Member.Length))
                         .Where(t => t.Q.Any(v => v != 0))

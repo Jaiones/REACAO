@@ -182,8 +182,7 @@ public static class OpenFoamCaseBuilder
             width * h / ((y1 - y0) * zTop));
     }
 
-    // Um sólido por pano, triangulado em leque a partir do primeiro vértice.
-    // shortcut: leque só serve a pano convexo (paredes, oitões e águas do 5.1c); usar recorte de orelhas se vier pano côncavo.
+    // Um sólido por pano, triangulado por recorte de orelhas: serve também ao pano côncavo (cobertura em L, T ou U).
     private static string Stl(IEnumerable<(int Id, List<Vector3> Points)> outlines)
     {
         var sb = new StringBuilder();
@@ -191,14 +190,14 @@ public static class OpenFoamCaseBuilder
         {
             var name = OpenFoamCase.PatchName(id);
             sb.Append("solid ").Append(name).Append('\n');
-            for (var i = 1; i + 1 < p.Count; i++)
+            foreach (var (a, b, c) in Triangles(p))
             {
-                var n = Vector3.Cross(p[i] - p[0], p[i + 1] - p[0]);
+                var n = Vector3.Cross(p[b] - p[a], p[c] - p[a]);
                 var len = n.Length;
                 if (len < 1e-12) continue;
                 n *= 1 / len;
                 sb.Append($"  facet normal {F(n.X)} {F(n.Y)} {F(n.Z)}\n    outer loop\n");
-                foreach (var v in new[] { p[0], p[i], p[i + 1] }) sb.Append($"      vertex {F(v.X)} {F(v.Y)} {F(v.Z)}\n");
+                foreach (var v in new[] { p[a], p[b], p[c] }) sb.Append($"      vertex {F(v.X)} {F(v.Y)} {F(v.Z)}\n");
                 sb.Append("    endloop\n  endfacet\n");
             }
 
@@ -206,6 +205,47 @@ public static class OpenFoamCaseBuilder
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Triângulos de um pano plano por recorte de orelhas (D. Eberly, "Triangulation by Ear Clipping", Geometric
+    /// Tools, 2008), no mesmo sentido do contorno, para a normal do pano não virar.
+    /// </summary>
+    internal static List<(int A, int B, int C)> Triangles(IReadOnlyList<Vector3> p)
+    {
+        // Normal de Newell: projeta no plano do pano e dá o sentido do contorno.
+        var normal = Vector3.Zero;
+        for (int i = 0, j = p.Count - 1; i < p.Count; j = i++)
+            normal += Vector3.Cross(p[j], p[i]);
+        var ring = Enumerable.Range(0, p.Count).ToList();
+        var result = new List<(int, int, int)>();
+        bool Convex(int a, int b, int c) => Vector3.Dot(Vector3.Cross(p[b] - p[a], p[c] - p[b]), normal) > 1e-12;
+        bool Inside(Vector3 q, int a, int b, int c) =>
+            Vector3.Dot(Vector3.Cross(p[b] - p[a], q - p[a]), normal) >= 0
+            && Vector3.Dot(Vector3.Cross(p[c] - p[b], q - p[b]), normal) >= 0
+            && Vector3.Dot(Vector3.Cross(p[a] - p[c], q - p[c]), normal) >= 0;
+        while (ring.Count > 3)
+        {
+            var cut = false;
+            for (var k = 0; k < ring.Count && !cut; k++)
+            {
+                var (a, b, c) = (ring[(k + ring.Count - 1) % ring.Count], ring[k], ring[(k + 1) % ring.Count]);
+                if (!Convex(a, b, c) || ring.Any(v => v != a && v != b && v != c && Inside(p[v], a, b, c)))
+                    continue;
+                result.Add((a, b, c));
+                ring.RemoveAt(k);
+                cut = true;
+            }
+
+            if (!cut) // contorno degenerado (vértices alinhados): fecha em leque o que sobrou
+            {
+                for (var k = 1; k + 1 < ring.Count; k++) result.Add((ring[0], ring[k], ring[k + 1]));
+                return result;
+            }
+        }
+
+        if (ring.Count == 3) result.Add((ring[0], ring[1], ring[2]));
+        return result;
     }
 
     private static string BlockMesh(CaseDomain d) => Header("dictionary", "blockMeshDict", "system") + $$"""

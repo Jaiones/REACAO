@@ -13,6 +13,7 @@ using CatalogI = Reacao.Catalogs.Sections.ISection;
 using CatalogTee = Reacao.Catalogs.Sections.TeeSection;
 using CompositeConnection = Reacao.Catalogs.Profiles.CompositeConnection;
 using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
+using Reacao.Codes.Methods;
 
 namespace Reacao.Codes.Design;
 
@@ -77,7 +78,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var composite = CompositeOf(m.Section, profile, family);
         if (m.Section.Profile?.Arrangement is not null && composite is null)
-            return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, I com chapas laterais e I com platabandas, laminados e de peças iguais, por enquanto.");
+            return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, dois I em caixão ou em cruz, I com chapas laterais, I com platabandas e alveolares, laminados e de peças iguais, por enquanto.");
         if (composite is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
             return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net), piece);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
@@ -226,6 +227,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             Add(cap.ShearZ.Id, cap.ShearZ.Title, Nbr8800.Ref("5.4.3"), vx, cap.ShearZ.Check(Math.Abs(vx.F.Vz)).Trail);
         if (Math.Abs(vy.F.Vy) > 0)
             Add(cap.ShearY.Id, cap.ShearY.Title, Nbr8800.Ref("5.4.3"), vy, cap.ShearY.Check(Math.Abs(vy.F.Vy)).Trail);
+        if (composite?.Openings is { } openings)
+        {
+            // Posição das aberturas desconhecida: cada estação é verificada como se houvesse uma abertura nela.
+            var (at, trail) = all.Select(t => (t, openings(steel, t.F))).MaxBy(x => x.Item2.Value);
+            Add("alveolar", "Viga alveolar nas aberturas", Nbr8800.Ref("F.2"), at, trail);
+            notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", composite.OpeningsNote!, Nbr8800.Ref("F.2")));
+        }
 
         // Interação nas seções com força axial e momento, ou momentos nos dois eixos; vale o maior valor.
         CalcStep? worst = null;
@@ -267,7 +275,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     }
 
     /// <summary>Seção composta que a fachada verifica: resistências pelo comprimento, área bruta e se só flete no eixo maior.</summary>
-    private sealed record Composite(Func<CodeSteel, double, Capacities> Capacities, double Area, bool MajorAxisOnly);
+    private sealed record Composite(Func<CodeSteel, double, Capacities> Capacities, double Area, bool MajorAxisOnly)
+    {
+        /// <summary>Alveolares (ADR 0053): verificação nas aberturas com M_y e V_z da estação, e a nota da geometria adotada.</summary>
+        public Func<CodeSteel, SectionForces, CalcStep>? Openings { get; init; }
+
+        public string? OpeningsNote { get; init; }
+    }
 
     /// <summary>
     /// Compostas laminadas que a fachada verifica, ou nulo (outra disposição, peças diferentes, ligação genérica):
@@ -286,7 +300,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Com presilhas ou solda intermitente valem 5.3.6.1 a 5.3.6.3, pelo espaçamento gravado; soldadas, uma peça só.
         double? spacing = connection switch
         {
-            CompositeConnection.Welded => null,
+            CompositeConnection.Welded or CompositeConnection.None => null,
             CompositeConnection.BattenPlates when Mm(nameof(CompositeData.BattenSpacing)) > 0 => Mm(nameof(CompositeData.BattenSpacing)),
             CompositeConnection.IntermittentWeld when Mm(nameof(CompositeData.WeldSpacing)) > 0 => Mm(nameof(CompositeData.WeldSpacing)),
             _ => -1,
@@ -392,8 +406,87 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(web, steel, v))), section.Area, false);
             }
 
+            case (CompositeArrangement.DoubleBox, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI && (spacing is not null || gap == 0):
+            {
+                // Dois I lado a lado: soma dos dois, cada um com metade do esforço e a sua FLT. A seção fechada pela solda
+                // resistiria mais (a favor da segurança). Com presilhas, barra composta de 5.3.6 com K_i = 0,86.
+                var one = I(i, p);
+                var compression = new CompressionSection(section.Area, section.InertiaY, section.InertiaZ, 2 * p.J, 2 * one.Cw)
+                {
+                    Elements = [new PlateElement("mesa", i.Bf / 2, i.Tf, PlateGroup.AL4, 8), new PlateElement("alma", one.H, i.Tw, PlateGroup.AA2, 2)],
+                };
+                return new((steel, _) => new(compression,
+                    (lb, cb, m, _) => Twice(Nbr8800Flexure.Resistance(one, steel, lb, cb, m / 2), m),
+                    m => Twice(Nbr8800FlexureShapes.MinorAxis(one, steel, moment: m / 2), m),
+                    new("nbr8800.cortante.alma", "Cortante nas almas", v => TwiceShear(Nbr8800Flexure.Shear(one, steel, shear: v / 2), v)),
+                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => TwiceShear(Nbr8800Shear.MinorAxis(one, steel, v / 2), v)))
+                { BuiltUp = BuiltUp(BuiltUpKind.Other, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)) }, section.Area, false);
+            }
+
+            case (CompositeArrangement.DoubleCross, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI && connection == CompositeConnection.Welded:
+            {
+                // Cruz: em cada eixo resiste só o I com a alma no plano do momento (o girado fica de fora, a favor da
+                // segurança). A compressão usa a seção inteira, com a flambagem por torção (5.3.5.2) pela J e C_w gravadas.
+                var one = I(i, p);
+                var compression = new CompressionSection(section.Area, section.InertiaY, section.InertiaZ, section.TorsionConstant,
+                    section.WarpingConstant > 0 ? section.WarpingConstant : 2 * one.Cw)
+                {
+                    Elements =
+                    [
+                        new PlateElement("mesa", i.Bf / 2, i.Tf, PlateGroup.AL4, 8),
+                        new PlateElement("alma", one.H, i.Tw, PlateGroup.AA2),
+                        new PlateElement("alma do I girado", (one.H - i.Tw) / 2, i.Tw, PlateGroup.AA2, 2),
+                    ],
+                };
+                return new((steel, _) => new(compression,
+                    (lb, cb, m, _) => Nbr8800Flexure.Resistance(one, steel, lb, cb, m),
+                    m => Nbr8800Flexure.Resistance(one, steel, 0, 1.0, m),
+                    new("nbr8800.cortante.z", "Cortante na alma do I em pé", v => Nbr8800Flexure.Shear(one, steel, shear: v)),
+                    new("nbr8800.cortante.y", "Cortante na alma do I girado", v => Nbr8800Flexure.Shear(one, steel, shear: v))), section.Area, false);
+            }
+
+            case (CompositeArrangement.Castellated or CompositeArrangement.Cellular, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI:
+            {
+                // O arquivo não grava o passo nem o trecho reto: castelada com hexágono regular (60°, a_0 = h_o/√3,
+                // passo √3·h_o) e celular com passo 1,25·D (montante de 0,25·D). Detalhe nas notas.
+                var ho = Mm(nameof(CompositeData.OpeningHeight));
+                var hex = arrangement == CompositeArrangement.Castellated;
+                var dg = hex ? i.D + ho / 2 : Mm(nameof(CompositeData.FinalDepth));
+                if (ho <= 0 || dg <= ho)
+                    return null;
+                var cs = hex
+                    ? new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Hexagonal, ho, 2 * ho / Math.Sqrt(3), ho / Math.Sqrt(3), Math.Sqrt(3) * ho)
+                    : new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Circular, ho, ho, 0, 1.25 * ho);
+                var net = cs.NetSection();
+                var compression = new CompressionSection(net.Area, net.Ix, net.Iy, net.J, net.Cw)
+                {
+                    Elements = [new PlateElement("mesa", i.Bf / 2, i.Tf, PlateGroup.AL4, 4), new PlateElement("alma", net.H, i.Tw, PlateGroup.AA2)],
+                };
+                return new((steel, _) => new(compression,
+                    (lb, cb, m, _) => CastellatedBeam.LateralTorsional(cs, steel, lb, cb, m),
+                    m => Nbr8800FlexureShapes.MinorAxis(net, steel, moment: m),
+                    new("nbr8800.cortante.alma", "Cortante no montante de alma", v => Nbr8800Flexure.Shear(net, steel, shear: v)),
+                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(net, steel, v))), net.Area, false)
+                {
+                    Openings = (steel, f) => CastellatedBeam.Check(cs, steel, new OpeningForces(f.My, f.Vz)).Trail,
+                    OpeningsNote = hex
+                        ? $"Castelada sem passo no arquivo: hexágono regular de 60° com h_o = {ho * 1e3:0} mm, a_0 = h_o/√3 e passo √3·h_o; seção líquida nos tês (ADR 0053)."
+                        : $"Celular sem passo no arquivo: D = {ho * 1e3:0} mm e passo 1,25·D (montante de 0,25·D, a favor da segurança); seção líquida nos tês (ADR 0053).",
+                };
+            }
+
             default:
                 return null;
+        }
+
+        static ISection I(CatalogI i, Reacao.Catalogs.Sections.SectionProperties p) => new(i.D, i.Bf, i.Tf, i.Tw, i.D - 2 * i.Tf - 2 * i.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx);
+
+        static ShearResult TwiceShear(ShearResult one, double? shear)
+        {
+            one.Trail.Title += " (dois perfis, cada um com metade da força)";
+            one.Trail.Value = 2 * one.Resistance;
+            one.Trail.Verdict = shear is { } v ? Nbr8800.Verdict(v, 2 * one.Resistance) : null;
+            return one with { Resistance = 2 * one.Resistance };
         }
 
         static Composite Box(double b, double h, double tf, double tw, double area)
@@ -417,7 +510,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         static FlexureResult Twice(FlexureResult one, double? moment)
         {
-            one.Trail.Title += " (dois U, cada um com metade do momento)";
+            one.Trail.Title += " (dois perfis, cada um com metade do momento)";
             one.Trail.Value = 2 * one.Resistance;
             one.Trail.Verdict = moment is { } m ? Nbr8800.Verdict(m, 2 * one.Resistance) : null;
             return one with { Resistance = 2 * one.Resistance };

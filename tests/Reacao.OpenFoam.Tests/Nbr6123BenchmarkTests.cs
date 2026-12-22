@@ -45,6 +45,27 @@ public class Nbr6123BenchmarkTests
     }
 
     /// <summary>
+    /// Galpão em L de 6 m de altura: 40 × 20 m menos o canto 20 × 10 m em x ≥ 20, y ≥ 10. Panos 1 a 6 são as paredes
+    /// na ordem do contorno, a partir de y = 0 (6 é o oitão x = 0); o pano 7 é a cobertura plana inteira, côncava.
+    /// O gerador do 5.1c trata a planta em L pelo retângulo envolvente (ADR 0120, decisão 11).
+    /// </summary>
+    internal static StructuralModel LPlan()
+    {
+        var m = new StructuralModel();
+        var id = 0;
+        const double h = 6;
+        (double X, double Y)[] o = [(0, 0), (40, 0), (40, 10), (20, 10), (20, 20), (0, 20)];
+        for (var i = 0; i < o.Length; i++)
+        {
+            var (a, b) = (o[i], o[(i + 1) % o.Length]);
+            m.SetLoadPanel(new LoadPanel(++id, [new(a.X, a.Y, 0), new(b.X, b.Y, 0), new(b.X, b.Y, h), new(a.X, a.Y, h)]));
+        }
+
+        m.SetLoadPanel(new LoadPanel(++id, o.Select(p => new Vector3(p.X, p.Y, h)).ToArray()));
+        return m;
+    }
+
+    /// <summary>
     /// Ce de cada pano pela norma (pressão externa, positiva empurrando para dentro), via gerador do 5.1c. O gerador põe
     /// q(z)·(Ce − Cpi) médio no pano, com q pela cota; rodando com Cpi = 0 e Cpi = 1, Ce = −L(0)/(L(1) − L(0)) sai sem
     /// depender do q do pano.
@@ -56,17 +77,22 @@ public class Nbr6123BenchmarkTests
         return g.Cases[0].Case.PanelLoads.ToDictionary(l => l.Panel, l => -l.Value / (at1[l.Panel] - l.Value));
     }
 
-    /// <summary>Zonas a barlavento de cada direção: o oitão x = 0 (panos 7 e 9) a 0° e a parede y = 0 (1, 3, 5) a 90°.</summary>
+    /// <summary>
+    /// Zonas a barlavento de cada direção: no prisma, o oitão x = 0 (panos 7 e 9) a 0° e a parede y = 0 (1, 3, 5) a 90°;
+    /// no L, o oitão x = 0 (pano 6) a 0° e a parede y = 0 (pano 1) a 90°.
+    /// </summary>
     [Theory]
-    [InlineData(0.0, new[] { 7, 9 })]
-    [InlineData(90.0, new[] { 1, 3, 5 })]
-    public async Task Prism_against_NBR_6123_tables_6_and_7(double direction, int[] windward)
+    [InlineData("prisma", 0.0, new[] { 7, 9 })]
+    [InlineData("prisma", 90.0, new[] { 1, 3, 5 })]
+    [InlineData("L", 0.0, new[] { 6 })]
+    [InlineData("L", 90.0, new[] { 1 })]
+    public async Task Prism_against_NBR_6123_tables_6_and_7(string shape, double direction, int[] windward)
     {
         var bashrc = Environment.GetEnvironmentVariable("REACAO_OPENFOAM");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(bashrc) || Environment.GetEnvironmentVariable("REACAO_OPENFOAM_VALIDACAO") != "1",
             "Validação longa: precisa de REACAO_OPENFOAM e REACAO_OPENFOAM_VALIDACAO=1.");
         var installation = OpenFoamLocator.Locate(bashrc)!;
-        var model = Prism();
+        var model = shape == "L" ? LPlan() : Prism();
         var foamCase = OpenFoamCaseBuilder.Build(model, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, direction, installation.Line, MeshLevel.Coarse);
         var dir = Path.Combine(Path.GetTempPath(), "reacao-of-validacao-" + Guid.NewGuid().ToString("N"));
         try

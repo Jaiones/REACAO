@@ -26,5 +26,6 @@ public sealed class ConcreteSlabTabsTests : IDisposable
         Assert.NotEmpty(row.AsBottom);
         // A laje apoia nas vigas: nenhum pilar sem viga no nó, então não há punção.
         Assert.Empty(_s.Vm.ConcreteChecks.PunchingRows);
+        Assert.False(_s.Vm.ConcreteChecks.HasRibbed); // o exemplo não tem nervurada
     }
 }

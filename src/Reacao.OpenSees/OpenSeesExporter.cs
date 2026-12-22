@@ -81,17 +81,6 @@ public static partial class OpenSeesExporter
             return new ExportResult(null, errors.Select(e => e.Diagnostic).ToArray(), Array.Empty<Diagnostic>(), analyses) { Language = language };
         }
 
-        if (language == ScriptLanguage.Tcl && (analyses.Any(a => a is SpectrumRequest or TimeHistoryRequest or LargeDisplacementRequest) || model.Members.Any(m => m.Foundation is { IsActive: true })))
-        {
-            // shortcut: o espectro só tem o caminho do Python; no Tcl, quando houver executável para testar (roteiro 10.4).
-            var blocked = new[]
-            {
-                BridgeDiagnostics.Create(BridgeDiagnostics.ModeBlocked, ("quantidade", 1)),
-                BridgeDiagnostics.Create(BridgeDiagnostics.NoEquivalent, ("recurso", "espectro de resposta, histórico no tempo, grandes deslocamentos ou base elástica pelo executável Tcl"), ("motivo", "Essas análises pela ponte só rodam pelo OpenSeesPy; o caminho Tcl ainda não foi escrito.")),
-            };
-            return new ExportResult(null, blocked, Array.Empty<Diagnostic>(), analyses) { Language = language };
-        }
-
         var export = new Exportation(model, analyses);
         export.Plan();
         if (export.Blocked.Count > 0)
@@ -1333,9 +1322,9 @@ public static partial class OpenSeesExporter
                 Block("2ª ordem (P-Delta) com cascas ou sólidos", "Os elementos de casca e de sólido do OpenSees exportados não têm rigidez geométrica.", continuum);
             }
 
-            if (oneSided.Length > 0 && _analyses.Any(a => a is ModalRequest or BucklingRequest))
+            if (oneSided.Length > 0 && _analyses.Any(a => a is BucklingRequest))
             {
-                Block("barra de um só sentido em análise modal ou de flambagem", "O estado das barras frouxas é de uma análise não linear; a ponte exporta barras de um só sentido só na análise estática.", oneSided);
+                Block("barra de um só sentido em análise de flambagem", "O estado das barras frouxas é de uma análise não linear, que a extração das matrizes de flambagem não acompanha.", oneSided);
             }
 
             foreach (var ld in _analyses.OfType<LargeDisplacementRequest>())

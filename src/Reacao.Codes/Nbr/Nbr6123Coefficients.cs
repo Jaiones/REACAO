@@ -24,6 +24,12 @@ public sealed record WallPressureCoefficients(
 /// </summary>
 public sealed record RoofCoefficients(IReadOnlyDictionary<string, double> Ce, IReadOnlyDictionary<string, double> LocalMean, NormReference Source);
 
+/// <summary>
+/// Força num muro ou placa retangular (7.1, Tabela 23 da de 2023): F = Cf·q·ℓ·ha, perpendicular ao plano, com q no topo,
+/// para o vento a <paramref name="AlphaDegrees"/> do plano e aplicada a <paramref name="EccentricityOverLength"/>·ℓ da borda de barlavento.
+/// </summary>
+public sealed record PlateForce(double Cf, double AlphaDegrees, double EccentricityOverLength, NormReference Source);
+
 /// <summary>Telhados múltiplos de tramos iguais (Tabelas 10 a 12 da edição de 2023).</summary>
 public enum MultiSpanRoof
 {
@@ -164,6 +170,37 @@ public sealed class Nbr6123Coefficients
         var row = t.Linhas.FirstOrDefault(r => r.Ab == aOverB && parapetOverH <= r.HpMax && (r.HpMax <= 0.05 ? true : parapetOverH >= 0.1))
             ?? throw new ArgumentOutOfRangeException(nameof(aOverB), "Fora da Tabela 9 (a/b = 1 ou 2; h'p/h ≤ 0,05 ou de 0,1 a 0,2).");
         return new(row.Ce, new Dictionary<string, double>(), _ref(Roofs.Item, t.Tabela));
+    }
+
+    /// <summary>
+    /// Muro ou placa retangular de comprimento ℓ e altura ha (7.1, Tabela 23 da de 2023), a <paramref name="gap"/> do solo e
+    /// com ou sem placas ou paredes nas extremidades. Devolve o vento perpendicular (α = 90°) e, fora do escoamento
+    /// bidimensional, também o oblíquo da tabela; vale o mais desfavorável. Interpola linearmente em ℓ/ha e no afastamento
+    /// de 0 a 0,25·ha. Entre ℓ/ha = 10 e 60 sem placas, o oblíquo fica o de ℓ/ha = 10 (a tabela não o dá no meio).
+    /// </summary>
+    public IReadOnlyList<PlateForce> WallOrPlate(double length, double height, double gap, bool endPlates)
+    {
+        var t = _data.MurosEPlacas ?? throw new NotSupportedException("Muros e placas não cadastrados nesta edição.");
+        if (!(length > 0) || !(height > 0) || !(gap >= 0)) throw new ArgumentOutOfRangeException(nameof(length), "Dimensões positivas e afastamento não negativo.");
+        var rows = t.Linhas;
+        var r = length / height;
+        if (r < rows[0].LSobreH - 1e-9) throw new ArgumentOutOfRangeException(nameof(length), $"Fora da {t.Tabela} (ℓ/ha ≥ {rows[0].LSobreH}).");
+        if (r >= (endPlates ? t.BidimensionalComPlacas : t.BidimensionalSemPlacas)) r = rows[^1].LSobreH;
+        var g = Math.Min(gap / height / t.AfastamentoElevado, 1);
+        double Cf(Nbr6123.PlateRow row, bool oblique) =>
+            oblique ? row.NoSolo.CfObliquo!.Value + g * (row.Elevado.CfObliquo!.Value - row.NoSolo.CfObliquo.Value)
+                    : row.NoSolo.Cf90 + g * (row.Elevado.Cf90 - row.NoSolo.Cf90);
+        var j = Math.Max(1, rows.FindIndex(x => x.LSobreH >= r));
+        var (lo, hi) = (rows[j - 1], rows[j]);
+        var u = (r - lo.LSobreH) / (hi.LSobreH - lo.LSobreH);
+        var source = _ref(t.Item, t.Tabela);
+        var result = new List<PlateForce> { new(Cf(lo, false) + u * (Cf(hi, false) - Cf(lo, false)), 90, 0.5, source) };
+        if (hi.AlphaObliquo is null && u >= 1 - 1e-9) return result; // escoamento bidimensional: só o perpendicular
+        var (a, b) = hi.AlphaObliquo is null ? (lo, lo) : (lo, hi);
+        var v = hi.AlphaObliquo is null ? 0 : u;
+        result.Add(new(Cf(a, true) + v * (Cf(b, true) - Cf(a, true)),
+            a.AlphaObliquo!.Value + v * (b.AlphaObliquo!.Value - a.AlphaObliquo.Value), a.E + v * (b.E - a.E), source));
+        return result;
     }
 
     /// <summary>

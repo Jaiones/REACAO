@@ -1228,7 +1228,7 @@ public static class FiberFrameAnalysis
                 }
             }
 
-            return ComplexSkyline.Solve(sparse, null, rhs).Select(x => x.Real).ToArray();
+            return SkylineLdl.Factor(sparse).Solve(rhs);
         }
 
         var control = -1;

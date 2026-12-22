@@ -2,6 +2,8 @@
 
 Uma fase de cada vez: a próxima só começa quando a anterior está testada, validada e publicada. Toda fase termina com testes automáticos, benchmarks de livro, registro do que foi feito e uma versão publicada.
 
+Desde 19/12/2026 as fases da v0.4 à v0.8 andam em paralelo, e o João decidiu (22/12/2026) não publicar as versões intermediárias: tudo segue no `main` e a próxima versão publicada é a v1.0. O que falta para ela está separado no roteiro das versões do projeto; o resumo do que já entrou está no [CHANGELOG](../CHANGELOG.md).
+
 | Versão | Fase | Conteúdo |
 | --- | --- | --- |
 | v0.1 | Núcleo | Fundação do projeto, modelo de barras, solver linear, resultados, testes |
@@ -60,19 +62,20 @@ Uma fase de cada vez: a próxima só começa quando a anterior está testada, va
 - [x] Armaduras editadas gravadas no arquivo (formato 26, `ReinforcementEdits`), com desfazer; edição do pilar: barras longitudinais (par, 4 ou mais, cantos e faces por `ColumnDetailing.Layout`) e estribos, verificados por 17.3.5.3.2 (2·As ≤ 8 % Ac), 18.4.2.1 (φℓ), 18.4.2.2 (espaçamentos) e 18.4.3 (estribos)
 - [x] Não linearidade física aproximada (15.7.3) na aba Análise do módulo Concreto: grava `Member.Modifiers` com EI × 0,4 nas vigas e × 0,8 nos pilares de concreto (`ConcreteSettingsEdits.SetPhysicalNonlinearity`), um passo do desfazer; lajes em placa ficam com a rigidez cheia (a placa não tem fatores no arquivo). Corrigido: aplicar as configurações perdia P-Delta e desaprumo digitados, porque a tela recarregava entre as edições
 - [x] C5: quantitativo do modelo (`ConcreteMemberDesigner.Quantities`): volume, fôrma e aço das vigas e pilares de concreto com as armaduras gravadas ou automáticas, aço por bitola e taxa kg/m³, na aba Quantitativo do módulo Concreto. Pilar detalhado por `DetailColumn` e lista de ferros `ColumnDetailing.Schedule` (sem esperas nem emendas)
+- [x] Quantitativo com lajes (área sem aberturas × espessura, fôrma do fundo), fundações gravadas (a × b × h, fôrma lateral, barras gravadas retas) e espera dos pilares para a emenda com o lance de cima (traspasse comprimido, 9.5.2.3; `ConcreteColumnDetail.Lap`)
 - [x] C2: correções da viga contínua (14.6.6.1): momento no apoio extremo pela rigidez dos pilares (Figura 14.8) e pisos de engastamento perfeito das alíneas a e b (`ContinuousBeam`)
 - [x] C4: geometria de lajes (13.2.4: espessuras mínimas, γn de balanço, regras da nervurada e espessura de flexão equivalente, `SlabGeometry`) e redistribuição e dutilidade (14.6.4.3, 14.7.3.2 e 14.7.4, `MomentRedistribution`); flecha de laje usa `BeamDeflection` por faixa de 1 m
 - [x] C4: tipos de laje pelo SlabSystem (formato 19): geometria e nervura em T da nervurada, vigota protendida e alveolar pela tabela do fabricante (`SlabTypeDesign`)
 - [x] C4: treliçada e vigota de concreto armado como T com a capa, cortante da nervura (critério de laje ou de viga, 13.2.4.2), cortante de laje sem estribo (19.4.1, `SlabShear.VRd1`) e mínimas de lajes protendidas, aderentes e não aderentes (Tabela 19.1)
 - [ ] C4: treliçada e vigota convencional como T com a capa (depois da grelha do Motor); lajes protendidas na Tabela 19.1
-- [ ] C4: sapatas associadas e de divisa; bielas de bloco com estacas fora de polígono regular
+- [x] C4: sapatas associadas e de divisa; blocos com estacas em qualquer arranjo (#449)
 - [x] C5, parte 1: ancoragem por aderência (fbd com η1 da Tabela 8.2, ℓb e ℓb,nec, 9.3.2.1, 9.4.2.4 e 9.4.2.5) e lista de ferros com resumo por diâmetro e taxa de aço (sem prancha), em `Concrete/Detailing`
 - [x] C5: emendas por traspasse (9.5.2: ℓ0t com α0t da Tabela 9.4, ℓ0c, proporção emendada da Tabela 9.3, `Detailing/Laps`)
 - [x] C5: escolha de bitolas para a As (menor área com duas barras ou mais, uma camada primeiro, espaçamento de 18.3.2.2, `BarChoice`)
 - [ ] C5: comprimentos de barra a partir das peças dimensionadas e quantitativo do modelo
 - [x] Tela "Concreto NBR 6118" nos resultados, separada da "Aço NBR 8800" (que deixa de listar barras de concreto): `ConcreteMemberDesigner` verifica vigas retangulares (flexão, cortante pelo modelo I e torção com a cortante, 17.5.1 e 17.7.2.2) e pilares retangulares até λ = 200 (flexo-compressão oblíqua com 2ª ordem pela curvatura aproximada até 90, pelo diagrama M, N, 1/r até 140 e pelo método geral acima, com a fluência de 15.8.4 pela Tabela 8.1 e a combinação quase permanente; 8 barras iguais), com aproveitamento, cor da barra e trilha de cálculo
 - [x] Tela do concreto: vigas T e L pela designação do catálogo (mesa comprimida no momento positivo, alma no negativo, torção repartida pelos retângulos)
-- [ ] Tela do concreto: seção circular, escolha de bitolas e lajes
+- [ ] Tela do concreto: seção circular e escolha de bitolas (aba Lajes e Punção no #587)
 - [x] Fachada das fundações para a janela do módulo (`FoundationDesigner.Footing` e `PileCapCheck`): esforços por combinação com horizontais, solo com descolamento e estacas em serviço, bielas e tirantes no ELU, no mesmo `MemberCheckResult` das barras
 
 ## Interop: IFC (v0.6, paralela)
@@ -83,6 +86,16 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1b: exportar e importar o modelo analítico em IFC4 (`IfcStructuralAnalysisModel`: nós, barras, apoios, ligações das pontas, casos e cargas de nó e de barra), com ida e volta conferida no motor em 10⁻¹⁰ e conversão de unidades na leitura
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
 - [x] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2 (PR #348)
+
+## Revit (v1.0, paralela)
+
+Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
+
+- [x] 10.1a: pacote de troca `.rvtreacao` (`RevitPackage`), mapeamento de barras, perfis, materiais, níveis, eixos, apoios e liberações nos dois sentidos (`RevitExchange`), comparação do que muda no Revit (`RevitPlan`) e comandos Importar do Revit e Exportar para o Revit na aba Arquivo
+- [ ] 10.1b: add-in do Revit 2026 (exportar e atualizar)
+- [ ] 10.1c: atualizar o modelo aberto pelo pacote, sem perder cargas e critérios
+- [ ] 10.1d: ligações padrão do Revit nos dois sentidos
+- [ ] Teste dentro do Revit (computador do João)
 
 ## Ligações (v0.8, paralela)
 
@@ -136,11 +149,13 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Modelos prontos clássicos na janela (Interface A, 21/12): os oito tipos de `ClassicTemplates.Options` (#560) na lista de modelos prontos, com nome, rígida/articulada, soldada/parafusada e desenho
 - [x] Aba Cargas da janela de Ligações (Interface A, 22/12): valor mínimo do filtro de esforços (`ConnectionForces.At(..., minimum)`) e modelo de cálculo por barra da genérica (N, Vy, Vz, Mx, My, Mz e distância da carga ao nó, `MemberModels`); joelho com mísula na lista com nome e desenho
 - [x] Nome e desenho dos modelos prontos gerados pela chave `GenericConnection.Template` (Interface A, formato 32, 22/12): cumeeira, viga quebrada, ligações dos dois lados da alma, emendas, bases, cartela, X, diagonal direta, tubos e terças; sem chave conhecida, "Genérica"
+- [x] Desenhos das ligações polidos e por classe (Interface A, João 22/12): aço em dois tons, parafuso com cabeça, solda laranja, concreto hachurado; lista de modelos prontos e folha agrupadas em viga–pilar, viga–viga, emendas, bases, contraventamento, terças e tubos; chaves ThroughPlate, MomentBeamToBeam e WeldedShearPlate
+- [x] Manual do usuário em PT-BR, parte 1 (Interface A, 22/12): `docs/manual/`, 10 capítulos com capturas do programa; falta a versão EN-US e as telas novas de vento
 - [x] Faixa mais limpa (Interface A, pedido do João 20/12): Ligações, Fundações e Túnel de vento (OpenFOAM) na aba Análise; Seção, Liberações e Tipo de barra fora da faixa do Modelo (ficam nas Propriedades da barra); Desfazer, Refazer e Recursos futuros fora da aba Arquivo (acesso rápido, Ctrl+Z/Ctrl+Y e busca de comandos)
 - [x] Grupos de barras (Interface A, pedido do João 20/12, formato 29): Modelo › Agrupar junta as barras selecionadas num grupo, e mudar seção, material, liberações, giro, tipo ou verificação de uma muda as outras no mesmo passo de desfazer (`MemberGroupEdits.Sync` no histórico); os nós e as excentricidades são de cada barra. A aba Grupos do painel Projeto lista os grupos e seleciona as barras; Desagrupar desfaz
 - [x] Soldas no 3D da janela de Ligações (Interface A, pedido do João 20/12): os cordões de `ConnectionGeometry.Welds` em cor de palha, desenhados por cima das peças para não sumirem na ordem por profundidade; com a verificação, a cor do aproveitamento
 - [x] Entrada da janela de Ligações (Interface A, pedido do João 20/12): abre com a estrutura em 3D (botão Estrutura), com a mesma seleção da janela principal, para escolher as barras da ligação; a janela principal fica travada enquanto o módulo está aberto
-- [ ] 8.4 parte 2 (fluxo da ADR 0161): gerar ligações e grupos, modelo pronto pela compatibilidade, esforços editáveis por combinação (8.7a), resultado por peça, memorial; barras com o perfil e parafusos na vista 3D
+- [x] 8.4 parte 2 (fluxo da ADR 0161): gerar ligações e grupos, modelo pronto pela compatibilidade, esforços editáveis por combinação (8.7a), resultado por peça, memorial; barras com o perfil e parafusos na vista 3D (#422, #434, #440, #444, #463, #467, #468)
 - [x] Fundações parte 1 (Interface A, ADR 0131): aba Modelo › Fundações abre o módulo em janela própria; sapata isolada rígida num nó de apoio com esforços por combinação (reações do último resultado ou digitados): solo com descolamento no serviço, tirantes e τSd junto ao pilar no ELU (`SpreadFooting`); dados só na janela
 - [x] Fundações parte 2 (Interface A): a janela usa a fachada `FoundationDesigner` (#436): sapata ou bloco sobre estacas, abas Cargas (N, Ma, Mb, Ha, Hb por combinação, reações com o sinal da ação do pilar), Seção e Cálculo detalhado (verificação que governa e a trilha), avisos da fachada
 - [x] Fundações parte 3a (Interface A): sapata de divisa com viga alavanca e sapata associada de dois pilares na janela (`AssociatedFootings`, #449), pré-dimensionadas pela maior carga de serviço, com a trilha do equilíbrio; N do segundo pilar pela reação do modelo
@@ -188,7 +203,8 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Diagonal em perfil I (marcada como contraventamento ou tirante) emendada na cartela por duas chapas, com parafusos em corte duplo na cartela e na alma (`BracingDesign.CheckISplice`); item "Bracing I splice, plates double" da lista do Revit
 - [x] Longarina de fechamento (terça com papel de terça num nó só de pilar): chapa de apoio soldada na face de fora do pilar, longe do centro do modelo; item "Side rail connection bolts" da lista do Revit
 - [ ] Lista do Revit, parte C (`ligacoes/ligacoes-padrao-revit.md` no projeto): cartela de 2 a 4 diagonais, cruzamento em X, cartela no pilar e na base, ligação direta, terças e longarinas, tubos com chapas sanduíche e cantoneiras; os de três ou mais barras esperam o formato com barras adicionais
-- [ ] 8.8 (ADR 0163, seguir o CYPE Connect): 8.8a verificação de parafusos, soldas e chapas pelos elementos finitos; 8.8b parafuso com molas da EN 1993-1-8 e aço com encruamento E/1000; 8.8c curva momento-rotação; 8.8d cargas (valor mínimo no filtro, modelo por barra, ponto de aplicação, pela resistência da barra); 8.8e listagens (resumo, verificações, forças nos chumbadores); 8.8f operações novas (enrijecedor, perfil adicional, plano de referência, abertura em perfil, chapa frontal, recortar chapa, bloco de concreto)
+- [x] 8.8 (ADR 0163, seguir o CYPE Connect): 8.8a verificação pelos elementos finitos (#495); 8.8b molas do parafuso da EN 1993-1-8 (#498); 8.8c curva momento-rotação (#536); 8.8d cargas (#522, #525); 8.8e listagens (#523); 8.8f em parte: enrijecedor e bloco de concreto (#527), barras adicionais (#561, #570), chapas recortadas (#488)
+- [ ] 8.8f, o que falta das operações novas: plano de referência, abertura em perfil, chapa frontal
 - [x] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem; conferência da malha linear no OpenSees (`ConnectionFemBridgeTests`: chapa de extremidade, chapa de cisalhamento e base)
 
 ## Ponte OpenFOAM (paralela)
@@ -200,6 +216,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.3: rodar em processo separado (Linux e WSL), com tempo limite e cancelamento, e ler o Cp médio por pano (média das últimas iterações, aviso de instabilidade); rodada real conferida com a OpenCFD v2506
 - [x] F.4, parte 1: prisma 40 × 20 × 6 m contra as Tabelas 6 e 7 da NBR 6123:2023, zona a zona, nas direções 0° e 90° (benchmarks.md)
 - [x] F.4, parte 2a: estudo de malha no prisma (grossa x média, até 0,03; benchmarks.md)
+- [x] F.4, parte 2c: galpão em L contra o gerador (planta côncava, benchmarks.md)
 - [ ] F.4, parte 2b: ensaios de túnel publicados (cubo de Silsoe, base TPU), quando houver os dados
 - [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
@@ -224,7 +241,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [ ] Revisão das pendências e limitações de cada frente no fechamento da versão (combinado em 08/12)
 - [x] Formato 13 (frente Formato, ADR 0057): máximo de iterações do P-Delta, divisões por barra e segundo perfil da seção composta, com migração do 12; a máscara DWG já estava no formato 10 (#118). Faltam as telas (4.3b, 4.7c) e o Motor ligar as divisões
 - [x] Motor: divisões por barra (`analysis.memberDivisions`) ligadas no modelo de análise; os trechos voltam para a barra do documento pela tabela de trechos (item 4.3c)
-- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); I e H também deitados; U laminado e cantoneira simples (axial); barra de peça com K·L, L_b e vão da flecha pela peça (ADR 00197); T em pé e tração com os furos das ligações (`INetSections`); dupla cantoneira em T (5.3.6, D.2.4), dois U em I ou em caixão, I com chapas laterais e com platabandas; faltam 2 I em caixão, cruz e as alveolares na fachada
+- [ ] Fachada única de dimensionamento por barra (4.1a, Normas): NBR 8800 para I e H (com Cb pelo diagrama e flecha total) e tubos circulares e retangulares, em pé ou deitados, e NBR 14762 para o U enrijecido (`SteelMemberDesigner`, ADR 0200); I e H também deitados; U laminado e cantoneira simples (axial); barra de peça com K·L, L_b e vão da flecha pela peça (ADR 00197); T em pé e tração com os furos das ligações (`INetSections`); dupla cantoneira em T (5.3.6, D.2.4), dois U em I ou em caixão, I com chapas laterais e com platabandas, dois I em caixão e em cruz e as alveolares (ADR 0053, passo adotado); faltam o T deitado e o M_z no T
 - [x] Máximo dos diagramas e da ferramenta Extremos sob carga distribuída parcial: vértice da parábola refinado no motor, em casos, combinações e envoltória (4.5g, Interface B)
 - [x] Critérios por tipo de barra, campos de cada norma (4.2b, Normas): campos e padrões de aço em `Reacao.Codes.Design.CriteriaFields`; concreto quando houver a NBR 6118 (PR #204)
 - [x] Motor: rotações travadas sem massa nem rigidez geométrica na modal e na flambagem (item 4.4c)
@@ -248,6 +265,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 30 (frente Formato, ADR 0254): solda de barra direto em barra (viga soldada no pilar) e enrijecedor na continuação do pilar
 - [x] Formato 31 (frente Formato, ADR 0255): peça da ligação em plano inclinado (tilt) e barras adicionais na ligação genérica (cartela com diagonais, traspasse de terças)
 - [x] Formato 32 (frente Formato, ADR 0256): perfil adicional (mísula, console), plano de referência, prolongar barra até a peça e abertura no perfil (rasgo para chapa passante)
+- [x] Formato 33 (frente Formato, ADR 0257): fator da rigidez à flexão da placa (NBR 6118 15.7.3), coeficiente de atrito e excentricidade do vento
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
@@ -273,6 +291,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Laje, parede e cor de caso pelo assistente (formato 17): propostas `acrescentar_placa` (laje ou parede, parede só em plano vertical) e `cor_caso` (#RRGGBB ou automática); `placa()` e `cor_caso()` no cliente Python
 - [x] 6.2 (Interop, pela IA): DXF do modelo ida e volta (`Reacao.Interop/Dxf/DxfModel`): barras como linhas 3D em metros com a seção na camada; na volta, linhas e polilinhas viram barras, pontas a menos de 1 mm se juntam e a unidade vem do desenho (ADR 0152)
 - [x] 10.3 (validação pública, pela IA): pacote `tests/Reacao.Benchmarks` com 10 casos de livro, AFNOR e SAP2000 rodados no Reação e no OpenSees (quando instalado), tabela "referência × motor × diferença" em `docs/validacao-publica.md`; roda no CI
+- [ ] 10.4 (instaladores): `scripts/instaladores` e o workflow Instaladores geram o `.exe` do Windows e o `.dmg` do macOS (Apple Silicon e Intel), instalam e abrem o programa em cada sistema. Falta o teste no computador do João e o do OpenSees no Windows
 - [x] Ligações pelo assistente (formato 18): proposta `acrescentar_ligacao` (chapa de cisalhamento, cantoneiras duplas, chapa de extremidade), leitura `reacao_ligacoes` e `ligacao()`/`ligacoes()` no cliente Python
 - [x] Verificação das ligações no `reacao_ligacoes`: combinação última que governa, V_Sd, aproveitamento e trilha, pelo `ConnectionChecks` do `Reacao.Connections`
 - [x] DXF: ARC e arcos de polilinha entram como barras retas de até 15° sobre a circunferência (antes viravam a corda)
@@ -281,6 +300,8 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Fundações e armaduras pelo assistente (formatos 24 e 26): `reacao_fundacoes`, pedido `fundacoes` no canal e `fundacoes()` no Python, com a verificação do `FoundationDesigner.Check` pelas reações do cálculo
 - [x] Modelo pronto de ligação pelo nome (assistente): proposta `modelo_ligacao` com os modelos da biblioteca e os clássicos (ADR 0161 e 0164), trocando uma ligação ou acrescentando no nó
 - [x] Fundação e armadura pelo assistente (formatos 24 e 26): propostas `fundacao` e `armadura`, pelas mesmas edições das janelas de Fundações e do Concreto
+- [x] 10.5, preparação: pacotes NuGet da API (Core, Solver, Catalogs, Codes, Connections; versão em Directory.Build.props) e do cliente Python montados pelo fluxo `Pacotes`; publicar só com tag V1.* e os segredos do João (falta: contas e tokens)
+- [x] Concreto pelo assistente: `reacao_concreto`, pedido `concreto` no canal e `concreto()` no Python, com o quantitativo (C5), a flexão das lajes e a punção da tela NBR 6118
 - [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
@@ -471,21 +492,25 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Rótula com carga concentrada ou parcial (nó duplicado), apoio inclinado (molas de penalidade nos eixos do apoio, reação recalculada pelo equilíbrio) e treliça só de tração ou só de compressão (material bilinear) (ADR 0081)
 - [x] Rodar modelos pelo executável do OpenSees (Tcl), além do OpenSeesPy: script Tcl do mesmo modelo de comandos; testado com executável simulado (Tcl de verdade + OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰; o OpenSees.exe oficial ainda não foi rodado
 - [x] Seletor de motor e tela de comparação na interface (issue #46, feito pela frente de interface no PR #56)
-- [x] 2ª ordem com tirantes (issue #101, item 3): tirante como `Truss` bilinear, peso aos nós; galpão de exemplo com diferença de 2,2·10⁻³ (1,3·10⁻³ com treliça comum), no catálogo ("tirante-segunda-ordem") e em `docs/estudo-opensees.md`. Escora em 2ª ordem, modal e flambagem com barras de um só sentido seguem bloqueadas, à espera dos pares de contraventamento (item 2, Motor)
+- [x] 2ª ordem com tirantes (issue #101, item 3): tirante como `Truss` bilinear, peso aos nós; galpão de exemplo com diferença de 2,2·10⁻³ (1,3·10⁻³ com treliça comum), no catálogo ("tirante-segunda-ordem") e em `docs/estudo-opensees.md`. Flambagem com barras de um só sentido segue bloqueada
 - [x] Pendências de exportação (pedido do consolidador, 08/12): carga trapezoidal e triangular (#152); Timoshenko e semirrígida com carga concentrada ou parcial (#160); liberação ou mola de força normal, cortante ou torção e rótula com mola (#166); seção variável e empenamento impedido (#169); diagramas ao longo da barra (#173); massa consistente com trecho rígido e inércia de torção do Reação (#175); flambagem com P-δ dentro da barra (#179)
 - [ ] Ainda bloqueados, com o motivo medido nas limitações: base elástica, tetraedro de 10 nós e hexaedro (#171), nó dependente de duas restrições
 - [x] Espectro, histórico no tempo e grandes deslocamentos pela ponte (tipo de análise novo em cada um; caminho de grandes deslocamentos já medido no #112) (espectro e histórico na 7.3a, grandes deslocamentos no #263)
 - [ ] Teste no Windows com o OpenSeesPy e com o OpenSees.exe (precisa da máquina do João)
 - [x] Roteiro 4.5c (issue #101, 2ª ordem com tirantes): já entregue nos PRs #108 e #112; nada novo na ponte
 - [x] Roteiro 6.7: diagramas ao longo da barra no comparador (`ComparedQuantity.DiagramForce` e `DiagramMoment`, `ComparisonOptions.DiagramDivisions`), ligados no modo Comparação da ponte; a tela ainda não os pede (Interface)
-- [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³. Falta o caminho Tcl
-- [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta o caminho Tcl e a superposição modal
-- [x] Roteiro 7.3b, grandes deslocamentos: `LargeDisplacementRequest` pela ponte (Corotational e corotTruss, Newton em passos iguais; compara deslocamentos, reações e esforço normal); balanço plano igual em 10⁻⁸ e galpão com tirantes em 10⁻⁶ (tolerância do Newton). Falta o caminho Tcl
+- [x] Roteiro 7.3a, espectro: `SpectrumRequest` pela ponte (OpenSeesPy, `responseSpectrumAnalysis` modo a modo, combinação no Reação com as mesmas regras); pórticos plano e espacial iguais em 10⁻¹³
+- [x] Roteiro 7.3a, histórico no tempo: `TimeHistoryRequest` pela ponte (integração direta de Newmark com Rayleigh, aceleração da base e caso de carga com função do tempo; compara os picos); pórticos plano e espacial iguais em 10⁻¹³. Só massa concentrada das barras e excitação nula em t = 0; falta a superposição modal
+- [x] Roteiro 7.3b, grandes deslocamentos: `LargeDisplacementRequest` pela ponte (Corotational e corotTruss, Newton em passos iguais; compara deslocamentos, reações e esforço normal); balanço plano igual em 10⁻⁸ e galpão com tirantes em 10⁻⁶ (tolerância do Newton)
 - [x] Roteiro 7.3c, primeira parte: nó dependente de duas restrições pela ponte (multiplicadores de Lagrange na estática e nos grandes deslocamentos; igual ao Reação). Base elástica em barra pela ponte (molas concentradas em 128 trechos, estática de 1ª ordem; desvio de 10⁻⁵ a 5·10⁻⁴, catalogado). Hexaedro pela ponte como `SSPbrick` (diferença catalogada: deslocamentos e períodos até 10⁻³, reações do engaste até 2%). O tetraedro de 10 nós segue bloqueado: o elemento do OpenSees 3.8 não passa no teste da placa
 - [x] Grandes deslocamentos pela ponte com carga de barra e peso próprio: forças de engastamento aos nós na geometria inicial, como no Reação (galpão com o ELU 02 inteiro e pórtico com rótula)
 - [x] Momentos, temperatura e variação de comprimento imposta em barra pela ponte, na estática de 1ª ordem: forças de engastamento aos nós e de volta às pontas no resultado, com rótula, mola de rotação e cortante (Timoshenko); conferem com o Reação em 10⁻⁹
 - [x] Tirante e escora em 2ª ordem pela ponte com a rigidez geométrica N/L (barra de seção agregada com transformação PDelta; a `corotTruss` foi medida e descartada): a escora deixa de bloquear e o tirante passa a dar a mesma diferença da treliça comum
 - [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
+- [x] Espectro, histórico no tempo, grandes deslocamentos e base elástica pelo executável Tcl (roteiro 7.3a a 7.3c): iguais ao Python em 10⁻¹⁰ com o executável simulado; o OpenSees.exe oficial segue sem teste (10.4)
+- [x] Modal, espectro e histórico no tempo com tirantes e escoras pela ponte (Python e Tcl): a barra trabalha nos dois sentidos, como no Reação; o galpão de exemplo confere em 10⁻⁷
+- [x] Histórico no tempo com carga concentrada ou parcial em barra de Timoshenko, com ligação semirrígida ou de seção variável: os esforços nas pontas saíam sem as forças de engastamento; agora voltam com a função do tempo
+- [x] Espectro com modo de período além do último ponto: a ponte dava resposta nula nesse modo (`-useLast` ignorado pelo OpenSees 3.8); agora vale o último valor, como no Reação
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
 
@@ -616,6 +641,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 5.3a: quantitativos (`Reacao.Catalogs.Quantities`): por seção e material, número de barras, comprimento, volume (e volume de concreto), peso, massa e área de pintura pelo perímetro externo do contorno do catálogo; barras de seção variável integradas entre as seções. A tabela e o CSV são o 5.3b, da Interface
 - [x] 4.6d, alumínio: 530 perfis da Aluminum Association (cantoneiras, I, U e tubos; `aluminio-aa.json`, origem "EUA"), conferidos contra a tabela; massa linear com 2700 kg/m³. Ligas e verificação do alumínio ficam em aberto
 - [x] 4.6d, madeira: classes D20 a D60 das folhosas da NBR 7190-1:2022 (`TimberClasses`, fc0k, fv0k, E0,med e densidade a 12 %) e `ToCoreMaterial` com G informado pelo usuário. As coníferas esperam a norma na pasta
+- [x] Verificação de barras de madeira pela NBR 7190-1:2022 (`TimberMemberDesigner`, ADR 0202): k_mod pelo critério (`timber.loadClass`, `timber.moistureClass`, `timber.glued`), tração, compressão, esbeltez, flexão simples e oblíqua, flexotração, flexocompressão, estabilidade (k_c), cisalhamento e estabilidade lateral da viga retangular; seções maciças retangulares e circulares. Falta ligar na tela da verificação (Interface)
 - [x] 6.4a, Z simples: série Comiaço (24 perfis, `comiaco.json`, origem Brasil), com h e b da tabela do fabricante e ri = t. Cantoneira enrijecida e cartola de almas inclinadas seguem sem tabela brasileira
 - [x] Desenho das seções de concreto em perfil real: retangular, circular, T, L, I, vazadas, caixão celular e as estações da mísula por cota já saem do contorno do catálogo (`ConcreteSections.TryParse` em `FindAll`); teste `ConcreteOutlineTests` e limitação "Desenho em perfil real" encerrada
 - [x] Perfis do usuário com material: campos `material` (aço, alumínio, madeira, concreto) e `classe` (D20 a D60) da família, `CatalogProfile.Material` e `TimberClass`, massa linear pela densidade do material. A janela de cadastro oferece o material e a classe da madeira (Interface A)
@@ -624,3 +650,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Steel deck MF-50 e MF-75 com as propriedades da chapa do catálogo da Metform (área, inércia, módulo efetivo e centro de gravidade por espessura)
 - [x] Propriedades nos eixos principais para cantoneira e T fletidos (pedido para a fachada de Normas): fibras extremas, `W1`, `W2` e o coeficiente de monossimetria `BetaW` (AISC 360-22, comentário de F10), pelo contorno real
 - [x] Documentos do João em 22/12: classes coníferas C14 a C50 (NBR 7190-1:2022, Tabela 3), 42 enchimentos genéricos (lajota e EPS) e conferência das treliças TR pelo Gibi de Lajes Treliçadas da Gerdau, SD 73/850 como genérica; steel deck MBP pelo site (SD-50 com propriedades físicas, SD-67/900 com a geometria). Cantoneira enrijecida e cartola inclinada seguem sem tabela brasileira
+- [x] 5.3a, ligações: `ConnectionQuantities` soma as ligações gravadas no modelo (chapas e enrijecedores por espessura e aço com massa, parafusos e chumbadores por diâmetro e classe, solda por perna com volume e massa) e lista as que não se leem

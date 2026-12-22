@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.QuantitiesView"
+             x:DataType="p:QuantitiesViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <DockPanel Margin="10,8">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+      <Button DockPanel.Dock="Right" Content="{l:Tr quantities.export}" Command="{Binding ExportCommand}" FontSize="12" />
+      <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </DockPanel>
+    <TabControl>
+      <TabItem Header="{l:Tr quantities.tab.members}">
+        <DataGrid ItemsSource="{Binding Members}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{l:Tr quantities.col.section}" Binding="{Binding Name}" Width="1.4*" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.material}" Binding="{Binding A}" Width="*" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.count}" Binding="{Binding B}" Width="70" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.length}" Binding="{Binding C}" Width="100" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.volume}" Binding="{Binding D}" Width="100" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.mass}" Binding="{Binding E}" Width="100" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.paint}" Binding="{Binding F}" Width="100" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+      <TabItem Header="{l:Tr quantities.tab.connections}">
+        <ScrollViewer>
+          <StackPanel Spacing="10">
+            <TextBlock Text="{l:Tr quantities.plates}" FontWeight="SemiBold" FontSize="13" />
+            <DataGrid ItemsSource="{Binding Plates}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+                      CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="{l:Tr quantities.col.thickness}" Binding="{Binding Name}" Width="110" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.steel}" Binding="{Binding A}" Width="*" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.count}" Binding="{Binding B}" Width="80" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.area}" Binding="{Binding C}" Width="100" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.mass}" Binding="{Binding D}" Width="100" />
+              </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock Text="{l:Tr quantities.bolts}" FontWeight="SemiBold" FontSize="13" />
+            <DataGrid ItemsSource="{Binding Bolts}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+                      CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="{l:Tr quantities.col.kind}" Binding="{Binding Name}" Width="110" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.diameter}" Binding="{Binding A}" Width="90" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.grade}" Binding="{Binding B}" Width="*" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.embedment}" Binding="{Binding C}" Width="110" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.count}" Binding="{Binding D}" Width="80" />
+              </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock Text="{l:Tr quantities.welds}" FontWeight="SemiBold" FontSize="13" />
+            <DataGrid ItemsSource="{Binding Welds}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+                      CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="{l:Tr quantities.col.leg}" Binding="{Binding Name}" Width="110" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.length}" Binding="{Binding A}" Width="*" />
+                <DataGridTextColumn Header="{l:Tr quantities.col.mass}" Binding="{Binding B}" Width="100" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

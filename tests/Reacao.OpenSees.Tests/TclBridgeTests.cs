@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "histórico com engastamento", "dinâmica com tirantes" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -94,6 +94,51 @@ public class TclBridgeTests : BridgeTestBase
                 return (m, new EngineAnalysis[] { new StaticAnalysis(l) });
             }
 
+            case "espectro":
+                return (SpectrumBridgeTests.PlaneFrame(), new EngineAnalysis[] { new SpectrumRequest(4, SpectrumBridgeTests.Spectrum, GroundDirection.X, Options: lumped) });
+
+            case "histórico pela base":
+            {
+                var options = new TimeHistoryOptions { TimeStep = 0.01, Duration = 1.5, GroundAcceleration = TimeHistoryBridgeTests.Sine(), MassProportional = 0.3, StiffnessProportional = 0.002 };
+                return (SpectrumBridgeTests.PlaneFrame(), new EngineAnalysis[] { new TimeHistoryRequest(options, lumped) });
+            }
+
+            case "histórico com carga":
+            {
+                var m = TimeHistoryBridgeTests.SpaceFrame(out var beam, out var tip);
+                var l = m.AddLoadCase(new LoadCase("dinâmica").Add(new NodalLoad(tip, Fx: 3, Fz: -2)).Add(new MemberDistributedLoad(beam, LoadDirection.GlobalZ, -4, -4)));
+                var options = new TimeHistoryOptions { TimeStep = 0.01, Duration = 1.0, Load = l, LoadFunction = new TimeFunction(new[] { 0.0, 0.5, 1.0 }, new[] { 0.0, 1.0, 1.0 }) };
+                return (m, new EngineAnalysis[] { new TimeHistoryRequest(options, lumped) });
+            }
+
+            case "histórico com engastamento":
+            {
+                var (m, l) = MemberLoadsBridgeTests.DeepBeam(space: true);
+                return (m, new EngineAnalysis[] { TimeHistoryBridgeTests.Ramp(l) });
+            }
+
+            case "dinâmica com tirantes":
+            {
+                var m = TensionBracingBridgeTests.Shed();
+                return (m, TensionBracingBridgeTests.DynamicAnalyses(TensionBracingBridgeTests.Elu02(m, false).LoadCase));
+            }
+
+            case "grandes deslocamentos":
+            {
+                // Galpão com tirantes: barras corrotacionais, corotTruss bilinear e cargas de barra levadas aos nós.
+                var m = TensionBracingBridgeTests.Shed();
+                return (m, new EngineAnalysis[] { new LargeDisplacementRequest(TensionBracingBridgeTests.Elu02(m, true).LoadCase) });
+            }
+
+            case "base elástica":
+            {
+                var m = StructuralModel.Plane();
+                var beam = m.AddMember(new Member(1, m.AddPlaneNode(1, 0, 0), m.AddPlaneNode(2, 5, 0), Section.Plane("viga", 0.12, 1.6e-3), PendingFeaturesBridgeTests.Steel) { Foundation = new ElasticFoundation(Kz: 5000, KzEnd: 9000, Kx: 800) });
+                m.AddSupport(Support.RollerX(beam.Start));
+                var l = m.AddLoadCase(new LoadCase("q").Add(new MemberDistributedLoad(beam, LoadDirection.GlobalZ, -10, -10)).Add(new NodalLoad(beam.Start, Fx: 5, Fz: -40)));
+                return (m, new EngineAnalysis[] { new StaticAnalysis(l) });
+            }
+
             case "tirantes":
             {
                 var m = TensionBracingBridgeTests.Shed();
@@ -133,11 +178,15 @@ public class TclBridgeTests : BridgeTestBase
         Assert.True(report.Agrees, string.Join(" | ", report.LargestDeviations.Take(4).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G12} × {i.Other:G12}")));
     }
 
-    /// <summary>Pelo Tcl, a rótula com carga concentrada, o apoio inclinado e a flambagem coincidem com o Reação.</summary>
+    /// <summary>Pelo Tcl, as análises coincidem com o Reação.</summary>
     [Theory]
     [InlineData("rótula", 1e-9)]
     [InlineData("apoio inclinado", 1e-8)]
     [InlineData("sólidos", 1e-9)]
+    [InlineData("espectro", 1e-9)]
+    [InlineData("histórico pela base", 1e-8)]
+    [InlineData("histórico com carga", 1e-8)]
+    [InlineData("grandes deslocamentos", 1e-4)]
     public async Task Tcl_coincide_com_o_Reacao(string name, double tolerance)
     {
         var tcl = OpenSeesAvailability.RequireTcl();

@@ -122,7 +122,7 @@ public static class BracingTemplates
     public static GenericConnection Brace(StructuralModel model, int id, int node, int brace, int support, BraceLayout l)
     {
         ArgumentNullException.ThrowIfNull(l);
-        return Gusset(model, id, node, support, new[] { (brace, l) });
+        return Build(model, id, node, support, new[] { (brace, l) }, nameof(Brace));
     }
 
     /// <summary>
@@ -132,7 +132,7 @@ public static class BracingTemplates
     /// ou solda, como em <see cref="Brace"/>.
     /// </summary>
     public static GenericConnection Gusset(StructuralModel model, int id, int node, int support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces) =>
-        Build(model, id, node, support, braces);
+        Build(model, id, node, support, braces, nameof(Gusset));
 
     /// <summary>
     /// Cruzamento em X: as diagonais que chegam ao nó (todas contraventamento) parafusadas ou soldadas numa chapa central,
@@ -147,10 +147,10 @@ public static class BracingTemplates
             throw new ArgumentException("O cruzamento precisa de ao menos três diagonais.");
         }
 
-        return Build(model, id, node, null, braces);
+        return Build(model, id, node, null, braces, nameof(Crossing));
     }
 
-    private static GenericConnection Build(StructuralModel model, int id, int node, int? support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces)
+    private static GenericConnection Build(StructuralModel model, int id, int node, int? support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces, string template)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(braces);
@@ -270,6 +270,7 @@ public static class BracingTemplates
         return new GenericConnection(id, node, supporting, rest[0].Id, SupportFace.ColumnFlange, ops, otherMembers: rest.Skip(1).Select(x => x.Id).ToList())
         {
             MemberModels = items.Select(x => new ConnectionMemberModel(x.Id, ForceComponents.N)).ToList(),
+            Template = template,
         };
     }
 
@@ -393,6 +394,7 @@ public static class BracingTemplates
         };
         return new GenericConnection(id, node, support, brace, SupportFace.ColumnFlange, ops)
         {
+            Template = nameof(Direct),
             MemberModels = new[] { new ConnectionMemberModel(brace, ForceComponents.N) },
         };
     }
@@ -459,7 +461,7 @@ public static class BracingTemplates
                 new PartPlacement(a, 0, radius * Math.Cos(angle), radius * Math.Sin(angle), PartPlane.YZ), new[] { 1, 2 }));
         }
 
-        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops);
+        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops) { Template = nameof(TubeSplice) };
     }
 
     /// <summary>
@@ -502,7 +504,7 @@ public static class BracingTemplates
             }
         }
 
-        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops);
+        return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops) { Template = nameof(BoxSplice) };
     }
 
     /// <summary>A emenda de tubo retangular montada por <see cref="BoxSplice"/>; nula se não for uma.</summary>
@@ -559,7 +561,7 @@ public static class BracingTemplates
                 { Name = "Chumbadores" },
             new WeldOperation(3, 1, column, true, new FilletWeld(l.WeldLeg, perimeter, BracingDesign.Fw)) { Name = "Solda do tubo na placa" },
         };
-        return new GenericConnection(id, node, 0, column, SupportFace.ColumnFlange, ops);
+        return new GenericConnection(id, node, 0, column, SupportFace.ColumnFlange, ops) { Template = nameof(TubeBase) };
     }
 
     /// <summary>
