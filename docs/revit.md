@@ -51,9 +51,11 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 `docs/exemplos/ligacoes-revit.rvtreacao` traz oito ligações de aço para conferir a criação das ligações nativas.
 
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
-- As propriedades dos materiais e os apoios e liberações do modelo analítico.
+- Os apoios e liberações do modelo analítico, e o escoamento e a ruptura do aço nos materiais criados.
 - A criação dos tipos de perfil que faltam.
-- As ligações criadas como ligação padrão do Revit. Saem com as medidas padrão dele, e o add-in avisa para acertar chapas e
-  parafusos pelo memorial.
-- A folha do pilar (`ColumnSheet.Create`), que monta elevação, seção, 3D, cotas, chamadas da armadura e tabela de ferros no
-  carimbo do projeto. Ainda não tem botão: quem chama é a ponte do SardoAddin.
+- O botão "Folha do pilar", que cria a folha de armação de cada pilar selecionado, e a escala menor para pilar alto ou largo.
+- As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
+
+Já conferidos nele: a folha do pilar (elevação, seção, 3D, cotas, chamadas da armadura e tabela de ferros no carimbo do
+projeto), o material que falta criado com as propriedades do Reação e as oito ligações do exemplo. As ligações saem com as
+medidas padrão do Revit: acerte chapas e parafusos pelo memorial.

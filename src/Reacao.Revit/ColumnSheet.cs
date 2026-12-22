@@ -12,8 +12,9 @@ namespace Reacao.Revit;
 /// </summary>
 public static class ColumnSheet
 {
-    private const int ElevationScale = 20;
-    private const int SectionScale = 10;
+    /// <summary>Alturas livres no papel (mm) para a elevação e para a seção, nas folhas A1 do Dubairro.</summary>
+    private const double ElevationRoom = 450;
+    private const double SectionRoom = 150;
 
     /// <summary>Letra do corte: vai no título da seção e na marca de corte da elevação.</summary>
     private const string SectionMark = "A";
@@ -21,8 +22,12 @@ public static class ColumnSheet
     /// <summary>Largura da tabela de ferros (mm), a da coluna do carimbo.</summary>
     private const double TableWidth = 160;
 
+    /// <summary>Número gravado no pilar pelo Reação; nulo se o elemento não é pilar ou não veio dele.</summary>
+    internal static int? NumberOf(Element element) =>
+        element is FamilyInstance { StructuralType: StructuralType.Column } ? BarNumbers.Of(element) : null;
+
     /// <summary>Cria a folha do pilar de número <paramref name="bar"/>; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
-    /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o primeiro carregado.</param>
+    /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "")
     {
@@ -51,7 +56,9 @@ public static class ColumnSheet
             var section = AssemblyViewUtils.CreateDetailSection(doc, id, AssemblyDetailViewOrientation.HorizontalDetail);
             var model = AssemblyViewUtils.Create3DOrthographic(doc, id);
             (elevation.Name, section.Name, model.Name) = ($"Pilar {bar} - Elevação", $"Pilar {bar} - Seção {SectionMark}", $"Pilar {bar} - 3D");
-            (elevation.Scale, section.Scale, model.Scale) = (ElevationScale, SectionScale, ElevationScale);
+            var size = column.get_BoundingBox(null) is var b ? b.Max - b.Min : XYZ.Zero;
+            var tallScale = ScaleFor(size.Z, ElevationRoom, 20, 25, 50, 75, 100);
+            (elevation.Scale, section.Scale, model.Scale) = (tallScale, ScaleFor(Math.Max(size.X, size.Y), SectionRoom, 10, 20, 25, 50), tallScale);
             foreach (var view in new View[] { elevation, section, model })
                 view.DetailLevel = ViewDetailLevel.Fine;
             var shown = rebars.Select(doc.GetElement).Cast<Rebar>().ToList();
@@ -100,6 +107,9 @@ public static class ColumnSheet
         all.Assimilate();
         return (sheet!, warnings);
     }
+
+    /// <summary>A maior escala da lista em que a medida cabe no espaço do papel.</summary>
+    private static int ScaleFor(double feet, double millimeters, params int[] scales) => scales.FirstOrDefault(s => feet / s <= Paper(millimeters), scales[^1]);
 
     private static void Hide(View view, BuiltInCategory category)
     {
@@ -304,7 +314,12 @@ public static class ColumnSheet
         using var collector = new FilteredElementCollector(doc);
         var blocks = collector.OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
         if (name.Length == 0)
-            return blocks.FirstOrDefault();
+        {
+            using var used = new FilteredElementCollector(doc);
+            var most = used.OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilyInstance)).GroupBy(t => t.GetTypeId()).MaxBy(g => g.Count())?.Key;
+            return blocks.FirstOrDefault(b => b.Id == most) ?? blocks.FirstOrDefault();
+        }
+
         return blocks.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase))
             ?? blocks.FirstOrDefault(b => string.Equals(b.FamilyName, name, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException($"O carimbo {name} não está no projeto. Há: {string.Join(", ", blocks.Select(b => $"{b.FamilyName}: {b.Name}"))}.");
