@@ -69,8 +69,6 @@ public class ClassicTemplatesTests
         var c = ClassicTemplates.WeldedBeam(model, 1, 1, 1, 2);
         Assert.All(c.Operations.OfType<WeldOperation>(), w => Assert.Equal(-2, w.Part));
         Assert.Equal(2, c.Operations.OfType<StiffenerOperation>().Count());
-        // Parafusos acima e abaixo da mesa de baixo da viga, que continua dentro da mísula (a arruela não bate na solda).
-        Assert.Equal(2, c.Operations.OfType<BoltOperation>().Count());
 
         // A viga acaba na face da mesa do pilar (d/2 = 150 mm) e os cordões aparecem na vista 3D.
         var beam = ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -2);
@@ -354,6 +352,8 @@ public class ClassicTemplatesTests
         // cima, a 30 mm dela) e ganha o enrijecedor na mesa da mísula.
         Assert.Equal(Span(end, p => p.Z).Max, Span(ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -1), p => p.Z).Max, 1e-6);
         Assert.Equal(2, c.Operations.OfType<StiffenerOperation>().Count());
+        // Parafusos acima e abaixo da mesa de baixo da viga, que continua dentro da mísula (a arruela não bate na solda).
+        Assert.Equal(2, c.Operations.OfType<BoltOperation>().Count());
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -60), new Vector3(0, 150, 0)) }, 0.06);
         Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
