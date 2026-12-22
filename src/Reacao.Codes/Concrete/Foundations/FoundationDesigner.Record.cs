@@ -20,25 +20,48 @@ public static partial class FoundationDesigner
     }
 
     /// <summary>
-    /// Malha gravada da sapata contra os tirantes do modelo de bielas (As,a e As,b da verificação junto ao pilar): sem
-    /// isso, a sapata com menos aço que o cálculo pede saía "atende". shortcut: bloco sobre estacas fica de fora (o
-    /// tirante é por lado entre estacas, e a gravação é por direção); entra quando a tela gravar por tirante.
+    /// Malha gravada contra os tirantes do modelo de bielas: sem isso, a fundação com menos aço que o cálculo pede saía
+    /// "atende". Sapata: "a" e "b" contra As,a e As,b. Bloco em arranjo qualquer: "a" (ou "tirante") e "b" contra as trações
+    /// totais As,x e As,y. Bloco de Blévot (polígono regular): a As de cada tirante contra a malha de cada fila de estacas,
+    /// só com as estacas em grade (2 em linha, 4 em quadrado); nos outros, com barras gravadas, a fundação fica "não
+    /// verificada" (os tirantes não seguem a e b).
     /// </summary>
     private static MemberCheckResult WithBars(Foundation f, MemberCheckResult result)
     {
-        if (f.Bars is not { Count: > 0 } bars || result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == "As,a")) is not { } tie)
+        if (f.Bars is not { Count: > 0 } bars || result.Checks.Count == 0)
             return result;
-        double Have(string position) => bars.Where(b => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase))
+        double Have(string position) => bars.Where(b => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase)
+            || (position == "a" && b.Position.Trim().Equals("tirante", StringComparison.OrdinalIgnoreCase)))
             .Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4);
-        double Need(string name) => (tie.Trail.Symbols.First(s => s.Name == name).Value is var v && double.IsFinite(v) ? v : 0) / 1e4;
-        var (ua, ub) = (Ratio(Need("As,a"), Have("a")), Ratio(Need("As,b"), Have("b")));
+        double Symbol(MemberCheck c, string name) =>
+            (c.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value is { } v && double.IsFinite(v) ? v : 0) / 1e4;
+        (double NeedA, double NeedB, MemberCheck Tie)? need = null;
+        if (result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == "As,a")) is { } footing)
+            need = (Symbol(footing, "As,a"), Symbol(footing, "As,b"), footing);
+        else if (result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == "As,x")) is { } general)
+            need = (Symbol(general, "As,x"), Symbol(general, "As,y"), general);
+        else if (f.Kind == FoundationKind.PileCap && result.Checks.FirstOrDefault(c => c.Id == "BIELA_PILAR") is { } blevot && f.Piles is { } piles)
+        {
+            // Estacas em grade: filas em a = posições distintas em b, e vice-versa; cada fila leva um tirante de As.
+            var (rowsA, rowsB) = (piles.Select(p => Math.Round(p.Y, 3)).Distinct().Count(), piles.Select(p => Math.Round(p.X, 3)).Distinct().Count());
+            if (rowsA * rowsB != piles.Count || piles.Count > 4)
+                return result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Error, "MALHA_NAO_VERIFICADA",
+                    "Bloco com barras gravadas e tirantes fora das direções a e b: a malha gravada não foi conferida contra os tirantes.", Norm with { Item = "22.7.4" })] };
+            var tie = Symbol(blevot, "As");
+            // Em linha só há tirante na direção da linha.
+            need = (rowsB > 1 ? tie * rowsA : 0, rowsA > 1 ? tie * rowsB : 0, blevot);
+        }
+
+        if (need is not { } n)
+            return result;
+        var (ua, ub) = (Ratio(n.NeedA, Have("a")), Ratio(n.NeedB, Have("b")));
         if (ua is null && ub is null)
             return result;
         var u = Math.Max(ua ?? 0, ub ?? 0);
         var a = (ua ?? 0) >= (ub ?? 0);
-        var check = new MemberCheck("ARMADURA_ADOTADA", "Malha gravada", Norm with { Item = "22.6.4.1.1" }, tie.Combination, 0, u,
-            Step("ARMADURA_ADOTADA", $"Malha gravada contra o tirante em {(a ? "a" : "b")}", "As,nec ≤ As,adot", u,
-                Sym("As,nec", Need(a ? "As,a" : "As,b") * 1e4, "cm²", "tirante do modelo de bielas"),
+        var check = new MemberCheck("ARMADURA_ADOTADA", "Malha gravada", Norm with { Item = f.Kind == FoundationKind.PileCap ? "22.7.4.1.1" : "22.6.4.1.1" }, n.Tie.Combination, 0, u,
+            Step("ARMADURA_ADOTADA", $"Malha gravada contra os tirantes em {(a ? "a" : "b")}", "As,nec ≤ As,adot", u,
+                Sym("As,nec", (a ? n.NeedA : n.NeedB) * 1e4, "cm²", "tirantes do modelo de bielas na direção"),
                 Sym("As,adot", Have(a ? "a" : "b") * 1e4, "cm²", "barras gravadas na direção")));
         return result with { Checks = [.. result.Checks, check] };
 

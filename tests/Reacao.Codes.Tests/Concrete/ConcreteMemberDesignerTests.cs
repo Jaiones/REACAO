@@ -307,6 +307,47 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void WallColumnChecksTheMostCompressedStripWithLocalizedSecondOrder()
+    {
+        // Pilar-parede 120 × 20 (b = 1,20 em y ≥ 5·0,20), C30, 3 m: Nd = 2400 kN, Mz = 300 kN·m no plano, My = 20 kN·m fora.
+        // 15.9.3: faixas de até 3t = 0,60 m → 2 faixas; a de x = +0,30: Ni = (2400/1,2 + 12·300·0,30/1,2³)·0,60 = 1575 kN,
+        // M1d fora do plano = 20·0,60/1,20 = 10 kN·m < M1d,mín = 1575·(0,015 + 0,03·0,20) = 33,075 kN·m; λ = 3·√12/0,20 = 52.
+        // Curvatura aproximada: ν = 1575/(0,60·0,20·30000/1,4) = 0,6125, 1/r = 0,005/(0,20·1,1125),
+        // Md,tot = 33,075 + 1575·3²/10·0,02247 = 64,93 kN·m.
+        var forces = new Forces([new(0, -2400, 0, 0, 0, 20, 300), new(3, -2400, 0, 0, 0, 20, 300)]);
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(Model(1.20, 0.20, MemberRole.Column, 3), forces));
+        var wall = r.Checks.Single(k => k.Id == "PILAR_PAREDE");
+        double Get(string n) => wall.Trail.Symbols.Single(x => x.Name == n).Value;
+        Assert.Equal(2, Get("faixas"));
+        Assert.Equal(1575, Get("Nd,i"), 9);
+        Assert.Equal(33.075, Get("M1d,i"), 9);
+        var nu = 1575 / (0.6 * 0.2 * 30000 / 1.4);
+        Assert.Equal(33.075 + 1575 * 9 / 10.0 * 0.005 / (0.2 * (nu + 0.5)), Get("Md,tot,i"), 9);
+        Assert.InRange(Get("Md,tot,i"), 64.9, 65.0);
+        // A faixa fica no limite com a armadura achada (8 barras iguais na seção 0,60 × 0,20).
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var a = wall.Utilization * 0.04 * 0.6 * 0.2;
+        RectangularColumnSection Strip(double total)
+        {
+            var (x, y) = (0.30 - edge, 0.10 - edge);
+            return new(0.60, 0.20, [new(-x, -y, total / 8), new(x, -y, total / 8), new(x, y, total / 8), new(-x, y, total / 8),
+                new(0, -y, total / 8), new(0, y, total / 8), new(-x, 0, total / 8), new(x, 0, total / 8)], new ConcreteDesignParameters(30));
+        }
+        Assert.True(Strip(a).Utilization(1575, Get("Md,tot,i"), 0) <= 1 + 1e-9);
+        Assert.True(Strip(0.9 * a).Utilization(1575, Get("Md,tot,i"), 0) > 1);
+
+        // Pilar comum (lados 30 × 30) não ganha a verificação; lâmina com λ ≥ 90 é recusada.
+        Assert.DoesNotContain(new ConcreteMemberDesigner().Check(Model(0.30, 0.30, MemberRole.Column, 3), forces).Single().Checks, k => k.Id == "PILAR_PAREDE");
+        var qp = new TwoCombinations([new(0, -2400, 0, 0, 0, 20, 300), new(5.5, -2400, 0, 0, 0, 20, 300)],
+            [new(0, -1200, 0, 0, 0, 10, 150), new(5.5, -1200, 0, 0, 0, 10, 150)]);
+        var slenderModel = Model(1.20, 0.20, MemberRole.Column, 5.5);
+        slenderModel.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var slender = new ConcreteMemberDesigner().Check(slenderModel, qp).Single();
+        Assert.Equal(CheckStatus.NotChecked, slender.Status);
+        Assert.Contains(slender.Notes, n => n.Id == "PILAR_PAREDE_ESBELTO");
+    }
+
+    [Fact]
     public void ColumnChecksShearAndThinColumnIsAmplifiedByGammaN()
     {
         // Pilar 15 × 40, C30, 3 m: γn = 1,95 − 0,05·15 = 1,20 (Tabela 13.1). Vz = 40 kN com bw = 0,15 e d = 0,40 − c − 1,5 cm.
