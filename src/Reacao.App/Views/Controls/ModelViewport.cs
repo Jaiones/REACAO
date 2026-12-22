@@ -160,6 +160,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawLevels(ctx, f, text: true);
         DrawSectionMarks(ctx, f); // por cima das barras, como anotação
         DrawOutline(ctx);
+        DrawMeasure(ctx);
         DrawSnap(ctx);
         DrawBand(ctx);
         DrawCheckOverlay(ctx, hover);
@@ -861,6 +862,29 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             ctx.DrawEllipse(new SolidColorBrush(color), null, p, 3.5, 3.5);
         if (screen.Count >= 3)
             ctx.DrawEllipse(null, pen, screen[0], 7, 7); // clique aqui para fechar
+    }
+
+    /// <summary>Cota da última medida: linha com traços nas pontas e o comprimento no meio.</summary>
+    private void DrawMeasure(DrawingContext ctx)
+    {
+        if (_vm!.Interaction.Measured is not var (a, b))
+            return;
+        var (pa, pb) = (_vm.Camera.Project(a, Bounds.Width, Bounds.Height), _vm.Camera.Project(b, Bounds.Width, Bounds.Height));
+        if (!pa.Visible || !pb.Visible)
+            return;
+        var brush = new SolidColorBrush(Res("R.Warn", Colors.Orange));
+        var pen = new Pen(brush, 1.4) { LineCap = PenLineCap.Round };
+        var (s, e) = (P(pa.Screen), P(pb.Screen));
+        ctx.DrawLine(pen, s, e);
+        var d = e - s;
+        var len = Math.Sqrt(d.X * d.X + d.Y * d.Y);
+        var n = len < 1 ? new Vector(0, -1) : new Vector(-d.Y, d.X) / len;
+        foreach (var p in new[] { s, e })
+            ctx.DrawLine(pen, p - n * 6, p + n * 6);
+        var l = Localizer.Instance;
+        var text = new FormattedText((b - a).Length.ToString("0.000", l.Culture) + " m", l.Culture, FlowDirection.LeftToRight,
+            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 11, brush);
+        ctx.DrawText(text, (s + e) / 2 + n * 4 - new Vector(text.Width / 2, text.Height));
     }
 
     private void DrawSnap(DrawingContext ctx)

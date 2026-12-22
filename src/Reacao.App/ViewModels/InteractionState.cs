@@ -121,6 +121,10 @@ public sealed partial class InteractionState : ObservableObject
     /// <summary>A ferramenta ativa pede pontos (com snap); as outras pedem elementos.</summary>
     public bool IsPointTool => ToolRunner.IsPointTool(Tool);
 
+    /// <summary>Última medida da ferramenta Medir, desenhada como cota até trocar de ferramenta.</summary>
+    [ObservableProperty]
+    private (Vec3 A, Vec3 B)? _measured;
+
     /// <summary>Cantos já clicados do contorno da placa (prévia na vista).</summary>
     [ObservableProperty]
     private IReadOnlyList<Vec3> _outline = [];
@@ -169,6 +173,8 @@ public sealed partial class InteractionState : ObservableObject
         }
         if (value is not (ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening))
             Outline = [];
+        if (value != ToolMode.Measure)
+            Measured = null;
         OnPropertyChanged(nameof(IsPointTool));
         OnPropertyChanged(nameof(ActiveKinds));
     }
