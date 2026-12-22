@@ -185,4 +185,29 @@ public sealed class EndToEndHandTests
             Directory.Delete(folder, true);
         }
     }
+
+    [Fact]
+    public void Verificacoes_dizem_o_que_ficou_de_fora_das_barras()
+    {
+        // Varredura de omissões (22/12): "todas as barras atendem" num pórtico de aço sem ligações nem fundações gravadas.
+        // O relatório lista o nó viga–pilar sem ligação, as bases sem placa e os apoios sem fundação.
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoPilar":"W 200 x 26,6","secaoViga":"W 200 x 26,6","material":"MR250","apoio":"engaste"},
+             {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var path = Save(s);
+        try
+        {
+            var fora = DesignTools.Checks(path).Fora!;
+            Assert.Contains(fora, f => f.StartsWith("2 nó(s) com duas ou mais barras de aço sem ligação", StringComparison.Ordinal));
+            Assert.Contains(fora, f => f.StartsWith("2 base(s)", StringComparison.Ordinal));
+            Assert.Contains(fora, f => f.StartsWith("2 apoio(s) sem fundação", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

@@ -17,7 +17,7 @@ public sealed class GroupOptimizeTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private static string Beams()
+    internal static string Beams()
     {
         var profile = ProfileCatalogs.Gerdau.TryFind("W 460 x 52,0", out var p) ? p : throw new InvalidOperationException();
         var m = new StructuralModel();

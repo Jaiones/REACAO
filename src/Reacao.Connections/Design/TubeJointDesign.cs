@@ -261,10 +261,10 @@ public static class TubeJointDesign
         return Parts.Close(root);
     }
 
-    /// <summary>Pernas do filete em volta da diagonal: 4 a 10 mm, até 1,5·t_i (a menor que passa; senão a maior).</summary>
-    public static double WeldLeg(double diameter, double thickness, double force)
+    /// <summary>Pernas do filete de comprimento <paramref name="length"/> em volta da diagonal: 4 a 10 mm, até 1,5·t_i (a menor que passa; senão a maior).</summary>
+    public static double WeldLeg(double length, double thickness, double force)
     {
         var legs = new[] { 0.004, 0.005, 0.006, 0.008, 0.010 }.Where(a => a <= Math.Max(0.004, 1.5 * thickness)).ToList();
-        return legs.FirstOrDefault(a => Nbr8800Connections.FilletWeld(a, Math.PI * diameter, BracingDesign.Fw, force: force).Trail.Verdict!.Ok, legs[^1]);
+        return legs.FirstOrDefault(a => Nbr8800Connections.FilletWeld(a, length, BracingDesign.Fw, force: force).Trail.Verdict!.Ok, legs[^1]);
     }
 }

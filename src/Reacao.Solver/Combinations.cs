@@ -63,10 +63,11 @@ public static class CombinationAnalysis
 
     /// <summary>
     /// Várias combinações, resolvendo cada caso de carga uma só vez. Os casos já calculados neste mesmo modelo podem vir
-    /// em <paramref name="cases"/>; só os que faltam são resolvidos.
+    /// em <paramref name="cases"/>; só os que faltam são resolvidos. Os casos montados em etapas (efeito construtivo,
+    /// <see cref="ConstructionSequence"/>) vêm em <paramref name="staged"/> e entram com os seus incrementos.
     /// </summary>
     public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<LoadCombination> combinations,
-        IReadOnlyDictionary<LoadCase, AnalysisResult>? cases = null)
+        IReadOnlyDictionary<LoadCase, AnalysisResult>? cases = null, IReadOnlyDictionary<LoadCase, CombinedResult>? staged = null)
     {
         var solved = new Dictionary<LoadCase, AnalysisResult>(cases ?? new Dictionary<LoadCase, AnalysisResult>(), ReferenceEqualityComparer.Instance);
         var none = new HashSet<int>();
@@ -79,9 +80,24 @@ public static class CombinationAnalysis
             }
 
             var parts = new List<(AnalysisResult, double, IReadOnlySet<int>)>();
+            var groups = new List<int>();
+            var term = 0;
             var notes = new List<Diagnostic>();
             foreach (var (loadCase, factor) in combination.Terms)
             {
+                // Caso montado em etapas (efeito construtivo): entram os incrementos dele, como sequência própria.
+                if (staged is not null && staged.TryGetValue(loadCase, out var sequence))
+                {
+                    foreach (var (r, f, off, _) in sequence.Parts)
+                    {
+                        parts.Add((r, factor * f, off));
+                        groups.Add(term);
+                    }
+
+                    term++;
+                    continue;
+                }
+
                 if (!solved.TryGetValue(loadCase, out var result))
                 {
                     solved[loadCase] = result = LinearStaticAnalysis.Run(model, loadCase);
@@ -97,9 +113,10 @@ public static class CombinationAnalysis
                 }
 
                 parts.Add((result, factor, none));
+                groups.Add(term++);
             }
 
-            results.Add(new CombinedResult(combination.Name, parts, none, notes));
+            results.Add(new CombinedResult(combination.Name, parts, none, notes, groups));
         }
 
         return results;

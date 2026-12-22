@@ -198,7 +198,7 @@ def _grandes(indice, nome, passos, carga, soltos):
     ops.timeSeries('Linear', 1)
     ops.pattern('Plain', 1, 1)
     carga()
-    ops.constraints(RESTRICOES)
+    ops.constraints(RESTRICOES_PASSOS)
     ops.numberer('RCM')
     ops.system('UmfPack')
     ops.test('NormDispIncr', TOLERANCIA, 50)
@@ -243,7 +243,7 @@ def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo
             ops.timeSeries('Path', 1, '-time', *funcao[0], '-values', *funcao[1])
         ops.pattern('Plain', 1, 1)
         carga()
-    ops.constraints('Transformation')
+    ops.constraints(RESTRICOES_PASSOS)
     ops.numberer('RCM')
     ops.system('UmfPack')
     ops.rayleigh(alfa, 0.0, beta, 0.0)
@@ -667,11 +667,11 @@ proc espectro {indice nome modos massas periodos aceleracoes escala direcao} {
 
 # Grandes deslocamentos: Newton com a carga em passos iguais (ver o script Python).
 proc grandes {indice nome passos carga soltos} {
-    global BARRAS TOLERANCIA RESTRICOES
+    global BARRAS TOLERANCIA RESTRICOES_PASSOS
     modelo Corotational -1 $soltos
     timeSeries Linear 1
     pattern Plain 1 1 [list $carga]
-    constraints $RESTRICOES
+    constraints $RESTRICOES_PASSOS
     numberer RCM
     system UmfPack
     test NormDispIncr $TOLERANCIA 50
@@ -701,7 +701,7 @@ proc grandes {indice nome passos carga soltos} {
 
 # Newmark com Rayleigh, guardando os picos (ver o script Python). carga, funcao e base vazias = não há.
 proc historico {indice nome massas carga soltos funcao base direcao passo passos alfa beta} {
-    global TOLERANCIA
+    global TOLERANCIA RESTRICOES_PASSOS
     modelo Linear $indice $soltos
     $massas
     if {[llength $base] > 0} {
@@ -716,7 +716,7 @@ proc historico {indice nome massas carga soltos funcao base direcao passo passos
         }
         pattern Plain 1 1 [list $carga]
     }
-    constraints Transformation
+    constraints $RESTRICOES_PASSOS
     numberer RCM
     system UmfPack
     rayleigh $alfa 0.0 $beta 0.0

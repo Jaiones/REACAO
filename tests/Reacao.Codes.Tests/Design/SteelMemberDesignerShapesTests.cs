@@ -28,13 +28,13 @@ public class SteelMemberDesignerShapesTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static MemberCheckResult Check(Section section, SectionForces[] stations, double length = 4)
+    private static MemberCheckResult Check(Section section, SectionForces[] stations, double length = 4, AxialLimit limit = AxialLimit.None)
     {
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0, 0);
         var b = model.AddNode(2, length, 0, 0);
         var design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = length }, Bottom = new() { UnbracedLength = length } } };
-        model.AddMember(new Member(1, a, b, section, SteelGrades.A36.ToCoreMaterial()) { Design = design });
+        model.AddMember(new Member(1, a, b, section, SteelGrades.A36.ToCoreMaterial()) { Design = design, AxialLimit = limit });
         return Assert.Single(new SteelMemberDesigner().Check(model, new Forces(stations)));
     }
 
@@ -92,5 +92,47 @@ public class SteelMemberDesignerShapesTests
         Assert.Contains(r.Notes, n => n.Id == "PERFIL_PELO_NOME");
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.flexao.x");
         Assert.Equal("SECAO_SEM_CATALOGO", Check(section with { Name = "Perfil inventado" }, [new(0, 0, 0, 0, 0, 2, 0)]).Notes.Single().Id);
+    }
+
+    /// <summary>
+    /// Barra redonda de linha de corrente, só tração (NBR 8800:2024): escoamento A_g·f_y/1,10 (5.2.2), parte rosqueada
+    /// min(0,75·A_b·f_u/1,35; A_b·f_y/1,10) (6.3.3.1) e L/r com r = d/4 (5.2.8.1). Contas à mão com d da área do catálogo.
+    /// </summary>
+    [Fact]
+    public void Barra_redonda_de_corrente_so_tracao()
+    {
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => q.Properties.Area)!;
+        var area = profile.Properties.Area;
+        var d = Math.Sqrt(4 * area / Math.PI);
+        var r = Check(profile.ToCoreSection(), [new(0, 3, 0, 0, 0, 0, 0), new(1.5, 3, 0, 0, 0, 0, 0)], 1.5);
+
+        Assert.Equal(3 / (area * 250e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.Equal(3 / Math.Min(0.75 * area * 400e3 / 1.35, area * 250e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.tracao.rosca").Utilization, 9);
+        Assert.Equal(1.5 / (d / 4) / 300, r.Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization, 9);
+
+        var pushed = Check(profile.ToCoreSection(), [new(0, -1, 0, 0, 0, 0, 0)], 1.5);
+        Assert.Contains(pushed.Notes, n => n.Id == "BARRA_REDONDA_SO_TRACAO");
+    }
+
+    /// <summary>
+    /// Corrente gerada (só de tração) com o peso próprio no vão: a compressão do par frouxo vira zero e o momento entra na
+    /// interação 5.5.1.2 com M_Rd da seção circular cheia, Z = d³/6 (D.2.5). N/N_Rd &lt; 0,2: N/(2·N_Rd) + M/M_Rd.
+    /// </summary>
+    [Fact]
+    public void Corrente_so_de_tracao_com_peso_proprio_soma_a_flexao()
+    {
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => q.Properties.Area)!;
+        var area = profile.Properties.Area;
+        var d = Math.Sqrt(4 * area / Math.PI);
+        var r = Check(profile.ToCoreSection(), [new(0, -0.2, 0.01, 0, 0, 0, 0), new(0.75, 1, 0, 0, 0, 0.002, 0), new(1.5, 1, -0.01, 0, 0, 0, 0)], 1.5, AxialLimit.TensionOnly);
+
+        Assert.DoesNotContain(r.Notes, n => n.Id == "BARRA_REDONDA_SO_TRACAO");
+        var nrd = area * 250e3 / 1.10;
+        var mrd = Math.Min(d * d * d / 6, 1.5 * Math.PI * d * d * d / 32) * 250e3 / 1.10;
+        Assert.Equal(1 / (2 * nrd) + 0.002 / mrd, r.Checks.Single(c => c.Id == "nbr8800.interacao").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "BARRA_REDONDA_PESO_PROPRIO");
+
+        var plain = Check(profile.ToCoreSection(), [new(0.75, 1, 0, 0, 0, 0.002, 0)], 1.5);
+        Assert.Contains(plain.Notes, n => n.Id == "BARRA_REDONDA_SO_TRACAO");
     }
 }
