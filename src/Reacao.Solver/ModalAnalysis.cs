@@ -133,7 +133,8 @@ public static class ModalAnalysis
                 ("caso", options.StiffnessCase.Name)));
         }
 
-        LinearStaticAnalysis.RunOnce(model, new LoadCase("modal"), StiffnessState.Options(state, options), out var snapshot);
+        var factors = new LinearStaticAnalysis.FactorCache();
+        LinearStaticAnalysis.RunOnce(model, new LoadCase("modal"), StiffnessState.Options(state, options, factors: factors), out var snapshot);
         if (snapshot.LockedExtra)
         {
             notes.Add(new Diagnostic(
@@ -147,7 +148,7 @@ public static class ModalAnalysis
                 "O modelo não tem massa: informe a massa específica dos materiais ou massas nos nós.").With("MODAL_SEM_MASSA");
         }
 
-        var chol = Cholesky.TryFactor(snapshot.Stiffness, out _)
+        var chol = factors.Find(snapshot.Stiffness) ?? Cholesky.TryFactor(snapshot.Stiffness, out _)
             ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.").With("RIGIDEZ_NAO_POSITIVA");
         var sparseMass = snapshot.Extra!;
         (double[] Values, double[][] Vectors)? subspace = snapshot.Independent.Length >= GeneralizedEigen.SubspaceFrom

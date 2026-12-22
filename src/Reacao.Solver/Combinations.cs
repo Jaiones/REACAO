@@ -49,15 +49,26 @@ public static class CombinationAnalysis
     public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, AnalysisResult? previous) =>
         LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination), previous?.Active?.Factors);
 
+    /// <summary>
+    /// Como o anterior, com as fatorações guardadas em <paramref name="factors"/>, que pode ser o mesmo para todos os
+    /// casos e combinações do modelo, também em paralelo.
+    /// </summary>
+    public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, LinearStaticAnalysis.FactorCache factors) =>
+        LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination), factors);
+
     /// <summary>Combinação resolvida em 2ª ordem (P-Delta) como um caso único com as ações já majoradas.</summary>
     public static AnalysisResult RunSecondOrder(
         StructuralModel model, LoadCombination combination, double tolerance = 1e-9, int maxIterations = PDeltaAnalysis.DefaultMaxIterations) =>
         PDeltaAnalysis.Run(model, LoadCase.FromCombination(combination), tolerance, maxIterations);
 
-    /// <summary>Várias combinações, resolvendo cada caso de carga uma só vez.</summary>
-    public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<LoadCombination> combinations)
+    /// <summary>
+    /// Várias combinações, resolvendo cada caso de carga uma só vez. Os casos já calculados neste mesmo modelo podem vir
+    /// em <paramref name="cases"/>; só os que faltam são resolvidos.
+    /// </summary>
+    public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<LoadCombination> combinations,
+        IReadOnlyDictionary<LoadCase, AnalysisResult>? cases = null)
     {
-        var solved = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+        var solved = new Dictionary<LoadCase, AnalysisResult>(cases ?? new Dictionary<LoadCase, AnalysisResult>(), ReferenceEqualityComparer.Instance);
         var none = new HashSet<int>();
         var results = new List<CombinedResult>();
         foreach (var combination in combinations)

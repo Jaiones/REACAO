@@ -1,5 +1,6 @@
 using Reacao.Core.Model;
 using Reacao.OpenSees;
+using Reacao.Solver;
 using Xunit;
 
 namespace Reacao.OpenSees.Tests;
@@ -109,6 +110,80 @@ public class LargeDisplacementBridgeTests : BridgeTestBase
     }
 }
 
+/// <summary>Cabos com catenária (Irvine) em grandes deslocamentos contra o CatenaryCable do OpenSees.</summary>
+[Trait("Category", OpenSeesAvailability.Category)]
+public class CableBridgeTests(ITestOutputHelper output) : BridgeTestBase(output)
+{
+    private static readonly Section Rope = new("cabo", 5e-4, 1e-9, 1e-9, 1e-9);
+
+    /// <summary>
+    /// Mastro de 12 m engastado na base, com quatro estais frouxos (comprimento 0,5% maior que a corda) e vento na ponta.
+    /// O estai de barlavento estica e o de sotavento fica quase só com o peso próprio.
+    /// </summary>
+    internal static (StructuralModel Model, LargeDisplacementRequest Request) GuyedMast()
+    {
+        var model = new StructuralModel();
+        var steel = PendingFeaturesBridgeTests.Steel;
+        var mast = new Section("mastro", 0.006, 3e-5, 3e-5, 6e-5);
+        var previous = model.AddNode(1, 0, 0, 0);
+        model.AddSupport(Support.Fixed(previous));
+        for (var i = 1; i <= 4; i++)
+        {
+            var next = model.AddNode(i + 1, 0, 0, 3 * i);
+            model.AddMember(new Member(i, previous, next, mast, steel));
+            previous = next;
+        }
+
+        var cables = new[] { (9.0, 0.0), (0.0, 9.0), (-9.0, 0.0), (0.0, -9.0) }.Select((p, i) =>
+        {
+            var anchor = model.AddNode(10 + i, p.Item1, p.Item2, 0);
+            model.AddSupport(Support.Pinned(anchor));
+            return new CableElement(model.AddMember(new Member(10 + i, anchor, previous, Rope, steel, MemberBehavior.Truss)), 15 * 1.005, 0.04);
+        }).ToArray();
+        var load = model.AddLoadCase(new LoadCase("vento").Add(new NodalLoad(previous, Fx: 25, Fy: 8, Fz: -20)));
+        return (model, new LargeDisplacementRequest(load, 5, cables));
+    }
+
+    /// <summary>Teleférico de 60 m em seis cabos com cargas nos nós, apoios desnivelados e um tirante comum na mesma análise.</summary>
+    internal static (StructuralModel Model, LargeDisplacementRequest Request) Ropeway()
+    {
+        var model = new StructuralModel();
+        var steel = PendingFeaturesBridgeTests.Steel;
+        var nodes = Enumerable.Range(0, 7).Select(i => model.AddNode(i + 1, 10 * i, 0, i - 0.8 * i * (6 - i))).ToArray();
+        model.AddSupport(Support.Pinned(nodes[0]));
+        model.AddSupport(Support.Pinned(nodes[6]));
+        var cables = Enumerable.Range(0, 6).Select(i =>
+        {
+            var m = model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], Rope, steel, MemberBehavior.Truss));
+            return new CableElement(m, 1.002 * m.Length, 0.05);
+        }).ToArray();
+        var anchor = model.AddNode(20, 30, 8, -15);
+        model.AddSupport(Support.Pinned(anchor));
+        model.AddMember(new Member(20, anchor, nodes[3], new Section("tirante", 3e-4, 1e-9, 1e-9, 1e-9), steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        var load = new LoadCase("cargas");
+        foreach (var n in nodes.Skip(1).Take(5))
+        {
+            load.Add(new NodalLoad(n, Fy: n.Id == 3 ? -4 : -1, Fz: -6 * n.Id));
+        }
+
+        return (model, new LargeDisplacementRequest(model.AddLoadCase(load), 5, cables));
+    }
+
+    [Theory]
+    [InlineData("mastro estaiado")]
+    [InlineData("teleférico")]
+    public async Task Cabos(string name)
+    {
+        var (model, request) = name == "teleférico" ? Ropeway() : GuyedMast();
+        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { request }, tolerance: 1e-8);
+        Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+        Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.NotCompared);
+        Assert.True(reacao.Statics[0].Displacements.Values.Max(d => Math.Abs(d.Ux)) > 0.1, "o deslocamento precisa ser grande para o teste ter sentido");
+        // Rotação finita no espaço: o OpenSees soma os incrementos e o Reação dá o vetor de rotação; diferem em 2ª ordem no giro (θx·θy/2).
+        Assert.All(report.Summaries, s => Assert.True(s.MaxRelativeDifference < (s.Quantity == ComparedQuantity.Rotation ? 1e-2 : 1e-8), $"{s.Quantity} {s.MaxRelativeDifference:E2}"));
+    }
+}
+
 /// <summary>Grandes deslocamentos: exportação e bloqueios, sem o OpenSees.</summary>
 public class LargeDisplacementExportTests
 {
@@ -132,5 +207,14 @@ public class LargeDisplacementExportTests
         Assert.Contains("lambda: _grandes(0, \"P (grandes deslocamentos)\", 10, carga_0,", python.Script);
         Assert.Contains("lappend ANALISES [list grandes 0 \"P (grandes deslocamentos)\" 10 carga_0 $RECALQUES_0]", OpenSeesExporter.Export(model, analyses, ScriptLanguage.Tcl).Script);
         Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new LargeDisplacementRequest(nodal, 0) }).Supported);
+    }
+
+    /// <summary>O cabo troca o elemento no modelo inteiro: outra análise no mesmo pedido bloqueia.</summary>
+    [Fact]
+    public void Cabo_nao_mistura_com_outra_analise()
+    {
+        var (model, request) = CableBridgeTests.GuyedMast();
+        Assert.True(OpenSeesExporter.Export(model, new EngineAnalysis[] { request }).Supported);
+        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { request, new StaticAnalysis(request.LoadCase) }).Supported);
     }
 }

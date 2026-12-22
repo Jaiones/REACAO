@@ -46,6 +46,10 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 
 - Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
 
+### Desempenho
+
+- Análise linear cerca de 3 vezes e P-Delta cerca de 5 vezes mais rápidos no exemplo completo; modal, flambagem e verificação de pilares de concreto aceleradas em prédio com lajes; Verificar modelo, edição e tabelas de resultado sem travar a tela em modelo de mais de mil barras.
+
 ### Ponte OpenFOAM
 
 - CFD de vento com o OpenFOAM instalado pelo usuário (ADR 0230): caso gerado, rodado e lido, Cp virando casos de vento, túnel virtual na tela com resultado guardado no arquivo (formato 22).

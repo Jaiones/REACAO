@@ -29,6 +29,22 @@ public sealed record ConnectionPreference(bool Welded = false, bool Rigid = fals
 /// <param name="Groups">Números das ligações de cada grupo: mesmos perfis, mesma face e mesmo tipo.</param>
 public sealed record GeneratedConnections(IReadOnlyList<SteelConnection> Connections, IReadOnlyList<IReadOnlyList<int>> Groups);
 
+/// <summary>Como a ligação contradiz a ponta da barra no cálculo.</summary>
+public enum ConnectionMismatchKind
+{
+    /// <summary>Ligação articulada numa ponta contínua (sem liberação de momento no eixo forte).</summary>
+    PinnedOnContinuousEnd,
+
+    /// <summary>Ligação rígida numa ponta liberada.</summary>
+    RigidOnReleasedEnd,
+
+    /// <summary>Ponta contínua de barra que não passa direto pelo nó, sem nenhuma ligação (por exemplo, cumeeira).</summary>
+    ContinuousWithoutConnection,
+}
+
+/// <summary>Ligação (ou falta dela) que contradiz a ponta da barra <paramref name="Member"/> no nó.</summary>
+public sealed record ConnectionMismatch(ConnectionMismatchKind Kind, int Node, int Member, int? Connection);
+
 /// <summary>
 /// Geração automática das ligações (roteiro 8.7b, ADR 0161): em cada nó, cada viga que termina nele ganha uma ligação
 /// no pilar (na mesa ou na alma, pela direção da viga) ou, sem pilar, na viga principal que passa pelo nó. Vigas que já
@@ -374,6 +390,88 @@ public static class ConnectionGenerator
         // Chave do grupo: perfis e face, e (nas de viga) tipo e medidas depois do dimensionamento.
         var groups = created.GroupBy(c => keys[c.Id].EndsWith('|') ? keys[c.Id] + ConnectionSizing.Key(c) : keys[c.Id]).Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
         return new GeneratedConnections(created, groups);
+    }
+
+    /// <summary>Modelos prontos que transmitem momento (os outros, e as ligações por registro fora a emenda, são articulados).</summary>
+    private static readonly HashSet<string> RigidTemplates =
+    [
+        nameof(ClassicTemplates.ExtendedEndPlate), nameof(ClassicTemplates.WeldedBeam), nameof(ClassicTemplates.MomentFlangePlates),
+        nameof(ClassicTemplates.MomentFlangeTees), nameof(ClassicTemplates.HaunchedKnee), nameof(ClassicTemplates.ApexHaunch),
+        nameof(ClassicTemplates.MitredJoint), nameof(ClassicTemplates.MomentBeamToBeam), nameof(ClassicTemplates.EndPlateSplice),
+    ];
+
+    /// <summary>
+    /// Ligações que contradizem as pontas das barras no cálculo (barras de pórtico em perfil I de catálogo, eixo forte):
+    /// articulada em ponta contínua, rígida em ponta liberada, e ponta contínua sem ligação num nó onde a barra não
+    /// passa direto (sem outra barra alinhada do mesmo perfil), como a cumeeira. Ponta semirrígida (mola) não entra.
+    /// Nas rígidas de ponta com ponta (cumeeira, viga quebrada, emenda) confere as duas barras.
+    /// </summary>
+    public static IReadOnlyList<ConnectionMismatch> Mismatches(StructuralModel model, IEnumerable<SteelConnection> connections)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(connections);
+        var all = connections.ToList();
+        var members = model.Members.ToDictionary(m => m.Id);
+        // Rigidez da ponta no eixo forte: +∞ contínua, 0 liberada, outro valor semirrígida.
+        double? Strong(Member m, int node)
+        {
+            if (m.Start.Id != node && m.End.Id != node)
+            {
+                return null;
+            }
+
+            var e = m.Start.Id == node ? m.ConnectionAtStart : m.ConnectionAtEnd;
+            return m.Section.AxisOnLocalY == SectionAxis.Y ? e.Mz : e.My;
+        }
+
+        bool Checked(Member m) => Framing(m) && Classic(m);
+        var found = new List<ConnectionMismatch>();
+        foreach (var c in all.Where(c => c is not ColumnBaseConnection))
+        {
+            var rigid = c is SpliceConnection || c is GenericConnection { Template: { } t } && RigidTemplates.Contains(t);
+            var ends = c is SpliceConnection || c is GenericConnection { Template: nameof(ClassicTemplates.ApexHaunch) or nameof(ClassicTemplates.MitredJoint) or nameof(ClassicTemplates.EndPlateSplice) or nameof(ClassicTemplates.ShearSplice) }
+                ? new[] { c.SupportedMember, c.SupportingMember } : new[] { c.SupportedMember };
+            foreach (var id in ends)
+            {
+                if (!members.TryGetValue(id, out var m) || !Checked(m) || Strong(m, c.Node) is not { } k)
+                {
+                    continue;
+                }
+
+                if (rigid && k == 0)
+                {
+                    found.Add(new ConnectionMismatch(ConnectionMismatchKind.RigidOnReleasedEnd, c.Node, id, c.Id));
+                }
+                else if (!rigid && double.IsPositiveInfinity(k))
+                {
+                    found.Add(new ConnectionMismatch(ConnectionMismatchKind.PinnedOnContinuousEnd, c.Node, id, c.Id));
+                }
+            }
+        }
+
+        foreach (var node in model.Nodes.OrderBy(n => n.Id))
+        {
+            var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m)).OrderBy(m => m.Id).ToList();
+            if (here.Count < 2)
+            {
+                continue;
+            }
+
+            var covered = all.Where(c => c.Node == node.Id)
+                .SelectMany(c => new[] { c.SupportingMember, c.SupportedMember }.Concat(c is GenericConnection { OtherMembers: { } others } ? others : []))
+                .ToHashSet();
+            foreach (var m in here.Where(m => Classic(m) && !covered.Contains(m.Id) && Strong(m, node.Id) is { } k && double.IsPositiveInfinity(k)))
+            {
+                // Barra que passa direto pelo nó (a outra metade alinhada, do mesmo perfil): é contínua, não pede ligação.
+                var through = here.Any(o => o != m && o.Section.Name == m.Section.Name && Dot(Direction(o, node.Id), Direction(m, node.Id)) < -0.99);
+                if (!through)
+                {
+                    found.Add(new ConnectionMismatch(ConnectionMismatchKind.ContinuousWithoutConnection, node.Id, m.Id, null));
+                }
+            }
+        }
+
+        return found;
     }
 
     /// <summary>Barra que entra na geração: pórtico, não contraventamento, terça nem tirante.</summary>

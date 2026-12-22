@@ -1,0 +1,88 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Sections;
+using Reacao.Codes.Concrete;
+using Reacao.Core.Model;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Document;
+using Reacao.Editor.Results;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+/// <summary>
+/// Prédio de um pavimento de concreto de ponta a ponta: laje 4 × 4 m (h = 10 cm) sobre quatro vigas 15 × 40 nos eixos,
+/// quatro pilares 20 × 20 de 3 m e sapatas. Confere que o cálculo, as verificações e o detalhamento conversam:
+/// equilíbrio (a soma das reações é a carga, ¼ em cada pilar por simetria), momento da laje entre a placa
+/// engastada e a apoiada (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2. ed., 1959, Tabelas 8 e 35:
+/// 0,0231·q·a² e (0,0368 + ν·0,0368)·q·a² no centro da placa quadrada), pilares e vigas verificados e detalhados, e a
+/// sapata verificada com as reações das combinações.
+/// </summary>
+public sealed class ConcreteBuildingTests
+{
+    private const double A = 4, H = 3, Q = 5, Gamma = 1.4;
+
+    private static StructuralModel Building()
+    {
+        var m = new StructuralModel();
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var corners = new[] { (0.0, 0.0), (A, 0.0), (A, A), (0.0, A) };
+        for (var i = 0; i < 4; i++)
+        {
+            var (x, y) = corners[i];
+            m.AddSupport(Support.Fixed(m.AddNode(i + 1, x, y, 0)));
+            m.AddNode(i + 5, x, y, H);
+            m.AddMember(new Member(i + 1, m.GetNode(i + 1), m.GetNode(i + 5), new RectangleSection(0.20, 0.20).ToCoreSection(), c30)
+                { Design = new MemberDesign { Role = MemberRole.Column } });
+        }
+
+        for (var i = 0; i < 4; i++)
+            m.AddMember(new Member(i + 5, m.GetNode(i + 5), m.GetNode((i + 1) % 4 + 5), new RectangleSection(0.15, 0.40).ToCoreSection(), c30)
+                { Design = new MemberDesign { Role = MemberRole.Beam } });
+
+        m.SetPlate(new Plate(1, [.. corners.Select(p => new Vector3(p.Item1, p.Item2, H))], 0.10, c30, 0.5) { Name = "L1", LocalAxisX = new Vector3(1, 0, 0) });
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -Q));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, Gamma));
+        m.Foundations = [.. Enumerable.Range(1, 4).Select(i =>
+            new Foundation(i, FoundationKind.Footing, [new FoundationColumn(i, 0.20, 0.20)], 1.0, 1.0, 0.40, 0.04, 25_000) { SoilPressure = 300 })];
+        return m;
+    }
+
+    [Fact]
+    public void One_storey_building_closes_from_slab_to_footing()
+    {
+        var document = ModelBridge.FromModel(Building());
+        var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
+        var model = ModelBridge.ToModel(document);
+        var state = set.States.Single(s => s.Name == "ELU").State!;
+
+        // Equilíbrio: a carga da laje desce inteira, ¼ em cada pilar.
+        var load = Gamma * Q * A * A;
+        var reactions = Enumerable.Range(1, 4).Select(n => state.Reaction(n).Fz).ToList();
+        Assert.Equal(load, reactions.Sum(), 6);
+        Assert.All(reactions, r => Assert.Equal(load / 4, r, 3));
+
+        // Laje sobre vigas flexíveis: momento no centro entre a engastada e a simplesmente apoiada (ν = 0,2).
+        var slab = Assert.Single(SlabChecks.Flexure(model, set));
+        Assert.True(slab.Ok, slab.Error);
+        var qa2 = Gamma * Q * A * A;
+        Assert.InRange(slab.MdBottomX, 0.0231 * qa2, 1.05 * 0.0368 * 1.2 * qa2);
+        Assert.InRange(slab.MdBottomX / slab.MdBottomY, 0.95, 1.05); // simetria
+
+        // Vigas e pilares verificados e detalhados.
+        var forces = new ResultDesignForces(set);
+        var checks = new ConcreteMemberDesigner().Check(model, forces, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(8, checks.Count);
+        Assert.All(checks, c => Assert.True(c.Status == Reacao.Codes.Design.CheckStatus.Ok, $"barra {c.MemberId}: {c.Status} {string.Join("; ", c.Notes.Select(n => n.Message))}"));
+        Assert.All(Enumerable.Range(1, 4), id => Assert.NotNull(ConcreteMemberDesigner.ColumnRebars(model, id, forces)));
+        Assert.All(Enumerable.Range(5, 4), id => Assert.NotNull(ConcreteMemberDesigner.BeamRebars(model, id, forces)));
+        Assert.NotNull(ConcreteMemberDesigner.SlabRebars(model, 1, (slab.AsBottomX, slab.AsBottomY, slab.AsTopX, slab.AsTopY), SlabChecks.Moments(model, set)));
+
+        // Sapatas pelas reações: verificadas, todas iguais por simetria.
+        var report = AssistantReports.Foundations(document, "teste");
+        Assert.Equal(4, report.Fundacoes.Count);
+        Assert.All(report.Fundacoes, r => Assert.NotEmpty(r.Verificacoes!));
+        Assert.All(report.Fundacoes, r => Assert.All(r.Verificacoes!, v => Assert.True(v.Atende, $"sapata {r.Fundacao}: {v.Verificacao} {v.Aproveitamento}")));
+    }
+}

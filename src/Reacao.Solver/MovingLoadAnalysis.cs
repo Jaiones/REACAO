@@ -509,7 +509,10 @@ public static class MovingLoadAnalysis
             for (var i = 0; i <= divisions; i++)
             {
                 var position = member.Length * i / divisions;
-                var unit = new LoadCase("carga unitária").Add(new MemberPointLoad(member, LoadDirection.GlobalZ, -1.0, position));
+                // Nas pontas a carga fica um nada para dentro da barra: na estação repetida, cada lado guarda o limite
+                // do seu lado (o esforço na ponta da própria barra conta a carga encostada nela).
+                var inside = Math.Clamp(position, 1e-12 * member.Length, member.Length * (1 - 1e-12));
+                var unit = new LoadCase("carga unitária").Add(new MemberPointLoad(member, LoadDirection.GlobalZ, -1.0, inside));
                 var result = LinearStaticAnalysis.RunOnce(model, unit, new LinearStaticAnalysis.SolveOptions(), out _);
                 stations.Add(origin + position);
                 for (var q = 0; q < quantities.Count; q++)

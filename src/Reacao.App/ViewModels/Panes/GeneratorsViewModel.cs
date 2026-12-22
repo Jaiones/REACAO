@@ -10,8 +10,8 @@ using Reacao.Editor.Scene;
 
 namespace Reacao.App.ViewModels.Panes;
 
-/// <summary>Tipo de gerador na galeria: o pórtico plano agora; os outros com a versão prevista.</summary>
-public sealed record GeneratorKind(string Label, string? Version)
+/// <summary>Tipo de gerador na galeria: pórtico plano e galpão prontos; os outros com a versão prevista.</summary>
+public sealed record GeneratorKind(string Label, string? Version, string Key = "")
 {
     public bool IsReady => Version is null;
 }
@@ -40,7 +40,8 @@ public sealed partial class GeneratorsViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["gen.title"];
-        Kinds = [new(l["gen.kind.frame"], null), new(l["gen.kind.truss"], "0.5"), new(l["gen.kind.grid"], "0.5"), new(l["gen.kind.shed"], "0.5")];
+        Kinds = [new(l["gen.kind.frame"], null, "frame"), new(l["gen.kind.shed"], null, "shed"), new(l["gen.kind.truss"], "0.5"), new(l["gen.kind.grid"], "0.5")];
+        _kind = Kinds[0];
         Directions = [new(l["gen.dir.x"], false), new(l["gen.dir.y"], true)];
         Supports = [new(l["support.fixed"], SupportType.Fixed), new(l["support.pinned"], SupportType.Pinned)];
         _direction = Directions[0];
@@ -69,13 +70,57 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _beamSection;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Material? _material;
 
+    /// <summary>Gerador escolhido na galeria.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsShed), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
+    private GeneratorKind _kind;
+
+    public bool IsShed => Kind.Key == "shed";
+
+    // Galpão de duas águas (GeneratorEdits.Shed): vão, módulos, pilar, cumeeira e trechos entre terças por água.
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Spans), nameof(Summary), nameof(CanGenerate))] private string _shedSpanText = "20";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedBaysText = "5x6";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Heights), nameof(Summary), nameof(CanGenerate))] private string _shedEaveText = "6";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedRidgeText = "7,5";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedPurlinsText = "4";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _purlinSection;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _braceSection;
+
+    /// <summary>Panos de carga nas paredes e na cobertura: sem eles o vento não tem onde agir.</summary>
+    [ObservableProperty] private bool _shedPanels = true;
+
+    /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
+    public bool SketchAlongY => !IsShed && (bool)Direction.Value;
+
+    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins)? ShedInput =>
+        Num(ShedSpanText) is { } span && ReferenceGenerator.ParseSpacings(ShedBaysText).Spacings is { Count: > 0 } bays
+        && Num(ShedEaveText) is { } eave && Num(ShedRidgeText) is { } ridge && int.TryParse(ShedPurlinsText.Trim(), out var n)
+            ? (span, bays, eave, ridge, n) : null;
+
+    private IReadOnlyList<GeneratorEdits.ShedLine> ShedLines
+    {
+        get
+        {
+            if (ShedInput is not { } i || Origin is not { } o)
+                return [];
+            try
+            {
+                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins);
+            }
+            catch (ArgumentException)
+            {
+                return [];
+            }
+        }
+    }
+
     /// <summary>Resultado do último "Gerar" (pronto ou o motivo do erro).</summary>
     [ObservableProperty] private string _message = "";
 
     [ObservableProperty] private bool _messageIsError;
 
-    public IReadOnlyList<double> Spans => ReferenceGenerator.ParseSpacings(SpansText).Spacings ?? [];
-    public IReadOnlyList<double> Heights => ReferenceGenerator.ParseSpacings(HeightsText).Spacings ?? [];
+    public IReadOnlyList<double> Spans => IsShed ? Num(ShedSpanText) is { } s ? [s] : [] : ReferenceGenerator.ParseSpacings(SpansText).Spacings ?? [];
+    public IReadOnlyList<double> Heights => IsShed ? Num(ShedEaveText) is { } h ? [h] : [] : ReferenceGenerator.ParseSpacings(HeightsText).Spacings ?? [];
 
     /// <summary>Barras do pórtico com as medidas atuais (vazio quando alguma medida não vale).</summary>
     public IReadOnlyList<GeneratorEdits.Line> Lines
@@ -84,6 +129,13 @@ public sealed partial class GeneratorsViewModel : Document
         {
             if (Problem() is not null)
                 return [];
+            if (IsShed) // esboço: o primeiro pórtico (pilares e as duas águas)
+            {
+                var y0 = Origin!.Value.Y;
+                return ShedLines.Where(l => l.Start.Y == y0 && l.End.Y == y0 && l.Role is MemberRole.Column or MemberRole.Beam)
+                    .Select(l => new GeneratorEdits.Line(l.Start, l.End, l.Role == MemberRole.Column)).ToList();
+            }
+
             try
             {
                 return GeneratorEdits.PlaneFrameLines(Origin!.Value, Spans, Heights, (bool)Direction.Value);
@@ -96,15 +148,20 @@ public sealed partial class GeneratorsViewModel : Document
     }
 
     public string Summary => Problem() ?? (Lines.Count == 0 ? L["gen.invalid"]
+        : IsShed ? L.Format("gen.shed.summary", ShedInput!.Value.Bays.Count + 1, ShedLines.Count,
+            ShedLines.Count(l => l.Role == MemberRole.Purlin), ShedLines.Count(l => l.Role == MemberRole.Tie))
         : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1));
 
-    public bool CanGenerate => Lines.Count > 0 && ColumnSection is not null && BeamSection is not null && Material is not null;
+    public bool CanGenerate => Lines.Count > 0 && ColumnSection is not null && BeamSection is not null && Material is not null
+        && (!IsShed || (PurlinSection is not null && BraceSection is not null));
 
     private Vec3? Origin => Num(OriginX) is { } x && Num(OriginY) is { } y && Num(OriginZ) is { } z ? new Vec3(x, y, z) : null;
 
     /// <summary>Primeiro problema das medidas, na língua da tela; nulo quando estão boas.</summary>
     private string? Problem()
     {
+        if (IsShed)
+            return ShedInput is null ? L["gen.shed.invalid"] : Origin is null ? L["gen.origin.invalid"] : ShedProblem();
         var (spans, e1) = ReferenceGenerator.ParseSpacings(SpansText);
         if (e1 is not null || spans!.Count == 0)
             return L["gen.spans"] + ": " + (e1 ?? L["gen.invalid"]);
@@ -114,6 +171,20 @@ public sealed partial class GeneratorsViewModel : Document
         return Origin is null ? L["gen.origin.invalid"] : null;
     }
 
+    private string? ShedProblem()
+    {
+        var i = ShedInput!.Value;
+        try
+        {
+            GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins);
+            return null;
+        }
+        catch (ArgumentException e)
+        {
+            return e.Message;
+        }
+    }
+
     /// <summary>Escolhas padrão pelas listas: pilar e viga do maior perfil W, o primeiro material.</summary>
     public void Refresh()
     {
@@ -121,6 +192,10 @@ public sealed partial class GeneratorsViewModel : Document
             ColumnSection = Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
         if (BeamSection is null || !Sections.Contains(BeamSection))
             BeamSection = Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
+        if (PurlinSection is null || !Sections.Contains(PurlinSection))
+            PurlinSection = Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
+        if (BraceSection is null || !Sections.Contains(BraceSection))
+            BraceSection = Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
         if (Material is null || !Materials.Contains(Material))
             Material = Materials.FirstOrDefault();
     }
@@ -139,6 +214,16 @@ public sealed partial class GeneratorsViewModel : Document
 
         try
         {
+            if (IsShed)
+            {
+                var i = ShedInput!.Value;
+                var n = ShedLines.Count;
+                var done = _execute(GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
+                    PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels));
+                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n), false) : ("", false);
+                return done;
+            }
+
             var count = Lines.Count;
             var ok = _execute(GeneratorEdits.PlaneFrame(Origin!.Value, Spans, Heights, (bool)Direction.Value, ColumnSection!, BeamSection!, Material!,
                 (SupportType)Support.Value));
@@ -157,6 +242,20 @@ public sealed partial class GeneratorsViewModel : Document
     {
         if (_pickSection is not null && await _pickSection(ColumnSection?.Name) is { } s)
             ColumnSection = Add(s);
+    }
+
+    [RelayCommand]
+    private async Task PickPurlinSection()
+    {
+        if (_pickSection is not null && await _pickSection(PurlinSection?.Name) is { } s)
+            PurlinSection = Add(s);
+    }
+
+    [RelayCommand]
+    private async Task PickBraceSection()
+    {
+        if (_pickSection is not null && await _pickSection(BraceSection?.Name) is { } s)
+            BraceSection = Add(s);
     }
 
     [RelayCommand]
