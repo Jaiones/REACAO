@@ -61,6 +61,7 @@ public class PurlinDesignTests
         var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Shear(4, 6, 0.5));
         var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
         Assert.Equal((1, 3), (c.SupportingMember, c.SupportedMember));
+        Assert.Equal(nameof(PurlinTemplates.Cleat), c.Template);
         Assert.Equal(new[] { 4 }, c.OtherMembers);
         Assert.Equal(2, PurlinTemplates.Read(model, c).Count);
         Assert.Single(ConnectionGeometry.Plates(model, c));

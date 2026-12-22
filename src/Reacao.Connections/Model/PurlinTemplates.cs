@@ -61,6 +61,7 @@ public static class PurlinTemplates
         return new GenericConnection(id, node, support, purlins[0], SupportFace.ColumnFlange, ops, otherMembers: purlins.Skip(1).ToList())
         {
             MemberModels = purlins.Select(p => new ConnectionMemberModel(p, ForceComponents.N | ForceComponents.Vy | ForceComponents.Vz)).ToList(),
+            Template = nameof(Cleat),
         };
     }
 
@@ -86,7 +87,7 @@ public static class PurlinTemplates
                 Place(m, plane, -(lap / 2 - l.EndDistance), up * (top + PurlinLayout.BoltHeight(s)), -s.Eccentricity), new[] { -a, -b }) { Name = $"Parafusos da ponta da terça {m}" });
         }
 
-        return new GenericConnection(id, node, support, a, SupportFace.ColumnFlange, ops, otherMembers: new[] { b }) { MemberModels = cleat.MemberModels };
+        return new GenericConnection(id, node, support, a, SupportFace.ColumnFlange, ops, otherMembers: new[] { b }) { MemberModels = cleat.MemberModels, Template = nameof(Lap) };
     }
 
     /// <summary>O transpasse montado por <see cref="Lap"/>: terças, seção, chapa, comprimento e parafusos por ponta; nulo se não for um.</summary>
@@ -149,6 +150,7 @@ public static class PurlinTemplates
 
         return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops)
         {
+            Template = nameof(Splice),
             MemberModels = new[] { a, b }.Select(x => new ConnectionMemberModel(x, ForceComponents.N | ForceComponents.Vy | ForceComponents.Vz | ForceComponents.My | ForceComponents.Mz)).ToList(),
         };
     }
