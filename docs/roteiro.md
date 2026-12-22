@@ -281,7 +281,9 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Sapata com arrancamento e momento: pressão no solo com solução fechada para qualquer excentricidade (a janela caía com "não convergiu") e o peso da sapata segura a base na verificação das bielas
 - [x] Combinações com o nome inteiro dos casos de vento: a tabela mostrava "Vento" nos oito, e editar um fator trocava o vento pelo primeiro
 - [x] Diagonal rotulada em dupla cantoneira verificada (M_z de 1e-16 da análise recusava a barra)
-- [ ] Trazer o P-Delta do prédio para poucos segundos
+- [x] P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s (fatoração esparsa)
+- [x] Exemplo completo com sucção no telhado: vento gerado de novo e terças em tubo 110 x 110 x 4,75; as 63 barras de aço atendem
+- [ ] Trazer o P-Delta do prédio para poucos segundos: falta a montagem das cascas, refeita a cada iteração
 
 ## Ponte OpenFOAM (paralela)
 
@@ -710,6 +712,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Casca com espessura de flexão diferente da de membrana (laje nervurada por rigidez equivalente)
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
+- [x] Fatoração esparsa multifrontal com ordem de grau mínimo no lugar do perfil (22/12): P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s
 - [x] Armazenamento esparso da montagem e da redução
 - [x] Autovalores para modelos grandes (iteração de subespaços)
 - [x] Benchmarks Hibbeler caps. 15 e 16 (15.1 a 15.5, 16.1 e 16.2: todos os exemplos dos dois capítulos)
