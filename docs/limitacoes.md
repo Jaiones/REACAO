@@ -586,6 +586,9 @@ Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito 
 | Tipo de perfil criado no Revit | Só nas famílias do template do Dubairro (U, C, Z, U em caixão e cantoneira de abas iguais) e nas de concreto. W, tubo, barra redonda, cantoneira dupla e C em caixão precisam do tipo carregado. O tipo novo herda do duplicado o que não é cota, e ainda não foi conferido dentro do Revit |
 | Barra repetida no Revit | Fica a mais comprida; a outra é pulada inteira, com aviso, mesmo que só parte dela esteja sobreposta |
 | Armadura no Revit | Pilares retangulares e circulares e vigas, com o modelo calculado. O estribo do topo de um lance pode cair no mesmo ponto do primeiro do lance de cima, e a espera sobe reta, no mesmo lugar das barras de cima |
+| Detalhe de dobra na folha do Revit | Está preso a um conjunto da posição. Apagado esse conjunto, o Revit apaga o detalhe e a etiqueta, mesmo que a posição tenha outros: refaça os dois no outro conjunto com **Detalhe de dobra** e **Identificador** |
+| Altura do pilar mudada no Revit | A folha acompanha, mas só as barras longitudinais crescem com o pilar; estribos e grampos não cobrem o trecho novo. Recalcule no Reação e receba o pacote |
+| Tabela de ferros na folha do Revit | A soma é do Revit, mas ele só redesenha a cópia da folha quando a tabela ou o arquivo é aberto. O add-in a refaz a cada mudança de armadura dos pilares do Reação; num computador sem o add-in, reabra o arquivo antes de imprimir |
 
 ## Ligações montadas (ADR 0160)
 
