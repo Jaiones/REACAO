@@ -140,6 +140,16 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Contains($"Mais {lines.Count(l => l.Girt)} longarinas de fechamento.", g.Summary, StringComparison.Ordinal);
         Assert.True(g.Generate());
         Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
+        // Pilaretes nos oitões, com a seção do pilar por padrão; terças biapoiadas já vêm marcadas.
+        Assert.True(g.ShedSimplePurlins);
+        g.ShedGableEnds = true;
+        Assert.Equal(g.ColumnSection, g.GablePostSection);
+        lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3, gableEnds: true);
+        Assert.Contains($"Mais {lines.Count(l => l.Post)} pilaretes nos oitões.", g.Summary, StringComparison.Ordinal);
+        Assert.True(g.Generate());
+        Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
     }
 
     [Fact]
