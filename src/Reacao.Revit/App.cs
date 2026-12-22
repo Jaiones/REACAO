@@ -32,7 +32,7 @@ public static class ReacaoRibbon
         });
         var sheet = (PushButton)panel.AddItem(new PushButtonData("ReacaoColumnSheet", "Folha do\npilar", path, typeof(ColumnSheetCommand).FullName)
         {
-            ToolTip = "Cria a folha de armação dos pilares selecionados: elevação, seção, 3D, cotas, chamadas e tabela de ferros.",
+            ToolTip = "Cria a folha de armação dos pilares selecionados: seção, estribos desdobrados, vistas H e B, comprimentos, faixas de estribo e níveis.",
         });
         return [send, receive, sheet];
     }
