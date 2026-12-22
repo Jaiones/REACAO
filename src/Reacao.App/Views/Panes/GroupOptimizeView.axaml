@@ -7,6 +7,10 @@
              Background="{DynamicResource R.Bg1}">
   <!-- Proposta da troca pelo mais leve por grupo: marcar os grupos e aplicar (um passo de desfazer). -->
   <DockPanel Margin="12">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+      <CheckBox Content="{l:Tr optgroups.drift}" IsChecked="{Binding LimitDrift}" IsEnabled="{Binding !IsBusy}" />
+      <TextBox Text="{Binding DriftText}" Width="60" IsEnabled="{Binding LimitDrift}" />
+    </StackPanel>
     <CheckBox DockPanel.Dock="Top" Content="{l:Tr optgroups.byUserGroups}" IsChecked="{Binding ByUserGroups}"
               IsVisible="{Binding HasUserGroups}" IsEnabled="{Binding !IsBusy}" Margin="0,0,0,8" />
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,10,0,0">

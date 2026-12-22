@@ -168,3 +168,7 @@ Conferido numa torre quadrada de 2 m × 12 m (6 painéis), pernas L 101,6 × 7,9
 
 A cartela comprimida centrada (tubo soldado, sanduíche, cantoneira dupla e diagonal I emendada) era verificada na largura de Whitmore com K = 0,65, o valor de Thornton para cartela presa nas duas bordas. A cartela daqui é soldada numa borda só, e a ponta desloca de lado junto com a diagonal. A ponte com o OpenSees (cascas J2, grandes deslocamentos, desvio inicial livre/200) deu colapsos de 7% a 56% abaixo do que o K = 0,65 permitia. Passa a valer K = 1,2 (`BracingDesign.WhitmoreK`), o mesmo k_amp do P358 8.5 usado na sobreposição excêntrica, que fica de 6% abaixo a 7% acima do OpenSees nas quatro cartelas conferidas (ASTM A36). Com o apoio inclinado o erro do 0,65 era menor (até 15%), mas o K = 1,2 vale para todas.
 
+## Adendo (22/12): X de barra redonda na cobertura
+
+A barra redonda que chega inclinada ao nó de uma viga I (tesoura), sem seguir a direção dela, atravessa a alma dessa viga por um furo (d + 1,5 mm) e fecha com arruela (biselada do lado inclinado) e porca. Usa o mesmo modelo pronto da linha de corrente (`PurlinTemplates.SagRod`), agora com a viga como barra atravessada. A verificação também é a da corrente: tração na rosca (NBR 8800, 6.3.3.1) e alma sob a arruela, com a tração inteira contra a alma, a favor da segurança. A corrente, paralela à tesoura, continua na terça. O esticador fica no meio da barra, fora do nó, e não é gerado.
+

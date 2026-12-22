@@ -149,6 +149,10 @@ namespace Reacao.Core.IO;
 /// terreno e a altura), para o vento (NBR 6123 6.4.4) e o túnel virtual.
 /// </para>
 /// <para>
+/// Versão 42 (ADR 0266): coeficiente de atrito base–solo da fundação (<c>foundations[].soilFriction</c>), nulo quando não
+/// informado.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -156,7 +160,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 41;
+    public const int FormatVersion = 42;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
