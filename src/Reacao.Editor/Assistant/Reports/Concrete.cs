@@ -27,12 +27,34 @@ public static partial class AssistantReports
             [.. q.Summary.Select(l => new BarTotal(Math.Round(l.Diameter * 1000, 1), R(l.Length, 2), R(l.Mass, 1)))]);
         var slabs = SlabChecks.Flexure(model, set).Select(s => new SlabInfo(s.Plate, s.Name, R(s.Thickness * 1000, 1),
             R(s.MdBottomX, 2), R(s.MdBottomY, 2), R(s.MdTopX, 2), R(s.MdTopY, 2),
-            Cm2(s.AsBottomX), Cm2(s.AsBottomY), Cm2(s.AsTopX), Cm2(s.AsTopY), Cm2(s.AsMinBottom), Cm2(s.AsMinTop), s.Error)).ToList();
+            Cm2(s.AsBottomX), Cm2(s.AsBottomY), Cm2(s.AsTopX), Cm2(s.AsTopY), Cm2(s.AsMinBottom), Cm2(s.AsMinTop), s.Error)
+        {
+            Adotadas = s.Error is null ? Adopted(model, s) : [],
+        }).ToList();
         var punching = SlabChecks.PunchingChecks(model, set).Select(p => new PunchingInfo(p.Column, p.Plate,
             p.Position switch { PunchingPosition.Interior => "interno", PunchingPosition.Edge => "borda", _ => "canto" },
             p.Combination, R(p.Fsd, 2), R(p.Utilization), p.Ok, p.Result.NeedsReinforcement, Cm2(p.Result.AswRequired))).ToList();
         return new ConcreteReport(source, members, total, slabs, punching, Messages(set),
             "NBR 6118:2023 nas combinações últimas do cálculo; quantitativo com as armaduras gravadas ou automáticas.");
+    }
+}
+
+public static partial class AssistantReports
+{
+    // Malhas adotadas da laje como a tela as mostra: a gravada (formato 34) ou a escolha automática para a área de
+    // cálculo com a mínima; o assistente só repete.
+    private static List<string> Adopted(Core.Model.StructuralModel model, SlabFlexureRow s)
+    {
+        var saved = model.SlabReinforcements.FirstOrDefault(r => r.Plate == s.Plate);
+        var (bx, by, tx, ty) = ConcreteMemberDesigner.SlabLayers(model, s.Plate,
+            (Math.Max(s.AsBottomX, s.AsMinBottom), Math.Max(s.AsBottomY, s.AsMinBottom), Math.Max(s.AsTopX, s.AsMinTop), Math.Max(s.AsTopY, s.AsMinTop)));
+        static string? Text(string name, Reacao.Codes.Concrete.Detailing.SlabLayer? l, object? stored) => l is null ? null
+            : $"{name}: ϕ {l.Diameter * 1000:0.#} c/ {l.Spacing * 1000:0} mm ({(stored is null ? "automática" : "gravada")})";
+        return [.. new[]
+        {
+            Text("inferior x", bx, saved?.BottomX), Text("inferior y", by, saved?.BottomY),
+            Text("superior x", tx, saved?.TopX), Text("superior y", ty, saved?.TopY),
+        }.OfType<string>()];
     }
 }
 
@@ -50,7 +72,11 @@ public sealed record ConcreteTotal(double Volume, double Forma, double Aco, doub
 /// mínimas (cm²/m), nas direções locais da malha; ou o erro que impediu.
 /// </summary>
 public sealed record SlabInfo(int Laje, string Nome, double Espessura, double MdInferiorX, double MdInferiorY, double MdSuperiorX, double MdSuperiorY,
-    double AsInferiorX, double AsInferiorY, double AsSuperiorX, double AsSuperiorY, double AsMinInferior, double AsMinSuperior, string? Erro);
+    double AsInferiorX, double AsInferiorY, double AsSuperiorX, double AsSuperiorY, double AsMinInferior, double AsMinSuperior, string? Erro)
+{
+    /// <summary>Malhas adotadas por face e direção (gravadas ou automáticas), em mm.</summary>
+    public IReadOnlyList<string> Adotadas { get; init; } = [];
+}
 
 /// <summary>Punção num pilar (19.5): posição, combinação, F_Sd (kN), aproveitamento, se a biela atende e a armadura por contorno (cm²).</summary>
 public sealed record PunchingInfo(int Pilar, int Laje, string Posicao, string Combinacao, double Fsd, double Aproveitamento, bool Atende,

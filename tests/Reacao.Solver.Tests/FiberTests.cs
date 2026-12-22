@@ -549,12 +549,14 @@ public class FiberTests
     /// Cortante não linear na seção de fibras: viga biengastada muito rígida à flexão (só o cortante deforma), com
     /// carga P a L/3 da esquerda e lei elastoplástica perfeita G·As e Vu. Mesma solução fechada do eixo à torção: o
     /// trecho curto leva 2P/3 e plastifica com P = 1,5·Vu; depois w = (P − Vu)·(2L/3)/(G·As), colapso em 2·Vu.
-    /// Vale na análise de fibras e na de grandes deslocamentos (na corrotacional, γ é condensado em cada barra).
+    /// Vale na análise de fibras (elementos em deslocamentos e em forças) e na de grandes deslocamentos (na
+    /// corrotacional, γ é condensado em cada barra).
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Cortante_nao_linear_em_viga_biengastada(bool largeDisplacements)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Cortante_nao_linear_em_viga_biengastada(bool largeDisplacements, bool forceBased)
     {
         const double length = 3, ga = 2e5, vu = 50, stiff = 1e12;
         var model = StructuralModel.Plane();
@@ -578,7 +580,7 @@ public class FiberTests
         var steps = largeDisplacements
             ? LargeDisplacementAnalysis.Run(model, lcP, steps: 18, fibers: fibersP, fiberDivisions: 3)
                 .Select(st => (st.LoadFactor, st.Displacements, st.Reactions)).ToList()
-            : FiberFrameAnalysis.Run(model, lcP, fibersP, new FiberFrameOptions { Steps = 18, Divisions = 3 })
+            : FiberFrameAnalysis.Run(model, lcP, fibersP, new FiberFrameOptions { Steps = 18, Divisions = 3, ForceBased = forceBased })
                 .Select(st => (st.LoadFactor, st.Displacements, st.Reactions)).ToList();
         foreach (var step in steps)
         {
@@ -589,6 +591,47 @@ public class FiberTests
 
         _out.WriteLine($"P = 1,8·Vu: flecha {steps[^1].Displacements[2].Uz:E6} (fechada {-0.8 * vu * 2 * length / 3 / ga:E6}); reação à esquerda {steps[^1].Reactions[1].Fz:F4}");
         Near(vu, steps[^1].Reactions[1].Fz, relative: 1e-4);
+    }
+
+    /// <summary>
+    /// Cortante não linear no elemento em forças com carga no vão: balanço muito rígido à flexão (só o cortante
+    /// deforma) com carga uniforme w, V(x) = w·(L − x) pelo equilíbrio, lei bilinear G·As, Vu e encruamento r·G·As. A
+    /// flecha na ponta é ∫γ dx = (L/V0)·∫₀^V0 γ(V) dV, com V0 = w·L (integração da distorção ao longo da barra,
+    /// Timoshenko e Gere, Mecânica dos Sólidos, vol. 1, deformação por cortante). Com V0 = 2·Vu o escoamento chega a
+    /// L/2, que é nó entre elementos: os pontos de Gauss–Lobatto integram γ linear por trecho sem erro.
+    /// </summary>
+    [Fact]
+    public void Cortante_nao_linear_no_elemento_em_forcas_com_carga_no_vao()
+    {
+        const double length = 3, ga = 2e5, vu = 50, r = 0.1, stiff = 1e12;
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, length, 0);
+        var m = model.AddMember(new Member(1, a, b, Section.Plane("viga", B * H, B * H * H * H / 12), new Material("rígido", stiff, 0, stiff / 2.5)));
+        model.AddSupport(Support.Fixed(a));
+        var section = new FiberSection(FiberSection.Rectangle(B, H, UniaxialMaterial.Elastic(stiff), 10).Fibers)
+        {
+            ShearLawZ = UniaxialMaterial.ElasticPlastic(ga, vu, r),
+        };
+        const double w = 2 * vu / length;
+        var steps = FiberFrameAnalysis.Run(model, new LoadCase("w").Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, -w)),
+            new Dictionary<Member, FiberSection> { [m] = section },
+            new FiberFrameOptions { ForceBased = true, Divisions = 4, IntegrationPoints = 4, Steps = 20 });
+
+        // Flexão das fibras (pequena, mas acima da tolerância): w·L⁴/(8·EI) com a inércia discreta das camadas.
+        var ei = stiff * section.Fibers.Sum(f => f.Area * f.Z * f.Z);
+        double Tip(double v0) => v0 * Math.Pow(length, 3) / (8 * ei) + (v0 <= vu
+            ? v0 * length / (2 * ga)
+            : length / v0 * (vu * vu / (2 * ga) + vu / ga * (v0 - vu) + (v0 - vu) * (v0 - vu) / (2 * r * ga)));
+        foreach (var step in steps.Where(st => st.LoadFactor * w * length <= vu))
+        {
+            Near(-Tip(step.LoadFactor * w * length), step.Displacements[b.Id].Uz, relative: 1e-3);
+        }
+
+        _out.WriteLine($"V0 = 2·Vu: flecha {steps[^1].Displacements[b.Id].Uz:E6} (fechada {-Tip(2 * vu):E6})");
+        Near(1, steps[^1].LoadFactor, relative: 1e-12);
+        Near(-Tip(2 * vu), steps[^1].Displacements[b.Id].Uz, relative: 1e-3);
+        Near(2 * vu, steps[^1].Reactions[a.Id].Fz, relative: 1e-9);
     }
 
     /// <summary>

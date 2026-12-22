@@ -45,6 +45,28 @@ public static partial class OpenSeesExporter
             return language == ScriptLanguage.Tcl ? WriteTcl(model, loads, masses) : WritePython(model, loads, masses);
         }
 
+        /// <summary>
+        /// Algum nó mestre está preso em parte dos graus que os dependentes usam? Com restrições por transformação, o
+        /// OpenSees 3.8 devolve errado o deslocamento desse mestre a partir do segundo passo (medido: coluna em
+        /// balanço, 129 mm em dois passos contra 86 mm). Com todos os graus livres ou todos presos, acerta.
+        /// </summary>
+        private static bool PartlyFixedMaster(List<Stmt> model)
+        {
+            var masks = model.OfType<FixStmt>().ToDictionary(f => f.Tag, f => f.Mask);
+            int Int(Arg a) => int.Parse(a.Tcl, CultureInfo.InvariantCulture);
+            return model.OfType<Cmd>().Any(c =>
+            {
+                var (master, dofs) = c.Name switch
+                {
+                    "rigidLink" => (Int(c.Args[1]), Enumerable.Range(1, 6)),
+                    "rigidDiaphragm" => (Int(c.Args[1]), new[] { 1, 2, 6 }),
+                    "equalDOF" => (Int(c.Args[0]), c.Args.Skip(2).Select(Int)),
+                    _ => (0, Enumerable.Empty<int>()),
+                };
+                return masks.TryGetValue(master, out var mask) && dofs.Select(d => mask[d - 1]).Distinct().Count() > 1;
+            });
+        }
+
         private string Header(string comment) =>
             $"{comment} Modelo {(_plane ? "plano XZ (exportado como espacial com Uy, Rx e Rz impedidos)" : "espacial")}: {_nodes.Count} nós, {_members.Count} barras, {_model.Shells.Count} cascas, {_model.Solids.Count} sólidos.";
 
@@ -127,6 +149,8 @@ public static partial class OpenSeesExporter
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "RESTRICOES = 'Lagrange'" : "RESTRICOES = 'Transformation'");
+            Line("# Análises de vários passos: a transformação acumula errado o nó mestre com apoio parcial.");
+            Line(PartlyFixedMaster(model) || _lagrange ? "RESTRICOES_PASSOS = 'Lagrange'" : "RESTRICOES_PASSOS = 'Transformation'");
             Line();
             w.Append(PythonRuntime);
             Line();
@@ -269,6 +293,8 @@ public static partial class OpenSeesExporter
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "set RESTRICOES Lagrange" : "set RESTRICOES Transformation");
+            Line("# Análises de vários passos: a transformação acumula errado o nó mestre com apoio parcial.");
+            Line(PartlyFixedMaster(model) || _lagrange ? "set RESTRICOES_PASSOS Lagrange" : "set RESTRICOES_PASSOS Transformation");
             Line();
             w.Append(TclRuntime);
             Line();

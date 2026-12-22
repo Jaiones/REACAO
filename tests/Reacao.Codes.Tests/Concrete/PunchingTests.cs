@@ -134,4 +134,15 @@ public class PunchingTests
         Assert.Equal(1217.7, r.TauSdC1, 1);
         Assert.True(r.AswRequired > Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30).AswRequired);
     }
+
+    [Fact]
+    public void InclinedTendonsCrossingTheContourTakeOffTheirVerticalComponent()
+    {
+        // 19.5.5: dois cabos de 765 kN atravessando o contorno a 1:10, cada um duas vezes: 4·765·sen(atan 0,1) = 304,5 kN.
+        var a = Math.Atan(0.1);
+        Assert.Equal(4 * 765 * 0.1 / Math.Sqrt(1.01), Punching.TendonLift([(765, a), (765, -a), (765, a), (765, -a)]), 9);
+        // 9.6.1.3: Pk,inf = Pm até 35 % de perdas, 0,95·Pm acima.
+        Assert.Equal(765, Punching.CharacteristicInferior(765, 0.235));
+        Assert.Equal(0.95 * 600, Punching.CharacteristicInferior(600, 0.40), 9);
+    }
 }

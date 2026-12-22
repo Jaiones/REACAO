@@ -15,6 +15,13 @@ public static partial class FoundationDesigner
     public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY)
     {
         ArgumentNullException.ThrowIfNull(f);
+        var result = CheckRecord(f, loadsAt, nodeXY);
+        return f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result;
+    }
+
+    private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY)
+    {
+        ArgumentNullException.ThrowIfNull(f);
         var column = f.Columns.Count > 0 ? f.Columns[0] : null;
         var node = column?.Node ?? 0;
         if (f.Validate() is { Count: > 0 } errors || column is null)
@@ -30,14 +37,14 @@ public static partial class FoundationDesigner
                 // shortcut: sapata isolada só centrada no pilar; deslocada vira divisa ou associada; tratar a excentricidade quando a tela pedir.
                 if (Math.Abs(oa) > 1e-6 || Math.Abs(ob) > 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "Sapata isolada fora do centro do pilar: use sapata de divisa ou associada.")]);
-                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value), loads);
+                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) }, loads);
 
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
                 return Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
-                        f.PileCapacity!.Value, f.Cover, fck), loads)
+                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) }, loads)
                     : PileCapAnyLayout(node, f, piles, column, fck, loads);
         }
 
@@ -53,15 +60,18 @@ public static partial class FoundationDesigner
         var side = alongA ? column.Ap : column.Bp;
         var e = Math.Abs(f.OffsetX * ux + f.OffsetY * uy);
         var soil = f.SoilPressure!.Value;
+        var weight = WeightOf(f);
         var service = loads.Where(l => !l.Ultimate && l.N > 0).ToList();
         if (service.Count == 0)
-            return new(node, null, [], [new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado.")]);
+            return new(node, null, Uplift(loads, weight, "a sapata") is { } up ? [up] : [],
+                [new(loads.Any(l => !l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado.")]);
 
         if (f.Kind == FoundationKind.EdgeFooting)
         {
             // A borda da sapata fica na divisa: folga = a/2 − ap/2 − e na direção da viga.
             var gap = length / 2 - side / 2 - e;
-            return new(node, null, [Worst(service.Select(l =>
+            // shortcut: a largura da divisa sai sem o peso da sapata (AssociatedFootings.Edge não o recebe); o arrancamento vai junto.
+            return new(node, null, [.. new[] { Uplift(loads, weight, "a sapata") }.OfType<MemberCheck>(), Worst(service.Select(l =>
             {
                 EdgeFootingResult? r = null;
                 try { r = AssociatedFootings.Edge(l.N, span, length, side, Math.Max(gap, 0), soil); }
@@ -85,11 +95,11 @@ public static partial class FoundationDesigner
         var checks = new List<MemberCheck>();
         var pairs = service.Select(l => (L1: l, L2: loads2.FirstOrDefault(x => !x.Ultimate && x.Combination == l.Combination))).Where(p => p.L2 is { N: > 0 }).ToList();
         if (pairs.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem a mesma combinação de serviço nos dois pilares: o solo não foi verificado."));
+            notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem a mesma combinação de serviço nos dois pilares: o solo não foi verificado."));
         else
             checks.Add(Worst(pairs.Select(p =>
             {
-                var n = p.L1.N + p.L2!.N;
+                var n = p.L1.N + p.L2!.N + weight;
                 var (m1a, m1b) = p.L1.AtBase(f.H);
                 var (m2a, m2b) = p.L2.AtBase(f.H);
                 // Resultante fora do centro gera momento N·s no plano da dimensão ao longo de u.
@@ -99,11 +109,14 @@ public static partial class FoundationDesigner
                 var u = q is { } x ? x.Max / soil : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo da sapata associada", Norm with { Item = "22.6" }, p.L1.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com os dois pilares", "σmáx ≤ σadm", u,
-                        Sym("N1", p.L1.N, "kN", "pilar 1"), Sym("N2", p.L2.N, "kN", "pilar 2"), Sym("s1", s1, "m", "pilar 1 a partir do centro"),
+                        Sym("N1", p.L1.N, "kN", "pilar 1"), Sym("N2", p.L2.N, "kN", "pilar 2"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
+                        Sym("s1", s1, "m", "pilar 1 a partir do centro"),
                         Sym("s2", s2, "m", "pilar 2 a partir do centro"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", q?.Max ?? double.NaN, "kPa", "maior tensão"),
                         Sym("σadm", soil, "kPa", "tensão admissível")));
             })));
+        if (Uplift(loads, weight, "a sapata") is { } uplift)
+            checks.Add(uplift);
         return new(node, null, checks, notes);
     }
 
@@ -137,13 +150,15 @@ public static partial class FoundationDesigner
         {
             var (ma, mb) = l.AtBase(f.H);
             // N no pilar (origem) e não no centroide: Mx += −N·cy, My += −N·cx.
-            try { return PileCap.Reactions(piles, l.N, mb - l.N * cy, ma - l.N * cx); }
+            // O peso do bloco atua no centroide das estacas; só em serviço (no ELU as bielas levam só a carga do pilar).
+            var w = l.Ultimate ? 0 : WeightOf(f);
+            try { return PileCap.Reactions(piles, l.N + w, mb - l.N * cy, ma - l.N * cx); }
             catch (ArgumentException) { return null; }
         }
 
         var service = loads.Where(l => !l.Ultimate).ToList();
         if (service.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
+            notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
         else
             checks.Add(Worst(service.Select(l =>
             {
@@ -156,10 +171,12 @@ public static partial class FoundationDesigner
                         Sym("Radm", f.PileCapacity!.Value, "kN", "carga admissível")));
             })));
 
+        if (UpliftNote(loads) is { } uplift)
+            notes.Add(uplift);
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
         if (ultimate.Count == 0)
         {
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+            notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
             return new(node, null, checks, notes);
         }
 

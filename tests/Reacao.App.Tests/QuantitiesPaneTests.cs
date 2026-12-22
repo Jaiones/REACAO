@@ -34,7 +34,7 @@ public sealed class QuantitiesPaneTests : IDisposable
         Assert.Contains("# Ligações: chapas por espessura e aço\n", csv, StringComparison.Ordinal);
         Assert.Contains("# Ligações: solda de filete\n", csv, StringComparison.Ordinal);
         var total = csv.Split('\n').Single(r => r.StartsWith("total;", StringComparison.Ordinal)).Split(';');
-        Assert.Equal(lines.Sum(l => l.Mass), double.Parse(total[6], _s.L.Culture), 6);
+        Assert.Equal(lines.Sum(l => l.Mass), double.Parse(total[6], _s.L.Culture), 1e-4); // o CSV leva 10 algarismos
 
         // Acompanha o documento: apagar uma barra muda a tabela.
         var before = vm.Members[^1].B;

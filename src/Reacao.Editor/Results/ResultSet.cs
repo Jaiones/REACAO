@@ -204,7 +204,23 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Count == 0 ? [] : issues.Select(ToMessage).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
+    }
+
+    /// <summary>
+    /// Panos escolhidos para o vento que nenhum caso gerado carrega (telhado fora das tabelas da norma, por exemplo): o
+    /// aviso do gerador só aparece na hora de gerar, e sem ele a sucção que falta passa despercebida no resultado.
+    /// </summary>
+    private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
+    {
+        var cases = model.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        if (cases.Count == 0)
+            return [];
+        var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
+        var chosen = model.Wind?.Panels?.ToHashSet();
+        var bare = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+        return bare.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "PANO_SEM_VENTO",
+            $"Pano(s) sem vento em todos os casos gerados: {string.Join(", ", bare)}. Veja o motivo em Cargas > Vento, ao gerar de novo, e lance a pressão que falta.", [])];
     }
 
     /// <summary>
@@ -229,7 +245,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
-        var messages = ModelValidator.Validate(model).Select(ToMessage).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -332,10 +348,27 @@ public static class AnalysisRunner
         // primeiro caso fatora e os outros aproveitam.
         var factors = new LinearStaticAnalysis.FactorCache();
         var cases = new (AnalysisResult? Result, Exception? Error)[model.LoadCases.Count];
+        // Efeito construtivo: casos permanentes pavimento a pavimento, pelos níveis do prédio (os mesmos da estabilidade).
+        var levels = model.Analysis.ConstructionSequence ? StoreyBuilder.Levels(model).Levels : [];
+        var sequenced = new CombinedResult?[model.LoadCases.Count];
+        var unsequenced = new string?[model.LoadCases.Count];
         void SolveCase(int i)
         {
             try
             {
+                if (levels.Count >= 2 && model.LoadCases[i].Nature == LoadNature.Permanent)
+                {
+                    try
+                    {
+                        sequenced[i] = ConstructionSequence.Run(model, model.LoadCases[i], levels);
+                        return;
+                    }
+                    catch (NotSupportedException e)
+                    {
+                        unsequenced[i] = e.Message;
+                    }
+                }
+
                 cases[i] = (LinearStaticAnalysis.Run(model, model.LoadCases[i], factors), null);
             }
             catch (Exception e) when (e is not OperationCanceledException)
@@ -348,10 +381,22 @@ public static class AnalysisRunner
         ForEach(1, cases.Length, i => model.LoadCases[i].Name, SolveCase);
 
         var solved = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+        var staged = new Dictionary<LoadCase, CombinedResult>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < cases.Length; i++)
         {
             var lc = model.LoadCases[i];
-            if (cases[i].Result is { } r)
+            if (unsequenced[i] is { } why)
+                messages.Add(new ResultMessage(MessageSeverity.Note, "EFEITO_CONSTRUTIVO_IGNORADO",
+                    $"O caso \"{lc.Name}\" foi calculado com a carga de uma vez: {why}", []));
+            if (sequenced[i] is { } sequence)
+            {
+                staged[lc] = sequence;
+                states.Add(new ResultState(lc.Name, ResultKind.Case, sequence));
+                messages.Add(new ResultMessage(MessageSeverity.Note, "EFEITO_CONSTRUTIVO",
+                    $"O caso \"{lc.Name}\" foi aplicado pavimento a pavimento ({levels.Count} etapas, efeito construtivo).", []));
+                messages.AddRange(sequence.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
+            }
+            else if (cases[i].Result is { } r)
             {
                 solved[lc] = r;
                 states.Add(new ResultState(lc.Name, ResultKind.Case, r));
@@ -385,13 +430,18 @@ public static class AnalysisRunner
                     if (secondOrder || single)
                     {
                         var r = secondOrder
-                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations)
+                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors)
                             : CombinationAnalysis.RunAsSingleCase(model, c, factors);
-                        results[i] = (r, r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR").ToList(), MessageSeverity.Note, null);
+                        // shortcut: a combinação resolvida como caso único (P-Delta, tirantes) carrega o prédio pronto de uma
+                        // vez, sem o efeito construtivo; levar as etapas ao P-Delta pede a rigidez geométrica por etapa.
+                        var once = c.Terms.Any(t => staged.ContainsKey(t.Case))
+                            ? [Diagnostic.Create("EFEITO_CONSTRUTIVO_SO_LINEAR", $"A combinação \"{c.Name}\" foi resolvida como caso único e não tem o efeito construtivo.")]
+                            : Array.Empty<Diagnostic>();
+                        results[i] = (r, r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR").Concat(once).ToList(), MessageSeverity.Note, null);
                         return;
                     }
 
-                    var sum = CombinationAnalysis.Run(model, [c], solved)[0];
+                    var sum = CombinationAnalysis.Run(model, [c], solved, staged)[0];
                     results[i] = (sum, sum.Diagnostics, MessageSeverity.Warning, null);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)

@@ -282,6 +282,14 @@ internal sealed class LayeredPart : ElementPart
         private readonly double[][] _shearCommitted;
         private readonly double[][] _shearTrial;
 
+        // Cortante transversal nas camadas (todas de von Mises, sem resistência ao cortante da seção nem placa fina):
+        // distorção da camada γ(z) = (5/4)·(1 − 4·ζ²/h²)·γ, com ζ medido do meio da seção. Com ela a resultante
+        // elástica ∫τ·(5/4)(1 − 4ζ²/h²) dz é κ·G·t·γ com κ = 5/6, a mesma do modelo linear, e o trabalho também
+        // confere; o cortante entra no critério J2 de cada camada (Reddy, Theory and Analysis of Elastic Plates and
+        // Shells, 2ª ed., seção 6.2: distribuição parabólica do cortante e o fator 5/6).
+        private readonly bool _layerShear;
+        private readonly double[] _shearProfile = Array.Empty<double>();
+
         public Element(ShellElement shell, LayeredSection section, LinearStaticAnalysis.Snapshot? snapshot, Dictionary<int, int>? position)
         {
             Shell = shell;
@@ -308,6 +316,19 @@ internal sealed class LayeredPart : ElementPart
             {
                 throw new NotSupportedException(
                     $"Casca {shell.Id}: a seção em camadas vale para cascas isotrópicas, sem espessura de flexão própria nem fatores de rigidez.");
+            }
+
+            _layerShear = !shell.ThinPlate && section.ShearStrength <= 0 && section.Layers.All(l => l.Material.TransverseShear);
+            if (_layerShear)
+            {
+                var h = section.Layers.Sum(l => l.Thickness);
+                var middle = section.Layers.Sum(l => l.Thickness * l.Z) / h;
+                _shearProfile = section.Layers.Select(l => Math.Max(0, 1.25 * (1 - 4 * (l.Z - middle) * (l.Z - middle) / (h * h)))).ToArray();
+                // Com poucas camadas a soma discreta de φ²·t foge de (5/6)·h: o perfil é reescalado para o regime elástico
+                // continuar igual ao do modelo linear.
+                var sum = section.Layers.Select((l, i) => _shearProfile[i] * _shearProfile[i] * l.Thickness).Sum();
+                var scale = sum > 0 ? Math.Sqrt(5.0 / 6 * h / sum) : 1;
+                _shearProfile = _shearProfile.Select(f => f * scale).ToArray();
             }
 
             var count = shell.Nodes.Count;
@@ -343,9 +364,9 @@ internal sealed class LayeredPart : ElementPart
                 var dx = new[] { (y[1] - y[2]) / twice, (y[2] - y[0]) / twice, (y[0] - y[1]) / twice };
                 var dy = new[] { (x[2] - x[1]) / twice, (x[0] - x[2]) / twice, (x[1] - x[0]) / twice };
                 var strain = Strain(dx, dy, 3);
-                if (section.ShearStrength > 0)
+                if (section.ShearStrength > 0 || _layerShear)
                 {
-                    // Com resistência ao cortante: os três pontos do cortante MITC3 (meio dos lados), cada um com um
+                    // Com resistência ao cortante (ou cortante nas camadas): os três pontos do cortante MITC3 (meio dos lados), cada um com um
                     // terço da área, como na rigidez linear; membrana e flexão são constantes e dão o mesmo resultado.
                     _points = new[] { (0.5, 0.0), (0.5, 0.5), (0.0, 0.5) }
                         .Select(rs => (strain, Math.Abs(twice) / 6, (double[,]?)triangle.ShearRowsAt(rs.Item1, rs.Item2))).ToArray();
@@ -371,7 +392,8 @@ internal sealed class LayeredPart : ElementPart
                     foreach (var eta in new[] { -Gauss, Gauss })
                     {
                         var (_, dx, dy, det) = quad.ShapeAt(xi, eta);
-                        points.Add((Strain(dx, dy, 4), det, section.ShearStrength > 0 ? quad.ShearRowsAt(xi, eta) : null));
+                        points.Add((Enhanced(Strain(dx, dy, 4), quad.IncompatibleAt(xi, eta), quad.MembraneRecover), det,
+                            section.ShearStrength > 0 || _layerShear ? quad.ShearRowsAt(xi, eta) : null));
                     }
                 }
 
@@ -424,6 +446,30 @@ internal sealed class LayeredPart : ElementPart
         public double[,] Tangent { get; private set; }
 
         public ShellForces Forces { get; private set; }
+
+        /// <summary>
+        /// B do quadrilátero com os modos incompatíveis da membrana condensados como na rigidez linear (QM6):
+        /// B̄ = B + G·X, com as amplitudes a = X·u da condensação elástica. Assim Σ w·B̄ᵀ·D·B̄ é exatamente a rigidez
+        /// linear do elemento e a parte em camadas tira dela só o que muda. Com o B bilinear puro, a diferença
+        /// K_QM6 − K_Q4 ficava negativa na flexão no plano quando a seção escoava, e a análise convergia para um giro
+        /// absurdo perto do colapso (achado da comparação com o OpenSees, chapa em balanço fletida no plano).
+        /// </summary>
+        private static double[,] Enhanced(double[,] b, double[,] g, double[,] recover)
+        {
+            for (var r = 0; r < 3; r++)
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    for (var a = 0; a < 4; a++)
+                    {
+                        b[r, 6 * i] -= g[r, a] * recover[a, 2 * i];
+                        b[r, 6 * i + 1] -= g[r, a] * recover[a, 2 * i + 1];
+                    }
+                }
+            }
+
+            return b;
+        }
 
         /// <summary>Deformações de membrana e curvaturas (6 × n) com as rotações da normal βx = θy e βy = −θx.</summary>
         private static double[,] Strain(double[] dx, double[] dy, int count)
@@ -732,12 +778,27 @@ internal sealed class LayeredPart : ElementPart
                     }
                 }
 
-                var forces = new double[6];
-                var d = new double[6, 6];
+                // Com o cortante nas camadas, as resultantes têm 8 componentes: N (3), M (3) e Q (2).
+                var n8 = _layerShear ? 8 : 6;
+                var gamma8 = new double[2];
+                if (_layerShear)
+                {
+                    for (var j = 0; j < shear!.GetLength(1); j++)
+                    {
+                        var value = local[ShellMatrices.ShearDof(j)];
+                        gamma8[0] += shear[0, j] * value;
+                        gamma8[1] += shear[1, j] * value;
+                    }
+                }
+
+                var forces = new double[n8];
+                var d = new double[n8, n8];
                 for (var l = 0; l < _section.Layers.Count; l++)
                 {
                     var layer = _section.Layers[l];
-                    var layerStrain = new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5] };
+                    var layerStrain = _layerShear
+                        ? new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5], _shearProfile[l] * gamma8[0], _shearProfile[l] * gamma8[1] }
+                        : new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5] };
                     if (FreeStrain(p, l) is { } free)
                     {
                         for (var c = 0; c < 3; c++)
@@ -747,12 +808,39 @@ internal sealed class LayeredPart : ElementPart
                     }
 
                     var (stress, tangent) = layer.Material.Update(layerStrain, _committed[p][l], _trial[p][l]);
-                    _vonMisesTrial = Math.Max(_vonMisesTrial, Math.Sqrt(stress[0] * stress[0] - stress[0] * stress[1] + stress[1] * stress[1] + 3 * stress[2] * stress[2]));
+                    _vonMisesTrial = Math.Max(_vonMisesTrial, Math.Sqrt(stress[0] * stress[0] - stress[0] * stress[1] + stress[1] * stress[1]
+                        + 3 * stress.Skip(2).Sum(t => t * t)));
                     if (_section.Layers[l].Material.Creeps)
                     {
                         _stressTrial ??= Arrays();
                         _stress ??= Arrays();
-                        stress.CopyTo(_stressTrial[p][l], 0);
+                        Array.Copy(stress, _stressTrial[p][l], 3);
+                    }
+
+                    if (_layerShear)
+                    {
+                        // Linhas e colunas do cortante: τ da camada pesa φ·t na resultante Q e φ²·t na rigidez.
+                        var phi = _shearProfile[l];
+                        double[] rowWeight = { 1, 1, 1, layer.Z, layer.Z, layer.Z, phi, phi };
+                        for (var r = 0; r < 2; r++)
+                        {
+                            forces[6 + r] += stress[3 + r] * layer.Thickness * phi;
+                        }
+
+                        for (var i = 0; i < 8; i++)
+                        {
+                            for (var j = 0; j < 8; j++)
+                            {
+                                if (i < 6 && j < 6)
+                                {
+                                    continue;
+                                }
+
+                                var si = i < 6 ? i % 3 : 3 + i - 6;
+                                var sj = j < 6 ? j % 3 : 3 + j - 6;
+                                d[i, j] += tangent[si, sj] * layer.Thickness * rowWeight[i] * rowWeight[j];
+                            }
+                        }
                     }
                     for (var i = 0; i < 3; i++)
                     {
@@ -781,15 +869,43 @@ internal sealed class LayeredPart : ElementPart
                     }
                 }
 
-                var db = new double[6, _size];
-                for (var r = 0; r < 6; r++)
+                // Deformações generalizadas: as 6 da membrana e flexão e, com o cortante nas camadas, as 2 distorções
+                // (linhas do cortante do modelo linear, nos graus de flexão).
+                var b8 = b;
+                if (_layerShear)
+                {
+                    for (var r = 0; r < 2; r++)
+                    {
+                        meanShear[r] += forces[6 + r] * weight / area;
+                        forces[6 + r] -= _shearRigidity * gamma8[r];
+                        d[6 + r, 6 + r] -= (1 - 1e-7) * _shearRigidity;
+                    }
+
+                    b8 = new double[8, _size];
+                    for (var r = 0; r < 6; r++)
+                    {
+                        for (var j = 0; j < _size; j++)
+                        {
+                            b8[r, j] = b[r, j];
+                        }
+                    }
+
+                    for (var j = 0; j < shear!.GetLength(1); j++)
+                    {
+                        b8[6, ShellMatrices.ShearDof(j)] += shear[0, j];
+                        b8[7, ShellMatrices.ShearDof(j)] += shear[1, j];
+                    }
+                }
+
+                var db = new double[n8, _size];
+                for (var r = 0; r < n8; r++)
                 {
                     for (var j = 0; j < _size; j++)
                     {
                         var sum = 0.0;
-                        for (var c = 0; c < 6; c++)
+                        for (var c = 0; c < n8; c++)
                         {
-                            sum += d[r, c] * b[c, j];
+                            sum += d[r, c] * b8[c, j];
                         }
 
                         db[r, j] = sum;
@@ -798,22 +914,22 @@ internal sealed class LayeredPart : ElementPart
 
                 for (var i = 0; i < _size; i++)
                 {
-                    for (var r = 0; r < 6; r++)
+                    for (var r = 0; r < n8; r++)
                     {
-                        if (b[r, i] == 0)
+                        if (b8[r, i] == 0)
                         {
                             continue;
                         }
 
-                        fl[i] += weight * b[r, i] * forces[r];
+                        fl[i] += weight * b8[r, i] * forces[r];
                         for (var j = 0; j < _size; j++)
                         {
-                            kl[i, j] += weight * b[r, i] * db[r, j];
+                            kl[i, j] += weight * b8[r, i] * db[r, j];
                         }
                     }
                 }
 
-                if (shear is null)
+                if (shear is null || _layerShear)
                 {
                     continue;
                 }
@@ -892,7 +1008,7 @@ internal sealed class LayeredPart : ElementPart
             Force = force;
             Tangent = tangentGlobal;
             var linear = _matrices.Forces(local);
-            var limited = _points[0].Shear is not null;
+            var limited = _points[0].Shear is not null;  // resistência ao cortante ou cortante nas camadas
             // Momento positivo traciona a face −z: M = −∫σ·z dz.
             Forces = new ShellForces(
                 Shell.Id, mean[0], mean[1], mean[2], -mean[3], -mean[4], -mean[5],

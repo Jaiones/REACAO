@@ -83,6 +83,51 @@ public class TimeHistoryBridgeTests : BridgeTestBase
         await AssertAgreesAsync(model, new EngineAnalysis[] { Ramp(load) }, tolerance: 1e-7);
     }
 
+    /// <summary>
+    /// Nó mestre com apoio em parte dos graus que os dependentes usam: com restrições por transformação o OpenSees 3.8
+    /// acumula errado o deslocamento do mestre nas análises de vários passos. A ponte leva esses modelos com
+    /// multiplicadores de Lagrange, no histórico e nos grandes deslocamentos.
+    /// </summary>
+    [Theory]
+    [InlineData("corpo rígido")]
+    [InlineData("graus iguais")]
+    public async Task No_mestre_com_apoio_parcial(string name)
+    {
+        var (model, load) = PartialMaster(name == "corpo rígido");
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), Ramp(load) }, tolerance: 1e-7);
+        if (name == "graus iguais")
+        {
+            await AssertAgreesAsync(model, new EngineAnalysis[] { new LargeDisplacementRequest(load, 10) }, tolerance: 1e-5);
+        }
+    }
+
+    /// <summary>Dois pilares cujos topos seguem um nó que não anda em Y nem gira em torno de X e Z.</summary>
+    internal static (StructuralModel Model, LoadCase Load) PartialMaster(bool rigid)
+    {
+        var section = new Section("tubo", 0.008, 1.0e-4, 1.0e-4, 2.0e-4);
+        var steel = PendingFeaturesBridgeTests.Steel;
+        var model = new StructuralModel();
+        var feet = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0) };
+        var top = model.AddNode(3, 0, 0, 3);
+        var second = model.AddNode(4, 4, 0, rigid ? 3.2 : 3);
+        model.AddMember(new Member(1, feet[0], top, section, steel));
+        model.AddMember(new Member(2, feet[1], second, section, steel));
+        model.AddSupport(Support.Fixed(feet[0]));
+        model.AddSupport(Support.Fixed(feet[1]));
+        model.AddSupport(new Support(top, new[] { false, true, false, true, false, true }));
+        if (rigid)
+        {
+            model.AddRigidBody("bloco", top, second);
+        }
+        else
+        {
+            model.AddEqualConstraint("topos", new[] { true, true, false, false, false, false }, top, second);
+        }
+
+        var load = model.AddLoadCase(new LoadCase("dinâmica").Add(new NodalLoad(top, Fx: 30, Fz: -20)).Add(new NodalLoad(second, Fz: -20)));
+        return (model, load);
+    }
+
     /// <summary>O caso de carga em rampa até 0,4 s, com descarga até a metade em 0,8 s.</summary>
     internal static TimeHistoryRequest Ramp(LoadCase load) => new(
         new TimeHistoryOptions { TimeStep = 0.01, Duration = 0.8, Load = load, LoadFunction = new TimeFunction(new[] { 0.0, 0.4, 0.8 }, new[] { 0.0, 1.0, 0.5 }) },

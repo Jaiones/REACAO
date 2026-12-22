@@ -32,6 +32,9 @@ public sealed record ApostilaElement(string Name, string? Code, IReadOnlyList<Me
     /// <summary>Grupo do quadro e das verificações (por exemplo, "Barras de aço", "Ligações", "Fundações").</summary>
     public string Group { get; init; } = "Barras";
 
+    /// <summary>Figura do elemento em SVG inline, gerada pelo programa (ligação); vai antes das verificações por extenso.</summary>
+    public string? Figure { get; init; }
+
     /// <summary>Verificação de maior aproveitamento; nula sem verificações.</summary>
     public MemberCheck? Governing => Checks.MaxBy(c => c.Utilization);
 
@@ -171,7 +174,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             .Append("th{background:#eee}caption{text-align:left;font-weight:bold;padding:.3em 0}.num{text-align:right;white-space:nowrap}")
             .Append(".falha{color:#b00}details{margin-left:1em}.formula{font-family:serif;font-style:italic}.comentario{color:#555}")
             // Na impressão: tabela sem linha partida, cabeçalho repetido em cada página e título preso ao que vem depois.
-            .Append("@media print{body{max-width:none;font-size:10pt}tr,summary,.formula{break-inside:avoid}thead{display:table-header-group}h2,h3{break-after:avoid}}</style>")
+            .Append("figure.fig{margin:6px 0;break-inside:avoid}figure.fig svg{max-width:100%;height:auto}@media print{body{max-width:none;font-size:10pt}tr,summary,.formula{break-inside:avoid}thead{display:table-header-group}h2,h3{break-after:avoid}}</style>")
             // Os passos fechados somem no papel: abre todos antes de imprimir.
             .Append("<script>addEventListener('beforeprint',()=>document.querySelectorAll('details').forEach(d=>d.open=true))</script></head><body>");
         h.Append("<h1>").Append(E(title)).Append("</h1>");
@@ -181,7 +184,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         // 1. Dados, hipóteses e critérios.
         var m = Data.Model;
         h.Append(Heading("Dados e critérios")).Append("<p>")
-            .Append(E($"{m.Nodes} nós, {m.Members} barras, {m.Shells} cascas, {m.Solids} sólidos, {m.Supports} apoios.")).Append("</p>");
+            .Append(E($"{m.Nodes} nós, {m.Members} barras, {m.Plates} {(m.Plates == 1 ? "laje ou parede" : "lajes e paredes")}, {m.Panels} {(m.Panels == 1 ? "pano" : "panos")} de carga, {m.Shells} cascas, {m.Solids} sólidos, {m.Supports} apoios.")).Append("</p>");
         h.Append("<p>").Append(E(Data.Analysis.Description)).Append("</p>");
         if (m.Materials.Count > 0)
         {
@@ -298,6 +301,8 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             foreach (var e in Elements)
             {
                 h.Append("<h3>").Append(E(groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name)).Append("</h3>");
+                if (e.Figure is { } figure)
+                    h.Append("<figure class=\"fig\">").Append(figure).Append("</figure>");
                 Notes(h, e.Notes);
                 foreach (var check in Detailed(e))
                 {

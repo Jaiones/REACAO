@@ -1,0 +1,247 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
+using Reacao.Connections.Design;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Connections.Tests;
+
+/// <summary>Treliça de tubo circular: diagonais soldadas direto no banzo (EN 1993-1-8, 7.4, a formulação da NBR 16239).</summary>
+public class TubeTrussTests
+{
+    private static Section P(string d) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == d).ToCoreSection();
+
+    /// <summary>
+    /// Nó K com afastamento, conta fechada da tabela 7.2: banzo Ø 114,3 × 4,75, diagonais Ø 60,3 × 3,0 a 53,13° (tg θ = 4/3),
+    /// MR250, banzo comprimido a 100 kN. g = (d₀/2)·sen(2θ)/sen²θ − d₁/sen θ; γ = 12,03; n_p = N/(A·f_y);
+    /// N_Rd = k_g·k_p·f_y·t₀²/sen θ·(1,8 + 10,2·d₁/d₀)/1,10; punção f_y·t₀·π·d₁·(1 + sen θ)/(2·sen²θ)/(√3·1,10).
+    /// </summary>
+    [Fact]
+    public void No_K_de_tubo_circular_segue_a_tabela_7_2()
+    {
+        var (d0, t0, d1, t1) = (0.1143, 0.00475, 0.0603, 0.003);
+        var theta = Math.Atan2(4, 3);
+        var (s, fy) = (0.8, 250e3);
+        var area = Math.PI * (d0 * d0 - Math.Pow(d0 - 2 * t0, 2)) / 4;
+        var gap = d0 / 2 * Math.Sin(2 * theta) / (s * s) - d1 / s;
+        Assert.Equal(0.01035, gap, 5);
+        var gamma = d0 / (2 * t0);
+        var kg = Math.Pow(gamma, 0.2) * (1 + 0.024 * Math.Pow(gamma, 1.2) / (1 + Math.Exp(0.5 * gap / t0 - 1.33)));
+        var np = 100 / area / fy;
+        var kp = 1 - 0.3 * np * (1 + np);
+        var face = kg * kp * fy * t0 * t0 / s * (1.8 + 10.2 * d1 / d0) / 1.10;
+        var punch = fy * t0 * Math.PI * d1 * (1 + s) / (2 * s * s) / Math.Sqrt(3) / 1.10;
+
+        var braces = new[] { new TubeBrace(1, d1, t1, theta, 60, 0, 0.004), new TubeBrace(2, d1, t1, theta, 0, 60, 0.004) };
+        var trail = TubeJointDesign.Check(d0, t0, area, "MR250", 100, braces, "MR250").All().ToList();
+        Assert.Equal(face, trail.First(x => x.Title == "Plastificação da face do banzo (barra 1)").Value, 6);
+        Assert.Equal(punch, trail.First(x => x.Title == "Punção da parede do banzo (barra 2)").Value, 6);
+        Assert.True(trail.Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+        Assert.Equal(60 / face, trail[0].Verdict!.Utilization, 9); // a face governa (≈ 81 kN contra 120 kN da punção)
+    }
+
+    /// <summary>
+    /// Terça de tubo sobre banzo circular, conta fechada da tabela 7.5 (chapa longitudinal): banzo Ø 114,3 × 4,75, contato
+    /// de 50 mm (η = 0,437), banzo sem compressão: N_Rd = 5·f_y·t₀²·(1 + 0,25·η)/1,10.
+    /// </summary>
+    [Fact]
+    public void Terca_de_tubo_no_banzo_circular_segue_a_tabela_7_5()
+    {
+        var (d0, t0) = (0.1143, 0.00475);
+        var expected = 5 * 250e3 * t0 * t0 * (1 + 0.25 * 0.05 / d0) / 1.10;
+        var trail = TubePurlinDesign.Check(d0, t0, 0.0017, "MR250", 0, new TubePurlinLayout(0.05, 0.004), 10, 1, 1);
+        var face = trail.All().Single(x => x.Title == "Plastificação da face do banzo sob a terça");
+        Assert.Equal(expected, face.Value, 6);
+        Assert.Equal(10 / expected, face.Verdict!.Utilization, 9);
+        Assert.True(trail.Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Nó K com afastamento em banzo quadrado, conta fechada da tabela 7.10: banzo 100 × 100 × 4,75, diagonais 50 × 50 × 3,0
+    /// a 45°, MR250, banzo tracionado (k_n = 1). g = 2·(h₀/2 − h₁/(2·sen 45°)) = 29,3 mm; plastificação da face
+    /// 8,9·f_y·t₀²·√γ/sen θ·(4·0,05)/(4·0,1)/1,10; ruptura da diagonal f_y·t₁·(2·h₁ − 4·t₁ + b₁ + b_eff)/1,10.
+    /// </summary>
+    [Fact]
+    public void No_K_em_tubo_quadrado_segue_a_tabela_7_10()
+    {
+        var (b0, t0, b1, t1) = (0.1, 0.00475, 0.05, 0.003);
+        var s45 = Math.Sqrt(0.5);
+        var braces = new[]
+        {
+            new RhsBrace(1, b1, b1, t1, false, Math.PI / 4, -s45, 0, 50, 0.005),
+            new RhsBrace(2, b1, b1, t1, false, Math.PI / 4, s45, 50, 0, 0.005),
+        };
+        var gap = 2 * (b0 / 2 - b1 / (2 * s45));
+        Assert.Equal(gap, RhsJointDesign.Gap(b0, braces[0], braces[1]), 9);
+        Assert.Equal(0.0293, gap, 4);
+        var gamma = b0 / (2 * t0);
+        var face = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(gamma) / s45 * (4 * b1 / (4 * b0)) / 1.10;
+        var beff = Math.Min(b1, 10 / (b0 / t0) * t0 / t1 * b1);
+        var brace = 250e3 * t1 * (2 * b1 - 4 * t1 + b1 + beff) / 1.10;
+        var trail = RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, braces, "MR250").All().ToList();
+        Assert.Equal(face, trail.First(x => x.Title == "Plastificação da face do banzo (barra 1)").Value, 6);
+        Assert.Equal(brace, trail.First(x => x.Title == "Ruptura da diagonal (barra 2)").Value, 6);
+        Assert.True(trail.Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+    }
+
+    /// <summary>Diagonais grossas demais para o banzo se sobrepõem (g &lt; t₁ + t₂): o nó sai reprovado pelo domínio, com o motivo.</summary>
+    [Fact]
+    public void Diagonais_sobrepostas_reprovam_pelo_dominio()
+    {
+        var theta = Math.Atan2(4, 3);
+        var braces = new[] { new TubeBrace(1, 0.1016, 0.004, theta, 10, 0, 0.005), new TubeBrace(2, 0.1016, 0.004, theta, 0, 10, 0.005) };
+        var trail = TubeJointDesign.Check(0.1143, 0.006, 0.002, "MR250", 0, braces, "MR250");
+        var range = trail.All().Single(x => x.Title == "Domínio de validade do nó");
+        Assert.False(range.Verdict!.Ok);
+        Assert.Contains("sobrepõem", range.Comment);
+        Assert.False(trail.Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Nó KT em conta fechada (tabela 7.3): banzo Ø 168,3 × 4,75, montante Ø 48,3 × 3,0 no meio e diagonais Ø 60,3 × 3,0
+    /// a 45°, uma comprimida (40 kN) e outra tracionada (40 kN), montante tracionado (20 kN). Pés a ±(d₀/2)·cotg 45° ± d/(2·sen 45°):
+    /// afastamento de 17,4 mm de cada lado. N_Rd·sen θ = k_g·k_p·f_y·t₀²·(1,8 + 10,2·d_m/d₀)/1,10 com d_m a média e g o maior;
+    /// as trações somam 20 + 40·sen 45° = 48,3 kN.
+    /// </summary>
+    [Fact]
+    public void No_KT_soma_as_componentes_de_mesmo_sinal()
+    {
+        var (d0, t0) = (0.1683, 0.00475);
+        var s45 = Math.Sqrt(0.5);
+        var braces = new[]
+        {
+            new TubeBrace(1, 0.0603, 0.003, Math.PI / 4, 0, 40, 0.005) { Lean = -s45 },
+            new TubeBrace(2, 0.0483, 0.003, Math.PI / 2, 20, 0, 0.005),
+            new TubeBrace(3, 0.0603, 0.003, Math.PI / 4, 40, 0, 0.005) { Lean = s45 },
+        };
+        var gaps = TubeJointDesign.Gaps(d0, braces);
+        var gap = d0 / 2 - 0.0603 / (2 * s45) - 0.0483 / 2;
+        Assert.All(gaps, x => Assert.Equal(gap, x, 9));
+        Assert.Equal(0.01736, gap, 5);
+        var gamma = d0 / (2 * t0);
+        var kg = Math.Pow(gamma, 0.2) * (1 + 0.024 * Math.Pow(gamma, 1.2) / (1 + Math.Exp(0.5 * gap / t0 - 1.33)));
+        var resist = kg * 250e3 * t0 * t0 * (1.8 + 10.2 * ((0.0603 * 2 + 0.0483) / 3) / d0) / 1.10;
+        var area = Math.PI * (d0 * d0 - Math.Pow(d0 - 2 * t0, 2)) / 4;
+        var trail = TubeJointDesign.Check(d0, t0, area, "MR250", 0, braces, "MR250").All().ToList();
+        var tension = trail.Single(x => x.Title == "Plastificação da face do banzo (soma das trações)");
+        Assert.Equal(resist, tension.Value, 6);
+        Assert.Equal((20 + 40 * s45) / resist, tension.Verdict!.Utilization, 9);
+        Assert.True(trail.Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+    }
+
+    /// <summary>Banzo contínuo com montante e duas diagonais do mesmo lado: uma ligação só, nó KT com as três barras.</summary>
+    [Fact]
+    public void Montante_entre_duas_diagonais_sai_num_no_KT()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (chord, web, post) = (P("Tubo Ø 168,30 x 4,75"), P("Tubo Ø 60,30 x 3,00"), P("Tubo Ø 48,30 x 3,00"));
+        var n = new[] { model.AddNode(1, -1, 0, 0), model.AddNode(2, 0, 0, 0), model.AddNode(3, 1, 0, 0), model.AddNode(4, -1, 0, 1), model.AddNode(5, 0, 0, 1), model.AddNode(6, 1, 0, 1) };
+        model.AddMember(new Member(1, n[0], n[1], chord, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, n[1], n[2], chord, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(3, n[1], n[3], web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, n[1], n[4], post, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(5, n[1], n[5], web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), nodes: new HashSet<int> { 2 });
+        var joint = Assert.Single(made.Connections.OfType<GenericConnection>());
+        Assert.Equal(nameof(BracingTemplates.TubeJoint), joint.Template);
+        Assert.Equal(3, BracingTemplates.ReadTubeJoint(model, joint)!.Value.Braces.Count);
+    }
+
+    private sealed class Axial(Func<int, double> n) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true), new DesignCombination("ELU2", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var f = (combination == "ELU1" ? 1 : -0.5) * n(memberId);
+            return new[] { new SectionForces(0, f, 0, 0, 0, 0, 0), new SectionForces(1, f, 0, 0, 0, 0, 0) };
+        }
+    }
+
+    /// <summary>
+    /// Cobertura em tubos: tesoura Warren de 6 m com banzos Ø 114,3 × 4,75 e diagonais Ø 60,3 × 3,0 entre dois pilares
+    /// 100 × 100 × 4,75, terças U enrijecido nos nós do banzo de cima. Toda ponta de barra que não continua ganha ligação:
+    /// diagonais soldadas direto no banzo (nós K), banzos e a diagonal de ponta na cartela do pilar, terças na chapa de
+    /// apoio sobre o tubo. Nada se cruza e as verificações passam.
+    /// </summary>
+    /// <remarks>
+    /// Com <paramref name="endPost"/>, o pilar para no banzo de baixo e um montante Ø 60,3 sobe até o banzo de cima: o
+    /// montante assenta numa chapa de topo do pilar e, em cima, é soldado no banzo prolongado e tampado (canto em T). Com
+    /// <paramref name="boxPurlin"/>, as terças são tubos 100 × 50 soldados direto em cima do banzo (EN 1993-1-8, tabela
+    /// 7.5). Com <paramref name="square"/>, banzos 100 × 100 × 4,75 e diagonais 50 × 50 × 3,0 a 45° (EN 1993-1-8, 7.5: nós
+    /// K com afastamento de 29 mm, dentro de 0,5·(1 − β)·b₀ a 1,5·(1 − β)·b₀).
+    /// </remarks>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Cobertura_em_tubos_sai_toda_ligada(bool endPost, bool boxPurlin, bool square)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (chord, web, column, purlin) = (P(square ? "Tubo 100 x 100 x 4,75" : "Tubo Ø 114,30 x 4,75"), P(square ? "Tubo 50 x 50 x 3,00" : "Tubo Ø 60,30 x 3,00"), P("Tubo 100 x 100 x 4,75"), P(boxPurlin ? "Tubo 100 x 50 x 3,00" : "Ue 150 x 60 x 20 x 2,25"));
+        var (id, nid) = (1, 1);
+        Node N(double x, double y, double z) => model.Nodes.FirstOrDefault(n => Math.Abs(n.X - x) + Math.Abs(n.Y - y) + Math.Abs(n.Z - z) < 1e-9) ?? model.AddNode(nid++, x, y, z);
+        void Bar(double x0, double z0, double x1, double z1, Section s, MemberRole role, double y0 = 0, double y1 = 0) =>
+            model.AddMember(new Member(id++, N(x0, y0, z0), N(x1, y1, z1), s, steel) { Design = new MemberDesign { Role = role } });
+        // Warren: o banzo de seis nós fica embaixo; com montante de ponta, em cima (as diagonais de ponta saem do pé do montante).
+        var a = square ? 1.0 : 0.75;
+        var five = Enumerable.Range(0, (int)Math.Round(3 / a) + 1).Select(k => 2 * a * k).ToArray();
+        var six = five.Skip(1).Select(x => x - a).Prepend(0).Append(6).ToArray();
+        var (zSix, zFive) = endPost ? (5.0, 4.0) : (4.0, 5.0);
+        for (var i = 0; i + 1 < five.Length; i++)
+        {
+            Bar(five[i], zFive, five[i + 1], zFive, chord, MemberRole.Beam);
+        }
+
+        for (var i = 0; i + 1 < six.Length; i++)
+        {
+            Bar(six[i], zSix, six[i + 1], zSix, chord, MemberRole.Beam);
+        }
+
+        for (var i = 1; i < six.Length - 1; i++)
+        {
+            Bar(six[i], zSix, six[i] - a, zFive, web, MemberRole.Brace);
+            Bar(six[i], zSix, six[i] + a, zFive, web, MemberRole.Brace);
+        }
+
+        foreach (var x in new[] { 0.0, 6 })
+        {
+            Bar(x, 0, x, 4, column, MemberRole.Column);
+            Bar(x, 4, x, 5, endPost ? web : column, endPost ? MemberRole.Brace : MemberRole.Column);
+            model.AddSupport(Support.Pinned(N(x, 0, 0)));
+        }
+
+        foreach (var x in (endPost ? six : five)[1..^1])
+        {
+            Bar(x, 5, x, 5, purlin, MemberRole.Purlin, 0, 5);
+        }
+
+        var forces = new Axial(m => model.Members.First(x => x.Id == m).Design!.Role switch { MemberRole.Purlin => 2, MemberRole.Brace => 30, _ => 50 });
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces);
+        model.Connections = made.Connections;
+        var linked = made.Connections.SelectMany(c => new[] { c.SupportedMember, c.SupportingMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m))).ToHashSet();
+        foreach (var m in model.Members.Where(m => m.Design?.Role != MemberRole.Column))
+        {
+            foreach (var end in new[] { m.Start, m.End }.Where(n => n.Z > 0.1 && !(m.Design?.Role == MemberRole.Purlin && n.Y > 1)))
+            {
+                var continues = model.Members.Any(o => o != m && o.Section.Name == m.Section.Name && (o.Start == end || o.End == end)
+                    && Math.Abs(Math.Abs((o.End.X - o.Start.X) * (m.End.X - m.Start.X) + (o.End.Z - o.Start.Z) * (m.End.Z - m.Start.Z))
+                        - o.Length * m.Length) < 1e-6);
+                Assert.True(continues || linked.Contains((end.Id, m.Id)), $"barra {m.Id} sem ligação no nó {end.Id}");
+            }
+        }
+
+        Assert.Equal(endPost ? 9 : square ? 5 : 7, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeJoint)));
+        Assert.Equal(endPost ? 2 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeCap)));
+        Assert.Equal(boxPurlin ? 3 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubePurlin)));
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Problem} {r.Trail?.Verdict?.Utilization}"));
+    }
+}

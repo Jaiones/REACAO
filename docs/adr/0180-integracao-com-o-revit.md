@@ -48,9 +48,9 @@ Três fatos definiram o desenho:
    número da barra gravado no elemento é o mesmo nos dois casos.
 
 10. **Detalhamento como elemento do Revit** (decisão do João, 22/12/2026). O Reação não desenha pranchas; o add-in monta no
-    Revit a folha do pilar com o que é do próprio Revit: montagem, vistas, cotas, identificadores e tabela de ferros
-    (`ColumnSheet`). A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá. O primeiro pilar de
-    exemplo precisa da aprovação do João antes de virar padrão.
+    Revit a folha do pilar com o que é do próprio Revit: montagem, vistas, vergalhões, cotas, linhas e textos
+    (`ColumnSheet`), no arranjo da folha de referência que o João mandou em 22/12/2026. A base é o projeto de estrutura dele, com o carimbo e as famílias que já estão lá. O João aprovou o
+    primeiro pilar de exemplo (EX-02) em 22/12/2026: ele é o padrão da armação de pilar.
 
 ## Licença ao entrar em outro add-in
 

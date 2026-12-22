@@ -106,6 +106,25 @@ public static partial class ConnectionFem
             ? l - ConnectionOperations.Start(model, c, member)
             : 0;
 
+    /// <summary>
+    /// Até onde vão as chapas soldadas ou parafusadas na barra, medido da ponta dela, mais uma altura <paramref name="d"/>:
+    /// a carga entra longe da última peça presa (na ponta da mísula, as soldas dela saíam o triplo; achado da ponte OpenSees).
+    /// </summary>
+    private static double PartReach(StructuralModel model, GenericConnection c, int member, double d)
+    {
+        var parts = c.Operations.OfType<WeldOperation>().Where(w => w.TargetIsMember && w.Target == member).Select(w => w.Part)
+            .Concat(c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-member)).SelectMany(b => b.Parts.Where(x => x > 0)))
+            .ToHashSet();
+        if (parts.Count == 0)
+        {
+            return 0;
+        }
+
+        var f = ConnectionGeometry.Frame(model, c.Node, new PartPlacement(member, ConnectionOperations.Start(model, c, member), 0, 0, PartPlane.YZ));
+        return ConnectionGeometry.Plates(model, c).Where(p => parts.Contains(p.Part)).SelectMany(p => p.Faces.SelectMany(x => x))
+            .Select(v => Vector3.Dot(v - f.Origin, f.N)).DefaultIfEmpty(0).Max() + d;
+    }
+
     /// <summary>Só os esforços do modelo de cálculo da barra (formato 25, como o N-Vy-Mz do fluxo de referência); os outros zeram.</summary>
     private static SectionForces Keep(SectionForces s, ForceComponents k) => s with
     {
@@ -235,18 +254,39 @@ public static partial class ConnectionFem
         var axis = beam.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[2, 0], r[2, 1], r[2, 2]) : new Vector3(r[1, 0], r[1, 1], r[1, 2]);
         var hm = (d - tf) / 2;
         var inertia = tw * Math.Pow(2 * hm, 3) / 12 + 2 * bf * tf * hm * hm;
-        return (beam, axis, inertia, Math.Max(Math.Max(depths * d, 0.3), LoadReach(model, c, beam.Id)), bf * tf * 2 * hm + tw * hm * hm);
+        return (beam, axis, inertia, new[] { depths * d, 0.3, LoadReach(model, c, beam.Id), PartReach(model, c, beam.Id, d) }.Max(), bf * tf * 2 * hm + tw * hm * hm);
     }
 
     /// <summary>
     /// Flambagem linear (8.6d): a malha e o contato da análise linear (<see cref="Analyze"/>), com a rigidez geométrica
     /// das tensões de membrana das cascas (<see cref="BucklingAnalysis"/>). Como no CYPE Connect, devolve só os fatores
     /// e os modos, sem limite: quem projeta julga o primeiro fator.
+    /// A ponta de cada barra carregada fica presa para o lado (y local) e na torção (x local), como o resto da barra a
+    /// prende na estrutura; sem isso o primeiro modo da articulada é o trecho tombando de lado, preso só pelas
+    /// cantoneiras ou pela chapa (fator espúrio, achado da conferência de 22/12). Na base nada muda. <paramref name="holdEnds"/>
+    /// falso deixa a malha livre.
     /// </summary>
     public static FemBucklingResult Buckling(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, int modes = 3, double meshSize = 0.025,
-        double depths = 2, double concreteModulus = DefaultConcreteModulus)
+        double depths = 2, double concreteModulus = DefaultConcreteModulus, bool holdEnds = true)
     {
         var linear = Analyze(model, c, loads, meshSize, depths, concreteModulus);
+        if (holdEnds && c.SupportingMember != 0) // na base o pilar já sai soldado na placa: nada a segurar
+        {
+            foreach (var (id, master) in linear.EndNodes)
+            {
+                var axes = model.Members.First(m => m.Id == id).LocalAxes();
+                double Along(int row, Vector3 v) => axes[row, 0] * v.X + axes[row, 1] * v.Y + axes[row, 2] * v.Z;
+                var mine = loads.Where(l => l.Member == id).ToList();
+                // shortcut: com força lateral ou torção na ponta, prender levaria a carga direto ao apoio; fica livre.
+                if (mine.Any(l => Math.Abs(Along(1, l.Force)) > 1e-9 || Math.Abs(Along(0, l.Moment)) > 1e-9))
+                {
+                    continue;
+                }
+
+                linear.Mesh.AddSupport(new Support(linear.Mesh.GetNode(master), [false, true, false, true, false, false]) { Axes = axes });
+            }
+        }
+
         return new FemBucklingResult(BucklingAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], modes), linear);
     }
 
@@ -353,12 +393,19 @@ public static partial class ConnectionFem
         /// <summary>Nós de cada par de contato, ativo ou não.</summary>
         public Dictionary<int, (Node A, Node B)> Pairs { get; } = new();
 
+        private readonly Dictionary<int, double> _lengths = new();
+
+        private double Depth(int id) => ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value;
+
         public Dictionary<int, int> EndNodes => _ends.ToDictionary(e => e.Key, e => e.Value.Master.Id);
 
-        /// <summary>Trecho da barra na malha: max(depths·d; 0,3 m), estendido até o ponto de aplicação da carga do modelo de cálculo da barra.</summary>
-        public double Length(int id) => new[]
+        /// <summary>
+        /// Trecho da barra na malha: max(depths·d; 0,3 m), estendido até o ponto de aplicação da carga do modelo de cálculo da
+        /// barra e até uma altura além da última chapa presa nela.
+        /// </summary>
+        public double Length(int id) => _lengths.TryGetValue(id, out var l) ? l : _lengths[id] = new[]
             {
-                depths * ConnectionChecks.Dimension(model.Members.First(m => m.Id == id), "d")!.Value, 0.3, LoadReach(model, c, id),
+                depths * Depth(id), 0.3, LoadReach(model, c, id), PartReach(model, c, id, Depth(id)),
                 Stiffeners(id).Select(x => x.Position + 2 * size).DefaultIfEmpty(0).Max(),
             }.Max();
 
@@ -371,11 +418,17 @@ public static partial class ConnectionFem
 
             var m = model.Members.First(x => x.Id == -part);
             // shortcut: aço da barra pelo nome do material; sem catálogo, f_y de 250 MPa (MR250), até a barra guardar o aço.
-            return Catalogs.Materials.SteelGrades.Find(m.Material.Name)?.Fy ?? 250e3;
+            return Catalogs.Materials.SteelGrades.Of(m.Material)?.Fy ?? 250e3;
         }
 
         public (StructuralModel, LoadCase) Build(IReadOnlyList<MemberLoad> loads)
         {
+            // shortcut: perfil adicional (formato 32) só na vista; malhá-lo como alma e mesas quando uma ligação pronta usar.
+            if (c.Operations.OfType<ProfileOperation>().FirstOrDefault() is { } profile)
+            {
+                throw new ArgumentException($"Ligação {c.Id}: o perfil adicional {profile.Id} ainda não entra nos elementos finitos.");
+            }
+
             var bolts = BoltPoints().ToList();
             _bolts.AddRange(bolts.Select(b => (b.Point, b.Axis, b.Parts)));
             _fixed.Add(c.SupportingMember);
@@ -614,8 +667,9 @@ public static partial class ConnectionFem
                 return;
             }
 
-            var u = Lines(us.Min(), us.Max(), mine.Select(q => q.U));
-            var v = Lines(vs.Min(), vs.Max(), mine.Select(q => q.V));
+            var (wu, wv) = Seams(p, f);
+            var u = Lines(us.Min(), us.Max(), mine.Select(q => q.U).Concat(wu));
+            var v = Lines(vs.Min(), vs.Max(), mine.Select(q => q.V).Concat(wv));
             var grid = new Node[u.Count, v.Count];
             for (var i = 0; i < u.Count; i++)
             {
@@ -633,6 +687,40 @@ public static partial class ConnectionFem
                 }
             }
         }
+
+        /// <summary>
+        /// Linhas da malha da chapa onde encosta, de topo, outra chapa soldada nela (a alma da mísula no eixo da mesa): sem
+        /// fila de nós ali, a alma se liga a nós fora do eixo e as soldas saem 18 a 29% diferentes (achado da ponte OpenSees).
+        /// </summary>
+        private (List<double> U, List<double> V) Seams(PlateOperation p, (Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f)
+        {
+            _solids ??= ConnectionGeometry.Plates(model, c).ToDictionary(x => x.Part);
+            var (us, vs) = (new List<double>(), new List<double>());
+            var others = c.Operations.OfType<WeldOperation>().Where(w => !w.TargetIsMember && (w.Part == p.Id || w.Target == p.Id))
+                .Select(w => w.Part == p.Id ? w.Target : w.Part).Distinct();
+            foreach (var q in others)
+            {
+                if (!_solids.TryGetValue(q, out var solid) || c.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Id == q) is not { } plate)
+                {
+                    continue;
+                }
+
+                var local = solid.Faces.SelectMany(x => x).Select(x => Local(f, x)).ToList();
+                if (local.Max(x => x.U) - local.Min(x => x.U) <= plate.Thickness * 1.01)
+                {
+                    us.Add((local.Max(x => x.U) + local.Min(x => x.U)) / 2);
+                }
+
+                if (local.Max(x => x.V) - local.Min(x => x.V) <= plate.Thickness * 1.01)
+                {
+                    vs.Add((local.Max(x => x.V) + local.Min(x => x.V)) / 2);
+                }
+            }
+
+            return (us, vs);
+        }
+
+        private Dictionary<int, PartSolid>? _solids;
 
         /// <summary>
         /// Chapa recortada, cartela ou chapa com furos: malha de triângulos do contorno (<see cref="PanelMesher.Polygon"/>),
@@ -784,7 +872,7 @@ public static partial class ConnectionFem
         /// <summary>f_u da peça (kN/m²).</summary>
         private double Fu(int part) => part > 0
             ? ConnectionMaterials.Steel(PartSteel(c, part)).Fu
-            : (Catalogs.Materials.SteelGrades.Find(model.Members.First(x => x.Id == -part).Material.Name) ?? Catalogs.Materials.SteelGrades.MR250).Fu;
+            : (Catalogs.Materials.SteelGrades.Of(model.Members.First(x => x.Id == -part).Material) ?? Catalogs.Materials.SteelGrades.MR250).Fu;
 
         private void Link(Node a, Node b, double area, bool truss = false)
         {

@@ -34,6 +34,8 @@ public static class ReacaoExchange
         var rebuilt = RebarWriter.Existing(doc, package.Rebars.Select(r => r.Bar).ToHashSet()).Count;
         if (rebuilt > 0)
             notes.Add($"{rebuilt} conjunto(s) de armadura que o Reação já tinha criado serão refeitos. Armadura lançada por você no Revit não muda.");
+        if (package.Connections.Count > 0 && ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
+            notes.Add($"Ligações no projeto sem chapas nem parafusos: {string.Join(", ", empty)}. O Revit monta as peças alguns segundos depois de receber: se acabou de receber, espere e compare de novo. Se continuar, as barras não servem para esse tipo.");
         return new IncomingPackage(package, plan, notes);
     }
 

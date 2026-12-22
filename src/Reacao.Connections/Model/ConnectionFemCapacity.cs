@@ -28,7 +28,7 @@ public static partial class ConnectionFem
         double D(string n) => Design.ConnectionChecks.Dimension(m, n)
             ?? throw new ArgumentException($"Ligação {c.Id}: a barra {member} precisa de perfil I de catálogo.");
         var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
-        var fy = overstrength * (Catalogs.Materials.SteelGrades.Find(m.Material.Name)?.Fy ?? 250e3);
+        var fy = overstrength * (Catalogs.Materials.SteelGrades.Of(m.Material)?.Fy ?? 250e3);
         var hw = d - 2 * tf;
         double If(ForceComponents k, double value) => components.HasFlag(k) ? value : 0;
         var (vStrong, vWeak) = (0.6 * fy * d * tw, 0.6 * fy * 2 * bf * tf);

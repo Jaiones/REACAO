@@ -12,6 +12,10 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 
 - Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
+- Exemplo completo com os perfis redimensionados: as 63 barras de aço atendem.
+- Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
+- Flambagem de modelos grandes com fatores muito próximos em segundos (o exemplo completo passou de 49 s para 2 s).
+- Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).
 - Troca de perfil pela família do catálogo, com nova análise e verificação.
 - Apostila do cálculo em três níveis e memorial na tela (ADR 0019).

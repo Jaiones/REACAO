@@ -21,6 +21,13 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
 public sealed record FootingData(double A, double B, double H, double Ap, double Bp, double Cover, double FckMPa, double AllowableSoilPressure)
 {
     public double D => H - Cover - 0.01;
+
+    /// <summary>
+    /// Peso permanente sobre o solo, kN: sapata como paralelepípedo a·b·h a 25 kN/m³ (NBR 6120) e, pelo registro, o aterro
+    /// (<see cref="FoundationDesigner.FillWeight"/>).
+    /// </summary>
+    // shortcut: sapata sem o tronco de pirâmide (a favor do solo, contra o arrancamento só no chanfro).
+    public double Weight { get; init; } = FoundationDesigner.ConcreteUnitWeight * A * B * H;
 }
 
 /// <summary>Bloco rígido com n estacas iguais em polígono regular e pilar centrado. Dimensões em m, cargas em kN.</summary>
@@ -34,6 +41,9 @@ public sealed record PileCapData(int Piles, double Radius, double StartAngle, do
     double PileCapacity, double Cover, double FckMPa)
 {
     public double D => H - Cover - 0.01;
+
+    /// <summary>Peso do bloco e do aterro, kN, somado à força do pilar nas estacas em serviço (0 quando não se sabe a planta).</summary>
+    public double Weight { get; init; }
 }
 
 /// <summary>
@@ -45,6 +55,40 @@ public sealed record PileCapData(int Piles, double Radius, double StartAngle, do
 public static partial class FoundationDesigner
 {
     private static readonly NormReference Norm = new("ABNT NBR 6118", "2023");
+
+    /// <summary>Peso específico do concreto armado, kN/m³ (ABNT NBR 6120:2019, Tabela 1).</summary>
+    public const double ConcreteUnitWeight = 25;
+
+    /// <summary>Peso específico do aterro quando o registro dá só a altura, kN/m³ (ABNT NBR 6120:2019, Tabela 1, solo).</summary>
+    public const double DefaultFillUnitWeight = 18;
+
+    /// <summary>
+    /// Aterro sobre a fundação (formato 38), kN: γs·hf·(a·b − Σ ap·bp), descontando a seção dos pilares que o atravessam.
+    /// </summary>
+    public static double FillWeight(Reacao.Core.Model.Foundation f) =>
+        f.FillHeight is > 0 && f.FillHeight is { } hf
+            ? (f.FillUnitWeight ?? DefaultFillUnitWeight) * hf * Math.Max(0, f.A * f.B - f.Columns.Sum(c => c.Ap * c.Bp))
+            : 0;
+
+    // Fundação e aterro, kN.
+    private static double WeightOf(Reacao.Core.Model.Foundation f) => ConcreteUnitWeight * f.A * f.B * f.H + FillWeight(f);
+
+    /// <summary>
+    /// Pilar tracionando a fundação: equilíbrio no ELU com o peso como ação permanente favorável, γf = 0,9 (ABNT NBR
+    /// 8681:2003, 5.1.4.2): −Nd ≤ 0,9·W. Nulo quando nenhuma combinação última traciona. Sem peso conhecido, W = 0 e a
+    /// verificação falha, para não passar em silêncio.
+    /// </summary>
+    internal static MemberCheck? Uplift(IReadOnlyList<FoundationLoad> loads, double weight, string what)
+    {
+        var worst = loads.Where(l => l.Ultimate && l.N < 0).MinBy(l => l.N);
+        if (worst is null)
+            return null;
+        var u = weight > 0 ? -worst.N / (0.9 * weight) : double.PositiveInfinity;
+        return new MemberCheck("ARRANCAMENTO", "Arrancamento", new NormReference("ABNT NBR 8681", "2003") { Item = "5.1.4.2" }, worst.Combination, 0, u,
+            Step("ARRANCAMENTO", $"Pilar tracionando {what}", "−Nd ≤ 0,9·W", u,
+                Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
+                Sym("0,9·W", 0.9 * weight, "kN", "peso como ação favorável")));
+    }
 
     public static MemberCheckResult Footing(int nodeId, FootingData f, IReadOnlyList<FoundationLoad> loads)
     {
@@ -58,18 +102,20 @@ public static partial class FoundationDesigner
                 "Sapata flexível (h < (a − ap)/3): o modelo de bielas não vale; aumente h ou verifique por flexão e punção (22.6.1).", Norm with { Item = "22.6.1" }));
         var concrete = new ConcreteDesignParameters(f.FckMPa);
 
-        var service = loads.Where(l => !l.Ultimate && l.N > 0).ToList();
+        // Solo com o peso da sapata; combinação que traciona a base inteira (N + W ≤ 0) dá aproveitamento infinito.
+        var service = loads.Where(l => !l.Ultimate).ToList();
         if (service.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado."));
+            notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço: o solo não foi verificado."));
         else
             checks.Add(Worst(service.Select(l =>
             {
                 var (ma, mb) = l.AtBase(f.H);
-                var p = SpreadFooting.SoilPressureBiaxial(l.N, ma, mb, f.A, f.B);
+                var p = l.N + f.Weight > 0 ? SpreadFooting.SoilPressureBiaxial(l.N + f.Weight, ma, mb, f.A, f.B) : null;
                 var u = p is { } q ? q.Max / f.AllowableSoilPressure : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo", Norm with { Item = "22.6" }, l.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com descolamento", "σmáx ≤ σadm", u,
-                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
+                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", f.Weight, "kN", "peso da sapata e do aterro"),
+                        Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", p?.Max ?? double.NaN, "kPa", "maior tensão, num canto"),
                         Sym("σadm", f.AllowableSoilPressure, "kPa", "tensão admissível"),
                         Sym("contato", p?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
@@ -77,7 +123,7 @@ public static partial class FoundationDesigner
 
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
         if (ultimate.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+            notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
         else
             checks.Add(Worst(ultimate.Select(l =>
             {
@@ -98,7 +144,9 @@ public static partial class FoundationDesigner
                         Sym("As,b", tb is { } y ? StrutAndTie.TieSteel(y) * 1e4 : double.NaN, "cm²", "tirante na direção de b")));
             })));
 
-        return new(nodeId, null, checks, notes);
+        if (Uplift(loads, f.Weight, "a sapata") is { } uplift)
+            checks.Add(uplift);
+        return WithSliding(new(nodeId, null, checks, notes), loads);
     }
 
     public static MemberCheckResult PileCapCheck(int nodeId, PileCapData c, IReadOnlyList<FoundationLoad> loads)
@@ -118,22 +166,22 @@ public static partial class FoundationDesigner
 
         var service = loads.Where(l => !l.Ultimate).ToList();
         if (service.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
+            notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço: a carga nas estacas não foi verificada."));
         else
             checks.Add(Worst(service.Select(l =>
             {
                 var (ma, mb) = l.AtBase(c.H);
-                var r = PileCap.Reactions(positions, l.N, mb, ma);
+                var r = PileCap.Reactions(positions, l.N + c.Weight, mb, ma);
                 var u = r.Min() < 0 ? double.PositiveInfinity : r.Max() / c.PileCapacity;
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
                     Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
-                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("Rmáx", r.Max(), "kN", "maior reação"),
+                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso do bloco e do aterro"), Sym("Rmáx", r.Max(), "kN", "maior reação"),
                         Sym("Rmín", r.Min(), "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", c.PileCapacity, "kN", "carga admissível")));
             })));
 
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
         if (ultimate.Count == 0)
-            notes.Add(new(CriteriaIssueKind.Note, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+            notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
         else
         {
             var columnArea = c.Ap * c.Bp;
@@ -149,7 +197,9 @@ public static partial class FoundationDesigner
             checks.Add(Worst(results.Select(x => Strut("BIELA_ESTACA", "Biela junto às estacas", x.Load, x.R.Cap.StressAtPile, x.R.Cap.LimitAtPile, x.R.Cap))));
         }
 
-        return new(nodeId, null, checks, notes);
+        if (UpliftNote(loads) is { } note)
+            notes.Add(note);
+        return WithSliding(new(nodeId, null, checks, notes), loads);
     }
 
     private static MemberCheck Strut(string id, string title, FoundationLoad l, double stress, double limit, PileCapResult cap) =>
@@ -158,6 +208,20 @@ public static partial class FoundationDesigner
                 Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("tg θ", cap.TanTheta, "", "inclinação da biela"),
                 Sym("σ", stress, "kPa", "tensão na biela"), Sym("fcd,lim", limit, "kPa", "limite do nó (22.3.2)"),
                 Sym("FSd", cap.TieForce, "kN", "força em cada tirante"), Sym("As", cap.TieSteel * 1e4, "cm²", "armadura de cada tirante")));
+
+    // Bloco tracionado no ELU: as estacas trabalham à tração, o que esta verificação não cobre; erro com a combinação.
+    internal static CriteriaIssue? UpliftNote(IReadOnlyList<FoundationLoad> loads) =>
+        loads.Where(l => l.Ultimate && l.N < 0).MinBy(l => l.N) is { } w
+            ? new(CriteriaIssueKind.Error, "ARRANCAMENTO", $"A combinação {w.Combination} traciona o pilar (Nd = {w.N:0.##} kN): as estacas trabalham à tração e o bloco não foi verificado nela.")
+            : null;
+
+    // shortcut: sem μ solo-concreto no critério, o deslizamento (NBR 6122) fica como nota; virar verificação quando o critério tiver μ.
+    // O tombamento já aparece: resultante fora da base dá aproveitamento infinito no solo ou nas estacas.
+    internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
+        r.Notes.Any(n => n.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
+            ? r
+            : r with { Notes = [.. r.Notes, new(CriteriaIssueKind.Note, "DESLIZAMENTO",
+                $"Força horizontal na base (até {Math.Sqrt(h.Ha * h.Ha + h.Hb * h.Hb):0.##} kN em {h.Combination}): o deslizamento no solo e o esforço lateral nas estacas não foram verificados (NBR 6122).")] };
 
     private static MemberCheck Worst(IEnumerable<MemberCheck> checks) => checks.MaxBy(k => k.Utilization)!;
 

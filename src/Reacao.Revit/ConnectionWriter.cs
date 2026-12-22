@@ -62,8 +62,16 @@ internal sealed class ConnectionWriter(Document doc)
         }
 
         if (created > 0)
-            _warnings.Add($"{created} ligação(ões) criada(s) com as medidas padrão do Revit: acerte chapas e parafusos pelo memorial do Reação.");
+            _warnings.Add($"{created} ligação(ões) criada(s) com as medidas padrão do Revit: acerte chapas e parafusos pelo memorial do Reação. O Revit monta as peças depois de receber; compare de novo o pacote para ver se alguma ficou sem elas.");
         return _warnings;
+    }
+
+    /// <summary>Ligações do Reação que estão no projeto sem chapa nem parafuso; só vale depois de o Revit montar as peças, fora da transação que as criou.</summary>
+    public static List<string> Empty(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>()
+            .Where(c => BarNumbers.Of(c) is not null && c.GetSubelements().Count == 0).Select(c => $"{BarNumbers.Of(c)} ({c.Name})").ToList();
     }
 
     /// <summary>Ponta da barra mais perto do nó: 0 no início, 1 no fim.</summary>

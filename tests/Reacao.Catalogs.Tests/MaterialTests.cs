@@ -54,6 +54,38 @@ public class MaterialTests
         Assert.Throws<ArgumentOutOfRangeException>(() => c.ToCoreMaterial(0));
     }
 
+    // ABNT NBR 7008-1, aços estruturais zincados (limites mínimos de escoamento e de resistência à tração); conferido
+    // na tabela do fornecedor Setefer (bobinas galvanizadas, item 5). O ZAR 550 fica fora: fu/fy < 1,08 (NBR 14762).
+    [Theory]
+    [InlineData("ZAR 230", 230, 310)]
+    [InlineData("ZAR 250", 250, 360)]
+    [InlineData("ZAR 280", 280, 380)]
+    [InlineData("ZAR 320", 320, 390)]
+    [InlineData("ZAR345", 345, 430)]
+    [InlineData("zar 400", 400, 450)]
+    public void Acos_zincados_ZAR(string name, double fyMPa, double fuMPa)
+    {
+        var g = SteelGrades.Find(name)!;
+        Near(fyMPa * 1e3, g.Fy);
+        Near(fuMPa * 1e3, g.Fu);
+        Assert.Equal("ABNT NBR 7008-1", g.Standard);
+        Assert.Null(SteelGrades.Find("ZAR 550"));
+    }
+
+    // ABNT NBR 7190-1:2022: G_med = E0,med/16 (5.8.7) nas folhosas da Tabela 2; G_m da Tabela 3 nas coníferas.
+    [Theory]
+    [InlineData("D20", 625)]
+    [InlineData("D30", 750)]
+    [InlineData("D60", 1218.75)]
+    [InlineData("C14", 400)]
+    [InlineData("C24", 700)]
+    [InlineData("C50", 1000)]
+    public void Madeira_modulo_transversal_medio(string name, double gMPa)
+    {
+        Near(gMPa * 1e3, TimberClasses.Find(name)!.ShearModulus);
+        Near(gMPa * 1e3, TimberClasses.Find(name)!.ToCoreMaterial(TimberClasses.Find(name)!.ShearModulus).ShearModulus);
+    }
+
     [Fact]
     public void Aco_constantes_fisicas()
     {
@@ -65,7 +97,7 @@ public class MaterialTests
         Near(0.3, steel.PoissonRatio);
         Near(1.2e-5, steel.ThermalExpansion);
         Near(76.98, steel.UnitWeight, relative: 1e-4); // 7850 kg/m³
-        Assert.Equal(9, SteelGrades.All.Count);
+        Assert.Equal(15, SteelGrades.All.Count);
         Assert.Null(SteelGrades.Find("aço inexistente"));
         Assert.Same(SteelGrades.A572Grade50, SteelGrades.Find("astm a572 grau 50"));
     }
