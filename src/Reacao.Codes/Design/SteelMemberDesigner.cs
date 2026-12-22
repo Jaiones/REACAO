@@ -62,7 +62,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var length = piece?.Length ?? m.Length;
         if (design.ExcludeFromDesign)
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
-        if (m.Material.Kind != MaterialKind.Steel)
+        // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
+        // como o concreto Cxx no ConcreteMemberDesigner.
+        if (m.Material.Kind != MaterialKind.Steel && !(m.Material.Kind == MaterialKind.Unspecified && SteelGrades.Find(m.Material.Name) is not null))
             return Refuse(m, null, "MATERIAL_NAO_ACO", $"O material \"{m.Material.Name}\" não é aço; a fachada só dimensiona aço por enquanto.");
         if (SteelGrades.Find(m.Material.Name) is not { } grade)
             return Refuse(m, SteelDesignCode.Nbr8800, "ACO_SEM_FY", $"O aço \"{m.Material.Name}\" não está no catálogo de aços: sem f_y e f_u.");
