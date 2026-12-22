@@ -17,6 +17,10 @@ public class SlabCatalogTests
         Assert.Equal(18, c.RibForms.Count);
         Assert.Equal(12, c.HollowCorePanels.Count);
         Assert.Equal(5, c.SteelDecks.Count);
+        // Enchimentos genéricos do Gibi de Lajes Treliçadas (Gerdau, p. 7): lajota 7 alturas x 3 larguras, EPS idem.
+        Assert.Equal(42, c.FillerBlocks.Count);
+        Assert.Equal(250, c.FillerBlocks.Single(b => b.Designation == "EPS H25 47x100").Height);
+        Assert.All(c.FillerBlocks, x => Assert.False(string.IsNullOrWhiteSpace(x.Source)));
         Assert.All(c.Designations, d => Assert.NotNull(c.Find(d)));
         Assert.All(c.LatticeGirders, x => Assert.False(string.IsNullOrWhiteSpace(x.Source)));
         Assert.All(c.HollowCorePanels, x => Assert.False(string.IsNullOrWhiteSpace(x.Source)));

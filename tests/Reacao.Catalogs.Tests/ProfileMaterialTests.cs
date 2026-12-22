@@ -41,7 +41,7 @@ public class ProfileMaterialTests
     [Theory]
     [InlineData("""{"familia": "X", "formato": "chata", "cotas": ["b", "t"], "material": "vidro", "perfis": [["X", 100, 10]]}""")]
     [InlineData("""{"familia": "X", "formato": "chata", "cotas": ["b", "t"], "material": "aco", "classe": "D30", "perfis": [["X", 100, 10]]}""")]
-    [InlineData("""{"familia": "X", "formato": "madeira-retangular", "cotas": ["b", "h"], "material": "madeira", "classe": "C30", "perfis": [["X", 60, 120]]}""")]
+    [InlineData("""{"familia": "X", "formato": "madeira-retangular", "cotas": ["b", "h"], "material": "madeira", "classe": "C33", "perfis": [["X", 60, 120]]}""")]
     public void Material_ou_classe_invalidos_sao_recusados(string family) =>
         Assert.Throws<InvalidDataException>(() => Load(family));
 
