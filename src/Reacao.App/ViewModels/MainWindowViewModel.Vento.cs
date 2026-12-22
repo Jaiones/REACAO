@@ -11,7 +11,7 @@ public sealed partial class MainWindowViewModel
     public void OpenWind()
     {
         if (Wind?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(Wind))
-            Wind = new WindViewModel(_l, ApplyWindCases);
+            Wind = new WindViewModel(_l, ApplyWindCases) { SelectedMembers = () => Interaction.Selection.Members };
         Wind.Refresh(Session.Document);
         Dock.AddDocument(Wind);
     }

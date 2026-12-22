@@ -60,7 +60,13 @@ public sealed partial class WindViewModel : Document
     public IReadOnlyList<Choice<string?>> Classes { get; }
 
     /// <summary>Cálculos avulsos (muros, rugosidade, vórtices, cabos) com o vento gravado no projeto.</summary>
-    public WindToolsViewModel Tools => _tools ??= new WindToolsViewModel(_l, () => _document.Wind);
+    public WindToolsViewModel Tools => _tools ??= new WindToolsViewModel(_l, () => _document.Wind)
+    {
+        Document = () => _document, SelectedMembers = () => SelectedMembers?.Invoke() ?? [], Run = _run,
+    };
+
+    /// <summary>Barras selecionadas no modelo, para o vento direto nas barras (Seção 8).</summary>
+    public Func<IReadOnlyCollection<int>>? SelectedMembers { get; init; }
 
     private WindToolsViewModel? _tools;
 

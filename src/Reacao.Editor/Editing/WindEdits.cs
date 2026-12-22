@@ -68,6 +68,43 @@ public static class WindEdits
             return AlternativeGroup(d);
         }, generated.Count);
 
+    /// <summary>Nome do grupo alternativo dos casos de vento nas barras (Seção 8).</summary>
+    public const string MemberGroupName = "Vento nas barras";
+
+    /// <summary>
+    /// Casos de vento direto nas barras (Seção 8, <c>MemberWindLoads</c>): entram como casos do usuário de natureza
+    /// vento (sem origem, para a geração sobre os panos não os apagar); caso com o mesmo nome é refeito no lugar. Ficam
+    /// num grupo alternativo próprio: uma direção de cada vez.
+    /// </summary>
+    public static EditCommand AddMemberCases(IReadOnlyList<LoadCase> cases) =>
+        new("edit.memberWind", d =>
+        {
+            var keys = new List<int>();
+            foreach (var lc in cases)
+            {
+                var i = d.LoadCases.FindIndex(c => c.Name == lc.Name && c.WindOrigin is null);
+                if (i >= 0)
+                {
+                    keys.Add(d.LoadCases[i].Key);
+                    d = d with { LoadCases = d.LoadCases.SetItem(i, d.LoadCases[i] with { Nature = LoadNature.Wind, Loads = ModelBridge.LoadsOf(lc) }) };
+                    continue;
+                }
+
+                keys.Add(d.NextLoadCaseKey);
+                d = d with
+                {
+                    LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, lc.Name, false, 1, ModelBridge.LoadsOf(lc))
+                        { Nature = LoadNature.Wind, Description = lc.Description }),
+                    NextLoadCaseKey = d.NextLoadCaseKey + 1,
+                };
+            }
+
+            var old = d.LoadGroups.FirstOrDefault(g => g.Name == MemberGroupName);
+            var all = (old?.CaseKeys ?? []).Concat(keys).Where(k => d.LoadCases.Any(c => c.Key == k)).Distinct().ToImmutableArray();
+            var groups = d.LoadGroups.Where(g => g.Name != MemberGroupName).ToImmutableList();
+            return d with { LoadGroups = all.Length > 1 ? groups.Add(new LoadGroupEntry(MemberGroupName, LoadGroupRelation.Alternative, all)) : groups };
+        }, cases.Count);
+
     /// <summary>Nome do grupo que junta os casos de vento gerados.</summary>
     public const string GroupName = "Vento";
 
