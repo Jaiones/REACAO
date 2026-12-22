@@ -40,7 +40,7 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
         _l = l;
         Member = member;
         _document = document;
-        _forces = new CachedForces(forces);
+        _forces = new CachedDesignForces(forces);
         _designer = designer;
         Title = l.Format("swap.title", member, document.Members[member].Section.Name);
         _family = Family(document.Members[member].Section);
@@ -146,50 +146,6 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
     private static Section? Composite(CatalogReference reference) =>
         CompositeReferences.Build(reference, UserProfileRegistry.Shared) is { } c ? CompositeReferences.ToSection(c) : null;
 
-    /// <summary>Perfis da família do catálogo da seção (pela referência gravada ou pelo nome e área, como a fachada).</summary>
-    private static (CatalogProfile Current, IReadOnlyList<CatalogProfile> Profiles)? Family(Section section)
-    {
-        foreach (var catalog in ProfileCatalogs.WithUser)
-        {
-            if (section.Profile is { } reference && reference.Catalog != catalog.Name)
-                continue;
-            if (!catalog.TryFind(section.Profile?.Designation ?? section.Name, out var p))
-                continue;
-            if (section.Profile is null && Math.Abs(p.Properties.Area - section.Area) > 0.01 * section.Area)
-                continue;
-            return (p, catalog.Family(p.Family).Profiles);
-        }
-
-        return null;
-    }
-}
-
-/// <summary>
-/// Guarda os esforços já lidos: os perfis da família pedem as mesmas seções, e a fonte (resultado do cálculo) não promete
-/// ser segura entre threads, então só a primeira leitura de cada chave passa por ela, uma por vez.
-/// </summary>
-internal sealed class CachedForces(IDesignForces source) : IDesignForces
-{
-    private readonly object _gate = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), IReadOnlyList<SectionForces>> _stations = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), double?> _deflections = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string, double), SectionForces?> _at = new();
-
-    public IReadOnlyList<DesignCombination> Combinations => source.Combinations;
-
-    public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
-        _stations.TryGetValue((memberId, combination), out var v) ? v : Read(_stations, (memberId, combination), () => source.Stations(memberId, combination));
-
-    public double? Deflection(int memberId, string combination) =>
-        _deflections.TryGetValue((memberId, combination), out var v) ? v : Read(_deflections, (memberId, combination), () => source.Deflection(memberId, combination));
-
-    public SectionForces? ForcesAt(int memberId, string combination, double x) =>
-        _at.TryGetValue((memberId, combination, x), out var v) ? v : Read(_at, (memberId, combination, x), () => source.ForcesAt(memberId, combination, x));
-
-    private TValue Read<TKey, TValue>(System.Collections.Concurrent.ConcurrentDictionary<TKey, TValue> cache, TKey key, Func<TValue> read)
-        where TKey : notnull
-    {
-        lock (_gate)
-            return cache.GetOrAdd(key, _ => read());
-    }
+    private static (CatalogProfile Current, IReadOnlyList<CatalogProfile> Profiles)? Family(Section section) =>
+        ProfileFamilies.Of(section) is { } f ? (f.Current, f.Profiles) : null;
 }
