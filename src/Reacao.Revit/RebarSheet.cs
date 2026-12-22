@@ -49,6 +49,13 @@ internal static class RebarSheet
         {
             sheet = AssemblyViewUtils.CreateSheet(doc, assembly!.Id, block.Id);
             (sheet.SheetNumber, sheet.Name) = (number, $"Armação {of} {bar}");
+            // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.
+            using (var others = new FilteredElementCollector(doc))
+            {
+                if (others.OfClass(typeof(AssemblyInstance)).Count(a => a.GetTypeId() == assembly.GetTypeId()) == 1)
+                    Try(warnings, "Nome da montagem", () => assembly.AssemblyTypeName = $"{char.ToUpperInvariant(the[2])}{the[3..]} {bar}");
+            }
+
             // Sem regenerar, a folha nova ainda não tem contorno.
             doc.Regenerate();
             tableAt = draw(sheet, assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);

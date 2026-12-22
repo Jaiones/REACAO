@@ -28,7 +28,7 @@ public static class BeamSheet
     {
         if (beam.Location is not LocationCurve { Curve: Line line } || Math.Abs(line.Direction.Z) > 1e-3)
             throw new InvalidOperationException($"A viga {bar} não é reta e horizontal: a folha ainda não atende esse caso.");
-        const double Left = 55, SectionMargin = 12;
+        const double Left = 55, SectionMargin = 8;
         var corners = Corners(beam);
         var (sheetWidth, sheetHeight) = (Millimeters(sheet.Outline.Max.U - sheet.Outline.Min.U), Millimeters(sheet.Outline.Max.V - sheet.Outline.Min.V));
         var stirrups = rebars.Where(IsTransverse).ToList();
@@ -64,6 +64,9 @@ public static class BeamSheet
         var cut = new ElementId(BuiltInCategory.OST_Sections);
         if (section.CanCategoryBeHidden(cut))
             section.SetCategoryHidden(cut, true);
+        // Só o que passa no corte e o estribo seguinte; sem isso a seção mostra as barras e os ganchos até a ponta da viga.
+        section.get_Parameter(BuiltInParameter.VIEWER_BOUND_FAR_CLIPPING)?.Set(1);
+        section.get_Parameter(BuiltInParameter.VIEWER_BOUND_OFFSET_FAR)?.Set(ModelReader.ToFeet(0.20));
         doc.Regenerate();
 
         double PaperOf(double feet, View view) => Millimeters(feet) / view.Scale;
@@ -72,10 +75,10 @@ public static class BeamSheet
         var details = DetailType(doc, warnings);
         var tag = TagType(doc, "chamada", warnings);
         var (length, height) = (PaperOf(Extent(corners, along), side), PaperOf(Extent(corners, XYZ.BasisZ), side));
-        var (x, y) = (Left + length / 2, sheetHeight - 45 - Row * above.Count - height / 2);
+        var (x, y) = (Left + length / 2, sheetHeight - 49 - Row * above.Count - height / 2);
 
         // Elevação: barras de cima para cima, na ordem da tabela; faixa de estribos, cota do vão e barras de baixo para baixo.
-        var under = height / 2 + 34 + Row * below.Count;
+        var under = height / 2 + 40 + Row * below.Count;
         var place = Place(doc, sheet, side, middle, x, y, "A", length / 2, under + 6);
         void Lay(Rebar rebar, double up)
         {
@@ -87,11 +90,11 @@ public static class BeamSheet
         }
 
         for (var i = 0; i < above.Count; i++)
-            Lay(above[i], height / 2 + Row * (above.Count - i));
-        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 10, style, warnings);
-        Dimension(doc, side, corners, faces, along, -XYZ.BasisZ, 26, style, "comprimento", warnings);
+            Lay(above[i], height / 2 + 4 + Row * (above.Count - i));
+        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 16, style, warnings);
+        Dimension(doc, side, corners, faces, along, -XYZ.BasisZ, 32, style, "comprimento", warnings);
         for (var i = 0; i < below.Count; i++)
-            Lay(below[i], -(height / 2 + 24 + Row * (i + 1)));
+            Lay(below[i], -(height / 2 + 30 + Row * (i + 1)));
         side.CropBoxActive = false;
         doc.Regenerate();
         place();

@@ -36,6 +36,7 @@ internal sealed class RebarWriter(Document doc)
                 continue;
             }
 
+            var created = new List<(RevitRebar Source, Rebar Rebar)>();
             foreach (var r in group)
             {
                 if (TypeOf(types, r) is not { } type)
@@ -47,8 +48,11 @@ internal sealed class RebarWriter(Document doc)
                 var hook = r.HookAngle > 0 ? hooks.FirstOrDefault(h => Math.Abs(h.HookAngle - r.HookAngle) < 0.01) : null;
                 if (r.HookAngle > 0 && hook is null)
                     noHook.Add($"{r.HookAngle * 180 / Math.PI:0}°");
-                Create(r, host, type, hook);
+                if (Create(r, host, type, hook) is { } rebar)
+                    created.Add((r, rebar));
             }
+
+            Hold(host, created);
         }
 
         if (noType.Count > 0)
@@ -73,7 +77,7 @@ internal sealed class RebarWriter(Document doc)
         return same.FirstOrDefault(t => RevitNames.Key(t.Name).Replace("-", "", StringComparison.Ordinal).Contains(steel, StringComparison.Ordinal)) ?? same.FirstOrDefault();
     }
 
-    private void Create(RevitRebar r, Element host, RebarBarType type, RebarHookType? hook)
+    private Rebar? Create(RevitRebar r, Element host, RebarBarType type, RebarHookType? hook)
     {
         var points = r.Points.Select(ModelWriter.Feet).ToList();
         var direction = new XYZ(r.Direction.X, r.Direction.Y, r.Direction.Z).Normalize();
@@ -90,7 +94,7 @@ internal sealed class RebarWriter(Document doc)
         if (rebar is null)
         {
             _warnings.Add($"Armadura {r.Mark} da barra {r.Bar}: o Revit não aceitou a forma.");
-            return;
+            return null;
         }
 
         if (r.Count > 1)
@@ -100,6 +104,74 @@ internal sealed class RebarWriter(Document doc)
 
         // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
         rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.Set(r.Mark);
+        return rebar;
+    }
+
+    /// <summary>
+    /// Prende a posição de cada barra ao longo da peça na face de ponta mais próxima. Sozinho, o Revit encosta as pontas no
+    /// estribo vizinho: a barra sai do lugar e encurta quando os estribos mudam.
+    /// </summary>
+    private void Hold(Element host, List<(RevitRebar Source, Rebar Rebar)> created)
+    {
+        if (created.Select(c => c.Source).FirstOrDefault(r => r.Stirrup) is not { } stirrup)
+            return;
+        var axis = new XYZ(stirrup.Direction.X, stirrup.Direction.Y, stirrup.Direction.Z).Normalize();
+        doc.Regenerate();
+        var failed = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (source, rebar) in created)
+        {
+            try
+            {
+                using var manager = rebar.GetRebarConstraintsManager();
+                // O fim do conjunto sai da quantidade e do espaçamento.
+                foreach (var handle in manager.GetAllHandles().Where(h => h.GetHandleType() != RebarHandleType.OutOfPlaneExtent
+                    && h.GetHandleSurface() is Plane plane && Math.Abs(plane.Normal.DotProduct(axis)) > 0.999))
+                {
+                    var face = manager.GetConstraintCandidatesForHandle(handle, host.Id).Where(c => c.IsFixedDistanceToHostFace())
+                        .MinBy(c => Math.Abs(c.GetDistanceToTargetHostFace()));
+                    if (face is null)
+                    {
+                        failed.Add(source.Mark);
+                        continue;
+                    }
+
+                    var (low, high) = Reach(rebar, axis);
+                    var (from, to) = Reach(source, axis);
+                    var at = ((Plane)handle.GetHandleSurface()).Origin.DotProduct(axis);
+                    manager.SetPreferredConstraint(face);
+                    handle.Move(axis * (Math.Abs(at - low) <= Math.Abs(at - high) ? from - low : to - high));
+                }
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException e)
+            {
+                failed.Add($"{source.Mark} ({e.Message})");
+            }
+        }
+
+        doc.Regenerate();
+        var millimeter = ModelReader.ToFeet(0.001);
+        foreach (var (source, rebar) in created)
+        {
+            var ((low, high), (from, to)) = (Reach(rebar, axis), Reach(source, axis));
+            if (Math.Max(Math.Abs(low - from), Math.Abs(high - to)) > millimeter)
+                failed.Add($"{source.Mark} ({ModelReader.ToMeters(low - from) * 1000:0} e {ModelReader.ToMeters(high - to) * 1000:0} mm nas pontas)");
+        }
+
+        if (failed.Count > 0)
+            _warnings.Add($"Armadura da barra {created[0].Source.Bar}: o Revit não manteve a posição de {string.Join(", ", failed)}.");
+    }
+
+    /// <summary>Do começo ao fim da barra (a primeira do conjunto) na direção, pela linha de eixo sem as dobras.</summary>
+    private static (double Low, double High) Reach(Rebar rebar, XYZ axis)
+    {
+        var at = rebar.GetShapeDrivenAccessor().ComputeDrivingCurves().SelectMany(c => c.Tessellate()).Select(p => p.DotProduct(axis)).ToList();
+        return (at.Min(), at.Max());
+    }
+
+    private static (double Low, double High) Reach(RevitRebar rebar, XYZ axis)
+    {
+        var at = rebar.Points.Select(p => ModelWriter.Feet(p).DotProduct(axis)).ToList();
+        return (at.Min(), at.Max());
     }
 
     private static List<Curve> Curves(RevitRebar r, List<XYZ> points, XYZ normal)
