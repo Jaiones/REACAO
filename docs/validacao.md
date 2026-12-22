@@ -82,6 +82,26 @@ Detalhes em [benchmarks.md](benchmarks.md), na seção "Vento: exemplos resolvid
 
 Teste: `GlobalStabilityTests`. Os casos são γz de três pavimentos e do pilar em balanço, comparado com a solução fechada u = H·h³/(3·EI), α com o pilar equivalente e B2 com a classificação da NBR 8800:2024. O P-Delta confere com o fator k/(k − ΣP/h) (ver "Estabilidade e dinâmica" em [benchmarks.md](benchmarks.md)). Não há, nos arquivos do projeto, um edifício publicado com γz e P-Delta resolvidos para comparar de ponta a ponta.
 
+## Omissões silenciosas
+
+Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.
+
+| Omissão | Frente | Teste | Estado |
+|---|---|---|---|
+| Torção ignorada no aço laminado, formado a frio e madeira (W 200 com T = 4 kN·m saía "atende") | Normas | `Torcao` | aguardando correção (Skip) |
+| Formado a frio com KL/r > 200 saía "atende" | Normas | `Esbeltez_do_formado_a_frio` | aguardando correção (Skip) |
+| Flecha de aço e madeira sem limite nos critérios: nem verificação nem nota | Normas | `Flecha_do_aco_sem_limite` | aguardando correção (Skip) |
+| Vibração de piso não verificada e sem nota | Normas | sem teste (falta definir a verificação) | pendente |
+| Caso de carga fora das combinações perdido sem aviso | Motor | `Caso_fora_das_combinacoes` | aguardando o aviso `CASO_FORA_DAS_COMBINACOES` (Skip) |
+| Pilar de concreto não marcado, comprimido, verificado só à flexão simples | Concreto | `Pilar_de_concreto_nao_marcado` | resolvido com nota (passa) |
+| Viga de concreto tracionada verificada como flexão simples, sem nota | Concreto | `Viga_de_concreto_tracionada` | aguardando correção (Skip) |
+| Viga de concreto em flexão oblíqua | Concreto | `Viga_de_concreto_em_flexao_obliqua` | nota presente (passa); a situação ainda é "atende" |
+| Fundação com `SEM_SERVICO` ou `SEM_ELU` sai "atende"; deslizamento e tombamento da sapata não verificados | Concreto | sem teste (precisa do registro de fundação pelo assistente) | pendente |
+| Lajes, paredes, apoios sem fundação, nós e bases de aço sem ligação fora das verificações de barra | IA | `EndToEndHandTests.Verificacoes_dizem_o_que_ficou_de_fora_das_barras` | resolvido: `Fora` no `reacao_verificacoes` (#817) |
+| Memorial sem os avisos do cálculo e sem dizer o que ficou sem verificar | Interface B | sem teste (aguarda o estado "não verificado" na tela e no memorial) | pendente |
+
+Verificados sem omissão: seção sem verificação sai "não verificada" com nota; ligação genérica de momento sem verificação sai com problema, não "atende"; a base de pilar confere N, M e V; carga de pano sem barra gera nota.
+
 ## Pendências
 
 - Madeira (NBR 7190:2022), flexocompressão: as fontes públicas encontradas usam a edição de 1997 ou não trazem o exemplo resolvido completo. Um livro pela edição de 2022 fecharia este item.
