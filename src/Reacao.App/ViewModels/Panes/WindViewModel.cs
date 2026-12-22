@@ -74,6 +74,21 @@ public sealed partial class WindViewModel : Document
     [ObservableProperty]
     private bool _eccentric;
 
+    /// <summary>
+    /// Abertura dominante (6.3.2.2, formato 36): "nenhuma" ou um pano de parede do modelo; a razão é a área da abertura
+    /// dominante dividida pela soma das demais.
+    /// </summary>
+    public System.Collections.ObjectModel.ObservableCollection<Choice<int?>> OpeningPanels { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOpening))]
+    private Choice<int?>? _openingPanel;
+
+    [ObservableProperty]
+    private string _openingRatio = "";
+
+    public bool HasOpening => OpeningPanel?.Value is not null;
+
     /// <summary>Grupos do S3 da edição escolhida (a tabela muda entre 1988 e 2023), com o valor e a descrição.</summary>
     [ObservableProperty]
     private IReadOnlyList<Choice<int>> _s3Groups = [];
@@ -138,6 +153,17 @@ public sealed partial class WindViewModel : Document
         _document = d;
         _loaded = true;
         OnPropertyChanged(nameof(HasPanels));
+        var walls = d.LoadPanels.Values.Where(p => Reacao.Core.Model.Plate.IsVertical(p.Outline)).Select(p => p.Id).ToList();
+        if (!OpeningPanels.Select(c => c.Value).SequenceEqual([null, .. walls.Cast<int?>()]))
+        {
+            var keep = OpeningPanel?.Value;
+            OpeningPanels.Clear();
+            OpeningPanels.Add(new(_l["wind.opening.none"], null));
+            foreach (var id in walls)
+                OpeningPanels.Add(new(_l.Format("wind.opening.panel", id), id));
+            OpeningPanel = OpeningPanels.FirstOrDefault(c => c.Value == keep) ?? OpeningPanels[0];
+        }
+
         if (changed)
             Load(d.Wind ?? new WindSettings { Cpi = [0.2, -0.3], S3Group = 3 }); // grupo 3 da edição de 2023: residências, comércio e indústria
         Cases.Clear();
@@ -160,6 +186,8 @@ public sealed partial class WindViewModel : Document
         var cf = w.Friction ?? WindCaseGenerator.DefaultFriction;
         Friction = Frictions.FirstOrDefault(x => Math.Abs(x.Value - cf) < 1e-9) ?? Frictions[^1];
         Eccentric = w.Eccentric;
+        OpeningPanel = OpeningPanels.FirstOrDefault(x => x.Value == w.DominantOpening?.Panel) ?? OpeningPanels.FirstOrDefault();
+        OpeningRatio = w.DominantOpening is { } o ? o.Ratio.ToString("0.##", c) : "";
         foreach (var row in Directions)
             row.IsChecked = w.Directions.Any(a => Math.Abs(a - row.Angle) < 1e-9);
         SyncChoices();
@@ -193,12 +221,20 @@ public sealed partial class WindViewModel : Document
         var directions = Directions.Where(r => r.IsChecked).Select(r => r.Angle).ToList();
         if (directions.Count == 0)
             return Fail("wind.error.directions");
+        Reacao.Core.Model.WindDominantOpening? opening = null;
+        if (OpeningPanel?.Value is { } panel)
+        {
+            if (!TryNumber(OpeningRatio, out var ratio) || ratio <= 0)
+                return Fail("wind.error.opening");
+            opening = new Reacao.Core.Model.WindDominantOpening(panel, ratio);
+        }
         return new WindSettings
         {
             Edition = Edition?.Value ?? "NBR6123:2023", V0 = v0, S1 = s1, Category = Category?.Value ?? "II",
             BuildingClass = BuildingClass?.Value, S3Group = S3Group?.Value ?? 2, Cpi = cpi, Directions = directions,
             Panels = _document.Wind?.Panels, // 0,04 é o padrão: fica nulo para o arquivo não mudar à toa.
             Friction = Friction is { } f && Math.Abs(f.Value - WindCaseGenerator.DefaultFriction) > 1e-9 ? f.Value : null, Eccentric = Eccentric,
+            DominantOpening = opening,
         };
 
         WindSettings? Fail(string key)

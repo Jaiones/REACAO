@@ -40,5 +40,11 @@
   "wind.friction.0.04": "0.04: with rectangular ribs across the wind",
   "wind.eccentric": "Eccentricity (6.1.4)",
   "wind.eccentric.check": "Generate cases with eccentric forces",
-  "wind.eccentric.hint": "For building torsion: each direction gets the e+ and e− cases, with the force shifted from the center."
+  "wind.eccentric.hint": "For building torsion: each direction gets the e+ and e− cases, with the force shifted from the center.",
+  "wind.opening": "Dominant opening (6.3.2.2)",
+  "wind.opening.none": "None",
+  "wind.opening.panel": "Wall: panel {0}",
+  "wind.opening.ratio": "ratio",
+  "wind.opening.hint": "Wall panel with the dominant opening and the ratio of its area to the sum of the other openings. Cpi follows the code from the opening position in each direction.",
+  "wind.error.opening": "Enter the dominant opening ratio, greater than zero."
 }
