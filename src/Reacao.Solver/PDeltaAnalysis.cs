@@ -25,6 +25,9 @@ public static class PDeltaAnalysis
     /// <summary>Máximo de iterações quando nada é informado.</summary>
     public const int DefaultMaxIterations = 50;
 
+    /// <summary>Incógnitas a partir das quais a conferência por <see cref="Linear.Definiteness"/> compensa a fatoração.</summary>
+    private const int LargeSystem = 5000;
+
     /// <summary>Resolve o caso de carga com efeitos de 2ª ordem.</summary>
     /// <param name="model">Modelo estrutural.</param>
     /// <param name="loadCase">Caso de carga (já com os coeficientes de ponderação, pois o efeito não é linear).</param>
@@ -121,20 +124,25 @@ public static class PDeltaAnalysis
         var membrane = ShellMembrane(model, result);
         var solids = SolidStresses(model, result);
         var membraneNodes = ShellMembraneNodes(model, result);
-        var refined = false;
+        double[]? start = null;
+        var shared = factors ?? new LinearStaticAnalysis.FactorCache();
         for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
             AnalysisScope.Step(iteration - 1, 0);
             var sameSet = true;
+            // Fatoração vizinha que resolveu esta iteração por refinamento (nula quando a matriz foi fatorada).
+            Linear.Cholesky? refinedWith;
+            LinearStaticAnalysis.Snapshot snapshot;
             try
             {
                 var options = new LinearStaticAnalysis.SolveOptions
                 {
                     AxialForces = axial, Inactive = inactive, HalvePairs = true, ShellMembrane = membrane, ShellMembraneNodes = membraneNodes, SolidStresses = solids,
-                    FoundationContact = contact, LiftedShells = lifted, Case = data, Nearby = nearby, Ordering = ordering,
+                    FoundationContact = contact, LiftedShells = lifted, Case = data, Nearby = nearby, Ordering = ordering, Start = start, Shared = shared,
                 };
-                result = LinearStaticAnalysis.RunOnce(model, loadCase, options, out var snapshot);
-                refined = nearby is not null && ReferenceEquals(options.Nearby, nearby);
+                result = LinearStaticAnalysis.RunOnce(model, loadCase, options, out snapshot);
+                refinedWith = ReferenceEquals(options.Nearby, nearby) ? nearby : null;
+                start = options.Start;
                 ordering = nearby = options.Nearby;
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
                 if (!nextInactive.SetEquals(inactive))
@@ -194,10 +202,12 @@ public static class PDeltaAnalysis
             axial = next;
             membrane = nextMembrane;
             var converged = sameSet && (change <= tolerance * scale || scale == 0) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon);
-            if (converged && refined)
+            if (converged && refinedWith is not null
+                && !(snapshot.Stiffness.Size >= LargeSystem && Linear.Definiteness.Confirm(snapshot.Stiffness, refinedWith)))
             {
                 // O refinamento não enxerga a flambagem que a carga não excita (pilar perfeito acima da carga crítica):
-                // a iteração que convergiu é refeita com a fatoração direta, que acusa a perda de rigidez como antes.
+                // a iteração que convergiu só vale se a rigidez for positiva definida; se isso não se confirmar (ou se o sistema for
+                // pequeno, em que fatorar custa pouco), ela é refeita com a fatoração direta, que acusa a perda de rigidez.
                 nearby = null;
                 iteration--;
                 continue;
