@@ -1,3 +1,4 @@
+using System.IO;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 using Reacao.Interop.Revit;
@@ -47,20 +48,34 @@ public static class ColumnSheet
 
         // As vistas só podem ser criadas depois de a montagem existir no modelo.
         ViewSheet? sheet = null;
+        var tableAt = XYZ.Zero;
         Do(doc, "Vistas do pilar", () =>
         {
             sheet = AssemblyViewUtils.CreateSheet(doc, assembly!.Id, block.Id);
             (sheet.SheetNumber, sheet.Name) = (number, $"Armação do pilar {bar}");
             // Sem regenerar, a folha nova ainda não tem contorno.
             doc.Regenerate();
-            Draw(doc, sheet, assembly.Id, bar, column, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
+            tableAt = Draw(doc, sheet, assembly.Id, bar, column, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
         });
+
+        // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
+        ViewSchedule? table = null;
+        Do(doc, "Tabela de ferros", () => table = Table(doc, assembly!.Id, bar, warnings));
+        if (table is not null)
+        {
+            Do(doc, "Tabela na folha", () =>
+            {
+                table.RefreshData();
+                ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
+            });
+        }
 
         all.Assimilate();
         return (sheet!, warnings);
     }
 
-    private static void Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, FamilyInstance column, List<Rebar> rebars, List<string> warnings)
+    /// <returns>O canto da tabela de ferros na folha.</returns>
+    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, FamilyInstance column, List<Rebar> rebars, List<string> warnings)
     {
         var corners = Corners(column);
         var (bottom, top) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
@@ -89,7 +104,7 @@ public static class ColumnSheet
         var sideH = Detail(AssemblyDetailViewOrientation.ElevationRight, "Vista H", tall, ViewDetailLevel.Coarse, [.. corners, .. ends]);
         var sideB = Detail(AssemblyDetailViewOrientation.ElevationFront, "Vista B", tall, ViewDetailLevel.Coarse, [.. corners, .. ends]);
         // Só há elementos da montagem na vista: a folga do recorte serve às marcas das Vistas H e B.
-        const double SectionMargin = 14;
+        const double SectionMargin = 26;
         var size = Math.Max(Extent(corners, XYZ.BasisX), Extent(corners, XYZ.BasisY));
         var section = Detail(AssemblyDetailViewOrientation.HorizontalDetail, "Seção", ScaleFor(size, 120, SectionScale, 25, 50), ViewDetailLevel.Fine, corners, SectionMargin);
         foreach (var view in new[] { sideH, sideB })
@@ -102,7 +117,7 @@ public static class ColumnSheet
 
         doc.Regenerate();
 
-        const double Left = 50;
+        const double Left = 55;
         double PaperOf(double feet, View view) => Millimeters(feet) / view.Scale;
         double Width(View view) => PaperOf(Extent(corners, view.RightDirection), view);
         var up = sheetHeight - 45 - PaperOf(rise, sideH);
@@ -110,15 +125,15 @@ public static class ColumnSheet
         var faces = Faces(column);
         var style = DimensionStyle(doc, "Reação cm", 0.1);
         var details = DetailType(doc, warnings);
-        var tag = TagType(doc, "", warnings);
+        var tag = TagType(doc, "chamada", warnings);
 
         // Seção com as cotas em cima e à esquerda; à direita, o detalhe de dobra de cada estribo e grampo.
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
         var x = Left + 14 + wide / 2;
-        Place(doc, sheet, section, Middle(corners), x, up - 20 - high / 2, "A", SectionMargin);
+        Place(doc, sheet, section, Middle(corners), x, up - 30 - high / 2, "A", SectionMargin);
         Dimension(doc, section, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
         Dimension(doc, section, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
-        var next = x + wide / 2 + 14;
+        var next = x + wide / 2 + SectionMargin + 2;
         foreach (var shape in transverse.GroupBy(MarkOf).OrderBy(g => IsTie(g.First())).ThenBy(g => g.Key, StringComparer.Ordinal))
         {
             var axis = Axis(shape.First());
@@ -129,8 +144,6 @@ public static class ColumnSheet
             Tag(doc, section, shape.First(), tag, under, TagOrientation.Horizontal, warnings);
             next += width1;
         }
-
-        Table(doc, sheet, assembly, bar, Left, up - 20 - high - 45, warnings);
 
         // Vista H com os níveis à esquerda e as barras longitudinais à direita; Vista B com as faixas de estribo.
         var half = Width(sideH) / 2;
@@ -156,6 +169,7 @@ public static class ColumnSheet
         Dimension(doc, sideB, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
         if (center + half + 30 > sheetWidth - 10)
             warnings.Add("O desenho passa da largura da folha: use um carimbo maior.");
+        return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(up - high - 75), 0);
     }
 
     /// <summary>Detalhe de dobra nativo da barra, em escala, centrado no ponto.</summary>
@@ -172,10 +186,12 @@ public static class ColumnSheet
         });
 
     /// <summary>Tabela de ferros nativa da montagem: uma linha por posição e bitola, com o total de barras somado pelo Revit.</summary>
-    private static void Table(Document doc, ViewSheet sheet, ElementId assembly, int bar, double x, double y, List<string> warnings) =>
+    private static ViewSchedule? Table(Document doc, ElementId assembly, int bar, List<string> warnings)
+    {
+        ViewSchedule? table = null;
         Try(warnings, "Tabela de ferros", () =>
         {
-            var table = AssemblyViewUtils.CreateSingleCategorySchedule(doc, assembly, new ElementId(BuiltInCategory.OST_Rebar));
+            table = AssemblyViewUtils.CreateSingleCategorySchedule(doc, assembly, new ElementId(BuiltInCategory.OST_Rebar));
             table.Name = $"Pilar {bar} - Ferros";
             var definition = table.Definition;
             definition.ClearFields();
@@ -209,8 +225,9 @@ public static class ColumnSheet
             foreach (var field in new[] { mark, type }.OfType<ScheduleField>())
                 definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
             definition.IsItemized = false;
-            ScheduleSheetInstance.Create(doc, sheet.Id, table.Id, new XYZ(sheet.Outline.Min.U + Paper(x), sheet.Outline.Min.V + Paper(y), 0));
         });
+        return table;
+    }
 
     /// <summary>Cota de nível nativa na base e no topo do concreto, à esquerda da vista.</summary>
     private static void Elevations(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<string> warnings)
@@ -254,7 +271,7 @@ public static class ColumnSheet
             using var collector = new FilteredElementCollector(doc);
             var viewer = collector.OfCategory(BuiltInCategory.OST_Viewers).FirstOrDefault(e => e.Name == view.Name)
                 ?? throw new InvalidOperationException("o Revit não criou a marca da vista");
-            var front = corners.Max(p => p.DotProduct(view.ViewDirection)) + Paper(8) * SectionScale;
+            var front = corners.Max(p => p.DotProduct(view.ViewDirection)) + Paper(18) * SectionScale;
             ElementTransformUtils.MoveElement(doc, viewer.Id, view.ViewDirection * (front - view.Origin.DotProduct(view.ViewDirection)));
             doc.Regenerate();
         });
@@ -313,8 +330,17 @@ public static class ColumnSheet
     /// <summary>Tipo de etiqueta da família do Reação, com o nome pedido ou o primeiro; sem ela, a padrão do projeto.</summary>
     private static ElementId TagType(Document doc, string name, List<string> warnings)
     {
-        using var collector = new FilteredElementCollector(doc);
-        var types = collector.OfCategory(BuiltInCategory.OST_RebarTags).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
+        List<FamilySymbol> Loaded()
+        {
+            using var collector = new FilteredElementCollector(doc);
+            return collector.OfCategory(BuiltInCategory.OST_RebarTags).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
+        }
+
+        var types = Loaded();
+        // A família fica ao lado da biblioteca, no add-in: assim cada projeto a recebe na primeira folha.
+        var file = Path.Combine(Path.GetDirectoryName(typeof(ColumnSheet).Assembly.Location) ?? "", TagFamily + ".rfa");
+        if (!types.Exists(t => t.FamilyName == TagFamily) && File.Exists(file) && doc.LoadFamily(file))
+            types = Loaded();
         var own = types.Where(t => t.FamilyName == TagFamily).ToList();
         var type = own.FirstOrDefault(t => t.Name.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? types.FirstOrDefault(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_RebarTags)))
             ?? types.FirstOrDefault() ?? throw new InvalidOperationException("Não há etiqueta de vergalhão carregada no projeto.");
@@ -418,7 +444,7 @@ public static class ColumnSheet
         doc.Regenerate();
         var now = viewport.GetProjectionToSheetTransform().OfPoint(view.GetModelToProjectionTransforms()[0].GetModelToProjectionTransform().OfPoint(model));
         viewport.SetBoxCenter(viewport.GetBoxCenter() + new XYZ(target.X - now.X, target.Y - now.Y, 0));
-        viewport.LabelOffset = new XYZ(Paper(margin), Paper(margin - 13), 0);
+        viewport.LabelOffset = new XYZ(Paper(margin), Paper(Math.Min(0, margin - 13)), 0);
         viewport.LabelLineLength = Paper(24);
         viewport.get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.Set(mark);
     }
