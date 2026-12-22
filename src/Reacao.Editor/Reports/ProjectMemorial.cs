@@ -86,7 +86,7 @@ public static partial class ProjectMemorial
 
         // Avisos e erros do cálculo (carga que ficou fora, pano sem vento, caso fora das combinações) vão para as pendências.
         // O que as verificações não cobrem é a mesma lista do assistente (DesignCoverage).
-        var outside = DesignCoverage.Outside(document).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
+        var outside = DesignCoverage.Outside(document, slabsChecked: true).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
         var doc = new ApostilaDocument(level, MemorialBuilder.Build(document), elements) { Chapters = chapters, Outside = outside };
         if (level != ApostilaLevel.Tutorial)
