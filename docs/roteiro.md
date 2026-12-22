@@ -385,6 +385,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Vento em barras isoladas pela forma do perfil e em estrutura sem fechamento (frente Vento, 22/12): `MemberWindLoads.IsolatedBars` (Tabelas 26 a 28), galpão em montagem pelos pórticos
 - [x] Cantoneira, T, Z e cartola nas barras isoladas e repartição da força da torre pelas faces (Tabela 30) (frente Vento, 22/12)
 - [x] Caso de vento dinâmico pela análise modal (frente Vento, 22/12): `DynamicWind.AlongWindCase`, 1º modo pelo modelo discreto (9.4) com a forma e as massas do Motor, conferido à mão (`DynamicWindTests`); falta pôr na tela
+- [x] Memorial do vento rastreável (frente Vento, 22/12): `WindGeneration.Memorial` com fatores, perfil de q e Ce de cada pano com a tabela e a zona, conferido no galpão do Pinheiro; abertura dominante gera também os casos com o portão fechado; conforto humano 9.6 (`DynamicWind.ComfortAcceleration`/`ComfortLimit`); falta pôr na tela
 - [x] Critérios de projeto de concreto e madeira na Configuração (Interface A): lista, duplicar, excluir e ligar pelo tipo, com nomes "Concreto, viga", "Madeira, pilar"…; aba Madeira com as classes D20 a D60
 - [x] Seção digitada fora do catálogo desenhada como o retângulo de mesma área e mesma I_y, em vez de linha (Interface A); as paramétricas seguem pela forma
 - [x] Mover e copiar lajes, panos e cascas com as cargas deles (5.4b, Interface A): no espelho a ordem dos vértices se inverte para a normal e as pressões ficarem do mesmo lado, e a carga de borda troca começo e fim

@@ -102,7 +102,7 @@ Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verific
 | Ligação articulada de registro com momento de eixo forte na ponta saía "atende" só pela cortante; emenda e base com momento de eixo fraco | Ligações | `Articulada_com_momento_na_ponta_nao_atende` | resolvido (#862) |
 | Laje protendida por faixas: na faixa sem cabo o hiperestático entrava sem perdas progressivas (Md 3,4% baixo) | Concreto/OpenSees | `SlabChecksTests.Long_term_losses_also_reduce_the_hyperstatic_moment_of_strips_without_tendons` (Editor) | aguardando o #841 |
 | Viga mista contava os conectores de meio vão também com o momento máximo no terço | Normas | `SteelMemberDesignerTests.Viga_mista_com_momento_maximo_no_terco_conta_os_conectores_ate_o_terco` (Codes) | resolvido (#838) |
-| Cumeeira paralela ao lado menor: com vento ao longo da cumeeira a zona IJ da Tabela 7 dava −0,20/−0,40 contra −0,56 a −0,64 no túnel (#848) | Vento | `Cumeeira_paralela_ao_lado_menor_nao_alivia_a_agua` | aguardando o PR da frente Vento (Skip) |
+| Cumeeira paralela ao lado menor: com vento ao longo da cumeeira a zona IJ da Tabela 7 dava −0,20/−0,40 contra −0,56 a −0,64 no túnel (#848) | Vento | `Cumeeira_paralela_ao_lado_menor_nao_alivia_a_agua` | resolvido: água inteira com o Ce de EG (#871) |
 | Lajes, paredes, apoios sem fundação, nós e bases de aço sem ligação fora das verificações de barra | IA | `EndToEndHandTests.Verificacoes_dizem_o_que_ficou_de_fora_das_barras` | resolvido: `Fora` no `reacao_verificacoes` (#817) |
 | Memorial sem os avisos do cálculo e sem dizer o que ficou sem verificar | Interface B | sem teste (aguarda o estado "não verificado" na tela e no memorial) | pendente |
 
