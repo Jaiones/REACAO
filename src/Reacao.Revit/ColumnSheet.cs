@@ -50,6 +50,8 @@ public static class ColumnSheet
         {
             sheet = AssemblyViewUtils.CreateSheet(doc, assembly!.Id, block.Id);
             (sheet.SheetNumber, sheet.Name) = (number, $"Armação do pilar {bar}");
+            // Sem regenerar, a folha nova ainda não tem contorno.
+            doc.Regenerate();
             Draw(doc, sheet, assembly.Id, bar, column, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
         });
 
@@ -388,7 +390,7 @@ public static class ColumnSheet
     private static List<XYZ> Axis(Rebar rebar, int index = 0) =>
         rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, index).SelectMany(c => c.Tessellate()).ToList();
 
-    private static bool IsTransverse(Rebar rebar) => rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_HOOK_STYLE)?.AsInteger() == (int)RebarStyle.StirrupTie;
+    private static bool IsTransverse(Rebar rebar) => rebar.Document.GetElement(rebar.GetShapeId()) is RebarShape { RebarStyle: RebarStyle.StirrupTie };
 
     /// <summary>Grampo: um trecho reto só, fora os ganchos.</summary>
     private static bool IsTie(Rebar rebar) => rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0).Count == 1;
