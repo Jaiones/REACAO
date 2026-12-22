@@ -28,6 +28,7 @@ Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai 
 | Pórtico espacial de três barras | Logan, 4ª ed., Exemplo 5.8, p. 261–268 | Seis deslocamentos do nó livre e os 36 esforços locais de extremidade |
 | Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
 | Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
+| Viga mista VS 450 × 60, vão de 12 m, laje maciça de 120 mm (`CompositeBeamPublishedTests`) | Lucena Filho, TCC UFPB 2023, "Exemplo de cálculo 1" (Tabelas 7 a 11), com as notas de J. Fruchtengarten (NBR 8800:2008) | b = 2,5 m; ΣQRd mínimo 2094 kN; linha neutra na laje a 64,8 mm do topo do perfil; MRd = 665 kN·m em interação completa. O QRd de um pino sai 71,3 kN na edição de 2024 (ruptura do aço, L.8.2.1.1), contra 88,4 kN da fórmula do concreto de 2008, por isso os 24 pinos do exemplo dão interação parcial aqui |
 
 Nota sobre o Exemplo 16.2 do Hibbeler: os deslocamentos impressos (0,716 mm; −2,76 mm; −0,00261 rad) ficam 0,5% a 0,7% abaixo da solução do próprio sistema de equações do livro (0,7194 mm; −2,775 mm; −0,002628 rad). O Reação reproduz a solução do sistema; o teste aceita 1% contra os valores impressos.
 
@@ -981,8 +982,6 @@ Placa, P-Delta, flambagem, grandes deslocamentos, histórico no tempo, pushover 
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
 - FM-2D (Elkady): os pórticos CBF, EBF e o de concreto saem do gerador em MATLAB (ou do aplicativo web); falta
   exportar os .tcl.
-- Pórticos de Ziemian e Ziemian (2021, Data in Brief): só o Frame 13 está completo no artigo; os demais dependem dos
-  dados do Mendeley.
 
 ## Soluções fechadas dos recursos não lineares da segunda rodada (ADR 0012, decisões 70 a 77)
 
@@ -1438,3 +1437,20 @@ Fonte: PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático de Aco
 | Interação | 0,81 | 0,77 | o livro somou as parcelas sem o 8/9 de 5.5.1.2-a); com ele dá 0,77 |
 
 Sem achado contra a segurança. A torção combinada não tem exemplo publicado no acervo; a interação de 5.5.2.2 dos tubos segue conferida com contas à mão (`TorsionInMemberDesignTests`).
+
+## Pórtico de aço em 2ª ordem (Ziemian e Ziemian, Frame 13)
+
+Fonte: ZIEMIAN, C. W.; ZIEMIAN, R. D. Dataset of steel frames for second-order analysis. *Data in Brief*, 2021;
+dados no Mendeley (doi:10.17632/39sjhchwtx.1, CC BY 4.0). Frame 13 = pórtico de Lu et al. (1975), 10 andares e 3 vãos,
+geometria já com a imperfeição, E reduzido (0,8E = 23 200 ksi), unidades kip e polegada. Só o Frame 13 entrou no
+repositório (`tests/Reacao.Solver.Tests/Data/Ziemian/frame13.json`, convertido das planilhas, com a fonte citada).
+Teste: `ZiemianBenchmarkTests`.
+
+| Análise | Referência | Reação | Diferença |
+|---|---|---|---|
+| 1ª ordem (LA) | deslocamentos de 44 nós; momentos de 70 barras | P-Delta desligado | até 0,001 % nos deslocamentos e 0,001 % de Mp nos momentos |
+| 2ª ordem (WC, P-Δ e P-δ) | idem | P-Delta | até 0,4 % nos deslocamentos; até 0,08 % de Mp nos momentos |
+| 2ª ordem (WC) | idem | grandes deslocamentos (10 passos) | até 0,15 %; até 0,04 % de Mp |
+| Carga crítica elástica (LBA) | α_cr = 6,137 | 6,138 | 0,02 % |
+
+Sem achado contra a segurança.
