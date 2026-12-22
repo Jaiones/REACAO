@@ -85,7 +85,7 @@ public class BracingDesignTests
         Assert.True(heavy.Bolts * heavy.Diameter * heavy.Diameter > light.Bolts * light.Diameter * light.Diameter);
     }
 
-    private static Section Profile(ProfileShape shape, double min, double max, string key)
+    internal static Section Profile(ProfileShape shape, double min, double max, string key)
     {
         var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
             .Where(x => x.p.Shape == shape && x.p.Dimensions.TryGetValue(key, out var v) && v >= min && v <= max && x.p.Dimensions.GetValueOrDefault("t", 10) >= 4).OrderBy(x => x.p.Dimensions[key]).First();
