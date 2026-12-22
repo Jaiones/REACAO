@@ -91,6 +91,40 @@ public class SteelMemberDesignerTests
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
     }
 
+    /// <summary>
+    /// Rigidez da viga mista na análise: I_ef/I_a com o I_ef de curta duração da mesma conta da verificação
+    /// (NBR 8800:2024, L.5.2.2.1). Sem o critério, ou com o perfil deitado, fica a rigidez do perfil.
+    /// </summary>
+    [Fact]
+    public void Viga_mista_da_a_rigidez_da_secao_mista_para_a_analise()
+    {
+        var model = new StructuralModel();
+        var options = new Dictionary<string, string>
+        {
+            [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "20", [CompositeBeamKeys.BeamSpacing] = "2.8",
+            [CompositeBeamKeys.StudCount] = "31", [CompositeBeamKeys.StudDiameter] = "0.0159",
+        };
+        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Criterion = new CriterionLink("viga de piso") { Options = options },
+        });
+        var expected = Nbr8800CompositeBeam.Resistance(new CompositeBeam(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6),
+            new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.0159, 415e3), 31, false)).EffectiveInertia / W460.Properties.Ix;
+
+        var factor = SteelMemberDesigner.CompositeBendingFactor(model, beam);
+        Assert.NotNull(factor);
+        Assert.Equal(expected, factor!.Value, 3);
+        Assert.InRange(factor.Value, 1.5, 5);
+
+        var plain = model.AddMember(new Member(2, model.GetNode(2), model.AddNode(3, 18, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial()));
+        Assert.Null(SteelMemberDesigner.CompositeBendingFactor(model, plain));
+        var lying = model.AddMember(new Member(3, model.GetNode(3), model.AddNode(4, 27, 0, 0), W460.ToCoreSection() with { AxisOnLocalY = SectionAxis.Y }, SteelGrades.MR250.ToCoreMaterial())
+        {
+            Criterion = new CriterionLink("viga de piso") { Options = options },
+        });
+        Assert.Null(SteelMemberDesigner.CompositeBendingFactor(model, lying));
+    }
+
     [Fact]
     public void Viga_mista_com_momento_maximo_no_terco_conta_os_conectores_ate_o_terco()
     {
