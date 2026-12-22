@@ -93,7 +93,7 @@ public class CoreShapeGuardTests
         // volta; as referências a casos das configurações de análise vão pela chave (AnalysisCaseKeys).
         Assert.Equal("BucklingY,BucklingZ,CheckOnly,Deflection,ExcludeFromDesign,IsDefault,LateralBuckling,Pretensioned,Role,SkipBuckling", Shape(typeof(MemberDesign)));
         Assert.Equal("AffectsAnalysis,GlobalOffsetAtEnd,GlobalOffsetAtStart,IsNeutral,LocalOffsetAtEnd,LocalOffsetAtStart,Point", Shape(typeof(SectionPlacement)));
-        Assert.Equal("Id,Kind,LocalAxisX,Material,MeshSize,Name,Openings,Outline,Regions,StiffnessFactor,System,Thickness", Shape(typeof(Plate)));
+        Assert.Equal("Id,Kind,LocalAxisX,Material,MeshSize,Name,Openings,Outline,Regions,StiffnessFactor,System,Tendons,Thickness", Shape(typeof(Plate)));
         Assert.Equal("Distribution,Id,Members,Name,Outline,SpanDirection", Shape(typeof(LoadPanel)));
         Assert.Equal("Limits,Members,Name", Shape(typeof(DeflectionGroup)));
         Assert.Equal("Gravity,Mass,MassFromLoads,MaterialMass,Modes,RotaryInertia,StiffnessCase", Shape(typeof(ModalSettings)));

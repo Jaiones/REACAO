@@ -181,6 +181,14 @@ public sealed class CatalogProfile : ISectionShape
     /// <summary>Designação alternativa, em geral em polegadas. Ex.: "W 12 x 26", "2\" x 1/4\"".</summary>
     public string? Alias { get; }
 
+    /// <summary>
+    /// Chaves de busca da designação e da designação em polegadas (<see cref="ProfileCatalog.Key"/>), guardadas para a
+    /// busca a cada tecla não refazer a normalização de milhares de perfis.
+    /// </summary>
+    public (string Designation, string? Alias) SearchKeys => _searchKeys ??= (ProfileCatalog.Key(Designation), Alias is null ? null : ProfileCatalog.Key(Alias));
+
+    private (string, string?)? _searchKeys;
+
     public string Name => Designation;
 
     /// <summary>Seção paramétrica montada com as cotas do perfil, em metros.</summary>

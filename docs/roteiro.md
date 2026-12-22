@@ -98,6 +98,7 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
 - [x] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2 (PR #348)
 - [x] Robustez da troca (frente Formato, 22/12): ida e volta de IFC, CSV e DXF com os dois exemplos e um pórtico de 47 mil barras; leitura do IFC de 7 min para 8 s e do CSV de 21 s para 0,4 s (busca de nó direta); o CSV passou a levar peso próprio, casos sem carga, tirante/escora e liberações e molas nas pontas; a tela avisa o que o CSV e o DXF não levam e o manual tem a tabela por formato (`ExchangeRobustnessTests`)
+- [x] Robustez da troca, parte 2: combinações no CSV e no IFC (`IfcStructuralLoadGroup` com fator por caso), cascas, placas e panos com suas cargas no CSV; desfazer solta os passos antigos com a memória apertada; Arquivo > Recuperar abre a cópia automática deixada por uma queda
 
 ## Revit (v1.0, paralela)
 
@@ -165,6 +166,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Aba Cargas da janela de Ligações (Interface A, 22/12): valor mínimo do filtro de esforços (`ConnectionForces.At(..., minimum)`) e modelo de cálculo por barra da genérica (N, Vy, Vz, Mx, My, Mz e distância da carga ao nó, `MemberModels`); joelho com mísula na lista com nome e desenho
 - [x] Nome e desenho dos modelos prontos gerados pela chave `GenericConnection.Template` (Interface A, formato 32, 22/12): cumeeira, viga quebrada, ligações dos dois lados da alma, emendas, bases, cartela, X, diagonal direta, tubos e terças; sem chave conhecida, "Genérica"
 - [x] Cota do Medir (Interface A, 22/12): a última medida fica desenhada na vista, com traços nas pontas e o comprimento, até trocar de ferramenta
+- [x] Temperatura, alongamento e recalque desenhados na vista (Interface A, 22/12): valor escrito no meio da barra ou no nó, empilhado quando há mais de um (`SceneModel.Imposed`)
 - [x] Projeto novo com casos iniciais (Interface A, 22/12, teste de usuário novo): Novo já traz "Peso próprio" (permanente, com o peso das barras) e "Sobrecarga de uso" (variável), como no CYPE 3D
 - [x] Calculadoras de vento na tela (Interface A, 22/12): abas "Mudança de rugosidade (5.5)" (S2 a x metros da mudança, com Vk e q do vento do projeto) e "Vórtices, seção circular (Seção 10)" (esbeltez, Vcr, dispensa pela velocidade média no topo, deslocamento de pico e FL) em Cálculos avulsos, sobre `Nbr6123.S2AfterRoughnessChange` e `VortexShedding` da frente Vento
 - [x] Fios, cabos e torres na tela de vento (Interface A, 22/12): abas "Fios e cabos (8.2, Tabela 29)" (Ca pelo Reynolds, força por metro com sen²α, q do projeto ou digitado) e "Torre: força nas faces (Tabela 30)" em Cálculos avulsos, sobre `MemberWind` da frente Vento (#659)
@@ -246,6 +248,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.4, parte 1: prisma 40 × 20 × 6 m contra as Tabelas 6 e 7 da NBR 6123:2023, zona a zona, nas direções 0° e 90° (benchmarks.md)
 - [x] F.4, parte 2a: estudo de malha no prisma (grossa x média, até 0,03; benchmarks.md)
 - [x] F.4, parte 2c: galpão em L contra o gerador (planta côncava, benchmarks.md)
+- [x] F.4, parte 2d: plantas em T e U e telhados múltiplos (duas águas e shed) contra o gerador (benchmarks.md)
 - [ ] F.4, parte 2b: ensaios de túnel publicados (cubo de Silsoe, base TPU), quando houver os dados
 - [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
@@ -296,6 +299,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 32 (frente Formato, ADR 0256): perfil adicional (mísula, console), plano de referência, prolongar barra até a peça e abertura no perfil (rasgo para chapa passante)
 - [x] Formato 33 (frente Formato, ADR 0257): fator da rigidez à flexão da placa (NBR 6118 15.7.3), coeficiente de atrito e excentricidade do vento
 - [x] Formato 34 (frente Formato, ADR 0258): armaduras adotadas das lajes (malhas inferior e superior em x e y locais)
+- [x] Formato 35 (frente Formato, ADR 0259): cabos de pós-tração da laje (traçado, excentricidades, força, caso, perdas e aço), pedido do Motor e do Concreto
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
@@ -335,6 +339,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Quantitativo das ligações pelo assistente: `reacao_quantitativos` traz chapas, parafusos, chumbadores e solda das ligações gravadas (`ConnectionQuantities`, 5.3a)
 - [x] Assistente de ponta a ponta (galpão e prédio do modelo vazio até as verificações, `EndToEndTests`): propostas `acrescentar_caso`, `acrescentar_carga_barra` e `gerar_combinacoes`; `reacao_verificacoes` lista as 40 barras mais solicitadas com o resumo de todas (prédio de 1.330 barras: de 664 kB para menos de 64 kB) e explica a barra sem esforço
 - [x] Ponta a ponta no resto do projeto (`EndToEndTests`): propostas `acrescentar_pano`, `carga_laje` e `abertura`; memorial em HTML por `reacao_exportar` (resumo, técnico, didático); `reacao_verificacoes` usa a NBR 6118 nas barras de concreto; casos de vento gerados entram num grupo alternativo "Vento" (sem ele a NBR 8681 passava de 2000 combinações); avisos claros para combinação faltando, mecanismo e carga em unidade trocada
+- [x] Fluxo do assistente conferido à mão (`EndToEndHandTests`): balanço com qL e qL⁴/8EI, tirante com A_g f_y/γ_a1, equilíbrio vertical do galpão (peso próprio e terças) e do prédio de concreto com abertura na laje; respostas enxutas: mensagens repetidas por caso e por ligação agrupadas (galpão com vento: de 172 para 9) , trilha da estabilidade só na linha que governa cada direção e `reacao_resultados` de um estado com os apoios, a soma das reações e os 40 nós que mais se deslocam (prédio de 1.330 barras: de 64 kB para 10 kB)
 - [x] Vento pelo assistente no formato 33 (ADR 0257): `gerar_vento` e `vento()` gravam o atrito C_f e a excentricidade de 6.1.4 nos dados do vento
 - [x] Madeira pelo assistente (ADR 0202): `reacao_verificacoes` usa o `TimberMemberDesigner` nas barras de madeira e a proposta `criterio_madeira` grava as classes de carregamento e umidade e a madeira colada
 - [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
@@ -695,3 +700,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] 5.3a, ligações: `ConnectionQuantities` soma as ligações gravadas no modelo (chapas e enrijecedores por espessura e aço com massa, parafusos e chumbadores por diâmetro e classe, solda por perna com volume e massa) e lista as que não se leem
 - [x] Conferência geral do catálogo antes da v1.0: propriedades recalculadas pela geometria contra todas as tabelas do repositório e a base inteira de cantoneiras da AISC; nenhum erro de transcrição; desvios sistemáticos explicados em catalogos.md e limitacoes.md
 - [x] Perfis nativos no Revit, parte do Catálogo: `RevitTypeMap` acha o perfil pelo nome do tipo (variações de escrita e designação em polegadas) e pelas cotas, e dá os parâmetros para criar o tipo. Os nomes dos parâmetros das famílias do template do João entram quando a frente Revit terminar de ler o template
+- [x] Eficiência do catálogo (22/12): a troca de perfil no galpão com mezanino caiu de 3 a 6 s para 0,5 a 1 s (M_Rd guardado por L_b e C_b na verificação do aço, esforços agrupados por combinação), e a busca da janela de perfis acha o nome escrito de outro jeito (W 310x38,70, W12X26) com a chave guardada por perfil

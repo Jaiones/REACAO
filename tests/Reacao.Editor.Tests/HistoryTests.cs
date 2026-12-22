@@ -102,6 +102,23 @@ public class HistoryTests
     }
 
     [Fact]
+    public void Tight_memory_drops_the_oldest_steps_but_keeps_the_newest_ones_exact()
+    {
+        var h = Frame();
+        h.MemoryTight = () => true;
+        for (var i = 0; i < 100; i++)
+            h.Execute(ModelEdits.MoveNodes([2], 0.01, 0, 0));
+        var last = h.Current;
+        var undone = 0;
+        while (h.Undo())
+            undone++;
+        Assert.InRange(undone, DocumentHistory.MinSteps, DocumentHistory.MinSteps + 5);
+        Assert.Equal(100 - undone, h.Current.Nodes[2].X / 0.01 - SampleModels.Frame().GetNode(2).X / 0.01, 6);
+        while (h.Redo()) { }
+        Assert.Same(last, h.Current);
+    }
+
+    [Fact]
     public void Older_states_stay_untouched_when_editing()
     {
         var h = Frame();

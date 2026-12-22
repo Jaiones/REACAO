@@ -110,8 +110,11 @@ public sealed partial class MainWindowViewModel
 
         try
         {
+            var copy = AutoSavePath; // a cópia do nome antigo (projeto sem nome ou recuperado) não serve mais depois de salvar
             Session.Save(path);
+            DropAutoSave(copy);
             ExampleName = null;
+            DropAutoSave();
             RefreshTexts();
             RememberRecent(Session.FilePath!);
             return true;

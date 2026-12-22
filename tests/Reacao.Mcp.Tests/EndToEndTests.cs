@@ -15,14 +15,14 @@ namespace Reacao.Mcp.Tests;
 /// </summary>
 public sealed class EndToEndTests
 {
-    private static void Approve(DocumentSession s, string json)
+    internal static void Approve(DocumentSession s, string json)
     {
         var ops = JsonSerializer.Deserialize<ProposalOperation[]>(json, ProposalTools.JsonOptions)!;
         var p = Proposal.Create(s.Document, "e2e", "", ops);
         Assert.True(p.Apply(s.History, [.. Enumerable.Range(0, ops.Length)]), json);
     }
 
-    private static string Save(DocumentSession s)
+    internal static string Save(DocumentSession s)
     {
         var path = Path.Combine(Path.GetTempPath(), $"e2e-{Guid.NewGuid():N}.reacao");
         File.WriteAllText(path, ModelFile.ToJson(ModelBridge.ToModel(s.Document)));
@@ -84,6 +84,8 @@ public sealed class EndToEndTests
             Timed("estabilidade", () => StabilityTools.Stability(path));
             Assert.NotNull(Timed("quantitativos", () => QuantityTools.Quantities(path)).Ligacoes);
             var connections = Timed("ligações", () => ConnectionTools.Connections(path));
+            // Mensagens repetidas por caso e por ligação vêm agrupadas (eram 172, 55 kB).
+            Assert.True(connections.Mensagens.Count < 20, $"{connections.Mensagens.Count} mensagens");
             Assert.NotEmpty(connections.Ligacoes);
             var memorial = Timed("memorial", () => ExportTools.Export("memorial", folder, "galpao", path: path));
             Assert.Contains("<html", File.ReadAllText(memorial.Gravados.Single()), StringComparison.OrdinalIgnoreCase);
@@ -176,6 +178,8 @@ public sealed class EndToEndTests
             TestContext.Current.TestOutputHelper?.WriteLine("maior: " + string.Join("; ", checks.Barras.Take(2).Select(b => $"{b.No} {b.Secao} {b.Aproveitamento:0.00} {b.Governa?.Titulo}")));
             Timed("uma barra", () => DesignTools.Checks(path, checks.Barras[0].No));
             Timed("resultados", () => ReadTools.Results(path));
+            Timed("resultados de G", () => ReadTools.Results(path, "G"));
+            Timed("envoltória", () => ReadTools.Results(path, "Envoltória"));
             Timed("estabilidade", () => StabilityTools.Stability(path));
             Timed("quantitativos", () => QuantityTools.Quantities(path));
             Timed("modelo", () => ReadTools.ReadModel(path));

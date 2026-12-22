@@ -35,6 +35,10 @@ public static partial class AssistantReports
         var warning = rows.Count > 0 ? null
             : StoreyBuilder.Levels(model).Levels.Count == 0 ? "O modelo não tem pavimentos (barras ou cascas horizontais acima da base)."
             : "Nenhuma combinação última tem força horizontal nos pavimentos.";
+        // A trilha só na linha que governa cada direção (maior γz ou B2): numa por combinação, a resposta passava de 80 kB.
+        var governing = rows.GroupBy(r => r.Direcao)
+            .Select(g => g.MaxBy(r => Math.Max(r.GammaZ ?? 0, r.B2 ?? 0))!).ToHashSet();
+        rows = [.. rows.Select(r => governing.Contains(r) ? r : r with { Trilha = null })];
         return new StabilityReport(source, rows, Messages(result), imperfectionText, warning);
     }
 
@@ -100,7 +104,7 @@ public sealed record StabilityReport(string Arquivo, IReadOnlyList<StabilityInfo
 
 /// <summary>
 /// Uma combinação última numa direção: número de pavimentos, γz e classificação, α e limite, B2 máximo e
-/// deslocabilidade (nulos quando não calculados, com o motivo nas notas) e a trilha.
+/// deslocabilidade (nulos quando não calculados, com o motivo nas notas) e a trilha, só na linha que governa a direção.
 /// </summary>
 public sealed record StabilityInfo(string Combinacao, string Direcao, int Pavimentos, double? GammaZ, string? ClasseGammaZ, double? Alfa,
-    double? LimiteAlfa, double? B2, string? Deslocabilidade, IReadOnlyList<string> Notas, string Trilha);
+    double? LimiteAlfa, double? B2, string? Deslocabilidade, IReadOnlyList<string> Notas, string? Trilha);

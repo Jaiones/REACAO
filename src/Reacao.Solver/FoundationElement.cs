@@ -36,13 +36,30 @@ internal sealed class FoundationElement
     }
 
     /// <summary>Monta o superelemento e devolve a rigidez e o engastamento perfeito condensados nas extremidades.</summary>
+    /// <remarks>
+    /// Com <paramref name="axial"/> (P-Delta), a rigidez geométrica de cada trecho entra antes da condensação: a
+    /// deformada entre os nós da base é a do superelemento, não a cúbica da barra inteira.
+    /// </remarks>
     public static (double[,] K, double[] F, FoundationElement Element) Build(
-        Member m, MemberStiffness stiffness, LocalLoadSet? loads, bool[]? contact = null)
+        Member m, MemberStiffness stiffness, LocalLoadSet? loads, bool[]? contact = null, double axial = 0)
     {
         var n = Segments;
         var h = stiffness.L / n;
         var sub = stiffness.ForLength(h);
         var ks = MemberMatrices.LocalStiffness(sub);
+        if (axial != 0)
+        {
+            ks = (double[,])ks.Clone();
+            var kg = MemberMatrices.GeometricStiffness(h, axial);
+            for (var i = 0; i < MemberMatrices.Size; i++)
+            {
+                for (var j = 0; j < MemberMatrices.Size; j++)
+                {
+                    ks[i, j] += kg[i, j];
+                }
+            }
+        }
+
         var size = (n + 1) * Dof;
         var k = new double[size, size];
         var f = new double[size];

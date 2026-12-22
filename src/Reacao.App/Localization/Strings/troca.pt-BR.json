@@ -4,7 +4,7 @@
   "tip.file.importIfc": "Abre um IFC (barras e apoios do modelo analítico) como projeto novo, não salvo.",
   "tip.file.importCsv": "Abre um CSV do Reação (nós, barras, apoios e cargas) como projeto novo, não salvo.",
   "tip.file.exportIfc": "Grava o modelo em IFC para outros programas (o que o IFC não leva aparece nos avisos).",
-  "tip.file.exportCsv": "Grava nós, barras (com liberações e tirantes), apoios e cargas num CSV para planilha (ponto e vírgula, decimal com vírgula); combinações, cascas e placas ficam fora.",
+  "tip.file.exportCsv": "Grava nós, barras, cascas, placas, panos, apoios, cargas e combinações num CSV para planilha (ponto e vírgula, decimal com vírgula).",
   "exchange.import.ifc": "Importar IFC",
   "exchange.import.csv": "Importar CSV",
   "exchange.export.ifc": "Exportar IFC",
@@ -19,6 +19,6 @@
   "tip.file.exportDxf": "Grava o fio do modelo em DXF, uma camada por seção (sem apoios nem cargas).",
   "exchange.import.dxf": "Importar DXF",
   "exchange.export.dxf": "Exportar DXF",
-  "exchange.csv.lost": "O CSV não leva combinações, cascas, placas, panos, sólidos, excentricidades, mísulas nem critérios de projeto (o .reacao guarda tudo).",
+  "exchange.csv.lost": "O CSV não leva excentricidades, mísulas, critérios de projeto, sólidos, nem aberturas, tipo de laje, regiões e cabos das placas (o .reacao guarda tudo).",
   "exchange.dxf.lost": "O DXF leva só o fio das barras e a seção pelo nome da camada: material, giro, ligações das pontas, apoios e cargas ficam fora."
 }
