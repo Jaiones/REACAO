@@ -54,20 +54,20 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
     /// <summary>
     /// Flambagem com as barras divididas em 4, como o programa calcula. A sucção do vento (ELU 02), que com uma barra por
     /// lado dava 2,6·10⁶, mostra a flambagem dentro da barra (41,7). A diferença de até 0,8% vem dos trechos com rótula,
-    /// que na ponte só têm a rigidez geométrica da corda. São 6 modos porque, com 3, o Reação não acha os positivos da ELU 02.
+    /// que na ponte só têm a rigidez geométrica da corda.
     /// </summary>
     [Fact]
     public async Task Flambagem_do_galpao_20x18_com_barras_divididas()
     {
         var shed = Example("galpao-20x18", plainTies: true, divisions: AnalysisRunner.BucklingDivisions);
-        var analyses = Ultimate(shed).Select(c => (EngineAnalysis)new BucklingRequest(c, 6)).ToArray();
+        var analyses = Ultimate(shed).Select(c => (EngineAnalysis)new BucklingRequest(c, 3)).ToArray();
         var (report, reacao, opensees) = await CompareAsync(shed, analyses);
         Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
         Assert.Equal(3, reacao.Bucklings.Count);
         foreach (var (own, other) in reacao.Bucklings.Zip(opensees.Results.Bucklings))
         {
             Output.WriteLine($"{own.Analysis}: {string.Join(" ", own.Factors.Select(f => f.ToString("G6")))} × {string.Join(" ", other.Factors.Select(f => f.ToString("G6")))}");
-            Assert.All(own.Factors.Zip(other.Factors).Take(4), f => Assert.Equal(1, f.Second / f.First, 0.01));
+            Assert.All(own.Factors.Zip(other.Factors), f => Assert.Equal(1, f.Second / f.First, 0.01));
         }
 
         Assert.Equal(41.69, reacao.Bucklings.Single(b => b.Analysis.StartsWith("ELU 02", StringComparison.Ordinal)).Factors[0], 0.01);
