@@ -90,6 +90,9 @@
     <DataTemplate DataType="panes:SeismicViewModel">
       <views:SeismicView />
     </DataTemplate>
+    <DataTemplate DataType="panes:DynamicWindViewModel">
+      <views:DynamicWindView />
+    </DataTemplate>
     <DataTemplate DataType="panes:WindViewModel">
       <views:WindView />
     </DataTemplate>

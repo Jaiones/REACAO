@@ -265,6 +265,16 @@ public static partial class GeneratorEdits
                 d = PieceEdits.Create(PieceEdits.NextName(d), ids).Apply(d);
             }
 
+            // Flechas limites da ABNT NBR 8800:2024, Tabela C.1: L/180 nas terças e travessas de fechamento, L/250 nas vigas de
+            // cobertura. Sem elas a troca pelo mais leve só olha a resistência.
+            var limited = d.Members;
+            foreach (var m in d.Members.Values.Where(m => m.Design is { Role: MemberRole.Purlin or MemberRole.Beam, Deflection: null }))
+                limited = limited.SetItem(m.Id, m.With(design: m.Design! with
+                {
+                    Deflection = new DeflectionLimits { Total = new DeflectionLimit(m.Design.Role == MemberRole.Beam ? 250 : 180) },
+                }));
+            d = d with { Members = limited };
+
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
             if (loadPanels)

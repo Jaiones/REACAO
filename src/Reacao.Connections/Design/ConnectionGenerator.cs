@@ -139,7 +139,12 @@ public static class ConnectionGenerator
             }
 
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
-            ConnectionKind[] kinds = top || (rigid && face != SupportFace.GirderWeb) ? [ConnectionKind.EndPlate]
+            // Na alma do pilar, com viga rígida na mesa do mesmo nó, os enrijecedores dela passariam pela chapa de
+            // extremidade rente (que também não engasta na alma): chapa de cisalhamento entre os enrijecedores.
+            var stiffened = face == SupportFace.ColumnWeb && model.Members.Any(b => b != beam && (b.Start.Id == node || b.End.Id == node)
+                && Classic(b) && Math.Abs(Direction(b, node).Z) <= Math.Sin(25 * Math.PI / 180)
+                && Face(support, Direction(b, node)) == SupportFace.ColumnFlange && Rigid(b, node, preference.Rigid));
+            ConnectionKind[] kinds = top || (rigid && face != SupportFace.GirderWeb && !stiffened) ? [ConnectionKind.EndPlate]
                 : preference.Welded ? [ConnectionKind.ShearPlate]
                 : [ConnectionKind.ShearPlate, ConnectionKind.DoubleAngle];
             var candidates = kinds.Where(fits.Contains).Select(k => ConnectionSizing.Start(model, k, id, node, support.Id, beam.Id, face)).ToList();
@@ -337,7 +342,17 @@ public static class ConnectionGenerator
                     top = !columns.Any(c => Direction(c, node.Id).Z > 0);
                     if (top && face != SupportFace.ColumnFlange)
                     {
-                        continue;
+                        // Na alma só quando uma viga na mesa, ao menos tão alta, prolonga o pilar até acima desta: a
+                        // ligação de alma fica sob a chapa de topo, como num nó intermediário.
+                        var s = support;
+                        var depth = ConnectionChecks.Dimension(beam, "d");
+                        if (depth is null || !beams.Any(b => b != beam && Classic(b) && Face(s, Direction(b, node.Id)) == SupportFace.ColumnFlange
+                            && Fits(b, s, SupportFace.ColumnFlange) && ConnectionChecks.Dimension(b, "d") >= depth - 1e-9))
+                        {
+                            continue;
+                        }
+
+                        top = false;
                     }
                 }
                 else

@@ -1,0 +1,17 @@
+{
+  "cmd.results.stresses": "Stresses",
+  "tip.results.stresses": "Colors the members by the elastic normal stress (N/A and bending at the real points of the section, principal axes for asymmetric profiles) of the chosen state: blue compression, red tension. It is not the code check. Click again to go back.",
+  "stress.legend": "Elastic normal stress (MPa) — not the code check",
+  "stress.hover": "Member {0}: tension {1} MPa, compression {2} MPa",
+  "stress.shown": "Normal stresses of \"{0}\": largest |σ| = {1} MPa. Elastic stress, without buckling or resistance.",
+  "stress.none": "No stresses to show: choose a case or combination (the envelope and the modes have no internal forces) with members of known section.",
+  "results.map.SxTop": "Map: σx face +z",
+  "stress.map.SxTop": "σx face +z",
+  "results.map.SxBottom": "Map: σx face −z",
+  "stress.map.SxBottom": "σx face −z",
+  "results.map.SyTop": "Map: σy face +z",
+  "stress.map.SyTop": "σy face +z",
+  "results.map.SyBottom": "Map: σy face −z",
+  "stress.map.SyBottom": "σy face −z",
+  "stress.mapNote": "Elastic normal stress (tension +), not the code check"
+}
