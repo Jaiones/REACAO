@@ -100,7 +100,9 @@ public class TimeHistoryExportTests
         Assert.Contains("]), 1, 0.01, 100, 0.0, 0.0),", python.Script);
         Assert.DoesNotContain("'-mass'", python.Script!.Split("def massas_0")[0].Split("def modelo")[1]);
 
-        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new TimeHistoryRequest(ok, lumped) }, ScriptLanguage.Tcl).Supported);
+        var tcl = OpenSeesExporter.Export(model, new EngineAnalysis[] { new TimeHistoryRequest(ok, lumped) }, ScriptLanguage.Tcl);
+        Assert.True(tcl.Supported);
+        Assert.Contains("lappend ANALISES [list historico 0 \"Histórico no tempo\" massas_0 {} {} {} {{0.0 0.01 ", tcl.Script);
 
         // Massa consistente das barras (o padrão da modal): bloqueia.
         Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new TimeHistoryRequest(ok) }).Supported);
