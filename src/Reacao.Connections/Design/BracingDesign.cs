@@ -853,6 +853,14 @@ public static class BracingDesign
         ArgumentNullException.ThrowIfNull(c);
         try
         {
+            if (PurlinTemplates.ReadSagRod(model, c) is { } sag)
+            {
+                var axial = sag.Rods.Select(r => GoverningAxial(forces, r, c.Node)).ToList();
+                return (axial.MaxBy(x => x.Tension).Combination is { Length: > 0 } name ? name : null,
+                    SagRodDesign.Check(sag.Diameter, sag.Rods[0].Material.Name, sag.Section.Thickness, sag.Purlin.Material.Name,
+                        axial.Select(x => x.Tension).ToList(), c.Id), null);
+            }
+
             if (BracingTemplates.ReadSplice(model, c) is { } splice)
             {
                 var (name, tension, _) = GoverningAxial(forces, splice.Tube, c.Node);

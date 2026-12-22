@@ -1030,6 +1030,36 @@ public static class BracingTemplates
                 continue;
             }
 
+            // Linha de corrente: barras redondas atravessando a alma da terça ou longarina (contínua ou na ponta).
+            var rods = here.Where(m => SagRodDesign.Diameter(m) is not null && !existing.Contains((node.Id, m.Id))).ToList();
+            var carriers = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null).ToList();
+            if (rods.Count > 0 && carriers.Count > 0 && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(carriers[0], node.Id))) < 0.5))
+            {
+                created.Add(PurlinTemplates.SagRod(model, next, node.Id, carriers[0].Id, rods.Select(r => r.Id).ToList(),
+                    carriers.Skip(1).Where(m => !existing.Contains((node.Id, m.Id))).Select(m => m.Id).ToList()));
+                keys[next++] = $"corrente|{rods[0].Section.Name}|{carriers[0].Section.Name}";
+                foreach (var m in rods.Concat(carriers))
+                {
+                    existing.Add((node.Id, m.Id));
+                }
+            }
+
+            // Topo de pilarete de oitão: pilar I que acaba embaixo da viga do pórtico, contínua ou na cumeeira. Chapa soldada
+            // na mesa de baixo da viga, parafusada na alma do pilarete; o pilarete recebe só o cortante do vento.
+            if (!supported.Contains(node.Id)
+                && here.Where(m => m.Design?.Role == MemberRole.Column && ConnectionChecks.Dimension(m, "tw") is not null && !existing.Contains((node.Id, m.Id))
+                    && Direction(m, node.Id).Z < -0.9).ToList() is [var post]
+                && !here.Any(m => m.Design?.Role == MemberRole.Column && Direction(m, node.Id).Z > 0.5)
+                && here.Where(m => m.Design?.Role == MemberRole.Beam && ConnectionChecks.Dimension(m, "d") is not null && Math.Abs(Direction(m, node.Id).Z) < 0.5)
+                    .ToList() is [var rafter, _])
+            {
+                var start = ConnectionDefaults.ShearPlate(model, next, node.Id, rafter.Id, post.Id);
+                var top = forces is null ? start : ConnectionSizing.Size(model, [start], ConnectionChecks.GoverningShear(model, forces, start, post).V);
+                created.Add(top);
+                keys[next++] = $"pilarete|{post.Section.Name}|{rafter.Section.Name}|{(top as ShearPlateConnection)?.Plate}|{(top as ShearPlateConnection)?.Bolts}";
+                existing.Add((node.Id, post.Id));
+            }
+
             // Emenda de terça: só duas terças iguais, em linha, num nó sem apoio.
             if (!supported.Contains(node.Id) && here.Count == 2 && here.All(m => m.Design?.Role == MemberRole.Purlin && !existing.Contains((node.Id, m.Id)))
                 && PurlinDesign.Section(here[0]) is { } spliced && here[0].Section.Name == here[1].Section.Name

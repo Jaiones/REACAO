@@ -1,0 +1,135 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Connections.Design;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Connections.Tests;
+
+/// <summary>
+/// Ligações do galpão completo do gerador (linhas de corrente, pilaretes de oitão, cumeeira com terças).
+/// </summary>
+public class ShedAccessoriesTests
+{
+    private static Section S(string designation) => ProfileCatalogs.FindAll(designation).First().ToCoreSection();
+
+    private static readonly Material Steel = SteelGrades.MR250.ToCoreMaterial();
+
+    // Tração n em toda barra, nas duas pontas.
+    private sealed class Axial(double n) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, n, 0, 0, 0, 0, 0), new SectionForces(1, n, 0, 0, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// Conta fechada: barra redonda de 12,7 mm em MR250 (f_y = 250, f_u = 400 MPa), A_b = π·0,0127²/4 = 1,2668e−4 m².
+    /// Rosca (NBR 8800:2024, 6.3.3.1): 0,75·A_b·f_u/1,35 = 28,15 kN, abaixo de A_b·f_y/1,10 = 28,79 kN. Rasgamento da
+    /// alma de 2,25 mm sob a arruela de 2·12,7 = 25,4 mm (NBR 14762:2010, 10.5.3.2): 1,5·0,00225·0,0254·400e3/2,00 = 17,145 kN.
+    /// </summary>
+    [Fact]
+    public void Corrente_verifica_rosca_e_rasgamento_da_alma_em_conta_fechada()
+    {
+        var trail = SagRodDesign.Check(0.0127, "MR250", 0.00225, "MR250", [10, 12]);
+        var threads = trail.All().Where(s => s.Title.StartsWith("Tração na barra", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, threads.Count);
+        Assert.Equal(28.15, threads[0].Value, 2);
+        var web = trail.All().Single(s => s.Title == "Rasgamento da alma sob a arruela");
+        Assert.Equal(17.145, web.Value, 3);
+        Assert.Equal(12 / 17.145, web.Verdict!.Utilization, 3);
+        Assert.True(trail.Verdict!.Ok);
+        Assert.False(SagRodDesign.Check(0.0127, "MR250", 0.00225, "MR250", [18]).Verdict!.Ok);
+    }
+
+    [Fact]
+    public void Gera_corrente_na_terça_contínua_e_na_terça_da_ponta()
+    {
+        var model = new StructuralModel();
+        var purlin = S("Ue 150 x 60 x 20 x 2,25");
+        var rod = S("Redondo 12,70");
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        var tie = new MemberDesign { Role = MemberRole.Tie };
+        // Duas terças (y = 0 e y = 1,5), cada uma dividida na corrente em x = 2; a corrente vai de uma à outra e segue.
+        var a = model.AddNode(1, 0, 0, 5);
+        var mid = model.AddNode(2, 2, 0, 5);
+        var b = model.AddNode(3, 4, 0, 5);
+        var far = model.AddNode(4, 2, 1.5, 5.2);
+        var beyond = model.AddNode(5, 2, 3, 5.4);
+        model.AddMember(new Member(1, a, mid, purlin, Steel) { Design = role });
+        model.AddMember(new Member(2, mid, b, purlin, Steel) { Design = role });
+        model.AddMember(new Member(3, model.AddNode(6, 0, 1.5, 5.2), far, purlin, Steel) { Design = role });
+        model.AddMember(new Member(4, far, model.AddNode(7, 4, 1.5, 5.2), purlin, Steel) { Design = role });
+        model.AddMember(new Member(5, mid, far, rod, Steel) { Design = tie, AxialLimit = AxialLimit.TensionOnly });
+        model.AddMember(new Member(6, far, beyond, rod, Steel) { Design = tie, AxialLimit = AxialLimit.TensionOnly });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(false, false), new Axial(8)).Connections.OfType<GenericConnection>().ToList();
+        var rods = made.Where(c => c.Template == nameof(PurlinTemplates.SagRod)).ToList();
+        Assert.Equal(2, rods.Count);
+        var end = rods.Single(c => c.Node == 2);
+        Assert.Equal(1, end.SupportingMember);
+        Assert.Equal(5, end.SupportedMember);
+        Assert.Equal([2], end.OtherMembers);
+        var hole = Assert.Single(end.Operations.OfType<HoleOperation>());
+        Assert.Equal(-1, hole.Part);
+        Assert.Equal(0.0127 + 0.0015, hole.Diameter, 6);
+        var through = rods.Single(c => c.Node == 4);
+        Assert.Equal(new[] { 6, 4 }, through.OtherMembers);
+
+        model.Connections = [.. made];
+        var checks = ConnectionChecks.Run(model, new Axial(8));
+        Assert.All(checks.Where(r => r.Connection.Node is 2 or 4), r => Assert.True(r.Trail!.Verdict!.Ok, r.Problem));
+        Assert.Contains(checks, r => r.Connection.Node == 4 && r.Trail!.All().Count(s => s.Title.StartsWith("Tração na barra", StringComparison.Ordinal)) == 2);
+    }
+
+    /// <summary>
+    /// Pilarete de oitão (W 200, girado 90°) que acaba embaixo da viga do pórtico da ponta (W 410, contínua e inclinada):
+    /// chapa de cisalhamento soldada na mesa de baixo da viga e parafusada na alma do pilarete, sem cruzar outra chapa.
+    /// </summary>
+    [Fact]
+    public void Gera_o_topo_do_pilarete_de_oitão_na_viga_contínua()
+    {
+        var model = new StructuralModel();
+        var rafter = S("W 410 x 46,1");
+        var top = model.AddNode(2, 5, 0, 6.75);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 6), top, rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, top, model.AddNode(3, 10, 0, 7.5), rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(3, model.AddNode(4, 5, 0, 0), top, S("W 200 x 15,0"), Steel) { Design = new MemberDesign { Role = MemberRole.Column }, RollAngle = Math.PI / 2 });
+        model.AddSupport(Support.Pinned(model.Nodes.First(n => n.Id == 4)));
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(false, false)).Connections;
+        var c = Assert.IsType<ShearPlateConnection>(Assert.Single(made));
+        Assert.Equal((2, 1, 3), (c.Node, c.SupportingMember, c.SupportedMember));
+        model.Connections = [.. made];
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.NotNull(ConnectionChecks.Check(model, c, 10).Trail);
+    }
+
+    /// <summary>
+    /// Cumeeira com as terças em cima: a junta das vigas (mísula na cumeeira) sai mesmo com as terças no nó, e a chapa de
+    /// apoio das terças sobe sobre a chapa de extremidade, sem interferência.
+    /// </summary>
+    [Fact]
+    public void Cumeeira_com_terças_ganha_a_junta_das_vigas_sem_interferência()
+    {
+        var model = new StructuralModel();
+        var rafter = S("W 410 x 46,1");
+        var purlin = S("Ue 150 x 60 x 20 x 2,25");
+        var ridge = model.AddNode(2, 10, 0, 7.5);
+        model.AddMember(new Member(1, model.AddNode(1, 5, 0, 6.75), ridge, rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, ridge, model.AddNode(3, 15, 0, 6.75), rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(3, model.AddNode(4, 10, -6, 7.5), ridge, purlin, Steel) { Design = role });
+        model.AddMember(new Member(4, ridge, model.AddNode(5, 10, 6, 7.5), purlin, Steel) { Design = role });
+
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(false, true)).Connections;
+        Assert.Contains(made, c => c is GenericConnection { Template: nameof(ClassicTemplates.ApexHaunch) });
+        Assert.Contains(made, c => c is GenericConnection { Template: nameof(PurlinTemplates.Cleat) });
+        model.Connections = [.. made];
+        Assert.Empty(ConnectionInterference.Find(model));
+    }
+}

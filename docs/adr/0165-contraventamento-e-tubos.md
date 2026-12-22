@@ -128,3 +128,14 @@ Resultado na cobertura em tubos (3 tesouras Warren de 15 m, 66 ligações): tudo
   - Diagonal circular: b = h = d, e as resistências são multiplicadas por π/4, menos o cisalhamento do banzo.
   - Nó KT em banzo retangular: sai reprovado com o motivo, porque ainda não é verificado.
 - **Solda.** O filete em volta do pé da diagonal retangular tem 2·h/sen θ + 2·b.
+
+## Adendo (22/12): linhas de corrente, pilarete de oitão e cumeeira com terças
+
+Conferido num galpão completo do gerador (20 × 24 m, 2 correntes por módulo, longarinas em 3 trechos e oitões com pilaretes).
+
+- **Linha de corrente** (`PurlinTemplates.SagRod`, `SagRodDesign`). Barra redonda de catálogo que chega a uma terça ou longarina, quase perpendicular a ela. A ligação é um furo na alma (d + 1,5 mm) com porca e arruela de cada lado. A terça contínua no nó vai nas barras adicionais. A verificação confere:
+  - cada barra à tração na rosca (NBR 8800:2024, 6.3.3.1, com o limite A_b·f_y/γ_a1);
+  - a alma ao rasgamento sob a arruela de 2·d, pela maior tração (NBR 14762:2010, 10.5.3.2, por analogia com o parafuso com arruela, γ = 2,00).
+- **Topo do pilarete de oitão.** Pilar I que acaba embaixo de duas vigas do pórtico, seja na viga contínua ou na cumeeira. Leva a chapa de cisalhamento clássica: soldada na mesa de baixo da viga, parafusada na alma do pilarete e verificada pelo cortante na alma (o vento no oitão). O pilarete não recebe carga vertical da viga: na prática os furos são oblongos.
+- **Cumeeira com terças ou diagonais no nó.** A junta das vigas (mísula na cumeeira ou junta no bissetor) passa a sair também quando há terças, diagonais, correntes ou pilarete no nó. Só uma ligação entre duas vigas ocupa o nó.
+- **Chapa de apoio da terça sobre outra chapa.** Quando a chapa de apoio cruza o topo do pilar do joelho ou a chapa de extremidade da cumeeira e não sobra distância à borda abaixo dos parafusos, a chapa e os parafusos sobem juntos. Antes a ligação ficava como estava e acusava interferência.
