@@ -86,6 +86,7 @@ public sealed class LocalForcesAtNodesTests
         }
 
         Assert.Contains(heavy.Notes, n => n.Id == "ENRIJECEDOR_NECESSARIO" && n.Message.Contains("50 x 8 mm") && n.Message.Contains("apoio"));
+        Assert.True(PendingChecks.IsPending(heavy.Notes.First(n => n.Id == "ENRIJECEDOR_NECESSARIO"))); // "atende com pendência" quando o resto atende
     }
 
     [Fact]
@@ -154,5 +155,53 @@ public sealed class LocalForcesAtNodesTests
         var linked = new SteelMemberDesigner().Check(model, forces, [1]).Single();
         Assert.DoesNotContain(linked.Checks, x => x.Id.StartsWith("nbr8800.local.", StringComparison.Ordinal));
         Assert.Contains(linked.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NA_LIGACAO");
+    }
+
+    [Fact]
+    public void Viga_continua_sobre_o_topo_do_pilar_nao_carrega_as_mesas_do_pilar_e_par_que_falha_pede_enrijecedor()
+    {
+        // Pilar W 310 x 38,7 de 10 m terminando no nó, com a viga W 460 x 52 contínua por cima (duas barras alinhadas):
+        // os momentos ficam na viga, que verifica a reação do pilar sob ela (5.7.3, 5.7.4). Pilar do meio do galpão de
+        // duas naves (achado do Catálogo).
+        var model = new StructuralModel();
+        var bottom = model.AddNode(1, 0, 0, 0);
+        var top = model.AddNode(2, 0, 0, 10);
+        var left = model.AddNode(3, -6, 0, 10);
+        var right = model.AddNode(4, 6, 0, 10);
+        var column = W("W 310 x 38,7");
+        var beam = W("W 460 x 52,0");
+        Add(model, 1, bottom, top, column, MemberRole.Column);
+        Add(model, 2, left, top, beam, MemberRole.Beam);
+        Add(model, 3, top, right, beam, MemberRole.Beam);
+        model.AddSupport(Support.Pinned(bottom));
+        var forces = new Forces(new()
+        {
+            [1] = [new(0, -200, 0, 0, 0, 0, 0), new(10, -200, 0, 0, 0, 0, 0)],
+            [2] = [new(0, 0, 0, 60, 0, 0, 0), new(6, 0, 0, -100, 0, -250, 0)],
+            [3] = [new(0, 0, 0, 100, 0, -250, 0), new(6, 0, 0, -60, 0, 0, 0)],
+        });
+
+        var r = new SteelMemberDesigner().Check(model, forces, [1]).Single();
+        Assert.DoesNotContain(r.Checks, x => x.Id.StartsWith("nbr8800.local.", StringComparison.Ordinal));
+
+        // Pilar que continua acima do nó, com as vigas chegando às duas mesas: o par de compressões nas mesas (5.7.6)
+        // passa do F_Rd = 24·t_w³·√(E·f_y)/(γ_a1·h) e vira o par de enrijecedores (5.7.9), como as forças numa mesa.
+        var above = model.AddNode(5, 0, 0, 14);
+        Add(model, 4, top, above, column, MemberRole.Column);
+        var through = new SteelMemberDesigner().Check(model, new Forces(new()
+        {
+            [1] = [new(0, -200, 0, 0, 0, 0, 0), new(10, -200, 0, 0, 0, 0, 0)],
+            [2] = [new(0, 0, 0, 60, 0, 0, 0), new(6, 0, 0, -100, 0, -60, 0)],
+            [3] = [new(0, 0, 0, 100, 0, -60, 0), new(6, 0, 0, -60, 0, 0, 0)],
+            [4] = [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)],
+        }), [1]).Single();
+        var c = Codes(column);
+        var bi = (Reacao.Catalogs.Sections.ISection)beam.Section;
+        var f = 60 / (bi.D - bi.Tf);
+        var frd = 24 * Math.Pow(c.Tw, 3) * Math.Sqrt(200e6 * 250e3) / (1.10 * c.H);
+        Assert.True(f > frd);
+        Assert.DoesNotContain(through.Checks, x => x.Id == "nbr8800.local.compressao");
+        Assert.Contains(through.Checks, x => x.Id == "nbr8800.local.enrijecedor");
+        Assert.Contains(through.Notes, n => n.Id == "ENRIJECEDOR_NECESSARIO" && n.Message.Contains("vigas dos dois lados", StringComparison.Ordinal));
     }
 }
