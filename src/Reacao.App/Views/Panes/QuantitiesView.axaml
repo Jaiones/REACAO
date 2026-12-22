@@ -18,7 +18,7 @@
             <DataGridTextColumn Header="{l:Tr quantities.col.section}" Binding="{Binding Name}" Width="1.4*" />
             <DataGridTextColumn Header="{l:Tr quantities.col.material}" Binding="{Binding A}" Width="*" />
             <DataGridTextColumn Header="{l:Tr quantities.col.count}" Binding="{Binding B}" Width="70" />
-            <DataGridTextColumn Header="{l:Tr quantities.col.length}" Binding="{Binding C}" Width="100" />
+            <DataGridTextColumn Header="{l:Tr quantities.col.length}" Binding="{Binding C}" Width="118" />
             <DataGridTextColumn Header="{l:Tr quantities.col.volume}" Binding="{Binding D}" Width="100" />
             <DataGridTextColumn Header="{l:Tr quantities.col.mass}" Binding="{Binding E}" Width="100" />
             <DataGridTextColumn Header="{l:Tr quantities.col.paint}" Binding="{Binding F}" Width="100" />
