@@ -144,4 +144,23 @@ public class RevitRebarsTests
         Assert.All(package.Slabs.SelectMany(s => s.Rebars).GroupBy(r => r.Mark),
             g => Assert.Single(g.Select(r => Math.Round(r.Points[0].DistanceTo(r.Points[^1]), 2)).Distinct()));
     }
+
+    [Fact]
+    public void Sloped_footing_takes_the_plateau_around_the_column()
+    {
+        // 2,0 × 1,6 m girada de 90°, h0 = 30 e h1 = 60 cm; o pilar 20 × 40 fica 0,2 m antes do centro em X global, com folga de 5 cm.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.20, 0.40)], 2.0, 1.6, 0.6, 0.05, 25_000)
+        {
+            Rotation = Math.PI / 2, OffsetX = 0.2, SoilPressure = 300, EdgeHeight = 0.30, TopMargin = 0.05,
+        }];
+        Assert.Empty(model.Foundations[0].Validate());
+        var slab = Assert.Single(RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()).Slabs);
+
+        Assert.Equal((0.6, 0.3), (slab.Thickness, slab.EdgeThickness));
+        // O lado ap = 0,20 (+ folgas = 0,30) corre em Y global; o topo fica em volta do pilar, na origem.
+        Assert.Equal([(0.25, -0.15, 0.0), (0.25, 0.15, 0.0), (-0.25, 0.15, 0.0), (-0.25, -0.15, 0.0)],
+            slab.Plateau.Select(p => (Math.Round(p.X, 9), Math.Round(p.Y, 9), Math.Round(p.Z, 9))));
+    }
 }

@@ -59,6 +59,7 @@ public static class ReacaoExchange
         var model = new ModelWriter(doc, incoming.Package);
         Step("Barras do Reação", () => warnings.AddRange(model.Apply(incoming.Plan)));
         warnings.AddRange(model.Reshape());
+        Step("Sapatas piramidais do Reação", () => warnings.AddRange(model.Slope()));
 
         // Noutra transação: o Revit só recua as pontas das vigas que se encontram ao gravar, e levaria junto a armadura presa a elas.
         if (RebarHost.Of(doc, incoming.Package) is { Count: > 0 } hosts)

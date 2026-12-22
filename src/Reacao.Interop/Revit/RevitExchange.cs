@@ -234,10 +234,16 @@ public static class RevitExchange
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
         RevitPoint At(double a, double b, double z) => new(node.X + f.OffsetX + a * cos - b * sin, node.Y + f.OffsetY + a * sin + b * cos, node.Z + z);
         var (halfA, halfB) = (f.A / 2, f.B / 2);
+        // O pilar nos eixos da sapata; sem folga gravada, a padrão da ADR 0267.
+        var (ca, cb) = (-f.OffsetX * cos - f.OffsetY * sin, f.OffsetX * sin - f.OffsetY * cos);
+        var margin = f.TopMargin ?? 0.025;
+        var (ta, tb) = (f.Columns[0].Ap / 2 + margin, f.Columns[0].Bp / 2 + margin);
         return new RevitSlab(f.Id, Foundation: true, [At(-halfA, -halfB, 0), At(halfA, -halfB, 0), At(halfA, halfB, 0), At(-halfA, halfB, 0)], f.H, material)
         {
             Piles = f.Kind == FoundationKind.PileCap ? (f.Piles ?? []).Select(p => At(p.X, p.Y, -f.H)).ToList() : [],
             PileDiameter = f.PileDiameter ?? 0,
+            EdgeThickness = f.IsSloped ? f.EdgeHeight!.Value : 0,
+            Plateau = f.IsSloped ? [At(ca - ta, cb - tb, 0), At(ca + ta, cb - tb, 0), At(ca + ta, cb + tb, 0), At(ca - ta, cb + tb, 0)] : [],
         };
     }
 
