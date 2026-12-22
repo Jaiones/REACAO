@@ -61,6 +61,7 @@ public class RevitExchangeTests
         var plan = RevitPlan.Compare(sent, RevitPackage.FromJson(back.ToJson()), [new("W310X38.7")]);
         Assert.Equal(2, plan.Unchanged);
         Assert.Equal([10, 20], back.Bars.Select(b => b.Id));
+        Assert.Equal(21, back.LastNumber);
         var column = back.Bars[0];
         Assert.Equal((0, 6), (column.Start.Z, column.End.Z));
         Assert.Equal(RevitBarKind.Column, column.Kind);
@@ -137,6 +138,31 @@ public class RevitExchangeTests
         Assert.Equal(0.3 * Math.Pow(0.45, 3) / 12, model.GetMember(1).Section.InertiaY, 12);
         Assert.Equal("C30", model.GetMember(1).Material.Name);
         Assert.Equal(1, RevitPlan.Compare(sent, RevitExchange.Export(model).Package, [section]).Unchanged);
+    }
+
+    [Fact]
+    public void Revit_steel_name_finds_the_grade_and_comes_back_as_the_same_material()
+    {
+        var material = new RevitMaterial("Steel ASTM A572 Grade 50", RevitMaterialKind.Steel);
+        var sent = new RevitPackage { Materials = [material], Bars = [Beam(1, new(0, 0, 0), new(5, 0, 0), material: material.Name)] };
+        var model = RevitExchange.Import(sent).Model;
+
+        Assert.Equal(SteelGrades.A572Grade50.Name, model.GetMember(1).Material.Name);
+        Assert.Equal(1, RevitPlan.Compare(sent, RevitExchange.Export(model).Package, []).Unchanged);
+    }
+
+    [Fact]
+    public void Numbers_are_kept_copies_get_new_ones_and_new_bars_skip_the_room_left_for_the_segments()
+    {
+        var (first, mark) = RevitNumbering.Assign([null, null, null], 0);
+        Assert.Equal([1, 2, 3], first);
+        Assert.True(mark > 1000);
+
+        // A quarta é cópia da segunda.
+        var (second, after) = RevitNumbering.Assign([1, 2, 3, 2], mark);
+        Assert.Equal([1, 2, 3, mark + 1], second);
+
+        Assert.Equal((after, 4), (RevitNumbering.Assign(second.Select(n => (int?)n).ToList(), after).Mark, second.Distinct().Count()));
     }
 
     [Fact]

@@ -71,9 +71,14 @@ public sealed record RevitSection(string Name, string Family = "", RevitShape Sh
 public sealed record RevitMaterial(string Name, RevitMaterialKind Kind = RevitMaterialKind.Other, double ElasticModulus = 0, double ShearModulus = 0,
     double UnitWeight = 0, double ThermalExpansion = 0, double Fck = 0)
 {
-    /// <summary>O mesmo material: o nome bate ou os dois são concreto de mesmo fck.</summary>
-    public bool Matches(RevitMaterial o) =>
-        RevitNames.Key(Name) == RevitNames.Key(o.Name) || (Kind == o.Kind && Fck > 0 && Math.Abs(Fck - o.Fck) < 0.1);
+    /// <summary>O mesmo material: o nome bate, um aço contém o nome do outro ("Aço ASTM A992" e "ASTM A992") ou os dois são concreto de mesmo fck.</summary>
+    public bool Matches(RevitMaterial o)
+    {
+        var (a, b) = (RevitNames.MaterialKey(Name), RevitNames.MaterialKey(o.Name));
+        return a == b
+            || (Kind == RevitMaterialKind.Steel && o.Kind == Kind && a.Length > 0 && b.Length > 0 && (a.Contains(b) || b.Contains(a)))
+            || (Kind == o.Kind && Fck > 0 && Math.Abs(Fck - o.Fck) < 0.1);
+    }
 }
 
 /// <summary>Barra física: um elemento do Revit, que pode passar por vários nós.</summary>
@@ -123,6 +128,9 @@ public sealed record RevitPackage
     public IReadOnlyList<RevitMaterial> Materials { get; init; } = [];
     public IReadOnlyList<RevitBar> Bars { get; init; } = [];
     public IReadOnlyList<RevitSupport> Supports { get; init; } = [];
+
+    /// <summary>Maior número de barra usado pelo Reação, com os trechos entre nós; zero no pacote que sai do Revit.</summary>
+    public int LastNumber { get; init; }
 
     /// <summary>O que quem escreveu o pacote não conseguiu levar.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
@@ -204,10 +212,10 @@ public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<Rev
 
     private static bool SamePlace(RevitBar a, RevitBar b)
     {
-        // Sentido trocado é a mesma barra. A altura da seção pode vir de cabeça para baixo (perfil simétrico).
+        // Sentido trocado é a mesma barra.
         var ends = (a.Start.DistanceTo(b.Start) <= Tolerance && a.End.DistanceTo(b.End) <= Tolerance)
             || (a.Start.DistanceTo(b.End) <= Tolerance && a.End.DistanceTo(b.Start) <= Tolerance);
-        return ends && Math.Abs(a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z) > 0.9999;
+        return ends && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
     }
 }
 
@@ -220,5 +228,33 @@ public static class RevitNames
         var s = Regex.Replace(name.ToUpperInvariant().Replace("×", "X"), @"\d+(?:[.,]\d+)?",
             m => double.Parse(m.Value.Replace(',', '.'), CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture));
         return Regex.Replace(s, @"\s+", "");
+    }
+
+    /// <summary>Como <see cref="Key"/>, com "Grade" e "Grau" iguais.</summary>
+    public static string MaterialKey(string name) => Key(name).Replace("GRADE", "GRAU");
+}
+
+/// <summary>Numeração das barras no Revit (ADR 0180).</summary>
+public static class RevitNumbering
+{
+    /// <summary>
+    /// Números das barras na ordem dada (a mais antiga primeiro). Quem já tem número fica com ele; a cópia de um
+    /// elemento traz o mesmo número e recebe outro. Os novos começam depois de <paramref name="mark"/>, e a marca
+    /// devolvida deixa uma folga acima deles para os trechos e as barras que o Reação criar.
+    /// </summary>
+    public static (IReadOnlyList<int> Numbers, int Mark) Assign(IReadOnlyList<int?> stored, int mark)
+    {
+        var used = new HashSet<int>();
+        var numbers = stored.Select(n => n is { } v && v > 0 && used.Add(v) ? v : 0).ToArray();
+        var next = Math.Max(mark, used.DefaultIfEmpty(0).Max());
+        if (!numbers.Contains(0))
+            return (numbers, next);
+        for (var i = 0; i < numbers.Length; i++)
+        {
+            if (numbers[i] == 0)
+                numbers[i] = ++next;
+        }
+
+        return (numbers, next + 1000 + 10 * numbers.Length);
     }
 }

@@ -529,6 +529,9 @@ Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito 
 | Lajes, paredes, fundações e cargas | Não vão no pacote; a exportação avisa |
 | Barras de seção variável | Vão para o Revit só com a seção inicial, com aviso |
 | Barras curvas | O pacote só leva barras retas |
+| Liberações e apoios no Revit | O add-in lê do modelo analítico, mas não escreve: a volta só cria e atualiza as barras físicas |
+| Pilar vertical que virou inclinado | O add-in não troca o tipo do pilar existente; avisa para refazer à mão |
+| Versão do Revit | Só a 2026 (.NET 8) |
 | Ligação semirrígida e mola de apoio | Só solto ou preso; a rigidez não vai |
 | Justificação lateral (esquerda e direita) | Só a vertical (topo, centro, base); a lateral fica no centro |
 | Seção com o mesmo nome no catálogo | Fica o perfil do catálogo do Reação, mesmo que a família do Revit tenha cotas diferentes |

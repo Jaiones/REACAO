@@ -162,6 +162,7 @@ public static class RevitExchange
                 Materials = used.DistinctBy(m => m.Material.Name).Select(m => MaterialTo(m.Material)).ToList(),
                 Bars = bars,
                 Supports = model.Supports.Select(s => new RevitSupport(PointOf(s.Node), s.Fixes)).ToList(),
+                LastNumber = model.Members.Select(m => m.Id).DefaultIfEmpty(0).Max(),
                 Warnings = warnings,
             },
             warnings);
@@ -309,7 +310,11 @@ public static class RevitExchange
     /// <summary>Aço e madeira pelo nome na biblioteca, concreto pelo fck; senão, as propriedades do Revit.</summary>
     private static Material? MaterialOf(RevitMaterial m)
     {
-        if (SteelGrades.Find(m.Name) is { } steel)
+        var name = RevitNames.MaterialKey(m.Name);
+        var steel = m.Kind is RevitMaterialKind.Steel or RevitMaterialKind.Other
+            ? SteelGrades.All.OrderByDescending(g => g.Name.Length).FirstOrDefault(g => name.Contains(RevitNames.MaterialKey(g.Name)))
+            : null;
+        if (steel is not null)
             return steel.ToCoreMaterial();
         var concrete = m.Kind is RevitMaterialKind.Concrete or RevitMaterialKind.PrecastConcrete;
         if (concrete && m.Fck is >= 20 and <= 90)

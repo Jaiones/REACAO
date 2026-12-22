@@ -92,7 +92,7 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 
 - [x] 10.1a: pacote de troca `.rvtreacao` (`RevitPackage`), mapeamento de barras, perfis, materiais, níveis, eixos, apoios e liberações nos dois sentidos (`RevitExchange`), comparação do que muda no Revit (`RevitPlan`) e comandos Importar do Revit e Exportar para o Revit na aba Arquivo
-- [ ] 10.1b: add-in do Revit 2026 (exportar e atualizar)
+- [x] 10.1b: add-in do Revit 2026 (`src/Reacao.Revit`, `docs/revit.md`): Enviar ao Reação e Receber do Reação, com número da barra no elemento, resumo antes de aplicar e nada apagado; compila no CI contra as referências da API
 - [ ] 10.1c: atualizar o modelo aberto pelo pacote, sem perder cargas e critérios
 - [ ] 10.1d: ligações padrão do Revit nos dois sentidos
 - [ ] Teste dentro do Revit (computador do João)

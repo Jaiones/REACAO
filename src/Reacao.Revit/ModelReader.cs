@@ -1,0 +1,264 @@
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Structure;
+using Autodesk.Revit.DB.Structure.StructuralSections;
+using Reacao.Interop.Revit;
+
+namespace Reacao.Revit;
+
+/// <summary>Tipo de família carregado, com a seção como vai no pacote.</summary>
+internal sealed record LoadedType(FamilySymbol Symbol, RevitSection Section);
+
+/// <summary>Lê pilares, vigas, contraventamentos, níveis, eixos e apoios do projeto do Revit para o pacote.</summary>
+internal static class ModelReader
+{
+    private static readonly BuiltInCategory[] Categories = [BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming];
+
+    /// <summary>Barras do projeto, da mais antiga para a mais nova.</summary>
+    public static List<FamilyInstance> Bars(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.WherePasses(new ElementMulticategoryFilter(Categories)).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
+            .OrderBy(b => b.Id.Value).ToList();
+    }
+
+    public static List<LoadedType> LoadedTypes(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.WherePasses(new ElementMulticategoryFilter(Categories)).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>()
+            .Select(s => new LoadedType(s, SectionOf(s))).ToList();
+    }
+
+    /// <summary>O pacote com as barras já numeradas; as sem número só entram depois de <see cref="BarNumbers.AssignAll"/>.</summary>
+    public static RevitPackage Read(Document doc)
+    {
+        var warnings = new List<string>();
+        var (bars, sections, materials) = (new List<RevitBar>(), new Dictionary<string, RevitSection>(), new Dictionary<string, RevitMaterial>());
+        var (curved, sideways, seen) = (0, 0, new HashSet<int>());
+        using var associations = AnalyticalToPhysicalAssociationManager.GetAnalyticalToPhysicalAssociationManager(doc);
+        foreach (var bar in Bars(doc))
+        {
+            // Cópia feita depois da última numeração traz o número da original.
+            if (BarNumbers.Of(bar) is not { } number || !seen.Add(number))
+                continue;
+            if (EndsOf(bar) is not { } ends)
+            {
+                curved++;
+                continue;
+            }
+
+            var direction = (ends.End - ends.Start).Normalize();
+            var section = SectionOf(bar.Symbol);
+            var material = MaterialOf(doc, bar);
+            sections.TryAdd(section.Name, section);
+            materials.TryAdd(material.Name, material);
+            var analytical = associations?.HasAssociation(bar.Id) == true ? doc.GetElement(associations.GetAssociatedElementId(bar.Id)) as AnalyticalMember : null;
+            var (atStart, atEnd) = analytical is null ? (null, null) : Releases(analytical, ends.Start);
+            if (bar.StructuralType != StructuralType.Column && bar.get_Parameter(BuiltInParameter.Y_JUSTIFICATION)?.AsInteger() is (int)YJustification.Left or (int)YJustification.Right)
+                sideways++;
+            bars.Add(new RevitBar(number, KindOf(bar), Meters(ends.Start), Meters(ends.End), Unit(UpOf(bar, direction)), section.Name, material.Name)
+            {
+                Justification = bar.StructuralType == StructuralType.Column ? RevitJustification.Centroid : (ZJustification?)bar.get_Parameter(BuiltInParameter.Z_JUSTIFICATION)?.AsInteger() switch
+                {
+                    ZJustification.Top => RevitJustification.Top,
+                    ZJustification.Center => RevitJustification.Center,
+                    ZJustification.Bottom => RevitJustification.Bottom,
+                    _ => RevitJustification.Centroid,
+                },
+                ReleasesAtStart = atStart,
+                ReleasesAtEnd = atEnd,
+            });
+        }
+
+        if (curved > 0)
+            warnings.Add($"{curved} barra(s) curva(s) ou sem linha de locação ficaram de fora.");
+        if (sideways > 0)
+            warnings.Add($"{sideways} viga(s) com justificação à esquerda ou à direita vão centradas na linha de locação.");
+
+        return new RevitPackage
+        {
+            Project = doc.ProjectInformation?.Name ?? "",
+            Levels = Levels(doc).Select(l => new RevitLevel(l.Name, ToMeters(l.ProjectElevation))).ToList(),
+            Grids = Grids(doc, warnings),
+            Sections = sections.Values.ToList(),
+            Materials = materials.Values.ToList(),
+            Bars = bars,
+            Supports = Supports(doc),
+            Warnings = warnings,
+        };
+    }
+
+    public static List<Level> Levels(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).ToList();
+    }
+
+    /// <summary>Pontas da barra em pés; nulo se ela é curva ou não tem linha.</summary>
+    public static (XYZ Start, XYZ End)? EndsOf(FamilyInstance bar)
+    {
+        switch (bar.Location)
+        {
+            case LocationCurve { Curve: Line line }:
+                return (line.GetEndPoint(0), line.GetEndPoint(1));
+            case LocationPoint point when bar.StructuralType == StructuralType.Column:
+                var bottom = Height(bar, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM);
+                var top = Height(bar, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM);
+                return bottom is { } b && top is { } t && t - b > 1e-3 ? (new XYZ(point.Point.X, point.Point.Y, b), new XYZ(point.Point.X, point.Point.Y, t)) : null;
+            default:
+                return null;
+        }
+    }
+
+    private static double? Height(FamilyInstance bar, BuiltInParameter level, BuiltInParameter offset) =>
+        bar.get_Parameter(level) is { } p && bar.Document.GetElement(p.AsElementId()) is Level l ? l.ProjectElevation + (bar.get_Parameter(offset)?.AsDouble() ?? 0) : null;
+
+    /// <summary>
+    /// Direção da altura da seção, perpendicular ao eixo. Nas famílias de pilar a altura é o Y da família; nas de
+    /// quadro, o Z.
+    /// </summary>
+    public static XYZ UpOf(FamilyInstance bar, XYZ direction)
+    {
+        using var transform = bar.GetTransform();
+        var column = bar.StructuralType == StructuralType.Column;
+        var up = Across(column ? transform.BasisY : transform.BasisZ, direction);
+        if (column)
+            return up;
+
+        // A rotação da seção pode não entrar na transformação da viga: se ela veio sem giro, gira aqui.
+        var angle = bar.get_Parameter(BuiltInParameter.STRUCTURAL_BEND_DIR_ANGLE)?.AsDouble() ?? 0;
+        return Math.Abs(angle) > 1e-6 && Math.Abs(direction.Z) < 0.9999 && up.DotProduct(Across(XYZ.BasisZ, direction)) > 0.99999
+            ? Rotate(up, direction, angle)
+            : up;
+    }
+
+    public static XYZ Rotate(XYZ v, XYZ axis, double angle)
+    {
+        using var rotation = Transform.CreateRotation(axis, angle);
+        return rotation.OfVector(v);
+    }
+
+    private static XYZ Across(XYZ v, XYZ direction)
+    {
+        var across = v - v.DotProduct(direction) * direction;
+        if (across.GetLength() < 1e-6)
+            across = Math.Abs(direction.Z) > 0.9 ? XYZ.BasisY - direction.Y * direction : XYZ.BasisZ - direction.Z * direction;
+        return across.Normalize();
+    }
+
+    private static RevitBarKind KindOf(FamilyInstance bar) => bar.StructuralType switch
+    {
+        StructuralType.Column => RevitBarKind.Column,
+        StructuralType.Brace => RevitBarKind.Brace,
+        _ => RevitBarKind.Beam,
+    };
+
+    private static (bool[]? AtStart, bool[]? AtEnd) Releases(AnalyticalMember member, XYZ start)
+    {
+        bool[]? first = null, second = null;
+        foreach (var r in member.GetReleaseConditions())
+        {
+            bool[] values = [r.Fx, r.Fy, r.Fz, r.Mx, r.My, r.Mz];
+            if (!values.Contains(true))
+                continue;
+            if (r.Start)
+                first = values;
+            else
+                second = values;
+        }
+
+        // A barra analítica pode correr no sentido contrário ao da física.
+        using var curve = member.GetCurve();
+        return curve.GetEndPoint(0).DistanceTo(start) <= curve.GetEndPoint(1).DistanceTo(start) ? (first, second) : (second, first);
+    }
+
+    private static RevitSection SectionOf(FamilySymbol symbol)
+    {
+        double Get(BuiltInParameter id, ForgeTypeId unit) =>
+            symbol.get_Parameter(id) is { StorageType: StorageType.Double } p ? UnitUtils.ConvertFromInternalUnits(p.AsDouble(), unit) : 0;
+        double Named(string name) => symbol.LookupParameter(name) is { StorageType: StorageType.Double } p ? ToMeters(p.AsDouble()) : 0;
+        double First(params double[] values) => values.FirstOrDefault(v => v > 0);
+
+        using var section = symbol.GetStructuralSection();
+        var shape = section?.StructuralSectionShape switch
+        {
+            StructuralSectionShape.ConcreteRectangle or StructuralSectionShape.RectangularBar or StructuralSectionShape.RectangleParameterized => RevitShape.Rectangle,
+            StructuralSectionShape.ConcreteRound or StructuralSectionShape.RoundBar => RevitShape.Round,
+            _ => RevitShape.Other,
+        };
+        var height = shape == RevitShape.Round
+            ? First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_DIAMETER, UnitTypeId.Meters), Named("b"), Named("d"))
+            : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT, UnitTypeId.Meters), Named("h"), Named("d"));
+        return new RevitSection(symbol.Name, symbol.FamilyName, shape,
+            shape == RevitShape.Round ? height : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WIDTH, UnitTypeId.Meters), Named("b")),
+            height,
+            Get(BuiltInParameter.STRUCTURAL_SECTION_AREA, UnitTypeId.SquareMeters),
+            Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_STRONG_AXIS, UnitTypeId.MetersToTheFourthPower),
+            Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_WEAK_AXIS, UnitTypeId.MetersToTheFourthPower),
+            Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_TORSIONAL_MOMENT_OF_INERTIA, UnitTypeId.MetersToTheFourthPower),
+            Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WARPING_CONSTANT, UnitTypeId.MetersToTheSixthPower));
+    }
+
+    private static RevitMaterial MaterialOf(Document doc, FamilyInstance bar)
+    {
+        var kind = bar.StructuralMaterialType switch
+        {
+            StructuralMaterialType.Steel => RevitMaterialKind.Steel,
+            StructuralMaterialType.Concrete => RevitMaterialKind.Concrete,
+            StructuralMaterialType.PrecastConcrete => RevitMaterialKind.PrecastConcrete,
+            StructuralMaterialType.Wood => RevitMaterialKind.Timber,
+            StructuralMaterialType.Aluminum => RevitMaterialKind.Aluminum,
+            _ => RevitMaterialKind.Other,
+        };
+        if (doc.GetElement(bar.StructuralMaterialId) is not Material material)
+            return new RevitMaterial("", kind);
+        if (doc.GetElement(material.StructuralAssetId) is not PropertySetElement properties)
+            return new RevitMaterial(material.Name, kind);
+        using var asset = properties.GetStructuralAsset();
+        double Stress(double v) => UnitUtils.ConvertFromInternalUnits(v, UnitTypeId.KilonewtonsPerSquareMeter);
+        return new RevitMaterial(material.Name, kind, Stress(asset.YoungModulus.X), Stress(asset.ShearModulus.X),
+            UnitUtils.ConvertFromInternalUnits(asset.Density, UnitTypeId.KilogramsPerCubicMeter) * 9.80665 / 1000,
+            asset.ThermalExpansionCoefficient.X,
+            asset.StructuralAssetClass == StructuralAssetClass.Concrete ? Stress(asset.ConcreteCompression) / 1000 : 0);
+    }
+
+    private static List<RevitGrid> Grids(Document doc, List<string> warnings)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        var grids = collector.OfClass(typeof(Grid)).Cast<Grid>().ToList();
+        var straight = new List<RevitGrid>();
+        foreach (var g in grids)
+        {
+            if (g.Curve is not Line line)
+                continue;
+            var (a, b) = (Meters(line.GetEndPoint(0)), Meters(line.GetEndPoint(1)));
+            straight.Add(new RevitGrid(g.Name, a.X, a.Y, b.X, b.Y));
+        }
+
+        if (straight.Count < grids.Count)
+            warnings.Add($"{grids.Count - straight.Count} eixo(s) curvo(s) ficaram de fora.");
+        return straight;
+    }
+
+    /// <summary>Condições de contorno pontuais do modelo analítico; mola conta como solta, porque o pacote só leva fixo ou solto.</summary>
+    private static List<RevitSupport> Supports(Document doc)
+    {
+        BuiltInParameter[] directions =
+        [
+            BuiltInParameter.BOUNDARY_DIRECTION_X, BuiltInParameter.BOUNDARY_DIRECTION_Y, BuiltInParameter.BOUNDARY_DIRECTION_Z,
+            BuiltInParameter.BOUNDARY_DIRECTION_ROT_X, BuiltInParameter.BOUNDARY_DIRECTION_ROT_Y, BuiltInParameter.BOUNDARY_DIRECTION_ROT_Z,
+        ];
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(BoundaryConditions)).Cast<BoundaryConditions>()
+            .Where(b => b.GetBoundaryConditionsType() == BoundaryConditionsType.Point)
+            .Select(b => new RevitSupport(Meters(b.Point), directions.Select(d => b.get_Parameter(d)?.AsInteger() == (int)TranslationRotationValue.Fixed).ToArray()))
+            .ToList();
+    }
+
+    public static double ToMeters(double feet) => UnitUtils.ConvertFromInternalUnits(feet, UnitTypeId.Meters);
+
+    public static double ToFeet(double meters) => UnitUtils.ConvertToInternalUnits(meters, UnitTypeId.Meters);
+
+    private static RevitPoint Meters(XYZ p) => new(ToMeters(p.X), ToMeters(p.Y), ToMeters(p.Z));
+
+    private static RevitPoint Unit(XYZ v) => new(v.X, v.Y, v.Z);
+}
