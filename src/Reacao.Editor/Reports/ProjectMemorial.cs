@@ -395,7 +395,8 @@ public static class ProjectMemorial
         var ribbed = SlabChecks.Ribbed(model, set);
         var punching = SlabChecks.PunchingChecks(model, set);
         var service = flexure.Count == 0 ? [] : SlabChecks.Serviceability(model, set);
-        if (flexure.Count == 0 && ribbed.Count == 0 && punching.Count == 0)
+        var prestressed = SlabChecks.Prestressed(model, set);
+        if (flexure.Count == 0 && ribbed.Count == 0 && punching.Count == 0 && prestressed.Count == 0)
             return null;
         static string Cm2(double m2) => N(m2 * 1e4, "0.00");
         var tables = new List<MemorialTable>();
@@ -424,6 +425,19 @@ public static class ProjectMemorial
                         $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
             {
                 Failing = service.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (prestressed.Count > 0)
+        {
+            static string Mpa(double kn) => N(kn / 1000, "0.00");
+            tables.Add(new MemorialTable("Lajes protendidas: tensões nas faces no ato e em serviço (17.2.4.3.2 e 17.2.4.4), tração positiva",
+                ["Laje", "Situação", "Combinação", "Ponto (x; y, direção)", "σ topo / base (MPa)", "Limite compressão / tração (MPa)", "Item", "Aproveitamento", "Situação"],
+                prestressed.Select(r => (IReadOnlyList<string>)[r.Name, r.Check.Situation, r.Combination, $"{N(r.X)}; {N(r.Y)}, {r.Direction}",
+                    $"{Mpa(r.Check.Top)} / {Mpa(r.Check.Bottom)}", $"{Mpa(r.Check.CompressionLimit)} / {Mpa(r.Check.TensionLimit)}", r.Check.Item,
+                    N(r.Check.Utilization, "0.00"), r.Ok ? "atende" : "NÃO ATENDE"]).ToList())
+            {
+                Failing = prestressed.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });
         }
 

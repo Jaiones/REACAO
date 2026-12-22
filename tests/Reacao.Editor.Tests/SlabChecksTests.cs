@@ -149,6 +149,46 @@ public sealed class SlabChecksTests
         Assert.True(transfer.Ok && service.Ok);
     }
 
+    [Fact]
+    public void Prestressed_slab_at_ultimate_moves_the_isostatic_moment_to_the_tendons()
+    {
+        // Faixa biapoiada de 4 × 2 m, q = 10 kN/m²: no meio M = q·x·(L − x)/2 por metro na largura de 2 m. Dois cabos retos
+        // de 150 kN e 1,4 cm² a 5 cm abaixo do plano médio (dp = 0,13): Miso = Σ P·e = −15 kN·m. Com o caso dos cabos na
+        // combinação com γp = 1,2, o isostático sai do momento e, na viga isostática, não há hiperestático: Md volta a M, e
+        // os cabos entram como força resistente (NBR 6118:2023, 17.2.2).
+        const double L = 4, B = 2, P = 150, Ap = 1.4e-4;
+        var (m, q) = Slab(L, B);
+        m.SetPlate(m.Plates.Single() with
+        {
+            Tendons = [.. new[] { 0.5, 1.5 }.Select(y => new SlabTendon($"C{y}", [new(0, y, 0), new(L, y, 0)], [-0.05, -0.05], P, "P") { Area = Ap })],
+        });
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            foreach (var x in new[] { 0.0, L })
+                m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [x == 0, true, true, false, false, false]));
+        }
+
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        var p = new LoadCase("P");
+        m.AddLoadCase(p);
+        m.AddCombination(new LoadCombination("ELU2", [(q, 1.0), (p, 1.2)]) { Kind = CombinationKind.UltimateNormal });
+        var rows = SlabChecks.PrestressedUltimate(m, Run(m));
+        var plain = rows.Single(r => r.Combination == "ELU" && r.Direction == 'x' && !r.Top);
+        var withP = rows.Single(r => r.Combination == "ELU2" && r.Direction == 'x' && !r.Top);
+        Assert.Equal(B, plain.Width, 9);
+        Assert.Equal(Q * plain.Station * (L - plain.Station) / 2 * B, plain.Md, 0.03 * Q * L * L / 8 * B);
+        Assert.Equal(-2 * P * 0.05, withP.Miso, 9);
+        Assert.Equal(plain.Md, withP.Md, 0.03 * 1.2 * 2 * P * 0.05);
+        Assert.Equal(2 * Ap, withP.Ap, 12);
+        var sigmaPd = PrestressedSlabFlexure.SigmaPd(false, P / Ap, PrestressedSlabFlexure.UnbondedIncrease(30, 2 * Ap, B, 0.13, double.PositiveInfinity), 0.9 * 1_900_000);
+        Assert.Equal(sigmaPd, withP.Result.SigmaPd, 6);
+        Assert.True(withP.Ok);
+        Assert.Equal(plain.AsPerMeter, withP.AsPerMeter, 0.03 * plain.AsPerMeter);
+    }
+
     // Laje lisa 4 × 4 m apoiada nos cantos, com um pilar 30 × 30 de 3 m no centro.
     private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null)
     {
@@ -186,6 +226,24 @@ public sealed class SlabChecksTests
         Assert.InRange(row.Fsd, 0.2 * Q * L * L, Q * L * L); // o pilar central leva parte dos 160 kN
         Assert.True(row.Result.TauSdC > 0 && row.Result.TauRd1 > 0);
         Assert.Equal(Math.Max(row.Result.TauSdC / row.Result.TauRd2, row.Result.TauSdC1 / row.Result.TauRd1), row.Utilization, 9);
+    }
+
+    [Fact]
+    public void Draped_tendon_over_the_column_relieves_the_punching_force()
+    {
+        // Cabo em x pelo pilar (y = 2), ±5 cm a cada metro: inclinação 0,1/1 nos trechos que cruzam C' (2d da face, d ≈ 0,12).
+        // Sem atrito, 1000·(1 − 0,10)·(1 − 0,15) = 765 kN (perda 23,5 % < 35 %: Pk,inf = Pm, 9.6.1.3); duas travessias:
+        // 2·765·sen(atan 0,1) = 152,2 kN tirados de FSd (NBR 6118:2023, 19.5.5).
+        var m = FlatSlab(p => p with
+        {
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(1, 2, 0), new(2, 2, 0), new(3, 2, 0), new(4, 2, 0)], [0, -0.05, 0.05, -0.05, 0], 1000, "P")
+                { ElasticShortening = 0.10, LongTermLosses = 0.15 }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        var row = Assert.Single(SlabChecks.PunchingChecks(m, Run(m)));
+        Assert.Equal(2 * 765 * Math.Sin(Math.Atan(0.1)), row.TendonLift, 6);
+        var plain = Assert.Single(SlabChecks.PunchingChecks(FlatSlab(), Run(FlatSlab())));
+        Assert.True(row.Utilization < plain.Utilization);
     }
 
     [Fact]

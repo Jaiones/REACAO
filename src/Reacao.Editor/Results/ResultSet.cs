@@ -204,7 +204,23 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Count == 0 ? [] : issues.Select(ToMessage).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
+    }
+
+    /// <summary>
+    /// Panos escolhidos para o vento que nenhum caso gerado carrega (telhado fora das tabelas da norma, por exemplo): o
+    /// aviso do gerador só aparece na hora de gerar, e sem ele a sucção que falta passa despercebida no resultado.
+    /// </summary>
+    private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
+    {
+        var cases = model.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        if (cases.Count == 0)
+            return [];
+        var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
+        var chosen = model.Wind?.Panels?.ToHashSet();
+        var bare = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+        return bare.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "PANO_SEM_VENTO",
+            $"Pano(s) sem vento em todos os casos gerados: {string.Join(", ", bare)}. Veja o motivo em Cargas > Vento, ao gerar de novo, e lance a pressão que falta.", [])];
     }
 
     /// <summary>
@@ -229,7 +245,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
-        var messages = ModelValidator.Validate(model).Select(ToMessage).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)

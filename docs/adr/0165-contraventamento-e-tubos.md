@@ -101,3 +101,12 @@ Gerar e revisar um galpão treliçado, um prédio de aço com X e chevron e uma 
 - **Base de pilar.** A escada da base passa a aumentar a placa em planta (a_1 até +100 mm) depois de esgotar chumbadores e espessuras. É o que resolve o contato no concreto (NBR 8800, 6.7.1.5-d). O aproveitamento da base agora inclui σ_c/σ_c,Rd; antes, uma base reprovada pelo contato aparecia com 0,69.
 
 O galpão treliçado (180 ligações) sai sem interferência e com todas as verificações passando. No prédio, sobram dois casos do topo de pilar da cobertura, passados à frente de Ligações: as chapas de topo duplicadas das duas vigas e a viga perpendicular sem ligação. A cobertura em tubos ainda não tem nó soldado de tubo em tubo (próximo item).
+
+## Adendo (22/12): nó soldado de treliça em tubo circular
+
+- **Nó de tubo em tubo.** Onde um banzo de tubo circular (CHS) continua e chegam diagonais de tubo circular de diâmetro até o do banzo, o gerador solda cada diagonal direto no banzo, sem chapa (`BracingTemplates.TubeJoint`). Duas diagonais do mesmo lado formam um nó K/N com afastamento; as demais saem como nós T/Y.
+- **Verificação.** `TubeJointDesign` segue a EN 1993-1-8:2005, 7.4: tabela 7.1 para o domínio de validade e tabela 7.2 para a plastificação da face do banzo e a punção. É a mesma família de equações da NBR 16239, com γ_a1 = 1,10. O k_p usa a maior compressão do banzo, sem descontar as componentes das diagonais, o que fica a favor da segurança. O filete em volta da diagonal é verificado com comprimento π·d. Diagonais sobrepostas (g < t₁ + t₂) reprovam pelo domínio, com o motivo.
+- **Banzo de tubo no pilar.** O banzo CHS que termina no nó vai para a cartela como uma diagonal, quando a barra tem diagonal de tubo circular em algum dos seus nós.
+- **Terça sobre tubo.** A terça também apoia em banzo tubular, com a chapa de apoio na face de cima.
+
+Resultado na cobertura em tubos (3 tesouras Warren de 15 m, 66 ligações): tudo ligado e zero interferência. O que reprova tem motivo: com banzo Ø 114,3 × 4,75, a face do banzo plastifica (até 1,65); com 6,35 a face passa e sobra a solda de duas diagonais Ø 60,3 × 3,0, que já estão acima da própria resistência ao escoamento.

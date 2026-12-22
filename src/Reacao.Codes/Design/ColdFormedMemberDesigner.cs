@@ -123,6 +123,72 @@ internal static class ColdFormedMemberDesigner
         };
     }
 
+    /// <summary>
+    /// Cantoneira dobrada de abas iguais com flexão (9.8.2), nos eixos principais: o eixo maior (1) é o de simetria, com
+    /// M_e = C_b·r_0·√(N_ey·N_ez) de 9.8.2.2 e N_ey pelo eixo menor; no eixo menor (2) não há FLT, porque a barra fletida
+    /// em torno do eixo de menor inércia não flamba lateralmente. M_ℓ pela aba como elemento AL (k = 0,43, Tabela 5, a
+    /// favor da segurança com o gradiente de tensões). Os momentos locais giram para os eixos principais somando os
+    /// módulos das parcelas, porque o sinal não diz qual lado comprime; cortante na aba mais solicitada como alma (9.8.3)
+    /// com k_v = 1,2 (borda livre); flexão composta por 9.9 nos eixos principais.
+    /// </summary>
+    private static void AngleFlexure(Shape shape, SectionProperties p, SteelGrade steel, MemberDesign design, double length,
+        IReadOnlyList<(string Combination, SectionForces F)> all, double? nt, double? nc, AddCheck add, List<CriteriaIssue> notes)
+    {
+        var (c, s) = (Math.Abs(Math.Cos(p.PrincipalAngle)), Math.Abs(Math.Sin(p.PrincipalAngle)));
+        (double M1, double M2) Principal(SectionForces f) => (Math.Abs(f.My) * c + Math.Abs(f.Mz) * s, Math.Abs(f.My) * s + Math.Abs(f.Mz) * c);
+        var flat = shape.Bw - (shape.T + shape.InnerRadius);
+        var lb = new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
+            .Select(f => (f ?? new FlangeBracing()).Segments(length).Max()).Max();
+
+        double? m1Rd = null, m2Rd = null;
+        var a1 = all.MaxBy(t => Principal(t.F).M1);
+        if (Principal(a1.F).M1 > 0)
+        {
+            var w1 = p.W1!.Value;
+            var me = Nbr14762Members.ElasticLateralMoment(shape.Section, lb, lb, steel, LateralBucklingShape.Symmetric, design.LateralBuckling?.Cb ?? 1.0);
+            var r = Nbr14762Members.Flexure(w1, w1, Nbr14762Members.LocalMoment(0.43, flat, shape.T, w1, steel.E), me, null, steel, Principal(a1.F).M1);
+            m1Rd = r.Resistance;
+            add("nbr14762.flexao.maior", "Flexão no eixo principal maior", Nbr14762.Ref("9.8.2"), a1, r.Trail);
+        }
+
+        var a2 = all.MaxBy(t => Principal(t.F).M2);
+        if (Principal(a2.F).M2 > 0)
+        {
+            var w2 = p.W2!.Value;
+            var r = Nbr14762Members.Flexure(w2, w2, Nbr14762Members.LocalMoment(0.43, flat, shape.T, w2, steel.E), null, null, steel, Principal(a2.F).M2);
+            m2Rd = r.Resistance;
+            add("nbr14762.flexao.menor", "Flexão no eixo principal menor", Nbr14762.Ref("9.8.2"), a2, r.Trail);
+        }
+
+        var v = all.MaxBy(t => Math.Max(Math.Abs(t.F.Vy), Math.Abs(t.F.Vz)));
+        var vSd = Math.Max(Math.Abs(v.F.Vy), Math.Abs(v.F.Vz));
+        if (vSd > 0)
+        {
+            var step = Nbr14762Members.Shear(flat, shape.T, steel, shear: vSd, bucklingCoefficient: 1.2);
+            step.Comment = "Aba paralela ao cortante tomada como alma (9.8.3) com k_v = 1,2 (borda livre).";
+            add("nbr14762.cortante", "Cortante na aba", Nbr14762.Ref("9.8.3"), v, step);
+        }
+
+        CalcStep? worst = null;
+        (string C, SectionForces F) at = default;
+        foreach (var t in all)
+        {
+            var (q1, q2) = Principal(t.F);
+            var nRd = t.F.N == 0 ? 1.0 : t.F.N > 0 ? nt : nc;
+            if (nRd is null || (q1 == 0 && q2 == 0) || (t.F.N == 0 && (q1 == 0 || q2 == 0)))
+                continue;
+            var step = q1 > 0
+                ? Nbr14762Members.Combined(t.F.N, nRd.Value, q1, m1Rd!.Value, q2, m2Rd)
+                : Nbr14762Members.Combined(t.F.N, nRd.Value, q2, m2Rd!.Value);
+            if (worst is null || step.Value > worst.Value)
+                (worst, at) = (step, t);
+        }
+
+        if (worst is not null)
+            add("nbr14762.interacao", "Força axial e flexão", Nbr14762.Ref("9.9"), at, worst);
+        notes.Add(new(CriteriaIssueKind.Note, "NBR14762_CANTONEIRA_FLEXAO_EIXOS", "Cantoneira dobrada com flexão nos eixos principais: FLT só no eixo maior (9.8.2.2), M_ℓ pela aba como elemento AL com k = 0,43 e momentos locais girados somando os módulos, a favor da segurança.", Nbr14762.Ref("9.8.2")));
+    }
+
     internal static void Check(
         Shape shape,
         SectionProperties p,
@@ -196,7 +262,13 @@ internal static class ColdFormedMemberDesigner
         if (shape.AxialOnly)
         {
             if (all.Any(a => a.F.My != 0 || a.F.Mz != 0 || a.F.Vy != 0 || a.F.Vz != 0))
-                notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CANTONEIRA_FLEXAO", $"Flexão e cortante na {shape.Name} ainda não verificados pela fachada (só força axial).", Nbr14762.Ref("9.8")));
+            {
+                if (section.Symmetry != SectionSymmetry.MonoX || p.W1 is null || p.W2 is null)
+                    notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CANTONEIRA_FLEXAO", $"Flexão e cortante na {shape.Name} de abas desiguais ainda não verificados pela fachada (só força axial).", Nbr14762.Ref("9.8")));
+                else
+                    AngleFlexure(shape, p, steel, design, length, all, nt, nc, add, notes);
+            }
+
             return;
         }
 
