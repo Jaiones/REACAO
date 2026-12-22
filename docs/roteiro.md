@@ -760,6 +760,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Fatoração esparsa multifrontal com ordem de grau mínimo no lugar do perfil (22/12): P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s
 - [x] P-Delta de prédio com lajes: refinamento aceita o piso do arredondamento e cargas das cascas guardadas entre iterações (22/12; 8 combinações do prédio de concreto de 8 pavimentos de 57 s para 37 s)
 - [x] Casos e combinações em lotes pela memória livre: com a máquina acima de 3/4 da memória, o próximo espera um terminar (22/12)
+- [x] Pano de carga sem barra vai para a laje do mesmo plano (vento no telhado liso; 22/12)
 - [x] Armazenamento esparso da montagem e da redução
 - [x] Galpão completo do gerador com todas as ligações, do modelo ao memorial (22/12; 436 barras, 314 ligações, cerca de 1 min): ligação genérica verificada na janela depois da análise (o resultado leva as mesmas ligações do documento), geração fora do fio da tela (parava 9 s) e sem aviso falso nas diagonais e correntes
 - [x] CI: um teste que segura 5 min sozinho derruba a execução com o nome dele, e o que passa de 2 min vira aviso no PR
