@@ -821,3 +821,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Gerador de galpão (22/12): terças e longarinas biapoiadas como opção; pilares e pilaretes travados nas longarinas
 - [x] Pilaretes de oitão (22/12): número par e simétrico, nenhum sob a cumeeira (pedido da frente de contraventamentos); por padrão, o menor par com vão até o maior módulo; a viga da ponta se divide no topo de cada um
 - [x] Troca por grupo (22/12): barra sem esforço em nenhuma combinação (SEM_ESFORCOS, tirante que nunca traciona) não impede o grupo
+- [x] Galpão gerado completo como teste (22/12): pórticos, terças e longarinas com correntes, oitões, X de barra redonda; depois da troca pelo mais leve todas as barras atendem (24,8 kg/m² no 20 × 12). Terças biapoiadas com a torção solta numa ponta
