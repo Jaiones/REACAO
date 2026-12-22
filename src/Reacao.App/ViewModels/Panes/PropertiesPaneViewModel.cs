@@ -281,6 +281,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddLayerField();
         if (!_selection.Nodes.IsEmpty)
             AddNodeFields();
+        if (_selection.Nodes.Count == 1)
+            AddTimberJointFields(_selection.Nodes.Min);
         if (!_selection.Members.IsEmpty)
             AddMemberFields();
         if (!_selection.Panels.IsEmpty)
@@ -717,6 +719,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
         else if (ids.ToList() is [var pa, var pb] && BracingEdits.IsValidPair(_document, pa, pb, ignoreOtherPairs: false))
             Fields.Add(new ActionField(_l["properties.bracingPair"], _l["properties.bracingPair.none"],
                 _l["properties.bracingPair.add"], () => Run(BracingEdits.Pair(pa, pb))));
+        if (members.Count == 1)
+            AddTimberBuiltUpFields(members[0]);
     }
 
     /// <summary>Mísulas por cota (4.6c), só quando todas as barras são de concreto com altura h do catálogo.</summary>
