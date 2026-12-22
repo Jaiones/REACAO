@@ -10,6 +10,8 @@ on:
       - 'scripts/instaladores/**'
       - '.github/workflows/instaladores.yml'
       - 'src/Reacao.App/Reacao.App.csproj'
+      - 'src/Reacao.App/App.axaml.cs'
+      - 'src/Reacao.App/Assets/Icones/**'
       - 'src/Reacao.Mcp/Reacao.Mcp.csproj'
 
 permissions:
@@ -56,6 +58,14 @@ jobs:
           Start-Sleep 5; $app.Refresh()
           if ($app.HasExited) { throw "o programa fechou logo depois de abrir, com $($app.ExitCode)" }
           Stop-Process $app
+
+          # Duplo clique no arquivo: abre pela associação do .reacao.
+          Copy-Item src/Reacao.App/Examples/galpao-20x18.reacao "$env:RUNNER_TEMP/duplo clique.reacao"
+          Start-Process "$env:RUNNER_TEMP/duplo clique.reacao"
+          foreach ($i in 1..60) { Start-Sleep 1; $app = Get-Process Reacao -ErrorAction Ignore; if ($app.MainWindowTitle -like '*duplo clique*') { break } }
+          "Janela: $($app.MainWindowTitle)"
+          if ($app.MainWindowTitle -notlike '*duplo clique*') { throw 'o duplo clique não abriu o arquivo' }
+          Stop-Process $app
           "PROGRAMA=$pasta" -replace '\\', '/' >> $env:GITHUB_ENV
 
       - name: Instalar e abrir (macOS)
@@ -68,6 +78,14 @@ jobs:
           open /Applications/Reacao.app
           sleep 15
           pgrep -x Reacao || { echo 'o programa não ficou aberto'; exit 1; }
+          pkill -x Reacao
+          sleep 2
+
+          # Duplo clique no arquivo: abre pelo tipo .reacao declarado no Info.plist; o arquivo aberto entra nos recentes.
+          cp src/Reacao.App/Examples/galpao-20x18.reacao "$RUNNER_TEMP/duplo clique.reacao"
+          open "$RUNNER_TEMP/duplo clique.reacao"
+          sleep 15
+          grep 'duplo clique.reacao' "$HOME/Library/Application Support/Reacao/settings.json"
           pkill -x Reacao
           echo PROGRAMA=/Applications/Reacao.app/Contents/MacOS >> "$GITHUB_ENV"
 

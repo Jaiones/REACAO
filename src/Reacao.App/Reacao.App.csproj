@@ -6,6 +6,7 @@
     <AssemblyName>Reacao</AssemblyName>
     <RootNamespace>Reacao.App</RootNamespace>
     <Version>0.2.0</Version>
+    <ApplicationIcon>Assets\Icones\programa.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
@@ -38,6 +39,7 @@
     <EmbeddedResource Include="Localization\Strings\*.json" WithCulture="false" />
     <EmbeddedResource Include="Examples\*.reacao" />
     <EmbeddedResource Include="Assets\Mapas\*.json" />
+    <AvaloniaResource Include="Assets\Icones\programa.ico" />
   </ItemGroup>
 
   <ItemGroup>

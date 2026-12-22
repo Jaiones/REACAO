@@ -28,6 +28,8 @@ Três fatos definiram o desenho:
    de referência da API publicados no NuGet (`Nice3point.Revit.Api.*`), que não vão junto na distribuição.
 3. **Identidade pelo número da barra.** Ao exportar, o add-in grava no elemento do Revit (Extensible Storage) o número da
    barra no Reação, e o Reação respeita esse número. O formato `.reacao` não muda.
+   Os números novos do Revit começam acima do maior que o Reação já usou, com folga para os trechos e as barras que ele
+   criar (`RevitNumbering`); a cópia de um elemento recebe número próprio.
 4. **Barra física dividida nos nós.** Na leitura, as pontas a menos de 5 mm viram um nó, a barra é dividida nos nós que
    caem sobre ela e os trechos viram uma peça (`MemberPiece`). O primeiro trecho guarda o número do elemento; os outros
    recebem números acima de todos. Na escrita, a peça de seção, material e giro iguais volta a ser uma barra, com o menor número.
@@ -49,8 +51,8 @@ Três fatos definiram o desenho:
 
 ## Próximas etapas
 
-1. Contrato, mapeamento e comandos na aba Arquivo (este PR).
-2. Add-in do Revit 2026.
+1. Contrato, mapeamento e comandos na aba Arquivo (feito).
+2. Add-in do Revit 2026 (feito, falta testar no Revit).
 3. Atualizar o modelo aberto no Reação pelo pacote, sem perder cargas e critérios.
 4. Ligações padrão do Revit nos dois sentidos.
 

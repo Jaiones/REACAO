@@ -152,7 +152,10 @@ public sealed class ConcreteModuleTests : IDisposable
     [Fact]
     public void Settings_are_written_to_concrete_criteria()
     {
-        _s.Vm.Session.OpenJson(Model());
+        var withSlab = ModelFile.FromJson(Model());
+        Vector3 V(double x, double y) => new(x, y, 0);
+        withSlab.SetPlate(new Plate(1, [V(0, 0), V(6, 0), V(6, 4), V(0, 4)], 0.12, Concrete.FromFck(30).ToCoreMaterial(), 0.5));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(withSlab));
         _s.Vm.OpenConcreteSettings();
         var vm = _s.Vm.ConcreteModule!;
         Assert.Equal(1, vm.TabIndex);
@@ -171,10 +174,12 @@ public sealed class ConcreteModuleTests : IDisposable
         // P-Delta e 15.7.3 sobrevivem à recarga da tela entre as edições; viga com EI × 0,4.
         Assert.True(doc.Analysis.PDelta.Enabled);
         Assert.Equal(StiffnessModifiers.Bending(0.4), doc.Members[1].Modifiers);
+        Assert.Equal(0.3, doc.Plates[1].StiffnessFactor);
         Assert.True(vm.PhysicalNonlinearity);
 
         vm.PhysicalNonlinearity = false;
         vm.ApplySettingsCommand.Execute(null);
         Assert.Null(_s.Vm.Session.Document.Members[1].Modifiers);
+        Assert.Equal(1, _s.Vm.Session.Document.Plates[1].StiffnessFactor);
     }
 }
