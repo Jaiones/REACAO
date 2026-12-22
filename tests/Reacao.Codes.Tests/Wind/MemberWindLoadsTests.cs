@@ -208,7 +208,7 @@ public class MemberWindLoadsTests
     /// <summary>
     /// Pilar W 200 × 15,0 em pé com vento em X, contra a face da mesa: α = 90° na figura do I, c = d = 0,20 m e bf/d =
     /// 0,5, entre as colunas de mesas 0,48c (Cy = 0,9) e c (Cy = 1,9): Cy = 0,9 + 1,0·0,02/0,52 = 0,9385;
-    /// F = 0,9385·0,20 = 0,1877 kN/m. Cantoneira fica sem vento, com aviso.
+    /// F = 0,9385·0,20 = 0,1877 kN/m.
     /// </summary>
     [Fact]
     public void Pilar_I_de_catalogo_pela_Tabela_26()
@@ -218,10 +218,6 @@ public class MemberWindLoadsTests
         var l = Assert.Single(w.Case.UniformLoads);
         Assert.Equal(LoadDirection.GlobalX, l.Direction);
         Assert.Equal(0.1877, l.Value, 1e-3);
-        var angle = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Shape == ProfileShape.Angle);
-        var a = MemberWindLoads.IsolatedBars("V", [Bar(1, 0, 0, 0, 0, 0, 4, angle.ToCoreSection())], Nbr6123.Edition2023, _ => 1.0, 0);
-        Assert.Empty(a.Case.UniformLoads);
-        Assert.Single(a.Warnings);
     }
 
     // Pórtico de galpão no plano x = cte: pilares de 6 m em y = 0 e 20, cumeeira a 7 m em y = 10.
@@ -250,5 +246,72 @@ public class MemberWindLoadsTests
         var columns = across.Case.UniformLoads.Where(l => l.Member.Id % 10 is 1 or 2).ToList();
         Assert.All(columns, l => { Assert.Equal(LoadDirection.GlobalY, l.Direction); Assert.Equal(0.20, l.Value, 1e-9); });
         Assert.Equal(6, columns.Count);
+    }
+
+    // Módulos das forças por metro num pilar vertical do perfil, q = 1, com o vento nas direções dadas, em ordem crescente.
+    private static (double[] Forces, MemberWindCase Last) Around(CatalogProfile profile, params double[] directions)
+    {
+        var bar = Bar(1, 0, 0, 0, 0, 0, 4, profile.ToCoreSection());
+        MemberWindCase w = null!;
+        var forces = directions.Select(d =>
+        {
+            w = MemberWindLoads.IsolatedBars("V", [bar], Nbr6123.Edition2023, _ => 1.0, d);
+            var fx = w.Case.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalX).Sum(l => l.Value);
+            var fy = w.Case.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalY).Sum(l => l.Value);
+            return Math.Sqrt(fx * fx + fy * fy);
+        }).Order().ToArray();
+        return (forces, w);
+    }
+
+    /// <summary>
+    /// Cantoneira de abas iguais (Tabela 26, vértice a sotavento), abas c ao longo de X e Y: os ventos nas bissetrizes dão
+    /// α = 0° (entra no lado côncavo: Cx = Cy = 1,8, |F| = 1,8·√2·c = 2,546c), α = 180° (−1,4 e −1,4: 1,980c) e α = 90°
+    /// dos dois lados (−1,9 e −1,0: √(1,9² + 1,0²)·c = 2,147c).
+    /// </summary>
+    [Fact]
+    public void Cantoneira_de_abas_iguais_pela_Tabela_26()
+    {
+        var angle = ProfileCatalogs.All.SelectMany(c => c.Profiles)
+            .First(p => p.Shape == ProfileShape.ColdFormedAngle && p.Dimensions.TryGetValue("a", out var a) && p.Dimensions.TryGetValue("b", out var b) && a == b);
+        var bounds = angle.ToCoreSection().Bounds!;
+        var c = bounds.YMax - bounds.YMin;
+        var (f, w) = Around(angle, 45, 135, 225, 315);
+        Assert.All(new[] { 1.980, 2.147, 2.147, 2.546 }.Zip(f), p => Assert.Equal(p.First * c, p.Second, 2e-3 * c));
+        Assert.Empty(w.Warnings);
+    }
+
+    /// <summary>
+    /// T laminado de mesa igual à altura (T 19,05 × 2,50, c = bf = 19,05 mm, alma 19,05 mm, menor que 1,1c): pilar com vento nos
+    /// eixos dá α = 0° (vento na mesa: Cx = 2,0, |F| = 2,0c), α = 180° (na ponta da alma: −1,7 e 2,1, 2,702c) e α = 90°
+    /// (−1,6 e 2,15: 2,680c).
+    /// </summary>
+    [Fact]
+    public void Perfil_T_pela_Tabela_26()
+    {
+        var tee = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == "T 19,05 x 2,50");
+        var (f, _) = Around(tee, 0, 90, 180, 270);
+        Assert.All(new[] { 2.0, 2.680, 2.680, 2.702 }.Zip(f), p => Assert.Equal(p.First * 0.01905, p.Second, 1e-4));
+    }
+
+    /// <summary>Z formado a frio não está na Tabela 26: Ca = 2,1 na largura projetada, na direção do vento, com aviso.</summary>
+    [Fact]
+    public void Forma_fora_da_Tabela_26_usa_valor_a_favor_da_seguranca()
+    {
+        var z = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Shape == ProfileShape.ColdFormedLippedZ);
+        var b = z.ToCoreSection().Bounds!;
+        // pilar vertical: z local = −X, então o vento em X vê a largura em y local.
+        var (f, w) = Around(z, 0);
+        Assert.Equal(2.1 * (b.YMax - b.YMin), f[0], 1e-9);
+        Assert.Contains(w.Warnings, t => t.Contains("não está na Tabela 26"));
+    }
+
+    /// <summary>Seção sem retângulo envolvente nem referência (arquivo antigo), com o nome do perfil: as cotas vêm do catálogo.</summary>
+    [Fact]
+    public void Secao_sem_cotas_usa_o_catalogo_pelo_nome()
+    {
+        var bare = Section.Plane("W 200 x 15,0", 1.9e-3, 1.3e-5);
+        var w = MemberWindLoads.IsolatedBars("V", [Bar(1, 0, 0, 0, 0, 0, 4, bare)], Nbr6123.Edition2023, _ => 1.0, 0);
+        Assert.Equal(0.1877, Assert.Single(w.Case.UniformLoads).Value, 1e-3);
+        Assert.NotNull(MemberWindLoads.ShadowWidth(Bar(1, 0, 0, 0, 0, 0, 4, bare), new Vector3(1, 0, 0)));
     }
 }
