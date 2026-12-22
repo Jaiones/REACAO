@@ -89,6 +89,12 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
 
     partial void OnLimitDriftChanged(bool value) => _ = RunAsync();
 
+    /// <summary>Cada análise da troca pela P-Delta: o perfil leve é escolhido com os efeitos de 2ª ordem. Mais lento.</summary>
+    [ObservableProperty]
+    private bool _secondOrder;
+
+    partial void OnSecondOrderChanged(bool value) => _ = RunAsync();
+
     partial void OnDriftTextChanged(string value)
     {
         if (DriftRatio is not null)
@@ -117,7 +123,7 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
         var progress = new Progress<string>(n => { if (!run.IsCancellationRequested) Message = _l.Format("optgroups.progress", n); });
         try
         {
-            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, _analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio), run.Token);
+            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, _analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio, secondOrder: SecondOrder), run.Token);
             foreach (var g in result.Groups)
                 Rows.Add(new GroupOptimizeRow(g));
             Totals = _l.Format("optgroups.totals", result.MassBefore.ToString("N0", _l.Culture), result.MassAfter.ToString("N0", _l.Culture),
