@@ -25,6 +25,9 @@ public static class ModelScan
     {
         var problems = AnalysisRunner.Verify(d);
         var result = new List<ResultMessage>(problems);
+        // O cálculo recusa modelo sem casos (ResultSet, SEM_CASOS): Verificar avisa antes, em vez de dizer "sem problemas".
+        if (d.LoadCases.Count == 0 && !problems.Any(p => p.Code == "SEM_CASOS"))
+            result.Add(new ResultMessage(MessageSeverity.Error, "SEM_CASOS", "", []));
         var failed = problems.Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
         var english = l.Language.StartsWith("en", StringComparison.Ordinal);
 

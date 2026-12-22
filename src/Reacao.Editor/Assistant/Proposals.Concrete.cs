@@ -131,3 +131,41 @@ public sealed record ReinforcementOp(int Barra, BarrasArmadura? Inferior = null,
         return r;
     }
 }
+
+/// <summary>Malha de uma face numa direção: diâmetro e espaçamento em m.</summary>
+public sealed record MalhaLaje(double Diametro, double Espacamento);
+
+/// <summary>
+/// Armadura adotada de uma laje de concreto (formato 34, ADR 0258) nos eixos locais x e y da placa: <c>InferiorX</c>,
+/// <c>InferiorY</c>, <c>SuperiorX</c>, <c>SuperiorY</c>. O que vier nulo fica na escolha automática; sem nada, a laje
+/// volta toda à automática. Os números são do usuário; quem verifica é a tela NBR 6118.
+/// </summary>
+public sealed record SlabReinforcementOp(int Laje, MalhaLaje? InferiorX = null, MalhaLaje? InferiorY = null, MalhaLaje? SuperiorX = null,
+    MalhaLaje? SuperiorY = null) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d) =>
+        [new ProposalChange($"laje {Laje}, armadura", Text(ReinforcementEdits.OfSlab(d, Laje)), Text(Build(d)))];
+
+    internal override EditCommand ToEdit(ModelDocument d) => ReinforcementEdits.SetSlab(Build(d));
+
+    private static string Text(SlabReinforcement? r)
+    {
+        static string? Bars(string name, SlabBars? b) => b is null ? null : $"{name} ϕ {F(b.Diameter * 1000)} c/ {F(b.Spacing * 1000)} mm";
+        var parts = new[] { Bars("inferior x", r?.BottomX), Bars("inferior y", r?.BottomY), Bars("superior x", r?.TopX), Bars("superior y", r?.TopY) }
+            .OfType<string>().ToList();
+        return parts.Count == 0 ? "automática" : string.Join("; ", parts);
+    }
+
+    private SlabReinforcement Build(ModelDocument d)
+    {
+        if (!d.Plates.TryGetValue(Laje, out var p))
+            throw new ProposalException($"A laje {Laje} não existe.");
+        if (p.Kind != PlateKind.Slab || p.Material.Kind is not (MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
+            throw new ProposalException($"A placa {Laje} não é laje de concreto.");
+        static SlabBars? Bars(MalhaLaje? m) => m is null ? null : new SlabBars(m.Diametro, m.Espacamento);
+        var r = new SlabReinforcement(Laje) { BottomX = Bars(InferiorX), BottomY = Bars(InferiorY), TopX = Bars(SuperiorX), TopY = Bars(SuperiorY) };
+        if (r.Validate() is { Count: > 0 } errors)
+            throw new ProposalException(string.Join(" ", errors));
+        return r;
+    }
+}

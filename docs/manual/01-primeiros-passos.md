@@ -4,7 +4,7 @@
 
 O Reação abre na aba **Arquivo**. As outras abas ficam travadas até você escolher um projeto:
 
-- **Novo**: projeto vazio.
+- **Novo**: projeto vazio, já com os casos Peso próprio e Sobrecarga de uso.
 - **Abrir**: um arquivo `.reacao`.
 - **Recentes**: reabre o último projeto; a seta ▾ lista os outros.
 - **Exemplo**: um galpão de 20 × 18 m com 3 casos de carga, bom para conhecer o programa.

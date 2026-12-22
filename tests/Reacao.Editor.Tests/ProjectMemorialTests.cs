@@ -54,6 +54,8 @@ public sealed class ProjectMemorialTests
         m.AddLoadCase(q);
         m.AddCombination("ELU", (g, 1.4), (q, 1.4));
         m.AddCombination("ELS", (g, 1.0), (q, 1.0));
+        m.AddCombination(new LoadCombination("QP", [(g, 1.0), (q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(g, 1.0), (q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
         return m;
     }
 
@@ -66,6 +68,9 @@ public sealed class ProjectMemorialTests
 
         var doc = ProjectMemorial.Build(model, set, ApostilaLevel.Technical);
 
+        Assert.All(doc.Data.Cases, c => Assert.Equal(1, c.LoadCount)); // a carga de laje conta (saía "0 cargas")
+        Assert.Contains("1 laje ou parede", doc.ToHtml(), StringComparison.Ordinal);
+
         var columns = doc.Elements.Where(e => e.Group == ProjectMemorial.ConcreteGroup).ToList();
         Assert.Equal(9, columns.Count);
         Assert.All(columns, e => Assert.NotEmpty(e.Checks));
@@ -77,6 +82,9 @@ public sealed class ProjectMemorialTests
 
         var slabs = Assert.Single(doc.Chapters, c => c.Title == "Lajes e punção");
         Assert.Contains(slabs.Tables, t => t.Title.StartsWith("Lajes maciças", StringComparison.Ordinal) && t.Rows.Count == 1);
+        var service = Assert.Single(slabs.Tables, t => t.Title.StartsWith("Lajes maciças: flecha", StringComparison.Ordinal));
+        Assert.Equal("L1", Assert.Single(service.Rows)[0]);
+        Assert.NotEqual("", service.Rows[0][1]); // flecha calculada, sem erro
         var punching = Assert.Single(slabs.Tables, t => t.Title.StartsWith("Punção", StringComparison.Ordinal));
         Assert.Equal(9, punching.Rows.Count); // interno, bordas e cantos
 

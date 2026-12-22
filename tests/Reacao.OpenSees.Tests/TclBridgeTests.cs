@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "2ª ordem com cortante", "parede", "histórico com engastamento", "dinâmica com tirantes", "cabos", "estaca comprimida" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "2ª ordem com cortante", "parede", "histórico com engastamento", "dinâmica com tirantes", "cabos", "estaca comprimida", "casca com corpo rígido" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -134,6 +134,12 @@ public class TclBridgeTests : BridgeTestBase
             {
                 var (m, r) = CableBridgeTests.GuyedMast();
                 return (m, new EngineAnalysis[] { r });
+            }
+
+            case "casca com corpo rígido":
+            {
+                var (m, l) = PlatesBridgeTests.RigidHead();
+                return (m, new EngineAnalysis[] { new BucklingRequest(l, 3) });
             }
 
             case "estaca comprimida":

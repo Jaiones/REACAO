@@ -32,12 +32,12 @@ public class ColdFormedMemberDesignerTests
     private static CatalogProfile Largest(ProfileShape shape) => ProfileCatalogs.All.SelectMany(c => c.Families)
         .First(f => f.Shape == shape).Profiles.MaxBy(p => p["bw"])!;
 
-    private static StructuralModel Purlin(CatalogProfile? profile = null)
+    private static StructuralModel Purlin(CatalogProfile? profile = null, Material? material = null)
     {
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0, 0);
         var b = model.AddNode(2, 6, 0, 0);
-        model.AddMember(new Member(1, a, b, (profile ?? Ue).ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        model.AddMember(new Member(1, a, b, (profile ?? Ue).ToCoreSection(), material ?? SteelGrades.A572Grade50.ToCoreMaterial())
         {
             Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } },
         });
@@ -64,6 +64,21 @@ public class ColdFormedMemberDesignerTests
         Assert.DoesNotContain(r.Checks, c => c.Id == "nbr14762.momento-cortante"); // M e V não coexistem nas seções dadas
         Assert.Equal(CheckStatus.Ok, r.Status);
         Assert.True(p.Wx > 0);
+    }
+
+    [Fact]
+    public void Terca_em_aco_zincado_ZAR_345_e_verificada_com_o_fy_do_ZAR()
+    {
+        // ZAR 345 da ABNT NBR 7008-1 (fy = 345 MPa, fu = 430 MPa), o aço das terças galvanizadas dos catálogos.
+        const double q = 0.5;
+        var forces = new Forces([new(0, 0, 0, q * 3, 0, 0, 0), new(3, 0, 0, 0, 0, q * 36 / 8, 0), new(6, 0, 0, -q * 3, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(material: SteelGrades.ZAR345.ToCoreMaterial()), forces));
+
+        Assert.Equal(SteelDesignCode.Nbr14762, r.Code);
+        var ue = (ColdFormedLippedChannelSection)Ue.Section;
+        var vrd = Nbr14762Members.Shear(ue.Bw - 2 * (ue.T + ue.InnerRadius), ue.T, new CodeSteel(345e3, 430e3, 200e6, 77e6)).Value;
+        Assert.Equal(q * 3 / vrd, r.Checks.Single(c => c.Id == "nbr14762.cortante").Utilization, 9);
     }
 
     [Fact]
@@ -300,5 +315,69 @@ public class ColdFormedMemberDesignerTests
         Assert.InRange(0.2 / y.Utilization, 0.01, p.Wy * A572.Fy / 1.10 + 1e-9);
         Assert.Equal(x.Utilization + y.Utilization, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 9);
         Assert.DoesNotContain(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
+    }
+
+    /// <summary>
+    /// Perfil deitado (eixo y do perfil no y local): os esforços locais trocam de eixo com os do perfil. Viga biapoiada,
+    /// M = qL²/8 e V = qL/2 (solução fechada, Martha, Análise de Estruturas, 2. ed., 2017, cap. 3) fletindo em torno do
+    /// eixo x do perfil, que no deitado é o M_z local; deve dar o mesmo aproveitamento do perfil em pé com o mesmo
+    /// momento em M_y e sem travamento (L_b = L, C_b = 1).
+    /// </summary>
+    [Theory]
+    [InlineData(ProfileShape.ColdFormedLippedChannel)]
+    [InlineData(ProfileShape.ColdFormedHat)]
+    public void Perfil_deitado_troca_os_eixos_com_L_b_igual_a_L(ProfileShape shape)
+    {
+        var profile = Largest(shape);
+        StructuralModel Model(SectionAxis axis)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), profile.ToCoreSection() with { AxisOnLocalY = axis },
+                SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            return model;
+        }
+
+        var lying = Assert.Single(new SteelMemberDesigner().Check(Model(SectionAxis.Y),
+            new Forces([new(0, 0, 1.5, 0, 0, 0, 0), new(3, 0, 0, 0, 0, 0, 2.25), new(6, 0, -1.5, 0, 0, 0, 0)])));
+        var standing = Assert.Single(new SteelMemberDesigner().Check(Model(SectionAxis.X),
+            new Forces([new(0, 0, 0, 1.5, 0, 0, 0), new(3, 0, 0, 0, 0, 2.25, 0), new(6, 0, 0, -1.5, 0, 0, 0),
+                new(3, 0, 0, 0, 0, -2.25, 0)])));
+
+        Assert.Contains(lying.Notes, n => n.Id == "PERFIL_DEITADO_LB");
+        double U(MemberCheckResult r, string id) => r.Checks.Where(c => c.Id.StartsWith(id, StringComparison.Ordinal)).Max(c => c.Utilization);
+        Assert.Equal(U(standing, "nbr14762.flexao.x"), U(lying, "nbr14762.flexao.x"), 9);
+        Assert.Equal(U(standing, "nbr14762.cortante"), U(lying, "nbr14762.cortante"), 9);
+    }
+
+    /// <summary>
+    /// Cortante V_y nas mesas: cada mesa tomada como alma pelas expressões de 9.8.3 da NBR 14762:2010, com k_v = 1,2
+    /// na mesa de borda livre ou só com enrijecedor (cortante do eixo de menor inércia, AISC 360-22, G6) e k_v = 5 na
+    /// mesa da cartola, entre as duas almas. V_Rd conta à mão com h = largura plana da mesa.
+    /// </summary>
+    [Theory]
+    [InlineData(ProfileShape.ColdFormedChannel)]
+    [InlineData(ProfileShape.ColdFormedLippedChannel)]
+    [InlineData(ProfileShape.ColdFormedHat)]
+    public void Cortante_V_y_verifica_as_mesas(ProfileShape shape)
+    {
+        var profile = Largest(shape);
+        var (bf, t, r, corners, kv, flanges) = profile.Section switch
+        {
+            Reacao.Catalogs.Sections.ColdFormedChannelSection u => (u.Bf, u.T, u.InnerRadius, 1, 1.2, 2),
+            Reacao.Catalogs.Sections.ColdFormedLippedChannelSection u => (u.Bf, u.T, u.InnerRadius, 2, 1.2, 2),
+            Reacao.Catalogs.Sections.ColdFormedHatSection h => (h.Bf, h.T, h.InnerRadius, 2, 5.0, 1),
+            _ => throw new InvalidOperationException(),
+        };
+        var h0 = bf - corners * (t + r);
+        var root = Math.Sqrt(A572.E * kv / A572.Fy);
+        var vrd = (h0 / t <= 1.08 * root ? 0.6 * A572.Fy * h0 * t
+            : h0 / t <= 1.4 * root ? 0.65 * t * t * Math.Sqrt(kv * A572.Fy * A572.E)
+            : 0.905 * A572.E * kv * t * t * t / h0) / 1.10;
+        var forces = new Forces([new(0, 0, 0.8, 0, 0, 0, 0), new(3, 0, 0, 0, 0, 0, 1.2), new(6, 0, -0.8, 0, 0, 0, 0)]);
+
+        var res = Assert.Single(new SteelMemberDesigner().Check(Purlin(profile), forces));
+
+        Assert.Equal(0.8 / flanges / vrd, res.Checks.Single(c => c.Id == "nbr14762.cortante.mesas").Utilization, 9);
+        Assert.DoesNotContain(res.Notes, n => n.Id == "NBR14762_CORTANTE_Y");
     }
 }

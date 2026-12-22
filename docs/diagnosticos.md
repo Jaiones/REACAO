@@ -46,11 +46,13 @@ confere que todo código usado no núcleo e no solver está aqui e que todo cód
 |---|---|---|---|---|---|
 | `MODELO_VAZIO` | `MODELO_VAZIO` | — | — | O modelo não tem barras, cascas nem sólidos. | The model has no members, shells or solids. |
 | `SEM_APOIOS` | `SEM_APOIOS` | — | — | O modelo não tem apoios. | The model has no supports. |
+| `PARTE_SEM_APOIO` | `PARTE_SEM_APOIO` | `barras` | Member (até 20) | As barras não chegam a nenhum apoio: essa parte fica solta e o cálculo vai acusar mecanismo. | The members do not reach any support: this part is loose and the analysis will report a mechanism. |
 | `NO_COORDENADA_INVALIDA` | `NO_INVALIDO` | — | Node | O nó tem coordenada que não é um número finito. | The node has a coordinate that is not a finite number. |
 | `NO_FORA_DO_PLANO` | `FORA_DO_PLANO` | — | Node | O nó está fora do plano XZ (Y ≠ 0) num modelo plano. | The node is off the XZ plane (Y ≠ 0) in a plane model. |
 | `NOS_COINCIDENTES` | `NOS_COINCIDENTES` | — | Node, Node | Os nós estão na mesma posição. | The nodes are at the same position. |
 | `NO_SOLTO` | `NO_SOLTO` | — | Node | O nó não está ligado a nenhuma barra nem casca. | The node is not connected to any member or shell. |
 | `BARRAS_SOBREPOSTAS` | `BARRAS_SOBREPOSTAS` | — | Node, Node | Há mais de uma barra entre os nós. | There is more than one member between the nodes. |
+| `NO_SOBRE_BARRA` | `BARRAS_SOBREPOSTAS` | — | Node, Member | O nó está sobre a barra, mas a barra não passa por ele: os dois não se ligam no cálculo. | The node lies on the member, but the member does not pass through it: they are not connected in the analysis. |
 | `CASCA_EM_MODELO_PLANO` | `CASCA_INVALIDA` | — | Shell | A casca está num modelo plano: cascas só entram no modelo espacial. | The shell is in a plane model: shells are only allowed in the space model. |
 | `CASCA_ESPESSURA` | `CASCA_INVALIDA` | — | Shell | A casca precisa de espessura positiva. | The shell needs a positive thickness. |
 | `CASCA_ESPESSURA_E_G` | `CASCA_INVALIDA` | — | Shell | A casca precisa de espessura, E e G positivos. | The shell needs positive thickness, E and G. |
@@ -132,6 +134,7 @@ Valores de argumentos que são palavras:
 | `MASSA_ROTACAO_TRAVADA` | — | — | A inércia de rotação em nós cujas rotações foram travadas foi desprezada: nenhuma barra dá rigidez a essa rotação. | Rotary inertia at nodes whose rotations were locked was neglected: no member stiffens that rotation. |
 | `GEOMETRICA_ROTACAO_TRAVADA` | — | — | A rigidez geométrica nas rotações travadas foi desprezada: nenhuma barra dá rigidez a essa rotação. | Geometric stiffness at locked rotations was neglected: no member stiffens that rotation. |
 | `GRADIENTES_CONJUGADOS` | `iteracoes`, `incognitas` | — | Sistema resolvido por gradientes conjugados precondicionados em {iteracoes} iterações ({incognitas} incógnitas). | System solved by preconditioned conjugate gradients in {iteracoes} iterations ({incognitas} unknowns). |
+| `MAL_CONDICIONADO` | `grau`, `algarismos` | Node | O nó perde {algarismos} algarismos em {grau}: quase mecanismo ou rigidezes muito desproporcionais ligadas a ele. | The node loses {algarismos} digits in {grau}: near-mechanism or very disproportionate stiffnesses connected to it. |
 | `COMBINACAO_APROXIMADA` | `caso`, `combinacao` | — | O caso "{caso}" teve comportamento não linear: a superposição na combinação "{combinacao}" é só aproximada. | Load case "{caso}" behaved nonlinearly: superposition in combination "{combinacao}" is only approximate. |
 | `MODAL_RIGIDEZ_DO_CASO` | `caso` | — | Rigidez com os esforços do caso "{caso}" (P-Delta). | Stiffness includes the forces of load case "{caso}" (P-Delta). |
 | `MODAL_POUCOS_MODOS` | `modos` | — | O modelo só tem {modos} modo(s) com massa. | The model has only {modos} mode(s) with mass. |
@@ -214,12 +217,12 @@ erro da análise.
 | Verificação | PT-BR | EN-US | Quando | Categorias |
 |---|---|---|---|---|
 | `ELEMENTOS` | Modelo com barras, cascas ou sólidos | Model has members, shells or solids | modelo | `MODELO_VAZIO` |
-| `APOIOS` | Modelo com apoios | Model has supports | modelo | `SEM_APOIOS` |
+| `APOIOS` | Modelo com apoios | Model has supports | modelo | `SEM_APOIOS`, `PARTE_SEM_APOIO` |
 | `COORDENADAS` | Coordenadas dos nós | Node coordinates | modelo | `NO_INVALIDO` |
 | `NOS_COINCIDENTES` | Nós coincidentes | Coincident nodes | modelo | `NOS_COINCIDENTES` |
 | `NOS_SOLTOS` | Nós sem elemento | Nodes without elements | modelo | `NO_SOLTO` |
 | `MODELO_PLANO` | Nós, barras e apoios no plano do modelo plano | Nodes, members and supports in the plane of a plane model | modelo | `FORA_DO_PLANO` |
-| `GEOMETRIA_DAS_BARRAS` | Comprimento e sobreposição das barras | Member length and overlap | modelo | `BARRA_COMPRIMENTO_NULO`, `BARRAS_SOBREPOSTAS` |
+| `GEOMETRIA_DAS_BARRAS` | Comprimento e sobreposição das barras | Member length and overlap | modelo | `BARRA_COMPRIMENTO_NULO`, `BARRAS_SOBREPOSTAS`, `NO_SOBRE_BARRA` |
 | `PROPRIEDADES_DAS_BARRAS` | Seção, material e base elástica das barras | Member section, material and elastic foundation | modelo | `PROPRIEDADE_INVALIDA`, `COMBINACAO_NAO_SUPORTADA` |
 | `LIGACOES_DAS_BARRAS` | Ligações e liberações das barras | Member end connections and releases | modelo | `LIGACAO_INVALIDA`, `LIBERACAO_NAS_DUAS_PONTAS`, `LIBERACOES_INSTAVEIS` |
 | `CASCAS` | Cascas | Shells | modelo | `CASCA_INVALIDA`, `CASCA_EMPENADA` |
@@ -233,7 +236,7 @@ erro da análise.
 ## Categorias do verificador (`ModelIssue.Code`)
 
 Códigos de sempre, mantidos para quem já filtra por eles; cada um reúne vários diagnósticos da tabela de
-verificação: `MODELO_VAZIO`, `SEM_APOIOS`, `NO_INVALIDO`, `FORA_DO_PLANO`, `NOS_COINCIDENTES`, `NO_SOLTO`,
+verificação: `MODELO_VAZIO`, `SEM_APOIOS`, `PARTE_SEM_APOIO`, `NO_INVALIDO`, `FORA_DO_PLANO`, `NOS_COINCIDENTES`, `NO_SOLTO`,
 `BARRAS_SOBREPOSTAS`, `CASCA_INVALIDA`, `CASCA_EMPENADA`, `SOLIDO_INVALIDO`, `RESTRICAO_INVALIDA`,
 `DIAFRAGMA_INVALIDO`, `BARRA_COMPRIMENTO_NULO`, `PROPRIEDADE_INVALIDA`, `LIGACAO_INVALIDA`,
 `COMBINACAO_NAO_SUPORTADA`, `LIBERACAO_NAS_DUAS_PONTAS`, `LIBERACOES_INSTAVEIS`, `EIXOS_DE_APOIO_INVALIDOS`,

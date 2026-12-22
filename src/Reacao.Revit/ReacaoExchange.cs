@@ -22,11 +22,13 @@ public static class ReacaoExchange
     /// <summary>Compara o pacote com o projeto, sem mudar nada.</summary>
     public static IncomingPackage Prepare(Document doc, RevitPackage package)
     {
-        var types = ModelReader.LoadedTypes(doc);
-        var plan = RevitPlan.Compare(ModelReader.Read(doc), package, types.Select(t => t.Section).ToList());
+        var types = new FamilyTypes(doc, package);
+        var plan = RevitPlan.Compare(ModelReader.Read(doc), package, types.Has);
         var notes = new List<string>(package.Warnings);
         if (plan.MissingSections.Count > 0)
             notes.Add($"Carregue estas famílias e receba de novo; as barras delas ficam de fora: {string.Join(", ", plan.MissingSections)}.");
+        if (types.ToCreate(plan.Create.Concat(plan.Update)) is { Count: > 0 } created)
+            notes.Add($"Tipos que serão criados no projeto: {string.Join(", ", created)}.");
         if (plan.OnlyInRevit.Count > 0)
             notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
         var rebuilt = RebarWriter.Existing(doc, package.Rebars.Select(r => r.Bar).ToHashSet()).Count;
@@ -40,11 +42,17 @@ public static class ReacaoExchange
     {
         using var transaction = new Transaction(doc, "Receber do Reação");
         transaction.Start();
-        var warnings = new ModelWriter(doc, incoming.Package, ModelReader.LoadedTypes(doc)).Apply(incoming.Plan);
+        var warnings = new ModelWriter(doc, incoming.Package).Apply(incoming.Plan);
         if (incoming.Package.Rebars.Count > 0)
         {
             doc.Regenerate();
             warnings.AddRange(new RebarWriter(doc).Apply(incoming.Package.Rebars));
+        }
+
+        if (incoming.Package.Connections.Count > 0)
+        {
+            doc.Regenerate();
+            warnings.AddRange(new ConnectionWriter(doc).Apply(incoming.Package.Connections));
         }
 
         Commit(transaction);
@@ -62,5 +70,6 @@ public static class ReacaoExchange
 public sealed record IncomingPackage(RevitPackage Package, RevitPlan Plan, IReadOnlyList<string> Notes)
 {
     public string Summary => $"{Plan.Create.Count} barra(s) a criar, {Plan.Update.Count} a atualizar e {Plan.Unchanged} sem mudança." +
-        (Package.Rebars.Count > 0 ? $" {Package.Rebars.Count} conjunto(s) de armadura." : "");
+        (Package.Rebars.Count > 0 ? $" {Package.Rebars.Count} conjunto(s) de armadura." : "") +
+        (Package.Connections.Count > 0 ? $" {Package.Connections.Count} ligação(ões)." : "");
 }

@@ -97,6 +97,9 @@ internal sealed class RebarWriter(Document doc)
             rebar.GetShapeDrivenAccessor().SetLayoutAsNumberWithSpacing(r.Count, ModelReader.ToFeet(r.Spacing), barsOnNormalSide: true, includeFirstBar: true, includeLastBar: true);
         BarNumbers.Set(rebar, r.Bar);
         rebar.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set($"Reação {r.Mark}");
+
+        // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
+        rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.Set(r.Mark);
     }
 
     private static List<Curve> Curves(RevitRebar r, List<XYZ> points, XYZ normal)

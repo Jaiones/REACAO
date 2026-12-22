@@ -40,13 +40,46 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
-            var result = CheckMember(member, model.EffectiveDesign(member), forces, ultimate, piece, netSections);
+            // Tirante só de tração: a compressão que sobra (par de contraventamento frouxo mantido com meia rigidez,
+            // ADR 00191) não é esforço de projeto da barra; o N negativo vira zero.
+            var slack = member.AxialLimit == AxialLimit.TensionOnly
+                && ultimate.Any(c => forces.Stations(member.Id, c).Any(f => f.N < 0));
+            MemberCheckResult result;
+            try
+            {
+                result = CheckMember(member, model.EffectiveDesign(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, netSections);
+            }
+            catch (NotSupportedException e)
+            {
+                // Limite de aplicação achado no meio da verificação (por exemplo D.2.8 na resistência de um trecho): a barra
+                // fica sem verificação, com o motivo, em vez de derrubar a verificação do modelo inteiro.
+                result = Refuse(member, SteelDesignCode.Nbr8800, "FORA_DO_ALCANCE_DA_NORMA", $"Seção \"{member.Section.Name}\": {e.Message}");
+            }
+
+            if (slack)
+                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
             return result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
                 ? result
                 : result with { Checks = result.Checks.Concat(Deflection(model, member, forces, piece)).ToList() };
         });
+    }
+
+    /// <summary>Esforços de barra só de tração, com o N negativo trocado por zero.</summary>
+    private sealed class TensionOnlyForces(IDesignForces inner) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            inner.Stations(memberId, combination).Select(Clip).ToList();
+
+        public double? Deflection(int memberId, string combination) => inner.Deflection(memberId, combination);
+
+        public SectionForces? ForcesAt(int memberId, string combination, double x) =>
+            inner.ForcesAt(memberId, combination, x) is { } f ? Clip(f) : null;
+
+        private static SectionForces Clip(SectionForces f) => f.N < 0 ? f with { N = 0 } : f;
     }
 
     private static MemberCheckResult Refuse(Member m, SteelDesignCode? code, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
@@ -696,13 +729,24 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
             || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido, a cartola e a cantoneira simples, isolados, por enquanto.");
-        if (m.Section.AxisOnLocalY == SectionAxis.Y)
-            return Refuse(m, SteelDesignCode.Nbr14762, "PERFIL_DEITADO", "Perfil deitado (eixo y do perfil no y local): ainda não verificado pela fachada.");
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr14762, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
+        if (m.Section.AxisOnLocalY == SectionAxis.Y)
+        {
+            // Perfil deitado: os eixos do perfil trocam com os locais (M_y local fletindo em torno do y do perfil e
+            // vice-versa), e o K·L também. O sinal do M_z local não diz qual lado do perfil comprime, então cada seção entra
+            // com os dois sinais do momento em x do perfil; FLT com L_b = L e C_b = 1, como no I deitado.
+            all = all.SelectMany(t =>
+            {
+                var f = t.F with { My = t.F.Mz, Mz = t.F.My, Vy = t.F.Vz, Vz = t.F.Vy };
+                return f.My == 0 ? new[] { (t.Combination, f) } : [(t.Combination, f), (t.Combination, f with { My = -f.My })];
+            }).ToList();
+            design = design with { BucklingY = design.BucklingZ, BucklingZ = design.BucklingY ?? new BucklingAxis(), LateralBuckling = null };
+            notes.Add(new(CriteriaIssueKind.Note, "PERFIL_DEITADO_LB", "Perfil deitado: flexão em torno do eixo x do perfil (M_z local) nos dois sentidos, com L_b igual ao comprimento da barra e C_b = 1."));
+        }
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         try
         {
@@ -773,7 +817,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var compression = all.MinBy(t => t.F.N);
         double? nt = null, nc = null;
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design, length: length) is { Exempt: false } sl)
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, p.Rmin, design, length) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
@@ -869,14 +913,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (section.Profile is not { } reference)
         {
             // Seção sem a referência do catálogo (arquivo antigo ou exemplo): o perfil de mesmo nome e mesma área.
-            var match = ProfileCatalogs.All
+            var match = ProfileCatalogs.WithUser
                 .SelectMany(c => c.Profiles.Where(p => p.Designation == section.Name).Select(p => (Profile: p, Family: c.Family(p.Family))))
                 .Where(t => section.Area > 0 && Math.Abs(t.Profile.Properties.Area - section.Area) <= 0.01 * section.Area)
                 .ToList();
             return match.Count > 0 ? match[0] : null;
         }
 
-        var catalog = ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog);
+        var catalog = ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog);
         if (catalog is null || !catalog.TryFind(reference.Designation, out var profile))
             return null;
         return (profile, catalog.Family(profile.Family));
