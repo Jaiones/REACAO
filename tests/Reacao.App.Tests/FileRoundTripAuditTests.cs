@@ -86,7 +86,7 @@ public sealed class FileRoundTripAuditTests
         m.Connections = [.. m.Connections, .. ConnectionGenerator.GeneratePreferred(m, new ConnectionPreference()).Connections];
         var column = m.Members.First(x => Math.Abs(x.Start.Z - x.End.Z) > 1 && x.Start.Z < 0.01);
         var top = column.End.Id;
-        m.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(column.Start.Id, 0.2, 0.3)], 1.5, 1.5, 0.5, 0.05, 25000) { SoilPressure = 200, SoilFriction = 0.4 }];
+        m.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(column.Start.Id, 0.2, 0.3)], 1.5, 1.5, 0.5, 0.05, 25000) { SoilPressure = 200, SoilFriction = 0.4, EdgeHeight = 0.25, TopMargin = 0.025 }];
         m.Reinforcements = [new MemberReinforcement(column.Id) { Longitudinal = new BarSet(4, 0.016) }];
         m.TimberBuiltUps = [new MemberTimberBuiltUp(column.Id, TimberBuiltUpKind.SpacedColumn, [new(0.06, 0.16)], new(TimberFastenerType.Bolt, 0.012, 400e3)) { Pieces = 2 }];
         m.TimberJoints = [new TimberJoint(1, top, m.Members.Where(x => x.Start.Id == top || x.End.Id == top).Select(x => x.Id).Take(2).ToList(), TimberJointKind.Notch) { Depth = 0.03, Heel = 0.2 }];

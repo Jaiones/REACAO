@@ -949,7 +949,8 @@ public static class BracingDesign
             {
                 var (name, moment) = FlyBraceDesign.Hogging(forces, fly.Rafter, c.Node);
                 return (name.Length > 0 ? name : null, FlyBraceDesign.Check(fly.Layout, fly.Length, fly.Reach, fly.H0, moment, fly.Rafter.Length,
-                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Thickness ?? ConnectionChecks.Dimension(p, "tw") ?? 0.002).Min(), fly.Purlins[0].Material.Name, c.Id), null);
+                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Thickness ?? ConnectionChecks.Dimension(p, "tw") ?? 0.002).Min(), fly.Purlins[0].Material.Name, c.Id,
+                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min()), null);
             }
 
             if (BracingTemplates.ReadSplice(model, c) is { } splice)
@@ -969,8 +970,17 @@ public static class BracingDesign
             if (BracingTemplates.ReadRailPost(model, c) is { } rail)
             {
                 var f = RailingDesign.Governing(forces, rail.Post, c.Node);
-                return (f.Combination.Length > 0 ? f.Combination : null, RailingDesign.Check(rail.Section, rail.Layout, ConnectionChecks.Dimension(rail.Beam, "tf")!.Value,
-                    rail.Beam.Material.Name, f.Tension, f.Shear, f.Moment, c.Id), null);
+                var side = c.Template == nameof(BracingTemplates.RailPostSide);
+                var plate = side ? BracingTemplates.Channel(rail.Beam)!.Value.Web : ConnectionChecks.Dimension(rail.Beam, "tf")!.Value;
+                return (f.Combination.Length > 0 ? f.Combination : null, RailingDesign.Check(rail.Section, rail.Layout, plate,
+                    rail.Beam.Material.Name, f.Tension, f.Shear, f.Moment, c.Id, web: side), null);
+            }
+
+            if (BracingTemplates.ReadStairBase(model, c) is { } stairBase)
+            {
+                var f = TubeBaseDesign.Governing(forces, stairBase.Stringer, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null,
+                    StairBaseDesign.Check(stairBase.Depth, stairBase.Width, stairBase.Slope, stairBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)
@@ -1061,10 +1071,15 @@ public static class BracingDesign
             if (PurlinTemplates.ReadSplice(model, c) is { } ps)
             {
                 // Pior combinação pelo aproveitamento; as duas pontas no nó entram (a segunda confere o mesmo grupo).
-                var worst = new[] { ps.A, ps.B }.SelectMany(m => PurlinDesign.SpliceForces(forces, m, c.Node))
-                    .Select(f => (f.Combination, Trail: PurlinDesign.CheckSplice(ps.Section, ps.Layout, ps.A.Material.Name, f.N, f.VWeb, f.M, f.VLat, c.Id)))
-                    .MaxBy(x => x.Trail.Verdict!.Utilization);
-                return worst.Trail is null ? (null, null, $"Ligação {c.Id}: sem esforços nas terças.") : (worst.Combination, worst.Trail, null);
+                var checks = new[] { ps.A, ps.B }.SelectMany(m => PurlinDesign.SpliceForces(forces, m, c.Node))
+                    .Select(f => (f.Combination, Trail: PurlinDesign.CheckSplice(ps.Section, ps.Layout, ps.A.Material.Name, f.N, f.VWeb, f.M, f.VLat, c.Id))).ToList();
+                if (checks.Count == 0)
+                {
+                    return (null, null, $"Ligação {c.Id}: sem esforços nas terças.");
+                }
+
+                var worst = checks.MaxBy(x => x.Trail.Verdict!.Utilization);
+                return (worst.Combination, worst.Trail, null);
             }
 
             if (PurlinTemplates.Read(model, c) is { Count: > 0 } purlins)

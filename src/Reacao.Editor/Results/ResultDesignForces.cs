@@ -17,6 +17,10 @@ public sealed class ResultDesignForces : IDesignForces
     private readonly Dictionary<string, ResultState> _states;
     private readonly Dictionary<int, Member> _members;
     private readonly IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>> _pieces;
+    // As seções só dependem do resultado e a mesma barra é lida mais de uma vez na mesma conta (o memorial verifica e
+    // depois refaz a verificação ao detalhar as armaduras); com o vento repartido pelos panos são centenas de seções por
+    // combinação. Ficam com esta instância: guardar com o resultado custava ~300 MB no prédio de 8 pavimentos.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), SectionForces[]> _stations = new();
 
     public ResultDesignForces(ResultSet set)
     {
@@ -55,7 +59,10 @@ public sealed class ResultDesignForces : IDesignForces
         return new SectionForces(x, f.N, f.Vy, f.Vz, f.T, f.My, f.Mz);
     }
 
-    public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+    public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+        _stations.TryGetValue((memberId, combination), out var known) ? known : _stations.GetOrAdd((memberId, combination), Sample(memberId, combination));
+
+    private SectionForces[] Sample(int memberId, string combination)
     {
         if (!_states.TryGetValue(combination, out var result) || Span(memberId) is not { } span)
             return [];
@@ -70,7 +77,7 @@ public sealed class ResultDesignForces : IDesignForces
             }
         }
 
-        return xs.Select(x => At(result, memberId, x)).ToList();
+        return xs.Select(x => At(result, memberId, x)).ToArray();
     }
 
     /// <summary>Esforços numa posição qualquer da barra, para os pontos do Cb (NBR 8800, 5.4.2.3).</summary>
