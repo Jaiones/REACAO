@@ -549,6 +549,7 @@ Ordem definida pela ADR 0090.
 - [x] **v0.4**, Normas: terça com telha de aço parafusada na mesa tracionada pela NBR 14762:2010, Anexo F (fator R da Tabela F.1 na sucção), na verificação por barra
 - [x] **v0.4**, Normas (PR #161, quarta parte): Anexo E para monossimétrico e caixão, cortante de todas as seções e enrijecedores (5.4.3), torção (5.5.2), área líquida (5.2.4), cantoneira de abas desiguais com flexo-torção, FLT com M_cr de análise (D.2.1), k_ℓ da Tabela 9 (NBR 14762), e na viga mista M_cr da distorção, flecha, treliça mista, laje alveolar e pré-laje.
 - [x] **v0.4**, Normas (PR #161, quinta parte, ADR 0054): faixas finitas para N_dist e N_ℓ (NBR 14762), barra composta por análise (5.3.6.4), torção com empenamento (Vlasov) e ligações mistas (Anexo O).
+- [x] **v0.4**, Normas: torção combinada com flexão no I (5.5.2.3) conferida contra o perfil em cascas no OpenSees, sem exemplo publicado: σ da verificação 4 % acima
 - **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra, frente de interface).
 - [x] **v0.4**, Normas (PR #161, sexta parte): NBR 14762 além da compressão (9.6, 9.8, 9.9), faixas finitas sob flexão, NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
 - [x] **v0.4**, Normas: forças localizadas da NBR 8800 (5.7) ligadas à verificação da barra I nos nós (viga sobre pilar ou apoio, pilar sobre viga, terça, joelho com painel), com o par de enrijecedores necessário (5.7.9); divisão com a frente Ligações para não verificar duas vezes.
