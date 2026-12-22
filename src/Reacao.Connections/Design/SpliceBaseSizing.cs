@@ -146,19 +146,24 @@ public static class SpliceBaseSizing
 
     private static IEnumerable<ColumnBaseConnection> BaseLadder(ColumnBaseConnection c)
     {
-        var width = (0.5 * c.Anchors - 1) * c.A2 + 2 * c.A1;
-        foreach (var n in new[] { 4, 6, 8 }.Where(x => c.Type == 1 ? x >= c.Anchors : x == 4))
+        // Placa maior em planta (a_1 maior: ℓ_x = d + 4·a_1 e ℓ_y cresce junto) só depois de esgotar chumbadores e
+        // espessuras: é o que resolve o contato no concreto (6.7.1.5-d), que nenhum dos outros degraus muda.
+        foreach (var a1 in new[] { 0.0, 0.025, 0.05, 0.075, 0.10 }.Select(x => c.A1 + x))
         {
-            var a2 = c.Type == 1 ? (width - 2 * c.A1) / (0.5 * n - 1) : c.A2;
-            foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9))
+            var width = (0.5 * c.Anchors - 1) * c.A2 + 2 * a1;
+            foreach (var n in new[] { 4, 6, 8 }.Where(x => c.Type == 1 ? x >= c.Anchors : x == 4))
             {
-                foreach (var t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness))
+                var a2 = c.Type == 1 ? (width - 2 * a1) / (0.5 * n - 1) : c.A2;
+                foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9))
                 {
-                    yield return new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, n, d, c.A1, a2, t, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+                    foreach (var t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness))
                     {
-                        AnchorArm = c.AnchorArm,
-                        ShearLug = c.ShearLug,
-                    };
+                        yield return new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, n, d, a1, a2, t, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+                        {
+                            AnchorArm = c.AnchorArm is { } arm ? arm + (a1 - c.A1) : null,
+                            ShearLug = c.ShearLug,
+                        };
+                    }
                 }
             }
         }
