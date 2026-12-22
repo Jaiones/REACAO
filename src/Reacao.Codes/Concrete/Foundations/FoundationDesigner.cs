@@ -22,9 +22,12 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
 {
     public double D => H - Cover - 0.01;
 
-    /// <summary>Peso próprio da sapata, kN (concreto armado a 25 kN/m³, NBR 6120, como paralelepípedo a·b·h).</summary>
-    // shortcut: sem o solo sobre a sapata nem o tronco de pirâmide; o aterro pede um campo novo no registro (formato).
-    public double Weight => FoundationDesigner.ConcreteUnitWeight * A * B * H;
+    /// <summary>
+    /// Peso permanente sobre o solo, kN: sapata como paralelepípedo a·b·h a 25 kN/m³ (NBR 6120) e, pelo registro, o aterro
+    /// (<see cref="FoundationDesigner.FillWeight"/>).
+    /// </summary>
+    // shortcut: sapata sem o tronco de pirâmide (a favor do solo, contra o arrancamento só no chanfro).
+    public double Weight { get; init; } = FoundationDesigner.ConcreteUnitWeight * A * B * H;
 }
 
 /// <summary>Bloco rígido com n estacas iguais em polígono regular e pilar centrado. Dimensões em m, cargas em kN.</summary>
@@ -39,7 +42,7 @@ public sealed record PileCapData(int Piles, double Radius, double StartAngle, do
 {
     public double D => H - Cover - 0.01;
 
-    /// <summary>Peso próprio do bloco, kN, somado à força do pilar nas estacas em serviço (0 quando não se sabe a planta).</summary>
+    /// <summary>Peso do bloco e do aterro, kN, somado à força do pilar nas estacas em serviço (0 quando não se sabe a planta).</summary>
     public double Weight { get; init; }
 }
 
@@ -56,6 +59,20 @@ public static partial class FoundationDesigner
     /// <summary>Peso específico do concreto armado, kN/m³ (ABNT NBR 6120:2019, Tabela 1).</summary>
     public const double ConcreteUnitWeight = 25;
 
+    /// <summary>Peso específico do aterro quando o registro dá só a altura, kN/m³ (ABNT NBR 6120:2019, Tabela 1, solo).</summary>
+    public const double DefaultFillUnitWeight = 18;
+
+    /// <summary>
+    /// Aterro sobre a fundação (formato 38), kN: γs·hf·(a·b − Σ ap·bp), descontando a seção dos pilares que o atravessam.
+    /// </summary>
+    public static double FillWeight(Reacao.Core.Model.Foundation f) =>
+        f.FillHeight is > 0 && f.FillHeight is { } hf
+            ? (f.FillUnitWeight ?? DefaultFillUnitWeight) * hf * Math.Max(0, f.A * f.B - f.Columns.Sum(c => c.Ap * c.Bp))
+            : 0;
+
+    // Fundação e aterro, kN.
+    private static double WeightOf(Reacao.Core.Model.Foundation f) => ConcreteUnitWeight * f.A * f.B * f.H + FillWeight(f);
+
     /// <summary>
     /// Pilar tracionando a fundação: equilíbrio no ELU com o peso como ação permanente favorável, γf = 0,9 (ABNT NBR
     /// 8681:2003, 5.1.4.2): −Nd ≤ 0,9·W. Nulo quando nenhuma combinação última traciona. Sem peso conhecido, W = 0 e a
@@ -69,7 +86,7 @@ public static partial class FoundationDesigner
         var u = weight > 0 ? -worst.N / (0.9 * weight) : double.PositiveInfinity;
         return new MemberCheck("ARRANCAMENTO", "Arrancamento", new NormReference("ABNT NBR 8681", "2003") { Item = "5.1.4.2" }, worst.Combination, 0, u,
             Step("ARRANCAMENTO", $"Pilar tracionando {what}", "−Nd ≤ 0,9·W", u,
-                Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("W", weight, "kN", $"peso próprio {what}"),
+                Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
                 Sym("0,9·W", 0.9 * weight, "kN", "peso como ação favorável")));
     }
 
@@ -97,7 +114,7 @@ public static partial class FoundationDesigner
                 var u = p is { } q ? q.Max / f.AllowableSoilPressure : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo", Norm with { Item = "22.6" }, l.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com descolamento", "σmáx ≤ σadm", u,
-                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", f.Weight, "kN", "peso próprio da sapata"),
+                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", f.Weight, "kN", "peso da sapata e do aterro"),
                         Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", p?.Max ?? double.NaN, "kPa", "maior tensão, num canto"),
                         Sym("σadm", f.AllowableSoilPressure, "kPa", "tensão admissível"),
@@ -158,7 +175,7 @@ public static partial class FoundationDesigner
                 var u = r.Min() < 0 ? double.PositiveInfinity : r.Max() / c.PileCapacity;
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
                     Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
-                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso próprio do bloco"), Sym("Rmáx", r.Max(), "kN", "maior reação"),
+                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso do bloco e do aterro"), Sym("Rmáx", r.Max(), "kN", "maior reação"),
                         Sym("Rmín", r.Min(), "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", c.PileCapacity, "kN", "carga admissível")));
             })));
 
