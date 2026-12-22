@@ -78,11 +78,32 @@ public static partial class GeneratorEdits
         lines.Where(l => l.Role == MemberRole.Column).Select(l => l.Start).ToList();
 
     /// <summary>
+    /// Panos de carga do galpão, para o vento e as cargas de cobertura: as duas paredes laterais, as duas de oitão (com a
+    /// ponta da cumeeira) e as duas águas, no contorno externo dos pórticos das pontas.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<Vec3>> ShedPanels(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge)
+    {
+        var length = bays.Sum();
+        Vec3 P(double x, double y, double z) => origin + new Vec3(x, y, z);
+        var half = span / 2;
+        return
+        [
+            [P(0, 0, 0), P(0, length, 0), P(0, length, eave), P(0, 0, eave)],
+            [P(span, 0, 0), P(span, 0, eave), P(span, length, eave), P(span, length, 0)],
+            [P(0, 0, 0), P(0, 0, eave), P(half, 0, ridge), P(span, 0, eave), P(span, 0, 0)],
+            [P(0, length, 0), P(span, length, 0), P(span, length, eave), P(half, length, ridge), P(0, length, eave)],
+            [P(0, 0, eave), P(0, length, eave), P(half, length, ridge), P(half, 0, ridge)],
+            [P(half, 0, ridge), P(half, length, ridge), P(span, length, eave), P(span, 0, eave)],
+        ];
+    }
+
+    /// <summary>
     /// Galpão: barras de <see cref="ShedLines"/> com a seção de cada função; os tirantes do contraventamento só trabalham
-    /// à tração, como os do <see cref="BracingEdits.AddX"/>. O apoio escolhido vai nos pés dos pilares.
+    /// à tração, como os do <see cref="BracingEdits.AddX"/>. O apoio escolhido vai nos pés dos pilares; com
+    /// <paramref name="loadPanels"/>, também os panos de <see cref="ShedPanels"/>.
     /// </summary>
     public static EditCommand Shed(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
-        Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport)
+        Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false)
     {
         var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces);
         return new EditCommand("edit.generateShed", d =>
@@ -100,7 +121,11 @@ public static partial class GeneratorEdits
             }
 
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
-            return DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
+            d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
+            if (loadPanels)
+                foreach (var outline in ShedPanels(origin, span, bays, eave, ridge))
+                    d = PanelEdits.Add(outline, PanelDistribution.TwoWay, null, null, 0).Apply(d);
+            return d;
         }, lines.Count);
     }
 }
