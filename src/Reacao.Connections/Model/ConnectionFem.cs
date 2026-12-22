@@ -376,6 +376,12 @@ public static partial class ConnectionFem
 
         public (StructuralModel, LoadCase) Build(IReadOnlyList<MemberLoad> loads)
         {
+            // shortcut: perfil adicional (formato 32) só na vista; malhá-lo como alma e mesas quando uma ligação pronta usar.
+            if (c.Operations.OfType<ProfileOperation>().FirstOrDefault() is { } profile)
+            {
+                throw new ArgumentException($"Ligação {c.Id}: o perfil adicional {profile.Id} ainda não entra nos elementos finitos.");
+            }
+
             var bolts = BoltPoints().ToList();
             _bolts.AddRange(bolts.Select(b => (b.Point, b.Axis, b.Parts)));
             _fixed.Add(c.SupportingMember);

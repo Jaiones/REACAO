@@ -569,7 +569,10 @@ public sealed class ConnectionsModuleTests : IDisposable
 
         var expected = ConnectionGenerator.GeneratePreferred(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), new ConnectionPreference());
         c.GenerateCommand.Execute(null);
-        Assert.Equal(expected.Connections, _s.Vm.Session.Document.Connections);
+        // A viga é contínua nos pilares: sai rígida mesmo com a escolha articulada (ADR 0166).
+        static string Shape(SteelConnection x) => $"{x.Node}:{x.SupportedMember}:{(x as GenericConnection)?.Template}";
+        Assert.Equal(expected.Connections.Select(Shape), _s.Vm.Session.Document.Connections.Select(Shape));
+        Assert.All(_s.Vm.Session.Document.Connections, x => Assert.Equal("ExtendedEndPlate", ((GenericConnection)x).Template));
         Assert.Equal(2, _s.Vm.Session.Document.Connections.Count); // a viga nos dois pilares
         Assert.Equal(_s.L.Format("connections.generate.done", 2, expected.Groups.Count), c.Status);
         // A viga é contínua no cálculo e as ligações saíram articuladas: Gerar avisa, com os nós (#715, ConnectionGenerator.Mismatches).

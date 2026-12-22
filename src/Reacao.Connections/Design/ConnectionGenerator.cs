@@ -81,7 +81,8 @@ public static class ConnectionGenerator
     }
 
     /// <summary>
-    /// Gera as ligações que faltam pela escolha do usuário (parafuso ou solda, articulada ou rígida) e, com os esforços,
+    /// Gera as ligações que faltam seguindo as pontas das barras no cálculo (ADR 0166): ponta contínua no eixo forte sai
+    /// rígida, liberada sai articulada e só na semirrígida vale a escolha do usuário; parafuso ou solda é do usuário. Com os esforços,
     /// dimensiona cada uma (<see cref="ConnectionSizing"/>): parte dos valores iniciais e sobe espessura e diâmetro dos
     /// parafusos até passar na cortante da combinação última que governa. Sem esforços, ficam os valores iniciais.
     /// No topo do pilar segue a chapa de extremidade; a rígida, que só vai em pilar, vira articulada na viga principal.
@@ -109,8 +110,10 @@ public static class ConnectionGenerator
 
         var made = Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
         {
+            // A ponta da viga no cálculo decide (João, 22/12): contínua → rígida, liberada → articulada.
+            var rigid = Rigid(beam, node, preference.Rigid);
             // Rígida soldada na mesa do pilar contínuo: viga soldada direto, com o filete dimensionado pelos elementos finitos.
-            if (preference.Rigid && preference.Welded && face == SupportFace.ColumnFlange && !top)
+            if (rigid && preference.Welded && face == SupportFace.ColumnFlange && !top)
             {
                 var welded = ClassicTemplates.WeldedBeam(model, id, node, support.Id, beam.Id);
                 return forces is null || ConnectionSizing.GoverningLoads(model, forces, welded) is not { } weldLoads
@@ -121,7 +124,7 @@ public static class ConnectionGenerator
 
             // Rígida parafusada na mesa do pilar (e a soldada no topo dele): chapa de extremidade estendida, dimensionada
             // pelos elementos finitos.
-            if (preference.Rigid && face == SupportFace.ColumnFlange)
+            if (rigid && face == SupportFace.ColumnFlange)
             {
                 // Viga inclinada (pórtico de galpão): joelho com mísula; reta: chapa estendida.
                 var sloped = Math.Abs(Direction(beam, node).Z) > Math.Sin(Math.PI / 180);
@@ -136,14 +139,14 @@ public static class ConnectionGenerator
             }
 
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
-            ConnectionKind[] kinds = top || (preference.Rigid && face != SupportFace.GirderWeb) ? [ConnectionKind.EndPlate]
+            ConnectionKind[] kinds = top || (rigid && face != SupportFace.GirderWeb) ? [ConnectionKind.EndPlate]
                 : preference.Welded ? [ConnectionKind.ShearPlate]
                 : [ConnectionKind.ShearPlate, ConnectionKind.DoubleAngle];
             var candidates = kinds.Where(fits.Contains).Select(k => ConnectionSizing.Start(model, k, id, node, support.Id, beam.Id, face)).ToList();
             if (candidates.Count == 0)
             {
                 // Nada cabe na alma da viga (viga baixa): articulada parafusada na mesa do pilar vira cantoneira de assento.
-                if (preference.Welded || preference.Rigid || top || face != SupportFace.ColumnFlange)
+                if (preference.Welded || rigid || top || face != SupportFace.ColumnFlange)
                 {
                     return null;
                 }
@@ -236,7 +239,7 @@ public static class ConnectionGenerator
     }
 
     /// <summary>
-    /// Cumeeira do pórtico, na rígida: nó sem pilar e sem apoio onde só chegam duas vigas inclinadas de perfil I de
+    /// Cumeeira do pórtico, quando as duas vigas são contínuas no nó (ou semirrígidas com a escolha rígida): nó sem pilar e sem apoio onde só chegam duas vigas inclinadas de perfil I de
     /// catálogo, do mesmo perfil, subindo até ele dos dois lados (<see cref="ClassicTemplates.ApexHaunch"/>). Viga quebrada
     /// (duas vigas do mesmo perfil com dobra de 1° a 45°, nenhuma a mais de 25°): junta no bissetor (<see cref="ClassicTemplates.MitredJoint"/>).
     /// </summary>
@@ -244,17 +247,12 @@ public static class ConnectionGenerator
         IReadOnlyList<SteelConnection> made, int next)
     {
         var created = new List<SteelConnection>();
-        if (!preference.Rigid)
-        {
-            return new GeneratedConnections(created, []);
-        }
-
         var taken = model.Connections.Concat(made).Select(c => c.Node).ToHashSet();
         var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
         foreach (var node in model.Nodes.Where(n => !taken.Contains(n.Id) && !supported.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
         {
             var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
-            if (here.Count != 2 || !here.All(m => Framing(m) && Classic(m)) || here[0].Section.Name != here[1].Section.Name)
+            if (here.Count != 2 || !here.All(m => Framing(m) && Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name)
             {
                 continue;
             }
@@ -287,7 +285,7 @@ public static class ConnectionGenerator
     {
         Connections = g.Connections.Select(c => c switch
         {
-            SpliceConnection s when !preference.Rigid && Math.Abs(Direction(model.Members.First(m => m.Id == s.MemberA), s.Node).Z) <= Math.Sin(25 * Math.PI / 180) =>
+            SpliceConnection s when !(Rigid(model.Members.First(m => m.Id == s.MemberA), s.Node, preference.Rigid) && Rigid(model.Members.First(m => m.Id == s.MemberB), s.Node, preference.Rigid)) && Math.Abs(Direction(model.Members.First(m => m.Id == s.MemberA), s.Node).Z) <= Math.Sin(25 * Math.PI / 180) =>
                 ClassicTemplates.ShearSplice(model, s.Id, s.Node, s.MemberA, s.MemberB),
             SpliceConnection s when forces is not null => SpliceBaseSizing.Size(model, forces, s),
             ColumnBaseConnection b when forces is not null => (SteelConnection)SpliceBaseSizing.Size(model, forces, b),
@@ -415,18 +413,6 @@ public static class ConnectionGenerator
         ArgumentNullException.ThrowIfNull(connections);
         var all = connections.ToList();
         var members = model.Members.ToDictionary(m => m.Id);
-        // Rigidez da ponta no eixo forte: +∞ contínua, 0 liberada, outro valor semirrígida.
-        double? Strong(Member m, int node)
-        {
-            if (m.Start.Id != node && m.End.Id != node)
-            {
-                return null;
-            }
-
-            var e = m.Start.Id == node ? m.ConnectionAtStart : m.ConnectionAtEnd;
-            return m.Section.AxisOnLocalY == SectionAxis.Y ? e.Mz : e.My;
-        }
-
         bool Checked(Member m) => Framing(m) && Classic(m);
         var found = new List<ConnectionMismatch>();
         foreach (var c in all.Where(c => c is not ColumnBaseConnection))
@@ -476,6 +462,26 @@ public static class ConnectionGenerator
 
         return found;
     }
+
+    /// <summary>Rigidez da ponta da barra no nó, no eixo forte: +∞ contínua, 0 liberada, outro valor semirrígida; nulo se não chega ao nó.</summary>
+    private static double? Strong(Member m, int node)
+    {
+        if (m.Start.Id != node && m.End.Id != node)
+        {
+            return null;
+        }
+
+        var e = m.Start.Id == node ? m.ConnectionAtStart : m.ConnectionAtEnd;
+        return m.Section.AxisOnLocalY == SectionAxis.Y ? e.Mz : e.My;
+    }
+
+    /// <summary>Ligação rígida na ponta: contínua sim, liberada não; semirrígida (mola) pela escolha do usuário.</summary>
+    private static bool Rigid(Member m, int node, bool choice) => Strong(m, node) switch
+    {
+        double k when double.IsPositiveInfinity(k) => true,
+        0 => false,
+        _ => choice,
+    };
 
     /// <summary>Barra que entra na geração: pórtico, não contraventamento, terça nem tirante.</summary>
     private static bool Framing(Member m) =>
