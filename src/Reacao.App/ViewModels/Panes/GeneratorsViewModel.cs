@@ -77,7 +77,7 @@ public sealed partial class GeneratorsViewModel : Document
 
     /// <summary>Gerador escolhido na galeria.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
+    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(IsSteel), nameof(HasPurlin), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
     private GeneratorKind _kind;
 
     public bool IsShed => Kind.Key == "shed";
@@ -92,7 +92,29 @@ public sealed partial class GeneratorsViewModel : Document
 
     public bool HasColumns => !IsTruss;
     public bool IsFrameOrSpace => IsFrame || IsSpace;
-    public bool HasBrace => IsShed || IsTruss;
+    public bool HasBrace => IsShed || IsTruss || IsSteel;
+
+    /// <summary>Prédio de aço com laje mista (GeneratorEdits.SteelBuilding): secundárias, contraventamento e steel deck.</summary>
+    public bool IsSteel => IsSpace && SteelDeck;
+
+    public bool HasPurlin => IsShed || IsSteel;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSteel), nameof(HasBrace), nameof(HasPurlin), nameof(Summary), nameof(CanGenerate))]
+    private bool _steelDeck;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _steelSecondariesText = "2";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _deckFormText = "75";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _deckTopText = "65";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _deckFckText = "25";
+
+    /// <summary>Secundárias por vão e a laje (fôrma e concreto em mm, f_ck em MPa); nulo se algum campo não é número válido.</summary>
+    private (int Secondaries, DeckSlab Deck)? SteelInput =>
+        int.TryParse(SteelSecondariesText.Trim(), out var n) && n >= 0 && Num(DeckFormText) is > 0 and var form && Num(DeckTopText) is > 0 and var top
+        && Num(DeckFckText) is >= 20 and <= 90 and var fck ? (n, new DeckSlab(form / 1000, top / 1000, fck)) : null;
+
+    private EditCommand SteelBuilding() => GeneratorEdits.SteelBuilding(Origin!.Value, Spans, SpansY, Heights, ColumnSection!, BeamSection!,
+        PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, SteelInput!.Value.Secondaries, deck: SteelInput.Value.Deck);
     public bool HasDirection => IsFrame || IsTruss;
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private GeneratorChoice _pattern;
@@ -220,12 +242,30 @@ public sealed partial class GeneratorsViewModel : Document
             + (HasGirts ? " " + L.Format("gen.shed.summary.girts", ShedLines.Count(l => l.Girt)) : "")
             + (ShedGableEnds ? " " + L.Format("gen.shed.summary.posts", ShedLines.Count(l => l.Post)) : "")
             + (HasSagRods ? " " + L.Format("gen.shed.summary.sagRods", ShedLines.Count(l => l.SagRod)) : "")
+        : IsSteel ? L.Format("gen.steel.summary", Spans.Count, SpansY.Count, Heights.Count, SteelCount(), SteelInput!.Value.Secondaries,
+            ((SteelInput.Value.Deck.FormHeight + SteelInput.Value.Deck.TopThickness) * 100).ToString("0.#", L.Culture))
         : IsSpace ? L.Format("gen.space.summary", Spans.Count, SpansY.Count, Heights.Count,
             GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count, (Spans.Count + 1) * (SpansY.Count + 1))
         : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1));
 
     public bool CanGenerate => Lines.Count > 0 && (IsTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
-        && (!IsShed || (PurlinSection is not null && BraceSection is not null)) && (!IsTruss || BraceSection is not null);
+        && (!IsShed || (PurlinSection is not null && BraceSection is not null)) && (!IsTruss || BraceSection is not null)
+        && (!IsSteel || (PurlinSection is not null && BraceSection is not null));
+
+    /// <summary>Barras do prédio de aço, aplicando o gerador num documento vazio (não há lista de linhas dele).</summary>
+    private int SteelCount()
+    {
+        if (ColumnSection is null || BeamSection is null || PurlinSection is null || BraceSection is null || Material is null)
+            return 0;
+        try
+        {
+            return SteelBuilding().Apply(Reacao.Editor.Document.ModelDocument.Empty()).Members.Count;
+        }
+        catch (ArgumentException)
+        {
+            return 0;
+        }
+    }
 
     private Vec3? Origin => Num(OriginX) is { } x && Num(OriginY) is { } y && Num(OriginZ) is { } z ? new Vec3(x, y, z) : null;
 
@@ -258,6 +298,8 @@ public sealed partial class GeneratorsViewModel : Document
             return L["gen.heights"] + ": " + (e2 ?? L["gen.invalid"]);
         if (IsSpace && ReferenceGenerator.ParseSpacings(SpansYText) is var (spansY, e3) && (e3 is not null || spansY!.Count == 0))
             return L["gen.spansY"] + ": " + (e3 ?? L["gen.invalid"]);
+        if (IsSteel && SteelInput is null)
+            return L["gen.steel.invalid"];
         return Origin is null ? L["gen.origin.invalid"] : null;
     }
 
@@ -378,6 +420,14 @@ public sealed partial class GeneratorsViewModel : Document
                     BeamSection!, BraceSection!, Material!));
                 (Message, MessageIsError) = made ? (L.Format("gen.truss.done", bars), false) : ("", false);
                 return made;
+            }
+
+            if (IsSteel)
+            {
+                var bars = SteelCount();
+                var steel = _execute(SteelBuilding());
+                (Message, MessageIsError) = steel ? (L.Format("gen.space.done", bars), false) : ("", false);
+                return steel;
             }
 
             if (IsSpace)
