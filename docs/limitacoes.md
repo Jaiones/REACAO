@@ -131,8 +131,9 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - **FM-2D (Elkady), CBF:** falta exportar o .tcl do gerador em MATLAB (ou do aplicativo web) para comparar como nos SMF.
 - **FM-2D (Elkady), EBF:** idem.
 - **FM-2D (Elkady), concreto:** idem.
-- **Ziemian e Ziemian (2021):** pórticos de aço para 2ª ordem; o Frame 13 está conferido (`ZiemianBenchmarkTests`,
-  dados do Mendeley); os outros 49 pórticos e as análises inelásticas (GMNIA) ficam para depois.
+- **Ziemian e Ziemian (2021):** os 22 pórticos estão conferidos em 1ª ordem, P-Delta, grandes deslocamentos e α_cr
+  (`ZiemianBenchmarkTests`). Ficam em aberto: os momentos de 1ª ordem do pórtico 4 (até 5,8 % de Mp), a análise de
+  grandes deslocamentos sem subdivisão abaixo do exato perto da carga crítica (Motor) e as análises inelásticas (GMNIA).
 
 ## Resolvidas recentemente
 
