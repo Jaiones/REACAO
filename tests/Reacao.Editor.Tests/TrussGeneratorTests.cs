@@ -59,6 +59,17 @@ public sealed class TrussGeneratorTests
     }
 
     [Fact]
+    public void Triangular_tem_o_banzo_superior_em_duas_aguas_retas()
+    {
+        // Tesoura de 12 m, 6 painéis, 2 m no meio: z = 2·(1 − |2t − 1|), reta de 0 a 2 m; nós gravados ao décimo de mm (t = 1/6 dá 2/3 m, não a parábola 1,11 m).
+        var d = Truss("howe", 6, 0, 2);
+
+        Assert.Contains(d.Nodes.Values, n => Math.Abs(n.X - 2) < 1e-9 && Math.Abs(n.Z - 2.0 / 3) < 1e-3);
+        Assert.Contains(d.Nodes.Values, n => Math.Abs(n.X - 4) < 1e-9 && Math.Abs(n.Z - 4.0 / 3) < 1e-3);
+        Assert.Contains(d.Nodes.Values, n => Math.Abs(n.X - 10) < 1e-9 && Math.Abs(n.Z - 2.0 / 3) < 1e-3);
+    }
+
+    [Fact]
     public void Banzo_curvo_passa_pela_parabola_e_apoios_sao_rotula_e_rotula_movel()
     {
         var d = Truss("pratt", 4, 1, 3);

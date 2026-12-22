@@ -16,8 +16,8 @@ public sealed record ConcreteBeamRow(int Member, string Section, string Md, stri
 public sealed record ConcreteColumnRow(int Member, string Section, string Lambda, string Nd, string MdY, string MdZ, string As,
     string Adopted, double? Utilization, string Combination, string Status, MemberCheckRow Row);
 
-/// <summary>Erro, aviso ou nota de uma barra na lista "Status dos elementos".</summary>
-public sealed record ElementStatusRow(int Member, string Kind, string Code, string Message, MemberCheckRow Row);
+/// <summary>Erro, aviso ou nota de uma barra ("12") ou fundação ("F3") na lista "Status dos elementos"; fundação sem linha de barra.</summary>
+public sealed record ElementStatusRow(string Member, string Kind, string Code, string Message, MemberCheckRow? Row);
 
 // Tela do concreto em abas (referência de fluxo: Eberick; /mnt/project-files/concreto/fluxo-telas-concreto.md): Vigas,
 // Pilares e Status dos elementos. Os números saem dos símbolos da trilha; escolher uma linha seleciona a barra.
@@ -49,6 +49,9 @@ public sealed partial class MemberChecksViewModel
     partial void OnColumnBarChanged(Choice<double>? value) => Refill();
 
     private StructuralModel? _concreteModel;
+
+    /// <summary>Fundações verificadas no último cálculo (FoundationChecks), para a lista de status.</summary>
+    private IReadOnlyList<Reacao.Editor.Results.FoundationCheck> _foundations = [];
     private bool _filling;
 
     private void Refill()
@@ -123,10 +126,21 @@ public sealed partial class MemberChecksViewModel
             }
 
             foreach (var n in row.Result.Notes)
-                StatusRows.Add(new ElementStatusRow(row.Member, _l["concrete.status.kind." + n.Kind], n.Id, n.Message, row));
+                StatusRows.Add(new ElementStatusRow(row.Member.ToString(c), _l["concrete.status.kind." + n.Kind], n.Id, n.Message, row));
             foreach (var check in row.Result.Checks.Where(x => !x.Ok))
-                StatusRows.Add(new ElementStatusRow(row.Member, _l["concrete.status.kind.Fails"], check.Id,
+                StatusRows.Add(new ElementStatusRow(row.Member.ToString(c), _l["concrete.status.kind.Fails"], check.Id,
                     _l.Format("concrete.status.fails", check.Title, check.Utilization.ToString("0.00", c), check.Combination), row));
+        }
+
+        // Fundações gravadas: notas (peso próprio, pilar tracionando) e verificações que não atendem.
+        foreach (var f in _foundations)
+        {
+            var id = "F" + f.Foundation.Id.ToString(c);
+            foreach (var n in f.Result.Notes)
+                StatusRows.Add(new ElementStatusRow(id, _l["concrete.status.kind." + n.Kind], n.Id, n.Message, null));
+            foreach (var check in f.Result.Checks.Where(x => !x.Ok))
+                StatusRows.Add(new ElementStatusRow(id, _l["concrete.status.kind.Fails"], check.Id,
+                    _l.Format("concrete.status.fails", check.Title, check.Utilization.ToString("0.00", c), check.Combination), null));
         }
 
         // Erros primeiro, depois "não atende", avisos e notas.

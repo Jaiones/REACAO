@@ -61,7 +61,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         var view3d = new ViewDocumentViewModel(_l, ViewKind.ThreeD, Display, interaction: Interaction, results: ResultsView);
         Dock = new ReacaoDockFactory(new ProjectPaneViewModel(_l), new PropertiesPaneViewModel(_l, Interaction), view3d,
             new MessagesPaneViewModel(_l));
-        Dock.Messages!.EntitiesActivated += (_, entities) => SelectEntities(entities);
+        Dock.Messages!.EntitiesActivated += (_, row) => ShowMessageEntities(row);
         Layout = Dock.CreateLayout();
         Dock.InitLayout(Layout);
         Register(view3d);

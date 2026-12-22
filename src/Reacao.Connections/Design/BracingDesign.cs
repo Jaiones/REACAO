@@ -880,6 +880,21 @@ public static class BracingDesign
                 return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
+            if (BracingTemplates.ReadTubeJoint(model, c) is { } joint)
+            {
+                var cs = Section(joint.Chord)!;
+                // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo).
+                var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == joint.Chord.Section.Name
+                        && BracingTemplates.Angle(m, joint.Chord, c.Node) < 0.01)
+                    .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+                var webs = joint.Braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
+                var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
+                    BracingTemplates.Angle(x.Brace.Brace, joint.Chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)).ToList();
+                var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
+                return (name.Length > 0 ? name : null, TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, joint.Chord.Material.Name, chordCompression, tubes,
+                    joint.Braces[0].Brace.Material.Name, c.Id), null);
+            }
+
             if (PurlinTemplates.ReadLap(model, c) is { } lp)
             {
                 var all = new[] { lp.A, lp.B }.SelectMany(m => PurlinDesign.SpliceForces(forces, m, c.Node)).ToList();

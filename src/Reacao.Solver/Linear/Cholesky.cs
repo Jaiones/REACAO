@@ -42,6 +42,9 @@ public sealed class Cholesky
     /// </summary>
     public (double Ratio, int Index) WorstPivot { get; private init; } = (1, -1);
 
+    /// <summary>Ordem da matriz fatorada.</summary>
+    internal int Size => _n;
+
     /// <summary>Coeficientes guardados no perfil.</summary>
     internal long Stored => _rows.Sum(r => (long)r.Length);
 

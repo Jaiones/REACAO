@@ -203,4 +203,33 @@ public class WindEdgeCaseTests
         Assert.Contains(Warnings(60), w => w.StartsWith("Altura de 60 m") && w.Contains("aço soldada"));
         Assert.DoesNotContain(Warnings(12), w => w.StartsWith("Altura de"));
     }
+
+    /// <summary>
+    /// Cumeeira paralela ao lado menor (planta 20 × 30 m, cumeeira de 20 m ao longo de X, vão de 30 m, beiral a 6 m,
+    /// θ = 10°), que a Tabela 7 não cobre: o gerador aplica a tabela com as zonas pelo vão e pela cumeeira e avisa.
+    /// Na mão, h/b = 6/20 = 0,3 (linha h/b ≤ 1/2, θ = 10°): EFI −1,2, GHJ −0,4, EG −0,8, FH −0,6; Nota 3 com a/b = 1,5:
+    /// IJ = −0,4. Vento a 0° (ao longo da cumeeira): x = min(máx(30/3; 20/4); 2·6) = 10 m de EG e o resto (a/2 = 10 m)
+    /// em IJ, média −0,6 em cada água. Vento a 90°: água de barlavento −1,2 e de sotavento −0,4.
+    /// </summary>
+    [Fact]
+    public void Cumeeira_paralela_ao_lado_menor_usa_a_Tabela_7_pelo_vao()
+    {
+        var zr = 6 + 15 * Math.Tan(10 * Math.PI / 180);
+        var m = new StructuralModel();
+        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(20, 0, 0), P(20, 0, 6), P(0, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(2, [P(0, 30, 0), P(0, 30, 6), P(20, 30, 6), P(20, 30, 0)]));
+        m.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 6), P(0, 15, zr), P(0, 30, 6), P(0, 30, 0)]));
+        m.SetLoadPanel(new LoadPanel(4, [P(20, 0, 0), P(20, 30, 0), P(20, 30, 6), P(20, 15, zr), P(20, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(5, [P(0, 0, 6), P(20, 0, 6), P(20, 15, zr), P(0, 15, zr)]));   // água voltada para −Y
+        m.SetLoadPanel(new LoadPanel(6, [P(0, 15, zr), P(20, 15, zr), P(20, 30, 6), P(0, 30, 6)])); // água voltada para +Y
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [0], [0, 90]);
+        var q = g.DynamicPressure;
+        Assert.Contains(g.Warnings, w => w.StartsWith("Telhado com a cumeeira paralela ao lado menor"));
+        var at0 = g.Cases.Single(c => c.Direction == 0);
+        Assert.Equal(0.6 * q, Math.Abs(Load(at0, 5)), 3);
+        Assert.Equal(0.6 * q, Math.Abs(Load(at0, 6)), 3);
+        var at90 = g.Cases.Single(c => c.Direction == 90);
+        Assert.Equal(0.4 * q, Math.Abs(Load(at90, 6)), 3);
+        Assert.Equal(1.2 * q, Math.Abs(Load(at90, 5)), 3);
+    }
 }

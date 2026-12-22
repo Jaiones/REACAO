@@ -594,7 +594,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     Elements = new[]
                     {
-                        new PlateElement("mesa", channel ? bf : bf / 2, tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, channel ? 2 : 4),
+                        new PlateElement("mesa", channel ? bf : bf / 2, tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, channel ? 2 : 4, Kc: welded ? Nbr8800Compression.Kc(s.H, tw) : null),
                         new PlateElement("alma", s.H, tw, PlateGroup.AA2),
                     },
                 };
@@ -632,7 +632,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     Elements =
                     [
-                        new PlateElement("mesa", t.Bf / 2, t.Tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, 2),
+                        new PlateElement("mesa", t.Bf / 2, t.Tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, 2, Kc: welded ? Nbr8800Compression.Kc(t.D, t.Tw) : null),
                         new PlateElement("alma", t.D, t.Tw, PlateGroup.AL6),
                     ],
                 };
