@@ -195,7 +195,7 @@ public sealed class WindAssistantTests : IDisposable
         var d = _s.Vm.Session.Document;
         var wind = d.LoadCases.Where(c => c.Nature == Reacao.Core.Model.LoadNature.Wind).Select(c => c.Key).ToHashSet();
         Assert.NotEmpty(wind);
-        Assert.Equal(wind, d.LoadGroups.Single(g => g.Name == Reacao.Editor.Editing.WindEdits.WindGroup).CaseKeys.ToHashSet());
+        Assert.Equal(wind, d.LoadGroups.Single(g => g.Name == Reacao.Editor.Editing.WindEdits.GroupName).CaseKeys.ToHashSet());
         Assert.Contains(d.Combinations, c => c.Terms.Any(t => wind.Contains(t.CaseKey)));
         Assert.Equal(Reacao.Editor.Editing.CombinationEdits.Nbr8681(d).Entries.Count, d.Combinations.Count(c => c.Kind != Reacao.Core.Model.CombinationKind.User));
         _s.Vm.Registry.Run("edit.undo");
