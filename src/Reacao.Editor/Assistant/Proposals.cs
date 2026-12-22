@@ -58,6 +58,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(PanelOp), "acrescentar_pano")]
 [JsonDerivedType(typeof(SlabReinforcementOp), "armadura_laje")]
 [JsonDerivedType(typeof(OptimizeOp), "dimensionar_aco")]
+[JsonDerivedType(typeof(DynamicWindOp), "vento_dinamico")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
