@@ -14,11 +14,7 @@ public sealed record WindCase(LoadCase Case, double Direction, double Cpi);
 /// </summary>
 public sealed record WindNeighbor(Vector3 Side, double Gap, double Height);
 
-/// <summary>
-/// Abertura dominante (6.3.2.2) no pano de parede <paramref name="Panel"/>, com <paramref name="Ratio"/> = área da abertura
-/// dominante / soma das áreas das outras aberturas. O Cpi passa a depender da direção do vento.
-/// </summary>
-public sealed record WindDominantOpening(int Panel, double Ratio);
+// A abertura dominante (6.3.2.2) é a WindDominantOpening do Core (formato 36, ADR 0260).
 
 public sealed record WindGeneration(IReadOnlyList<WindCase> Cases, double DynamicPressure, IReadOnlyList<string> Warnings);
 
