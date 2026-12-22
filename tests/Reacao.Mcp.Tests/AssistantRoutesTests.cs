@@ -124,4 +124,45 @@ public sealed class AssistantRoutesTests
             Directory.Delete(folder, true);
         }
     }
+
+    /// <summary>
+    /// Vento nas barras pelo assistente (vento_barras): os pilares de um pórtico, como barras isoladas, recebem um caso por
+    /// direção no grupo "Vento nas barras", com as mesmas cargas da chamada da tela (MemberWindLoads.IsolatedBars com a
+    /// pressão do vento do projeto); sem vento definido, a proposta é recusada com o motivo.
+    /// </summary>
+    [Fact]
+    public void Vento_nas_barras_pela_proposta_igual_ao_da_tela()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoPilar":"W 200 x 26,6","secaoViga":"W 200 x 26,6","material":"MR250","apoio":"engaste"}]
+            """);
+        var columns = s.Document.Members.Values.Where(m => m.Start.Z != m.End.Z).Select(m => m.Id).ToList();
+        var op = new Reacao.Editor.Assistant.MemberWindOp(columns, "isoladas");
+        var refused = Assert.Throws<Reacao.Editor.Assistant.ProposalException>(() => Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "", [op]));
+        Assert.Contains("gerar_vento", refused.Message);
+
+        var wind = new Reacao.Core.Model.WindSettings { V0 = 30, Category = "III", S3Group = 3 };
+        s.History.Execute(Reacao.Editor.Editing.WindEdits.Set(wind));
+        var p = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "vento nos pilares", [op]);
+        Assert.Contains(p.Changes[0], c => c.Alvo == "caso Vento nas barras 0°" && c.Depois.Contains("área de sombra"));
+        Assert.True(p.Apply(s.History, [0]));
+
+        var code = Reacao.Codes.Nbr.Nbr6123.Edition2023;
+        var model = Reacao.Editor.Document.ModelBridge.ToModel(s.Document);
+        var members = model.Members.Where(m => columns.Contains(m.Id)).ToList();
+        var pts = members.SelectMany(m => new[] { m.StartPoint, m.EndPoint }).ToList();
+        var largest = new[] { pts.Max(x => x.X) - pts.Min(x => x.X), pts.Max(x => x.Y) - pts.Min(x => x.Y), pts.Max(x => x.Z) - pts.Min(x => x.Z) }.Max();
+        var q = Reacao.Codes.Wind.MemberWindLoads.Pressure(code, 30, 1, Reacao.Codes.Nbr.TerrainCategory.III, code.ClassFor(largest), 3);
+        foreach (var a in new[] { 0.0, 90.0 })
+        {
+            var screen = Reacao.Codes.Wind.MemberWindLoads.IsolatedBars("x", members, code, q, a).Case;
+            var made = model.LoadCases.Single(c => c.Name == $"Vento nas barras {a:0}°");
+            Assert.NotEmpty(made.UniformLoads.Cast<object>().Concat(made.DistributedLoads));
+            Assert.Equal(screen.UniformLoads.Sum(l => l.Value) + screen.DistributedLoads.Sum(l => l.StartValue + l.EndValue),
+                made.UniformLoads.Sum(l => l.Value) + made.DistributedLoads.Sum(l => l.StartValue + l.EndValue), 9);
+        }
+
+        Assert.Contains(s.Document.LoadGroups, g => g.Name == Reacao.Editor.Editing.WindEdits.MemberGroupName);
+    }
 }
