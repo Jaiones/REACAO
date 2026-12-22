@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Reacao.Codes;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
@@ -17,7 +18,8 @@ public static class CombinationEdits
         var model = ModelBridge.ToModel(d);
         var rules = Codes.Nbr.Nbr8681.Edition2025;
         var set = rules.Generate(model, model.Criteria ?? rules.NewCriteria());
-        var notes = set.Issues.Select(i => i.Message).Distinct().Take(6).ToList();
+        // O erro primeiro: atrás dos avisos de um caso por vez, o corte de 6 escondia o motivo da falha.
+        var notes = set.Issues.OrderByDescending(i => i.Kind == CriteriaIssueKind.Error).Select(i => i.Message).Distinct().Take(6).ToList();
         if (set.HasErrors)
             return ([], notes, true);
         var keys = d.LoadCases.Select(c => c.Key).ToList();

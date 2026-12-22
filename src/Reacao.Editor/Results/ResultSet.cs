@@ -189,6 +189,14 @@ public static class AnalysisRunner
     public static IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>>? PiecesOf(StructuralModel model) =>
         Pieces.TryGetValue(model, out var p) ? p : null;
 
+    // As nervuras e faixas de cada laje (AnalysisModel.PlateRibs) do modelo calculado: as verificações das lajes refaziam o
+    // modelo de análise inteiro só para achá-las (~9 s no prédio de aço com laje mista).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, IReadOnlyList<int>>> Ribs = new();
+
+    /// <summary>Nervuras de cada laje no modelo calculado pelo <see cref="Prepare"/>; nulo se o modelo não veio dele.</summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<int>>? RibsOf(StructuralModel model) =>
+        Ribs.TryGetValue(model, out var r) ? r : null;
+
     /// <summary>
     /// Memória da máquina acima de 3/4 da disponível (conferida depois de uma coleta): o cálculo não começa outro
     /// caso ou combinação enquanto houver um rodando. Trocável nos testes.
@@ -316,6 +324,7 @@ public static class AnalysisRunner
                 return (model, messages, false);
             }
 
+            Ribs.AddOrUpdate(analysis.Model, analysis.PlateRibs);
             messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
             messages.AddRange(analysis.LostLoads.Select(n => new ResultMessage(MessageSeverity.Warning, "CARGA_FORA_DO_CALCULO", n, [])));
             if (analysis.MemberPieces.Count > 0)
@@ -367,6 +376,8 @@ public static class AnalysisRunner
             model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sway.X, sway.Y, sway.Ratio);
             if (PiecesOf(prepared!) is { } pieces)
                 Pieces.AddOrUpdate(model, pieces);
+            if (RibsOf(prepared!) is { } ribs)
+                Ribs.AddOrUpdate(model, ribs);
         }
 
         var states = new List<ResultState>();

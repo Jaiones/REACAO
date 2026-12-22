@@ -86,7 +86,13 @@ public static partial class ProjectMemorial
 
         // Avisos e erros do cálculo (carga que ficou fora, pano sem vento, caso fora das combinações) vão para as pendências.
         // O que as verificações não cobrem é a mesma lista do assistente (DesignCoverage).
-        var outside = DesignCoverage.Outside(document, slabsChecked: true).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
+        // Sem combinação última nem as barras nem as lajes são verificadas: o memorial diz isso em vez de sair sem elas.
+        IEnumerable<string> noUltimate = ultimate || document.Members.Count == 0 ? []
+            : [$"Sem combinação última (ELU) no cálculo: as {document.Members.Count} barra(s) não foram verificadas."];
+        // Barra sem limite de flecha sai "atende" (só com a nota): uma linha com a contagem para não passar despercebido.
+        if (results.Count(r => r.Notes.Any(n => n.Id == "FLECHA_NAO_VERIFICADA")) is > 0 and var noDeflection)
+            noUltimate = noUltimate.Append($"{noDeflection} barra(s) sem verificação de flecha: sem limite de flecha nos critérios ou sem combinação de serviço (ELS).");
+        var outside = noUltimate.Concat(DesignCoverage.Outside(document, slabsChecked: ultimate)).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
         var doc = new ApostilaDocument(level, MemorialBuilder.Build(document), elements) { Chapters = chapters, Outside = outside };
         if (level != ApostilaLevel.Tutorial)
