@@ -1,3 +1,4 @@
+using System.Globalization;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Aisc;
@@ -67,8 +68,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var notes = result.Notes.ToList();
             if (deflection.Count == 0 && forces.Combinations.Any(c => !c.Ultimate))
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço.", Nbr8800.Ref("Anexo C")));
-            if (model.EffectiveDesign(member).Role == MemberRole.Beam)
-                notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", "Vibração do piso não verificada pela fachada (frequência e aceleração da NBR 8800); confira à parte nas vigas de piso."));
+            if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
+            {
+                var (vibration, why) = Vibration(member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
+                if (vibration is not null)
+                    deflection.Add(new MemberCheck("nbr8800.vibracao", vibration.Title, vibration.Norm!, "frequente", (piece?.Length ?? member.Length) / 2, vibration.Verdict!.Utilization, vibration));
+                else
+                    notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", $"Vibração do piso não verificada: {why}", Nbr8800.Ref("Anexo I")));
+            }
             return result with { Checks = result.Checks.Concat(deflection).ToList(), Notes = notes };
         });
     }
@@ -215,7 +222,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var tube = profile.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube && m.Section.Profile?.Arrangement is null
             && family.Fabrication is Fabrication.Rolled or Fabrication.Welded or Fabrication.ColdFormed;
         if (family.Fabrication == Fabrication.ColdFormed && !tube)
-            return WithPiece(ColdFormed(m, profile, grade, design, forces, combinations, length), piece);
+            return WithPiece(ColdFormed(m, profile, grade, design, options, forces, combinations, length), piece);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var composite = CompositeOf(m.Section, profile, family);
         if (composite is null && m.Section.Profile is { Connection: nameof(CompositeConnection.BattenPlates) or nameof(CompositeConnection.IntermittentWeld) } loose
@@ -902,8 +909,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     }
 
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); U, Z, cartola e cantoneira simples em pé.</summary>
-    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
+        double? bearing = null;
+        if (options.TryGetValue(ColdFormedKeys.BearingLength, out var bl) && !string.IsNullOrWhiteSpace(bl))
+        {
+            if (!double.TryParse(bl, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var c) || c < 0)
+                return Refuse(m, SteelDesignCode.Nbr14762, "CRITERIO_INVALIDO", $"\"{ColdFormedKeys.BearingLength}\" deve ser um número não negativo, não \"{bl}\".");
+            bearing = c > 0 ? c : null;
+        }
+
         if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
             || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido, a cartola e a cantoneira simples, isolados, por enquanto.");
@@ -931,6 +946,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             ColdFormedMemberDesigner.Check(shape, profile.Properties, steel, design, length, all,
                 (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
                 notes,
+                bearing,
                 // C_b pelo diagrama só no perfil em pé e medido na própria barra (no deitado e na peça vale C_b = 1).
                 m.Section.AxisOnLocalY != SectionAxis.Y && Math.Abs(length - m.Length) < 1e-9 ? (c, x) => forces.ForcesAt(m.Id, c, x) : null);
         }
@@ -990,10 +1006,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var area = profile.Properties.Area;
         var d = Math.Sqrt(4 * area / Math.PI);
         var checks = new List<MemberCheck>();
+        CriteriaIssue? pretension = null;
         void Add(string id, string title, (string C, SectionForces F) at, CalcStep trail) =>
             checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail) { Forces = at.F });
         var tension = all.MaxBy(t => t.F.N);
-        if (Nbr8800.Slenderness(m, false, d / 4, design, length) is { Exempt: false } sl)
+        var slender = Nbr8800.Slenderness(m, false, d / 4, design, length);
+        if (slender is { Exempt: true })
+            pretension = new(CriteriaIssueKind.Note, "BARRA_PRETENSIONADA", $"Barra marcada como montada com pré-tensão: fora do limite L/r ≤ 300 (L/r = {slender.Ratio:0}). Condição: a barra deve ser efetivamente tracionada na montagem (esticador, porca ou luva), e isso precisa constar no projeto.", Nbr8800.Ref("5.2.8.1"));
+        if (slender is { Exempt: false } sl)
             Add("nbr8800.esbeltez", "Esbeltez da barra tracionada", tension, new CalcStep
             {
                 Id = "nbr8800.esbeltez",
@@ -1022,6 +1042,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         {
             new(CriteriaIssueKind.Note, "BARRA_REDONDA_ROSCA", "Barra redonda verificada também como barra rosqueada nas pontas (6.3.3.1), com o diâmetro nominal do perfil.", Nbr8800.Ref("6.3.3.1")),
         };
+        if (pretension is not null)
+            notes.Add(pretension);
         static double Moment(SectionForces f) => Math.Sqrt(f.My * f.My + f.Mz * f.Mz);
         if (all.Any(t => Moment(t.F) != 0))
         {
@@ -1155,6 +1177,29 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (worst is not null)
             add("nbr8800.interacao", "Força axial e flexão", worstAt, worst);
         notes.Add(new(CriteriaIssueKind.Note, "CANTONEIRA_FLEXAO_AISC", "Flexão da cantoneira simples pela AISC 360-22, F10, nos eixos principais (a NBR 8800:2024 não trata o caso), com γ_a1 da NBR, C_b = 1 e β_w com o sinal desfavorável; interação por 5.5.1.2 nos eixos principais.", Aisc360.Ref("F10")));
+    }
+
+    /// <summary>
+    /// Vibração do piso pelo caminhar (Anexo I, modo das vigas secundárias) quando o critério traz a massa do piso. A viga
+    /// é tomada como mista com o concreto não fissurado e E_c dinâmico (I.1.7), mesmo calculada como aço só; a laje vem
+    /// das chaves da viga mista. Devolve o passo ou o motivo de não verificar.
+    /// </summary>
+    private static (CalcStep? Step, string Why) Vibration(Member m, IReadOnlyDictionary<string, string> options, double length)
+    {
+        double? Get(string key) => options.TryGetValue(key, out var t) && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
+        if (Get(VibrationKeys.FloorMass) is not { } mass)
+            return (null, "informe nos critérios a massa do piso (combinação frequente), a largura do piso, a espessura da laje e a distância entre as vigas.");
+        if (Get(CompositeBeamKeys.SlabThickness) is not { } tc || Get(CompositeBeamKeys.BeamSpacing) is not { } b || Get(VibrationKeys.FloorWidth) is not { } width)
+            return (null, "faltam a espessura da laje, a distância entre as vigas ou a largura do piso nos critérios.");
+        if (Profile(m.Section) is not var (profile, _) || profile.Shape != ProfileShape.ParallelFlangeI || m.Section.AxisOnLocalY == SectionAxis.Y
+            || m.Section.Profile?.Arrangement is not null || SteelGrades.Of(m.Material) is not { } grade)
+            return (null, "só em perfil I ou H simples, em pé, com aço conhecido.");
+        var p = profile.Properties;
+        var d = ((CatalogI)profile.Section).D;
+        var alpha = grade.ElasticModulus / Nbr8800Vibration.DynamicConcreteModulus;
+        var ib = Nbr8800Vibration.CompositeInertia(p.Area, p.Ix, d, Math.Min(length / 4, b), tc, Get(CompositeBeamKeys.FormHeight) ?? 0, alpha);
+        var floor = new WalkingFloor(length, b, ib, tc * tc * tc / 12 / alpha, mass, width, Get(VibrationKeys.Damping) ?? 0.02, Get(VibrationKeys.PeakLimit) ?? 0.05, grade.ElasticModulus);
+        return (Nbr8800Vibration.Walking(floor), string.Empty);
     }
 
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)

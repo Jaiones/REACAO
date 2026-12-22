@@ -200,4 +200,33 @@ public class ConcreteBeamDetailTests
         Assert.All(b.Bars.SelectMany(x => x.Points), p => Assert.InRange(p.Z, -0.50, 0));
         Assert.Equal(a.Bars[0].Points[^1].Z - 0.25, b.Bars[0].Points[^1].Z, 9);
     }
+
+    [Fact]
+    public void BeamRebarsSplitTheStirrupsInBandsByTheShear()
+    {
+        // Mesma viga com 3 vezes a carga (V = 60(3 − x)): o meio pede menos estribo que as pontas. Cada faixa atende o
+        // maior cortante dela pelo modelo I (17.4.2.2) e as faixas cobrem a viga inteira.
+        var (model, _) = Beam();
+        var forces = new Forces(Enumerable.Range(0, 13).Select(i => 0.5 * i)
+            .Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 60 * (3 - x), 0, 30 * x * (6 - x), 0)).ToArray());
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        var bands = ConcreteMemberDesigner.StirrupBands(detail, 6, new ConcreteDesignParameters(30));
+        Assert.Equal(3, bands.Count);
+        Assert.Equal((0.0, 6.0), (bands[0].From, bands[^1].To));
+        Assert.Equal(bands[0].To, bands[1].From, 12);
+        Assert.Equal(detail.Stirrups.Spacing, bands[0].Spacing, 12);
+        Assert.True(bands[1].Spacing > bands[0].Spacing);
+        var t = detail.Stirrups.Diameter;
+        var d = 0.50 - detail.Cover - t - 0.01;
+        foreach (var (from, to, s) in bands)
+        {
+            var v = detail.Envelope.Where(p => p.X >= from - 1e-9 && p.X <= to + 1e-9).Max(p => Math.Abs(p.V));
+            var need = Reacao.Codes.Concrete.Beams.BeamShear.ModelI(0.20, d, v, new ConcreteDesignParameters(30)).AswPerS;
+            Assert.True(2 * Math.PI * t * t / 4 / s >= need - 1e-9, $"{from}-{to} s={s}");
+        }
+
+        var stirrups = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup).ToList();
+        Assert.Equal(bands.Select(b => b.Spacing), stirrups.Select(b => b.Spacing));
+        Assert.All(stirrups, b => Assert.Equal(stirrups[0].Mark, b.Mark));
+    }
 }

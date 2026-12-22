@@ -282,13 +282,13 @@ internal sealed class LayeredPart : ElementPart
         private readonly double[][] _shearCommitted;
         private readonly double[][] _shearTrial;
 
-        // Cortante transversal nas camadas (todas de von Mises, sem resistência ao cortante da seção nem placa fina):
-        // distorção da camada γ(z) = (5/4)·(1 − 4·ζ²/h²)·γ, com ζ medido do meio da seção. Com ela a resultante
-        // elástica ∫τ·(5/4)(1 − 4ζ²/h²) dz é κ·G·t·γ com κ = 5/6, a mesma do modelo linear, e o trabalho também
-        // confere; o cortante entra no critério J2 de cada camada (Reddy, Theory and Analysis of Elastic Plates and
-        // Shells, 2ª ed., seção 6.2: distribuição parabólica do cortante e o fator 5/6).
+        // Cortante transversal nas camadas (todas de von Mises, sem resistência ao cortante da seção nem placa fina): o
+        // cortante entra no critério J2 de cada camada.
         private readonly bool _layerShear;
-        private readonly double[] _shearProfile = Array.Empty<double>();
+
+        // Distorção das camadas = κ·γ com κ = 5/6 (rigidez elástica igual à do modelo linear) e Q = ∫τ dz: toda escoada, a
+        // seção chega à área cheia t·fy/√3, como o LayeredShell do OpenSees (Reddy, 2ª ed., §6.2, para o κ).
+        private const double ShearStrainFactor = 5.0 / 6;
 
         public Element(ShellElement shell, LayeredSection section, LinearStaticAnalysis.Snapshot? snapshot, Dictionary<int, int>? position)
         {
@@ -319,18 +319,6 @@ internal sealed class LayeredPart : ElementPart
             }
 
             _layerShear = !shell.ThinPlate && section.ShearStrength <= 0 && section.Layers.All(l => l.Material.TransverseShear);
-            if (_layerShear)
-            {
-                var h = section.Layers.Sum(l => l.Thickness);
-                var middle = section.Layers.Sum(l => l.Thickness * l.Z) / h;
-                _shearProfile = section.Layers.Select(l => Math.Max(0, 1.25 * (1 - 4 * (l.Z - middle) * (l.Z - middle) / (h * h)))).ToArray();
-                // Com poucas camadas a soma discreta de φ²·t foge de (5/6)·h: o perfil é reescalado para o regime elástico
-                // continuar igual ao do modelo linear.
-                var sum = section.Layers.Select((l, i) => _shearProfile[i] * _shearProfile[i] * l.Thickness).Sum();
-                var scale = sum > 0 ? Math.Sqrt(5.0 / 6 * h / sum) : 1;
-                _shearProfile = _shearProfile.Select(f => f * scale).ToArray();
-            }
-
             var count = shell.Nodes.Count;
             _size = Dof * count;
             Rows = snapshot is null
@@ -797,7 +785,7 @@ internal sealed class LayeredPart : ElementPart
                 {
                     var layer = _section.Layers[l];
                     var layerStrain = _layerShear
-                        ? new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5], _shearProfile[l] * gamma8[0], _shearProfile[l] * gamma8[1] }
+                        ? new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5], ShearStrainFactor * gamma8[0], ShearStrainFactor * gamma8[1] }
                         : new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5] };
                     if (FreeStrain(p, l) is { } free)
                     {
@@ -819,12 +807,13 @@ internal sealed class LayeredPart : ElementPart
 
                     if (_layerShear)
                     {
-                        // Linhas e colunas do cortante: τ da camada pesa φ·t na resultante Q e φ²·t na rigidez.
-                        var phi = _shearProfile[l];
-                        double[] rowWeight = { 1, 1, 1, layer.Z, layer.Z, layer.Z, phi, phi };
+                        // τ da camada pesa t na resultante Q. A tangente exata (linhas 1, colunas κ) não é simétrica: a
+                        // aproximação simétrica √κ nas duas é exata no elástico, e o resíduo segue exato.
+                        var root = Math.Sqrt(ShearStrainFactor);
+                        double[] rowWeight = { 1, 1, 1, layer.Z, layer.Z, layer.Z, root, root };
                         for (var r = 0; r < 2; r++)
                         {
-                            forces[6 + r] += stress[3 + r] * layer.Thickness * phi;
+                            forces[6 + r] += stress[3 + r] * layer.Thickness;
                         }
 
                         for (var i = 0; i < 8; i++)
