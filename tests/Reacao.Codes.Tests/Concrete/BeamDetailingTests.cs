@@ -162,7 +162,16 @@ public class ConcreteBeamDetailTests
         Assert.Equal([Math.Round(1.9 - 0.0125 + 2 * leg, 3), Math.Round(1.4 - 0.0125 + 2 * leg, 3)], footing.Marks.Select(m => m.Length));
         Assert.Equal([10, 8], footing.Marks.Select(m => m.Quantity));
         Assert.Equal(0.6 + 2.28 + 1.5, q.Volume, 9);
-        Assert.Equal(q.Members[0].SteelMass + footing.SteelMass, q.SteelMass, 9);
+        Assert.Equal(q.Members[0].SteelMass + footing.SteelMass + slab.SteelMass, q.SteelMass, 9);
+
+        // Taxa por tipo de peça, kg/m³, com aviso fora da faixa usual (indicativa).
+        var beams = q.Rates.Single(r => r.Kind == "Vigas");
+        Assert.Equal(q.Members[0].SteelMass / 0.6, beams.Rate, 9);
+        var feet = q.Rates.Single(r => r.Kind == "Fundações");
+        Assert.Equal(footing.SteelMass / 1.5, feet.Rate, 9);
+        Assert.Equal(feet.Rate < 25 || feet.Rate > 100, feet.Unusual);
+        var strict = q with { Ranges = new Dictionary<string, (double, double)> { ["Vigas"] = (0, 1) } };
+        Assert.True(strict.Rates.Single(r => r.Kind == "Vigas").Unusual);
     }
 
     [Fact]
