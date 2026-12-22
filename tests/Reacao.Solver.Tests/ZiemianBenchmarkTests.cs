@@ -117,15 +117,10 @@ public class ZiemianBenchmarkTests
         _out.WriteLine($"Pórtico {k}: LA {laU:P3} / {laM:P3} de Mp; P-Delta {pdU:P3} / {pdM:P3}; grandes desl. {gdU:P3} / {gdM:P3}; " +
             $"α_cr {acr:F4} contra {acrRef:F4}");
 
-        if (k == 4)
-        {
-            // Pórtico 4 (pilares apoiados): os deslocamentos batem, os momentos de 1ª ordem não (até 5,8% de Mp; ver benchmarks.md).
-            Assert.True(laU < 0.002 && gdU < 0.02);
-            return;
-        }
         Assert.True(laU < 0.002 && laM < 0.0005, "1ª ordem");
         // P-Delta: até 3,4% do WC no deslocamento (para mais ou para menos) e 0,5% de Mp no momento.
-        Assert.True(pdU < 0.035 && pdM < 0.005, "P-Delta");
+        // No pórtico 4 (α_cr 1,19, o mais perto da crítica), o momento do P-Delta fica a 1,2% de Mp do WC.
+        Assert.True(pdU < 0.035 && pdM < (k == 4 ? 0.013 : 0.005), "P-Delta");
         Assert.True(gdU < 0.005 && gdM < 0.002, "grandes deslocamentos");
         // Pórtico 8: o resumo do conjunto dá 3,434 (número redondo, fora do padrão dos demais); o Reação dá 2,358.
         if (k != 8) Assert.Equal(acrRef, acr, 0.003 * acrRef);

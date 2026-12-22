@@ -132,7 +132,7 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - **FM-2D (Elkady), EBF:** idem.
 - **FM-2D (Elkady), concreto:** idem.
 - **Ziemian e Ziemian (2021):** os 22 pórticos estão conferidos em 1ª ordem, P-Delta, grandes deslocamentos e α_cr
-  (`ZiemianBenchmarkTests`). Ficam em aberto: os momentos de 1ª ordem do pórtico 4 (até 5,8 % de Mp), a análise de
+  (`ZiemianBenchmarkTests`). Os momentos do pórtico 4 vinham de um material trocado na conversão (corrigido). Ficam em aberto: a análise de
   grandes deslocamentos sem subdivisão abaixo do exato perto da carga crítica (Motor) e as análises inelásticas (GMNIA).
 
 ## Resolvidas recentemente
