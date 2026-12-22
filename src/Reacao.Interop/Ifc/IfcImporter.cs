@@ -155,21 +155,41 @@ public static class IfcImporter
             warnings.Add("Membros de superfície (IfcStructuralSurfaceMember): não lidos.");
         }
 
+        var cases = new Dictionary<IfcStructuralLoadCase, LoadCase>(ReferenceEqualityComparer.Instance);
         foreach (var lc in analysis.LoadedBy.OfType<IfcStructuralLoadCase>())
         {
-            ImportCase(model, lc, nodes, members, length, force, warnings);
+            cases[lc] = ImportCase(model, lc, nodes, members, length, force, warnings);
         }
 
-        var groups = analysis.LoadedBy.Count(g => g is not IfcStructuralLoadCase);
-        if (groups > 0)
+        var skipped = 0;
+        foreach (var group in analysis.LoadedBy.Where(g => g is not IfcStructuralLoadCase))
         {
-            warnings.Add($"{groups} grupo(s) de carga que não são casos (combinações): não lidos.");
+            // Combinação: casos ligados com fator (IfcRelAssignsToGroupByFactor) ou sem (fator 1).
+            var terms = group.PredefinedType == IfcLoadGroupTypeEnum.LOAD_COMBINATION
+                ? group.IsGroupedBy.OrderBy(r => r.StepId).SelectMany(r => r.RelatedObjects.Select(o => (Object: o, Factor: r is IfcRelAssignsToGroupByFactor f ? f.Factor : 1.0))).ToList()
+                : [];
+            if (terms.Count == 0 || terms.Any(t => t.Object is not IfcStructuralLoadCase lc || !cases.ContainsKey(lc)))
+            {
+                skipped++;
+                continue;
+            }
+
+            model.AddCombination(new LoadCombination(group.Name ?? "combinação", terms.Select(t => (cases[(IfcStructuralLoadCase)t.Object], t.Factor)).ToList())
+            {
+                Kind = Enum.TryParse<CombinationKind>(group.Purpose, out var kind) ? kind : CombinationKind.User,
+                Description = string.IsNullOrEmpty(group.Description) ? null : group.Description,
+            });
+        }
+
+        if (skipped > 0)
+        {
+            warnings.Add($"{skipped} grupo(s) de carga que não são casos nem combinações de casos: não lidos.");
         }
 
         return new IfcImportResult(model, warnings);
     }
 
-    private static void ImportCase(
+    private static LoadCase ImportCase(
         StructuralModel model,
         IfcStructuralLoadCase lc,
         Dictionary<IfcStructuralPointConnection, Node> nodes,
@@ -212,6 +232,8 @@ public static class IfcImporter
                 warnings.Add($"Caso \"{c.Name}\": ação {action.GetType().Name} com carga {action.AppliedLoad?.GetType().Name} não lida.");
             }
         }
+
+        return c;
     }
 
     private static void CurveLoad(LoadCase c, Member member, IfcStructuralCurveAction action, bool global, double length, double force, List<string> warnings)

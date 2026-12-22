@@ -54,5 +54,17 @@
   "edit.setCaseColor": "load case {0} color",
   "edit.addConnection": "add connection {0} at node {1}",
   "edit.setSlabSystem": "slab {0} type",
-  "edit.timberCriteria": "timber criteria on {0} member(s)"
+  "edit.timberCriteria": "timber criteria on {0} member(s)",
+  "gen.shed.intro": "Gable shed: transverse frames along X, one at each end of the bays along Y, purlins at each roof division and X bracing on the roof and side walls of the end bays. Measures in metres. Generate is one undo step.",
+  "gen.shed.span": "Span (m)",
+  "gen.shed.bays": "Bays along Y (m)",
+  "gen.shed.eave": "Column height (m)",
+  "gen.shed.ridge": "Ridge height (m)",
+  "gen.shed.purlins": "Spaces between purlins on each slope",
+  "gen.shed.rafter": "Rafter section",
+  "gen.shed.purlin": "Purlin section",
+  "gen.shed.brace": "Bracing rod section",
+  "gen.shed.summary": "{0} frame(s): {1} members, {2} purlins and {3} rods.",
+  "gen.shed.invalid": "Shed measures: type numbers (bays as for grid lines, 5x6).",
+  "gen.shed.done": "Shed generated: {0} members. Undo with Ctrl+Z."
 }

@@ -40,7 +40,7 @@ internal static class ColdFormedMemberDesigner
         /// </summary>
         public bool AxialOnly { get; init; }
 
-        /// <summary>Verifica M_z (9.8.2 em torno do eixo vertical, nos dois sentidos): U, U enrijecido e cartola.</summary>
+        /// <summary>Verifica M_z (9.8.2 em torno do eixo vertical, nos dois sentidos): U, U enrijecido, cartola e Z.</summary>
         public bool MinorAxis { get; init; }
 
         /// <summary>U e U enrijecido: j do Anexo E para M_z (o eixo vertical é perpendicular ao de simetria); nulo na cartola.</summary>
@@ -109,10 +109,16 @@ internal static class ColdFormedMemberDesigner
             ColdFormedLippedZSection z => new("Z enrijecido", key + $"|{z.Bw}|{z.TopFlange}|{z.BottomFlange}|{z.TopLip}|{z.BottomLip}|{z.LipAngleDegrees}",
                 z.Bw, Math.Min(z.TopFlange, z.BottomFlange), Math.Min(z.TopLip, z.BottomLip), z.T, z.InnerRadius,
                 LocalBucklingCase.LippedChannelZOrHat, FlexuralLocalCase.LippedChannelOrZ, LateralBucklingShape.PointSymmetricZ, Zee(),
-                () => StripSection.LippedZ(z.Bw - z.T, z.TopFlange - z.T, z.BottomFlange - z.T, z.TopLip - z.T / 2, z.BottomLip - z.T / 2, z.LipAngleDegrees, z.T)),
+                () => StripSection.LippedZ(z.Bw - z.T, z.TopFlange - z.T, z.BottomFlange - z.T, z.TopLip - z.T / 2, z.BottomLip - z.T / 2, z.LipAngleDegrees, z.T))
+            {
+                MinorAxis = true,
+            },
             ColdFormedZSection z => new("Z simples", key + $"|{z.Bw}|{z.TopFlange}|{z.BottomFlange}", z.Bw, Math.Min(z.TopFlange, z.BottomFlange), 0, z.T, z.InnerRadius,
                 LocalBucklingCase.PlainChannelOrZ, FlexuralLocalCase.PlainChannelOrZ, LateralBucklingShape.PointSymmetricZ, Zee(),
-                () => StripSection.LippedZ(z.Bw - z.T, z.TopFlange - z.T / 2, z.BottomFlange - z.T / 2, 0, 0, 90, z.T)),
+                () => StripSection.LippedZ(z.Bw - z.T, z.TopFlange - z.T / 2, z.BottomFlange - z.T / 2, 0, 0, 90, z.T))
+            {
+                MinorAxis = true,
+            },
             _ => null,
         };
     }
@@ -160,7 +166,7 @@ internal static class ColdFormedMemberDesigner
         {
             var lengths = new UnbracedLengths(
                 (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length),
-                (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length),
+                BucklingLengths.WeakAxis(design, length),
                 length);
             EffectiveSectionData? mse = null;
             if (shape.AxialOnly)
@@ -306,8 +312,11 @@ internal static class ColdFormedMemberDesigner
                 }
 
                 var wc = right ? p.Iy / (p.Width - p.CentroidX) : p.Iy / p.CentroidX;
-                var me = shape.MinorJ is { } jz
+                // Z: sem FLT em M_z. Fletida em torno do eixo de menor inércia a barra não flamba lateralmente (9.8.2.2 não
+                // dá M_e para esse caso), como na flexão em y das seções I.
+                double? me = shape.MinorJ is { } jz
                     ? Nbr14762Members.MonosymmetricLateralMoment(new CompressionSection(p.Area, p.Iy, p.Ix, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, Y0: section.X0), lx, length, steel, jz, right == scRight)
+                    : shape.Lateral == LateralBucklingShape.PointSymmetricZ ? null
                     : Nbr14762Members.ElasticLateralMoment(swapped, lx, length, steel, LateralBucklingShape.Symmetric);
                 double? dist = shape.D > 0 && sig.Distortional is { } dm ? dm.CriticalStress * wcStrip : null;
                 var r = Nbr14762Members.Flexure(p.Wy, wc, local.CriticalStress * wcStrip, me, dist, steel, Math.Abs(mz.F.Mz));

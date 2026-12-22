@@ -86,7 +86,9 @@ public sealed class OpenFoamScreenTests : IDisposable
         f.Iterations = f.IterationChoices.Single(c => c.Value == 2000);
         await f.RunCommand.ExecuteAsync(null);
         Assert.Equal([2000, 2000], bridge.EndTimes);
-        await Task.Delay(100, TestContext.Current.CancellationToken); // Progress<T> entrega no contexto da tela
+        // Progress<T> entrega depois, no contexto da tela ou numa linha do pool: espera chegar, sem prazo apertado.
+        for (var i = 0; i < 100 && !f.HasResiduals; i++)
+            await Task.Delay(50, TestContext.Current.CancellationToken);
         Assert.True(f.HasResiduals);
         // Resíduo 0,01 a 2/5 da altura (escala log de 1 a 1e-5); iteração 1000 de 2000 no meio da largura.
         Assert.Equal(new Avalonia.Point(240, 48), Reacao.App.ViewModels.Panes.OpenFoamViewModel.ResidualPoint(1000, 0.01, 2000));
