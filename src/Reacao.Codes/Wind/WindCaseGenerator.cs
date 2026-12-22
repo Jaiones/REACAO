@@ -155,7 +155,13 @@ public static class WindCaseGenerator
         // 9.1: com T1 > 1 s vale o vento dinâmico, que o gerador não aplica. T1 pelas expressões da Tabela 31.
         if (code.Raw.Dinamico is not null)
         {
-            var slow = new DynamicWind(code).BuildingTypes.Where(t => t.Period is not null && t.Period(height) > code.Raw.Dinamico.Limites.PeriodoSemEfeito).ToList();
+            // tipos da Tabela 31 pelo material das barras (concreto, aço, madeira); sem material informado, todos.
+            var kinds = model.Members.Select(m => m.Material.Kind).Where(k => k != MaterialKind.Unspecified).ToHashSet();
+            bool Fits(DynamicBuildingType t) => kinds.Count == 0
+                || t.Id.Contains("concreto") && (kinds.Contains(MaterialKind.CastInPlaceConcrete) || kinds.Contains(MaterialKind.PrecastConcrete))
+                || t.Id.Contains("aco") && kinds.Contains(MaterialKind.Steel)
+                || t.Id.Contains("madeira") && kinds.Contains(MaterialKind.Timber);
+            var slow = new DynamicWind(code).BuildingTypes.Where(t => Fits(t) && t.Period is not null && t.Period(height) > code.Raw.Dinamico.Limites.PeriodoSemEfeito).ToList();
             if (slow.Count > 0)
                 warnings.Add($"Altura de {height:0.#} m: pela Tabela 31, T1 passa de {code.Raw.Dinamico.Limites.PeriodoSemEfeito:0.#} s em {string.Join("; ", slow.Select(t => $"{t.Description.ToLowerInvariant()} ({t.Period!(height):0.##} s)"))}. Nesses casos vale o vento dinâmico (Seção 9), que estes casos estáticos não incluem.");
         }

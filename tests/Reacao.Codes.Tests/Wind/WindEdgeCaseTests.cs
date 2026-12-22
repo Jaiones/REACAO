@@ -202,6 +202,17 @@ public class WindEdgeCaseTests
             WindCaseGenerator.Generate(Tower(h), Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0], directions: [90]).Warnings;
         Assert.Contains(Warnings(60), w => w.StartsWith("Altura de 60 m") && w.Contains("aço soldada"));
         Assert.DoesNotContain(Warnings(12), w => w.StartsWith("Altura de"));
+
+        // Com 24 m, só o aço soldado passa (0,29·√24 − 0,4 = 1,02 s); concreto aporticado dá 0,05 + 0,015·24 = 0,41 s.
+        // O tipo sai do material das barras: prédio de concreto não recebe o aviso do aço (achado da frente Testes).
+        IReadOnlyList<string> With(MaterialKind kind)
+        {
+            var m = Tower(24);
+            m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 24), Section.Plane("pilar", 0.1, 1e-3), new Material("m", 2e7, 25, 1e7) { Kind = kind }));
+            return WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0], directions: [90]).Warnings;
+        }
+        Assert.DoesNotContain(With(MaterialKind.CastInPlaceConcrete), w => w.StartsWith("Altura de"));
+        Assert.Contains(With(MaterialKind.Steel), w => w.StartsWith("Altura de 24 m") && w.Contains("aço soldada"));
     }
 
     /// <summary>
