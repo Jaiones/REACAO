@@ -94,10 +94,45 @@ public static class WindCaseGenerator
             "NBR6123:1988" => Nbr6123.Edition1988,
             _ => throw new InvalidOperationException($"Edição \"{w.Edition}\" da NBR 6123 não cadastrada."),
         };
-        return Generate(
+        var (neighbors, skipped) = Neighbors(model, w.Panels);
+        var g = Generate(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
             w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels,
-            friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening);
+            neighbors: neighbors, friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening);
+        return skipped.Count == 0 ? g : g with { Warnings = [.. g.Warnings, .. skipped] };
+    }
+
+    /// <summary>
+    /// Edificações vizinhas do arquivo (formato 41) como vizinhos da 6.4.4: lado ±X ou ±Y pelo afastamento entre o
+    /// retângulo envolvente dos panos e o do contorno da vizinha, que precisam se confrontar (projeções sobrepostas no
+    /// outro eixo); altura do topo dela medida da base dos panos. Vizinha de canto (sem face confrontante) fica de fora, com aviso.
+    /// </summary>
+    private static (List<WindNeighbor> Neighbors, List<string> Skipped) Neighbors(StructuralModel model, IReadOnlyList<int>? panels)
+    {
+        var (list, skipped) = (new List<WindNeighbor>(), new List<string>());
+        var pts = model.LoadPanels.Where(p => panels is null || panels.Contains(p.Id)).SelectMany(p => p.Outline).ToList();
+        if (pts.Count == 0) return (list, skipped);
+        var (x0, x1, y0, y1, z0) = (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y), pts.Min(p => p.Z));
+        var k = 0;
+        foreach (var n in model.NeighborBuildings)
+        {
+            k++;
+            var f = n.Footprint;
+            var (nx0, nx1, ny0, ny1) = (f.Min(p => p.X), f.Max(p => p.X), f.Min(p => p.Y), f.Max(p => p.Y));
+            var top = f[0].Z + n.Height - z0;
+            // afastamento por lado; positivo = livre entre as faces
+            var gaps = new (Vector3 Side, double Gap, bool Faces)[]
+            {
+                (new Vector3(1, 0, 0), nx0 - x1, ny0 < y1 && ny1 > y0),
+                (new Vector3(-1, 0, 0), x0 - nx1, ny0 < y1 && ny1 > y0),
+                (new Vector3(0, 1, 0), ny0 - y1, nx0 < x1 && nx1 > x0),
+                (new Vector3(0, -1, 0), y0 - ny1, nx0 < x1 && nx1 > x0),
+            };
+            var side = gaps.Where(g => g.Gap >= 0 && g.Faces).OrderBy(g => g.Gap).FirstOrDefault();
+            if (side.Faces) list.Add(new WindNeighbor(side.Side, side.Gap, top));
+            else skipped.Add($"Edificação vizinha {k}: sem face confrontante com a edificação (de canto ou sobreposta), fica fora do fator de vizinhança (6.4.4).");
+        }
+        return (list, skipped);
     }
 
     public static WindGeneration Generate(
@@ -523,6 +558,8 @@ public static class WindCaseGenerator
                 // Portão aberto e fechado: além do Cpi da abertura, os Cpi informados valem com ela fechada, e o pior dos
                 // dois sai da combinação (a favor da segurança, porque o portão pode estar de um jeito ou de outro na tempestade).
                 cpiHere = [c, .. cpi.Where(x => Math.Abs(x - c) > 1e-9)];
+                if (o.Facing < -0.5 && opening.Ratio >= 6)
+                    warnings.Add($"Vento a {direction:0}°: abertura dominante a barlavento com razão {opening.Ratio:0.#} (face praticamente aberta): no túnel virtual, o galpão com o oitão aberto deu sucção líquida 9% a 15% maior que q·(Ce − Cpi) com Cpi = {c:0.0#} nas laterais e na cobertura; confira pelo túnel virtual OpenFOAM.");
                 warnings.Add($"Vento a {direction:0}°: abertura dominante no pano {opening.Panel} "
                     + (o.Facing < -0.5 ? "a barlavento" : highSuction ? "em zona de alta sucção" : o.Facing > 0.5 ? "a sotavento" : "em face paralela ao vento")
                     + $", Cpi = {c:0.0##} (6.3.2.2) aberta; fechada, os Cpi informados.");
@@ -617,7 +654,11 @@ public static class WindCaseGenerator
             if (Math.Abs(Vector3.Dot(wind, Across)) < 0.5)
             {
                 var along = Vector3.Dot(point, wind) - Range(wind).Min;
-                return Code.Coefficients.MultiSpan(Type, Theta, 90).Ce[along <= Gutter ? "b1" : along <= 2 * Gutter ? "b2" : "b3"];
+                var strips = Code.Coefficients.MultiSpan(Type, Theta, 90).Ce;
+                var ce90 = strips[along <= Gutter ? "b1" : along <= 2 * Gutter ? "b2" : "b3"];
+                // Túnel virtual (duas e três naves simétricas): −0,59 a −0,64 em todas as águas contra −0,49 da média das
+                // faixas; b3 sobe para b2 (a favor da segurança, ADR 0120).
+                return Type == MultiSpanRoof.Symmetric ? Math.Min(ce90, strips["b2"]) : ce90;
             }
             // Simétrico: a* é o tramo de barlavento. Assimétrico: a* é o tramo para onde olham as águas íngremes, com
             // α = 0° quando o vento bate nelas e 180° no sentido contrário.
@@ -625,7 +666,11 @@ public static class WindCaseGenerator
             var (lo, hi) = Range(u);
             var k = Math.Clamp((int)Math.Floor((Vector3.Dot(point, u) - lo) / ((hi - lo) / Spans)), 0, Spans - 1);
             var (first, second) = k == 0 ? ("a*", "b*") : k == Spans - 1 ? ("x*", "z*") : k == 1 ? ("c*", "d*") : ("m*", "n*");
-            return Code.Coefficients.MultiSpan(Type, Theta, alpha).Ce[Vector3.Dot(outward, u) < 0 ? first : second];
+            var table = Code.Coefficients.MultiSpan(Type, Theta, alpha).Ce;
+            var ce = table[Vector3.Dot(outward, u) < 0 ? first : second];
+            // Túnel virtual (duas naves simétricas, θ ≈ 11°): a água de barlavento das naves seguintes deu −0,48 a −0,53
+            // contra −0,28 da tabela; leva ao menos o Ce de b* (a favor da segurança, ADR 0120).
+            return Type == MultiSpanRoof.Symmetric && k > 0 && Vector3.Dot(outward, u) < 0 ? Math.Min(ce, table["b*"]) : ce;
         }
 
         private (double Min, double Max) Range(Vector3 u)
@@ -735,6 +780,7 @@ public static class WindCaseGenerator
         var s3 = code.S3(s3Group).Value;
         var q = code.DynamicPressure(code.CharacteristicSpeed(v0, s1, code.S2(category, cls, Math.Max(zTop - ground, Tolerance)).Value, s3));
         warnings.Add($"Cobertura isolada (7.2, sem paredes): q = {q:0.###} kN/m² no topo ({zTop - ground:0.##} m acima do nó mais baixo), categoria {category}, classe {cls}; Cpi não se aplica.");
+        warnings.Add("Cobertura isolada: a Tabela 25 vale para o espaço livre embaixo. Material estocado, máquinas ou fechamento parcial sob a cobertura (obstrução, que a NBR 6123 não trata) podem dobrar o levantamento: no túnel virtual, um bloco junto ao beiral de sotavento deu 1,2 a 1,3 na água de barlavento contra 0,63 da tabela. Com obstrução prevista, confira pelo túnel virtual OpenFOAM.");
         if (!oneSlope && !gable)
         {
             warnings.Add("Cobertura isolada sem vento: só uma água ou duas águas simétricas com a cumeeira em cima (Tabelas 24 e 25).");

@@ -28,8 +28,11 @@ programas ou com a planilha.
 | Cargas de casca, placa, pano e sólido | pressão de placa | pressão e temperatura de casca, pressão de placa e carga de pano | não |
 | Combinações | sim | sim | não |
 | Cascas, placas e panos | placas (lajes e paredes, com aberturas; sem tipo de laje, regiões e cabos) | sim (sem aberturas, tipo de laje, regiões e cabos) | não |
-| Ligações, critérios, sólidos | não | não | não |
-| Fundações, armaduras, vento e sismo | não (o IFC avisa o que ficou de fora) | não | não |
+| Ligações, critérios, sólidos, vínculos entre nós | não | não | não |
+| Fundações, armaduras, madeira, grupos de barras, vento, vizinhança, túnel e sismo | não | não | não |
+
+Ao exportar, a barra de mensagens conta o que ficou só no `.reacao` (por exemplo "76 ligação(ões), 1 fundação(ões)"),
+nos três formatos.
 
 **Arquivo > Exportar IFC físico** grava outro arquivo (`<nome>-fisico.ifc`), para compatibilizar com arquitetura e
 instalações: cada barra vira pilar, viga ou barra inclinada com o perfil real do catálogo, cortada onde a ligação
@@ -49,8 +52,11 @@ e concreto. Imprima em PDF pelo navegador.
 
 ## Salvar
 
-**Salvar** grava o `.reacao`; o programa mantém uma cópia automática e a lista de recentes.
+**Salvar** grava o `.reacao`; o programa mantém uma cópia automática e a lista de recentes. Antes de gravar, o
+programa confere se o arquivo abriria de volta: se não abriria, nada é gravado, o arquivo anterior fica como estava
+e a mensagem diz o que impediu.
 
 Se o programa cair ou faltar luz, a cópia automática (a cada 5 minutos) fica guardada: ao abrir de novo, a barra de
 mensagens avisa, e **Arquivo > Recuperar** abre a cópia como projeto não salvo. Salve-o onde quiser; a cópia some
-depois de salvar ou de fechar o programa normalmente.
+depois de salvar ou de fechar o programa normalmente. Num pórtico de 47.200 barras, a cópia (13 MB) leva 0,3 s para gravar e 0,5 s para recuperar,
+e desfazer ou refazer 30 passos é imediato.

@@ -77,7 +77,7 @@ public sealed partial class GeneratorsViewModel : Document
 
     /// <summary>Gerador escolhido na galeria.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
+    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(IsSteel), nameof(HasPurlin), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
     private GeneratorKind _kind;
 
     public bool IsShed => Kind.Key == "shed";
@@ -92,7 +92,29 @@ public sealed partial class GeneratorsViewModel : Document
 
     public bool HasColumns => !IsTruss;
     public bool IsFrameOrSpace => IsFrame || IsSpace;
-    public bool HasBrace => IsShed || IsTruss;
+    public bool HasBrace => IsShed || IsTruss || IsSteel;
+
+    /// <summary>Prédio de aço com laje mista (GeneratorEdits.SteelBuilding): secundárias, contraventamento e steel deck.</summary>
+    public bool IsSteel => IsSpace && SteelDeck;
+
+    public bool HasPurlin => IsShed || IsSteel;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSteel), nameof(HasBrace), nameof(HasPurlin), nameof(Summary), nameof(CanGenerate))]
+    private bool _steelDeck;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _steelSecondariesText = "2";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _deckFormText = "75";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _deckTopText = "65";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _deckFckText = "25";
+
+    /// <summary>Secundárias por vão e a laje (fôrma e concreto em mm, f_ck em MPa); nulo se algum campo não é número válido.</summary>
+    private (int Secondaries, DeckSlab Deck)? SteelInput =>
+        int.TryParse(SteelSecondariesText.Trim(), out var n) && n >= 0 && Num(DeckFormText) is > 0 and var form && Num(DeckTopText) is > 0 and var top
+        && Num(DeckFckText) is >= 20 and <= 90 and var fck ? (n, new DeckSlab(form / 1000, top / 1000, fck)) : null;
+
+    private EditCommand SteelBuilding() => GeneratorEdits.SteelBuilding(Origin!.Value, Spans, SpansY, Heights, ColumnSection!, BeamSection!,
+        PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, SteelInput!.Value.Secondaries, deck: SteelInput.Value.Deck);
     public bool HasDirection => IsFrame || IsTruss;
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private GeneratorChoice _pattern;
@@ -134,6 +156,13 @@ public sealed partial class GeneratorsViewModel : Document
     /// <summary>Pilaretes por oitão: par (o do meio cairia sob a cumeeira); vazio ou 0 = o gerador escolhe.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedGablePostsText = "0";
 
+    /// <summary>Naves lado a lado (galpão geminado), mezanino interno (largura e altura; vazio ou 0 = sem) e telha de aço parafusada
+    /// (terças e longarinas pelo Anexo F da NBR 14762, sugestão do Catálogo: marcada).</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedNavesText = "1";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineWidthText = "0";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineHeightText = "0";
+    [ObservableProperty] private bool _shedSteelSheeting = true;
+
     /// <summary>Terças e longarinas biapoiadas em cada módulo: padrão, porque as contínuas não passam com a mesa
     /// inferior destravada sobre os pórticos (galpão 20 × 30 m da frente Catálogo, 22/12).</summary>
     [ObservableProperty] private bool _shedSimplePurlins = true;
@@ -151,11 +180,15 @@ public sealed partial class GeneratorsViewModel : Document
     /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
     public bool SketchAlongY => IsFrame && (bool)Direction.Value;
 
-    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins, int SagRods, int Girts, int Posts)? ShedInput =>
+    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins, int SagRods, int Girts, int Posts, int Naves, double MezzW, double MezzH)? ShedInput =>
         Num(ShedSpanText) is { } span && ReferenceGenerator.ParseSpacings(ShedBaysText).Spacings is { Count: > 0 } bays
         && Num(ShedEaveText) is { } eave && Num(ShedRidgeText) is { } ridge && int.TryParse(ShedPurlinsText.Trim(), out var n)
         && Count(ShedSagRodsText) is var rods and >= 0 && Count(ShedGirtsText) is var girts and >= 0 && Count(ShedGablePostsText) is var posts and >= 0
-            ? (span, bays, eave, ridge, n, rods, girts, posts) : null;
+        && Count(ShedNavesText) is var naves and >= 0 && Optional(ShedMezzanineWidthText) is { } mw && Optional(ShedMezzanineHeightText) is { } mh
+            ? (span, bays, eave, ridge, n, rods, girts, posts, Math.Max(naves, 1), mw, mh) : null;
+
+    /// <summary>Medida opcional: vazio vale 0; inválida ou negativa, nulo.</summary>
+    private double? Optional(string text) => string.IsNullOrWhiteSpace(text) ? 0 : Num(text) is >= 0 and var v ? v : null;
 
     /// <summary>Contagem opcional: vazio vale 0; texto inválido, −1.</summary>
     private static int Count(string text) => string.IsNullOrWhiteSpace(text) ? 0 : int.TryParse(text.Trim(), out var v) ? v : -1;
@@ -168,7 +201,7 @@ public sealed partial class GeneratorsViewModel : Document
                 return [];
             try
             {
-                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts);
+                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH);
             }
             catch (ArgumentException)
             {
@@ -220,12 +253,30 @@ public sealed partial class GeneratorsViewModel : Document
             + (HasGirts ? " " + L.Format("gen.shed.summary.girts", ShedLines.Count(l => l.Girt)) : "")
             + (ShedGableEnds ? " " + L.Format("gen.shed.summary.posts", ShedLines.Count(l => l.Post)) : "")
             + (HasSagRods ? " " + L.Format("gen.shed.summary.sagRods", ShedLines.Count(l => l.SagRod)) : "")
+        : IsSteel ? L.Format("gen.steel.summary", Spans.Count, SpansY.Count, Heights.Count, SteelCount(), SteelInput!.Value.Secondaries,
+            ((SteelInput.Value.Deck.FormHeight + SteelInput.Value.Deck.TopThickness) * 100).ToString("0.#", L.Culture))
         : IsSpace ? L.Format("gen.space.summary", Spans.Count, SpansY.Count, Heights.Count,
             GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count, (Spans.Count + 1) * (SpansY.Count + 1))
         : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1));
 
     public bool CanGenerate => Lines.Count > 0 && (IsTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
-        && (!IsShed || (PurlinSection is not null && BraceSection is not null)) && (!IsTruss || BraceSection is not null);
+        && (!IsShed || (PurlinSection is not null && BraceSection is not null)) && (!IsTruss || BraceSection is not null)
+        && (!IsSteel || (PurlinSection is not null && BraceSection is not null));
+
+    /// <summary>Barras do prédio de aço, aplicando o gerador num documento vazio (não há lista de linhas dele).</summary>
+    private int SteelCount()
+    {
+        if (ColumnSection is null || BeamSection is null || PurlinSection is null || BraceSection is null || Material is null)
+            return 0;
+        try
+        {
+            return SteelBuilding().Apply(Reacao.Editor.Document.ModelDocument.Empty()).Members.Count;
+        }
+        catch (ArgumentException)
+        {
+            return 0;
+        }
+    }
 
     private Vec3? Origin => Num(OriginX) is { } x && Num(OriginY) is { } y && Num(OriginZ) is { } z ? new Vec3(x, y, z) : null;
 
@@ -258,6 +309,8 @@ public sealed partial class GeneratorsViewModel : Document
             return L["gen.heights"] + ": " + (e2 ?? L["gen.invalid"]);
         if (IsSpace && ReferenceGenerator.ParseSpacings(SpansYText) is var (spansY, e3) && (e3 is not null || spansY!.Count == 0))
             return L["gen.spansY"] + ": " + (e3 ?? L["gen.invalid"]);
+        if (IsSteel && SteelInput is null)
+            return L["gen.steel.invalid"];
         return Origin is null ? L["gen.origin.invalid"] : null;
     }
 
@@ -266,7 +319,7 @@ public sealed partial class GeneratorsViewModel : Document
         var i = ShedInput!.Value;
         try
         {
-            GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts);
+            GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH);
             return null;
         }
         catch (ArgumentException e)
@@ -365,7 +418,7 @@ public sealed partial class GeneratorsViewModel : Document
                 var n = ShedLines.Count;
                 var done = _execute(GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
                     PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection, i.Girts, GirtSection,
-                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts));
+                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting));
                 (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n), false) : ("", false);
                 return done;
             }
@@ -378,6 +431,14 @@ public sealed partial class GeneratorsViewModel : Document
                     BeamSection!, BraceSection!, Material!));
                 (Message, MessageIsError) = made ? (L.Format("gen.truss.done", bars), false) : ("", false);
                 return made;
+            }
+
+            if (IsSteel)
+            {
+                var bars = SteelCount();
+                var steel = _execute(SteelBuilding());
+                (Message, MessageIsError) = steel ? (L.Format("gen.space.done", bars), false) : ("", false);
+                return steel;
             }
 
             if (IsSpace)

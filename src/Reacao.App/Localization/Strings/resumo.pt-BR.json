@@ -1,0 +1,21 @@
+{
+  "cmd.results.summary": "Resumo do projeto",
+  "tip.results.summary": "Resumo do projeto numa tela só: por grupo o que atende e o que não atende, a lista do que pede atenção (clique leva ao elemento), as pendências e as taxas de aço e de concreto. Mesmas contas do memorial.",
+  "summary.title": "Resumo do projeto",
+  "summary.refresh": "Atualizar",
+  "summary.items": "O que pede atenção (clique para ver no 3D)",
+  "summary.rates": "Taxas",
+  "summary.pendencies": "Pendências do projeto",
+  "summary.fails": "não atende",
+  "summary.pending": "com pendência",
+  "summary.notChecked": "não verificado",
+  "summary.col.group": "Grupo",
+  "summary.col.ok": "Atendem",
+  "summary.col.pending": "Com pendência",
+  "summary.col.fails": "Não atendem",
+  "summary.col.notChecked": "Não verificados",
+  "summary.col.status": "Situação",
+  "summary.col.element": "Elemento",
+  "summary.col.governing": "Verificação que governa",
+  "summary.message": "{0} elementos: {1} não atendem e {2} com pendência ou sem verificação; {3} pendências fora dos elementos."
+}

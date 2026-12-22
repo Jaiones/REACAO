@@ -1,5 +1,6 @@
 using System.Globalization;
 using GeometryGym.Ifc;
+using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Core.Preprocessing;
 
@@ -142,34 +143,10 @@ public static class IfcExporter
             }
         }
 
-        if (model.Shells.Count > 0 || model.Solids.Count > 0)
+        // O IFC leva o pórtico de barras com placas, apoios, cargas e combinações; o resto é avisado, para não sumir em silêncio.
+        if (ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates) is { } left)
         {
-            warnings.Add("Cascas e sólidos: não exportados (só nós, barras, placas, apoios e cargas de barra, de nó e de placa).");
-        }
-
-        if (model.Diaphragms.Count > 0 || model.EqualConstraints.Count > 0 || model.RigidBodies.Count > 0)
-        {
-            warnings.Add("Diafragmas e restrições entre nós: não exportados.");
-        }
-
-        // O IFC leva o pórtico de barras: o resto do modelo fica no .reacao e é avisado, para não sumir em silêncio.
-        var left = new List<string>();
-        void Left(int count, string what)
-        {
-            if (count > 0)
-                left.Add($"{count} {what}");
-        }
-
-        Left(model.LoadPanels.Count, "pano(s) de carga (a carga deles vai repartida nas barras)");
-        Left(model.DesignCriteria.Count, "critério(s) de projeto");
-        Left(model.Foundations.Count, "fundação(ões)");
-        Left(model.Connections.Count, "ligação(ões)");
-        Left(model.Reinforcements.Count + model.SlabReinforcements.Count, "armadura(s) adotada(s)");
-        Left(model.SeismicCases.Count, "caso(s) sísmico(s)");
-        Left(model.Wind is null ? 0 : 1, "dado(s) do vento (os casos gerados vão como casos comuns)");
-        if (left.Count > 0)
-        {
-            warnings.Add($"Não exportados (ficam só no .reacao): {string.Join(", ", left)}.");
+            warnings.Insert(0, left); // primeiro: a barra de mensagens mostra só os três primeiros avisos
         }
 
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);

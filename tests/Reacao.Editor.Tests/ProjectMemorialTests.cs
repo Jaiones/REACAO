@@ -17,7 +17,7 @@ public sealed class ProjectMemorialTests
 
     private static readonly Material C30 = new("C30", E, 25, E / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
 
-    private static StructuralModel Building()
+    internal static StructuralModel Building()
     {
         var m = new StructuralModel();
         var outline = new[] { new Vector3(0, 0, 3), new Vector3(L, 0, 3), new Vector3(L, L, 3), new Vector3(0, L, 3) };
