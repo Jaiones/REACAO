@@ -44,6 +44,24 @@ public sealed record StripSection(IReadOnlyList<StripNode> Nodes, IReadOnlyList<
         return (this with { Stresses = Nodes.Select(n => (n.Z - zc) / top).ToArray() }, i / top);
     }
 
+    /// <summary>
+    /// A mesma seção sob flexão em relação ao eixo vertical que passa pelo centroide, com tensão 1 de compressão na fibra
+    /// extrema do lado de X maior (<paramref name="rightCompressed"/>) ou menor. Devolve também W_c dessa fibra.
+    /// </summary>
+    public (StripSection Section, double Wc) BendingAboutZ(bool rightCompressed)
+    {
+        var a = Area;
+        var xc = Strips.Sum(s => Width(s) * s.Thickness * (Nodes[s.I].X + Nodes[s.J].X) / 2) / a;
+        var i = Strips.Sum(s =>
+        {
+            var (x1, x2) = (Nodes[s.I].X - xc, Nodes[s.J].X - xc);
+            return Width(s) * s.Thickness * (x1 * x1 + x1 * x2 + x2 * x2) / 3;
+        });
+        var edge = rightCompressed ? Nodes.Max(n => n.X) - xc : xc - Nodes.Min(n => n.X);
+        var sign = rightCompressed ? 1.0 : -1.0;
+        return (this with { Stresses = Nodes.Select(n => sign * (n.X - xc) / edge).ToArray() }, i / edge);
+    }
+
     internal double Width(Strip s) => Math.Sqrt(Math.Pow(Nodes[s.J].X - Nodes[s.I].X, 2) + Math.Pow(Nodes[s.J].Z - Nodes[s.I].Z, 2));
 
     /// <summary>
@@ -96,6 +114,39 @@ public sealed record StripSection(IReadOnlyList<StripNode> Nodes, IReadOnlyList<
                 points.Add(new StripNode(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n));
         }
 
+        var strips = Enumerable.Range(0, points.Count - 1).Select(i => new Strip(i, i + 1, t)).ToArray();
+        return new StripSection(points, strips);
+    }
+
+    /// <summary>
+    /// Cartola pela linha média: mesa <paramref name="flange"/> entre as almas, no alto, almas <paramref name="web"/> e
+    /// abas <paramref name="lip"/> para fora, embaixo, como no catálogo. Com <paramref name="upsideDown"/> a seção é
+    /// espelhada na vertical, para pôr as abas no alto (fibra comprimida de <see cref="StripSection.BendingAboutX"/>).
+    /// </summary>
+    public static StripSection Hat(double web, double flange, double lip, double t, bool upsideDown = false, int perWeb = 8, int perFlange = 6, int perLip = 3)
+    {
+        var corners = new List<(double X, double Z, int N)>
+        {
+            (-flange / 2 - lip, 0, 0), (-flange / 2, 0, perLip), (-flange / 2, web, perWeb),
+            (flange / 2, web, perFlange), (flange / 2, 0, perWeb), (flange / 2 + lip, 0, perLip),
+        };
+        var points = new List<StripNode>();
+        for (var c = 0; c < corners.Count; c++)
+        {
+            var (x1, z1, n) = corners[c];
+            if (c == 0)
+            {
+                points.Add(new StripNode(x1, z1));
+                continue;
+            }
+
+            var (x0, z0, _) = corners[c - 1];
+            for (var i = 1; i <= n; i++)
+                points.Add(new StripNode(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n));
+        }
+
+        if (upsideDown)
+            points = points.Select(q => q with { Z = web - q.Z }).ToList();
         var strips = Enumerable.Range(0, points.Count - 1).Select(i => new Strip(i, i + 1, t)).ToArray();
         return new StripSection(points, strips);
     }

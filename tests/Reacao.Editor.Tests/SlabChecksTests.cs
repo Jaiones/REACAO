@@ -62,6 +62,11 @@ public sealed class SlabChecksTests
         var concrete = new ConcreteDesignParameters(30);
         Assert.Equal(Math.Max(WoodArmer.SteelPerMeter(row.MdBottomX, H, row.D, concrete), row.AsMinBottom), row.AsBottomX, 9);
         Assert.Equal(SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, H, row.D, concrete), row.AsMinBottom, 9);
+
+        // Para os negativos: um ponto por casca dentro da laje; biapoiada, sem momento negativo (o mínimo parte de zero).
+        var moments = SlabChecks.Moments(m, set);
+        Assert.Equal(set.Model!.Shells.Count, moments.Count);
+        Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx <= 0 && x.Mx > -1.0));
     }
 
     // Laje lisa 4 × 4 m apoiada nos cantos, com um pilar 30 × 30 de 3 m no centro.

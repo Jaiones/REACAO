@@ -10,7 +10,8 @@ namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>
 /// Cálculos avulsos de vento da NBR 6123, fora do gerador de casos: muros e placas (Tabela 23), mudança de rugosidade
-/// (5.5) e desprendimento de vórtices de seção circular (Seção 10). O q vem do vento do projeto
+/// (5.5), desprendimento de vórtices de seção circular (Seção 10), fios e cabos (Tabela 29) e repartição da força nas
+/// faces de torre reticulada (Tabela 30). O q vem do vento do projeto
 /// (V0, S1, categoria e S3 gravados) na cota do topo, ou do valor digitado. O número é do Codes; a tela só lê e mostra.
 /// </summary>
 public sealed partial class WindToolsViewModel : ObservableObject
@@ -28,7 +29,15 @@ public sealed partial class WindToolsViewModel : ObservableObject
         _localCategory = Categories.FirstOrDefault(c => c.Value == w?.Category) ?? Categories[1];
         _farCategory = Categories[Math.Min(Array.IndexOf(Enum.GetNames<TerrainCategory>(), _localCategory.Value) + 2, Categories.Count - 1)];
         _roughClass = Classes.FirstOrDefault(c => c.Value == w?.BuildingClass) ?? Classes[0];
+        CableKinds = new[] { "smooth", "galvanized", "stranded" }.Select((k, i) => new Choice<int>(l["windtools.cable." + k], i)).ToList();
+        TowerWinds = Enum.GetValues<TowerWind>().Select(t => new Choice<TowerWind>(l["windtools.tower." + t], t)).ToList();
+        _cableKind = CableKinds[0];
+        _towerWind = TowerWinds[0];
     }
+
+    public IReadOnlyList<Choice<int>> CableKinds { get; }
+
+    public IReadOnlyList<Choice<TowerWind>> TowerWinds { get; }
 
     public IReadOnlyList<Choice<string>> Categories { get; }
 
@@ -235,6 +244,105 @@ public sealed partial class WindToolsViewModel : ObservableObject
         catch (Exception e) when (e is ArgumentOutOfRangeException or NotSupportedException)
         {
             VortexResult = e.Message;
+        }
+    }
+
+    // Fios e cabos (8.2, Tabela 29)
+
+    [ObservableProperty]
+    private Choice<int>? _cableKind;
+
+    /// <summary>Diâmetro em mm, como o catálogo do fabricante dá.</summary>
+    [ObservableProperty]
+    private string _cableDiameter = "12";
+
+    [ObservableProperty]
+    private string _cableStrand = "0,04";
+
+    [ObservableProperty]
+    private string _cableHeight = "10";
+
+    [ObservableProperty]
+    private string _cableAngle = "90";
+
+    [ObservableProperty]
+    private string _cableQ = "";
+
+    [ObservableProperty]
+    private string _cableResult = "";
+
+    [RelayCommand]
+    private void CalculateCable()
+    {
+        CableResult = "";
+        if (!TryNumber(CableDiameter, out var dmm) || !TryNumber(CableHeight, out var z) || !TryNumber(CableAngle, out var alpha)
+            || !TryNumber(CableStrand, out var strand) || dmm <= 0 || z <= 0 || alpha is < 0 or > 90 || strand <= 0)
+        {
+            CableResult = _l["windtools.error.cable"];
+            return;
+        }
+
+        if (Pressure(CableQ, z, z, out var error) is not { } q)
+        {
+            CableResult = error;
+            return;
+        }
+
+        try
+        {
+            var c = _l.Culture;
+            var code = Code(wind());
+            var mw = new MemberWind(code);
+            var d = dmm / 1000;
+            var vk = Math.Sqrt(q / code.DynamicPressure(1)); // Re pede Vk; vale também para o q digitado
+            var kind = CableKind?.Value ?? 0;
+            var ca = kind == 2 ? mw.StrandedCable(strand, vk, d) : mw.Wire(kind == 1, vk, d);
+            var fa = MemberWind.CableForce(ca, q, d, alpha);
+            CableResult = string.Join(Environment.NewLine,
+                _l.Format("windtools.q", q.ToString("0.000", c), z.ToString("0.##", c)),
+                _l.Format("windtools.cable.line", ca.ToString("0.00", c), (fa * 1000).ToString("0.0", c)));
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or NotSupportedException)
+        {
+            CableResult = e.Message;
+        }
+    }
+
+    // Torre reticulada: repartição nas faces (Tabela 30)
+
+    [ObservableProperty]
+    private Choice<TowerWind>? _towerWind;
+
+    [ObservableProperty]
+    private string _towerForce = "10";
+
+    [ObservableProperty]
+    private string _towerEta = "0";
+
+    [ObservableProperty]
+    private string _towerResult = "";
+
+    [RelayCommand]
+    private void CalculateTower()
+    {
+        TowerResult = "";
+        if (!TryNumber(TowerForce, out var fa) || !TryNumber(TowerEta, out var eta) || fa <= 0)
+        {
+            TowerResult = _l["windtools.error.tower"];
+            return;
+        }
+
+        try
+        {
+            var c = _l.Culture;
+            var (n, t, source) = new MemberWind(Code(wind())).TowerFaces(TowerWind?.Value ?? Reacao.Codes.Wind.TowerWind.SquareFace, eta);
+            string[] names = ["I", "II", "III", "IV"];
+            var lines = n.Select((v, i) => _l.Format("windtools.tower.line", names[i], (v * fa).ToString("0.00", c), (t[i] * fa).ToString("0.00", c)));
+            TowerResult = string.Join(Environment.NewLine, lines.Append(source.ToString()));
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or NotSupportedException)
+        {
+            TowerResult = e.Message;
         }
     }
 }

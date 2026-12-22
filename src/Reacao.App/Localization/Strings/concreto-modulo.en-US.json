@@ -88,5 +88,19 @@
   "concreteModule.quantity.column": "Column",
   "concreteModule.quantity.total": "Total: {0} m³ of concrete, {1} m² of formwork, {2} kg of steel ({3} kg/m³)",
   "concreteModule.quantity.slab": "Slab",
-  "concreteModule.quantity.foundation": "Foundation"
+  "concreteModule.quantity.foundation": "Foundation",
+  "edit.slabReinforcement": "Reinforcement of slab {0}",
+  "concreteModule.tab.slabs": "Slabs",
+  "concreteModule.slabs": "Concrete slabs",
+  "concreteModule.slab.item": "Slab {0} · h = {1} cm",
+  "concreteModule.slab.header": "Layer: φ (mm) and spacing (cm); empty = automatic",
+  "concreteModule.slab.bottomX": "Bottom in x",
+  "concreteModule.slab.bottomY": "Bottom in y",
+  "concreteModule.slab.topX": "Top in x",
+  "concreteModule.slab.topY": "Top in y",
+  "concreteModule.slab.required": "Required As (cm²/m, minimums included): bottom x {0}, y {1}; top x {2}, y {3}",
+  "concreteModule.slab.error": "Type a positive φ and spacing in both boxes of the layer, or leave both empty.",
+  "concreteModule.slab.none": "The model has no concrete slabs.",
+  "concreteModule.slab.layer": "{0}: {1}",
+  "concreteModule.slab.mesh": "Bottom meshes over the outline's bounding rectangle, cut at openings with edge bars. Negatives: with results, up to where the negative moment vanishes plus a_ℓ = 1.5d and ℓb,nec (19.4.1, 18.3.2.3.1, 9.4.2.5); the minimum is a design-practice value, 0.25·lx each side of the support and 0.20·lx at free edges."
 }

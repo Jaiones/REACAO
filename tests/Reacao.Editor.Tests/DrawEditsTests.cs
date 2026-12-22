@@ -173,6 +173,31 @@ public class DrawEditsTests
     }
 
     [Fact]
+    public void Temperature_elongation_and_settlement_are_written_on_the_view()
+    {
+        var m = SampleModels.Frame();
+        var lc = new LoadCase("impostas");
+        lc.Add(new MemberTemperatureLoad(m.GetMember(2), 20, GradientZ: 10));
+        lc.Add(new MemberElongation(m.GetMember(2), -0.005));
+        lc.Add(new SupportDisplacement(m.GetNode(1), Uz: -0.01));
+        m.AddLoadCase(lc);
+        var doc = ModelBridge.FromModel(m);
+        var s = SceneModel.Build(doc, loadCaseKey: doc.LoadCases[^1].Key);
+        Assert.Equal(new[] { "Δℓ", "ΔT", "δz", "∇Tz" }.Order(StringComparer.Ordinal), s.Imposed.Select(i => i.Symbol).Order(StringComparer.Ordinal));
+        Assert.Equal([0, 1, 2], s.Imposed.Where(i => i.MemberId == 2).Select(i => i.Row).Order());
+        Assert.Equal(-5, s.Imposed.Single(i => i.Symbol == "Δℓ").Value, 9);
+        Assert.Equal(-10, s.Imposed.Single(i => i.NodeId == 1).Value, 9);
+
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(s.Bounds, 800, 600);
+        var frame = FrameBuilder.Build(s, cam, 800, 600, new DisplayOptions { ShowLoads = true });
+        Assert.Equal(4, frame.LoadLabels.Count(l => l.Imposed is not null));
+        Assert.Contains(frame.LoadLabels, l => l.Imposed == ("δz", "mm") && l.IsNodal);
+        Assert.Empty(FrameBuilder.Build(s, cam, 800, 600, new DisplayOptions { ShowLoads = false }).LoadLabels);
+    }
+
+    [Fact]
     public void Distributed_load_that_changes_sign_draws_arrows_on_both_sides()
     {
         // Carga em Z de −10 kN/m no início a +10 kN/m no fim: para baixo numa ponta e para cima na outra.

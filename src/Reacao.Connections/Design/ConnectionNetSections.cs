@@ -24,8 +24,11 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections
 
         var node = atStart ? m.Start.Id : m.End.Id;
         var c = model.Connections.FirstOrDefault(x => x.Node == node && Carries(x, member));
-        // shortcut: só perfil I de catálogo; cantoneira, tubo e U ficam com o atalho de hoje (A_n = A_g, C_t = 1) até a frente
-        // de contraventamentos ligar os dela.
+        if (c is GenericConnection bc && Brace(bc, member) is { } brace)
+        {
+            return brace;
+        }
+
         if (c is null || ConnectionChecks.Dimension(m, "d") is not { } d || ConnectionChecks.Dimension(m, "bf") is not { } bf
             || ConnectionChecks.Dimension(m, "tf") is not { } tf || ConnectionChecks.Dimension(m, "tw") is not { } tw)
         {
@@ -84,6 +87,44 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections
         double? connected = webOnly ? tw * hw : flangesOnly ? 2 * bf * tf : null;
         return new NetSectionData(holes.Max(h => Nbr8800Connections.Hole(h.Diameter, HoleKind.Standard).Width), chains,
             span > 1e-9 ? span : null, ec, connected);
+    }
+
+    /// <summary>
+    /// Diagonal de cantoneira, U ou barra chata na cartela (modelos prontos de contraventamento): um furo por seção na
+    /// linha de parafusos ao longo da diagonal, ℓ_c do primeiro ao último parafuso (ou o cordão, se soldada) e e_c da
+    /// seção lida, com a aba ligada como A_c (5.2.5-c). O perfil I emendado segue pelo caminho do I.
+    /// Tubo: o rasgo da chapa (ou da cartela) tira 2·t·(t_chapa + 2 mm) por chapa e o C_t é o de 5.2.5-d com ℓ_c do rasgo,
+    /// como na verificação da cartela.
+    /// shortcut: a barra chata soldada fica com C_t = 1 em vez do C_t de chapa (5.2.5-e); levar para cá quando
+    /// NetSectionData aceitar esse caso.
+    /// </summary>
+    private NetSectionData? Brace(GenericConnection c, int member)
+    {
+        var read = c.Template is null ? null : BracingTemplates.ReadAll(model, c).FirstOrDefault(r => r.Brace.Id == member);
+        if (read is not { Section: var s, Layout: var l } || s.Shape == BraceShape.ISection)
+        {
+            return null;
+        }
+
+        if (s.Tube)
+        {
+            // Mesmo rasgo de BracingDesign.Check: furo "broqueado" com a folga de 2 mm já somada, um corte em cada parede.
+            var tabbed = !l.Welded;
+            var tabs = tabbed && l.Sandwich ? 2 : 1;
+            var slot = (tabbed ? l.Tab : l.Gusset) + 0.002;
+            return new NetSectionData(slot, [new NetChain(Enumerable.Repeat(s.Thickness, 2 * tabs).ToList(), [])], l.WeldLength, s.Eccentricity,
+                Drilled: true, Tube: true);
+        }
+
+        double? ec = s.Shape == BraceShape.Flat ? null : s.Eccentricity;
+        if (l.Welded)
+        {
+            return new NetSectionData(0, [], l.WeldLength, ec, s.Width * s.Thickness, Welded: true);
+        }
+
+        var chains = Enumerable.Repeat(new NetChain([s.Thickness], []), l.Bolts).ToList();
+        return new NetSectionData(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width, chains,
+            l.Bolts > 1 ? (l.Bolts - 1) * l.Pitch : null, ec, s.Width * s.Thickness);
     }
 
     /// <summary>A barra leva a força pela ligação: a apoiada, as adicionais e, na emenda (barras alinhadas), a que apoia.</summary>

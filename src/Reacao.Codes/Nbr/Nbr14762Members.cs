@@ -142,6 +142,58 @@ public static class Nbr14762Members
     }
 
     /// <summary>
+    /// Momento de flambagem lateral com torção elástico da seção monossimétrica fletida em torno do eixo perpendicular ao
+    /// de simetria (9.8.2.2 e Anexo E, E.2): M_e = C_s·N_ex·[j + C_s·√(j² + r0²·N_ez/N_ex)]/C_m, com K·L = L. Aqui o eixo de
+    /// simetria é o y de <paramref name="s"/> (<see cref="SectionSymmetry.MonoY"/>), então N_ex do anexo usa s.Iy.
+    /// </summary>
+    /// <param name="j">Parâmetro j de E.2.1 (m).</param>
+    /// <param name="compressionOnShearCenterSide">C_s = +1 quando o momento comprime o lado do centro de torção.</param>
+    /// <param name="cm">C_m = 0,6 − 0,4·M1/M2; 1,0 (o maior valor) fica a favor da segurança.</param>
+    public static double MonosymmetricLateralMoment(CompressionSection s, double ly, double lz, SteelGrade steel, double j, bool compressionOnShearCenterSide, double cm = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        var nex = Euler(steel.E, s.Iy, ly);
+        var nez = Torsional(s, steel, lz);
+        var cs = compressionOnShearCenterSide ? 1.0 : -1.0;
+        return cs * nex * (j + cs * Math.Sqrt(j * j + s.R0 * s.R0 * nez / nex)) / cm;
+    }
+
+    /// <summary>
+    /// Parâmetro j do U simples (c_m = 0) e do U enrijecido (Anexo E, E.2.1 com β_w, β_f e β_ℓ de E.2.1.1 e E.2.1.2 a e b),
+    /// pela linha média: a_m alma, b_m mesa, c_m enrijecedor, t espessura e I_y a inércia em torno do eixo perpendicular ao
+    /// de simetria (o eixo paralelo à alma).
+    /// </summary>
+    public static double ChannelJ(double am, double bm, double cm, double t, double iy)
+    {
+        Nbr8800.Positive(am, bm, t, iy);
+        var xm = bm * (bm + 2 * cm) / (am + 2 * bm + 2 * cm);
+        var x0 = bm * (3 * am * am * bm + cm * (6 * am * am - 8 * cm * cm))
+            / (am * am * am + 6 * am * am * bm + cm * (8 * cm * cm - 12 * am * cm + 6 * am * am)) + xm;
+        var d = bm - xm;
+        var betaW = -(t * xm * am * am * am / 12 + t * Math.Pow(xm, 3) * am);
+        var betaF = t / 2 * (Math.Pow(d, 4) - Math.Pow(xm, 4)) + t * am * am / 4 * (d * d - xm * xm);
+        var betaL = cm == 0 ? 0 : 2 * cm * t * Math.Pow(d, 3) + 2.0 / 3 * t * d * (Math.Pow(am / 2, 3) - Math.Pow(am / 2 - cm, 3));
+        return (betaW + betaF + betaL) / (2 * iy) + x0;
+    }
+
+    /// <summary>
+    /// Parâmetro j da cartola (Anexo E, E.2.1 com β_w, β_f e β_ℓ de E.2.1.1 e E.2.1.2 c), pela linha média: a_m mesa entre
+    /// as almas, b_m alma, c_m aba, t espessura e I_y a inércia em torno do eixo perpendicular ao de simetria.
+    /// </summary>
+    public static double HatJ(double am, double bm, double cm, double t, double iy)
+    {
+        Nbr8800.Positive(am, bm, t, iy);
+        var xm = bm * (bm + 2 * cm) / (am + 2 * bm + 2 * cm);
+        var x0 = bm * (3 * am * am * bm + cm * (6 * am * am - 8 * cm * cm))
+            / (am * am * am + 6 * am * am * bm + cm * (8 * cm * cm + 12 * am * cm + 6 * am * am)) + xm;
+        var d = bm - xm;
+        var betaW = -(t * xm * am * am * am / 12 + t * Math.Pow(xm, 3) * am);
+        var betaF = t / 2 * (Math.Pow(d, 4) - Math.Pow(xm, 4)) + t * am * am / 4 * (d * d - xm * xm);
+        var betaL = 2 * cm * t * Math.Pow(d, 3) + 2.0 / 3 * t * d * (Math.Pow(am / 2 + cm, 3) - Math.Pow(am / 2, 3));
+        return (betaW + betaF + betaL) / (2 * iy) + x0;
+    }
+
+    /// <summary>
     /// Momento fletor resistente de cálculo (9.8.2) pelo MSE: início de escoamento da seção efetiva, FLT com χ_FLT e, se
     /// houver M_dist, a distorcional. γ = 1,10.
     /// </summary>

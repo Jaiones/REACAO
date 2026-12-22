@@ -45,4 +45,46 @@ public class ConnectionNetSectionsTests
         Assert.Empty(net.Chains);
         Assert.Null(net.Eccentricity);
     }
+
+    /// <summary>
+    /// Cantoneira parafusada na cartela por uma aba (NBR 8800:2024, 5.2.4.1 e 5.2.5-c): um furo por seção,
+    /// A_n = A_g − (d_furo + 2 mm)·t, ℓ_c do primeiro ao último parafuso e C_t = 1 − e_c/ℓ_c, não menor que A_c/A_g com a
+    /// aba ligada; tem de dar a mesma tração que a verificação da cartela usa.
+    /// </summary>
+    [Fact]
+    public void Cantoneira_na_cartela_da_um_furo_por_secao_e_o_ec_da_aba()
+    {
+        var model = BracingDesignTests.Frame(BracingDesignTests.Profile(Reacao.Catalogs.Profiles.ProfileShape.Angle, 60, 80, "b"));
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference()).Connections;
+        var c = model.Connections.OfType<GenericConnection>().Single(x => x.SupportedMember == 3);
+        var (_, s, l, _) = BracingTemplates.Read(model, c)!;
+        var net = new ConnectionNetSections(model).At(3, atStart: false)!;
+
+        var hole = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width + 0.002;
+        Assert.Equal(s.Area - hole * s.Thickness, net.NetArea(s.Area), 12);
+        var lc = (l.Bolts - 1) * l.Pitch;
+        Assert.Equal(Math.Max(1 - s.Eccentricity / lc, s.Width * s.Thickness / s.Area), net.Ct(s.Area), 12);
+        Assert.Null(new ConnectionNetSections(model).At(3, atStart: true));
+    }
+
+    /// <summary>
+    /// Tubo parafusado com chapa no rasgo (NBR 8800:2024, 5.2.4.1 e 5.2.5-d): A_n = A_g − 2·t·(t_chapa + 2 mm) e
+    /// C_t = [1 + (e_c/ℓ_c)^3,2]^−10 com ℓ_c o comprimento do rasgo; o mesmo que a verificação da cartela usa.
+    /// </summary>
+    [Theory]
+    [InlineData(Reacao.Catalogs.Profiles.ProfileShape.CircularTube, "d")]
+    [InlineData(Reacao.Catalogs.Profiles.ProfileShape.RectangularTube, "h")]
+    public void Tubo_na_cartela_tira_o_rasgo_e_usa_o_ct_do_tubo(Reacao.Catalogs.Profiles.ProfileShape shape, string key)
+    {
+        var model = BracingDesignTests.Frame(BracingDesignTests.Profile(shape, 80, 120, key));
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference()).Connections;
+        var c = model.Connections.OfType<GenericConnection>().Single(x => x.SupportedMember == 3);
+        var (_, s, l, _) = BracingTemplates.Read(model, c)!;
+        var net = new ConnectionNetSections(model).At(3, atStart: false)!;
+
+        Assert.True(net.Tube);
+        Assert.Equal(s.Area - 2 * s.Thickness * (l.Tab + 0.002), net.NetArea(s.Area), 12);
+        Assert.Equal(Math.Pow(1 + Math.Pow(s.Eccentricity / l.WeldLength, 3.2), -10), net.Ct(s.Area), 12);
+        Assert.True(net.Ct(s.Area) < 1);
+    }
 }

@@ -25,7 +25,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 
 ### Revit (v1.0)
 
-- Troca do modelo com o Revit 2026 pelo pacote `.rvtreacao` (ADR 0180): pilares, vigas, contraventamentos, perfis, materiais, níveis, eixos e apoios; importar, atualizar o modelo aberto sem perder cargas, e exportar. Add-in em `src/Reacao.Revit` ([docs/revit.md](docs/revit.md)), ainda não testado dentro do Revit.
+- Troca do modelo com o Revit 2026 pelo pacote `.rvtreacao` (ADR 0180): pilares, vigas, contraventamentos, perfis (métricos ou em polegadas), materiais, níveis, eixos, apoios e a armadura calculada de pilares e vigas; importar, atualizar o modelo aberto sem perder cargas, e exportar. Add-in em `src/Reacao.Revit` ([docs/revit.md](docs/revit.md)), testado no Revit 2026 com um modelo de 1.014 barras; a armadura ainda não foi testada lá.
 
 ### Instaladores (v1.0)
 

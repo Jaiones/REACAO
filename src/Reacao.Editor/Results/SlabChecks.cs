@@ -255,6 +255,43 @@ public static partial class SlabChecks
             SlabTypeDesign.Geometry(sys).Ok, !positive.ExceedsMaximum && negative?.ExceedsMaximum != true, null);
     }
 
+    /// <summary>
+    /// Mx e My mínimos (envoltória das combinações últimas) no centro de cada casca das lajes maciças de concreto, para o
+    /// comprimento dos negativos (<see cref="ConcreteMemberDesigner.SlabRebars"/>). Vazio sem resultados.
+    /// </summary>
+    public static IReadOnlyList<SlabMoment> Moments(StructuralModel document, ResultSet set)
+    {
+        if (set.Model is null)
+            return [];
+        var forces = new ResultDesignForces(set);
+        var states = set.States.Where(s => s.State is not null && forces.Combinations.Any(c => c.Ultimate && c.Name == s.Name)).ToList();
+        var list = new List<SlabMoment>();
+        foreach (var plate in Slabs(document))
+        {
+            var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+            foreach (var sh in set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock))
+            {
+                double mx = 0, my = 0;
+                foreach (var st in states)
+                {
+                    try
+                    {
+                        var f = st.State!.Shell(sh.Id);
+                        (mx, my) = (Math.Min(mx, f.Mx), Math.Min(my, f.My));
+                    }
+                    catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+                    {
+                    }
+                }
+
+                var c = new Vector3(sh.Nodes.Average(n => n.X), sh.Nodes.Average(n => n.Y), sh.Nodes.Average(n => n.Z));
+                list.Add(new SlabMoment(c, mx, my));
+            }
+        }
+
+        return list;
+    }
+
     private static IEnumerable<Plate> Slabs(StructuralModel document) =>
         document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && ConcreteMemberDesigner.IsConcrete(p.Material))
             .OrderBy(p => p.Id);
