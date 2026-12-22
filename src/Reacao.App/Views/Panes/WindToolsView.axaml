@@ -25,6 +25,42 @@
           <SelectableTextBlock Text="{Binding WallResult}" FontSize="12.5" TextWrapping="Wrap" />
         </StackPanel>
       </TabItem>
+      <TabItem Header="{l:Tr windtools.cable}">
+        <StackPanel Spacing="8" Margin="0,8">
+          <TextBlock Text="{l:Tr windtools.cable.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="220,260" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+            <TextBlock Text="{l:Tr windtools.cable.kind}" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding CableKinds}" SelectedItem="{Binding CableKind}" HorizontalAlignment="Stretch" />
+            <TextBlock Grid.Row="1" Text="{l:Tr windtools.cable.diameter}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding CableDiameter}" />
+            <TextBlock Grid.Row="2" Text="{l:Tr windtools.cable.strand}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CableStrand}" />
+            <TextBlock Grid.Row="3" Text="{l:Tr windtools.cable.height}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding CableHeight}" />
+            <TextBlock Grid.Row="4" Text="{l:Tr windtools.cable.angle}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding CableAngle}" />
+            <TextBlock Grid.Row="5" Text="{l:Tr windtools.q.typed}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding CableQ}" />
+          </Grid>
+          <Button Content="{l:Tr windtools.calculate}" Command="{Binding CalculateCableCommand}" />
+          <SelectableTextBlock Text="{Binding CableResult}" FontSize="12.5" TextWrapping="Wrap" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="{l:Tr windtools.tower}">
+        <StackPanel Spacing="8" Margin="0,8">
+          <TextBlock Text="{l:Tr windtools.tower.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="220,300" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+            <TextBlock Text="{l:Tr windtools.tower.wind}" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding TowerWinds}" SelectedItem="{Binding TowerWind}" HorizontalAlignment="Stretch" />
+            <TextBlock Grid.Row="1" Text="{l:Tr windtools.tower.force}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TowerForce}" />
+            <TextBlock Grid.Row="2" Text="{l:Tr windtools.tower.eta}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TowerEta}" />
+          </Grid>
+          <Button Content="{l:Tr windtools.calculate}" Command="{Binding CalculateTowerCommand}" />
+          <SelectableTextBlock Text="{Binding TowerResult}" FontSize="12.5" TextWrapping="Wrap" />
+        </StackPanel>
+      </TabItem>
     </TabControl>
   </StackPanel>
 </UserControl>
