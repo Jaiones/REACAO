@@ -224,6 +224,81 @@ public sealed class AssistantRoutesTests
     }
 
     /// <summary>
+    /// "Crie um galpão de 15 × 24 m com mezanino de 5 m a 3,5 m de altura para depósito e dimensione": mezanino pelo
+    /// gerar_galpao, piso por um pano numa direção (apoiado nas secundárias) com a carga pelo carga_pano. Conferido à mão:
+    /// as reações do caso do piso somam q·5·24 e a secundária interna (biapoiada no módulo de 6 m, faixa de 2,5 m) leva
+    /// q·2,5·6²/8 (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3, viga biapoiada com carga uniforme).
+    /// </summary>
+    [Fact]
+    public void Galpao_com_mezanino_dimensionado_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_galpao","vao":15,"modulos":[6,6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,
+              "secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88",
+              "material":"MR250","apoio":"engaste","mezanino":{"largura":5,"altura":3.5,"secaoViga":"W 310 x 32,7","secaoPilar":"W 200 x 26,6"}}]
+            """);
+        var purlins = string.Join(",", s.Document.Members.Values.Where(m => m.Section.Name == "W 150 x 13,0").Select(m => m.Id));
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_caso","nome":"Qm","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_barra","caso":"G","barras":[{{purlins}}],"valor":-0.3},
+             {"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{purlins}}],"valor":-0.5},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,3.5],[5,0,3.5],[5,24,3.5],[0,24,3.5]],"vao":[1,0,0]},
+             {"tipo":"carga_pano","caso":"G","valor":-2.5},
+             {"tipo":"carga_pano","caso":"Qm","valor":-5},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            Assert.Equal(5 * 5 * 24, ReadTools.Results(path, "Qm").SomaReacoes![2], 1e-6);
+            var d = s.Document;
+            var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 0, TestContext.Current.CancellationToken);
+            var state = set.States.Single(x => x.Name == "Qm");
+            var beam = d.Members.Values.Single(m => m.Criterion?.Name == "Mezanino · vigas secundárias" && Math.Abs(m.Start.X - 2.5) < 1e-3 && m.Start.Y > 5 && m.End.Y < 13);
+            var moment = Enumerable.Range(0, 41).Max(i =>
+            {
+                var (piece, at) = state.Locate(beam.Id, beam.Length * i / 40);
+                var f = state.State!.InternalForcesAt(piece, at);
+                return Math.Max(Math.Abs(f.My), Math.Abs(f.Mz));
+            });
+            var hand = 5 * 2.5 * 6 * 6 / 8.0;
+            TestContext.Current.TestOutputHelper?.WriteLine($"secundária do mezanino {beam.Id}: solver {moment:0.00} kN·m, à mão {hand:0.00} kN·m");
+            Assert.Equal(hand, moment, 0.03 * hand);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        Assert.True(sizing.Apply(s.History, [0]));
+        // À mão, ELU 1,4·(2,5·2,5 + 0,5) + 1,5·5·2,5 = 28,2 kN/m e M = 127 kN·m: o W 310 x 32,7 (Mpl,Rd = 110 kN·m no MR250)
+        // não passa, e a troca sobe a secundária, sem laje travando a mesa (L_b = 6 m), para o W 360 x 51,0.
+        Assert.Equal("W 360 x 51,0", s.Document.Members.Values.First(m => m.Criterion?.Name == "Mezanino · vigas secundárias").Section.Name);
+        path = Save(s);
+        try
+        {
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            Assert.Empty(DesignTools.Review(path).CargasSemDestino);
+            var memorial = ExportTools.Export("memorial", folder, "galpao-mezanino", path: path, nivel: "resumo");
+            Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
     /// "Crie um prédio de aço de 2 andares com laje mista em Belém e dimensione": gerador do prédio com steel deck, carga nos
     /// pisos pelos panos, fachadas com vento das isopletas, combinações, troca pelo mais leve, verificações, revisão e
     /// memorial. Conferido à mão: as reações do caso G fecham com a carga dos pisos mais o peso próprio, e a secundária

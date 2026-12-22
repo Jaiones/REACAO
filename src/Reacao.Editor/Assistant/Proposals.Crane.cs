@@ -46,3 +46,9 @@ public sealed record PonteRolante(double Altura, string SecaoViga, double Distan
         _ = Mode;
     }
 }
+
+/// <summary>
+/// Mezanino do <c>gerar_galpao</c> na 1ª nave, junto da parede esquerda, em toda a extensão: largura (m, a partir da parede),
+/// altura do piso (m), seção das vigas e, se diferente da do pilar do galpão, dos pilares do mezanino.
+/// </summary>
+public sealed record Mezanino(double Largura, double Altura, string SecaoViga, string? SecaoPilar = null);
