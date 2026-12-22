@@ -22,10 +22,10 @@ public static class BeamSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        Build(doc, "A viga", "da viga", bar, number, titleBlock, (sheet, assembly, beam, rebars, warnings) => Draw(doc, sheet, assembly, bar, beam, rebars, warnings));
+        Build(doc, "A viga", "da viga", ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar), bar, number, titleBlock, (sheet, assembly, beam, rebars, warnings) => Draw(doc, sheet, assembly, bar, beam, rebars, warnings));
 
     /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, FamilyInstance beam, List<Rebar> rebars, List<string> warnings)
+    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, Element beam, List<Rebar> rebars, List<string> warnings)
     {
         if (beam.Location is not LocationCurve { Curve: Line line } || Math.Abs(line.Direction.Z) > 1e-3)
             throw new InvalidOperationException($"A viga {bar} não é reta e horizontal: a folha ainda não atende esse caso.");
@@ -40,21 +40,8 @@ public static class BeamSheet
         var ends = marks.SelectMany(r => Axis(r)).ToList();
         var name = $"Viga {bar}";
         var along = line.Direction;
-        View Facing(string title, int scale, ViewDetailLevel level, IEnumerable<XYZ> crop, double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options)
-        {
-            // A orientação da montagem depende da família e do giro da viga: fica a primeira vista que olha para o lado certo.
-            foreach (var option in options)
-            {
-                var probe = AssemblyViewUtils.CreateDetailSection(doc, assembly, option);
-                doc.Regenerate();
-                var good = fits(probe);
-                doc.Delete(probe.Id);
-                if (good)
-                    return RebarSheet.Detail(doc, assembly, option, name, title, scale, level, beam, rebars, crop, margin);
-            }
-
-            throw new InvalidOperationException($"O Revit não criou a vista {title} da viga {bar}.");
-        }
+        View Facing(string title, int scale, ViewDetailLevel level, IEnumerable<XYZ> crop, double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options) =>
+            RebarSheet.Facing(doc, assembly, name, title, scale, level, beam, rebars, crop, margin, fits, options);
 
         var scale = ScaleFor(Extent(corners, along), sheetWidth - 2 * Left - 80, 50, 75, 100);
         var side = Facing("Elevação", scale, ViewDetailLevel.Coarse, [.. corners, .. ends], 1, v => Math.Abs(v.RightDirection.DotProduct(along)) > 0.99,
@@ -153,12 +140,5 @@ public static class BeamSheet
 
         var under = Math.Min(y - height / 2 - 43 - Row * Math.Max(1, lower.Count), center - next);
         return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(under - 15), 0);
-    }
-
-    /// <summary>Altura do trecho mais comprido da barra, sem contar as pernas dos ganchos.</summary>
-    private static double Height(Rebar rebar)
-    {
-        var longest = rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0).MaxBy(c => c.Length)!;
-        return (longest.GetEndPoint(0).Z + longest.GetEndPoint(1).Z) / 2;
     }
 }
