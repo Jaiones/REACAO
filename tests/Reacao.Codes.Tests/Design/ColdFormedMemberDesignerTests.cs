@@ -189,4 +189,38 @@ public class ColdFormedMemberDesignerTests
         var vrd = Nbr14762Members.Shear(h.Bw - 2 * (h.T + h.InnerRadius), h.T, A572).Value;
         Assert.Equal(3 / (2 * vrd), shear.Utilization, 9);
     }
+
+    /// <summary>
+    /// Cantoneira dobrada de abas iguais (NBR 6355, Tabela A.1) em diagonal de contraventamento: tração (9.6) e compressão
+    /// (9.7.2) pelo método da largura efetiva, com as abas como elementos AL (9.2.2). Nos eixos principais a seção é
+    /// monossimétrica em relação ao eixo de maior inércia (a bissetriz), e o centro de torção fica no canto: a fachada
+    /// deve dar o mesmo que a função da norma chamada com a seção montada à mão (x0 = distância do canto ao centroide
+    /// ao longo da bissetriz, √2 vezes a distância do centroide à face da aba, na linha média).
+    /// </summary>
+    [Fact]
+    public void Cantoneira_dobrada_verifica_tracao_e_compressao_pela_largura_efetiva()
+    {
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.ColdFormedAngle).Profiles.MaxBy(q => q["a"])!;
+        var a = (ColdFormedAngleSection)profile.Section;
+        var p = profile.Properties;
+        var forces = new Forces([new(0, -8, 0, 0, 0, 0, 0), new(6, 12, 0, 0, 0, 0, 0)]);
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), profile.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        Assert.Equal(SteelDesignCode.Nbr14762, r.Code);
+        Assert.Contains(r.Checks, c => c.Id == "nbr14762.tracao");
+        var compression = r.Checks.Single(c => c.Id == "nbr14762.compressao");
+        var x0 = Math.Sqrt(Math.Pow(p.ShearCenterX!.Value - p.CentroidX, 2) + Math.Pow(p.ShearCenterY!.Value - p.CentroidY, 2));
+        Assert.Equal(Math.Sqrt(2) * (p.CentroidX - a.T / 2), x0, 3);
+        var flat = a.A - a.T - a.InnerRadius;
+        var section = new CompressionSection(p.Area, p.I1, p.I2, p.J, p.Cw ?? 0, SectionSymmetry.MonoX, X0: x0)
+        {
+            Elements = [new PlateElement("aba a", flat, a.T, PlateGroup.AL3), new PlateElement("aba b", flat, a.T, PlateGroup.AL3)],
+        };
+        var expected = Nbr14762.Compression(section, new UnbracedLengths(3, 3, 3), A572).Resistance;
+        Assert.Equal(8 / expected, compression.Utilization, 6);
+        Assert.Empty(r.Notes.Where(n => n.Kind == CriteriaIssueKind.Error));
+    }
 }
