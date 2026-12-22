@@ -22,9 +22,10 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
 /// <param name="Position">Interno, borda ou canto, pela posição do nó no contorno da laje.</param>
 /// <param name="Fsd">Força de punção: o normal do pilar de baixo menos o do de cima, kN.</param>
+/// <param name="TendonLift">Σ Pk,inf·sen α dos cabos que atravessam C' (19.5.5), kN; a conta usa FSd − ela.</param>
 /// <param name="Utilization">O maior entre τSd/τRd2 no contorno C e τSd/τRd1 no C' (acima de 1 no C' pede armadura de punção).</param>
 public sealed record PunchingRow(int Column, int Plate, PunchingPosition Position, string Combination, double Fsd, double Msd1, double Msd2,
-    PunchingResult Result, double Utilization, PunchingCase Case = PunchingCase.Plain)
+    PunchingResult Result, double Utilization, PunchingCase Case = PunchingCase.Plain, double TendonLift = 0)
 {
     /// <summary>A biela junto ao pilar não esmaga; a armadura de punção (se pedida) resolve o resto.</summary>
     public bool Ok => Result.CrushingOk;
@@ -98,12 +99,16 @@ public static partial class SlabChecks
                 var capital = position == PunchingPosition.Interior ? Capital(document, plate, node, c1, c2, dx) : null;
                 var openings = position == PunchingPosition.Interior && capital is null ? Openings(plate, node, c1, c2, (dx + dy) / 2) : [];
                 var kind = capital is not null ? PunchingCase.Capital : openings.Length > 0 ? PunchingCase.Openings : PunchingCase.Plain;
+                // Laje protendida: os cabos inclinados que atravessam C' aliviam a força (19.5.5). Só no pilar interno; na borda
+                // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
+                var lift = position == PunchingPosition.Interior ? TendonLift(plate, node, c1, c2, (dx + dy) / 2) : 0;
                 PunchingRow? worst = null;
                 foreach (var combination in ultimate)
                 {
                     var bottom = below is null ? null : forces.ForcesAt(below.Id, combination, below.Length);
                     var top = above is null ? null : forces.ForcesAt(above.Id, combination, 0);
-                    var fsd = Math.Abs(bottom?.N ?? 0) - Math.Abs(top?.N ?? 0);
+                    var reaction = Math.Abs(bottom?.N ?? 0) - Math.Abs(top?.N ?? 0);
+                    var fsd = Math.Max(0, reaction - lift);
                     var msd1 = Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
                     var msd2 = Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
                     var (result, u) = position switch
@@ -117,7 +122,7 @@ public static partial class SlabChecks
                         _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, plate.Thickness)),
                     };
                     if (worst is null || u > worst.Utilization)
-                        worst = new PunchingRow(column.Id, plate.Id, position, combination, fsd, msd1, msd2, result, u, kind);
+                        worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, lift);
                 }
 
                 if (worst is not null)
