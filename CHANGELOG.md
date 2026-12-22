@@ -27,8 +27,12 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Avisos novos: carga de pano que ficou fora do cálculo e lajes sobrepostas.
 - Laje de steel deck (MF-50 e MF-75) entra no cálculo com o peso e a rigidez da chapa com o concreto; antes era calculada como maciça e ficava sem verificação.
 - Exportar IFC leva o vento e as outras cargas lançadas em panos, repartidas nas barras; antes os casos voltavam vazios.
-- P-Delta com muitas combinações gasta bem menos memória: o prédio de concreto de 8 pavimentos com 112 combinações calcula em cerca de 4 minutos, com pico de 6,4 GB (antes, mais de 15 minutos).
-- P-Delta com contraventamentos que só trabalham à tração cerca de 30% mais rápido (prédio de aço de 5 pavimentos, 96 combinações: de 5 min para 3 min 30 s).
+- P-Delta com muitas combinações gasta bem menos memória: o prédio de concreto de 8 pavimentos com 112 combinações calcula em menos de 2 minutos, com pico de 5,8 GB (antes, mais de 15 minutos).
+- P-Delta com contraventamentos que só trabalham à tração mais de duas vezes mais rápido (prédio de aço de 5 pavimentos, 96 combinações: de 5 min para 2 min 20 s).
+- Verificação das barras muito mais rápida em modelos com muitas combinações (galpão com ponte rolante, 1.296 combinações: de 19 minutos para 17 segundos).
+- Corrigido: em telhado inclinado, terças cujos nós ficavam centésimos de milímetro fora do plano do pano não recebiam a carga da telha nem do vento, e as vizinhas recebiam o triplo. Recalcule os galpões com carga em pano.
+- Corrigido: os casos de ponte rolante do gerador entram nas combinações com ψ0 = 1,0 (NBR 8681:2025, Tabela 6), não mais com 0,8.
+- Corrigido: na laje protendida, o cabo na divisa entre a faixa de pilar e a central conta metade em cada uma; faixas simétricas agora saem iguais.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).
 - Troca de perfil pela família do catálogo, com nova análise e verificação.

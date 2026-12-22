@@ -95,6 +95,11 @@
         <TextBlock Grid.Column="4" Text="{l:Tr picker.data}" Classes="mute" FontSize="11.5" Margin="0,0,0,6" IsVisible="{Binding HasData}" />
         <ScrollViewer Grid.Column="4" Grid.Row="1" MaxHeight="118">
           <StackPanel>
+            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,3" IsVisible="{Binding HasSecond}">
+              <TextBlock Text="{l:Tr picker.second}" FontSize="12" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding SecondChoices}" SelectedItem="{Binding SelectedSecond}"
+                        DisplayMemberBinding="{Binding Label}" FontSize="12" MinWidth="112" MaxDropDownHeight="300" />
+            </Grid>
             <ItemsControl ItemsSource="{Binding DataFields}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ArrangementDataField">
