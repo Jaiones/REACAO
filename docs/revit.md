@@ -58,8 +58,9 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 
 A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
 em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, tabela de ferros, cotas em cm e
-cotas de nível. Conferido no Revit 2026 em cópias de teste: mudando a bitola, a quantidade ou o espaçamento, vistas, detalhes de
-dobra, faixas e etiquetas acompanham sem gerar a folha de novo. As chamadas usam a família de etiqueta "Reação Vergalhão", que o
+cotas de nível. Conferido no Revit 2026 em cópias de teste: mudando a bitola, a quantidade, o espaçamento ou a altura do
+pilar, vistas, detalhes de dobra, faixas, etiquetas, cotas e tabela acompanham sem gerar a folha de novo, inclusive pelo Editar montagem e ao desfazer.
+Falta conferir vergalhão acrescentado depois da folha e pilares iguais na mesma montagem. As chamadas usam a família de etiqueta "Reação Vergalhão", que o
 add-in carrega do arquivo `Reação Vergalhão.rfa` ao lado da `Reacao.Revit.dll`; sem ela, saem com a etiqueta padrão do projeto.
 A família não vai no repositório, porque foi feita a partir da biblioteca do Revit.
 
