@@ -28,15 +28,30 @@ public static class ConnectionChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
+        // Sem combinação última com resultado (análise não rodou ou parou num mecanismo), nada é verificado: cada
+        // ligação sai com o problema, em vez de "atende" com esforço zero.
+        if (!forces.Combinations.Any(c => c.Ultimate))
+        {
+            return model.Connections.OrderBy(c => c.Id)
+                .Select(c => new ConnectionCheckResult(c, null, 0, null, "Sem combinação última com resultados: rode a análise e corrija os erros dela antes de verificar as ligações.")).ToList();
+        }
+
         var results = new List<ConnectionCheckResult>();
         // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
-        var fem = model.Connections.OfType<GenericConnection>().Where(g => BracingDesign.Governing(model, forces, g) is null)
+        var fem = model.Connections.OfType<GenericConnection>().Where(g => g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null)
             .AsParallel().Select(g => (g.Id, Result: ByFem(model, forces, g))).ToDictionary(x => x.Id, x => x.Result);
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
             if (fem.TryGetValue(c.Id, out var byFem))
             {
                 results.Add(byFem);
+                continue;
+            }
+
+            // Viga de rolamento no consolo: pela reação da viga, em forma fechada (a malha não tem a viga acima do consolo).
+            if (c is GenericConnection seat && RunwaySeatDesign.Governing(model, forces, seat) is { } bySeat)
+            {
+                results.Add(new(c, bySeat.Combination, 0, bySeat.Trail, null));
                 continue;
             }
 
@@ -112,6 +127,37 @@ public static class ConnectionChecks
     }
 
     /// <summary>
+    /// Enrijecedores (e chapa de topo) do pilar que o gerador deixou só na primeira ligação do nó
+    /// (ConnectionGenerator.SharedCaps): existem na obra, então entram na malha das outras ligações do mesmo pilar.
+    /// Sem isso a segunda viga no topo do pilar via a mesa solta e os parafusos reprovavam pela alavanca.
+    /// </summary>
+    internal static GenericConnection SharedStiffeners(StructuralModel model, GenericConnection g)
+    {
+        double Extended(GenericConnection c) => c.Operations.OfType<ExtendOperation>().Where(e => e.Member == c.SupportingMember).Sum(e => e.Distance);
+        var own = g.Operations.OfType<StiffenerOperation>().Where(o => o.Member == g.SupportingMember).ToList();
+        var next = g.Operations.Max(o => o.Id) + 1;
+        var borrowed = new List<ConnectionOperation>();
+        foreach (var other in model.Connections.Where(c => c.Id != g.Id && c.Node == g.Node && c.SupportingMember == g.SupportingMember && c.Face == SupportFace.ColumnFlange)
+                     .Select(c => c as GenericConnection ?? (c is EndPlateConnection ? Model.ConnectionTemplates.ToGeneric(model, c) : null)).OfType<GenericConnection>())
+        {
+            foreach (var st in other.Operations.OfType<StiffenerOperation>().Where(o => o.Member == g.SupportingMember))
+            {
+                // Posição medida da ponta (prolongada) da barra: passa para o prolongamento desta ligação.
+                var at = st.Position - Extended(other) + Extended(g);
+                if (at > 0 && !own.Any(o => Math.Abs(o.Position - at) < (o.Thickness + st.Thickness) / 2))
+                {
+                    var copy = st with { Id = next++, Position = at };
+                    own.Add(copy);
+                    borrowed.Add(copy);
+                }
+            }
+        }
+
+        return borrowed.Count == 0 ? g : new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face,
+            [.. g.Operations, .. borrowed], g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template };
+    }
+
+    /// <summary>
     /// Ligação genérica sem trilha própria: elementos finitos (<see cref="ConnectionFem.Check"/>) na combinação de maior
     /// momento na ponta da barra apoiada (de maior cortante nas articuladas), malha de 50 mm como no gerador.
     /// </summary>
@@ -120,16 +166,25 @@ public static class ConnectionChecks
         var byShear = g.Template is not { } t || !ConnectionGenerator.RigidTemplates.Contains(t);
         try
         {
-            if (ConnectionSizing.GoverningLoads(model, forces, g, byShear) is not { } loads)
+            // Rígidas: as combinações de maior momento, maior cortante e maior normal (sem repetir); articuladas: a de maior cortante.
+            IReadOnlyList<(string? Combination, IReadOnlyList<MemberLoad> Loads)> sets = byShear
+                ? ConnectionSizing.GoverningLoads(model, forces, g, byShear) is { } one ? [(null, one)] : []
+                : [.. ConnectionSizing.GoverningLoadSets(model, forces, g).Select(x => ((string?)x.Combination, x.Loads))];
+            if (sets.Count == 0)
             {
                 return new(g, null, 0, null, $"Ligação {g.Id}: sem combinação última na barra apoiada.");
             }
 
             var root = new CalcStep { Id = "ligacao.mef", Title = $"Ligação {g.Id}: elementos finitos{(g.Template is { } name ? $" ({name})" : "")}" };
             var i = 0;
-            foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05)))
+            foreach (var (combination, loads) in sets)
             {
-                root.Add(new CalcStep { Id = $"ligacao.mef.{i++}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+                var withCaps = SharedStiffeners(model, g);
+                foreach (var x in ConnectionFem.Check(model, withCaps, ConnectionFem.Analyze(model, withCaps, loads, 0.05)))
+                {
+                    var title = sets.Count > 1 ? $"{x.Title} ({combination})" : x.Title;
+                    root.Add(new CalcStep { Id = $"ligacao.mef.{i++}", Title = title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+                }
             }
 
             // Chapa estendida, joelho e cumeeira: também pela norma (método dos componentes), na combinação que governa.

@@ -83,5 +83,10 @@
   "foundations.bars.required": "Req. As (cm²)",
   "foundations.bars.adopted": "Prov. As (cm²)",
   "foundations.bars.hint": "Position \"a\": bars along a, spread over b; \"b\" the other way; \"tirante\" for pile cap ties. Required As comes from the last check; red means provided is below required. Saved to the file with Save.",
-  "foundations.error.bars": "Type a valid φ, bar count and spacing in position {0}."
+  "foundations.error.bars": "Type a valid φ, bar count and spacing in position {0}.",
+  "foundations.fillHeight": "Fill over the foundation (m)",
+  "foundations.fillWeight": "Fill unit weight (kN/m³)",
+  "foundations.optional": "optional",
+  "foundations.soilFriction": "Base–soil friction μ = tan δ",
+  "foundations.soilFriction.hint": "With μ, the footing is checked against sliding in service (FS 1.5). Empty: no check."
 }

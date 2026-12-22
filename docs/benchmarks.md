@@ -28,6 +28,7 @@ Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai 
 | Pórtico espacial de três barras | Logan, 4ª ed., Exemplo 5.8, p. 261–268 | Seis deslocamentos do nó livre e os 36 esforços locais de extremidade |
 | Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
 | Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
+| Viga mista VS 450 × 60, vão de 12 m, laje maciça de 120 mm (`CompositeBeamPublishedTests`) | Lucena Filho, TCC UFPB 2023, "Exemplo de cálculo 1" (Tabelas 7 a 11), com as notas de J. Fruchtengarten (NBR 8800:2008) | b = 2,5 m; ΣQRd mínimo 2094 kN; linha neutra na laje a 64,8 mm do topo do perfil; MRd = 665 kN·m em interação completa. O QRd de um pino sai 71,3 kN na edição de 2024 (ruptura do aço, L.8.2.1.1), contra 88,4 kN da fórmula do concreto de 2008, por isso os 24 pinos do exemplo dão interação parcial aqui |
 
 Nota sobre o Exemplo 16.2 do Hibbeler: os deslocamentos impressos (0,716 mm; −2,76 mm; −0,00261 rad) ficam 0,5% a 0,7% abaixo da solução do próprio sistema de equações do livro (0,7194 mm; −2,775 mm; −0,002628 rad). O Reação reproduz a solução do sistema; o teste aceita 1% contra os valores impressos.
 
@@ -981,8 +982,6 @@ Placa, P-Delta, flambagem, grandes deslocamentos, histórico no tempo, pushover 
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
 - FM-2D (Elkady): os pórticos CBF, EBF e o de concreto saem do gerador em MATLAB (ou do aplicativo web); falta
   exportar os .tcl.
-- Pórticos de Ziemian e Ziemian (2021, Data in Brief): só o Frame 13 está completo no artigo; os demais dependem dos
-  dados do Mendeley.
 
 ## Soluções fechadas dos recursos não lineares da segunda rodada (ADR 0012, decisões 70 a 77)
 
@@ -1090,6 +1089,25 @@ sotavento recebia −0,6 em vez de −0,4. Agora h é o topo horizontal mais alt
 Não refeitos: Pinheiro, cap. 12 (shed, tabela de coeficientes ilegível no PDF), Pfeil & Pfeil 8.7.1 (o livro já dá
 o q pronto) e os exemplos de casca e cúpula da PINI (sem os dados do S2). Edifício alto e cobertura isolada resolvidos
 não há nos livros do acervo.
+
+## Vento dinâmico: edifício alto resolvido (NBR 6123, `WindTallBuildingTests`)
+
+Fonte: SANTOS, R. M. P. *Análise estrutural de um edifício de múltiplos pavimentos considerando a ação do vento via
+método estático, simplificado e discreto conforme NBR 6123*. TCC, UTFPR Campo Mourão, 2019, Tabelas 12 (p. 72) e 14
+(p. 74), no repositório RIUT da UTFPR. Edifício de 21 pavimentos (h = 79,8 m), V0 = 45 m/s, Categoria IV, Ca = 1,4,
+f1 = 0,27 Hz, ζ = 2 %. O trabalho usa a edição de 1988.
+
+| Grandeza | TCC | Reação | Diferença |
+|---|---|---|---|
+| q(z) do modelo contínuo simplificado (9.3.2), 21 cotas | 217,53 a 1802,81 N/m² | idem | menos de 0,05 % |
+| Força média do modelo discreto (9.4.3), 21 cotas | 23,18 a 91,98 kN | idem | menos de 0,05 % |
+| Força flutuante do modelo discreto | 3,08 a 101,92 kN | idem | até 4 % nos andares de baixo (forma modal com duas casas no TCC) |
+| Força total, 0° | 2611,1 kN | a menos de 0,5 % | nenhuma |
+
+O teste usa o ξ = 1,53 do TCC para comparar só o cálculo; a fórmula de q(z), p e bm (Tabela 32) não mudaram de 1988 para
+2023. Com as mesmas entradas, a Figura 23 b) da 2023 dá ξ perto de 3,6, e o Reação usa esse valor. A figura de 1988 não
+foi conferida (fora do acervo), então não se sabe se a diferença vem da mudança de edição ou de uma leitura errada no TCC.
+Não há pressões por zona nem aberturas no exemplo.
 
 ## Ponte OpenFOAM: prisma contra a NBR 6123:2023 (F.4, ADR 0230)
 
@@ -1438,3 +1456,46 @@ Fonte: PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático de Aco
 | Interação | 0,81 | 0,77 | o livro somou as parcelas sem o 8/9 de 5.5.1.2-a); com ele dá 0,77 |
 
 Sem achado contra a segurança. A torção combinada não tem exemplo publicado no acervo; a interação de 5.5.2.2 dos tubos segue conferida com contas à mão (`TorsionInMemberDesignTests`).
+
+## Pórticos de aço em 2ª ordem (Ziemian e Ziemian, 22 pórticos)
+
+Fonte: ZIEMIAN, R. D.; ZIEMIAN, C. W. Benchmark Frames for Structural Analysis. Mendeley Data v1,
+doi:10.17632/39sjhchwtx.1 (CC BY 4.0); artigo em *Data in Brief* 39, 2021, 107564. Os 22 pórticos entraram no
+repositório convertidos das planilhas (`tests/Reacao.Solver.Tests/Data/Ziemian/frameN.json`, com a fonte citada):
+geometria já com o desaprumo, cargas fatoradas nos nós, E reduzido (0,8E), ligações rotuladas, pilares apoiados e
+barras no eixo de menor inércia (pórticos 8 e 10). Referências da direção RIGHT: LA (1ª ordem), WC (2ª ordem elástica do
+MASTAN2, 4 elementos por barra) e α_cr. Teste: `ZiemianBenchmarkTests` (um caso por pórtico, 18 s no total).
+
+Diferença máxima nos deslocamentos laterais e nos momentos de projeto (em % de Mp); grandes deslocamentos com cada
+elemento dividido em 2.
+
+| Pórtico | 1ª ordem | P-Delta contra WC | Grandes desl. contra WC | α_cr (ref.) | α_cr Reação |
+|---|---|---|---|---|---|
+| 1 | 0,000 / 0,000 | 0,35 / 0,05 | 0,07 / 0,03 | 7,857 | 7,858 |
+| 2 (duas águas) | 0,001 / 0,000 | 1,76 / 0,26 | 0,08 / 0,02 | 6,024 | 6,026 |
+| 3 | 0,14 / 0,02 | 1,17 / 0,37 | 0,22 / 0,06 | 1,387 | 1,387 |
+| 4 (pilares apoiados) | 0,000 / 0,001 | 3,37 / 1,21 | 0,12 / 0,03 | 1,191 | 1,191 |
+| 5 | 0,001 / 0,001 | 1,64 / 0,20 | 0,13 / 0,03 | 3,408 | 3,400 |
+| 6 | 0,001 / 0,001 | 3,31 / 0,45 | 0,21 / 0,03 | 5,727 | 5,729 |
+| 7 (contraventado) | 0,000 / 0,000 | 0,57 / 0,06 | 0,05 / 0,00 | 6,354 | 6,353 |
+| 8 (eixo menor) | 0,004 / 0,001 | 0,53 / 0,11 | 0,12 / 0,01 | 3,434 | **2,358** |
+| 9 | 0,001 / 0,002 | 2,70 / 0,08 | 0,22 / 0,05 | 2,616 | 2,617 |
+| 10 (eixo menor) | 0,000 / 0,001 | 3,34 / 0,27 | 0,48 / 0,15 | 1,306 | 1,306 |
+| 11 a 22 | até 0,003 / 0,002 | até 0,66 / 0,22 | até 0,21 / 0,13 | — | até 0,10 % de diferença |
+
+Achados:
+
+- **Grandes deslocamentos com uma divisão por elemento fica abaixo do WC** nos pórticos perto da carga crítica
+  (α_cr de 1,2 a 1,4): até 3,3 % no deslocamento (pórtico 10) e 1,3 % (pórtico 3), contra a segurança. Com 2 divisões
+  cai para 0,5 %. Com 8 divisões o resultado convergido fica 1,7 % acima do WC, ou seja, o próprio WC (4 elementos por
+  barra) está um pouco abaixo do exato. Avisado ao Motor.
+- **P-Delta** fica a até 3,4 % do WC, para mais ou para menos conforme o nó (pórtico 6: +0,4 % no andar de baixo e
+  −3,3 % no de cima; pórtico 2: −1,8 %). Os momentos ficam a menos de 0,5 % de Mp, fora o pórtico 4 (1,2 %, α_cr 1,19).
+- **Pórtico 4** (um vão com 10 pilares apoiados nas pontas): os pilares apoiados usam o material 3 da planilha
+  (E = 2,9·10⁶ ksi, axialmente rígidos, como o material 2 dos pórticos 14 a 16). A conversão tinha posto o material 2
+  (0,8E): o encurtamento dos pilares apoiados recalcava a ponta rotulada das vigas e os momentos de 1ª ordem saíam até
+  5,8 % de Mp acima. Com o material 3, o LA bate nos 5 momentos (0,001 % de Mp) e o deslocamento a 0,000 %.
+- **Pórtico 8:** o resumo do conjunto dá α_cr = 3,434, número redondo fora do padrão dos outros 21; o Reação dá 2,358,
+  e os deslocamentos de 2ª ordem batem com o WC a 0,5 %, o que indica que a referência é que está errada.
+- **Pórticos 5 a 8:** o Px da planilha de modelo tem o sinal trocado em relação aos resultados. Com o sinal trocado,
+  o LA bate a 0,004 %. A correção está anotada em cada arquivo.

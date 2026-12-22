@@ -77,6 +77,35 @@ public sealed class FoundationsModuleTests : IDisposable
         Assert.Equal(cap.Notes.Select(n => n.Message), f.Notes);
     }
 
+    [Fact]
+    public void Fill_and_base_friction_reach_the_check_and_the_file()
+    {
+        var f = Open();
+        _s.Vm.RunAnalysisNow();
+        f.FromModelCommand.Execute(null);
+        var loads = f.Loads.Select(l => new FoundationLoad(l.Name, l.Ultimate, P(l.N), P(l.Ma), P(l.Mb), P(l.Ha), P(l.Hb))).ToList();
+
+        f.SoilFriction = "1,5"; // μ = tg δ acima de 1 é recusado
+        f.CheckCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.error.number"], f.Error);
+
+        f.FillHeight = "0,8";
+        f.SoilFriction = "0,3";
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        // Peso: sapata 2,0 × 1,6 × 0,6 a 25 kN/m³ e aterro 0,8 m a 18 kN/m³ fora do pilar 0,4 × 0,2 (FoundationDesigner.WeightOf).
+        var weight = 25 * 2.0 * 1.6 * 0.6 + 18 * 0.8 * (2.0 * 1.6 - 0.4 * 0.2);
+        var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300) { Weight = weight, SoilFriction = 0.3 }, loads);
+        Assert.Equal(direct.Checks.Select(c => (c.Title, c.Combination, c.Utilization.ToString("0.00", _s.L.Culture))),
+            f.Checks.Select(c => (c.Item, c.Combination, c.Utilization)));
+        var without = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300) { Weight = weight }, loads);
+        Assert.True(direct.Checks.Count > without.Checks.Count); // o deslizamento só entra com μ
+
+        f.SaveCommand.Execute(null);
+        var saved = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal((0.8, (double?)null, 0.3), (saved.FillHeight!.Value, saved.FillUnitWeight, saved.SoilFriction!.Value));
+    }
+
     private double P(string s) => double.Parse(s, _s.L.Culture);
 
     [Fact]

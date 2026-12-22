@@ -155,6 +155,48 @@ public static class ClassicTemplates
     }
 
     /// <summary>
+    /// Viga de rolamento biapoiada assentada na ponta do consolo (detalhe usual de galpão com ponte rolante): a mesa de baixo da viga sobre a mesa de cima do consolo, com uma linha de dois parafusos na
+    /// largura da mesa, na metade da mesa do consolo do lado desta viga (a outra metade é da viga do módulo vizinho). O
+    /// consolo passa do nó meia mesa da viga e ganha um par de enrijecedores sob a alma dela (<paramref name="stiffener"/>,
+    /// um só por consolo: no nó com duas vigas, só a primeira leva).
+    /// </summary>
+    /// <param name="bolt">Diâmetro dos parafusos (m).</param>
+    public static GenericConnection RunwaySeat(StructuralModel model, int id, int node, int bracketMember, int runwayMember, bool stiffener = true,
+        double bolt = 0.020, string steel = "ASTM A36", string grade = "ASTM F3125 A325")
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var (runway, bracket) = Members(model, id, bracketMember, runwayMember);
+        double D(Member m, string n) => ConnectionChecks.Dimension(m, n)
+            ?? throw new ArgumentException($"Ligação {id}: a barra {m.Id} precisa de perfil I de catálogo.");
+        var (h, bf) = (D(runway, "d"), D(runway, "bf"));
+        var (b, s) = (runway.Id, bracket.Id);
+        // Linha de parafusos no meio da metade da mesa do consolo; os dois na largura da mesa da viga.
+        var at = Gap + (D(bracket, "bf") / 2 - Gap) / 2;
+        var gauge = Math.Min(0.100, bf - 0.060);
+        var ops = new List<ConnectionOperation>
+        {
+            new CutOperation(1, b, Gap),
+            new BoltOperation(2, new BoltGroup(bolt, grade, 2, 1, gauge, 0, (bf - gauge) / 2, at - Gap, ThreadsInShearPlane: true),
+                new PartPlacement(b, at, 0, -h / 2, PartPlane.XY), new[] { -b, -s }),
+            new ExtendOperation(3, s, bf / 2 + Gap),
+        };
+        if (stiffener)
+        {
+            ops.Add(new StiffenerOperation(4, s, bf / 2 + Gap, SeatStiffener(bracket), 0.015, steel, PartSide.Front, true));
+        }
+
+        return new GenericConnection(id, node, bracketMember, runwayMember, SupportFace.GirderWeb, ops) { Template = nameof(RunwaySeat) };
+    }
+
+    /// <summary>Espessura do enrijecedor do consolo: a menor chapa com t_s ≥ max(t_f/2; b_s/16) (NBR 8800, 5.7.9.5), b_s = (b_f − t_w)/2.</summary>
+    internal static double SeatStiffener(Member bracket)
+    {
+        var (bf, tf, tw) = (ConnectionChecks.Dimension(bracket, "bf")!.Value, ConnectionChecks.Dimension(bracket, "tf")!.Value, ConnectionChecks.Dimension(bracket, "tw")!.Value);
+        var need = Math.Max(tf / 2, (bf - tw) / 2 / 16);
+        return new[] { 0.0063, 0.008, 0.0095, 0.0125, 0.016, 0.019, 0.025 }.FirstOrDefault(t => t >= need - 1e-9, 0.025);
+    }
+
+    /// <summary>
     /// Tê parafusado (articulada parafusada; Tamboli, Handbook of Structural Steel Connection Design and Details): a
     /// mesa do tê no apoio com duas colunas de parafusos e a alma do tê de um lado da alma da viga com uma coluna, as
     /// linhas como na chapa de cisalhamento. O tê são duas chapas soldadas entre si.
@@ -1071,7 +1113,7 @@ public static class ClassicTemplates
 
     /// <summary>Chapa de extremidade com mísula: número, posição no plano da chapa (u na largura, v na altura) e pontos de referência (relativos ao nó).</summary>
     private sealed record HaunchPlate(int Id, PartPlacement Placement, double VTop, double VBottom, Vector3 Top, Vector3 TopFlange, Vector3 HaunchFlange,
-        double VFlange = double.NaN);
+        double VFlange = double.NaN, double Web = 0);
 
     /// <summary>
     /// Monta numa viga a chapa de extremidade no plano de normal <paramref name="m"/> (a face do lado do apoio a
@@ -1110,38 +1152,47 @@ public static class ClassicTemplates
         var width = Math.Min(Math.Max(bf + 0.020, 0.180), maxWidth ?? double.MaxValue);
         ops.Add(new PlateOperation(plate, PlateOperation.RectangleOutline(width, vTop - vBottom).Select(q => (q.U, q.V + (vTop + vBottom) / 2)).ToList(), t, steel, at));
         ops.Add(new CutOperation(next + 3, beam.Id, 0) { Part = plate });
-        var weld = new FilletWeld(t > 0.0125 + 1e-9 ? 0.008 : 0.006, 2 * bf, 485e3);
+        // Filete e mesa da mísula sobem com a chapa: no degrau mais alto da escada a mísula e as soldas dela passavam a
+        // governar (galpão com ponte rolante, 22/12), e a escada só engrossava chapa e parafuso.
+        var weld = new FilletWeld(t switch { <= 0.0125 + 1e-9 => 0.006, <= 0.019 + 1e-9 => 0.008, <= 0.025 + 1e-9 => 0.010, _ => 0.012 }, 2 * bf, 485e3);
         Vector3 P(double x, double z) => X * x + Z * z;
+        // Perna até o máximo da parte mais fina (NBR 8800, 6.2.6.2), sem descer da de sempre.
+        FilletWeld Cap(FilletWeld x, double thinner) => x with { Leg = Math.Max(Math.Min(x.Leg, Codes.Nbr.Nbr8800Connections.MaxFilletLeg(thinner)), t > 0.0125 + 1e-9 ? 0.008 : 0.006) };
+        var webLeg = Cap(weld, Math.Min(t, tw)).Leg;
         if (depth <= 0)
         {
             // Sem mísula: só a chapa soldada na viga.
-            ops.Add(new WeldOperation(next + 4, plate, beam.Id, true, weld));
-            ops.Add(new WeldOperation(next + 5, plate, beam.Id, true, weld with { Length = 2 * (h - 2 * tf) }));
-            return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2));
+            ops.Add(new WeldOperation(next + 4, plate, beam.Id, true, Cap(weld, Math.Min(t, tf))));
+            ops.Add(new WeldOperation(next + 5, plate, beam.Id, true, Cap(weld, Math.Min(t, tw)) with { Length = 2 * (h - 2 * tf) }));
+            return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2),
+                Web: tw + 2 * webLeg);
         }
 
         // Mísula no plano da alma: alma triangular e mesa inclinada do pé da chapa até a mesa de baixo, a 'length' da chapa.
         var xb = Face(-h / 2, face + t);
         var (A, B, C) = ((xb, -h / 2), (xb + length, -h / 2), (Face(bottom + tf, face + t), bottom + tf));
-        ops.Add(new PlateOperation(web, new[] { A, C, B }, tw, steel, new PartPlacement(beam.Id, 0, tw / 2, 0, PartPlane.XZ)));
+        double Up(double x) => new[] { 0.0063, 0.008, 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025 }.FirstOrDefault(p => p >= x - 1e-9, x);
+        var (tm, twh) = (Up(Math.Max(tf, t / 2)), Up(Math.Max(tw, t / 2)));
+        ops.Add(new PlateOperation(web, new[] { A, C, B }, twh, steel, new PartPlacement(beam.Id, 0, twh / 2, 0, PartPlane.XZ)));
         // Mesa: no plano x–y girado de 90° (u na largura) e inclinado para seguir C–B, com a face de cima na linha C–B.
         var (dx, dz) = (B.Item1 - C.Item1, B.Item2 - C.Item2);
         var len = Math.Sqrt(dx * dx + dz * dz);
         var beta = -Math.Atan2(dz, dx);
         var n2 = (X: Math.Sin(beta), Z: Math.Cos(beta));
-        ops.Add(PlateOperation.Rectangle(flange, bf, len, tf, steel,
-            new PartPlacement(beam.Id, (B.Item1 + C.Item1) / 2 - n2.X * tf, 0, (B.Item2 + C.Item2) / 2 - n2.Z * tf, PartPlane.XY, Math.PI / 2) { Tilt = beta }));
+        ops.Add(PlateOperation.Rectangle(flange, bf, len, tm, steel,
+            new PartPlacement(beam.Id, (B.Item1 + C.Item1) / 2 - n2.X * tm, 0, (B.Item2 + C.Item2) / 2 - n2.Z * tm, PartPlane.XY, Math.PI / 2) { Tilt = beta }));
 
         var w = next + 4;
-        ops.Add(new WeldOperation(w, plate, beam.Id, true, weld));
-        ops.Add(new WeldOperation(w + 1, plate, beam.Id, true, weld with { Length = 2 * (h - 2 * tf) }));
-        ops.Add(new WeldOperation(w + 2, web, plate, false, weld with { Length = 2 * depth }));
-        ops.Add(new WeldOperation(w + 3, flange, plate, false, weld));
-        ops.Add(new WeldOperation(w + 4, web, beam.Id, true, weld with { Length = 2 * length }));
-        ops.Add(new WeldOperation(w + 5, flange, web, false, weld with { Length = 2 * len }));
+        ops.Add(new WeldOperation(w, plate, beam.Id, true, Cap(weld, Math.Min(t, tf))));
+        ops.Add(new WeldOperation(w + 1, plate, beam.Id, true, Cap(weld, Math.Min(t, tw)) with { Length = 2 * (h - 2 * tf) }));
+        ops.Add(new WeldOperation(w + 2, web, plate, false, Cap(weld, Math.Min(t, twh)) with { Length = 2 * depth }));
+        ops.Add(new WeldOperation(w + 3, flange, plate, false, Cap(weld, Math.Min(t, tm))));
+        // A alma da mísula é a borda nessas duas (a mesa da viga e a da mísula recebem a solda na face).
+        ops.Add(new WeldOperation(w + 4, web, beam.Id, true, Cap(weld, twh) with { Length = 2 * length }));
+        ops.Add(new WeldOperation(w + 5, flange, web, false, Cap(weld, twh) with { Length = 2 * len }));
         // A mesa de baixo da viga continua dentro da mísula: as linhas de parafusos pulam a faixa dela.
         return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(bottom + tf / 2, face), bottom + tf / 2),
-            V(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2));
+            V(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2), tw + 2 * webLeg);
     }
 
     /// <summary>
@@ -1153,7 +1204,8 @@ public static class ClassicTemplates
     {
         // A chapa passa 25 mm das mesas de cima e de baixo (ou da mísula); as linhas ficam a 50 mm de dentro delas.
         var (first, last) = (p.VTop - 0.025 - tf - 0.050, p.VBottom + 0.025 + tf + 0.050);
-        var gauge = Math.Min(0.140, bf - 0.050);
+        // Viga de mesa estreita: o gabarito abre até 2,7·d (NBR 8800, 6.3.9) e até a arruela passar do pé das soldas da alma.
+        var gauge = Math.Min(0.140, Math.Max(bf - 0.050, Math.Ceiling(Math.Max(2.7 * bolt, p.Web + EndPlateMomentDesign.Washer(bolt)) / 0.005 - 1e-9) * 0.005));
         BoltOperation Group(int at, double top, double bottom, int minimum)
         {
             // Até 120 mm entre linhas e pelo menos 3·d (NBR 8800, 6.3.9 pede 2,7·d).

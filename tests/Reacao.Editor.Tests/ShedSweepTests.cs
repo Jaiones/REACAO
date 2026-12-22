@@ -1,4 +1,5 @@
 using Reacao.Catalogs;
+using Reacao.Editor.Results;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
@@ -25,9 +26,10 @@ namespace Reacao.Editor.Tests;
 public sealed class ShedSweepTests(ITestOutputHelper output)
 {
     // Designação exata: "Ue 150 x 60 x 20 x 2,00" é a série da ABNT NBR 6355 (até 300 mm); "UE" em caixa alta são as de fabricante.
-    private static Section S(string d) => (ProfileCatalogs.FindAll(d).FirstOrDefault(p => p.Designation == d) ?? ProfileCatalogs.FindAll(d).First()).ToCoreSection();
+    internal static Section S(string d) => (ProfileCatalogs.FindAll(d).FirstOrDefault(p => p.Designation == d) ?? ProfileCatalogs.FindAll(d).First()).ToCoreSection();
 
-    internal static ModelDocument Shed(double span, double bay, int bays, double eave, double slope, double q, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0)
+    internal static ModelDocument Shed(double span, double bay, int bays, double eave, double slope, double q, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
+        GeneratorEdits.ShedCrane? crane = null, SupportType baseSupport = SupportType.Pinned)
     {
         var ridge = eave + slope * span / 2;
         var rafter = Math.Sqrt(span * span / 4 + (ridge - eave) * (ridge - eave));
@@ -37,10 +39,10 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         var gs = eave / girtSpaces;
         var length = bay * bays;
         var doc = GeneratorEdits.Shed(new Vec3(0, 0, 0), span, Enumerable.Repeat(bay, bays).ToList(), eave, ridge, purlinSpaces,
-            S("W 310 x 38,7"), S("W 310 x 32,7"), S("Ue 150 x 60 x 20 x 2,00"), S("Redondo 12,70"), SteelGrades.A572Grade50.ToCoreMaterial(), SupportType.Pinned,
+            S("W 310 x 38,7"), S("W 310 x 32,7"), S("Ue 150 x 60 x 20 x 2,00"), S("Redondo 12,70"), SteelGrades.A572Grade50.ToCoreMaterial(), baseSupport,
             sagRods: bay > 6.5 ? 2 : 1, sagRod: S("Redondo 12,70"), girtSpaces: girtSpaces, girt: S("Ue 150 x 60 x 20 x 2,00"), gableEnds: true,
             gablePost: S("W 200 x 15,0"), simplySupportedPurlins: true, naves: naves, steelSheeting: true,
-            mezzanineWidth: mezzanineWidth, mezzanineHeight: mezzanineHeight, mezzanineBeam: S("W 310 x 32,7"), mezzanineColumn: S("W 200 x 15,0")).Apply(ModelDocument.Empty());
+            mezzanineWidth: mezzanineWidth, mezzanineHeight: mezzanineHeight, mezzanineBeam: S("W 310 x 32,7"), mezzanineColumn: S("W 200 x 15,0"), crane: crane).Apply(ModelDocument.Empty());
         var m = ModelBridge.ToModel(doc);
         bool Purlin(Member x) => x.Design?.Role == MemberRole.Purlin && x.RollAngle == 0;
         bool Girt(Member x) => x.Design?.Role == MemberRole.Purlin && x.RollAngle != 0;
@@ -71,7 +73,7 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
             : GableGirt(x, 0) ? (LoadDirection.GlobalY, 0.7 * q * gs) : GableGirt(x, length) ? (LoadDirection.GlobalY, 0.5 * q * gs)
             : SideGirt(x, 0) ? (LoadDirection.GlobalX, -0.7 * q * gs) : SideGirt(x, span * naves) ? (LoadDirection.GlobalX, 0.7 * q * gs) : null);
         var d = ModelBridge.FromModel(m);
-        int K(int i) => d.LoadCases[i].Key;
+        int K(int i) => d.LoadCases.First(c => c.Name == new[] { "G", "Q", "V0", "V90" }[i]).Key;
         d = PropertyEdits.AddCombination("ELU 01 — 1,25 G + 1,5 Q", [new(K(0), 1.25), new(K(1), 1.5)]).Apply(d);
         d = PropertyEdits.AddCombination("ELU 02 — 1,0 G + 1,4 V0", [new(K(0), 1.0), new(K(2), 1.4)]).Apply(d);
         d = PropertyEdits.AddCombination("ELU 03 — 1,0 G + 1,4 V90", [new(K(0), 1.0), new(K(3), 1.4)]).Apply(d);
@@ -94,12 +96,25 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         Optimized(Shed(span, bay, bays, eave, slope, q), span * bay * bays, maxRate);
 
     [Fact]
+    public void X_de_parede_e_cobertura_viram_pares_e_a_P_Delta_fecha_so_com_gravidade()
+    {
+        // Com a gravidade o pilar encurta e as duas diagonais do X ficam comprimidas; sem o par elas saíam da rigidez e a
+        // P-Delta perdia a ELU 01 (mecanismo ao longo do galpão). Com o par cada uma fica com metade (ADR 00191).
+        var doc = Shed(15, 6, 4, 6, 0.10, 0.50);
+        var ties = doc.Members.Values.Count(m => m.AxialLimit == AxialLimit.TensionOnly && doc.BracingPairs.Any(p => p.Contains(m.Id)));
+        Assert.Equal(2 * doc.BracingPairs.Count, ties);
+        Assert.Equal(20, doc.BracingPairs.Count); // 2 módulos das pontas × (8 painéis da cobertura + 2 paredes)
+        var set = AnalysisRunner.Run(doc, 0, TestContext.Current.CancellationToken, secondOrder: true);
+        Assert.Equal(doc.Combinations.Count, set.States.Count(s => s.Kind == ResultKind.Combination));
+    }
+
+    [Fact]
     public void Galpao_com_mezanino_otimizado_atende() => Optimized(Shed(20, 6, 4, 8, 0.10, 0.50, mezzanineWidth: 7.5, mezzanineHeight: 3.5), 20 * 24 + 7.5 * 24, 40);
 
     [Fact]
     public void Duas_naves_otimizadas_atendem() => Optimized(Shed(15, 6, 4, 6, 0.10, 0.50, naves: 2), 2 * 15 * 24, 30);
 
-    private void Optimized(ModelDocument doc, double area, double maxRate)
+    internal void Optimized(ModelDocument doc, double area, double maxRate)
     {
         var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, driftRatio: 300, cancellationToken: TestContext.Current.CancellationToken);
         foreach (var g in r.Groups)
