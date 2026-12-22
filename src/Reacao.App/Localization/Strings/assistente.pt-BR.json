@@ -53,5 +53,6 @@
   "edit.importCsv": "importar modelo de CSV ({0} barras)",
   "edit.setCaseColor": "cor do caso {0}",
   "edit.addConnection": "acrescentar ligação {0} no nó {1}",
-  "edit.setSlabSystem": "tipo da laje {0}"
+  "edit.setSlabSystem": "tipo da laje {0}",
+  "edit.timberCriteria": "critérios de madeira em {0} barra(s)"
 }

@@ -14,6 +14,8 @@
     <ProjectReference Include="..\Reacao.OpenSees\Reacao.OpenSees.csproj" />
     <ProjectReference Include="..\Reacao.Codes\Reacao.Codes.csproj" />
     <ProjectReference Include="..\Reacao.Connections\Reacao.Connections.csproj" />
+    <!-- Atualizar o documento pelo pacote do Revit (ADR 0180). -->
+    <ProjectReference Include="..\Reacao.Interop\Reacao.Interop.csproj" />
   </ItemGroup>
 
   <ItemGroup>

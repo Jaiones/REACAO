@@ -388,6 +388,15 @@ def fundacao(elemento, pilares, a, b, altura, fck, **dados):
     return op
 
 
+def criterio_madeira(barras, carregamento=None, umidade=None, colada=None):
+    """Critérios da NBR 7190-1 nas barras de madeira: classe de carregamento 1 a 5, umidade 1 a 4 e colada (MLC)."""
+    op = {"tipo": "criterio_madeira", "barras": list(barras)}
+    for nome, valor in (("carregamento", carregamento), ("umidade", umidade), ("colada", colada)):
+        if valor is not None:
+            op[nome] = valor
+    return op
+
+
 def armadura(barra, inferior=None, superior=None, longitudinal=None, estribos=None):
     """Armadura adotada da barra de concreto (formato 26): barras {"quantidade", "diametro"} e estribos
     {"diametro", "espacamento", "ramos"}, em m. Sem nada, volta à escolha automática."""

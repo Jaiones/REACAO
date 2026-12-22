@@ -49,6 +49,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(ConnectionTemplateOp), "modelo_ligacao")]
 [JsonDerivedType(typeof(FoundationOp), "fundacao")]
 [JsonDerivedType(typeof(ReinforcementOp), "armadura")]
+[JsonDerivedType(typeof(TimberCriterionOp), "criterio_madeira")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>

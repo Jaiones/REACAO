@@ -223,4 +223,18 @@ public class RevitExchangeTests
     [InlineData("""{"bars": [{"id": 1}]}""")]
     [InlineData("""{"bars": null}""")]
     public void Bad_package_is_refused(string json) => Assert.Throws<InvalidDataException>(() => RevitPackage.FromJson(json));
+
+    [Fact]
+    public void Rebars_go_through_the_file_and_incomplete_ones_are_refused()
+    {
+        var stirrup = new RevitRebar(10, "N2", Stirrup: true, 0.005, "CA-60", [new(0, 0, 0), new(0.2, 0, 0), new(0.2, 0.4, 0), new(0, 0.4, 0)], Z,
+            Count: 20, Spacing: 0.15, HookAngle: 3 * Math.PI / 4);
+        var bar = new RevitRebar(10, "N1", Stirrup: false, 0.0125, "CA-50", [new(0, 0, 0), new(0, 0, 3)], Z);
+        var read = RevitPackage.FromJson((Frame() with { Rebars = [bar, stirrup] }).ToJson());
+        Assert.Equal(["N1", "N2"], read.Rebars.Select(r => r.Mark));
+        Assert.Equal((20, 0.15, 4), (read.Rebars[1].Count, read.Rebars[1].Spacing, read.Rebars[1].Points.Count));
+
+        foreach (var bad in new[] { bar with { Diameter = 0 }, bar with { Points = [new(0, 0, 0)] }, stirrup with { Spacing = 0 }, stirrup with { Points = [new(0, 0, 0), new(1, 0, 0)] } })
+            Assert.Throws<InvalidDataException>(() => RevitPackage.FromJson((Frame() with { Rebars = [bad] }).ToJson()));
+    }
 }
