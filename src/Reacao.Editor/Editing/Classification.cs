@@ -60,17 +60,35 @@ public static class Classification
     /// Grupo de ligação do nó pelas barras que chegam nele: semirrígido vence rotulado, que vence engastado. Nó sem
     /// barras nem cascas é solto. (O apoio é um grupo à parte: um nó com apoio aparece nos dois.)
     /// </summary>
-    public static NodeGroup JointGroup(ModelDocument d, int nodeId) => Group(
-        d.Members.Values.Where(m => m.Start.Id == nodeId || m.End.Id == nodeId).Select(m => AtNode(m, nodeId)).ToList(),
-        () => d.Shells.Values.Any(s => s.Nodes.Any(n => n.Id == nodeId)));
+    public static NodeGroup JointGroup(ModelDocument d, int nodeId) => JointGroups(d).GetValueOrDefault(nodeId, NodeGroup.Free);
 
-    private static NodeGroup Group(IReadOnlyCollection<JointKind> kinds, Func<bool> hasShell)
+    /// <summary>
+    /// Grupo de ligação de todos os nós numa passada pelas barras e cascas (o painel Projeto conta os grupos a cada
+    /// edição: nó a nó, olhando todas as barras, levava segundos num prédio de milhares de barras).
+    /// </summary>
+    public static IReadOnlyDictionary<int, NodeGroup> JointGroups(ModelDocument d)
     {
-        if (kinds.Count == 0)
-            return hasShell() ? NodeGroup.Rigid : NodeGroup.Free;
-        if (kinds.Contains(JointKind.SemiRigid))
-            return NodeGroup.SemiRigid;
-        return kinds.Contains(JointKind.Pinned) ? NodeGroup.Pinned : NodeGroup.Rigid;
+        var groups = new Dictionary<int, NodeGroup>(d.Nodes.Count);
+        void Add(int node, JointKind kind)
+        {
+            var g = kind switch { JointKind.SemiRigid => NodeGroup.SemiRigid, JointKind.Pinned => NodeGroup.Pinned, _ => NodeGroup.Rigid };
+            // Semirrígido vence rotulado, que vence engastado (a ordem do enum não serve: Rigid é o primeiro).
+            static int Rank(NodeGroup x) => x switch { NodeGroup.SemiRigid => 2, NodeGroup.Pinned => 1, _ => 0 };
+            groups[node] = groups.TryGetValue(node, out var old) && Rank(old) >= Rank(g) ? old : g;
+        }
+
+        foreach (var m in d.Members.Values)
+        {
+            Add(m.Start.Id, Of(m.ConnectionAtStart));
+            Add(m.End.Id, Of(m.ConnectionAtEnd));
+        }
+
+        foreach (var s in d.Shells.Values)
+            foreach (var n in s.Nodes)
+                groups.TryAdd(n.Id, NodeGroup.Rigid);
+        foreach (var id in d.Nodes.Keys)
+            groups.TryAdd(id, NodeGroup.Free);
+        return groups;
     }
 
     /// <summary>Nós de um grupo.</summary>
@@ -78,11 +96,8 @@ public static class Classification
     {
         if (group == NodeGroup.Supported)
             return d.Supports.Keys.ToList();
-        // Uma passada pelas barras e pelas cascas: o painel Projeto pede os grupos a cada edição do modelo.
-        var kinds = d.Members.Values.SelectMany(m => new[] { (Node: m.Start.Id, Kind: Of(m.ConnectionAtStart)), (Node: m.End.Id, Kind: Of(m.ConnectionAtEnd)) })
-            .ToLookup(e => e.Node, e => e.Kind);
-        var shells = d.Shells.Values.SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
-        return d.Nodes.Keys.Where(id => Group(kinds[id].ToList(), () => shells.Contains(id)) == group).ToList();
+        var groups = JointGroups(d);
+        return d.Nodes.Keys.Where(id => groups[id] == group).ToList();
     }
 
     /// <summary>

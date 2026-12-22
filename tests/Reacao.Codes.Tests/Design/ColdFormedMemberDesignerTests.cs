@@ -67,14 +67,69 @@ public class ColdFormedMemberDesignerTests
     }
 
     [Fact]
-    public void Compressao_inclui_a_distorcional_e_flexao_em_y_fica_nao_verificada()
+    public void Compressao_inclui_a_distorcional_e_flexao_em_y_entra_na_interacao()
     {
         var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(), new Forces([new(0, -5, 0, 0, 0, 0, 0), new(6, -5, 0, 0, 0, 0, 0.1)])));
 
         Assert.Contains(r.Checks, c => c.Id == "nbr14762.compressao");
         Assert.Contains(r.Checks, c => c.Id == "nbr14762.distorcional");
-        Assert.Contains(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
-        Assert.Equal(CheckStatus.NotChecked, r.Status);
+        var flexY = r.Checks.Single(c => c.Id == "nbr14762.flexao.y");
+        var nc = r.Checks.Single(c => c.Id == "nbr14762.compressao").Utilization;
+        var dist = r.Checks.Single(c => c.Id == "nbr14762.distorcional").Utilization;
+        // 9.9: N/N_Rd + M_y/M_y,Rd na seção de x = 6 m, com N_Rd o menor entre global e distorcional.
+        Assert.Equal(Math.Max(nc, dist) + flexY.Utilization, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
+    }
+
+    /// <summary>
+    /// j do U enrijecido e do U simples (NBR 14762:2010, Anexo E, E.2.1.2 a e b) contra a definição de E.2.1 integrada na
+    /// linha média, com x no eixo de simetria (horizontal) e o centro de torção (do lado da alma) no lado negativo. UE 200 x
+    /// 75 x 25 x 2,65 e U 150 x 50 x 3,00 com raio zero.
+    /// </summary>
+    [Theory]
+    [InlineData(0.200, 0.075, 0.025, 0.00265)]
+    [InlineData(0.150, 0.050, 0.0, 0.003)]
+    public void U_j_do_anexo_E_confere_com_a_integral(double bw, double bf, double d, double t)
+    {
+        ColdFormedSectionBase u = d > 0 ? new ColdFormedLippedChannelSection(bw, bf, d, t, 0) : new ColdFormedChannelSection(bw, bf, t, 0);
+        var p = u.Properties;
+        double am = bw - t, bm = d > 0 ? bf - t : bf - t / 2, cm = d > 0 ? d - t / 2 : 0;
+        // Linha média: x da alma (x = 0) para as mesas, y vertical a partir do meio da alma.
+        var line = new List<(double X, double Y)>();
+        if (cm > 0) line.Add((bm, -am / 2 + cm));
+        line.AddRange([(bm, -am / 2), (0, -am / 2), (0, am / 2), (bm, am / 2)]);
+        if (cm > 0) line.Add((bm, am / 2 - cm));
+        double Integral(Func<double, double, double> f) => Enumerable.Range(0, line.Count - 1).Sum(k =>
+        {
+            var (a, b) = (line[k], line[k + 1]);
+            var len = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+            return t * len / 6 * (f(a.X, a.Y) + 4 * f((a.X + b.X) / 2, (a.Y + b.Y) / 2) + f(b.X, b.Y));
+        });
+        var xc = Integral((x, _) => x) / Integral((_, _) => 1);
+        var iy = Integral((_, y) => y * y);
+        var x0 = p.CentroidX - p.ShearCenterX!.Value;
+        Assert.True(x0 > 0);
+        var numeric = (Integral((x, _) => Math.Pow(x - xc, 3)) + Integral((x, y) => (x - xc) * y * y)) / (2 * iy) + x0;
+
+        Assert.Equal(numeric, Nbr14762Members.ChannelJ(am, bm, cm, t, iy), Math.Abs(numeric) * 0.02);
+    }
+
+    /// <summary>
+    /// Terça em U enrijecido com M_z (telhado inclinado): M_z verificado pela 9.8.2 nos dois sentidos, com M_ℓ e M_dist
+    /// das faixas finitas sob flexão em torno do eixo vertical; vale o menor. Flexão oblíqua pela 9.9 sem força axial.
+    /// </summary>
+    [Fact]
+    public void Terca_com_M_z_verifica_a_flexao_em_y_e_a_flexao_obliqua()
+    {
+        var forces = new Forces([new(0, 0, 0, 1.5, 0, 0, 0), new(3, 0, 0, 0, 0, 2.25, 0.3), new(6, 0, 0, -1.5, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(), forces));
+
+        var x = r.Checks.Single(c => c.Id == "nbr14762.flexao.x");
+        var y = r.Checks.Single(c => c.Id == "nbr14762.flexao.y");
+        Assert.InRange(y.Utilization, 0.01, 1);
+        Assert.Equal(x.Utilization + y.Utilization, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 9);
+        Assert.Equal(CheckStatus.Ok, r.Status);
     }
 
     /// <summary>
@@ -188,5 +243,39 @@ public class ColdFormedMemberDesignerTests
         var shear = r.Checks.Single(c => c.Id == "nbr14762.cortante");
         var vrd = Nbr14762Members.Shear(h.Bw - 2 * (h.T + h.InnerRadius), h.T, A572).Value;
         Assert.Equal(3 / (2 * vrd), shear.Utilization, 9);
+    }
+
+    /// <summary>
+    /// Cantoneira dobrada de abas iguais (NBR 6355, Tabela A.1) em diagonal de contraventamento: tração (9.6) e compressão
+    /// (9.7.2) pelo método da largura efetiva, com as abas como elementos AL (9.2.2). Nos eixos principais a seção é
+    /// monossimétrica em relação ao eixo de maior inércia (a bissetriz), e o centro de torção fica no canto: a fachada
+    /// deve dar o mesmo que a função da norma chamada com a seção montada à mão (x0 = distância do canto ao centroide
+    /// ao longo da bissetriz, √2 vezes a distância do centroide à face da aba, na linha média).
+    /// </summary>
+    [Fact]
+    public void Cantoneira_dobrada_verifica_tracao_e_compressao_pela_largura_efetiva()
+    {
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.ColdFormedAngle).Profiles.MaxBy(q => q["a"])!;
+        var a = (ColdFormedAngleSection)profile.Section;
+        var p = profile.Properties;
+        var forces = new Forces([new(0, -8, 0, 0, 0, 0, 0), new(6, 12, 0, 0, 0, 0, 0)]);
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), profile.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        Assert.Equal(SteelDesignCode.Nbr14762, r.Code);
+        Assert.Contains(r.Checks, c => c.Id == "nbr14762.tracao");
+        var compression = r.Checks.Single(c => c.Id == "nbr14762.compressao");
+        var x0 = Math.Sqrt(Math.Pow(p.ShearCenterX!.Value - p.CentroidX, 2) + Math.Pow(p.ShearCenterY!.Value - p.CentroidY, 2));
+        Assert.Equal(Math.Sqrt(2) * (p.CentroidX - a.T / 2), x0, 3);
+        var flat = a.A - a.T - a.InnerRadius;
+        var section = new CompressionSection(p.Area, p.I1, p.I2, p.J, p.Cw ?? 0, SectionSymmetry.MonoX, X0: x0)
+        {
+            Elements = [new PlateElement("aba a", flat, a.T, PlateGroup.AL3), new PlateElement("aba b", flat, a.T, PlateGroup.AL3)],
+        };
+        var expected = Nbr14762.Compression(section, new UnbracedLengths(3, 3, 3), A572).Resistance;
+        Assert.Equal(8 / expected, compression.Utilization, 6);
+        Assert.Empty(r.Notes.Where(n => n.Kind == CriteriaIssueKind.Error));
     }
 }

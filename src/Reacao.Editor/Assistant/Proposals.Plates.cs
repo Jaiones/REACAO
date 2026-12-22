@@ -95,3 +95,112 @@ public sealed record CaseColorOp(string Caso, string? Cor) : ProposalOperation
             : throw new ProposalException($"Cor \"{Cor}\" inválida: use #RRGGBB (por exemplo #FF8800) ou automática.");
     }
 }
+
+/// <summary>
+/// Abertura numa laje pelo contorno [x, y, z] em m, como a ferramenta da tela: vai para a menor laje cujo plano tem os
+/// cantos, dentro do contorno e fora das aberturas que já existem.
+/// </summary>
+public sealed record OpeningOp(IReadOnlyList<double[]> Contorno) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (outline, plate) = Check(d);
+        return [new ProposalChange($"laje {plate}, abertura nova", "—", $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}")];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d) => PlateEdits.AddOpening(Check(d).Outline);
+
+    private (List<Vec3> Outline, int Plate) Check(ModelDocument d)
+    {
+        if (Contorno is null || Contorno.Any(p => p is not { Length: 3 }))
+            throw new ProposalException("Cada canto da abertura é [x, y, z] em m.");
+        Finite("Contorno", [.. Contorno.SelectMany(p => p)]);
+        List<Vec3> outline = [.. Contorno.Select(p => new Vec3(p[0], p[1], p[2]))];
+        var (plate, problem) = PlateEdits.OpeningTarget(d, outline);
+        return plate is { } id ? (outline, id) : throw new ProposalException(problem switch
+        {
+            "plate.error.points" => "A abertura precisa de pelo menos 3 cantos.",
+            "plate.error.collinear" => "Os cantos da abertura estão alinhados.",
+            _ => "Nenhuma laje contém a abertura: os cantos precisam estar no plano de uma laje, dentro do contorno e fora das outras aberturas.",
+        });
+    }
+}
+
+/// <summary>Carga por área (kN/m²) em lajes, num caso que já existe, na vertical global (Z para cima: peso é negativo).</summary>
+public sealed record PlateLoadOp(string Caso, IReadOnlyList<int> Lajes, double Valor) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var c = Check(d);
+        return [.. Lajes.Distinct().Select(id => new ProposalChange($"caso {c.Name}, laje {id}, carga por área", "—", $"{F(Valor)} kN/m² em Z" + (Math.Abs(Valor) > 100 ? " (valor alto para kN/m²: confira se não veio em N/m² ou kgf/m²)" : "")))];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var c = Check(d);
+        var edits = Lajes.Distinct().Select(id => PlateEdits.AddPlatePressure(id, c.Key, Valor)).ToList();
+        return new EditCommand("edit.addPlatePressure", doc => edits.Aggregate(doc, (x, e) => e.Apply(x)), Lajes[0]);
+    }
+
+    private LoadCaseEntry Check(ModelDocument d)
+    {
+        var c = d.LoadCases.FirstOrDefault(x => string.Equals(x.Name, Caso, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ProposalException($"Não existe o caso de carga \"{Caso}\". Crie antes com acrescentar_caso.");
+        if (Lajes is not { Count: > 0 })
+            throw new ProposalException("Informe as lajes.");
+        foreach (var id in Lajes)
+        {
+            if (!d.Plates.ContainsKey(id))
+                throw new ProposalException($"A laje {id} não existe.");
+        }
+
+        Finite("Carga por área", Valor);
+        if (Valor == 0)
+            throw new ProposalException("Carga por área nula.");
+        return c;
+    }
+}
+
+/// <summary>
+/// Pano de carga pelo contorno [x, y, z] em m (sem rigidez: leva a carga por área às barras do plano), como a ferramenta
+/// da tela. <c>Vao</c> [x, y, z] faz o pano numa direção; sem ele, duas direções. É onde o gerar_vento põe as pressões; a
+/// carga por área opcional vai em <c>Caso</c> com <c>Valor</c> em kN/m² na vertical global (peso negativo).
+/// </summary>
+public sealed record PanelOp(IReadOnlyList<double[]> Contorno, double[]? Vao = null, string? Caso = null, double Valor = 0) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (outline, span, c) = Check(d);
+        return [new ProposalChange("pano de carga novo", "—", $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}; " +
+            (span is { } v ? $"numa direção {P(v)}" : "duas direções") + (c is null ? "" : $"; caso {c.Name}: {F(Valor)} kN/m² em Z"))];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (outline, span, c) = Check(d);
+        return PanelEdits.Add(outline, span is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, span, c?.Key, Valor);
+    }
+
+    private (List<Vec3> Outline, Vec3? Span, LoadCaseEntry? Case) Check(ModelDocument d)
+    {
+        if (Contorno is null || Contorno.Any(p => p is not { Length: 3 }))
+            throw new ProposalException("Cada canto do pano é [x, y, z] em m.");
+        if (Vao is not (null or { Length: 3 }))
+            throw new ProposalException("A direção do vão é [x, y, z].");
+        Finite("Pano", [.. Contorno.SelectMany(p => p), .. Vao ?? [], Valor]);
+        List<Vec3> outline = [.. Contorno.Select(p => new Vec3(p[0], p[1], p[2]))];
+        Vec3? span = Vao is { } v ? new Vec3(v[0], v[1], v[2]) : null;
+        if (PanelEdits.Problems(outline, span is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, span) is { Count: > 0 } problems)
+            throw new ProposalException(problems[0]);
+        LoadCaseEntry? c = null;
+        if (Caso is not null || Valor != 0)
+        {
+            c = d.LoadCases.FirstOrDefault(x => string.Equals(x.Name, Caso, StringComparison.OrdinalIgnoreCase))
+                ?? throw new ProposalException($"Não existe o caso de carga \"{Caso}\". Crie antes com acrescentar_caso.");
+            if (Valor == 0)
+                throw new ProposalException("Com caso, informe o valor da carga por área.");
+        }
+
+        return (outline, span, c);
+    }
+}

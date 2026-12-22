@@ -975,6 +975,7 @@ public sealed partial class ToolRunner : ObservableObject
                 var d = p - _first!.Value;
                 var c = _l.Culture;
                 Message = _l.Format("tool.measure.result", Length(d), d.X.ToString("0.000", c), d.Y.ToString("0.000", c), d.Z.ToString("0.000", c));
+                _i.Measured = (_first.Value, p);
                 Step = 0;
                 _first = null;
                 _i.LastPoint = null;

@@ -69,6 +69,31 @@ public class AnalysisParametersTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Flambagem com tração forte ao lado (sucção do vento no galpão, achado da conferência com o OpenSees): um tirante
+    /// de 10 m em 220 barras, tracionado com 100 vezes a sua carga de Euler, dá centenas de μ negativos de módulo maior
+    /// que o do pilar comprimido. Os subespaços enchiam com eles e saía "sem fator positivo"; agora crescem e caem na
+    /// solução completa, e o fator é o de Euler do pilar (Timoshenko e Gere, 2ª ed., art. 2.1), em 0,1% com 8 trechos.
+    /// </summary>
+    [Fact]
+    public void Tracao_forte_nao_esconde_o_fator_positivo()
+    {
+        var (model, _, top) = Column();
+        PanelMesher.SubdivideMembers(model, 8);
+        const int pieces = 220;
+        var ties = Enumerable.Range(0, pieces + 1).Select(i => model.AddPlaneNode(1000 + i, 1 + 10.0 * i / pieces, 0)).ToArray();
+        for (var i = 0; i < pieces; i++)
+            model.AddMember(Frame(1000 + i, ties[i], ties[i + 1]));
+        model.AddSupport(Support.Pinned(ties[0]));
+        model.AddSupport(new Support(ties[^1], new[] { false, true, true, true, false, true }));
+        var tension = 100 * Math.PI * Math.PI * E * I / 100;
+        var load = new LoadCase("P").Add(new NodalLoad(top, Fz: -1)).Add(new NodalLoad(ties[^1], Fx: tension));
+
+        var result = BucklingAnalysis.Run(model, load);
+        Assert.NotEmpty(result.Modes);
+        Near(Euler, result.Modes[0].Factor, relative: 1e-3);
+    }
+
+    /// <summary>
     /// Pilar de Euler biarticulado, P_cr = π²·E·I/L² (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 2,
     /// art. 2.1). Com uma barra, a rigidez geométrica cúbica dá 12·E·I/L² (21,6% acima); dividido em 2, 4 e 8, o
     /// erro cai para menos de 1%, 0,1% e 0,01%.

@@ -111,9 +111,28 @@ public static class BucklingAnalysis
 
         var chol = factors.Find(snapshot.Stiffness) ?? Cholesky.TryFactor(snapshot.Stiffness, out _)
             ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.").With("RIGIDEZ_NAO_POSITIVA");
-        (double[] Values, double[][] Vectors)? subspace = n >= GeneralizedEigen.SubspaceFrom
-            ? GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, modes)
-            : null;
+        // Os subespaços acham os μ de maior módulo; com tração forte (sucção do vento) os negativos podem encher o
+        // subespaço e deixar de fora os fatores positivos. Sem positivos bastantes, o subespaço cresce (×4, até 3
+        // vezes) e, se ainda faltar, a solução completa decide.
+        (double[] Values, double[][] Vectors)? subspace = null;
+        if (n >= GeneralizedEigen.SubspaceFrom)
+        {
+            for (var (ask, tries) = (modes, 0); tries < 4 && ask <= n; (ask, tries) = (ask * 4, tries + 1))
+            {
+                subspace = GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, ask);
+                if (subspace is not { } s || s.Values.Take(modes).Count(v => v > 1e-12 * s.Values.Max(Math.Abs)) >= modes)
+                {
+                    break;
+                }
+
+                // Grande demais para a solução completa: fica com o que os subespaços acharam.
+                if (n <= GeneralizedEigen.DenseFallbackLimit)
+                {
+                    subspace = null;
+                }
+            }
+        }
+
         double[] values;
         double[][] vectors;
         if (subspace is { } found)

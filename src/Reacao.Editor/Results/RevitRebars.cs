@@ -23,7 +23,6 @@ public static class RevitRebars
             return package with { Warnings = [.. package.Warnings, "Sem armaduras no pacote: calcule o modelo antes de exportar para o Revit."] };
 
         var (rebars, without) = (new List<RevitRebar>(), new List<int>());
-        var elements = package.Bars.Select(b => b.Id).ToHashSet();
         foreach (var m in concrete)
         {
             var found = model.EffectiveDesign(m).Role == MemberRole.Column
@@ -36,8 +35,8 @@ public static class RevitRebars
             }
 
             // O trecho de uma peça arma o elemento do Revit, que tem o menor número dela.
-            var element = elements.Contains(m.Id) ? m.Id : model.PieceOf(m.Id)?.Members.Min() ?? m.Id;
-            rebars.AddRange(found.Bars.Select(b => new RevitRebar(element, b.Mark, b.Kind == RebarKind.Stirrup, b.Diameter, b.Steel,
+            var element = RevitExchange.ElementOf(package, model, m.Id);
+            rebars.AddRange(found.Bars.Select(b => new RevitRebar(element, b.Mark, b.Kind != RebarKind.Longitudinal, b.Diameter, b.Steel,
                 b.Points.Select(PointOf).ToList(), PointOf(b.Direction), b.Count, b.Spacing, b.HookAngle * Math.PI / 180, b.Radius)));
         }
 

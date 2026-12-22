@@ -133,8 +133,7 @@ public static class ResultSampler
             }
         }
 
-        // A linha elástica de cada barra é a parte cara e não depende das outras.
-        Parallel.ForEach(scene.Members, m => Displacements(state, m.Id, (m.End - m.Start).Length));
+        WarmElasticLines(scene, state);
         foreach (var m in scene.Members)
         {
             if (Displacements(state, m.Id, (m.End - m.Start).Length) is not { } us)
@@ -174,15 +173,15 @@ public static class ResultSampler
     private static Vec3? DeflectionAt(ResultState state, int memberId, double x)
     {
         (memberId, x) = state.Locate(memberId, x);
-        return DeflectionsAt(state.State!, memberId, [x]).Single();
+        return DeflectionAt(state.State!, memberId, x);
     }
 
-    private static IEnumerable<Vec3?> DeflectionsAt(IResultState s, int memberId, IReadOnlyList<double> points) => s switch
+    private static Vec3? DeflectionAt(IResultState s, int memberId, double x) => s switch
     {
-        AnalysisResult r => r.DeflectionsAt(memberId, points).Select(p => (Vec3?)Of(p)),
-        CombinedResult r => r.DeflectionsAt(memberId, points).Select(p => (Vec3?)Of(p)),
-        ModeShapeState m => points.Select(x => m.At(memberId, x) is var (ux, uy, uz) ? new Vec3(ux, uy, uz) : (Vec3?)null),
-        _ => points.Select(_ => (Vec3?)null),
+        AnalysisResult r => Of(r.DeflectionAt(memberId, x)),
+        CombinedResult r => Of(r.DeflectionAt(memberId, x)),
+        ModeShapeState m => m.At(memberId, x) is var (ux, uy, uz) ? new Vec3(ux, uy, uz) : null,
+        _ => null,
     };
 
     private static Vec3 Of(MemberPointDisplacement p) => new(p.Ux, p.Uy, p.Uz);
@@ -199,13 +198,23 @@ public static class ResultSampler
             var us = new Vec3[DeformedSamples + 1];
             try
             {
-                // Barra dividida no cálculo: cada ponto cai num trecho; os do mesmo trecho saem juntos.
-                var located = Enumerable.Range(0, DeformedSamples + 1).Select(i => (Index: i, At: state.Locate(memberId, length * i / DeformedSamples)));
-                foreach (var piece in located.GroupBy(p => p.At.Item1, p => (p.Index, X: p.At.Item2)))
+                // Os pontos de cada trecho calculado de uma vez (a integral até a ponta do trecho sai uma vez só).
+                var located = Enumerable.Range(0, DeformedSamples + 1).Select(i => state.Locate(memberId, length * i / DeformedSamples)).ToArray();
+                foreach (var group in located.Select((p, i) => (p.Member, p.X, I: i)).GroupBy(p => p.Member))
                 {
-                    var values = DeflectionsAt(state.State!, piece.Key, piece.Select(p => p.X).ToList());
-                    foreach (var (p, u) in piece.Zip(values))
-                        us[p.Index] = u ?? Vec3.Zero;
+                    var xs = group.Select(p => p.X).ToArray();
+                    IReadOnlyList<MemberPointDisplacement>? along = state.State switch
+                    {
+                        AnalysisResult r => r.DeflectionsAlong(group.Key, xs),
+                        CombinedResult r => r.DeflectionsAlong(group.Key, xs),
+                        _ => null,
+                    };
+                    var k = 0;
+                    foreach (var p in group)
+                    {
+                        us[p.I] = along is not null ? Of(along[k]) : DeflectionAt(state.State!, p.Member, p.X) ?? Vec3.Zero;
+                        k++;
+                    }
                 }
             }
             catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
@@ -216,6 +225,20 @@ public static class ResultSampler
             return us;
         });
 
+    /// <summary>
+    /// Calcula de uma vez, em paralelo, as linhas elásticas que faltam do estado: barra a barra, a primeira vista de um caso
+    /// num modelo com milhares de barras travava a janela por segundos. As contas só leem o resultado.
+    /// </summary>
+    private static void WarmElasticLines(SceneModel scene, ResultState state)
+    {
+        if (state.State is not { } s)
+            return;
+        var cache = ElasticLines.GetOrCreateValue(s);
+        var missing = scene.Members.Where(m => !cache.ContainsKey((m.Id, (m.End - m.Start).Length))).ToList();
+        if (missing.Count > 1)
+            Parallel.ForEach(missing, m => Displacements(state, m.Id, (m.End - m.Start).Length));
+    }
+
     /// <summary>Monta o desenho do estado: deformada (fator dado; zero = sem deformada), diagrama e reações.</summary>
     public static ResultOverlay Build(SceneModel scene, ResultState state, double deformedScale, DiagramQuantity quantity, bool reactions,
         double diagramScale = double.NaN)
@@ -223,6 +246,7 @@ public static class ResultSampler
         var deformed = new List<DeformedLine>();
         if (deformedScale != 0 && state.State is { } s)
         {
+            WarmElasticLines(scene, state);
             foreach (var m in scene.Members)
             {
                 // 21 pontos por barra: a cor muda ao longo da barra sem degraus visíveis.

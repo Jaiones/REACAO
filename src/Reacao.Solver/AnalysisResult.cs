@@ -631,14 +631,17 @@ public sealed class AnalysisResult : IResultState
     /// inicial: os deslocamentos dos nós mais a integração das curvaturas, do alongamento e das distorções ao longo
     /// da barra (linha elástica, com as cargas aplicadas no vão).
     /// </summary>
-    public MemberPointDisplacement DeflectionAt(int memberId, double x) => DeflectionsAt(memberId, [x])[0];
+    public MemberPointDisplacement DeflectionAt(int memberId, double x) => DeflectionsAlong(memberId, [x])[0];
 
-    /// <summary>O mesmo que <see cref="DeflectionAt"/> em vários pontos da barra, com o trabalho comum feito uma vez.</summary>
-    public IReadOnlyList<MemberPointDisplacement> DeflectionsAt(int memberId, IReadOnlyList<double> points)
+    /// <summary>
+    /// <see cref="DeflectionAt"/> em vários pontos da barra de uma vez (mais rápido que ponto a ponto: a integral até a ponta
+    /// é feita uma vez).
+    /// </summary>
+    public IReadOnlyList<MemberPointDisplacement> DeflectionsAlong(int memberId, IReadOnlyList<double> xs)
     {
         var m = _model.GetMember(memberId);
         var (xy, xz) = FreeCurvature(memberId);
-        return MemberDeflection.Along(m, points, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
+        return MemberDeflection.Along(m, xs, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
             freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId));
     }
 

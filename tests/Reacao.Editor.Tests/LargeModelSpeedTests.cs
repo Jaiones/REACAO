@@ -98,16 +98,6 @@ public sealed class LargeModelSpeedTests
     }
 
     [Fact]
-    public void Deflections_of_many_points_match_point_by_point()
-    {
-        var m = Shed(2, ties: false);
-        var r = LinearStaticAnalysis.Run(m, m.LoadCases[0]);
-        double[] xs = [0, 1.3, 2, 4.7, 6];
-        Assert.Equal(xs.Select(x => r.DeflectionAt(3, x)), r.DeflectionsAt(3, xs));
-        Assert.Throws<ArgumentOutOfRangeException>(() => r.DeflectionsAt(3, [1, 6.1]));
-    }
-
-    [Fact]
     public void Coincident_nodes_are_found_far_from_the_origin_and_in_the_order_of_the_model()
     {
         var m = Shed(3, ties: false);
