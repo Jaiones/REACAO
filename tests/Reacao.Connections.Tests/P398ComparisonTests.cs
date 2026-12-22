@@ -99,4 +99,25 @@ public sealed class P398ComparisonTests
     [InlineData(0.31, 0.30, 7.7)] // exemplo C.3, folha 3
     public void Alfa_pelas_expressoes_do_apendice_G_confere_com_o_grafico(double lambda1, double lambda2, double alpha) =>
         Assert.InRange(EndPlateMomentDesign.Alpha(lambda1, lambda2), alpha - 0.3, alpha + 0.3);
+
+    [Fact]
+    public void Rigidez_inicial_do_exemplo_C1_pela_tabela_6_11_em_forma_fechada()
+    {
+        // EN 1993-1-8:2005, 6.3 e Tabela 6.11, com os ℓ_eff de cada linha sozinha tirados do SCI P398, exemplo C.1
+        // (folhas 4 a 13): mesa do pilar 210 mm nas três linhas (m = 33,4); chapa 125 mm na linha estendida (m_x = 30,4) e
+        // 243 mm nas outras duas (m = 38,6). β = 0 (sem painel), parafuso A_s = 0,75·A_b e L_b = t_p + t_fc + 8 + 0,75·d.
+        static double K(double leff, double t, double m) => 0.9 * leff * t * t * t / (m * m * m);
+        const double dc = 0.2667 - 2 * (0.0205 + 0.0127), twc = 0.0128, tfc = 0.0205, tp = 0.025, d = 0.024;
+        var kb = 1.6 * 0.75 * Math.PI * d * d / 4 / (tp + tfc + 0.008 + 0.75 * d);
+        var plate = new[] { K(0.125, tp, 0.0304), K(0.243, tp, 0.0386), K(0.243, tp, 0.0386) };
+        var h = new[] { 0.5331 - 0.0078 + 0.040, 0.5331 - 0.0078 - 0.060, 0.5331 - 0.0078 - 0.150 };
+        var keff = plate.Select(kp => 1 / (1 / kp + 1 / kb + 1 / K(0.210, tfc, 0.0334) + dc / (0.7 * 0.210 * twc))).ToArray();
+        var zeq = keff.Zip(h, (k, z) => k * z * z).Sum() / keff.Zip(h, (k, z) => k * z).Sum();
+        var keq = keff.Zip(h, (k, z) => k * z).Sum() / zeq;
+        var beffc = 0.0156 + 2 * 0.008 + 5 * (0.0205 + 0.0127) + 2 * tp;
+        var expected = 200e6 * zeq * zeq / (1 / keq + dc / (0.7 * beffc * twc));
+
+        var r = EndPlateMomentDesign.Resistance(C1());
+        Assert.Equal(expected, r.Stiffness, expected * 0.01);
+    }
 }

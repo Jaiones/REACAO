@@ -51,6 +51,7 @@ public static class ConnectionChecks
             {
                 var (combination, spliceTrail, why) = SpliceDesign.Governing(model, forces, splice);
                 WeakMoment(model, forces, c, splice.MemberA, spliceTrail);
+                Uncovered(model, forces, c, splice.MemberA, spliceTrail, axial: true, flat: false);
                 results.Add(new(c, combination, 0, spliceTrail, why));
                 continue;
             }
@@ -59,6 +60,7 @@ public static class ConnectionChecks
             {
                 var (check, why) = ColumnBaseDesign.Governing(model, forces, columnBase);
                 WeakMoment(model, forces, c, columnBase.Column, check?.Result.Trail);
+                Uncovered(model, forces, c, columnBase.Column, check?.Result.Trail, axial: true, flat: true);
                 results.Add(new(c, check?.Combination, check?.Shear ?? 0, check?.Result.Trail, why));
                 continue;
             }
@@ -77,6 +79,8 @@ public static class ConnectionChecks
                 trail.Add(moment);
                 Parts.Close(trail);
             }
+
+            Uncovered(model, forces, c, beam.Id, trail, axial: false, flat: false, weak: true);
 
             results.Add(new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem));
         }
@@ -155,6 +159,68 @@ public static class ConnectionChecks
             })
             .DefaultIfEmpty((Name: "", V: 0))
             .MaxBy(x => x.V);
+    }
+
+    /// <summary>
+    /// Esforços que a verificação de registro não lê (força normal, cortante no plano das mesas, torção): acima de
+    /// 0,5 kN (kN·m) e de 5% da força que ela lê (0,1 m dela na torção), a trilha ganha um passo que reprova, em vez de
+    /// "atende" calado. <paramref name="axial"/> e <paramref name="flat"/> dizem se a verificação já lê N e a cortante
+    /// no plano das mesas; <paramref name="weak"/> inclui o momento no eixo fraco (a emenda e a base têm passo próprio).
+    /// </summary>
+    private static void Uncovered(StructuralModel model, IDesignForces forces, SteelConnection c, int memberId, CalcStep? trail, bool axial, bool flat, bool weak = false)
+    {
+        var member = model.Members.FirstOrDefault(m => m.Id == memberId);
+        if (trail is null || member is null)
+        {
+            return;
+        }
+
+        var lying = member.Section.AxisOnLocalY == SectionAxis.Y;
+        var found = new Dictionary<string, (double Value, string Unit, string Combination)>();
+        foreach (var e in ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == memberId))
+        {
+            var f = e.Forces;
+            var (web, other) = (Math.Abs(lying ? f.Vy : f.Vz), Math.Abs(lying ? f.Vz : f.Vy));
+            var reference = Math.Max(web, Math.Max(axial ? Math.Abs(f.N) : 0, flat ? other : 0));
+            var candidates = new List<(string Name, double Value, string Unit, bool Relevant)>();
+            if (!axial)
+            {
+                candidates.Add(("força normal N", Math.Abs(f.N), "kN", Math.Abs(f.N) > 0.5 && Math.Abs(f.N) > 0.05 * reference));
+            }
+
+            if (!flat)
+            {
+                candidates.Add(("cortante no plano das mesas", other, "kN", other > 0.5 && other > 0.05 * reference));
+            }
+
+            candidates.Add(("torção T", Math.Abs(f.T), "kN·m", Math.Abs(f.T) > 0.5 && Math.Abs(f.T) > 0.1 * reference));
+            if (weak)
+            {
+                var m = Math.Abs(lying ? f.My : f.Mz);
+                candidates.Add(("momento no eixo fraco", m, "kN·m", m > 0.5 && m > 0.1 * reference));
+            }
+            foreach (var x in candidates.Where(x => x.Relevant && (!found.TryGetValue(x.Name, out var y) || x.Value > y.Value)))
+            {
+                found[x.Name] = (x.Value, x.Unit, e.Combination);
+            }
+        }
+
+        if (found.Count == 0)
+        {
+            return;
+        }
+
+        trail.Add(new CalcStep
+        {
+            Id = "ligacao.nao-verificado",
+            Title = "Esforços não verificados",
+            Comment = $"A barra {memberId} leva "
+                + string.Join("; ", found.Select(x => $"{x.Key} = {x.Value.Value:F1} {x.Value.Unit} ({x.Value.Combination})"))
+                + ", que esta verificação não confere. Verifique pelos elementos finitos (como genérica) ou elimine o esforço no modelo.",
+            Value = found.Values.Max(x => x.Value),
+            Verdict = new TrailVerdict(false, 1),
+        });
+        Parts.Close(trail);
     }
 
     /// <summary>

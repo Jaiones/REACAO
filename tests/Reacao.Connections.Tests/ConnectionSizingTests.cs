@@ -86,6 +86,9 @@ public class ConnectionSizingTests
         Assert.Equal(0.9, ok.Verdict.Utilization, 1e-6);
         Assert.False(EndPlateMomentDesign.Governing(model, new Moments(-1.1 * r.Moment, 0), g)!.Verdict!.Ok);
 
+        // A mola da ligação para o Motor (8.3) sai da mesma conta (mesa de cima tracionada).
+        Assert.Equal(r.Stiffness, ConnectionStiffness.Initial(model, g).Initial!.Value, 1e-6);
+
         // Momento positivo traciona a mesa de baixo, que só tem uma linha: resistência menor.
         var bottom = EndPlateMomentDesign.Resistance(EndPlateMomentDesign.From(model, g, topTension: false));
         Assert.True(bottom.Moment < 0.6 * r.Moment);
@@ -115,10 +118,11 @@ public class ConnectionSizingTests
         Assert.Equal(3, bolted.Connections.Count);
         Assert.All(bolted.Connections, c => Assert.IsType<ShearPlateConnection>(c));
 
-        // Rígida: estendida na mesa do pilar, rente na alma; na viga principal ela não vai e fica a articulada.
+        // Rígida: estendida na mesa do pilar; na alma, com os enrijecedores da estendida no nó, chapa de cisalhamento entre
+        // eles; na viga principal ela não vai e fica a articulada.
         var rigid = ConnectionGenerator.GeneratePreferred(ConnectionGeneratorTests.Model(), new ConnectionPreference(Rigid: true));
         Assert.IsType<GenericConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnFlange));
-        Assert.IsType<EndPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnWeb));
+        Assert.IsType<ShearPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnWeb));
         Assert.IsType<ShearPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.GirderWeb));
 
         // Articulada soldada: a chapa soldada no apoio e na alma da viga, sem parafuso.
