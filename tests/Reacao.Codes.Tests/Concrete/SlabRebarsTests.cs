@@ -85,6 +85,27 @@ public class SlabRebarsTests
     }
 
     [Fact]
+    public void Negative_length_follows_the_moment_diagram_when_given()
+    {
+        // Mesmas lajes, com Mx = −10 + 10·|x − 4|/1,2 kN·m/m nos centros (y = 2,5): o momento zera a 1,2 m do apoio. O
+        // negativo vai 1,2 + a_ℓ (1,5d, 19.4.1 e 18.3.2.3.1) + ℓb,nec mínimo (9.4.2.5) para cada lado, mais que 0,25·lx = 1 m.
+        // Na borda livre (x = 0) o momento lá é positivo: fica a regra de 0,20·lx.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 4));
+        model.SetPlate(Slab(2, 4, 8));
+        model.SlabReinforcements = [.. new[] { 1, 2 }.Select(i => new SlabReinforcement(i) { TopX = new SlabBars(0.008, 0.20) })];
+        var moments = Enumerable.Range(0, 16).Select(k => 0.25 + 0.5 * k)
+            .Select(x => new SlabMoment(new Vector3(x, 2.5, 3), -10 + 10 * Math.Abs(x - 4) / 1.2, 0)).ToList();
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1, moments: moments)!;
+        var d = 0.10 - r.Cover - 0.004;
+        var reach = 1.2 + 1.5 * d + Anchorage.Necessary(0.008, new ConcreteDesignParameters(30), 0, 1);
+        var shared = r.Bars.Single(b => b.Mark == "N3");
+        Assert.Equal(4 - reach, shared.Points[0].X, 9);
+        Assert.Equal(4 + reach, shared.Points[1].X, 9);
+        Assert.Equal(0.80, r.Bars.Single(b => b.Mark == "N4").Points[2].X, 9);
+    }
+
+    [Fact]
     public void Openings_cut_the_mesh_and_get_edge_bars()
     {
         // Abertura de 1 × 1 m em (1,5…2,5; 2…3), inferior em x φ10 c/10: as barras com y entre 2 e 3 param a um
