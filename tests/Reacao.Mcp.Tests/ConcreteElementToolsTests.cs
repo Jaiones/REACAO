@@ -44,6 +44,9 @@ public sealed class ConcreteElementToolsTests
         Assert.Equal(Math.Round(direct.Tie, 3), r.Valores.Single(v => v.Nome == "Força no tirante").Valor);
         Assert.Equal("atende com pendência", r.Situacao);
         Assert.Contains(r.NaoVerificado, n => n.Contains("ancoragem do tirante"));
+        Assert.DoesNotContain(r.NaoVerificado, n => n.Contains("Hd = 0"));
+        var noHorizontal = ConcreteTools.Element("consolo", new Dictionary<string, double>(data) { ["hd"] = 0 });
+        Assert.Contains(noHorizontal.NaoVerificado, n => n.Contains("Hd = 0") && n.Contains("NBR 9062"));
 
         var gerber = ConcreteTools.Element("dente_gerber", data);
         Assert.Equal(Math.Round(300 / (500_000 / 1.15) * 1e4, 2), gerber.Valores.Single(v => v.Nome.StartsWith("Suspensão")).Valor);
