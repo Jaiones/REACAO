@@ -548,7 +548,7 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 
 | Item | Situação |
 | --- | --- |
-| Arquivo de outro programa | Conferido com um só: o exemplo `structural-curve-member` da buildingSMART (IFC 4.3, polegadas), baixado pelo teste porque o repositório de amostras não declara licença. Falta arquivo de Robot, SAP2000 ou Tekla |
+| Arquivo de outro programa | Conferido com um só: o exemplo `structural-curve-member` da buildingSMART (IFC 4.3, polegadas), baixado pelo teste porque o repositório de amostras não declara licença. Os 81 IFC públicos da buildingSMART (IFC4.3.x-sample-models e Sample-Test-Files, 22/12) foram lidos sem travar: o único analítico abre e os demais, físicos ou de arquitetura, são recusados com o motivo; comentários `/* */` e `FILE_SCHEMA (` com espaço passaram a ser aceitos. Falta arquivo de Robot, SAP2000 ou Tekla |
 | Eixos do perfil | Inércia Y e Z do `Pset_ProfileMechanical` tomadas nos eixos locais y e z da barra do Reação; no exemplo da buildingSMART a inércia maior cai no plano do pórtico, como esperado |
 | Carga em trecho e concentrada na barra | Em trecho: `IfcStructuralCurveAction` POLYGONAL com dois valores e duas posições; concentrada: DISCRETE com uma posição. Outros programas podem usar a topologia da ação para o trecho, o que a leitura ainda não faz |
 | Gradiente de temperatura | Não vai: o IFC dá a diferença de temperatura entre as faces (ΔT_Y, ΔT_Z), que pede a altura da seção; vai só a parte uniforme, com aviso. Temperatura variável ao longo da barra também só vai a uniforme |
