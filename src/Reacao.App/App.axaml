@@ -81,11 +81,17 @@
     <DataTemplate DataType="panes:MemorialViewModel">
       <views:MemorialView />
     </DataTemplate>
+    <DataTemplate DataType="panes:ProjectSummaryViewModel">
+      <views:ProjectSummaryView />
+    </DataTemplate>
     <DataTemplate DataType="panes:QuantitiesViewModel">
       <views:QuantitiesView />
     </DataTemplate>
     <DataTemplate DataType="panes:SeismicViewModel">
       <views:SeismicView />
+    </DataTemplate>
+    <DataTemplate DataType="panes:DynamicWindViewModel">
+      <views:DynamicWindView />
     </DataTemplate>
     <DataTemplate DataType="panes:WindViewModel">
       <views:WindView />

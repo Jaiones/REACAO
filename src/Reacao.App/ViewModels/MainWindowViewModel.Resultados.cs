@@ -41,6 +41,7 @@ public sealed partial class MainWindowViewModel
         if (LoadReduction?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(LoadReduction))
             LoadReduction = new LoadReductionViewModel(_l);
         LoadReduction.Show(ResultsView.Set);
+        ShowsResultsOf(LoadReduction, ResultsView.Set);
         Dock.AddDocument(LoadReduction);
     }
 
@@ -77,7 +78,7 @@ public sealed partial class MainWindowViewModel
                 checks.SwapProfile = SwapProfileAsync;
             checks.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(MemberChecksViewModel.Colors))
+                if (e.PropertyName == nameof(MemberChecksViewModel.Colors) && !IsOutdated(checks))
                 {
                     Display.MemberColorOverride = checks.Colors;
                     Display.MemberHoverNotes = checks.Colors is null ? null : checks.HoverNotes;
@@ -104,11 +105,18 @@ public sealed partial class MainWindowViewModel
         ResultsView.DesignView = true;
         Dock.ActivateView(Dock.View3D);
         Dock.AddBottom(checks);
-        await checks.RunAsync(ResultsView.Set, Reacao.Editor.Document.ModelBridge.ToModel(Session.Document));
+        var set = ResultsView.Set;
+        ShowsResultsOf(checks, set);
+        await checks.RunAsync(set, Reacao.Editor.Document.ModelBridge.ToModel(Session.Document));
     }
 
-    private void RefreshResultTables() =>
-        ResultTables?.Show(ResultsView.Scene, ResultsView.Current, ResultsView.SelectedState?.Label ?? "", Units);
+    private void RefreshResultTables()
+    {
+        if (ResultTables is null)
+            return;
+        ResultTables.Show(ResultsView.Scene, ResultsView.Current, ResultsView.SelectedState?.Label ?? "", Units);
+        ShowsResultsOf(ResultTables, ResultsView.Set);
+    }
 
     /// <summary>Pergunta onde gravar e grava o CSV dos resultados (casos e combinações) do último cálculo.</summary>
     public async Task ExportResultsAsync()

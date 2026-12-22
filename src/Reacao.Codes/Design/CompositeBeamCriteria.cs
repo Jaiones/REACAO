@@ -89,3 +89,10 @@ public static class VibrationKeys
     /// <summary>Aceleração de pico-limite (m/s², Tabela I.3).</summary>
     public const string PeakLimit = "vibration.peakLimit";
 }
+
+/// <summary>Chave do pilar misto de tubo preenchido (Anexo M da NBR 8800:2024).</summary>
+public static class CompositeColumnKeys
+{
+    /// <summary>f_ck do concreto de enchimento do tubo (MPa). Vazio: tubo de aço só.</summary>
+    public const string Fck = "compositeColumn.fck";
+}

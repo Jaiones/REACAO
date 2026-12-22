@@ -24,5 +24,8 @@
   "optgroups.apply": "Apply",
   "optgroups.stop": "Stop",
   "optgroups.close": "Close",
-  "optgroups.applied": "{0} group(s) swapped. Analysis and checks redone."
+  "optgroups.applied": "{0} group(s) swapped. Analysis and checks redone.",
+  "optgroups.drift": "Limit column top drift to H /",
+  "optgroups.drift.ok": "Top drift: {0} of the H/{1} limit.",
+  "optgroups.drift.over": "Top drift exceeds the H/{1} limit ({0}): frame stiffness governs."
 }

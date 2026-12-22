@@ -102,17 +102,20 @@ public class WindEdgeCaseTests
         m.SetLoadPanel(new LoadPanel(6, [P(0, 0, 6), P(40, 0, 6), P(40, 20, 6), P(0, 20, 6)]));
         var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [0],
             opening: new WindDominantOpening(1, 3));
-        Assert.Equal(4, g.Cases.Count);
-        Assert.Equal(0.6, g.Cases.Single(c => c.Direction == 90).Cpi, 9);
-        Assert.Equal(-0.5, g.Cases.Single(c => c.Direction == 270).Cpi, 9);
-        Assert.Equal(-0.9, g.Cases.Single(c => c.Direction == 0).Cpi, 9);
-        Assert.Equal(-0.2, g.Cases.Single(c => c.Direction == 180).Cpi, 9);
+        // Aberta, o Cpi da abertura; fechada, o Cpi informado (0): oito casos, o pior sai da combinação.
+        Assert.Equal(8, g.Cases.Count);
+        Assert.Equal(4, g.Cases.Count(c => c.Cpi == 0));
+        double Open(double d) => g.Cases.Single(c => c.Direction == d && c.Cpi != 0).Cpi;
+        Assert.Equal(0.6, Open(90), 9);
+        Assert.Equal(-0.5, Open(270), 9);
+        Assert.Equal(-0.9, Open(0), 9);
+        Assert.Equal(-0.2, Open(180), 9);
         Assert.Throws<ArgumentException>(() => WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III,
             BuildingClass.B, 3, [0], opening: new WindDominantOpening(6, 3)));
 
         // Pelo arquivo (formato 36): a abertura gravada em WindSettings chega ao gerador.
         m.Wind = new WindSettings { V0 = 30, Category = "III", BuildingClass = "B", S3Group = 3, Cpi = [0], DominantOpening = new WindDominantOpening(1, 3) };
-        Assert.Equal(0.6, WindCaseGenerator.Generate(m).Cases.Single(c => c.Direction == 90).Cpi, 9);
+        Assert.Equal([0.6, 0], WindCaseGenerator.Generate(m).Cases.Where(c => c.Direction == 90).Select(c => c.Cpi));
     }
 
     /// <summary>

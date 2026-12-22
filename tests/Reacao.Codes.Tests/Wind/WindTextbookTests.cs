@@ -134,6 +134,42 @@ public class WindTextbookTests
         var up = LinePressure(model, caseA, bars[(2, 1)], new Vector3(0, 0, 1)) * bars[(2, 1)].Length
             + LinePressure(model, caseA, bars[(2, 2)], new Vector3(0, 0, 1)) * bars[(2, 2)].Length;
         Assert.Equal(41.10 * qRoof / 0.38, up, 0.1);
+
+        // Memorial rastreável: os mesmos números do livro, pano a pano, com a tabela de origem.
+        var memo = g.Memorial!;
+        Assert.Equal((30.0, 1.0, "IV", "B", 1.0, 5.0, 30.0, 20.0), (memo.V0, memo.S1, memo.Category, memo.Class, memo.S3, memo.Eave, memo.PlanA, memo.PlanB));
+        var at5 = memo.Profile.Single(p => p.Z == 5);
+        Assert.Equal(qWall, at5.Q, 3);
+        Assert.Equal(30 * at5.S2, at5.Vk, 6);
+        Assert.Equal(memo.Profile[^1].Z, ridge, 3);
+        var wall0 = memo.Panels.Single(t => t.Panel == 1);   // parede y = 0, barlavento a 90°
+        Assert.Equal(("parede", "A", 0.7), (wall0.Kind, wall0.Zones, wall0.Ce));
+        Assert.Contains("Tabela 6", wall0.Source);
+        var leeWall = memo.Panels.Single(t => t.Panel == 2);
+        Assert.Equal(("B", -0.4), (leeWall.Zones, leeWall.Ce));
+        var water = memo.Panels.Single(t => t.Panel == 3);
+        Assert.Equal(("telhado", "E/F", -1.0), (water.Kind, water.Zones, water.Ce));
+        Assert.Equal(qRoof, water.Q, 3);
+        Assert.Contains("Tabela 7", water.Source);
+        Assert.Equal(("G/H", -0.4), (memo.Panels.Single(t => t.Panel == 4).Zones, memo.Panels.Single(t => t.Panel == 4).Ce));
+        // Pressões locais (telhas e fixações), Tabelas 6 e 7 com h/b = 0,25, a/b = 1,5, θ = 15°, q com 0,92·S3:
+        // paredes com faixa de min(0,2·20; 5) = 4 m junto às arestas, Cpe médio −0,9; fora dela o menor Ce, −0,8 (A1/B1).
+        // Telhado: y = min(5; 0,15·20) = 3 m, x = 7,5 m; oitão (hachurado) −1,4, canto (tracejado) −1,2, cumeeira
+        // (pontilhado) −1,2, beiral (listrado) sem valor nesta linha. Cpi máximo 0,2 e mínimo −0,3.
+        var clad = 0.92 * 0.92;
+        WindLocalPressure Local(int panel) => g.LocalPressures!.Single(l => l.Panel == panel);
+        Assert.Equal(("aresta", -0.9), (Local(1).Zone, Local(1).Cpe));
+        Assert.Equal(qWall * clad * (-0.9 - 0.2), Local(1).Suction, 3);
+        Assert.Equal(qWall * clad * (0.7 + 0.3), Local(1).Pressure, 3);
+        Assert.Equal(("geral", -0.8), (Local(9).Zone, Local(9).Cpe));          // parede no meio do galpão (x de 12 a 18)
+        Assert.Equal(("hachurado", -1.4), (Local(3).Zone, Local(3).Cpe));      // água junto ao oitão
+        Assert.Equal(qRoof * clad * (-1.4 - 0.2), Local(3).Suction, 3);
+        Assert.Equal(("pontilhado", -1.2), (Local(11).Zone, Local(11).Cpe));   // água no meio: a cumeeira governa
+        Assert.True(Local(3).Suction < -1.5 * qRoof * clad);                    // a telha do oitão leva mais que o pórtico (−1,0 − 0,2)
+
+        var text = memo.ToText();
+        Assert.Contains("pano 3 (telhado)", text);
+        Assert.Contains("Ce médio = -1", text.Replace("−", "-"));
     }
 
     // Treliça Howe de Calil & Molina, nós do banzo superior (m) e montantes nos mesmos x.

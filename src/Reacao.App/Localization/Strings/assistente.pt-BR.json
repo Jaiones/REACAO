@@ -98,5 +98,19 @@
   "gen.space.intro": "Vãos e alturas em metros. Pilares em cada cruzamento de eixos e vigas nas duas direções em cada pavimento, a partir da origem; o apoio escolhido vai na base. O esboço mostra o pórtico do primeiro eixo ao longo de X. Gerar é um passo do desfazer.",
   "gen.space.summary": "{0} vão(s) em X × {1} em Y × {2} pavimento(s): {3} barras, {4} pilares por pavimento.",
   "gen.space.done": "Prédio gerado: {0} barras. Dá para desfazer (Ctrl+Z).",
-  "gen.space.panels": "Panos de carga nos pisos, na cobertura e nas fachadas (para o vento e a sobrecarga)"
+  "gen.space.panels": "Panos de carga nos pisos, na cobertura e nas fachadas (para o vento e a sobrecarga)",
+  "gen.steel": "Prédio de aço com laje mista (steel deck): vigas secundárias rotuladas, contraventamento em X e critério de viga mista",
+  "gen.steel.help": "Vigas principais ao longo de X, secundárias ao longo de Y; contraventamento no vão do meio de cada fachada. Fôrma e concreto em mm, f_ck em MPa.",
+  "gen.steel.secondaries": "Secundárias por vão",
+  "gen.steel.form": "Altura da fôrma (mm)",
+  "gen.steel.top": "Concreto acima da fôrma (mm)",
+  "gen.steel.fck": "f_ck do concreto (MPa)",
+  "gen.steel.secondary": "Seção das vigas secundárias",
+  "gen.steel.brace": "Seção do contraventamento",
+  "gen.steel.invalid": "Secundárias (inteiro, 0 ou mais), fôrma e concreto positivos e f_ck de 20 a 90 MPa.",
+  "gen.steel.summary": "{0} vão(s) em X × {1} em Y × {2} pavimento(s): {3} barras, {4} secundária(s) por vão, laje mista de {5} cm.",
+  "gen.shed.naves": "Naves lado a lado",
+  "gen.shed.mezzanineWidth": "Mezanino: largura (m; 0 = sem)",
+  "gen.shed.mezzanineHeight": "Mezanino: altura do piso (m)",
+  "gen.shed.steelSheeting": "Telha de aço parafusada nas terças e longarinas (NBR 14762, Anexo F)"
 }

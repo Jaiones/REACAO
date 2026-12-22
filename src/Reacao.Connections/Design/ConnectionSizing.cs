@@ -139,7 +139,9 @@ public static class ConnectionSizing
 
     /// <summary>O degrau de <see cref="SizeByFem(StructuralModel, IEnumerable{GenericConnection}, IReadOnlyList{MemberLoad}, double)"/>, pelo número.</summary>
     /// <param name="width">Degraus analisados ao mesmo tempo (em paralelo) depois do primeiro; o resultado é o mesmo da subida um a um.</param>
-    internal static int Rung(StructuralModel model, IReadOnlyList<GenericConnection> ladder, IReadOnlyList<MemberLoad> loads, double meshSize, int width = 1)
+    /// <param name="norm">Aproveitamento pela norma (método dos componentes, montagem); o degrau acima de 1 cai sem rodar os elementos finitos.</param>
+    internal static int Rung(StructuralModel model, IReadOnlyList<GenericConnection> ladder, IReadOnlyList<MemberLoad> loads, double meshSize, int width = 1,
+        Func<GenericConnection, double>? norm = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(ladder);
@@ -151,16 +153,18 @@ public static class ConnectionSizing
         {
             // As barras são do dimensionamento delas.
             var batch = Enumerable.Range(start, Math.Min(step, ladder.Count - start)).AsParallel().AsOrdered()
-                .Select(i => ConnectionFem.Check(model, ladder[i], ConnectionFem.Analyze(model, ladder[i], loads, meshSize)).Where(x => x.Part > 0).ToList())
+                .Select(i => (Norm: norm?.Invoke(ladder[i]) ?? 0, Index: i))
+                .Select(x => (x.Norm, Fem: x.Norm > 1 ? null
+                    : ConnectionFem.Check(model, ladder[x.Index], ConnectionFem.Analyze(model, ladder[x.Index], loads, meshSize)).Where(p => p.Part > 0).ToList()))
                 .ToList();
             for (var k = 0; k < batch.Count; k++)
             {
-                if (batch[k].All(x => x.Ok))
+                if (batch[k].Fem is { } fem && fem.All(x => x.Ok))
                 {
                     return start + k;
                 }
 
-                var worst = batch[k].Select(x => x.Utilization).DefaultIfEmpty(0).Max();
+                var worst = Math.Max(batch[k].Norm, batch[k].Fem?.Select(x => x.Utilization).DefaultIfEmpty(0).Max() ?? 0);
                 if (worst < lowest || best < 0)
                 {
                     (best, lowest) = (start + k, worst);
@@ -168,8 +172,23 @@ public static class ConnectionSizing
             }
         }
 
+        // Nenhum degrau passa na norma (painel ou alma do pilar, que a chapa não resolve): a escada só pelos elementos finitos.
+        if (norm is not null && ladder.Count > 0 && ladder.All(g => norm(g) > 1))
+        {
+            return Rung(model, ladder, loads, meshSize, width);
+        }
+
         return best >= 0 ? best : throw new ArgumentException("Escada de dimensionamento vazia.", nameof(ladder));
     }
+
+    /// <summary>
+    /// Aproveitamento da ligação pelo método dos componentes em todas as combinações últimas, com os limites de montagem
+    /// (<see cref="EndPlateMomentDesign.Governing"/>); zero no modelo pronto que não se mede por ele.
+    /// </summary>
+    public static double NormUtilization(StructuralModel model, Codes.Design.IDesignForces forces, GenericConnection g) =>
+        EndPlateMomentDesign.Governing(model, forces, g) is { } step
+            ? step.All().Select(s => s.Verdict).OfType<Codes.Trail.TrailVerdict>().Select(v => v.Ok ? Math.Min(v.Utilization, 1) : Math.Max(v.Utilization, 1 + 1e-9)).DefaultIfEmpty(0).Max()
+            : 0;
 
     /// <summary>
     /// As cargas da combinação última de maior momento na ponta da barra apoiada (<see cref="ConnectionForces.At"/>,

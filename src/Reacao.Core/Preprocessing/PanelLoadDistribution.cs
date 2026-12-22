@@ -186,19 +186,34 @@ public static class PanelLoadDistribution
         return shares;
     }
 
+    // Duas passadas sem lista intermediária: são 40 mil células por pano e centenas de panos num prédio.
     private static List<(int Index, double T)> Nearest(
         List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, (double X, double Y) p, double tie)
     {
-        var found = new List<(int, double, double)>();
-        for (var k = 0; k < bars.Count; k++)
+        (double T, double Distance) To(int k)
         {
             var (_, a, b) = bars[k];
             var t = Project(a, b, p);
-            var q = (a.X + t * (b.X - a.X), a.Y + t * (b.Y - a.Y));
-            found.Add((k, t, Distance(q, p)));
+            return (t, Distance((a.X + t * (b.X - a.X), a.Y + t * (b.Y - a.Y)), p));
         }
 
-        return Closest(found, tie);
+        var min = double.PositiveInfinity;
+        for (var k = 0; k < bars.Count; k++)
+        {
+            min = Math.Min(min, To(k).Distance);
+        }
+
+        var found = new List<(int, double)>(2);
+        for (var k = 0; k < bars.Count; k++)
+        {
+            var (t, distance) = To(k);
+            if (distance <= min + tie)
+            {
+                found.Add((k, t));
+            }
+        }
+
+        return found;
     }
 
     private static List<(int Index, double T)> AlongSpan(

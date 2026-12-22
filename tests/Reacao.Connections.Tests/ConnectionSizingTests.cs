@@ -43,6 +43,36 @@ public class ConnectionSizingTests
         var heavy = rigid.Single(c => c.Node == 1);
         var loads = ConnectionSizing.GoverningLoads(model, forces, heavy)!;
         Assert.All(ConnectionFem.Check(model, heavy, ConnectionFem.Analyze(model, heavy, loads, 0.06)).Where(x => x.Part > 0), x => Assert.True(x.Ok, x.Title));
+        // A escada também passa pela norma (método dos componentes e montagem) antes dos elementos finitos.
+        Assert.InRange(ConnectionSizing.NormUtilization(model, forces, heavy), 0, 1);
+    }
+
+    [Fact]
+    public void Cumeeiras_com_misula_sobem_a_escada_pela_de_maior_momento()
+    {
+        // Duas cumeeiras de W 410 × 46,1 (mesmo grupo): sem esforços sai o modelo pronto (chapa de 20 mm, M20); com
+        // 150 kN·m tracionando a mesa de baixo, a chapa e os parafusos sobem até a norma e os elementos finitos passarem,
+        // e as duas saem iguais.
+        var model = new StructuralModel();
+        var rafter = ShedAccessoriesTests.S("W 410 x 46,1");
+        Member Beam(int id, Node a, Node b) => new(id, a, b, rafter, ShedAccessoriesTests.Steel) { Design = new MemberDesign { Role = MemberRole.Beam } };
+        for (var k = 0; k < 2; k++)
+        {
+            var ridge = model.AddNode(10 * k + 2, 10, 8 * k, 7.5);
+            model.AddMember(Beam(10 * k + 1, model.AddNode(10 * k + 1, 5, 8 * k, 6.75), ridge));
+            model.AddMember(Beam(10 * k + 2, ridge, model.AddNode(10 * k + 3, 15, 8 * k, 6.75)));
+        }
+
+        var plain = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections.OfType<GenericConnection>()
+            .Where(c => c.Template == nameof(ClassicTemplates.ApexHaunch)).ToList();
+        Assert.Equal(2, plain.Count);
+        var forces = new Moments(150, 150);
+        var sized = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true), forces, femMesh: 0.06).Connections.OfType<GenericConnection>()
+            .Where(c => c.Template == nameof(ClassicTemplates.ApexHaunch)).ToList();
+        Assert.Equal(2, sized.Count);
+        Assert.Equal(ConnectionSizing.Key(sized[0]), ConnectionSizing.Key(sized[1]));
+        Assert.NotEqual(ConnectionSizing.Key(plain[0]), ConnectionSizing.Key(sized[0]));
+        Assert.All(sized, c => Assert.InRange(ConnectionSizing.NormUtilization(model, forces, c), 0, 1));
     }
 
     [Fact]
@@ -86,6 +116,9 @@ public class ConnectionSizingTests
         Assert.Equal(0.9, ok.Verdict.Utilization, 1e-6);
         Assert.False(EndPlateMomentDesign.Governing(model, new Moments(-1.1 * r.Moment, 0), g)!.Verdict!.Ok);
 
+        // A mola da ligação para o Motor (8.3) sai da mesma conta (mesa de cima tracionada).
+        Assert.Equal(r.Stiffness, ConnectionStiffness.Initial(model, g).Initial!.Value, 1e-6);
+
         // Momento positivo traciona a mesa de baixo, que só tem uma linha: resistência menor.
         var bottom = EndPlateMomentDesign.Resistance(EndPlateMomentDesign.From(model, g, topTension: false));
         Assert.True(bottom.Moment < 0.6 * r.Moment);
@@ -115,10 +148,11 @@ public class ConnectionSizingTests
         Assert.Equal(3, bolted.Connections.Count);
         Assert.All(bolted.Connections, c => Assert.IsType<ShearPlateConnection>(c));
 
-        // Rígida: estendida na mesa do pilar, rente na alma; na viga principal ela não vai e fica a articulada.
+        // Rígida: estendida na mesa do pilar; na alma, com os enrijecedores da estendida no nó, chapa de cisalhamento entre
+        // eles; na viga principal ela não vai e fica a articulada.
         var rigid = ConnectionGenerator.GeneratePreferred(ConnectionGeneratorTests.Model(), new ConnectionPreference(Rigid: true));
         Assert.IsType<GenericConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnFlange));
-        Assert.IsType<EndPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnWeb));
+        Assert.IsType<ShearPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnWeb));
         Assert.IsType<ShearPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.GirderWeb));
 
         // Articulada soldada: a chapa soldada no apoio e na alma da viga, sem parafuso.

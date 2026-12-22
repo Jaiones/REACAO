@@ -1,4 +1,5 @@
 using Reacao.Catalogs.Slabs;
+using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
@@ -28,6 +29,9 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
         var (_, system) = Build(d);
         return new EditCommand("edit.setSlabSystem", doc => doc with { Plates = doc.Plates.SetItem(Laje, doc.Plates[Laje] with { System = system }) }, Laje);
     }
+
+    /// <summary>O tipo montado e conferido contra a laje (catálogo copiado), para quem edita fora do assistente (inspetor).</summary>
+    public SlabSystem ToSystem(ModelDocument d) => Build(d).System;
 
     private (Plate Plate, SlabSystem System) Build(ModelDocument d)
     {
@@ -99,7 +103,12 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
                 };
                 break;
             case SlabType.SteelDeck:
-                system = system with { Product = Catalog<SteelDeck>(catalog, Produto, "chapa de steel deck").Designation };
+                var deck = Catalog<SteelDeck>(catalog, Produto, "chapa de steel deck");
+                // A chapa mais fina, a mesma que a verificação adota (SlabChecks.SteelDeck). Sem a geometria no catálogo os
+                // dois ficam vazios, e o cálculo trata a laje como maciça e avisa.
+                var stiffness = deck.Thicknesses.Count > 0 && Capa is { } topping
+                    ? DeckSlabStiffness.Of(deck, deck.Thicknesses.Min(), topping, plate.Material.ElasticModulus, plate.Material.UnitWeight) : null;
+                system = system with { Product = deck.Designation, InertiaPerMeter = stiffness?.Inertia, SelfWeight = stiffness?.WeightWithoutTopping };
                 break;
         }
 
