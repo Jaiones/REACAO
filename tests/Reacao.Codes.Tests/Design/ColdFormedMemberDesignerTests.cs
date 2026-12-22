@@ -301,4 +301,36 @@ public class ColdFormedMemberDesignerTests
         Assert.Equal(x.Utilization + y.Utilization, r.Checks.Single(c => c.Id == "nbr14762.interacao").Utilization, 9);
         Assert.DoesNotContain(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
     }
+
+    /// <summary>
+    /// Perfil deitado (eixo y do perfil no y local): os esforços locais trocam de eixo com os do perfil. Viga biapoiada,
+    /// M = qL²/8 e V = qL/2 (solução fechada, Martha, Análise de Estruturas, 2. ed., 2017, cap. 3) fletindo em torno do
+    /// eixo x do perfil, que no deitado é o M_z local; deve dar o mesmo aproveitamento do perfil em pé com o mesmo
+    /// momento em M_y e sem travamento (L_b = L, C_b = 1).
+    /// </summary>
+    [Theory]
+    [InlineData(ProfileShape.ColdFormedLippedChannel)]
+    [InlineData(ProfileShape.ColdFormedHat)]
+    public void Perfil_deitado_troca_os_eixos_com_L_b_igual_a_L(ProfileShape shape)
+    {
+        var profile = Largest(shape);
+        StructuralModel Model(SectionAxis axis)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), profile.ToCoreSection() with { AxisOnLocalY = axis },
+                SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            return model;
+        }
+
+        var lying = Assert.Single(new SteelMemberDesigner().Check(Model(SectionAxis.Y),
+            new Forces([new(0, 0, 1.5, 0, 0, 0, 0), new(3, 0, 0, 0, 0, 0, 2.25), new(6, 0, -1.5, 0, 0, 0, 0)])));
+        var standing = Assert.Single(new SteelMemberDesigner().Check(Model(SectionAxis.X),
+            new Forces([new(0, 0, 0, 1.5, 0, 0, 0), new(3, 0, 0, 0, 0, 2.25, 0), new(6, 0, 0, -1.5, 0, 0, 0),
+                new(3, 0, 0, 0, 0, -2.25, 0)])));
+
+        Assert.Contains(lying.Notes, n => n.Id == "PERFIL_DEITADO_LB");
+        double U(MemberCheckResult r, string id) => r.Checks.Where(c => c.Id.StartsWith(id, StringComparison.Ordinal)).Max(c => c.Utilization);
+        Assert.Equal(U(standing, "nbr14762.flexao.x"), U(lying, "nbr14762.flexao.x"), 9);
+        Assert.Equal(U(standing, "nbr14762.cortante"), U(lying, "nbr14762.cortante"), 9);
+    }
 }
