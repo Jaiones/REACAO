@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using Reacao.OpenSees;
@@ -56,6 +57,51 @@ public class WarpingTorsionBridgeTests(ITestOutputHelper output) : BridgeTestBas
             var twist = torque / 2 * (length / 2) / (steel.G * section.J * Member.WarpingFactor(bar, length / 2));
             Assert.Equal(1, twist / expected.Rotation, 1e-9);
         }
+    }
+
+    /// <summary>
+    /// Torção combinada com flexão, sem exemplo publicado (pedido da frente Normas): CS 200 x 50 de 6 m biapoiado, com
+    /// P = 40 kN e T = 4 kN·m no meio do vão, pontas livres para empenar. A tensão normal da verificação por tensões da
+    /// barra (5.5.2.3: M/W + σ_w pelo limite superior T_máx·W_n/(λ·C_w)) tem de cobrir a da borda da mesa nas cascas, que
+    /// somam flexão e empenamento sem nenhuma hipótese de Vlasov.
+    /// </summary>
+    [Fact]
+    public async Task Torcao_com_flexao_na_verificacao_cobre_as_cascas()
+    {
+        var steel = new SteelGrade(250e3);
+        var catalog = Reacao.Catalogs.Profiles.ProfileCatalogs.Nbr5884.TryFind("CS 200 x 50", out var cs) ? cs : throw new InvalidOperationException();
+        var section = ISection.Welded3Plates(0.200, 0.200, 0.0125, 0.008);
+        const double length = 6, force = 40, torque = 4;
+        var shell = 0.0;
+        // Só uma borda da mesa de cima é lida: o sinal de P alterna para que flexão e empenamento se somem numa das rodadas.
+        foreach (var sign in new[] { 1, -1 })
+        {
+            var (model, load, top, _, edge) = Beam(section, steel, length, TorsionLoad.Midspan, torque, WarpingEnds.Free);
+            load.Add(new NodalLoad(top[Along / 2], Fz: -sign * force));
+            var (_, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, tolerance: 1e-2);
+            var u = opensees.Results.Statics.Single().Displacements;
+            double Stress(int i) => steel.E * (u[edge[i + 1].Id].Ux - u[edge[i].Id].Ux) * Along / length;
+            // Do meio do vão para fora, pela parábola dos três elementos vizinhos dos dois lados.
+            double At(int first, int step) => Math.Abs(15 * Stress(first) - 10 * Stress(first + step) + 3 * Stress(first + 2 * step)) / 8;
+            shell = Math.Max(shell, Math.Max(At(Along / 2, 1), At(Along / 2 - 1, -1)));
+        }
+
+        // A mesma barra na verificação, com os esforços do meio do vão (M = P·L/4, T interno = T/2).
+        var bar = new StructuralModel();
+        bar.AddMember(new Member(1, bar.AddNode(1, 0, 0, 0), bar.AddNode(2, length, 0, 0), catalog.ToCoreSection(), Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial()));
+        var forces = new MidspanForces([new(length / 2, 0, 0, force / 2, torque / 2, force * length / 4, 0)]);
+        var check = Assert.Single(new Reacao.Codes.Design.SteelMemberDesigner().Check(bar, forces, cancellationToken: Token)).Checks.Single(c => c.Id == "nbr8800.torcao");
+        var design = check.Trail!.Find("nbr8800.torcao.tensoes")!.Symbols.Single(x => x.Name == "σ_Sd").Value;
+        Output.WriteLine($"σ da verificação {design / 1000:F1} MPa × cascas {shell / 1000:F1} MPa ({design / shell - 1:P1})");
+        // A verificação usa W da fibra externa (d/2) e o limite superior do bimomento; as cascas, a superfície média (h_o/2).
+        Assert.InRange(design / shell, 1.0, 1.10);
+    }
+
+    private sealed class MidspanForces(Reacao.Codes.Design.SectionForces[] stations) : Reacao.Codes.Design.IDesignForces
+    {
+        public IReadOnlyList<Reacao.Codes.Design.DesignCombination> Combinations { get; } = [new("ELU", true)];
+
+        public IReadOnlyList<Reacao.Codes.Design.SectionForces> Stations(int memberId, string combination) => stations;
     }
 
     /// <summary>
