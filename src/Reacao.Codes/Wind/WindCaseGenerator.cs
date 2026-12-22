@@ -94,10 +94,45 @@ public static class WindCaseGenerator
             "NBR6123:1988" => Nbr6123.Edition1988,
             _ => throw new InvalidOperationException($"Edição \"{w.Edition}\" da NBR 6123 não cadastrada."),
         };
-        return Generate(
+        var (neighbors, skipped) = Neighbors(model, w.Panels);
+        var g = Generate(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
             w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels,
-            friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening);
+            neighbors: neighbors, friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening);
+        return skipped.Count == 0 ? g : g with { Warnings = [.. g.Warnings, .. skipped] };
+    }
+
+    /// <summary>
+    /// Edificações vizinhas do arquivo (formato 41) como vizinhos da 6.4.4: lado ±X ou ±Y pelo afastamento entre o
+    /// retângulo envolvente dos panos e o do contorno da vizinha, que precisam se confrontar (projeções sobrepostas no
+    /// outro eixo); altura do topo dela medida da base dos panos. Vizinha de canto (sem face confrontante) fica de fora, com aviso.
+    /// </summary>
+    private static (List<WindNeighbor> Neighbors, List<string> Skipped) Neighbors(StructuralModel model, IReadOnlyList<int>? panels)
+    {
+        var (list, skipped) = (new List<WindNeighbor>(), new List<string>());
+        var pts = model.LoadPanels.Where(p => panels is null || panels.Contains(p.Id)).SelectMany(p => p.Outline).ToList();
+        if (pts.Count == 0) return (list, skipped);
+        var (x0, x1, y0, y1, z0) = (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y), pts.Min(p => p.Z));
+        var k = 0;
+        foreach (var n in model.NeighborBuildings)
+        {
+            k++;
+            var f = n.Footprint;
+            var (nx0, nx1, ny0, ny1) = (f.Min(p => p.X), f.Max(p => p.X), f.Min(p => p.Y), f.Max(p => p.Y));
+            var top = f[0].Z + n.Height - z0;
+            // afastamento por lado; positivo = livre entre as faces
+            var gaps = new (Vector3 Side, double Gap, bool Faces)[]
+            {
+                (new Vector3(1, 0, 0), nx0 - x1, ny0 < y1 && ny1 > y0),
+                (new Vector3(-1, 0, 0), x0 - nx1, ny0 < y1 && ny1 > y0),
+                (new Vector3(0, 1, 0), ny0 - y1, nx0 < x1 && nx1 > x0),
+                (new Vector3(0, -1, 0), y0 - ny1, nx0 < x1 && nx1 > x0),
+            };
+            var side = gaps.Where(g => g.Gap >= 0 && g.Faces).OrderBy(g => g.Gap).FirstOrDefault();
+            if (side.Faces) list.Add(new WindNeighbor(side.Side, side.Gap, top));
+            else skipped.Add($"Edificação vizinha {k}: sem face confrontante com a edificação (de canto ou sobreposta), fica fora do fator de vizinhança (6.4.4).");
+        }
+        return (list, skipped);
     }
 
     public static WindGeneration Generate(
