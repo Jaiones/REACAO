@@ -525,7 +525,8 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Peso específico do material | Sem propriedade padrão no IFC4: vai em conjunto próprio `Pset_ReacaoMaterial.UnitWeight`; arquivo de outro programa sai com peso específico nulo |
 | Unidades | Comprimento, força e massa lidos em SI com prefixo ou convertidos (polegada, libra-força, libra); as unidades derivadas declaradas no arquivo são ignoradas e saem dessas três |
 | Constante de torção | Só lida como `TorsionalConstantX`; sem ela a J fica nula, com aviso, e o motor recusa a barra de pórtico até o usuário preencher |
-| Lajes, paredes, fundações, ligações, armaduras, vento e sismo | Não vão no IFC (só o pórtico de barras); a exportação avisa o que ficou só no `.reacao`, com a contagem |
+| Lajes e paredes | Vão e voltam como `IfcStructuralSurfaceMember` SHELL (contorno, aberturas, espessura, material, x local) com a pressão de placa como `IfcStructuralPlanarAction`; a parede volta como parede por estar num plano vertical. Tipo de laje (nervuras, vigotas, alveolar), regiões (maciça, capitel, rebaixo), cabos e fator de rigidez não vão: a placa sai maciça, com aviso. Superfície de outro programa com contorno curvo é pulada, com aviso |
+| Fundações, ligações, armaduras, vento e sismo | Não vão no IFC; a exportação avisa o que ficou só no `.reacao`, com a contagem. O IFC não tem fundação no modelo analítico; a `IfcFooting` física levaria só a forma, sem os dados de projeto |
 | Tipo e resistência do material | Vão em `Pset_ReacaoMaterial` (`Kind`, `Fy`, `Fu`); arquivo de outro programa volta sem tipo e sem f_y/f_u |
 | IFC de arquitetura | Recusado com o número de elementos físicos e o motivo (falta o modelo analítico); arquivo cortado é recusado antes da leitura, porque a GeometryGym fica em laço com a última instrução sem ";" |
 | Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |

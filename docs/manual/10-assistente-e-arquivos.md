@@ -25,9 +25,9 @@ programas ou com a planilha.
 | Apoios e molas de apoio | sim | sim | não |
 | Casos e peso próprio | sim | sim | não |
 | Cargas de nó e de barra | sim (gradiente de temperatura vira só a parte uniforme) | sim | não |
-| Cargas de casca, placa, pano e sólido | não | pressão e temperatura de casca, pressão de placa e carga de pano | não |
+| Cargas de casca, placa, pano e sólido | pressão de placa | pressão e temperatura de casca, pressão de placa e carga de pano | não |
 | Combinações | sim | sim | não |
-| Cascas, placas e panos | não | sim (sem aberturas, tipo de laje, regiões e cabos) | não |
+| Cascas, placas e panos | placas (lajes e paredes, com aberturas; sem tipo de laje, regiões e cabos) | sim (sem aberturas, tipo de laje, regiões e cabos) | não |
 | Ligações, critérios, sólidos | não | não | não |
 | Fundações, armaduras, vento e sismo | não (o IFC avisa o que ficou de fora) | não | não |
 
