@@ -49,6 +49,7 @@ public sealed partial class WindViewModel : Document
         Editions = [new("ABNT NBR 6123:2023", "NBR6123:2023"), new("ABNT NBR 6123:1988", "NBR6123:1988")];
         Categories = Enum.GetNames<TerrainCategory>().Select(c => new Choice<string>(l["wind.category." + c], c)).ToList();
         Classes = [new(l["wind.class.auto"], null), .. Enum.GetNames<BuildingClass>().Select(c => new Choice<string?>(l["wind.class." + c], c))];
+        Frictions = new[] { 0.0, 0.01, 0.02, 0.04 }.Select(f => new Choice<double>(l["wind.friction." + f.ToString("0.00", CultureInfo.InvariantCulture)], f)).ToList();
         Directions = new ObservableCollection<WindDirectionRow>(new[] { 0.0, 90, 180, 270 }.Select(a => new WindDirectionRow(a)));
     }
 
@@ -57,6 +58,21 @@ public sealed partial class WindViewModel : Document
     public IReadOnlyList<Choice<string>> Categories { get; }
 
     public IReadOnlyList<Choice<string?>> Classes { get; }
+
+    /// <summary>Cálculos avulsos (muros, rugosidade, vórtices, cabos) com o vento gravado no projeto.</summary>
+    public WindToolsViewModel Tools => _tools ??= new WindToolsViewModel(_l, () => _document.Wind);
+
+    private WindToolsViewModel? _tools;
+
+    /// <summary>Cf de atrito (6.1.5): 0 desliga; gravado em <see cref="WindSettings.Friction"/> (formato 33).</summary>
+    public IReadOnlyList<Choice<double>> Frictions { get; }
+
+    [ObservableProperty]
+    private Choice<double>? _friction;
+
+    /// <summary>Casos com as forças de arrasto excêntricas (6.1.4), e+ e e−.</summary>
+    [ObservableProperty]
+    private bool _eccentric;
 
     /// <summary>Grupos do S3 da edição escolhida (a tabela muda entre 1988 e 2023), com o valor e a descrição.</summary>
     [ObservableProperty]
@@ -141,6 +157,9 @@ public sealed partial class WindViewModel : Document
         BuildingClass = Classes.FirstOrDefault(x => x.Value == w.BuildingClass) ?? Classes[0];
         S3Group = S3Groups.FirstOrDefault(x => x.Value == w.S3Group) ?? S3Groups[1];
         Cpi = string.Join("; ", w.Cpi.Select(x => x.ToString("0.0#", c)));
+        var cf = w.Friction ?? WindCaseGenerator.DefaultFriction;
+        Friction = Frictions.FirstOrDefault(x => Math.Abs(x.Value - cf) < 1e-9) ?? Frictions[^1];
+        Eccentric = w.Eccentric;
         foreach (var row in Directions)
             row.IsChecked = w.Directions.Any(a => Math.Abs(a - row.Angle) < 1e-9);
         SyncChoices();
@@ -178,7 +197,8 @@ public sealed partial class WindViewModel : Document
         {
             Edition = Edition?.Value ?? "NBR6123:2023", V0 = v0, S1 = s1, Category = Category?.Value ?? "II",
             BuildingClass = BuildingClass?.Value, S3Group = S3Group?.Value ?? 2, Cpi = cpi, Directions = directions,
-            Panels = _document.Wind?.Panels,
+            Panels = _document.Wind?.Panels, // 0,04 é o padrão: fica nulo para o arquivo não mudar à toa.
+            Friction = Friction is { } f && Math.Abs(f.Value - WindCaseGenerator.DefaultFriction) > 1e-9 ? f.Value : null, Eccentric = Eccentric,
         };
 
         WindSettings? Fail(string key)

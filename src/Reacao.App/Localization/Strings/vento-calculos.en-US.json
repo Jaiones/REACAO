@@ -1,0 +1,16 @@
+{
+  "windtools.title": "Stand-alone calculations (outside the generator)",
+  "windtools.intro": "Elements that are not load panels: the result is for reference and for applying the load by hand. q comes from the wind saved in the project (the last Generate), at the top height; type a q to use another value.",
+  "windtools.wall": "Wall or plate (7.1, Table 23)",
+  "windtools.wall.length": "Length ℓ (m)",
+  "windtools.wall.height": "Height ha (m)",
+  "windtools.wall.gap": "Clearance above ground (m)",
+  "windtools.wall.endPlates": "With plates or walls at the ends",
+  "windtools.q.typed": "q (kN/m²), empty = from project",
+  "windtools.calculate": "Calculate",
+  "windtools.q": "q = {0} kN/m² at height {1} m",
+  "windtools.wall.line": "α = {0}°: Cf = {1}, F = Cf·q·ℓ·ha = {2} kN, at {3} m from the windward end",
+  "windtools.error.q": "Invalid q: type a positive number or leave it empty.",
+  "windtools.error.noWind": "Fill in V0 of the project wind (above) or type q.",
+  "windtools.error.dimensions": "Invalid dimensions: positive length and height, zero or positive clearance."
+}
