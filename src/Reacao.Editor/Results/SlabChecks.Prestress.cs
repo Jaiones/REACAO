@@ -140,7 +140,7 @@ public static partial class SlabChecks
                     && Math.Abs(Along(t.Path[^1] - t.Path[0])) > Math.Abs(Across(t.Path[^1] - t.Path[0]))).ToList();
                 if (tendons.Count == 0)
                     continue;
-                var forces = tendons.ToDictionary(t => t, t => SegmentForces(t, [.. t.Path.Select((p, i) => new Vector3(p.X, p.Y, t.Eccentricities[i]))]));
+                var forces = tendons.ToDictionary(t => t, t => SegmentForces(plate, t));
                 var stations = shells.Select(s => Math.Round(s.Nodes.Average(n => direction == 'x' ? n.X : n.Y), 6)).Distinct().Order().ToList();
                 foreach (var combination in ultimate)
                 {
@@ -235,8 +235,8 @@ public static partial class SlabChecks
     /// <summary>
     /// Força vertical dos cabos da laje que passam a menos de d/2 da face do pilar interno e atravessam o contorno C'
     /// (2d da face, tomado como retângulo), Σ Pk,inf·sen α pelo <see cref="Punching.TendonLift"/> (19.5.5). A força em cada
-    /// trecho cai pelo atrito desde a ancoragem ativa (as duas, com BothEnds) e pelas perdas imediatas e progressivas.
-    /// shortcut: sem a cravação da ancoragem nem os cantos arredondados do contorno; c1 segue o X global, como as aberturas.
+    /// trecho é a do caso do cabo (perdas imediatas, como o Motor) menos as progressivas.
+    /// shortcut: sem os cantos arredondados do contorno; c1 segue o X global, como as aberturas.
     /// </summary>
     internal static double TendonLift(Plate plate, Node node, double c1, double c2, double d)
     {
@@ -248,7 +248,7 @@ public static partial class SlabChecks
             var points = t.Path.Select((p, i) => new Vector3(p.X - node.X, p.Y - node.Y, t.Eccentricities[i])).ToArray();
             if (!Enumerable.Range(0, points.Length - 1).Any(i => Clip(points[i], points[i + 1], c1 / 2 + d / 2, c2 / 2 + d / 2) is not null))
                 continue;
-            var forces = SegmentForces(t, points).Select(f => f * (1 - t.LongTermLosses)).ToArray();
+            var forces = SegmentForces(plate, t).Select(f => f * (1 - t.LongTermLosses)).ToArray();
             for (var i = 0; i + 1 < points.Length; i++)
             {
                 if (Clip(points[i], points[i + 1], c1 / 2 + 2 * d, c2 / 2 + 2 * d) is not { } c)
@@ -295,35 +295,17 @@ public static partial class SlabChecks
         return (t0, t1);
     }
 
-    // Força média em cada trecho depois das perdas imediatas: P0·e^−(μ·Σθ + k·s) desde a ponta ativa (a maior das duas com
-    // BothEnds) vezes o encurtamento elástico (NBR 6118:2023, 9.6.3.3.2.2). As progressivas ficam com quem chama.
-    private static double[] SegmentForces(SlabTendon t, Vector3[] points)
-    {
-        var n = points.Length - 1;
-        double[] Along(Vector3[] p)
+    // Força em cada trecho depois das perdas imediatas, a mesma que o Motor lança no caso do cabo (atrito, cravação com
+    // Area, encurtamento elástico, BothEnds): ShellTendonLoads.AddTo num caso descartável. As progressivas ficam com quem chama.
+    private static double[] SegmentForces(Plate plate, SlabTendon t) =>
+        [.. Reacao.Core.Loading.ShellTendonLoads.AddTo(new LoadCase("_"), new Reacao.Core.Loading.ShellTendon(
+            [.. t.Path.Select((p, i) => new Node(-1 - i, p.X, p.Y, p.Z))], PlaneGeometry.Normal(plate.Outline), t.Eccentricities, t.JackingForce)
         {
-            var f = new double[n];
-            double angle = 0, s = 0;
-            for (var i = 0; i < n; i++)
-            {
-                var d = p[i + 1] - p[i];
-                if (i > 0)
-                    angle += Math.Acos(Math.Clamp(Vector3.Dot((p[i] - p[i - 1]).Normalized(), d.Normalized()), -1, 1));
-                f[i] = t.JackingForce * Math.Exp(-t.Friction * angle - t.Wobble * (s + d.Length / 2));
-                s += d.Length;
-            }
-
-            return f;
-        }
-
-        var forward = Along(points);
-        if (t.BothEnds)
-        {
-            var back = Along([.. points.Reverse()]);
-            for (var i = 0; i < n; i++)
-                forward[i] = Math.Max(forward[i], back[n - 1 - i]);
-        }
-
-        return [.. forward.Select(f => f * (1 - t.ElasticShortening))];
-    }
+            CurvatureFriction = t.Friction,
+            Wobble = t.Wobble,
+            OtherLosses = t.ElasticShortening,
+            AnchorSlip = t.Area is > 0 ? t.AnchorSlip : 0,
+            AxialRigidity = (t.Area ?? 0) * t.Ep,
+            BothEnds = t.BothEnds,
+        })];
 }
