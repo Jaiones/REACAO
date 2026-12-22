@@ -17,7 +17,7 @@ internal sealed partial class ModelWriter
     {
         var existing = ModelReader.Slabs(doc);
         var noType = new List<string>();
-        foreach (var slab in package.Slabs)
+        foreach (var slab in package.Slabs.Where(s => s.EdgeThickness == 0))
         {
             var loops = slab.Openings.Prepend(slab.Outline).Select(l => l.Select(Feet).ToList()).ToList();
             var top = loops[0][0].Z;
@@ -26,6 +26,12 @@ internal sealed partial class ModelWriter
             {
                 noType.Add(NameOf(slab.Number, slab.Foundation));
                 continue;
+            }
+
+            if (slab.Foundation && ModelReader.Foundation(doc, slab.Number) is FamilyInstance pyramid)
+            {
+                doc.Delete(pyramid.Id);
+                _warnings.Add($"{NameOf(slab.Number, foundation: true)}: passou de piramidal a altura constante, que é outra família no Revit. Se tinha folha, refaça-a.");
             }
 
             if (here is null)
@@ -121,55 +127,6 @@ internal sealed partial class ModelWriter
         return warnings;
     }
 
-    /// <summary>
-    /// Dá a forma das sapatas piramidais com os pontos da própria laje: o topo plano fica, e os cantos da base descem à altura da
-    /// borda. Vai depois do contorno, numa transação própria.
-    /// </summary>
-    public List<string> Slope()
-    {
-        var warnings = new List<string>();
-        var floors = ModelReader.Slabs(doc);
-        foreach (var slab in package.Slabs)
-        {
-            if (floors.Find(f => BarNumbers.Of(f) == slab.Number && ModelReader.IsFoundation(f) == slab.Foundation) is not { } floor)
-                continue;
-            var editor = floor.GetSlabShapeEditor();
-            var plateau = slab.Plateau.Select(Feet).ToList();
-            var drop = ModelReader.ToFeet(slab.Thickness - slab.EdgeThickness);
-            var wanted = plateau.Concat(slab.Outline.Select(Feet).Select(p => p - XYZ.BasisZ * drop)).ToList();
-            var here = editor.IsEnabled ? editor.SlabShapeVertices.Cast<SlabShapeVertex>().Select(v => v.Position).ToList() : [];
-            if (plateau.Count == 0 ? !editor.IsEnabled : here.Count == wanted.Count && wanted.All(w => here.Exists(h => h.DistanceTo(w) < ModelReader.ToFeet(0.001))))
-                continue;
-            try
-            {
-                if (editor.IsEnabled)
-                    editor.ResetSlabShape();
-                if (plateau.Count == 0)
-                    continue;
-                doc.Regenerate();
-                editor.Enable();
-                // Só depois de regenerar a laje aceita pontos.
-                doc.Regenerate();
-                editor = floor.GetSlabShapeEditor();
-                var top = editor.AddPoints(plateau).ToList();
-                doc.Regenerate();
-                for (var i = 0; i < top.Count; i++)
-                    editor.AddSplitLine(top[i], top[(i + 1) % top.Count]);
-                foreach (var corner in editor.SlabShapeVertices.Cast<SlabShapeVertex>().Where(v => v.VertexType == SlabShapeVertexType.Corner).ToList())
-                {
-                    editor.AddSplitLine(corner, editor.SlabShapeVertices.Cast<SlabShapeVertex>().Where(v => v.VertexType == SlabShapeVertexType.Interior).MinBy(v => Flat(v.Position - corner.Position).GetLength())!);
-                    editor.ModifySubElement(corner, -drop);
-                }
-            }
-            catch (Autodesk.Revit.Exceptions.ApplicationException e)
-            {
-                warnings.Add($"{NameOf(slab.Number, slab.Foundation)}: o Revit não deu a forma piramidal ({e.Message}).");
-            }
-        }
-
-        return warnings;
-    }
-
     /// <summary>Tipo de uma camada só, com a espessura e o material pedidos; sem ele, copia o do elemento ou outro do projeto.</summary>
     private FloorType? SlabType(RevitSlab slab, Floor? here)
     {
@@ -180,7 +137,7 @@ internal sealed partial class ModelWriter
         bool Fits(FloorType type)
         {
             using var layers = type.GetCompoundStructure();
-            return layers is { LayerCount: 1 } && layers.VariableLayerIndex == (slab.EdgeThickness > 0 ? 0 : -1) && Math.Abs(layers.GetWidth() - thickness) < ModelReader.ToFeet(0.0005)
+            return layers is { LayerCount: 1 } && Math.Abs(layers.GetWidth() - thickness) < ModelReader.ToFeet(0.0005)
                 && doc.GetElement(layers.GetMaterialId(0)) is Material m && new RevitMaterial(m.Name, wanted.Kind).Matches(wanted);
         }
 
@@ -194,7 +151,7 @@ internal sealed partial class ModelWriter
             return null;
         using var before = source.GetCompoundStructure();
         var material = MaterialFor(wanted, before is { LayerCount: > 0 } ? doc.GetElement(before.GetMaterialId(Math.Max(0, before.StructuralMaterialIndex))) as Material : null);
-        var name = $"{(slab.Foundation ? "Fundação" : "Laje")} {slab.Thickness * 1000:0} mm {slab.Material}{(slab.EdgeThickness > 0 ? " piramidal" : "")}";
+        var name = $"{(slab.Foundation ? "Fundação" : "Laje")} {slab.Thickness * 1000:0} mm {slab.Material}";
         var free = name;
         for (var i = 2; types.Exists(t => t.Name == free); i++)
             free = $"{name} ({i})";
@@ -203,9 +160,6 @@ internal sealed partial class ModelWriter
         // Laje só aceita camada sem acabamento de borda, e a estrutura nova vem com o das paredes.
         structure.EndCap = EndCapCondition.NoEndCap;
         structure.StructuralMaterialIndex = 0;
-        // Camada variável: o topo desce nas bordas e o fundo continua plano.
-        if (slab.EdgeThickness > 0)
-            structure.VariableLayerIndex = 0;
         type.SetCompoundStructure(structure);
         return type;
     }

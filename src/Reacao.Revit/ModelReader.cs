@@ -28,15 +28,28 @@ internal static class ModelReader
         return collector.OfClass(typeof(Floor)).Cast<Floor>().Where(f => BarNumbers.Of(f) is not null).OrderBy(f => f.Id.Value).ToList();
     }
 
-    public static bool IsFoundation(Floor floor) => floor.Category?.BuiltInCategory == BuiltInCategory.OST_StructuralFoundation;
+    public static bool IsFoundation(Element element) => element.Category?.BuiltInCategory == BuiltInCategory.OST_StructuralFoundation;
 
     /// <summary>Estacas que o Reação criou para a fundação.</summary>
     public static List<FamilyInstance> Piles(Document doc, int foundation)
     {
         using var collector = new FilteredElementCollector(doc);
         return collector.OfCategory(BuiltInCategory.OST_StructuralFoundation).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
-            .Where(p => BarNumbers.Of(p) == foundation).OrderBy(p => p.Id.Value).ToList();
+            .Where(p => BarNumbers.Of(p) == foundation && !IsPyramid(p.Symbol)).OrderBy(p => p.Id.Value).ToList();
     }
+
+    /// <summary>A fundação do Reação com este número: laje de fundação ou, na piramidal, a família da sapata.</summary>
+    public static Element? Foundation(Document doc, int number)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return (Element?)Slabs(doc).Find(f => IsFoundation(f) && BarNumbers.Of(f) == number)
+            ?? collector.OfCategory(BuiltInCategory.OST_StructuralFoundation).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
+                .Where(f => BarNumbers.Of(f) == number && IsPyramid(f.Symbol)).MinBy(f => f.Id.Value);
+    }
+
+    /// <summary>Família de sapata com altura na borda e topo plano, como a cônica da biblioteca do Revit.</summary>
+    public static bool IsPyramid(FamilySymbol type) => new[] { "Largura", "Comprimento", "Espessura da fundação", "h1", "L1", "B1" }
+        .All(p => type.LookupParameter(p) is { StorageType: StorageType.Double, IsReadOnly: false });
 
     public static List<LoadedType> LoadedTypes(Document doc)
     {

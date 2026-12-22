@@ -20,7 +20,7 @@ internal sealed record RebarHost(string Name, Element? Element, IReadOnlyList<Re
             {
                 var side = (ModelWriter.Feet(s.Outline[1]) - ModelWriter.Feet(s.Outline[0])).Normalize();
                 return new RebarHost($"{(s.Foundation ? "fundação" : "laje")} {s.Number}",
-                    slabs.Find(f => BarNumbers.Of(f) == s.Number && ModelReader.IsFoundation(f) == s.Foundation), s.Rebars, [side, XYZ.BasisZ.CrossProduct(side), XYZ.BasisZ]);
+                    s.Foundation ? ModelReader.Foundation(doc, s.Number) : slabs.Find(f => BarNumbers.Of(f) == s.Number && !ModelReader.IsFoundation(f)), s.Rebars, [side, XYZ.BasisZ.CrossProduct(side), XYZ.BasisZ]);
             })).ToList();
     }
 }
@@ -115,6 +115,17 @@ internal sealed class RebarWriter(Document doc)
             _warnings.Add($"Falta no projeto o gancho de estribo de {string.Join(", ", noHook)}; os estribos saíram sem gancho.");
         if (otherSteel.Count > 0)
             _warnings.Add($"O projeto não tem vergalhão desta bitola com o aço pedido: {string.Join(", ", otherSteel)}. Confira a bitola e o nome dos tipos.");
+    }
+
+    public IReadOnlyList<string> Warnings => _warnings;
+
+    /// <summary>Se alguma barra saiu do lugar ao gravar: acontece na primeira vez que o estribo encosta nas barras, e receber de novo acerta.</summary>
+    public bool Moved => _held.Exists(h => Off(h) > ModelReader.ToFeet(0.0005));
+
+    private static double Off((string Host, RevitRebar Source, Rebar Rebar, XYZ Axis) held)
+    {
+        var ((low, high), (from, to)) = (Reach(held.Rebar, held.Axis), Reach(held.Source, held.Axis));
+        return Math.Max(Math.Abs(low - from), Math.Abs(high - to));
     }
 
     /// <summary>Avisos, com a posição das barras conferida depois de gravada a transação, que ainda pode mover as faces da peça.</summary>

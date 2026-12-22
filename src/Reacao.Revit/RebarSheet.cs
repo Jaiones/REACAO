@@ -134,21 +134,18 @@ internal static class RebarSheet
         });
 
     /// <summary>Etiqueta da posição numa barra só, sem linha de chamada se não for pedida: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
-    internal static void Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings, bool leader = false, XYZ? end = null) =>
+    /// <returns>Nulo se o Revit não a criou; o motivo fica nos avisos.</returns>
+    internal static IndependentTag? Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings, bool leader = false)
+    {
+        IndependentTag? tag = null;
         Try(warnings, $"Etiqueta de {MarkOf(rebar)}", () =>
         {
             // Desde o Revit 2023 a etiqueta marca o subelemento, não o conjunto.
-            var bar = rebar.GetSubelements()[0].GetReference();
-            var tag = IndependentTag.Create(doc, type, view.Id, bar, leader, orientation, at);
-            // Com a ponta livre, a chamada aponta a barra que a vista mostra, e a etiqueta segue presa à primeira, que sempre existe.
-            if (leader && end is not null)
-            {
-                tag.LeaderEndCondition = LeaderEndCondition.Free;
-                tag.SetLeaderEnd(bar, end);
-            }
-
+            tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[0].GetReference(), leader, orientation, at);
             tag.TagHeadPosition = at;
         });
+        return tag;
+    }
 
     /// <summary>Tabela de ferros nativa da montagem: uma linha por posição e bitola, com o total de barras somado pelo Revit.</summary>
     internal static ViewSchedule? Table(Document doc, ElementId assembly, string name, List<string> warnings)

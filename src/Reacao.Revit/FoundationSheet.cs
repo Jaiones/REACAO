@@ -15,7 +15,7 @@ public static class FoundationSheet
     private const double Row = 21;
 
     /// <summary>Número gravado na fundação pelo Reação; nulo se o elemento não é fundação ou não veio dele.</summary>
-    internal static int? NumberOf(Element element) => element is Floor floor && ModelReader.IsFoundation(floor) ? BarNumbers.Of(floor) : null;
+    internal static int? NumberOf(Element element) => ModelReader.IsFoundation(element) && (element is Floor || element is FamilyInstance f && ModelReader.IsPyramid(f.Symbol)) ? BarNumbers.Of(element) : null;
 
     /// <summary>Cria a folha da fundação; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
@@ -23,20 +23,20 @@ public static class FoundationSheet
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int foundation, string number, string titleBlock = "")
     {
         ArgumentNullException.ThrowIfNull(doc);
-        var floor = ModelReader.Slabs(doc).Find(f => NumberOf(f) == foundation);
+        var footing = ModelReader.Foundation(doc, foundation);
         using var axes = Transform.Identity;
-        if (floor is not null)
+        if (footing is not null)
         {
             // O Revit reordena os lados do contorno; as barras de baixo são sempre as da direção a.
-            var lowest = RebarWriter.Existing(doc, [floor.Id]).Select(doc.GetElement).Cast<Rebar>()
+            var lowest = RebarWriter.Existing(doc, [footing.Id]).Select(doc.GetElement).Cast<Rebar>()
                 .Where(r => !IsTransverse(r) && !Parallel(r, XYZ.BasisZ)).MinBy(Height);
             if (lowest is not null)
                 axes.BasisX = (Longest(lowest).GetEndPoint(1) - Longest(lowest).GetEndPoint(0)).Normalize();
-            (axes.BasisY, axes.Origin) = (XYZ.BasisZ.CrossProduct(axes.BasisX), Middle(Corners(floor)));
+            (axes.BasisY, axes.Origin) = (XYZ.BasisZ.CrossProduct(axes.BasisX), Middle(Corners(footing)));
         }
 
         var a = axes.BasisX;
-        return Build(doc, "A fundação", "da fundação", floor, foundation, number, titleBlock,
+        return Build(doc, "A fundação", "da fundação", footing, foundation, number, titleBlock,
             (sheet, assembly, host, rebars, warnings) => Draw(doc, sheet, assembly, foundation, host, a, rebars, warnings),
             ModelReader.Piles(doc, foundation).Select(p => p.Id), axes);
     }
@@ -145,7 +145,9 @@ public static class FoundationSheet
         for (var i = 0; i < sections.Count; i++)
         {
             var (view, bars, half) = (sections[i], i == 0 ? alongA : [.. alongB, .. upright], i == 0 ? halfA : halfB);
-            var (over, under) = (PaperOf(depth) / 2 + PaperOf(rise) + 10, PaperOf(depth) / 2 + (!cap ? 18 : i == 0 && upright.Count > 0 ? 30 : 12));
+            // A faixa dos estribos vai em cima: embaixo estão as estacas.
+            var zone = i == 0 && upright.Count > 0 ? PaperOf(rise) + 6 : 0;
+            var (over, under) = (PaperOf(depth) / 2 + PaperOf(rise) + (zone > 0 ? 24 : 10), PaperOf(depth) / 2 + (cap ? 12 : 18));
             foreach (var mark in Marks(cap ? bars : []))
             {
                 // As pernas apontam para dentro da peça; a etiqueta fica do lado do trecho reto.
@@ -165,7 +167,7 @@ public static class FoundationSheet
             if (i == 0)
             {
                 ColumnSheet.Elevations(doc, view, corners, faces, warnings);
-                Zones(doc, view, corners, upright, view.RightDirection, -XYZ.BasisZ, 9, style, warnings);
+                Zones(doc, view, corners, upright, view.RightDirection, XYZ.BasisZ, zone, style, warnings);
             }
 
             // A etiqueta do arranque já traz o espaçamento na planta da sapata.
@@ -190,6 +192,9 @@ public static class FoundationSheet
                     if (mark.Where(r => (Axis(r)[^1] - view.Origin).DotProduct(view.ViewDirection) < 0).MinBy(r => InPlane(view, Axis(r)[^1]).DistanceTo(above)) is { } shownBar)
                         Tag(doc, view, shownBar, label, above, TagOrientation.Horizontal, warnings, leader: true);
                 }
+
+                foreach (var mark in Marks(level))
+                    Tag(doc, view, mark.First(), label, above - view.RightDirection * (Paper(44) * scale), TagOrientation.Horizontal, warnings, leader: true);
 
                 view.CropBoxActive = false;
                 doc.Regenerate();
