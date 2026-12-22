@@ -45,10 +45,16 @@ public sealed record WindSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Eccentric { get; init; }
 
+    /// <summary>
+    /// Abertura dominante (NBR 6123 6.3.2.2; formato 36, ADR 0260): o Cpi de cada direção sai da posição do pano em
+    /// relação ao vento. Nula = sem abertura dominante. O pano não é conferido na leitura: quem confere é o gerador.
+    /// </summary>
+    public WindDominantOpening? DominantOpening { get; init; }
+
     // Igualdade pelo conteúdo das listas (o record compararia por referência).
     public bool Equals(WindSettings? other) =>
         other is not null && Edition == other.Edition && V0.Equals(other.V0) && S1.Equals(other.S1) && Category == other.Category
-        && BuildingClass == other.BuildingClass && S3Group == other.S3Group && Friction.Equals(other.Friction) && Eccentric == other.Eccentric && Cpi.SequenceEqual(other.Cpi)
+        && BuildingClass == other.BuildingClass && S3Group == other.S3Group && Friction.Equals(other.Friction) && Eccentric == other.Eccentric && DominantOpening == other.DominantOpening && Cpi.SequenceEqual(other.Cpi)
         && Directions.SequenceEqual(other.Directions)
         && (Panels is null ? other.Panels is null : other.Panels is not null && Panels.SequenceEqual(other.Panels));
 
@@ -74,9 +80,18 @@ public sealed record WindSettings
             errors.Add("Vento: Cpi inválido.");
         if (Friction is { } cf && !(cf >= 0 && cf < 1))
             errors.Add("Vento: o coeficiente de atrito vai de 0 a 1 (exclusive).");
+        if (DominantOpening is { } o && !(o.Ratio > 0 && double.IsFinite(o.Ratio)))
+            errors.Add("Vento: a razão de áreas da abertura dominante precisa ser maior que zero.");
         return errors;
     }
 }
+
+/// <summary>
+/// Abertura dominante numa parede (formato 36, ADR 0260).
+/// </summary>
+/// <param name="Panel">Id do pano de carga (parede) que tem a abertura.</param>
+/// <param name="Ratio">Área da abertura dominante sobre a soma das áreas das demais aberturas (NBR 6123 6.3.2.2).</param>
+public sealed record WindDominantOpening(int Panel, double Ratio);
 
 /// <summary>
 /// Origem de um caso de vento gerado (formato 15, ADR 0059): direção (graus) e Cpi. Caso com origem foi gerado e pode ser
