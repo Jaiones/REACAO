@@ -79,8 +79,14 @@ public sealed class SpaceFrameGeneratorTests
         Assert.Equal(12 * 5 * p, horizontal.Sum(x => Area(x.Outline)), 6);
         Assert.Equal(2 * (12 + 5) * 6, d.LoadPanels.Values.Except(horizontal).Sum(x => Area(x.Outline)), 6);
 
-        var model = ModelBridge.ToModel(d with { Wind = new WindSettings { V0 = 30, Cpi = [0.2, -0.3] } });
-        Assert.NotEmpty(Reacao.Codes.Wind.WindCaseGenerator.Generate(model).Cases);
+        // O vento só no envelope: cobertura e fachadas; o piso do meio não recebe pressão.
+        var floor = horizontal.Where(x => x.Outline[0].Z < 6).Select(x => x.Id).ToHashSet();
+        Assert.Equal(nx * ny, floor.Count);
+        Assert.Equal(d.LoadPanels.Keys.Where(k => !floor.Contains(k)).Order(), d.Wind!.Panels!.Order());
+        var model = ModelBridge.ToModel(d with { Wind = d.Wind with { V0 = 30 } });
+        var cases = Reacao.Codes.Wind.WindCaseGenerator.Generate(model).Cases;
+        Assert.NotEmpty(cases);
+        Assert.All(cases, c => Assert.DoesNotContain(c.Case.PanelLoads, l => floor.Contains(l.Panel)));
     }
 
     private static double Area(IReadOnlyList<Vector3> o)

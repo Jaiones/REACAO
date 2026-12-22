@@ -58,7 +58,8 @@ public static partial class GeneratorEdits
 
     /// <summary>
     /// Panos de carga do prédio: um por vão em cada piso e na cobertura (cargas de área sobre as vigas) e um por vão e
-    /// pavimento nas quatro fachadas (o vento). Cada pano apoia nas vigas e pilares do seu vão. Medidas em m.
+    /// pavimento nas quatro fachadas (o vento). Cada pano apoia nas vigas e pilares do seu vão. Os pisos internos vêm
+    /// primeiro; o vento (WindSettings.Panels) fica só com a cobertura e as fachadas. Medidas em m.
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<Vec3>> SpaceFramePanels(Vec3 origin, IReadOnlyList<double> spansX, IReadOnlyList<double> spansY,
         IReadOnlyList<double> heights)
@@ -102,9 +103,18 @@ public static partial class GeneratorEdits
             Apply = d =>
             {
                 d = build.Apply(d);
+                var ids = new List<int>();
                 foreach (var outline in panels)
+                {
+                    var before = d.LoadPanels.Keys.ToHashSet();
                     d = PanelEdits.Add(outline, PanelDistribution.TwoWay, null, null, 0).Apply(d);
-                return d;
+                    ids.AddRange(d.LoadPanels.Keys.Where(k => !before.Contains(k)));
+                }
+
+                // O vento só age no envelope: os pisos internos (os primeiros panos) ficam fora de WindSettings.Panels.
+                var interior = (heights.Count - 1) * spansX.Count * spansY.Count;
+                var wind = d.Wind ?? new WindSettings { Cpi = [0.2, -0.3], S3Group = 3 };
+                return d with { Wind = wind with { Panels = ids.Skip(interior).ToList() } };
             },
         };
     }
