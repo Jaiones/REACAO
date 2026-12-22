@@ -85,7 +85,8 @@ public sealed partial class LoadReductionViewModel : Document
         if (SelectedCase is not null && Cases.Contains(SelectedCase) && SelectedCase == previous)
             Recalculate();
         else
-            SelectedCase = Cases.Contains(previous ?? "") ? previous : Cases.FirstOrDefault();
+            SelectedCase = Cases.Contains(previous ?? "") ? previous
+                : Cases.FirstOrDefault(c => set.Model?.LoadCases.Any(k => k.Name == c && k.Nature == LoadNature.Variable) == true) ?? Cases.FirstOrDefault();
     }
 
     private void Recalculate()
