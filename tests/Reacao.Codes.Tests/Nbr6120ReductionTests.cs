@@ -1,5 +1,6 @@
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
 
 namespace Reacao.Codes.Tests;
 
@@ -11,8 +12,10 @@ namespace Reacao.Codes.Tests;
 /// </summary>
 public class Nbr6120ReductionTests
 {
-    [Fact]
-    public void ColumnAxialIsReducedFloorByFloor()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // modelo calculado com desaprumo h/333: o pilar deixa de ser exatamente vertical
+    public void ColumnAxialIsReducedFloorByFloor(bool sway)
     {
         var steel = new Material("aço", 200e6, 0, 77e6);
         var s = new Section("P", 1e-2, 1e-4, 1e-4, 1e-6);
@@ -30,8 +33,9 @@ public class Nbr6120ReductionTests
             m.AddMember(new Member(k + 21, m.GetNode(k + 2), m.GetNode(k + 12), s, steel)); // viga, não entra
         }
 
-        var stacks = Nbr6120Reduction.ColumnStacks(m);
+        var stacks = Nbr6120Reduction.ColumnStacks(sway ? GeometricImperfection.Sway(m, 1, 0) : m);
         Assert.Equal(2, stacks.Count);
+        Assert.Equal([(0.0, 0.0), (5.0, 0.0)], stacks.Select(x => (x.X, x.Y))); // posição do pé
         var stack = stacks[0];
         Assert.Equal(new[] { 18.0, 15, 12, 9, 6, 3 }, stack.FloorElevationsTopDown);
 

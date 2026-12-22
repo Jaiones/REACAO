@@ -94,7 +94,7 @@ public sealed partial class ConnectionChecksViewModel : Document
         var c = r.Connection;
         var kind = _l["connections.kind." + Modules.Ligacoes.ConnectionsViewModel.KindOf(c)];
         if (r.Problem is not null || r.Trail is null)
-            return new(c.Id, kind, c.Node, "", "", null, r.Problem ?? _l["checks.status.NotChecked"], "");
+            return new(c.Id, kind, c.Node, "", "", null, _l["checks.status.NotChecked"], r.Problem ?? "");
         var verdicts = r.Trail.All().Select(s => s.Verdict).OfType<TrailVerdict>().ToList();
         double? u = verdicts.Count == 0 ? null : Math.Round(verdicts.Max(v => v.Utilization), 3);
         var ok = verdicts.All(v => v.Ok);

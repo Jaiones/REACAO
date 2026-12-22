@@ -21,7 +21,9 @@ public sealed class ResultDesignForces : IDesignForces
     public ResultDesignForces(ResultSet set)
     {
         _model = set.Model ?? throw new ArgumentException("Resultado sem modelo de análise.", nameof(set));
-        _members = _model.Members.ToDictionary(m => m.Id);
+        // Comprimentos do documento: com desaprumo a barra calculada é um pouco mais longa, e a seção da ponta cairia fora
+        // do trecho destravado (a norma ficava com C_b = 1 justo no maior momento).
+        _members = set.Plumb!.Members.ToDictionary(m => m.Id);
         _pieces = AnalysisRunner.PiecesOf(_model) ?? new Dictionary<int, IReadOnlyList<PieceSpan>>();
         var combinations = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToList();
         _states = combinations.ToDictionary(s => s.Name);

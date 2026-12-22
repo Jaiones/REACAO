@@ -16,8 +16,7 @@ public sealed class ConnectionResultsTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    [Fact]
-    public async Task Results_tab_lists_each_connection_with_its_trail_and_selects_the_node()
+    private void Calculate()
     {
         var model = ModelFile.FromJson(ConnectionsModuleTests.Frame());
         model.AddSupport(new Support(model.GetNode(3), [true, true, true, true, true, true]));
@@ -31,6 +30,12 @@ public sealed class ConnectionResultsTests : IDisposable
         Assert.True(_s.Vm.Registry.Run("model.connections"));
         _s.Vm.Connections!.CreateCommand.Execute(null); // chapa de cisalhamento
         _s.Vm.RunAnalysisNow();
+    }
+
+    [Fact]
+    public async Task Results_tab_lists_each_connection_with_its_trail_and_selects_the_node()
+    {
+        Calculate();
 
         Assert.True(_s.Vm.Registry.Run("design.connections"));
         await _s.Vm.LastOperation;
@@ -48,5 +53,23 @@ public sealed class ConnectionResultsTests : IDisposable
 
         vm.Selected = row;
         Assert.Equal([1], _s.Vm.Interaction.Selection.Nodes);
+    }
+
+    // Ligação que não pode ser verificada: a situação diz isso e o motivo inteiro fica no painel da conta.
+    [Fact]
+    public async Task Connection_not_checked_shows_the_whole_reason()
+    {
+        Calculate();
+        var json = ModelFile.ToJson(_s.Vm.LastResults.Model!);
+        Assert.Contains("A325", json);
+        _s.Vm.Session.OpenJson(System.Text.RegularExpressions.Regex.Replace(json, "\"[^\"]*A325[^\"]*\"", "\"parafuso desconhecido\""));
+        _s.Vm.RunAnalysisNow();
+        Assert.True(_s.Vm.Registry.Run("design.connections"));
+        await _s.Vm.LastOperation;
+        var row = Assert.Single(_s.Vm.ConnectionChecks!.Rows);
+        Assert.Equal(_s.L["checks.status.NotChecked"], row.Status);
+        var problem = ConnectionChecks.Run(_s.Vm.LastResults.Model!, new ResultDesignForces(_s.Vm.LastResults)).Single().Problem;
+        Assert.False(string.IsNullOrEmpty(problem));
+        Assert.Equal(problem, row.Trail);
     }
 }
