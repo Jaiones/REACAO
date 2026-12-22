@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -27,7 +28,7 @@ public sealed partial class MemberChecksViewModel : Document
     public const uint Unchecked = 0xFF8A8F98;
 
     private readonly Localizer _l;
-    private readonly IMemberDesigner _designer;
+    private readonly IMemberDesigner? _designer;
     private readonly Func<Member, bool> _include;
 
     /// <summary>
@@ -38,7 +39,7 @@ public sealed partial class MemberChecksViewModel : Document
         string titleKey = "checks.title", string id = "MemberChecks")
     {
         _l = l;
-        _designer = designer ?? new SteelMemberDesigner();
+        _designer = designer;
         // A tabela padrão é a do aço (NBR 8800/14762): concreto e madeira ficam com as normas deles.
         _include = include ?? (m => m.Material.Kind != MaterialKind.Timber && !ConcreteMemberDesigner.IsConcrete(m.Material));
         Id = id;
@@ -47,6 +48,9 @@ public sealed partial class MemberChecksViewModel : Document
         Title = l[titleKey];
         l.LanguageChanged += (_, _) => Title = _l[titleKey];
     }
+
+    /// <summary>Aço (NBR 8800) com os furos das ligações do modelo na área líquida da tração.</summary>
+    internal static SteelMemberDesigner Steel(StructuralModel model) => new(new ConnectionNetSections(model));
 
     /// <summary>Tela do concreto (NBR 6118): só as barras de concreto.</summary>
     public static MemberChecksViewModel Concrete(Localizer l) =>
@@ -142,7 +146,7 @@ public sealed partial class MemberChecksViewModel : Document
                 return;
             }
 
-            var results = await Task.Run(() => _designer.Check(model, forces, ids));
+            var results = await Task.Run(() => (_designer ?? Steel(model)).Check(model, forces, ids));
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
                 Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
             FillConcrete(model);

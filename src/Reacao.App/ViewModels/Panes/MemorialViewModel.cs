@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
@@ -85,7 +86,7 @@ public sealed partial class MemorialViewModel : Document
                 if (forces.Combinations.Any(c => c.Ultimate))
                 {
                     if (steel.Count > 0)
-                        results.AddRange(new SteelMemberDesigner().Check(model, forces, steel));
+                        results.AddRange(new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, steel));
                     if (concrete.Count > 0)
                         results.AddRange(new ConcreteMemberDesigner().Check(model, forces, concrete));
                 }
