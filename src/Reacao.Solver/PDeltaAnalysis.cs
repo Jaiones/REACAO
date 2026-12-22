@@ -112,30 +112,13 @@ public static class PDeltaAnalysis
         }
         else
         {
-            result = LinearStaticAnalysis.Run(model, loadCase, factors);
-        }
-        if (limited.Count > 0)
-        {
-            LinearStaticAnalysis.RunOnce(model, loadCase, new LinearStaticAnalysis.SolveOptions { Case = data }, out var first);
-            inactive = LinearStaticAnalysis.Forbidden(limited, first);
-            for (var i = 0; i < DefaultMaxIterations; i++)
-            {
-                result = LinearStaticAnalysis.RunOnce(
-                    model, loadCase, new LinearStaticAnalysis.SolveOptions { Inactive = inactive, HalvePairs = true, Case = data }, out var s);
-                var next = LinearStaticAnalysis.Forbidden(limited, s);
-                if (next.SetEquals(inactive))
-                {
-                    break;
-                }
-
-                inactive = next;
-            }
+            result = LinearStaticAnalysis.Run(model, loadCase, factors, out nearby);
         }
 
-        // Base elástica de um só sentido: o contato parte do equilíbrio de 1ª ordem e é atualizado a cada iteração.
+        // Barras de um só sentido e base que descola: o estado parte do equilíbrio de 1ª ordem e é atualizado a cada iteração.
         var contact = result.Active?.FoundationContact;
         IReadOnlySet<int> lifted = result.Active?.LiftedShells ?? new HashSet<int>();
-        if (limited.Count == 0 && result.Active is { } state)
+        if (result.Active is { } state)
         {
             inactive = state.Inactive.ToHashSet();
         }

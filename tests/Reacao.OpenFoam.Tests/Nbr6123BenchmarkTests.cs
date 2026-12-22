@@ -74,30 +74,30 @@ public class Nbr6123BenchmarkTests
     }
 
     /// <summary>
-    /// Galpão de 30 × 20 m com três tramos de a' = 10 m ao longo de x, calha a 6 m e cumeeira a 8 m (a geometria dos
+    /// Galpão de 10·tramos × 20 m (três tramos por padrão) com tramos de a' = 10 m ao longo de x, calha a 6 m e cumeeira a 8 m (a geometria dos
     /// testes do gerador, Tabelas 10 e 12 da NBR 6123:2023), fechado para o CFD: panos 1 e 2 são os oitões y = 0 e
-    /// y = 20, recortados pelo perfil do telhado; 3 e 4 as paredes x = 0 e x = 30; 10 a 15 as águas na ordem de x.
+    /// y = 20, recortados pelo perfil do telhado; 3 e 4 as paredes x = 0 e x = 10·tramos; de 10 em diante as águas na ordem de x.
     /// Simétrico: duas águas por tramo. Shed: água subindo para +x e face vertical de 6 a 8 m no fim de cada tramo.
     /// </summary>
-    internal static StructuralModel MultiSpan(bool shed)
+    internal static StructuralModel MultiSpan(bool shed, int spans = 3)
     {
         var m = new StructuralModel();
         var top = new List<(double X, double Z)> { (0, 6) };
-        for (var k = 0; k < 3; k++)
+        for (var k = 0; k < spans; k++)
         {
             var x = 10.0 * k;
             if (shed) top.AddRange([(x + 10, 8), (x + 10, 6)]);
             else top.AddRange([(x + 5, 8), (x + 10, 6)]);
         }
 
-        if (shed) top.RemoveAt(top.Count - 1); // o oitão sobe direto de (30, 0) a (30, 8), sem vértice alinhado
-        var front = new List<Vector3> { new(0, 0, 0), new(30, 0, 0) };
+        if (shed) top.RemoveAt(top.Count - 1); // o oitão sobe direto de (10·tramos, 0) a (10·tramos, 8), sem vértice alinhado
+        var front = new List<Vector3> { new(0, 0, 0), new(10 * spans, 0, 0) };
         front.AddRange(Enumerable.Reverse(top).Select(t => new Vector3(t.X, 0, t.Z)));
         m.SetLoadPanel(new LoadPanel(1, front.ToArray()));
         m.SetLoadPanel(new LoadPanel(2, Enumerable.Reverse(front).Select(v => v with { Y = 20 }).ToArray()));
         m.SetLoadPanel(new LoadPanel(3, [new(0, 20, 0), new(0, 0, 0), new(0, 0, 6), new(0, 20, 6)]));
-        m.SetLoadPanel(new LoadPanel(4, [new(30, 0, 0), new(30, 20, 0), new(30, 20, 6), new(30, 0, 6)]));
-        for (var k = 0; k < 3; k++)
+        m.SetLoadPanel(new LoadPanel(4, [new(10 * spans, 0, 0), new(10 * spans, 20, 0), new(10 * spans, 20, 6), new(10 * spans, 0, 6)]));
+        for (var k = 0; k < spans; k++)
         {
             var x = 10.0 * k;
             if (shed)

@@ -168,8 +168,9 @@ public sealed record RevitSupport(RevitPoint Point, IReadOnlyList<bool> Fixed);
 /// <param name="Direction">Direção da repetição; no estribo, também a normal do plano.</param>
 /// <param name="HookAngle">Ângulo do gancho nas duas pontas do estribo (rad); zero = sem gancho.</param>
 /// <param name="Steel">Aço, "CA-50" por exemplo, para escolher o tipo de vergalhão.</param>
+/// <param name="Layer">Camada da longitudinal da viga: 1 junto à face; zero = não se aplica.</param>
 public sealed record RevitRebar(int Bar, string Mark, bool Stirrup, double Diameter, string Steel, IReadOnlyList<RevitPoint> Points, RevitPoint Direction,
-    int Count = 1, double Spacing = 0, double HookAngle = 0, double Radius = 0)
+    int Count = 1, double Spacing = 0, double HookAngle = 0, double Radius = 0, int Layer = 0)
 {
     internal bool IsValid => Mark is not null && Steel is not null && Direction is not null && Points is not null && Points.All(p => p is not null)
         && Diameter > 0 && Count >= 1 && (Count == 1 || Spacing > 0) && Radius >= 0

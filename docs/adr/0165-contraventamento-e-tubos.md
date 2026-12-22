@@ -170,5 +170,17 @@ A cartela comprimida centrada (tubo soldado, sanduíche, cantoneira dupla e diag
 
 ## Adendo (22/12): X de barra redonda na cobertura
 
-A barra redonda que chega inclinada ao nó de uma viga I (tesoura), sem seguir a direção dela, atravessa a alma dessa viga por um furo (d + 1,5 mm) e fecha com arruela (biselada do lado inclinado) e porca. Usa o mesmo modelo pronto da linha de corrente (`PurlinTemplates.SagRod`), agora com a viga como barra atravessada. A verificação também é a da corrente: tração na rosca (NBR 8800, 6.3.3.1) e alma sob a arruela, com a tração inteira contra a alma, a favor da segurança. A corrente, paralela à tesoura, continua na terça. O esticador fica no meio da barra, fora do nó, e não é gerado.
+A barra redonda que chega inclinada ao nó de uma viga I (tesoura), sem seguir a direção dela, atravessa a alma dessa viga por um furo (d + 1,5 mm) e fecha com arruela (biselada do lado inclinado) e porca. Usa o mesmo modelo pronto da linha de corrente (`PurlinTemplates.SagRod`), agora com a viga como barra atravessada. A verificação também é a da corrente: tração na rosca (NBR 8800, 6.3.3.1) e alma sob a arruela, com a tração inteira contra a alma, a favor da segurança. A corrente, paralela à tesoura, continua na terça. O esticador fica no meio da barra, fora do nó, e não é gerado. No X de parede, sem viga no nó, a barra atravessa a alma do pilar; ela precisa chegar com componente na normal da alma, senão passaria rente a ela.
 
+## Adendo (22/12): mão-francesa da terça na tesoura
+
+Onde a terça apoia numa tesoura I que segue pelo nó (fora do joelho e da cumeeira, onde a mísula já está na mesa inferior) e a tesoura tem momento negativo no nó (mesa inferior comprimida, perto do joelho ou na sucção do vento), o gerador põe uma mão-francesa em cada terça do nó (`PurlinTemplates.FlyBrace`). A mão-francesa é uma cantoneira a 45° no plano da alma da terça, aparafusada nela e, embaixo, numa chapa soldada na alma e na mesa inferior da tesoura.
+
+- **Verificação** (`FlyBraceDesign`). A contenção nodal segue a AISC 360-22, Apêndice 6, 6.3.2a, porque a NBR 8800 não dá a força e a rigidez do travamento. A força é P_br = 0,02·M_r/h_o, levada ao longo da cantoneira. A rigidez exigida, β_br = 10·M_r/(0,75·L_br·h_o), é comparada com a rigidez axial da cantoneira projetada. A cantoneira comprimida é verificada pela NBR 8800 5.3.5.4.2, o parafuso ao corte e a pressão de contato na cantoneira, na alma da terça e na chapa. A cantoneira vai de L 38 a L 76, a menor que passa.
+- **Flambagem lateral.** As ligações passam a informar ao dimensionamento das barras onde a mesa inferior está travada (`IFlangeBraces`, implementado por `ConnectionNetSections`). Na tesoura definida como peça, cada nó de dentro com mão-francesa vira um travamento da mesa inferior. Isso encurta o L_b dos trechos com momento negativo e aparece na nota MAO_FRANCESA.
+
+## Adendo (22/12): guarda-corpo de escada
+
+O montante tubular (`BracingTemplates.RailPost`) passa a sair também no banzo inclinado da escada, até 60°. A placa ou o corte do montante seguem o plano da mesa: a peça gira até a direção do banzo em planta e inclina com ele (`PartPlacement.Tilt`, formato 31). A placa de quatro parafusos só sai quando cabe na largura da mesa. Senão, o montante é cortado pelo plano da mesa (plano de referência do formato 32, que agora também corta a barra como uma chapa sem espessura) e soldado direto nela; só a solda é verificada, como linha (NBR 8800:2024, 6.2.5). Montante mais largo que a mesa (banzo de perfil U) fica sem modelo pronto.
+
+Barra inclinada com papel de viga (banzo de escada) deixou de ser tomada como diagonal pela inclinação: antes, um banzo U recebia cartela ou cruzamento junto com o montante.

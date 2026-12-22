@@ -173,22 +173,9 @@ public sealed class ReadTools
     }
 
     /// <summary>Nome do estado para mostrar: a envoltória não tem nome no núcleo, então recebe "Envoltória".</summary>
-    internal static string DisplayName(ResultState state) => state.IsEnvelope ? "Envoltória" : state.Name;
+    internal static string DisplayName(ResultState state) => AssistantReports.StateName(state);
 
-    internal static double MaxDisplacement(ResultState state, StructuralModel? model)
-    {
-        if (model is null)
-            return 0;
-        if (state.IsEnvelope)
-            return model.Nodes.Select(n => state.Envelope!.Displacement(n.Id).Max)
-                .Select(u => Math.Sqrt(u.Ux * u.Ux + u.Uy * u.Uy + u.Uz * u.Uz))
-                .DefaultIfEmpty(0).Max();
-        if (state.State is null)
-            return 0;
-        return model.Nodes.Select(n => state.State.Displacement(n.Id))
-            .Select(u => Math.Sqrt(u.Ux * u.Ux + u.Uy * u.Uy + u.Uz * u.Uz))
-            .DefaultIfEmpty(0).Max();
-    }
+    internal static double MaxDisplacement(ResultState state, StructuralModel? model) => AssistantReports.MaxDisplacement(state, model);
 
     internal static List<MessageInfo> Messages(ResultSet result) => AssistantReports.Messages(result);
 

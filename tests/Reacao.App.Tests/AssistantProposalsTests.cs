@@ -133,6 +133,39 @@ public class AssistantProposalsTests
         Assert.False(vm.CanUndo);
     }
 
+    /// <summary>
+    /// Antes e depois na tela: a viga biapoiada da MemberChecksTests (L = 6 m, q = 20 kN/m) recebe mais 20 kN/m. Pela
+    /// estática da viga biapoiada, M = qL²/8 vai de 90 para 180 kN·m e cada reação de qL/2 = 60 para 120 kN; o modelo
+    /// não muda até aprovar, e aprovar é um passo só do desfazer.
+    /// </summary>
+    [AvaloniaFact]
+    public void Compare_shows_before_and_after_from_the_solver_without_changing_the_model()
+    {
+        var (window, vm) = Open();
+        vm.Session.OpenJson(MemberChecksTests.Beam());
+        var before = vm.Session.Document;
+        var p = Submit(vm, new AddMemberLoadOp("Q", [1], -20));
+        var card = Card(vm, p);
+
+        Pump(card.CompareAsync());
+
+        Assert.Same(before, vm.Session.Document);
+        var elu = card.Comparison.Single(r => r.State == "ELU");
+        Assert.Contains("M 90,0 kN·m", elu.Before);
+        Assert.Contains("R 60,0 kN", elu.Before);
+        Assert.Contains("M 180,0 kN·m", elu.After);
+        Assert.Contains("R 120,0 kN", elu.After);
+        Assert.Contains("Desfazer volta tudo", card.ComparisonNote);
+        Assert.Contains(Texts(window), t => t == elu.After);
+        Capture(window, "assistente-comparar");
+
+        card.ApproveCommand.Execute(null);
+        Dispatch();
+        Assert.NotSame(before, vm.Session.Document);
+        vm.Undo();
+        Assert.Same(before, vm.Session.Document);
+    }
+
     [AvaloniaFact]
     public void Stale_proposal_shows_the_warning_and_changes_nothing()
     {

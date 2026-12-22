@@ -81,9 +81,28 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
                     ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço."
                     : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo C")));
-            if (result.Code == SteelDesignCode.Nbr8800 && result.Checks.Any(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal))
-                && Profile(member.Section) is var (shapeOf, _) && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
-                notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (flexão local da mesa, escoamento local e enrugamento da alma, flambagem lateral e por compressão da alma) não verificadas pela barra: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
+            var local = new List<MemberCheck>();
+            if (result.Code == SteelDesignCode.Nbr8800 && Profile(member.Section) is var (shapeOf, _)
+                && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
+            {
+                // Forças localizadas (5.7) nos nós das pontas: só o I de mesas paralelas em pé, simples.
+                if (shapeOf.Shape == ProfileShape.ParallelFlangeI && member.Section.AxisOnLocalY != SectionAxis.Y && member.Section.Profile?.Arrangement is null
+                    && SteelGrades.Of(member.Material) is { } grade && LocalI(member.Section) is { } li)
+                {
+                    var bearing = model.EffectiveDesignOptions(member).TryGetValue(ColdFormedKeys.BearingLength, out var bl)
+                        && double.TryParse(bl, NumberStyles.Float, CultureInfo.InvariantCulture, out var bv) && bv > 0 ? bv : 0;
+                    var (lc, ln) = LocalForcesAtNodes.Check(model, member, li, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus),
+                        slack ? new TensionOnlyForces(forces) : forces, ultimate, bearing, LocalI);
+                    local.AddRange(lc);
+                    notes.AddRange(ln);
+                }
+
+                if (model.LoadCases.Any(lc => lc.PointLoads.Any(l => l.Member.Id == member.Id)))
+                    notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) das cargas concentradas no meio da barra não verificadas: a barra verifica só as dos nós das pontas (apoio, pilar, terça, joelho).", Nbr8800.Ref("5.7")));
+                else if (local.Count == 0 && shapeOf.Shape != ProfileShape.ParallelFlangeI)
+                    notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
+            }
+
             if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam)
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
             if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
@@ -94,7 +113,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 else
                     notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", $"Vibração do piso não verificada: {why}", Nbr8800.Ref("Anexo I")));
             }
-            return result with { Checks = result.Checks.Concat(deflection).ToList(), Notes = notes };
+            return result with { Checks = result.Checks.Concat(local).Concat(deflection).ToList(), Notes = notes };
         });
     }
 
@@ -141,21 +160,42 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var fck) || fck <= 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "CRITERIO_INVALIDO", $"\"{CompositeColumnKeys.Fck}\" deve ser um número positivo (MPa), não \"{text}\".");
         if (Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade || m.Section.Profile?.Arrangement is not null
-            || profile.Section is not (CircularTubeSection or RectangularTubeSection))
-            return result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO_SO_TUBO", "Pilar misto só com tubo de aço preenchido, isolado: a barra foi verificada como aço só.", Nbr8800.Ref("Anexo M"))).ToList() };
+            || profile.Section is not (CircularTubeSection or RectangularTubeSection or CatalogI) || profile.Section is CatalogI && profile.Shape != ProfileShape.ParallelFlangeI)
+            return result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO_SO_TUBO", "Pilar misto só com tubo de aço preenchido ou perfil I revestido, isolados: a barra foi verificada como aço só.", Nbr8800.Ref("Anexo M"))).ToList() };
         var p = profile.Properties;
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
         var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(fck);
-        var tube = profile.Section switch
+        var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+        Func<double, double, double, double, double, CalcStep> interaction;
+        string kind;
+        if (profile.Section is CatalogI ci)
         {
-            CircularTubeSection c => new FilledTube(true, c.D, c.D, c.T, 0, p.Area, p.Ix, p.Iy, p.Zx, p.Zy, concrete.Fck, concrete.SecantModulus),
-            RectangularTubeSection r => new FilledTube(false, r.H, r.B, r.T, r.R, p.Area, p.Ix, p.Iy, p.Zx, p.Zy, concrete.Fck, concrete.SecantModulus),
-            _ => throw new InvalidOperationException(),
-        };
+            // I revestido: b_c, h_c, Ø e cobrimento das 4 barras de canto vêm do critério, em mm.
+            double? Mm(string key) => options.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && x > 0 ? x / 1000 : null;
+            if (Mm(CompositeColumnKeys.Width) is not { } bc || Mm(CompositeColumnKeys.Height) is not { } hc || Mm(CompositeColumnKeys.BarDiameter) is not { } bar || Mm(CompositeColumnKeys.BarCover) is not { } cover)
+                return Refuse(m, SteelDesignCode.Nbr8800, "CRITERIO_INVALIDO", $"Perfil I revestido: informe b_c, h_c, diâmetro e cobrimento das barras (mm) em \"{CompositeColumnKeys.Width}\", \"{CompositeColumnKeys.Height}\", \"{CompositeColumnKeys.BarDiameter}\" e \"{CompositeColumnKeys.BarCover}\".");
+            var ca50 = Reacao.Catalogs.Materials.ReinforcingSteels.CA50;
+            var (ex, ey, ab) = (bc / 2 - cover, hc / 2 - cover, Math.PI * bar * bar / 4);
+            var encased = new EncasedI(ci.D, ci.Bf, ci.Tf, ci.Tw, p.Area, p.Ix, p.Iy, p.Zx, p.Zy, hc, bc,
+                [new(ex, ey, ab), new(-ex, ey, ab), new(ex, -ey, ab), new(-ex, -ey, ab)], concrete.Fck, concrete.SecantModulus, ca50.Fyk, ca50.ElasticModulus);
+            interaction = (lx, ly, n, mx, my) => Nbr8800CompositeColumn.Interaction(encased, steel, lx, ly, n, mx, my);
+            kind = $"perfil I revestido com concreto de f_ck = {fck:0.#} MPa ({bc * 1000:0} x {hc * 1000:0} mm, 4 Ø {bar * 1000:0.#} mm CA-50 nos cantos)";
+        }
+        else
+        {
+            var tube = profile.Section switch
+            {
+                CircularTubeSection c => new FilledTube(true, c.D, c.D, c.T, 0, p.Area, p.Ix, p.Iy, p.Zx, p.Zy, concrete.Fck, concrete.SecantModulus),
+                RectangularTubeSection r => new FilledTube(false, r.H, r.B, r.T, r.R, p.Area, p.Ix, p.Iy, p.Zx, p.Zy, concrete.Fck, concrete.SecantModulus),
+                _ => throw new InvalidOperationException(),
+            };
+            interaction = (lx, ly, n, mx, my) => Nbr8800CompositeColumn.Interaction(tube, steel, lx, ly, n, mx, my);
+            kind = $"tubo preenchido com concreto de f_ck = {fck:0.#} MPa, sem armadura,";
+        }
+
         var design = model.EffectiveDesign(m);
         var lx = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length);
         var ly = BucklingLengths.WeakAxis(design, length);
-        var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).Where(t => t.F.N < 0).ToList();
         var kept = result.Checks.Where(c => c.Id is not ("nbr8800.compressao" or "nbr8800.interacao") && !c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal)).ToList();
         try
@@ -165,13 +205,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             foreach (var t in all)
             {
                 var (mx, my) = lying ? (t.F.Mz, t.F.My) : (t.F.My, t.F.Mz);
-                var step = Nbr8800CompositeColumn.Interaction(tube, steel, lx, ly, -t.F.N, mx, my);
+                var step = interaction(lx, ly, -t.F.N, mx, my);
                 if (worst is null || step.Verdict!.Utilization > worst.Verdict!.Utilization)
                     (worst, at) = (step, t);
             }
 
             if (worst is null)
-                return result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO_SEM_COMPRESSAO", "Tubo preenchido sem compressão nas combinações: verificado como aço só.", Nbr8800.Ref("Anexo M"))).ToList() };
+                return result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO_SEM_COMPRESSAO", "Pilar misto sem compressão nas combinações: verificado como aço só.", Nbr8800.Ref("Anexo M"))).ToList() };
             var axial = worst.Find("nbr8800.pilarmisto.compressao")!;
             axial.Verdict = new TrailVerdict(-at.F.N <= axial.Value, -at.F.N / axial.Value);
             kept.Add(new MemberCheck("nbr8800.pilarmisto.compressao", axial.Title, axial.Norm!, at.C, at.F.X, axial.Verdict.Utilization, axial) { Forces = at.F });
@@ -179,10 +219,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         }
         catch (NotSupportedException e)
         {
-            return Refuse(m, SteelDesignCode.Nbr8800, "PILAR_MISTO_FORA", $"Tubo preenchido \"{profile.Designation}\": {e.Message}");
+            return Refuse(m, SteelDesignCode.Nbr8800, "PILAR_MISTO_FORA", $"Pilar misto \"{profile.Designation}\": {e.Message}");
         }
 
-        var note = new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO", $"Pilar misto de tubo preenchido com concreto de f_ck = {fck:0.#} MPa, sem armadura, pelo modelo de cálculo I; a introdução de cargas (M.2) e a fase antes do concreto endurecer (M.1.3-i) ficam com o usuário.", Nbr8800.Ref("Anexo M"));
+        var note = new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO", $"Pilar misto de {kind} pelo modelo de cálculo I; a introdução de cargas (M.2) e a fase antes do concreto endurecer (M.1.3-i) ficam com o usuário.", Nbr8800.Ref("Anexo M"));
         return result with { Checks = kept, Notes = result.Notes.Append(note).ToList() };
     }
 
@@ -450,7 +490,19 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Cada trecho é da mesa que ele trava: os da mesa superior valem para M_y > 0 (mesa superior comprimida) e os da
         // inferior para M_y < 0. Correntes só na mesa de cima não ajudam na sucção, e a mesa de baixo destravada não
         // pesa na gravidade.
-        var segments = new[] { (Top: true, F: design.LateralBuckling?.Top), (Top: false, F: design.LateralBuckling?.Bottom) }
+        // Mão-francesa nas ligações: trava a mesa inferior nos nós de dentro da peça (nas pontas da barra, já é trecho).
+        var flyBraces = net is IFlangeBraces fb && piece is not null && design.LateralBuckling?.Bottom?.UnbracedLength is null
+            ? piece.Parts.SelectMany(p => fb.BottomBraces(p.Id).Select(x => p.Offset + (p.Reversed ? p.Length - x : x)))
+                .Where(x => x > 1e-6 && x < length - 1e-6).Select(x => Math.Round(x, 6)).Distinct().ToList()
+            : [];
+        var bottom = flyBraces.Count == 0 ? design.LateralBuckling?.Bottom
+            : (design.LateralBuckling?.Bottom ?? new FlangeBracing()) with
+            {
+                BracePositions = (design.LateralBuckling?.Bottom?.BracePositions ?? []).Concat(flyBraces).Distinct().Order().ToList(),
+            };
+        if (flyBraces.Count > 0)
+            notes.Add(new(CriteriaIssueKind.Note, "MAO_FRANCESA", $"Mesa inferior travada pelas mãos-francesas das ligações em {string.Join("; ", flyBraces.Select(x => x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))} m da peça.", Aisc360.Ref("Apêndice 6, 6.3.2a")));
+        var segments = new[] { (Top: true, F: design.LateralBuckling?.Top), (Top: false, F: bottom) }
             .SelectMany(t =>
             {
                 var f = t.F;
@@ -1370,6 +1422,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var mass = total / m.Length / spacing * 1000 / 9.81;
         return mass > 0 ? mass : null;
     }
+
+    /// <summary>Perfil I de mesas paralelas do catálogo nas cotas da NBR 8800 (h entre os raios); nulo nas demais seções.</summary>
+    private static ISection? LocalI(Section section) =>
+        Profile(section) is ({ Shape: ProfileShape.ParallelFlangeI, Section: CatalogI ci } p, var f) && section.Profile?.Arrangement is null
+            ? new ISection(ci.D, ci.Bf, ci.Tf, ci.Tw, ci.D - 2 * ci.Tf - 2 * ci.R, p.Properties.Area, p.Properties.Ix, p.Properties.Iy, p.Properties.J, p.Properties.Wx, p.Properties.Zx, f.Fabrication == Fabrication.Welded)
+            : null;
 
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)
     {

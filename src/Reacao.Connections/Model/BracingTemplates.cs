@@ -684,7 +684,9 @@ public static class BracingTemplates
 
     /// <summary>
     /// Montante tubular <paramref name="post"/> de guarda-corpo em pé sobre a viga <paramref name="beam"/>: placa quadrada
-    /// soldada na ponta do montante, apoiada na mesa de cima (d/2 acima do eixo da viga), e quatro parafusos nos cantos.
+    /// soldada na ponta do montante, apoiada na mesa de cima, e quatro parafusos nos cantos; com <see cref="RailPostLayout.Welded"/>,
+    /// o montante é cortado pela face da mesa e soldado direto nela. Na viga inclinada (banzo de escada), a placa ou o corte
+    /// segue o plano da mesa.
     /// </summary>
     public static GenericConnection RailPost(StructuralModel model, int id, int node, int post, int beam, RailPostLayout l)
     {
@@ -694,19 +696,32 @@ public static class BracingTemplates
         var b = model.Members.FirstOrDefault(m => m.Id == beam) ?? throw new ArgumentException($"Barra {beam} fora do modelo.");
         if (BracingDesign.Section(p) is not { Tube: true } s || ConnectionChecks.Dimension(b, "d") is not { } d)
         {
-            throw new ArgumentException($"O montante {post} precisa ser tubo e a viga {beam}, perfil I de catálogo.");
+            throw new ArgumentException($"O montante {post} precisa ser tubo e a viga {beam}, perfil I ou U de catálogo.");
         }
 
-        // shortcut: viga em pé e montante vertical (mesa de cima a d/2 do eixo); viga deitada ou montante inclinado pedem a face pela seção.
-        var (top, h) = (d / 2, l.Side / 2);
-        var ops = new ConnectionOperation[]
-        {
-            new PlateOperation(1, new[] { (-h, -h), (h, -h), (h, h), (-h, h) }, l.Plate, BracingDesign.Steel, new PartPlacement(post, top, 0, 0, PartPlane.YZ)) { Name = "Placa do montante" },
-            new CutOperation(2, post, top + l.Plate) { Name = "Corte do montante" },
-            new WeldOperation(3, 1, post, true, new FilletWeld(l.WeldLeg, RailingDesign.WeldLine(s).Perimeter, BracingDesign.Fw)) { Name = "Solda do montante na placa" },
-            new BoltOperation(4, new BoltGroup(l.Diameter, BracingDesign.Grade, 2, 2, l.Lever, l.Lever, l.Edge, l.Edge), new PartPlacement(post, top, 0, 0, PartPlane.YZ),
-                new[] { 1, -beam }) { Name = "Parafusos na mesa" },
-        };
+        // shortcut: montante vertical e viga em pé (mesa de cima a d/2 do eixo, na normal da viga); viga deitada pede a face pela seção.
+        // O plano da mesa: v gira até a direção da viga em planta e inclina com ela (formato 31).
+        var axis = Direction(b, node);
+        var slope = Math.Asin(Math.Clamp(Math.Abs(axis.Z), 0, 1));
+        var frame = ConnectionGeometry.Frame(model, node, new PartPlacement(post, 0, 0, 0, PartPlane.YZ));
+        var uphill = axis.Z < 0 ? axis * -1 : axis;
+        var turn = slope < 1e-6 ? 0 : Math.Atan2(-Vector3.Dot(uphill, frame.U), Vector3.Dot(uphill, frame.V));
+        var at = new PartPlacement(post, d / 2 / Math.Cos(slope), 0, 0, PartPlane.YZ, turn) { Tilt = slope < 1e-6 ? 0 : slope };
+        var h = l.Side / 2;
+        var ops = l.Welded
+            ? new ConnectionOperation[]
+            {
+                new ReferencePlaneOperation(1, at) { Name = "Face da mesa" },
+                new CutOperation(2, post, 0) { Part = 1, Name = "Corte do montante" },
+                new WeldOperation(3, -beam, post, true, new FilletWeld(l.WeldLeg, RailingDesign.WeldLine(s).Perimeter, BracingDesign.Fw)) { Name = "Solda do montante na mesa" },
+            }
+            : new ConnectionOperation[]
+            {
+                new PlateOperation(1, new[] { (-h, -h), (h, -h), (h, h), (-h, h) }, l.Plate, BracingDesign.Steel, at) { Name = "Placa do montante" },
+                new CutOperation(2, post, 0) { Part = 1, Name = "Corte do montante" },
+                new WeldOperation(3, 1, post, true, new FilletWeld(l.WeldLeg, RailingDesign.WeldLine(s).Perimeter, BracingDesign.Fw)) { Name = "Solda do montante na placa" },
+                new BoltOperation(4, new BoltGroup(l.Diameter, BracingDesign.Grade, 2, 2, l.Lever, l.Lever, l.Edge, l.Edge), at, new[] { 1, -beam }) { Name = "Parafusos na mesa" },
+            };
         return new GenericConnection(id, node, beam, post, SupportFace.ColumnFlange, ops)
         {
             MemberModels = new[] { new ConnectionMemberModel(post, ForceComponents.N | ForceComponents.Vy | ForceComponents.Vz | ForceComponents.My | ForceComponents.Mz) },
@@ -723,9 +738,18 @@ public static class BracingTemplates
         var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
         var ops = c.Operations.Where(o => o.Enabled).ToList();
         var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == post?.Id);
-        var plate = ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == weld?.Part && x.At.Plane == PartPlane.YZ);
-        if (post is null || beam is null || weld is null || plate is null || BracingDesign.Section(post) is not { Tube: true } s
-            || ops.OfType<BoltOperation>().ToList() is not [var bolts] || bolts.Layout.Rows != 2 || bolts.Layout.Columns != 2
+        if (post is null || beam is null || weld is null || BracingDesign.Section(post) is not { Tube: true } s)
+        {
+            return null;
+        }
+
+        if (weld.Part == -beam.Id)
+        {
+            return ops.OfType<PlateOperation>().Any() || ops.OfType<BoltOperation>().Any() ? null : (post, beam, s, RailPostLayout.Weld(weld.Weld.Leg));
+        }
+
+        var plate = ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == weld.Part && x.At.Plane == PartPlane.YZ);
+        if (plate is null || ops.OfType<BoltOperation>().ToList() is not [var bolts] || bolts.Layout.Rows != 2 || bolts.Layout.Columns != 2
             || !bolts.Parts.SequenceEqual(new[] { plate.Id, -beam.Id }))
         {
             return null;
@@ -1119,6 +1143,15 @@ public static class BracingTemplates
                 var webs = here.Where(m => m.Design?.Role is not (MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie or MemberRole.Column)
                     && ConnectionChecks.Dimension(m, "tw") is not null && ConnectionChecks.Dimension(m, "tf") is not null
                     && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(m, node.Id))) < 0.95)).ToList();
+                // X de parede: sem viga no nó, a barra atravessa a alma do pilar.
+                if (webs.Count == 0 && carriers.Count == 0)
+                {
+                    webs = here.Where(m => m.Design?.Role == MemberRole.Column && ConnectionChecks.Dimension(m, "tw") is not null
+                        && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(m, node.Id))) < 0.95)).ToList();
+                }
+
+                // A barra precisa furar a alma: chegar com componente na normal dela (no plano da alma ela passaria rente).
+                webs = webs.Where(m => rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), WebNormal(m))) > 0.3)).ToList();
                 if (webs.Count > 0)
                 {
                     (carriers, limit) = (webs, 0.95);
@@ -1168,6 +1201,19 @@ public static class BracingTemplates
             foreach (var (_, support, purlins) in PurlinTemplates.Find(model, node.Id, existing))
             {
                 var ps = PurlinDesign.Section(purlins[0])!;
+                // Mão-francesa onde a mesa inferior da tesoura I comprime no nó (momento negativo): trava essa mesa de lado.
+                // Não no joelho, na cumeeira nem na ponta da tesoura (mísula e chapas de extremidade já estão na mesa inferior;
+                // o nó com ligação clássica fica de fora): só onde a tesoura segue pelo nó e não chega pilar.
+                if (forces is not null && model.Members.First(m => m.Id == support) is var flyOn && flyOn.Design?.Role != MemberRole.Column
+                    && !here.Any(m => m.Design?.Role == MemberRole.Column) && !taken.Contains(node.Id)
+                    && here.Count(m => m.Id != flyOn.Id && m.Section.Name == flyOn.Section.Name && Vector3.Dot(Direction(m, node.Id), Direction(flyOn, node.Id)) < -0.9) == 1
+                    && PurlinTemplates.FlyGeometry(flyOn).Geometry is { } fly && FlyBraceDesign.Hogging(forces, flyOn, node.Id).Moment is < 0 and var hog)
+                {
+                    var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog, flyOn.Length, ps.Thickness, purlins[0].Material.Name);
+                    created.Add(PurlinTemplates.FlyBrace(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), flyLayout));
+                    keys[next++] = $"maofrancesa|{flyOn.Section.Name}|{purlins.Count}|{flyLayout}";
+                }
+
                 PurlinLayout layout;
                 if (forces is null)
                 {
@@ -1223,17 +1269,27 @@ public static class BracingTemplates
                 }
             }
 
-            // Montante tubular em pé sobre viga I deitada (só a viga, inteira ou contínua, e o montante no nó).
+            // Montante tubular em pé sobre viga I ou U em pé, deitada ou inclinada até 60° (banzo de escada): só a viga, inteira
+            // ou contínua, e o montante no nó. Placa parafusada quando ela cabe na mesa; senão, soldado direto na mesa.
             if (!supported.Contains(node.Id) && !taken.Contains(node.Id) && here.Count is 2 or 3
                 && here.SingleOrDefault(m => BracingDesign.Section(m) is { Tube: true } && Direction(m, node.Id).Z >= 0.99) is { } upright
                 && here.Where(m => m != upright).ToList() is var beams
-                && beams.All(m => ConnectionChecks.Dimension(m, "tf") is not null && Math.Abs(Direction(m, node.Id).Z) < 0.1)
+                && beams.All(m => ConnectionChecks.Dimension(m, "tf") is not null && ConnectionChecks.Dimension(m, "bf") is not null
+                    && m.Section.AxisOnLocalY != SectionAxis.Y && Math.Abs(Direction(m, node.Id).Z) < Math.Sin(60 * Math.PI / 180))
                 && (beams.Count == 1 || Vector3.Dot(Direction(beams[0], node.Id), Direction(beams[1], node.Id)) < -0.99))
             {
                 var postSection = BracingDesign.Section(upright)!;
                 var flange = ConnectionChecks.Dimension(beams[0], "tf")!.Value;
-                var layout = forces is null ? RailingDesign.Ladder(postSection).First()
-                    : RailingDesign.Size(postSection, flange, beams[0].Material.Name, RailingDesign.Governing(forces, upright, node.Id));
+                var width = ConnectionChecks.Dimension(beams[0], "bf")!.Value;
+                var welded = RailingDesign.Ladder(postSection).First().Side > width;
+                if (welded && Math.Max(postSection.Width, postSection.Depth) + 2 * 0.008 > width)
+                {
+                    // Montante mais largo que a mesa: sem modelo pronto (vai de lado, na alma).
+                    continue;
+                }
+
+                var layout = forces is null ? welded ? RailPostLayout.Weld(0.005) : RailingDesign.Ladder(postSection).First()
+                    : RailingDesign.Size(postSection, flange, beams[0].Material.Name, RailingDesign.Governing(forces, upright, node.Id), welded);
                 created.Add(RailPost(model, next, node.Id, upright.Id, beams[0].Id, layout));
                 keys[next++] = $"montante|{upright.Section.Name}|{beams[0].Section.Name}|{layout}";
                 continue;
@@ -1483,7 +1539,8 @@ public static class BracingTemplates
         }
 
         var z = Math.Abs(Direction(m, node).Z);
-        return m.Design?.Role is MemberRole.Brace or MemberRole.Tie || (z > Math.Sin(25 * Math.PI / 180) && z < Math.Cos(25 * Math.PI / 180))
+        // Barra inclinada marcada como viga (banzo de escada) não é diagonal.
+        return m.Design?.Role is MemberRole.Brace or MemberRole.Tie || (m.Design?.Role != MemberRole.Beam && z > Math.Sin(25 * Math.PI / 180) && z < Math.Cos(25 * Math.PI / 180))
             // Barra de treliça (rotulada) que termina no nó: só esforço normal.
             || (m.Behavior == MemberBehavior.Truss && m.Design?.Role != MemberRole.Column && !Continues(m, node, model))
             // Banzo de treliça em cantoneira que termina no nó (no pilar): só esforço normal, vai para a cartela como diagonal.
@@ -1671,6 +1728,13 @@ public static class BracingTemplates
     {
         var n = Vector3.Cross(Direction(brace, node), Direction(support, node));
         return n * (1 / n.Length);
+    }
+
+    /// <summary>Normal da alma do perfil I (y local; z local com o perfil deitado).</summary>
+    private static Vector3 WebNormal(Member m)
+    {
+        var r = m.LocalAxes();
+        return m.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[2, 0], r[2, 1], r[2, 2]) : new Vector3(r[1, 0], r[1, 1], r[1, 2]);
     }
 
     /// <summary>Direção da barra saindo do nó.</summary>
