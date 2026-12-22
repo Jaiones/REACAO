@@ -12,6 +12,7 @@ public sealed class CachedDesignForces(IDesignForces source) : IDesignForces
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), IReadOnlyList<SectionForces>> _stations = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), double?> _deflections = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string, double), SectionForces?> _at = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), (double Z, double Y)?> _local = new();
 
     public IReadOnlyList<DesignCombination> Combinations => source.Combinations;
 
@@ -20,6 +21,9 @@ public sealed class CachedDesignForces(IDesignForces source) : IDesignForces
 
     public double? Deflection(int memberId, string combination) =>
         _deflections.TryGetValue((memberId, combination), out var v) ? v : Read(_deflections, (memberId, combination), () => source.Deflection(memberId, combination));
+
+    public (double Z, double Y)? DeflectionLocal(int memberId, string combination) =>
+        _local.TryGetValue((memberId, combination), out var v) ? v : Read(_local, (memberId, combination), () => source.DeflectionLocal(memberId, combination));
 
     public SectionForces? ForcesAt(int memberId, string combination, double x) =>
         _at.TryGetValue((memberId, combination, x), out var v) ? v : Read(_at, (memberId, combination, x), () => source.ForcesAt(memberId, combination, x));

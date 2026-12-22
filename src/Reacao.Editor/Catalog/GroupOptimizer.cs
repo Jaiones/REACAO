@@ -200,12 +200,13 @@ public static class GroupOptimizer
         // de treliça, que só tem esforço normal).
         var scaled = new ScaledDeflections(forces, members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
             ? t.Section.Area / trial.Area
-            : current.Members[id].Section.InertiaY / trial.InertiaY));
+            : current.Members[id].Section.InertiaY / trial.InertiaY),
+            members.ToDictionary(id => id, id => current.Members[id].Section.InertiaZ / trial.InertiaZ));
         return designer(model).Check(model, scaled, check ?? members, cancellationToken);
     }
 
     /// <summary>Flecha das barras do grupo multiplicada pelo fator de cada uma; o resto passa direto.</summary>
-    private sealed class ScaledDeflections(IDesignForces inner, IReadOnlyDictionary<int, double> factors) : IDesignForces
+    private sealed class ScaledDeflections(IDesignForces inner, IReadOnlyDictionary<int, double> factors, IReadOnlyDictionary<int, double> lateral) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
 
@@ -215,6 +216,12 @@ public static class GroupOptimizer
 
         public double? Deflection(int memberId, string combination) =>
             inner.Deflection(memberId, combination) * (factors.TryGetValue(memberId, out var f) ? f : 1);
+
+        // Na flecha separada, a vertical cresce com I_y e a horizontal com I_z do perfil em teste.
+        public (double Z, double Y)? DeflectionLocal(int memberId, string combination) =>
+            inner.DeflectionLocal(memberId, combination) is { } d
+                ? (d.Z * (factors.TryGetValue(memberId, out var f) ? f : 1), d.Y * (lateral.TryGetValue(memberId, out var g) ? g : 1))
+                : null;
     }
 
     /// <summary>

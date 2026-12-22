@@ -28,6 +28,10 @@ public class SteelMemberDesignerTests
 
         public double? Deflection(int memberId, string combination) => Deflections?.Invoke(combination);
 
+        public Func<string, (double Z, double Y)?>? Local { get; init; }
+
+        public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => Local?.Invoke(combination);
+
         public SectionForces? ForcesAt(int memberId, string combination, double x) => At?.Invoke(combination, x);
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
@@ -384,6 +388,33 @@ public class SteelMemberDesignerTests
         // Sem limite na barra nem grupo, não há verificação de flecha.
         var (free, _) = Beam(W460);
         Assert.DoesNotContain(new SteelMemberDesigner().Check(free, forces).Single().Checks, c => c.Id == "nbr8800.flecha.total");
+    }
+
+    /// <summary>
+    /// Viga de rolamento (NBR 8800:2024, Tabela C.1): com o limite horizontal no critério, a flecha vertical (eixo local z)
+    /// vai contra o limite total, L/600, e a horizontal (eixo local y) contra L/400. Sem o limite horizontal, fica só a total.
+    /// </summary>
+    [Fact]
+    public void Viga_de_rolamento_separa_flecha_vertical_e_horizontal()
+    {
+        var (model, _) = Beam(W460, new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 600) } });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 60, 0, 0, 0), new(3, 0, 0, 0, 0, 90, 0)] },
+            new DesignCombination("ELU", true), new DesignCombination("ELS", false))
+        { Deflections = _ => 0.0184, Local = _ => (0.009, 0.016) };
+
+        var plain = new SteelMemberDesigner().Check(model, forces).Single().Checks;
+        Assert.Equal(0.0184 / 0.01, plain.Single(c => c.Id == "nbr8800.flecha.total").Utilization, 9);
+        Assert.DoesNotContain(plain, c => c.Id == "nbr8800.flecha.horizontal");
+
+        var runway = new StructuralModel();
+        runway.AddMember(new Member(1, runway.AddNode(1, 0, 0, 0), runway.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 600) } },
+            Criterion = new CriterionLink("rolamento") { Options = new Dictionary<string, string> { [DeflectionKeys.HorizontalRatio] = "400" } },
+        });
+        var split = new SteelMemberDesigner().Check(runway, forces).Single().Checks;
+        Assert.Equal(0.009 / 0.01, split.Single(c => c.Id == "nbr8800.flecha.total").Utilization, 9);
+        Assert.Equal(0.016 / 0.015, split.Single(c => c.Id == "nbr8800.flecha.horizontal").Utilization, 9);
     }
 
     /// <summary>

@@ -321,6 +321,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         public double? Deflection(int memberId, string combination) => inner.Deflection(memberId, combination);
 
+        public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => inner.DeflectionLocal(memberId, combination);
+
         public SectionForces? ForcesAt(int memberId, string combination, double x) =>
             inner.ForcesAt(memberId, combination, x) is { } f ? Clip(f) : null;
 
@@ -1027,37 +1029,50 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var limit = design.Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : piece?.Length ?? m.Length;
         var where = group is not null ? $" do grupo \"{group.Name}\"" : piece is not null ? $" da peça \"{piece.Name}\"" : string.Empty;
-        if (limit?.Allowed(span) is not { } allowed)
-            yield break;
-        var worst = forces.Combinations.Where(c => !c.Ultimate)
-            .Select(c => (c.Name, D: forces.Deflection(m.Id, c.Name)))
-            .Where(t => t.D is not null)
-            .DefaultIfEmpty()
-            .MaxBy(t => Math.Abs(t.D ?? 0));
-        if (worst.D is not { } d)
-            yield break;
-        var steelOnly = d;
-        d *= mixed?.Factor ?? 1;
+        var service = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToList();
+        // Viga de rolamento (Tabela C.1): com o limite horizontal no critério, a flecha se separa nos eixos locais, z contra
+        // o limite total (vertical) e y contra L/n_h (horizontal).
+        var options = model.EffectiveDesignOptions(m);
+        var lateral = options.TryGetValue(DeflectionKeys.HorizontalRatio, out var hv) && double.TryParse(hv, NumberStyles.Float, CultureInfo.InvariantCulture, out var nh) && nh > 0 ? nh : (double?)null;
+        var split = lateral is not null && service.Any(c => forces.DeflectionLocal(m.Id, c) is not null);
         var reference = Nbr8800.Ref("Anexo C", "Tabela C.1");
-        var trail = new CalcStep
+
+        MemberCheck? Make(string id, string title, Func<string, double?> read, double allowed, string symbol, string meaning, bool scaled)
         {
-            Id = "nbr8800.flecha.total",
-            Title = "Flecha total",
-            Formula = mixed is null ? "δ ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : "δ = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
-            Symbols = new[]
+            var worst = service.Select(c => (Name: c, D: read(c))).Where(t => t.D is not null).DefaultIfEmpty().MaxBy(t => Math.Abs(t.D ?? 0));
+            if (worst.D is not { } d)
+                return null;
+            var steelOnly = d;
+            d *= scaled ? mixed?.Factor ?? 1 : 1;
+            var composite = scaled ? mixed : null;
+            var trail = new CalcStep
             {
-                new TrailSymbol("δ", Math.Abs(d), "m", (mixed is null ? "flecha em relação à reta entre as pontas" : "flecha da viga mista") + where),
-                new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
-                new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
-            }.Concat(mixed is { } x
-                ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha do modelo, perfil sozinho"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
-                : []).ToArray(),
-            Value = Math.Abs(d),
-            Unit = "m",
-            Norm = reference,
-            Verdict = new TrailVerdict(Math.Abs(d) <= allowed, Math.Abs(d) / allowed),
-        };
-        yield return new MemberCheck("nbr8800.flecha.total", "Flecha total", reference, worst.Name, m.Length / 2, Math.Abs(d) / allowed, trail);
+                Id = id,
+                Title = title,
+                Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
+                Symbols = new[]
+                {
+                    new TrailSymbol(symbol, Math.Abs(d), "m", (composite is null ? meaning : "flecha da viga mista") + where),
+                    new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
+                    new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
+                }.Concat(composite is { } x
+                    ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha do modelo, perfil sozinho"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
+                    : []).ToArray(),
+                Value = Math.Abs(d),
+                Unit = "m",
+                Norm = reference,
+                Verdict = new TrailVerdict(Math.Abs(d) <= allowed, Math.Abs(d) / allowed),
+            };
+            return new MemberCheck(id, title, reference, worst.Name, m.Length / 2, Math.Abs(d) / allowed, trail);
+        }
+
+        if (limit?.Allowed(span) is { } allowed
+            && (split
+                ? Make("nbr8800.flecha.total", "Flecha vertical", c => forces.DeflectionLocal(m.Id, c)?.Z, allowed, "δ_v", "flecha no eixo local z, em relação à reta entre as pontas", true)
+                : Make("nbr8800.flecha.total", "Flecha total", c => forces.Deflection(m.Id, c), allowed, "δ", "flecha em relação à reta entre as pontas", true)) is { } total)
+            yield return total;
+        if (split && Make("nbr8800.flecha.horizontal", "Flecha horizontal", c => forces.DeflectionLocal(m.Id, c)?.Y, span / lateral!.Value, "δ_h", "flecha no eixo local y, em relação à reta entre as pontas", false) is { } horizontal)
+            yield return horizontal;
     }
 
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); U, Z, cartola e cantoneira simples em pé.</summary>

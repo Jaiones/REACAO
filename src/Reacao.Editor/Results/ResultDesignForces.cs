@@ -90,7 +90,12 @@ public sealed class ResultDesignForces : IDesignForces
     /// entre as pontas do grupo (ou da peça, ADR 00197): deslocamento menos o da corda no mesmo ponto, sem a parcela ao longo da corda.
     /// Amostra a linha elástica em L/20 de cada barra.
     /// </summary>
-    public double? Deflection(int memberId, string combination)
+    public double? Deflection(int memberId, string combination) => Measure(memberId, combination)?.Total;
+
+    /// <summary>A flecha de <see cref="Deflection"/> projetada nos eixos locais z e y da barra (maior de cada um).</summary>
+    public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => Measure(memberId, combination)?.Local;
+
+    private (double Total, (double Z, double Y)? Local)? Measure(int memberId, string combination)
     {
         if (!_states.TryGetValue(combination, out var result) || Span(memberId) is not { } member)
             return null;
@@ -114,6 +119,9 @@ public sealed class ResultDesignForces : IDesignForces
         var axis = b - a;
         var span2 = Vec3.Dot(axis, axis);
         var max = 0.0;
+        var (maxZ, maxY) = (0.0, 0.0);
+        // Eixos da própria barra (do primeiro trecho, na barra dividida no cálculo).
+        var local = (_pieces.TryGetValue(memberId, out var parts) ? _members.GetValueOrDefault(parts[0].Member) : _members.GetValueOrDefault(memberId))?.LocalAxes();
         foreach (var (id, m) in members)
         {
             var start = new Vec3(m.Start.X, m.Start.Y, m.Start.Z);
@@ -127,10 +135,15 @@ public sealed class ResultDesignForces : IDesignForces
                 var d = u - (ua.Value * (1 - along) + ub.Value * along);
                 d -= axis * (Vec3.Dot(d, axis) / span2);
                 max = Math.Max(max, d.Length);
+                if (local is not null)
+                {
+                    maxY = Math.Max(maxY, Math.Abs(d.X * local[1, 0] + d.Y * local[1, 1] + d.Z * local[1, 2]));
+                    maxZ = Math.Max(maxZ, Math.Abs(d.X * local[2, 0] + d.Y * local[2, 1] + d.Z * local[2, 2]));
+                }
             }
         }
 
-        return max;
+        return (max, local is null ? null : (maxZ, maxY));
     }
 
     /// <summary>Deslocamento do nó (m) na combinação; nulo quando a combinação ou o nó não existem.</summary>

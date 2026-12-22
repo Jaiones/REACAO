@@ -96,3 +96,10 @@ public static class CompositeColumnKeys
     /// <summary>f_ck do concreto de enchimento do tubo (MPa). Vazio: tubo de aço só.</summary>
     public const string Fck = "compositeColumn.fck";
 }
+
+/// <summary>Chave da flecha horizontal (viga de rolamento, Tabela C.1 da NBR 8800:2024).</summary>
+public static class DeflectionKeys
+{
+    /// <summary>n de L/n da flecha horizontal (eixo local y). Vazio: só a flecha total, sem separar as direções.</summary>
+    public const string HorizontalRatio = "deflection.horizontalRatio";
+}

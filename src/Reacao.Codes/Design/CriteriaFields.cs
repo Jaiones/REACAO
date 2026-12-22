@@ -191,6 +191,9 @@ public static class CriteriaFields
         CriteriaField[] filled = code == SteelDesignCode.Nbr8800
             ?
             [
+                new(DeflectionKeys.HorizontalRatio, new("Flecha horizontal: n de L/n", "Horizontal deflection: n of L/n", null), CriteriaFieldKind.Number, string.Empty, null,
+                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 400 na Tabela C.1). Vazio: só a flecha total.",
+                        "Crane runway beam: splits the deflection into vertical (local z, against the total limit) and horizontal (local y, against L/n; 400 in Table C.1). Empty: total deflection only.", Nbr8800.Ref("Anexo C", "Tabela C.1"))),
                 new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do enchimento do tubo (MPa)", "Composite column: tube infill f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
                     new("Tubo de aço preenchido com concreto, sem armadura (Anexo M, modelo de cálculo I). Vazio: tubo de aço só.",
                         "Concrete-filled steel tube without rebar (Annex M, design model I). Empty: steel tube only.", Nbr8800.Ref("Anexo M"))),
