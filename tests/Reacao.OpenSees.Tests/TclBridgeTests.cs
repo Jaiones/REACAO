@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "histórico com engastamento", "dinâmica com tirantes" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -109,6 +109,18 @@ public class TclBridgeTests : BridgeTestBase
                 var l = m.AddLoadCase(new LoadCase("dinâmica").Add(new NodalLoad(tip, Fx: 3, Fz: -2)).Add(new MemberDistributedLoad(beam, LoadDirection.GlobalZ, -4, -4)));
                 var options = new TimeHistoryOptions { TimeStep = 0.01, Duration = 1.0, Load = l, LoadFunction = new TimeFunction(new[] { 0.0, 0.5, 1.0 }, new[] { 0.0, 1.0, 1.0 }) };
                 return (m, new EngineAnalysis[] { new TimeHistoryRequest(options, lumped) });
+            }
+
+            case "histórico com engastamento":
+            {
+                var (m, l) = MemberLoadsBridgeTests.DeepBeam(space: true);
+                return (m, new EngineAnalysis[] { TimeHistoryBridgeTests.Ramp(l) });
+            }
+
+            case "dinâmica com tirantes":
+            {
+                var m = TensionBracingBridgeTests.Shed();
+                return (m, TensionBracingBridgeTests.DynamicAnalyses(TensionBracingBridgeTests.Elu02(m, false).LoadCase));
             }
 
             case "grandes deslocamentos":

@@ -471,7 +471,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Rótula com carga concentrada ou parcial (nó duplicado), apoio inclinado (molas de penalidade nos eixos do apoio, reação recalculada pelo equilíbrio) e treliça só de tração ou só de compressão (material bilinear) (ADR 0081)
 - [x] Rodar modelos pelo executável do OpenSees (Tcl), além do OpenSeesPy: script Tcl do mesmo modelo de comandos; testado com executável simulado (Tcl de verdade + OpenSeesPy), Tcl e Python iguais em 10⁻¹⁰; o OpenSees.exe oficial ainda não foi rodado
 - [x] Seletor de motor e tela de comparação na interface (issue #46, feito pela frente de interface no PR #56)
-- [x] 2ª ordem com tirantes (issue #101, item 3): tirante como `Truss` bilinear, peso aos nós; galpão de exemplo com diferença de 2,2·10⁻³ (1,3·10⁻³ com treliça comum), no catálogo ("tirante-segunda-ordem") e em `docs/estudo-opensees.md`. Escora em 2ª ordem, modal e flambagem com barras de um só sentido seguem bloqueadas, à espera dos pares de contraventamento (item 2, Motor)
+- [x] 2ª ordem com tirantes (issue #101, item 3): tirante como `Truss` bilinear, peso aos nós; galpão de exemplo com diferença de 2,2·10⁻³ (1,3·10⁻³ com treliça comum), no catálogo ("tirante-segunda-ordem") e em `docs/estudo-opensees.md`. Flambagem com barras de um só sentido segue bloqueada
 - [x] Pendências de exportação (pedido do consolidador, 08/12): carga trapezoidal e triangular (#152); Timoshenko e semirrígida com carga concentrada ou parcial (#160); liberação ou mola de força normal, cortante ou torção e rótula com mola (#166); seção variável e empenamento impedido (#169); diagramas ao longo da barra (#173); massa consistente com trecho rígido e inércia de torção do Reação (#175); flambagem com P-δ dentro da barra (#179)
 - [ ] Ainda bloqueados, com o motivo medido nas limitações: base elástica, tetraedro de 10 nós e hexaedro (#171), nó dependente de duas restrições
 - [x] Espectro, histórico no tempo e grandes deslocamentos pela ponte (tipo de análise novo em cada um; caminho de grandes deslocamentos já medido no #112) (espectro e histórico na 7.3a, grandes deslocamentos no #263)
@@ -487,6 +487,8 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Tirante e escora em 2ª ordem pela ponte com a rigidez geométrica N/L (barra de seção agregada com transformação PDelta; a `corotTruss` foi medida e descartada): a escora deixa de bloquear e o tirante passa a dar a mesma diferença da treliça comum
 - [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
 - [x] Espectro, histórico no tempo, grandes deslocamentos e base elástica pelo executável Tcl (roteiro 7.3a a 7.3c): iguais ao Python em 10⁻¹⁰ com o executável simulado; o OpenSees.exe oficial segue sem teste (10.4)
+- [x] Modal, espectro e histórico no tempo com tirantes e escoras pela ponte (Python e Tcl): a barra trabalha nos dois sentidos, como no Reação; o galpão de exemplo confere em 10⁻⁷
+- [x] Histórico no tempo com carga concentrada ou parcial em barra de Timoshenko, com ligação semirrígida ou de seção variável: os esforços nas pontas saíam sem as forças de engastamento; agora voltam com a função do tempo
 - [x] Espectro com modo de período além do último ponto: a ponte dava resposta nula nesse modo (`-useLast` ignorado pelo OpenSees 3.8); agora vale o último valor, como no Reação
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
