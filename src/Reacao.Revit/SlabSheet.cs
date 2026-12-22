@@ -21,7 +21,7 @@ public static class SlabSheet
     internal static string Partition(Floor host, bool top) => $"{NameOf(host)} {(top ? "superior" : "inferior")}";
 
     /// <summary>A barra que o Revit mostra de um conjunto na apresentação "meio".</summary>
-    private static int Shown(int count) => (count - 1) / 2;
+    internal static int Shown(int count) => (count - 1) / 2;
 
     /// <summary>
     /// Passa as etiquetas das plantas para a barra que aparece com <paramref name="count"/> barras no conjunto: a etiqueta fica presa a
@@ -150,7 +150,7 @@ public static class SlabSheet
         var (width, height) = (Extent(corners, views[0].RightDirection), Extent(corners, views[0].UpDirection));
         var (freeWidth, freeHeight) = (sheetWidth - Left - 25, sheetHeight - Top - 60);
         var row = Math.Max(ScaleFor(views.Count * width, freeWidth - Table - Between * views.Count, scales), ScaleFor(height, freeHeight, scales));
-        var column = Math.Max(ScaleFor(width, freeWidth - Table - Between, scales), ScaleFor(views.Count * height, freeHeight - Between * (views.Count - 1), scales));
+        var column = Math.Max(ScaleFor(width, freeWidth - Table - Between, scales), ScaleFor(views.Count * height, freeHeight - (Between + 10) * (views.Count - 1), scales));
         var (beside, scale) = (row <= column, Math.Min(row, column));
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
         var slot = Math.Max(w, TitleWidth);
@@ -207,12 +207,12 @@ public static class SlabSheet
 
             Try(warnings, "Lugar das etiquetas", labels.Arrange);
 
-            var (x, y) = beside ? (Left + w / 2 + i * (slot + Between), sheetHeight - Top - h / 2) : (Left + w / 2, sheetHeight - Top - h / 2 - i * (h + Between));
+            var (x, y) = beside ? (Left + w / 2 + i * (slot + Between), sheetHeight - Top - h / 2) : (Left + w / 2, sheetHeight - Top - h / 2 - i * (h + Between + 10));
             Place(doc, sheet, view, middle, x, y, $"{i + 1}", w / 2, -(h / 2 + Title));
         }
 
         var right = Left + (beside ? views.Count : 1) * (slot + Between);
-        if (right + Table > sheetWidth || (beside ? h : views.Count * h + Between) > freeHeight)
+        if (right + Table > sheetWidth || (beside ? h : views.Count * h + Between + 10) > freeHeight)
             warnings.Add("O desenho passa do tamanho da folha: use um carimbo maior.");
         return new XYZ(sheet.Outline.Min.U + Paper(right), sheet.Outline.Min.V + Paper(sheetHeight - Top), 0);
     }

@@ -76,10 +76,10 @@ public static class ReacaoExchange
             });
             if (writer.Moved)
             {
-                warnings.AddRange(writer.Warnings);
                 var first = writer;
                 writer = new RebarWriter(doc);
                 Step("Detalhes de dobra do Reação", first.RestoreDetails);
+                warnings.AddRange(first.Warnings);
                 Step("Posição das armaduras do Reação", () => writer.Apply(RebarHost.Of(doc, incoming.Package)));
             }
 

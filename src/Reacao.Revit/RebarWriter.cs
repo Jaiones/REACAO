@@ -86,13 +86,19 @@ internal sealed class RebarWriter(Document doc)
                 pending.Add((r, type, hook));
             }
 
-            Follow(kept);
-            Hold(target, kept, already: true);
-            if (kept.Count > 0)
-                doc.Regenerate();
+            // Duas vezes: a face a que uma ponta se prende só chega ao lugar depois da primeira.
+            for (var pass = 0; pass < 2 && (pass == 0 || kept.Exists(k => Distance(k.Rebar, k.Source) > ModelReader.ToFeet(0.0005))); pass++)
+            {
+                Follow(kept);
+                Hold(target, kept, already: true);
+                if (kept.Count > 0)
+                    doc.Regenerate();
+            }
+
             var moved = kept.Where(k => Distance(k.Rebar, k.Source) > ModelReader.ToFeet(Tolerance)).ToList();
             kept = kept.Except(moved).ToList();
             var gone = old.Concat(moved.Select(m => m.Rebar)).ToList();
+            var ghosts = gone.Select(r => (r.Id, Mark: RebarSheet.MarkOf(r), At: RebarSheet.Axis(r)[0])).ToList();
             doc.Delete(gone.Select(r => r.Id).ToList());
             foreach (var (r, type, hook) in pending.Where(p => !kept.Exists(k => ReferenceEquals(k.Source, p.Source))))
             {
@@ -101,12 +107,15 @@ internal sealed class RebarWriter(Document doc)
             }
 
             Hold(target, created);
+            foreach (var ghost in ghosts)
+            {
+                if (created.Where(c => c.Source.Mark == ghost.Mark).MinBy(c => ModelWriter.Feet(c.Source.Points[0]).DistanceTo(ghost.At)).Rebar is { } heir)
+                    _heirs[ghost.Id] = heir.Id;
+            }
+
             _held.RemoveAll(h => !h.Rebar.IsValidObject);
             if (doc.GetElement(host.AssemblyInstanceId) is AssemblyInstance assembly && created.Count > 0)
-            {
                 assembly.AddMemberIds(created.Select(c => c.Rebar.Id).ToList());
-                _warnings.Add($"Folha da {target.Name}: refaça os detalhes de dobra e as etiquetas de {string.Join(", ", created.Select(c => c.Source.Mark).Distinct())}; as outras posições acompanharam.");
-            }
         }
 
         if (noType.Count > 0)
@@ -194,34 +203,84 @@ internal sealed class RebarWriter(Document doc)
         doc.Regenerate();
     }
 
-    private readonly List<(ElementId Detail, XYZ Position, double Rotation)> _details = [];
+    private sealed record Detail(ElementId Id, ElementId View, ElementId Type, XYZ Position, double Rotation, ElementId Rebar);
 
+    /// <param name="Zone">Faixa de estribos, que é do conjunto e não se refaz só com a etiqueta.</param>
+    private sealed record SheetTag(ElementId Id, ElementId View, ElementId Type, XYZ Head, TagOrientation Orientation, bool Leader, RebarPresentationMode? Mode, bool Zone, ElementId Rebar);
+
+    private readonly List<Detail> _details = [];
+    private readonly List<SheetTag> _labels = [];
+    private readonly Dictionary<ElementId, ElementId> _heirs = [];
+
+    /// <summary>Detalhes de dobra e etiquetas das folhas, antes de mexer nas barras.</summary>
     private void Remember(HashSet<ElementId> rebars)
     {
         using var collector = new FilteredElementCollector(doc);
         foreach (var detail in collector.OfCategory(BuiltInCategory.OST_RebarBendingDetails).WhereElementIsNotElementType().Where(RebarBendingDetail.IsBendingDetail))
         {
-            if (rebars.Contains(RebarBendingDetail.GetHost(detail).ElementId))
-                _details.Add((detail.Id, RebarBendingDetail.GetPosition(detail), RebarBendingDetail.GetRotation(detail)));
+            if (RebarBendingDetail.GetHost(detail).ElementId is var rebar && rebars.Contains(rebar))
+                _details.Add(new(detail.Id, detail.OwnerViewId, detail.GetTypeId(), RebarBendingDetail.GetPosition(detail), RebarBendingDetail.GetRotation(detail), rebar));
+        }
+
+        using var filter = new ElementClassFilter(typeof(IndependentTag));
+        foreach (var rebar in rebars.Select(doc.GetElement).Cast<Rebar>())
+        {
+            foreach (var tag in rebar.GetDependentElements(filter).Select(doc.GetElement).OfType<IndependentTag>())
+            {
+                RebarPresentationMode? mode = doc.GetElement(tag.OwnerViewId) is View view && rebar.CanApplyPresentationMode(view) ? rebar.GetPresentationMode(view) : null;
+                _labels.Add(new(tag.Id, tag.OwnerViewId, tag.GetTypeId(), tag.TagHeadPosition, tag.TagOrientation, tag.HasLeader, mode,
+                    tag.MultiReferenceAnnotationId != ElementId.InvalidElementId, rebar.Id));
+            }
         }
     }
 
     /// <summary>
-    /// Devolve ao lugar os detalhes de dobra das folhas: o Revit os leva para cima da peça quando a barra muda. Em transação própria,
-    /// porque isso só acontece ao gravar a mudança.
+    /// Devolve ao lugar os detalhes de dobra e as etiquetas das folhas, que o Revit leva com a barra quando ela muda, e refaz os das
+    /// barras que tiveram de ser criadas de novo. Em transação própria, porque isso só acontece ao gravar a mudança.
     /// </summary>
     public void RestoreDetails()
     {
-        foreach (var (id, position, rotation) in _details)
+        foreach (var (id, view, type, position, rotation, rebar) in _details)
         {
-            if (doc.GetElement(id) is not { } detail)
-                continue;
-            if (!RebarBendingDetail.GetPosition(detail).IsAlmostEqualTo(position))
-                RebarBendingDetail.SetPosition(detail, position);
-            if (Math.Abs(RebarBendingDetail.GetRotation(detail) - rotation) > 1e-9)
-                RebarBendingDetail.SetRotation(detail, rotation);
+            if (doc.GetElement(id) is { } detail)
+            {
+                if (!RebarBendingDetail.GetPosition(detail).IsAlmostEqualTo(position))
+                    RebarBendingDetail.SetPosition(detail, position);
+                if (Math.Abs(RebarBendingDetail.GetRotation(detail) - rotation) > 1e-9)
+                    RebarBendingDetail.SetRotation(detail, rotation);
+            }
+            else if (_heirs.TryGetValue(rebar, out var heir))
+            {
+                RebarSheet.Try(_warnings, $"Detalhe de dobra de {RebarSheet.MarkOf((Rebar)doc.GetElement(heir))}, refaça na folha",
+                    () => RebarBendingDetail.Create(doc, view, heir, 0, (RebarBendingDetailType)doc.GetElement(type), position, rotation));
+            }
+        }
+
+        foreach (var label in _labels)
+        {
+            // Na planta das lajes a etiqueta segue a barra; nas outras folhas fica junto do detalhe, que não anda.
+            if (doc.GetElement(label.Id) is IndependentTag tag)
+            {
+                if (!label.Zone && !IsSlab(label.Rebar) && !tag.TagHeadPosition.IsAlmostEqualTo(label.Head))
+                    tag.TagHeadPosition = label.Head;
+            }
+            else if (_heirs.TryGetValue(label.Rebar, out var heir) && doc.GetElement(heir) is Rebar bar)
+            {
+                if (label.Zone)
+                {
+                    _warnings.Add($"Folha: refaça a faixa de {RebarSheet.MarkOf(bar)}, que foi criada de novo.");
+                    continue;
+                }
+
+                var view = (View)doc.GetElement(label.View);
+                if (label.Mode is { } mode && bar.CanApplyPresentationMode(view))
+                    bar.SetPresentationMode(view, mode);
+                RebarSheet.Tag(doc, view, bar, label.Type, label.Head, label.Orientation, _warnings, label.Leader, IsSlab(heir) ? SlabSheet.Shown(bar.NumberOfBarPositions) : 0);
+            }
         }
     }
+
+    private bool IsSlab(ElementId rebar) => doc.GetElement(rebar) is Rebar bar && doc.GetElement(bar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor);
 
     /// <summary>
     /// O vergalhão da mesma posição e do mesmo jeito (estribo ou barra) mais perto do lugar pedido. Na laje a posição é do pavimento
@@ -373,6 +432,7 @@ internal sealed class RebarWriter(Document doc)
 
         if (failed.Count > 0)
             _warnings.Add($"Armadura da {target.Name}: o Revit não prendeu a posição de {string.Join(", ", failed)}.");
+        _held.RemoveAll(h => created.Exists(c => c.Rebar.Id == h.Rebar.Id));
         _held.AddRange(created.SelectMany(c => axes.Select(a => (target.Name, c.Source, c.Rebar, a))));
     }
 
