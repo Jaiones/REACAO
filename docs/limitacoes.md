@@ -375,6 +375,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | CSV de cargas: sólidos e cascas | Prática | Cargas em sólidos e cargas em pontos ou lados de casca não entram pela tabela. |
 | NBR 8681: fadiga | Prática | A Tabela 7 (ψ1,fad e ciclos) está como dado, sem combinação de fadiga; a verificação é das normas de material. |
 | NBR 8681: equilíbrio | Prática | No equilíbrio (5.1.7), a variável estabilizante obrigatória com γqs = 1,0 fica com o usuário. |
+| NBR 8681: protensão | Prática | O caso citado pelos cabos de uma laje (Plate.Tendons) e sem classe de γ entra como protensão (Tabela 3: 1,2 e 0,9; 1,0 em serviço). Protensão de vigas e pilares (sem cabo no modelo) precisa da classe "protensao" no caso. |
 | Peso próprio de modelo misto | Média | O peso próprio é um caso só: com aço e concreto no mesmo modelo, vale o maior γg (1,35 em vez de 1,25 no aço), a favor da segurança. Contorno: lançar o peso de cada material num caso permanente próprio. Resolver de vez pede filtro de material no peso próprio (Motor), casos derivados no arquivo (Formato), termos com o γg de cada material (Normas) e a tela (Interface), como proposto na ADR 0049. |
 | Ajuda das normas | Prática | Só a NBR 8681 tem textos de ajuda; o teste confere presença e item, não o conteúdo. |
 | Pano de carga: degraus | Prática | A distribuição é por grade (200 divisões no maior lado): a força total é exata, mas o diagrama nas barras sai em degraus do tamanho da célula, com pico até cerca de 2 % diferente das linhas a 45°. |
