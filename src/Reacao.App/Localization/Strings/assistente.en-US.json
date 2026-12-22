@@ -53,5 +53,6 @@
   "edit.importCsv": "import model from CSV ({0} members)",
   "edit.setCaseColor": "load case {0} color",
   "edit.addConnection": "add connection {0} at node {1}",
-  "edit.setSlabSystem": "slab {0} type"
+  "edit.setSlabSystem": "slab {0} type",
+  "edit.timberCriteria": "timber criteria on {0} member(s)"
 }

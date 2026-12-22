@@ -114,6 +114,43 @@ public sealed class WindAssistantTests : IDisposable
         Assert.Contains("inválidas", t.WallResult);
     }
 
+    // As telas só mostram o número do Codes: S2 da mudança de rugosidade (5.5) e resposta de vórtices (10.4).
+    [Fact]
+    public void Roughness_and_vortex_tools_show_the_code_numbers()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var t = _s.Vm.Wind!.Tools;
+        var pt = new System.Globalization.CultureInfo("pt-BR");
+
+        t.FarCategory = t.Categories.Single(c => c.Value == "IV");
+        t.LocalCategory = t.Categories.Single(c => c.Value == "II");
+        t.RoughDistance = "300";
+        t.RoughHeight = "20";
+        t.CalculateRoughnessCommand.Execute(null);
+        var s2 = Nbr6123.Edition2023.S2AfterRoughnessChange(TerrainCategory.IV, TerrainCategory.II, 300, BuildingClass.A, 20).Value;
+        Assert.Contains($"S2 = {s2.ToString("0.000", pt)}", t.RoughResult);
+        Assert.DoesNotContain("Vk", t.RoughResult); // sem vento gravado
+        t.RoughDistance = "0";
+        t.CalculateRoughnessCommand.Execute(null);
+        Assert.Contains("positivas", t.RoughResult);
+
+        t.CalculateVortexCommand.Execute(null);
+        var r = new Reacao.Codes.Wind.VortexShedding(Nbr6123.Edition2023).CircularResponse(1, 1, 30, 300, 0.01);
+        Assert.Contains("esbelta", t.VortexResult);
+        Assert.Contains($"{(r.PeakDisplacement * 1000).ToString("0.0", pt)} mm", t.VortexResult);
+        Assert.Contains($"FL = {r.EquivalentLoad.ToString("0.000", pt)} kN/m", t.VortexResult);
+        Assert.DoesNotContain("ispensada", t.VortexResult);
+
+        _s.Vm.Wind.V0 = "30";
+        _s.Vm.Wind.GenerateCommand.Execute(null);
+        t.CalculateVortexCommand.Execute(null);
+        Assert.Contains("ispensada", t.VortexResult);
+        t.VortexMass = "-1";
+        t.CalculateVortexCommand.Execute(null);
+        Assert.Contains("inválidos", t.VortexResult);
+    }
+
     // Fio/cabo (Tabela 29) e faces da torre (Tabela 30): a tela repete o número do Codes.
     [Fact]
     public void Cable_and_tower_tools_show_the_code_numbers()

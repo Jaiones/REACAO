@@ -103,7 +103,7 @@ Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
 - [ ] 10.1d: ligações padrão do Revit nos dois sentidos, como Structural Connection nativa
 - [ ] 10.1e: armadura dos pilares (e vigas) como Rebar nativo, a partir das armaduras do modelo
 - [ ] 10.1f: detalhamento no template de estrutura do João (escopo a combinar depois de ler o projeto de referência)
-- [ ] Teste dentro do Revit (computador do João)
+- [x] Teste das barras dentro do Revit 2026 (22/12, cópia do exemplo da Autodesk, 1.014 barras)
 
 ## Ligações (v0.8, paralela)
 
@@ -157,6 +157,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Modelos prontos clássicos na janela (Interface A, 21/12): os oito tipos de `ClassicTemplates.Options` (#560) na lista de modelos prontos, com nome, rígida/articulada, soldada/parafusada e desenho
 - [x] Aba Cargas da janela de Ligações (Interface A, 22/12): valor mínimo do filtro de esforços (`ConnectionForces.At(..., minimum)`) e modelo de cálculo por barra da genérica (N, Vy, Vz, Mx, My, Mz e distância da carga ao nó, `MemberModels`); joelho com mísula na lista com nome e desenho
 - [x] Nome e desenho dos modelos prontos gerados pela chave `GenericConnection.Template` (Interface A, formato 32, 22/12): cumeeira, viga quebrada, ligações dos dois lados da alma, emendas, bases, cartela, X, diagonal direta, tubos e terças; sem chave conhecida, "Genérica"
+- [x] Calculadoras de vento na tela (Interface A, 22/12): abas "Mudança de rugosidade (5.5)" (S2 a x metros da mudança, com Vk e q do vento do projeto) e "Vórtices, seção circular (Seção 10)" (esbeltez, Vcr, dispensa pela velocidade média no topo, deslocamento de pico e FL) em Cálculos avulsos, sobre `Nbr6123.S2AfterRoughnessChange` e `VortexShedding` da frente Vento
 - [x] Fios, cabos e torres na tela de vento (Interface A, 22/12): abas "Fios e cabos (8.2, Tabela 29)" (Ca pelo Reynolds, força por metro com sen²α, q do projeto ou digitado) e "Torre: força nas faces (Tabela 30)" em Cálculos avulsos, sobre `MemberWind` da frente Vento (#659)
 - [x] Momento nodal desenhado na vista (Interface A, 22/12): seta de ponta dupla saindo do nó pelo vetor do momento (regra da mão direita), com o valor na unidade de momento; selecionável como as outras cargas
 - [x] Desenhos das ligações polidos e por classe (Interface A, João 22/12): aço em dois tons, parafuso com cabeça, solda laranja, concreto hachurado; lista de modelos prontos e folha agrupadas em viga–pilar, viga–viga, emendas, bases, contraventamento, terças e tubos; chaves ThroughPlate, MomentBeamToBeam e WeldedShearPlate
@@ -217,6 +218,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Longarina de fechamento (terça com papel de terça num nó só de pilar): chapa de apoio soldada na face de fora do pilar, longe do centro do modelo; item "Side rail connection bolts" da lista do Revit
 - [x] Montante tubular de guarda-corpo parafusado na mesa da viga por placa soldada (`BracingTemplates.RailPost`, `RailingDesign`): parafusos à tração pelo binário, placa à flexão na face do montante e solda como linha; item "Railing post connection" da lista do Revit
 - [x] Terças soldadas na chapa de apoio quando a preferência é solda (filete na ponta da alma, NBR 14762 10.2.3 até 4,75 mm e NBR 8800 acima); item "Two purlins, welds" da lista do Revit
+- [x] Tabela das ligações do Reação para as ligações padrão do Revit (`RevitConnections.Map`): tipo, barras na ordem, nó e medidas em chaves neutras, ou o motivo de não haver correspondente
 - [ ] Lista do Revit, parte C (`ligacoes/ligacoes-padrao-revit.md` no projeto): cartela de 2 a 4 diagonais, cruzamento em X, cartela no pilar e na base, ligação direta, terças e longarinas, tubos com chapas sanduíche e cantoneiras; os de três ou mais barras esperam o formato com barras adicionais
 - [x] 8.8 (ADR 0163, seguir o CYPE Connect): 8.8a verificação pelos elementos finitos (#495); 8.8b molas do parafuso da EN 1993-1-8 (#498); 8.8c curva momento-rotação (#536); 8.8d cargas (#522, #525); 8.8e listagens (#523); 8.8f em parte: enrijecedor e bloco de concreto (#527), barras adicionais (#561, #570), chapas recortadas (#488)
 - [ ] 8.8f, o que falta das operações novas: plano de referência, abertura em perfil, chapa frontal
@@ -281,6 +283,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 31 (frente Formato, ADR 0255): peça da ligação em plano inclinado (tilt) e barras adicionais na ligação genérica (cartela com diagonais, traspasse de terças)
 - [x] Formato 32 (frente Formato, ADR 0256): perfil adicional (mísula, console), plano de referência, prolongar barra até a peça e abertura no perfil (rasgo para chapa passante)
 - [x] Formato 33 (frente Formato, ADR 0257): fator da rigidez à flexão da placa (NBR 6118 15.7.3), coeficiente de atrito e excentricidade do vento
+- [x] Formato 34 (frente Formato, ADR 0258): armaduras adotadas das lajes (malhas inferior e superior em x e y locais)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
@@ -319,6 +322,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Concreto pelo assistente: `reacao_concreto`, pedido `concreto` no canal e `concreto()` no Python, com o quantitativo (C5), a flexão das lajes e a punção da tela NBR 6118
 - [x] Quantitativo das ligações pelo assistente: `reacao_quantitativos` traz chapas, parafusos, chumbadores e solda das ligações gravadas (`ConnectionQuantities`, 5.3a)
 - [x] Vento pelo assistente no formato 33 (ADR 0257): `gerar_vento` e `vento()` gravam o atrito C_f e a excentricidade de 6.1.4 nos dados do vento
+- [x] Madeira pelo assistente (ADR 0202): `reacao_verificacoes` usa o `TimberMemberDesigner` nas barras de madeira e a proposta `criterio_madeira` grava as classes de carregamento e umidade e a madeira colada
 - [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo
@@ -529,6 +533,9 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Força concentrada e carga no lado de casca pela ponte: cargas nodais equivalentes iguais às do Reação
 - [x] Casca sobre base elástica (radier) pela ponte, em Python e Tcl: molas que somam a matriz consistente de Winkler; a placa livre recalca q/k em 10⁻¹²
 - [x] Aviso quando o OpenSees que rodou é anterior à versão validada (3.8.0): a 3.4 aplica a carga de um trecho na barra inteira, sem avisar (medido no Windows do João)
+- [x] Conferência do solver com o OpenSees: os dois galpões de exemplo (todas as combinações), prédios de 63 a 325 barras com e sem laje. 1ª ordem e modal iguais em 10⁻⁶ ou melhor nas barras; a diferença nas cascas cai com a malha (3·10⁻² a 2·10⁻⁵ de 1 m a 0,125 m)
+- [x] 2ª ordem com área de cisalhamento pela ponte: o OpenSees ficava na 1ª ordem, sem aviso (4% num prédio de cinco pavimentos); com `-geomNonlinear` a diferença é 1,4·10⁻⁴
+- [x] Flambagem pela ponte sem fatores espúrios nas barras fletidas: o galpão de exemplo coincide em seis algarismos
 - [x] Modal, espectro e histórico no tempo com tirantes e escoras pela ponte (Python e Tcl): a barra trabalha nos dois sentidos, como no Reação; o galpão de exemplo confere em 10⁻⁷
 - [x] Histórico no tempo com carga concentrada ou parcial em barra de Timoshenko, com ligação semirrígida ou de seção variável: os esforços nas pontas saíam sem as forças de engastamento; agora voltam com a função do tempo
 - [x] Espectro com modo de período além do último ponto: a ponte dava resposta nula nesse modo (`-useLast` ignorado pelo OpenSees 3.8); agora vale o último valor, como no Reação

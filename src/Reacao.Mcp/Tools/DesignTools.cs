@@ -16,7 +16,7 @@ namespace Reacao.Mcp.Tools;
 public sealed class DesignTools
 {
     [McpServerTool(Name = "reacao_verificacoes", ReadOnly = true, Idempotent = true)]
-    [Description("Verificações de projeto das barras de aço (NBR 8800 e NBR 14762), feitas pela norma do Reação sobre as combinações últimas calculadas pelo solver: aproveitamento (atende até 1), situação e a verificação que governa, com o item da norma e a combinação. Com o número de uma barra: todas as verificações dela, com a trilha de cálculo. Repita os números como vierem; não calcule nem estime aproveitamento.")]
+    [Description("Verificações de projeto das barras de aço (NBR 8800 e NBR 14762) e de madeira (NBR 7190-1:2022), feitas pela norma do Reação sobre as combinações últimas calculadas pelo solver: aproveitamento (atende até 1), situação e a verificação que governa, com o item da norma e a combinação. Com o número de uma barra: todas as verificações dela, com a trilha de cálculo. Repita os números como vierem; não calcule nem estime aproveitamento.")]
     public static ChecksReport Checks(
         [Description(ReadTools.PathHelp)] string? path = null,
         [Description("Número de uma barra para ver todas as verificações e a trilha; vazio para o resumo de todas")] int? barra = null)

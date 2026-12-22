@@ -1,0 +1,226 @@
+using Reacao.Connections.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Connections.Model;
+
+/// <summary>
+/// A ligação do Reação como ligação padrão do Revit (biblioteca de ligações de aço que vem do Advance Steel), para o
+/// add-in criar a ligação de forma nativa. Sem API do Revit: o add-in traduz as chaves neutras para os parâmetros dele.
+/// </summary>
+/// <param name="Connection">Número da ligação no Reação.</param>
+/// <param name="Node">Nó da ligação (distingue duas ligações iguais nas mesmas barras).</param>
+/// <param name="RevitType">Nome da ligação padrão do Revit, em inglês; nulo quando não há correspondente.</param>
+/// <param name="Members">Barras do Reação na ordem do Revit: a principal (apoio) primeiro, depois as secundárias. Sem a fundação (0).</param>
+/// <param name="Values">Medidas em unidades SI (m), com chaves neutras: plate.*, bolt.*, weld.*, anchor.*.</param>
+/// <param name="Texts">Textos: bolt.grade, plate.steel.</param>
+/// <param name="Missing">Por que não há correspondente; nulo quando há.</param>
+public sealed record RevitConnectionSpec(int Connection, int Node, string? RevitType, IReadOnlyList<int> Members,
+    IReadOnlyDictionary<string, double> Values, IReadOnlyDictionary<string, string> Texts, string? Missing);
+
+/// <summary>
+/// Tabela das ligações do Reação para as ligações padrão do Revit (lista em ligacoes/ligacoes-padrao-revit.md no projeto).
+/// Os nomes seguem a biblioteca do Revit e precisam ser conferidos no Revit 2026 pelo add-in.
+/// </summary>
+public static class RevitConnections
+{
+    /// <summary>
+    /// Modelo do Reação (nome da ligação clássica ou <see cref="GenericConnection.Template"/>) → tipo do Revit, ou o motivo
+    /// de não haver correspondente. Quando a escolha depende da ligação (número de diagonais, apoio), vale o primeiro tipo
+    /// e <see cref="Map"/> escolhe.
+    /// </summary>
+    public static IReadOnlyList<(string Reacao, string? Revit, string? Missing)> Table { get; } = new (string, string?, string?)[]
+    {
+        (nameof(ShearPlateConnection), "Shear plate", null),
+        (nameof(DoubleAngleConnection), "Clip angle", null),
+        (nameof(EndPlateConnection), "Single side end plate", null),
+        (nameof(ColumnBaseConnection), "Base plate", null),
+        (nameof(SpliceConnection), "Splice joint", null),
+        (nameof(BracingTemplates.Brace), "Gusset plate at one diagonal", null),
+        (nameof(BracingTemplates.Gusset), "Gusset plate for 2 diagonals", null),
+        (nameof(BracingTemplates.Crossing), "Four diagonals with middle gusset", null),
+        (nameof(BracingTemplates.Direct), "Direct bolt", null),
+        (nameof(BracingTemplates.TubeSplice), "Tube end to end", null),
+        (nameof(BracingTemplates.BoxSplice), "Tube end to end", null),
+        (nameof(BracingTemplates.TubeBase), "Tube base plate", null),
+        (nameof(BracingTemplates.RailPost), "Railing post connection", null),
+        (nameof(PurlinTemplates.Cleat), "Purlin connection", null),
+        (nameof(PurlinTemplates.Lap), "Lap purlin", null),
+        (nameof(PurlinTemplates.Splice), "Purlin splice plate", null),
+        (nameof(ClassicTemplates.ExtendedEndPlate), "Moment connection", null),
+        (nameof(ClassicTemplates.WeldedBeam), "Moment connection", null),
+        (nameof(ClassicTemplates.SeatedAngle), "Column beam seat angle", null),
+        (nameof(ClassicTemplates.Tee), null, "o Revit não tem tê de cisalhamento na alma; só o tê de assento"),
+        (nameof(ClassicTemplates.MomentFlangePlates), "Moment flange plates", null),
+        (nameof(ClassicTemplates.MomentFlangeTees), "Moment flange T", null),
+        (nameof(ClassicTemplates.StiffenedSeat), "Stiffened seated beam connection", null),
+        (nameof(ClassicTemplates.SeatTee), "Column beam seat T", null),
+        (nameof(ClassicTemplates.ShearSplice), "Shear splice plate", null),
+        (nameof(ClassicTemplates.EndPlateSplice), "Front plate splice", null),
+        (nameof(ClassicTemplates.BaseWithTraverses), "Base plate with traverse", null),
+        (nameof(ClassicTemplates.CornerBase), "Corner base plate", null),
+        (nameof(ClassicTemplates.CutBase), "Base plate cut", null),
+        (nameof(ClassicTemplates.HaunchedKnee), "Knee of frame with plate haunch and end plate", null),
+        (nameof(ClassicTemplates.MitredJoint), "Cranked beam to beam", null),
+        (nameof(ClassicTemplates.DoubleSidedEndPlate), "Double side end plate with safety bolt", null),
+        (nameof(ClassicTemplates.DoubleSidedClipAngles), "Double side clip angle", null),
+        (nameof(ClassicTemplates.ThroughPlate), "Through plate", null),
+        (nameof(ClassicTemplates.MomentBeamToBeam), "Moment connection beam to beam", null),
+        (nameof(ClassicTemplates.ApexHaunch), "Apex haunch", null),
+        (nameof(ClassicTemplates.SkewedClipAngle), "Clip angle - skewed", null),
+        ("WeldedShearPlate", "Shear plate", null),
+        ("StairEndPlate", "Stair end plate with cope", null),
+        ("FlatBracingTensionBolt", null, "arranjo do Revit ainda não conferido (Flat bracing with tension bolt)"),
+        ("FoldedCleat", null, "arranjo do Revit ainda não conferido (Tube connection with folded cleat)"),
+    };
+
+    /// <summary>A ligação como ligação padrão do Revit: tipo, barras na ordem, medidas; ou o motivo de não haver.</summary>
+    public static RevitConnectionSpec Map(StructuralModel model, SteelConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var values = new Dictionary<string, double>();
+        var texts = new Dictionary<string, string>();
+        var key = c is GenericConnection g ? g.Template : c.GetType().Name;
+        var row = Table.FirstOrDefault(r => r.Reacao == key);
+        var (type, missing) = key is null ? (null, "ligação genérica montada à mão, sem modelo pronto")
+            : row.Reacao is null ? (null, $"modelo {key} sem ligação padrão do Revit na tabela")
+            : (row.Revit, row.Missing);
+        var members = new[] { c.SupportingMember, c.SupportedMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Where(m => m != 0).ToList();
+
+        switch (c)
+        {
+            case ShearPlateConnection p:
+                Plate(values, texts, p.Plate);
+                Bolts(values, texts, "bolt", p.Bolts);
+                values["weld.leg"] = p.Weld.Leg;
+                break;
+            case DoubleAngleConnection a:
+                (values["angle.legOnBeam"], values["angle.legOnSupport"], values["angle.thickness"], values["angle.length"]) =
+                    (a.Angles.LegOnBeam, a.Angles.LegOnSupport, a.Angles.Thickness, a.Angles.Length);
+                texts["angle.steel"] = a.Angles.Steel;
+                Bolts(values, texts, "bolt", a.BeamBolts);
+                Bolts(values, texts, "supportBolt", a.SupportBolts);
+                break;
+            case EndPlateConnection e:
+                Plate(values, texts, e.Plate);
+                Bolts(values, texts, "bolt", e.Bolts);
+                (values["weld.flangeLeg"], values["weld.webLeg"]) = (e.FlangeWeld.Leg, e.WebWeld.Leg);
+                break;
+            case GenericConnection gc:
+                (type, missing) = Refine(model, gc, type, missing);
+                Generic(values, texts, gc);
+                break;
+        }
+
+        return new RevitConnectionSpec(c.Id, c.Node, type, members, values, texts, type is null ? missing ?? "sem correspondente" : null);
+    }
+
+    /// <summary>O tipo que depende da ligação: número de diagonais, pé do pilar, apoio vertical, solda, face.</summary>
+    private static (string? Type, string? Missing) Refine(StructuralModel model, GenericConnection c, string? type, string? missing)
+    {
+        Member? M(int id) => model.Members.FirstOrDefault(m => m.Id == id);
+        bool Vertical(int id) => M(id) is { } m && Math.Abs(m.End.Z - m.Start.Z) >= 0.9 * m.Length;
+        switch (c.Template)
+        {
+            case nameof(BracingTemplates.Brace) or nameof(BracingTemplates.Gusset):
+            {
+                var reads = BracingTemplates.ReadAll(model, c);
+                if (reads.Any(r => r.Section.Shape == BraceShape.ISection))
+                {
+                    return ("Bracing I splice", null);
+                }
+
+                if (reads.Any(r => r.Layout.Sandwich))
+                {
+                    return ("Tube connection with sandwich plates", null);
+                }
+
+                if (model.Supports.Any(s => s.Node.Id == c.Node) && Vertical(c.SupportingMember))
+                {
+                    return ("Gusset plate to column and base plate", null);
+                }
+
+                var braces = 1 + (c.OtherMembers?.Count ?? 0);
+                return braces switch
+                {
+                    1 => ("Gusset plate at one diagonal", null),
+                    2 => ("Gusset plate for 2 diagonals", null),
+                    3 => ("Gusset plate for 3 diagonals", null),
+                    _ => (null, $"{braces} diagonais numa cartela: o Revit vai até três"),
+                };
+            }
+
+            case nameof(BracingTemplates.Crossing):
+                return 2 + (c.OtherMembers?.Count ?? 0) == 4 ? ("Four diagonals with middle gusset", null) : ("Gusset plate in center", null);
+            case nameof(PurlinTemplates.Cleat):
+            {
+                var reads = PurlinTemplates.Read(model, c);
+                if (Vertical(c.SupportingMember))
+                {
+                    return ("Side rail connection bolts", null);
+                }
+
+                return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins, welds" : "Two purlins, bolts", null) : ("Purlin connection", null);
+            }
+
+            case nameof(ClassicTemplates.SeatedAngle):
+                return Vertical(c.SupportingMember) ? ("Column beam seat angle", null) : ("Seated beam connection", null);
+            case nameof(ClassicTemplates.SeatTee):
+                return Vertical(c.SupportingMember) ? ("Column beam seat T", null) : ("Beam seat T", null);
+            case nameof(ClassicTemplates.HaunchedKnee) when c.Face == SupportFace.ColumnWeb:
+                return ("Knee of frame at web with plate haunch and end plate", null);
+            default:
+                return (type, missing);
+        }
+    }
+
+    /// <summary>Primeira chapa, primeiro grupo de parafusos, primeira solda e chumbadores, mais as contagens.</summary>
+    private static void Generic(Dictionary<string, double> values, Dictionary<string, string> texts, GenericConnection c)
+    {
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var plates = ops.OfType<PlateOperation>().ToList();
+        if (plates.Count > 0)
+        {
+            var p = plates[0];
+            var (us, vs) = (p.Outline.Select(q => q.U).ToList(), p.Outline.Select(q => q.V).ToList());
+            Plate(values, texts, new ConnectionPlate(p.Thickness, us.Max() - us.Min(), vs.Max() - vs.Min(), p.Steel));
+        }
+
+        var bolts = ops.OfType<BoltOperation>().ToList();
+        if (bolts.Count > 0)
+        {
+            Bolts(values, texts, "bolt", bolts[0].Layout);
+        }
+
+        if (ops.OfType<WeldOperation>().FirstOrDefault() is { } w)
+        {
+            values["weld.leg"] = w.Weld.Leg;
+        }
+
+        if (ops.OfType<AnchorOperation>().FirstOrDefault() is { } a)
+        {
+            Bolts(values, texts, "anchor", a.Layout);
+            values["anchor.embedment"] = a.Embedment;
+        }
+
+        (values["count.plates"], values["count.boltGroups"], values["count.bolts"]) = (plates.Count, bolts.Count, bolts.Sum(b => b.Layout.Count));
+    }
+
+    private static void Plate(Dictionary<string, double> values, Dictionary<string, string> texts, ConnectionPlate p)
+    {
+        (values["plate.thickness"], values["plate.width"], values["plate.height"]) = (p.Thickness, p.Width, p.Height);
+        texts["plate.steel"] = p.Steel;
+    }
+
+    private static void Bolts(Dictionary<string, double> values, Dictionary<string, string> texts, string prefix, BoltGroup g)
+    {
+        values[$"{prefix}.diameter"] = g.Diameter;
+        values[$"{prefix}.rows"] = g.Rows;
+        values[$"{prefix}.columns"] = g.Columns;
+        values[$"{prefix}.pitch"] = g.Pitch;
+        values[$"{prefix}.gauge"] = g.Gauge;
+        values[$"{prefix}.edge"] = g.EdgeDistance;
+        values[$"{prefix}.end"] = g.EndDistance;
+        texts[$"{prefix}.grade"] = g.Grade;
+    }
+}

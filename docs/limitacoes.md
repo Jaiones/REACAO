@@ -444,7 +444,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
 | Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |
 | Sólidos com temperatura, restrição, apoio inclinado ou momento em nó só de sólidos | Bloqueia. |
-| Flambagem de barras fletidas antes da flambagem | Rigidez do OpenSees com a carga vezes 0, +1 e −1 (`dispBeamColumnNL`) e Kg = (T(+1) − T(−1))/2, autovalores no Reação. Pilar e treliça iguais (10⁻¹⁰), mas nas barras fletidas sobra o acoplamento axial-flexão do elemento não linear (∝ E·A·v′), que a flambagem linear do Reação não tem: 5·10⁻⁴ a 9·10⁻³ com 4 elementos por barra, alguns por cento com 1 (catálogo, "flambagem"). |
+| Flambagem com carga concentrada ou em trecho na barra | Os fatores coincidem com os do Reação nas barras contínuas (`ElasticTimoshenkoBeam` com `-geomNonlinear`). A barra com carga concentrada ou em trecho vai com o `dispBeamColumnNL`, que tem um acoplamento axial-flexão (∝ E·A·v′) que a flambagem linear não tem: com uma barra por lado pode dar fatores a mais; divida as barras. Com área de cisalhamento, até 5·10⁻³ nos modos superiores com uma barra por lado (catálogo, "flambagem"). |
 | Flambagem com rótula, mola ou cortante | A barra fica com a Kg só da corda. |
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
@@ -524,7 +524,8 @@ Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito 
 
 | Assunto | Como está |
 | --- | --- |
-| Teste dentro do Revit | Pendente: o mapeamento é testado no CI sem o Revit; o add-in depende do computador do João |
+| Teste dentro do Revit | Feito em 22/12/2026 no Revit 2026, pela ponte do SardoAddin, numa cópia do exemplo estrutural da Autodesk (1.014 barras): envio, volta com barra movida, seção trocada e barra nova, e nova ida sem diferenças. Falta clicar nos botões e testar pilar girado, material, apoios e armaduras |
+| Apoios sem modelo analítico | O pé de pilar sobre fundação entra engastado, com aviso para conferir |
 | Atualizar pelo Revit | Barra casa pelo número. Lajes, paredes, panos e linhas de corte não acompanham barra que mudou de lugar; liberações, justificação e apoios do Revit só valem para barra nova ou nó sem apoio; barra apagada no Revit fica no modelo e é listada |
 | Armaduras | Não vão no pacote ainda (10.1e) |
 | Ligações | Não vão no pacote ainda (10.1d) |
@@ -577,6 +578,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Gerador: chapa estendida | Dimensionada pelos elementos finitos lineares (malha 50 mm) na combinação de maior momento, sem o método dos componentes (P398) e sem a plástica; geometria fixa (quatro linhas, uma fora da viga) |
 | Gerador: rígida com solda | Viga soldada direto na mesa do pilar só no pilar contínuo (no topo do pilar sai a chapa estendida parafusada); filete pelos elementos finitos lineares, sem solda de penetração total; enrijecedores com a espessura da mesa da viga |
 | Modelos prontos clássicos (Revit) | Chapas e tês nas mesas, assento enrijecido e tê de assento só na mesa do pilar; variantes da placa de base (travessas, canto, recortada) só pelos elementos finitos, porque a verificação da NBR 8800 6.7 supõe a placa centrada e sem travessas; chumbador de aço de catálogo nos elementos finitos verificado como parafuso comum com f_ub = f_u; com geometria fixa (furação e tamanhos padrão) e sem dimensionamento automático: a verificação é a dos elementos finitos da janela; mísulas e chapa de cumeeira esperam chapa em plano inclinado no formato |
+| Tabela para o Revit (`RevitConnections`) | Média | Nomes das ligações padrão tirados da lista do Revit 2024, ainda não conferidos no Revit 2026; medidas só da primeira chapa, do primeiro grupo de parafusos e da primeira solda; contraventamento chato com parafuso de tração e tubo com cantoneira dobrada sem correspondente até conferir o arranjo no Revit |
 | Mísulas (joelho e cumeeira) | Geometria fixa (mísula de altura h e comprimento 2·h no joelho, h/2 e 1,5·h na cumeeira; linhas de parafusos a até 120 mm), dimensionamento só da chapa e do parafuso pelos elementos finitos lineares, sem o método dos componentes do P398; cumeeira só no plano vertical das duas vigas e sem dimensionamento automático |
 | Viga quebrada (junta no bissetor) | Sem dimensionamento automático (chapa de 19 mm e parafusos de 20 mm fixos); o gerador só a põe na rígida, com dobra de 1° a 45° entre vigas do mesmo perfil |
 | Barras adicionais da ligação (formato 31) | Na vista 3D e nos elementos finitos só as de perfil I de catálogo; cantoneiras e tubos adicionais ficam de fora |
@@ -706,7 +708,7 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 | Imperfeição gravada, tela na sessão | Interface | O formato 16 grava a imperfeição geométrica, mas a tela da estabilidade ainda guarda a escolha só na sessão até a Interface B ligá-la ao documento. |
 | Espectro por fórmula vira tabela | Prática | Um espectro por fórmula é gravado por pontos (0 a 4 s, a cada 0,02 s), sem os períodos de canto da norma; ao abrir, vale o tabelado até a Normas refazer o espectro pelos parâmetros de `source`. |
 | Peso próprio por material | Decisão | Os casos derivados do peso próprio de cada material (ADR 0049) não estão no formato: esperam a decisão do filtro de material no motor. |
-| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 33 ("versão mais nova"); não há gravação no formato anterior. |
+| Arquivo novo em programa antigo | Prática | O programa da v0.3 recusa os formatos 13 a 34 ("versão mais nova"); não há gravação no formato anterior. |
 
 ## IA/MCP
 
