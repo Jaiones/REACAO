@@ -110,3 +110,21 @@ O galpão treliçado (180 ligações) sai sem interferência e com todas as veri
 - **Terça sobre tubo.** A terça também apoia em banzo tubular, com a chapa de apoio na face de cima.
 
 Resultado na cobertura em tubos (3 tesouras Warren de 15 m, 66 ligações): tudo ligado e zero interferência. O que reprova tem motivo: com banzo Ø 114,3 × 4,75, a face do banzo plastifica (até 1,65); com 6,35 a face passa e sobra a solda de duas diagonais Ø 60,3 × 3,0, que já estão acima da própria resistência ao escoamento.
+
+## Adendo (22/12): canto de tesoura, terça de tubo e nó KT
+
+- **Montante de ponta sobre pilar mais baixo.** O montante tubular que segue em linha com o pilar tubular, com outra seção, assenta numa chapa de topo do pilar (`TubeCap`). A chapa é rente ao maior tubo, para a cartela do banzo passar ao lado dela. A compressão passa por contato. A tração e a cortante vão pelos filetes, e a tração também rasga a chapa em volta do montante (NBR 8800, 6.5.5).
+- **Canto da tesoura.** Onde o banzo de tubo circular termina sem pilar, as outras barras são soldadas nele como nó T/Y ou K. O banzo é prolongado meia largura do pé da diagonal mais o raio dele, e leva uma tampa de 6 mm.
+- **Terça de tubo retangular sobre banzo circular.** A terça é soldada direto (`TubePurlin`). A reação entra na parede do banzo como chapa longitudinal, pela EN 1993-1-8, tabela 7.5, com η = largura da terça/d₀.
+- **Nó KT.** Três diagonais do mesmo lado formam um nó só, pela EN 1993-1-8, tabela 7.3. O d₁/d₀ do nó K é trocado pela média das três e o afastamento é o maior. As componentes normais de mesmo sinal somam, com as envoltórias de tração e de compressão de cada diagonal. Os afastamentos vêm da posição dos pés ao longo do banzo.
+
+## Adendo (22/12): nós de treliça em tubo quadrado e retangular
+
+- **Quando sai nó soldado.** O nó de tubo em tubo agora vale para todo nó em que as barras, fora as terças, são tubos, com banzo contínuo que não é pilar. Em banzo circular só entram diagonais circulares (EN 1993-1-8, 7.4). Em banzo retangular entram diagonais retangulares ou circulares (7.5). A diagonal não pode ser mais larga que o banzo. O pilar contínuo nunca faz papel de banzo: a barra que chega nele vai para a cartela.
+- **Verificação** (`RhsJointDesign`), pela EN 1993-1-8:2005, 7.5, com γ_a1 = 1,10:
+  - Tabela 7.8: domínio de validade, incluindo o afastamento entre 0,5·(1 − β)·b₀ e 1,5·(1 − β)·b₀.
+  - Tabela 7.10, nó K/N com afastamento: plastificação da face com k_n, cisalhamento do banzo no afastamento, ruptura da diagonal com b_eff e punção.
+  - Tabela 7.11, nó T/Y com β ≤ 0,85: plastificação da face.
+  - Diagonal circular: b = h = d, e as resistências são multiplicadas por π/4, menos o cisalhamento do banzo.
+  - Nó KT em banzo retangular: sai reprovado com o motivo, porque ainda não é verificado.
+- **Solda.** O filete em volta do pé da diagonal retangular tem 2·h/sen θ + 2·b.
