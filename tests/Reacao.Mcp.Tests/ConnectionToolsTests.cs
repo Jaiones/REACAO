@@ -59,4 +59,18 @@ public sealed class ConnectionToolsTests
 
         Assert.NotNull(ConnectionTools.Connections(path, ligacao: 1).Ligacoes.Single().Trilha);
     }
+
+    [Fact]
+    public void Quantitativo_traz_as_ligacoes_do_catalogo()
+    {
+        var (path, model) = Saved();
+        var direct = Reacao.Connections.Model.ConnectionQuantities.Of(model);
+
+        var q = QuantityTools.Quantities(path).Ligacoes!;
+
+        Assert.Equal(direct.Bolts.Sum(b => b.Count), q.Parafusos.Sum(b => b.Quantidade));
+        Assert.Equal(Math.Round(direct.SteelMass, 2), q.MassaAco);
+        Assert.Equal(direct.Plates.Sum(p => p.Count), q.Chapas.Sum(p => p.Quantidade));
+        Assert.Empty(q.DeFora);
+    }
 }
