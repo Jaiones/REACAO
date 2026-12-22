@@ -167,8 +167,9 @@ public static class ConnectionSizing
     /// <summary>O degrau de <see cref="SizeByFem(StructuralModel, IEnumerable{GenericConnection}, IReadOnlyList{MemberLoad}, double)"/>, pelo número.</summary>
     /// <param name="width">Degraus analisados ao mesmo tempo (em paralelo) depois do primeiro; o resultado é o mesmo da subida um a um.</param>
     /// <param name="norm">Aproveitamento pela norma (método dos componentes, montagem); o degrau acima de 1 cai sem rodar os elementos finitos.</param>
+    /// <param name="also">Outras combinações que governam (<see cref="GoverningLoadSets"/>): o degrau passa em todas, como na verificação.</param>
     internal static int Rung(StructuralModel model, IReadOnlyList<GenericConnection> ladder, IReadOnlyList<MemberLoad> loads, double meshSize, int width = 1,
-        Func<GenericConnection, double>? norm = null)
+        Func<GenericConnection, double>? norm = null, IReadOnlyList<IReadOnlyList<MemberLoad>>? also = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(ladder);
@@ -182,7 +183,7 @@ public static class ConnectionSizing
             var batch = Enumerable.Range(start, Math.Min(step, ladder.Count - start)).AsParallel().AsOrdered()
                 .Select(i => (Norm: norm?.Invoke(ladder[i]) ?? 0, Index: i))
                 .Select(x => (x.Norm, Fem: x.Norm > 1 ? null
-                    : ConnectionFem.Check(model, ladder[x.Index], ConnectionFem.Analyze(model, ladder[x.Index], loads, meshSize)).Where(p => p.Part > 0).ToList()))
+                    : new[] { loads }.Concat(also ?? []).SelectMany(l => ConnectionFem.Check(model, ladder[x.Index], ConnectionFem.Analyze(model, ladder[x.Index], l, meshSize))).Where(p => p.Part > 0).ToList()))
                 .ToList();
             for (var k = 0; k < batch.Count; k++)
             {
@@ -202,7 +203,7 @@ public static class ConnectionSizing
         // Nenhum degrau passa na norma (painel ou alma do pilar, que a chapa não resolve): a escada só pelos elementos finitos.
         if (norm is not null && ladder.Count > 0 && ladder.All(g => norm(g) > 1))
         {
-            return Rung(model, ladder, loads, meshSize, width);
+            return Rung(model, ladder, loads, meshSize, width, also: also);
         }
 
         return best >= 0 ? best : throw new ArgumentException("Escada de dimensionamento vazia.", nameof(ladder));
