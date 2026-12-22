@@ -347,7 +347,16 @@ public static class AnalysisRunner
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
         bool secondOrder = false)
     {
+        // Com uma barra por lado, a rigidez geométrica cúbica perde o P-δ dentro da barra perto da carga crítica (3% a
+        // menos no deslocamento dos pórticos de Ziemian com α_cr ≈ 1,3; com 2 trechos, 0,5%). Só na 2ª ordem, as barras
+        // de pórtico vão em 2 trechos; o documento não muda.
+        var divided = secondOrder && document.Analysis.MemberDivisions < SecondOrderDivisions;
+        if (divided)
+            document = document with { Analysis = document.Analysis with { MemberDivisions = SecondOrderDivisions } };
         var (prepared, messages, canRun) = Prepare(document);
+        if (divided)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "SEGUNDA_ORDEM_DIVISOES",
+                $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -607,6 +616,9 @@ public static class AnalysisRunner
 
     /// <summary>Trechos mínimos de cada barra de pórtico na flambagem.</summary>
     public const int BucklingDivisions = 4;
+
+    /// <summary>Trechos mínimos de cada barra de pórtico nas combinações em 2ª ordem (P-Delta).</summary>
+    public const int SecondOrderDivisions = 2;
 
     private static ResultMessage ToMessage(ModelIssue i) => new(
         i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,
