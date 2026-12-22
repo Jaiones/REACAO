@@ -21,6 +21,8 @@ public static class PendingChecks
         "TRACAO_SEM_FUROS", // área líquida igual à bruta: furos das ligações não conferidos
         "DESLIZAMENTO", // fundação com força horizontal sem o atrito do solo
         "CORTANTE_PILAR_CIRCULAR",
+        "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração
+        "VIGA_MISTA_NAO_ESCORADA", // fase de construção (perfil sozinho com o concreto fresco) sem verificação
     };
 
     public static bool IsPending(CriteriaIssue note) => note.Kind == CriteriaIssueKind.Note && Codes.Contains(note.Id);
