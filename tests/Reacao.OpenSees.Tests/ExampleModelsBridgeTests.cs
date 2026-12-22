@@ -1,0 +1,131 @@
+using Reacao.Core.IO;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Results;
+using Reacao.OpenSees;
+using Reacao.Solver;
+using Xunit;
+
+namespace Reacao.OpenSees.Tests;
+
+/// <summary>
+/// Conferência do solver com estruturas inteiras: os dois galpões de exemplo do programa e um prédio com e sem laje, em
+/// 1ª ordem, 2ª ordem, modal e flambagem. Só com barras as tolerâncias são apertadas; com cascas valem as diferenças de
+/// formulação medidas (catálogo, "casca"), que caem com o refino da malha.
+/// </summary>
+[Trait("Category", "OpenSees")]
+public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase(output)
+{
+    /// <summary>
+    /// Modelo de análise do exemplo, como o programa o calcula (placas e panos resolvidos), sem os pares de
+    /// contraventamento, que o Reação trata com meia rigidez (catálogo, "pares-contraventamento").
+    /// </summary>
+    private static StructuralModel Example(string name, bool plainTies = false)
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Modelos", name + ".reacao")).Replace("\"bracingPairs\"", "\"semPares\"");
+        if (plainTies)
+        {
+            text = text.Replace("\"TensionOnly\"", "\"None\"");
+        }
+
+        var (model, messages, _) = AnalysisRunner.Prepare(ModelBridge.FromModel(ModelFile.FromJson(text)));
+        Assert.True(model is not null, string.Join(" | ", messages.Select(m => m.Code)));
+        return model;
+    }
+
+    private static LoadCase[] Ultimate(StructuralModel model) =>
+        model.Combinations.Where(c => c.Name.StartsWith("ELU", StringComparison.Ordinal)).Select(c => LoadCase.FromCombination(c)).ToArray();
+
+    private static readonly EngineAnalysis Modal = new ModalRequest(6, new ModalOptions { Mass = MassFormulation.Lumped });
+
+    [Fact]
+    public async Task Galpao_20x18()
+    {
+        var shed = Example("galpao-20x18");
+        // 1ª ordem: 10⁻⁵ é a rigidez residual do tirante frouxo no OpenSees; com treliça comum a diferença é 10⁻¹¹.
+        await AssertAgreesAsync(shed, Ultimate(shed).Select(c => (EngineAnalysis)new StaticAnalysis(c)).Append(Modal).ToArray(), tolerance: 2e-5);
+
+        // Com uma barra por lado, a combinação de gravidade passa da carga crítica dos pilares na 2ª ordem; a ELU 02 não.
+        var wind = Ultimate(shed).Single(c => c.Name.StartsWith("ELU 02", StringComparison.Ordinal));
+        await AssertAgreesAsync(shed, new EngineAnalysis[] { new StaticAnalysis(wind, SecondOrder: true) }, tolerance: 1e-5);
+    }
+
+    [Fact]
+    public async Task Galpao_com_mezanino()
+    {
+        var shed = Example("galpao-mezanino");
+        var cases = Ultimate(shed).Take(12).ToArray();
+        var statics = cases.Select(c => (EngineAnalysis)new StaticAnalysis(c)).Concat(cases.Select(c => new StaticAnalysis(c, SecondOrder: true)));
+        var (report, _, _) = await CompareAsync(shed, statics.ToArray(), tolerance: 1e-2);
+        Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
+        // Momento de reação no engaste da laje: a divisão entre os nós depende do elemento; cai a 2·10⁻⁵ com malha de 0,125 m.
+        Assert.All(report.Summaries, s => Assert.True(s.MaxRelativeDifference < (s.Quantity == ComparedQuantity.ReactionMoment ? 0.05 : 0.01), $"{s.Analysis} {s.Quantity} {s.MaxRelativeDifference:E2}"));
+
+        await AssertAgreesAsync(shed, new[] { Modal }, tolerance: 1e-5);
+
+        // Na flambagem a barra de um só sentido bloqueia: diagonais como treliça comum.
+        var plain = Example("galpao-mezanino", plainTies: true);
+        await AssertAgreesAsync(plain, Ultimate(plain).Take(2).Select(c => (EngineAnalysis)new BucklingRequest(c, 3)).ToArray(), tolerance: 5e-3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Predio(bool slabs)
+    {
+        var (model, load) = Building(3, 2, 3, slabs);
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, slabs ? 1e-2 : 1e-9);
+        await AssertAgreesAsync(model, new[] { Modal }, slabs ? 1e-3 : 1e-8);
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }, slabs ? 1e-2 : 1e-3);
+        // Uma barra por lado: a Kg do OpenSees tem a distorção por cortante e a do Reação não (catálogo, "flambagem").
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 4) }, 2e-2);
+    }
+
+    /// <summary>Pórtico espacial de concreto com pilares 40 × 40 e vigas 20 × 50, vãos de 6 e 5 m, andares de 3,2 m e uma casca por pano de laje.</summary>
+    private static (StructuralModel Model, LoadCase Load) Building(int nx, int ny, int nz, bool slabs)
+    {
+        var model = new StructuralModel();
+        var concrete = new Material("concreto", 28e6, 25, 28e6 / 2.4, 0, 2.5);
+        var column = new Section("pilar", 0.16, 2.13e-3, 2.13e-3, 3.6e-3, 0.133, 0.133);
+        var beam = new Section("viga", 0.10, 2.08e-3, 3.33e-4, 1.0e-3, 0.083, 0.083);
+        var load = new LoadCase("vertical e vento", includeSelfWeight: true);
+        var node = new Node[nx + 1, ny + 1, nz + 1];
+        var member = 0;
+        for (var k = 0; k <= nz; k++)
+        {
+            for (var j = 0; j <= ny; j++)
+            {
+                for (var i = 0; i <= nx; i++)
+                {
+                    var n = node[i, j, k] = model.AddNode((k * (ny + 1) + j) * (nx + 1) + i + 1, 6.0 * i, 5.0 * j, 3.2 * k);
+                    if (k == 0)
+                    {
+                        model.AddSupport(Support.Fixed(n));
+                        continue;
+                    }
+
+                    model.AddMember(new Member(++member, node[i, j, k - 1], n, column, concrete));
+                    foreach (var start in new[] { i > 0 ? node[i - 1, j, k] : null, j > 0 ? node[i, j - 1, k] : null })
+                    {
+                        if (start is not null)
+                        {
+                            load.Add(new MemberUniformLoad(model.AddMember(new Member(++member, start, n, beam, concrete)), LoadDirection.GlobalZ, -25));
+                        }
+                    }
+
+                    if (i == 0)
+                    {
+                        load.Add(new NodalLoad(n, Fx: 8 + k, Fy: 2));
+                    }
+
+                    if (slabs && i > 0 && j > 0)
+                    {
+                        load.Add(new ShellPressure(model.AddShell(new ShellElement(model.Shells.Count + 1, node[i - 1, j - 1, k], node[i, j - 1, k], n, node[i - 1, j, k], 0.12, concrete)), -5));
+                    }
+                }
+            }
+        }
+
+        return (model, model.AddLoadCase(load));
+    }
+}

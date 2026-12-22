@@ -444,9 +444,10 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
 | Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |
 | Sólidos com temperatura, restrição, apoio inclinado ou momento em nó só de sólidos | Bloqueia. |
-| Flambagem com carga concentrada ou em trecho na barra | Os fatores coincidem com os do Reação nas barras contínuas (`ElasticTimoshenkoBeam` com `-geomNonlinear`). A barra com carga concentrada ou em trecho vai com o `dispBeamColumnNL`, que tem um acoplamento axial-flexão (∝ E·A·v′) que a flambagem linear não tem: com uma barra por lado pode dar fatores a mais; divida as barras. Com área de cisalhamento, até 5·10⁻³ nos modos superiores com uma barra por lado (catálogo, "flambagem"). |
-| Flambagem com rótula, mola ou cortante | A barra fica com a Kg só da corda. |
-| Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
+| Flambagem e 2ª ordem pela ponte com área de cisalhamento | A rigidez geométrica do OpenSees tem a distorção por cortante e a do Reação não: até 5·10⁻³ nos modos superiores com uma barra por lado (catálogo, "flambagem" e "segunda-ordem"). |
+| Flambagem e 2ª ordem pela ponte com rótula ou mola | A barra fica com a Kg só da corda: divida as barras comprimidas. |
+| Flambagem com seção variável ou sólidos, com barra de um só sentido, ou com casca em nó dependente de restrição | Bloqueia. |
+| 2ª ordem pela ponte com OpenSees anterior à 3.8 | O `-geomNonlinear` não existe e as barras contínuas ficam na 1ª ordem; o resultado sai com o aviso `OPENSEES_VERSAO_ANTIGA`. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |
 | Grandes deslocamentos pela ponte: só o esforço normal das barras | `LargeDisplacementRequest` compara deslocamentos, reações e o esforço normal (nas pontas como −N e N); os demais esforços do Reação nessa análise estão nos eixos da barra deformada e não vão à comparação. |
 | Grandes deslocamentos pela ponte com carga de barra em barra com nó duplicado, ligação geral ou seção variável | Bloqueia: a carga de barra vai aos nós pelas forças de engastamento na geometria inicial (como no Reação), e nessas barras a ponta está num nó auxiliar. Nas demais barras, peso próprio e cargas de barra passam (galpão do ELU 02 e pórtico com rótula: iguais em 10⁻⁵ e 10⁻⁷). |
@@ -462,7 +463,6 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Momentos, temperatura e variação de comprimento imposta em barra fora da estática de 1ª ordem | Bloqueiam (2ª ordem, flambagem, grandes deslocamentos e histórico no tempo). Na estática de 1ª ordem vão aos nós pelas forças de engastamento e voltam às pontas no resultado; conferem com o Reação em 10⁻⁹. |
 | Momentos, temperatura e variação de comprimento imposta em treliça, barra de um só sentido, seção variável, base elástica, ligação semirrígida com rótula ou nó duplicado | Bloqueiam. |
 | Rótula num eixo só em barra fora dos eixos globais, com carga concentrada ou parcial | Bloqueia. A rótula com carga concentrada ou parcial vai por nó duplicado e `equalDOF` (o OpenSees 3.8 não libera os momentos de engastamento dessas cargas). |
-| Cortante ou ligação semirrígida com carga concentrada ou parcial em 2ª ordem ou flambagem | Bloqueia: a carga nodal equivalente perde o efeito da carga na barra. Na 1ª ordem passa pelas forças de engastamento calculadas pela ponte. |
 | Liberação de translação ou mola de translação com análise modal | Bloqueia: o Reação condensa o grau, e o nó duplicado da ponte levaria massa. |
 | Massa consistente em barra com liberação ou mola de força normal, cortante ou torção | Bloqueia. |
 | Ponta liberada ou com mola em nó dependente de restrição | Bloqueia. |
