@@ -1080,3 +1080,24 @@ para confirmar. As diferenças para a norma (barlavento acima, menos sucção na
 malha. A grossa saiu marcada como ainda variando nas zonas A2/B2, por uma oscilação lenta de ±0,02 em torno de
 −0,36 com período de cerca de 150 iterações. Isso levou a tolerância de estabilidade do Cp a 0,03, a mesma ordem da
 diferença entre as malhas.
+
+### Galpão em L (planta côncava)
+
+Galpão de 6 m de altura em L: 40 × 20 m menos o canto 20 × 10 m (x ≥ 20, y ≥ 10). Uma parede por pano e a
+cobertura plana inteira num pano só (côncavo, triangulado por recorte de orelhas). Malha grossa, OpenFOAM v2506 em 4
+núcleos (22/12/2026): 2 min 48 s a 0° e 4 min 55 s a 90°, as duas estáveis. Ce pelo gerador do 5.1c, que trata a
+planta em L pelo retângulo envolvente (ADR 0120, decisão 11). Teste: `Nbr6123BenchmarkTests` com `"L"`.
+
+| Pano | Ce a 0° | Cp a 0° | Ce a 90° | Cp a 90° |
+| --- | --- | --- | --- | --- |
+| y = 0 (40 m) | −0,40 | −0,30 | +0,70 | +0,99 |
+| x = 40 (10 m) | −0,30 | −0,12 | −0,90 | −0,69 |
+| y = 10, dentro do recorte | −0,20 | −0,15 | −0,50 | −0,47 |
+| x = 20, dentro do recorte | −0,30 | −0,21 | −0,50 | −0,63 |
+| y = 20 | −0,60 | −0,61 | −0,50 | −0,46 |
+| x = 0 (oitão) | +0,70 | +0,85 | −0,70 | −0,78 |
+| Cobertura (média) | −0,47 | −0,45 | −0,67 | −0,82 |
+
+Todos os panos têm o mesmo sinal da norma e passam no critério do prisma. As faces dentro do recorte, que o
+retângulo envolvente não enxerga, ficam a até 0,13 do Ce. A 90° a cobertura em L sai com sucção média 0,15 maior que
+a do gerador. Nesse caso o gerador fica contra a segurança, e vale conferir pelo túnel virtual.

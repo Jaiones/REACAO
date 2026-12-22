@@ -130,7 +130,7 @@ public class LargeDisplacementExportTests
         var python = OpenSeesExporter.Export(model, analyses);
         Assert.True(python.Supported, string.Join(" | ", python.Blocking.Select(d => d.Message)));
         Assert.Contains("lambda: _grandes(0, \"P (grandes deslocamentos)\", 10, carga_0,", python.Script);
-        Assert.False(OpenSeesExporter.Export(model, analyses, ScriptLanguage.Tcl).Supported);
+        Assert.Contains("lappend ANALISES [list grandes 0 \"P (grandes deslocamentos)\" 10 carga_0 $RECALQUES_0]", OpenSeesExporter.Export(model, analyses, ScriptLanguage.Tcl).Script);
         Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new LargeDisplacementRequest(nodal, 0) }).Supported);
     }
 }

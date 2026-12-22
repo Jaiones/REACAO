@@ -1,0 +1,45 @@
+# 2. Referências do desenho
+
+## Eixos e níveis
+
+**Vista > Referências > Eixos** e **Níveis** abrem a mesma janela.
+
+- Eixos: escreva os espaçamentos como `3x6 5` (três vãos de 6 m e um de 5 m) e escolha a nomenclatura (A, B, C… ou 1, 2, 3…).
+- Níveis: nome e cota de cada um (Térreo, Pav 2…).
+
+![Eixos](imagens/eixos.png)
+![Níveis](imagens/niveis.png)
+
+Os eixos e níveis servem de snap e dão nome às vistas de planta e elevação.
+
+![Elevação com os níveis](imagens/elevacao-com-niveis.png)
+
+## Vistas
+
+**Vista > Vistas > Nova vista** cria uma vista nova:
+
+- **3D**, **Planta de um nível**, **Elevação de um eixo**;
+- **Corte por dois pontos**: clique dois pontos em planta; a linha do corte aparece nas outras vistas;
+- **Plano por três pontos**: um pórtico ou uma fachada inclinada;
+- **3D da seleção**: só o que está selecionado.
+
+![Menu Nova vista](imagens/nova-vista-menu.png)
+![Corte por dois pontos](imagens/vista-corte-dois-pontos.png)
+
+**Vista > Disposição > Lado a lado** abre uma segunda vista ao lado da atual. As duas mostram a mesma seleção.
+
+![Duas vistas lado a lado](imagens/vistas-lado-a-lado.png)
+
+## Camadas
+
+**Modelo > Organização > Camadas** agrupa barras, nós e apoios para mostrar, esconder e colorir. O cálculo
+ignora as camadas.
+
+![Gerenciador de camadas](imagens/camadas-gerenciador.png)
+
+## Máscara DWG
+
+**Arquivo > Importar > Máscara DWG** importa um DWG ou DXF como desenho de fundo para lançar por cima:
+escolha o nível, ajuste a escala medindo um elemento conhecido e use os pontos do desenho como snap.
+
+![Máscara em planta](imagens/mascara-planta.png)

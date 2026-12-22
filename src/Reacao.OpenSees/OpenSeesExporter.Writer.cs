@@ -159,10 +159,8 @@ public static partial class OpenSeesExporter
                     case TimeHistoryRequest th:
                     {
                         var h = th.History;
-                        // O tempo do OpenSees é somado passo a passo e passa do último ponto por arredondamento (a série
-                        // daria 0 no último passo): o último valor é repetido um milionésimo de passo depois.
                         string Series(TimeFunction? f) => f is null ? "None"
-                            : $"([{string.Join(", ", f.Times.Append(f.Times[^1] + 1e-6 * h.TimeStep).Select(F))}], [{string.Join(", ", f.Values.Append(f.Values[^1]).Select(F))}])";
+                            : $"([{string.Join(", ", SeriesTimes(f, h).Select(F))}], [{string.Join(", ", SeriesValues(f).Select(F))}])";
                         // Carga sem função: fator 1 a partir de t = 0 (bloqueado acima, porque é um degrau em t = 0).
                         var load = h.Load is null ? "None" : $"carga_{i}";
                         var released = h.Load is null ? "()" : $"RECALQUES_{i}";
@@ -171,9 +169,7 @@ public static partial class OpenSeesExporter
                     }
 
                     case SpectrumRequest sr:
-                        // Path com o primeiro valor repetido em T = 0 e '-useLast': constante fora dos pontos, como no Reação.
-                        var periods = sr.Spectrum.Periods[0] > 0 ? sr.Spectrum.Periods.Prepend(0.0) : sr.Spectrum.Periods;
-                        var accelerations = sr.Spectrum.Periods[0] > 0 ? sr.Spectrum.Accelerations.Prepend(sr.Spectrum.Accelerations[0]) : sr.Spectrum.Accelerations;
+                        var (periods, accelerations) = SpectrumPoints(sr.Spectrum);
                         Line($"    lambda: _espectro({i}, {Text(sr.Name)}, {sr.Modes}, massas_{i}, [{string.Join(", ", periods.Select(F))}], [{string.Join(", ", accelerations.Select(F))}], {F(sr.Spectrum.Scale)}, {(int)sr.Direction + 1}),");
                         break;
                     case ModalRequest m:
@@ -238,7 +234,7 @@ public static partial class OpenSeesExporter
             {
                 Line(truss
                     ? $"dict set BARRAS {id} {{{tag} trelica {{{(axes is null ? string.Empty : string.Join(" ", axes.Select(r => $"{{{string.Join(" ", r.Select(F))}}}")))}}} {{}} {{}}}}"
-                    : $"dict set BARRAS {id} {{{(last == tag ? $"{tag}" : $"{{{tag} {last}}}")} portico {{{string.Join(" ", axes!.Select(r => $"{{{string.Join(" ", r.Select(F))}}}"))}}} {{{string.Join(" ", start!.Select(F))}}} {{{string.Join(" ", end!.Select(F))}}}}}");
+                    : $"dict set BARRAS {id} {{{(springs is { } sp ? $"{{{tag} {last} {sp[0]} {sp[^1]}}}" : last == tag ? $"{tag}" : $"{{{tag} {last}}}")} portico {{{string.Join(" ", axes!.Select(r => $"{{{string.Join(" ", r.Select(F))}}}"))}}} {{{string.Join(" ", start!.Select(F))}}} {{{string.Join(" ", end!.Select(F))}}}}}");
             }
 
             Line("# Massa das barras em cada análise modal: índice -> {massa do material entra, massa consistente}.");
@@ -284,6 +280,23 @@ public static partial class OpenSeesExporter
                     case StaticAnalysis s:
                         Line($"lappend ANALISES [list estatica {i} {TclText(s.Name)} {(s.SecondOrder ? 1 : 0)} carga_{i} $RECALQUES_{i}]");
                         break;
+                    case LargeDisplacementRequest ld:
+                        Line($"lappend ANALISES [list grandes {i} {TclText(ld.Name)} {ld.Steps} carga_{i} $RECALQUES_{i}]");
+                        break;
+                    case TimeHistoryRequest th:
+                    {
+                        var h = th.History;
+                        string Series(TimeFunction? f) => f is null ? "{}"
+                            : $"{{{{{string.Join(" ", SeriesTimes(f, h).Select(F))}}} {{{string.Join(" ", SeriesValues(f).Select(F))}}}}}";
+                        var load = h.Load is null ? "{} {}" : $"carga_{i} $RECALQUES_{i}";
+                        Line($"lappend ANALISES [list historico {i} {TclText(th.Name)} massas_{i} {load} {Series(h.LoadFunction)} {Series(h.GroundAcceleration)} {(int)h.GroundDirection + 1} {F(h.TimeStep)} {TimeHistorySteps(h)} {F(h.MassProportional)} {F(h.StiffnessProportional)}]");
+                        break;
+                    }
+
+                    case SpectrumRequest sr:
+                        var (periods, accelerations) = SpectrumPoints(sr.Spectrum);
+                        Line($"lappend ANALISES [list espectro {i} {TclText(sr.Name)} {sr.Modes} massas_{i} {{{string.Join(" ", periods.Select(F))}}} {{{string.Join(" ", accelerations.Select(F))}}} {F(sr.Spectrum.Scale)} {(int)sr.Direction + 1}]");
+                        break;
                     case ModalRequest m:
                         Line($"lappend ANALISES [list modal {i} {TclText(m.Name)} {m.Modes} massas_{i}]");
                         break;
@@ -311,6 +324,24 @@ public static partial class OpenSeesExporter
 
         /// <summary>Número de passos como no Reação (a duração é múltipla do passo, conferido no planejamento).</summary>
         private static int TimeHistorySteps(TimeHistoryOptions h) => (int)Math.Round(h.Duration / h.TimeStep);
+
+        // O tempo do OpenSees é somado passo a passo e passa do último ponto por arredondamento (a série daria 0 no
+        // último passo): o último valor é repetido um milionésimo de passo depois.
+        private static IEnumerable<double> SeriesTimes(TimeFunction f, TimeHistoryOptions h) => f.Times.Append(f.Times[^1] + 1e-6 * h.TimeStep);
+
+        private static IEnumerable<double> SeriesValues(TimeFunction f) => f.Values.Append(f.Values[^1]);
+
+        /// <summary>
+        /// Pontos do espectro com o primeiro valor repetido em T = 0 e o último um milhão de segundos depois: constante
+        /// fora dos pontos, como no Reação. O '-useLast' não serve: o OpenSees 3.8 o ignora na série com '-time' e
+        /// '-values', e o modo de período maior que o último ponto ficaria com resposta nula.
+        /// </summary>
+        private static (IEnumerable<double> Periods, IEnumerable<double> Accelerations) SpectrumPoints(ResponseSpectrum s)
+        {
+            var periods = s.Periods.Append(s.Periods[^1] + 1e6);
+            var accelerations = s.Accelerations.Append(s.Accelerations[^1]);
+            return s.Periods[0] > 0 ? (periods.Prepend(0.0), accelerations.Prepend(s.Accelerations[0])) : (periods, accelerations);
+        }
 
         private static string CaseName(EngineAnalysis analysis) => analysis switch
         {
