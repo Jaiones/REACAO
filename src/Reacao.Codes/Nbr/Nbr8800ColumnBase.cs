@@ -219,7 +219,8 @@ public static class Nbr8800ColumnBase
             Norm = Nbr8800.Ref("6.7.2.2"),
             Verdict = Nbr8800.Verdict(tmin, b.PlateThickness),
         });
-        root.Verdict = new TrailVerdict(ok, Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter));
+        // O aproveitamento traz também o contato no concreto, para a base reprovada por σ_c não aparecer abaixo de 1.
+        root.Verdict = new TrailVerdict(ok, Math.Max(Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter), sigma / sigmaRd));
         root.Comment = notes.Count == 0 ? "Condições de 6.7.1.5 atendidas." : string.Join(" ", notes);
         return new ColumnBaseResult(kase, tmin, dbmin, ft, sigma, vrd, ok, root);
     }

@@ -1,0 +1,6 @@
+{
+  "slabPrestress.title": "Lajes protendidas: tensões nas faces no ato (17.2.4.3.2) e em serviço (17.2.4.4), pior ponto por situação; tração positiva, MPa.",
+  "slabPrestress.col.situation": "Situação",
+  "slabPrestress.col.stresses": "σ topo / base",
+  "slabPrestress.col.limits": "Limite comp. / tração"
+}

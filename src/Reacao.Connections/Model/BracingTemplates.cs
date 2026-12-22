@@ -96,6 +96,15 @@ public static class BracingTemplates
             face = other.Shape == BraceShape.Angle ? Math.Max(other.Eccentricity, other.Width - other.Eccentricity) : other.Width / 2;
         }
 
+        // Banzo em 2L com a cartela no plano das abas verticais (plano da treliça): ela entra entre as duas cantoneiras e
+        // vai até o eixo dele. Fora desse plano (contravento da cobertura), fica na face, como em qualquer barra.
+        // shortcut: a cartela para no eixo do banzo, sem olhar para que lado a aba vertical aponta; ler o giro quando o desenho pedir.
+        var stem = support.Section.AxisOnLocalY == SectionAxis.Y ? ys : zs;
+        if (BracingDesign.Section(support) is { Shape: BraceShape.DoubleAngle } && Math.Abs(Vector3.Dot(n3, stem)) > Math.Cos(25 * Math.PI / 180))
+        {
+            face = 0;
+        }
+
         var back = Setback(model, node, brace, support, d);
         if (back > 0 && sx <= 0.2)
         {
@@ -376,7 +385,7 @@ public static class BracingTemplates
     private static double GussetOffset(BraceSection s, BraceLayout l)
     {
         var tabbed = (s.Tube || s.Shape == BraceShape.ISection) && !l.Welded;
-        return tabbed && l.Sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : s.Tube ? -l.Gusset / 2 : -s.Eccentricity - l.Gusset;
+        return tabbed && l.Sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : s.Tube || s.Shape == BraceShape.DoubleAngle ? -l.Gusset / 2 : -s.Eccentricity - l.Gusset;
     }
 
     /// <summary>Corta o polígono no semiplano u·a + v·b ≥ 0 (Sutherland–Hodgman com uma aresta).</summary>
@@ -944,7 +953,7 @@ public static class BracingTemplates
                 continue;
             }
 
-            var braces = here.Where(m => IsBrace(m, node.Id) || IsStrut(m, node.Id, here)).ToList();
+            var braces = here.Where(m => IsBrace(m, node.Id, model) || IsStrut(m, node.Id, here)).ToList();
             BraceLayout SizeAt(Member brace, GussetPlane plane)
             {
                 var s = BracingDesign.Section(brace)!;
@@ -1034,7 +1043,7 @@ public static class BracingTemplates
     }
 
     /// <summary>Diagonal: perfil aceito, não terça, e marcada como contraventamento ou tirante, ou inclinada entre 25° e 65°.</summary>
-    private static bool IsBrace(Member m, int node)
+    private static bool IsBrace(Member m, int node, StructuralModel model)
     {
         if (m.Design?.Role == MemberRole.Purlin || BracingDesign.Section(m) is null)
         {
@@ -1042,8 +1051,15 @@ public static class BracingTemplates
         }
 
         var z = Math.Abs(Direction(m, node).Z);
-        return m.Design?.Role is MemberRole.Brace or MemberRole.Tie || (z > Math.Sin(25 * Math.PI / 180) && z < Math.Cos(25 * Math.PI / 180));
+        return m.Design?.Role is MemberRole.Brace or MemberRole.Tie || (z > Math.Sin(25 * Math.PI / 180) && z < Math.Cos(25 * Math.PI / 180))
+            // Banzo de treliça em cantoneira que termina no nó (no pilar): só esforço normal, vai para a cartela como diagonal.
+            || (BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle } && !Continues(m, node, model));
     }
+
+    /// <summary>A barra segue do outro lado do nó (outra barra alinhada, mesma seção): é o banzo contínuo, não uma ponta.</summary>
+    private static bool Continues(Member m, int node, StructuralModel model) =>
+        model.Members.Any(o => o != m && (o.Start.Id == node || o.End.Id == node) && o.Section.Name == m.Section.Name
+            && Vector3.Dot(Direction(o, node), Direction(m, node)) < -0.99);
 
     /// <summary>
     /// Escora de contraventamento: tubo deitado (não pilar) num nó onde chega diagonal de contraventamento, como a escora
