@@ -14,14 +14,14 @@
           <ListBox ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember}" />
         </DockPanel>
 
-        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,*" Margin="0,0,8,0">
+        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto" Margin="0,0,8,0">
           <TextBlock Text="{Binding ForcesText}" TextWrapping="Wrap" FontSize="12.5" />
           <Border Grid.Row="1" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6">
             <m:ConcreteSectionView Detail="{Binding Detail}" Column="{Binding ColumnSection}" MinHeight="200" />
           </Border>
           <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.elevation}" IsVisible="{Binding IsBeam}" FontWeight="SemiBold" Margin="0,4,0,0" />
           <Border Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0" IsVisible="{Binding IsBeam}">
-            <m:ConcreteElevationView Detail="{Binding Detail}" MinHeight="180" />
+            <m:ConcreteElevationView Detail="{Binding Detail}" />
           </Border>
         </Grid>
 

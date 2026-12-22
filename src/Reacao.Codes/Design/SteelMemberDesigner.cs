@@ -81,9 +81,28 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
                     ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço."
                     : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo C")));
-            if (result.Code == SteelDesignCode.Nbr8800 && result.Checks.Any(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal))
-                && Profile(member.Section) is var (shapeOf, _) && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
-                notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (flexão local da mesa, escoamento local e enrugamento da alma, flambagem lateral e por compressão da alma) não verificadas pela barra: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
+            var local = new List<MemberCheck>();
+            if (result.Code == SteelDesignCode.Nbr8800 && Profile(member.Section) is var (shapeOf, _)
+                && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
+            {
+                // Forças localizadas (5.7) nos nós das pontas: só o I de mesas paralelas em pé, simples.
+                if (shapeOf.Shape == ProfileShape.ParallelFlangeI && member.Section.AxisOnLocalY != SectionAxis.Y && member.Section.Profile?.Arrangement is null
+                    && SteelGrades.Of(member.Material) is { } grade && LocalI(member.Section) is { } li)
+                {
+                    var bearing = model.EffectiveDesignOptions(member).TryGetValue(ColdFormedKeys.BearingLength, out var bl)
+                        && double.TryParse(bl, NumberStyles.Float, CultureInfo.InvariantCulture, out var bv) && bv > 0 ? bv : 0;
+                    var (lc, ln) = LocalForcesAtNodes.Check(model, member, li, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus),
+                        slack ? new TensionOnlyForces(forces) : forces, ultimate, bearing, LocalI);
+                    local.AddRange(lc);
+                    notes.AddRange(ln);
+                }
+
+                if (model.LoadCases.Any(lc => lc.PointLoads.Any(l => l.Member.Id == member.Id)))
+                    notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) das cargas concentradas no meio da barra não verificadas: a barra verifica só as dos nós das pontas (apoio, pilar, terça, joelho).", Nbr8800.Ref("5.7")));
+                else if (local.Count == 0 && shapeOf.Shape != ProfileShape.ParallelFlangeI)
+                    notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
+            }
+
             if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam)
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
             if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
@@ -94,7 +113,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 else
                     notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", $"Vibração do piso não verificada: {why}", Nbr8800.Ref("Anexo I")));
             }
-            return result with { Checks = result.Checks.Concat(deflection).ToList(), Notes = notes };
+            return result with { Checks = result.Checks.Concat(local).Concat(deflection).ToList(), Notes = notes };
         });
     }
 
@@ -450,7 +469,19 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Cada trecho é da mesa que ele trava: os da mesa superior valem para M_y > 0 (mesa superior comprimida) e os da
         // inferior para M_y < 0. Correntes só na mesa de cima não ajudam na sucção, e a mesa de baixo destravada não
         // pesa na gravidade.
-        var segments = new[] { (Top: true, F: design.LateralBuckling?.Top), (Top: false, F: design.LateralBuckling?.Bottom) }
+        // Mão-francesa nas ligações: trava a mesa inferior nos nós de dentro da peça (nas pontas da barra, já é trecho).
+        var flyBraces = net is IFlangeBraces fb && piece is not null && design.LateralBuckling?.Bottom?.UnbracedLength is null
+            ? piece.Parts.SelectMany(p => fb.BottomBraces(p.Id).Select(x => p.Offset + (p.Reversed ? p.Length - x : x)))
+                .Where(x => x > 1e-6 && x < length - 1e-6).Select(x => Math.Round(x, 6)).Distinct().ToList()
+            : [];
+        var bottom = flyBraces.Count == 0 ? design.LateralBuckling?.Bottom
+            : (design.LateralBuckling?.Bottom ?? new FlangeBracing()) with
+            {
+                BracePositions = (design.LateralBuckling?.Bottom?.BracePositions ?? []).Concat(flyBraces).Distinct().Order().ToList(),
+            };
+        if (flyBraces.Count > 0)
+            notes.Add(new(CriteriaIssueKind.Note, "MAO_FRANCESA", $"Mesa inferior travada pelas mãos-francesas das ligações em {string.Join("; ", flyBraces.Select(x => x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))} m da peça.", Aisc360.Ref("Apêndice 6, 6.3.2a")));
+        var segments = new[] { (Top: true, F: design.LateralBuckling?.Top), (Top: false, F: bottom) }
             .SelectMany(t =>
             {
                 var f = t.F;
@@ -1370,6 +1401,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var mass = total / m.Length / spacing * 1000 / 9.81;
         return mass > 0 ? mass : null;
     }
+
+    /// <summary>Perfil I de mesas paralelas do catálogo nas cotas da NBR 8800 (h entre os raios); nulo nas demais seções.</summary>
+    private static ISection? LocalI(Section section) =>
+        Profile(section) is ({ Shape: ProfileShape.ParallelFlangeI, Section: CatalogI ci } p, var f) && section.Profile?.Arrangement is null
+            ? new ISection(ci.D, ci.Bf, ci.Tf, ci.Tw, ci.D - 2 * ci.Tf - 2 * ci.R, p.Properties.Area, p.Properties.Ix, p.Properties.Iy, p.Properties.J, p.Properties.Wx, p.Properties.Zx, f.Fabrication == Fabrication.Welded)
+            : null;
 
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)
     {
