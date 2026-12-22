@@ -156,6 +156,33 @@ public static partial class ModelValidator
             }
         }
 
+        // Só compara nós vizinhos na projeção sobre uma direção oblíqua (nós na mesma posição têm a mesma projeção):
+        // comparar cada nó com todos os outros pesava em modelo grande.
+        var along = nodes.Select(n => n.X + Math.Sqrt(2) * n.Y + Math.Sqrt(3) * n.Z).ToArray();
+        var sorted = Enumerable.Range(0, nodes.Count).OrderBy(i => along[i]).ToArray();
+        var rank = new int[nodes.Count];
+        for (var r = 0; r < sorted.Length; r++)
+        {
+            rank[sorted[r]] = r;
+        }
+
+        IEnumerable<int> Near(int i)
+        {
+            bool InReach(int r) => r >= 0 && r < sorted.Length && Math.Abs(along[sorted[r]] - along[i]) < 5 * tol;
+            var near = new List<int>();
+            for (var r = rank[i] - 1; InReach(r); r--)
+            {
+                near.Add(sorted[r]);
+            }
+
+            for (var r = rank[i] + 1; InReach(r); r++)
+            {
+                near.Add(sorted[r]);
+            }
+
+            return near.Where(j => j > i).Order();
+        }
+
         var tied = new HashSet<(int, int)>();
         for (var i = 0; i < nodes.Count; i++)
         {
@@ -180,7 +207,7 @@ public static partial class ModelValidator
                     $"O nó {nodes[i].Id} está fora do plano XZ (Y ≠ 0) num modelo plano.", EntityRef.Node(nodes[i].Id)));
             }
 
-            for (var j = i + 1; j < nodes.Count; j++)
+            foreach (var j in Near(i))
             {
                 if (Math.Abs(nodes[i].X - nodes[j].X) < tol &&
                     Math.Abs(nodes[i].Y - nodes[j].Y) < tol &&
@@ -614,15 +641,9 @@ public static partial class ModelValidator
     /// </summary>
     private static IEnumerable<string> NonFinite(object item)
     {
-        foreach (var property in item.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        foreach (var (name, get) in NumericProperties.GetOrAdd(item.GetType(), NumericPropertiesOf))
         {
-            if (property.GetIndexParameters().Length > 0)
-            {
-                continue;
-            }
-
-            var value = property.GetValue(item);
-            var bad = value switch
+            var bad = get(item) switch
             {
                 double d => !double.IsFinite(d),
                 Vector3 v => !double.IsFinite(v.X) || !double.IsFinite(v.Y) || !double.IsFinite(v.Z),
@@ -631,8 +652,19 @@ public static partial class ModelValidator
             };
             if (bad)
             {
-                yield return property.Name;
+                yield return name;
             }
         }
     }
+
+    // A lista por tipo é guardada: cada resolução confere as cargas, e procurar as propriedades de novo em cada carga
+    // levava um quinto do tempo do cálculo.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (string Name, Func<object, object?> Get)[]> NumericProperties = new();
+
+    private static (string Name, Func<object, object?> Get)[] NumericPropertiesOf(Type type) => type
+        .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+        .Where(p => p.GetIndexParameters().Length == 0
+            && (p.PropertyType == typeof(double) || p.PropertyType == typeof(double?) || p.PropertyType == typeof(Vector3)
+                || p.PropertyType == typeof(Vector3?) || typeof(IEnumerable<double>).IsAssignableFrom(p.PropertyType)))
+        .Select(p => (p.Name, (Func<object, object?>)p.GetValue)).ToArray();
 }

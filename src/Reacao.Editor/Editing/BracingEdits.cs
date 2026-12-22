@@ -20,24 +20,61 @@ public static class BracingEdits
     public const int MinSides = 3;
 
     /// <summary>Os outros dois cantos do quadro de diagonal a–c, com o número de lados que têm barra; nulo se não há.</summary>
-    public static (Node B, Node D, int Sides)? Frame(ModelDocument d, Node a, Node c)
+    public static (Node B, Node D, int Sides)? Frame(ModelDocument d, Node a, Node c) => new FrameFinder(d).Find(a, c);
+
+    /// <summary>Nós por posição e pares de nós ligados, montados uma vez para procurar os quadros de muitos tirantes.</summary>
+    private sealed class FrameFinder(ModelDocument d)
     {
-        var center = new Vec3(a.X + c.X, a.Y + c.Y, a.Z + c.Z) * 0.5;
-        var ac = new Vec3(c.X - a.X, c.Y - a.Y, c.Z - a.Z);
-        var nodes = d.Nodes.Values.Where(n => n.Id != a.Id && n.Id != c.Id).ToList();
-        (Node, Node, int)? best = null;
-        foreach (var b in nodes)
+        private const double Cell = 0.01;
+
+        private readonly ILookup<(long, long, long), Node> _at = d.Nodes.Values.ToLookup(n => (Key(n.X), Key(n.Y), Key(n.Z)));
+        private readonly HashSet<(int, int)> _linked = d.Members.Values.Select(m => Pair(m.Start.Id, m.End.Id)).ToHashSet();
+
+        public (Node B, Node D, int Sides)? Find(Node a, Node c)
         {
-            var target = center * 2 - P(b);
-            var dn = nodes.FirstOrDefault(n => n.Id != b.Id && (P(n) - target).Length <= Tolerance);
-            if (dn is null || b.Id > dn.Id || Vec3.Cross(ac, P(dn) - P(b)).Length <= Tolerance)
-                continue;
-            var sides = new[] { (a, b), (b, c), (c, dn), (dn, a) }.Count(s => Linked(d, s.Item1, s.Item2));
-            if (best is null || sides > best.Value.Item3)
-                best = (b, dn, sides);
+            var center = new Vec3(a.X + c.X, a.Y + c.Y, a.Z + c.Z) * 0.5;
+            var ac = P(c) - P(a);
+            (Node, Node, int)? best = null;
+            foreach (var b in d.Nodes.Values)
+            {
+                if (b.Id == a.Id || b.Id == c.Id)
+                    continue;
+                var dn = Near(center * 2 - P(b), a.Id, b.Id, c.Id);
+                if (dn is null || b.Id > dn.Id || Vec3.Cross(ac, P(dn) - P(b)).Length <= Tolerance)
+                    continue;
+                var sides = new[] { (a, b), (b, c), (c, dn), (dn, a) }.Count(s => Linked(s.Item1, s.Item2));
+                if (best is null || sides > best.Value.Item3)
+                    best = (b, dn, sides);
+            }
+
+            return best;
         }
 
-        return best;
+        // Olha a célula do ponto e as vizinhas que a tolerância alcança; entre nós coincidentes vale o de menor número.
+        private Node? Near(Vec3 p, params int[] except)
+        {
+            Node? found = null;
+            for (var x = Key(p.X - Tolerance); x <= Key(p.X + Tolerance); x++)
+            for (var y = Key(p.Y - Tolerance); y <= Key(p.Y + Tolerance); y++)
+            for (var z = Key(p.Z - Tolerance); z <= Key(p.Z + Tolerance); z++)
+            {
+                foreach (var n in _at[(x, y, z)])
+                {
+                    if ((found is null || n.Id < found.Id) && !except.Contains(n.Id) && (P(n) - p).Length <= Tolerance)
+                        found = n;
+                }
+            }
+
+            return found;
+        }
+
+        // Lado entre dois apoios conta como fechado: o CYPE aceita o quadro de três lados que chega aos apoios.
+        private bool Linked(Node p, Node q) =>
+            (d.Supports.ContainsKey(p.Id) && d.Supports.ContainsKey(q.Id)) || _linked.Contains(Pair(p.Id, q.Id));
+
+        private static (int, int) Pair(int i, int j) => i < j ? (i, j) : (j, i);
+
+        private static long Key(double v) => (long)Math.Floor(v / Cell);
     }
 
     /// <remarks>
@@ -69,9 +106,10 @@ public static class BracingEdits
     {
         var ties = d.Members.Values.Where(m => MemberKinds.KindOf(m) == MemberKind.Bracing).ToList();
         List<int> open = [], lonely = [], mismatched = [];
+        var frames = new FrameFinder(d);
         foreach (var t in ties)
         {
-            if (Frame(d, t.Start, t.End) is not { Sides: >= MinSides } f)
+            if (frames.Find(t.Start, t.End) is not { Sides: >= MinSides } f)
             {
                 open.Add(t.Id);
                 continue;
@@ -86,10 +124,6 @@ public static class BracingEdits
 
         return (open, lonely, mismatched);
     }
-
-    // Lado entre dois apoios conta como fechado: o CYPE aceita o quadro de três lados que chega aos apoios.
-    private static bool Linked(ModelDocument d, Node p, Node q) =>
-        (d.Supports.ContainsKey(p.Id) && d.Supports.ContainsKey(q.Id)) || d.Members.Values.Any(m => (m.Start.Id == p.Id && m.End.Id == q.Id) || (m.Start.Id == q.Id && m.End.Id == p.Id));
 
     private static Vec3 P(Node n) => new(n.X, n.Y, n.Z);
 

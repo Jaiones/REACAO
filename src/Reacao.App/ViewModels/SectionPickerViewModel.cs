@@ -626,8 +626,10 @@ public sealed partial class SectionPickerViewModel : ObservableObject
         var d = CommandSearchViewModel.Fold(p.Designation.Replace(',', '.'));
         if (d.Contains(q, StringComparison.Ordinal))
             return true;
-        // "w360" acha "W 360 x ...": compara sem espaços.
-        return d.Replace(" ", "").Contains(q.Replace(" ", ""), StringComparison.Ordinal)
-               || (p.Alias is { } a && CommandSearchViewModel.Fold(a).Contains(q, StringComparison.Ordinal));
+        // "w360" acha "W 360 x ...", e "W 310x38,70" ou "W12X26" (designação em polegadas) acham o W 310 x 38,7: compara
+        // pela chave do catálogo (sem espaços, vírgula ou ponto, sem zeros à direita).
+        var k = ProfileCatalog.Key(q);
+        var (designation, alias) = p.SearchKeys;
+        return designation.Contains(k, StringComparison.Ordinal) || (alias?.Contains(k, StringComparison.Ordinal) ?? false);
     }
 }

@@ -54,4 +54,40 @@ public class RectangularColumnSectionTests
         Assert.Equal(800 / s.MaxCompression, s.Utilization(800, 0, 0), 9);
         Assert.Equal(double.PositiveInfinity, s.Utilization(2000, 10, 0));
     }
+
+    [Theory]
+    [InlineData(0.20, 0.40, false)]
+    [InlineData(0.15, 1.20, false)] // parede: os vértices ficam longe da direção da face comprimida
+    [InlineData(0.30, 0.30, true)] // armadura só embaixo: envoltória sem simetria
+    public void UtilizationReadsTheSameEdgeAsTheFullEnvelope(double b, double h, bool oneSide)
+    {
+        var (x, y) = (b / 2 - 0.04, h / 2 - 0.04);
+        ReinforcingBar[] bars = oneSide ? [new(-x, -y, Phi20), new(x, -y, Phi20)] : [new(-x, -y, Phi20), new(x, -y, Phi20), new(-x, y, Phi20), new(x, y, Phi20)];
+        var s = new RectangularColumnSection(b, h, bars, C25);
+        foreach (var directions in new[] { 8, 72 })
+        {
+            foreach (var share in new[] { -0.6, 0, 0.3, 0.8, 0.97 })
+            {
+                var nd = share >= 0 ? share * s.MaxCompression : -share * s.MaxTension;
+                // Referência: a envoltória inteira, com o maior alcance entre todas as arestas.
+                var points = Enumerable.Range(0, directions).Select(i => s.Resistance(nd, 2 * Math.PI * i / directions)).OfType<(double Mx, double My)>().ToList();
+                for (var k = 0; k < 24; k++)
+                {
+                    var (ex, ey) = (Math.Sin(0.1 + k * Math.PI / 12), Math.Cos(0.1 + k * Math.PI / 12));
+                    var reach = points.Zip(points.Skip(1).Append(points[0])).Select(e => Reach(e.First, e.Second, ex, ey)).Max();
+                    var expected = reach > 0 ? 5 / reach : double.PositiveInfinity;
+                    Assert.Equal(expected, s.Utilization(nd, 5 * ex, 5 * ey, directions), Math.Min(1, expected) * 1e-6);
+                }
+            }
+        }
+    }
+
+    // Distância da origem à aresta p–q na direção (ex, ey), ou zero se a semirreta não a corta.
+    private static double Reach((double Mx, double My) p, (double Mx, double My) q, double ex, double ey)
+    {
+        var (sp, sq) = (ey * p.Mx - ex * p.My, ey * q.Mx - ex * q.My);
+        if (sp * sq > 0 || sp == sq) return 0;
+        var t = sp / (sp - sq);
+        return Math.Max(0, ex * (p.Mx + t * (q.Mx - p.Mx)) + ey * (p.My + t * (q.My - p.My)));
+    }
 }

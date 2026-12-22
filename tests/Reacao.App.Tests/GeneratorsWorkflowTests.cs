@@ -46,6 +46,36 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Equal(before.Nodes.Count, _s.Vm.Session.Document.Nodes.Count);
     }
 
+    // Galpão pela tela (ADR 0094, GeneratorEdits.Shed): usuário novo monta o galpão sem desenhar barra a barra.
+    [Fact]
+    public void Shed_is_generated_from_an_empty_project_as_one_undo_step()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.True(g.IsShed);
+        Assert.StartsWith("U", g.PurlinSection!.Name, StringComparison.Ordinal);
+        Assert.StartsWith("L", g.BraceSection!.Name, StringComparison.Ordinal);
+
+        // 20 m de vão, 5 módulos de 6 m, pilar 6 m, cumeeira 7,5 m, 4 trechos por água: as mesmas linhas do Editor.
+        var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4);
+        Assert.Equal($"6 pórtico(s): {lines.Count} barras, {lines.Count(l => l.Role == MemberRole.Purlin)} terças e {lines.Count(l => l.Role == MemberRole.Tie)} tirantes.", g.Summary);
+        Assert.Equal(2 + 8, g.Lines.Count); // esboço: pilares e as duas águas do primeiro pórtico
+        Assert.True(g.Generate());
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(lines.Count, d.Members.Count);
+        Assert.Equal(12, d.Supports.Count);
+        Assert.Contains(d.Members.Values, m => m.Section.Name == g.PurlinSection.Name);
+
+        g.ShedRidgeText = "5";
+        Assert.False(g.CanGenerate);
+        Assert.Contains("cumeeira", g.Summary);
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Empty(_s.Vm.Session.Document.Members);
+    }
+
     [Fact]
     public async Task Invalid_input_blocks_generate_and_says_why()
     {
