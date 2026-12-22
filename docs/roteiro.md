@@ -372,6 +372,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 39 (frente Formato, 22/12, ADR 0263): efeito construtivo gravado em `analysis.constructionSequence`
 - [x] Formato 40 (frente Formato, 22/12, ADR 0264): peças compostas (`timberBuiltUps`) e ligações de madeira (`timberJoints`) para a NBR 7190-1:2022; a verificação por barra usa os dois registros (`TimberBuiltUpDesign`: viga pelo método γ, coluna de peças afastadas, pinos e entalhe no nó)
 - [x] Formato 41 (frente Formato, 22/12, ADR 0265): edificações vizinhas (`neighborBuildings`) para o vento e o túnel virtual
+- [x] Formato 42 (frente Formato, 22/12, ADR 0266): atrito base–solo da fundação (`foundations[].soilFriction`) para o deslizamento
 - [x] DXF do modelo (frente Formato, 22/12): nome de camada sem vírgula nem crase (o AutoCAD recusa); vírgula decimal vira ponto e o catálogo acha o perfil na volta; acentos conferidos (DXF 2018 em UTF-8)
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
