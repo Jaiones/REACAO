@@ -193,6 +193,7 @@ public static partial class GeneratorEdits
         bool simplySupportedPurlins = false)
     {
         var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds);
+        static bool Round(Section s) => Catalog.ProfileFamilies.Of(s)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
         return new EditCommand("edit.generateShed", d =>
         {
             var pieces = new Dictionary<int, List<int>>();
@@ -210,6 +211,9 @@ public static partial class GeneratorEdits
                 };
                 var id = d.NextMemberId;
                 d = DrawEdits.AddMember(l.Start, l.End, section, material, MemberKinds.ForRole(l.Role), l.Role).Apply(d);
+                // Corrente e X de barra redonda são montados apertados: fora do limite de esbeltez 300 (NBR 8800, 5.2.8.1).
+                if (l.Role == MemberRole.Tie && Round(section) && d.Members.TryGetValue(id, out var tie))
+                    d = d with { Members = d.Members.SetItem(id, tie.With(design: (tie.Design ?? new MemberDesign { Role = MemberRole.Tie }) with { Pretensioned = true })) };
                 if ((l.Girt || l.Post) && d.Members.TryGetValue(id, out var added))
                     d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: Math.PI / 2)) };
                 if (l.Piece >= 0 && d.Members.ContainsKey(id))

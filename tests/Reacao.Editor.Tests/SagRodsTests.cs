@@ -48,6 +48,8 @@ public sealed class SagRodsTests
         var rods = with.Members.Values.Where(m => m.Section.Name == "Redondo 12,70").ToList();
         Assert.Equal(3 * 2 * 4, rods.Count); // 2 linhas por módulo, 4 trechos de beiral a beiral
         Assert.All(rods, r => Assert.Equal(AxialLimit.TensionOnly, r.AxialLimit));
+        Assert.All(rods, r => Assert.True(r.Design!.Pretensioned)); // barra redonda apertada: sem o limite de 300
+        Assert.All(with.Members.Values.Where(m => m.Section.Name == "L 50,80 x 4,76"), m => Assert.False(m.Design?.Pretensioned ?? false));
         Assert.Equal(with.Members.Count, without.Members.Count + 3 * 5 * 2 + rods.Count);
 
         var u = ProfileCatalogs.FindAll("U 152 x 12,2").First().Properties;
