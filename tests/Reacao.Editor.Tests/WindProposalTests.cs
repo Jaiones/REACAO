@@ -39,7 +39,8 @@ public sealed class WindProposalTests
     {
         var d = Proposal.Create(ModelBridge.FromModel(Shed()), "teste", "", [Op()]).Preview;
 
-        var direct = WindCaseGenerator.Generate(Shed(), Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.2, -0.3]);
+        var direct = WindCaseGenerator.Generate(Shed(), Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.2, -0.3],
+            friction: WindCaseGenerator.DefaultFriction);
         var wind = d.LoadCases.Where(c => c.WindOrigin is not null).ToList();
         Assert.Equal(8, wind.Count);
         Assert.Equal(direct.Cases.Select(c => c.Case.Name), wind.Select(c => c.Name));

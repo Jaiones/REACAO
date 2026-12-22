@@ -26,6 +26,13 @@ public static class WindCaseGenerator
 {
     private const double Tolerance = 1e-6;
 
+    /// <summary>
+    /// Coeficiente de atrito (6.1.5) que a geração pelos dados do modelo usa: 0,04, o de nervuras retangulares transversais
+    /// ao vento, a favor da segurança (o arquivo ainda não guarda o acabamento). Na chamada com parâmetros, o atrito só entra
+    /// quando quem chama passa o Cf: 0,01 sem nervuras transversais, 0,02 com ondulações, 0,04 com nervuras retangulares.
+    /// </summary>
+    public const double DefaultFriction = 0.04;
+
     /// <summary>Gera os casos com os dados de vento gravados no modelo (<see cref="StructuralModel.Wind"/>, formato 15).</summary>
     public static WindGeneration Generate(StructuralModel model)
     {
@@ -41,16 +48,18 @@ public static class WindCaseGenerator
         };
         return Generate(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
-            w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels);
+            w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels,
+            friction: DefaultFriction);
     }
 
     public static WindGeneration Generate(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
         int s3Group, IReadOnlyList<double> cpi, IReadOnlyList<double>? directions = null, IReadOnlyList<int>? panels = null,
-        IReadOnlyList<WindNeighbor>? neighbors = null)
+        IReadOnlyList<WindNeighbor>? neighbors = null, double friction = 0)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
+        if (!(friction >= 0)) throw new ArgumentOutOfRangeException(nameof(friction), "O coeficiente de atrito não pode ser negativo.");
         if (cpi is null || cpi.Count == 0) throw new ArgumentException("Informe ao menos um Cpi.", nameof(cpi));
         directions ??= [0, 90, 180, 270];
         if (directions.Any(d => Math.Abs(Math.IEEERemainder(d, 90)) > Tolerance))
@@ -202,6 +211,14 @@ public static class WindCaseGenerator
             double Q(double z) => QAt(s2, z);
             var qTop = Q(zTop);
             qMax = Math.Max(qMax, qTop);
+
+            // Atrito (6.1.5): com ℓ2/h ou ℓ2/ℓ1 > 4, Cf·q na cobertura e nas paredes paralelas ao vento, além de 4·min(h, ℓ1)
+            // da borda de barlavento, no sentido do vento. O telhado múltiplo com vento através das cumeeiras já o inclui.
+            var (l1, l2) = alpha0 ? (b, a) : (a, b);
+            var frictionStart = l2 / eave > 4 || l2 / l1 > 4 ? 4 * Math.Min(eave, l1) : double.PositiveInfinity;
+            var roofFriction = multi is null || Math.Abs(Vector3.Dot(w, multi.Across)) < 0.5;
+            if (friction > 0 && frictionStart < l2)
+                warnings.Add($"Vento a {direction:0}°: atrito (6.1.5) com Cf = {friction:0.0#} além de {frictionStart:0.##} m da borda de barlavento (ℓ2 = {l2:0.##} m).");
             double WallCe(Vector3 point, double facing)
             {
                 var s = Vector3.Dot(point, w) - start;
@@ -249,6 +266,13 @@ public static class WindCaseGenerator
                         return qTop * (ce - (Overhang(p) is { } u ? WallCe(u.Point, Vector3.Dot(u.Outward, w)) : c));
                     });
                     load.Add(new PanelLoad(panel.Id, -inward * Math.Sign(Vector3.Dot(normal, outward)), LoadDirection.LocalZ));
+
+                    if (friction > 0 && frictionStart < l2 && (isWall ? Math.Abs(facing) < 0.5 : roofFriction && Math.Abs(facing) < 0.9))
+                    {
+                        var drag = AreaAverage(panel.Outline, p => Vector3.Dot(p, w) - start > frictionStart ? friction * (isWall ? Q(p.Z) : qTop) : 0);
+                        if (drag > 0)
+                            load.Add(new PanelLoad(panel.Id, drag * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
+                    }
                 }
 
                 cases.Add(new WindCase(load, direction, c));
