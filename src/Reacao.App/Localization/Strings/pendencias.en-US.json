@@ -1,0 +1,9 @@
+{
+  "checks.status.Pending": "passes with pending items",
+  "checks.legend.pending": "passes, pending items",
+  "checks.summaryPending": "{0} pass with pending items (the note says what is missing).",
+  "pend.title": "Pending:",
+  "pend.notChecked": "{0} member(s) not checked.",
+  "pend.pending": "{0} member(s) pass with pending items: part of the check was not done.",
+  "pend.messages": "{0} analysis warning(s) in the Messages panel."
+}

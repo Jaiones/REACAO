@@ -315,15 +315,17 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var white = Brushes.White;
         var bands = MemberChecksViewModel.Bands;
         const double cell = 110, bh = 18;
-        var x0 = Math.Max(8, (Bounds.Width - cell * (bands.Length + 1)) / 2);
+        var x0 = Math.Max(8, (Bounds.Width - cell * (bands.Length + 2)) / 2);
         var y0 = 14.0; // em cima: embaixo fica a barra de resultados da vista
         var title = new FormattedText(l["checks.legend"], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, Brush("R.Text", Colors.White));
         ctx.DrawText(title, new Point(x0 - title.Width - 8, y0 + (bh - title.Height) / 2));
-        string[] labels = [l["checks.legend.ok"], l["checks.legend.fails"], l["checks.legend.unchecked"]];
+        (string Text, uint Color)[] legend = [(l["checks.legend.ok"], bands[0]), (l["checks.legend.pending"], MemberChecksViewModel.Pending),
+            (l["checks.legend.fails"], bands[1]), (l["checks.legend.unchecked"], MemberChecksViewModel.Unchecked)];
+        string[] labels = [.. legend.Select(x => x.Text)];
         var x = x0;
         for (var i = 0; i < labels.Length; i++)
         {
-            var color = i < bands.Length ? bands[i] : MemberChecksViewModel.Unchecked;
+            var color = legend[i].Color;
             var ft = new FormattedText(labels[i], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 9.5, white);
             var rect = new Rect(x, y0, Math.Max(cell, ft.Width + 10), bh);
             ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(color)), rect);
