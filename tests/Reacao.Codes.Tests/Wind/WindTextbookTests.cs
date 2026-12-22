@@ -134,6 +134,27 @@ public class WindTextbookTests
         var up = LinePressure(model, caseA, bars[(2, 1)], new Vector3(0, 0, 1)) * bars[(2, 1)].Length
             + LinePressure(model, caseA, bars[(2, 2)], new Vector3(0, 0, 1)) * bars[(2, 2)].Length;
         Assert.Equal(41.10 * qRoof / 0.38, up, 0.1);
+
+        // Memorial rastreável: os mesmos números do livro, pano a pano, com a tabela de origem.
+        var memo = g.Memorial!;
+        Assert.Equal((30.0, 1.0, "IV", "B", 1.0, 5.0, 30.0, 20.0), (memo.V0, memo.S1, memo.Category, memo.Class, memo.S3, memo.Eave, memo.PlanA, memo.PlanB));
+        var at5 = memo.Profile.Single(p => p.Z == 5);
+        Assert.Equal(qWall, at5.Q, 3);
+        Assert.Equal(30 * at5.S2, at5.Vk, 6);
+        Assert.Equal(memo.Profile[^1].Z, ridge, 3);
+        var wall0 = memo.Panels.Single(t => t.Panel == 1);   // parede y = 0, barlavento a 90°
+        Assert.Equal(("parede", "A", 0.7), (wall0.Kind, wall0.Zones, wall0.Ce));
+        Assert.Contains("Tabela 6", wall0.Source);
+        var leeWall = memo.Panels.Single(t => t.Panel == 2);
+        Assert.Equal(("B", -0.4), (leeWall.Zones, leeWall.Ce));
+        var water = memo.Panels.Single(t => t.Panel == 3);
+        Assert.Equal(("telhado", "E/F", -1.0), (water.Kind, water.Zones, water.Ce));
+        Assert.Equal(qRoof, water.Q, 3);
+        Assert.Contains("Tabela 7", water.Source);
+        Assert.Equal(("G/H", -0.4), (memo.Panels.Single(t => t.Panel == 4).Zones, memo.Panels.Single(t => t.Panel == 4).Ce));
+        var text = memo.ToText();
+        Assert.Contains("pano 3 (telhado)", text);
+        Assert.Contains("Ce médio = -1", text.Replace("−", "-"));
     }
 
     // Treliça Howe de Calil & Molina, nós do banzo superior (m) e montantes nos mesmos x.
