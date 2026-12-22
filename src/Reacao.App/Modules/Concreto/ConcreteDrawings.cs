@@ -89,7 +89,6 @@ public sealed class ConcreteSectionView : Control
 /// abaixo, cada uma com a chamada "quantidade posição φ C=comprimento" e o trecho reto em cm; viga com os apoios, cota do
 /// vão e b × h; faixa de estribos cotada ("n Nk c/s"); estribo desdobrado com as medidas internas; e a envoltória de
 /// momentos (positivo para baixo) para conferir a cobertura.
-/// shortcut: sem a camada (1c/2c) na chamada; ligar quando o RebarPlacement.Layer (PR #917 do Concreto) estiver no main.
 /// </summary>
 public sealed class ConcreteElevationView : Control
 {
@@ -97,7 +96,7 @@ public sealed class ConcreteElevationView : Control
 
     static ConcreteElevationView()
     {
-        AffectsRender<ConcreteElevationView>(DetailProperty, BandsProperty);
+        AffectsRender<ConcreteElevationView>(DetailProperty, BandsProperty, LayersProperty);
         AffectsMeasure<ConcreteElevationView>(DetailProperty);
     }
 
@@ -121,9 +120,16 @@ public sealed class ConcreteElevationView : Control
 
     private const double Row = 30, BeamHeight = 36, Envelope = 110, StirrupWidth = 110;
 
-    /// <summary>Chamada da barra: "2 N1 φ16.0 C=721" (comprimento desenvolvido em cm).</summary>
-    public static string Callout(Reacao.Codes.Concrete.Detailing.DetailedBar b) =>
-        FormattableString.Invariant($"{b.Quantity} {b.Mark} φ{b.Diameter * 1000:0.0} C={Math.Round(b.Length * 100):0}");
+    public static readonly StyledProperty<IReadOnlyDictionary<string, IReadOnlyList<int>>?> LayersProperty =
+        AvaloniaProperty.Register<ConcreteElevationView, IReadOnlyDictionary<string, IReadOnlyList<int>>?>(nameof(Layers));
+
+    /// <summary>Camadas de cada posição (1 junto à face); nulas = chamada sem camada.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<int>>? Layers { get => GetValue(LayersProperty); set => SetValue(LayersProperty, value); }
+
+    /// <summary>Chamada da barra: "2 N1 φ16.0 C=721 (1c)" (comprimento desenvolvido em cm; camada quando conhecida).</summary>
+    public static string Callout(Reacao.Codes.Concrete.Detailing.DetailedBar b, IReadOnlyDictionary<string, IReadOnlyList<int>>? layers = null) =>
+        FormattableString.Invariant($"{b.Quantity} {b.Mark} φ{b.Diameter * 1000:0.0} C={Math.Round(b.Length * 100):0}")
+        + (layers?.GetValueOrDefault(b.Mark) is { Count: > 0 } l ? $" ({string.Join("/", l.Select(x => x + "c"))})" : "");
 
     /// <summary>Faixa de estribos ("32 N3 c/16") e chamada do estribo desdobrado ("32 N3 φ5.0 C=127").</summary>
     public static (string Zone, string Callout) Stirrups(ConcreteBeamDetail d)
@@ -169,7 +175,7 @@ public sealed class ConcreteElevationView : Control
             if (b.HookStart) context.DrawLine(pen, new Point(x0, y), new Point(x0, y + dy));
             if (b.HookEnd) context.DrawLine(pen, new Point(x1, y), new Point(x1, y + dy));
             var mid = (x0 + x1) / 2;
-            ConcreteSectionView.Text(context, Callout(b), new Point(mid - 50, y - 16), red, 11);
+            ConcreteSectionView.Text(context, Callout(b, Layers), new Point(mid - 50, y - 16), red, 11);
             ConcreteSectionView.Text(context, FormattableString.Invariant($"{Math.Round((b.End - b.Start) * 100):0}"),
                 new Point(mid - 10, y + (hooksDown ? 1 : 1)), gray, 10);
         }

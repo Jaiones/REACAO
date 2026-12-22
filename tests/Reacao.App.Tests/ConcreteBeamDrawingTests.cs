@@ -40,7 +40,14 @@ public sealed class ConcreteBeamDrawingTests : IDisposable
         Assert.Equal("32 N9 c/16", ConcreteElevationView.Zones(d with { Result = d.Result with { Bars = [.. Enumerable.Repeat(d.Result.Bars[0], 8)] } },
             [(0, 0.52, 0.13), (0.52, 5.64, 0.16), (5.64, 6, 0.12)])[1].Text);
 
-        var view = new ConcreteElevationView { Detail = d, Bands = bands };
+        // Camada de cada posição, a mesma da saída para o Revit: na viga 20 × 50 as barras de baixo cabem na 1ª camada.
+        var layers = _s.Vm.ConcreteModule.BarLayers;
+        Assert.NotNull(layers);
+        Assert.EndsWith(" (1c)", ConcreteElevationView.Callout(d.Result.Bars.First(b => b.Bottom), layers), StringComparison.Ordinal);
+        Assert.Equal("2 N1 φ12.5 C=626 (1c/2c)", ConcreteElevationView.Callout(d.Result.Bars[0] with { Quantity = 2, Mark = "N1", Diameter = 0.0125, Length = 6.26 },
+            new Dictionary<string, IReadOnlyList<int>> { ["N1"] = [1, 2] }));
+
+        var view = new ConcreteElevationView { Detail = d, Bands = bands, Layers = layers };
         var w = new Window { Width = 900, Height = 600, Content = new ScrollViewer { Content = view } };
         w.Show();
         Assert.True(view.DesiredSize.Height >= 20 + d.Result.Bars.Count * 30 + 36); // uma linha por posição, sem cortar
