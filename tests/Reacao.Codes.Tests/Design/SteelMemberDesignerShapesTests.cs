@@ -93,4 +93,24 @@ public class SteelMemberDesignerShapesTests
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.flexao.x");
         Assert.Equal("SECAO_SEM_CATALOGO", Check(section with { Name = "Perfil inventado" }, [new(0, 0, 0, 0, 0, 2, 0)]).Notes.Single().Id);
     }
+
+    /// <summary>
+    /// Barra redonda de linha de corrente, só tração (NBR 8800:2024): escoamento A_g·f_y/1,10 (5.2.2), parte rosqueada
+    /// min(0,75·A_b·f_u/1,35; A_b·f_y/1,10) (6.3.3.1) e L/r com r = d/4 (5.2.8.1). Contas à mão com d da área do catálogo.
+    /// </summary>
+    [Fact]
+    public void Barra_redonda_de_corrente_so_tracao()
+    {
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => q.Properties.Area)!;
+        var area = profile.Properties.Area;
+        var d = Math.Sqrt(4 * area / Math.PI);
+        var r = Check(profile.ToCoreSection(), [new(0, 3, 0, 0, 0, 0, 0), new(1.5, 3, 0, 0, 0, 0, 0)], 1.5);
+
+        Assert.Equal(3 / (area * 250e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.Equal(3 / Math.Min(0.75 * area * 400e3 / 1.35, area * 250e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.tracao.rosca").Utilization, 9);
+        Assert.Equal(1.5 / (d / 4) / 300, r.Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization, 9);
+
+        var pushed = Check(profile.ToCoreSection(), [new(0, -1, 0, 0, 0, 0, 0)], 1.5);
+        Assert.Contains(pushed.Notes, n => n.Id == "BARRA_REDONDA_SO_TRACAO");
+    }
 }

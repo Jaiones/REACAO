@@ -110,6 +110,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var composite = CompositeOf(m.Section, profile, family);
         if (m.Section.Profile?.Arrangement is not null && composite is null)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, dois I em caixão ou em cruz, I com chapas laterais, I com platabandas e alveolares, laminados e de peças iguais, por enquanto.");
+        if (composite is null && profile.Shape == ProfileShape.RoundBar && m.Section.Profile?.Arrangement is null)
+            return WithPiece(RoundBar(m, profile, steel, design, forces, combinations, length), piece);
         if (composite is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
             return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net), piece);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
@@ -787,6 +789,60 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
     private static CriteriaIssue ByName(CatalogProfile profile) =>
         new(CriteriaIssueKind.Note, "PERFIL_PELO_NOME", $"Seção sem referência ao catálogo: usado o perfil \"{profile.Designation}\" ({profile.Family}), de mesmo nome e mesma área.");
+
+    /// <summary>
+    /// Barra redonda (linha de corrente, tirante): só tração. Esbeltez da barra tracionada com r = d/4 (5.2.8.1, dispensada
+    /// na barra pré-tensionada), escoamento da seção bruta (5.2.2) e a parte rosqueada como barra redonda rosqueada
+    /// (6.3.3.1: 0,75·A_b·f_u/γ_a2, limitada a A_b·f_y/γ_a1). Compressão, momento ou cortante voltam como erro: a barra
+    /// redonda esbelta não é verificada à compressão pela fachada.
+    /// </summary>
+    private static MemberCheckResult RoundBar(Member m, CatalogProfile profile, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    {
+        if (combinations.Count == 0)
+            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
+        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
+        if (all.All(t => t.F.IsZero))
+            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
+        if (all.Any(t => t.F.N < 0 || t.F.My != 0 || t.F.Mz != 0 || t.F.Vy != 0 || t.F.Vz != 0 || t.F.T != 0))
+            return Refuse(m, SteelDesignCode.Nbr8800, "BARRA_REDONDA_SO_TRACAO", $"Barra redonda \"{profile.Designation}\" com compressão, flexão ou cortante: a fachada verifica a barra redonda só à tração (marque a barra como só de tração).");
+
+        var area = profile.Properties.Area;
+        var d = Math.Sqrt(4 * area / Math.PI);
+        var checks = new List<MemberCheck>();
+        void Add(string id, string title, (string C, SectionForces F) at, CalcStep trail) =>
+            checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail) { Forces = at.F });
+        var tension = all.MaxBy(t => t.F.N);
+        if (Nbr8800.Slenderness(m, false, d / 4, design, length) is { Exempt: false } sl)
+            Add("nbr8800.esbeltez", "Esbeltez da barra tracionada", tension, new CalcStep
+            {
+                Id = "nbr8800.esbeltez",
+                Title = "Esbeltez da barra tracionada",
+                Formula = "L/r ≤ (L/r)_lim, r = d/4",
+                Symbols = [new("L/r", sl.Ratio, "", "índice de esbeltez"), new("(L/r)_lim", sl.Limit, "", "limite da norma")],
+                Value = sl.Ratio,
+                Norm = sl.Reference,
+                Verdict = new TrailVerdict(sl.Ratio <= sl.Limit, sl.Ratio / sl.Limit),
+            });
+        var gross = area * steel.Fy / Nbr8800.GammaA1;
+        Add("nbr8800.tracao", "Tração: escoamento da seção bruta", tension, new CalcStep
+        {
+            Id = "nbr8800.tracao",
+            Title = "Tração: escoamento da seção bruta",
+            Formula = "N_t,Rd = A_g·f_y/γ_a1",
+            Symbols = [new("A_g", area, "m²", "área bruta"), new("f_y", steel.Fy, "kN/m²", "escoamento"), new("γ_a1", Nbr8800.GammaA1, "", "ponderação")],
+            Value = gross,
+            Unit = "kN",
+            Norm = Nbr8800.Ref("5.2.2"),
+            Verdict = Nbr8800.Verdict(tension.F.N, gross),
+        });
+        var rod = Nbr8800Connections.BoltTension(d, BoltMaterial.Rod(steel), force: tension.F.N);
+        Add("nbr8800.tracao.rosca", "Tração na parte rosqueada", tension, rod.Trail);
+        var notes = new List<CriteriaIssue>
+        {
+            new(CriteriaIssueKind.Note, "BARRA_REDONDA_ROSCA", "Barra redonda verificada também como barra rosqueada nas pontas (6.3.3.1), com o diâmetro nominal do perfil.", Nbr8800.Ref("6.3.3.1")),
+        };
+        return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
+    }
 
     /// <summary>
     /// Cantoneira simples laminada: esbeltez, tração (5.2) e compressão como cantoneira conectada por uma aba (5.3.5.4),
