@@ -105,6 +105,25 @@ public class ColdFormedMemberDesignerTests
     }
 
     [Fact]
+    public void Momento_com_cortante_usa_o_M_Rd_sem_flambagem_lateral()
+    {
+        // 9.8.4 da NBR 14762:2010 usa o M_Rd de 9.8.2.1 (escoamento da seção efetiva): com a FLT governando a flexão, a
+        // interação fica abaixo de (M/M_Rd,FLT)² + (V/V_Rd)² (achado da thread de testes no galpão).
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Purlin },
+        });
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(1, 0, 0, 4, 0, 6, 0), new(3, 0, 0, 0, 0, 8, 0)])));
+
+        var flexure = r.Checks.Single(c => c.Id == "nbr14762.flexao.x").Trail.Verdict!.Utilization;
+        var ue = (ColdFormedLippedChannelSection)Ue.Section;
+        var vrd = Nbr14762Members.Shear(ue.Bw - 2 * (ue.T + ue.InnerRadius), ue.T, A572).Value;
+        var withLateral = Math.Pow(6 * flexure / 8, 2) + Math.Pow(4 / vrd, 2);
+        Assert.True(r.Checks.Single(c => c.Id == "nbr14762.momento-cortante").Utilization < withLateral);
+    }
+
+    [Fact]
     public void Terca_em_aco_zincado_ZAR_345_e_verificada_com_o_fy_do_ZAR()
     {
         // ZAR 345 da ABNT NBR 7008-1 (fy = 345 MPa, fu = 430 MPa), o aço das terças galvanizadas dos catálogos.

@@ -275,7 +275,7 @@ internal static class ColdFormedMemberDesigner
 
         // Flexão em x. U e Z são simétricos em relação ao eixo x: um só valor. Na cartola, cada sinal do momento comprime
         // um lado (positivo: a mesa no alto; negativo: as abas), com W_c, k_ℓ, M_dist e C_s próprios.
-        double? mxRdPos = null, mxRdNeg = null;
+        double? mxRdPos = null, mxRdNeg = null, m0Pos = null, m0Neg = null;
         // L_b da mesa comprimida: M_y > 0 comprime a mesa de cima (trechos de LateralBuckling.Top), M_y < 0 a de baixo.
         double Lb(FlangeBracing? f) => (f ?? new FlangeBracing()).Segments(length).Max();
         (double Lb, CalcStep Trail, (string C, SectionForces F) At)? single = null;
@@ -301,10 +301,12 @@ internal static class ColdFormedMemberDesigner
                 ? Nbr14762Members.MonosymmetricLateralMoment(section, lb, lb, steel, h.J, h.ShearCenterAbove == !down)
                 : Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, shape.Lateral, cb);
             var r = Nbr14762Members.Flexure(p.Wx, wc, ml, me, down ? mDistDown : mDist, steel, Math.Abs(mx.F.My));
+            // 9.8.4 usa o M_Rd de 9.8.2.1 (início de escoamento da seção efetiva), sem FLT nem distorcional.
+            var m0 = Nbr14762Members.Flexure(p.Wx, wc, ml, null, null, steel).Resistance;
             if (sagging)
-                mxRdPos = r.Resistance;
+                (mxRdPos, m0Pos) = (r.Resistance, m0);
             else
-                mxRdNeg = r.Resistance;
+                (mxRdNeg, m0Neg) = (r.Resistance, m0);
             if (hat is not null)
                 add(down ? "nbr14762.flexao.x.negativo" : "nbr14762.flexao.x", down ? "Flexão em x (abas comprimidas)" : "Flexão em x (mesa comprimida)",
                     Nbr14762.Ref("9.8.2 e Anexo E"), mx, r.Trail);
@@ -399,7 +401,7 @@ internal static class ColdFormedMemberDesigner
         (string C, SectionForces F) atMv = default, atNm = default;
         foreach (var (c, f) in all)
         {
-            if (MxRd(f.My) is { } mr && vRd is { } vr && f.My != 0 && f.Vz != 0)
+            if ((f.My >= 0 ? m0Pos : m0Neg) is { } mr && vRd is { } vr && f.My != 0 && f.Vz != 0)
             {
                 var s = Nbr14762Members.MomentShear(Math.Abs(f.My), mr, Math.Abs(f.Vz), vr);
                 if (worstMv is null || s.Value > worstMv.Value)
