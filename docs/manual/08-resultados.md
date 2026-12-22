@@ -36,4 +36,9 @@ Na aba **Resultados**, escolha o caso, a combinação ou a envoltória na barra 
 - **Concreto NBR 6118**: armaduras de vigas e pilares; **Detalhar concreto** abre o módulo Concreto.
 - **Ligações**: aproveitamento das ligações do modelo.
 
+**Resultados > Dimensionamento > Mais leve por grupo** propõe, para cada grupo (pilares, vigas, terças ou os seus
+grupos), o perfil mais leve da família que atende. O cálculo é refeito até os perfis pararem de mudar. A opção
+**Limitar o deslocamento do topo dos pilares a H/n** (300 por padrão) impede que um perfil mais leve deixe o pórtico
+flexível demais. O resultado avisa quando é a rigidez que governa.
+
 ![Resultados por tipo](imagens/resultados-por-tipo.png)

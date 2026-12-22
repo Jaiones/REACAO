@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
@@ -40,5 +41,50 @@ public class FootingResizeTests
         Assert.True(r.Ok, string.Join("; ", r.Check.Checks.Select(k => $"{k.Id} {k.Utilization:F3}")) + $" {r.After.A} {r.After.H} {r.Check.Status} " + string.Join("; ", r.Check.Notes.Select(n => n.ToString())));
         Assert.True(SpreadFooting.IsRigid(r.After.A, r.After.B, 0.4, 0.4, r.After.H));
         Assert.True(r.After.H > 0.6);
+    }
+}
+
+/// <summary>Sapata piramidal (formato 43): volume pelo prismoide, peso no solo, aterro sobre as rampas e gancho na borda.</summary>
+public class SlopedFootingTests
+{
+    // Sapata 2 × 2, h1 = 0,5 junto ao pilar 0,4 × 0,4, h0 = 0,2 na borda, folga do topo 2,5 cm (topo 0,45 × 0,45).
+    private static Foundation Sloped() =>
+        new(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.5, 0.05, 30_000) { SoilPressure = 300, EdgeHeight = 0.2 };
+
+    [Fact]
+    public void VolumeIsThePrismoid()
+    {
+        // Prismoide: V = A·B·h0 + (h1 − h0)/6·(A_base + A_topo + 4·A_meio) = 0,8 + 0,3/6·(4 + 0,2025 + 4·1,225²) = 1,31025 m³.
+        Assert.Equal(1.31025, FoundationDesigner.Volume(Sloped()), 9);
+        Assert.Equal(2.0, FoundationDesigner.Volume(Sloped() with { EdgeHeight = null }), 9);
+
+        // Aterro de 1 m: 18·(1·(4 − 0,16) + 4·0,5 − 1,31025) = 18·4,52975.
+        Assert.Equal(18 * 4.52975, FoundationDesigner.FillWeight(Sloped() with { FillHeight = 1 }), 9);
+    }
+
+    [Fact]
+    public void SoilTakesTheSlopedWeight()
+    {
+        // (1000 + 25·1,31025)/4/300.
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000), new("ELU", true, 1400)];
+        var r = FoundationDesigner.Check(Sloped(), _ => loads, _ => (0, 0));
+        Assert.Equal((1000 + 25 * 1.31025) / 4 / 300, r.Checks.Single(k => k.Id == "SOLO").Utilization, 9);
+
+        // A sapata nasce flexível (0,5 < 1,6/3): o ajuste sobe h até ficar rígida, cresce a base e mantém h0 e a folga do
+        // topo; (1250 + W)/a² ≤ 300 pede a = 2,10.
+        var resized = FoundationDesigner.Resize(Sloped(), _ => [new("ELS", false, 1250), new("ELU", true, 1750)], _ => (0, 0));
+        Assert.True(resized.Ok, $"{resized.After.A} {resized.After.H} {resized.Check.Status} " + string.Join("; ", resized.Check.Checks.Select(k => $"{k.Id} {k.Utilization:F3}")) + string.Join("; ", resized.Check.Notes));
+        Assert.Equal((2.10, 0.2), (resized.After.A, resized.After.EdgeHeight));
+    }
+
+    [Fact]
+    public void HookLegFitsTheEdgeHeight()
+    {
+        // φ12,5: D/2 + φ/2 + 8φ = 13,75 cm cabe em h1 − 2c = 40 cm, mas não em h0 − 2c = 10 cm.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.Foundations = [Sloped() with { Bars = [new FoundationBars("a", 0.0125, 10)] }];
+        var bar = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars.Single();
+        Assert.Equal(0.10, (bar.Points[0] - bar.Points[1]).Length, 9);
     }
 }

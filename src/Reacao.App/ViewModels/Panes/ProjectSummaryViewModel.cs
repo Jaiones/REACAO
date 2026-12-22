@@ -55,6 +55,9 @@ public sealed partial class ProjectSummaryViewModel : Document
     /// <summary>Resultados do último cálculo e o modelo do documento.</summary>
     public Func<(ResultSet Set, StructuralModel Document)>? Source { get; init; }
 
+    /// <summary>Monta o memorial (padrão: <see cref="Reacao.Editor.Reports.ProjectMemorial.Build"/>); a janela passa a montagem guardada.</summary>
+    public Func<StructuralModel, ResultSet, ApostilaLevel, int?, ApostilaDocument>? Builder { get; init; }
+
     /// <summary>Leva o 3D até a barra.</summary>
     public Action<int>? SelectMember { get; init; }
 
@@ -91,7 +94,7 @@ public sealed partial class ProjectSummaryViewModel : Document
         try
         {
             var (set, model) = source;
-            doc = await Task.Run(() => Reacao.Editor.Reports.ProjectMemorial.Build(model, set, ApostilaLevel.Summary));
+            doc = await Task.Run(() => (Builder ?? Reacao.Editor.Reports.ProjectMemorial.Build)(model, set, ApostilaLevel.Summary, null));
         }
         finally
         {

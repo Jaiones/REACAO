@@ -18,6 +18,47 @@ public static class IfcImporter
         db.OfType<IfcBeam>().Count() + db.OfType<IfcColumn>().Count() + db.OfType<IfcSlab>().Count() + db.OfType<IfcWall>().Count()
         + db.OfType<IfcMember>().Count() + db.OfType<IfcFooting>().Count();
 
+    /// <summary>
+    /// O STEP aceita comentários e espaço entre a palavra do cabeçalho e o parêntese (<c>FILE_SCHEMA ((...))</c>); a
+    /// GeometryGym recusa os dois com "Unrecognized format". Arquivos da buildingSMART vêm assim.
+    /// </summary>
+    internal static string Normalized(string text)
+    {
+        if (text.Contains("/*", StringComparison.Ordinal))
+            text = WithoutComments(text);
+        var data = text.IndexOf("DATA;", StringComparison.Ordinal);
+        if (data <= 0)
+            return text;
+        var header = System.Text.RegularExpressions.Regex.Replace(text[..data], @"\b(FILE_\w+)\s+\(", "$1(");
+        return header + text[data..];
+    }
+
+    /// <summary>
+    /// Tira os comentários <c>/* ... */</c> do STEP (válidos na ISO 10303-21, mas a GeometryGym recusa o arquivo com
+    /// "Unrecognized format"); o que está entre apóstrofos é texto e fica.
+    /// </summary>
+    internal static string WithoutComments(string text)
+    {
+        var sb = new System.Text.StringBuilder(text.Length);
+        var quoted = false;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (!quoted && c == '/' && i + 1 < text.Length && text[i + 1] == '*')
+            {
+                var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                i = end < 0 ? text.Length : end + 1;
+                continue;
+            }
+
+            if (c == '\'')
+                quoted = !quoted; // '' dentro do texto vira e desvira: continua dentro
+            sb.Append(c);
+        }
+
+        return sb.ToString();
+    }
+
     public static IfcImportResult Import(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -27,12 +68,13 @@ public static class IfcImporter
         DatabaseIfc db;
         try
         {
-            using var reader = new StringReader(text);
+            using var reader = new StringReader(Normalized(text));
             db = new DatabaseIfc(reader);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            throw new InvalidDataException($"O arquivo IFC não pôde ser lido ({e.GetType().Name}).", e);
+            var inner = e is AggregateException a ? a.Flatten().InnerExceptions[0] : e;
+            throw new InvalidDataException($"O arquivo IFC não pôde ser lido ({inner.Message}).", e);
         }
 
         var warnings = new List<string>();
