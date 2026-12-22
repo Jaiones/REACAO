@@ -59,12 +59,13 @@ public sealed class StoreyBuilderTests
         Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
         Assert.Equal(300, input.Drifts[0].FrameAxialLoad, 6); // pórtico sem diagonal: R_s com todos os pilares
 
-        // Sem laje nem diafragma: vale o topo de pilar que mais anda (aqui difere da média só pelo encurtamento da viga).
+        // Sem laje nem diafragma: o γz usa o topo de pilar que mais anda; o B2, a média dos topos do pórtico (aqui as duas
+        // diferem só pelo encurtamento da viga).
         double Ux(int node) => result.Displacement(node).Ux;
         var u1 = Math.Max(Ux(3), Ux(4));
         var u2 = Math.Max(Ux(5), Ux(6));
         Assert.Equal(u1, input.Storeys[0].Displacement, 12);
-        Assert.Equal(Math.Max(Ux(5) - Ux(3), Ux(6) - Ux(4)), input.Drifts[1].Drift, 12);
+        Assert.Equal((Ux(5) - Ux(3) + Ux(6) - Ux(4)) / 2, input.Drifts[1].Drift, 12);
 
         // γz da NBR 6118 (15.5.3) com os mesmos números, à mão.
         var expected = 1 / (1 - (200 * u1 + 100 * u2) / (10 * 3 + 5 * 6.0));
@@ -145,10 +146,22 @@ public sealed class StoreyBuilderTests
         var result = CombinationAnalysis.Run(m, m.AddCombination("ELU", (lc, 1.0)));
 
         var input = StoreyBuilder.Build(m, result, axis)!;
-        Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
-        Assert.Equal(15, input.Drifts[0].StoreyShear, 6);
-        Assert.Equal(100, input.Drifts[1].AxialLoad, 6);
-        Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
+        if (axis == 1)
+        {
+            // Em Y cada pilar é um pórtico (x = 0 e x = 6): o 1º andar sai em dois B2 cujas somas são as do corte; no 2º o
+            // pórtico de x = 6 quase não leva cortante (o vento de cima está no outro) e fica de fora.
+            Assert.Equal(3, input.Drifts.Count);
+            Assert.Equal(300, input.Drifts[0].AxialLoad + input.Drifts[1].AxialLoad, 6);
+            Assert.Equal(15, input.Drifts[0].StoreyShear + input.Drifts[1].StoreyShear, 6);
+        }
+        else
+        {
+            Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
+            Assert.Equal(15, input.Drifts[0].StoreyShear, 6);
+            Assert.Equal(100, input.Drifts[1].AxialLoad, 6);
+            Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
+        }
+
         Assert.Equal(200, input.Storeys[0].VerticalLoad, 6);
         Assert.Equal(10, input.Storeys[0].HorizontalForce, 6);
     }
@@ -188,5 +201,40 @@ public sealed class StoreyBuilderTests
         Assert.Equal(u, input.Storeys.Single().Displacement, 1e-3 * u);
         Assert.Equal(u, input.TopDisplacement, 1e-3 * u);
         Assert.Equal(H, input.HorizontalForce, 1e-9);
+    }
+
+    /// <summary>
+    /// Dois pórticos iguais sem diafragma (pilares em balanço de 6 m em y = 0 e y = 6, escora rotulada entre os topos),
+    /// a mesma força H em X em cada um, um com o triplo da carga vertical. Cada topo anda u = H·h³/(3·EI) (Timoshenko e
+    /// Gere, Mecânica dos Sólidos, vol. 1) e o B2 de cada pórtico é 1/(1 − (u/h)·(N/H)) (ABNT NBR 8800, anexo C, C.2.3,
+    /// R_s = 0,85 com só pórtico rígido). Com as somas do galpão (4P e 2H) o B2 sairia o de 2P/H, contra a segurança.
+    /// </summary>
+    [Fact]
+    public void Heavier_frame_governs_the_B2_without_diaphragm()
+    {
+        const double h = 6, H = 10, P = 400, ei = 200e6 * 2e-4;
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var column = new Section("pilar", 0.01, 2e-4, 2e-4, 1e-6);
+        var a = m.AddNode(1, 0, 0, 0);
+        var b = m.AddNode(2, 0, 6, 0);
+        var ta = m.AddNode(3, 0, 0, h);
+        var tb = m.AddNode(4, 0, 6, h);
+        m.AddMember(new Member(1, a, ta, column, steel));
+        m.AddMember(new Member(2, b, tb, column, steel));
+        var strut = new Section("escora", 0.01, 2e-4, 2e-4, 1e-12);
+        m.AddMember(new Member(3, ta, tb, strut, steel) { ConnectionAtStart = EndConnection.Pinned, ConnectionAtEnd = EndConnection.Pinned });
+        m.AddSupport(Support.Fixed(a));
+        m.AddSupport(Support.Fixed(b));
+        var lc = new LoadCase("V").Add(new NodalLoad(ta, Fx: H, Fz: -3 * P)).Add(new NodalLoad(tb, Fx: H, Fz: -P));
+        m.AddLoadCase(lc);
+        var input = StoreyBuilder.Build(m, CombinationAnalysis.Run(m, m.AddCombination("ELU", (lc, 1.0))), 0)!;
+
+        var u = H * h * h * h / (3 * ei);
+        Assert.Equal(2, input.Drifts.Count);
+        Assert.All(input.Drifts, d => Assert.Equal(u, d.Drift, 1e-3 * u));
+        Assert.Equal(3 * P, input.Drifts.Max(d => d.AxialLoad), 1e-6);
+        var b2 = 1 / (1 - u / h * 3 * P / H / 0.85);
+        Assert.Equal(b2, GlobalStability.Sway(input.Drifts).B2.Max(), 1e-3 * b2);
     }
 }
