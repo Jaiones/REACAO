@@ -33,18 +33,65 @@ public sealed class IfcLaterFeaturesTests
     }
 
     [Fact]
+    public void Slabs_and_walls_go_and_come_back_as_surfaces()
+    {
+        var concrete = new Material("C30", 2.6e7, 25, 1.1e7, 1e-5, 2.5) { Kind = MaterialKind.CastInPlaceConcrete };
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        var slab = new Plate(1, [new(0, 0, 3), new(6, 0, 3), new(6, 5, 3), new(0, 5, 3)], 0.12, concrete, 0.5)
+        {
+            Name = "Laje L1",
+            Openings = [[new(1, 1, 3), new(2, 1, 3), new(2, 2, 3), new(1, 2, 3)]],
+            LocalAxisX = new Vector3(0, 1, 0),
+        };
+        var wall = new Plate(2, [new(0, 0, 0), new(6, 0, 0), new(6, 0, 3), new(0, 0, 3)], 0.15, concrete, 0.5) { Kind = PlateKind.Wall };
+        model.SetPlate(slab);
+        model.SetPlate(wall);
+        var load = new LoadCase("q") { Nature = LoadNature.Variable };
+        load.Add(new PlatePressure(1, -3));
+        load.Add(new PlatePressure(2, 0.8, ShellLoadDirection.GlobalY));
+        model.AddLoadCase(load);
+
+        var export = IfcExporter.Export(model);
+        Assert.DoesNotContain(export.Warnings, w => w.Contains("placa", StringComparison.OrdinalIgnoreCase) || w.Contains("laje", StringComparison.Ordinal));
+        var import = IfcImporter.Import(export.Text);
+        Assert.Empty(import.Warnings);
+        var back = import.Model;
+
+        var s = back.FindPlate(1)!;
+        Assert.Equal("Laje L1", s.Name);
+        Assert.Equal(PlateKind.Slab, s.Kind);
+        Assert.Equal(0.12, s.Thickness, 12);
+        Assert.Equal(MaterialKind.CastInPlaceConcrete, s.Material.Kind);
+        Assert.Equal(25, s.Material.UnitWeight, 9);
+        Assert.Equal(slab.Outline, s.Outline);
+        Assert.Equal(slab.Openings![0], s.Openings!.Single());
+        Assert.Equal(0, (s.LocalAxisX!.Value - new Vector3(0, 1, 0)).Length, 12);
+        var w = back.FindPlate(2)!;
+        Assert.Equal(PlateKind.Wall, w.Kind);
+        Assert.Null(w.LocalAxisX);
+        Assert.Null(w.Openings);
+
+        var pressures = back.LoadCases.Single().PlatePressures;
+        Assert.Contains(new PlatePressure(1, -3), pressures.Select(p => p with { Value = Math.Round(p.Value, 9) }));
+        Assert.Contains(new PlatePressure(2, 0.8, ShellLoadDirection.GlobalY), pressures.Select(p => p with { Value = Math.Round(p.Value, 9) }));
+    }
+
+    [Fact]
     public void What_the_ifc_does_not_carry_is_warned()
     {
         var (model, _) = IfcRoundTripTests.SpaceFrame();
         var concrete = new Material("C30", 2.6e7, 25);
-        model.SetPlate(new Plate(1, [new(0, 0, 3), new(4, 0, 3), new(4, 4, 3), new(0, 4, 3)], 0.12, concrete, 0.5));
-        model.SetPlate(new Plate(2, [new(0, 0, 0), new(4, 0, 0), new(4, 0, 3), new(0, 0, 3)], 0.15, concrete, 0.5) { Kind = PlateKind.Wall });
+        model.SetPlate(new Plate(1, [new(0, 0, 3), new(4, 0, 3), new(4, 4, 3), new(0, 4, 3)], 0.2, concrete, 0.5)
+        {
+            Regions = [new SlabRegion(SlabRegionKind.Recess, [new(1, 1, 3), new(2, 1, 3), new(2, 2, 3), new(1, 2, 3)]) { Offset = -0.05 }],
+        });
         model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(model.Nodes.First().Id, 0.2, 0.4)], 1.6, 1.8, 0.5, 0.05, 25e3) { SoilPressure = 200 }];
 
-        var warning = Assert.Single(IfcExporter.Export(model).Warnings, w => w.StartsWith("Não exportados", StringComparison.Ordinal));
-        Assert.Contains("1 laje(s)", warning);
-        Assert.Contains("1 parede(s)", warning);
-        Assert.Contains("1 fundação(ões)", warning);
+        var warnings = IfcExporter.Export(model).Warnings;
+        Assert.Contains(warnings, w => w.StartsWith("Placa 1: exportada como superfície maciça", StringComparison.Ordinal) && w.Contains("rebaixo"));
+        var left = Assert.Single(warnings, w => w.StartsWith("Não exportados", StringComparison.Ordinal));
+        Assert.Contains("1 fundação(ões)", left);
     }
 
     [Fact]
