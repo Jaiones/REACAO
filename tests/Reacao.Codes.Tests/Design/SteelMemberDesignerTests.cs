@@ -161,7 +161,7 @@ public class SteelMemberDesignerTests
         var concrete = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, material: new Material("C30", 30e6) { Kind = MaterialKind.CastInPlaceConcrete }).Model, forces));
         Assert.Equal("MATERIAL_NAO_ACO", concrete.Notes.Single().Id);
 
-        var coldFormed = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Fabrication == Fabrication.ColdFormed && f.Shape == ProfileShape.ColdFormedChannel).Profiles[0];
+        var coldFormed = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Fabrication == Fabrication.ColdFormed && f.Shape == ProfileShape.ColdFormedAngle).Profiles[0];
         var cf = Assert.Single(new SteelMemberDesigner().Check(Beam(coldFormed).Model, forces));
         Assert.Equal(SteelDesignCode.Nbr14762, cf.Code);
         Assert.Equal("NBR14762_SECAO_PENDENTE", cf.Notes.Single().Id);
@@ -175,5 +175,11 @@ public class SteelMemberDesignerTests
 
         var noForces = Assert.Single(new SteelMemberDesigner().Check(Beam(W460).Model, forces));
         Assert.Equal("SEM_ESFORCOS", noForces.Notes.Single().Id);
+
+        // Tirante desligado na compressão: as seções existem, mas todos os esforços são nulos.
+        var slack = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0, 0, 0), new(6, 0, 0, 0, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var brace = Assert.Single(new SteelMemberDesigner().Check(Beam(W460).Model, slack));
+        Assert.Equal("SEM_ESFORCOS", brace.Notes.Single().Id);
+        Assert.Empty(brace.Checks);
     }
 }

@@ -49,6 +49,27 @@ public sealed class ModelExchangeTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_from_revit_keeps_the_loads_and_is_one_undo_step()
+    {
+        await _s.Vm.OpenExampleAsync();
+        var before = _s.Vm.Session.Document;
+        var path = Path.Combine(_dir, "galpao.rvtreacao");
+        await _s.Vm.ExportModelAsync("rvtreacao", path);
+        var package = Reacao.Interop.Revit.RevitPackage.FromJson(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        var bar = package.Bars[0];
+        package = package with { Bars = [bar with { Id = before.Members.Keys.Max() + 1000, Start = new(0, 90, 0), End = new(5, 90, 0), Up = new(0, 0, 1) }, .. package.Bars] };
+        await File.WriteAllTextAsync(path, package.ToJson(), TestContext.Current.CancellationToken);
+
+        await _s.Vm.UpdateFromRevitAsync(path);
+        Assert.Empty(_d.Errors);
+        Assert.StartsWith("Atualizado pelo Revit: 1 barra(s) nova(s), 0 mudada(s)", _s.Vm.Message);
+        Assert.Equal(before.Members.Count + 1, _s.Vm.Session.Document.Members.Count);
+        Assert.Equal(before.LoadCases.Select(c => c.Loads.Count), _s.Vm.Session.Document.LoadCases.Select(c => c.Loads.Count));
+        _s.Vm.Undo();
+        Assert.Same(before, _s.Vm.Session.Document);
+    }
+
+    [Fact]
     public async Task Broken_csv_shows_the_lines_and_keeps_the_project()
     {
         await _s.Vm.OpenExampleAsync();

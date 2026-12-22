@@ -29,12 +29,15 @@ public class ColdFormedMemberDesignerTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static StructuralModel Purlin()
+    private static CatalogProfile Largest(ProfileShape shape) => ProfileCatalogs.All.SelectMany(c => c.Families)
+        .First(f => f.Shape == shape).Profiles.MaxBy(p => p["bw"])!;
+
+    private static StructuralModel Purlin(CatalogProfile? profile = null)
     {
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0, 0);
         var b = model.AddNode(2, 6, 0, 0);
-        model.AddMember(new Member(1, a, b, Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        model.AddMember(new Member(1, a, b, (profile ?? Ue).ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
         {
             Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } },
         });
@@ -72,5 +75,118 @@ public class ColdFormedMemberDesignerTests
         Assert.Contains(r.Checks, c => c.Id == "nbr14762.distorcional");
         Assert.Contains(r.Notes, n => n.Id == "NBR14762_FLEXAO_Y");
         Assert.Equal(CheckStatus.NotChecked, r.Status);
+    }
+
+    /// <summary>
+    /// U simples e Z enrijecido (9.8.2): mesmas funções da norma, com o k_ℓ do caso a ou b da Tabela 12 e, no Z, o M_e
+    /// de seção ponto-simétrica (0,5·C_b·r0·√(N_ey·N_ez), 9.8.2.2), que é a metade do da seção simétrica.
+    /// </summary>
+    [Theory]
+    [InlineData(ProfileShape.ColdFormedChannel)]
+    [InlineData(ProfileShape.ColdFormedLippedZ)]
+    [InlineData(ProfileShape.ColdFormedZ)]
+    public void Terca_em_U_simples_e_em_Z(ProfileShape shape)
+    {
+        var profile = Largest(shape);
+        var p = profile.Properties;
+        var forces = new Forces([new(0, 0, 0, 1.5, 0, 0, 0), new(3, 0, 0, 0, 0, 2.25, 0), new(6, 0, 0, -1.5, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(profile), forces));
+
+        Assert.Equal(SteelDesignCode.Nbr14762, r.Code);
+        var flexure = r.Checks.Single(c => c.Id == "nbr14762.flexao.x");
+        var (bw, bf, t, plain) = profile.Section switch
+        {
+            ColdFormedChannelSection u => (u.Bw, u.Bf, u.T, true),
+            ColdFormedZSection z => (z.Bw, Math.Min(z.TopFlange, z.BottomFlange), z.T, true),
+            ColdFormedLippedZSection z => (z.Bw, Math.Min(z.TopFlange, z.BottomFlange), z.T, false),
+            _ => throw new InvalidOperationException(),
+        };
+        var zee = shape != ProfileShape.ColdFormedChannel;
+        var section = zee
+            ? new CompressionSection(p.Area, p.I1, p.I2, p.J, p.Cw ?? 0)
+            : new CompressionSection(p.Area, p.Ix, p.Iy, p.J, p.Cw ?? 0, SectionSymmetry.MonoX, X0: (p.ShearCenterX ?? p.CentroidX) - p.CentroidX);
+        var me = Nbr14762Members.ElasticLateralMoment(section, 2, 2, A572, zee ? LateralBucklingShape.PointSymmetricZ : LateralBucklingShape.Symmetric);
+        if (zee)
+            Assert.Equal(Nbr14762Members.ElasticLateralMoment(section, 2, 2, A572, LateralBucklingShape.Symmetric) / 2, me, 9);
+        if (plain)
+        {
+            var ml = Nbr14762Members.LocalMoment(Nbr14762Members.LocalCoefficient(FlexuralLocalCase.PlainChannelOrZ, bf / bw), bw, t, p.Wx);
+            Assert.Equal(2.25 / Nbr14762Members.Flexure(p.Wx, p.Wx, ml, me, null, A572).Resistance, flexure.Utilization, 9);
+            Assert.DoesNotContain(r.Checks, c => c.Id == "nbr14762.distorcional");
+        }
+        else
+        {
+            // Terça Z da Meincol com D/b_w = 0,05, abaixo da Tabela 12: k_ℓ pelas faixas finitas.
+            Assert.Contains(r.Notes, n => n.Id == "NBR14762_KL_FAIXAS_12");
+            Assert.InRange(flexure.Utilization, 0.01, 1);
+        }
+
+        Assert.Contains(r.Checks, c => c.Id == "nbr14762.cortante");
+    }
+
+    /// <summary>
+    /// j da cartola (NBR 14762:2010, Anexo E, E.2.1.2 c) contra a definição de E.2.1, j = [∫x³dA + ∫x·y²dA]/(2·I_y) + x0,
+    /// integrada trecho a trecho na linha média (Simpson, exato para cúbicas), com x no eixo de simetria e o centro de
+    /// torção do lado negativo. O x0 da expressão da norma também confere com o centro de cisalhamento da linha média
+    /// calculado pelo catálogo. Cr 67 x 134 x 30 x 3,00 da NBR 6355, Tabela A.6, com raio zero.
+    /// </summary>
+    [Fact]
+    public void Cartola_j_do_anexo_E_confere_com_a_integral()
+    {
+        const double bw = 0.067, bf = 0.134, d = 0.030, t = 0.003;
+        var hat = new ColdFormedHatSection(bw, bf, d, t, 0);
+        var p = hat.Properties;
+        double am = bf - t, bm = bw - t, cm = d - t / 2;
+        // Linha média: x para baixo a partir do topo (mesa), y horizontal.
+        (double X, double Y)[] line = [(bm, -am / 2 - cm), (bm, -am / 2), (0, -am / 2), (0, am / 2), (bm, am / 2), (bm, am / 2 + cm)];
+        double Integral(Func<double, double, double> f) => Enumerable.Range(0, line.Length - 1).Sum(k =>
+        {
+            var (a, b) = (line[k], line[k + 1]);
+            var len = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+            return t * len / 6 * (f(a.X, a.Y) + 4 * f((a.X + b.X) / 2, (a.Y + b.Y) / 2) + f(b.X, b.Y));
+        });
+        var xc = Integral((x, _) => x) / Integral((_, _) => 1);
+        var iy = Integral((x, _) => (x - xc) * (x - xc));
+        var x0 = (p.ShearCenterY!.Value - p.CentroidY);
+        Assert.True(x0 > 0); // centro de torção acima da mesa, como no U com a alma
+        var numeric = (Integral((x, _) => Math.Pow(x - xc, 3)) + Integral((x, y) => (x - xc) * y * y)) / (2 * iy) + x0;
+
+        Assert.Equal(numeric, Nbr14762Members.HatJ(am, bm, cm, t, iy), numeric * 0.02);
+
+        // Com j = 0 o Anexo E volta a M_e = r0·√(N_ex·N_ez), a expressão da seção simétrica.
+        var s = new CompressionSection(p.Area, p.Ix, p.Iy, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, Y0: x0);
+        Assert.Equal(Nbr14762Members.ElasticLateralMoment(s, 2, 2, A572, LateralBucklingShape.Symmetric),
+            Nbr14762Members.MonosymmetricLateralMoment(s, 2, 2, A572, 0, true), 9);
+        // C_s = +1 (mesa comprimida, do lado do centro de torção) dá M_e maior com j > 0.
+        Assert.True(Nbr14762Members.MonosymmetricLateralMoment(s, 2, 2, A572, 0.05, true) > Nbr14762Members.MonosymmetricLateralMoment(s, 2, 2, A572, 0.05, false));
+    }
+
+    /// <summary>
+    /// Terça em cartola (9.7, 9.8.2 com o Anexo E, 9.8.3): momento positivo no meio e negativo na ponta verificados cada
+    /// um com o seu lado comprimido; o cortante divide-se entre as duas almas.
+    /// </summary>
+    [Fact]
+    public void Terca_em_cartola_verifica_os_dois_sinais_e_as_duas_almas()
+    {
+        var profile = Largest(ProfileShape.ColdFormedHat);
+        var h = (ColdFormedHatSection)profile.Section;
+        var forces = new Forces([new(0, -2, 0, 3, 0, -1.0, 0), new(3, -2, 0, 0, 0, 1.5, 0), new(6, -2, 0, -3, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(profile), forces));
+
+        Assert.Equal(SteelDesignCode.Nbr14762, r.Code);
+        var pos = r.Checks.Single(c => c.Id == "nbr14762.flexao.x");
+        var neg = r.Checks.Single(c => c.Id == "nbr14762.flexao.x.negativo");
+        Assert.Equal(3, pos.X);
+        Assert.Equal(0, neg.X);
+        Assert.InRange(pos.Utilization, 0.01, 5);
+        Assert.InRange(neg.Utilization, 0.01, 5);
+        Assert.Contains(r.Notes, n => n.Id == "NBR14762_CARTOLA_ANEXO_E");
+        Assert.Contains(r.Checks, c => c.Id == "nbr14762.compressao");
+        Assert.Contains(r.Checks, c => c.Id == "nbr14762.interacao");
+        var shear = r.Checks.Single(c => c.Id == "nbr14762.cortante");
+        var vrd = Nbr14762Members.Shear(h.Bw - 2 * (h.T + h.InnerRadius), h.T, A572).Value;
+        Assert.Equal(3 / (2 * vrd), shear.Utilization, 9);
     }
 }

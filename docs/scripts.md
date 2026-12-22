@@ -41,7 +41,7 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `trelica(modelo, vao, paineis, altura_apoio, altura_meio, secao_banzo, secao_diagonal, material, direcao, origem)` | gerador de treliça plana Pratt, Howe ou Warren, de banzos paralelos, curvo ou triangular, biapoiada |
 | `portico_espacial(vaos_x, vaos_y, alturas, secao_pilar, secao_viga, material, apoio, origem)` | gerador de pórtico espacial de vários andares |
 | `grelha(vaos_x, vaos_y, secao_viga, material, apoio, origem)` | gerador de grelha horizontal, com o apoio em todo o contorno |
-| `vento(v0, cpi, s1, categoria, classe, grupo_s3, direcoes, panos, edicao)` | casos de vento da NBR 6123 sobre os panos de carga, um por direção e Cpi; grava os dados do vento no modelo |
+| `vento(v0, cpi, s1, categoria, classe, grupo_s3, direcoes, panos, edicao, atrito, excentricidade)` | casos de vento da NBR 6123 sobre os panos de carga, um por direção e Cpi; grava os dados do vento no modelo |
 | `imperfeicao(direcao, razao)` | imperfeição geométrica por desaprumo h/razão do cálculo (+X, -X, +Y, -Y ou nenhuma) |
 | `caso_sismico(nome, periodos, aceleracoes, espectro_de, fator_x, fator_y, fator_z, direcoes, amortecimento, ag_g, classe_terreno, categoria, sistema)` | caso sísmico por espectro de resposta: pela NBR 15421 (ag/g, classe do terreno, categoria de utilização e sistema da Tabela 6, com escala I/R), pelo espectro de outro caso ou pelos pontos que o usuário der |
 | `importar_csv(texto)` | proposta de trazer um modelo em CSV (o formato de `csv()`) para um modelo vazio |
@@ -58,11 +58,13 @@ Tudo o que o script manda vira **proposta**: aparece no painel "Propostas do ass
 | `modelo_ligacao(modelo, ligacao, no, apoio, apoiada, face)` | modelo pronto da biblioteca de Ligações pelo nome |
 | `fundacao(elemento, pilares, a, b, altura, fck, **dados)` | sapata, divisa, associada ou bloco sobre estacas, como a janela de Fundações grava |
 | `armadura(barra, inferior, superior, longitudinal, estribos)` | armadura adotada da viga ou do pilar de concreto |
+| `criterio_madeira(barras, carregamento, umidade, colada)` | classes de carregamento e umidade e madeira colada (NBR 7190-1) nas barras de madeira |
 | `barra(inicio, fim, secao, material, tipo_barra, funcao, rotacao)` | barra entre dois pontos; usa os nós que já existem. Material: do modelo, aço (MR250) ou concreto (C30, ou "C30 pré-moldado") ou madeira com o G do engenheiro ("D30 G=750 MPa"). Tipo: portico, trelica, contraventamento, escora. Função: pilar (ou poste), viga, diagonal, terca, tirante. Rotação do perfil em graus |
 | `composta(perfil, disposicao, ligacao, dados, segundo_perfil)` | seção composta montada pelo catálogo (dados em mm, nomes do catálogo como `separation`); vai no lugar da seção em `barra()`, `trocar_secao()`, `alterar_barras()` e nas seções de pilar e viga de `portico()`. As propriedades são do catálogo |
 | `alterar_barras(barras, secao, material, tipo_barra, funcao, rotacao)` | muda barras existentes pelo número; só o que for informado |
 | `apoio(pontos, tipo)` | engaste, rotula ou livre nos nós dos pontos |
 | `no`, `mover_no`, `trocar_secao`, `carga_nodal` | as demais operações da proposta |
+| `caso(nome, natureza, peso_proprio)`, `carga_barra(caso, barras, valor, direcao)`, `combinacoes()` | caso de carga, carga distribuída em barras e combinações da NBR 8681 |
 
 Erros (App fechado, seção desconhecida, nó inexistente) saem como `reacao.ErroReacao`, com o motivo.
 

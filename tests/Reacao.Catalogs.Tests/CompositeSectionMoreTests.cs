@@ -121,6 +121,14 @@ public class CompositeSectionMoreTests
         Near(cast.Properties.Area + tw * ho, cast.Gross.Area, 1e-9);
         Assert.True(cast.Gross.Ix > cast.Properties.Ix);
         Assert.True(cast.Properties.Ix > p.Ix);
+        // Passo e trecho reto só descrevem as aberturas: as propriedades no furo não mudam.
+        Near(cast.Properties.Ix, new CompositeSection(w, CompositeArrangement.Castellated, CompositeConnection.None,
+            new CompositeData { OpeningHeight = 200, OpeningPitch = 346, OpeningTopLength = 115 }).Properties.Ix, 1e-12);
+        Assert.Throws<ArgumentException>(() => new CompositeSection(w, CompositeArrangement.Cellular, CompositeConnection.None,
+            new CompositeData { OpeningHeight = 250, FinalDepth = 450, OpeningPitch = 250 }));
+        var options = CompositeSection.OptionsFor(ProfileShape.ParallelFlangeI);
+        Assert.Contains(nameof(CompositeData.OpeningTopLength), options.Single(o => o.Arrangement == CompositeArrangement.Castellated).Data);
+        Assert.Contains(nameof(CompositeData.OpeningPitch), options.Single(o => o.Arrangement == CompositeArrangement.Cellular).Data);
 
         // Celular com altura final dada.
         var cell = new CompositeSection(w, CompositeArrangement.Cellular, CompositeConnection.None, new CompositeData { OpeningHeight = 250, FinalDepth = 450 });

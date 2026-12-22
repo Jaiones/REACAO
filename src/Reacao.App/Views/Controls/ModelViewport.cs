@@ -704,13 +704,23 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         foreach (var e in shapes ? f.PlateMesh : [])
             ctx.DrawGeometry(null, meshPen, Poly(e.Select(P).ToList()));
         var l = Localizer.Instance;
-        foreach (var (points, id, load, t) in f.Plates)
+        foreach (var (points, id, load, t, openings) in f.Plates)
         {
             var pts = points.Select(P).ToList();
             var selected = _vm!.Interaction.Selection.Plates.Contains(id);
             var hovered = IsHover(_vm.Hover, PickKind.Plate, id);
             if (shapes)
-                ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, Poly(pts));
+            {
+                // Abertura vazada (par-ímpar) e marcada com o X do desenho de formas.
+                var holes = openings.Where(o => o.Length >= 3).Select(o => o.Select(P).ToList()).ToList();
+                var shape = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = [Poly(pts), .. holes.Select(Poly)] };
+                ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, shape);
+                foreach (var h in holes.Where(h => h.Count == 4))
+                {
+                    ctx.DrawLine(edge, h[0], h[2]);
+                    ctx.DrawLine(edge, h[1], h[3]);
+                }
+            }
             var c = new Point(pts.Average(p => p.X), pts.Average(p => p.Y));
             var thickness = (t * 100).ToString("0.#", l.Culture) + " cm";
             var text = load == 0 ? $"L{id} · {thickness}" : $"L{id} · {thickness} · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";
@@ -802,6 +812,11 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var n = new Vector(-u.Y, u.X);
             var size = arrow.IsNodal ? 8 : 5.5;
             ctx.DrawGeometry(picked ? selectedBrush : brush, null, Poly([head, head - u * size + n * (size * 0.45), head - u * size - n * (size * 0.45)]));
+            if (arrow.IsMoment) // seta dupla: vetor do momento pela regra da mão direita
+            {
+                var second = head - u * size * 0.9;
+                ctx.DrawGeometry(picked ? selectedBrush : brush, null, Poly([second, second - u * size + n * (size * 0.45), second - u * size - n * (size * 0.45)]));
+            }
         }
 
         var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
@@ -809,7 +824,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         foreach (var label in f.LoadLabels)
         {
             var text = new FormattedText(_vm!.Display.Units.Format(label.Value,
-                    label.IsNodal ? Reacao.Editor.Scene.Quantity.Force : Reacao.Editor.Scene.Quantity.ForcePerLength, l.Culture), l.Culture,
+                    label.IsMoment ? Reacao.Editor.Scene.Quantity.Moment : label.IsNodal ? Reacao.Editor.Scene.Quantity.Force : Reacao.Editor.Scene.Quantity.ForcePerLength, l.Culture), l.Culture,
                 FlowDirection.LeftToRight, face, 10.5, brush);
             ctx.DrawText(text, P(label.P) - new Vector(text.Width / 2, text.Height + 2));
         }

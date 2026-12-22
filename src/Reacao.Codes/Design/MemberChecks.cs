@@ -34,7 +34,11 @@ public enum CheckStatus
 /// N positivo = tração; My positivo traciona a face −z local; Mz positivo traciona a face −y local.
 /// </summary>
 /// <param name="X">Posição ao longo da barra a partir do nó inicial (m).</param>
-public sealed record SectionForces(double X, double N, double Vy, double Vz, double T, double My, double Mz);
+public sealed record SectionForces(double X, double N, double Vy, double Vz, double T, double My, double Mz)
+{
+    /// <summary>Todos os esforços nulos (por exemplo, tirante desligado na compressão).</summary>
+    public bool IsZero => N == 0 && Vy == 0 && Vz == 0 && T == 0 && My == 0 && Mz == 0;
+}
 
 /// <summary>Combinação de que vêm os esforços.</summary>
 /// <param name="Name">Nome da combinação, como no modelo.</param>

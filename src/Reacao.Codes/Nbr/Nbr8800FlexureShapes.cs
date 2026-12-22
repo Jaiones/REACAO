@@ -338,6 +338,29 @@ public static class Nbr8800FlexureShapes
         return Finish(root, states, 1.5 * w * fy / Nbr8800.GammaA1, moment);
     }
 
+    /// <summary>
+    /// Seção T fletida em relação ao eixo da alma (eixo de simetria). A norma não traz o caso; segue a mesa do I em
+    /// relação ao eixo de menor inércia (Tabela D.1, D.2.8-f, laminado): só a FLM, sem FLT, M_pl = Z_y·f_y com
+    /// Z_y = t_f·b_f²/4 + (d − t_f)·t_w²/4 e o limite 1,5·W_y·f_y.
+    /// </summary>
+    public static FlexureResult TeeMinorAxis(TeeSection s, SteelGrade g, bool welded = false, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        var fy = g.Fy;
+        var sr = ResidualStressRatio * fy;
+        var root = Root("Momento fletor resistente de cálculo, seção T em relação ao eixo da alma", "Tabela D.1");
+        var states = new List<FlexureLimitState>();
+        var wy = s.Iy / (s.Bf / 2);
+        var zy = s.Tf * s.Bf * s.Bf / 4 + s.Stem * s.Tw * s.Tw / 4;
+        var lf = s.Bf / (2 * s.Tf);
+        var mr = (fy - sr) * wy;
+        states.Add(welded
+            ? State("FLM", lf, 0.38 * g.RootEOverFy, 0.95 * Math.Sqrt(g.E / ((fy - sr) / Nbr8800Compression.Kc(s.Stem, s.Tw))), zy * fy, mr, 0.90 * g.E * Nbr8800Compression.Kc(s.Stem, s.Tw) * wy / (lf * lf), "D.2.8-f)", root, "Flambagem local da mesa", "λ = b_f/(2·t_f), soldado com k_c")
+            : State("FLM", lf, 0.38 * g.RootEOverFy, 0.83 * Math.Sqrt(g.E / (fy - sr)), zy * fy, mr, 0.69 * g.E * wy / (lf * lf), "D.2.8-f)", root, "Flambagem local da mesa", "λ = b_f/(2·t_f), laminado"));
+        root.Comment = "Por analogia com a mesa do I fletido em relação ao eixo de menor inércia; a alma do T fica na linha neutra.";
+        return Finish(root, states, 1.5 * wy * fy / Nbr8800.GammaA1, moment);
+    }
+
     /// <summary>Dupla cantoneira em T (D.2.4), fletida em relação ao eixo perpendicular à alma.</summary>
     /// <param name="a">Cantoneira; a aba vertical forma a alma do T e a horizontal, a mesa.</param>
     /// <param name="gap">Espessura da chapa entre as cantoneiras.</param>

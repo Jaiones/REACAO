@@ -75,8 +75,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         if (combinations.Count == 0)
             return Refuse(m, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
-        if (all.Count == 0)
-            return Refuse(m, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas.");
+        if (all.All(t => t.F.IsZero))
+            return Refuse(m, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
 
         var s = Nbr7190.Strengths(timber, criteria.Load, criteria.Moisture, criteria.Product);
         var a = m.Section.Area;

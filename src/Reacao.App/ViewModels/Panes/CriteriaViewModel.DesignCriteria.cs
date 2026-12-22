@@ -117,5 +117,6 @@ public sealed partial class CriteriaViewModel
         UnlinkedSteel = Unlinked(Steel);
         UnlinkedConcrete = Unlinked(Concrete);
         UnlinkedTimber = Unlinked(Timber);
+        BuildTimberSettings();
     }
 }

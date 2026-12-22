@@ -38,6 +38,12 @@ public enum BarSection { FlatFaces, CircularSubcritical, CircularSupercritical }
 public enum TowerSection { Square, Triangle }
 
 /// <summary>
+/// Incidência do vento na torre reticulada, nos desenhos da Tabela 30: quadrada perpendicular à face I ou na diagonal;
+/// triangular contra a face I, paralela à face II, ou contra o vértice entre I e II (perpendicular à face III).
+/// </summary>
+public enum TowerWind { SquareFace, SquareDiagonal, TriangleFace, TriangleAlongFace, TriangleVertex }
+
+/// <summary>
 /// Coeficientes de força da Seção 8 da ABNT NBR 6123:2023 para barras isoladas e estruturas reticuladas (ADR 0120):
 /// barras de faces planas (Tabela 26), circulares (Tabela 27), fator K de comprimento finito (Tabela 28), reticulado
 /// plano (Figura 12), reticulados múltiplos (Figura 14) e torres de barras de faces planas (Figura 15). As figuras
@@ -149,6 +155,63 @@ public sealed class MemberWind
         return Math.Min(1 + a / _d.Torres.AnguloDivisor, _d.Torres.AnguloLimite);
     }
 
+    /// <summary>
+    /// Ca de fio liso ou moderadamente liso (galvanizado ou pintado), Tabela 29, com ℓ/d &gt; 60: 1,2 até Re = 2,5·10⁵,
+    /// 0,5 ou 0,7 a partir de 4,2·10⁵, linear entre os dois. Re = 70 000·Vk·d.
+    /// </summary>
+    public double Wire(bool moderatelySmooth, double vk, double diameter)
+    {
+        var f = Cables.Fios;
+        return Along(f.Re, moderatelySmooth ? f.ModeradamenteLiso : f.Liso, Reynolds(vk, diameter));
+    }
+
+    /// <summary>
+    /// Ca de cabo torcido (Tabela 29), ℓ/d &gt; 60: <paramref name="strandRadiusOverDiameter"/> é r'/d (raio dos fios da
+    /// camada externa sobre o diâmetro do cabo); de fios finos até 1/30, grossos a partir de 1/25, linear entre os dois e
+    /// em Re entre 2,5·10⁴ e 4,2·10⁴.
+    /// </summary>
+    public double StrandedCable(double strandRadiusOverDiameter, double vk, double diameter)
+    {
+        var t = Cables.Torcidos;
+        var re = Reynolds(vk, diameter);
+        var (fine, thick) = (Along(t.Re, t.Finos, re), Along(t.Re, t.Grossos, re));
+        return Along([t.RSobreDFinos, t.RSobreDGrossos], [fine, thick], strandRadiusOverDiameter);
+    }
+
+    /// <summary>
+    /// Força por metro num fio ou cabo (8.2), kN/m: Fa = Ca·q·d perpendicular ao vento; com o vento a α da corda, a
+    /// componente perpendicular à corda é Fa·sen²α (a da corda se despreza).
+    /// </summary>
+    public static double CableForce(double ca, double q, double diameter, double alphaDegrees = 90)
+    {
+        var s = Math.Sin(alphaDegrees * Math.PI / 180);
+        return ca * q * diameter * s * s;
+    }
+
+    /// <summary>
+    /// Repartição da força de arrasto Fa da torre nas faces (Tabela 30): componentes n (perpendicular) e t (paralela) de
+    /// cada face como fração de Fa, na ordem das faces I, II, III e IV da tabela. η é o fator de proteção (Figura 14), usado
+    /// só na torre quadrada com vento perpendicular à face I.
+    /// </summary>
+    public (IReadOnlyList<double> Normal, IReadOnlyList<double> Tangential, NormReference Source) TowerFaces(TowerWind wind, double eta = 0)
+    {
+        var f = _d.Torres.Faces ?? throw new NotSupportedException("Tabela 30 não cadastrada nesta edição.");
+        var shares = wind switch
+        {
+            TowerWind.SquareFace => f.QuadradaPerpendicular,
+            TowerWind.SquareDiagonal => f.QuadradaDiagonal,
+            TowerWind.TriangleFace => f.TriangularContraFace,
+            TowerWind.TriangleAlongFace => f.TriangularParalelaFace,
+            _ => f.TriangularContraVertice,
+        };
+        if (wind == TowerWind.SquareFace && !(eta is >= 0 and <= 1)) throw new ArgumentOutOfRangeException(nameof(eta), "η vai de 0 a 1.");
+        // Quadrada com vento na face I: a face I leva 1/(1 + η) e a de trás (III), protegida, η/(1 + η).
+        var n = shares.N.Select((v, i) => v ?? (i == 0 ? 1 / (1 + eta) : eta / (1 + eta))).ToList();
+        return (n, shares.T, _code.Ref(_d.Torres.Item, f.Tabela));
+    }
+
+    private MemberWindData.CablesData Cables => _d.Cabos ?? throw new NotSupportedException("Fios e cabos (Tabela 29) não cadastrados nesta edição.");
+
     private static double CheckPhi(double phi) =>
         phi is >= 0 and <= 1 ? phi : throw new ArgumentOutOfRangeException(nameof(phi), "O índice de área exposta φ vai de 0 a 1.");
 
@@ -171,6 +234,7 @@ internal sealed class MemberWindData
     public CurveData ReticuladoPlano { get; set; } = new();
     public ShieldingData Protecao { get; set; } = new();
     public TowerData Torres { get; set; } = new();
+    public CablesData? Cabos { get; set; }
 
     internal sealed class FlatBarsData
     {
@@ -218,9 +282,51 @@ internal sealed class MemberWindData
 
     internal sealed class TowerData
     {
+        public string Item { get; set; } = string.Empty;
         public CurveData Quadrada { get; set; } = new();
         public CurveData Triangular { get; set; } = new();
         public double AnguloDivisor { get; set; }
         public double AnguloLimite { get; set; }
+        public FacesData? Faces { get; set; }
+    }
+
+    internal sealed class FacesData
+    {
+        public string Tabela { get; set; } = string.Empty;
+        public FaceShares QuadradaPerpendicular { get; set; } = new();
+        public FaceShares QuadradaDiagonal { get; set; } = new();
+        public FaceShares TriangularContraFace { get; set; } = new();
+        public FaceShares TriangularParalelaFace { get; set; } = new();
+        public FaceShares TriangularContraVertice { get; set; } = new();
+    }
+
+    internal sealed class FaceShares
+    {
+        public List<double?> N { get; set; } = new();
+        public List<double> T { get; set; } = new();
+    }
+
+    internal sealed class CablesData
+    {
+        public string Item { get; set; } = string.Empty;
+        public string Tabela { get; set; } = string.Empty;
+        public StrandedData Torcidos { get; set; } = new();
+        public WiresData Fios { get; set; } = new();
+    }
+
+    internal sealed class StrandedData
+    {
+        public List<double> Re { get; set; } = new();
+        public List<double> Finos { get; set; } = new();
+        public List<double> Grossos { get; set; } = new();
+        public double RSobreDFinos { get; set; }
+        public double RSobreDGrossos { get; set; }
+    }
+
+    internal sealed class WiresData
+    {
+        public List<double> Re { get; set; } = new();
+        public List<double> Liso { get; set; } = new();
+        public List<double> ModeradamenteLiso { get; set; } = new();
     }
 }

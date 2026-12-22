@@ -132,7 +132,48 @@ public static class ConnectionGenerator
             model.Connections.Concat(made.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
         var apexes = Apexes(model, preference, nodes, [.. made.Connections, .. braces.Connections],
             model.Connections.Concat(made.Connections).Concat(braces.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
-        return new GeneratedConnections([.. made.Connections, .. braces.Connections, .. apexes.Connections], [.. made.Groups, .. braces.Groups, .. apexes.Groups]);
+        IReadOnlyList<SteelConnection> before = [.. made.Connections, .. braces.Connections, .. apexes.Connections];
+        var stairs = Stairs(model, nodes, before, model.Connections.Concat(before).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
+        return new GeneratedConnections([.. before, .. stairs.Connections], [.. made.Groups, .. braces.Groups, .. apexes.Groups, .. stairs.Groups]);
+    }
+
+    /// <summary>
+    /// Banzos de escada: barra I de catálogo inclinada de 25° a 60° chegando a um nó onde passa uma viga I horizontal
+    /// (duas barras alinhadas do mesmo perfil), ligada na alma dela pela chapa de extremidade com recorte
+    /// (<see cref="ClassicTemplates.StairEndPlate"/>), articulada em qualquer escolha.
+    /// </summary>
+    private static GeneratedConnections Stairs(StructuralModel model, IReadOnlySet<int>? nodes, IReadOnlyList<SteelConnection> made, int next)
+    {
+        var created = new List<SteelConnection>();
+        var taken = model.Connections.Concat(made).Select(c => (c.Node, c.SupportedMember)).ToHashSet();
+        var (low, high) = (Math.Sin(25 * Math.PI / 180), Math.Sin(60 * Math.PI / 180));
+        foreach (var node in model.Nodes.Where(n => nodes is null || nodes.Contains(n.Id)))
+        {
+            var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m) && Classic(m)).OrderBy(m => m.Id).ToList();
+            var flat = here.Where(m => Math.Abs(Direction(m, node.Id).Z) <= Math.Sin(Math.PI / 180)).ToList();
+            var girder = flat.FirstOrDefault(a => flat.Any(b => b != a && b.Section.Name == a.Section.Name && Dot(Direction(a, node.Id), Direction(b, node.Id)) < -0.99));
+            if (girder is null)
+            {
+                continue;
+            }
+
+            foreach (var stringer in here.Where(m => Math.Abs(Direction(m, node.Id).Z) is var z && z > low && z < high && !taken.Contains((node.Id, m.Id))))
+            {
+                try
+                {
+                    created.Add(ClassicTemplates.StairEndPlate(model, next, node.Id, girder.Id, stringer.Id));
+                    next++;
+                }
+                catch (ArgumentException)
+                {
+                    // Banzo que não cabe (quase paralelo à alma ou passando inteiro pela mesa): fica sem ligação.
+                }
+            }
+        }
+
+        var groups = created.GroupBy(c => model.Members.First(m => m.Id == c.SupportedMember).Section.Name)
+            .Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
+        return new GeneratedConnections(created, groups);
     }
 
     /// <summary>

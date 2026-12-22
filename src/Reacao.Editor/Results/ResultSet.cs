@@ -470,7 +470,16 @@ public static class AnalysisRunner
     /// </summary>
     public static ResultSet RunBuckling(ModelDocument document, long version, CancellationToken cancel = default)
     {
+        // Com uma barra por lado a flambagem não vê o modo dentro da barra (biapoiada dá 12·EI/L², 22% acima de Euler, e o
+        // modo local de uma barra do pórtico pode nem aparecer). Só nesta análise, as barras de pórtico vão em 4 trechos
+        // (0,05% em Euler); o documento não muda.
+        var divided = document.Analysis.MemberDivisions < BucklingDivisions;
+        if (divided)
+            document = document with { Analysis = document.Analysis with { MemberDivisions = BucklingDivisions } };
         var (prepared, messages, canRun) = Prepare(document);
+        if (divided)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "FLAMBAGEM_DIVISOES",
+                $"Flambagem: cada barra de pórtico foi dividida em {BucklingDivisions} trechos só nesta análise, para pegar a flambagem dentro da barra. Barras de treliça e tirantes não flambam sozinhos no modelo.", []));
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -494,6 +503,9 @@ public static class AnalysisRunner
             return new ResultSet(version, model, [], messages);
         }
     }
+
+    /// <summary>Trechos mínimos de cada barra de pórtico na flambagem.</summary>
+    public const int BucklingDivisions = 4;
 
     private static ResultMessage ToMessage(ModelIssue i) => new(
         i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,

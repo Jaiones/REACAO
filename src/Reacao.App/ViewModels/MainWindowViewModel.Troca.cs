@@ -1,9 +1,11 @@
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
+using Reacao.Editor.Results;
 using Reacao.Interop.Dxf;
 using Reacao.Interop.Ifc;
 using Reacao.Interop.Revit;
@@ -74,6 +76,32 @@ public sealed partial class MainWindowViewModel
             (warnings.Count > 0 ? " " + string.Join(" ", warnings.Take(3)) : "");
     }
 
+    public void UpdateFromRevit() => Track(UpdateFromRevitAsync());
+
+    /// <summary>Atualiza o modelo aberto pelo pacote do Revit, num passo do desfazer; cargas e critérios ficam (ADR 0180).</summary>
+    public async Task UpdateFromRevitAsync(string? path = null)
+    {
+        path ??= await Files.PickExchangeOpenAsync(RevitPackage.Extension);
+        if (path is null)
+            return;
+        RevitUpdate update;
+        try
+        {
+            update = RevitEdits.Update(Session.Document, RevitPackage.FromJson(await File.ReadAllTextAsync(path)));
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or ArgumentException or FormatException)
+        {
+            await Dialogs.ShowErrorAsync(_l["exchange.import.error"], e.Message);
+            return;
+        }
+
+        Session.History.Execute(RevitEdits.Command(update));
+        Message = string.Join(" ", new[] { _l.Format("exchange.updated", update.Added, update.Changed, update.Unchanged, update.Warnings.Count) }
+            .Concat(update.NotInRevit.Count > 0 ? [_l.Format("exchange.updated.missing", string.Join(", ", update.NotInRevit.Take(20)))] : [])
+            .Concat(update.Warnings.Take(3)));
+    }
+
     /// <summary>Grava o modelo aberto; os avisos (o que o formato não leva) vão para a barra de mensagens.</summary>
     public async Task ExportModelAsync(string extension, string? path = null)
     {
@@ -96,8 +124,9 @@ public sealed partial class MainWindowViewModel
             }
             else if (extension == RevitPackage.Extension)
             {
-                var r = RevitExchange.Export(model);
-                (text, warnings) = (r.Package.ToJson(), r.Warnings);
+                var set = ResultsView.Set;
+                var package = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, set.HasResults ? new ResultDesignForces(set) : null);
+                (text, warnings) = (package.ToJson(), package.Warnings);
             }
             else
             {

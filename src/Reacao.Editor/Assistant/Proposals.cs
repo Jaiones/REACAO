@@ -49,6 +49,10 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(ConnectionTemplateOp), "modelo_ligacao")]
 [JsonDerivedType(typeof(FoundationOp), "fundacao")]
 [JsonDerivedType(typeof(ReinforcementOp), "armadura")]
+[JsonDerivedType(typeof(TimberCriterionOp), "criterio_madeira")]
+[JsonDerivedType(typeof(AddLoadCaseOp), "acrescentar_caso")]
+[JsonDerivedType(typeof(AddMemberLoadOp), "acrescentar_carga_barra")]
+[JsonDerivedType(typeof(GenerateCombinationsOp), "gerar_combinacoes")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -704,11 +708,12 @@ public sealed record GridOp(IReadOnlyList<double> VaosX, IReadOnlyList<double> V
 
 /// <summary>
 /// Casos de vento da NBR 6123 sobre os panos de carga (roteiro 5.1e): os dados do vento (V0, S1, categoria, classe, grupo
-/// do S3, Cpi, direções e panos) vão para o modelo, e o gerador da frente Vento calcula a pressão de cada pano em cada
+/// do S3, Cpi, direções, panos e, no formato 33, atrito C_f e excentricidade de 6.1.4) vão para o modelo, e o gerador da frente Vento calcula a pressão de cada pano em cada
 /// caso. A IA leva só os dados; a pressão dinâmica, os coeficientes e as cargas saem do gerador.
 /// </summary>
 public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1, string Categoria = "II", string? Classe = null,
-    int GrupoS3 = 2, IReadOnlyList<double>? Direcoes = null, IReadOnlyList<int>? Panos = null, string Edicao = "NBR6123:2023")
+    int GrupoS3 = 2, IReadOnlyList<double>? Direcoes = null, IReadOnlyList<int>? Panos = null, string Edicao = "NBR6123:2023",
+    double? Atrito = null, bool Excentricidade = false)
     : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
@@ -764,12 +769,15 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
         Cpi = Cpi ?? [],
         Directions = Direcoes ?? [0, 90, 180, 270],
         Panels = Panos,
+        Friction = Atrito,
+        Eccentric = Excentricidade,
     };
 
     private static string Summary(WindSettings w) =>
         $"{w.Edition}, V0 = {F(w.V0)} m/s, S1 = {F(w.S1)}, categoria {w.Category}, classe {w.BuildingClass ?? "automática"}, " +
         $"S3 grupo {w.S3Group}, Cpi {string.Join(" e ", w.Cpi.Select(F))}, direções {string.Join(", ", w.Directions.Select(F))}°, " +
-        $"panos {(w.Panels is null ? "todos" : string.Join(", ", w.Panels))}";
+        $"panos {(w.Panels is null ? "todos" : string.Join(", ", w.Panels))}, atrito {(w.Friction is { } cf ? F(cf) : "padrão")}" +
+        (w.Eccentric ? ", com excentricidade (6.1.4)" : "");
 }
 
 /// <summary>Situação de uma proposta na caixa do App.</summary>

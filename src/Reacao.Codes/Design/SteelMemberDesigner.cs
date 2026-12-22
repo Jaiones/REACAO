@@ -82,7 +82,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         try
         {
             if ((composite is { } cs ? (lying ? null : cs.Capacities(steel, length)) : Build(profile, family, steel, lying, length)) is not { } built)
-                return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas, U laminado, T em pé, cantoneira simples e tubos circulares e retangulares por enquanto.");
+                return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas, U laminado, T, cantoneira simples e tubos circulares e retangulares por enquanto.");
             cap = built;
         }
         catch (NotSupportedException e)
@@ -100,7 +100,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             notes.Add(ByName(profile));
         if (m.Section.AxisOnLocalY is null && profile.Shape != ProfileShape.CircularTube)
             notes.Add(new(CriteriaIssueKind.Note, "EIXO_PRESUMIDO", "Disposição da seção não informada: considerado o perfil em pé (eixo x no y local)."));
-        if (lying && profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeChannel)
+        if (lying && profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeChannel or ProfileShape.Tee)
             notes.Add(new(CriteriaIssueKind.Note, "PERFIL_DEITADO_LB", "Perfil deitado: flexão em torno do eixo de maior inércia (M_z) com L_b igual ao comprimento da barra e C_b = 1."));
         if (tube && family.Fabrication == Fabrication.ColdFormed)
             notes.Add(new(CriteriaIssueKind.Note, "TUBO_COM_COSTURA_NBR8800", "Tubo com costura verificado pela NBR 8800 (paredes pela Tabela F.1, tubo circular por 5.3.4.3, D.2.6 e D.2.7)."));
@@ -110,11 +110,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         // Envoltória: para cada esforço, o maior valor e onde ocorre.
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
-        if (all.Count == 0)
-            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas.");
+        if (all.All(t => t.F.IsZero))
+            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
-        if ((profile.Section is CatalogTee || composite is { MajorAxisOnly: true }) && all.Any(t => t.F.Mz != 0 || t.F.Vy != 0))
-            return Refuse(m, SteelDesignCode.Nbr8800, "T_EIXO_DA_ALMA", $"Perfil \"{profile.Designation}\" com M_z ou V_y (em torno do eixo da alma): a fachada verifica o T e a dupla cantoneira em T só fletidos em torno do eixo paralelo à mesa.");
+        if (composite is { MajorAxisOnly: true } && all.Any(t => t.F.Mz != 0 || t.F.Vy != 0))
+            return Refuse(m, SteelDesignCode.Nbr8800, "T_EIXO_DA_ALMA", $"Perfil \"{profile.Designation}\" com M_z ou V_y (em torno do eixo da alma): a fachada verifica a dupla cantoneira em T só fletida em torno do eixo paralelo à mesa.");
 
         var checks = new List<MemberCheck>();
         void Add(string id, string title, NormReference reference, (string C, SectionForces F) at, CalcStep trail)
@@ -228,7 +228,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             // Posição das aberturas desconhecida: cada estação é verificada como se houvesse uma abertura nela.
             var (at, trail) = all.Select(t => (t, openings(steel, t.F))).MaxBy(x => x.Item2.Value);
             Add("alveolar", "Viga alveolar nas aberturas", Nbr8800.Ref("F.2"), at, trail);
-            notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", composite.OpeningsNote!, Nbr8800.Ref("F.2")));
+            if (composite.OpeningsNote is { } adopted)
+                notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", adopted + " Seção líquida nos tês (ADR 0053).", Nbr8800.Ref("F.2")));
         }
 
         // Interação nas seções com força axial e momento, ou momentos nos dois eixos; vale o maior valor.
@@ -443,16 +444,26 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
             case (CompositeArrangement.Castellated or CompositeArrangement.Cellular, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI:
             {
-                // O arquivo não grava o passo nem o trecho reto: castelada com hexágono regular (60°, a_0 = h_o/√3,
-                // passo √3·h_o) e celular com passo 1,25·D (montante de 0,25·D). Detalhe nas notas.
+                // Passo e trecho reto do arquivo (mm; 0 = não informado). Sem eles: hexágono regular na castelada (60°,
+                // a_0 = h_o/√3, passo 2·(a_0 + c)) e passo 1,25·D na celular. O corte é sempre a 60°.
                 var ho = Mm(nameof(CompositeData.OpeningHeight));
                 var hex = arrangement == CompositeArrangement.Castellated;
                 var dg = hex ? i.D + ho / 2 : Mm(nameof(CompositeData.FinalDepth));
                 if (ho <= 0 || dg <= ho)
                     return null;
+                var (givenPitch, givenTop) = (Mm(nameof(CompositeData.OpeningPitch)), Mm(nameof(CompositeData.OpeningTopLength)));
+                var c = ho / (2 * Math.Sqrt(3));
+                var a0 = givenTop > 0 ? givenTop : ho / Math.Sqrt(3);
+                var openingLength = hex ? a0 + 2 * c : ho;
+                var pitch = givenPitch > 0 ? givenPitch : hex ? 2 * (a0 + c) : 1.25 * ho;
+                if (pitch <= openingLength)
+                    return null;
                 var cs = hex
-                    ? new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Hexagonal, ho, 2 * ho / Math.Sqrt(3), ho / Math.Sqrt(3), Math.Sqrt(3) * ho)
-                    : new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Circular, ho, ho, 0, 1.25 * ho);
+                    ? new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Hexagonal, ho, openingLength, a0, pitch)
+                    : new CastellatedSection(dg, i.Bf, i.Tf, i.Tw, OpeningShape.Circular, ho, ho, 0, pitch);
+                var adopted = givenPitch > 0 && (!hex || givenTop > 0) ? null
+                    : hex ? $"Castelada: {(givenTop > 0 ? "" : "trecho reto a_0 = h_o/√3 e ")}{(givenPitch > 0 ? "" : "passo 2·(a_0 + c) ")}adotados (hexágono de 60°), com h_o = {ho * 1e3:0} mm."
+                    : $"Celular sem passo no arquivo: D = {ho * 1e3:0} mm e passo 1,25·D (montante de 0,25·D).";
                 var net = cs.NetSection();
                 var compression = new CompressionSection(net.Area, net.Ix, net.Iy, net.J, net.Cw)
                 {
@@ -465,9 +476,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(net, steel, v))), net.Area, false)
                 {
                     Openings = (steel, f) => CastellatedBeam.Check(cs, steel, new OpeningForces(f.My, f.Vz)).Trail,
-                    OpeningsNote = hex
-                        ? $"Castelada sem passo no arquivo: hexágono regular de 60° com h_o = {ho * 1e3:0} mm, a_0 = h_o/√3 e passo √3·h_o; seção líquida nos tês (ADR 0053)."
-                        : $"Celular sem passo no arquivo: D = {ho * 1e3:0} mm e passo 1,25·D (montante de 0,25·D, a favor da segurança); seção líquida nos tês (ADR 0053).",
+                    OpeningsNote = adopted,
                 };
             }
 
@@ -563,13 +572,15 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(s, steel, v)));
             }
 
-            case CatalogTee t when !lying:
+            case CatalogTee t:
             {
-                // Mesa no +z local (perfil em pé): M_y < 0 comprime a ponta da alma (D.2.3).
+                // Mesa no +z local (perfil em pé): M_y < 0 comprime a ponta da alma (D.2.3). Deitado, M_y flete em torno do
+                // eixo da alma e M_z em torno do eixo paralelo à mesa, com L_b = L, C_b = 1 e o pior sentido do momento.
                 var s = new TeeSection(t.D, t.Bf, t.Tf, t.Tw);
                 var y0 = (p.ShearCenterY ?? t.D - t.Tf / 2) - p.CentroidY;
                 var welded = family.Fabrication == Fabrication.Welded;
-                var compression = new CompressionSection(p.Area, p.Ix, p.Iy, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, 0, y0)
+                var compression = new CompressionSection(p.Area, lying ? p.Iy : p.Ix, lying ? p.Ix : p.Iy, p.J, p.Cw ?? 0,
+                    lying ? SectionSymmetry.MonoX : SectionSymmetry.MonoY, lying ? y0 : 0, lying ? 0 : y0)
                 {
                     Elements =
                     [
@@ -577,11 +588,20 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                         new PlateElement("alma", t.D, t.Tw, PlateGroup.AL6),
                     ],
                 };
+                var web = new ShearCheck("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Shear.Tee(s, steel, v));
+                var flange = new ShearCheck("nbr8800.cortante.mesa", "Cortante na mesa", v => Nbr8800Shear.TeeFlange(s, steel, v));
+                FlexureResult Weak(double? m) => Nbr8800FlexureShapes.TeeMinorAxis(s, steel, welded, m);
+                if (lying)
+                {
+                    return new(compression,
+                        (_, _, m, _) => Weak(m),
+                        m => new[] { false, true }.Select(tip => Nbr8800FlexureShapes.Tee(s, steel, length, tip, m)).MinBy(f => f.Resistance)!,
+                        flange, web);
+                }
+
                 return new(compression,
                     (lb, _, m, hogging) => Nbr8800FlexureShapes.Tee(s, steel, lb, hogging, m),
-                    _ => throw new NotSupportedException("T fletido em torno do eixo da alma."),
-                    new("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Shear.Tee(s, steel, v)),
-                    new("nbr8800.cortante.mesa", "Cortante na mesa", _ => throw new NotSupportedException("cortante na mesa do T.")));
+                    Weak, web, flange);
             }
 
             case RectangularTubeSection t:
@@ -664,19 +684,28 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); por enquanto só o U enrijecido em pé.</summary>
     private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
-        if (profile.Section is not ColdFormedLippedChannelSection ue || m.Section.Profile?.Arrangement is not null)
-            return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada só verifica o U enrijecido simples pela NBR 14762 por enquanto.");
+        if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
+            || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
+            return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido e a cartola, isolados, por enquanto.");
         if (m.Section.AxisOnLocalY == SectionAxis.Y)
             return Refuse(m, SteelDesignCode.Nbr14762, "PERFIL_DEITADO", "Perfil deitado (eixo y do perfil no y local): ainda não verificado pela fachada.");
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
-        if (all.Count == 0)
-            return Refuse(m, SteelDesignCode.Nbr14762, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas.");
+        if (all.All(t => t.F.IsZero))
+            return Refuse(m, SteelDesignCode.Nbr14762, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
-        ColdFormedMemberDesigner.Check(ue, profile.Properties, steel, design, length, all,
-            (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
-            notes);
+        try
+        {
+            ColdFormedMemberDesigner.Check(shape, profile.Properties, steel, design, length, all,
+                (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
+                notes);
+        }
+        catch (ArgumentOutOfRangeException e)
+        {
+            // Proporções fora das Tabelas 9 ou 12: a norma pede a Tabela 10 ou análise de estabilidade.
+            return Refuse(m, SteelDesignCode.Nbr14762, "FORA_DO_ALCANCE_DA_NORMA", $"Perfil \"{profile.Designation}\" ({shape.Name}): {e.Message.Split(" (Parameter")[0]}");
+        }
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr14762, checks, notes);
     }
 
@@ -715,8 +744,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (combinations.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
-        if (all.Count == 0)
-            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas.");
+        if (all.All(t => t.F.IsZero))
+            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         var notes = new List<CriteriaIssue>();
         if (byName)
             notes.Add(ByName(profile));

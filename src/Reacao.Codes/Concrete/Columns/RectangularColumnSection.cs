@@ -4,7 +4,7 @@ namespace Reacao.Codes.Concrete.Columns;
 public sealed record ReinforcingBar(double X, double Y, double Area);
 
 /// <summary>
-/// Seção retangular de concreto armado no ELU sob flexão composta normal e oblíqua pela ABNT NBR 6118:2023 (17.2.2):
+/// Seção retangular (ou circular, por <see cref="Circular"/>) de concreto armado no ELU sob flexão composta normal e oblíqua pela ABNT NBR 6118:2023 (17.2.2):
 /// seções planas, concreto no diagrama parábola-retângulo (8.2.10.1) integrado por fibras, aço elastoplástico com
 /// Es = 210 GPa e fyd (8.3.6), deformações-limite pelos domínios (εcu no concreto, 10 ‰ na barra mais tracionada e εc2 no
 /// ponto a (1 − εc2/εcu)·h da borda no domínio 5). Eixos: X na largura b, Y na altura h, origem no centro.
@@ -19,28 +19,50 @@ public sealed class RectangularColumnSection
     private readonly IReadOnlyList<ReinforcingBar> _bars;
     private readonly ConcreteDesignParameters _concrete;
     private readonly double _b, _h, _fyd;
+    private readonly bool _circle;
 
     /// <param name="fibers">Divisões da seção em cada direção para integrar o concreto.</param>
     public RectangularColumnSection(double b, double h, IReadOnlyList<ReinforcingBar> bars, ConcreteDesignParameters concrete,
         double fyk = 500_000, DesignSituation situation = DesignSituation.Normal, int fibers = 40)
+        : this(b, h, false, bars, concrete, fyk, situation, fibers)
+    {
+    }
+
+    private RectangularColumnSection(double b, double h, bool circle, IReadOnlyList<ReinforcingBar> bars, ConcreteDesignParameters concrete,
+        double fyk, DesignSituation situation, int fibers)
     {
         if (!(b > 0 && h > 0)) throw new ArgumentException("Exige b e h maiores que zero.");
-        if (bars.Count == 0 || bars.Any(r => !(r.Area > 0 && Math.Abs(r.X) < b / 2 && Math.Abs(r.Y) < h / 2)))
+        bool Inside(ReinforcingBar r) => circle ? Math.Sqrt(r.X * r.X + r.Y * r.Y) < b / 2 : Math.Abs(r.X) < b / 2 && Math.Abs(r.Y) < h / 2;
+        if (bars.Count == 0 || bars.Any(r => !(r.Area > 0 && Inside(r))))
             throw new ArgumentException("Exige ao menos uma barra, com área positiva e dentro da seção.", nameof(bars));
-        (_b, _h, _bars, _concrete) = (b, h, bars, concrete);
+        (_b, _h, _circle, _bars, _concrete) = (b, h, circle, bars, concrete);
         _fyd = Nbr6118.Fyd(fyk, situation);
         var (dx, dy) = (b / fibers, h / fibers);
-        _fibers = new (double, double, double)[fibers * fibers];
+        var list = new List<(double, double, double)>(fibers * fibers);
         for (var i = 0; i < fibers; i++)
             for (var j = 0; j < fibers; j++)
-                _fibers[i * fibers + j] = (-b / 2 + (i + 0.5) * dx, -h / 2 + (j + 0.5) * dy, dx * dy);
+            {
+                var (x, y) = (-b / 2 + (i + 0.5) * dx, -h / 2 + (j + 0.5) * dy);
+                if (!circle || x * x + y * y <= b * b / 4)
+                    list.Add((x, y, dx * dy));
+            }
+
+        // Círculo: as fibras quadradas dentro do contorno, reescaladas para a área exata πD²/4.
+        var scale = circle ? Math.PI * b * b / 4 / list.Sum(f => f.Item3) : 1;
+        _fibers = list.Select(f => (f.Item1, f.Item2, f.Item3 * scale)).ToArray();
     }
+
+    /// <summary>Seção circular de diâmetro <paramref name="diameter"/>, com as mesmas hipóteses da retangular.</summary>
+    public static RectangularColumnSection Circular(double diameter, IReadOnlyList<ReinforcingBar> bars, ConcreteDesignParameters concrete,
+        double fyk = 500_000, DesignSituation situation = DesignSituation.Normal, int fibers = 60) =>
+        new(diameter, diameter, true, bars, concrete, fyk, situation, fibers);
 
     /// <summary>Esforços resistentes com a face comprimida na direção θ (rad, a partir de +X) e linha neutra a x da borda.</summary>
     public (double N, double Mx, double My) Resultant(double theta, double x)
     {
         var (ux, uy) = (Math.Cos(theta), Math.Sin(theta));
-        var half = Math.Abs(ux) * _b / 2 + Math.Abs(uy) * _h / 2;  // t da quina mais comprimida; a oposta é −half
+        // t do ponto mais comprimido (quina, ou a borda no círculo); o oposto é −half.
+        var half = _circle ? _b / 2 : Math.Abs(ux) * _b / 2 + Math.Abs(uy) * _h / 2;
         var depth = 2 * half;
         var d = half - _bars.Min(r => r.X * ux + r.Y * uy);
         var (ecu, ec2) = (_concrete.EpsCu, _concrete.EpsC2);
@@ -132,6 +154,9 @@ public sealed class RectangularColumnSection
 
     /// <summary>Altura da seção, em Y, m.</summary>
     public double Height => _h;
+
+    /// <summary>Raio de giração na direção da flexão: h/√12 no retângulo, D/4 no círculo.</summary>
+    public double Gyration => _circle ? _b / 4 : _h / Math.Sqrt(12);
 
     /// <summary>Compressão centrada máxima (encurtamento uniforme εc2).</summary>
     public double MaxCompression => Resultant(Math.PI / 2, 1e4 * _h).N;

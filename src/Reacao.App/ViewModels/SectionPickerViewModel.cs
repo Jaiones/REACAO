@@ -435,6 +435,9 @@ public sealed partial class SectionPickerViewModel : ObservableObject
             nameof(CompositeData.HaunchDepth) => Math.Round(h / 2), // entre a mesa e a altura do perfil
             nameof(CompositeData.OpeningHeight) => Math.Round(h / 2),
             nameof(CompositeData.FinalDepth) => Math.Round(h * 1.5),
+            // Furo com h/2: castelada em hexágono regular (passo √3·h_o, a_0 = h_o/√3); celular com passo 1,25·D.
+            nameof(CompositeData.OpeningPitch) => Math.Round(arrangement == CompositeArrangement.Castellated ? Math.Sqrt(3) * h / 2 : 1.25 * h / 2),
+            nameof(CompositeData.OpeningTopLength) => Math.Round(h / 2 / Math.Sqrt(3)),
             nameof(CompositeData.SlabWidth) => 1000,
             nameof(CompositeData.SlabThickness) => 100,
             nameof(CompositeData.ModularRatio) => 8,

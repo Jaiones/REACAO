@@ -393,18 +393,29 @@ public class ProfileCatalogTests
 
     [Theory]
     // Gerdau, lâmina Perfil T Gerdau: área (cm²), Ix e Iy (cm⁴) e posição do centroide a partir da
-    // face da mesa (cm).
+    // face da mesa (cm). Todas as bitolas com propriedades na lâmina (a 3/4" serralheiro só traz a massa).
     [InlineData("T 15,88 x 3,18", 0.90, 0.20, 0.11, 0.51)]
+    [InlineData("T 19,05 x 3,18", 1.13, 0.36, 0.19, 0.59)]
+    [InlineData("T 22,22 x 3,18", 1.34, 0.59, 0.33, 0.67)]
+    [InlineData("T 25,40 x 3,18", 1.54, 0.90, 0.44, 0.75)]
+    [InlineData("T 31,75 x 3,18", 1.92, 1.84, 0.86, 0.91)]
+    [InlineData("T 38,10 x 3,18", 2.32, 3.24, 1.47, 1.07)]
+    [InlineData("T 31,75 x 4,76", 2.79, 2.56, 1.29, 0.97)]
     [InlineData("T 38,10 x 4,76", 3.40, 4.56, 2.22, 1.13)]
+    [InlineData("T 50,80 x 4,76", 4.61, 11.33, 5.24, 1.45)]
     [InlineData("T 50,80 x 6,35", 6.05, 14.47, 7.03, 1.50)]
     public void Perfil_T_Gerdau_contra_a_tabela(string name, double a, double ix, double iy, double x)
     {
         var p = ProfileCatalogs.GerdauBarsAndShapes.Find(name);
         var q = p.Properties;
 
-        Check.Near(a, q.Area * 1e4, relative: 0.012);
+        // T de cantos vivos: a área da lâmina conta a concordância entre mesa e alma (até 2 % nas de 1/8").
+        Check.Near(a, q.Area * 1e4, relative: 0.022);
         Check.Near(ix, q.Ix * 1e8, relative: 0.03);
-        Check.Near(iy, q.Iy * 1e8, relative: 0.03);
+        // Erro de impressão: no T 7/8 x 1/8" a lâmina dá Iy = 0,33, mas o próprio W (0,27 cm³ × b/2) e r (0,48 cm)
+        // dão 0,30 a 0,31 cm⁴; o calculado é 0,296.
+        if (name != "T 22,22 x 3,18")
+            Check.Near(iy, q.Iy * 1e8, relative: 0.03);
         Check.Near(x, (q.Height - q.CentroidY) * 1e2, relative: 0.01);
     }
 
