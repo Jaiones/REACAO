@@ -141,11 +141,4 @@ public static class BeamSheet
         var under = Math.Min(y - height / 2 - 43 - Row * Math.Max(1, lower.Count), center - next);
         return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(under - 15), 0);
     }
-
-    /// <summary>Altura do trecho mais comprido da barra, sem contar as pernas dos ganchos.</summary>
-    private static double Height(Rebar rebar)
-    {
-        var longest = rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0).MaxBy(c => c.Length)!;
-        return (longest.GetEndPoint(0).Z + longest.GetEndPoint(1).Z) / 2;
-    }
 }

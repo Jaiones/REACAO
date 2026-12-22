@@ -5,9 +5,9 @@ using static Reacao.Revit.RebarSheet;
 namespace Reacao.Revit;
 
 /// <summary>
-/// Folha de uma sapata ou bloco já armado (ADR 0180, 10.1f), pela regra das outras: planta com as malhas anotadas, corte A-A
-/// embaixo dela na direção a e corte B-B ao lado na direção b, cada um com as barras que ele mostra em verdadeira grandeza
-/// destacadas, e a tabela de ferros.
+/// Folha de uma sapata ou bloco já armado (ADR 0180, 10.1f), no arranjo das pranchas do João, em 1:25. Sapata: planta com as
+/// barras destacadas embaixo e à direita dela, e um corte com as esperas. Bloco: planta, corte A-A e corte B-B lado a lado, com
+/// as barras de cima acima do corte e as de baixo, abaixo. E a tabela de ferros.
 /// </summary>
 public static class FoundationSheet
 {
@@ -42,7 +42,7 @@ public static class FoundationSheet
     /// <returns>O canto da tabela de ferros na folha.</returns>
     private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int foundation, Element host, XYZ a, List<Rebar> rebars, List<string> warnings)
     {
-        const double Left = 70, Between = 60, Margin = 24;
+        const double Left = 60, Between = 60, Margin = 24, Top = 60;
         var b = XYZ.BasisZ.CrossProduct(a);
         var corners = Corners(host);
         var middle = Middle(corners);
@@ -55,21 +55,21 @@ public static class FoundationSheet
         var ends = starters.SelectMany(r => Axis(r)).ToList();
         var (sizeA, sizeB, depth) = (Extent(corners, a), Extent(corners, b), Extent(corners, XYZ.BasisZ));
         var rise = Math.Max(0, ends.Select(p => p.Z).DefaultIfEmpty(0).Max() - corners.Max(p => p.Z));
-        var (rowsA, rowsB) = (Marks(alongA).Count, Marks(alongB).Count);
+        var cap = loops.Count > 0 || ModelReader.Piles(doc, foundation).Count > 0;
 
-        // Planta e corte B-B lado a lado, com o corte A-A e a tabela embaixo.
-        var across = ScaleFor(sizeA * (loops.Count > 0 ? 2 : 1) + sizeB, sheetWidth - Left - 2 * Between - (loops.Count > 0 ? Between : 0), 20, 25, 50, 75, 100);
-        var scale = Math.Max(across, ScaleFor(sizeB + depth + rise, sheetHeight - 150 - Row * rowsA, 20, 25, 50, 75, 100));
+        var scale = Math.Max(ScaleFor(cap ? 2 * sizeA + sizeB : 2 * sizeA, sheetWidth - Left - 3 * Between - 20, 25, 50, 75, 100),
+            ScaleFor(Math.Max(sizeB, depth + rise), sheetHeight - 200, 25, 50, 75, 100));
         var name = $"Fundação {foundation}";
         View Facing(string title, IEnumerable<XYZ> crop, double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options) =>
             RebarSheet.Facing(doc, assembly, name, title, scale, ViewDetailLevel.Fine, host, rebars, crop, margin, fits, options);
 
         var plan = Facing("Planta", corners, Margin, v => v.ViewDirection.Z > 0.99, AssemblyDetailViewOrientation.HorizontalDetail, AssemblyDetailViewOrientation.ElevationTop);
         AssemblyDetailViewOrientation[] sides = [AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB];
-        var sectionA = Facing("Corte A-A", [.. corners, .. ends], 1, v => Math.Abs(v.RightDirection.DotProduct(a)) > 0.99, sides);
-        var sectionB = Facing("Corte B-B", [.. corners, .. ends], 1, v => Math.Abs(v.RightDirection.DotProduct(b)) > 0.99, sides);
+        List<View> sections = [Facing(cap ? "Corte A-A" : "Corte", [.. corners, .. ends], 1, v => Math.Abs(v.RightDirection.DotProduct(a)) > 0.99, sides)];
+        if (cap)
+            sections.Add(Facing("Corte B-B", [.. corners, .. ends], 1, v => Math.Abs(v.RightDirection.DotProduct(b)) > 0.99, sides));
         var cuts = new ElementId(BuiltInCategory.OST_Sections);
-        foreach (var view in new[] { sectionA, sectionB })
+        foreach (var view in sections)
         {
             // Só a planta mostra onde passam os cortes.
             if (view.CanCategoryBeHidden(cuts))
@@ -78,83 +78,100 @@ public static class FoundationSheet
 
         // Com as esperas e as estacas, o meio da montagem cai fora do concreto: o plano da planta sobe para cima dele.
         ColumnSheet.Approach(doc, plan, corners, 5, warnings);
+        // Na planta, só a primeira e a última barra de cada malha, para ela ficar limpa.
+        foreach (var set in straight.Where(r => r.CanApplyPresentationMode(plan)))
+            set.SetPresentationMode(plan, RebarPresentationMode.FirstLast);
         doc.Regenerate();
 
         double PaperOf(double feet) => Millimeters(feet) / scale;
         var faces = Faces(host);
         var style = DimensionStyle(doc, "Reação cm", 0.1);
         var details = DetailType(doc, warnings);
-        var (tag, single) = (TagType(doc, "viga", warnings), TagType(doc, "chamada", warnings));
+        var (mesh, single) = (TagType(doc, "malha", warnings), TagType(doc, "chamada", warnings));
         var (right, up) = (plan.RightDirection, plan.UpDirection);
+        // A quantidade só entra na etiqueta quando a posição é um conjunto só; o total está na tabela.
+        ElementId TagOf(IGrouping<string, Rebar> mark) => mark.Count() == 1 && mark.First().NumberOfBarPositions > 1 ? mesh : single;
 
-        // Uma barra de cada posição, fora da peça; a quantidade só entra na etiqueta quando a posição é um conjunto só.
-        void Lay(View view, IGrouping<string, Rebar> mark, XYZ at, XYZ under)
-        {
-            Bend(doc, view, mark.First(), details, at, warnings);
-            Tag(doc, view, mark.First(), mark.Count() == 1 ? tag : single, under, TagOrientation.Horizontal, warnings);
-        }
-
-        // Planta, com a largura embaixo, a outra medida à esquerda e a distribuição de cada malha do lado livre.
-        var (x, y) = (Left + PaperOf(sizeA) / 2, sheetHeight - 50 - PaperOf(sizeB) / 2);
-        Place(doc, sheet, plan, middle, x, y, "1", PaperOf(sizeA) / 2, PaperOf(sizeB) / 2 + 26);
-        Dimension(doc, plan, corners, faces, right, -up, 9, style, "lado a", warnings);
+        // Planta: largura em cima e comprimento à esquerda; embaixo e à direita, as barras da sapata ou, no bloco, os estribos.
+        var (halfA, halfB) = (PaperOf(sizeA) / 2, PaperOf(sizeB) / 2);
+        var (x, y) = (Left + halfA, sheetHeight - Top - halfB);
+        Dimension(doc, plan, corners, faces, right, up, 9, style, "lado a", warnings);
         Dimension(doc, plan, corners, faces, up, -right, 9, style, "lado b", warnings);
-        Zones(doc, plan, corners, alongA, up, right, 10, style, warnings);
-        Zones(doc, plan, corners, alongB, right, up, 10, style, warnings);
-        var next = x + PaperOf(sizeA) / 2 + Between;
-        foreach (var mark in Marks(loops))
+        var below = halfB + 14;
+        foreach (var mark in Marks(cap ? loops : alongA))
         {
-            var at = InPlane(plan, middle) + right * (Paper(next + PaperOf(sizeA) / 2 - x) * scale);
-            Lay(plan, mark, at, at - up * (sizeB / 2 + Paper(10) * scale));
-            next += PaperOf(sizeA) + Between;
+            var tall = cap ? PaperOf(Extent(Axis(mark.First()), up)) : 0;
+            below += tall / 2;
+            var at = InPlane(plan, middle) - up * (Paper(below) * scale);
+            BendAlong(doc, plan, mark.First(), details, at, right, warnings);
+            Tag(doc, plan, mark.First(), TagOf(mark), at - up * (Paper(tall / 2 + 7) * scale), TagOrientation.Horizontal, warnings);
+            below += tall / 2 + Row;
         }
 
-        // Corte na posição pedida da folha, com as barras da direção dele embaixo e as esperas ao lado; devolve o pé do desenho.
-        double Section(View view, string letter, double center, double top, double size, List<Rebar> bars, bool withStarters)
+        var aside = halfA + 14;
+        foreach (var mark in cap ? [] : Marks(alongB))
         {
-            var level = top - PaperOf(rise) - PaperOf(depth) / 2;
-            var under = PaperOf(depth) / 2 + 12;
-            foreach (var mark in Marks(bars))
+            var at = InPlane(plan, middle) + right * (Paper(aside) * scale);
+            BendAlong(doc, plan, mark.First(), details, at, up, warnings);
+            Tag(doc, plan, mark.First(), TagOf(mark), at + right * (Paper(7) * scale), TagOrientation.Vertical, warnings);
+            aside += Row;
+        }
+
+        Place(doc, sheet, plan, middle, x, y, "1", halfA, below + 10);
+        var (next, foot) = (x + aside + Between, y - below - 10);
+
+        // Os cortes à direita da planta, com o topo do concreto na mesma linha.
+        for (var i = 0; i < sections.Count; i++)
+        {
+            var (view, bars, half) = (sections[i], i == 0 ? alongA : alongB, i == 0 ? halfA : halfB);
+            var (over, under) = (PaperOf(depth) / 2 + (i == 0 ? PaperOf(rise) : 0) + 10, PaperOf(depth) / 2 + 12);
+            foreach (var mark in Marks(cap ? bars : []))
             {
-                under += Row / 2;
-                var at = InPlane(view, middle) - XYZ.BasisZ * (Paper(under) * scale);
-                Lay(view, mark, at, at - XYZ.BasisZ * (Paper(6) * scale + Extent(Axis(mark.First()), XYZ.BasisZ) / 2));
-                under += Row / 2 + PaperOf(Extent(Axis(mark.First()), XYZ.BasisZ));
+                // As pernas apontam para dentro da peça; a etiqueta fica do lado do trecho reto.
+                var (axis, height) = (Axis(mark.First()), Height(mark.First()));
+                var (tall, top) = (PaperOf(Extent(axis, XYZ.BasisZ)), height > middle.Z);
+                var level = top ? over + tall / 2 : -(under + tall / 2);
+                var at = InPlane(view, middle) + XYZ.BasisZ * (Paper(level) * scale);
+                Bend(doc, view, mark.First(), details, at, warnings);
+                Tag(doc, view, mark.First(), TagOf(mark), at + XYZ.BasisZ * (Paper((tall / 2 + 6) * (top ? 1 : -1)) * scale), TagOrientation.Horizontal, warnings);
+                (over, under) = top ? (over + tall + Row, under) : (over, under + tall + Row);
             }
 
-            if (withStarters)
+            Dimension(doc, view, corners, faces, XYZ.BasisZ, view.RightDirection, 9, style, "altura", warnings);
+            var center = next + 20 + half;
+            var line = sheetHeight - Top - Math.Max(0, over - PaperOf(depth) / 2 - 10) - PaperOf(depth) / 2;
+            next = center + half + Between;
+            if (i == 0)
             {
-                var side = PaperOf(size) / 2 + 24;
+                ColumnSheet.Elevations(doc, view, corners, faces, warnings);
+                var side = half + 26;
                 foreach (var mark in Marks(starters))
                 {
                     var axis = Axis(mark.First());
                     var at = InPlane(view, middle) + view.RightDirection * (Paper(side) * scale);
                     at += XYZ.BasisZ * ((axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2 - at.Z);
                     Bend(doc, view, mark.First(), details, at, warnings);
-                    Tag(doc, view, mark.First(), single, at + view.RightDirection * (Paper(6) * scale), TagOrientation.Vertical, warnings);
+                    Tag(doc, view, mark.First(), single, at + view.RightDirection * (Paper(7) * scale), TagOrientation.Vertical, warnings);
                     side += 24;
                 }
 
-                ColumnSheet.Elevations(doc, view, corners, faces, warnings);
+                next = center + side + 20;
             }
 
-            Dimension(doc, view, corners, faces, XYZ.BasisZ, -view.RightDirection, withStarters ? 26 : 9, style, "altura", warnings);
-            Place(doc, sheet, view, middle, center, level, letter, PaperOf(size) / 2, under + 4);
-            return level - under - 12;
+            Place(doc, sheet, view, middle, center, line, i == 0 ? "A" : "B", half, under + 4);
+            foot = Math.Min(foot, line - under - 4);
         }
 
-        var foot = Section(sectionA, "A", x, y - PaperOf(sizeB) / 2 - 45, sizeA, alongA, withStarters: true);
-        var besides = Section(sectionB, "B", next + PaperOf(sizeB) / 2, sheetHeight - 50, sizeB, alongB, withStarters: false);
-        if (next + PaperOf(sizeB) + 20 > sheetWidth || foot < 15)
+        if (next - Between > sheetWidth || foot < 60)
             warnings.Add("O desenho passa do tamanho da folha: use um carimbo maior.");
-        return new XYZ(sheet.Outline.Min.U + Paper(next), sheet.Outline.Min.V + Paper(besides - 10), 0);
+        return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(foot - 15), 0);
     }
 
     private static List<IGrouping<string, Rebar>> Marks(List<Rebar> rebars) => rebars.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
 
     private static bool Parallel(Rebar rebar, XYZ direction)
     {
-        var longest = rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0).MaxBy(c => c.Length)!;
+        var longest = Longest(rebar);
         return Math.Abs((longest.GetEndPoint(1) - longest.GetEndPoint(0)).Normalize().DotProduct(direction)) > 0.99;
     }
 }

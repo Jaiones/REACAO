@@ -119,6 +119,18 @@ internal static class RebarSheet
     internal static void Bend(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, List<string> warnings) =>
         Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () => RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, 0));
 
+    /// <summary>Como <see cref="Bend"/>, com a barra desenhada na direção pedida: na planta ela é vista de cima, e o Revit escolhe o giro.</summary>
+    internal static void BendAlong(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, XYZ along, List<string> warnings) =>
+        Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () =>
+        {
+            var detail = RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, 0);
+            doc.Regenerate();
+            var box = detail.get_BoundingBox(view) ?? throw new InvalidOperationException($"o Revit não o desenhou em {view.Name}");
+            List<XYZ> corners = [box.Min, box.Max, new(box.Min.X, box.Max.Y, box.Min.Z), new(box.Max.X, box.Min.Y, box.Min.Z)];
+            if (Extent(corners, along) < Extent(corners, view.ViewDirection.CrossProduct(along)))
+                RebarBendingDetail.SetRotation(detail, Math.PI / 2);
+        });
+
     /// <summary>Etiqueta da posição, sem linha de chamada, numa barra só: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
     internal static void Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings) =>
         Try(warnings, $"Etiqueta de {MarkOf(rebar)}", () =>
@@ -407,6 +419,16 @@ internal static class RebarSheet
     /// <summary>Vértices do eixo de uma barra do conjunto, sem os ganchos e o raio das dobras.</summary>
     internal static List<XYZ> Axis(Rebar rebar, int index = 0) =>
         rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, index).SelectMany(c => c.Tessellate()).ToList();
+
+    internal static Curve Longest(Rebar rebar) =>
+        rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0).MaxBy(c => c.Length)!;
+
+    /// <summary>Altura do trecho mais comprido da barra, sem contar as pernas dos ganchos.</summary>
+    internal static double Height(Rebar rebar)
+    {
+        var longest = Longest(rebar);
+        return (longest.GetEndPoint(0).Z + longest.GetEndPoint(1).Z) / 2;
+    }
 
     internal static bool IsTransverse(Rebar rebar) => rebar.Document.GetElement(rebar.GetShapeId()) is RebarShape { RebarStyle: RebarStyle.StirrupTie };
 
