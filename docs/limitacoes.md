@@ -700,6 +700,13 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Z simples Comiaço | Prática | A tabela do fabricante tem uma coluna de enrijecedor (a = 15 mm) e pesos que só fecham com ele; vale o desenho do Z simples (decisão do João), com h e b da tabela e ri = t adotado. A massa calculada não confere com o peso da tabela. |
 | Cantoneira enrijecida e cartola inclinada | Sem dados | Formatos prontos no motor, sem série: não há tabela de fabricante brasileiro (buscas em 19/12 e 22/12/2026; a NBR 6355 e os catálogos de terças, como o da Meincol, não têm esses formatos; só aparecem em teses, como corpos de prova). O usuário digita as cotas. |
 
+## Catálogo: lista de material (22/12/2026)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Área em planta da taxa de aço | Prática | A taxa kg/m² usa o contorno convexo das barras em planta: num prédio em L conta o canto vazio, e num prédio de vários andares conta a área de um pavimento só. |
+| Comprimento das peças | Prática | A peça vale pelo comprimento deformável da barra (nó a nó, menos os trechos rígidos), sem folga de corte nem o recorte da ligação. |
+
 ## Catálogo: componentes de laje (ADR 0132)
 
 | Limitação | Peso | Detalhe |
