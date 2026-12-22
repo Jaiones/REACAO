@@ -145,6 +145,14 @@ public static class RevitExchange
         return new RevitImportResult(model, warnings);
     }
 
+    /// <summary>Número do elemento do Revit que tem este trecho: o próprio ou o menor da peça.</summary>
+    public static int ElementOf(RevitPackage package, StructuralModel model, int member)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(model);
+        return package.Bars.Any(b => b.Id == member) ? member : model.PieceOf(member)?.Members.Min() ?? member;
+    }
+
     public static RevitExportResult Export(StructuralModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -176,7 +184,7 @@ public static class RevitExchange
         var ignored = new (int Count, string Name)[]
         {
             (model.Plates.Count, "placas"), (model.Shells.Count, "cascas"), (model.Solids.Count, "sólidos"), (model.LoadCases.Count, "casos de carga"),
-            (model.Connections.Count, "ligações"), (model.Foundations.Count, "fundações"),
+            (model.Foundations.Count, "fundações"),
         };
         if (ignored.Any(i => i.Count > 0))
             warnings.Add($"Não vão para o Revit: {string.Join(", ", ignored.Where(i => i.Count > 0).Select(i => $"{i.Count} {i.Name}"))}.");

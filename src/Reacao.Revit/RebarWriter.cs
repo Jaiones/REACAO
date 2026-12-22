@@ -108,7 +108,7 @@ internal sealed class RebarWriter(Document doc)
             return [Arc.Create(points[0], radius, 0, Math.PI, x, y), Arc.Create(points[0], radius, Math.PI, 2 * Math.PI, x, y)];
         }
 
-        var ends = r.Stirrup ? points.Skip(1).Append(points[0]) : points.Skip(1);
+        var ends = r.Stirrup && points.Count > 2 ? points.Skip(1).Append(points[0]) : points.Skip(1);
         return points.Zip(ends, (a, b) => (Curve)Line.CreateBound(a, b)).ToList();
     }
 
