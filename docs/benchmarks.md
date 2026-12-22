@@ -1455,7 +1455,7 @@ elemento dividido em 2.
 | 1 | 0,000 / 0,000 | 0,35 / 0,05 | 0,07 / 0,03 | 7,857 | 7,858 |
 | 2 (duas águas) | 0,001 / 0,000 | 1,76 / 0,26 | 0,08 / 0,02 | 6,024 | 6,026 |
 | 3 | 0,14 / 0,02 | 1,17 / 0,37 | 0,22 / 0,06 | 1,387 | 1,387 |
-| 4 (pilares apoiados) | 0,07 / **5,8** | 3,71 / 4,13 | 1,57 / 3,63 | 1,191 | 1,191 |
+| 4 (pilares apoiados) | 0,000 / 0,001 | 3,37 / 1,21 | 0,12 / 0,03 | 1,191 | 1,191 |
 | 5 | 0,001 / 0,001 | 1,64 / 0,20 | 0,13 / 0,03 | 3,408 | 3,400 |
 | 6 | 0,001 / 0,001 | 3,31 / 0,45 | 0,21 / 0,03 | 5,727 | 5,729 |
 | 7 (contraventado) | 0,000 / 0,000 | 0,57 / 0,06 | 0,05 / 0,00 | 6,354 | 6,353 |
@@ -1471,9 +1471,11 @@ Achados:
   cai para 0,5 %. Com 8 divisões o resultado convergido fica 1,7 % acima do WC, ou seja, o próprio WC (4 elementos por
   barra) está um pouco abaixo do exato. Avisado ao Motor.
 - **P-Delta** fica a até 3,4 % do WC, para mais ou para menos conforme o nó (pórtico 6: +0,4 % no andar de baixo e
-  −3,3 % no de cima; pórtico 2: −1,8 %). Os momentos ficam a menos de 0,5 % de Mp, fora o pórtico 4.
-- **Pórtico 4** (um vão com 10 pilares apoiados nas pontas): os deslocamentos de 1ª ordem batem (0,07 %), mas os
-  momentos de 1ª ordem diferem até 5,8 % de Mp, com o mesmo desvio de 92 kip·in nos dois pilares. Causa não achada.
+  −3,3 % no de cima; pórtico 2: −1,8 %). Os momentos ficam a menos de 0,5 % de Mp, fora o pórtico 4 (1,2 %, α_cr 1,19).
+- **Pórtico 4** (um vão com 10 pilares apoiados nas pontas): os pilares apoiados usam o material 3 da planilha
+  (E = 2,9·10⁶ ksi, axialmente rígidos, como o material 2 dos pórticos 14 a 16). A conversão tinha posto o material 2
+  (0,8E): o encurtamento dos pilares apoiados recalcava a ponta rotulada das vigas e os momentos de 1ª ordem saíam até
+  5,8 % de Mp acima. Com o material 3, o LA bate nos 5 momentos (0,001 % de Mp) e o deslocamento a 0,000 %.
 - **Pórtico 8:** o resumo do conjunto dá α_cr = 3,434, número redondo fora do padrão dos outros 21; o Reação dá 2,358,
   e os deslocamentos de 2ª ordem batem com o WC a 0,5 %, o que indica que a referência é que está errada.
 - **Pórticos 5 a 8:** o Px da planilha de modelo tem o sinal trocado em relação aos resultados. Com o sinal trocado,
