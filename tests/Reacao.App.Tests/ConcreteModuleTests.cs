@@ -21,7 +21,7 @@ public sealed class ConcreteModuleTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private static string Model()
+    internal static string Model()
     {
         var c30 = Concrete.FromFck(30).ToCoreMaterial();
         var m = new StructuralModel();

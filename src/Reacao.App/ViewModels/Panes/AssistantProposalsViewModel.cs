@@ -147,7 +147,52 @@ public sealed partial class ProposalCard : ObservableObject
 
     [RelayCommand]
     private void Dismiss() => _owner.Cards.Remove(this);
+
+    /// <summary>Antes e depois pelo solver (todas as operações da proposta), estado a estado; a envoltória primeiro.</summary>
+    public ObservableCollection<ComparisonRow> Comparison { get; } = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CompareCommand))]
+    private bool _isComparing;
+
+    [ObservableProperty]
+    private string _comparisonNote = "";
+
+    private bool CanCompare => !IsComparing;
+
+    /// <summary>Calcula o modelo de quando a proposta chegou e o proposto, fora da tela, e mostra os maiores valores.</summary>
+    [RelayCommand(CanExecute = nameof(CanCompare))]
+    public async Task CompareAsync()
+    {
+        IsComparing = true;
+        ComparisonNote = _owner.L["assistant.compare.running"];
+        Comparison.Clear();
+        try
+        {
+            var (_, states) = await Task.Run(() => AssistantReports.Compare(Proposal.Base, Proposal.Preview));
+            var ordered = states.OrderBy(s => s.Nome == "Envoltória" ? 0 : 1).ToList();
+            foreach (var s in ordered.Take(MaxRows))
+                Comparison.Add(new ComparisonRow(s.Nome, s.Atual is { } a ? Text(a) : _owner.L["assistant.compare.new"], Text(s.Proposto)));
+            ComparisonNote = ordered.Count > MaxRows ? _owner.L.Format("assistant.compare.more", ordered.Count - MaxRows) : _owner.L["assistant.compare.note"];
+        }
+        catch (Exception e) when (e is ProposalException or InvalidOperationException)
+        {
+            ComparisonNote = e.Message;
+        }
+        finally
+        {
+            IsComparing = false;
+        }
+    }
+
+    private const int MaxRows = 12;
+
+    private string Text(Peaks p) =>
+        _owner.L.Format("assistant.compare.peaks", p.Deslocamento * 1000, p.Normal, p.Cortante, p.Momento, p.Reacao);
 }
+
+/// <summary>Uma linha do antes e depois: o estado e os maiores valores em cada modelo.</summary>
+public sealed record ComparisonRow(string State, string Before, string After);
 
 /// <summary>
 /// Painel "Propostas do assistente" (issue #89, ADR 0091): mostra a diferença de cada proposta pendente, com uma caixa

@@ -27,8 +27,10 @@ public static class ConnectionOperations
         var extend = g.Operations.OfType<ExtendOperation>().Where(o => o.Member == member).Select(o => o.Distance).DefaultIfEmpty(0).Max();
         var straight = g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part is null).Select(o => o.Distance).DefaultIfEmpty(0).Max();
         // shortcut: corte por barra (Part < 0) fica como reto, pela folga; seguir a face da mesa da outra barra quando um modelo pronto pedir.
+        // Plano de referência (formato 32) corta como uma chapa sem espessura.
         var byPlate = g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part > 0)
-            .Select(o => (Cut: o, Plate: g.Operations.OfType<PlateOperation>().FirstOrDefault(p => p.Id == o.Part)))
+            .Select(o => (Cut: o, Plate: g.Operations.OfType<PlateOperation>().FirstOrDefault(p => p.Id == o.Part)
+                ?? g.Operations.OfType<ReferencePlaneOperation>().Where(p => p.Id == o.Part).Select(p => new PlateOperation(p.Id, [(0, 0), (1, 0), (0, 1)], 0, "", p.At)).FirstOrDefault()))
             .FirstOrDefault(x => x.Plate is not null);
         straight = Math.Max(straight, g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part < 0).Select(o => o.Distance).DefaultIfEmpty(0).Max());
         if (byPlate.Plate is null)
