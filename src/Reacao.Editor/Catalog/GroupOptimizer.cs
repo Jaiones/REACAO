@@ -92,6 +92,8 @@ public static class GroupOptimizer
         var converged = false;
         var utilization = new double[work.Count];
         var ok = new bool[work.Count];
+        // Barra que governa em cada grupo: o perfil candidato é testado nela primeiro e só passa às demais se atender.
+        var leads = work.Select(w => w.Group.Members[0]).ToArray();
         while (analyses < maxAnalyses)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -114,7 +116,7 @@ public static class GroupOptimizer
                 for (var k = 0; k < profiles.Count && !ok[i]; k += batch)
                 {
                     var found = profiles.Skip(k).Take(batch).AsParallel().AsOrdered().WithCancellation(cancellationToken)
-                        .Select(p => (p, Results: Trial(current, group.Members, p, axis, forces, designer, cancellationToken)))
+                        .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
                         .FirstOrDefault(x => x.Results.Count == group.Members.Count && x.Results.All(r => r.Status == CheckStatus.Ok));
                     if (found.p is not null)
                         (next[i], ok[i], utilization[i]) = (found.p, true, found.Results.Max(r => r.Utilization));
@@ -164,10 +166,31 @@ public static class GroupOptimizer
         }, groups.Count);
 
     private static IReadOnlyList<MemberCheckResult> Trial(ModelDocument current, IReadOnlyList<int> members, CatalogProfile p, BendingAxis axis,
-        IDesignForces forces, Func<StructuralModel, IMemberDesigner> designer, CancellationToken cancellationToken)
+        IDesignForces forces, Func<StructuralModel, IMemberDesigner> designer, CancellationToken cancellationToken, IReadOnlyCollection<int>? check = null)
     {
         var model = ModelBridge.ToModel(Apply(current, members, p, axis));
-        return designer(model).Check(model, forces, members, cancellationToken);
+        return designer(model).Check(model, forces, check ?? members, cancellationToken);
+    }
+
+    /// <summary>
+    /// Mesmo resultado que <see cref="Trial"/> no aceite (todas as barras verificadas), mas o perfil que não atende na barra
+    /// que governa é recusado sem verificar as outras. A barra que governa passa a ser a pior da última verificação completa.
+    /// </summary>
+    private static IReadOnlyList<MemberCheckResult> Screened(ModelDocument current, IReadOnlyList<int> members, CatalogProfile p, BendingAxis axis,
+        IDesignForces forces, Func<StructuralModel, IMemberDesigner> designer, int[] leads, int group, CancellationToken cancellationToken)
+    {
+        var lead = leads[group];
+        if (members.Count > 1)
+        {
+            var first = Trial(current, members, p, axis, forces, designer, cancellationToken, [lead]);
+            if (first.Count != 1 || first[0].Status != CheckStatus.Ok)
+                return first;
+        }
+
+        var all = Trial(current, members, p, axis, forces, designer, cancellationToken);
+        if (all.Count > 0)
+            leads[group] = (all.Where(r => r.Status != CheckStatus.Ok).MaxBy(r => r.Utilization) ?? all.MaxBy(r => r.Utilization)!).MemberId;
+        return all;
     }
 
     private static ModelDocument ApplyAll(ModelDocument d, IReadOnlyList<(OptimizeGroup Group, IReadOnlyList<CatalogProfile>, BendingAxis Axis, CatalogProfile)> work,
