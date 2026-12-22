@@ -11,8 +11,9 @@ namespace Reacao.Revit;
 internal sealed class RebarWriter(Document doc)
 {
     private readonly List<string> _warnings = [];
+    private readonly List<(RevitRebar Source, Rebar Rebar, XYZ Axis)> _held = [];
 
-    public List<string> Apply(IReadOnlyList<RevitRebar> rebars)
+    public void Apply(IReadOnlyList<RevitRebar> rebars)
     {
         doc.Delete(Existing(doc, rebars.Select(r => r.Bar).ToHashSet()));
         using var collector = new FilteredElementCollector(doc);
@@ -21,7 +22,7 @@ internal sealed class RebarWriter(Document doc)
         var hooks = hookCollector.OfClass(typeof(RebarHookType)).Cast<RebarHookType>().Where(h => h.Style == RebarStyle.StirrupTie).ToList();
         var hosts = ModelReader.Bars(doc).Where(b => BarNumbers.Of(b) is not null).GroupBy(b => BarNumbers.Of(b)!.Value).ToDictionary(g => g.Key, g => g.First());
 
-        var (noType, noHook) = (new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
+        var (noType, noHook, otherSteel) = (new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
         foreach (var group in rebars.GroupBy(r => r.Bar))
         {
             if (!hosts.TryGetValue(group.Key, out var host))
@@ -45,6 +46,8 @@ internal sealed class RebarWriter(Document doc)
                     continue;
                 }
 
+                if (!IsSteel(type, r))
+                    otherSteel.Add($"{r.Diameter * 1000:0.#} mm {r.Steel} saiu como \"{type.Name}\"");
                 var hook = r.HookAngle > 0 ? hooks.FirstOrDefault(h => Math.Abs(h.HookAngle - r.HookAngle) < 0.01) : null;
                 if (r.HookAngle > 0 && hook is null)
                     noHook.Add($"{r.HookAngle * 180 / Math.PI:0}°");
@@ -59,6 +62,28 @@ internal sealed class RebarWriter(Document doc)
             _warnings.Add($"Falta no projeto o tipo de vergalhão, e estas armaduras ficaram de fora: {string.Join(", ", noType)}.");
         if (noHook.Count > 0)
             _warnings.Add($"Falta no projeto o gancho de estribo de {string.Join(", ", noHook)}; os estribos saíram sem gancho.");
+        if (otherSteel.Count > 0)
+            _warnings.Add($"O projeto não tem vergalhão desta bitola com o aço pedido: {string.Join(", ", otherSteel)}. Confira a bitola e o nome dos tipos.");
+    }
+
+    /// <summary>Avisos, com a posição das barras conferida depois de gravada a transação, que ainda pode mover as faces da peça.</summary>
+    public List<string> Check()
+    {
+        var millimeter = ModelReader.ToFeet(0.001);
+        foreach (var bar in _held.GroupBy(h => h.Source.Bar))
+        {
+            var moved = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var (source, rebar, axis) in bar)
+            {
+                var ((low, high), (from, to)) = (Reach(rebar, axis), Reach(source, axis));
+                if (Math.Max(Math.Abs(low - from), Math.Abs(high - to)) > millimeter)
+                    moved.Add($"{source.Mark} ({ModelReader.ToMeters(low - from) * 1000:0} e {ModelReader.ToMeters(high - to) * 1000:0} mm nas pontas)");
+            }
+
+            if (moved.Count > 0)
+                _warnings.Add($"Armadura da barra {bar.Key}: o Revit não manteve a posição de {string.Join(", ", moved)}.");
+        }
+
         return _warnings;
     }
 
@@ -72,9 +97,14 @@ internal sealed class RebarWriter(Document doc)
     private static RebarBarType? TypeOf(List<RebarBarType> types, RevitRebar r)
     {
         // Os nomes variam com o template ("10.0 CA-50", "ø10 CA50"): o aço decide só entre os do diâmetro certo.
-        var steel = RevitNames.Key(r.Steel).Replace("-", "", StringComparison.Ordinal);
         var same = types.Where(t => Math.Abs(ModelReader.ToMeters(t.BarNominalDiameter) - r.Diameter) < 2e-4).ToList();
-        return same.FirstOrDefault(t => RevitNames.Key(t.Name).Replace("-", "", StringComparison.Ordinal).Contains(steel, StringComparison.Ordinal)) ?? same.FirstOrDefault();
+        return same.FirstOrDefault(t => IsSteel(t, r)) ?? same.FirstOrDefault();
+    }
+
+    private static bool IsSteel(RebarBarType type, RevitRebar r)
+    {
+        static string Plain(string name) => RevitNames.Key(name).Replace("-", "", StringComparison.Ordinal);
+        return Plain(type.Name).Contains(Plain(r.Steel), StringComparison.Ordinal);
     }
 
     private Rebar? Create(RevitRebar r, Element host, RebarBarType type, RebarHookType? hook)
@@ -148,17 +178,9 @@ internal sealed class RebarWriter(Document doc)
             }
         }
 
-        doc.Regenerate();
-        var millimeter = ModelReader.ToFeet(0.001);
-        foreach (var (source, rebar) in created)
-        {
-            var ((low, high), (from, to)) = (Reach(rebar, axis), Reach(source, axis));
-            if (Math.Max(Math.Abs(low - from), Math.Abs(high - to)) > millimeter)
-                failed.Add($"{source.Mark} ({ModelReader.ToMeters(low - from) * 1000:0} e {ModelReader.ToMeters(high - to) * 1000:0} mm nas pontas)");
-        }
-
         if (failed.Count > 0)
-            _warnings.Add($"Armadura da barra {created[0].Source.Bar}: o Revit não manteve a posição de {string.Join(", ", failed)}.");
+            _warnings.Add($"Armadura da barra {created[0].Source.Bar}: o Revit não prendeu a posição de {string.Join(", ", failed)}.");
+        _held.AddRange(created.Select(c => (c.Source, c.Rebar, axis)));
     }
 
     /// <summary>Do começo ao fim da barra (a primeira do conjunto) na direção, pela linha de eixo sem as dobras.</summary>

@@ -175,6 +175,17 @@ internal static class RebarSheet
             (type.DimensionStyleId, type.ShowDimensionText, type.GroupTagHeads) = (style.Id, length, true);
         }
 
+        // O texto de vãos iguais sai da fórmula de igualdade do estilo, que ignora a unidade dele e escrevia em mm.
+        if (length)
+        {
+            Try(warnings, "Comprimento das faixas em cm", () =>
+            {
+                using var centimeters = new FormatOptions(UnitTypeId.Centimeters) { Accuracy = 0.1, SuppressTrailingZeros = true };
+                using var total = new DimensionEqualityLabelFormatting(0, "", LabelType.TotalLength, "", centimeters);
+                style.SetEqualityFormula([total]);
+            });
+        }
+
         var tag = TagType(doc, "faixa", warnings);
         if (type.IsAllowedTagType(tag))
             type.TagTypeId = tag;

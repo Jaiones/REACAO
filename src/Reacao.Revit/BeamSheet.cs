@@ -112,16 +112,21 @@ public static class BeamSheet
             var (from, to) = Span(rebar);
             var at = InPlane(side, middle) + along * ((from + to) / 2 - middle.DotProduct(along)) + XYZ.BasisZ * (Paper(up) * side.Scale);
             Bend(doc, side, rebar, details, at, warnings);
-            Tag(doc, side, rebar, tag, at - XYZ.BasisZ * (Paper(4.5) * side.Scale), TagOrientation.Horizontal, warnings);
+            // O detalhe é centrado com as pernas, e o Revit põe a medida do lado de fora da dobra: a etiqueta vai do outro lado da linha.
+            var axis = Axis(rebar);
+            var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;
+            var legsUp = straight < -ModelReader.ToFeet(0.02);
+            Tag(doc, side, rebar, tag, at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
         }
 
         for (var i = 0; i < upper.Count; i++)
             upper[i].ForEach(b => Lay(b, over - Row * i));
-        Dimension(doc, side, corners, faces, along, -XYZ.BasisZ, 13, style, "comprimento", warnings);
-        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 21, style, warnings, length: true);
+        // Abaixo da seta do corte.
+        Dimension(doc, side, corners, faces, along, -XYZ.BasisZ, 17, style, "comprimento", warnings);
+        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 25, style, warnings, length: true);
         // A de baixo mais comprida fecha o desenho: as linhas descem da mais curta para ela.
         for (var i = 0; i < lower.Count; i++)
-            lower[i].ForEach(b => Lay(b, -(height / 2 + 39 + Row * (lower.Count - 1 - i))));
+            lower[i].ForEach(b => Lay(b, -(height / 2 + 43 + Row * (lower.Count - 1 - i))));
         side.CropBoxActive = false;
         doc.Regenerate();
         place();
@@ -136,7 +141,8 @@ public static class BeamSheet
         var next = high / 2 + 18;
         foreach (var group in stirrups.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
-            var shape = group.First();
+            // A faixa que passa no corte: o Revit só desenha a dobra de barra visível na vista.
+            var shape = group.MinBy(s => Range(s, along) is var (from, to) && middle.DotProduct(along) is var at ? Math.Max(0, Math.Max(from - at, at - to)) : 0)!;
             var half = PaperOf(Extent(Axis(shape), XYZ.BasisZ), section) / 2;
             var at = InPlane(section, middle) - XYZ.BasisZ * (Paper(next + half) * section.Scale);
             Bend(doc, section, shape, details, at, warnings);
@@ -145,7 +151,7 @@ public static class BeamSheet
             next += 2 * half + 24;
         }
 
-        var under = Math.Min(y - height / 2 - 39 - Row * Math.Max(1, lower.Count), center - next);
+        var under = Math.Min(y - height / 2 - 43 - Row * Math.Max(1, lower.Count), center - next);
         return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(under - 15), 0);
     }
 
