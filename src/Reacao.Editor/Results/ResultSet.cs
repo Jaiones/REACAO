@@ -204,7 +204,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -281,6 +281,7 @@ public static class AnalysisRunner
             }
 
             messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
+            messages.AddRange(analysis.LostLoads.Select(n => new ResultMessage(MessageSeverity.Warning, "CARGA_FORA_DO_CALCULO", n, [])));
             if (analysis.MemberPieces.Count > 0)
             {
                 // Os resultados das barras divididas são lidos pelos trechos (ResultState.Locate): a tela continua

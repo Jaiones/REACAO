@@ -51,4 +51,17 @@ public class PanelsWithoutWindTests
         m.Wind = new WindSettings { V0 = 30, Panels = [1] };
         Assert.DoesNotContain(AnalysisRunner.Verify(ModelBridge.FromModel(m)), x => x.Code == "PANO_SEM_VENTO");
     }
+
+    [Fact]
+    public void Panel_load_without_a_member_is_a_warning_not_a_note()
+    {
+        // Pano solto a 3 m das barras: os 0,5 · 1 · 1 kN não chegam a nenhuma e o cálculo sai sem eles.
+        var m = Model(roofLoaded: true);
+        m.SetLoadPanel(new LoadPanel(8, [new(10, 10, 3), new(11, 10, 3), new(11, 11, 3), new(10, 11, 3)]));
+        m.LoadCases[0].Add(new PanelLoad(8, -0.5));
+        var run = AnalysisRunner.Run(ModelBridge.FromModel(m), 0, TestContext.Current.CancellationToken);
+        var lost = Assert.Single(run.Messages, x => x.Code == "CARGA_FORA_DO_CALCULO");
+        Assert.Equal(MessageSeverity.Warning, lost.Severity);
+        Assert.Contains("pano 8", lost.Text);
+    }
 }

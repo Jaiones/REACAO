@@ -286,6 +286,10 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s (fatoração esparsa)
 - [x] Exemplo completo com sucção no telhado: vento gerado de novo e terças em tubo 110 x 110 x 4,75; as 63 barras de aço atendem
 - [ ] Trazer o P-Delta do prédio para poucos segundos: falta a montagem das cascas, refeita a cada iteração
+- [x] Prédio de concreto de 8 pavimentos (24 × 15 m, 391 barras, 96 lajes, cobertura lisa) do gerador ao memorial: modelo de cálculo montado em 1,7 s em vez de 13 s (cada barra dividida relia todas as cargas do caso), análise de 28 s para 8 a 13 s e tela de forças sísmicas de 49 s para 7 s; peso, sobrecarga, cortante na base e pilar interno conferem com a conta à mão
+- [x] Punção no pilar onde várias lajes se encontram: um contorno só, com o ângulo de laje em volta do pilar (saía como quatro cantos, cada um com a força inteira, e o aproveitamento era quase quatro vezes o certo)
+- [x] Carga de pano que não acha barra vira aviso (`CARGA_FORA_DO_CALCULO`), lajes sobrepostas também (`LAJES_SOBREPOSTAS`), e lajes, punção e verificações de serviço que não atendem entram no Status dos elementos e no resumo da tela do concreto
+- [x] Resultado antigo não passa por atual: depois de editar o modelo, verificações, tabelas, estabilidade e ligações abertas dizem "desatualizado" no título e perdem as cores; memorial, fundações, módulo de concreto e pacote do Revit não leem o cálculo velho; as tabelas de resultados acompanham o cálculo novo
 
 ## Ponte OpenFOAM (paralela)
 
