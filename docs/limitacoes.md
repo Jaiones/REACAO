@@ -714,6 +714,14 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Z simples Comiaço | Prática | A tabela do fabricante tem uma coluna de enrijecedor (a = 15 mm) e pesos que só fecham com ele; vale o desenho do Z simples (decisão do João), com h e b da tabela e ri = t adotado. A massa calculada não confere com o peso da tabela. |
 | Cantoneira enrijecida e cartola inclinada | Sem dados | Formatos prontos no motor, sem série: não há tabela de fabricante brasileiro (buscas em 19/12 e 22/12/2026; a NBR 6355 e os catálogos de terças, como o da Meincol, não têm esses formatos; só aparecem em teses, como corpos de prova). O usuário digita as cotas. |
 
+## Catálogo: troca pelo mais leve por grupo (22/12/2026)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Compostas fora da troca por grupo | Prática | Grupos de perfis compostos (dupla cantoneira, duplo U, I com chapas) e grupos que misturam famílias ficam de fora e são listados; a troca de uma barra já cobre a composta. |
+| Busca dentro da família | Prática | O perfil vem da família do catálogo do atual (W fica W, U fica U). Trocar de família, por exemplo de cantoneira para barra redonda, fica com o usuário. |
+| Tempo no modelo grande | Prática | Cada grupo testa a família do mais leve ao mais pesado, em lotes paralelos, a cada cálculo; o galpão com mezanino (77 barras) leva cerca de 50 s, a maior parte na família das cantoneiras. |
+
 ## Catálogo: componentes de laje (ADR 0132)
 
 | Limitação | Peso | Detalhe |
