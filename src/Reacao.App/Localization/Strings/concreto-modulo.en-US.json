@@ -75,5 +75,16 @@
   "concreteModule.error.columnBars": "Type the count (even, 4 or more) and φ in mm, and the tie φ in mm and spacing in cm.",
   "concreteModule.bars.saved": "Reinforcement saved in the file; \"Back to automatic\" removes it.",
   "concreteModule.nonlinearity": "Approximate physical nonlinearity (15.7.3): beam EI × 0.4 and column EI × 0.8",
-  "edit.physicalNonlinearity": "Physical nonlinearity (15.7.3)"
+  "edit.physicalNonlinearity": "Physical nonlinearity (15.7.3)",
+  "concreteModule.tab.quantity": "Quantities",
+  "concreteModule.quantity.note": "Concrete beams and columns with the saved or automatic reinforcement. Volume and formwork from the web (beam bottom and sides, column perimeter), without deducting joints; steel from the bar schedule, without column starter bars or laps.",
+  "concreteModule.quantity.compute": "Compute",
+  "concreteModule.quantity.member": "Member",
+  "concreteModule.quantity.kind": "Type",
+  "concreteModule.quantity.volume": "Concrete (m³)",
+  "concreteModule.quantity.formwork": "Formwork (m²)",
+  "concreteModule.quantity.steel": "Steel (kg)",
+  "concreteModule.quantity.beam": "Beam",
+  "concreteModule.quantity.column": "Column",
+  "concreteModule.quantity.total": "Total: {0} m³ of concrete, {1} m² of formwork, {2} kg of steel ({3} kg/m³)"
 }

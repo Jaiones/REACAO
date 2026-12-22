@@ -109,4 +109,23 @@ public class ConcreteBeamDetailTests
         Assert.Equal(new AdoptedBars(2, 0.010), edited.Bottom);
         Assert.False(edited.Result.Checks.Single(c => c.Id == "AS_INFERIOR").Ok);
     }
+
+    [Fact]
+    public void ModelQuantitiesUseSavedReinforcement()
+    {
+        // Viga 20 × 50 × 6 m: volume 0,6 m³; fôrma de fundo e lados (0,2 + 2·0,5)·6 = 7,2 m².
+        var (model, forces) = Beam();
+        var auto = ConcreteMemberDesigner.Quantities(model, forces);
+        var row = Assert.Single(auto.Members);
+        Assert.Equal(0.6, row.Volume, 9);
+        Assert.Equal(7.2, row.Formwork, 9);
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        Assert.Equal(detail.Result.Schedule(detail.Stirrups).Sum(m => m.Mass), auto.SteelMass, 9);
+        Assert.Equal(auto.SteelMass / 0.6, auto.Rate, 9);
+
+        // Armadura gravada no arquivo (formato 26) entra no lugar da automática.
+        model.Reinforcements = [new Reacao.Core.Model.MemberReinforcement(1) { Bottom = new Reacao.Core.Model.BarSet(4, 0.016) }];
+        var saved = ConcreteMemberDesigner.Quantities(model, forces);
+        Assert.Contains(saved.Summary, l => Math.Abs(l.Diameter - 0.016) < 1e-9);
+    }
 }
