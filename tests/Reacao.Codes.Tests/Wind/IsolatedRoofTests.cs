@@ -36,7 +36,8 @@ public class IsolatedRoofTests
     /// <summary>
     /// Uma água de z = 5 (y = 0) a 6 m (y = 10), tg θ = 0,1, em dois panos. Vento a 90° vem do lado baixo: carregamento 1
     /// empurra de 2,0 (barlavento) a tg θ = 0,1 (sotavento); médias 2,0 − 1,9·0,25 = 1,525 e 2,0 − 1,9·0,75 = 0,575.
-    /// O carregamento 2 é o mesmo para cima. Vento a 0° é paralelo à geratriz e não gera caso.
+    /// O carregamento 2 é o mesmo para cima. Vento a 0° é paralelo à geratriz: só o atrito de 7.2.2, Ft = 0,5·q·a·b
+    /// (valor impresso na de 2023), que por área do pano inclinado é 0,5·q·cos θ em +X.
     /// </summary>
     [Fact]
     public void OneSlopeFollowsTable24()
@@ -48,14 +49,19 @@ public class IsolatedRoofTests
         var q = g.DynamicPressure;
         var s2 = Nbr6123.Edition2023.S2(TerrainCategory.III, BuildingClass.A, 6).Value;
         Assert.Equal(0.613 * Math.Pow(30 * s2, 2) / 1000, q, 9);
-        Assert.Equal(2, g.Cases.Count);
-        Assert.All(g.Cases, c => Assert.Equal(90, c.Direction));
-        var l1 = g.Cases[0].Case;
-        var l2 = g.Cases[1].Case;
+        Assert.Equal(3, g.Cases.Count);
+        var friction = g.Cases[0];
+        Assert.Equal(0, friction.Direction);
+        var cos = 1 / Math.Sqrt(1 + 0.1 * 0.1);
+        Assert.All(friction.Case.PanelLoads, l => Assert.Equal((LoadDirection.GlobalX, Math.Round(0.5 * q * cos, 12)), (l.Direction, Math.Round(l.Value, 12))));
+        var total = friction.Case.PanelLoads.Sum(l => l.Value * PlaneGeometry.Area(model.FindLoadPanel(l.Panel)!.Outline));
+        Assert.Equal(0.5 * q * 20 * 10, total, 6); // Ft = 0,5·q·a·b sobre a planta
+        var l1 = g.Cases[1].Case;
+        var l2 = g.Cases[2].Case;
         Assert.Equal(1.525 * q, Down(model, l1, 1), 6);
         Assert.Equal(0.575 * q, Down(model, l1, 2), 6);
         Assert.Equal(-1.525 * q, Down(model, l2, 1), 6);
-        Assert.Contains(g.Warnings, w => w.StartsWith("Vento a 0°: paralelo"));
+        Assert.Contains(g.Warnings, w => w.StartsWith("Vento a 0°: paralelo à geratriz, atrito"));
     }
 
     /// <summary>
@@ -92,7 +98,8 @@ public class IsolatedRoofTests
             new LoadPanel(2, [P(0, 5, 6.5), P(20, 5, 6.5), P(20, 10, 5), P(0, 10, 5)]));
         var g = Run(model, 90, 0);
         var q = g.DynamicPressure;
-        Assert.Equal(2, g.Cases.Count);
+        Assert.Equal(3, g.Cases.Count); // os dois carregamentos a 90° e o atrito a 0° (7.2.2)
+        Assert.Equal(0, g.Cases[2].Direction);
         Assert.Equal(1.32 * q, Down(model, g.Cases[0].Case, 1), 6);
         Assert.Equal(0.4 * q, Down(model, g.Cases[0].Case, 2), 6);
         Assert.Equal(-0.56 * q, Down(model, g.Cases[1].Case, 1), 6);

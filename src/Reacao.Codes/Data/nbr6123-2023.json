@@ -1592,6 +1592,7 @@
   "coberturasIsoladas": {
     "item": "7.2",
     "alturaMinima": 0.5,
+    "atrito": { "item": "7.2.2", "coeficiente": 0.5, "observacao": "Ft = coeficiente·q·a·b, como impresso na de 2023 (a de 1988 trazia 0,05); mantido por decisão do mantenedor em 22/12/2026." },
     "umaAgua": {
       "tabela": "Tabela 24",
       "tgMax": 0.7,
