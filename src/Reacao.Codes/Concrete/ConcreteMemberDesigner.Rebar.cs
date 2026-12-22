@@ -469,6 +469,8 @@ public sealed partial class ConcreteMemberDesigner
     /// os cobrimentos, com gancho de 90° para cima nas duas pontas (22.6.4.1.1 e 22.7.4.1.1; perna de D/2 + φ/2 + 8φ,
     /// 9.4.2.3, limitada à altura útil). No bloco com estacas, as barras ficam nas faixas sobre as estacas, de largura
     /// 1,2 vez o diâmetro (22.7.2.1-a): "a" nas filas de estacas em a, "b" nas filas em b, divididas por igual.
+    /// O que não cabe na faixa com a folga livre do 18.3.2.2 (agregado de 19 mm) vai para uma segunda camada
+    /// (<see cref="RebarPlacement.Layer"/> 1 e 2, mesma marca), e as camadas de cima sobem junto.
     /// Com <paramref name="forces"/>, entram as esperas do pilar de concreto que nasce em cada nó (22.6.4.1.2 e
     /// 22.7.4.1.4): as mesmas barras do pilar, do fundo (sobre as malhas) até o nó mais o traspasse comprimido
     /// (9.5.2.3), com gancho de 90° no pé virado para fora, paralelo a a ou a b, e os estribos do pilar dentro da fundação
@@ -498,6 +500,18 @@ public sealed partial class ConcreteMemberDesigner
         // Bloco em linha: estribos verticais fechados por fora (φ6,3), e tudo o mais um φ para dentro deles.
         const double phiV = 0.0063;
         var wrap = inLine != ' ' ? phiV : 0;
+        // Faixas (centro em "across", largura): uma fila por posição das estacas na direção transversal.
+        List<(double Center, double Width)> Rows(bool alongA) => piles.Count > 0
+            ? piles.Select(p => alongA ? p.Y : p.X).Select(v => Math.Round(v, 3)).Distinct().Order()
+                .Select(v => (Center: v, Width: 1.2 * (f.PileDiameter ?? 0.3))).ToList()
+            : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * c)];
+        static double Gap(double phi) => Math.Max(Math.Max(0.02, phi), 1.2 * 0.019);
+        static int Fit(double width, double phi) => Math.Max(1, (int)Math.Floor((width + Gap(phi)) / (phi + Gap(phi)) + 1e-9));
+        // Elevação das camadas de cima quando o tirante em a (ou em b) tem segunda camada.
+        double Lift(bool alongA) => piles.Count > 0 && bars.Where(x => alongA ? Is(x, "a") || Is(x, "tirante") : Is(x, "b"))
+            .Any(x => Math.Ceiling((double)x.Count / Rows(alongA).Count) > Fit(Rows(alongA)[0].Width, x.Diameter))
+            ? (alongA ? phiA : phiB) + Gap(alongA ? phiA : phiB) : 0;
+        var (liftA, liftB) = (Lift(true), Lift(false));
         var list = new List<RebarPlacement>();
         foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
         {
@@ -506,26 +520,27 @@ public sealed partial class ConcreteMemberDesigner
                 continue;
             var (dir, across, length) = alongA ? (ua, ub, f.A) : (ub, ua, f.B);
             var phi = bar.Diameter;
-            var z = c + wrap + (alongA ? 0 : phiA) + phi / 2;
+            var z = c + wrap + (alongA ? 0 : phiA + liftA) + phi / 2;
             var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi, f.H - 2 * c - 2 * wrap);
             var half = length / 2 - c - phi / 2;
 
-            // Faixas (centro em "across", largura): uma fila por posição das estacas na direção transversal.
-            var rows = piles.Count > 0
-                ? piles.Select(p => alongA ? p.Y : p.X).Select(v => Math.Round(v, 3)).Distinct().Order()
-                    .Select(v => (Center: v, Width: 1.2 * (f.PileDiameter ?? 0.3))).ToList()
-                : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * c)];
+            var rows = Rows(alongA);
             var perRow = (int)Math.Ceiling((double)bar.Count / rows.Count);
             foreach (var (row, k) in rows.Select((r, k) => (r, k)))
             {
-                var n = Math.Min(perRow, bar.Count - k * perRow);
-                if (n <= 0) break;
-                var free = Math.Max(row.Width - (piles.Count > 0 ? 0 : phi), 0);
-                var spacing = n > 1 ? free / (n - 1) : 0;
-                var start = center + across * (row.Center - (n > 1 ? free / 2 : 0)) + up * z;
-                list.Add(new RebarPlacement($"F{f.Id}.{i + 1}", RebarKind.Longitudinal, phi,
-                    [start - dir * half + up * leg, start - dir * half, start + dir * half, start + dir * half + up * leg],
-                    0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, across));
+                var total = Math.Min(perRow, bar.Count - k * perRow);
+                if (total <= 0) break;
+                // No bloco, o que não cabe na faixa com a folga livre (18.3.2.2) vai para a segunda camada, φ + folga acima.
+                var lower = piles.Count > 0 ? Math.Min(total, Fit(row.Width, phi)) : total;
+                foreach (var (n, layer) in new[] { (lower, 1), (total - lower, 2) }.Where(x => x.Item1 > 0))
+                {
+                    var free = Math.Max(row.Width - (piles.Count > 0 ? 0 : phi), 0);
+                    var spacing = n > 1 ? free / (n - 1) : 0;
+                    var start = center + across * (row.Center - (n > 1 ? free / 2 : 0)) + up * (z + (layer - 1) * (phi + Gap(phi)));
+                    list.Add(new RebarPlacement($"F{f.Id}.{i + 1}", RebarKind.Longitudinal, phi,
+                        [start - dir * half + up * leg, start - dir * half, start + dir * half, start + dir * half + up * leg],
+                        0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, across) { Layer = piles.Count > 0 ? layer : 0 });
+                }
             }
         }
 
@@ -533,7 +548,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             const double phiL = 0.008, phiS = 0.010, pitch = 0.20;
             var e = c + wrap + phiL / 2;
-            var (zLow, zTop) = (c + wrap + phiA + phiB + phiL / 2, f.H - c - wrap - phiL / 2);
+            var (zLow, zTop) = (c + wrap + phiA + liftA + phiB + liftB + phiL / 2, f.H - c - wrap - phiL / 2);
             Vector3 At(double a, double b, double z) => center + ua * a + ub * b + up * z;
             var loops = Math.Max(1, (int)Math.Floor((zTop - zLow) / pitch) + 1);
             list.Add(new RebarPlacement($"F{f.Id}.L", RebarKind.Stirrup, phiL,
@@ -565,7 +580,7 @@ public sealed partial class ConcreteMemberDesigner
 
         if (forces is not null)
         {
-            var mesh = c + phiA + phiB;
+            var mesh = c + wrap + phiA + liftA + phiB + liftB;
             foreach (var column in f.Columns)
             {
                 var top = model.GetNode(column.Node);

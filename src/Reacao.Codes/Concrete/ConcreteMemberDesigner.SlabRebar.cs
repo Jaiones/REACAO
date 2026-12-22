@@ -30,6 +30,7 @@ public sealed partial class ConcreteMemberDesigner
     /// </list>
     /// Com <paramref name="moments"/>, cada negativo vai além do ponto em que o momento negativo zera, deslocado de
     /// a_ℓ = 1,5d (19.4.1 e 18.3.2.3.1) e mais ℓb,nec mínimo (9.4.2.5), com as regras práticas acima como mínimo.
+    /// Cada marca tem um só φ e um só comprimento: conjuntos diferentes da mesma posição saem como "N1-2", "N1-3"...
     /// shortcut: contorno e aberturas pelos retângulos envolventes; o ponto de momento nulo sai dos centros das cascas
     /// (interpolação entre a última negativa e a primeira positiva), não de cada faixa.
     /// </summary>
@@ -184,7 +185,22 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
-        return new MemberRebars(plateId, cover, list);
+        return new MemberRebars(plateId, cover, Distinct(list));
+    }
+
+    // Uma marca = um φ e um comprimento (a folha do Revit ajusta o vergalhão pela marca): o primeiro conjunto de cada
+    // marca a mantém e os de outro φ ou comprimento (ao cm) viram "N1-2", "N1-3"..., na ordem em que saem.
+    private static List<RebarPlacement> Distinct(List<RebarPlacement> bars)
+    {
+        var seen = new Dictionary<string, List<(double Phi, double Length)>>();
+        return [.. bars.Select(b =>
+        {
+            var key = (b.Diameter, Math.Round(b.Points.Zip(b.Points.Skip(1), (u, v) => (v - u).Length).Sum(), 2));
+            var kinds = seen.TryGetValue(b.Mark, out var l) ? l : seen[b.Mark] = [];
+            var k = kinds.IndexOf(key);
+            if (k < 0) { kinds.Add(key); k = kinds.Count - 1; }
+            return k == 0 ? b : b with { Mark = $"{b.Mark}-{k + 1}" };
+        })];
     }
 
     private static (Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) Frame(Plate plate)
