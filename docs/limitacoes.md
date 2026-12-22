@@ -810,7 +810,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
 | Material com resistência própria | Média | O aço já usa o f_y e o f_u gravados no material (formato 37, `SteelGrades.Of`); o f_ck do concreto e a classe da madeira ainda saem do nome do material, e um concreto ou madeira criado fora do catálogo fica sem verificação. |
-| Alumínio sem material | Prática | Os perfis de alumínio da Aluminum Association existem, mas o catálogo não tem material de alumínio (E, G, α); a barra fica com o material escolhido à mão, e não há verificação de alumínio. |
+| Alumínio sem verificação | Prática | Ligas 6xxx de perfis extrudados (6061-T6, 6063-T5/T6, 6005-T5, 6351-T5/T6, 6082-T6) no catálogo, com f_y e f_u da Aluminum Association (Aluminum Standards and Data, Tabela 11.1) na menor faixa de espessura, e E, G, α e ρ da EN 1999-1-1:2007, 3.2.5, porque não há norma brasileira de projeto de alumínio. Falta a verificação (Normas) e a redução de resistência na zona afetada pela solda. |
 | Folhosas da Tabela 3 da NBR 7190-1 | Prática | O catálogo traz as folhosas da Tabela 2 (D20 a D60, corpos de prova) e as coníferas da Tabela 3. As folhosas da Tabela 3 (D18 a D70, peças estruturais) ficam de fora porque D30, D40, D50 e D60 repetem nomes da Tabela 2 com outros valores. |
 | Aços de tubos e de chapas finas | Prática | Entraram os ZAR da NBR 7008-1 (230 a 400). Faltam os aços de tubo (ASTM A500, VMB) e de chapa fina laminada (CF da NBR 6649 e 6650, NBR 5004), sem fonte conferida. |
 
