@@ -109,6 +109,44 @@ public class RailingDesignTests
         Assert.Equal(329.51 / Nbr8800Connections.FilletWeld(leg, 1, 485e3).Resistance, result.Trail!.Verdict!.Utilization, 4);
     }
 
+    /// <summary>
+    /// Banzo U 152,4 x 12,2 de escada (32,0°), mesa mais estreita que o montante CHS 48,3: placa lateral encostada na face
+    /// de trás da alma, quatro parafusos na alma dentro da altura livre d − 2·t_f, montante soldado na placa. Na alma, o
+    /// momento também gira o grupo: cortante por parafuso v = V/4 + M/(2·√2·a), a = distância entre linhas; com N = 0,3 kN,
+    /// V = 1 kN e M = 0,6 kN·m, a razão entre a cortante na alma e na mesa é (V/4 + M/(2·√2·a))/(V/4).
+    /// </summary>
+    [Fact]
+    public void Montante_de_lado_na_alma_do_banzo_U()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section S(string d) => ProfileCatalogs.FindAll(d).First().ToCoreSection();
+        var beam = new MemberDesign { Role = MemberRole.Beam };
+        var (foot, mid, top) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 1.6, 0, 1), model.AddNode(3, 3.2, 0, 2));
+        model.AddMember(new Member(1, foot, mid, S("U 152,4 x 12,2"), steel) { Design = beam });
+        model.AddMember(new Member(2, mid, top, S("U 152,4 x 12,2"), steel) { Design = beam });
+        model.AddMember(new Member(3, mid, model.AddNode(4, 1.6, 0, 2.1), S("Tubo Ø 48,30 x 3,00"), steel) { Design = beam });
+
+        var forces = new Base(0.3, 1.0, 0.6);
+        var c = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>().Single(x => x.Node == 2);
+        Assert.Equal(nameof(BracingTemplates.RailPostSide), c.Template);
+        var read = BracingTemplates.ReadRailPost(model, c)!.Value;
+        var u = BracingTemplates.Channel(read.Beam)!.Value;
+        Assert.True(read.Layout.Lever + 2 * read.Layout.Diameter <= u.Depth - 2 * u.Flange + 1e-9);
+
+        // A placa fica de lado, num plano vertical paralelo ao banzo, da face de trás da alma para fora.
+        var plate = ConnectionGeometry.Plates(model, c).Single().Faces.SelectMany(f => f).ToList();
+        Assert.Equal(read.Layout.Plate, plate.Max(p => p.Y) - plate.Min(p => p.Y), 6);
+        Assert.Equal(Math.Abs(u.Back), Math.Min(Math.Abs(plate.Min(p => p.Y)), Math.Abs(plate.Max(p => p.Y))), 6);
+
+        model.Connections = [c];
+        var result = Assert.Single(ConnectionChecks.Run(model, forces));
+        Assert.True(result.Trail!.Verdict!.Ok, string.Join("\n", result.Trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
+        Assert.Contains(result.Trail.All(), x => x.Title == "Pressão de contato na alma");
+        double Shear(bool web) => RailingDesign.Check(read.Section, read.Layout, u.Web, steel.Name, 0.3, 1.0, 0.6, web: web).All().Single(x => x.Title == "Parafuso ao corte").Verdict!.Utilization;
+        Assert.Equal((1.0 / 4 + 0.6 / (2 * Math.Sqrt(2) * read.Layout.Lever)) / (1.0 / 4), Shear(true) / Shear(false), 9);
+    }
+
     private sealed class Base(double n, double v, double m) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };

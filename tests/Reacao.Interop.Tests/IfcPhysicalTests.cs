@@ -93,6 +93,39 @@ public sealed class IfcPhysicalTests
     }
 
     [Fact]
+    public void Sloped_footing_goes_as_a_closed_solid_with_the_prismoid_volume()
+    {
+        // Sapata piramidal (formato 43) 1,2 × 1,0, h0 = 0,25, H = 0,5, pilar 0,2 × 0,1 deslocado e folga padrão de 2,5 cm.
+        var model = Frame();
+        model.Foundations = [model.Foundations[0] with { EdgeHeight = 0.25, OffsetX = 0.1 }];
+        var export = IfcPhysicalExporter.Export(model, I);
+        Assert.Empty(export.Warnings);
+        var db = new DatabaseIfc(new StringReader(export.Text));
+        var footing = db.OfType<IfcFooting>().Single();
+        var set = (IfcPolygonalFaceSet)footing.Representation.Representations.Single().Items.Single();
+        var p = ((IfcCartesianPointList3D)set.Coordinates).CoordList.Select(c => (X: c.Item1, Y: c.Item2, Z: c.Item3)).ToList();
+        Assert.Equal(12, p.Count);
+        Assert.Equal(10, set.Faces.Count);
+
+        // Volume pelo teorema da divergência (faces em leque); positivo = faces voltadas para fora.
+        var volume = set.Faces.Sum(f =>
+        {
+            var v = f.CoordIndex.Select(i => p[i - 1]).ToList();
+            return Enumerable.Range(1, v.Count - 2).Sum(k =>
+                v[0].X * (v[k].Y * v[k + 1].Z - v[k].Z * v[k + 1].Y)
+                - v[0].Y * (v[k].X * v[k + 1].Z - v[k].Z * v[k + 1].X)
+                + v[0].Z * (v[k].X * v[k + 1].Y - v[k].Y * v[k + 1].X)) / 6;
+        });
+        var (ta, tb) = (0.2 + 2 * 0.025, 0.1 + 2 * 0.025);
+        var frustum = 0.25 / 6 * (1.2 * 1.0 + ta * tb + 4 * ((1.2 + ta) / 2) * ((1.0 + tb) / 2));
+        Assert.Equal(1.2 * 1.0 * 0.25 + frustum, volume, 9);
+
+        // O topo fica sobre o pilar: com a sapata deslocada +0,1 em x, o topo sai a −0,1 do centro dela.
+        var top = p.Where(q => Math.Abs(q.Z - 0.5) < 1e-9).ToList();
+        Assert.Equal(-0.1, top.Average(q => q.X), 9);
+    }
+
+    [Fact]
     public void Section_without_outline_goes_as_its_bounding_box_and_without_bounds_is_warned()
     {
         var model = Frame();

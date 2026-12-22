@@ -115,7 +115,11 @@ public class SlabRebarsTests
         model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.010, 0.10) }];
         var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
         var c = r.Cover;
-        var mesh = r.Bars.Where(b => b.Mark == "N1").ToList();
+        // Uma marca por φ e comprimento (pedido do Revit): a barra inteira fica "N1" e os dois trechos cortados, de
+        // mesmo comprimento (abertura no meio do vão), "N1-2".
+        var mesh = r.Bars.Where(b => b.Mark.StartsWith("N1") && !b.Mark.StartsWith("N1R")).ToList();
+        Assert.All(mesh.GroupBy(b => b.Mark), g => Assert.Single(g.Select(b => Math.Round((b.Points[1] - b.Points[0]).Length, 2)).Distinct()));
+        Assert.Equal(["N1", "N1-2"], mesh.Select(b => b.Mark).Distinct().Order());
         var cut = Enumerable.Range(0, (int)Math.Floor((5 - 2 * c) / 0.10 + 1e-9) + 1).Count(k => c + k * 0.10 is var y && y >= 2 - 1e-9 && y <= 3 + 1e-9);
         Assert.Equal(cut, mesh.Where(b => Math.Abs(b.Points[1].X - (1.5 - c)) < 1e-9).Sum(b => b.Count));
         Assert.Equal(cut, mesh.Where(b => Math.Abs(b.Points[0].X - (2.5 + c)) < 1e-9).Sum(b => b.Count));

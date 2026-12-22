@@ -70,4 +70,19 @@ public class Nbr8800CompositeSlabTests
         var noGeometry = SlabCatalog.Embedded.SteelDecks.Single(d => d.Designation == "MBP-SD-50");
         Assert.Throws<NotSupportedException>(() => DeckSection.FromCatalog(noGeometry, 0.8));
     }
+
+    /// <summary>
+    /// Largura efetiva sob carga concentrada (EN 1994-1-1:2004, 9.4.3, à qual o Anexo N remete): carga de 0,2 m no meio
+    /// de vão de 3 m, capa de 0,075 m e revestimento de 0,03 m. b_m = 0,2 + 2·0,105 = 0,41 m; flexão biapoiada
+    /// 0,41 + 2·1,5·0,5 = 1,91 m; contínua 0,41 + 1,33·0,75 = 1,4075 m; cortante a 0,5 m do apoio 0,41 + 0,5·(1 − 0,5/3).
+    /// </summary>
+    [Fact]
+    public void Largura_efetiva_sob_carga_concentrada()
+    {
+        Assert.Equal(1.91, Nbr8800CompositeSlab.LoadWidth(0.2, 0.075, 0.03, 1.5, 3, 10), 12);
+        Assert.Equal(1.4075, Nbr8800CompositeSlab.LoadWidth(0.2, 0.075, 0.03, 1.5, 3, 10, continuous: true), 12);
+        Assert.Equal(0.41 + 0.5 * (1 - 0.5 / 3), Nbr8800CompositeSlab.LoadWidth(0.2, 0.075, 0.03, 0.5, 3, 10, forShear: true), 12);
+        Assert.Equal(1.2, Nbr8800CompositeSlab.LoadWidth(0.2, 0.075, 0.03, 1.5, 3, 1.2), 12); // limitada pela laje
+        Assert.Throws<ArgumentOutOfRangeException>(() => Nbr8800CompositeSlab.LoadWidth(0.2, 0.075, 0.03, 2, 3, 10));
+    }
 }
