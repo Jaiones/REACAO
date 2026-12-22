@@ -713,6 +713,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | --- | --- | --- |
 | Verificação das correntes | Média | As correntes (barra redonda, só tração) entram no modelo e na análise, mas a fachada de aço ainda não verifica a barra redonda (SECAO_PENDENTE); pedido à Normas. |
 | Travamento só na mesa superior | Prática | As correntes travam a mesa superior da terça (L_b e K·L do eixo fraco). Na sucção do vento a mesa inferior fica comprimida e destravada; com o L_b informado à mão ou com linha de corrente também na mesa inferior. |
+| Longarinas só nas paredes laterais | Prática | O gerador põe longarinas (deitadas, giro de 90°) só nas paredes laterais; os oitões ficam sem fechamento. A mesa marcada como travada nas correntes é a de cima da seção deitada, sem ligar ao lado do pano. |
 | Travamentos na coordenada da peça | Prática | As posições das correntes ficam em metros a partir do início da terça (a peça), não de cada parte; editar o critério de uma parte à mão recusa posições maiores que a parte. |
 
 ## Catálogo: componentes de laje (ADR 0132)
