@@ -34,6 +34,12 @@ internal static class ColdFormedMemberDesigner
         /// <summary>Número de almas que resistem ao cortante (9.8.3): 2 na cartola.</summary>
         public int Webs { get; init; } = 1;
 
+        /// <summary>
+        /// Cantoneira: só força axial, compressão pelo método da largura efetiva (9.2.2, abas AL em
+        /// <see cref="CompressionSection.Elements"/>) nos eixos principais, com o maior comprimento de flambagem nos dois.
+        /// </summary>
+        public bool AxialOnly { get; init; }
+
         /// <summary>Cartola: j do Anexo E e as faixas com as abas comprimidas (momento negativo); nulo nas demais.</summary>
         public (double J, bool ShearCenterAbove, Func<StripSection> StripsDown)? Hat { get; init; }
     }
@@ -46,8 +52,28 @@ internal static class ColdFormedMemberDesigner
         // Z: ponto-simétrico, centro de cisalhamento no centroide; flambagem pelos eixos principais.
         CompressionSection Zee() => new(p.Area, p.I1, p.I2, p.J, p.Cw ?? 0);
         var key = $"{section.Name}|{section.T}|{section.InnerRadius}";
+        CompressionSection Angle(ColdFormedAngleSection a)
+        {
+            double dx = (p.ShearCenterX ?? p.CentroidX) - p.CentroidX, dy = (p.ShearCenterY ?? p.CentroidY) - p.CentroidY;
+            double c = Math.Cos(p.PrincipalAngle), s = Math.Sin(p.PrincipalAngle);
+            double u = dx * c + dy * s, v = -dx * s + dy * c;
+            var flat = a.T + a.InnerRadius;
+            var mono = Math.Abs(v) < 1e-6 * Math.Max(a.A, a.B);
+            return new CompressionSection(p.Area, p.I1, p.I2, p.J, p.Cw ?? 0, mono ? SectionSymmetry.MonoX : SectionSymmetry.None, X0: u, Y0: mono ? 0 : v)
+            {
+                Elements = [new PlateElement("aba a", a.A - flat, a.T, PlateGroup.AL3), new PlateElement("aba b", a.B - flat, a.T, PlateGroup.AL3)],
+            };
+        }
+
         return section switch
         {
+            // Cantoneira dobrada: eixos principais (x = I1, y = I2) e centro de torção no canto. Abas iguais são
+            // monossimétricas em relação ao eixo de maior inércia (bissetriz); abas desiguais, assimétricas (9.7.2.3).
+            ColdFormedAngleSection a => new("cantoneira dobrada", key + $"|{a.A}|{a.B}", Math.Max(a.A, a.B), Math.Min(a.A, a.B), 0, a.T, a.InnerRadius,
+                LocalBucklingCase.PlainChannelOrZ, null, LateralBucklingShape.Symmetric, Angle(a), () => throw new NotSupportedException("Cantoneira sem faixas finitas."))
+            {
+                AxialOnly = true,
+            },
             // Cartola: eixo y (vertical) é o de simetria; mesa no alto, abas embaixo. Linha média: a_m = b_f − t,
             // b_m = b_w − t e c_m = D − t/2 (D medido do canto externo da alma).
             ColdFormedHatSection h => new("cartola", key + $"|{h.Bw}|{h.Bf}|{h.D}", h.Bw, h.Bf, h.D, h.T, h.InnerRadius,
@@ -117,13 +143,25 @@ internal static class ColdFormedMemberDesigner
 
         if (compression.F.N < 0 && !design.SkipBuckling)
         {
-            var kl = TableOrStrips(() => Nbr14762.LocalCoefficient(shape.Local, bf / bw, d / bw),
-                () => FiniteStrip.Signature(shape.Strips(), MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t), "9");
             var lengths = new UnbracedLengths(
                 (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length),
                 (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(length),
                 length);
-            var r = Nbr14762.Compression(section, lengths, steel, axialForce: -compression.F.N, mse: new EffectiveSectionData(kl, bw, t));
+            EffectiveSectionData? mse = null;
+            if (shape.AxialOnly)
+            {
+                // Os eixos principais da cantoneira não são os eixos locais da barra: o maior K·L nos dois.
+                var kl0 = Math.Max(lengths.Lx, lengths.Ly);
+                lengths = new UnbracedLengths(kl0, kl0, length);
+            }
+            else
+            {
+                var kl = TableOrStrips(() => Nbr14762.LocalCoefficient(shape.Local, bf / bw, d / bw),
+                    () => FiniteStrip.Signature(shape.Strips(), MinHalfWave, MaxHalfWave, e: steel.E).Local?.CriticalStress / Plate(steel.E, bw, t), "9");
+                mse = new EffectiveSectionData(kl, bw, t);
+            }
+
+            var r = Nbr14762.Compression(section, lengths, steel, axialForce: -compression.F.N, mse: mse);
             nc = r.Resistance;
             add("nbr14762.compressao", "Compressão", Nbr14762.Ref("9.7.2"), compression, r.Trail);
             if (nDist is { } nd)
@@ -132,6 +170,13 @@ internal static class ColdFormedMemberDesigner
                 nc = Math.Min(nc.Value, dist.Value);
                 add("nbr14762.distorcional", "Compressão: distorcional", Nbr14762.Ref("9.7.3"), compression, dist);
             }
+        }
+
+        if (shape.AxialOnly)
+        {
+            if (all.Any(a => a.F.My != 0 || a.F.Mz != 0 || a.F.Vy != 0 || a.F.Vz != 0))
+                notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CANTONEIRA_FLEXAO", $"Flexão e cortante na {shape.Name} ainda não verificados pela fachada (só força axial).", Nbr14762.Ref("9.8")));
+            return;
         }
 
         // Flexão em x. U e Z são simétricos em relação ao eixo x: um só valor. Na cartola, cada sinal do momento comprime

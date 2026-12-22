@@ -105,6 +105,31 @@ public sealed class OtherAnalysesTests
         Assert.All(set.States, s => Assert.True(s.Mode!.Value > 0));
         Assert.True(set.States[0].Mode!.Value <= set.States[1].Mode!.Value);
     }
+
+    /// <summary>
+    /// Pilar biapoiado de 4 m numa barra só (W 200 × 15, I = 0,9·10⁻⁶ m⁴ no eixo fraco), 10 kN no topo. Euler:
+    /// P_cr = π²EI/L² = 111,0 kN, fator 11,10 (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art. 2.1). Uma
+    /// barra por lado daria 12·EI/L² (+22%); a flambagem divide sozinha em 4 trechos, avisa, e o documento não muda.
+    /// </summary>
+    [Fact]
+    public void Buckling_divides_the_members_by_itself()
+    {
+        var m = new StructuralModel();
+        var bottom = m.AddNode(1, 0, 0, 0);
+        var top = m.AddNode(2, 0, 0, 4);
+        m.AddMember(new Member(1, bottom, top, SampleModels.Wsmall, SampleModels.Steel));
+        m.AddSupport(new Support(bottom, [true, true, true, false, false, true]));
+        m.AddSupport(new Support(top, [true, true, false, false, false, false]));
+        m.AddLoadCase(new LoadCase("N")).Add(new NodalLoad(top, Fz: -10));
+        var d = ModelBridge.FromModel(m);
+
+        var set = AnalysisRunner.RunBuckling(d, 1, TestContext.Current.CancellationToken);
+        Assert.False(set.HasErrors, string.Join("; ", set.Messages.Select(x => x.Text)));
+        var euler = Math.PI * Math.PI * 200e6 * 0.9e-6 / 16 / 10;
+        Assert.Equal(euler, set.States[0].Mode!.Value, euler * 1e-3); // 4 trechos: +0,05%
+        Assert.Contains(set.Messages, x => x.Code == "FLAMBAGEM_DIVISOES");
+        Assert.Equal(1, d.Analysis.MemberDivisions);
+    }
 }
 
 /// <summary>Forma do modo dentro da barra: Hermite pelas rotações dos nós.</summary>
