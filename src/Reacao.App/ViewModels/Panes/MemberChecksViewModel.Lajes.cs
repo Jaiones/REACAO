@@ -24,6 +24,9 @@ public sealed record SlabServiceCheckRow(string Slab, string Deflection, string 
 /// <summary>Laje protendida: tensões da pior seção de uma situação (MPa), já formatadas.</summary>
 public sealed record PrestressCheckRow(string Slab, string Situation, string Combination, string Stresses, string Limits, string Utilization, string Status);
 
+/// <summary>ELU ou ELS-W de uma faixa de laje protendida, na estação que governa.</summary>
+public sealed record PrestressDesignRow(string Slab, string Check, string Where, string Combination, string Value, string Status);
+
 // Abas Lajes e Punção da tela do concreto (pendência da Interface B): as contas vêm de SlabChecks (Reacao.Editor).
 public sealed partial class MemberChecksViewModel
 {
@@ -50,6 +53,54 @@ public sealed partial class MemberChecksViewModel
     public ObservableCollection<PrestressCheckRow> PrestressRows { get; } = [];
 
     public bool HasPrestress => PrestressRows.Count > 0;
+
+    /// <summary>ELU de flexão e ELS-W das faixas das lajes protendidas (SlabChecks.PrestressedUltimate e PrestressedCracking).</summary>
+    public ObservableCollection<PrestressDesignRow> PrestressDesignRows { get; } = [];
+
+    public bool HasPrestressDesign => PrestressDesignRows.Count > 0;
+
+    private void FillPrestressDesign(IReadOnlyList<PrestressedUltimateRow> ultimate, IReadOnlyList<PrestressedCrackRow> cracking)
+    {
+        PrestressDesignRows.Clear();
+        var c = _l.Culture;
+        string N(double v, string f = "0.##") => v.ToString(f, c);
+        string Where(char direction, double station, string strip, double from, double to, bool top) =>
+            _l.Format("slabPrestressDesign.where", direction, N(station), to > from ? $"{strip} ({N(from)}–{N(to)} m)" : strip,
+                _l[top ? "slabPrestressDesign.top" : "slabPrestressDesign.bottom"]);
+        foreach (var r in PrestressDesignSummary.Ultimate(ultimate))
+        {
+            PrestressDesignRows.Add(new PrestressDesignRow(r.Name, _l["slabPrestressDesign.ultimate"], Where(r.Direction, r.Station, r.Strip, r.From, r.To, r.Top),
+                r.Combination, _l.Format("slabPrestressDesign.ultimateValue", N(r.Md), N(r.AsPerMeter * 1e4), N(r.Result.XOverD)),
+                r.Result.Error ?? _l["checks.status.Ok"]));
+        }
+
+        foreach (var r in PrestressDesignSummary.Cracking(cracking))
+        {
+            PrestressDesignRows.Add(new PrestressDesignRow(r.Name, _l["slabPrestressDesign.cracking"], Where(r.Direction, r.Station, r.Strip, r.From, r.To, r.Top),
+                r.Combination, _l.Format("slabPrestressDesign.crackingValue", N(r.Wk * 1000), N(r.WkLimit * 1000, "0.0"), N(r.SteelStress / 1000, "0")),
+                _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        }
+
+        OnPropertyChanged(nameof(HasPrestressDesign));
+    }
+
+    /// <summary>Linhas do Status para as faixas protendidas que não atendem.</summary>
+    private IEnumerable<ElementStatusRow> PrestressDesignStatus(IReadOnlyList<PrestressedUltimateRow> ultimate, IReadOnlyList<PrestressedCrackRow> cracking)
+    {
+        foreach (var g in ultimate.Where(r => !r.Ok).GroupBy(r => r.Plate))
+        {
+            var r = g.First();
+            yield return new ElementStatusRow(string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind.Fails"], "LAJE_PROTENDIDA_ELU", r.Result.Error!, null);
+        }
+
+        foreach (var g in cracking.Where(r => !r.Ok).GroupBy(r => r.Plate))
+        {
+            var r = g.MaxBy(x => x.Wk)!;
+            yield return new ElementStatusRow(string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind.Fails"], "LAJE_PROTENDIDA_ELS_W",
+                _l.Format("slabPrestressDesign.crackingValue", (r.Wk * 1000).ToString("0.##", _l.Culture), (r.WkLimit * 1000).ToString("0.0", _l.Culture),
+                    (r.SteelStress / 1000).ToString("0", _l.Culture)), null);
+        }
+    }
 
     private void FillPrestress(IReadOnlyList<PrestressedSlabRow> rows)
     {

@@ -101,6 +101,28 @@
         </StackPanel>
         <TextBlock Grid.Row="10" Grid.Column="2" Text="{l:Tr wind.opening.hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
       </Grid>
+      <TextBlock Text="{l:Tr wind.neighbors}" FontSize="13" FontWeight="SemiBold" Margin="0,6,0,0" />
+      <TextBlock Text="{l:Tr wind.neighbors.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <ItemsControl ItemsSource="{Binding Neighbors}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:NeighborRow">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,1">
+              <TextBlock Text="{Binding Text}" FontSize="12.5" VerticalAlignment="Center" />
+              <Button Content="{l:Tr wind.neighbor.remove}" FontSize="11.5" CommandParameter="{Binding Index}"
+                      Command="{Binding $parent[UserControl].((p:WindViewModel)DataContext).RemoveNeighborCommand}" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBox Text="{Binding NeighborX}" Width="60" Watermark="x (m)" />
+        <TextBox Text="{Binding NeighborY}" Width="60" Watermark="y (m)" />
+        <TextBox Text="{Binding NeighborWidth}" Width="80" Watermark="{l:Tr wind.neighbor.width}" />
+        <TextBox Text="{Binding NeighborDepth}" Width="90" Watermark="{l:Tr wind.neighbor.depth}" />
+        <TextBox Text="{Binding NeighborHeight}" Width="70" Watermark="{l:Tr wind.neighbor.height}" />
+        <Button Content="{l:Tr wind.neighbor.add}" Command="{Binding AddNeighborCommand}" />
+      </StackPanel>
+      <TextBlock Text="{Binding NeighborError}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
       <TextBlock Text="{l:Tr wind.panels.none}" IsVisible="{Binding !HasPanels}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
       <StackPanel Orientation="Horizontal" Spacing="10">
         <Button Content="{l:Tr wind.generate}" Command="{Binding GenerateCommand}" Classes="accent" />

@@ -38,6 +38,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
+        // Cargas dos panos levadas às barras, para a massa do piso da vibração; montado só se alguma viga precisar.
+        var loaded = new Lazy<Reacao.Core.Preprocessing.AnalysisModel?>(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null);
         return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
@@ -105,7 +107,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
             if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
             {
-                var (vibration, why) = Vibration(member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
+                var (vibration, why) = Vibration(model, loaded, member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
                 if (vibration is not null)
                     deflection.Add(new MemberCheck("nbr8800.vibracao", vibration.Title, vibration.Norm!, "frequente", (piece?.Length ?? member.Length) / 2, vibration.Verdict!.Utilization, vibration));
                 else
@@ -113,6 +115,36 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             }
             return result with { Checks = result.Checks.Concat(local).Concat(deflection).ToList(), Notes = notes };
         });
+    }
+
+    /// <summary>
+    /// Fator da rigidez à flexão no eixo forte da viga mista para a análise: I_ef/I_a, com I_ef da seção mista para
+    /// cargas de curta duração (NBR 8800:2024, L.5.2.2.1) e I_a do perfil. Nulo quando a barra não é viga mista
+    /// que a fachada verifica (critério sem <c>composite.*</c>, perfil que não é I ou H em pé, aço fora do catálogo,
+    /// critério inválido): a análise fica com a rigidez do perfil.
+    /// </summary>
+    public static double? CompositeBendingFactor(StructuralModel model, Member m)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(m);
+        try
+        {
+            if (CompositeBeamCriteria.FromOptions(model.EffectiveDesignOptions(m)) is not { } mc || !m.IsPrismatic
+                || m.Section.AxisOnLocalY == SectionAxis.Y || SteelGrades.Of(m.Material) is not { } grade
+                || Profile(m.Section) is not var (profile, family) || CompositeOf(m.Section, profile, family) is not null
+                || profile.Shape != ProfileShape.ParallelFlangeI || profile.Section is not CatalogI ci)
+                return null;
+            var p = profile.Properties;
+            var steelI = new ISection(ci.D, ci.Bf, ci.Tf, ci.Tw, ci.D - 2 * ci.Tf - 2 * ci.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, family.Fabrication == Fabrication.Welded);
+            var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+            var beam = new CompositeBeam(steelI, steel, mc.Slab, m.Length, mc.BeamSpacing / 2, mc.BeamSpacing / 2, mc.Stud, mc.StudCount, mc.Shored);
+            var factor = Nbr8800CompositeBeam.Resistance(beam).EffectiveInertia / p.Ix;
+            return factor > 1 ? factor : null;
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -399,7 +431,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var tension = Max(f => f.N);
         var compression = Max(f => -f.N);
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: design, length: length) is { Exempt: false } sl)
+        // Na viga mista a mesa presa à laje pelos conectores impede a flambagem em torno do eixo fraco (L.1): só o eixo forte conta.
+        var slenderDesign = mixed is not null ? design with { BucklingZ = BucklingAxis.WithLength(0) } : design;
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: slenderDesign, length: length) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
@@ -1308,13 +1342,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// é tomada como mista com o concreto não fissurado e E_c dinâmico (I.1.7), mesmo calculada como aço só; a laje vem
     /// das chaves da viga mista. Devolve o passo ou o motivo de não verificar.
     /// </summary>
-    private static (CalcStep? Step, string Why) Vibration(Member m, IReadOnlyDictionary<string, string> options, double length)
+    private static (CalcStep? Step, string Why) Vibration(StructuralModel model, Lazy<Reacao.Core.Preprocessing.AnalysisModel?> loaded, Member m, IReadOnlyDictionary<string, string> options, double length)
     {
         double? Get(string key) => options.TryGetValue(key, out var t) && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
-        if (Get(VibrationKeys.FloorMass) is not { } mass)
-            return (null, "informe nos critérios a massa do piso (combinação frequente), a largura do piso, a espessura da laje e a distância entre as vigas.");
         if (Get(CompositeBeamKeys.SlabThickness) is not { } tc || Get(CompositeBeamKeys.BeamSpacing) is not { } b || Get(VibrationKeys.FloorWidth) is not { } width)
-            return (null, "faltam a espessura da laje, a distância entre as vigas ou a largura do piso nos critérios.");
+            return (null, "informe nos critérios a espessura da laje e a distância entre as vigas (viga mista) e a largura do piso.");
+        var given = Get(VibrationKeys.FloorMass);
+        if ((given ?? FloorMass(loaded.Value?.Model ?? model, loaded.Value?.MemberPieces, m, b)) is not { } mass)
+            return (null, "sem carga vertical na viga nos casos permanentes e variáveis (carga em laje de cascas não chega à barra); informe a massa do piso no critério.");
         if (Profile(m.Section) is not var (profile, _) || profile.Shape != ProfileShape.ParallelFlangeI || m.Section.AxisOnLocalY == SectionAxis.Y
             || m.Section.Profile?.Arrangement is not null || SteelGrades.Of(m.Material) is not { } grade)
             return (null, "só em perfil I ou H simples, em pé, com aço conhecido.");
@@ -1323,7 +1358,36 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var alpha = grade.ElasticModulus / Nbr8800Vibration.DynamicConcreteModulus;
         var ib = Nbr8800Vibration.CompositeInertia(p.Area, p.Ix, d, Math.Min(length / 4, b), tc, Get(CompositeBeamKeys.FormHeight) ?? 0, alpha);
         var floor = new WalkingFloor(length, b, ib, tc * tc * tc / 12 / alpha, mass, width, Get(VibrationKeys.Damping) ?? 0.02, Get(VibrationKeys.PeakLimit) ?? 0.05, grade.ElasticModulus);
-        return (Nbr8800Vibration.Walking(floor), string.Empty);
+        var step = Nbr8800Vibration.Walking(floor);
+        if (given is null)
+            step.Find("nbr8800.vibracao.delta")!.Comment = "m dos casos do modelo: (G + 0,1·Q) vertical sobre a barra, dividido por b e por g (I.1.5, ψ = 0,1).";
+        return (step, string.Empty);
+    }
+
+    /// <summary>
+    /// Massa do piso (kg/m²) pela combinação frequente da vibração (I.1.5: ψ_1 = ψ_2 = 0,1): soma das cargas verticais
+    /// distribuídas na barra (e nos trechos dela no modelo de análise) e do peso próprio, com os casos permanentes inteiros
+    /// e os variáveis a 0,1, dividida pela distância entre vigas e por g. Nula sem carga.
+    /// </summary>
+    internal static double? FloorMass(StructuralModel model, IReadOnlyDictionary<int, IReadOnlyList<Reacao.Core.Preprocessing.MemberPiece>>? pieces, Member m, double spacing)
+    {
+        var ids = pieces is not null && pieces.TryGetValue(m.Id, out var list) ? list.Select(p => p.MemberId).Append(m.Id).ToHashSet() : [m.Id];
+        double total = 0;
+        foreach (var c in model.LoadCases)
+        {
+            var psi = c.Nature switch { LoadNature.Permanent => 1.0, LoadNature.Variable => 0.1, _ => 0.0 };
+            if (psi == 0)
+                continue;
+            var down = c.UniformLoads.Where(l => ids.Contains(l.Member.Id) && l.Direction == LoadDirection.GlobalZ).Sum(l => -l.Value * l.Member.Length)
+                + c.DistributedLoads.Where(l => ids.Contains(l.Member.Id) && l.Direction == LoadDirection.GlobalZ)
+                    .Sum(l => -(l.StartValue + l.EndValue) / 2 * ((l.EndPosition ?? l.Member.Length) - l.StartPosition));
+            if (c.IncludeSelfWeight)
+                down += m.Section.Area * m.Material.UnitWeight * c.SelfWeightFactor * m.Length;
+            total += psi * down;
+        }
+
+        var mass = total / m.Length / spacing * 1000 / 9.81;
+        return mass > 0 ? mass : null;
     }
 
     /// <summary>Perfil I de mesas paralelas do catálogo nas cotas da NBR 8800 (h entre os raios); nulo nas demais seções.</summary>
