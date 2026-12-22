@@ -420,6 +420,12 @@ public sealed record LayeredShellOptions
     public int MaxIterations { get; init; } = 60;
 
     /// <summary>
+    /// Quantas vezes um passo que não converge pode ser dividido ao meio (padrão 6, até 1/64 do passo). Menos divisões
+    /// declaram a não convergência mais cedo, para quem só precisa saber se a carga é alcançada.
+    /// </summary>
+    public int MaxHalvings { get; init; } = 6;
+
+    /// <summary>
     /// Pivô nulo da tangente relativo à própria linha (padrão: ao maior coeficiente da matriz). Use em malhas com elos
     /// ou molas muito rígidos ao lado de cascas que plastificam, sobretudo com o controle de deslocamento: o teste pela
     /// matriz declara colapso quando a flexão da casca plastificada fica abaixo de 10⁻¹¹ do elo. Com controle de carga,
@@ -565,6 +571,8 @@ public static class LayeredShellAnalysis
         var lambda = 0.0;
         var origin = 0.0;
         var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
+        // Verdadeiro quando o último TryStep refez a tangente em toda iteração (já foi um Newton completo).
+        var everyIterationRefreshed = false;
         // Um passo até o alvo (fator de carga ou deslocamento de controle) por Newton; falso se não convergir.
         bool TryStep(double target, bool modified)
         {
@@ -576,6 +584,9 @@ public static class LayeredShellAnalysis
             SkylineLdl? lu = null;
             double[]? byLoad = null;
             var previous = double.MaxValue;
+            var best = double.MaxValue;
+            var stalled = 0;
+            everyIterationRefreshed = true;
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
                 AnalysisScope.Check();
@@ -595,7 +606,17 @@ public static class LayeredShellAnalysis
                 }
 
                 var norm = residual.Max(Math.Abs);
+                // Newton que não melhora o melhor resíduo em 8 iterações seguidas diverge ou oscila: desiste já e deixa o
+                // passo ser dividido, em vez de gastar as 60 iterações (cada uma com uma fatoração) em cada nível.
+                stalled = norm < best ? 0 : stalled + 1;
+                best = Math.Min(best, norm);
+                if (stalled >= 8)
+                {
+                    return false;
+                }
+
                 var refresh = !modified || lu is null || norm > 0.3 * previous;
+                everyIterationRefreshed &= refresh;
                 previous = norm;
                 double[] delta;
                 try
@@ -651,7 +672,7 @@ public static class LayeredShellAnalysis
             return false;
         }
 
-        // Passo que não converge é dividido ao meio (até 2⁶ partes), voltando ao estado do início dele.
+        // Passo que não converge é dividido ao meio (até 2^MaxHalvings partes), voltando ao estado do início dele.
         void Advance(double from, double to, int depth, int step)
         {
             var savedQ = (double[])q.Clone();
@@ -664,7 +685,7 @@ public static class LayeredShellAnalysis
             // O Newton modificado pode se perder num patamar plástico: antes de dividir o passo, ele é refeito com a
             // tangente nova em toda iteração.
             var converged = TryStep(to, modified: true);
-            if (!converged)
+            if (!converged && !everyIterationRefreshed)
             {
                 savedQ.CopyTo(q, 0);
                 lambda = control < 0 ? to : savedLambda;
@@ -677,7 +698,7 @@ public static class LayeredShellAnalysis
                 return;
             }
 
-            if (depth >= 6)
+            if (depth >= options.MaxHalvings)
             {
                 throw new InvalidOperationException(
                     $"A análise de cascas em camadas não convergiu no passo {step} de {options.Steps} (fator de carga {lambda:G4}).").With("CAMADAS_NAO_CONVERGIU", ("passo", step), ("passos", options.Steps), ("fator", lambda));

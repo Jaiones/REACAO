@@ -42,10 +42,12 @@ public sealed partial class GeneratorsViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["gen.title"];
-        Kinds = [new(l["gen.kind.frame"], null, "frame"), new(l["gen.kind.shed"], null, "shed"), new(l["gen.kind.space"], null, "space"), new(l["gen.kind.truss"], "0.5"), new(l["gen.kind.grid"], "0.5")];
+        Kinds = [new(l["gen.kind.frame"], null, "frame"), new(l["gen.kind.shed"], null, "shed"), new(l["gen.kind.space"], null, "space"), new(l["gen.kind.truss"], null, "truss"), new(l["gen.kind.grid"], "0.5")];
         _kind = Kinds[0];
         Directions = [new(l["gen.dir.x"], false), new(l["gen.dir.y"], true)];
         Supports = [new(l["support.fixed"], SupportType.Fixed), new(l["support.pinned"], SupportType.Pinned)];
+        Patterns = [new(l["gen.truss.howe"], TrussPattern.Howe), new(l["gen.truss.pratt"], TrussPattern.Pratt), new(l["gen.truss.warren"], TrussPattern.Warren)];
+        _pattern = Patterns[0];
         _direction = Directions[0];
         _support = Supports[0];
         Refresh();
@@ -55,6 +57,7 @@ public sealed partial class GeneratorsViewModel : Document
     public IReadOnlyList<GeneratorKind> Kinds { get; }
     public IReadOnlyList<GeneratorChoice> Directions { get; }
     public IReadOnlyList<GeneratorChoice> Supports { get; }
+    public IReadOnlyList<GeneratorChoice> Patterns { get; }
 
     /// <summary>Seções e materiais da ferramenta Barra (os do modelo, os do catálogo e os escolhidos no catálogo).</summary>
     public ObservableCollection<Section> Sections { get; }
@@ -74,7 +77,7 @@ public sealed partial class GeneratorsViewModel : Document
 
     /// <summary>Gerador escolhido na galeria.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
+    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
     private GeneratorKind _kind;
 
     public bool IsShed => Kind.Key == "shed";
@@ -83,6 +86,30 @@ public sealed partial class GeneratorsViewModel : Document
     public bool IsSpace => Kind.Key == "space";
 
     public bool IsFrame => Kind.Key == "frame";
+
+    /// <summary>Treliça plana (GeneratorEdits.Truss): banzos e diagonais rotulados, apoio fixo e móvel nas pontas.</summary>
+    public bool IsTruss => Kind.Key == "truss";
+
+    public bool HasColumns => !IsTruss;
+    public bool IsFrameOrSpace => IsFrame || IsSpace;
+    public bool HasBrace => IsShed || IsTruss;
+    public bool HasDirection => IsFrame || IsTruss;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private GeneratorChoice _pattern;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _trussSpanText = "12";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _trussPanelsText = "6";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _trussEndText = "0";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _trussMidText = "2";
+
+    private (double Span, int Panels, double End, double Mid)? TrussInput =>
+        Num(TrussSpanText) is { } span && int.TryParse(TrussPanelsText.Trim(), out var n) && Num(TrussEndText) is { } end && Num(TrussMidText) is { } mid
+            ? (span, n, end, mid) : null;
+
+    private IReadOnlyList<GeneratorEdits.TrussLine> TrussLines()
+    {
+        var i = TrussInput!.Value;
+        return GeneratorEdits.TrussLines(Origin!.Value, (TrussPattern)Pattern.Value, i.Span, i.Panels, i.End, i.Mid, (bool)Direction.Value);
+    }
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _spansYText = "2x5";
 
@@ -140,6 +167,8 @@ public sealed partial class GeneratorsViewModel : Document
         {
             if (Problem() is not null)
                 return [];
+            if (IsTruss) // banzos em azul (como vigas); diagonais e montantes no traço dos pilares
+                return TrussLines().Select(l => new GeneratorEdits.Line(l.Start, l.End, l.Role != MemberRole.Beam)).ToList();
             if (IsShed) // esboço: o primeiro pórtico (pilares e as duas águas)
             {
                 var y0 = Origin!.Value.Y;
@@ -160,14 +189,15 @@ public sealed partial class GeneratorsViewModel : Document
     }
 
     public string Summary => Problem() ?? (Lines.Count == 0 ? L["gen.invalid"]
+        : IsTruss ? L.Format("gen.truss.summary", Lines.Count, Lines.SelectMany(l => new[] { l.Start, l.End }).Distinct().Count())
         : IsShed ? L.Format("gen.shed.summary", ShedInput!.Value.Bays.Count + 1, ShedLines.Count,
             ShedLines.Count(l => l.Role == MemberRole.Purlin), ShedLines.Count(l => l.Role == MemberRole.Tie))
         : IsSpace ? L.Format("gen.space.summary", Spans.Count, SpansY.Count, Heights.Count,
             GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count, (Spans.Count + 1) * (SpansY.Count + 1))
         : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1));
 
-    public bool CanGenerate => Lines.Count > 0 && ColumnSection is not null && BeamSection is not null && Material is not null
-        && (!IsShed || (PurlinSection is not null && BraceSection is not null));
+    public bool CanGenerate => Lines.Count > 0 && (IsTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
+        && (!IsShed || (PurlinSection is not null && BraceSection is not null)) && (!IsTruss || BraceSection is not null);
 
     private Vec3? Origin => Num(OriginX) is { } x && Num(OriginY) is { } y && Num(OriginZ) is { } z ? new Vec3(x, y, z) : null;
 
@@ -176,6 +206,22 @@ public sealed partial class GeneratorsViewModel : Document
     {
         if (IsShed)
             return ShedInput is null ? L["gen.shed.invalid"] : Origin is null ? L["gen.origin.invalid"] : ShedProblem();
+        if (IsTruss)
+        {
+            if (TrussInput is null)
+                return L["gen.truss.invalid"];
+            if (Origin is null)
+                return L["gen.origin.invalid"];
+            try
+            {
+                TrussLines();
+                return null;
+            }
+            catch (ArgumentException e)
+            {
+                return e.Message;
+            }
+        }
         var (spans, e1) = ReferenceGenerator.ParseSpacings(SpansText);
         if (e1 is not null || spans!.Count == 0)
             return L["gen.spans"] + ": " + (e1 ?? L["gen.invalid"]);
@@ -217,36 +263,48 @@ public sealed partial class GeneratorsViewModel : Document
             _chosen[field] = value;
     }
 
-    /// <summary>Material de concreto com perfil de aço (ou o contrário) troca pilar e viga pelo padrão do material.</summary>
+    /// <summary>
+    /// Material de outra família troca as seções pelo padrão dele: concreto (pilar 20×40, viga 20×50), madeira (banzo/viga
+    /// 6x16, diagonal, terça e tirante 6x12, pilar 15x15) ou os perfis de aço; o usuário ajusta depois. Teste de usuário novo
+    /// (22/12): a tesoura de madeira saía com W 310 e cantoneira.
+    /// </summary>
     partial void OnMaterialChanged(Material? value)
     {
         if (value is null || value.Name == _chosenMaterial?.Name)
             return;
         _chosenMaterial = value;
-        ColumnSection = Suited(ColumnSection, "Ret 20×40");
-        BeamSection = Suited(BeamSection, "Ret 20×50");
+        ColumnSection = Suited(ColumnSection, value.Kind, "Ret 20×40", "Mad 15x15", DefaultSection);
+        BeamSection = Suited(BeamSection, value.Kind, "Ret 20×50", "Mad 6x16", DefaultSection);
+        PurlinSection = Suited(PurlinSection, value.Kind, null, "Mad 6x12", DefaultPurlin);
+        BraceSection = Suited(BraceSection, value.Kind, null, "Mad 6x12", DefaultBrace);
     }
 
-    private Section? Suited(Section? section, string concrete)
+    private Section? Suited(Section? section, MaterialKind kind, string? concrete, string timber, Func<Section?> steel)
     {
-        var isConcrete = Material?.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete;
-        if (section is null || isConcrete == ConcreteSections.TryParse(section.Name, out _))
-            return section;
-        if (!isConcrete)
-            return DefaultSection();
-        // Só o perfil do catálogo de aço é trocado; seção do usuário fica.
-        return ProfileCatalogs.FindAll(section.Name).Any() && ConcreteSections.TryParse(concrete, out var p) ? Add(p!.ToCoreSection()) : section;
+        Section? Make(string designation) => ConcreteSections.TryParse(designation, out var p) ? Add(p!.ToCoreSection()) : section;
+        var isTimber = section?.Name.StartsWith("Mad ", StringComparison.Ordinal) == true;
+        if (kind == MaterialKind.Timber)
+            return isTimber ? section : Make(timber);
+        if (section is null)
+            return null;
+        var isConcrete = !isTimber && ConcreteSections.TryParse(section.Name, out _);
+        if (kind is not (MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
+            return isTimber || isConcrete ? steel() : section;
+        // Seção digitada pelo usuário fica; só o perfil de catálogo é trocado.
+        return concrete is null || isConcrete || !(isTimber || ProfileCatalogs.FindAll(section.Name).Any()) ? section : Make(concrete);
     }
 
     private Section? DefaultSection() => Sections.LastOrDefault(s => s.Name.StartsWith('W')) ?? Sections.FirstOrDefault();
+    private Section? DefaultPurlin() => Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
+    private Section? DefaultBrace() => Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
 
     /// <summary>Repõe as escolhas nas listas; sem escolha, os padrões: pilar e viga do maior perfil W, o primeiro material.</summary>
     public void Refresh()
     {
         ColumnSection = Kept(nameof(ColumnSection)) ?? DefaultSection();
         BeamSection = Kept(nameof(BeamSection)) ?? DefaultSection();
-        PurlinSection = Kept(nameof(PurlinSection)) ?? Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
-        BraceSection = Kept(nameof(BraceSection)) ?? Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
+        PurlinSection = Kept(nameof(PurlinSection)) ?? DefaultPurlin();
+        BraceSection = Kept(nameof(BraceSection)) ?? DefaultBrace();
         Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
     }
 
@@ -274,6 +332,16 @@ public sealed partial class GeneratorsViewModel : Document
                     PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels));
                 (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n), false) : ("", false);
                 return done;
+            }
+
+            if (IsTruss)
+            {
+                var t = TrussInput!.Value;
+                var bars = Lines.Count;
+                var made = _execute(GeneratorEdits.Truss(Origin!.Value, (TrussPattern)Pattern.Value, t.Span, t.Panels, t.End, t.Mid, (bool)Direction.Value,
+                    BeamSection!, BraceSection!, Material!));
+                (Message, MessageIsError) = made ? (L.Format("gen.truss.done", bars), false) : ("", false);
+                return made;
             }
 
             if (IsSpace)

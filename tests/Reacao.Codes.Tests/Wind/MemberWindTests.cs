@@ -125,4 +125,42 @@ public class MemberWindTests
     [Fact]
     public void PhiOutsideZeroToOneIsRefused() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => Bars.PlaneLattice(1.2));
+
+    /// <summary>
+    /// Figura 13 (p. 56), reticulado plano de barras circulares, lida na escala log: 1,1 no subcrítico (até 2·10⁵ pela
+    /// tracejada), 0,855 em 2,22·10⁵, e no supercrítico retas de 2,5·10⁵ a 2·10⁶ (φ ≤ 0,1: 0,50 → 0,66; φ = 0,6: 0,63 → 0,71).
+    /// Em Re = 9·10⁵ a leitura direta da curva de φ ≤ 0,1 deu 0,599; a reta dá 0,50 + 0,16·log(3,6)/log(8) = 0,599.
+    /// </summary>
+    [Fact]
+    public void Reticulado_de_barras_circulares_segue_a_Figura_13()
+    {
+        Assert.Equal(1.1, Bars.CircularPlaneLattice(0.3, 5e4), 9);
+        Assert.Equal(1.1, Bars.CircularPlaneLattice(0.3, 2e5), 9);
+        Assert.Equal(0.565, Bars.CircularPlaneLattice(0.35, 2.6e5 / 1.04), 3);
+        Assert.Equal(0.599, Bars.CircularPlaneLattice(0.05, 9e5), 3);
+        Assert.Equal(0.71, Bars.CircularPlaneLattice(0.6, 2e6), 9);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Bars.CircularPlaneLattice(0.7, 1e5));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Bars.CircularPlaneLattice(0.3, 3e6));
+    }
+
+    /// <summary>
+    /// Torres de barras circulares, Figuras 16 e 17 (p. 59) e 18 (p. 60). Quadrada, vento na face: subcrítico 2,3 (φ ≤ 0,05)
+    /// a 1,40 (φ = 0,6) até 1,2·10⁵; em 2·10⁶, 1,255 com φ = 0,6. Diagonal: subcrítico 2,4 a 1,85, cortado pela reta
+    /// de (1,5·10⁵; 2,4) a (2,5·10⁵; 1,2): em 2·10⁵ vale 2,4 − 1,2·log(4/3)/log(5/3) = 1,724 para todo φ. Triangular:
+    /// 1,5 até 1,5·10⁵ (tracejada), 1,2 em 2·10⁵, e em 2·10⁶ 1,155 com φ = 0,6.
+    /// </summary>
+    [Fact]
+    public void Torres_de_barras_circulares_seguem_as_Figuras_16_a_18()
+    {
+        Assert.Equal(2.3, Bars.CircularTower(TowerWind.SquareFace, 0.03, 5e4), 9);
+        Assert.Equal(1.75, Bars.CircularTower(TowerWind.SquareFace, 0.25, 1e5), 9);
+        Assert.Equal(1.255, Bars.CircularTower(TowerWind.SquareFace, 0.6, 2e6), 9);
+        Assert.Equal(2.05, Bars.CircularTower(TowerWind.SquareDiagonal, 0.2, 1e5), 9);
+        Assert.Equal(1.724, Bars.CircularTower(TowerWind.SquareDiagonal, 0.2, 2e5), 3);
+        Assert.Equal(1.724, Bars.CircularTower(TowerWind.SquareDiagonal, 0.6, 2e5), 3);
+        Assert.Equal(1.70, Bars.CircularTower(TowerWind.SquareDiagonal, 0.6, 2e6), 9);
+        Assert.Equal(1.5, Bars.CircularTower(TowerWind.TriangleVertex, 0.4, 1.5e5), 9);
+        Assert.Equal(1.2, Bars.CircularTower(TowerWind.TriangleFace, 0.4, 2e5), 9);
+        Assert.Equal(1.155, Bars.CircularTower(TowerWind.TriangleAlongFace, 0.6, 2e6), 9);
+    }
 }

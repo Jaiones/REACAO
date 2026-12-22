@@ -19,6 +19,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Tabela de combinações mostra o nome inteiro dos casos de vento; editar um fator não troca mais o caso.
 - Gerador mantém as escolhas depois de gerar e usa seção de concreto com material de concreto.
 - Flambagem de modelos grandes com fatores muito próximos em segundos (o exemplo completo passou de 49 s para 2 s).
+- Janela de Ligações: verifica também as ligações genéricas depois da análise, e gerar as ligações do modelo inteiro não para mais a tela.
+- Diagonais que cruzam longarinas e correntes entre terças não geram mais avisos falsos na verificação do modelo.
 - Prédios com lajes calculam muito mais rápido: no de 8 pavimentos o P-Delta passou de 177 s para 22 s, a flambagem de 34 s para 6 s e a modal de 17 s para 7 s.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).

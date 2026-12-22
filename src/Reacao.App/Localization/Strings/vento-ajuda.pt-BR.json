@@ -40,5 +40,11 @@
   "wind.friction.0.04": "0,04: com nervuras retangulares transversais",
   "wind.eccentric": "Excentricidade (6.1.4)",
   "wind.eccentric.check": "Gerar casos com as forças excêntricas",
-  "wind.eccentric.hint": "Para torção da edificação: cada direção ganha os casos e+ e e−, com a força deslocada do centro."
+  "wind.eccentric.hint": "Para torção da edificação: cada direção ganha os casos e+ e e−, com a força deslocada do centro.",
+  "wind.opening": "Abertura dominante (6.3.2.2)",
+  "wind.opening.none": "Nenhuma",
+  "wind.opening.panel": "Parede: pano {0}",
+  "wind.opening.ratio": "razão",
+  "wind.opening.hint": "Pano de parede com a abertura dominante e a razão entre a área dela e a soma das demais aberturas. O Cpi sai da norma pela posição da abertura em cada direção.",
+  "wind.error.opening": "Informe a razão da abertura dominante, maior que zero."
 }

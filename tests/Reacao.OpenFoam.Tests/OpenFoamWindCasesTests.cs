@@ -79,4 +79,19 @@ public class OpenFoamWindCasesTests
             OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, _ => -0.5, stable: false)], [0.0]));
         Assert.Contains("0°: Pano 1", e.Message);
     }
+
+    /// <summary>
+    /// Platibanda: o Cp do pano solto já é líquido (frente menos verso) e vira −q·Cp ao longo da normal do contorno,
+    /// igual para todo Cpi, como a força de muro do gerador (sem ar interno atrás).
+    /// </summary>
+    [Fact]
+    public void Free_panel_takes_the_net_cp_without_cpi()
+    {
+        var m = Nbr6123BenchmarkTests.WithParapetOrCanopy(true);
+        m.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3] };
+        var g = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => p == 9 ? 1.4 : -0.5)], [0.2, -0.3]);
+        var q = g.DynamicPressure;
+        Assert.All(g.Cases, c => Assert.Equal(-q * 1.4, c.Case.PanelLoads.Single(l => l.Panel == 9).Value, 9));
+        Assert.NotEqual(g.Cases[0].Case.PanelLoads.Single(l => l.Panel == 1).Value, g.Cases[1].Case.PanelLoads.Single(l => l.Panel == 1).Value);
+    }
 }

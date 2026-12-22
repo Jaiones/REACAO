@@ -23,6 +23,8 @@ Obra, cliente, local, responsável técnico, revisão e as normas adotadas. Vão
 - **Motor e cálculo**: **Modelo** (espacial ou pórtico plano XZ), motor oficial (Reação ou OpenSees), P-Delta, modal e
   flambagem. Um pórtico desenhado todo no plano XZ precisa do modelo plano: no espacial ele não tem rigidez fora do
   plano, e o Verificar avisa.
+  **Efeito construtivo** aplica a carga permanente pavimento a pavimento, como a obra sobe (só nas combinações
+  lineares).
 
 ## Biblioteca e materiais
 

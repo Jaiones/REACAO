@@ -459,6 +459,12 @@ public sealed partial class CriteriaViewModel : Document
                 Run(edit(n));
                 return null;
             });
+        // Efeito construtivo (Motor, AnalysisSettings.ConstructionSequence): permanentes pavimento a pavimento.
+        AnalysisFields.Add(new HeaderField(L["analysis.construction"]));
+        AnalysisFields.Add(new ChoiceField(L["analysis.construction.enabled"],
+            [new Choice<object>(L["analysis.pdelta.on"], true), new Choice<object>(L["analysis.pdelta.off"], false)],
+            _document.Analysis.ConstructionSequence, v => Run(CriteriaEdits.SetConstructionSequence((bool)v))));
+        AnalysisFields.Add(new ReadOnlyField(L["analysis.construction.help.label"], L["analysis.construction.help"]));
         AnalysisFields.Add(new HeaderField(L["analysis.modal"]));
         AnalysisFields.Add(Count(L["analysis.modal.modes"], _document.Analysis.Modal.Modes, 200, CriteriaEdits.SetModalModes));
         AnalysisFields.Add(new HeaderField(L["analysis.buckling"]));
