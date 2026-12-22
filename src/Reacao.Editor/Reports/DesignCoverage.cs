@@ -10,13 +10,15 @@ public static class DesignCoverage
 {
     /// <summary>
     /// O que o modelo tem e as verificações de barras não cobrem, para que "todas as barras atendem" não seja lido como "o
-    /// projeto atende": lajes e paredes, apoios sem fundação gravada e nós de aço sem ligação gravada.
+    /// projeto atende": lajes e paredes, apoios sem fundação gravada e nós de aço sem ligação gravada. Com
+    /// <paramref name="slabsChecked"/> (a tela e o memorial, que verificam as lajes na aba e no capítulo próprios), as lajes
+    /// ficam fora da lista.
     /// </summary>
-    public static IReadOnlyList<string> Outside(Core.Model.StructuralModel model)
+    public static IReadOnlyList<string> Outside(Core.Model.StructuralModel model, bool slabsChecked = false)
     {
         var list = new List<string>();
         var slabs = model.Plates.Count(p => p.Kind == Core.Model.PlateKind.Slab);
-        if (slabs > 0)
+        if (slabs > 0 && !slabsChecked)
             list.Add($"{slabs} laje(s): flexão e punção pela NBR 6118 em reacao_concreto (só lajes maciças de concreto).");
         var walls = model.Plates.Count(p => p.Kind == Core.Model.PlateKind.Wall);
         if (walls > 0)

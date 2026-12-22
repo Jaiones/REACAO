@@ -613,7 +613,7 @@ public static class AnalysisRunner
         i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
-        new(d.Code == "MAL_CONDICIONADO" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);
+        new(d.Code is "MAL_CONDICIONADO" or "PDELTA_TIRANTES_MANTIDOS" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);
 
     private const string SeismicNote =
         "espectro de resposta com os modos calculados (CQC nos modos; direções somadas pela regra do caso). Valores são máximos prováveis, sem sinal.";

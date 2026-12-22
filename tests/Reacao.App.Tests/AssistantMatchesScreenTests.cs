@@ -41,7 +41,11 @@ public sealed class AssistantMatchesScreenTests : IDisposable
             Assert.Equal(s.Utilization, a.Utilization);
         }
 
-        foreach (var line in assistant.Fora ?? [])
+        // A tela verifica as lajes na aba Lajes; fora isso, a lista do que fica de fora é a mesma.
+        foreach (var line in Reacao.Editor.Reports.DesignCoverage.Outside(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), slabsChecked: true))
+        {
+            Assert.Contains(line, assistant.Fora ?? []);
             Assert.Contains(line, _s.Vm.MemberChecks!.Pendencies);
+        }
     }
 }
