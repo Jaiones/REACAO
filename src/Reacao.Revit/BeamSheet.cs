@@ -45,6 +45,7 @@ public static class BeamSheet
             foreach (var option in options)
             {
                 var probe = AssemblyViewUtils.CreateDetailSection(doc, assembly, option);
+                doc.Regenerate();
                 var good = fits(probe);
                 doc.Delete(probe.Id);
                 if (good)
