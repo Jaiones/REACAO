@@ -698,6 +698,83 @@ public static class ClassicTemplates
     }
 
     /// <summary>
+    /// Chapa passante (Revit "Through plate"): duas vigas dos dois lados da alma de outra viga, articuladas por uma chapa de
+    /// cisalhamento que atravessa a alma da principal (num rasgo) e fica soldada nela, parafusada na alma das duas vigas.
+    /// A chapa vai em duas metades que começam nas faces da alma, cada uma soldada nela (malhas separadas, presas à alma
+    /// pela borda); com a alma no meio, são a chapa única do detalhe. A viga B vai em <see cref="GenericConnection.OtherMembers"/>.
+    /// </summary>
+    public static GenericConnection ThroughPlate(StructuralModel model, int id, int node, int supportingMember, int memberA, int memberB,
+        double bolt = 0.020, string steel = "ASTM A36", string grade = "ASTM F3125 A325") =>
+        Through(model, id, node, supportingMember, memberA, memberB, false, 0.016, bolt, steel, grade);
+
+    /// <summary>
+    /// Ligação rígida viga–viga (Revit "Moment connection beam to beam"): a chapa passante na alma e, nas mesas, chapas que
+    /// atravessam a alma da principal e ligam as mesas das duas vigas (por cima da mesa de cima e por baixo da de baixo,
+    /// duas linhas de três parafusos em cada viga), como em <see cref="MomentFlangePlates"/>. A viga B precisa caber entre
+    /// as mesas da principal com as chapas.
+    /// </summary>
+    /// <param name="thickness">Espessura das chapas das mesas (m).</param>
+    public static GenericConnection MomentBeamToBeam(StructuralModel model, int id, int node, int supportingMember, int memberA, int memberB,
+        double thickness = 0.016, double bolt = 0.020, string steel = "ASTM A36", string grade = "ASTM F3125 A325") =>
+        Through(model, id, node, supportingMember, memberA, memberB, true, thickness, bolt, steel, grade);
+
+    private static GenericConnection Through(StructuralModel model, int id, int node, int supportingMember, int memberA, int memberB, bool moment,
+        double thickness, double bolt, string steel, string grade)
+    {
+        var (beam, girder, h, bf, tf, tw, at) = Dimensions(model, id, supportingMember, memberA, SupportFace.ColumnWeb);
+        if (Dim(model.Members.First(m => m.Id == memberB), "d") is var hb && Math.Abs(hb - h) > 1e-6)
+        {
+            throw new ArgumentException($"Ligação {id}: as vigas {memberA} e {memberB} precisam ter a mesma altura.");
+        }
+
+        if (h + (moment ? 2 * thickness : 0) > Dim(girder, "d") - 2 * Dim(girder, "tf"))
+        {
+            throw new ArgumentException($"Ligação {id}: a viga {memberA} não cabe entre as mesas da viga {supportingMember}.");
+        }
+
+        var shear = ConnectionDefaults.ShearPlate(model, id, node, supportingMember, memberA, SupportFace.ColumnWeb);
+        var webBolts = shear.Bolts with { Diameter = bolt, Grade = grade };
+        // y local de cada viga: as duas metades da chapa da alma ficam do mesmo lado no espaço.
+        Vector3 Y(int m) => ConnectionGeometry.Frame(model, node, new PartPlacement(m, 0, 0, 0, PartPlane.XY)).V;
+        var same = Vector3.Dot(Y(memberA), Y(memberB)) > 0;
+        var gauge = Math.Min(0.100, bf - 0.060);
+        const int along = 3;
+        const double pitch = 0.070, end = 0.040;
+        var flangeBolts = new BoltGroup(bolt, grade, 2, along, gauge, pitch, (bf - gauge) / 2, end, ThreadsInShearPlane: true);
+        var weld = new FilletWeld(thickness > 0.0125 + 1e-9 ? 0.008 : 0.006, 2 * bf, 485e3);
+        var ops = new List<ConnectionOperation>();
+        var plates = new List<int>();
+        var bolts = new List<ConnectionOperation>();
+        foreach (var b in new[] { memberA, memberB })
+        {
+            var next = ops.Count + 1;
+            ops.Add(new CutOperation(next++, b, at + Gap));
+            var length = Gap + 0.080;
+            var y = b == memberA || same ? -tw / 2 : tw / 2 + shear.Plate.Thickness;
+            var web = next++;
+            ops.Add(PlateOperation.Rectangle(web, length, shear.Plate.Height, shear.Plate.Thickness, steel, new PartPlacement(b, at + length / 2, y, 0, PartPlane.XZ)));
+            ops.Add(new WeldOperation(next++, web, supportingMember, true, shear.Weld));
+            bolts.Add(new BoltOperation(-1, webBolts, new PartPlacement(b, at + length - webBolts.EndDistance, 0, 0, PartPlane.XZ), new[] { web, -b }));
+            if (moment)
+            {
+                var flange = Gap + 2 * end + (along - 1) * pitch;
+                foreach (var z in new[] { h / 2, -h / 2 - thickness })
+                {
+                    var plate = next++;
+                    ops.Add(PlateOperation.Rectangle(plate, flange, bf, thickness, steel, new PartPlacement(b, at + flange / 2, 0, z, PartPlane.XY)));
+                    ops.Add(new WeldOperation(next++, plate, supportingMember, true, weld));
+                    bolts.Add(new BoltOperation(-1, flangeBolts, new PartPlacement(b, at + Gap + end + (along - 1) * pitch / 2, 0, z < 0 ? -h / 2 : h / 2, PartPlane.XY),
+                        new[] { plate, -b }));
+                }
+            }
+        }
+
+        // Parafusos depois de todas as peças, numerados em seguida.
+        ops.AddRange(bolts.Cast<BoltOperation>().Select((x, i) => x with { Id = ops.Count + i + 1 }));
+        return new GenericConnection(id, node, supportingMember, memberA, SupportFace.ColumnWeb, ops, new[] { memberB });
+    }
+
+    /// <summary>
     /// Cumeeira com mísulas (Revit "Apex haunch"): as duas vigas inclinadas terminam em chapas verticais encostadas no
     /// nó, cada uma com mísula de chapas por baixo (altura h/2, comprimento 1,5·h), parafusadas entre si.
     /// </summary>

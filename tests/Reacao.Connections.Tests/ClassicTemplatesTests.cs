@@ -491,4 +491,26 @@ public class ClassicTemplatesTests
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), Vector3.Zero) }, 0.05);
         Assert.All(c.Operations.OfType<BoltOperation>(), b => Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == b.Id && x.Utilization > 0.01));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Chapa_passante_atravessa_a_alma_e_liga_as_duas_vigas(bool moment)
+    {
+        var model = TwoSides();
+        var c = moment ? ClassicTemplates.MomentBeamToBeam(model, 1, 1, 1, 3, 4) : ClassicTemplates.ThroughPlate(model, 1, 1, 1, 3, 4);
+        var plates = c.Operations.OfType<PlateOperation>().Select(p => ConnectionGeometry.Plates(model, c).Single(x => x.Part == p.Id)).ToList();
+        Assert.Equal(moment ? 6 : 2, plates.Count);
+        // As metades começam nas faces da alma da principal (t_w/2 = 3,15 mm) e saem uma para cada lado; as da alma do mesmo lado em y.
+        Assert.Equal(plates.Count / 2, plates.Count(p => Math.Abs(Span(p, q => q.X).Min - 0.00315) < 1e-9));
+        Assert.Equal(plates.Count / 2, plates.Count(p => Math.Abs(Span(p, q => q.X).Max + 0.00315) < 1e-9));
+        var webs = plates.Take(1).Concat(plates.Skip(moment ? 3 : 1).Take(1)).ToList();
+        Assert.Equal(Span(webs[0], q => q.Y).Min, Span(webs[1], q => q.Y).Min, 1e-9);
+        Assert.Equal(Span(webs[0], q => q.Y).Max, Span(webs[1], q => q.Y).Max, 1e-9);
+
+        // Carga só na viga A: chega à principal pelas soldas; com momento, as chapas das mesas levam o binário para a B.
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), moment ? new Vector3(0, 30, 0) : Vector3.Zero) }, 0.05);
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.All(c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-3)), b => Assert.Contains(checks, x => x.Part == b.Id && x.Utilization > 0.01));
+    }
 }
