@@ -1,6 +1,7 @@
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Codes.Trail;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 
 namespace Reacao.Connections.Design;
@@ -61,6 +62,29 @@ public static class ConnectionChecks
             var governing = GoverningShear(model, forces, c, beam);
             var (trail, problem) = Check(model, c, governing.V);
             results.Add(new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem));
+        }
+
+        // Peças de ligações diferentes no mesmo nó que se cruzam: a ligação não monta, mesmo passando nas contas.
+        foreach (var x in ConnectionInterference.Find(model))
+        {
+            foreach (var (own, part, other, otherPart) in new[] { (x.ConnectionA, x.PartA, x.ConnectionB, x.PartB), (x.ConnectionB, x.PartB, x.ConnectionA, x.PartA) })
+            {
+                if (results.FirstOrDefault(r => r.Connection.Id == own)?.Trail is not { } t)
+                {
+                    continue;
+                }
+
+                t.Add(new CalcStep
+                {
+                    Id = $"interferencia.{other}.{part}.{otherPart}",
+                    Title = "Interferência",
+                    Comment = $"A peça {part} cruza a peça {otherPart} da ligação {other} ({x.Depth * 1000:F0} mm): a ligação não monta.",
+                    Value = x.Depth,
+                    Unit = "m",
+                    Verdict = new TrailVerdict(false, 1),
+                });
+                t.Verdict = new TrailVerdict(false, Math.Max(1, t.Verdict?.Utilization ?? 0));
+            }
         }
 
         return results;

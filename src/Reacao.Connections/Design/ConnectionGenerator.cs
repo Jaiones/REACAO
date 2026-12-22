@@ -186,6 +186,9 @@ public static class ConnectionGenerator
         // Contraventamento com cartela e emendas de tubo (ADR 0165), com números depois das ligações de viga.
         var braces = Model.BracingTemplates.Generate(model, preference, forces, splices, nodes,
             model.Connections.Concat(made.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
+        // Chapa de apoio de terça que cruza a chapa de topo do pilar no beiral: sobe para cima dela.
+        IReadOnlyList<SteelConnection> beams = [.. model.Connections, .. made.Connections];
+        braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, beams) : c)] };
         var apexes = Apexes(model, preference, nodes, [.. made.Connections, .. braces.Connections],
             model.Connections.Concat(made.Connections).Concat(braces.Connections).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
         IReadOnlyList<SteelConnection> before = [.. made.Connections, .. braces.Connections, .. apexes.Connections];
