@@ -1,6 +1,7 @@
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Sections;
+using Reacao.Codes.Concrete;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
@@ -53,5 +54,17 @@ public class RevitRebarsTests
 
         Assert.Empty(package.Rebars);
         Assert.Contains(package.Warnings, w => w.Contains("calcule o modelo"));
+    }
+
+    [Fact]
+    public void Equal_beam_bars_side_by_side_become_one_set()
+    {
+        // Três ø16 em y = 0, 5 e 10 cm e uma na segunda camada: um conjunto de 3 a cada 5 cm e a outra solta.
+        static RebarPlacement Bar(string mark, double y, double z) =>
+            new(mark, RebarKind.Longitudinal, 0.016, [new(0, y, z + 0.2), new(0, y, z), new(5, y, z)], 0, 0, 0.08);
+        var sets = RevitRebars.Together([Bar("N1", 0, 0), Bar("N1", 0.05, 0), Bar("N1", 0.10, 0), Bar("N1", 0, 0.04), Bar("N2", 0.05, 0.04)]);
+
+        Assert.Equal([("N1", 3), ("N1", 1), ("N2", 1)], sets.Select(b => (b.Mark, b.Count)));
+        Assert.Equal((0.05, 1.0), (Math.Round(sets[0].Spacing, 9), Math.Round(sets[0].Direction.Y, 9)));
     }
 }

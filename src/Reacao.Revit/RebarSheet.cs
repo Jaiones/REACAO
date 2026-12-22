@@ -164,15 +164,15 @@ internal static class RebarSheet
     }
 
     /// <summary>Anotação nativa de várias armaduras, uma por conjunto de estribos distribuídos em <paramref name="along"/>, a <paramref name="away"/> mm da peça do lado pedido.</summary>
-    internal static void Zones(Document doc, View view, List<XYZ> corners, List<Rebar> stirrups, XYZ along, XYZ side, double away, DimensionType style, List<string> warnings)
+    internal static void Zones(Document doc, View view, List<XYZ> corners, List<Rebar> stirrups, XYZ along, XYZ side, double away, DimensionType style, List<string> warnings, bool length = false)
     {
-        const string Name = "Reação faixa";
+        var name = length ? "Reação faixa cotada" : "Reação faixa";
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(MultiReferenceAnnotationType)).Cast<MultiReferenceAnnotationType>().ToList();
-        if (types.FirstOrDefault(t => t.Name == Name) is not { } type)
+        if (types.FirstOrDefault(t => t.Name == name) is not { } type)
         {
-            type = (MultiReferenceAnnotationType)(types.FirstOrDefault(t => t.ReferenceCategoryId == new ElementId(BuiltInCategory.OST_Rebar)) ?? MultiReferenceAnnotationType.CreateDefault(doc)).Duplicate(Name);
-            (type.DimensionStyleId, type.ShowDimensionText, type.GroupTagHeads) = (style.Id, false, true);
+            type = (MultiReferenceAnnotationType)(types.FirstOrDefault(t => t.ReferenceCategoryId == new ElementId(BuiltInCategory.OST_Rebar)) ?? MultiReferenceAnnotationType.CreateDefault(doc)).Duplicate(name);
+            (type.DimensionStyleId, type.ShowDimensionText, type.GroupTagHeads) = (style.Id, length, true);
         }
 
         var tag = TagType(doc, "faixa", warnings);
@@ -214,7 +214,7 @@ internal static class RebarSheet
         if (!types.Exists(t => t.FamilyName == TagFamily) && File.Exists(file) && doc.LoadFamily(file))
             types = Loaded();
         var own = types.Where(t => t.FamilyName == TagFamily).ToList();
-        var type = own.FirstOrDefault(t => t.Name.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? types.FirstOrDefault(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_RebarTags)))
+        var type = own.FirstOrDefault(t => t.Name.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? own.FirstOrDefault(t => t.Name.Contains("chamada", StringComparison.OrdinalIgnoreCase)) ?? types.FirstOrDefault(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_RebarTags)))
             ?? types.FirstOrDefault() ?? throw new InvalidOperationException("Não há etiqueta de vergalhão carregada no projeto.");
         var missing = $"A etiqueta \"{TagFamily}\" não está no projeto: as chamadas saem com a etiqueta padrão.";
         if (own.Count == 0 && !warnings.Contains(missing))
