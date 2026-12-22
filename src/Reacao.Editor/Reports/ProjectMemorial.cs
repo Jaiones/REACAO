@@ -76,7 +76,7 @@ public static partial class ProjectMemorial
         if (Seismic(document) is { } seismic)
             chapters.Add(seismic);
         if (ultimate && Slabs(document, set) is { } slabs)
-            chapters.Add(slabs);
+            chapters.Add(slabs with { Tables = [.. slabs.Tables, .. PrestressDesign(document, set)] });
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
         if (ultimate && Stability(set, forces) is { } stability)
