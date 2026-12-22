@@ -307,12 +307,14 @@ public static class ConnectionGenerator
         foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => !taken.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
         {
             var here = model.Members.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).OrderBy(m => m.Id).ToList();
+            // No pé do pilar, a diagonal de contraventamento (cartela própria, que para na placa) não tira a base.
+            var footing = here.Where(Framing).ToList();
             SteelConnection? c = null;
-            if (supported.Contains(node.Id) && here.Count == 1 && Math.Abs(Direction(here[0], node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
-                && ConnectionChecks.Dimension(here[0], "d") is not null)
+            if (supported.Contains(node.Id) && footing.Count == 1 && footing[0] is var foot && Math.Abs(Direction(foot, node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
+                && ConnectionChecks.Dimension(foot, "d") is not null)
             {
-                c = ConnectionDefaults.ColumnBase(model, next, node.Id, here[0].Id);
-                keys[next] = $"base|{here[0].Section.Name}";
+                c = ConnectionDefaults.ColumnBase(model, next, node.Id, foot.Id);
+                keys[next] = $"base|{foot.Section.Name}";
             }
             else if (splices && !supported.Contains(node.Id) && here.Count == 2 && here[0].Section.Name == here[1].Section.Name
                 && Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99 && ConnectionChecks.Dimension(here[0], "d") is not null)
