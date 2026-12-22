@@ -17,6 +17,7 @@ using Reacao.App.ViewModels.Panes;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Session;
+using Reacao.Core.IO;
 
 namespace Reacao.App.ViewModels;
 
@@ -76,7 +77,10 @@ public sealed partial class MainWindowViewModel
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             ForgetRecent(path);
-            await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], e.Message);
+            // Arquivo danificado com cópia automática do mesmo projeto: aponta para ela em vez de deixar o usuário sem saída.
+            var copy = Path.Combine(AutoSaveFolder, Path.GetFileNameWithoutExtension(path) + ModelFile.Extension);
+            var text = e is InvalidDataException && File.Exists(copy) ? e.Message + "\n\n" + _l.Format("environment.damagedCopy", copy) : e.Message;
+            await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], text);
         }
     }
 

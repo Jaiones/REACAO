@@ -82,4 +82,32 @@ public class WindEdgeCaseTests
         Assert.Equal(0.4 * q, Load(fromLow, 5), 4);
         Assert.Equal(1.0 * q, Load(fromLow, 6), 4);
     }
+
+    /// <summary>
+    /// Abertura dominante (6.3.2.2) num trecho de 10 m da fachada longa y = 0 de um prisma de 40 × 20 × 6 m, cobertura
+    /// plana, com área 3 vezes a soma das outras aberturas. O Cpi muda com o vento: a 90° a abertura está a barlavento,
+    /// Cpi = +0,6 pela razão 3; a 270° está a sotavento, Cpi = Ce da face (B, h/b = 0,3, a/b = 2: −0,5); a 0° está numa
+    /// face paralela, a menos de x = max(20/3; 40/4) = 10 m da borda de barlavento (A1, alta sucção), Cpi = −0,9 pela
+    /// outra tabela de razões; a 180° está a 30 m da borda, na faixa A3 (Nota 3, a/b = 2: −0,2), Cpi = −0,2.
+    /// </summary>
+    [Fact]
+    public void Abertura_dominante_muda_o_Cpi_com_a_direcao()
+    {
+        var m = new StructuralModel();
+        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(10, 0, 0), P(10, 0, 6), P(0, 0, 6)]));    // abertura
+        m.SetLoadPanel(new LoadPanel(2, [P(10, 0, 0), P(40, 0, 0), P(40, 0, 6), P(10, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(3, [P(0, 20, 0), P(0, 20, 6), P(40, 20, 6), P(40, 20, 0)]));
+        m.SetLoadPanel(new LoadPanel(4, [P(0, 0, 0), P(0, 0, 6), P(0, 20, 6), P(0, 20, 0)]));
+        m.SetLoadPanel(new LoadPanel(5, [P(40, 0, 0), P(40, 20, 0), P(40, 20, 6), P(40, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(6, [P(0, 0, 6), P(40, 0, 6), P(40, 20, 6), P(0, 20, 6)]));
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [0],
+            opening: new WindDominantOpening(1, 3));
+        Assert.Equal(4, g.Cases.Count);
+        Assert.Equal(0.6, g.Cases.Single(c => c.Direction == 90).Cpi, 9);
+        Assert.Equal(-0.5, g.Cases.Single(c => c.Direction == 270).Cpi, 9);
+        Assert.Equal(-0.9, g.Cases.Single(c => c.Direction == 0).Cpi, 9);
+        Assert.Equal(-0.2, g.Cases.Single(c => c.Direction == 180).Cpi, 9);
+        Assert.Throws<ArgumentException>(() => WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III,
+            BuildingClass.B, 3, [0], opening: new WindDominantOpening(6, 3)));
+    }
 }

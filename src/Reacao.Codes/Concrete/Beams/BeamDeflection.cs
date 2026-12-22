@@ -16,7 +16,7 @@ public sealed record EquivalentStiffness(double EI, double Mr, double Ic, double
 /// Flecha de viga retangular de concreto armado pela ABNT NBR 6118:2023: momento de fissuração (17.3.1, α = 1,5 e
 /// fct,m), rigidez equivalente de Branson com estádio II em αe = Es/Ecs (17.3.2.1.1) e fator da flecha diferida αf
 /// (17.3.2.1.2). Unidades kN e m; Es = 210 GPa.
-/// shortcut: só seção retangular e barras nervuradas; T e I e a ponderação da Figura 17.3 entram com a fachada.
+/// shortcut: só seção retangular e barras nervuradas; T e I entram com a fachada.
 /// </summary>
 public static class BeamDeflection
 {
@@ -45,6 +45,17 @@ public static class BeamDeflection
             return new EquivalentStiffness(ecs * ic, mr, ic, iII, x) { Uncracked = true };
         var r3 = Math.Pow(mr / ma, 3);
         return new EquivalentStiffness(Math.Min(ecs * (r3 * ic + (1 - r3) * iII), ecs * ic), mr, ic, iII, x);
+    }
+
+    /// <summary>
+    /// Rigidez equivalente ponderada de um vão de viga contínua (17.3.2.1.1, Figura 17.3): trechos de momento negativo
+    /// junto aos apoios com comprimentos a1 e a2 (≈ 0,15·ℓ cada) e o de momento positivo no resto, cada um com a sua
+    /// armadura e o seu Ma. Um apoio sem momento negativo entra com a = 0.
+    /// </summary>
+    public static double WeightedStiffness(double length, double eiLeft, double a1, double eiSpan, double eiRight, double a2)
+    {
+        if (!(length > 0 && a1 >= 0 && a2 >= 0 && a1 + a2 < length)) throw new ArgumentException("Exige ℓ > 0 e 0 ≤ a1 + a2 < ℓ.");
+        return (eiLeft * a1 + eiSpan * (length - a1 - a2) + eiRight * a2) / length;
     }
 
     /// <summary>ξ(t) da flecha diferida: 0,68·0,996^t·t^0,32 até 70 meses e 2 acima (17.3.2.1.2), t em meses.</summary>
