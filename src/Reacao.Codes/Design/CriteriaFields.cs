@@ -146,7 +146,7 @@ public static class CriteriaFields
                     "Só com fôrma de aço.", "Steel deck only."),
                 Mixed(CompositeBeamKeys.BeamSpacing, "Viga mista: distância às vigas vizinhas (m)", "Composite beam: spacing to adjacent beams (m)", "m", null,
                     "Largura efetiva: de cada lado, o menor entre L/8 e metade desta distância.", "Effective width: on each side, the lesser of L/8 and half this spacing."),
-                Mixed(CompositeBeamKeys.StudCount, "Viga mista: conectores do apoio ao meio do vão", "Composite beam: studs from support to midspan", string.Empty, null,
+                Mixed(CompositeBeamKeys.StudCount, "Viga mista: conectores do apoio ao meio do vão (igualmente espaçados)", "Composite beam: studs from support to midspan (evenly spaced)", string.Empty, null,
                     "Conectores pino com cabeça entre o apoio e a seção de momento máximo.", "Headed studs between the support and the maximum moment section."),
                 Mixed(CompositeBeamKeys.StudDiameter, "Viga mista: diâmetro do conector (m)", "Composite beam: stud diameter (m)", "m", 0.019,
                     "Diâmetro do fuste do conector.", "Stud shank diameter."),

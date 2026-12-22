@@ -276,6 +276,21 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double? mixedRd = null;
         if (mixed is not null && Max(f => f.My) is { F.My: > 0 } positive)
         {
+            // Os conectores que contam são os entre o momento nulo (ou o apoio) e a seção de momento máximo (L.6.3.1.1.2),
+            // não até o meio do vão: com o máximo num patamar (vigas nos terços), só a fração até o início dele. Supõe os
+            // conectores igualmente espaçados; conferido contra modelo de fibras com conectores no OpenSees.
+            var line = all.Where(t => t.Combination == positive.C).Select(t => t.F).OrderBy(f => f.X).ToList();
+            var peakAt = line.Where(f => f.My >= 0.999 * positive.F.My).Select(f => f.X).ToList();
+            double ZeroBefore(double x) => line.Where(f => f.X < x && f.My <= 0).Select(f => f.X).DefaultIfEmpty(0).Max();
+            double ZeroAfter(double x) => line.Where(f => f.X > x && f.My <= 0).Select(f => f.X).DefaultIfEmpty(m.Length).Min();
+            var shear = Math.Min(peakAt.Min() - ZeroBefore(peakAt.Min()), ZeroAfter(peakAt.Max()) - peakAt.Max());
+            var counted = Math.Clamp((int)Math.Floor(mixed.StudsPerHalfSpan * shear / (length / 2) + 1e-9), 1, mixed.StudsPerHalfSpan);
+            if (counted < mixed.StudsPerHalfSpan)
+            {
+                notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_CONECTORES", $"Viga mista: momento máximo a {shear:0.##} m do momento nulo, antes do meio do vão; contam {counted} dos {mixed.StudsPerHalfSpan} conectores de meio vão (espaçamento uniforme).", Nbr8800.Ref("L.6.3.1.1.2")));
+                mixed = mixed with { StudsPerHalfSpan = counted };
+            }
+
             CompositeBeamResult r;
             try
             {

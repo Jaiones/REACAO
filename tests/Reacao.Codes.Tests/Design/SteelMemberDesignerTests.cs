@@ -92,6 +92,35 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_mista_com_momento_maximo_no_terco_conta_os_conectores_ate_o_terco()
+    {
+        // Vigas secundárias nos terços: o momento é máximo de 3 a 6 m e só os conectores do apoio ao terço contam
+        // (L.6.3.1.1.2): 14·3/4,5 = 9,3, arredondado para 9 (achado da ponte OpenSees com modelo de fibras).
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("viga de piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "20", [CompositeBeamKeys.BeamSpacing] = "2.8",
+                    [CompositeBeamKeys.StudCount] = "14", [CompositeBeamKeys.StudDiameter] = "0.019",
+                },
+            },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 100, 0, 0, 0), new(3, 0, 0, 0, 0, 300, 0), new(4.5, 0, 0, 0, 0, 300, 0), new(6, 0, 0, 0, 0, 300, 0), new(9, 0, 0, -100, 0, 0, 0)] },
+            new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var expected = Nbr8800CompositeBeam.Resistance(new CompositeBeam(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6),
+            new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.019, 415e3), 9, false)).Resistance;
+        Assert.Equal(expected, 300 / r.Checks.Single(c => c.Id == "nbr8800.mista").Utilization, 0);
+        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_CONECTORES");
+    }
+
+    [Fact]
     public void Viga_mista_sem_distancia_entre_vigas_volta_com_o_campo_que_falta()
     {
         var model = new StructuralModel();
