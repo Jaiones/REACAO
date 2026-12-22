@@ -6,10 +6,11 @@ using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Interop.Dxf;
 using Reacao.Interop.Ifc;
+using Reacao.Interop.Revit;
 
 namespace Reacao.App.ViewModels;
 
-// Importar e exportar o modelo em IFC (ADR 0150), DXF (ADR 0152), ambos do Reacao.Interop, e CSV (ModelCsv, roteiro 6.3).
+// Importar e exportar o modelo em IFC (ADR 0150), DXF (ADR 0152) e pacote do Revit (ADR 0180), todos do Reacao.Interop, e CSV (ModelCsv, roteiro 6.3).
 public sealed partial class MainWindowViewModel
 {
     public void ImportModel(string extension) => Track(ImportModelAsync(extension));
@@ -42,6 +43,11 @@ public sealed partial class MainWindowViewModel
                 // A camada diz a seção pelo catálogo; o material é um só (A572 grau 50), trocado depois na tela.
                 var r = DxfModel.Import(text, name => ProfileCatalogs.FindAll(name).FirstOrDefault()?.ToCoreSection(),
                     SteelGrades.A572Grade50.ToCoreMaterial());
+                (model, warnings) = (r.Model, r.Warnings);
+            }
+            else if (extension == RevitPackage.Extension)
+            {
+                var r = RevitExchange.Import(RevitPackage.FromJson(text));
                 (model, warnings) = (r.Model, r.Warnings);
             }
             else
@@ -87,6 +93,11 @@ public sealed partial class MainWindowViewModel
             else if (extension == "dxf")
             {
                 text = DxfModel.Export(model);
+            }
+            else if (extension == RevitPackage.Extension)
+            {
+                var r = RevitExchange.Export(model);
+                (text, warnings) = (r.Package.ToJson(), r.Warnings);
             }
             else
             {
