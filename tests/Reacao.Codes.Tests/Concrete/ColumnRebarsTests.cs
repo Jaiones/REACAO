@@ -188,4 +188,49 @@ public class ColumnRebarsTests
         var gap = above.Min(p => Math.Sqrt(Math.Pow(p.X - bar.Points[2].X, 2) + Math.Pow(p.Y - bar.Points[2].Y, 2)));
         Assert.Equal(0.0125, gap, 9);
     }
+
+    private static (MemberRebars Lower, MemberRebars Upper) Narrowing(double below)
+    {
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.AddNode(2, 0, 0, 3);
+        model.AddNode(3, 0, 0, 6);
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        foreach (var (id, a, b, w) in new[] { (1, 1, 2, below), (2, 2, 3, 0.30) })
+            model.AddMember(new Member(id, model.GetNode(a), model.GetNode(b), new RectangleSection(w, w).ToCoreSection(), c30)
+                { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.Reinforcements = [.. new[] { 1, 2 }.Select(i => new MemberReinforcement(i) { Longitudinal = new BarSet(8, 0.0125), Stirrups = new StirrupSet(0.005, 0.15) })];
+        return (ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!, ConcreteMemberDesigner.ColumnRebars(model, 2, new Forces())!);
+    }
+
+    private static double Plan(Vector3 a, Vector3 b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+
+    [Fact]
+    public void Column_bars_bend_to_the_smaller_section_above_or_stop_and_get_starter_bars()
+    {
+        // 40 × 40 sob 30 × 30, concêntricos, 8 φ12,5: a barra de baixo se desvia 1:6 até encostar na de cima (entre eixos
+        // = φ); desvio do canto √2·5 cm − φ = 5,8 cm e do meio da face 5 cm − φ, ambos até 7,5 cm.
+        var (lower, upper) = Narrowing(0.40);
+        var above = upper.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Select(b => b.Points[0]).ToList();
+        foreach (var bar in lower.Bars.Where(b => b.Kind == RebarKind.Longitudinal))
+        {
+            Assert.Equal(4, bar.Points.Count);
+            var shift = Plan(bar.Points[2], bar.Points[1]);
+            Assert.Equal(3 - 6 * shift, bar.Points[1].Z, 9);
+            Assert.Equal(0.0125, above.Min(p => Plan(p, bar.Points[2])), 9);
+            Assert.InRange(shift, 0.03, ConcreteMemberDesigner.MaxColumnBarOffset);
+        }
+        Assert.DoesNotContain(lower.Bars, b => b.Mark == "N4");
+
+        // 60 × 60 sob 30 × 30: o canto teria de andar √2·15 cm; a barra de baixo termina no topo e cada barra de cima
+        // ganha uma espera N4 ao lado dela, de ℓb abaixo do nó até o traspasse acima.
+        (lower, upper) = Narrowing(0.60);
+        Assert.All(lower.Bars.Where(b => b.Mark == "N1"), b => Assert.Equal((2, 3.0), (b.Points.Count, b.Points[^1].Z)));
+        var starters = lower.Bars.Where(b => b.Mark == "N4").ToList();
+        Assert.Equal(8, starters.Count);
+        var lb = Reacao.Codes.Concrete.Detailing.Anchorage.Basic(0.0125, new ConcreteDesignParameters(30), 500_000, goodBond: true);
+        Assert.All(starters, s => Assert.Equal(3 - lb, s.Points[0].Z, 9));
+        above = upper.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Select(b => b.Points[0]).ToList();
+        Assert.All(starters, s => Assert.Equal(0.0125, above.Min(p => Plan(p, s.Points[0])), 9));
+    }
 }
