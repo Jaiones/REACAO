@@ -104,6 +104,52 @@ public class UnblockedBridgeTests : BridgeTestBase
     }
 
     /// <summary>
+    /// Barra de 10 m rotulada nas pontas sobre base de Winkler, comprimida e com carga lateral. A carga crítica é
+    /// (π²·E·I/L²)·(m² + k·L⁴/(m²·π⁴·E·I)), aqui com m = 2 e depois 3 (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art. 2.10).
+    /// </summary>
+    internal static (StructuralModel Model, LoadCase Load) CompressedPile(int divisions)
+    {
+        var model = StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, divisions + 1).Select(i => model.AddPlaneNode(i + 1, 10.0 * i / divisions, 0)).ToArray();
+        for (var i = 0; i < divisions; i++)
+        {
+            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], Section.Plane("estaca", 0.01, 1e-4), PendingFeaturesBridgeTests.Steel) { Foundation = new ElasticFoundation(Kz: 5000) });
+        }
+
+        model.AddSupport(Support.Pinned(nodes[0]));
+        model.AddSupport(new Support(nodes[^1], new[] { false, true, true, true, false, true }));
+        var load = model.AddLoadCase(new LoadCase("P").Add(new NodalLoad(nodes[^1], Fx: -10000)).Add(new MemberUniformLoad(model.Members.First(), LoadDirection.GlobalZ, -20)));
+        return (model, load);
+    }
+
+    [Fact]
+    public async Task Barra_comprimida_sobre_base_elastica()
+    {
+        double Critical(int m) => Math.PI * Math.PI * 2e4 / 100 * (m * m + 5000 * 1e4 / (m * m * Math.Pow(Math.PI, 4) * 2e4)) / 10000;
+        var (model, load) = CompressedPile(4);
+        foreach (var divisions in new[] { 1, 4 })
+        {
+            var (pile, compression) = CompressedPile(divisions);
+            var (second, _, _) = await CompareAsync(pile, new EngineAnalysis[] { new StaticAnalysis(compression, SecondOrder: true) }, tolerance: 2e-3);
+            // Com uma barra só, os momentos nas pontas rotuladas são zero, e a comparação relativa veria só arredondamento.
+            Assert.All(second.Summaries.Where(s => divisions > 1 || s.Quantity != ComparedQuantity.EndMoment), s => Assert.True(s.MaxRelativeDifference < 2e-3, $"{divisions} barra(s): {s.Quantity} {s.MaxRelativeDifference:E2}"));
+        }
+
+        var (_, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 2) });
+        // O Reação usa a rigidez geométrica da barra sem a base (cúbica entre os nós), daí a folga maior.
+        Assert.All(new[] { 2, 3 }, m =>
+        {
+            Assert.Equal(1, opensees.Results.Bucklings[0].Factors[m - 2] / Critical(m), 1e-3);
+            Assert.Equal(1, reacao.Bucklings[0].Factors[m - 2] / Critical(m), 3e-2);
+        });
+
+        // Uma barra só: o OpenSees segue na fórmula. O Reação dá 1,22 (docs/limitacoes.md, flambagem da barra sobre base elástica).
+        var (single, one) = CompressedPile(1);
+        var run = await OpenSeesBridge.RunAsync(single, new EngineAnalysis[] { new BucklingRequest(one, 1) }, OpenSeesAvailability.Require(), cancellationToken: Token);
+        Assert.Equal(1, run.Results.Bucklings[0].Factors[0] / Critical(2), 1e-3);
+    }
+
+    /// <summary>
     /// Balanço de 4 m em blocos hexaédricos (8 × 2 × 3), regular e distorcido, com peso próprio, cargas nodais na ponta e
     /// modal com a massa concentrada. O hexaedro do Reação tem modos incompatíveis; o SSPbrick do OpenSees é de um
     /// ponto, estabilizado: convergem para a mesma solução, mas não são iguais elemento a elemento.
@@ -163,7 +209,7 @@ public class UnblockedExportTests
     }
 
     [Fact]
-    public void Base_elastica_so_na_estatica_linear()
+    public void Base_elastica_e_o_que_bloqueia()
     {
         var model = StructuralModel.Plane();
         var a = model.AddPlaneNode(1, 0, 0);
@@ -174,10 +220,11 @@ public class UnblockedExportTests
         var python = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) });
         Assert.True(python.Supported, string.Join(" | ", python.Blocking.Select(d => d.Message)));
         Assert.Contains("barra 1 sobre base elástica: 128 trechos", python.Script);
-        Assert.Equal(129, Regex.Matches(python.Script!, @"ops\.element\('zeroLength'").Count);
+        Assert.Equal(129, Regex.Matches(python.Script!, @"ops\.element\('zeroLength', \d").Count);
         Assert.True(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) }, ScriptLanguage.Tcl).Supported);
-        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }).Supported);
-        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new ModalRequest(2) }).Supported);
+        Assert.True(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true), new ModalRequest(2, new ModalOptions { Mass = MassFormulation.Lumped }) }).Supported);
+        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new ModalRequest(2, new ModalOptions { Mass = MassFormulation.Consistent }) }).Supported);
+        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new LargeDisplacementRequest(load) }).Supported);
 
         var lifted = StructuralModel.Plane();
         var c = lifted.AddPlaneNode(1, 0, 0);
@@ -188,4 +235,20 @@ public class UnblockedExportTests
         Assert.False(OpenSeesExporter.Export(lifted, new EngineAnalysis[] { new StaticAnalysis(down) }).Supported);
     }
 
+    /// <summary>Espessura de flexão própria e fatores de rigidez: a seção do OpenSees tem de devolver E·t, E·t_f³/12 e G·t_f, com os fatores.</summary>
+    [Fact]
+    public void Secao_da_casca_equivalente_tem_as_tres_rigidezes()
+    {
+        var model = new StructuralModel();
+        var n = new[] { (0, 0), (1, 0), (1, 1), (0, 1) }.Select((p, i) => model.AddNode(i + 1, p.Item1, p.Item2, 0)).ToArray();
+        model.AddShell(new ShellElement(1, n[0], n[1], n[2], n[3], 0.126, new Material("c", 28e6, 25, 28e6 / 2.4)) { BendingThickness = 0.207, Modifiers = new ShellModifiers(0.9, 0.4, 0.7) });
+        model.AddSupport(Support.Fixed(n[0]));
+        var export = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(model.AddLoadCase(new LoadCase("pp", includeSelfWeight: true))) });
+        Assert.True(export.Supported);
+        var v = Regex.Match(export.Script!, @"ops\.section\('ElasticMembranePlateSection', 1001, (.*)\)").Groups[1].Value.Split(", ").Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var (e, h, ratio) = (v[0], v[2], v[4]);
+        Assert.Equal(28e6 * 0.126 * 0.9, e * h, 1e-3);
+        Assert.Equal(28e6 * Math.Pow(0.207, 3) * 0.4, ratio * e * h * h * h, 1e-3);
+        Assert.Equal(28e6 * 0.207 * 0.7, ratio * e * h, 1e-3);
+    }
 }

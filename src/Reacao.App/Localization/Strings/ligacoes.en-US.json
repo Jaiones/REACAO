@@ -329,5 +329,9 @@
   "connections.opgroup.position": "Position",
   "connections.structure": "Structure",
   "connections.structure.tip": "Shows the structure in 3D to pick the connection members; the selection is shared with the main window.",
-  "connections.structure.hint": "Select one or more nodes (or two members meeting at a node, or a supported column, for a base) and click New connection from selection. Drag to orbit; wheel to zoom."
+  "connections.structure.hint": "Select one or more nodes (or two members meeting at a node, or a supported column, for a base) and click New connection from selection. Drag to orbit; wheel to zoom.",
+  "connections.mismatch.title": "Check the member ends: these connections do not match the analysis model.",
+  "connections.mismatch.PinnedOnContinuousEnd": "{0} pinned connection(s) on a continuous end (nodes {1}): release the moment at the member end or generate rigid.",
+  "connections.mismatch.RigidOnReleasedEnd": "{0} rigid connection(s) on a released end (nodes {1}): remove the release or generate pinned.",
+  "connections.mismatch.ContinuousWithoutConnection": "{0} continuous end(s) without a connection (nodes {1}): the analysis counts on a fixity that no connection provides."
 }

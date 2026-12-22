@@ -25,7 +25,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 
 ### Revit (v1.0)
 
-- Troca do modelo com o Revit 2026 pelo pacote `.rvtreacao` (ADR 0180): pilares, vigas, contraventamentos, perfis (métricos ou em polegadas), materiais, níveis, eixos, apoios e a armadura calculada de pilares e vigas; importar, atualizar o modelo aberto sem perder cargas, e exportar. Add-in em `src/Reacao.Revit` ([docs/revit.md](docs/revit.md)), testado no Revit 2026 com um modelo de 1.014 barras; a armadura ainda não foi testada lá.
+- Troca do modelo com o Revit 2026 pelo pacote `.rvtreacao` (ADR 0180): pilares, vigas, contraventamentos, perfis (métricos ou em polegadas), materiais, níveis, eixos, apoios e a armadura calculada de pilares e vigas; importar, atualizar o modelo aberto sem perder cargas, e exportar. O add-in cria no projeto os tipos de perfil que faltam nas famílias de concreto e nas do template. Add-in em `src/Reacao.Revit` ([docs/revit.md](docs/revit.md)), testado no Revit 2026 com um modelo de 1.014 barras; a armadura ainda não foi testada lá.
 
 ### Instaladores (v1.0)
 
@@ -49,6 +49,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 ### Desempenho
 
 - Análise linear cerca de 3 vezes e P-Delta cerca de 5 vezes mais rápidos no exemplo completo; modal, flambagem e verificação de pilares de concreto aceleradas em prédio com lajes; Verificar modelo, edição e tabelas de resultado sem travar a tela em modelo de mais de mil barras.
+- Corrigido: com a imperfeição geométrica (desaprumo) ligada, a verificação do aço usava Cb = 1 na ponta da barra e dava aproveitamento maior que o certo, ou parava com erro quando a barra era dividida no cálculo; a redução de cargas da NBR 6120 não encontrava os pilares.
 
 ### Ponte OpenFOAM
 

@@ -44,7 +44,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             // ADR 00191) não é esforço de projeto da barra; o N negativo vira zero.
             var slack = member.AxialLimit == AxialLimit.TensionOnly
                 && ultimate.Any(c => forces.Stations(member.Id, c).Any(f => f.N < 0));
-            var result = CheckMember(member, model.EffectiveDesign(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, netSections);
+            MemberCheckResult result;
+            try
+            {
+                result = CheckMember(member, model.EffectiveDesign(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, netSections);
+            }
+            catch (NotSupportedException e)
+            {
+                // Limite de aplicação achado no meio da verificação (por exemplo D.2.8 na resistência de um trecho): a barra
+                // fica sem verificação, com o motivo, em vez de derrubar a verificação do modelo inteiro.
+                result = Refuse(member, SteelDesignCode.Nbr8800, "FORA_DO_ALCANCE_DA_NORMA", $"Seção \"{member.Section.Name}\": {e.Message}");
+            }
+
             if (slack)
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
@@ -80,7 +91,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var length = piece?.Length ?? m.Length;
         if (design.ExcludeFromDesign)
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
-        if (m.Material.Kind != MaterialKind.Steel)
+        // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
+        // como o concreto Cxx no ConcreteMemberDesigner.
+        if (m.Material.Kind != MaterialKind.Steel && !(m.Material.Kind == MaterialKind.Unspecified && SteelGrades.Find(m.Material.Name) is not null))
             return Refuse(m, null, "MATERIAL_NAO_ACO", $"O material \"{m.Material.Name}\" não é aço; a fachada só dimensiona aço por enquanto.");
         if (SteelGrades.Find(m.Material.Name) is not { } grade)
             return Refuse(m, SteelDesignCode.Nbr8800, "ACO_SEM_FY", $"O aço \"{m.Material.Name}\" não está no catálogo de aços: sem f_y e f_u.");
@@ -889,14 +902,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (section.Profile is not { } reference)
         {
             // Seção sem a referência do catálogo (arquivo antigo ou exemplo): o perfil de mesmo nome e mesma área.
-            var match = ProfileCatalogs.All
+            var match = ProfileCatalogs.WithUser
                 .SelectMany(c => c.Profiles.Where(p => p.Designation == section.Name).Select(p => (Profile: p, Family: c.Family(p.Family))))
                 .Where(t => section.Area > 0 && Math.Abs(t.Profile.Properties.Area - section.Area) <= 0.01 * section.Area)
                 .ToList();
             return match.Count > 0 ? match[0] : null;
         }
 
-        var catalog = ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog);
+        var catalog = ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog);
         if (catalog is null || !catalog.TryFind(reference.Designation, out var profile))
             return null;
         return (profile, catalog.Family(profile.Family));

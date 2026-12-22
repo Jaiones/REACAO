@@ -118,6 +118,37 @@ public class ConcreteMemberDesignerTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? ultimate : quasiPermanent;
     }
 
+    private sealed class WithDeflection(SectionForces[] ultimate, SectionForces[] quasiPermanent, double deflection) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("QP", false)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? ultimate : quasiPermanent;
+        public double? Deflection(int memberId, string combination) => combination == "QP" ? deflection : null;
+    }
+
+    [Fact]
+    public void ContinuousBeamDeflectionWeightsTheStiffnessOfEachStretch()
+    {
+        // Vão interno de viga contínua 20 × 50, 6 m, C30: na QP −30 kN·m nos apoios e +20 kN·m no meio, flecha elástica do
+        // cálculo 4 mm. Figura 17.3 da NBR 6118:2023: (EI)eq = [(EI)1·a1 + (EI)0·a0 + (EI)2·a2]/ℓ com a1 = a2 = 0,15·ℓ,
+        // cada trecho com a sua armadura (a do ELU, −60 e +40 kN·m) e o seu Ma. Flecha total = δel·Ecs·Ic/(EI)eq·(1 + αf).
+        var model = Model(0.20, 0.50, MemberRole.Beam, 6);
+        model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var forces = new WithDeflection([new(0, 0, 0, 50, 0, -60, 0), new(3, 0, 0, 0, 0, 40, 0), new(6, 0, 0, -50, 0, -60, 0)],
+            [new(0, 0, 0, 25, 0, -30, 0), new(3, 0, 0, 0, 0, 20, 0), new(6, 0, 0, -25, 0, -30, 0)], -0.004);
+        var check = Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Checks.Single(c => c.Id == "FLECHA");
+
+        var c = new ConcreteDesignParameters(30);
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var d = 0.50 - edge;
+        var ecs = model.GetMember(1).Material.ElasticModulus;
+        var neg = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 60, c).As, 30, c, ecs);
+        var pos = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 40, c).As, 20, c, ecs);
+        var ei = (neg.EI * 0.9 + pos.EI * 4.2 + neg.EI * 0.9) / 6;
+        Assert.Equal(ei, BeamDeflection.WeightedStiffness(6, neg.EI, 0.9, pos.EI, neg.EI, 0.9), 6);
+        var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1));
+        Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
+    }
+
     [Fact]
     public void SlenderColumnUsesTheDiagramWithCreepFromTheQuasiPermanentCombination()
     {

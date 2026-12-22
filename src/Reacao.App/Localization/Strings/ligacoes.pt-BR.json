@@ -329,5 +329,9 @@
   "connections.opgroup.position": "Posição",
   "connections.structure": "Estrutura",
   "connections.structure.tip": "Mostra a estrutura em 3D para escolher as barras da ligação; a seleção é a mesma da janela principal.",
-  "connections.structure.hint": "Selecione um ou mais nós (ou duas barras que se encontram num nó, ou um pilar com apoio, para a base) e clique em Nova ligação na seleção. Arraste para girar; roda para aproximar."
+  "connections.structure.hint": "Selecione um ou mais nós (ou duas barras que se encontram num nó, ou um pilar com apoio, para a base) e clique em Nova ligação na seleção. Arraste para girar; roda para aproximar.",
+  "connections.mismatch.title": "Confira as pontas das barras: estas ligações não batem com o modelo de cálculo.",
+  "connections.mismatch.PinnedOnContinuousEnd": "{0} ligação(ões) articulada(s) em ponta contínua (nós {1}): libere o momento na ponta da barra ou gere rígida.",
+  "connections.mismatch.RigidOnReleasedEnd": "{0} ligação(ões) rígida(s) em ponta liberada (nós {1}): tire a liberação ou gere articulada.",
+  "connections.mismatch.ContinuousWithoutConnection": "{0} ponta(s) contínua(s) sem ligação (nós {1}): o cálculo conta com um engaste que nenhuma ligação faz."
 }

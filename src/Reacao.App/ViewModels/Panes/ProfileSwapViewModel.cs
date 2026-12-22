@@ -6,6 +6,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
+using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 
@@ -84,7 +85,7 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
         try
         {
             // O atual sozinho enche o cache dos esforços; os outros leem dele em paralelo.
-            Insert(await Task.Run(() => Check(family.Current, axis, true), cancellationToken));
+            Insert((await Task.Run(() => Check(family.Current, axis, true), cancellationToken))!);
             Selected = Rows[0];
             var batch = Math.Max(4, 2 * Environment.ProcessorCount);
             for (var i = 0; i < others.Count; i += batch)
@@ -93,7 +94,7 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
                 var chunk = others.Skip(i).Take(batch).ToList();
                 var rows = await Task.Run(() => chunk.AsParallel().WithCancellation(cancellationToken).Select(p => Check(p, axis, false)).ToList(),
                     cancellationToken);
-                foreach (var r in rows)
+                foreach (var r in rows.OfType<SwapRow>())
                     Insert(r);
             }
 
@@ -122,21 +123,33 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
         Rows.Insert(at, row);
     }
 
-    private SwapRow Check(CatalogProfile profile, BendingAxis axis, bool isCurrent)
+    private SwapRow? Check(CatalogProfile profile, BendingAxis axis, bool isCurrent)
     {
-        var section = isCurrent ? _document.Members[Member].Section : profile.ToCoreSection(axis);
+        var current = _document.Members[Member].Section;
+        var composite = current.Profile is { Arrangement: not null } reference;
+        // Composta (dupla cantoneira, duplo U, I com chapas...): cada perfil da família na mesma disposição; o que não monta
+        // nessa disposição (chapa maior que a mesa, por exemplo) fica fora da lista.
+        var section = isCurrent ? current
+            : composite ? Composite(current.Profile! with { Designation = profile.Designation })
+            : profile.ToCoreSection(axis);
+        if (section is null)
+            return null;
         var edited = PropertyEdits.SetMembers([Member], new MemberChanges { Section = section }).Apply(_document);
         var model = ModelBridge.ToModel(edited);
         var result = (_designer ?? MemberChecksViewModel.Steel(model)).Check(model, _forces, [Member]).Single();
         var ok = result.Status == CheckStatus.Ok;
-        return new SwapRow(profile.Designation, profile.MassPerMeter, result.Status == CheckStatus.NotChecked ? null : result.Utilization,
+        var mass = composite ? section.Area * CatalogProfile.SteelDensity : profile.MassPerMeter;
+        return new SwapRow(profile.Designation, mass, result.Status == CheckStatus.NotChecked ? null : result.Utilization,
             _l["checks.status." + result.Status], ok, isCurrent, section);
     }
+
+    private static Section? Composite(CatalogReference reference) =>
+        CompositeReferences.Build(reference, UserProfileRegistry.Shared) is { } c ? CompositeReferences.ToSection(c) : null;
 
     /// <summary>Perfis da família do catálogo da seção (pela referência gravada ou pelo nome e área, como a fachada).</summary>
     private static (CatalogProfile Current, IReadOnlyList<CatalogProfile> Profiles)? Family(Section section)
     {
-        foreach (var catalog in ProfileCatalogs.All)
+        foreach (var catalog in ProfileCatalogs.WithUser)
         {
             if (section.Profile is { } reference && reference.Catalog != catalog.Name)
                 continue;
