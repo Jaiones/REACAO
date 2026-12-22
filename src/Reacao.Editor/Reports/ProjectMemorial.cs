@@ -21,7 +21,7 @@ namespace Reacao.Editor.Reports;
 /// elemento, com os resultados do último cálculo. São barras de aço, concreto e madeira, ligações e fundações, com o
 /// vento, o sismo, as lajes e a punção em capítulos. Nenhuma conta é nova: cada parte chama a verificação da sua tela.
 /// </summary>
-public static class ProjectMemorial
+public static partial class ProjectMemorial
 {
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -79,6 +79,10 @@ public static class ProjectMemorial
             chapters.Add(slabs);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
+        if (ultimate && Stability(set, forces) is { } stability)
+            chapters.Add(stability);
+        if (Rates(document, ultimate ? forces : null) is { } rates)
+            chapters.Add(rates);
 
         // Avisos e erros do cálculo (carga que ficou fora, pano sem vento, caso fora das combinações) vão para as pendências.
         // O que as verificações não cobrem é a mesma lista do assistente (DesignCoverage).
