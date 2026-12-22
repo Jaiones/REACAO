@@ -85,6 +85,14 @@ public sealed class DocumentSession
     {
         var target = path ?? FilePath ?? throw new InvalidOperationException("Projeto sem arquivo: use Salvar como.");
         var json = Write(Document);
+        try
+        {
+            ModelFile.FromJson(json); // o que a leitura recusa não substitui o arquivo bom (caso do vento com V0 = 0, #833)
+        }
+        catch (InvalidDataException e)
+        {
+            throw new InvalidDataException($"O projeto não foi salvo porque o arquivo não abriria de volta: {e.Message} O arquivo anterior ficou como estava.", e);
+        }
 
         WriteSafely(target, json);
 

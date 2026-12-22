@@ -59,7 +59,7 @@ internal static class Parts
         side.Add(Geometry(prefix, "borda-max", "Distância máxima à borda", "e ≤ min(12·t; 150 mm)", Math.Max(g.EdgeDistance, g.EndDistance), maxE, false, "6.3.12"));
     }
 
-    private static CalcStep Geometry(string prefix, string id, string title, string formula, double value, double limit, bool minimum, string item) => new()
+    internal static CalcStep Geometry(string prefix, string id, string title, string formula, double value, double limit, bool minimum, string item) => new()
     {
         Id = prefix + "." + id,
         Title = title,

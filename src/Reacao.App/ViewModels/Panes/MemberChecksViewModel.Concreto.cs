@@ -143,6 +143,9 @@ public sealed partial class MemberChecksViewModel
                     _l.Format("concrete.status.fails", check.Title, check.Utilization.ToString("0.00", c), check.Combination), null));
         }
 
+        foreach (var row in _slabStatus)
+            StatusRows.Add(row);
+
         // Erros primeiro, depois "não atende", avisos e notas.
         var order = new[] { CriteriaIssueKind.Error.ToString(), "Fails", CriteriaIssueKind.Deviation.ToString(), CriteriaIssueKind.Note.ToString() }
             .Select(k => _l["concrete.status.kind." + k]).ToList();
@@ -150,6 +153,14 @@ public sealed partial class MemberChecksViewModel
         StatusRows.Clear();
         foreach (var s in sorted)
             StatusRows.Add(s);
+    }
+
+    // O resumo da tela conta barras: diz à parte quantas linhas de laje, punção e fundação pedem atenção.
+    private string OtherElements()
+    {
+        var note = _l["concrete.status.kind.Note"];
+        var count = StatusRows.Count(s => s.Row is null && s.Kind != note);
+        return count > 0 ? " " + _l.Format("concrete.status.other", count) : "";
     }
 
     /// <summary>Barras da viga para a As da trilha (cm²) na largura b, pelo <see cref="BarChoice"/>.</summary>

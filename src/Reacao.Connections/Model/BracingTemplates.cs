@@ -1111,11 +1111,25 @@ public static class BracingTemplates
             // Linha de corrente: barras redondas atravessando a alma da terça ou longarina (contínua ou na ponta).
             var rods = here.Where(m => SagRodDesign.Diameter(m) is not null && !existing.Contains((node.Id, m.Id))).ToList();
             var carriers = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null).ToList();
-            if (rods.Count > 0 && carriers.Count > 0 && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(carriers[0], node.Id))) < 0.5))
+            // X de barra redonda da cobertura: no nó da viga I (tesoura), as barras chegam inclinadas e atravessam a alma dela.
+            // A corrente segue ao longo da tesoura (paralela) e fica na terça.
+            var limit = 0.5;
+            if (rods.Count > 0)
+            {
+                var webs = here.Where(m => m.Design?.Role is not (MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie or MemberRole.Column)
+                    && ConnectionChecks.Dimension(m, "tw") is not null && ConnectionChecks.Dimension(m, "tf") is not null
+                    && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(m, node.Id))) < 0.95)).ToList();
+                if (webs.Count > 0)
+                {
+                    (carriers, limit) = (webs, 0.95);
+                }
+            }
+
+            if (rods.Count > 0 && carriers.Count > 0 && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(carriers[0], node.Id))) < limit))
             {
                 created.Add(PurlinTemplates.SagRod(model, next, node.Id, carriers[0].Id, rods.Select(r => r.Id).ToList(),
                     carriers.Skip(1).Where(m => !existing.Contains((node.Id, m.Id))).Select(m => m.Id).ToList()));
-                keys[next++] = $"corrente|{rods[0].Section.Name}|{carriers[0].Section.Name}";
+                keys[next++] = $"corrente|{rods[0].Section.Name}|{carriers[0].Section.Name}|{limit}";
                 foreach (var m in rods.Concat(carriers))
                 {
                     existing.Add((node.Id, m.Id));

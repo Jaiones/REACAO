@@ -21,9 +21,6 @@ namespace Reacao.Mcp.Tests;
 /// </summary>
 public sealed class OmissionRegressionTests
 {
-    // Casos ligados à espera da correção da frente dona: tirar o Skip quando o PR dela entrar no main.
-    private const string EsperaVento = "Aguarda o PR da frente Vento (cumeeira paralela ao lado menor com o Ce de EG na água inteira)";
-
     /// <summary>Balanço de 3 m no eixo X a z = 3, engastado, com G (peso próprio), Q na ponta e combinações geradas.</summary>
     private static (string Path, int Member) Cantilever(string section, string material, string tipLoad, double length = 3,
         bool vertical = false, bool selfWeight = true, string? afterCombinations = null)
@@ -149,7 +146,7 @@ public sealed class OmissionRegressionTests
     // Cumeeira paralela ao lado menor (túnel OpenFOAM, #848): com vento ao longo da cumeeira a zona IJ da Tabela 7 dava
     // −0,20/−0,40 contra −0,56 a −0,64 no túnel. Planta 20 × 30 m, beiral 6 m, θ = 10°: a água inteira tem de levar
     // pelo menos o Ce de EG (−0,8, NBR 6123:2023, Tabela 7, h/b ≤ 1/2), com Cpi = 0.
-    [Fact(Skip = EsperaVento)]
+    [Fact]
     public void Cumeeira_paralela_ao_lado_menor_nao_alivia_a_agua()
     {
         static Vector3 P(double x, double y, double z) => new(x, y, z);

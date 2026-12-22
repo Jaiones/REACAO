@@ -348,6 +348,19 @@ public class StripSlabTests
     }
 
     /// <summary>
+    /// Laje de 2,5 m de largura, que não é múltipla de 0,40 m: seis faixas de 2,5/6 m, e a soma das reações do peso próprio
+    /// fecha com o peso do catálogo na área inteira (equilíbrio; antes as faixas somavam 2,4 m).
+    /// </summary>
+    [Fact]
+    public void Faixas_somam_a_largura_inteira_da_laje()
+    {
+        var (_, built) = Build(2.5);
+        Assert.Equal(6, built.PlateRibs[1].Count);
+        var g = LinearStaticAnalysis.Run(built.Model, built.Model.LoadCases[1]);
+        Near(Weight * L * 2.5, built.Model.Nodes.Sum(n => g.Reaction(n.Id).Fz), relative: 1e-9);
+    }
+
+    /// <summary>
     /// Com capa de 0,05 m, a capa vira casca e as faixas ficam com I − b·h_f³/12: o peso soma catálogo e capa
     /// (2,8 + 25·0,05 kN/m²), e a carga num ponto de uma faixa se espalha pelas vizinhas (antes ia toda para os apoios
     /// da própria faixa).
@@ -397,13 +410,13 @@ public class StripSlabTests
         Near(1.25 * Q * L * 2.4, middle, relative: 0.03);
     }
 
-    /// <summary>Largura que não é múltipla da faixa (2,2 m): cinco faixas, a última leva até o contorno, e a carga fecha.</summary>
+    /// <summary>Largura que não é múltipla da faixa (2,2 m): seis faixas de 2,2/6 m até o contorno, e a carga fecha.</summary>
     [Fact]
     public void Ultima_faixa_leva_ate_o_contorno()
     {
         var (_, built) = Build(2.2, ShellLoadDirection.LocalZ);
         var a = built.Model;
-        Assert.Equal(5, built.PlateRibs[1].Count);
+        Assert.Equal(6, built.PlateRibs[1].Count);
         var q = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
         Near(Q * L * 2.2, Math.Abs(a.Nodes.Sum(n => q.Reaction(n.Id).Fz)), relative: 1e-9);
     }

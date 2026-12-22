@@ -57,7 +57,8 @@ public sealed partial class ConcreteModuleViewModel
             WallResult = _l.Format("concreteModule.wall.result", N(r.Ka, "0.###"), N(r.Overturning), Verdict(r.Overturning >= 2.0),
                 N(r.Sliding), Verdict(r.Sliding >= 1.5),
                 double.IsInfinity(r.MaxPressure) ? "∞" : N(r.MaxPressure, "0"), Verdict(r.MaxPressure <= soil.AllowablePressure),
-                N(r.StemMd), N(r.StemSteel * 1e4));
+                N(r.StemMd), N(r.StemSteel * 1e4), N(r.ToeMd), N(r.ToeSteel * 1e4), N(Math.Abs(r.HeelMd)), N(r.HeelSteel * 1e4),
+                _l[r.HeelMd >= 0 ? "concreteModule.wall.heelTop" : "concreteModule.wall.heelBottom"]);
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {

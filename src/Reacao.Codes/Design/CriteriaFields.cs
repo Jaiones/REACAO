@@ -188,11 +188,19 @@ public static class CriteriaFields
                         new NormReference("ABNT NBR 14762", "2010", "Anexo F"))),
             ]
             : [];
+        CriteriaField[] filled = code == SteelDesignCode.Nbr8800
+            ?
+            [
+                new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do enchimento do tubo (MPa)", "Composite column: tube infill f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
+                    new("Tubo de aço preenchido com concreto, sem armadura (Anexo M, modelo de cálculo I). Vazio: tubo de aço só.",
+                        "Concrete-filled steel tube without rebar (Annex M, design model I). Empty: steel tube only.", Nbr8800.Ref("Anexo M"))),
+            ]
+            : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");
         var bz = Buckling(CriteriaKeys.BucklingZ, "z");
         return role switch
         {
-            MemberRole.Column => [by, bz, skip, cb, checkOnly],
+            MemberRole.Column => [by, bz, skip, cb, .. filled, checkOnly],
             MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, checkOnly],
             MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, checkOnly],
             MemberRole.Brace => [by, bz, skip, checkOnly],

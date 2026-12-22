@@ -26,6 +26,17 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void SoilFrictionFromTheFileChecksTheSliding()
+    {
+        // Formato 42: μ gravado na fundação. FS·H ≤ μ·(N + W): H = 50 kN (30, 40), N = 1000, W = 25·2·2·0,6 = 60 kN.
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300, SoilFriction = 0.5 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000, Ha: 30, Hb: 40), new("ELU", true, 1400)];
+        var r = FoundationDesigner.Check(f, _ => loads, At);
+        Assert.Equal(1.5 * 50 / (0.5 * 1060), r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
+    }
+
+    [Fact]
     public void FillOverTheFootingAddsToTheSoilAndHoldsTheUplift()
     {
         // Sapata 2 × 2 × 0,6 com 1 m de aterro (formato 38), pilar 0,4 × 0,4: W = 25·2·2·0,6 + 18·1·(4 − 0,16) = 60 + 69,12

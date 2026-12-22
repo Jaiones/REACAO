@@ -941,8 +941,8 @@ public static class BracingDesign
             {
                 var axial = sag.Rods.Select(r => GoverningAxial(forces, r, c.Node)).ToList();
                 return (axial.MaxBy(x => x.Tension).Combination is { Length: > 0 } name ? name : null,
-                    SagRodDesign.Check(sag.Diameter, sag.Rods[0].Material.Name, sag.Section.Thickness, sag.Purlin.Material.Name,
-                        axial.Select(x => x.Tension).ToList(), c.Id), null);
+                    SagRodDesign.Check(sag.Diameter, sag.Rods[0].Material.Name, sag.Web, sag.Purlin.Material.Name,
+                        axial.Select(x => x.Tension).ToList(), c.Id, beam: PurlinDesign.Section(sag.Purlin) is null), null);
             }
 
             if (BracingTemplates.ReadSplice(model, c) is { } splice)

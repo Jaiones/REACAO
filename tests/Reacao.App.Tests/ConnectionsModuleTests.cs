@@ -511,8 +511,8 @@ public sealed class ConnectionsModuleTests : IDisposable
         // Esforços editáveis (8.7a): a tabela verifica cada linha da barra apoiada e a maior governa.
         c.CheckForcesCommand.Execute(null);
         Assert.Equal("", c.Error);
-        // A tabela verifica cada linha pela cortante; o passo do momento na articulada (ponta engastada) é só do Run.
-        var worst = verdicts.Where(s => s.Id != "ligacao.momento-na-articulada" && s != direct.Trail).Max(s => s.Verdict!.Utilization);
+        // A tabela verifica cada linha pela cortante; os passos do que a articulada não lê (momento, N...) são só do Run.
+        var worst = verdicts.Where(s => s.Id is not ("ligacao.momento-na-articulada" or "ligacao.nao-verificado") && s != direct.Trail).Max(s => s.Verdict!.Utilization);
         Assert.Contains(worst.ToString("0.00", _s.L.Culture), c.ModelCheckHeader);
         Assert.All(c.EndForces.Where(r => r.Member != model2.Connections[0].SupportedMember), r => Assert.Equal("—", r.Utilization));
 
