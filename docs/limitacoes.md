@@ -78,6 +78,10 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
   incompatíveis condensados pela rigidez elástica (B̄ = B + G·X, a mesma cinemática da rigidez linear QM6); no
   escoamento as amplitudes dos modos não são reequilibradas (sem Newton local), o que deixa a flexão no plano um pouco
   mais rígida (chapa a 0,95·Mp: −0,3% no giro). No triângulo, funções lineares.
+- Cascas em camadas com von Mises: o cortante transversal entra no critério (J2 com τxz e τyz) com a distorção
+  das camadas no perfil parabólico de Reddy (κ = 5/6 no elástico). Com a seção toda escoada a cortante tende a
+  (5/6)·b·t·fy/√3, abaixo da área cheia (a favor da segurança). Camadas de
+  concreto ou mistas seguem com o cortante elástico ou com o patamar `ShearStrength`.
 - Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
   uni-los numa peça (ADR 00197; peça no arquivo desde o formato 29 e a flecha já mede pela peça; K·L, Lb e o vão L/n pela peça e a tela em
   andamento nas frentes).
