@@ -62,6 +62,8 @@ internal sealed partial class ModelWriter
             if (Math.Abs(turn) > 1e-6)
             {
                 using var axis = Line.CreateUnbound(center, XYZ.BasisZ);
+                if (footing.AssemblyInstanceId != ElementId.InvalidElementId)
+                    _warnings.Add($"{name}: girou, e as vistas da folha dela não giram junto. Apague a folha e a montagem e faça a folha de novo.");
                 // As barras giram junto: sozinhas, as esperas ficam fora do lugar.
                 ElementTransformUtils.RotateElements(doc, [footing.Id, .. RebarWriter.Existing(doc, new HashSet<ElementId> { footing.Id })], axis, turn);
                 doc.Regenerate();

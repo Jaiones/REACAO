@@ -38,18 +38,22 @@ public static class SlabSheet
         foreach (var tag in bar.GetDependentElements(filter).Select(doc.GetElement).OfType<IndependentTag>().ToList())
         {
             if (doc.GetElement(tag.OwnerViewId) is not ViewPlan view || !bar.CanApplyPresentationMode(view) || bar.GetPresentationMode(view) != RebarPresentationMode.Middle
-                || tag.GetTaggedReferences() is not [var old] || bars.IndexOf(old.ConvertToStableRepresentation(doc)) is not (>= 0 and var index) || index == wanted)
+                || tag.GetTaggedReferences() is not [var old] || bars.IndexOf(old.ConvertToStableRepresentation(doc)) is not (>= 0 and var index))
                 continue;
             // A etiqueta segue a barra: anda com ela o tanto que uma está da outra.
             var axis = Axis(bar, index);
-            var step = Axis(bar, wanted)[0] - axis[0];
+            var move = Axis(bar, wanted)[0] - axis[0];
+            var step = move;
             // Quando a barra dela deixa de existir, o Revit a prende a outra sem a mover: longe demais, volta para o lado da barra.
             var across = view.ViewDirection.CrossProduct((axis[^1] - axis[0]).Normalize());
             var away = (tag.TagHeadPosition - axis[0]).DotProduct(across);
             var (most, beside) = tag.HasLeader ? (Labels.Farthest, 10) : (6, 3);
-            if (Math.Abs(away) > Paper(most) * view.Scale)
+            var lost = Math.Abs(away) > Paper(most) * view.Scale;
+            if (index == wanted && !lost)
+                continue;
+            if (lost)
                 step += across * (Math.Sign(away) * Paper(beside) * view.Scale - away);
-            var (head, end) = (tag.TagHeadPosition + step, tag.HasLeader && tag.LeaderEndCondition == LeaderEndCondition.Free ? tag.GetLeaderEnd(old) + step : null);
+            var (head, end) = (tag.TagHeadPosition + step, tag.HasLeader && tag.LeaderEndCondition == LeaderEndCondition.Free ? tag.GetLeaderEnd(old) + move : null);
             var reference = bar.GetSubelements()[wanted].GetReference();
             var moved = IndependentTag.Create(doc, tag.GetTypeId(), view.Id, reference, tag.HasLeader, tag.TagOrientation, head);
             if (end is not null)
@@ -140,14 +144,14 @@ public static class SlabSheet
             Only(doc, view, Partition(floors[0], top));
         }
 
-        // Lado a lado se couberem em 1:50; senão, uma sobre a outra na escala que couber.
+        // Na maior escala que couber, lado a lado ou uma sobre a outra: em 1:50 o texto de uma laje pequena ocupa metade dela.
+        int[] scales = [25, 50, 75, 100, 125, 200];
         doc.Regenerate();
         var (width, height) = (Extent(corners, views[0].RightDirection), Extent(corners, views[0].UpDirection));
         var (freeWidth, freeHeight) = (sheetWidth - Left - 25, sheetHeight - Top - 60);
-        var beside = views.Count == 1 || (views.Count * width / 50 <= Paper(freeWidth - Table - Between) && height / 50 <= Paper(freeHeight));
-        var scale = beside
-            ? Math.Max(ScaleFor(views.Count * width, freeWidth - Table - Between * (views.Count - 1), 50, 75, 100, 125, 200), ScaleFor(height, freeHeight, 50, 75, 100, 125, 200))
-            : Math.Max(ScaleFor(width, freeWidth - Table, 50, 75, 100, 125, 200), ScaleFor(views.Count * height, freeHeight - Between, 50, 75, 100, 125, 200));
+        var row = Math.Max(ScaleFor(views.Count * width, freeWidth - Table - Between * views.Count, scales), ScaleFor(height, freeHeight, scales));
+        var column = Math.Max(ScaleFor(width, freeWidth - Table - Between, scales), ScaleFor(views.Count * height, freeHeight - Between * (views.Count - 1), scales));
+        var (beside, scale) = (row <= column, Math.Min(row, column));
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
         var slot = Math.Max(w, TitleWidth);
         for (var i = 0; i < views.Count; i++)
@@ -399,7 +403,9 @@ public static class SlabSheet
                         foreach (var end in new[] { 1, -1 })
                         {
                             var start = along + end * wide / 2;
-                            var on = Math.Clamp(start + end * Math.Min(away, 6), -length / 2 + 2, Math.Max(length / 2 - 2, -length / 2 + 2));
+                            // Longe da ponta da barra, que fica em cima da viga.
+                            var last = length / 2 - Math.Min(8, length / 4);
+                            var on = Math.Clamp(start + end * Math.Min(away, 6), -last, last);
                             if ((on - start) * end < 1)
                                 continue;
                             var line = Enumerable.Range(0, 13).Select(i => At(start + (on - start) * i / 12, side * away * (1 - i / 12.0), 0, 0)).ToList();
@@ -455,7 +461,7 @@ public static class SlabSheet
         }
 
         private double Alone(Box box, List<Box> leader, List<Box> rooms) => (rooms.Exists(r => r.Holds(box, Beam)) ? 0 : 400) + 400 * _openings.Count(o => o.Touches(box, 1))
-            + 60 * _bars.Count(b => b.Touches(box, 0.5)) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
+            + 150 * _bars.Count(b => b.Touches(box, 0.5)) + 200 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
 
         private static double Clash(Place a, Place b) => (a.Box.Touches(b.Box, 1.5) ? 800 : 0) + (a.Leader.Exists(p => b.Box.Touches(p, 1)) ? 200 : 0)
             + (b.Leader.Exists(p => a.Box.Touches(p, 1)) ? 200 : 0) + (a.Leader.Exists(p => b.Leader.Exists(q => q.Touches(p, 1.5))) ? 100 : 0);
