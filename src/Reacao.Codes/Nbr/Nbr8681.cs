@@ -75,6 +75,9 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     private static readonly string[] FamilyKeys =
         { "elu-normal", "elu-especial", "elu-excepcional", "els-quase-permanente", "els-frequente", "els-rara" };
 
+    /// <summary>Classe de ψ das vigas de rolamento de pontes rolantes (Tabela 6), aceita também no nível básico.</summary>
+    public const string CraneRunwayPsi = "viga-de-rolamento";
+
     private static readonly Lazy<Nbr8681> Lazy2025 = new(() => new Nbr8681(EmbeddedData.Read<Data>("nbr8681-2025.json")));
 
     private readonly Data _data;
@@ -448,7 +451,8 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
 
             if (_criteria.Level == CriteriaLevel.Basic)
             {
-                foreach (var c in model.LoadCases.Where(c => c.GammaClass is not null || c.PsiClass is not null))
+                // A ponte rolante vem do gerador com a classe dela em qualquer nível: a de uso adotada na falta tem ψ₀ menor.
+                foreach (var c in model.LoadCases.Where(c => c.GammaClass is not null || (c.PsiClass is not null && c.PsiClass != CraneRunwayPsi)))
                 {
                     Error("NIVEL", $"O caso \"{c.Name}\" tem classe própria de γ ou ψ; isso exige o nível avançado do perfil de critérios.");
                 }

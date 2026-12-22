@@ -1676,13 +1676,50 @@ public static class BracingTemplates
                     legBolts = BracingDesign.SizeLegBolts(g.Max(x => x.Layout.Gusset), lap.Thickness, lap.To - lap.From, g[0].Support.Material.Name, BracingDesign.Resultant(bars));
                 }
 
-                created.Add(Gusset(model, next, node.Id, g[0].Support.Id, g.Select(x => (x.Brace.Id, x.Layout)).ToList(), legBolts));
+                var gusset = Gusset(model, next, node.Id, g[0].Support.Id, g.Select(x => (x.Brace.Id, x.Layout)).ToList(), legBolts);
+                if (forces is not null && legBolts is null && model.Supports.Any(x => x.Node.Id == node.Id) && Direction(g[0].Support, node.Id).Z >= Math.Cos(25 * Math.PI / 180))
+                {
+                    gusset = WeldAtBase(model, forces, gusset, next, node.Id, g);
+                }
+
+                created.Add(gusset);
                 keys[next++] = $"cartela|{g[0].Support.Section.Name}|{legBolts}|{string.Join("|", g.Select(x => $"{x.Brace.Section.Name}|{x.Layout}"))}";
             }
         }
 
         var groups = created.GroupBy(c => keys[c.Id]).Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
         return new GeneratedConnections(created, groups);
+    }
+
+    /// <summary>
+    /// Cartela no pé do pilar: ela é dimensionada inteira e depois cortada no nível do nó, sobre a placa de base, e a solda
+    /// no pilar fica só com o trecho de cima. Se essa solda não passar, a perna cresce de 1 em 1 mm até a espessura da
+    /// cartela e, depois, a cartela engrossa (até 25 mm), na ligação já cortada.
+    /// </summary>
+    private static GenericConnection WeldAtBase(StructuralModel model, IDesignForces forces, GenericConnection gusset, int id, int node,
+        IReadOnlyList<(Member Brace, Member Support, BraceLayout Layout)> g)
+    {
+        static bool WeldOk(Reacao.Codes.Trail.CalcStep? trail) => trail is not null && trail.All().Where(x => x.Title.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal)).All(x => x.Verdict is not { Ok: false });
+        if (WeldOk(BracingDesign.Governing(model, forces, gusset)?.Trail))
+        {
+            return gusset;
+        }
+
+        var t0 = g.Max(x => x.Layout.Gusset);
+        foreach (var t in new[] { t0, 0.016, 0.019, 0.0224, 0.025 }.Where(t => t >= t0 - 1e-9).Distinct())
+        {
+            var start = Math.Max(g.Max(x => x.Layout.SupportWeldLeg), 0.006);
+            for (var leg = start; leg <= t + 1e-9; leg += 0.001)
+            {
+                var trial = Gusset(model, id, node, g[0].Support.Id, g.Select(x => (x.Brace.Id, x.Layout with { Gusset = t, SupportWeldLeg = leg })).ToList());
+                if (WeldOk(BracingDesign.Governing(model, forces, trial)?.Trail))
+                {
+                    return trial;
+                }
+            }
+        }
+
+        return gusset;
     }
 
     /// <summary>Diagonal: perfil aceito, não terça, e marcada como contraventamento ou tirante, ou inclinada entre 25° e 65°.</summary>

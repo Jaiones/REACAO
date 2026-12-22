@@ -24,6 +24,7 @@ public sealed class ConcretePiecesTests
         Assert.Contains($"As = {N(r.StemSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
         Assert.Contains($"Ponta: Md = {N(r.ToeMd)} kN·m/m, As = {N(r.ToeSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
         Assert.Contains($"Talão: Md = {N(Math.Abs(r.HeelMd))} kN·m/m, As = {N(r.HeelSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
+        Assert.Contains($"fuste Vd = {N(r.StemVd)} e VRd1 = {N(r.StemVRd1)} kN/m; ponta {N(r.ToeVd)} e {N(r.ToeVRd1)}; talão {N(r.HeelVd)} e {N(r.HeelVRd1)}", vm.WallResult, StringComparison.Ordinal);
         Assert.True(r.ToeSteel > 0 && r.HeelSteel > 0);
     }
 
@@ -35,6 +36,11 @@ public sealed class ConcretePiecesTests
         var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30));
         Assert.StartsWith($"Tirante {N(r.Tie)} kN", vm.CorbelResult, StringComparison.Ordinal);
         Assert.Contains("suspensão = 0 cm²", vm.CorbelResult, StringComparison.Ordinal);
+        Assert.DoesNotContain("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
+        vm.CorbelHd = "0"; // sem força horizontal: o resultado diz que nenhuma foi considerada
+        vm.DesignCorbelCommand.Execute(null);
+        Assert.Contains("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
+        vm.CorbelHd = "60";
 
         vm.CorbelGerber = true;
         vm.DesignCorbelCommand.Execute(null);

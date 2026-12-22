@@ -262,6 +262,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Pé do banzo de escada no apoio: placa horizontal com chumbadores, concreto, placa, solda e chumbadores verificados (ADR 0165)
 - [x] Montante de guarda-corpo de lado na alma do banzo U: placa com quatro parafusos, verificada com o momento (ADR 0165)
 - [x] Varredura das ligações de contraventamento, terça e tubo em 11 galpões e no prédio de aço: mão-francesa × cartela, alma da terça, montante falso e "atende" sem análise corrigidos
+- [x] Varredura no prédio de aço (2 a 8 pavimentos, X, V e Λ), torres (X e K) e treliças (Pratt, Howe, Warren): solda da cartela no pé do pilar dimensionada depois do corte
 - [x] Placa de base de pilar tubular (CHS e RHS) no gerador, pela área efetiva do SCI P358 cap. 7 com o concreto da NBR 8800 6.6.5 (`TubeBaseDesign`, `BracingTemplates.TubeBase`); item "Tube base plate" da lista do Revit
 - [x] Tubo entre duas chapas (sanduíche) na cartela: parafusos em corte duplo, cada chapa com metade da força, cartela centrada (`BraceLayout.Sandwich`); item "Sandwich plates" da lista do Revit
 - [x] Cartela comum para várias diagonais no mesmo apoio, plano e lado (`BracingTemplates.Gusset`, formato 31 com `OtherMembers`): contorno convexo das cartelas, cada diagonal verificada sozinha e a solda no apoio com a soma das forças; itens "Gusset plate" de 2 a 4 diagonais da lista do Revit
@@ -312,7 +313,9 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] Diagonal rotulada em dupla cantoneira verificada (M_z de 1e-16 da análise recusava a barra)
 - [x] P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s (fatoração esparsa)
 - [x] Exemplo completo com sucção no telhado: vento gerado de novo e terças em tubo 110 x 110 x 4,75; as 63 barras de aço atendem
-- [ ] Trazer o P-Delta do prédio para poucos segundos: sem fatorações repetidas nem cópias das cascas (#855, 8 combinações de 57 s para 37 s) e com menos memória (#909, 112 combinações em 225 s); falta a montagem da rigidez geométrica, refeita a cada iteração
+- [x] P-Delta de prédio com lajes: sem fatorações repetidas nem cópias das cascas (#855, 8 combinações de 57 s para 37 s), com menos memória (#909) e montando a rigidez das cascas uma vez só, com a iteração convergida conferida por Lanczos em vez de nova fatoração: prédio de concreto de 8 pavimentos, 112 combinações, de 225 s para 103 s; prédio de aço de 5 pavimentos, 96 combinações, de 212 s para 136 s; resultados iguais em 1e-10
+- [x] Galpão com ponte rolante refeito do zero ao memorial (22/12, 20 × 30 m, 1.296 combinações): flecha da verificação integrada numa varredura por barra (verificação do aço de 19 min para 17 s, mesmos aproveitamentos); terça com nó arredondado a 0,1 mm recebe a sua faixa do pano (antes a carga ia toda para uma em cada três); casos da ponte com a classe de ψ da viga de rolamento (ψ0 = 1,0, Tabela 6 da NBR 8681:2025); a tela de combinações mostra o motivo da falha antes dos avisos
+- [x] Prédio com laje lisa protendida do zero ao memorial (22/12, 3 pavimentos de 24 × 16 m, 126 cabos): fluxo completo em menos de 30 s, ELU por faixa conferido com a estática; cabo na divisa de duas faixas vai metade para cada uma (as faixas de borda simétricas saíam diferentes)
 - [x] Prédio de concreto de 8 pavimentos (24 × 15 m, 391 barras, 96 lajes, cobertura lisa) do gerador ao memorial: modelo de cálculo montado em 1,7 s em vez de 13 s (cada barra dividida relia todas as cargas do caso), análise de 28 s para 8 a 13 s e tela de forças sísmicas de 49 s para 7 s; peso, sobrecarga, cortante na base e pilar interno conferem com a conta à mão
 - [x] Punção no pilar onde várias lajes se encontram: um contorno só, com o ângulo de laje em volta do pilar (saía como quatro cantos, cada um com a força inteira, e o aproveitamento era quase quatro vezes o certo)
 - [x] Carga de pano que não acha barra vira aviso (`CARGA_FORA_DO_CALCULO`), lajes sobrepostas também (`LAJES_SOBREPOSTAS`), e lajes, punção e verificações de serviço que não atendem entram no Status dos elementos e no resumo da tela do concreto
@@ -573,6 +576,7 @@ Ordem definida pela ADR 0090.
 - **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra, frente de interface).
 - [x] **v0.4**, Normas (PR #161, sexta parte): NBR 14762 além da compressão (9.6, 9.8, 9.9), faixas finitas sob flexão, NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
 - [x] **v0.4**, Normas: forças localizadas da NBR 8800 (5.7) ligadas à verificação da barra I nos nós (viga sobre pilar ou apoio, pilar sobre viga, terça, joelho com painel), com o par de enrijecedores necessário (5.7.9); divisão com a frente Ligações para não verificar duas vezes.
+- [x] Forças localizadas nos nós (22/12): viga contínua sobre o topo do pilar não carrega as mesas do pilar, e o par de compressões nas duas mesas (5.7.6) também vira enrijecedor (achado do Catálogo no galpão de duas naves)
 - [x] **v0.4**, Normas (PR #161, sétima parte): NBR 14762 com MLE na flexão, shear lag (9.4), terças com painel (Anexo F) e vigas mistas (Anexo G); conector em perfil U (L.8.2.2) e fadiga (Anexo H) da NBR 8800.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
@@ -814,6 +818,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Viga mista com a inércia efetiva da seção mista na análise (ADR 00198; 22/12)
 - [x] P-Delta mantém ligados os tirantes frouxos que travam a flambagem (correntes de terça do galpão gerado; 22/12)
 - [x] P-Delta divide as barras de pórtico em 2 trechos quando o projeto tem uma (P-δ dentro da barra; Ziemian; 22/12)
+- [x] Problemas publicados que faltavam: placa torcida em malha distorcida, placa esconsa de Morley, flambagem por cisalhamento, tirante só de tração em P-Delta (22/12)
 - [x] Alveolar e steel deck com capa como faixas biapoiadas de viga a viga, capa só de membrana: secundária do prédio de aço com 79 de 81 kN·m (ADR 00199; 22/12)
 - [x] Fatoração esparsa multifrontal com ordem de grau mínimo no lugar do perfil (22/12): P-Delta do prédio de 8 pavimentos com lajes de 177 s para 22 s
 - [x] P-Delta de prédio com lajes: refinamento aceita o piso do arredondamento e cargas das cascas guardadas entre iterações (22/12; 8 combinações do prédio de concreto de 8 pavimentos de 57 s para 37 s)

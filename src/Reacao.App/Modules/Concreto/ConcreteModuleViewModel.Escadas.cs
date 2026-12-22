@@ -1,4 +1,5 @@
 using System.Globalization;
+using Reacao.Catalogs;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.Codes.Concrete;
@@ -26,6 +27,7 @@ public sealed partial class ConcreteModuleViewModel
     [ObservableProperty] private string _stairThickness = "12";
     [ObservableProperty] private string _stairFinish = "1";
     [ObservableProperty] private string _stairLive = "3";
+    [ObservableProperty] private string _stairBar = "10";
     [ObservableProperty] private string _stairResult = "";
     [ObservableProperty] private string _tankHeight = "2";
     [ObservableProperty] private bool _tankPropped;
@@ -61,6 +63,12 @@ public sealed partial class ConcreteModuleViewModel
                 N(r.Main.As * 1e4), N(r.Distribution * 1e4), N(r.VRd1),
                 _l[r.ShearOk ? "concreteModule.calc.ok" : "concreteModule.stair.shearFails"])
                 + (r.Main.ExceedsMaximum ? " " + _l["concreteModule.calc.thicker"] : "");
+            // Serviço (frente Concreto, #945): flecha diferida e fissura na frequente, com o φ escolhido.
+            var fck = Read(CalcFck);
+            var s = Stair.Service(segments, Read(StairThickness) / 100, Read(StairFinish, true), Read(StairLive, true), concrete,
+                Reacao.Catalogs.Materials.Concrete.FromFck(fck).ToCoreMaterial().ElasticModulus, r.Main.As, Read(StairBar) / 1000);
+            StairResult += " " + _l.Format("concreteModule.stair.service", N(s.Deflection * 1000, "0.#"), N(s.DeflectionLimit * 1000, "0.#"),
+                N(s.CrackWidth * 1000, "0.###"), N(s.CrackLimit * 1000, "0.#"), _l[s.Ok ? "concreteModule.calc.ok" : "concreteModule.stair.serviceFails"]);
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {
