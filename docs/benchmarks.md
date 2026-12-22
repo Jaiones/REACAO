@@ -29,6 +29,7 @@ Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai 
 | Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
 | Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
 | Viga mista VS 450 × 60, vão de 12 m, laje maciça de 120 mm (`CompositeBeamPublishedTests`) | Lucena Filho, TCC UFPB 2023, "Exemplo de cálculo 1" (Tabelas 7 a 11), com as notas de J. Fruchtengarten (NBR 8800:2008) | b = 2,5 m; ΣQRd mínimo 2094 kN; linha neutra na laje a 64,8 mm do topo do perfil; MRd = 665 kN·m em interação completa. O QRd de um pino sai 71,3 kN na edição de 2024 (ruptura do aço, L.8.2.1.1), contra 88,4 kN da fórmula do concreto de 2008, por isso os 24 pinos do exemplo dão interação parcial aqui |
+| Consolo curto 30 × 50, Fd = 300 kN a 0,25 m, Hd = 60 kN (`CorbelTests.Short_corbel_tie_matches_the_precast_code_formula`) | Fórmula do tirante dos consolos curtos da ABNT NBR 9062:2017 (7.3), transcrita em V. C. Santos, TCC UnB 2022, eq. 27 e 28 | Tirante das bielas e tirantes da NBR 6118 a menos de 10 % de (0,1 + a/d)·Fd/fyd + Hd/fyd. Não há exemplo numérico completo de consolo nas fontes públicas consultadas (UTFPR e UnB só trazem resultados parciais); muro de arrimo segue em conta fechada (Rankine), sem exemplo público achado |
 
 Nota sobre o Exemplo 16.2 do Hibbeler: os deslocamentos impressos (0,716 mm; −2,76 mm; −0,00261 rad) ficam 0,5% a 0,7% abaixo da solução do próprio sistema de equações do livro (0,7194 mm; −2,775 mm; −0,002628 rad). O Reação reproduz a solução do sistema; o teste aceita 1% contra os valores impressos.
 
@@ -1090,6 +1091,14 @@ Não refeitos: Pinheiro, cap. 12 (shed, tabela de coeficientes ilegível no PDF)
 o q pronto) e os exemplos de casca e cúpula da PINI (sem os dados do S2). Edifício alto e cobertura isolada resolvidos
 não há nos livros do acervo.
 
+## Vento: galpão de duas águas da PUC Goiás (`WindShedPucTests`)
+
+Fonte: SOUZA, L. A. F. *Determinação de pressão de vento em galpões não isolados*. Monografia, PUC Goiás, 2022,
+Tabelas 3.4 e 3.5 (p. 29–30), pela edição de 1988. Galpão de 30 × 20 m e 8 m de altura, com inclinações de 10 %, 15 % e
+20 % (θ = 5,71°, 8,53° e 11,31°), que caem entre as linhas da tabela. Os Cpe das paredes (A1 −0,8, A2 −0,5,
+A3 −0,35 interpolado, 0,7/−0,4 a 0° e a 90°) e os Ce do telhado interpolados em θ (EF −0,94/−1,11/−1,15,
+FH −0,43/−0,54/−0,60, GH −0,4, EG −0,8) batem com o Reação nas duas casas do trabalho.
+
 ## Vento dinâmico: edifício alto resolvido (NBR 6123, `WindTallBuildingTests`)
 
 Fonte: SANTOS, R. M. P. *Análise estrutural de um edifício de múltiplos pavimentos considerando a ação do vento via
@@ -1499,3 +1508,19 @@ Achados:
   e os deslocamentos de 2ª ordem batem com o WC a 0,5 %, o que indica que a referência é que está errada.
 - **Pórticos 5 a 8:** o Px da planilha de modelo tem o sinal trocado em relação aos resultados. Com o sinal trocado,
   o LA bate a 0,004 %. A correção está anotada em cada arquivo.
+
+## Problemas publicados que faltavam (`PublishedBenchmarkTests`, 22/12)
+
+| Problema | Referência | Reação |
+| --- | --- | --- |
+| Placa quadrada torcida, apoiada em três cantos, malha 8 × 8 com nós internos fora de esquadro | w = P·a²/(2D(1 − ν)) (Timoshenko e Woinowsky-Krieger, art. 11) | +0,1% |
+| Placa esconsa de Morley, 30°, L/t = 1000, apoio só na flecha | w = 0,4083·10⁻³·qL⁴/D (Morley, 1963) | −16% (16 × 16), −11% (32 × 32), −7% (64 × 64); igual ao ShellMITC4 do OpenSees 3.8 na mesma malha a 10⁻³; ShellDKGQ dá 0,443, 0,425 e 0,418 |
+| Flambagem de placa quadrada apoiada sob cisalhamento puro, 32 × 32 | k = 9,34 (Timoshenko e Gere, art. 9.7) | 9,39 (+0,5%); 9,52 com 20 × 20 |
+| Quadro rotulado com X de tirantes só de tração, força lateral e P nos pilares, P-Delta | Δ = H/(k − 2P/h), k = E·A·cos²θ/d (Galambos e Surovek, cap. 2) | +0,06% com P = 0,5·P_cr; +0,3% com 0,8·P_cr; diagonal comprimida desligada |
+
+- **Membrana de Cook** (trapézio 48 × 44/16, E = 1, ν = 1/3, F = 1): o valor citado na literatura, 23,96, não foi
+  reproduzido. O Reação converge para 25,1 (64 × 64) e um cálculo independente com Q4 de integração completa dá
+  25,04 (64 × 64) e 25,16 (256 × 256). Como a referência não fechou com o enunciado, o caso não entrou no teste.
+- Já estavam cobertos e não foram repetidos: modal e espectro (SAP2000 1-020 a 1-025; Chopra), flambagem de placa à
+  compressão e à flexão no plano, MacNeal e Harder (malha distorcida de membrana e de flexão, viga torcida, casca
+  hemisférica), Scordelis-Lo e α_cr dos 22 pórticos de Ziemian.

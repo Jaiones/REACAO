@@ -107,5 +107,10 @@
   "criterion.field.pretensioned": "protendido",
   "criteria.design.byRole": "Ligar {0} barra(s) de aço sem critério ao critério do tipo",
   "criteria.design.byRole.tip": "Cria o critério de cada tipo quando falta; o que a barra tem de diferente fica como ajuste dela, então o projeto não muda.",
-  "edit.criterionByRole": "ligar {0} barra(s) aos critérios do tipo"
+  "edit.criterionByRole": "ligar {0} barra(s) aos critérios do tipo",
+  "design.section.norm": "Norma",
+  "design.norm.default": "padrão",
+  "design.norm.note": "Campos da norma do material que valem só para as barras escolhidas, por cima do critério do tipo. Vazio volta ao valor do critério.",
+  "design.norm.unlinked": "Ligue as barras a um critério (aba Tipo) para mudar estes campos.",
+  "edit.memberOptions": "campos da norma na barra"
 }
