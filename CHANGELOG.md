@@ -23,6 +23,10 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Paredes como objeto (formato 17), tipos de laje (formatos 19 e 21), cascas em camadas com plasticidade.
 - Seleção, edição, snaps, apoio inclinado, tabelas e CSV, cor por caso, vista 3D em OpenGL, cartão de progresso com Cancelar, início pela aba Arquivo, exemplo completo do galpão.
 
+### Instaladores (v1.0)
+
+- Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
+
 ### Formatos e interoperabilidade (v0.6)
 
 - CSV de ida e volta, IFC4 (GeometryGym, MIT) e DXF; pacote público de benchmarks rodando no CI.

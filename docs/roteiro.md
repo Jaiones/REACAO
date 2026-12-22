@@ -277,6 +277,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Laje, parede e cor de caso pelo assistente (formato 17): propostas `acrescentar_placa` (laje ou parede, parede só em plano vertical) e `cor_caso` (#RRGGBB ou automática); `placa()` e `cor_caso()` no cliente Python
 - [x] 6.2 (Interop, pela IA): DXF do modelo ida e volta (`Reacao.Interop/Dxf/DxfModel`): barras como linhas 3D em metros com a seção na camada; na volta, linhas e polilinhas viram barras, pontas a menos de 1 mm se juntam e a unidade vem do desenho (ADR 0152)
 - [x] 10.3 (validação pública, pela IA): pacote `tests/Reacao.Benchmarks` com 10 casos de livro, AFNOR e SAP2000 rodados no Reação e no OpenSees (quando instalado), tabela "referência × motor × diferença" em `docs/validacao-publica.md`; roda no CI
+- [ ] 10.4 (instaladores): `scripts/instaladores` e o workflow Instaladores geram o `.exe` do Windows e o `.dmg` do macOS (Apple Silicon e Intel), instalam e abrem o programa em cada sistema. Falta o teste no computador do João e o do OpenSees no Windows
 - [x] Ligações pelo assistente (formato 18): proposta `acrescentar_ligacao` (chapa de cisalhamento, cantoneiras duplas, chapa de extremidade), leitura `reacao_ligacoes` e `ligacao()`/`ligacoes()` no cliente Python
 - [x] Verificação das ligações no `reacao_ligacoes`: combinação última que governa, V_Sd, aproveitamento e trilha, pelo `ConnectionChecks` do `Reacao.Connections`
 - [x] DXF: ARC e arcos de polilinha entram como barras retas de até 15° sobre a circunferência (antes viravam a corda)
