@@ -1,0 +1,550 @@
+{
+  "version": 1,
+  "project": "",
+  "levels": [],
+  "grids": [],
+  "sections": [
+    {
+      "name": "Retângulo 0,2 x 0,5",
+      "family": "",
+      "shape": "rectangle",
+      "width": 0.2,
+      "height": 0.5,
+      "area": 0.1,
+      "strongInertia": 0.0020833333333333333,
+      "weakInertia": 0.00033333333333333343,
+      "torsion": 0.0009974602992508796,
+      "warping": 0,
+      "flangeThickness": 0,
+      "webThickness": 0,
+      "alias": "",
+      "parameters": {},
+      "recipes": []
+    }
+  ],
+  "materials": [
+    {
+      "name": "C30",
+      "kind": "concrete",
+      "elasticModulus": 26838405.317753144,
+      "shearModulus": 11182668.882397143,
+      "unitWeight": 25,
+      "thermalExpansion": 1E-05,
+      "fck": 30,
+      "fy": 0,
+      "fu": 0
+    }
+  ],
+  "bars": [
+    {
+      "id": 1,
+      "kind": "beam",
+      "start": {
+        "x": 0,
+        "y": 0,
+        "z": 3
+      },
+      "end": {
+        "x": 6,
+        "y": 0,
+        "z": 3
+      },
+      "up": {
+        "x": -0,
+        "y": -0,
+        "z": 1
+      },
+      "section": "Retângulo 0,2 x 0,5",
+      "material": "C30",
+      "justification": "centroid",
+      "releasesAtStart": null,
+      "releasesAtEnd": null
+    },
+    {
+      "id": 2,
+      "kind": "beam",
+      "start": {
+        "x": 6,
+        "y": 0,
+        "z": 3
+      },
+      "end": {
+        "x": 12,
+        "y": 0,
+        "z": 3
+      },
+      "up": {
+        "x": -0,
+        "y": -0,
+        "z": 1
+      },
+      "section": "Retângulo 0,2 x 0,5",
+      "material": "C30",
+      "justification": "centroid",
+      "releasesAtStart": null,
+      "releasesAtEnd": null
+    }
+  ],
+  "supports": [
+    {
+      "point": {
+        "x": 0,
+        "y": 0,
+        "z": 3
+      },
+      "fixed": [
+        true,
+        true,
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    {
+      "point": {
+        "x": 6,
+        "y": 0,
+        "z": 3
+      },
+      "fixed": [
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "point": {
+        "x": 12,
+        "y": 0,
+        "z": 3
+      },
+      "fixed": [
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    }
+  ],
+  "rebars": [
+    {
+      "bar": 1,
+      "mark": "N1",
+      "stirrup": false,
+      "diameter": 0.016,
+      "steel": "CA-50",
+      "points": [
+        {
+          "x": 0.03,
+          "y": -0.05700000000000001,
+          "z": 2.969
+        },
+        {
+          "x": 0.03,
+          "y": -0.05700000000000001,
+          "z": 2.793
+        },
+        {
+          "x": 6.5337168018815,
+          "y": -0.05700000000000001,
+          "z": 2.793
+        }
+      ],
+      "direction": {
+        "x": 0,
+        "y": 1,
+        "z": 0
+      },
+      "count": 2,
+      "spacing": 0.114,
+      "hookAngle": 0,
+      "radius": 0,
+      "layer": 1
+    },
+    {
+      "bar": 1,
+      "mark": "N2",
+      "stirrup": false,
+      "diameter": 0.016,
+      "steel": "CA-50",
+      "points": [
+        {
+          "x": 0.35,
+          "y": 0,
+          "z": 2.793
+        },
+        {
+          "x": 4.15,
+          "y": 0,
+          "z": 2.793
+        }
+      ],
+      "direction": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "count": 1,
+      "spacing": 0,
+      "hookAngle": 0,
+      "radius": 0,
+      "layer": 1
+    },
+    {
+      "bar": 1,
+      "mark": "N3",
+      "stirrup": false,
+      "diameter": 0.025,
+      "steel": "CA-50",
+      "points": [
+        {
+          "x": 0.03,
+          "y": -0.052500000000000005,
+          "z": 2.89
+        },
+        {
+          "x": 0.03,
+          "y": -0.052500000000000005,
+          "z": 3.2025
+        },
+        {
+          "x": 7.1913321470569205,
+          "y": -0.052500000000000005,
+          "z": 3.2025
+        }
+      ],
+      "direction": {
+        "x": 0,
+        "y": 1,
+        "z": 0
+      },
+      "count": 2,
+      "spacing": 0.10500000000000002,
+      "hookAngle": 0,
+      "radius": 0,
+      "layer": 1
+    },
+    {
+      "bar": 1,
+      "mark": "N4",
+      "stirrup": false,
+      "diameter": 0.025,
+      "steel": "CA-50",
+      "points": [
+        {
+          "x": 4.53866785294308,
+          "y": 0,
+          "z": 3.2025
+        },
+        {
+          "x": 7.1913321470569205,
+          "y": 0,
+          "z": 3.2025
+        }
+      ],
+      "direction": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "count": 1,
+      "spacing": 0,
+      "hookAngle": 0,
+      "radius": 0,
+      "layer": 1
+    },
+    {
+      "bar": 1,
+      "mark": "N5",
+      "stirrup": true,
+      "diameter": 0.005,
+      "steel": "CA-60",
+      "points": [
+        {
+          "x": 0.1525000000000003,
+          "y": -0.0675,
+          "z": 2.7825
+        },
+        {
+          "x": 0.1525000000000003,
+          "y": 0.0675,
+          "z": 2.7825
+        },
+        {
+          "x": 0.1525000000000003,
+          "y": 0.0675,
+          "z": 3.2175000000000002
+        },
+        {
+          "x": 0.1525000000000003,
+          "y": -0.0675,
+          "z": 3.2175000000000002
+        }
+      ],
+      "direction": {
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      "count": 30,
+      "spacing": 0.16,
+      "hookAngle": 2.356194490192345,
+      "radius": 0,
+      "layer": 0
+    },
+    {
+      "bar": 1,
+      "mark": "N5",
+      "stirrup": true,
+      "diameter": 0.005,
+      "steel": "CA-60",
+      "points": [
+        {
+          "x": 4.9925,
+          "y": -0.0675,
+          "z": 2.7825
+        },
+        {
+          "x": 4.9925,
+          "y": 0.0675,
+          "z": 2.7825
+        },
+        {
+          "x": 4.9925,
+          "y": 0.0675,
+          "z": 3.2175000000000002
+        },
+        {
+          "x": 4.9925,
+          "y": -0.0675,
+          "z": 3.2175000000000002
+        }
+      ],
+      "direction": {
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      "count": 13,
+      "spacing": 0.08,
+      "hookAngle": 2.356194490192345,
+      "radius": 0,
+      "layer": 0
+    },
+    {
+      "bar": 2,
+      "mark": "N1",
+      "stirrup": false,
+      "diameter": 0.016,
+      "steel": "CA-50",
+      "points": [
+        {
+          "x": 5.4662831981185,
+          "y": -0.05700000000000001,
+          "z": 2.793
+        },
+        {
+          "x": 11.969999999999999,
+          "y": -0.05700000000000001,
+          "z": 2.793
+        },
+        {
+          "x": 11.969999999999999,
+          "y": -0.05700000000000001,
+          "z": 2.969
+        }
+      ],
+      "direction": {
+        "x": 0,
+        "y": 1,
+        "z": 0
+      },
+      "count": 2,
+      "spacing": 0.114,
+      "hookAngle": 0,
+      "radius": 0,
+      "layer": 1
+    },
+    {
+      "bar": 2,
+      "mark": "N2",
+      "stirrup": false,
+      "diameter": 0.016,
+      "steel": "CA-50",
+      "points": [
+        {
+          "x": 7.85,
+          "y": 0,
+          "z": 2.793
+        },
+        {
+          "x": 11.65,
+          "y": 0,
+          "z": 2.793
+        }
+      ],
+      "direction": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "count": 1,
+      "spacing": 0,
+      "hookAngle": 0,
+      "radius": 0,
+      "layer": 1
+    },
+    {
+      "bar": 2,
+      "mark": "N3",
+      "stirrup": false,
+      "diameter": 0.025,
+      "steel": "CA-50",
+      "points": [
+        {
+          "x": 4.8086678529430795,
+          "y": -0.052500000000000005,
+          "z": 3.2025
+        },
+        {
+          "x": 11.969999999999999,
+          "y": -0.052500000000000005,
+          "z": 3.2025
+        },
+        {
+          "x": 11.969999999999999,
+          "y": -0.052500000000000005,
+          "z": 2.89
+        }
+      ],
+      "direction": {
+        "x": 0,
+        "y": 1,
+        "z": 0
+      },
+      "count": 2,
+      "spacing": 0.10500000000000002,
+      "hookAngle": 0,
+      "radius": 0,
+      "layer": 1
+    },
+    {
+      "bar": 2,
+      "mark": "N4",
+      "stirrup": false,
+      "diameter": 0.025,
+      "steel": "CA-50",
+      "points": [
+        {
+          "x": 4.8086678529430795,
+          "y": 0,
+          "z": 3.2025
+        },
+        {
+          "x": 7.476332147056921,
+          "y": 0,
+          "z": 3.2025
+        }
+      ],
+      "direction": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "count": 1,
+      "spacing": 0,
+      "hookAngle": 0,
+      "radius": 0,
+      "layer": 1
+    },
+    {
+      "bar": 2,
+      "mark": "N5",
+      "stirrup": true,
+      "diameter": 0.005,
+      "steel": "CA-60",
+      "points": [
+        {
+          "x": 6.0475,
+          "y": -0.0675,
+          "z": 2.7825
+        },
+        {
+          "x": 6.0475,
+          "y": 0.0675,
+          "z": 2.7825
+        },
+        {
+          "x": 6.0475,
+          "y": 0.0675,
+          "z": 3.2175000000000002
+        },
+        {
+          "x": 6.0475,
+          "y": -0.0675,
+          "z": 3.2175000000000002
+        }
+      ],
+      "direction": {
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      "count": 13,
+      "spacing": 0.08,
+      "hookAngle": 2.356194490192345,
+      "radius": 0,
+      "layer": 0
+    },
+    {
+      "bar": 2,
+      "mark": "N5",
+      "stirrup": true,
+      "diameter": 0.005,
+      "steel": "CA-60",
+      "points": [
+        {
+          "x": 7.2075000000000005,
+          "y": -0.0675,
+          "z": 2.7825
+        },
+        {
+          "x": 7.2075000000000005,
+          "y": 0.0675,
+          "z": 2.7825
+        },
+        {
+          "x": 7.2075000000000005,
+          "y": 0.0675,
+          "z": 3.2175000000000002
+        },
+        {
+          "x": 7.2075000000000005,
+          "y": -0.0675,
+          "z": 3.2175000000000002
+        }
+      ],
+      "direction": {
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      "count": 30,
+      "spacing": 0.16,
+      "hookAngle": 2.356194490192345,
+      "radius": 0,
+      "layer": 0
+    }
+  ],
+  "connections": [],
+  "lastNumber": 2,
+  "warnings": [
+    "Não vão para o Revit: 1 casos de carga."
+  ]
+}
