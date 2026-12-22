@@ -151,18 +151,29 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         };
         if (tmax is not { } tm || !(p.J > 0) || !(p.Wx > 0) || !(p.Wy > 0))
             return Unchecked("a fachada não tem a espessura das chapas desta seção para a tensão de torção.");
+        // No I duplamente simétrico, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
+        // bimomento, vale o limite superior B ≤ T_máx/λ (barra longa com torque concentrado): σ_w = T_máx·W_n/(λ·C_w), com
+        // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054).
+        var tmaxBy = all.GroupBy(t => t.C).ToDictionary(g => g.Key, g => g.Max(t => Math.Abs(t.F.T)));
+        double warping(string c) => profile.Section is CatalogI wi && p.Cw is > 0 and var cw
+            ? tmaxBy[c] * ((wi.D - wi.Tf) * wi.Bf / 4) / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
+            : 0;
         var worst = all.Select(t =>
             {
                 var tau = Math.Abs(t.F.T) * tm / p.J;
-                var sigma = Math.Abs(t.F.N) / p.Area + Math.Abs(t.F.My) / p.Wx + Math.Abs(t.F.Mz) / p.Wy;
+                var sigma = Math.Abs(t.F.N) / p.Area + Math.Abs(t.F.My) / p.Wx + Math.Abs(t.F.Mz) / p.Wy + warping(t.C);
                 var step = Nbr8800Torsion.Stresses(sigma, tau, steel);
                 return (At: t, Step: step, Tau: tau);
             })
             .MaxBy(x => x.Step.Value);
-        worst.Step.Comment = $"τ_T = T·t_máx/J = {worst.Tau / 1000:0.#} MPa (Saint-Venant, t_máx = {tm * 1000:0.#} mm); σ pela soma dos valores absolutos.";
-        return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step,
-            new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SAINT_VENANT",
-                "Torção do perfil aberto só por Saint-Venant: com o empenamento impedido (engaste, ligação rígida) as tensões normais de empenamento não entram; use o empenamento por Vlasov (ADR 0054) à parte.", Nbr8800.Ref("5.5.2.3")));
+        var sw = warping(worst.At.C);
+        worst.Step.Comment = $"τ_T = T·t_máx/J = {worst.Tau / 1000:0.#} MPa (Saint-Venant, t_máx = {tm * 1000:0.#} mm); σ pela soma dos valores absolutos"
+            + (sw > 0 ? $", com σ_w ≤ T_máx·W_n/(λ·C_w) = {sw / 1000:0.#} MPa do empenamento (limite superior)." : ".");
+        return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step, sw > 0
+            ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
+                "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov (ADR 0054) com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
+            : new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SAINT_VENANT",
+                "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram; o resultado é contra a segurança. Use o empenamento por Vlasov (ADR 0054) à parte.", Nbr8800.Ref("5.5.2.3")));
     }
 
     /// <summary>Esforços de barra só de tração, com o N negativo trocado por zero.</summary>

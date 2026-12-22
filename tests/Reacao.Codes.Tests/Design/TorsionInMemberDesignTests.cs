@@ -48,12 +48,16 @@ public class TorsionInMemberDesignTests
         var i = (Reacao.Catalogs.Sections.ISection)w.Section;
         var q = w.Properties;
         var tau = 5.6 * Math.Max(i.Tf, i.Tw) / q.J;
-        var expected = Nbr8800Torsion.Stresses(1.5 / q.Wx, tau, Mr250).Value;
+        // σ_w pelo limite superior do bimomento, B ≤ T/λ (conta à mão; conferido contra o I em cascas no OpenSees,
+        // WarpingTorsionBridgeTests): σ_w = T·W_n/(λ·C_w), W_n = h_o·b_f/4, λ = √(G·J/(E·C_w)).
+        var cw = q.Cw!.Value;
+        var sw = 5.6 * ((i.D - i.Tf) * i.Bf / 4) / (Math.Sqrt(Mr250.G * q.J / (Mr250.E * cw)) * cw);
+        var expected = Nbr8800Torsion.Stresses(1.5 / q.Wx + sw, tau, Mr250).Value;
         var torsion = r.Checks.Single(c => c.Id == "nbr8800.torcao");
         Assert.Equal(expected, torsion.Utilization, 9);
         Assert.True(torsion.Utilization > 1);
         Assert.Equal(CheckStatus.Fails, r.Status);
-        Assert.Contains(r.Notes, n => n.Id == "TORCAO_SAINT_VENANT");
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_EMPENAMENTO_LIMITE");
     }
 
     [Fact]
