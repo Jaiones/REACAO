@@ -572,6 +572,7 @@ Ordem definida pela ADR 0090.
 - **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra, frente de interface).
 - [x] **v0.4**, Normas (PR #161, sexta parte): NBR 14762 além da compressão (9.6, 9.8, 9.9), faixas finitas sob flexão, NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
 - [x] **v0.4**, Normas: forças localizadas da NBR 8800 (5.7) ligadas à verificação da barra I nos nós (viga sobre pilar ou apoio, pilar sobre viga, terça, joelho com painel), com o par de enrijecedores necessário (5.7.9); divisão com a frente Ligações para não verificar duas vezes.
+- [x] Torção nas compostas laminadas de peças iguais por Saint-Venant com a seção composta (22/12; banzos de dupla cantoneira da frente Testes)
 - [x] **v0.4**, Normas (PR #161, sétima parte): NBR 14762 com MLE na flexão, shear lag (9.4), terças com painel (Anexo F) e vigas mistas (Anexo G); conector em perfil U (L.8.2.2) e fadiga (Anexo H) da NBR 8800.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
 - **Depois:** ligação à interface (issue #137) e, na v0.8, a frente de ligações monta ligações completas (viga-pilar, emendas, bases) sobre estas verificações e devolve a rigidez ao modelo.
