@@ -16,11 +16,13 @@ namespace Reacao.Codes.Tests.Design;
 /// </summary>
 public class TorsionInMemberDesignTests
 {
-    private sealed class Forces(SectionForces[] stations) : IDesignForces
+    private sealed class Forces(SectionForces[] stations, double? deflection = null) : IDesignForces
     {
-        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<DesignCombination> Combinations { get; } = deflection is null ? [new("ELU", true)] : [new("ELU", true), new("ELS", false)];
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
+
+        public double? Deflection(int memberId, string combination) => combination == "ELS" ? deflection : null;
     }
 
     private static MemberCheckResult Steel(CatalogProfile profile, Material material, IMemberDesigner designer, params SectionForces[] stations)
@@ -114,5 +116,29 @@ public class TorsionInMemberDesignTests
         var fvd = Nbr7190.Strengths(TimberClasses.D30, TimberLoadClass.Long, 1, TimberProduct.Solid).Fvd;
         var torsion = r.Checks.Single(c => c.Id == "nbr7190.torcao");
         Assert.Equal(1 / (0.208 * b * b * b) / fvd, torsion.Utilization, 2);
+    }
+
+    [Fact]
+    public void Viga_sem_limite_de_flecha_usa_L_350_e_barra_generica_avisa()
+    {
+        // Tabela C.1 da NBR 8800:2024: viga de piso L/350. Vão de 3 m, flecha de 10 mm: 0,010/(3/350).
+        var w = ProfileCatalogs.Gerdau.TryFind("W 200 x 26,6", out var p) ? p : throw new InvalidOperationException();
+        MemberCheckResult Run(MemberRole role)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), w.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = role, LateralBuckling = new() { Top = new() { UnbracedLength = 3 }, Bottom = new() { UnbracedLength = 3 } } },
+            });
+            return Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 0, 0, 1, 0, 0, 0), new(1.5, 0, 0, 0, 0, 1, 0)], 0.010)));
+        }
+
+        var beam = Run(MemberRole.Beam);
+        Assert.Equal(0.010 / (3.0 / 350), beam.Checks.Single(c => c.Id == "nbr8800.flecha.total").Utilization, 9);
+        Assert.Contains(beam.Notes, n => n.Id == "VIBRACAO_NAO_VERIFICADA");
+
+        var generic = Run(MemberRole.Generic);
+        Assert.DoesNotContain(generic.Checks, c => c.Id == "nbr8800.flecha.total");
+        Assert.Contains(generic.Notes, n => n.Id == "FLECHA_NAO_VERIFICADA");
     }
 }
