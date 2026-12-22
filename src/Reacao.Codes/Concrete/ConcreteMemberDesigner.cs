@@ -191,8 +191,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("Asl", torsion.Asl * 1e4, "cm²", "armadura longitudinal de torção no perímetro (já com a mínima)"))) { Forces = twistAt.F });
         }
 
+        // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
         if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } deflection)
             checks.Add(deflection);
+        else
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada."));
+        if (BeamCrackCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } crack)
+            checks.Add(crack);
+        else
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
         if (-stations.Min(s => s.F.N) > 0.1 * concrete.Fcd * ac)
@@ -250,6 +257,57 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("αf", creep, "", "fator da flecha diferida"), Sym("δ", total, "m", "flecha total"), Sym("δlim", allowed, "m", "flecha limite")));
     }
 
+    // As do ELU na face tracionada pelo momento de sinal dado (com a mínima); T e L com a mesa no positivo.
+    private static double BeamSteel(List<(string Combination, SectionForces F)> stations, int sign, Flange? flange, double b, double h, double d,
+        double edge, ConcreteDesignParameters concrete)
+    {
+        var md = Math.Abs(stations.Where(s => Math.Sign(s.F.My) == sign).Select(s => s.F.My).DefaultIfEmpty(0).MaxBy(Math.Abs));
+        return flange is not null && sign > 0
+            ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, edge, md, concrete).As
+            : RectangularBeamFlexure.Design(b, h, d, edge, md, concrete).As;
+    }
+
+    // Abertura de fissuras da viga (17.3.3.2) na combinação frequente, nas duas faces: As do ELU em barras da bitola que
+    // a BarChoice escolhe, σs no estádio II (na T com a mesa comprimida, largura da mesa) e Acr até 7,5φ do eixo das
+    // barras; limite da Tabela 13.4 pela classe de agressividade do critério.
+    private static MemberCheck? BeamCrackCheck(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
+        List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria)
+    {
+        var available = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToHashSet();
+        var frequent = model.Combinations.FirstOrDefault(c => c.Kind == CombinationKind.ServiceFrequent && available.Contains(c.Name))?.Name;
+        if (frequent is null || forces.Stations(m.Id, frequent) is not { Count: > 0 } service)
+            return null;
+        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var limit = BeamCracking.Limit(criteria.Exposure);
+        MemberCheck? worst = null;
+        foreach (var sign in new[] { 1, -1 })
+        {
+            var at = service.MaxBy(f => sign * f.My)!;
+            var ms = sign * at.My;
+            var steel = BeamSteel(stations, sign, flange, b, h, d, edge, concrete);
+            if (ms <= 0 || steel <= 0)
+                continue;
+            double phi;
+            try { phi = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters).Diameter; }
+            catch (ArgumentException) { phi = criteria.BarDiameters.Max(); }
+            var width = flange is not null && sign > 0 ? flange.Width : b;
+            var sigma = BeamCracking.SteelStress(width, d, steel, ms);
+            var rho = steel / (b * Math.Min(edge + 7.5 * phi, h / 2));
+            var wk = BeamCracking.Width(phi, sigma, rho, concrete).Wk;
+            var u = wk / limit;
+            if (worst is not null && u <= worst.Utilization)
+                continue;
+            worst = new MemberCheck("FISSURACAO", "Abertura de fissuras", Norm with { Item = "17.3.3.2 e Tabela 13.4" }, frequent, at.X, u,
+                Step("FISSURACAO", sign > 0 ? "Abertura de fissuras na face de baixo" : "Abertura de fissuras na face de cima", "wk ≤ wk,lim", u,
+                    Sym("Mfreq", ms, "kN·m", "momento da combinação frequente"), Sym("As", steel * 1e4, "cm²", "armadura do ELU"),
+                    Sym("φ", phi, "m", "bitola das barras"), Sym("σs", sigma, "kN/m²", "tensão no aço no estádio II (αe = 15)"),
+                    Sym("ρr", rho, "", "taxa na área de envolvimento"), Sym("wk", wk, "m", "abertura característica"),
+                    Sym("wk,lim", limit, "m", "limite da Tabela 13.4"))) { Forces = at };
+        }
+
+        return worst;
+    }
+
     private static MemberCheckResult Column(StructuralModel model, Member m, MemberDesign design, double b, double h, double edge,
         ConcreteDesignParameters concrete, ConcreteCriteria criteria, IReadOnlyList<string> combinations, IDesignForces forces, bool circle = false)
     {
@@ -295,8 +353,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // As combinações mais carregadas primeiro: as outras só são calculadas se não passarem com a armadura já achada.
         var ordered = combinations.Select(c => (Name: c, S: forces.Stations(m.Id, c))).Where(c => c.S.Count > 0)
             .OrderByDescending(c => c.S.Max(f => Math.Abs(f.My)) + c.S.Max(f => Math.Abs(f.Mz)) - 0.05 * Math.Min(h, b) * c.S.Min(f => f.N));
-        foreach (var (combination, s) in ordered)
+        // Pilar com menor dimensão entre 14 e 19 cm: esforços majorados por γn (Tabela 13.1); abaixo de 14 cm, recusado.
+        double gammaN;
+        try { gammaN = ColumnSecondOrder.GammaN(circle ? b : Math.Min(b, h)); }
+        catch (ArgumentOutOfRangeException) { return Refuse(m, "PILAR_FINO", "Pilar com menor dimensão abaixo de 14 cm, fora do que a norma permite (13.2.3)."); }
+        if (gammaN > 1)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "GAMA_N", $"Menor dimensão abaixo de 19 cm: esforços majorados por γn = {gammaN.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} (13.2.3, Tabela 13.1)."));
+        foreach (var (combination, raw) in ordered)
         {
+            var s = gammaN > 1 ? raw.Select(f => f with { N = gammaN * f.N, Vy = gammaN * f.Vy, Vz = gammaN * f.Vz, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList() : raw;
             var nd = -s.Min(f => f.N); // compressão positiva, a maior ao longo da barra
             var (myMax, mzMax) = (s.Max(f => Math.Abs(f.My)), s.Max(f => Math.Abs(f.Mz)));
             Func<double, (double Y, double Z)?> moments;
@@ -354,7 +419,32 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("As,máx", 0.04 * ac * 1e4, "cm²", "4 % de Ac"))) { Forces = s.MinBy(f => f.N) };
         }
 
-        return worst is null ? Refuse(m, "SEM_ESFORCOS", "O pilar não tem esforços nas combinações últimas.") : new MemberCheckResult(m.Id, null, [worst], notes);
+        if (worst is null)
+            return Refuse(m, "SEM_ESFORCOS", "O pilar não tem esforços nas combinações últimas.");
+        List<MemberCheck> checks = [worst];
+        // Cortante nas duas direções (17.4.2.2, modelo I, a favor da segurança sem o acréscimo de Vc pela compressão).
+        if (circle)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "CORTANTE_PILAR_CIRCULAR", "A força cortante do pilar circular não foi verificada (17.4)."));
+        else
+        {
+            foreach (var (name, width, depth, v) in new (string, double, double, Func<SectionForces, double>)[]
+                     { ("z", b, h, f => f.Vz), ("y", h, b, f => f.Vy) })
+            {
+                var at = ordered.SelectMany(c => c.S.Select(f => (c.Name, F: f))).MaxBy(x => Math.Abs(v(x.F)));
+                var vd = gammaN * Math.Abs(v(at.F));
+                if (vd <= 0)
+                    continue;
+                var shear = BeamShear.ModelI(width, depth - edge, vd, concrete);
+                var u = shear.VRd2 > 0 ? vd / shear.VRd2 : double.PositiveInfinity;
+                checks.Add(new MemberCheck("CORTANTE", $"Força cortante em {name} (modelo I)", Norm with { Item = "17.4.2.2" }, at.Name, at.F.X, u,
+                    Step("CORTANTE", "Compressão das bielas e estribos", "VSd ≤ VRd2", u,
+                        Sym("VSd", vd, "kN", "cortante de cálculo"), Sym("bw", width, "m", "largura"), Sym("d", depth - edge, "m", "altura útil"),
+                        Sym("VRd2", shear.VRd2, "kN", "resistência das bielas"), Sym("Vc", shear.Vc, "kN", "parcela do concreto"),
+                        Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = at.F });
+            }
+        }
+
+        return new MemberCheckResult(m.Id, null, checks, notes);
     }
 
     private static double Le(BucklingAxis? axis, double length) => axis?.Length ?? (axis?.Factor ?? 1.0) * length;
