@@ -1,0 +1,148 @@
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Stairs;
+using Reacao.Codes.Concrete.Walls;
+
+namespace Reacao.Editor.Assistant;
+
+public static partial class AssistantReports
+{
+    /// <summary>Tipos aceitos por <see cref="ConcreteElement"/> e os dados de cada um (m, kN, kN/m², kN/m³, graus, MPa).</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> ElementData = new Dictionary<string, string[]>
+    {
+        ["muro"] = ["altura", "fuste", "ponta", "talao", "base", "peso_solo", "atrito_solo", "atrito_base", "solo_admissivel", "sobrecarga?", "fck"],
+        ["consolo"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck", "carga_indireta?"],
+        ["dente_gerber"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck"],
+        ["furo_viga"] = ["tamanho", "ate_face", "ate_apoio", "ate_proximo?", "zona_tracionada", "h", "cobrimento"],
+        ["escada"] = ["vao", "espelho", "piso", "h", "revestimento", "uso", "fck", "patamar_inicio?", "patamar_fim?"],
+    };
+
+    /// <summary>
+    /// Elementos de concreto calculados à parte do modelo, com as mesmas contas do módulo Concreto: muro de arrimo em
+    /// balanço (<see cref="RetainingWall"/>), consolo e dente Gerber (<see cref="Corbel"/>, NBR 6118, 22.5), furo
+    /// em viga (<see cref="BeamHoles"/>, 13.2.5.1) e escada biapoiada com patamares (<see cref="Stair"/>). A situação
+    /// nunca é só "atende" quando a conta deixa parte da norma de fora: a lista NaoVerificado diz o quê.
+    /// </summary>
+    public static ElementReport ConcreteElement(string tipo, IReadOnlyDictionary<string, double> dados)
+    {
+        var kind = (tipo ?? "").Trim().ToLowerInvariant();
+        if (!ElementData.TryGetValue(kind, out var keys))
+            throw new ProposalException($"Tipo \"{tipo}\" desconhecido: use {string.Join(", ", ElementData.Keys)}.");
+        var missing = keys.Where(k => !k.EndsWith('?') && !dados.ContainsKey(k)).ToList();
+        if (missing.Count > 0)
+            throw new ProposalException($"Faltam dados de {kind}: {string.Join(", ", missing)}.");
+        double V(string k, double fallback = double.NaN) => dados.TryGetValue(k, out var v) ? v : fallback;
+        try
+        {
+            return kind switch
+            {
+                "muro" => Wall(V),
+                "consolo" => CorbelReport("consolo", V, gerber: false),
+                "dente_gerber" => CorbelReport("dente Gerber", V, gerber: true),
+                "furo_viga" => Hole(V),
+                _ => StairReport(V),
+            };
+        }
+        catch (Exception e) when (e is ArgumentException)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
+
+    private static ElementReport Wall(Func<string, double, double> v)
+    {
+        var g = new RetainingWallGeometry(v("altura", double.NaN), v("fuste", double.NaN), v("ponta", double.NaN), v("talao", double.NaN), v("base", double.NaN));
+        var soil = new RetainingSoil(v("peso_solo", double.NaN), v("atrito_solo", double.NaN), v("atrito_base", double.NaN),
+            v("solo_admissivel", double.NaN), v("sobrecarga", 0));
+        var r = RetainingWall.Check(g, soil, new ConcreteDesignParameters(v("fck", double.NaN)));
+        var checks = new List<ElementCheck>
+        {
+            new("Tombamento em torno da ponta (fator ≥ 2,0, prática da NBR 11682)", R(r.Overturning), r.Overturning >= 2.0),
+            new("Deslizamento pelo atrito da base (fator ≥ 1,5, prática da NBR 11682)", R(r.Sliding), r.Sliding >= 1.5),
+            new("Maior pressão na base (kPa) contra a admissível", double.IsFinite(r.MaxPressure) ? R(r.MaxPressure) : null,
+                r.MaxPressure <= soil.AllowablePressure),
+        };
+        return Element("muro de arrimo", checks,
+            [new("Ka (Rankine)", R(r.Ka), ""), new("Md no pé do fuste", R(r.StemMd), "kN·m/m"), new("As do fuste, face da terra (17.2.2)", Cm2(r.StemSteel), "cm²/m"),
+             new("Md da ponta", R(r.ToeMd), "kN·m/m"), new("As inferior da ponta (17.2.2)", Cm2(r.ToeSteel), "cm²/m"),
+             new("Md do talão (positivo traciona em cima)", R(r.HeelMd), "kN·m/m"), new("As do talão (17.2.2)", Cm2(r.HeelSteel), "cm²/m")],
+            ["cortante do fuste, da ponta e do talão", "empuxo passivo à frente (desprezado, a favor da segurança)",
+             "pressão da base com a sobrecarga sobre o talão (usa a da estabilidade)", "fissuração e ancoragem das barras",
+             "estabilidade global do talude e drenagem"]);
+    }
+
+    private static ElementReport CorbelReport(string name, Func<string, double, double> v, bool gerber)
+    {
+        var c = new ConcreteDesignParameters(v("fck", double.NaN));
+        var (fd, hd, a, b, h, d, bearing) = (v("fd", double.NaN), v("hd", double.NaN), v("a", double.NaN), v("b", double.NaN),
+            v("h", double.NaN), v("d", double.NaN), v("apoio", double.NaN));
+        var r = gerber ? Corbel.Gerber(fd, hd, a, b, h, d, bearing, c) : Corbel.Design(fd, hd, a, b, h, d, bearing, c, indirect: v("carga_indireta", 0) != 0);
+        var checks = new List<ElementCheck>
+        {
+            new("Inclinação da biela, tg θ entre 0,57 e 2 (22.3.1)", R(r.TanTheta), r.AngleOk),
+            new("Biela junto ao apoio contra fcd3 do nó CCT (22.3.2), aproveitamento", R(r.StrutStress / r.StrutLimit), r.StrutOk),
+        };
+        var outside = new List<string> { "ancoragem do tirante (22.5.1.4.1 e 22.5.2.4.3)", "aparelho de apoio" };
+        if (hd == 0)
+            outside.Insert(0, "Hd = 0: a força horizontal mínima no topo (NBR 9062) não foi considerada; informe hd");
+        if (r.VeryShort)
+            outside.Insert(0, "a < 0,5·d: consolo muito curto, que a norma prefere pelo atrito-cisalhamento (22.5.1.3), não calculado");
+        return Element(name, checks,
+            [new("Força no tirante", R(r.Tie), "kN"), new("Braço z", R(r.Lever), "m"), new("As do tirante", Cm2(r.TieSteel), "cm²"),
+             new("Costura (22.5.1.4.3)", Cm2(r.Stitching), "cm²"), new("Suspensão (22.5.1.4.4)", Cm2(r.Suspension), "cm²")],
+            outside);
+    }
+
+    private static ElementReport Hole(Func<string, double, double> v)
+    {
+        var hole = new BeamHole(v("tamanho", double.NaN), v("ate_face", double.NaN), v("ate_apoio", double.NaN),
+            v("ate_proximo", double.PositiveInfinity), v("zona_tracionada", double.NaN) != 0);
+        var r = BeamHoles.Check(hole, v("h", double.NaN), v("cobrimento", double.NaN));
+        var checks = new List<ElementCheck> { new("Distância do furo à face: 5 cm e 2·cobrimento (13.2.5.1)", null, r.Allowed) };
+        var outside = new List<string> { "armaduras não cortadas pelo furo (13.2.5.1 d), fica com o detalhamento" };
+        if (!r.Exempt)
+            outside.Insert(0, $"seção remanescente da viga no furo: não dispensada (condições {string.Join(", ", r.Failed.Where(f => f != "face"))} de 13.2.5.1) e não calculada");
+        return Element("furo em viga", checks, [], outside);
+    }
+
+    private static ElementReport StairReport(Func<string, double, double> v)
+    {
+        var segments = new List<StairSegment>();
+        if (v("patamar_inicio", 0) > 0) segments.Add(StairSegment.Landing(v("patamar_inicio", 0)));
+        segments.Add(new StairSegment(v("vao", double.NaN), v("espelho", double.NaN), v("piso", double.NaN)));
+        if (v("patamar_fim", 0) > 0) segments.Add(StairSegment.Landing(v("patamar_fim", 0)));
+        var r = Stair.Design(segments, v("h", double.NaN), v("revestimento", double.NaN), v("uso", double.NaN), new ConcreteDesignParameters(v("fck", double.NaN)));
+        var checks = new List<ElementCheck>
+        {
+            new("Cortante sem estribos, Vd ≤ VRd1 (19.4.1), aproveitamento", R(r.Vd / r.VRd1), r.ShearOk),
+            new("Armadura dentro do máximo de 4 % (17.3.5.2.4)", null, !r.Main.ExceedsMaximum),
+        };
+        return Element("escada", checks,
+            [new("Carga de serviço por m² de projeção", R(r.Load), "kN/m²"), new("Md", R(r.Md), "kN·m/m"), new("Vd", R(r.Vd), "kN/m"),
+             new("As principal (17.2.2, com a mínima)", Cm2(r.Main.As), "cm²/m"), new("Distribuição (Tabela 19.1)", Cm2(r.Distribution), "cm²/m")],
+            ["flecha e fissuração (ELS)", "vibração", "patamar apoiado em três bordas (calculado como faixa)", "escada em L ou U: só cada vão, na direção do lance"]);
+    }
+
+    private static ElementReport Element(string name, List<ElementCheck> checks, List<ElementValue> values, IReadOnlyList<string> outside)
+    {
+        var status = checks.Any(c => !c.Atende) ? "não atende" : outside.Count > 0 ? AtendeComPendencia : "atende";
+        return new ElementReport(name, status, checks, values, outside);
+    }
+
+    private static double R(double x) => Math.Round(x, 3);
+
+    private static double Cm2(double m2) => Math.Round(m2 * 1e4, 2);
+}
+
+/// <summary>
+/// Elemento de concreto calculado à parte: situação (atende, atende com pendência, não atende), as verificações feitas,
+/// os valores do cálculo e o que a conta não cobre.
+/// </summary>
+public sealed record ElementReport(string Elemento, string Situacao, IReadOnlyList<ElementCheck> Verificacoes,
+    IReadOnlyList<ElementValue> Valores, IReadOnlyList<string> NaoVerificado);
+
+/// <summary>Uma verificação: o que, o valor comparado (nulo quando é só sim ou não) e se atende.</summary>
+public sealed record ElementCheck(string Verificacao, double? Valor, bool Atende);
+
+public sealed record ElementValue(string Nome, double Valor, string Unidade);

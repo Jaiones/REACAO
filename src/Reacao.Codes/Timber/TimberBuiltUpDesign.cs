@@ -173,6 +173,9 @@ internal static class TimberBuiltUpDesign
             Add($"Ligação por pinos (ligação {j.Id})", step);
             bucket.Item2.Add(new(CriteriaIssueKind.Note, "MADEIRA_LIGACAO_PINOS",
                 $"Ligação {j.Id}: força da barra {first.Id} no nó {j.Node} (maior |N|), todos os pinos numa linha na direção do esforço (n_ef de 7.1.7) e densidade da classe como ρ_med.", Nbr7190.Ref("7.1.7 e 7.2")));
+            // O arquivo não guarda a posição dos pinos: espaçamentos e bordas da Tabela 14 ficam com o usuário.
+            bucket.Item2.Add(new(CriteriaIssueKind.Note, "MADEIRA_LIGACAO_ESPACAMENTOS",
+                $"Ligação {j.Id}: espaçamentos entre pinos e distâncias às bordas e às extremidades (Tabela 14) não verificados; o cortante da barra no nó não entra na força.", Nbr7190.Ref("7.1.10")));
         }
 
         return result;

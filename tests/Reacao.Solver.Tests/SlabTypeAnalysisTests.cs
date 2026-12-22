@@ -361,41 +361,46 @@ public class StripSlabTests
     }
 
     /// <summary>
-    /// Com capa de 0,05 m, a capa vira casca e as faixas ficam com I − b·h_f³/12: o peso soma catálogo e capa
-    /// (2,8 + 25·0,05 kN/m²), e a carga num ponto de uma faixa se espalha pelas vizinhas (antes ia toda para os apoios
-    /// da própria faixa).
+    /// Com capa de 0,05 m, a capa vira casca só de membrana (1/1000 da flexão e da cortante) e as faixas levam a inércia
+    /// inteira (ADR 00199): o peso soma catálogo e capa (2,8 + 25·0,05 kN/m²), e a carga num ponto de uma faixa fica nas
+    /// pontas dela, como na laje biapoiada em uma direção. A largura efetiva da carga concentrada fica com o projetista.
     /// </summary>
     [Fact]
-    public void Capa_em_casca_distribui_entre_as_faixas()
+    public void Capa_em_casca_fica_so_com_a_membrana()
     {
         var (_, built) = Build(2.4, topping: Topping);
         var a = built.Model;
         Assert.NotEmpty(a.Shells);
         Assert.All(a.Shells, sh => Assert.Equal(Topping, sh.Thickness));
+        Assert.All(a.Shells, sh => Assert.Equal(new ShellModifiers(Bending: 0.001, Shear: 0.001), sh.Modifiers));
+        Assert.All(built.PlateRibs[1], id => Assert.Equal(Im * 0.4, a.GetMember(id).Section.InertiaY, 12));
         Assert.Contains(built.Notes, n => n.Contains("capa de 0,05 m em casca") || n.Contains("capa de 0.05 m em casca"));
         var g = LinearStaticAnalysis.Run(a, a.LoadCases[1]);
         Near((Weight + Gamma * Topping) * L * 2.4, a.Supports.Sum(sp => g.Reaction(sp.Node.Id).Fz), relative: 1e-9);
 
-        // 10 kN no meio da faixa da borda (y = 0,2): metade das reações já não fica nas pontas dela.
+        // 10 kN no meio da faixa da borda (y = 0,2): quase tudo nas pontas dela.
         var point = a.Nodes.Single(n => Math.Abs(n.X - L / 2) < 1e-9 && Math.Abs(n.Y - 0.2) < 1e-9);
         var p = LinearStaticAnalysis.Run(a, new LoadCase("P").Add(new NodalLoad(point, Fz: -10)));
         var own = a.Supports.Where(sp => Math.Abs(sp.Node.Y - 0.2) < 1e-9).Sum(sp => p.Reaction(sp.Node.Id).Fz);
         Near(10, a.Supports.Sum(sp => p.Reaction(sp.Node.Id).Fz), relative: 1e-9);
-        Assert.InRange(own, 0, 5);
+        Assert.InRange(own, 9.5, 10.5);
     }
 
     /// <summary>
-    /// Alveolar com capa em dois vãos de 6 m (apoio no meio, x = 6): faixas e capa contínuas sobre o apoio interno, que
-    /// leva 5/4·q·L por metro de largura, como a viga contínua de dois vãos iguais (Hibbeler, Análise das Estruturas,
-    /// 8ª ed., apêndice, tabela de vigas contínuas). Sem a capa, as faixas passavam por cima do apoio sem se apoiar.
+    /// Alveolar com capa em dois vãos de 6 m, com viga de aço flexível no meio (x = 6): as faixas são biapoiadas de viga a
+    /// viga (ADR 00199), então a viga leva a área de influência, q·L·b, como na laje biapoiada (Martha, Análise de
+    /// Estruturas, 2. ed., 2017, cap. 3: reação q·L/2 em cada apoio). Com faixas e capa contínuas sobre a viga, ela
+    /// cedia e mandava carga para os apoios de fora (a viga mista do prédio de aço recebia 3/4 da área de influência).
     /// </summary>
     [Fact]
-    public void Capa_deixa_as_faixas_continuas_no_apoio_interno()
+    public void Faixas_biapoiadas_de_viga_a_viga_dao_a_area_de_influencia()
     {
         var model = new StructuralModel();
         var outline = new[] { new Vector3(0, 0, 0), new Vector3(2 * L, 0, 0), new Vector3(2 * L, 2.4, 0), new Vector3(0, 2.4, 0) };
-        model.AddNode(1, L, 0, 0);
-        model.AddNode(2, L, 2.4, 0);
+        var a1 = model.AddNode(1, L, 0, 0);
+        var a2 = model.AddNode(2, L, 2.4, 0);
+        // Perfil leve: com faixas contínuas, a viga cederia e descarregaria nos apoios de fora.
+        model.AddMember(new Member(1, a1, a2, new Section("perfil", 1e-3, 2e-6, 2e-6, 1e-8), new Material("aço", 2e8, 0, 7.7e7)));
         model.SetPlate(new Plate(1, outline, 0.2, Concrete, 0.4)
         {
             System = new SlabSystem(SlabType.HollowCore) { Direction = new Vector3(1, 0, 0), Product = "LP 20", InertiaPerMeter = Im, SelfWeight = Weight, Topping = Topping },
@@ -403,11 +408,13 @@ public class StripSlabTests
         model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
         var built = AnalysisModel.Build(model);
         var a = built.Model;
-        foreach (var n in a.Nodes.Where(n => n.X < 1e-9 || Math.Abs(n.X - L) < 1e-9 || n.X > 2 * L - 1e-9))
+        Assert.Equal(12, built.PlateRibs[1].Count); // 6 faixas cortadas na viga
+        Assert.Contains(built.Notes, n => n.Contains("de viga a viga"));
+        foreach (var n in a.Nodes.Where(n => n.X < 1e-9 || n.X > 2 * L - 1e-9 || (Math.Abs(n.X - L) < 1e-9 && (n.Y < 1e-9 || n.Y > 2.4 - 1e-9))))
             a.AddSupport(new Support(n, new[] { n.X < 1e-9, n.X < 1e-9 && n.Y < 1e-9, true, false, false, n.X < 1e-9 && n.Y < 1e-9 }));
         var r = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
-        var middle = a.Nodes.Where(n => Math.Abs(n.X - L) < 1e-9).Sum(n => r.Reaction(n.Id).Fz);
-        Near(1.25 * Q * L * 2.4, middle, relative: 0.03);
+        var beam = a.Supports.Where(sp => Math.Abs(sp.Node.X - L) < 1e-9).Sum(sp => r.Reaction(sp.Node.Id).Fz);
+        Near(Q * L * 2.4, beam, relative: 0.03);
     }
 
     /// <summary>Largura que não é múltipla da faixa (2,2 m): seis faixas de 2,2/6 m até o contorno, e a carga fecha.</summary>

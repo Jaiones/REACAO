@@ -28,6 +28,7 @@ Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai 
 | Pórtico espacial de três barras | Logan, 4ª ed., Exemplo 5.8, p. 261–268 | Seis deslocamentos do nó livre e os 36 esforços locais de extremidade |
 | Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
 | Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
+| Viga mista VS 450 × 60, vão de 12 m, laje maciça de 120 mm (`CompositeBeamPublishedTests`) | Lucena Filho, TCC UFPB 2023, "Exemplo de cálculo 1" (Tabelas 7 a 11), com as notas de J. Fruchtengarten (NBR 8800:2008) | b = 2,5 m; ΣQRd mínimo 2094 kN; linha neutra na laje a 64,8 mm do topo do perfil; MRd = 665 kN·m em interação completa. O QRd de um pino sai 71,3 kN na edição de 2024 (ruptura do aço, L.8.2.1.1), contra 88,4 kN da fórmula do concreto de 2008, por isso os 24 pinos do exemplo dão interação parcial aqui |
 
 Nota sobre o Exemplo 16.2 do Hibbeler: os deslocamentos impressos (0,716 mm; −2,76 mm; −0,00261 rad) ficam 0,5% a 0,7% abaixo da solução do próprio sistema de equações do livro (0,7194 mm; −2,775 mm; −0,002628 rad). O Reação reproduz a solução do sistema; o teste aceita 1% contra os valores impressos.
 
@@ -1263,6 +1264,46 @@ uniforme na água inteira (de −0,56 a −0,68). A zona IJ da tabela sai contra
 malhas. As demais zonas e as paredes ficam a favor, exceto o oitão de barlavento, com o mesmo excesso de pressão do
 prisma. Com esse resultado, a frente Vento ajustou o gerador: com a cumeeira no lado menor e o vento ao longo
 dela, a água inteira leva o Ce da faixa EG (−0,8 com θ = 10°), e o aviso cita estes números.
+
+### Duas naves, lanternim, cobertura isolada e galpão aberto
+
+Modelos em `GalpaoEdgeCaseModels` e `Nbr6123BenchmarkTests.MultiSpan(shed, 2)`. Rodadas na malha grossa (16, de 1 a
+4 min cada) e na média, só nos casos com divergência contra a segurança acima de 0,1. Feitas com v2506, 4 núcleos,
+22/12/2026, todas estáveis. Os valores vêm como grossa / média.
+
+- **Duas naves de duas águas** (20 × 20 m, calha a 6 m, cumeeira a 8 m, Tabela 10):
+
+| Vento | Pano | Ce do gerador | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| 0° | 1ª água da 2ª nave | −0,28 | −0,48 / −0,53 |
+| 90° | As quatro águas | −0,49 | −0,59 a −0,61 / −0,60 a −0,64 |
+
+- **Shed de duas naves:** o gerador não reconhecia o telhado múltiplo (pedia três águas inclinadas). A face vertical do meio ficava sem carga, e a da ponta virava platibanda. A frente Vento corrigiu a triagem.
+- **Lanternim** (40 × 20 m, θ = 10°, lanternim de 4 m com faces de 1,5 m): a face de barlavento do lanternim fica com −0,14 contra −1,20 da tabela. As águas de sotavento dão −0,43 a −0,47 contra −0,40 (só na grossa, diferença abaixo de 0,1).
+- **Cobertura isolada** (20 × 10 m, beiral a 5 m, θ = 10°, vento a 90°). O túnel dá a carga líquida para cima sobre q; a tabela dá a envoltória dos carregamentos 1 e 2.
+
+| Cobertura | Água | Tabela 24 ou 25 | OpenFOAM |
+| --- | --- | --- | --- |
+| Duas águas, livre | Barlavento | −1,02 a +0,63 | +0,06 |
+| Duas águas, livre | Sotavento | −0,03 a +1,00 | +0,49 |
+| Duas águas, bloco 20 × 4 × 3,5 m embaixo, a sotavento | Barlavento | −1,02 a +0,63 | +1,29 / +1,20 |
+| Duas águas, com o bloco | Sotavento | −0,03 a +1,00 | +0,75 / +0,61 |
+| Uma água, livre (90° e 270°) | Inteira | ±1,09 | ±0,61 |
+| Uma água, com o bloco | Inteira | ±1,09 | −0,33 e +0,46 |
+
+- **Galpão 40 × 20 × 6 m com o oitão x = 0 aberto.** No gerador, a abertura dominante (6.3.2.2) é tratada com razão 6. No túnel, o oitão sai do modelo, e os demais panos têm Cp líquido (fora menos dentro):
+
+| Vento | Pano | Ce − Cpi do gerador | Cp líquido do OpenFOAM |
+| --- | --- | --- | --- |
+| 0° (entrando) | Laterais e cobertura | −1,20 | −1,34 a −1,38 / −1,31 a −1,36 |
+| 0° | Oitão do fundo | −1,10 | −1,16 / −1,20 |
+| 90° | Parede de barlavento | +1,60 | +1,73 (só na grossa) |
+| 180° (saindo) | Todos | −0,10 e +1,00 | −0,12 a −0,15 e +0,98 |
+
+A frente Vento ajustou o gerador e registrou a decisão na ADR 0120, decisão 20:
+- no telhado múltiplo simétrico, a água de barlavento das naves seguintes leva ao menos o Ce de b\*, e a faixa b3 sobe para b2 a 90°;
+- o oitão aberto com razão ≥ 6 ganha aviso, porque o Cpi 0,8 já é o teto da norma;
+- toda cobertura isolada ganha aviso de obstrução, com os números do bloco.
 
 ### Cubo de Silsoe em escala real (F.4, parte 2b)
 

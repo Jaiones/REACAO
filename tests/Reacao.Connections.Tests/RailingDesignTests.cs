@@ -2,6 +2,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -65,6 +66,47 @@ public class RailingDesignTests
         var result = Assert.Single(ConnectionChecks.Run(model, forces));
         Assert.True(result.Trail!.Verdict!.Ok, string.Join("\n", result.Trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+    }
+
+    /// <summary>
+    /// Escada: banzo W 150 x 13 subindo 1 m a cada 1,6 m (α = 32,0°) e montante CHS 48,3 x 3,0 no meio dele. A placa
+    /// de quatro parafusos não cabe na mesa de 100 mm: o montante é cortado pelo plano da mesa (no eixo, d/(2·cos α) acima
+    /// do nó) e soldado direto nela. Solda como linha (NBR 8800:2024, 6.2.5), conta fechada: N = 0,3 kN,
+    /// V = 1 kN, M = 0,6 kN·m, P = π·0,0483 = 0,15174 m, S = π·0,0483²/4 = 1,8322e−3 m², f = √[(N/P + M/S)² + (V/P)²]
+    /// = 329,51 kN/m. O banzo marcado como viga não vira diagonal: chega à viga do patamar pela chapa de extremidade.
+    /// </summary>
+    [Fact]
+    public void Montante_soldado_no_banzo_da_escada()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section S(string d) => ProfileCatalogs.FindAll(d).First().ToCoreSection();
+        var tube = S("Tubo Ø 48,30 x 3,00");
+        var beam = new MemberDesign { Role = MemberRole.Beam };
+        var (foot, mid, top) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 1.6, 0, 1), model.AddNode(3, 3.2, 0, 2));
+        model.AddSupport(new Support(foot, new[] { true, true, true, false, false, false }));
+        model.AddMember(new Member(1, foot, mid, S("W 150 x 13"), steel) { Design = beam });
+        model.AddMember(new Member(2, mid, top, S("W 150 x 13"), steel) { Design = beam });
+        model.AddMember(new Member(3, mid, model.AddNode(4, 1.6, 0, 2.1), tube, steel) { Design = beam });
+        var (left, right) = (model.AddNode(5, 3.2, -1, 2), model.AddNode(6, 3.2, 1, 2));
+        model.AddMember(new Member(4, left, top, S("W 250 x 25,3"), steel) { Design = beam });
+        model.AddMember(new Member(5, top, right, S("W 250 x 25,3"), steel) { Design = beam });
+
+        var forces = new Base(0.3, 1.0, 0.6);
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(false, false), forces, false);
+        var c = made.Connections.OfType<GenericConnection>().Single(x => x.Template == nameof(BracingTemplates.RailPost));
+        Assert.Equal((1, 3), (c.SupportingMember, c.SupportedMember));
+        Assert.True(BracingTemplates.ReadRailPost(model, c)!.Value.Layout.Welded);
+        var d = ProfileCatalogs.FindAll("W 150 x 13").First().Dimensions["d"] / 1000;
+        Assert.Equal(d / 2 / Math.Cos(Math.Atan(1 / 1.6)), ConnectionOperations.Start(model, c, 3), 9);
+        Assert.Empty(ConnectionGeometry.Plates(model, c));
+        Assert.Contains(made.Connections, x => x is GenericConnection { Template: nameof(ClassicTemplates.StairEndPlate) } && x.SupportedMember == 2);
+        Assert.DoesNotContain(made.Connections, x => x is GenericConnection { Template: "Gusset" or "Crossing" });
+
+        model.Connections = [c];
+        var result = Assert.Single(ConnectionChecks.Run(model, forces));
+        var leg = BracingTemplates.ReadRailPost(model, c)!.Value.Layout.WeldLeg;
+        Assert.Equal(329.51 / Nbr8800Connections.FilletWeld(leg, 1, 485e3).Resistance, result.Trail!.Verdict!.Utilization, 4);
     }
 
     private sealed class Base(double n, double v, double m) : IDesignForces

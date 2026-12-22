@@ -1,0 +1,20 @@
+{
+  "cmd.analysis.review": "Review model",
+  "tip.analysis.review": "Runs the model and lists what is lost or left unchecked: loads with no target, loose nodes, panels without wind, parts outside the checks, members not checked or with pending items. Same review as the assistant's.",
+  "review.title": "Model review",
+  "review.refresh": "Review again",
+  "review.running": "Running and checking the model...",
+  "review.clean": "Nothing to flag: no lost load, loose node, panel without wind or skipped check.",
+  "review.summary": "{0} item(s) to check before delivery.",
+  "review.members": "Members {0}",
+  "review.col.group": "Group",
+  "review.col.item": "What to check",
+  "review.group.lost": "Load with no target",
+  "review.group.loose": "Loose node or unsupported part",
+  "review.group.wind": "Panel without wind",
+  "review.group.notice": "Checks did not run",
+  "review.group.outside": "Outside the checks",
+  "review.group.notChecked": "Member not checked",
+  "review.group.pending": "Passes with pending items",
+  "review.group.other": "Other message"
+}

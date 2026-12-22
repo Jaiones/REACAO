@@ -185,5 +185,18 @@
   "concreteModule.rate.Lajes": "Lajes",
   "concreteModule.rate.Fundações": "Fundações",
   "concreteModule.wall.heelTop": "em cima",
-  "concreteModule.wall.heelBottom": "embaixo"
+  "concreteModule.wall.heelBottom": "embaixo",
+  "concreteModule.standard.title": "Padronizar armaduras por grupo (opcional)",
+  "concreteModule.standard.note": "Pilares do mesmo lance e seção, vigas de mesma seção e comprimento e fundações iguais recebem a maior armadura do grupo. Peças com armaduras muito diferentes ficam em grupos separados: a folga diz quanto a armadura de uma peça pode passar da menor do grupo.",
+  "concreteModule.standard.spread": "Folga (%)",
+  "concreteModule.standard.compute": "Ver grupos",
+  "concreteModule.standard.apply": "Gravar padronização",
+  "concreteModule.standard.invalid": "Folga inválida: use de 0 a 200 %.",
+  "concreteModule.standard.none": "Nenhuma peça repetida para padronizar.",
+  "concreteModule.standard.summary": "{0} grupo(s); aço {1} kg sem padronizar e {2} kg padronizado ({3} %).",
+  "concreteModule.standard.saved": "Padronização gravada. Ctrl+Z desfaz.",
+  "concreteModule.standard.kind.beam": "Vigas",
+  "concreteModule.standard.kind.column": "Pilares",
+  "concreteModule.standard.kind.foundation": "Fundações",
+  "edit.standardize": "Padronizar armaduras ({0})"
 }

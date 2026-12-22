@@ -89,6 +89,10 @@ public class SteelMemberDesignerTests
         Assert.Equal(expected, rd, 0);
         Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.flexao.x");
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
+        // Atende com pendência, nunca só "atende": cisalhamento longitudinal da laje e fase de construção ficam de fora.
+        Assert.Equal(CheckStatus.Ok, r.Status);
+        Assert.Contains(r.Pending(), n => n.Id == "VIGA_MISTA_OMISSOES");
+        Assert.Contains(r.Pending(), n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
     }
 
     /// <summary>
@@ -154,7 +158,7 @@ public class SteelMemberDesignerTests
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_CONECTORES");
         // Estados-limite que a barra não verifica aparecem na ficha, em vez de sumir.
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_OMISSOES");
-        Assert.Contains(r.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS" && n.Reference!.Item == "5.7");
+        Assert.DoesNotContain(r.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS"); // sem nós de apoio nem cargas concentradas no vão
         Assert.Contains(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
     }
 

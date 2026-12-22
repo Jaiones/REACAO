@@ -945,6 +945,13 @@ public static class BracingDesign
                         axial.Select(x => x.Tension).ToList(), c.Id, beam: PurlinDesign.Section(sag.Purlin) is null), null);
             }
 
+            if (PurlinTemplates.ReadFlyBrace(model, c) is { } fly)
+            {
+                var (name, moment) = FlyBraceDesign.Hogging(forces, fly.Rafter, c.Node);
+                return (name.Length > 0 ? name : null, FlyBraceDesign.Check(fly.Layout, fly.Length, fly.Reach, fly.H0, moment, fly.Rafter.Length,
+                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Thickness ?? ConnectionChecks.Dimension(p, "tw") ?? 0.002).Min(), fly.Purlins[0].Material.Name, c.Id), null);
+            }
+
             if (BracingTemplates.ReadSplice(model, c) is { } splice)
             {
                 var (name, tension, _) = GoverningAxial(forces, splice.Tube, c.Node);
