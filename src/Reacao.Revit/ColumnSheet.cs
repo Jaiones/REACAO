@@ -130,7 +130,7 @@ public static class ColumnSheet
         // Seção com as cotas em cima e à esquerda; à direita, o detalhe de dobra de cada estribo e grampo.
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
         var x = Left + 14 + wide / 2;
-        Place(doc, sheet, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin);
+        Place(doc, sheet, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin + 13);
         Dimension(doc, section, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
         Dimension(doc, section, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
         var next = x + wide / 2 + SectionMargin + 2;
@@ -149,7 +149,7 @@ public static class ColumnSheet
         var half = Width(sideH) / 2;
         var center = next + 30 + half;
         var foot = Middle(corners) is var m ? new XYZ(m.X, m.Y, bottom) : XYZ.Zero;
-        var placeH = Place(doc, sheet, sideH, foot, center, down, "H", half, 13);
+        var placeH = Place(doc, sheet, sideH, foot, center, down, "H", half + 3, 16);
         Elevations(doc, sideH, corners, faces, warnings);
         next = half + 14;
         foreach (var group in longitudinal.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -164,7 +164,7 @@ public static class ColumnSheet
 
         half = Width(sideB) / 2;
         center += next + half;
-        var placeB = Place(doc, sheet, sideB, foot, center, down, "B", half, 13);
+        var placeB = Place(doc, sheet, sideB, foot, center, down, "B", half + 3, 16);
         Zones(doc, sideB, corners, transverse.Where(r => !IsTie(r)).ToList(), style, warnings);
         Dimension(doc, sideB, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
         // Na vista de montagem só há a montagem: sem recorte ela cresce sozinha com o pilar, e a cota de altura não some.
