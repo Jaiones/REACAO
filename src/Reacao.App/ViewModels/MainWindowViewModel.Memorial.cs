@@ -14,7 +14,7 @@ public sealed partial class MainWindowViewModel
         {
             Memorial = new MemorialViewModel(_l)
             {
-                Source = () => (ResultsView.Set, Reacao.Editor.Document.ModelBridge.ToModel(Session.Document)),
+                Source = () => (CurrentResults(), Reacao.Editor.Document.ModelBridge.ToModel(Session.Document)),
                 PickPath = name => Files.PickExchangeSaveAsync((Session.FileName is { } f ? Path.GetFileNameWithoutExtension(f) + "-" : "") + name, "html"),
                 OpenFile = path =>
                 {

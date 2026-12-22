@@ -1,6 +1,8 @@
 using System.Globalization;
 using GeometryGym.Ifc;
+using Reacao.Core.IO;
 using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
 
 namespace Reacao.Interop.Ifc;
 
@@ -96,6 +98,7 @@ public static class IfcExporter
 
         // Lajes e paredes: superfície do modelo analítico (contorno, aberturas, espessura e material).
         var plates = new Dictionary<int, IfcStructuralSurfaceMember>();
+        var solid = new List<(int Plate, string Lost)>();
         foreach (var p in model.Plates.OrderBy(p => p.Id))
         {
             if (!materials.TryGetValue(p.Material, out var material))
@@ -111,14 +114,19 @@ public static class IfcExporter
             if (p.StiffnessFactor != 1) lost.Add("fator de rigidez");
             if (lost.Count > 0)
             {
-                warnings.Add($"Placa {p.Id}: exportada como superfície maciça; ficaram de fora {string.Join(", ", lost)}.");
+                solid.Add((p.Id, string.Join(", ", lost)));
             }
         }
+
+        // Um aviso por tipo de perda: a barra de mensagens mostra só os primeiros, e um por laje esconderia os outros.
+        warnings.AddRange(solid.GroupBy(x => x.Lost).Select(g => (g.Count() == 1 ? $"Placa {g.First().Plate}: exportada como superfície maciça"
+            : $"Placas {string.Join(", ", g.Take(10).Select(x => x.Plate))}{(g.Count() > 10 ? $" e mais {g.Count() - 10}" : "")}: exportadas como superfície maciça")
+            + $"; ficaram de fora {g.Key}."));
 
         var cases = new Dictionary<LoadCase, IfcStructuralLoadCase>(ReferenceEqualityComparer.Instance);
         foreach (var c in model.LoadCases)
         {
-            cases[c] = ExportCase(db, analysis, c, nodes, members, plates, warnings);
+            cases[c] = ExportCase(db, analysis, model, c, nodes, members, plates, warnings);
         }
 
         // Combinação = grupo LOAD_COMBINATION com os casos ligados por IfcRelAssignsToGroupByFactor, um por termo (na ordem).
@@ -135,33 +143,10 @@ public static class IfcExporter
             }
         }
 
-        if (model.Shells.Count > 0 || model.Solids.Count > 0)
+        // O IFC leva o pórtico de barras com placas, apoios, cargas e combinações; o resto é avisado, para não sumir em silêncio.
+        if (ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates) is { } left)
         {
-            warnings.Add("Cascas e sólidos: não exportados (só nós, barras, placas, apoios e cargas de barra, de nó e de placa).");
-        }
-
-        if (model.Diaphragms.Count > 0 || model.EqualConstraints.Count > 0 || model.RigidBodies.Count > 0)
-        {
-            warnings.Add("Diafragmas e restrições entre nós: não exportados.");
-        }
-
-        // O IFC leva o pórtico de barras: o resto do modelo fica no .reacao e é avisado, para não sumir em silêncio.
-        var left = new List<string>();
-        void Left(int count, string what)
-        {
-            if (count > 0)
-                left.Add($"{count} {what}");
-        }
-
-        Left(model.LoadPanels.Count, "pano(s) de carga");
-        Left(model.Foundations.Count, "fundação(ões)");
-        Left(model.Connections.Count, "ligação(ões)");
-        Left(model.Reinforcements.Count + model.SlabReinforcements.Count, "armadura(s) adotada(s)");
-        Left(model.SeismicCases.Count, "caso(s) sísmico(s)");
-        Left(model.Wind is null ? 0 : 1, "dado(s) do vento (os casos gerados vão como casos comuns)");
-        if (left.Count > 0)
-        {
-            warnings.Add($"Não exportados (ficam só no .reacao): {string.Join(", ", left)}.");
+            warnings.Insert(0, left); // primeiro: a barra de mensagens mostra só os três primeiros avisos
         }
 
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
@@ -193,6 +178,7 @@ public static class IfcExporter
     private static IfcStructuralLoadCase ExportCase(
         DatabaseIfc db,
         IfcStructuralAnalysisModel analysis,
+        StructuralModel model,
         LoadCase c,
         Dictionary<int, IfcStructuralPointConnection> nodes,
         Dictionary<int, IfcStructuralCurveMember> members,
@@ -227,7 +213,19 @@ public static class IfcExporter
             _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], new IfcStructuralLoadLinearForce(db, v[0], v[1], v[2], 0, 0, 0), global, l.Projected, IfcStructuralCurveActivityTypeEnum.CONST);
         }
 
-        foreach (var l in c.DistributedLoads)
+        // O IFC não tem pano: a carga dele vai como o cálculo a reparte nas barras.
+        var fromPanels = new List<MemberDistributedLoad>();
+        foreach (var l in c.PanelLoads)
+        {
+            var share = model.FindLoadPanel(l.Panel) is { } panel ? PanelLoadDistribution.Distribute(model, panel, l) : null;
+            fromPanels.AddRange(Merged(share?.Loads ?? []));
+            if (share is null || Math.Abs(share.Unassigned) > 1e-9)
+            {
+                warnings.Add($"Caso \"{c.Name}\", pano {l.Panel}: {(share is null ? "o pano não existe e a carga ficou" : FormattableString.Invariant($"{Math.Abs(share.Unassigned):0.###} kN sem barra perto ficaram"))} fora do arquivo.");
+            }
+        }
+
+        foreach (var l in c.DistributedLoads.Concat(fromPanels))
         {
             var (a, b) = (Vector(l.Direction, l.StartValue * Kilo), Vector(l.Direction, l.EndValue * Kilo));
             var configuration = new IfcStructuralLoadConfiguration(
@@ -282,13 +280,50 @@ public static class IfcExporter
 
         var others = c.DistributedMoments.Count + c.Elongations.Count + c.SupportDisplacements.Count + c.ShellPressures.Count + c.ShellTemperatures.Count
             + c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
-            + c.PlatePressures.Count - platePressures + c.PanelLoads.Count;
+            + c.PlatePressures.Count - platePressures;
         if (others > 0)
         {
-            warnings.Add($"Caso \"{c.Name}\": {others} carga(s) sem equivalente exportado (momento distribuído, alongamento imposto, recalque, cargas de casca, sólido, placa ou pano).");
+            warnings.Add($"Caso \"{c.Name}\": {others} carga(s) sem equivalente exportado (momento distribuído, alongamento imposto, recalque, cargas de casca, sólido ou placa).");
         }
 
         return lc;
+    }
+
+    /// <summary>
+    /// Junta os degraus de um pano em cada barra (centenas por barra, dezenas de MB no arquivo) em até quatro trechos
+    /// lineares, cada um com a mesma força e o mesmo momento dos degraus que substitui.
+    /// </summary>
+    internal static IEnumerable<MemberDistributedLoad> Merged(IReadOnlyList<MemberDistributedLoad> steps)
+    {
+        foreach (var bar in steps.GroupBy(l => (l.Member, l.Direction, l.Projected)))
+        {
+            var runs = new List<List<MemberDistributedLoad>>();
+            foreach (var l in bar.OrderBy(l => l.StartPosition))
+            {
+                // Vão pequeno entre degraus é da grade do pano; o grande é trecho sem carga.
+                if (runs.Count == 0 || l.StartPosition - End(runs[^1][^1]) > l.Member.Length / 20)
+                    runs.Add([]);
+                runs[^1].Add(l);
+            }
+
+            foreach (var part in runs.SelectMany(run => run.Chunk((run.Count + 3) / 4)))
+            {
+                var (from, to) = (part[0].StartPosition, End(part[^1]));
+                var (force, moment) = (0.0, 0.0);
+                foreach (var l in part)
+                {
+                    var length = End(l) - l.StartPosition;
+                    force += (l.StartValue + l.EndValue) / 2 * length;
+                    moment += l.StartValue * length * (l.StartPosition - from + length / 2) + (l.EndValue - l.StartValue) * length / 2 * (l.StartPosition - from + 2 * length / 3);
+                }
+
+                var span = to - from;
+                var (mean, tilt) = (force / span, 6 * (moment - force * span / 2) / (span * span));
+                yield return new MemberDistributedLoad(part[0].Member, bar.Key.Direction, mean - tilt, mean + tilt, from, to, bar.Key.Projected);
+            }
+        }
+
+        static double End(MemberDistributedLoad l) => l.EndPosition ?? l.Member.Length;
     }
 
     /// <summary>Componentes da carga numa direção e se ela é global (true) ou local (false).</summary>

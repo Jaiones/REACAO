@@ -125,6 +125,74 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_mista_em_peca_mede_o_momento_maximo_na_peca()
+    {
+        // Viga principal de 9 m dividida nas secundárias dos terços (peça de 3 barras, ADR 00197): a barra do meio tem
+        // momento constante e, medida sozinha, achava o máximo a 0 m do momento nulo (1 conector). Na peça o patamar
+        // começa a 3 m do apoio: 14·3/4,5 = 9,3 → 9 conectores (L.6.3.1.1.2), como no teste da barra inteira acima.
+        var model = new StructuralModel();
+        var options = new Dictionary<string, string>
+        {
+            [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "20", [CompositeBeamKeys.BeamSpacing] = "2.8",
+            [CompositeBeamKeys.StudCount] = "14", [CompositeBeamKeys.StudDiameter] = "0.019",
+        };
+        for (var i = 1; i <= 4; i++)
+            model.AddNode(i, 3 * (i - 1), 0, 0);
+        for (var i = 1; i <= 3; i++)
+            model.AddMember(new Member(i, model.Nodes.First(n => n.Id == i), model.Nodes.First(n => n.Id == i + 1), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam },
+                Criterion = new CriterionLink("viga principal") { Options = options },
+            });
+        model.SetPiece(new MemberPiece("V1", [1, 2, 3]));
+        var forces = new Forces(new()
+        {
+            [(1, "ELU")] = [new(0, 0, 0, 100, 0, 0, 0), new(3, 0, 0, 100, 0, 300, 0)],
+            [(2, "ELU")] = [new(0, 0, 0, 0, 0, 300, 0), new(1.5, 0, 0, 0, 0, 300, 0), new(3, 0, 0, 0, 0, 300, 0)],
+            [(3, "ELU")] = [new(0, 0, 0, -100, 0, 300, 0), new(3, 0, 0, -100, 0, 0, 0)],
+        }, new DesignCombination("ELU", true));
+
+        var middle = new SteelMemberDesigner().Check(model, forces, [2]).Single();
+
+        var expected = Nbr8800CompositeBeam.Resistance(new CompositeBeam(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6),
+            new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.019, 415e3), 9, false)).Resistance;
+        Assert.Equal(expected, 300 / middle.Checks.Single(c => c.Id == "nbr8800.mista").Utilization, 0);
+    }
+
+    [Fact]
+    public void Viga_mista_tem_flecha_pela_inercia_efetiva_de_longa_duracao()
+    {
+        // NBR 8800:2024, L.5.2.2: a flecha do modelo (perfil sozinho) vezes I_a/I_ef,ℓ, com o I_ef,ℓ da própria trilha da
+        // viga mista (α_E triplicado, L.5.2.1). W 460 x 52, 9 m, Pfeil 10.5.1; δ_a = 5·q·L⁴/(384·E·I_a) com q = 15 kN/m.
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 350) } },
+            Criterion = new CriterionLink("viga de piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "20", [CompositeBeamKeys.BeamSpacing] = "2.8",
+                    [CompositeBeamKeys.StudCount] = "31", [CompositeBeamKeys.StudDiameter] = "0.0159",
+                },
+            },
+        });
+        var delta = 5 * 15 * Math.Pow(9, 4) / (384 * 200e6 * W460.Properties.Ix);
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 136, 0, 0, 0), new(4.5, 0, 0, 0, 0, 306, 0), new(9, 0, 0, -136, 0, 0, 0)] },
+            new DesignCombination("ELU", true), new DesignCombination("ELS", false))
+        { Deflections = c => c == "ELS" ? -delta : null };
+
+        var r = new SteelMemberDesigner().Check(model, forces).Single();
+
+        var mixed = Nbr8800CompositeBeam.Resistance(new CompositeBeam(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6),
+            new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.0159, 415e3), 31, false));
+        Assert.True(mixed.EffectiveInertiaLongTerm > W460.Properties.Ix);
+        var check = r.Checks.Single(c => c.Id == "nbr8800.flecha.total");
+        Assert.Equal(delta * W460.Properties.Ix / mixed.EffectiveInertiaLongTerm / (9.0 / 350), check.Utilization, 4); // E_c do livro arredondado
+        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_FLECHA");
+    }
+
+    [Fact]
     public void Viga_mista_com_compressao_residual_nao_reprova_na_esbeltez_do_eixo_fraco()
     {
         // NBR 8800:2024, 5.3.4 e Anexo L: W 460 x 52 mista, 9 m. Sem a laje, L/r_y = 9/0,0306 ≈ 294 > 200 reprovaria a

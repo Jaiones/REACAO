@@ -98,5 +98,19 @@
   "gen.space.intro": "Spans and heights in metres. Columns at every grid crossing and beams both ways on every floor, from the origin; the chosen support goes at the base. The sketch shows the frame on the first grid line along X. Generate is one undo step.",
   "gen.space.summary": "{0} span(s) in X × {1} in Y × {2} floor(s): {3} members, {4} columns per floor.",
   "gen.space.done": "Building generated: {0} members. You can undo it (Ctrl+Z).",
-  "gen.space.panels": "Load panels on the floors, roof and facades (for wind and live load)"
+  "gen.space.panels": "Load panels on the floors, roof and facades (for wind and live load)",
+  "gen.steel": "Steel building with composite deck slab: pinned secondary beams, X bracing and composite beam criterion",
+  "gen.steel.help": "Main beams along X, secondaries along Y; bracing in the middle bay of each facade. Deck and concrete in mm, f_ck in MPa.",
+  "gen.steel.secondaries": "Secondaries per bay",
+  "gen.steel.form": "Deck height (mm)",
+  "gen.steel.top": "Concrete above the deck (mm)",
+  "gen.steel.fck": "Concrete f_ck (MPa)",
+  "gen.steel.secondary": "Secondary beam section",
+  "gen.steel.brace": "Bracing section",
+  "gen.steel.invalid": "Secondaries (integer, 0 or more), positive deck and concrete, and f_ck from 20 to 90 MPa.",
+  "gen.steel.summary": "{0} bay(s) in X × {1} in Y × {2} storey(s): {3} members, {4} secondary beam(s) per bay, {5} cm composite slab.",
+  "gen.shed.naves": "Side-by-side bays",
+  "gen.shed.mezzanineWidth": "Mezzanine: width (m; 0 = none)",
+  "gen.shed.mezzanineHeight": "Mezzanine: floor height (m)",
+  "gen.shed.steelSheeting": "Steel sheeting screwed to purlins and girts (NBR 14762, Annex F)"
 }

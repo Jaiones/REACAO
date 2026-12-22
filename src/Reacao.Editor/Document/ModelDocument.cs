@@ -100,6 +100,9 @@ public sealed record ModelDocument
     /// <summary>Resultados do túnel virtual por direção (formato 22, ADR 0246).</summary>
     public ImmutableList<WindTunnelDirection> WindTunnel { get; init; } = ImmutableList<WindTunnelDirection>.Empty;
 
+    /// <summary>Edificações vizinhas (formato 41).</summary>
+    public ImmutableList<NeighborBuilding> NeighborBuildings { get; init; } = ImmutableList<NeighborBuilding>.Empty;
+
     /// <summary>Fundações (formato 24, ADR 0248).</summary>
     public ImmutableList<Foundation> Foundations { get; init; } = ImmutableList<Foundation>.Empty;
 

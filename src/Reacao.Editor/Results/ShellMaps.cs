@@ -17,6 +17,18 @@ public enum ShellMapQuantity
     Qx,
     Qy,
 
+    /// <summary>Tensão normal elástica σx na face +z local da casca: Nx/t − 6·Mx/t² (Mx positivo traciona a face −z).</summary>
+    SxTop,
+
+    /// <summary>σx na face −z local: Nx/t + 6·Mx/t².</summary>
+    SxBottom,
+
+    /// <summary>σy na face +z local: Ny/t − 6·My/t².</summary>
+    SyTop,
+
+    /// <summary>σy na face −z local: Ny/t + 6·My/t².</summary>
+    SyBottom,
+
     /// <summary>Tensão de von Mises dos sólidos (no centro do elemento).</summary>
     VonMises,
 
@@ -32,6 +44,11 @@ public sealed record ShellMap(ShellMapQuantity Quantity, IReadOnlyList<MapFace> 
 {
     /// <summary>Posição do valor na escala (0 a 1); com a faixa nula, o meio.</summary>
     public double Fraction(double value) => Max > Min ? Math.Clamp((value - Min) / (Max - Min), 0, 1) : 0.5;
+
+    /// <summary>Cor do valor: escala divergente (azul compressão, vermelho tração) nas tensões das faces, senão a contínua.</summary>
+    public uint Color(double value) => ShellMaps.Signed(Quantity)
+        ? Scene.ColorScale.Diverging(2 * Fraction(value) - 1)
+        : Scene.ColorScale.Of(Fraction(value));
 }
 
 /// <summary>
@@ -58,7 +75,9 @@ public static class ShellMaps
             double value;
             try
             {
-                value = quantity == ShellMapQuantity.Displacement ? sh.Nodes.Average(U) : Value(s.Shell(sh.Id), quantity);
+                value = quantity == ShellMapQuantity.Displacement ? sh.Nodes.Average(U)
+                    : Signed(quantity) ? FaceStress(s.Shell(sh.Id), sh.Thickness, quantity)
+                    : Value(s.Shell(sh.Id), quantity);
             }
             catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
             {
@@ -90,7 +109,12 @@ public static class ShellMaps
             }
         }
 
-        return faces.Count == 0 ? null : new ShellMap(quantity, faces, faces.Min(f => f.Value), faces.Max(f => f.Value));
+        if (faces.Count == 0)
+            return null;
+        if (!Signed(quantity))
+            return new ShellMap(quantity, faces, faces.Min(f => f.Value), faces.Max(f => f.Value));
+        var m = faces.Max(f => Math.Abs(f.Value)); // escala simétrica em torno de zero
+        return new ShellMap(quantity, faces, -m, m);
     }
 
     public static double Value(Reacao.Solver.ShellForces f, ShellMapQuantity q) => q switch
@@ -106,6 +130,23 @@ public static class ShellMaps
         _ => 0,
     };
 
+    /// <summary>A grandeza é uma tensão com sinal nas faces (tração positiva), desenhada na escala simétrica.</summary>
+    public static bool Signed(ShellMapQuantity q) => q is ShellMapQuantity.SxTop or ShellMapQuantity.SxBottom
+        or ShellMapQuantity.SyTop or ShellMapQuantity.SyBottom;
+
+    /// <summary>
+    /// Tensão normal elástica numa face da casca de espessura <paramref name="t"/> (kN/m²): n/t ± 6·m/t², com o momento
+    /// positivo tracionando a face −z (Timoshenko &amp; Woinowsky-Krieger, Theory of Plates and Shells, 2. ed., 1959, §1).
+    /// </summary>
+    public static double FaceStress(Reacao.Solver.ShellForces f, double t, ShellMapQuantity q) => q switch
+    {
+        ShellMapQuantity.SxTop => f.Nx / t - 6 * f.Mx / (t * t),
+        ShellMapQuantity.SxBottom => f.Nx / t + 6 * f.Mx / (t * t),
+        ShellMapQuantity.SyTop => f.Ny / t - 6 * f.My / (t * t),
+        ShellMapQuantity.SyBottom => f.Ny / t + 6 * f.My / (t * t),
+        _ => 0,
+    };
+
     private static string Key(SolidElement e, int[] face) => string.Join(",", face.Select(i => e.Nodes[i].Id).Order());
 
     /// <summary>Unidade do núcleo da grandeza.</summary>
@@ -113,7 +154,8 @@ public static class ShellMaps
     {
         ShellMapQuantity.Displacement => "m",
         ShellMapQuantity.Mx or ShellMapQuantity.My or ShellMapQuantity.Mxy => "kN·m/m",
-        ShellMapQuantity.VonMises => "kPa",
+        ShellMapQuantity.VonMises or ShellMapQuantity.SxTop or ShellMapQuantity.SxBottom or ShellMapQuantity.SyTop
+            or ShellMapQuantity.SyBottom => "kPa",
         ShellMapQuantity.Cp => "",
         _ => "kN/m",
     };

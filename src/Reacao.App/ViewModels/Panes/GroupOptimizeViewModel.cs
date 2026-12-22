@@ -76,6 +76,25 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
 
     partial void OnByUserGroupsChanged(bool value) => _ = RunAsync();
 
+    /// <summary>Limita o deslocamento do topo dos pilares a H/n nas combinações de serviço (pedido do Catálogo: 300 marcado).</summary>
+    [ObservableProperty]
+    private bool _limitDrift = true;
+
+    [ObservableProperty]
+    private string _driftText = "300";
+
+    /// <summary>n de H/n; nulo sem limite ou com texto que não é número maior que 1.</summary>
+    public double? DriftRatio => LimitDrift && double.TryParse(DriftText.Replace(',', '.'), System.Globalization.NumberStyles.Float,
+        System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 1 ? n : null;
+
+    partial void OnLimitDriftChanged(bool value) => _ = RunAsync();
+
+    partial void OnDriftTextChanged(string value)
+    {
+        if (DriftRatio is not null)
+            _ = RunAsync();
+    }
+
     /// <summary>Monta a proposta; uma nova chamada cancela a anterior.</summary>
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
@@ -86,6 +105,7 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
         Rows.Clear();
         Totals = "";
         var groups = Groups;
+        var ratio = DriftRatio;
         if (groups.Count == 0)
         {
             Message = _l["optgroups.none"];
@@ -97,13 +117,16 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
         var progress = new Progress<string>(n => { if (!run.IsCancellationRequested) Message = _l.Format("optgroups.progress", n); });
         try
         {
-            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, _analyze, progress: progress, cancellationToken: run.Token), run.Token);
+            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, _analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio), run.Token);
             foreach (var g in result.Groups)
                 Rows.Add(new GroupOptimizeRow(g));
             Totals = _l.Format("optgroups.totals", result.MassBefore.ToString("N0", _l.Culture), result.MassAfter.ToString("N0", _l.Culture),
                 result.MassBefore > 0 ? (1 - result.MassAfter / result.MassBefore).ToString("P0", _l.Culture) : "—");
             Message = (result.Converged ? _l.Format("optgroups.done", result.Analyses) : _l.Format("optgroups.notConverged", result.Analyses))
-                + (result.Skipped.Count > 0 ? " " + _l.Format("optgroups.skipped", string.Join(", ", result.Skipped)) : "");
+                + (result.Skipped.Count > 0 ? " " + _l.Format("optgroups.skipped", string.Join(", ", result.Skipped)) : "")
+                + (result.Drift is { } drift && ratio is { } n
+                    ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))
+                    : "");
         }
         catch (OperationCanceledException)
         {

@@ -15,6 +15,19 @@ public static class ColorScale
         (1.00, 0xE5, 0x38, 0x3B),
     ];
 
+    /// <summary>
+    /// Escala divergente para grandezas com sinal (tensão normal): −1 azul (compressão), 0 cinza claro, +1 vermelho
+    /// (tração), interpolada linearmente.
+    /// </summary>
+    public static uint Diverging(double t)
+    {
+        t = double.IsFinite(t) ? Math.Clamp(t, -1, 1) : 0;
+        var (a, b) = t < 0 ? ((0xDD, 0xDD, 0xDD), (0x2B, 0x4B, 0xD8)) : ((0xDD, 0xDD, 0xDD), (0xE5, 0x38, 0x3B));
+        var f = Math.Abs(t);
+        byte L(int x, int y) => (byte)Math.Round(x + (y - x) * f);
+        return 0xFF000000u | ((uint)L(a.Item1, b.Item1) << 16) | ((uint)L(a.Item2, b.Item2) << 8) | L(a.Item3, b.Item3);
+    }
+
     /// <summary>Cor da fração <paramref name="t"/> (0 a 1) da escala, interpolada entre as cinco cores.</summary>
     public static uint Of(double t)
     {
