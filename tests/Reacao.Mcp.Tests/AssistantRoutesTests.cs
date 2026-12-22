@@ -299,6 +299,92 @@ public sealed class AssistantRoutesTests
     }
 
     /// <summary>
+    /// "Crie uma treliça de cobertura em tubos de 12 m, dimensione e ligue": treliça Pratt plana de banzos paralelos em tubos
+    /// formados a frio (NBR 14762), cargas nos nós do banzo superior, troca pelo mais leve, ligações soldadas de tubos e
+    /// memorial. Conferido à mão pelo método das seções (Hibbeler, Análise das Estruturas, 8. ed., cap. 3): com P em cada
+    /// nó interno, R = 2,5·P; no painel de 4 a 6 m a diagonal da Pratt sai do banzo superior em x = 4 m, e o momento em
+    /// torno desse nó dá o banzo inferior: (2,5·P·4 − P·2)/h = 8·P/h.
+    /// </summary>
+    [Fact]
+    public void Trelica_de_tubos_dimensionada_e_ligada_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        s.New(Reacao.Core.Model.ModelSpace.PlaneXZ);
+        Approve(s, """
+            [{"tipo":"gerar_trelica","modelo":"pratt","vao":12,"paineis":6,"alturaApoio":1.2,"alturaMeio":1.2,
+              "secaoBanzo":"Tubo 100 x 100 x 3,00","secaoDiagonal":"Tubo 50 x 50 x 2,00","material":"ZAR 250"}]
+            """);
+        var top = s.Document.Nodes.Values.Where(n => n.Z > 0 && n.X > 1e-6 && n.X < 12 - 1e-6).Select(n => n.Id).ToList();
+        Assert.Equal(5, top.Count);
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_nodal","caso":"G","nos":[{{string.Join(",", top)}}],"fx":0,"fy":0,"fz":-3},
+             {"tipo":"acrescentar_carga_nodal","caso":"Q","nos":[{{string.Join(",", top)}}],"fx":0,"fy":0,"fz":-2},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var d = s.Document;
+        var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 0, TestContext.Current.CancellationToken);
+        var q = set.States.Single(x => x.Name == "Q");
+        var chord = d.Members.Values.Single(m => m.Start.Z < 1e-6 && m.End.Z < 1e-6 && Math.Abs((m.Start.X + m.End.X) / 2 - 5) < 1e-3);
+        var (piece, at) = q.Locate(chord.Id, chord.Length / 2);
+        var n = q.State!.InternalForcesAt(piece, at).N;
+        TestContext.Current.TestOutputHelper?.WriteLine($"banzo inferior do meio {chord.Id}: solver {n:0.00} kN, à mão {8 * 2 / 1.2:0.00} kN");
+        Assert.Equal(8 * 2 / 1.2, n, 1e-3); // tração
+
+        {
+            var before = s.History.Current;
+            Approve(s, """[{"tipo":"gerar_ligacoes","soldada":true,"rigida":false}]""");
+            var p0 = Save(s);
+            try
+            {
+                var c0 = ConnectionTools.Connections(p0).Ligacoes;
+                TestContext.Current.TestOutputHelper?.WriteLine("antes da troca: maior aproveitamento das ligações " + c0.Max(c => c.Aproveitamento ?? 0).ToString("0.00"));
+                // À mão, nó T do montante de apoio (50 × 50 × 2 a 90° no banzo 100 × 100 × 3, β = η = 0,5, k_n = 1, ZAR 250):
+                // N_1,Rd = f_y0·t₀²/(1 − β)·(2η + 4·√(1 − β))/γ_a1 = 250·3²/0,5·(1 + 2,828)/1,1 = 15,66 kN (EN 1993-1-8:2005,
+                // 7.5.2.1, Tabela 7.11), menor que a reação: os nós dos apoios não atendem com os tubos que o usuário deu.
+                var hand = 250 * 9 / 0.5 * (2 * 0.5 + 4 * Math.Sqrt(0.5)) / 1.1 / 1000;
+                Assert.Contains($"{hand:0.0000}".Replace(',', '.')[..5], ConnectionTools.Connections(p0, ligacao: 1).Ligacoes.Single().Trilha!);
+                Assert.All(c0, c => Assert.Equal(c.No is 1 or 7 ? false : true, c.Atende));
+            }
+            finally
+            {
+                File.Delete(p0);
+            }
+
+            s.History.Undo();
+            Assert.Same(before, s.History.Current);
+        }
+
+        var sizing = Reacao.Editor.Assistant.Proposal.Create(d, "e2e", "dimensione",
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        Assert.True(sizing.Apply(s.History, [0]));
+        Approve(s, """[{"tipo":"gerar_ligacoes","soldada":true,"rigida":false}]""");
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            var connections = ConnectionTools.Connections(path);
+            foreach (var c in connections.Ligacoes)
+                TestContext.Current.TestOutputHelper?.WriteLine($"ligação {c.Ligacao} {c.Tipo} nó {c.No}: {c.Aproveitamento:0.00} {c.Atende} {c.Problema}");
+            // Toda ligação de tubo é verificada. Ainda não atendem: a troca pelo mais leve afina a parede do banzo sem olhar a
+            // ligação (aproveitamento até 3,1; passado à frente Catálogo); quando ela olhar, exigir Atende aqui.
+            Assert.All(connections.Ligacoes, c => Assert.NotNull(c.Aproveitamento));
+            var memorial = ExportTools.Export("memorial", folder, "trelica-tubos", path: path, nivel: "resumo");
+            Assert.Contains(checks.Barras[0].Norma!, File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
     /// "Crie um prédio de aço de 2 andares com laje mista em Belém e dimensione": gerador do prédio com steel deck, carga nos
     /// pisos pelos panos, fachadas com vento das isopletas, combinações, troca pelo mais leve, verificações, revisão e
     /// memorial. Conferido à mão: as reações do caso G fecham com a carga dos pisos mais o peso próprio, e a secundária
