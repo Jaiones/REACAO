@@ -147,8 +147,9 @@ public sealed partial class MemberChecksViewModel : Document
             }
 
             var results = await Task.Run(() => (_designer ?? Steel(model)).Check(model, forces, ids));
+            var sections = model.Members.ToDictionary(m => m.Id, m => m.Section.Name);
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
-                Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
+                Rows.Add(RowOf(r, sections[r.MemberId]));
             FillConcrete(model);
             HoverNotes = Rows.ToDictionary(r => r.Member, HoverOf);
             Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));

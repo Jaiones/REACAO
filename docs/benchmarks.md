@@ -1142,3 +1142,34 @@ planta em L pelo retângulo envolvente (ADR 0120, decisão 11). Teste: `Nbr6123B
 Todos os panos têm o mesmo sinal da norma e passam no critério do prisma. As faces dentro do recorte, que o
 retângulo envolvente não enxerga, ficam a até 0,13 do Ce. A 90° a cobertura em L sai com sucção média 0,15 maior que
 a do gerador. Nesse caso o gerador fica contra a segurança, e vale conferir pelo túnel virtual.
+
+### Plantas em T e U e telhados múltiplos
+
+Mesmo procedimento do L (malha grossa, v2506, 4 núcleos, 22/12/2026; 9 rodadas em 38 min, entre 2 min 40 s e
+7 min cada). Modelos em `Nbr6123BenchmarkTests`: `TPlan` (barra 40 × 10 m e haste 10 × 20 m), `UPlan` (40 × 20 m
+com pátio 20 × 12 m aberto para +y), ambos de 6 m com cobertura plana; `MultiSpan` com três tramos de 10 m num
+galpão de 30 × 20 m, calha a 6 m e cumeeira a 8 m, em duas águas (Tabela 10, θ = 21,8°) ou shed com face vertical
+(Tabela 12, θ = 11,3°), fechado pelos oitões recortados. O gerador reconheceu os dois telhados múltiplos. Todas as
+rodadas saíram estáveis, menos a do U a 90°, em que as pontas dos braços oscilam (σ = 0,21).
+
+A tabela traz só os panos em que o OpenFOAM dá carga mais desfavorável que o gerador, por mais de 0,1. Nos demais
+panos a diferença fica abaixo de 0,15, ou o OpenFOAM dá menos sucção que a norma.
+
+| Forma e vento | Pano | Ce do gerador | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| T, 0° | Parede y = 10 entre o oitão e a haste (olha para +y) | −0,70 | +0,21 |
+| T, 90° | Paredes laterais da haste e pontas da barra | −0,40 a −0,43 | −0,59 a −0,60 |
+| U, 0° | Face interna do pátio em x = 30 (olha para o vento) | +0,70 | −0,20 |
+| U, 0° | Face interna do pátio em x = 10 | −0,30 | −0,44 |
+| U, 90° | Cobertura | −0,65 | −0,82 |
+| Duas águas, 90° (ao longo das cumeeiras) | As seis águas | −0,49 | −0,63 a −0,68 |
+| Shed, 0° (vento subindo as águas) | 1ª e 2ª águas | −0,20; −0,10 | −0,60; −0,30 |
+| Shed, 90° | As três águas | −0,49 | −0,58 a −0,63 |
+| Shed, 180° (vento contra as faces verticais) | Face vertical x = 10 | +0,17 | −0,41 |
+| Shed, 180° | 2ª água; face x = 20; 3ª água | −0,20; −0,53; −0,63 | −0,56; −0,78; −0,78 |
+
+Nas plantas côncavas, o retângulo envolvente erra o canto reentrante. A face que ele trata como barlavento ou zona
+A1 pode estar abrigada (U, 0°) ou receber estagnação (T, 0°), e aí o sinal se inverte. Nos telhados múltiplos, o
+gerador não aplica os Cpe médios das bordas (hachuras das Tabelas 10 a 12). Isso explica parte da sucção maior
+pelo CFD, sobretudo com o vento ao longo das cumeeiras. RANS permanente costuma subestimar a sucção nas
+separações, então a sucção real tende a ser ainda maior. Já a malha mudou o Cp em até 0,03 no estudo do prisma. Para essas formas, o túnel virtual é a referência a usar.

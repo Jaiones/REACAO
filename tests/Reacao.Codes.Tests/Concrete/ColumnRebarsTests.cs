@@ -134,10 +134,26 @@ public class ColumnRebarsTests
             Piles = [new FoundationPile(-1, 0), new FoundationPile(1, 0)], PileDiameter = 0.40, PileCapacity = 800,
             Bars = [new FoundationBars("tirante", 0.016, 6)],
         }];
-        var t = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars.Single();
+        var bars = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        var t = bars.Single(b => b.Mark == "F1.1");
         Assert.Equal((6, 0.48 / 5), (t.Count, t.Spacing));
         Assert.Equal(-0.24, t.Points[1].Y, 9);
         Assert.Equal(3.0 - 0.10 - 0.016, (t.Points[2] - t.Points[1]).Length, 9);
+
+        // Estacas numa linha (22.7.4.1.5): estribos laterais φ8 c/20 e barras superiores ao longo de a, com quantidades
+        // de prática. Laterais de c + φ16 + φ8/2 = 0,070 a 0,8 − 0,05 − 0,004 = 0,746: ⌊0,676/0,2⌋ + 1 = 4 voltas,
+        // retângulo de 3 − 2·0,054 = 2,892 por 1 − 0,108 = 0,892. Superior: 1/5 de 6 φ16 = 2,41 cm² → 4 φ10, a
+        // z = 0,8 − 0,05 − 0,008 − 0,005 = 0,737 acima do fundo, largura livre 1 − 2·0,058 − 0,01 = 0,874.
+        var lateral = bars.Single(b => b.Mark == "F1.L");
+        Assert.Equal((RebarKind.Stirrup, 4, 0.20), (lateral.Kind, lateral.Count, lateral.Spacing));
+        Assert.Equal(0.070, lateral.Points[0].Z + 0.8, 9);
+        Assert.Equal(2.892, (lateral.Points[1] - lateral.Points[0]).Length, 9);
+        Assert.Equal(0.892, (lateral.Points[2] - lateral.Points[1]).Length, 9);
+        var top = bars.Single(b => b.Mark == "F1.S");
+        Assert.Equal((4, 0.874 / 3), (top.Count, top.Spacing));
+        Assert.Equal(0.737, top.Points[1].Z + 0.8, 9);
+        Assert.True(top.Points[0].Z < top.Points[1].Z);
+        Assert.Equal(3.0 - 2 * 0.058 - 0.010, (top.Points[2] - top.Points[1]).Length, 9);
     }
 
     [Fact]

@@ -102,5 +102,5 @@
   "concreteModule.slab.error": "Digite φ e espaçamento positivos nas duas caixas da camada, ou deixe as duas vazias.",
   "concreteModule.slab.none": "O modelo não tem lajes de concreto.",
   "concreteModule.slab.layer": "{0}: {1}",
-  "concreteModule.slab.mesh": "Malha no retângulo do contorno; superior corrida (negativos sobre os apoios vêm depois)."
+  "concreteModule.slab.mesh": "Malhas inferiores no retângulo do contorno, cortadas nas aberturas com reforço no contorno. Negativos: com resultados, até o momento negativo zerar, mais a_ℓ = 1,5d e ℓb,nec (19.4.1, 18.3.2.3.1, 9.4.2.5); o mínimo é de prática, 0,25·lx de cada lado do apoio e 0,20·lx nas bordas sem continuidade."
 }

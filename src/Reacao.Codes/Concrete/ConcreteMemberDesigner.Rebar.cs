@@ -180,8 +180,10 @@ public sealed partial class ConcreteMemberDesigner
     /// Com <paramref name="forces"/>, entram as esperas do pilar de concreto que nasce em cada nó (22.6.4.1.2 e
     /// 22.7.4.1.4): as mesmas barras do pilar, do fundo (sobre as malhas) até o nó mais o traspasse comprimido
     /// (9.5.2.3), com gancho de 90° no pé virado para fora.
-    /// shortcut: armaduras lateral e superior do bloco em linha (22.7.4.1.5) e de distribuição (22.7.4.1.2) não estão
-    /// no registro; entram quando a tela de Fundações as gravar.
+    /// Bloco com estacas numa linha só (22.7.4.1.5): estribos horizontais fechados no contorno ("F{id}.L") e barras
+    /// superiores ao longo da linha com ganchos para baixo ("F{id}.S").
+    /// shortcut: quantidades de prática (lateral φ8 c/20; superior φ10 com 1/5 do tirante), não gravadas no registro;
+    /// a malha de distribuição (22.7.4.1.2) também fica de fora. Entram quando a tela de Fundações as gravar.
     /// </summary>
     public static MemberRebars? FoundationRebars(StructuralModel model, int foundationId, IDesignForces? forces = null)
     {
@@ -225,6 +227,33 @@ public sealed partial class ConcreteMemberDesigner
                     [start - dir * half + up * leg, start - dir * half, start + dir * half, start + dir * half + up * leg],
                     0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, across));
             }
+        }
+
+        // Linha única de estacas: todas com o mesmo y local (linha em a) ou o mesmo x (linha em b).
+        var inLine = piles.Count >= 2 ? piles.All(p => Math.Abs(p.Y - piles[0].Y) < 1e-6) ? 'a'
+            : piles.All(p => Math.Abs(p.X - piles[0].X) < 1e-6) ? 'b' : ' ' : ' ';
+        if (inLine != ' ')
+        {
+            const double phiL = 0.008, phiS = 0.010, pitch = 0.20;
+            var e = c + phiL / 2;
+            var (zLow, zTop) = (c + phiA + phiB + phiL / 2, f.H - c - phiL / 2);
+            Vector3 At(double a, double b, double z) => center + ua * a + ub * b + up * z;
+            var loops = Math.Max(1, (int)Math.Floor((zTop - zLow) / pitch) + 1);
+            list.Add(new RebarPlacement($"F{f.Id}.L", RebarKind.Stirrup, phiL,
+                [At(-f.A / 2 + e, -f.B / 2 + e, zLow), At(f.A / 2 - e, -f.B / 2 + e, zLow), At(f.A / 2 - e, f.B / 2 - e, zLow), At(-f.A / 2 + e, f.B / 2 - e, zLow)],
+                135, Math.Max(5 * phiL, 0.05), 3 * phiL, loops, pitch, up));
+
+            var tie = bars.Where(x => inLine == 'a' ? Is(x, "a") || Is(x, "tirante") : Is(x, "b")).Sum(x => x.Count * Math.PI * x.Diameter * x.Diameter / 4);
+            var n = Math.Max(2, (int)Math.Ceiling(0.2 * tie / (Math.PI * phiS * phiS / 4)));
+            var (dir, across, length, width) = inLine == 'a' ? (ua, ub, f.A, f.B) : (ub, ua, f.B, f.A);
+            var half = length / 2 - c - phiL - phiS / 2;
+            var free = width - 2 * (c + phiL) - phiS;
+            var z = f.H - c - phiL - phiS / 2;
+            var leg = Math.Min(BeamDetailing.MandrelDiameter(phiS) / 2 + phiS / 2 + 8 * phiS, f.H - 2 * c);
+            var start = center + across * (-free / 2) + up * z;
+            list.Add(new RebarPlacement($"F{f.Id}.S", RebarKind.Longitudinal, phiS,
+                [start - dir * half - up * leg, start - dir * half, start + dir * half, start + dir * half - up * leg],
+                0, 0, BeamDetailing.MandrelDiameter(phiS), n, free / (n - 1), across));
         }
 
         if (forces is not null)
@@ -274,62 +303,6 @@ public sealed partial class ConcreteMemberDesigner
             : area is { } a && double.IsFinite(a) ? SlabDetailing.Choose(a, plate.Thickness, main: true) : null;
         return (Pick(saved?.BottomX, required?.BottomX), Pick(saved?.BottomY, required?.BottomY),
             Pick(saved?.TopX, required?.TopX), Pick(saved?.TopY, required?.TopY));
-    }
-
-    /// <summary>
-    /// Barras da laje para o Revit, nos eixos locais da placa (x = <see cref="Plate.LocalAxisX"/> projetado no plano, ou
-    /// o X global projetado; z = normal do contorno): cada camada como conjunto, barras em x correndo no retângulo que
-    /// envolve o contorno e repetidas em y. Inferiores 4 cm além do contorno (eixo dos apoios, 20.1), x por baixo da y;
-    /// superiores de borda a borda menos o cobrimento, x por cima. Altura pelo plano médio ± h/2 e o cobrimento de laje.
-    /// shortcut: malha no retângulo envolvente, sem recortar aberturas nem contorno irregular, e superior corrida (os
-    /// negativos sobre os apoios com comprimento pelo diagrama vêm depois).
-    /// </summary>
-    public static MemberRebars? SlabRebars(StructuralModel model, int plateId, (double BottomX, double BottomY, double TopX, double TopY)? required = null)
-    {
-        if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material))
-            return null;
-        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
-        try
-        {
-            // Como a verificação das lajes: o primeiro critério de concreto (as configurações do módulo gravam em todos).
-            if (model.DesignCriteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete)?.Options is { } o)
-                cover = ConcreteCriteria.FromOptions(o).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
-        }
-        catch (FormatException)
-        {
-        }
-
-        var ez = PlaneGeometry.Normal(plate.Outline);
-        var guess = plate.LocalAxisX ?? new Vector3(1, 0, 0);
-        var ex = guess - ez * Vector3.Dot(guess, ez);
-        if (ex.Length < 1e-6) ex = Vector3.Cross(new Vector3(0, 1, 0), ez);
-        ex = ex.Normalized();
-        var ey = Vector3.Cross(ez, ex);
-        var origin = plate.Outline[0];
-        var xs = plate.Outline.Select(p => Vector3.Dot(p - origin, ex)).ToList();
-        var ys = plate.Outline.Select(p => Vector3.Dot(p - origin, ey)).ToList();
-        var (x0, x1, y0, y1) = (xs.Min(), xs.Max(), ys.Min(), ys.Max());
-        var h = plate.Thickness;
-        var (bx, by, tx, ty) = SlabLayers(model, plateId, required);
-        var list = new List<RebarPlacement>();
-        void Add(string mark, SlabLayer? layer, bool alongX, double z, double extension)
-        {
-            if (layer is null) return;
-            var (dir, across, from, to, a0, a1) = alongX ? (ex, ey, x0, x1, y0, y1) : (ey, ex, y0, y1, x0, x1);
-            var count = (int)Math.Floor((a1 - a0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
-            var first = origin + across * (a0 + cover) + ez * z;
-            list.Add(new RebarPlacement(mark, RebarKind.Longitudinal, layer.Diameter,
-                [first + dir * (from - extension), first + dir * (to + extension)], 0, 0, BeamDetailing.MandrelDiameter(layer.Diameter),
-                count, layer.Spacing, across));
-        }
-
-        var bottom = -h / 2 + cover;
-        Add("N1", bx, true, bottom + (bx?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension);
-        Add("N2", by, false, bottom + (bx?.Diameter ?? 0) + (by?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension);
-        var top = h / 2 - cover;
-        Add("N3", tx, true, top - (tx?.Diameter ?? 0) / 2, -cover);
-        Add("N4", ty, false, top - (tx?.Diameter ?? 0) - (ty?.Diameter ?? 0) / 2, -cover);
-        return new MemberRebars(plateId, cover, list);
     }
 
     // Do nó ao centroide em cada ponta: ponto de inserção e deslocamentos da disposição (ADR 0050), mesmo quando a

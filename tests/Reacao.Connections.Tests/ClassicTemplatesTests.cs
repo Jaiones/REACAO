@@ -125,6 +125,10 @@ public class ClassicTemplatesTests
         Assert.True(t > 0.016 || d > 0.020);
         var failing = ConnectionFem.Check(model, big, ConnectionFem.Analyze(model, big, loads, 0.06)).Where(x => x.Part > 0 && !x.Ok).Select(x => $"{x.Part} {x.Title}: {x.Utilization:0.00}").ToList();
         Assert.True(failing.Count == 0, string.Join("; ", failing));
+
+        // Degraus em paralelo (de 3 em 3 depois do primeiro) dão o mesmo degrau da subida um a um.
+        var ladder = ConnectionSizing.PlateRungs.Take(7).Select(r => Make(r.Thickness, r.Diameter)).ToList();
+        Assert.Equal(ConnectionSizing.Rung(model, ladder, loads, 0.06), ConnectionSizing.Rung(model, ladder, loads, 0.06, width: 3));
     }
 
     [Fact]

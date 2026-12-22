@@ -16,8 +16,9 @@ public sealed record ModelCsvImport(StructuralModel? Model, IReadOnlyList<LoadTa
 /// Excel em português abre; a tabela de cargas é a do <see cref="LoadTableCsv"/>. Unidades do núcleo (m, kN, kN/m²) e
 /// sinais de <c>docs/convencoes.md</c>.
 /// <para>Leva o fio e as propriedades que a análise usa: a seção vai pelas propriedades (área, inércias, torção, áreas de
-/// cisalhamento) e perde a referência ao catálogo, a não ser que quem lê passe <c>sections</c>. Ficam fora liberações,
-/// excentricidades, mísulas, critérios de projeto, cascas, placas, panos e combinações; o arquivo .reacao guarda tudo.</para>
+/// cisalhamento) e perde a referência ao catálogo, a não ser que quem lê passe <c>sections</c>. Ficam fora
+/// excentricidades, mísulas, critérios de projeto, cascas, placas, panos, cargas de casca/placa/pano e combinações;
+/// o arquivo .reacao guarda tudo. Liberações e molas nas pontas das barras, tirantes/escoras e peso próprio dos casos vão.</para>
 /// </summary>
 public static class ModelCsv
 {
@@ -34,6 +35,30 @@ public static class ModelCsv
 
     private static string T(string t) => LoadTableCsv.Text(t);
 
+    // Ligação da ponta: vazio = rígida; senão Fx/Fy/Fz/Mx/My/Mz com r = rígido e número = mola (0 = liberado).
+    private static string Ends(EndConnection e) =>
+        e == EndConnection.Rigid ? "" : string.Join('/', e.Stiffnesses.Select(k => double.IsPositiveInfinity(k) ? "r" : N(k)));
+
+    private static EndConnection EndsOf(string text)
+    {
+        if (text.Length == 0)
+            return EndConnection.Rigid;
+        var parts = text.Split('/');
+        if (parts.Length != 6)
+            throw new FormatException($"Ligação \"{text}\" precisa de seis valores separados por / (r = rígido, 0 = liberado).");
+        var k = parts.Select(p => p.Trim() is "r" or "R" ? EndConnection.RigidStiffness : LoadTableCsv.ParseNumber(p.Trim(), "ligacao", ';')).ToArray();
+        if (k.Any(x => x < 0))
+            throw new FormatException($"Ligação \"{text}\" com rigidez negativa.");
+        return new EndConnection(k[0], k[1], k[2], k[3], k[4], k[5]);
+    }
+
+    private static string Limit(AxialLimit l) => l switch
+    {
+        AxialLimit.TensionOnly => "tracao",
+        AxialLimit.CompressionOnly => "compressao",
+        _ => "",
+    };
+
     public static string Write(StructuralModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -47,14 +72,14 @@ public static class ModelCsv
         sb.Append(Nodes).Append("\nno;x;y;z\n");
         foreach (var n in model.Nodes)
             sb.Append($"{n.Id};{N(n.X)};{N(n.Y)};{N(n.Z)}\n");
-        sb.Append(Members).Append("\nbarra;no_inicial;no_final;secao;material;tipo;rotacao\n");
+        sb.Append(Members).Append("\nbarra;no_inicial;no_final;secao;material;tipo;rotacao;limite;ligacao_inicio;ligacao_fim\n");
         foreach (var b in model.Members)
-            sb.Append($"{b.Id};{b.Start.Id};{b.End.Id};{T(b.Section.Name)};{T(b.Material.Name)};{(b.Behavior == MemberBehavior.Truss ? "trelica" : "portico")};{N(b.RollAngle)}\n");
+            sb.Append($"{b.Id};{b.Start.Id};{b.End.Id};{T(b.Section.Name)};{T(b.Material.Name)};{(b.Behavior == MemberBehavior.Truss ? "trelica" : "portico")};{N(b.RollAngle)};{Limit(b.AxialLimit)};{Ends(b.ConnectionAtStart)};{Ends(b.ConnectionAtEnd)}\n");
         sb.Append(Supports).Append("\nno;ux;uy;uz;rx;ry;rz;kux;kuy;kuz;krx;kry;krz\n");
         foreach (var s in model.Supports)
             sb.Append(s.Node.Id).Append(';').Append(string.Join(';', s.Fixes.Select(f => f ? "1" : "0")))
                 .Append(';').Append(string.Join(';', s.Springs.Select(N))).Append('\n');
-        sb.Append(Loads).Append('\n').Append(LoadTableCsv.Export(model.LoadCases, out var skipped));
+        sb.Append(Loads).Append('\n').Append(LoadTableCsv.Export(model.LoadCases, out var skipped, shells: false));
         if (skipped > 0)
             sb.Append($"# {skipped} carga(s) de casca, sólido, placa ou pano ficaram fora: a tabela não as tem.\n");
         return sb.ToString();
@@ -136,7 +161,7 @@ public static class ModelCsv
 
         var model = new StructuralModel();
         Each(Nodes, c => model.AddNode(Int(c, 0, "no"), Num(c, 1, "x"), Num(c, 2, "y"), Num(c, 3, "z")));
-        Node NodeOf(int id) => model.Nodes.FirstOrDefault(n => n.Id == id) ?? throw new FormatException($"O nó {id} não existe na tabela de nós.");
+        Node NodeOf(int id) => model.FindNode(id) ?? throw new FormatException($"O nó {id} não existe na tabela de nós.");
         Each(Members, c =>
         {
             var section = Cell(c, 3);
@@ -152,6 +177,15 @@ public static class ModelCsv
             model.AddMember(new Member(Int(c, 0, "barra"), NodeOf(Int(c, 1, "no_inicial")), NodeOf(Int(c, 2, "no_final")), s, m, behavior)
             {
                 RollAngle = Num(c, 6, "rotacao"),
+                AxialLimit = LoadTableCsv.Normalize(Cell(c, 7)) switch
+                {
+                    "" => AxialLimit.None,
+                    "tracao" => AxialLimit.TensionOnly,
+                    "compressao" => AxialLimit.CompressionOnly,
+                    _ => throw new FormatException($"Limite \"{Cell(c, 7)}\" desconhecido (use tracao, compressao ou deixe vazio)."),
+                },
+                ConnectionAtStart = EndsOf(Cell(c, 8)),
+                ConnectionAtEnd = EndsOf(Cell(c, 9)),
             });
         });
         Each(Supports, c =>

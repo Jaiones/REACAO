@@ -63,3 +63,13 @@ Tubo vertical que nasce num nó de viga I deitada (inteira ou contínua, sem out
 ## Adendo (22/12): tabela para as ligações padrão do Revit
 
 Para a integração nativa (ADR 0180), `RevitConnections.Map` leva cada ligação ao nome da ligação padrão do Revit, com as barras do Reação na ordem dele (apoio primeiro), o nó, e as medidas em chaves neutras (plate.*, bolt.*, weld.*, anchor.*, em m). A tradução para os parâmetros do Revit fica no add-in. O que não tem correspondente sai com o motivo. A chave é o nome da ligação clássica ou o `Template`; o tipo é refinado pela ligação (número de diagonais, pé do pilar, apoio vertical, solda, face). Os nomes seguem a lista do Revit 2024 e serão conferidos no Revit 2026.
+
+## Adendo (22/12): revisão da geração nos exemplos
+
+Gerar as ligações do galpão com mezanino e revisá-las peça por peça levou a quatro correções:
+- A cartela de diagonal fora do plano da alma de um perfil I agora é soldada na face da alma. Isso vale para o contravento de cobertura na viga e para o de parede na alma do pilar. Antes ela parava na ponta das mesas, solta.
+- O apoio da cartela agora é a barra cujo plano com a diagonal contém outra barra do nó, ou seja, o painel do contraventamento. Antes, a diagonal de parede no beiral ia para a viga.
+- O pé de pilar com diagonal de parede agora ganha a placa de base.
+- Quando a cortante na base passa do atrito (NBR 8800, 6.7.2.3), a mesma placa recebe um dente de cisalhamento verificado por 6.7.2.4. Antes, a placa subia até o fim da escada e a base ainda não passava.
+
+A área líquida da diagonal tubular usa o rasgo e o C_t de 5.2.5-d. Para isso, `NetSectionData` ganhou o sinalizador `Tube`.
