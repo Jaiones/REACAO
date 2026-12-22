@@ -88,6 +88,11 @@ public static class CriteriaEdits
         });
 
     /// <summary>Número de modos da análise modal (1 a 200).</summary>
+    /// <summary>Efeito construtivo: casos permanentes aplicados pavimento a pavimento (<see cref="AnalysisSettings.ConstructionSequence"/>).</summary>
+    public static EditCommand SetConstructionSequence(bool on) =>
+        new("edit.setConstructionSequence", d => d.Analysis.ConstructionSequence == on ? d
+            : d with { Analysis = d.Analysis with { ConstructionSequence = on } });
+
     public static EditCommand SetModalModes(int modes) =>
         new("edit.setModal", d =>
         {

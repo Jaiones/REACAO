@@ -138,6 +138,9 @@ namespace Reacao.Core.IO;
 /// nulos quando não há.
 /// </para>
 /// <para>
+/// Versão 39 (ADR 0263): efeito construtivo na análise (<c>analysis.constructionSequence</c>), omitido quando é falso.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -145,7 +148,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 38;
+    public const int FormatVersion = 39;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1386,6 +1389,9 @@ public static class ModelFile
         /// <summary>Imperfeição geométrica por desaprumo (formato 16).</summary>
         public SwayImperfection? Imperfection { get; set; }
 
+        /// <summary>Efeito construtivo (formato 39); omitido quando é falso.</summary>
+        public bool? ConstructionSequence { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -1432,6 +1438,7 @@ public static class ModelFile
                 },
                 MemberDivisions = a.MemberDivisions == defaults.MemberDivisions ? null : a.MemberDivisions,
                 Imperfection = a.Imperfection,
+                ConstructionSequence = a.ConstructionSequence ? true : null,
             };
         }
 
@@ -1440,7 +1447,10 @@ public static class ModelFile
             LoadCase CaseAt(int i) => i >= 0 && i < model.LoadCases.Count
                 ? model.LoadCases[i]
                 : throw new InvalidDataException($"As configurações de análise apontam para o caso {i}, que não existe.");
-            var settings = new AnalysisSettings { Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection };
+            var settings = new AnalysisSettings
+            {
+                Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection, ConstructionSequence = ConstructionSequence ?? false,
+            };
             if (PDelta is { } p)
             {
                 settings = settings with { PDelta = p };
