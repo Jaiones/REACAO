@@ -41,6 +41,8 @@ internal sealed partial class ModelWriter
                     _reshape.Add((here, outline));
             }
 
+            // Nasce como arquitetônica, e o Revit só aceita vergalhão na estrutural.
+            here.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL).Set(1);
             var level = (Level)doc.GetElement(here.LevelId);
             here.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM).Set(outline[0].Z - level.ProjectElevation);
             if (slab.Piles.Count > 0)
