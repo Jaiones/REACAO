@@ -284,6 +284,14 @@ As propriedades de todos os perfis com valor de tabela no repositório foram rec
   - Cantoneiras AISC: J sem a concordância e Iz sem o raio da ponta (ver limitacoes.md).
 - **Sem tabela no repositório:** Comiaço, o complemento do CYPE e 8 dos 11 T Gerdau. Das cantoneiras AISC, o teste traz quatro, e a base inteira foi conferida só nesta rodada.
 
+## Correspondência com os tipos do Revit (v1.0)
+
+`RevitTypeMap` liga um tipo de família estrutural do Revit a um perfil do catálogo, sem usar a API do Revit. Quem chama é o RevitExchange, ao importar e exportar.
+
+- **Busca pelo nome:** tolera variações de escrita (W310X38.7, W 310x38,70) e aceita a designação em polegadas da série (W12X26).
+- **Conferência pelas cotas:** com as cotas do tipo em metros, confere o perfil. Com três cotas ou mais, acha também o perfil de um tipo de nome livre, como "Viga I 310".
+- **Criação do tipo:** `TypeFor` devolve o nome do tipo e os valores dos parâmetros em metros, para o add-in duplicar o tipo que faltar. A correspondência entre cada cota e o parâmetro da família vem do template do João, que a frente Revit está lendo.
+
 ## O que ficou de fora
 
 - Perfis Z45 e Z90 da Isoeste: o catálogo só informa a alma e a espessura. As séries Z90 e Z45 da NBR 6355 estão cadastradas.
