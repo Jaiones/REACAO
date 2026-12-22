@@ -17,8 +17,10 @@ public sealed record ModelCsvImport(StructuralModel? Model, IReadOnlyList<LoadTa
 /// sinais de <c>docs/convencoes.md</c>.
 /// <para>Leva o fio e as propriedades que a análise usa: a seção vai pelas propriedades (área, inércias, torção, áreas de
 /// cisalhamento) e perde a referência ao catálogo, a não ser que quem lê passe <c>sections</c>. Ficam fora
-/// excentricidades, mísulas, critérios de projeto, cascas, placas, panos, cargas de casca/placa/pano e combinações;
-/// o arquivo .reacao guarda tudo. Liberações e molas nas pontas das barras, tirantes/escoras e peso próprio dos casos vão.</para>
+/// excentricidades, mísulas, critérios de projeto, aberturas, tipo de laje e regiões das placas, barras de apoio dos panos,
+/// propriedades extras das cascas (espessura de flexão, base elástica, ortotropia), sólidos e cargas pontuais e de borda
+/// de casca; o arquivo .reacao guarda tudo. Liberações e molas nas pontas das barras, tirantes/escoras, cascas, placas
+/// (contorno, tipo, espessura, malha e fator de rigidez), panos, peso próprio dos casos e combinações vão.</para>
 /// </summary>
 public static class ModelCsv
 {
@@ -27,11 +29,34 @@ public static class ModelCsv
     private const string Nodes = "# Nós (m)";
     private const string Members = "# Barras";
     private const string Supports = "# Apoios (1 = restrito; molas em kN/m e kN·m/rad)";
+    private const string Shells = "# Cascas (m)";
+    private const string Plates = "# Placas (contorno x y z / x y z ..., m)";
+    private const string Panels = "# Panos (contorno x y z / x y z ..., m)";
     private const string Loads = "# Cargas";
+    private const string Combinations = "# Combinações (uma linha por caso)";
 
-    private static readonly string[] Titles = [Materials, Sections, Nodes, Members, Supports, Loads];
+    private static readonly string[] Titles = [Materials, Sections, Nodes, Members, Supports, Shells, Plates, Panels, Loads, Combinations];
 
-    private static string N(double v) => LoadTableCsv.N(v);
+    private static string N(double? v) => LoadTableCsv.N(v);
+
+    private static string Outline(IReadOnlyList<Vector3> points) => string.Join(" / ", points.Select(p => $"{N(p.X)} {N(p.Y)} {N(p.Z)}"));
+
+    private static List<Vector3> OutlineOf(string text)
+    {
+        var points = new List<Vector3>();
+        foreach (var point in text.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var xyz = point.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (xyz.Length != 3)
+                throw new FormatException($"Ponto \"{point}\" do contorno precisa de x y z separados por espaço.");
+            points.Add(new Vector3(LoadTableCsv.ParseNumber(xyz[0], "contorno", ';'), LoadTableCsv.ParseNumber(xyz[1], "contorno", ';'),
+                LoadTableCsv.ParseNumber(xyz[2], "contorno", ';')));
+        }
+
+        return points;
+    }
+
+    private static T Valid<T>(T item, IReadOnlyList<string> errors) => errors.Count == 0 ? item : throw new FormatException(errors[0]);
 
     private static string T(string t) => LoadTableCsv.Text(t);
 
@@ -64,7 +89,7 @@ public static class ModelCsv
         ArgumentNullException.ThrowIfNull(model);
         var sb = new StringBuilder();
         sb.Append(Materials).Append("\nmaterial;e;g;peso;dilatacao;densidade\n");
-        foreach (var m in model.Members.Select(b => b.Material).Distinct())
+        foreach (var m in model.Members.Select(b => b.Material).Concat(model.Shells.Select(s => s.Material)).Concat(model.Plates.Select(p => p.Material)).Distinct())
             sb.Append($"{T(m.Name)};{N(m.ElasticModulus)};{N(m.ShearModulus)};{N(m.UnitWeight)};{N(m.ThermalExpansion)};{N(m.MassDensity)}\n");
         sb.Append(Sections).Append("\nsecao;area;iy;iz;j;ay;az\n");
         foreach (var s in model.Members.Select(b => b.Section).Distinct())
@@ -78,10 +103,39 @@ public static class ModelCsv
         sb.Append(Supports).Append("\nno;ux;uy;uz;rx;ry;rz;kux;kuy;kuz;krx;kry;krz\n");
         foreach (var s in model.Supports)
             sb.Append(s.Node.Id).Append(';').Append(string.Join(';', s.Fixes.Select(f => f ? "1" : "0")))
-                .Append(';').Append(string.Join(';', s.Springs.Select(N))).Append('\n');
-        sb.Append(Loads).Append('\n').Append(LoadTableCsv.Export(model.LoadCases, out var skipped, shells: false));
+                .Append(';').Append(string.Join(';', s.Springs.Select(k => N(k)))).Append('\n');
+        if (model.Shells.Count > 0)
+        {
+            sb.Append(Shells).Append("\ncasca;no1;no2;no3;no4;espessura;material\n");
+            foreach (var s in model.Shells)
+                sb.Append($"{s.Id};{string.Join(';', s.Nodes.Select(n => n.Id.ToString(CultureInfo.InvariantCulture)))}{(s.IsTriangle ? ";" : "")};{N(s.Thickness)};{T(s.Material.Name)}\n");
+        }
+
+        if (model.Plates.Count > 0)
+        {
+            sb.Append(Plates).Append("\nplaca;tipo;espessura;material;malha;fator_rigidez;contorno\n");
+            foreach (var p in model.Plates)
+                sb.Append($"{p.Id};{(p.Kind == PlateKind.Wall ? "parede" : "laje")};{N(p.Thickness)};{T(p.Material.Name)};{N(p.MeshSize)};{N(p.StiffnessFactor)};{Outline(p.Outline)}\n");
+        }
+
+        if (model.LoadPanels.Count > 0)
+        {
+            sb.Append(Panels).Append("\npano;distribuicao;vao_x;vao_y;vao_z;contorno\n");
+            foreach (var p in model.LoadPanels)
+                sb.Append($"{p.Id};{(p.Distribution == PanelDistribution.OneWay ? "uma" : "duas")};{N(p.SpanDirection?.X)};{N(p.SpanDirection?.Y)};{N(p.SpanDirection?.Z)};{Outline(p.Outline)}\n");
+        }
+
+        sb.Append(Loads).Append('\n').Append(LoadTableCsv.Export(model.LoadCases, out var skipped));
         if (skipped > 0)
-            sb.Append($"# {skipped} carga(s) de casca, sólido, placa ou pano ficaram fora: a tabela não as tem.\n");
+            sb.Append($"# {skipped} carga(s) pontual ou de borda de casca ou de sólido ficaram fora: a tabela não as tem.\n");
+        if (model.Combinations.Count > 0)
+        {
+            sb.Append(Combinations).Append("\ncombinacao;tipo;caso;fator;descricao\n");
+            foreach (var c in model.Combinations)
+                for (var i = 0; i < c.Terms.Count; i++)
+                    sb.Append($"{T(c.Name)};{(c.Kind == CombinationKind.User ? "" : c.Kind.ToString())};{T(c.Terms[i].Case.Name)};{N(c.Terms[i].Factor)};{(i == 0 && c.Description is { } d ? T(d) : "")}\n");
+        }
+
         return sb.ToString();
     }
 
@@ -199,12 +253,79 @@ public static class ModelCsv
             model.AddSupport(new Support(NodeOf(Int(c, 0, "no")), fixes, Enumerable.Range(7, 6).Select(i => Num(c, i, "mola")).ToArray()));
         });
 
+        Material MaterialOf(string name) =>
+            mats.GetValueOrDefault(name) ?? materials?.Invoke(name) ?? throw new FormatException($"O material \"{name}\" não está na tabela de materiais.");
+        Each(Shells, c =>
+        {
+            var n = Enumerable.Range(1, 4).Select(i => Cell(c, i)).Where(x => x.Length > 0).Select(x => NodeOf(LoadTableCsv.ParseInt(x, "no"))).ToArray();
+            var (id, t, m) = (Int(c, 0, "casca"), Num(c, 5, "espessura"), MaterialOf(Cell(c, 6)));
+            model.AddShell(n.Length switch
+            {
+                3 => new ShellElement(id, n[0], n[1], n[2], t, m),
+                4 => new ShellElement(id, n[0], n[1], n[2], n[3], t, m),
+                _ => throw new FormatException("A casca precisa de 3 ou 4 nós."),
+            });
+        });
+        Each(Plates, c =>
+        {
+            var plate = new Plate(Int(c, 0, "placa"), OutlineOf(Cell(c, 6)), Num(c, 2, "espessura"), MaterialOf(Cell(c, 3)), Num(c, 4, "malha"))
+            {
+                Kind = LoadTableCsv.Normalize(Cell(c, 1)) switch
+                {
+                    "" or "laje" => PlateKind.Slab,
+                    "parede" => PlateKind.Wall,
+                    _ => throw new FormatException($"Tipo de placa \"{Cell(c, 1)}\" desconhecido (use laje ou parede)."),
+                },
+                StiffnessFactor = Cell(c, 5).Length == 0 ? 1 : Num(c, 5, "fator_rigidez"),
+            };
+            model.SetPlate(Valid(plate, plate.Validate()));
+        });
+        Each(Panels, c =>
+        {
+            var oneWay = LoadTableCsv.Normalize(Cell(c, 1)) switch
+            {
+                "" or "duas" => false,
+                "uma" => true,
+                _ => throw new FormatException($"Distribuição \"{Cell(c, 1)}\" desconhecida (use uma ou duas direções)."),
+            };
+            var panel = new LoadPanel(Int(c, 0, "pano"), OutlineOf(Cell(c, 5)), oneWay ? PanelDistribution.OneWay : PanelDistribution.TwoWay)
+            {
+                SpanDirection = Cell(c, 2).Length + Cell(c, 3).Length + Cell(c, 4).Length == 0 ? null
+                    : new Vector3(Num(c, 2, "vao_x"), Num(c, 3, "vao_y"), Num(c, 4, "vao_z")),
+            };
+            model.SetLoadPanel(Valid(panel, panel.Validate()));
+        });
+
         if (errors.Count == 0 && blocks.TryGetValue(Loads, out var loadsAt))
         {
             var next = Titles.Select(t => blocks.GetValueOrDefault(t, -1)).Where(i => i > loadsAt).DefaultIfEmpty(lines.Length).Min();
             // A tabela de cargas fica entre linhas em branco do resto, com os números de linha do arquivo inteiro.
             var table = string.Join('\n', lines.Select((l, i) => i > loadsAt && i < next ? l : ""));
             errors.AddRange(LoadTableCsv.Import(model, table).Errors);
+        }
+
+        if (errors.Count == 0)
+        {
+            var cases = model.LoadCases.GroupBy(c => c.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            var combos = new List<(string Name, CombinationKind Kind, string? Description, List<(LoadCase, double)> Terms)>();
+            Each(Combinations, c =>
+            {
+                var name = Cell(c, 0);
+                if (name.Length == 0)
+                    throw new FormatException("Falta o nome da combinação.");
+                var kind = Cell(c, 1).Length == 0 ? CombinationKind.User
+                    : Enum.TryParse<CombinationKind>(Cell(c, 1), true, out var k) && Enum.IsDefined(k) ? k
+                    : throw new FormatException($"Tipo de combinação \"{Cell(c, 1)}\" desconhecido.");
+                var lc = cases.GetValueOrDefault(Cell(c, 2)) ?? throw new FormatException($"O caso \"{Cell(c, 2)}\" não está na tabela de cargas.");
+                var term = (lc, LoadTableCsv.ParseNumber(Cell(c, 3), "fator", ';'));
+                var description = Cell(c, 4).Length == 0 ? null : Cell(c, 4);
+                if (combos.Count > 0 && combos[^1].Name == name)
+                    combos[^1].Terms.Add(term);
+                else
+                    combos.Add((name, kind, description, [term]));
+            });
+            foreach (var (name, kind, description, terms) in combos)
+                model.AddCombination(new LoadCombination(name, terms) { Kind = kind, Description = description });
         }
 
         return errors.Count == 0 ? new(model, errors) : new(null, errors);

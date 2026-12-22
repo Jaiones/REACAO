@@ -8,6 +8,10 @@ O pórtico entra como um passo do desfazer; depois copie-o com **Matriz** para f
 ![Gerador de pórtico](imagens/gerador-portico.png)
 ![Pórticos gerados em 3D](imagens/gerador-portico-3d.png)
 
+Na mesma janela, **Galpão** monta o galpão de duas águas de uma vez: vão, módulos ao longo de Y (como nos eixos,
+`5x6`), altura dos pilares e da cumeeira e quantos trechos entre terças cada água tem. Saem os pórticos, as terças e o
+contraventamento em X dos módulos das pontas, com os apoios na base.
+
 ## Nós e barras
 
 - **Modelo > Desenhar > Nó**: clique na vista (snap na grade, nos nós e no meio das barras) ou digite as coordenadas.

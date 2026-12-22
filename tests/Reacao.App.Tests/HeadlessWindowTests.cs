@@ -893,6 +893,25 @@ public class HeadlessWindowTests
     }
 
     [AvaloniaFact]
+    public void Shed_generator_renders_the_frame_sketch_and_the_3d_shed()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Dispatch();
+        Assert.Contains("Altura da cumeeira (m)", Texts(w));
+        Capture(w, "gerador-galpao");
+        Assert.True(g.Generate());
+        vm.Dock.ActivateView(vm.Dock.View3D);
+        vm.ActiveView = vm.Dock.View3D;
+        vm.Registry.Run("view.zoomFit");
+        Dispatch();
+        Capture(w, "gerador-galpao-3d");
+    }
+
+    [AvaloniaFact]
     public void Lines_mode_shows_dashed_ties_and_joint_symbols_on_nodes_and_the_behavior_help()
     {
         // Tela de 07/12: tirante tracejado, ligação em cima do nó, "Ligação no nó" e explicação de como a barra trabalha.

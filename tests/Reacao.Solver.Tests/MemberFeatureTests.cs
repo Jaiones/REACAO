@@ -955,6 +955,6 @@ public class MemberFeatureTests
         Near(
             PDeltaAnalysis.Run(bare, Case(members3, end3, q, axialLoad)).Displacement(middle).Uz,
             PDeltaAnalysis.Run(oneSided, Case(members1, end1, q, axialLoad)).Displacement(middle).Uz,
-            relative: 1e-9);
+            relative: 1e-5); // a barra levantada segue no superelemento de 32 trechos, com a rigidez geométrica de cada trecho (7·10⁻⁷ da cúbica)
     }
 }
