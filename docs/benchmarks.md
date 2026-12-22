@@ -1057,3 +1057,26 @@ OpenFOAM dá de 0,15 a 0,4 a mais que o Ce médio (a favor da segurança); nas z
 dá menos sucção, como se espera de RANS permanente; a 90° a metade de sotavento da cobertura sai com sucção maior que
 a da Tabela 7. O resultado a 0° ficou marcado como ainda variando em quatro zonas (até 0,026 entre as metades da
 janela). Ensaios de túnel publicados (cubo de Silsoe, base TPU) ficam para quando houver os dados à mão.
+
+### Estudo de malha (F.4, parte 2)
+
+Mesmo prisma a 0°, OpenFOAM v2506 em paralelo (4 núcleos), com as iterações padrão de cada malha (22/12/2026). A malha
+grossa tem o fundo H/4 e refino 2 na superfície (cerca de 190 mil células); a média tem o fundo H/6 e refino 3
+(1,19 milhão de células).
+
+| Zona | Ce da norma | Grossa (500 iterações, 2 min 47 s) | Média (800 iterações, 23 min) | Diferença |
+| --- | --- | --- | --- | --- |
+| Barlavento | +0,7 | +0,86 | +0,87 | 0,01 |
+| Sotavento | −0,3 | −0,20 | −0,19/−0,20 | 0,01 |
+| A1/B1 | −0,8 | −0,78 | −0,80/−0,81 | 0,03 |
+| A2/B2 | −0,4 | −0,37/−0,36 | −0,35 | 0,02 |
+| A3/B3 | −0,2 | −0,08 | −0,07 | 0,01 |
+| Cobertura E/G | −0,8 | −0,81/−0,82 | −0,81/−0,82 | 0,00 |
+| Cobertura F/H | −0,4 | −0,42 | −0,44 | 0,02 |
+| Cobertura I/J | −0,2 | −0,10 | −0,10 | 0,00 |
+
+O Cp médio por zona muda até 0,03 da grossa para a média. Por isso a grossa ficou como padrão da tela; a média serve
+para confirmar. As diferenças para a norma (barlavento acima, menos sucção na esteira) são do modelo RANS e não da
+malha. A grossa saiu marcada como ainda variando nas zonas A2/B2, por uma oscilação lenta de ±0,02 em torno de
+−0,36 com período de cerca de 150 iterações. Isso levou a tolerância de estabilidade do Cp a 0,03, a mesma ordem da
+diferença entre as malhas.

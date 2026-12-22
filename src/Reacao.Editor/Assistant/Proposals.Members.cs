@@ -106,7 +106,7 @@ public sealed record GenerateConnectionsOp(bool Soldada = false, bool Rigida = f
         EndPlateConnection => "chapa de extremidade",
         ColumnBaseConnection => "placa de base",
         SpliceConnection => "emenda",
-        GenericConnection g => $"genérica com {g.Operations.Count} operações",
+        GenericConnection g => $"genérica com {g.Operations.Count} operações" + (g.Template is { } t ? $", modelo {t}" : ""),
         _ => "ligação",
     };
 }
