@@ -38,7 +38,7 @@ public static class RevitRebars
             // O trecho de uma peça arma o elemento do Revit, que tem o menor número dela.
             var element = RevitExchange.ElementOf(package, model, m.Id);
             rebars.AddRange((column ? found.Bars : Together(found.Bars)).Select(b => new RevitRebar(element, b.Mark, b.Kind != RebarKind.Longitudinal, b.Diameter, b.Steel,
-                b.Points.Select(PointOf).ToList(), PointOf(b.Direction), b.Count, b.Spacing, b.HookAngle * Math.PI / 180, b.Radius)));
+                b.Points.Select(PointOf).ToList(), PointOf(b.Direction), b.Count, b.Spacing, b.HookAngle * Math.PI / 180, b.Radius, b.Layer)));
         }
 
         return package with
@@ -56,7 +56,10 @@ public static class RevitRebars
     internal static List<RebarPlacement> Together(IReadOnlyList<RebarPlacement> bars)
     {
         var list = new List<RebarPlacement>();
-        foreach (var bar in bars)
+        // As barras vêm com os cantos primeiro; em ordem de posição, as vizinhas ficam seguidas.
+        var inOrder = bars.GroupBy(b => b.Mark).SelectMany(g => g.OrderBy(b => b.Layer).ThenBy(b => Math.Round(b.Points[0].X, 6))
+            .ThenBy(b => Math.Round(b.Points[0].Y, 6)).ThenBy(b => Math.Round(b.Points[0].Z, 6)));
+        foreach (var bar in inOrder)
         {
             if (list is [.., var last] && bar is { Kind: RebarKind.Longitudinal, Count: 1 } && last.Kind == bar.Kind && last.Mark == bar.Mark
                 && last.Diameter == bar.Diameter && last.Points.Count == bar.Points.Count)
