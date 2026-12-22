@@ -112,8 +112,17 @@ public static class MemorialBuilder
     {
         ArgumentNullException.ThrowIfNull(model);
         code ??= CodeRegistry.For(model);
-        var rules = code?.Actions;
         var criteria = model.Criteria;
+        var defaults = false;
+        if (criteria is null && code is null && model.Combinations.Any(c => c.IsGenerated))
+        {
+            // Sem critério gravado, o programa gera as combinações pela NBR 8681 com os valores padrão (como a tela faz).
+            code = Nbr.Nbr8681.Edition2025;
+            criteria = Nbr.Nbr8681.Edition2025.NewCriteria();
+            defaults = true;
+        }
+
+        var rules = code?.Actions;
 
         var materials = model.Members.Select(m => m.Material).Concat(model.Shells.Select(s => s.Material)).Concat(model.Solids.Select(s => s.Material))
             .Distinct()
@@ -131,6 +140,8 @@ public static class MemorialBuilder
             model.Space, model.Nodes.Count, model.Members.Count, model.Shells.Count, model.Solids.Count, model.Supports.Count, materials, sections);
 
         var issues = new List<CriteriaIssue>();
+        if (defaults)
+            issues.Add(new(CriteriaIssueKind.Note, "CRITERIOS_PADRAO", "Critérios padrão da norma de ações: o projeto não alterou nenhuma opção."));
         var generated = Array.Empty<GeneratedCombination>() as IReadOnlyList<GeneratedCombination>;
         IReadOnlyList<CaseCoefficients> perCase = Array.Empty<CaseCoefficients>();
         var options = new List<MemorialOption>();

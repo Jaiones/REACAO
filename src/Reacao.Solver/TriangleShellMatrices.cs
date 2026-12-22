@@ -8,6 +8,9 @@ internal interface IShellMatrices
     /// <summary>Número de graus de liberdade do elemento (6 por nó).</summary>
     int Size { get; }
 
+    /// <summary>Cópia rasa: as matrizes prontas são as mesmas; a temperatura e a deformação livre são de cada cópia.</summary>
+    IShellMatrices Copy();
+
     double[,] Axes { get; }
 
     double[] Normal { get; }
@@ -240,6 +243,8 @@ internal sealed class TriangleShellMatrices : IShellMatrices
 
     /// <summary>Deformação livre de membrana, igual nas duas direções (retração), somada à térmica.</summary>
     public void SetFreeStrain(double strain) => _free = strain;
+
+    public IShellMatrices Copy() => (IShellMatrices)MemberwiseClone();
 
     public double[] ThermalLoad(double temperature, double gradient)
     {

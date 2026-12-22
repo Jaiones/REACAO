@@ -71,7 +71,7 @@ public class ExchangeRobustnessTests
     [Theory]
     [InlineData("galpao-20x18.reacao")]
     [InlineData("galpao-mezanino.reacao")]
-    public void Csv_brings_back_every_case_with_self_weight_releases_and_tension_only_members(string name)
+    public void Csv_brings_back_cases_combinations_plates_panels_releases_and_tension_only_members(string name)
     {
         var model = Example(name);
         var read = ModelCsv.Read(ModelCsv.Write(model));
@@ -86,9 +86,55 @@ public class ExchangeRobustnessTests
             Assert.Equal(m.ConnectionAtEnd, o.ConnectionAtEnd);
         }
 
-        // Caso só com carga de pano (que o CSV não leva) também volta, vazio, com o mesmo peso próprio.
-        Assert.Equal(model.LoadCases.Select(c => (c.Name, c.Nature, c.IncludeSelfWeight, c.SelfWeightFactor)),
-            back.LoadCases.Select(c => (c.Name, c.Nature, c.IncludeSelfWeight, c.SelfWeightFactor)));
+        Assert.Equal(model.LoadCases.Select(c => (c.Name, c.Nature, c.IncludeSelfWeight, c.SelfWeightFactor, c.PanelLoads.Count, c.PlatePressures.Count)),
+            back.LoadCases.Select(c => (c.Name, c.Nature, c.IncludeSelfWeight, c.SelfWeightFactor, c.PanelLoads.Count, c.PlatePressures.Count)));
+        SameCombinations(model, back);
+        Assert.Equal(model.Plates.Select(p => (p.Id, p.Kind, p.Thickness, p.Material.Name, p.MeshSize, p.StiffnessFactor)),
+            back.Plates.Select(p => (p.Id, p.Kind, p.Thickness, p.Material.Name, p.MeshSize, p.StiffnessFactor)));
+        foreach (var p in model.Plates)
+            Assert.Equal(p.Outline, back.FindPlate(p.Id)!.Outline);
+        Assert.Equal(model.LoadPanels.Select(p => (p.Id, p.Distribution, p.SpanDirection)), back.LoadPanels.Select(p => (p.Id, p.Distribution, p.SpanDirection)));
+    }
+
+    private static void SameCombinations(StructuralModel a, StructuralModel b) =>
+        Assert.Equal(
+            a.Combinations.Select(c => (c.Name, c.Kind, c.Description, string.Join("|", c.Terms.Select(t => $"{t.Case.Name}*{t.Factor:R}")))),
+            b.Combinations.Select(c => (c.Name, c.Kind, c.Description, string.Join("|", c.Terms.Select(t => $"{t.Case.Name}*{t.Factor:R}")))));
+
+    [Fact]
+    public void Ifc_brings_back_the_combinations_with_their_factors()
+    {
+        var model = Example("galpao-mezanino.reacao");
+        var ifc = IfcExporter.Export(model);
+        Assert.DoesNotContain(ifc.Warnings, w => w.Contains("combinação"));
+        var back = IfcImporter.Import(ifc.Text).Model;
+        Assert.Equal(model.Combinations.Count, back.Combinations.Count);
+        foreach (var (c, o) in model.Combinations.Zip(back.Combinations))
+        {
+            Assert.Equal((c.Name, c.Kind, c.Description), (o.Name, o.Kind, o.Description));
+            Assert.Equal(c.Terms.Select(t => t.Case.Name), o.Terms.Select(t => t.Case.Name));
+            Assert.Equal(c.Terms.Select(t => t.Factor), o.Terms.Select(t => t.Factor), (x, y) => Math.Abs(x - y) < 1e-9);
+        }
+    }
+
+    [Fact]
+    public void Csv_carries_shells_and_their_loads()
+    {
+        var m = new StructuralModel();
+        var concrete = new Material("C30", 30e6, 12.5e6, 25);
+        var n = new[] { m.AddNode(1, 0, 0, 0), m.AddNode(2, 1, 0, 0), m.AddNode(3, 1, 1, 0), m.AddNode(4, 0, 1, 0) };
+        foreach (var x in n)
+            m.AddSupport(Support.Pinned(x));
+        var quad = m.AddShell(new ShellElement(1, n[0], n[1], n[2], n[3], 0.1, concrete));
+        m.AddShell(new ShellElement(2, n[0], n[2], n[3], 0.12, concrete));
+        m.AddLoadCase(new LoadCase("Q")).Add(new ShellPressure(quad, -2));
+        var csv = ModelCsv.Write(m);
+        var back = ModelCsv.Read(csv);
+        Assert.True(back.Succeeded, string.Join(" ", back.Errors.Select(e => e.Message)));
+        Assert.Equal(2, back.Model!.Shells.Count);
+        Assert.Equal(3, back.Model.Shells.Single(s => s.Id == 2).Nodes.Count);
+        Assert.Single(back.Model.LoadCases.Single().ShellPressures);
+        Assert.Equal(csv, ModelCsv.Write(back.Model));
     }
 
     [Fact]

@@ -14,13 +14,11 @@ public static partial class LoadTableCsv
     /// <summary>
     /// Escreve as cargas dos casos na tabela que <see cref="Import"/> lê de volta (roteiro 6.3): ponto e vírgula, decimal
     /// com vírgula. Carga nodal e recalque com várias componentes viram uma linha por componente não nula; temperatura de
-    /// barra, uma linha por parte (uniforme e gradientes). As cargas que a tabela não tem (força e borda de casca, sólidos,
-    /// placas e panos) ficam fora e são contadas em <paramref name="skipped"/>. O peso próprio do caso vira uma linha
+    /// barra, uma linha por parte (uniforme e gradientes). As cargas que a tabela não tem (força e borda de casca e sólidos) ficam fora e são contadas em <paramref name="skipped"/>. O peso próprio do caso vira uma linha
     /// <c>peso-proprio</c> (valor = fator) e o caso que ficaria sem linha nenhuma, uma linha <c>caso</c>, para que a
     /// volta traga todos os casos.
     /// </summary>
-    /// <param name="shells">Falso deixa fora também as cargas de casca (pressão e temperatura), para quem não leva as cascas.</param>
-    public static string Export(IEnumerable<LoadCase> cases, out int skipped, bool shells = true)
+    public static string Export(IEnumerable<LoadCase> cases, out int skipped)
     {
         ArgumentNullException.ThrowIfNull(cases);
         var sb = new StringBuilder(Header).Append('\n');
@@ -78,7 +76,7 @@ public static partial class LoadTableCsv
                         Row("recalque", l.Node.Id, dofs[i], l.Values[i]);
             }
 
-            foreach (var l in shells ? c.ShellPressures : [])
+            foreach (var l in c.ShellPressures)
                 Row("pressao-casca", l.Shell.Id, l.Direction switch
                 {
                     ShellLoadDirection.GlobalX => "X",
@@ -86,7 +84,7 @@ public static partial class LoadTableCsv
                     ShellLoadDirection.GlobalZ => "Z",
                     _ => "LZ",
                 }, l.Value);
-            foreach (var l in shells ? c.ShellTemperatures : [])
+            foreach (var l in c.ShellTemperatures)
             {
                 if (l.Uniform != 0)
                     Row("temperatura-casca", l.Shell.Id, "U", l.Uniform);
@@ -94,9 +92,19 @@ public static partial class LoadTableCsv
                     Row("temperatura-casca", l.Shell.Id, "G", l.Gradient);
             }
 
+            foreach (var l in c.PlatePressures)
+                Row("pressao-placa", l.Plate, l.Direction switch
+                {
+                    ShellLoadDirection.GlobalX => "X",
+                    ShellLoadDirection.GlobalY => "Y",
+                    ShellLoadDirection.GlobalZ => "Z",
+                    _ => "LZ",
+                }, l.Value);
+            foreach (var l in c.PanelLoads)
+                Row("pano", l.Panel, Direction(l.Direction), l.Value);
+
             skipped += c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count
-                + c.SolidPressures.Count + c.PlatePressures.Count + c.PanelLoads.Count
-                + (shells ? 0 : c.ShellPressures.Count + c.ShellTemperatures.Count);
+                + c.SolidPressures.Count;
             if (sb.Length == start)
                 Mark("caso", 0);
         }

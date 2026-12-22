@@ -1043,11 +1043,10 @@ public class MarthaExamplesTests
     /// <summary>
     /// Seção 10.7, cortantes junto aos apoios do lado do balanço (Besq e Fdir): o livro dá −60 e +60 kN, com o eixo de
     /// 20 kN na ponta do balanço e o de 10 kN encostado no apoio, do lado do balanço (o limite em que a linha de
-    /// influência ainda vale ∓1). O Reação dá ∓49,95 kN: a linha de influência guarda um valor por estação e interpola
-    /// através do salto que há no apoio, então o eixo de 10 kN não alcança a ordenada cheia. Contra a segurança;
-    /// correção pedida à frente do Motor (guardar os dois lados do salto na linha de influência).
+    /// influência ainda vale ∓1). A linha guarda os dois lados do salto na emenda das barras, com a carga um nada para
+    /// dentro de cada barra, e o eixo alcança o salto (antes saía ∓49,95 kN, 17% abaixo).
     /// </summary>
-    [Fact(Skip = "Linha de influência não guarda os dois lados do salto: cortante junto ao apoio sai 17% abaixo (Motor).")]
+    [Fact]
     public void S10_7_cortante_junto_ao_apoio_do_balanco()
     {
         var (f, bars, permanent) = Martha10_7();

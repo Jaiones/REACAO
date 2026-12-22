@@ -184,4 +184,24 @@ public class SteelMemberDesignerTests
         Assert.Equal("SEM_ESFORCOS", brace.Notes.Single().Id);
         Assert.Empty(brace.Checks);
     }
+
+    /// <summary>
+    /// Viga com pouca compressão e a mesa superior travada a cada 2 m (laje ou correntes), sem K·L do eixo fraco
+    /// informado: a esbeltez (NBR 8800:2024, 5.3.4.1) e a compressão usam o trecho entre travamentos, 2 m, no eixo fraco
+    /// (decisão do João, 22/12/2026). Com K·L informado, vale o informado. Esbeltez = max(K_xL_x/r_x, K_yL_y/r_y).
+    /// </summary>
+    [Fact]
+    public void Viga_com_mesa_travada_usa_o_trecho_entre_travamentos_no_eixo_fraco()
+    {
+        var braced = new MemberDesign { LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] } } };
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, -5, 0, 10, 0, 0, 0), new(6, -5, 0, -10, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var p = W460.Properties;
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, braced).Model, forces));
+
+        Assert.Equal(Math.Max(6 / p.Rx, 2 / p.Ry) / 200, r.Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization, 6);
+        Assert.Equal(2, BucklingLengths.WeakAxis(braced, 6));
+        Assert.Equal(6, BucklingLengths.WeakAxis(new MemberDesign(), 6));
+        Assert.Equal(3, BucklingLengths.WeakAxis(braced with { BucklingZ = new BucklingAxis { Factor = 0.5 } }, 6));
+    }
 }

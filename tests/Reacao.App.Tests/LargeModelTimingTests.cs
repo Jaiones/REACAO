@@ -98,12 +98,12 @@ public sealed class LargeModelTimingTests(ITestOutputHelper output)
             output.WriteLine($"{step}: {ms} ms");
 
         // Os grupos de nós do painel Projeto eram contados nó a nó contra todas as barras (segundos a cada edição);
-        // numa passada, os quatro grupos saem bem abaixo de meio segundo mesmo numa máquina lenta.
+        // numa passada, os quatro grupos saem em milissegundos. Os tempos da janela só se imprimem: no CI, com os testes em
+        // paralelo, abrir chega a 4–5 s e um limite neles falharia sem regressão.
         var sw = Stopwatch.StartNew();
         foreach (var g in Enum.GetValues<NodeGroup>())
             Classification.Nodes(vm.Session.Document, g);
-        Assert.True(sw.ElapsedMilliseconds < 500, $"Grupos de nós: {sw.ElapsedMilliseconds} ms");
-        Assert.All(times, t => Assert.True(t.Ms < 4000, $"{t.Step}: {t.Ms} ms"));
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"Grupos de nós: {sw.ElapsedMilliseconds} ms");
         w.Close();
     }
 }

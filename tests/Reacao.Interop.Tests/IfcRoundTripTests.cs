@@ -130,8 +130,10 @@ public class IfcRoundTripTests
         var export = IfcExporter.Export(model);
         Assert.Contains(export.Warnings, w => w.Contains("só a parte uniforme", StringComparison.Ordinal));
         Assert.Contains(export.Warnings, w => w.Contains("alongamento imposto", StringComparison.Ordinal));
-        Assert.Contains(export.Warnings, w => w.Contains("combinação", StringComparison.Ordinal));
-        Assert.Empty(IfcImporter.Import(export.Text).Warnings);
+        Assert.DoesNotContain(export.Warnings, w => w.Contains("combinação", StringComparison.Ordinal)); // combinações vão desde a robustez da troca
+        var back = IfcImporter.Import(export.Text);
+        Assert.Empty(back.Warnings);
+        Assert.Equal(1.4, back.Model.Combinations.Single().Terms.Single().Factor);
     }
 
     /// <summary>
