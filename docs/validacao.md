@@ -88,10 +88,10 @@ Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verific
 
 | Omissão | Frente | Teste | Estado |
 |---|---|---|---|
-| Torção ignorada no aço laminado, formado a frio e madeira (W 200 com T = 4 kN·m saía "atende") | Normas | `Torcao` | aguardando correção (Skip) |
-| Formado a frio com KL/r > 200 saía "atende" | Normas | `Esbeltez_do_formado_a_frio` | aguardando correção (Skip) |
-| Flecha de aço e madeira sem limite nos critérios: nem verificação nem nota | Normas | `Flecha_do_aco_sem_limite` | aguardando correção (Skip) |
-| Vibração de piso não verificada e sem nota | Normas | sem teste (falta definir a verificação) | pendente |
+| Torção ignorada no aço laminado, formado a frio e madeira (W 200 com T = 4 kN·m saía "atende") | Normas | `Torcao` | corrigido (verificação por barra) |
+| Formado a frio com KL/r > 200 saía "atende" | Normas | `Esbeltez_do_formado_a_frio` | corrigido (verificação por barra) |
+| Flecha de aço e madeira sem limite nos critérios: nem verificação nem nota | Normas | `Flecha_do_aco_sem_limite` | corrigido (verificação por barra) |
+| Vibração de piso não verificada e sem nota | Normas | sem teste | nota `VIBRACAO_NAO_VERIFICADA` na viga (verificação ainda pendente) |
 | Caso de carga fora das combinações perdido sem aviso | Motor | `Caso_fora_das_combinacoes` | aguardando o aviso `CASO_FORA_DAS_COMBINACOES` (Skip) |
 | Pilar de concreto não marcado, comprimido, verificado só à flexão simples | Concreto | `Pilar_de_concreto_nao_marcado` | resolvido com nota (passa) |
 | Viga de concreto tracionada verificada como flexão simples, sem nota | Concreto | `Viga_de_concreto_tracionada` | aguardando correção (Skip) |
