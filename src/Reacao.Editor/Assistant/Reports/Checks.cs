@@ -7,7 +7,7 @@ namespace Reacao.Editor.Assistant;
 
 /// <summary>
 /// Verificações por barra para o assistente (roteiro 4.1d): o solver calcula o modelo, e a fachada de normas
-/// (<see cref="SteelMemberDesigner"/>, roteiro 4.1a) verifica cada barra com os mesmos esforços da aba de verificações
+/// (<see cref="SteelMemberDesigner"/>, roteiro 4.1a; madeira pelo TimberMemberDesigner, ADR 0202) verifica cada barra com os mesmos esforços da aba de verificações
 /// (<see cref="ResultDesignForces"/>). Só leitura: a IA lê o aproveitamento e a trilha, nunca os produz.
 /// </summary>
 public static partial class AssistantReports
@@ -27,17 +27,21 @@ public static partial class AssistantReports
             return new ChecksReport(source, [], Messages(result),
                 "Não há combinação última calculada: a verificação usa as combinações ELU do modelo.");
 
-        var results = new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, barra is { } one ? [one] : null);
+        var ids = barra is { } one ? new[] { one } : null;
+        // Madeira pela NBR 7190 (TimberMemberDesigner, ADR 0202) no lugar da linha da fachada de aço.
+        var timber = new Reacao.Codes.Timber.TimberMemberDesigner().Check(model, forces, ids).ToDictionary(r => r.MemberId);
+        var results = new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, ids).Select(r => timber.GetValueOrDefault(r.MemberId, r)).ToList();
         var members = model.Members.ToDictionary(m => m.Id);
         var rows = results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization)
-            .Select(r => Row(r, members[r.MemberId].Section.Name, detailed: barra is not null)).ToList();
+            .Select(r => Row(r, members[r.MemberId].Section.Name, detailed: barra is not null, timber.ContainsKey(r.MemberId) && r.Checks.Count > 0))
+            .ToList();
         return new ChecksReport(source, rows, Messages(result));
     }
 
-    private static MemberCheckInfo Row(MemberCheckResult r, string section, bool detailed) => new(
+    private static MemberCheckInfo Row(MemberCheckResult r, string section, bool detailed, bool timber = false) => new(
         r.MemberId,
         section,
-        r.Code is { } code ? CodeName(code) : null,
+        r.Code is { } code ? CodeName(code) : timber ? "NBR 7190" : null,
         r.Checks.Count == 0 ? null : r.Utilization,
         r.Status switch { CheckStatus.Ok => "atende", CheckStatus.Fails => "não atende", _ => "não verificada" },
         r.Governing is { } g ? Check(g, trail: false) : null,
