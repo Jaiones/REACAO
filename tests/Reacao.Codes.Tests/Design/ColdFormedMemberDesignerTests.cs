@@ -32,12 +32,12 @@ public class ColdFormedMemberDesignerTests
     private static CatalogProfile Largest(ProfileShape shape) => ProfileCatalogs.All.SelectMany(c => c.Families)
         .First(f => f.Shape == shape).Profiles.MaxBy(p => p["bw"])!;
 
-    private static StructuralModel Purlin(CatalogProfile? profile = null)
+    private static StructuralModel Purlin(CatalogProfile? profile = null, Material? material = null)
     {
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0, 0);
         var b = model.AddNode(2, 6, 0, 0);
-        model.AddMember(new Member(1, a, b, (profile ?? Ue).ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        model.AddMember(new Member(1, a, b, (profile ?? Ue).ToCoreSection(), material ?? SteelGrades.A572Grade50.ToCoreMaterial())
         {
             Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } },
         });
@@ -64,6 +64,21 @@ public class ColdFormedMemberDesignerTests
         Assert.DoesNotContain(r.Checks, c => c.Id == "nbr14762.momento-cortante"); // M e V não coexistem nas seções dadas
         Assert.Equal(CheckStatus.Ok, r.Status);
         Assert.True(p.Wx > 0);
+    }
+
+    [Fact]
+    public void Terca_em_aco_zincado_ZAR_345_e_verificada_com_o_fy_do_ZAR()
+    {
+        // ZAR 345 da ABNT NBR 7008-1 (fy = 345 MPa, fu = 430 MPa), o aço das terças galvanizadas dos catálogos.
+        const double q = 0.5;
+        var forces = new Forces([new(0, 0, 0, q * 3, 0, 0, 0), new(3, 0, 0, 0, 0, q * 36 / 8, 0), new(6, 0, 0, -q * 3, 0, 0, 0)]);
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(Purlin(material: SteelGrades.ZAR345.ToCoreMaterial()), forces));
+
+        Assert.Equal(SteelDesignCode.Nbr14762, r.Code);
+        var ue = (ColdFormedLippedChannelSection)Ue.Section;
+        var vrd = Nbr14762Members.Shear(ue.Bw - 2 * (ue.T + ue.InnerRadius), ue.T, new CodeSteel(345e3, 430e3, 200e6, 77e6)).Value;
+        Assert.Equal(q * 3 / vrd, r.Checks.Single(c => c.Id == "nbr14762.cortante").Utilization, 9);
     }
 
     [Fact]

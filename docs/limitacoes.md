@@ -710,6 +710,15 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 | Alveolares | Prática | Painéis TATU e BPM com altura, largura e peso próprio. Só a TATU publica a inércia. Área de concreto e alvéolos ficam de fora. Os pesos da TATU 12 e 16 diferem entre as páginas da fonte (2,10 e 2,45 contra 2,20 e 2,55 kN/m²): ficaram os da tabela geométrica. |
 | Vigotas e enchimentos | Prática | Enchimentos genéricos de lajota cerâmica e EPS pelas medidas usuais do Gibi de Lajes Treliçadas (Gerdau): alturas de 7 a 25 cm e três larguras; o EPS entra com 1 m de comprimento. Vigotas de trilho ou protendidas não têm série: o usuário cadastra. |
 
+## Catálogo: conferência dos materiais (22/12/2026)
+
+| Limitação | Peso | Detalhe |
+| --- | --- | --- |
+| Material com resistência própria | Média | A verificação acha f_y, f_ck e a classe da madeira pelo nome do material; o modelo não guarda a resistência. Um aço ou concreto que o usuário crie fora do catálogo fica sem verificação (ACO_SEM_FY). Levar f_y e f_u no material pede formato novo. |
+| Alumínio sem material | Prática | Os perfis de alumínio da Aluminum Association existem, mas o catálogo não tem material de alumínio (E, G, α); a barra fica com o material escolhido à mão, e não há verificação de alumínio. |
+| Folhosas da Tabela 3 da NBR 7190-1 | Prática | O catálogo traz as folhosas da Tabela 2 (D20 a D60, corpos de prova) e as coníferas da Tabela 3. As folhosas da Tabela 3 (D18 a D70, peças estruturais) ficam de fora porque D30, D40, D50 e D60 repetem nomes da Tabela 2 com outros valores. |
+| Aços de tubos e de chapas finas | Prática | Entraram os ZAR da NBR 7008-1 (230 a 400). Faltam os aços de tubo (ASTM A500, VMB) e de chapa fina laminada (CF da NBR 6649 e 6650, NBR 5004), sem fonte conferida. |
+
 ## Catálogo: conferência das propriedades (22/12/2026)
 
 | Limitação | Peso | Detalhe |
