@@ -254,6 +254,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Formato 30 (frente Formato, ADR 0254): solda de barra direto em barra (viga soldada no pilar) e enrijecedor na continuação do pilar
 - [x] Formato 31 (frente Formato, ADR 0255): peça da ligação em plano inclinado (tilt) e barras adicionais na ligação genérica (cartela com diagonais, traspasse de terças)
 - [x] Formato 32 (frente Formato, ADR 0256): perfil adicional (mísula, console), plano de referência, prolongar barra até a peça e abertura no perfil (rasgo para chapa passante)
+- [x] Formato 33 (frente Formato, ADR 0257): fator da rigidez à flexão da placa (NBR 6118 15.7.3), coeficiente de atrito e excentricidade do vento
 - [x] 7.1d (parte 1): ferramenta Parede (Modelo › Parede): dois cliques da linha de base em planta, altura e espessura da ferramenta, paredes encadeadas até o Esc; grava a placa como `PlateKind.Wall`
 - [x] 7.1d (parte 2): contorno da placa no inspetor (um campo "x; y; z" por canto, recusa canto fora do plano) e papel laje ou parede
 - [x] Sólidos na tela: faces externas desenhadas, clique, janela e cruzada, Propriedades (tipo e material) e Delete que leva as cargas das faces
@@ -289,6 +290,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Modelo pronto de ligação pelo nome (assistente): proposta `modelo_ligacao` com os modelos da biblioteca e os clássicos (ADR 0161 e 0164), trocando uma ligação ou acrescentando no nó
 - [x] Fundação e armadura pelo assistente (formatos 24 e 26): propostas `fundacao` e `armadura`, pelas mesmas edições das janelas de Fundações e do Concreto
 - [x] 10.5, preparação: pacotes NuGet da API (Core, Solver, Catalogs, Codes, Connections; versão em Directory.Build.props) e do cliente Python montados pelo fluxo `Pacotes`; publicar só com tag V1.* e os segredos do João (falta: contas e tokens)
+- [x] Concreto pelo assistente: `reacao_concreto`, pedido `concreto` no canal e `concreto()` no Python, com o quantitativo (C5), a flexão das lajes e a punção da tela NBR 6118
 - [x] Exportar pelo assistente: ferramenta `reacao_exportar` grava IFC, DXF ou CSV (com resultados) só na pasta que o usuário indicou, sem substituir arquivo existente sem pedido
 - [x] Casos de vento pelo assistente (5.1e, IA, da v0.5 adiantado): proposta `gerar_vento` e `vento()` no Python; grava os dados do vento e gera os casos pelo gerador 5.1c, pela mesma edição da tela do 5.1d (`WindEdits.ApplyGenerated`)
 - [x] Madeira nova nas propostas (IA): classe da NBR 7190-1:2022 do catálogo (D20 a D60) com o G dado pelo engenheiro ("D30 G=750 MPa"); a classe sozinha só acha madeira que já está no modelo

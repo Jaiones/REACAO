@@ -34,6 +34,12 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// <summary>Regiões dentro da laje: maciça, capitel ou ábaco e rebaixo (formato 19). Só na laje.</summary>
     public IReadOnlyList<SlabRegion>? Regions { get; init; }
 
+    /// <summary>
+    /// Fator da rigidez à flexão da casca (D), para a não linearidade física simplificada da NBR 6118 15.7.3 (formato 33,
+    /// ADR 0257): entre 0 e 1, padrão 1. A rigidez de membrana não muda.
+    /// </summary>
+    public double StiffnessFactor { get; init; } = 1;
+
     /// <summary>Confere a geometria e os valores; devolve os problemas (vazio quando a placa está certa).</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -41,6 +47,11 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
         if (Thickness <= 0)
         {
             errors.Add($"Placa {Id}: a espessura precisa ser maior que zero.");
+        }
+
+        if (!(StiffnessFactor > 0 && StiffnessFactor <= 1))
+        {
+            errors.Add($"Placa {Id}: o fator de rigidez à flexão vai de 0 (exclusive) a 1.");
         }
 
         if (MeshSize <= 0)
