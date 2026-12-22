@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using Reacao.Codes.Design;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
@@ -29,7 +30,7 @@ public static partial class AssistantReports
         var ids = barra is { } one ? new[] { one } : null;
         // Madeira pela NBR 7190 (TimberMemberDesigner, ADR 0202) no lugar da linha da fachada de aço.
         var timber = new Reacao.Codes.Timber.TimberMemberDesigner().Check(model, forces, ids).ToDictionary(r => r.MemberId);
-        var results = new SteelMemberDesigner().Check(model, forces, ids).Select(r => timber.GetValueOrDefault(r.MemberId, r)).ToList();
+        var results = new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, ids).Select(r => timber.GetValueOrDefault(r.MemberId, r)).ToList();
         var members = model.Members.ToDictionary(m => m.Id);
         var rows = results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization)
             .Select(r => Row(r, members[r.MemberId].Section.Name, detailed: barra is not null, timber.ContainsKey(r.MemberId) && r.Checks.Count > 0))

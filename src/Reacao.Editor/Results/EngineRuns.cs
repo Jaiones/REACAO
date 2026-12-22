@@ -118,7 +118,7 @@ public static class EngineRunner
             or BridgeDiagnostics.Timeout or BridgeDiagnostics.Canceled or BridgeDiagnostics.ProcessFailed or BridgeDiagnostics.ResultMissing
             or BridgeDiagnostics.ResultInvalid or BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.InstallFailed
             or BridgeDiagnostics.TermsNotAccepted => MessageSeverity.Error,
-        BridgeDiagnostics.ProcessMessages or BridgeDiagnostics.VersionChanged or BridgeDiagnostics.OutOfTolerance
+        BridgeDiagnostics.ProcessMessages or BridgeDiagnostics.VersionChanged or BridgeDiagnostics.OldVersion or BridgeDiagnostics.OutOfTolerance
             or BridgeDiagnostics.NotCompared or BridgeDiagnostics.RepeatedModes or BridgeDiagnostics.RotationsLocked
             or BridgeDiagnostics.PlaneAsSpace or BridgeDiagnostics.InclinedSupportPenalty or BridgeDiagnostics.EndLinkPenalty or BridgeDiagnostics.ReducedPrecision
             or BridgeDiagnostics.NewerVersion or BridgeDiagnostics.PyPiUnavailable => MessageSeverity.Warning,

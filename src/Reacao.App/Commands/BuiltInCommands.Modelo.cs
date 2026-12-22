@@ -19,6 +19,7 @@ public static partial class BuiltInCommands
         // O pano é um elemento do modelo (lançado ao lado da laje); as cargas dele ficam nas propriedades do pano.
         Ready(r, "loads.panel", RibbonTab.Model, "surfaces", "panel", () => shell.StartTool(ViewModels.ToolMode.LoadPanel));
         Ready(r, "model.wall", RibbonTab.Model, "surfaces", "wall", () => shell.StartTool(ViewModels.ToolMode.Wall));
+        Ready(r, "model.opening", RibbonTab.Model, "surfaces", "slab", () => shell.StartTool(ViewModels.ToolMode.Opening), small: true);
         // Seção, liberações e tipo de barra ficam nas Propriedades da barra; aqui só pela busca e pelos atalhos (João, 20/12).
         Ready(r, "model.section", RibbonTab.Model, "attributes", "section", shell.AssignSection, canExecute: () => shell.HasMemberSelection, ribbon: false);
         Ready(r, "model.releases", RibbonTab.Model, "attributes", "release", shell.OpenReleases, canExecute: () => shell.HasMemberSelection, ribbon: false);

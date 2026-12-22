@@ -65,6 +65,36 @@ public static class ColumnDetailing
         double Axis(double side, int n) => (side - 2 * (cover + stirrups.Diameter) - phi) / (n - 1);
         var axisMax = Math.Max(Axis(b, nw), Axis(h, nh));
         var freeMin = Math.Min(Axis(b, nw), Axis(h, nh)) - phi;
+        return Checks(least, ac, requiredArea, bars, stirrups, aggregate, axisMax, freeMin);
+    }
+
+    /// <summary>
+    /// Barras do pilar circular de diâmetro <paramref name="d"/> igualmente espaçadas num círculo, a primeira no eixo y;
+    /// centros a partir do canto do quadrado que contém a seção.
+    /// </summary>
+    public static IReadOnlyList<(double Y, double Z)> CircularPositions(double d, double cover, double stirrup, double diameter, int count)
+    {
+        var r = d / 2 - (cover + stirrup + diameter / 2);
+        return Enumerable.Range(0, count).Select(i => (d / 2 + r * Math.Cos(2 * Math.PI * i / count), d / 2 + r * Math.Sin(2 * Math.PI * i / count))).ToList();
+    }
+
+    /// <summary>Verificações do pilar circular de diâmetro <paramref name="d"/>: as do retangular com D como menor dimensão, Ac = πD²/4 e ao menos 6 barras (18.4.2.2).</summary>
+    public static IReadOnlyList<DetailingCheck> CheckCircular(double d, double cover, double requiredArea, AdoptedBars bars,
+        AdoptedStirrups stirrups, double aggregate)
+    {
+        // Distância entre eixos pela corda do círculo das barras.
+        var axis = 2 * (d / 2 - (cover + stirrups.Diameter + bars.Diameter / 2)) * Math.Sin(Math.PI / Math.Max(bars.Count, 2));
+        return
+        [
+            new("BARRAS_CIRCULAR", "Ao menos 6 barras na seção circular", "18.4.2.2", 6, bars.Count, "", bars.Count >= 6),
+            .. Checks(d, Math.PI * d * d / 4, requiredArea, bars, stirrups, aggregate, axis, axis - bars.Diameter),
+        ];
+    }
+
+    private static IReadOnlyList<DetailingCheck> Checks(double least, double ac, double requiredArea, AdoptedBars bars, AdoptedStirrups stirrups,
+        double aggregate, double axisMax, double freeMin)
+    {
+        var phi = bars.Diameter;
         var freeReq = Math.Max(Math.Max(0.020, phi), 1.2 * aggregate);
         var axisLimit = Math.Min(2 * least, 0.400);
         var sLimit = Math.Min(Math.Min(0.200, least), 12 * phi);
@@ -92,15 +122,16 @@ public static class ColumnDetailing
     /// <paramref name="lap"/> para a emenda com o lance de cima, e N2 com os estribos fechados (perímetro pelo eixo e
     /// duas pontas de 135° com 5φt ≥ 5 cm, 9.4.6.1), do pé ao topo no espaçamento adotado.
     /// </summary>
+    /// <remarks>Com <paramref name="circle"/>, b é o diâmetro e o estribo é circular (π pelo eixo).</remarks>
     public static IReadOnlyList<BarMark> Schedule(double length, double b, double h, double cover, AdoptedBars bars, AdoptedStirrups stirrups,
-        double lap = 0)
+        double lap = 0, bool circle = false)
     {
         var (sb, sh) = (b - 2 * cover - stirrups.Diameter, h - 2 * cover - stirrups.Diameter);
         var count = (int)Math.Floor(length / stirrups.Spacing + 1e-9) + 1;
         return
         [
             new("N1", bars.Diameter, bars.Count, length + lap),
-            new("N2", stirrups.Diameter, count, 2 * (sb + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05)),
+            new("N2", stirrups.Diameter, count, (circle ? Math.PI * sb : 2 * (sb + sh)) + 2 * Math.Max(5 * stirrups.Diameter, 0.05)),
         ];
     }
 }

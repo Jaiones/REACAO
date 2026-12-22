@@ -807,13 +807,14 @@ public static class BracingTemplates
                 PurlinLayout layout;
                 if (forces is null)
                 {
-                    layout = PurlinDesign.Ladder(ps).First();
+                    layout = PurlinDesign.Ladder(ps, preference.Welded).First();
                 }
                 else
                 {
                     var f = purlins.Select(p => PurlinDesign.Governing(forces, p, node.Id)).ToList();
                     var moment = purlins.SelectMany(p => PurlinDesign.SpliceForces(forces, p, node.Id)).Select(x => Math.Abs(x.M)).DefaultIfEmpty(0).Max();
                     // Terças contínuas no modelo (momento no apoio): transpasse, para manter a continuidade.
+                    // shortcut: o transpasse sai sempre parafusado, mesmo com preferência por solda; soldar o transpasse se pedirem.
                     if (purlins.Count == 2 && moment > 1e-6)
                     {
                         var (cleat, lap, ends) = PurlinDesign.SizeLap(ps, purlins[0].Material.Name, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), moment);
@@ -822,7 +823,7 @@ public static class BracingTemplates
                         continue;
                     }
 
-                    layout = PurlinDesign.Size(ps, purlins[0].Material.Name, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat));
+                    layout = PurlinDesign.Size(ps, purlins[0].Material.Name, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), preference.Welded);
                 }
 
                 created.Add(PurlinTemplates.Cleat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), layout));

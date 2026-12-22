@@ -196,6 +196,17 @@ public class ComparerTests
         Assert.Equal(BridgeDiagnostics.VersionChanged, Assert.Single(results.Diagnostics).Code);
     }
 
+    [Theory]
+    [InlineData("3.4.0", true)]
+    [InlineData("3.8.0", false)]
+    [InlineData("3.10.0", false)]
+    [InlineData("desconhecida", false)]
+    public void Leitor_avisa_versao_anterior_a_validada(string version, bool warns)
+    {
+        var results = OpenSeesResultReader.Read("{\"formato\": 2, \"motor\": {\"opensees\": \"" + version + "\"}, \"analises\": []}", Array.Empty<EngineAnalysis>());
+        Assert.Equal(warns, results.Diagnostics.Any(d => d.Code == BridgeDiagnostics.OldVersion));
+    }
+
     [Fact]
     public void Verificacao_cruzada_leva_versoes_tolerancia_quadro_explicacoes_e_bibliografia()
     {

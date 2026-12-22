@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Reacao.App.Localization;
@@ -30,7 +31,7 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
     private readonly Localizer _l;
     private readonly ModelDocument _document;
     private readonly IDesignForces _forces;
-    private readonly IMemberDesigner _designer;
+    private readonly IMemberDesigner? _designer;
     private readonly (CatalogProfile Current, IReadOnlyList<CatalogProfile> Profiles)? _family;
 
     public ProfileSwapViewModel(Localizer l, int member, ModelDocument document, IDesignForces forces, IMemberDesigner? designer = null)
@@ -39,7 +40,7 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
         Member = member;
         _document = document;
         _forces = new CachedForces(forces);
-        _designer = designer ?? new SteelMemberDesigner();
+        _designer = designer;
         Title = l.Format("swap.title", member, document.Members[member].Section.Name);
         _family = Family(document.Members[member].Section);
     }
@@ -125,7 +126,8 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
     {
         var section = isCurrent ? _document.Members[Member].Section : profile.ToCoreSection(axis);
         var edited = PropertyEdits.SetMembers([Member], new MemberChanges { Section = section }).Apply(_document);
-        var result = _designer.Check(ModelBridge.ToModel(edited), _forces, [Member]).Single();
+        var model = ModelBridge.ToModel(edited);
+        var result = (_designer ?? MemberChecksViewModel.Steel(model)).Check(model, _forces, [Member]).Single();
         var ok = result.Status == CheckStatus.Ok;
         return new SwapRow(profile.Designation, profile.MassPerMeter, result.Status == CheckStatus.NotChecked ? null : result.Utilization,
             _l["checks.status." + result.Status], ok, isCurrent, section);

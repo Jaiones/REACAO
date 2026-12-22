@@ -54,6 +54,12 @@ public static class PurlinTemplates
             var (pp, pu, _) = WebPlane(model, node, p, a);
             var u = PurlinLayout.Gap + l.EndDistance;
             ops.Add(new CutOperation(ops.Count + 1, p.Id, PurlinLayout.Gap) { Name = $"Corte da terça {p.Id}" });
+            if (l.Welded)
+            {
+                ops.Add(new WeldOperation(ops.Count + 1, 1, p.Id, true, new FilletWeld(s.Thickness, PurlinLayout.WebWeld(s), BracingDesign.Fw)) { Name = $"Solda da terça {p.Id} na chapa" });
+                continue;
+            }
+
             ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Bolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
                 Place(p.Id, pp, u, pu * (top + PurlinLayout.BoltHeight(s)), -s.Eccentricity), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
         }
@@ -198,9 +204,18 @@ public static class PurlinTemplates
         {
             var p = model.Members.FirstOrDefault(m => m.Id == id);
             var bolts = ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Contains(cleat.Id) && b.Parts.Contains(-id));
-            if (p is null || p.Design?.Role != MemberRole.Purlin || PurlinDesign.Section(p) is not { } s || bolts is null || bolts.Layout.Columns != 1)
+            var onPurlin = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == id && w.Part == cleat.Id);
+            if (p is null || p.Design?.Role != MemberRole.Purlin || PurlinDesign.Section(p) is not { } s || (bolts is null && onPurlin is null) || bolts?.Layout.Columns > 1)
             {
                 return [];
+            }
+
+            if (bolts is null)
+            {
+                // Soldada: a largura da chapa devolve a distância além da ponta (b = 2·(folga + 2·e)).
+                var e = Math.Round((cleat.Outline.Max(q => q.U) - PurlinLayout.Gap) / 2, 6);
+                reads.Add(new PurlinRead(p, s, new PurlinLayout(0, 0, 0, e, cleat.Thickness, weld.Weld.Leg)));
+                continue;
             }
 
             var g = bolts.Layout;

@@ -192,6 +192,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.MemberLoad => "cmd.loads.member",
         ToolMode.Plate => "cmd.model.slab",
         ToolMode.Wall => "cmd.model.wall",
+        ToolMode.Opening => "cmd.model.opening",
         ToolMode.ShellLoad => "cmd.loads.surface",
         ToolMode.LoadPanel => "cmd.loads.panel",
         ToolMode.ViewSection => "cmd.view.new.section",
@@ -479,7 +480,22 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
 
         AddPlateCorners(id);
+        AddPlateOpenings(id);
         AddPlateLoads(id);
+    }
+
+    /// <summary>Aberturas da laje: cantos e área, com o botão que tira a abertura.</summary>
+    private void AddPlateOpenings(int id)
+    {
+        var openings = _document.Plates[id].Openings ?? [];
+        for (var i = 0; i < openings.Count; i++)
+        {
+            var index = i;
+            var area = Reacao.Core.Model.PlaneGeometry.Area(openings[i]);
+            Fields.Add(new ActionField(_l.Format("plate.opening", i + 1),
+                _l.Format("plate.opening.value", openings[i].Count, area.ToString("0.##", _l.Culture)), _l["plate.opening.remove"],
+                () => Run(PlateEdits.RemoveOpening(id, index))));
+        }
     }
 
     /// <summary>Cantos do contorno (7.1d): "x; y; z" na unidade de comprimento de exibição, um campo por canto.</summary>

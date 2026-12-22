@@ -61,7 +61,8 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Casca quadrilátera isotrópica | `section('ElasticMembranePlateSection', tag, E, ν, t, ρ)` + `element('ASDShellQ4', tag, n1, n2, n3, n4, sec)` | Não é o mesmo elemento: ver "casca" em [diferencas-de-formulacao.md](diferencas-de-formulacao.md) (desvio esperado da ordem de 10⁻⁴; reações no engaste até 2%). |
 | Pressão, carga por área em eixos globais ou locais, variação nodal, peso próprio, força concentrada e carga no lado da casca | Cargas nodais equivalentes calculadas pelo Reação (integração exata, as mesmas do Reação) e `load(nó, …)` | |
 | Massa da casca (concentrada) | ρ·t·A/4 em cada nó, só nas translações, com `ops.mass` | Massa consistente da casca **bloqueia**. |
-| Triângulo; placa fina (Kirchhoff); material ortotrópico; espessuras ou fatores separados; casca sobre base elástica | **Bloqueia** | O OpenSees não tem elemento igual. |
+| Triângulo; placa fina (Kirchhoff); material ortotrópico; espessuras ou fatores separados; base elástica de um só sentido | **Bloqueia** | O OpenSees não tem elemento igual. |
+| Casca sobre base elástica nos dois sentidos | `zeroLength` na normal: −kᵢⱼ entre cada par de nós e Σⱼkᵢⱼ de cada nó ao terreno | kᵢⱼ = k·∫NᵢNⱼ dA, a mesma matriz do Reação. O aviso do OpenSees sobre `zeroLength` com comprimento é esperado. |
 | Temperatura na casca | **Bloqueia** | |
 | Tetraedro de 4 nós | `nDMaterial('ElasticIsotropic', tag, E, ν, ρ)` + `element('FourNodeTetrahedron', tag, n1, n2, n3, n4, mat)` | Mesma ordem de nós e o mesmo elemento: coincide em todos os algarismos. Nó só de sólidos tem `-ndf 3`; nó comum a sólido e barra ganha um gêmeo de 3 graus ligado por `equalDOF 1 2 3`. |
 | Carga de face e peso próprio do sólido; massa | Cargas nodais equivalentes (V/4 e A/3 por nó) e `ops.mass` com V·ρ/4 | |

@@ -35,6 +35,7 @@ public static class BridgeDiagnostics
     public const string FullEigenSolver = "OPENSEES_AUTOVALORES_SOLVER_COMPLETO";
     public const string ProcessMessages = "OPENSEES_MENSAGENS";
     public const string VersionChanged = "OPENSEES_VERSAO_DIFERENTE";
+    public const string OldVersion = "OPENSEES_VERSAO_ANTIGA";
     public const string OutOfTolerance = "COMPARACAO_FORA_DA_TOLERANCIA";
     public const string NotCompared = "COMPARACAO_NAO_COMPARADO";
     public const string RepeatedModes = "COMPARACAO_MODOS_REPETIDOS";
@@ -67,6 +68,7 @@ public static class BridgeDiagnostics
         [FullEigenSolver] = ("Análise modal \"{analise}\": o solver de autovalores padrão do OpenSees não atendeu ao número de modos pedido e foi usado o solver completo (mais lento).", "Modal analysis \"{analise}\": the default OpenSees eigensolver could not deliver the requested modes; the full solver (slower) was used."),
         [ProcessMessages] = ("O OpenSees escreveu mensagens durante a execução; confira se alguma afeta o resultado: {saida}", "OpenSees wrote messages during the run; check whether any affects the results: {saida}"),
         [VersionChanged] = ("O OpenSees que rodou ({rodou}) não é o que foi localizado ({localizado}).", "The OpenSees that ran ({rodou}) is not the one that was located ({localizado})."),
+        [OldVersion] = ("O OpenSees que rodou ({rodou}) é anterior à versão validada ({validada}). Versões antigas podem errar sem avisar (a 3.4 aplica a carga de um trecho na barra inteira): atualize antes de confiar na comparação.", "The OpenSees that ran ({rodou}) is older than the validated version ({validada}). Old versions may be silently wrong (3.4 applies a partial member load to the whole member): update before trusting the comparison."),
         [OutOfTolerance] = ("{grandeza} em \"{analise}\": {quantidade} valor(es) fora da tolerância; maior diferença relativa {maior}.", "{grandeza} in \"{analise}\": {quantidade} value(s) out of tolerance; largest relative difference {maior}."),
         [NotCompared] = ("Não comparado em \"{analise}\": {motivo}", "Not compared in \"{analise}\": {motivo}"),
         [RepeatedModes] = ("Modos {modos} de \"{analise}\" têm períodos repetidos: as formas não foram comparadas uma a uma.", "Modes {modos} of \"{analise}\" have repeated periods: shapes were not compared one by one."),

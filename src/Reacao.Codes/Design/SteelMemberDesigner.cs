@@ -679,8 +679,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); por enquanto só o U enrijecido em pé.</summary>
     private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
-        if (profile.Section is not ColdFormedLippedChannelSection ue || m.Section.Profile?.Arrangement is not null)
-            return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada só verifica o U enrijecido simples pela NBR 14762 por enquanto.");
+        if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
+            || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
+            return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples e o Z enrijecido, isolados, por enquanto.");
         if (m.Section.AxisOnLocalY == SectionAxis.Y)
             return Refuse(m, SteelDesignCode.Nbr14762, "PERFIL_DEITADO", "Perfil deitado (eixo y do perfil no y local): ainda não verificado pela fachada.");
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
@@ -689,9 +690,17 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
-        ColdFormedMemberDesigner.Check(ue, profile.Properties, steel, design, length, all,
-            (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
-            notes);
+        try
+        {
+            ColdFormedMemberDesigner.Check(shape, profile.Properties, steel, design, length, all,
+                (id, title, reference, at, trail) => checks.Add(new MemberCheck(id, title, trail.Norm ?? reference, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail)),
+                notes);
+        }
+        catch (ArgumentOutOfRangeException e)
+        {
+            // Proporções fora das Tabelas 9 ou 12: a norma pede a Tabela 10 ou análise de estabilidade.
+            return Refuse(m, SteelDesignCode.Nbr14762, "FORA_DO_ALCANCE_DA_NORMA", $"Perfil \"{profile.Designation}\" ({shape.Name}): {e.Message.Split(" (Parameter")[0]}");
+        }
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr14762, checks, notes);
     }
 
