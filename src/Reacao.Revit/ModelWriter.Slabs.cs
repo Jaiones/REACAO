@@ -148,7 +148,11 @@ internal sealed partial class ModelWriter
                     continue;
                 doc.Regenerate();
                 editor.Enable();
+                // Só depois de regenerar a laje aceita pontos.
+                doc.Regenerate();
+                editor = floor.GetSlabShapeEditor();
                 var top = editor.AddPoints(plateau).ToList();
+                doc.Regenerate();
                 for (var i = 0; i < top.Count; i++)
                     editor.AddSplitLine(top[i], top[(i + 1) % top.Count]);
                 foreach (var corner in editor.SlabShapeVertices.Cast<SlabShapeVertex>().Where(v => v.VertexType == SlabShapeVertexType.Corner).ToList())

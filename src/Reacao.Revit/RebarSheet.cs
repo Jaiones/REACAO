@@ -134,11 +134,19 @@ internal static class RebarSheet
         });
 
     /// <summary>Etiqueta da posição numa barra só, sem linha de chamada se não for pedida: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>
-    internal static void Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings, bool leader = false) =>
+    internal static void Tag(Document doc, View view, Rebar rebar, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings, bool leader = false, XYZ? end = null) =>
         Try(warnings, $"Etiqueta de {MarkOf(rebar)}", () =>
         {
             // Desde o Revit 2023 a etiqueta marca o subelemento, não o conjunto.
-            var tag = IndependentTag.Create(doc, type, view.Id, rebar.GetSubelements()[0].GetReference(), leader, orientation, at);
+            var bar = rebar.GetSubelements()[0].GetReference();
+            var tag = IndependentTag.Create(doc, type, view.Id, bar, leader, orientation, at);
+            // Com a ponta livre, a chamada aponta a barra que a vista mostra, e a etiqueta segue presa à primeira, que sempre existe.
+            if (leader && end is not null)
+            {
+                tag.LeaderEndCondition = LeaderEndCondition.Free;
+                tag.SetLeaderEnd(bar, end);
+            }
+
             tag.TagHeadPosition = at;
         });
 
@@ -254,20 +262,25 @@ internal static class RebarSheet
         }
     }
 
-    /// <summary>Tipo de etiqueta da família do Reação, com o nome pedido ou o primeiro; sem ela, a padrão do projeto.</summary>
-    internal static ElementId TagType(Document doc, string name, List<string> warnings)
+    /// <summary>Tipos de etiqueta da categoria no projeto, com os da família do Reação.</summary>
+    internal static List<FamilySymbol> TagTypes(Document doc, BuiltInCategory category, string family)
     {
         List<FamilySymbol> Loaded()
         {
             using var collector = new FilteredElementCollector(doc);
-            return collector.OfCategory(BuiltInCategory.OST_RebarTags).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
+            return collector.OfCategory(category).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
         }
 
         var types = Loaded();
         // A família fica ao lado da biblioteca, no add-in: assim cada projeto a recebe na primeira folha.
-        var file = Path.Combine(Path.GetDirectoryName(typeof(RebarSheet).Assembly.Location) ?? "", TagFamily + ".rfa");
-        if (!types.Exists(t => t.FamilyName == TagFamily) && File.Exists(file) && doc.LoadFamily(file))
-            types = Loaded();
+        var file = Path.Combine(Path.GetDirectoryName(typeof(RebarSheet).Assembly.Location) ?? "", family + ".rfa");
+        return !types.Exists(t => t.FamilyName == family) && File.Exists(file) && doc.LoadFamily(file) ? Loaded() : types;
+    }
+
+    /// <summary>Tipo de etiqueta da família do Reação, com o nome pedido ou o primeiro; sem ela, a padrão do projeto.</summary>
+    internal static ElementId TagType(Document doc, string name, List<string> warnings)
+    {
+        var types = TagTypes(doc, BuiltInCategory.OST_RebarTags, TagFamily);
         var own = types.Where(t => t.FamilyName == TagFamily).ToList();
         // A da malha é a da viga mais o espaçamento: sem ela, a da viga ainda mostra a quantidade.
         var type = new[] { name, name == "malha" ? "viga" : name, "chamada" }.Select(n => own.Find(t => t.Name.Contains(n, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(t => t is not null) ?? types.FirstOrDefault(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_RebarTags)))
