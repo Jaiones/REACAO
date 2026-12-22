@@ -444,7 +444,7 @@ Estado da ponte com o OpenSees (`Reacao.OpenSees`, ADR 0017, 0080 e 0081). O que
 | Hexaedro pela ponte: SSPbrick, outro elemento | O hexaedro do Reação tem modos incompatíveis; a ponte exporta o `SSPbrick` (um ponto, estabilizado), o mais próximo do OpenSees. Num balanço: deslocamentos e períodos até 10⁻³, reações nodais do engaste até 2% com a mesma resultante (diferença `hexaedro`). |
 | Hexaedro pela ponte com carga de face ou pressão | Bloqueia: só as cargas de face do tetraedro de 4 nós são levadas aos nós. |
 | Sólidos com temperatura, restrição, apoio inclinado ou momento em nó só de sólidos | Bloqueia. |
-| Flambagem de barras fletidas antes da flambagem | Rigidez do OpenSees com a carga vezes 0, +1 e −1 (`dispBeamColumnNL`) e Kg = (T(+1) − T(−1))/2, autovalores no Reação. Pilar e treliça iguais (10⁻¹⁰), mas nas barras fletidas sobra o acoplamento axial-flexão do elemento não linear (∝ E·A·v′), que a flambagem linear do Reação não tem: 5·10⁻⁴ a 9·10⁻³ com 4 elementos por barra, alguns por cento com 1 (catálogo, "flambagem"). |
+| Flambagem com carga concentrada ou em trecho na barra | Os fatores coincidem com os do Reação nas barras contínuas (`ElasticTimoshenkoBeam` com `-geomNonlinear`). A barra com carga concentrada ou em trecho vai com o `dispBeamColumnNL`, que tem um acoplamento axial-flexão (∝ E·A·v′) que a flambagem linear não tem: com uma barra por lado pode dar fatores a mais; divida as barras. Com área de cisalhamento, até 5·10⁻³ nos modos superiores com uma barra por lado (catálogo, "flambagem"). |
 | Flambagem com rótula, mola ou cortante | A barra fica com a Kg só da corda. |
 | Flambagem com seção variável, cascas ou sólidos | Bloqueia. |
 | Flambagem em modelo grande | Matriz densa, até 3000 equações. |

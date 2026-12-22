@@ -422,19 +422,32 @@ public static partial class OpenSeesExporter
 
                         if (HasBuckling && !detached && p.ReleaseY == 0 && p.ReleaseZ == 0)
                         {
-                            // Flambagem: na matriz com carga ('PDeltaNL'), a barra contínua vai como dispBeamColumnNL, que
-                            // tem a rigidez geométrica dentro da barra (P-δ) com as funções de forma cúbicas: a Kg
-                            // consistente do Reação. Na matriz sem carga e nas outras análises, o elasticBeamColumn.
-                            body.Add(new Cmd("section", new[] { S("Elastic"), I(++section), D(e), D(p.A), D(p.Iz), D(p.Iy), D(p.G > 0 ? p.G : e), D(p.J > 0 ? p.J : p.Iy) }));
-                            body.Add(new Cmd("beamIntegration", new[] { S("Legendre"), I(p.Tag), I(section), I(5) }));
+                            // Flambagem: na matriz com carga ('PDeltaNL'), a barra contínua vai como ElasticTimoshenkoBeam
+                            // com -geomNonlinear e área de cisalhamento 10¹² vezes a da seção (sem cortante): Kg = N·Kg
+                            // consistente, só com o esforço normal, como no Reação. Ela ignora a carga concentrada ou em
+                            // trecho; essas barras vão como dispBeamColumnNL, que tem ainda um termo proporcional a E·A·v′.
+                            var g = p.G > 0 ? p.G : e;
+                            var jt = p.J > 0 ? p.J : p.Iy;
+                            var partial = HasPointOrPartialLoad(m);
+                            if (partial)
+                            {
+                                body.Add(new Cmd("section", new[] { S("Elastic"), I(++section), D(e), D(p.A), D(p.Iz), D(p.Iy), D(g), D(jt) }));
+                                body.Add(new Cmd("beamIntegration", new[] { S("Legendre"), I(p.Tag), I(section), I(5) }));
+                            }
+
+                            string[] nl = partial
+                                ? new[] { I(p.Tag).Py, I(i).Py, I(j).Py, I(p.Tag).Py, I(p.Tag).Py }
+                                : new[] { I(p.Tag), I(i), I(j), D(e), D(g), D(p.A), D(jt), D(p.Iy), D(p.Iz), D(1e12 * p.A), D(1e12 * p.A), I(p.Tag) }.Select(x => x.Py).ToArray();
+                            var nlName = partial ? "dispBeamColumnNL" : "ElasticTimoshenkoBeam";
+                            var nlPy = $"'{nlName}', {string.Join(", ", nl)}{(partial ? string.Empty : ", '-geomNonlinear'")}";
+                            var nlTcl = $"{nlName} {string.Join(" ", nl)}{(partial ? string.Empty : " -geomNonlinear")}";
                             var linearPy = string.Join(", ", args.Skip(1).Take(args.Count - 2).Select(x => x.Py));
                             var linearTcl = string.Join(" ", args.Skip(1).Take(args.Count - 2).Select(x => x.Tcl));
-                            var nl = $"'dispBeamColumnNL', {p.Tag}, {i}, {j}, {p.Tag}, {p.Tag}";
                             args = new List<Arg>
                             {
                                 new(
-                                    $"*(({nl}) if transformacao == 'PDeltaNL' else ('elasticBeamColumn', {linearPy}, {massArg.Py}))",
-                                    $"{{*}}[expr {{$transformacao eq \"PDeltaNL\" ? [list dispBeamColumnNL {p.Tag} {i} {j} {p.Tag} {p.Tag}] : [list elasticBeamColumn {linearTcl} {massArg.Tcl}]}}]"),
+                                    $"*(({nlPy}) if transformacao == 'PDeltaNL' else ('elasticBeamColumn', {linearPy}, {massArg.Py}))",
+                                    $"{{*}}[expr {{$transformacao eq \"PDeltaNL\" ? [list {nlTcl}] : [list elasticBeamColumn {linearTcl} {massArg.Tcl}]}}]"),
                             };
                         }
 
@@ -452,7 +465,10 @@ public static partial class OpenSeesExporter
 
                         break;
                     case ElementKind.Timoshenko:
-                        body.Add(new Cmd("element", new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg }));
+                        // A ElasticTimoshenkoBeam não olha a transformação: sem -geomNonlinear ela fica na 1ª ordem, sem aviso.
+                        // Com ela, a rigidez geométrica é a consistente (P-Δ e P-δ).
+                        var geometric = new Arg("*([] if transformacao == 'Linear' else ['-geomNonlinear'])", "{*}[expr {$transformacao eq \"Linear\" ? {} : {-geomNonlinear}}]");
+                        body.Add(new Cmd("element", new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg, geometric }));
                         break;
                     case ElementKind.ForceBased when p.Chain is { } chain:
                     {
