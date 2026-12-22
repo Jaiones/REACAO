@@ -113,4 +113,38 @@ public class TimberMemberDesignerTests
         Assert.Equal(new TimberCriteria(TimberLoadClass.Short, 3, TimberProduct.Glued), c);
         Assert.Throws<FormatException>(() => TimberCriteria.FromOptions(new Dictionary<string, string> { [TimberCriteriaKeys.MoistureClass] = "5" }));
     }
+
+    private sealed class ServiceForces(SectionForces[] stations, double deflection) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("QP", false)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
+
+        public double? Deflection(int memberId, string combination) => combination == "QP" ? deflection : null;
+    }
+
+    /// <summary>
+    /// Flecha final com fluência (NBR 7190-1:2022, 8.1 e Tabela 20): viga biapoiada D30 6 × 16 cm, 4 m, carga de serviço
+    /// 1 kN/m. δ_inst = 5qL⁴/(384·E_0,med·I) (solução fechada, Martha, Análise de Estruturas, 2. ed., 2017, cap. 3);
+    /// δ_fin = δ_inst·(1 + 0,6) na classe de umidade 1, contra L/300.
+    /// </summary>
+    [Fact]
+    public void Flecha_final_soma_a_fluencia_da_Tabela_20()
+    {
+        var section = Rectangle(0.06, 0.16);
+        var e = TimberClasses.D30.E0Mean;
+        var delta = 5 * 1.0 * Math.Pow(4, 4) / (384 * e * section.InertiaY);
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), section, TimberClasses.D30.ToCoreMaterial(e / 16))
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 300) } },
+        });
+
+        var r = Assert.Single(new TimberMemberDesigner().Check(model, new ServiceForces([new(0, 0, 0, 0, 0, 0, 0), new(2, 0, 0, 0, 0, 2, 0), new(4, 0, 0, 0, 0, 0, 0)], delta)));
+
+        var check = r.Checks.Single(c => c.Id == "nbr7190.flecha.final");
+        Assert.Equal(delta * 1.6 / (4.0 / 300), check.Utilization, 9);
+        Assert.Equal(0.8, Nbr7190.Creep(2));
+        Assert.Equal(2.0, Nbr7190.Creep(4));
+    }
 }

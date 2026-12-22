@@ -24,26 +24,30 @@ public sealed record ReducedAxial(Member Member, double Axial, double Reduced, d
 public static class Nbr6120Reduction
 {
     /// <summary>
-    /// Prumadas de pilar do modelo: barras de pórtico verticais agrupadas pela posição em planta, ordenadas de cima para
-    /// baixo. O piso de cada trecho é o do seu nó superior.
+    /// Prumadas de pilar do modelo: barras de pórtico verticais ligadas nó a nó, de cima para baixo. O piso de cada
+    /// trecho é o do seu nó superior e a posição é a do pé da prumada.
     /// </summary>
-    /// <param name="model">Modelo.</param>
-    /// <param name="tolerance">Tolerância de posição (m) e de prumo.</param>
-    public static IReadOnlyList<ColumnStack> ColumnStacks(StructuralModel model, double tolerance = 1e-6)
+    /// <param name="model">Modelo; pode ser o calculado, com os nós deslocados pela imperfeição geométrica.</param>
+    /// <param name="slope">Desvio do prumo aceito, em relação à altura do trecho (h/333 e θ₁ ≤ 1/200 cabem).</param>
+    public static IReadOnlyList<ColumnStack> ColumnStacks(StructuralModel model, double slope = 0.01)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var vertical = model.Members.Where(m => m.Behavior == MemberBehavior.Frame
-            && Math.Abs(m.Start.X - m.End.X) <= tolerance && Math.Abs(m.Start.Y - m.End.Y) <= tolerance
-            && Math.Abs(m.Start.Z - m.End.Z) > tolerance);
-        var stacks = new List<ColumnStack>();
-        foreach (var group in vertical.GroupBy(m => (Math.Round(m.Start.X / tolerance), Math.Round(m.Start.Y / tolerance))))
+        static Node Top(Member m) => m.Start.Z >= m.End.Z ? m.Start : m.End;
+        static Node Foot(Member m) => m.Start.Z >= m.End.Z ? m.End : m.Start;
+        var vertical = model.Members.Where(m => m.Behavior == MemberBehavior.Frame && m.Start.Z != m.End.Z
+            && Math.Max(Math.Abs(m.Start.X - m.End.X), Math.Abs(m.Start.Y - m.End.Y)) <= slope * Math.Abs(m.Start.Z - m.End.Z));
+        var stacks = new List<List<Member>>();
+        var byFoot = new Dictionary<int, List<Member>>();
+        foreach (var m in vertical.OrderByDescending(m => Top(m).Z))
         {
-            var segs = group.OrderByDescending(m => Math.Max(m.Start.Z, m.End.Z)).ToList();
-            var first = segs[0];
-            stacks.Add(new ColumnStack(first.Start.X, first.Start.Y, segs, segs.Select(m => Math.Max(m.Start.Z, m.End.Z)).ToList()));
+            if (!byFoot.Remove(Top(m).Id, out var stack))
+                stacks.Add(stack = []);
+            stack.Add(m);
+            byFoot[Foot(m).Id] = stack;
         }
 
-        return stacks.OrderBy(s => s.X).ThenBy(s => s.Y).ToList();
+        return stacks.Select(segs => new ColumnStack(Foot(segs[^1]).X, Foot(segs[^1]).Y, segs, segs.Select(m => Top(m).Z).ToList()))
+            .OrderBy(s => s.X).ThenBy(s => s.Y).ToList();
     }
 
     /// <summary>

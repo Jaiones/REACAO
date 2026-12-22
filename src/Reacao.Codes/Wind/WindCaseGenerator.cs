@@ -74,6 +74,11 @@ public static class WindCaseGenerator
         var info = selected.Select(p => (Panel: p, Normal: PlaneGeometry.Normal(p.Outline), Center: Centroid(p.Outline))).ToList();
         var walls = info.Where(i => Math.Abs(i.Normal.Z) < 0.05).ToList();
         var roofs = info.Except(walls).ToList();
+        // Parede inteira acima da cobertura: platibanda, ou face vertical de telhado múltiplo (Tabela 12). Fica fora da
+        // altura h; sem telhado múltiplo, é platibanda (sem ar interno atrás) e recebe a força de muro (7.1), sem Cpi.
+        var roofBase = roofs.Select(i => i.Panel.Outline.Min(p => p.Z)).DefaultIfEmpty(double.PositiveInfinity).Min();
+        var aboveRoof = walls.Where(i => i.Panel.Outline.Min(p => p.Z) >= roofBase - 1e-6).ToList();
+        if (aboveRoof.Count == walls.Count) aboveRoof.Clear();
 
         // Planta pelas paredes: o que o telhado passa além delas é beiral (Nota 1 da Tabela 7).
         var points = selected.SelectMany(p => p.Outline).ToList();
@@ -123,7 +128,7 @@ public static class WindCaseGenerator
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
             }))
-            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação que pode ficar contra a segurança na cobertura: confira a planta em L, T ou U pelo túnel virtual OpenFOAM).");
+            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação que pode ficar contra a segurança na cobertura e nas paredes junto ao canto reentrante: confira a planta em L, T ou U pelo túnel virtual OpenFOAM).");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
             warnings.Add("Beiral: a face de baixo recebe o Ce da parede logo abaixo (Nota 1 da Tabela 7), no lugar do Cpi.");
         if (walls.Count == 0 && neighbors is { Count: > 0 })
@@ -132,7 +137,7 @@ public static class WindCaseGenerator
             return IsolatedRoof(model, code, v0, s1, category, buildingClass, s3Group, directions, roofs, center, warnings);
         // Altura da parede (h das Tabelas 6 a 8): topo horizontal mais alto das paredes. O oitão sobe até a cumeeira
         // pelas bordas inclinadas, que não contam; sem borda horizontal no topo, vale o ponto mais alto do pano.
-        var eave = walls.Max(w => WallTop(w.Panel.Outline)) - z0;
+        var eave = walls.Except(aboveRoof).Max(w => WallTop(w.Panel.Outline)) - z0;
 
         // q varia com a cota (S2 em z) nas paredes; o telhado usa q no topo. Cada pano recebe a média de q·(Ce − Cpi) na
         // sua área, que conserva a resultante quando o pano cruza zonas de Ce ou faixas de altura.
@@ -152,6 +157,10 @@ public static class WindCaseGenerator
             walls = walls.Except(multi.Raised).ToList();
             roofs = roofs.Concat(multi.Raised).ToList();
         }
+        var parapets = multi is null ? aboveRoof : [];
+        walls = walls.Except(parapets).ToList();
+        if (parapets.Count > 0)
+            warnings.Add($"Platibanda: {parapets.Count} pano(s) acima da cobertura recebem a força de muro (7.1, Tabela 23) com q no topo, sem Cpi, no sentido do vento; a de sotavento também (sem abrigo, a favor da segurança) e a paralela ao vento não recebe. Os Cpe médios junto à platibanda não entram.");
         var ridgeOk = multi is null && roofs.All(r => Math.Abs(Horizontal(Up(r.Normal), longAlongX).Along) < 0.05);
         if (roofs.Count > 0 && multi is null && !ridgeOk)
             warnings.Add("Telhado sem vento: a cumeeira não é paralela ao lado maior (caso fora da Tabela 7).");
@@ -262,7 +271,7 @@ public static class WindCaseGenerator
                 {
                     var (panel, normal, centroid) = info[k];
                     var isWall = wallSet.Contains(panel);
-                    if (!isWall && roofCe is null && multi is null) return;
+                    if (!isWall && (roofCe is null && multi is null || parapets.Any(i => i.Panel == panel))) return;
                     var outward = outwardOf[panel];
                     var facing = Vector3.Dot(outward, w);
                     double CeAt(Vector3 point)
@@ -308,6 +317,19 @@ public static class WindCaseGenerator
                 // Mesmo erro que a versão sequencial daria, sem o invólucro do Parallel.
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.InnerExceptions[0]).Throw();
             }
+            // Platibanda batida pelo vento (normal na direção do vento): F = Cf·q·ℓ·ha com q no topo (7.1, Tabela 23, muro no
+            // solo, que aqui é a cobertura), no sentido do vento, a de barlavento e a de sotavento; a paralela não recebe.
+            var parapetLoads = new List<(LoadPanel Panel, double Value)>();
+            foreach (var (panel, normal, _) in parapets)
+            {
+                if (Math.Abs(Vector3.Dot(normal, w)) < 0.5) continue;
+                var o = panel.Outline;
+                var length = o.Max(p => Vector3.Dot(p, across)) - o.Min(p => Vector3.Dot(p, across));
+                var top = o.Max(p => p.Z);
+                var cf = ParapetCf(code, length, top - o.Min(p => p.Z), warnings);
+                if (cf > 0) parapetLoads.Add((panel, cf * Q(top) * Vector3.Dot(w, normal)));
+            }
+
             var terms = found.OfType<(LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)>().ToList();
 
             foreach (var (c, side) in cpi.SelectMany(c => (eccentric ? new[] { 1, -1 } : [0]).Select(side => (c, side))))
@@ -331,6 +353,8 @@ public static class WindCaseGenerator
                         load.Add(new PanelLoad(t.Panel.Id, t.Drag * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
                 }
 
+                foreach (var (panel, value) in parapetLoads) load.Add(new PanelLoad(panel.Id, value, LoadDirection.LocalZ));
+
                 cases.Add(new WindCase(load, direction, c));
                 // Pano é carga uniforme: a fachada inteira num pano só perde a variação e a torção.
                 if (side > 0 && c == cpi[0] && Math.Abs(thrust) > Tolerance && Math.Abs(arm / thrust) < 0.9 * e)
@@ -343,6 +367,21 @@ public static class WindCaseGenerator
 
     // Telhado múltiplo reconhecido (Tabelas 10 a 12): `Spans` tramos iguais ao longo de `Across`, cumeeiras perpendiculares
     // a ele; nos assimétricos as águas íngremes (ou verticais) olham para −Across.
+    private static double ParapetCf(Nbr6123 code, double length, double height, List<string> warnings)
+    {
+        try
+        {
+            // Sem saber se as platibandas fecham nos cantos, vale o maior Cf das duas condições de extremidade.
+            return new[] { false, true }.Max(ends => code.Coefficients.WallOrPlate(length, height, 0, ends).Single(f => f.AlphaDegrees == 90).Cf);
+        }
+        catch (Exception ex) when (ex is ArgumentOutOfRangeException or NotSupportedException)
+        {
+            var text = $"Platibanda de {length:0.##} × {height:0.##} m sem vento: {ex.Message.Split(" (Parameter")[0]}";
+            lock (warnings) if (!warnings.Contains(text)) warnings.Add(text);
+            return 0;
+        }
+    }
+
     private static double WallTop(IReadOnlyList<Vector3> outline)
     {
         var top = double.NegativeInfinity;
@@ -446,7 +485,7 @@ public static class WindCaseGenerator
                 warnings.Add($"Telhado sem vento: {e.Message.Split(" (Parameter")[0]}");
                 return null;
             }
-            warnings.Add($"Telhado múltiplo: {spans} tramos de {width:0.##} m, θ = {theta:0.#}°, {code.Coefficients.MultiSpan(type.Value, theta, 90).Source.Table}; Cpe médios das bordas (hachuras) não aplicados.");
+            warnings.Add($"Telhado múltiplo: {spans} tramos de {width:0.##} m, θ = {theta:0.#}°, {code.Coefficients.MultiSpan(type.Value, theta, 90).Source.Table}; Cpe médios das bordas (hachuras) não aplicados (no túnel virtual, shed e duas águas múltiplas tiveram águas com sucção maior que a tabela: confira pelo túnel virtual OpenFOAM).");
             return result;
         }
         return null;
