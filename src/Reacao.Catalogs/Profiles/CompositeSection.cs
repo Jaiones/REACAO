@@ -158,6 +158,12 @@ public sealed record CompositeData
     /// <summary>Altura final da viga celular (na castelada é d + altura do furo/2).</summary>
     public double FinalDepth { get; init; }
 
+    /// <summary>Passo das aberturas das alveolares, de centro a centro; zero = não informado (a verificação adota um).</summary>
+    public double OpeningPitch { get; init; }
+
+    /// <summary>Trecho reto (a_0) do furo hexagonal da castelada, em cima e embaixo; zero = não informado.</summary>
+    public double OpeningTopLength { get; init; }
+
     /// <summary>Laje: largura efetiva, espessura de concreto, altura das nervuras da fôrma (zero na laje maciça) e razão modular n = Es/Ec.</summary>
     public double SlabWidth { get; init; }
 
@@ -315,8 +321,10 @@ public sealed class CompositeSection : ISectionShape
                 O(CompositeArrangement.HalfSection, "Meio perfil", [N], SecondProfile.None, [nameof(CompositeData.CutHeight)]),
                 O(CompositeArrangement.CapChannel, "Com U na mesa superior", [W], Req2),
                 O(CompositeArrangement.Haunch, "Com mísula", [W], SecondProfile.None, [nameof(CompositeData.HaunchDepth)]),
-                O(CompositeArrangement.Castellated, "Alveolar castelada", [N], SecondProfile.None, [nameof(CompositeData.OpeningHeight)]),
-                O(CompositeArrangement.Cellular, "Alveolar celular", [N], SecondProfile.None, [nameof(CompositeData.OpeningHeight), nameof(CompositeData.FinalDepth)]),
+                O(CompositeArrangement.Castellated, "Alveolar castelada", [N], SecondProfile.None,
+                    [nameof(CompositeData.OpeningHeight), nameof(CompositeData.OpeningPitch), nameof(CompositeData.OpeningTopLength)]),
+                O(CompositeArrangement.Cellular, "Alveolar celular", [N], SecondProfile.None,
+                    [nameof(CompositeData.OpeningHeight), nameof(CompositeData.FinalDepth), nameof(CompositeData.OpeningPitch)]),
                 O(CompositeArrangement.CompositeSlab, "Com laje de concreto", [CompositeConnection.ShearConnectors], SecondProfile.None,
                     [nameof(CompositeData.SlabWidth), nameof(CompositeData.SlabThickness), nameof(CompositeData.RibHeight), nameof(CompositeData.ModularRatio)]),
             ],
@@ -658,6 +666,10 @@ public sealed class CompositeSection : ISectionShape
                 var dg = Arrangement == CompositeArrangement.Castellated ? d + ho / 2 : Positive(nameof(CompositeData.FinalDepth), Data.FinalDepth);
                 var ht = (dg - ho) / 2; // altura de cada T no centro do furo
                 Require(ht > Math.Max(tfs, tfi) && dg >= d && ht <= d / 2 + 1e-9, "Furo grande demais para a altura final (os T ficam sem alma).");
+                // Passo informado: maior que a largura do furo (D na celular, trecho reto a_0 na castelada, h_o/√3 se não dado).
+                var a0 = Data.OpeningTopLength > 0 ? Data.OpeningTopLength * 1e-3 : ho / Math.Sqrt(3);
+                Require(Data.OpeningPitch == 0 || Data.OpeningPitch * 1e-3 > (Arrangement == CompositeArrangement.Castellated ? a0 : ho),
+                    "O passo das aberturas precisa ser maior que a largura do furo.");
                 var placed = Place(s, Mat.Identity);
                 var lift = (dg - d) / 2;
                 foreach (var (loop, _) in placed.Loops)
