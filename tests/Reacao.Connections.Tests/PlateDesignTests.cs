@@ -36,6 +36,33 @@ public class PlateDesignTests
         Assert.Equal(108, bearing.Value, 0.5);
     }
 
+    /// <summary>
+    /// SCI P358 (2014), chapa de cisalhamento, exemplo 1 (p. 139): 4 parafusos M20 numa linha, p = 70 mm, z = 50 mm,
+    /// chapa 290 × 10, alma de 9,5 mm, V = 200 kN; aqui em MR250. A ponta da viga fica a 40 mm do furo (folga de 10 mm),
+    /// e o momento empurra o parafuso para ela: ℓ_f = 40 − 11 = 29 mm, não p − d_h = 48 mm (o livro dá 291 kN para o
+    /// grupo; com ℓ_f = 29 mm sai 298 kN). Com a altura da viga entra o cisalhamento da alma (Check 4) e, com a solda de
+    /// 8 mm, a garganta 5,6 mm passa de 0,5·t_p.
+    /// </summary>
+    [Fact]
+    public void Chapa_de_cisalhamento_confere_a_ponta_da_viga_do_exemplo_1_do_P358()
+    {
+        var c = new ShearPlateConnection(1, 1, 1, 2, SupportFace.GirderWeb, new ConnectionPlate(0.010, 0.100, 0.290, "MR250"),
+            new BoltGroup(0.020, "ISO 4016 classe 8.8", 4, 1, 0.070, 0, 0.040, 0.050), new FilletWeld(0.008, 0.290, 485e3));
+        var root = ShearPlateDesign.Check(c, 0.0095, "MR250", 200, beamDepth: 0.4026, supportThickness: 0.0076, supportSteel: "MR250");
+        var force = Step(root, "Força no parafuso mais solicitado").Value;
+        Assert.Equal(65.85, force, 0.05);
+        var web = Step(root, "Pressão de contato na alma da viga");
+        Assert.Equal(1.2 * 0.029 * 0.0095 * 400e3 / 1.35, web.Value, 1e-6);
+        Assert.Equal(force / web.Value, web.Verdict!.Utilization, 1e-9);
+        Assert.InRange(web.Verdict.Utilization, 0.66, 0.68);
+        Assert.True(Step(root, "Cisalhamento da alma da viga").Verdict!.Ok);
+        Assert.True(Step(root, "Garganta da solda pela espessura da chapa").Verdict!.Ok);
+        Assert.NotNull(Step(root, "Cisalhamento local da alma do apoio").Verdict);
+        // Solda de 6 mm: garganta 4,2 mm < 5 mm.
+        var thin = ShearPlateDesign.Check(new ShearPlateConnection(1, 1, 1, 2, SupportFace.GirderWeb, c.Plate, c.Bolts, new FilletWeld(0.006, 0.290, 485e3)), 0.0095, "MR250", 200);
+        Assert.False(Step(thin, "Garganta da solda pela espessura da chapa").Verdict!.Ok);
+    }
+
     [Fact]
     public void Chapa_de_cisalhamento_solda_leva_metade_da_cortante_em_cada_cordao()
     {
