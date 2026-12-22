@@ -558,6 +558,8 @@
   "composite.data.BottomPlateThickness": "Espessura da chapa de baixo",
   "composite.data.CutHeight": "Altura do meio perfil",
   "composite.data.HaunchDepth": "Altura da mísula",
+  "composite.data.OpeningPitch": "Passo das aberturas (centro a centro)",
+  "composite.data.OpeningTopLength": "Trecho reto do furo (a₀)",
   "composite.data.OpeningHeight": "Altura (ou diâmetro) do furo",
   "composite.data.FinalDepth": "Altura final da viga",
   "composite.data.SlabWidth": "Largura efetiva da laje",

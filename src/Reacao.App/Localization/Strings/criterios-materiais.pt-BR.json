@@ -1,7 +1,7 @@
 {
   "criteria.section.timber": "Madeira",
   "timber.title": "Madeira",
-  "timber.note": "Classes D20 a D60 das folhosas (ABNT NBR 7190-1:2022), com a resistência característica à compressão paralela, o módulo médio e o peso pela densidade a 12 %. A verificação das barras de madeira é da frente de Normas.",
+  "timber.note": "Classes D20 a D60 das folhosas (ABNT NBR 7190-1:2022), com a resistência característica à compressão paralela, o módulo médio e o peso pela densidade a 12 %. As barras de madeira são verificadas em Resultados > Madeira NBR 7190.",
   "criteria.design.title.concrete": "Critérios de projeto do concreto",
   "criteria.design.title.timber": "Critérios de projeto da madeira",
   "criteria.design.byRole.concrete": "Ligar {0} barra(s) de concreto sem critério ao critério do tipo",

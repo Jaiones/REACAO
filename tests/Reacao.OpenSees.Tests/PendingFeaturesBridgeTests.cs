@@ -387,6 +387,52 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
         return (model, load);
     }
 
+    /// <summary>A chapa dobrada com forças concentradas dentro dos elementos e cargas uniforme e linear nos lados.</summary>
+    internal static (StructuralModel Model, LoadCase Load) PlateWithPointAndEdgeLoads()
+    {
+        var (model, _) = FoldedPlate();
+        var shells = model.Shells.OrderBy(s => s.Id).ToArray();
+        var load = new LoadCase("concentradas e de borda")
+            .Add(new ShellPointLoad(shells[1], new Vector3(1.6, 0.3, 0), new Vector3(4, -2, -15)))
+            .Add(new ShellPointLoad(shells[7], new Vector3(2.8, 1.7, 1.6), new Vector3(3, 6, -5)))
+            .Add(new ShellEdgeLoad(shells[3], 1, new Vector3(2, 0, -10)))
+            .Add(new ShellEdgeLoad(shells[5], 2, new Vector3(0, 0, -3)) { ForceAtEnd = new Vector3(0, 5, -9) });
+        model.AddLoadCase(load);
+        return (model, load);
+    }
+
+    /// <summary>Balanço de quadriláteros empenados (paraboloide hiperbólico) com pressão e força concentrada.</summary>
+    internal static (StructuralModel Model, LoadCase Load) WarpedPlate()
+    {
+        var model = new StructuralModel();
+        var grid = new Node[3, 4];
+        for (var j = 0; j < 3; j++)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                grid[j, i] = model.AddNode(4 * j + i + 1, i, j, 0.15 * i * j);
+            }
+        }
+
+        var shells = new List<ShellElement>();
+        for (var j = 0; j < 2; j++)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                shells.Add(model.AddShell(new ShellElement(shells.Count + 1, grid[j, i], grid[j, i + 1], grid[j + 1, i + 1], grid[j + 1, i], 0.12, Concrete)));
+            }
+
+            model.AddSupport(Support.Fixed(grid[j, 0]));
+        }
+
+        model.AddSupport(Support.Fixed(grid[2, 0]));
+        var load = new LoadCase("empenada")
+            .Add(new ShellPressure(shells[1], -8))
+            .Add(new ShellPointLoad(shells[5], new Vector3(2.4, 1.3, 0.15 * 2.4 * 1.3), new Vector3(10, 5, -6)));
+        model.AddLoadCase(load);
+        return (model, load);
+    }
+
     /// <summary>
     /// Cascas: o quadrilátero do Reação (membrana QM6, flexão MITC4, rotação em torno da normal de Hughes–Brezzi) e o
     /// ASDShellQ4 do OpenSees não são o mesmo elemento. Em malha distorcida, deslocamentos, rotações e períodos diferem
@@ -396,9 +442,11 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
     [Theory]
     [InlineData("placa plana", 1e-3, 1e-3)]
     [InlineData("chapa dobrada", 1e-3, 3e-2)]
+    [InlineData("concentradas e de borda", 1e-3, 3e-2)]
+    [InlineData("empenada", 3e-2, 3e-2)]
     public async Task Cascas_diferenca_pequena_e_explicada(string caso, double field, double reactions)
     {
-        var (model, load) = caso == "placa plana" ? FlatPlate() : FoldedPlate();
+        var (model, load) = caso switch { "placa plana" => FlatPlate(), "chapa dobrada" => FoldedPlate(), "empenada" => WarpedPlate(), _ => PlateWithPointAndEdgeLoads() };
         var masses = new ModalOptions { Mass = MassFormulation.Lumped };
         var (report, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), new ModalRequest(3, masses) }, tolerance: 1e-9);
         Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));

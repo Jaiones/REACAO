@@ -1225,14 +1225,10 @@ public static partial class OpenSeesExporter
                     BlockLoad("temperatura em casca", "A seção elástica de casca do OpenSees não tem carga de temperatura.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
                 }
 
-                if (c.ShellPointLoads.Count > 0)
+                var outside = c.ShellPointLoads.Where(l => !l.Shell.IsTriangle && ShellShapeAt(l.Shell, l.Point) is null).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
+                if (outside.Length > 0)
                 {
-                    BlockLoad("força concentrada no interior de casca", "A exportação dessa carga ainda não foi implementada; aplique-a num nó.", c.ShellPointLoads.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
-                }
-
-                if (c.ShellEdgeLoads.Count > 0)
-                {
-                    BlockLoad("carga no lado de casca", "A exportação dessa carga ainda não foi implementada.", c.ShellEdgeLoads.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
+                    BlockLoad("força concentrada fora da casca", "O ponto da carga cai fora do elemento; o Reação também recusa.", outside);
                 }
 
                 var hexaFaces = c.SolidFaceLoads.Select(l => l.Solid).Concat(c.SolidPressures.Select(l => l.Solid)).Where(s => s.IsHexahedron).Select(s => EntityRef.Solid(s.Id)).Distinct().ToArray();

@@ -55,6 +55,16 @@ public sealed class WindProposalTests
     }
 
     [Fact]
+    public void Atrito_e_excentricidade_ficam_nos_dados_do_vento()
+    {
+        // Formato 33 (ADR 0257): a proposta só grava; quem usa é o gerador.
+        var p = Proposal.Create(ModelBridge.FromModel(Shed()), "teste", "", [Op() with { Atrito = 0.02, Excentricidade = true }]);
+        Assert.Equal((0.02, true), (p.Preview.Wind!.Friction, p.Preview.Wind.Eccentric));
+        Assert.Contains("atrito 0.02, com excentricidade", p.Changes.Single()[0].Depois);
+        Assert.Throws<ProposalException>(() => Proposal.Create(ModelBridge.FromModel(Shed()), "t", "", [Op() with { Atrito = 1.5 }]));
+    }
+
+    [Fact]
     public void Gerar_de_novo_substitui_no_lugar_e_nao_mexe_no_caso_do_usuario()
     {
         var s = new DocumentSession();
