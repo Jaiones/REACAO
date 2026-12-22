@@ -15,6 +15,7 @@ public sealed class ResultDesignForces : IDesignForces
 {
     private readonly StructuralModel _model;
     private readonly Dictionary<string, ResultState> _states;
+    private readonly Dictionary<string, ResultState> _cases;
     private readonly Dictionary<int, Member> _members;
     private readonly IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>> _pieces;
 
@@ -27,6 +28,7 @@ public sealed class ResultDesignForces : IDesignForces
         _pieces = AnalysisRunner.PiecesOf(_model) ?? new Dictionary<int, IReadOnlyList<PieceSpan>>();
         var combinations = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToList();
         _states = combinations.ToDictionary(s => s.Name);
+        _cases = set.States.Where(s => s.Kind == ResultKind.Case && s.State is not null).GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First());
         Combinations = combinations.Select(s => new DesignCombination(s.Name, IsUltimate(s.Name))).ToList();
     }
 
@@ -80,6 +82,9 @@ public sealed class ResultDesignForces : IDesignForces
             return null;
         return At(result, memberId, x);
     }
+
+    public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) =>
+        _cases.TryGetValue(loadCase, out var result) && Span(memberId) is not null ? At(result, memberId, x) : null;
 
     /// <summary>Barras da peça da barra (ADR 00197) quando ela ainda é uma cadeia alinhada; senão nulo (barra sozinha).</summary>
     private IReadOnlyList<int>? PieceChain(int memberId) =>

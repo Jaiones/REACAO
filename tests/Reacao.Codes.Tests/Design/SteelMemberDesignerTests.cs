@@ -32,6 +32,10 @@ public class SteelMemberDesignerTests
 
         public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => Local?.Invoke(combination);
 
+        public Func<string, double, SectionForces?>? CaseAt { get; init; }
+
+        public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => CaseAt?.Invoke(loadCase, x);
+
         public SectionForces? ForcesAt(int memberId, string combination, double x) => At?.Invoke(combination, x);
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
@@ -415,6 +419,38 @@ public class SteelMemberDesignerTests
         var split = new SteelMemberDesigner().Check(runway, forces).Single().Checks;
         Assert.Equal(0.009 / 0.01, split.Single(c => c.Id == "nbr8800.flecha.total").Utilization, 9);
         Assert.Equal(0.016 / 0.015, split.Single(c => c.Id == "nbr8800.flecha.horizontal").Utilization, 9);
+    }
+
+    /// <summary>
+    /// Fadiga da viga de rolamento (NBR 8800:2024, Anexo H): duas posições da ponte num grupo alternativo, uma com
+    /// M = +90 kN·m e outra com −30 kN·m. Faixa no canto: Δσ = (90 + 30)/W_x (H.6.3, com inversão de sinal); categoria C
+    /// com N = 2·10⁶, σ_SR = (329·44·10⁸/N)^0,333 MPa (H.8-a, Tabela H.1).
+    /// </summary>
+    [Fact]
+    public void Viga_de_rolamento_verifica_a_fadiga_pelas_posicoes_da_ponte()
+    {
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("rolamento")
+            {
+                Options = new Dictionary<string, string> { [FatigueKeys.Category] = "C", [FatigueKeys.Cycles] = "2e6", [FatigueKeys.LoadGroups] = "Ponte" },
+            },
+        });
+        var (p1, p2) = (model.AddLoadCase(new LoadCase("P1")), model.AddLoadCase(new LoadCase("P2")));
+        model.AddLoadGroup("Ponte", LoadGroupRelation.Alternative, p1, p2);
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 60, 0, 0, 0), new(3, 0, 0, 0, 0, 90, 0)] }, new DesignCombination("ELU", true))
+        {
+            CaseAt = (c, x) => new SectionForces(x, 0, 0, 0, 0, c == "P1" ? 90 : -30, 0),
+        };
+
+        var r = new SteelMemberDesigner().Check(model, forces).Single();
+
+        var range = 120 / W460.Properties.Wx;
+        var allowable = Math.Max(Math.Pow(329 * 44e8 / 2e6, 0.333), 69) * 1000;
+        Assert.Equal(range / allowable, r.Checks.Single(c => c.Id == "nbr8800.fadiga").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
     }
 
     /// <summary>

@@ -214,6 +214,8 @@ public static class GroupOptimizer
 
         public SectionForces? ForcesAt(int memberId, string combination, double x) => inner.ForcesAt(memberId, combination, x);
 
+        public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
+
         public double? Deflection(int memberId, string combination) =>
             inner.Deflection(memberId, combination) * (factors.TryGetValue(memberId, out var f) ? f : 1);
 

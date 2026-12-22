@@ -103,7 +103,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
             }
 
-            if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam)
+            var fatigue = result.Code == SteelDesignCode.Nbr8800 ? Fatigue(model, member, forces, piece?.Length ?? member.Length) : null;
+            if (fatigue is not null)
+                deflection.Add(fatigue);
+            else if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam)
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
             if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
             {
@@ -322,6 +325,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         public double? Deflection(int memberId, string combination) => inner.Deflection(memberId, combination);
 
         public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => inner.DeflectionLocal(memberId, combination);
+
+        public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
 
         public SectionForces? ForcesAt(int memberId, string combination, double x) =>
             inner.ForcesAt(memberId, combination, x) is { } f ? Clip(f) : null;
@@ -1073,6 +1078,55 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             yield return total;
         if (split && Make("nbr8800.flecha.horizontal", "Flecha horizontal", c => forces.DeflectionLocal(m.Id, c)?.Y, span / lateral!.Value, "δ_h", "flecha no eixo local y, em relação à reta entre as pontas", false) is { } horizontal)
             yield return horizontal;
+    }
+
+    /// <summary>
+    /// Fadiga do metal-base (Anexo H) com a categoria, os ciclos e os grupos de cargas alternativas do critério. Os casos
+    /// de cada grupo (posições da ponte) entram com ψ_1 = 1 (H.6.1), um de cada vez: a faixa num canto da seção é o maior
+    /// σ menos o menor entre os casos e o estado sem eles (zero), com σ = N/A ± M_x/W_x ± M_y/W_y (H.7.3), amostrada em L/20.
+    /// Nula sem as chaves ou sem os esforços dos casos.
+    /// </summary>
+    private static MemberCheck? Fatigue(StructuralModel model, Member m, IDesignForces forces, double length)
+    {
+        var options = model.EffectiveDesignOptions(m);
+        if (!options.TryGetValue(FatigueKeys.Category, out var cat) || string.IsNullOrWhiteSpace(cat)
+            || !options.TryGetValue(FatigueKeys.Cycles, out var cy) || !double.TryParse(cy, NumberStyles.Float, CultureInfo.InvariantCulture, out var cycles) || cycles <= 0
+            || !options.TryGetValue(FatigueKeys.LoadGroups, out var gs) || string.IsNullOrWhiteSpace(gs))
+            return null;
+        FatigueCategory? category = cat.Trim().ToUpperInvariant() switch
+        {
+            "A" => FatigueCategory.A, "B" => FatigueCategory.B, "B'" => FatigueCategory.BPrime, "C" => FatigueCategory.C,
+            "D" => FatigueCategory.D, "E" => FatigueCategory.E, "E'" => FatigueCategory.EPrime, _ => null,
+        };
+        var names = gs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var cases = model.LoadGroups.Where(g => names.Contains(g.Name, StringComparer.OrdinalIgnoreCase)).SelectMany(g => g.Cases).Select(c => c.Name).Distinct().ToList();
+        if (category is not { } c || cases.Count == 0 || Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade
+            || profile.Properties is not { Area: > 0, Wx: > 0, Wy: > 0 } p)
+            return null;
+        var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
+        var (worst, at, x0) = (0.0, string.Empty, 0.0);
+        for (var i = 0; i <= 20; i++)
+        {
+            var x = length * i / 20;
+            var states = cases.Select(n => (Name: n, F: forces.CaseForcesAt(m.Id, n, x))).Where(t => t.F is not null).ToList();
+            if (states.Count == 0)
+                continue;
+            foreach (var (sx, sy) in new[] { (1, 1), (1, -1), (-1, 1), (-1, -1) })
+            {
+                double Sigma(SectionForces f) => f.N / p.Area + sx * (lying ? f.Mz : f.My) / p.Wx + sy * (lying ? f.My : f.Mz) / p.Wy;
+                var sigmas = states.Select(t => (t.Name, S: Sigma(t.F!))).ToList();
+                var hi = sigmas.MaxBy(t => t.S);
+                var range = Math.Max(0, hi.S) - Math.Min(0, sigmas.Min(t => t.S));
+                if (range > worst)
+                    (worst, at, x0) = (range, hi.Name, x);
+            }
+        }
+
+        if (at.Length == 0)
+            return null;
+        var step = Nbr8800Fatigue.Check(worst, c, cycles, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus));
+        step.Comment = $"Faixa no canto mais solicitado da seção, entre {cases.Count} casos alternativos ({string.Join(", ", names)}) e o estado sem eles; ψ_1 = 1 (H.6.1).";
+        return new MemberCheck("nbr8800.fadiga", step.Title, step.Norm!, at, x0, step.Verdict!.Utilization, step);
     }
 
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); U, Z, cartola e cantoneira simples em pé.</summary>

@@ -73,6 +73,12 @@ public interface IDesignForces
     (double Z, double Y)? DeflectionLocal(int memberId, string combination) => null;
 
     /// <summary>
+    /// Esforços da barra num caso de carga (não numa combinação) numa posição qualquer (m), para a faixa de variação de
+    /// tensões da fadiga; nulo quando a fonte não tem os casos.
+    /// </summary>
+    SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => null;
+
+    /// <summary>
     /// Esforços da barra na combinação numa posição qualquer (m, a partir do nó inicial), para os pontos a um quarto,
     /// meio e três quartos de cada trecho destravado no Cb; nulo quando a fonte só tem as seções de
     /// <see cref="Stations"/> (aí o Cb fica 1).

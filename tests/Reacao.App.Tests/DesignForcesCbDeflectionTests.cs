@@ -64,6 +64,8 @@ public sealed class DesignForcesCbDeflectionTests : IDisposable
         const double x = 1.2; // na barra 1, fora das seções L/20
         Assert.Equal(Q * x * (L - x) / 2, forces.ForcesAt(1, "ELS", x)!.My, 6);
         Assert.Null(forces.ForcesAt(1, "não existe", x));
+        // O caso de carga sozinho (para a faixa de tensões da fadiga): aqui igual à combinação, com fator 1.
+        Assert.Equal(Q * x * (L - x) / 2, forces.CaseForcesAt(1, "Q", x)!.My, 6);
     }
 
     [Fact]
