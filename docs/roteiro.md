@@ -787,3 +787,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Longarinas de fechamento lateral no gerador de galpão (22/12): trechos por parede, longarinas deitadas divididas nas correntes e unidas em peça, correntes verticais até o beiral; pilares divididos nas longarinas viram uma peça
 - [x] Oitões no gerador de galpão (22/12): pilaretes nas divisões das terças, girados para o vento no oitão e unidos em peça, e longarinas de pilar a pilarete
 - [x] Gerador de galpão (22/12): terças e longarinas biapoiadas como opção; pilares e pilaretes travados nas longarinas
+- [x] Pilaretes de oitão (22/12): número par e simétrico, nenhum sob a cumeeira (pedido da frente de contraventamentos); por padrão, o menor par com vão até o maior módulo; a viga da ponta se divide no topo de cada um
