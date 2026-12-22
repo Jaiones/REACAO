@@ -716,6 +716,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 
 | Tipos do template do Revit fora do catálogo | Prática | Sem perfil no catálogo: U190x50x2.65, ▢ C150x70x30x3.00, ▢ C150x70x35x4.75 e Z250x85x25x4.75 (bitolas fora da NBR 6355 e das séries cadastradas) e W14x109, W18x86, W18x119, W30x235, W36x232, C8x11.5 e HSS6x6x5/8 (séries americanas não cadastradas). Falta o RevitExchange criá-los como perfil do usuário pelas cotas do Revit. |
 | Caixão de C do template do Revit | Prática | No caixão de C do template a altura D não é a altura do perfil (300 mm no C150); `TemplateFamilies` não preenche esse parâmetro. |
+| Perfis do usuário fora do arquivo | Prática | O cadastro de perfis do usuário fica no computador, ao lado das preferências, e não vai no .reacao. Aberto em outro computador, o modelo calcula (a seção guarda as propriedades), mas a verificação, a troca e as ligações não acham o perfil. Levar o cadastro no arquivo pede formato novo. |
 
 ## Formato do arquivo (frente Formato)
 
