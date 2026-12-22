@@ -40,7 +40,7 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
   - `OpenFoamProgress.Residuals` traz o resíduo inicial da pressão por iteração (`OpenFoamRunner.PressureResiduals`), e a tela mostra o gráfico em escala log. O RWIND aceita resíduo abaixo de 1e-3; aqui, na esteira, ele para perto de 1e-2 e quem decide é a estabilidade do Cp.
   - A tela deixa escolher 1000, 2000 ou 4000 iterações em vez do padrão da malha, para quando o Cp ainda varia. Isso faz o papel do "continuar o cálculo" do RWIND, mas recomeçando a direção do zero.
   - Túnel mais longo atrás do modelo: o domínio já tem 15H a jusante (COST 732), mais que o padrão curto do RWIND.
-- `OpenFoamRunner.Read`: Cp = média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão. O resultado fica estável quando o erro da média é até 0,02, calculado por médias de 5 lotes seguidos (desvio dos lotes sobre √5, ou metade da diferença entre o primeiro e o último lote, o que for maior). Assim, a esteira oscilando em torno de um valor fixo não é mais confundida com média que ainda anda;
+- `OpenFoamRunner.Read`: Cp = média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão. O resultado fica estável quando o erro da média é até 0,03 (diferença entre as malhas grossa e média no prisma), calculado por médias de 5 lotes seguidos (desvio dos lotes sobre √5, ou metade da diferença entre o primeiro e o último lote, o que for maior). Assim, a esteira oscilando em torno de um valor fixo não é mais confundida com média que ainda anda;
   instável quando as metades da janela diferem mais de 0,02.
 
 ## Casos de vento com o Cp (F.5)
