@@ -149,6 +149,7 @@ public class BracingDesignTests
         var model = Frame(w, new MemberDesign { Role = MemberRole.Brace });
         var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150));
         var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal(nameof(BracingTemplates.Gusset), c.Template);
         Assert.Equal(2, c.Operations.OfType<BoltOperation>().Count());
         Assert.Equal(3, ConnectionGeometry.Plates(model, c).Count);
         // Cada parafuso cai dentro das chapas de emenda (as duas têm o mesmo retângulo, uma de cada lado).
@@ -433,6 +434,7 @@ public class BracingDesignTests
 
         var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150), splices: true);
         var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal(nameof(BracingTemplates.BoxSplice), c.Template);
         var read = BracingTemplates.ReadBoxSplice(model, c)!;
         var size = BracingDesign.Section(model.Members.First())!;
         Assert.Equal(BracingDesign.SizeBoxSplice(size.Width, size.Depth, size.Thickness, size.Area, steel.Name, 150), read.Layout);

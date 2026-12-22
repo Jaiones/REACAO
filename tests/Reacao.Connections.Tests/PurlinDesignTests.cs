@@ -61,6 +61,7 @@ public class PurlinDesignTests
         var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Shear(4, 6, 0.5));
         var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
         Assert.Equal((1, 3), (c.SupportingMember, c.SupportedMember));
+        Assert.Equal(nameof(PurlinTemplates.Cleat), c.Template);
         Assert.Equal(new[] { 4 }, c.OtherMembers);
         Assert.Equal(2, PurlinTemplates.Read(model, c).Count);
         Assert.Single(ConnectionGeometry.Plates(model, c));
@@ -191,6 +192,32 @@ public class PurlinDesignTests
         Assert.Equal((2, 3), (c.SupportingMember, c.SupportedMember));
         var plate = ConnectionGeometry.Plates(model, c).Single().Faces.SelectMany(f => f).ToList();
         Assert.True(plate.Min(x => x.Z) > 6, $"chapa abaixo do nó: {plate.Min(x => x.Z)}");
+    }
+
+    /// <summary>Longarina de fechamento (terça com a alma deitada) num nó do pilar: chapa soldada na face de fora do pilar, verificação passa.</summary>
+    [Fact]
+    public void Longarina_apoia_na_face_de_fora_do_pilar()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var column = new Section("CS 300 x 62", 0.008, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var girt = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var mid = model.AddNode(2, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), mid, column, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 0, 0, 6), column, steel));
+        model.AddMember(new Member(3, mid, model.AddNode(4, 0, 6, 3), girt, steel) { Design = new MemberDesign { Role = MemberRole.Purlin }, RollAngle = Math.PI / 2 });
+        // Pilar do outro lado do galpão: o lado de fora da longarina é x < 0.
+        model.AddMember(new Member(4, model.AddNode(5, 10, 0, 0), model.AddNode(6, 10, 0, 6), column, steel));
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), new Shear(1, 3, 0.5));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Contains(c.SupportingMember, new[] { 1, 2 });
+        var plate = ConnectionGeometry.Plates(model, c).Single().Faces.SelectMany(f => f).ToList();
+        Assert.True(plate.Max(x => x.X) <= -0.15 + 1e-6, $"chapa dentro do pilar: x máx = {plate.Max(x => x.X)}");
+        model.Connections = made.Connections;
+        Assert.True(Assert.Single(ConnectionChecks.Run(model, new Shear(1, 3, 0.5))).Trail!.Verdict!.Ok);
     }
 
     private sealed class Moment(double v, double m) : IDesignForces

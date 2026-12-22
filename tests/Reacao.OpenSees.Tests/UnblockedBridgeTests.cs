@@ -175,7 +175,7 @@ public class UnblockedExportTests
         Assert.True(python.Supported, string.Join(" | ", python.Blocking.Select(d => d.Message)));
         Assert.Contains("barra 1 sobre base elástica: 128 trechos", python.Script);
         Assert.Equal(129, Regex.Matches(python.Script!, @"ops\.element\('zeroLength'").Count);
-        Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) }, ScriptLanguage.Tcl).Supported);
+        Assert.True(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) }, ScriptLanguage.Tcl).Supported);
         Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }).Supported);
         Assert.False(OpenSeesExporter.Export(model, new EngineAnalysis[] { new ModalRequest(2) }).Supported);
 

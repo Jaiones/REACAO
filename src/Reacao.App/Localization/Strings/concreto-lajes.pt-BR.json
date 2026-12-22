@@ -17,5 +17,20 @@
   "slab.punching.Edge": "borda",
   "slab.punching.Corner": "canto",
   "slab.punching.needsSteel": "armar punção",
-  "slab.note": "Lajes maciças pelas cascas da malha (Wood e Armer, direções locais dos elementos) e punção nos pilares de concreto sem viga no nó (NBR 6118:2023, 19.3.3.2 e 19.5)."
+  "slab.note": "Lajes maciças pelas cascas da malha (Wood e Armer, direções locais dos elementos); nervuradas, treliçadas e vigotas pela nervura em T (13.2.4.2); punção nos pilares de concreto sem viga no nó, com capitel e aberturas (NBR 6118:2023, 19.3.3.2 e 19.5).",
+  "slab.col.type": "Tipo",
+  "slab.col.ribs": "Nervuras",
+  "slab.col.ribMdPos": "Md+ por nervura (kN·m)",
+  "slab.col.ribAsPos": "As+ (cm²)",
+  "slab.col.ribMdNeg": "Md− por nervura (kN·m)",
+  "slab.col.ribAsNeg": "As− (cm²)",
+  "slab.col.ribVd": "Vd (kN)",
+  "slab.col.ribShear": "Cortante",
+  "slab.ribbed.geometry": "geometria fora de 13.2.4.2",
+  "slab.ribbed.shell": "casca equivalente",
+  "slab.type.Ribbed": "nervurada",
+  "slab.type.Lattice": "treliçada",
+  "slab.type.PrecastJoist": "vigota",
+  "slab.punching.Capital": "capitel",
+  "slab.punching.Openings": "aberturas"
 }

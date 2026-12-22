@@ -1,0 +1,50 @@
+# 3. Lançar a estrutura
+
+## Gerador de pórtico
+
+**Modelo > Organização > Geradores** monta um pórtico plano por vãos e alturas, com esboço ao vivo.
+O pórtico entra como um passo do desfazer; depois copie-o com **Matriz** para formar o galpão.
+
+![Gerador de pórtico](imagens/gerador-portico.png)
+![Pórticos gerados em 3D](imagens/gerador-portico-3d.png)
+
+## Nós e barras
+
+- **Modelo > Desenhar > Nó**: clique na vista (snap na grade, nos nós e no meio das barras) ou digite as coordenadas.
+- **Modelo > Desenhar > Barra**: clique ponto a ponto; as barras saem encadeadas e reaproveitam os nós que já existem.
+  Enquanto desenha, digite o comprimento e o ângulo na cota que acompanha o cursor e confirme com Enter.
+
+![Ferramenta Nó](imagens/ferramenta-no.png)
+![Ferramenta Barra](imagens/ferramenta-barra.png)
+![Comprimento digitado na cota](imagens/cota-dinamica-digitando.png)
+
+A seção e o material da barra nova vêm das opções da ferramenta, no painel Propriedades.
+
+## Seção
+
+Selecione as barras e, em **Propriedades**, clique na seção. A janela mostra fabricação, formato, série e perfil,
+com o desenho e as propriedades. Na aba de disposição escolha a rotação, perfil deitado e ponto de inserção.
+
+![Escolha da seção](imagens/escolha-secao.png)
+![Disposição da seção](imagens/secao-disposicao.png)
+
+## Apoios e liberações
+
+- **Modelo > Desenhar > Apoio**: escolha o tipo (engaste, rótula, apoio móvel, engaste deslizante, molas…) e clique nos nós.
+- **Liberações** (em Propriedades da barra): rígido, livre ou mola em cada grau de liberdade das duas pontas.
+
+![Apoios](imagens/apoios.png)
+![Liberações](imagens/liberacoes.png)
+
+## Selecionar e editar
+
+- Clique num elemento para selecioná-lo. Arrastar da esquerda para a direita pega o que fica inteiro dentro da
+  janela; da direita para a esquerda pega também o que a janela cruza.
+- **Modelo > Seleção**: Tudo (Ctrl+A), Inverter, Mesma seção, Limpar (Esc).
+- Com várias barras selecionadas, o painel Propriedades edita todas de uma vez; campos com valores diferentes mostram "vários".
+- **Modelo > Editar**: Mover, Copiar, Espelhar, Matriz, Medir e Excluir (Delete).
+- **Unir em peça** junta barras alinhadas numa peça verificada inteira (flambagem e Lb). Barras unidas aparecem em negrito.
+- **Agrupar** liga barras: mudar a seção, o material, as liberações ou o tipo de uma muda as do grupo.
+
+![Seleção por janela](imagens/selecao-janela-arrastando.png)
+![Edição em lote](imagens/inspetor-em-lote.png)
