@@ -132,4 +132,31 @@ public class ShedAccessoriesTests
         model.Connections = [.. made];
         Assert.Empty(ConnectionInterference.Find(model));
     }
+
+    /// <summary>
+    /// Terça de tubo 100 × 100 sobre a mesa de viga W 410 × 46,1 (b_f = 140 mm): soldada direto, dois filetes ao longo
+    /// da largura da mesa (2·0,140 m), com a resultante da reação.
+    /// </summary>
+    [Fact]
+    public void Terça_de_tubo_sobre_viga_I_sai_soldada_na_mesa()
+    {
+        var model = new StructuralModel();
+        var rafter = S("W 410 x 46,1");
+        var tube = S("Tubo 100 x 100 x 4,75");
+        var mid = model.AddNode(2, 3, 0, 6);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 6), mid, rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 6), rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(3, model.AddNode(4, 3, -6, 6), mid, tube, Steel) { Design = role });
+        model.AddMember(new Member(4, mid, model.AddNode(5, 3, 6, 6), tube, Steel) { Design = role });
+
+        var c = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(false, false), new Axial(5)).Connections));
+        Assert.Equal(nameof(BracingTemplates.TubePurlin), c.Template);
+        var read = BracingTemplates.ReadTubePurlin(model, c)!.Value;
+        Assert.Equal(0.140, read.Layout.Contact, 3);
+        model.Connections = [c];
+        var trail = ConnectionChecks.Run(model, new Axial(5)).Single().Trail!;
+        Assert.Contains(trail.All(), s => s.Title == "Solda da terça na mesa");
+        Assert.True(trail.Verdict!.Ok);
+    }
 }

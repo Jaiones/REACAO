@@ -1102,10 +1102,12 @@ public static class BracingTemplates
                 keys[next++] = $"terca|{purlins[0].Section.Name}|{purlins.Count}|{layout}";
             }
 
-            // Terça de tubo retangular sobre banzo de tubo circular, quase perpendicular: soldada direto (uma ou duas em linha).
+            // Terça de tubo retangular sobre banzo de tubo circular ou sobre a mesa de viga I, quase perpendicular: soldada direto
+            // (uma ou duas em linha). Na viga I, os filetes correm pelas paredes da terça ao longo da largura da mesa.
             var boxPurlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && BracingDesign.Section(m) is { Shape: BraceShape.RectangularTube }
                 && !existing.Contains((node.Id, m.Id))).ToList();
-            if (boxPurlins.Count > 0 && here.Where(m => m.Design?.Role != MemberRole.Purlin && BracingDesign.Section(m) is { Shape: BraceShape.CircularTube }
+            if (boxPurlins.Count > 0 && here.Where(m => m.Design?.Role != MemberRole.Purlin
+                    && (BracingDesign.Section(m) is { Shape: BraceShape.CircularTube } || ConnectionChecks.Dimension(m, "bf") is not null)
                     && Math.Abs(Vector3.Dot(Direction(m, node.Id), Direction(boxPurlins[0], node.Id))) < 0.5)
                 .OrderBy(m => Math.Abs(Direction(m, node.Id).Z)).FirstOrDefault() is { } roundChord)
             {
@@ -1117,7 +1119,7 @@ public static class BracingTemplates
                     boxPurlins.RemoveAll(group.Contains);
                     var ps = BracingDesign.Section(p)!;
                     // shortcut: contato = menor lado da terça (a terça deitada com a altura na vertical); ler o giro da seção se houver terça de lado.
-                    var contact = Math.Min(ps.Width, ps.Depth);
+                    var contact = ConnectionChecks.Dimension(roundChord, "bf") ?? Math.Min(ps.Width, ps.Depth);
                     var force = forces is null ? 0 : group.Select(x => PurlinDesign.Governing(forces, x, node.Id)).Sum(f => Math.Sqrt(f.N * f.N + f.VWeb * f.VWeb + f.VLat * f.VLat));
                     var layout = new TubePurlinLayout(contact, TubePurlinDesign.WeldLeg(contact, ps.Thickness, force));
                     created.Add(TubePurlin(model, next, node.Id, roundChord.Id, group.Select(x => x.Id).ToList(), layout));

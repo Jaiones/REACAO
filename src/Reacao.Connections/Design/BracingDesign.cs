@@ -888,6 +888,13 @@ public static class BracingDesign
                 return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
+            if (BracingTemplates.ReadTubePurlin(model, c) is { } flat && Section(flat.Chord) is null)
+            {
+                var f = flat.Purlins.Select(p => PurlinDesign.Governing(forces, p, c.Node)).ToList();
+                return (f.OrderByDescending(x => x.VWeb).First().Combination is { Length: > 0 } name ? name : null,
+                    TubePurlinDesign.CheckOnFlange(flat.Layout, f.Sum(x => x.VWeb), f.Max(x => x.N), f.Sum(x => x.VLat), c.Id), null);
+            }
+
             if (BracingTemplates.ReadTubePurlin(model, c) is { } tp)
             {
                 var cs = Section(tp.Chord)!;
