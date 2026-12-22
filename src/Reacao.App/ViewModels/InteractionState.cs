@@ -63,6 +63,9 @@ public enum ToolMode
 
     /// <summary>Dois pontos da linha de base em planta: parede vertical com a altura da ferramenta (7.1d); segue encadeada.</summary>
     Wall,
+
+    /// <summary>Cantos da abertura; fecha no primeiro ponto (ou Enter) e vaza a laje que a contém.</summary>
+    Opening,
 }
 
 /// <summary>
@@ -164,7 +167,7 @@ public sealed partial class InteractionState : ObservableObject
             LastPoint = null;
             Prompt = ""; // o aviso da ferramenta anterior não fica na tela
         }
-        if (value is not (ToolMode.Plate or ToolMode.LoadPanel))
+        if (value is not (ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening))
             Outline = [];
         OnPropertyChanged(nameof(IsPointTool));
         OnPropertyChanged(nameof(ActiveKinds));

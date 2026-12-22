@@ -704,13 +704,23 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         foreach (var e in shapes ? f.PlateMesh : [])
             ctx.DrawGeometry(null, meshPen, Poly(e.Select(P).ToList()));
         var l = Localizer.Instance;
-        foreach (var (points, id, load, t) in f.Plates)
+        foreach (var (points, id, load, t, openings) in f.Plates)
         {
             var pts = points.Select(P).ToList();
             var selected = _vm!.Interaction.Selection.Plates.Contains(id);
             var hovered = IsHover(_vm.Hover, PickKind.Plate, id);
             if (shapes)
-                ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, Poly(pts));
+            {
+                // Abertura vazada (par-ímpar) e marcada com o X do desenho de formas.
+                var holes = openings.Where(o => o.Length >= 3).Select(o => o.Select(P).ToList()).ToList();
+                var shape = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = [Poly(pts), .. holes.Select(Poly)] };
+                ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, shape);
+                foreach (var h in holes.Where(h => h.Count == 4))
+                {
+                    ctx.DrawLine(edge, h[0], h[2]);
+                    ctx.DrawLine(edge, h[1], h[3]);
+                }
+            }
             var c = new Point(pts.Average(p => p.X), pts.Average(p => p.Y));
             var thickness = (t * 100).ToString("0.#", l.Culture) + " cm";
             var text = load == 0 ? $"L{id} · {thickness}" : $"L{id} · {thickness} · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";

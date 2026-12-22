@@ -288,7 +288,7 @@ public sealed class Frame
     public IReadOnlyList<(Vec2[] Points, int Id, double Load)> Panels { get; init; } = [];
 
     /// <summary>Lajes na tela: contorno projetado, número e a carga no caso mostrado (kN/m²).</summary>
-    public IReadOnlyList<(Vec2[] Points, int Id, double Load, double Thickness)> Plates { get; init; } = [];
+    public IReadOnlyList<(Vec2[] Points, int Id, double Load, double Thickness, Vec2[][] Openings)> Plates { get; init; } = [];
 
     /// <summary>Contornos dos elementos da malha que o cálculo gera (só com "mostrar malha").</summary>
     public IReadOnlyList<Vec2[]> PlateMesh { get; init; } = [];

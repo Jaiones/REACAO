@@ -245,7 +245,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Editor de seção digitada | Não existe. |
 | Editor de material | Materiais fora da lista (aços e concretos usuais) não têm editor. |
 | Barra cortada fora do plano | Barra paralela ao plano e fora dele aparece só como fantasma. |
-| Vértices e furos da laje | Os cantos da placa (laje ou parede) se editam um a um no inspetor, por coordenada, e o papel troca entre laje e parede (7.1d); não se arrastam cantos na vista, não se incluem nem se tiram cantos e não se abrem furos pela tela. O motivo de um canto recusado vem da validação da placa, só em português. |
+| Vértices e furos da laje | Os cantos da placa (laje ou parede) se editam um a um no inspetor, por coordenada, e o papel troca entre laje e parede (7.1d); não se arrastam cantos na vista e não se incluem nem se tiram cantos. Aberturas se fazem pela ferramenta Abertura e se tiram no inspetor, mas não se editam canto a canto. O motivo de um canto recusado vem da validação da placa, só em português. |
 | Cascas de arquivos antigos | Aparecem como faces planas. |
 | Desenho de sólidos | Sólidos aparecem pelas faces externas, sombreadas como as cascas; a face interna (dividida entre dois sólidos) não se desenha, e o tetraedro de 10 nós é desenhado pelos cantos (sem a curvatura das arestas). Sem camada própria para esconder sólidos. |
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
