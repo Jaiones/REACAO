@@ -2,6 +2,7 @@ using Reacao.Codes.Concrete;
 using Reacao.Connections.Design;
 using Reacao.Codes.Design;
 using Reacao.Editor.Document;
+using Reacao.Editor.Reports;
 using Reacao.Editor.Results;
 
 namespace Reacao.Editor.Assistant;
@@ -36,7 +37,7 @@ public static partial class AssistantReports
             .ToList();
         var summary = new ChecksSummary(rows.Count, rows.Count(r => r.Situacao == "atende"), rows.Count(r => r.Situacao == "não atende"),
             rows.Count(r => r.Situacao == "não verificada"), Math.Max(0, rows.Count - Math.Max(1, limite)));
-        return new ChecksReport(source, rows.Take(Math.Max(1, limite)).ToList(), Messages(result), Resumo: summary);
+        return new ChecksReport(source, rows.Take(Math.Max(1, limite)).ToList(), Messages(result), Resumo: summary, Fora: DesignCoverage.Outside(model));
     }
 
     /// <summary>
@@ -103,8 +104,9 @@ public static partial class AssistantReports
 
 
 /// <summary>Verificações das barras: de que arquivo vieram, uma linha por barra e as mensagens do cálculo.</summary>
+/// <param name="Fora">O que o modelo tem e estas verificações não cobrem (lajes, paredes, fundações, ligações).</param>
 public sealed record ChecksReport(string Arquivo, IReadOnlyList<MemberCheckInfo> Barras, IReadOnlyList<MessageInfo> Mensagens,
-    string? Aviso = null, ChecksSummary? Resumo = null);
+    string? Aviso = null, ChecksSummary? Resumo = null, IReadOnlyList<string>? Fora = null);
 
 /// <summary>Contagem de todas as barras verificadas; <c>Omitidas</c> são as que ficaram fora da lista pelo limite.</summary>
 public sealed record ChecksSummary(int Barras, int Atendem, int NaoAtendem, int NaoVerificadas, int Omitidas);

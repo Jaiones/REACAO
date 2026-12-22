@@ -27,6 +27,9 @@ public interface IDialogs
 
     /// <summary>Janela da troca pelo mais leve por grupo; verdadeiro quando o usuário aplica.</summary>
     Task<bool> ConfirmGroupOptimizationAsync(ViewModels.Panes.GroupOptimizeViewModel optimize) => Task.FromResult(false);
+
+    /// <summary>Quadro do cálculo anterior ao lado do atual.</summary>
+    Task ShowRunComparisonAsync(string title, IReadOnlyList<ViewModels.RunComparisonRow> rows) => Task.CompletedTask;
 }
 
 /// <summary>Seleção de arquivos .reacao. Devolve nulo se o usuário cancelar.</summary>

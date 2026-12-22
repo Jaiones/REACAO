@@ -77,4 +77,25 @@ public sealed class PrestressedSlabStressesTests
         Assert.Equal(0, PrestressedSlabFlexure.Design(30, 1, 0.13, 0.14, 0.0004, sigmaPd, c30).As);
         Assert.False(PrestressedSlabFlexure.Design(400, 1, 0.13, 0.14, 0.0004, sigmaPd, c30).Ok);
     }
+
+    [Fact]
+    public void Cracked_slab_with_prestress_force_balances_n_and_m()
+    {
+        // Sem força normal, o estádio II com N reproduz a flexão simples do BeamCracking (17.3.3.2, αe = 15).
+        Assert.Equal(Reacao.Codes.Concrete.Beams.BeamCracking.SteelStress(1, 0.13, 5e-4, 30), PrestressedSlabCracking.SteelStress(1, 0.16, 0.13, 5e-4, 0, 30), 3);
+        // Com N = −200 kN (cabo) e M = 30 kN·m: a resultante das tensões tem de devolver N e M em torno do meio da altura.
+        var s = PrestressedSlabCracking.SteelStress(1, 0.16, 0.13, 5e-4, -200, 30);
+        Assert.True(s > 0 && s < Reacao.Codes.Concrete.Beams.BeamCracking.SteelStress(1, 0.13, 5e-4, 30));
+        // x pela compatibilidade: σs = 15·σc·(d − x)/x; com Fs = As·σs, Fc = Fs − N e Fc = b·x·σc/2.
+        var fs = 5e-4 * s;
+        var fc = fs + 200;
+        // b·x·σc/2 = fc e σc = s·x/(15·(d − x)) ⇒ x²/(30·(d − x)) = fc/s; o momento confere.
+        double G(double x) => x * x / (30 * (0.13 - x)) - fc / s;
+        double lo = 1e-6, hi = 0.13 - 1e-9;
+        for (var i = 0; i < 200; i++) { var mid = (lo + hi) / 2; if (G(mid) > 0) hi = mid; else lo = mid; }
+        var x = (lo + hi) / 2;
+        Assert.Equal(30, fc * (0.08 - x / 3) + fs * (0.13 - 0.08), 6);
+        // Seção sem tração (N grande): sem fissura.
+        Assert.Equal(0, PrestressedSlabCracking.SteelStress(1, 0.16, 0.13, 5e-4, -2000, 30));
+    }
 }

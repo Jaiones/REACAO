@@ -16,6 +16,7 @@ public static partial class BuiltInCommands
         Ready(r, "results.export", RibbonTab.Results, "tools", "export", shell.ExportResults, canExecute: () => shell.HasResults);
         Ready(r, "results.loadReduction", RibbonTab.Results, "tools", "level", shell.OpenLoadReduction, canExecute: () => shell.HasResults);
         Ready(r, "results.extremes", RibbonTab.Results, "tools", "extremes", shell.ShowExtremes, canExecute: () => shell.HasResults);
+        Ready(r, "results.compareRuns", RibbonTab.Results, "tools", "table", shell.CompareRuns, canExecute: () => shell.HasResults);
         Ready(r, "design.steel", RibbonTab.Results, "design", "verify", shell.OpenMemberChecks, canExecute: () => shell.HasResults);
         Ready(r, "design.concrete", RibbonTab.Results, "design", "verify", shell.OpenConcreteChecks, canExecute: () => shell.HasResults);
         Ready(r, "design.timber", RibbonTab.Results, "design", "verify", shell.OpenTimberChecks, canExecute: () => shell.HasResults);

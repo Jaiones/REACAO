@@ -240,6 +240,7 @@ public sealed partial class MainWindowViewModel
 
     private void ApplyResults(Reacao.Editor.Results.ResultSet set, Reacao.Editor.Document.ModelDocument doc)
     {
+        RememberRun(set, doc);
         LastResults = set;
         Dock.Messages!.Show(set.Messages);
         ResultsView.SetResults(set, doc);

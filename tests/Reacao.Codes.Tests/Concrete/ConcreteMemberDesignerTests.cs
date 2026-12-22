@@ -73,6 +73,44 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void BeamWithTensionAddsNOverFydAndSmallEccentricityTensionsBothFaces()
+    {
+        // Viga 20 × 40, C30, d = h − borda: flexo-tração de grande excentricidade (17.2.2), Ms = Md − N·(d − h/2) e
+        // As = As(Ms) + N/fyd; com M/N < d − h/2, as duas faces tracionadas pelo equilíbrio em torno de cada armadura.
+        var model = Model(0.20, 0.40, MemberRole.Beam);
+        var c = new ConcreteDesignParameters(30);
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var d = 0.40 - edge;
+        var ys = d - 0.20;
+        var fyd = 500_000 / 1.15;
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 30, 0, 10, 0, 30, 0)])));
+        var k = r.Checks.Single(x => x.Id == "FLEXAO");
+        Assert.Equal("Flexo-tração", k.Title);
+        var expected = RectangularBeamFlexure.Design(0.2, 0.4, d, edge, 30 - 30 * ys, c).As + 30 / fyd;
+        Assert.Equal(expected / (0.04 * 0.08), k.Utilization, 9);
+
+        var small = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 300, 0, 0, 0, 10, 0)]))).Checks.Single(x => x.Id == "FLEXAO");
+        var near = 300 * (0.20 - edge + 10 / 300.0) / ((d - edge) * fyd);
+        var far = 300 * (ys - 10 / 300.0) / ((d - edge) * fyd);
+        Assert.Equal((Math.Max(near, RectangularBeamFlexure.Design(0.2, 0.4, d, edge, 0, c).AsMin) + far) / (0.04 * 0.08), small.Utilization, 9);
+        Assert.Equal(near + far, 300 / fyd, 9); // as duas faces somam N/fyd
+    }
+
+    [Fact]
+    public void BeamWithCompressionOrMinorAxisMomentIsNotChecked()
+    {
+        // Barra não marcada como pilar com Nd = −300 kN (> 10 % de fcd·Ac = 0,1·30000/1,4·0,08 = 171 kN): sem flexo-compressão,
+        // não verificada; momento no plano de menor inércia também.
+        var model = Model(0.20, 0.40, MemberRole.Beam);
+        var pressed = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, -300, 0, 10, 0, 30, 0)])));
+        Assert.Equal(CheckStatus.NotChecked, pressed.Status);
+        Assert.Contains(pressed.Notes, n => n.Id == "NORMAL_NA_VIGA" && n.Kind == CriteriaIssueKind.Error);
+        var oblique = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 0, 2, 10, 0, 30, 6)])));
+        Assert.Equal(CheckStatus.NotChecked, oblique.Status);
+        Assert.Equal(CheckStatus.Ok, Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, -100, 0, 10, 0, 30, 0)]))).Status);
+    }
+
+    [Fact]
     public void BeamWithTorsionChecksTheStrutsWithTheShearAtTheSamePoint()
     {
         // Viga 20 × 50, C30, TSd = 15 kN·m e VSd = 80 kN na ponta (17.7.2.2).

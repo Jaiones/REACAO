@@ -179,7 +179,7 @@ Identificador: `restricoes` (passo da trilha: `opensees.diferenca.restricoes`). 
 | | |
 | --- | --- |
 | **Reação** | Diafragma, igualdade de graus de liberdade e corpo rígido por eliminação dos graus dependentes (exata). |
-| **OpenSees** | A ponte usa equalDOF, rigidDiaphragm e rigidLink com o tratamento Transformation, também exato, que aceita uma restrição por nó dependente e não aceita restrições encadeadas; com um nó dependente de duas restrições (graus diferentes), as análises estáticas vão com multiplicadores de Lagrange, também exatos. Muitos modelos publicados ligam nós por molas elásticas muito rígidas (penalidade). |
+| **OpenSees** | A ponte usa equalDOF, rigidDiaphragm e rigidLink com o tratamento Transformation, também exato, que aceita uma restrição por nó dependente e não aceita restrições encadeadas; com um nó dependente de duas restrições (graus diferentes), as análises estáticas vão com multiplicadores de Lagrange, também exatos. Nas análises de vários passos (histórico no tempo e grandes deslocamentos), o nó mestre com apoio em parte dos graus que os dependentes usam também vai com multiplicadores de Lagrange: com Transformation o OpenSees 3.8 devolve errado o deslocamento desse mestre a partir do segundo passo, sem aviso. Muitos modelos publicados ligam nós por molas elásticas muito rígidas (penalidade). |
 | **Desvio esperado** | Pela ponte: nulo. Contra os pórticos SMF originais (molas de 10⁹): até 0,02% nos quatro primeiros períodos e 0,05% nos demais (docs/benchmarks.md). |
 | **Aparece em** | deslocamentos, períodos, formas dos modos |
 
