@@ -329,5 +329,80 @@
         </StackPanel>
       </ScrollViewer>
     </TabItem>
+    <!-- Muro, consolo e furo: calculadoras avulsas (RetainingWall, Corbel, BeamHoles), sem o modelo. -->
+    <TabItem Header="{l:Tr concreteModule.tab.pieces}">
+      <ScrollViewer Margin="0,8,0,0">
+        <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
+        <TextBlock Text="{l:Tr concreteModule.pieces.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Text="{l:Tr concreteModule.wall}" FontWeight="SemiBold" Margin="0,10,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.wall.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.wall.height}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding WallHeight}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.wall.stem}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding WallStem}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.wall.toe}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding WallToe}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.wall.heel}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding WallHeel}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.wall.base}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding WallBase}" Margin="2" />
+          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.soil.weight}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding SoilWeight}" Margin="2" />
+          <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.soil.friction}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding SoilFriction}" Margin="2" />
+          <TextBlock Grid.Row="7" Text="{l:Tr concreteModule.soil.baseFriction}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding SoilBaseFriction}" Margin="2" />
+          <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.soil.allowable}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding SoilAllowable}" Margin="2" />
+          <TextBlock Grid.Row="9" Text="{l:Tr concreteModule.soil.surcharge}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding SoilSurcharge}" Margin="2" />
+        </Grid>
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignWallCommand}" Classes="accent" />
+        <TextBlock Text="{Binding WallResult}" TextWrapping="Wrap" FontSize="12.5" />
+        <TextBlock Text="{l:Tr concreteModule.corbel}" FontWeight="SemiBold" Margin="0,10,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.corbel.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.corbel.fd}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding CorbelFd}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.corbel.hd}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding CorbelHd}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.corbel.a}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CorbelA}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.corbel.b}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding CorbelB}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.corbel.h}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding CorbelH}" Margin="2" />
+          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.corbel.d}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding CorbelD}" Margin="2" />
+          <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.corbel.bearing}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding CorbelBearing}" Margin="2" />
+        </Grid>
+        <CheckBox Content="{l:Tr concreteModule.corbel.gerber}" IsChecked="{Binding CorbelGerber}" />
+        <CheckBox Content="{l:Tr concreteModule.corbel.indirect}" IsChecked="{Binding CorbelIndirect}" />
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignCorbelCommand}" Classes="accent" />
+        <TextBlock Text="{Binding CorbelResult}" TextWrapping="Wrap" FontSize="12.5" />
+        <TextBlock Text="{l:Tr concreteModule.hole}" FontWeight="SemiBold" Margin="0,10,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.hole.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.hole.size}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding HoleSize}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.hole.toFace}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding HoleToFace}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.hole.toSupport}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding HoleToSupport}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.hole.toNext}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding HoleToNext}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.hole.beamHeight}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding HoleBeamHeight}" Margin="2" />
+          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.hole.cover}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding HoleCover}" Margin="2" />
+        </Grid>
+        <CheckBox Content="{l:Tr concreteModule.hole.inTension}" IsChecked="{Binding HoleInTension}" />
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding CheckHoleCommand}" Classes="accent" />
+        <TextBlock Text="{Binding HoleResult}" TextWrapping="Wrap" FontSize="12.5" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
   </TabControl>
 </UserControl>
