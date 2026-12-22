@@ -63,20 +63,21 @@ public class ConnectionFemBridgeTests : BridgeTestBase
             "base com travessas" => (ClassicTemplates.BaseWithTraverses(model, ConnectionDefaults.ColumnBase(model, 1, 3, 1)), axial),
             _ => (ConnectionDefaults.ColumnBase(model, 1, 3, 1), axial),
         };
+        var knee = kind == "joelho com mísula";
         var fem = ConnectionFem.Analyze(model, c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c), new[] { load }, meshSize: 0.04);
 
         // Quadrilátero do Reação × ASDShellQ4: deslocamentos, reações e forças nos parafusos, soldas e contato a 2% da maior
         // de cada grandeza. Rotações e momentos pequenos (giro no plano da casca, que cada formulação trata de um jeito)
         // a 10%.
-        // Nas duas últimas o desvio é maior: chapas unidas de topo passam às soldas o giro em torno da normal, que é fictício, e
-        // a mísula recortada tem triângulos, que pedem malha mais fina (docs/limitacoes.md). Giros e momentos das soldas só são impressos.
-        var loose = kind is "base com travessas" or "joelho com mísula";
+        // Nas duas últimas o desvio é maior: chapas unidas de topo passam às soldas o giro em torno da normal, que é fictício
+        // (docs/limitacoes.md). Giros e momentos das soldas só são impressos.
+        var loose = knee || kind == "base com travessas";
         var options = new ComparisonOptions
         {
-            RelativeTolerance = loose ? 0.1 : 0.02,
+            RelativeTolerance = kind == "base com travessas" ? 0.1 : 0.02,
             Tolerances = new Dictionary<ComparedQuantity, double>
             {
-                [ComparedQuantity.EndForce] = kind == "joelho com mísula" ? 0.2 : loose ? 0.1 : 0.02,
+                [ComparedQuantity.EndForce] = knee ? 0.04 : loose ? 0.1 : 0.02,
                 [ComparedQuantity.Rotation] = loose ? double.PositiveInfinity : 0.1,
                 [ComparedQuantity.ReactionMoment] = 0.1,
                 [ComparedQuantity.EndMoment] = loose ? double.PositiveInfinity : 0.1,
@@ -110,14 +111,13 @@ public class ConnectionFemBridgeTests : BridgeTestBase
 
     /// <summary>
     /// Análise plástica (8.6b) da chapa de extremidade: o script da ponte com as cascas trocadas por LayeredShell de 5 camadas
-    /// de J2Plasticity (von Mises com o mesmo encruamento) e a carga em 10 passos.
+    /// de J2Plasticity (von Mises com o mesmo encruamento) e a carga em 10 passos. O cortante transversal fica elástico, como
+    /// no Reação; com ele no critério (PlateFiber) o OpenSees desloca 17% mais (docs/limitacoes.md).
     /// </summary>
     [Fact]
     public async Task Plastica_da_chapa_de_extremidade()
     {
-        // Perto do colapso (90 kN·m) o quadrilátero em camadas do Reação amolece no próprio plano e o OpenSees não: ver
-        // docs/limitacoes.md, "Cascas em camadas: flexão no próprio plano".
-        const double load = 75;
+        const double load = 90;
         var installation = OpenSeesAvailability.Require();
         var model = Frame();
         var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
@@ -134,9 +134,10 @@ public class ConnectionFemBridgeTests : BridgeTestBase
         script = Regex.Replace(script, @"ops\.section\('ElasticMembranePlateSection', (\d+), ([^,]+), ([^,]+), ([^,]+), [^)]*\)", m =>
         {
             var (e, nu, t) = (m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value);
-            var tag = 9000 + 2 * number++;
+            var tag = 9000 + 3 * number++;
             return $"ops.nDMaterial('J2Plasticity', {tag}, {e} / 3 / (1 - 2 * {nu}), {e} / 2 / (1 + {nu}), {fy}, {fy}, 0.0, {e} / 999); "
-                + $"ops.nDMaterial('PlateFiber', {tag + 1}, {tag}); ops.section('LayeredShell', {m.Groups[1].Value}, 5, *([{tag + 1}, {t} / 5] * 5))";
+                + $"ops.nDMaterial('PlaneStress', {tag + 1}, {tag}); ops.nDMaterial('PlateFromPlaneStress', {tag + 2}, {tag + 1}, {e} / 2 / (1 + {nu})); "
+                + $"ops.section('LayeredShell', {m.Groups[1].Value}, 5, *([{tag + 2}, {t} / 5] * 5))";
         });
         Assert.True(number > 0);
         var start = script.IndexOf("def _estatica", StringComparison.Ordinal);

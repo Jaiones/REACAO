@@ -16,7 +16,7 @@ public sealed record EquivalentStiffness(double EI, double Mr, double Ic, double
 /// Flecha de viga retangular de concreto armado pela ABNT NBR 6118:2023: momento de fissuração (17.3.1, α = 1,5 e
 /// fct,m), rigidez equivalente de Branson com estádio II em αe = Es/Ecs (17.3.2.1.1) e fator da flecha diferida αf
 /// (17.3.2.1.2). Unidades kN e m; Es = 210 GPa.
-/// shortcut: só seção retangular e barras nervuradas; T e I entram com a fachada.
+/// T e L pelo <see cref="TeeStiffness"/> (α = 1,2). shortcut: barras nervuradas; seção I fica de fora.
 /// </summary>
 public static class BeamDeflection
 {
@@ -39,6 +39,42 @@ public static class BeamDeflection
         var c0 = -ae * (As * d + asCompression * dCompression);
         var x = (-b1 + Math.Sqrt(b1 * b1 - 4 * (bw / 2) * c0)) / bw;
         var iII = bw * x * x * x / 3 + ae * As * (d - x) * (d - x) + ae * asCompression * (x - dCompression) * (x - dCompression);
+
+        ma = Math.Abs(ma);
+        if (ma <= mr)
+            return new EquivalentStiffness(ecs * ic, mr, ic, iII, x) { Uncracked = true };
+        var r3 = Math.Pow(mr / ma, 3);
+        return new EquivalentStiffness(Math.Min(ecs * (r3 * ic + (1 - r3) * iII), ecs * ic), mr, ic, iII, x);
+    }
+
+    /// <summary>
+    /// Rigidez equivalente de viga T ou L (17.3.1 com α = 1,2 e 17.3.2.1.1): Ic e o centro de gravidade da seção bruta com a
+    /// mesa bf × hf no topo; com a mesa comprimida (momento positivo) o estádio II usa a mesa e, se x passa de hf, a alma
+    /// também; com a mesa tracionada (apoio) a parte comprimida é a alma, um retângulo bw. yt vai do centro de gravidade à
+    /// borda tracionada.
+    /// </summary>
+    public static EquivalentStiffness TeeStiffness(double bf, double hf, double bw, double h, double d, double As, double ma,
+        ConcreteDesignParameters concrete, double ecs, bool flangeCompressed)
+    {
+        if (!(bf >= bw && hf > 0 && hf < h && bw > 0 && d > 0 && d < h && As > 0 && ecs > 0))
+            throw new ArgumentException("Exige bf ≥ bw > 0, 0 < hf < h, As e Ecs maiores que zero e d < h.");
+        var (aFlange, aWeb) = (bf * hf, bw * (h - hf));
+        var ycg = (aFlange * hf / 2 + aWeb * (hf + (h - hf) / 2)) / (aFlange + aWeb);
+        var ic = bf * Math.Pow(hf, 3) / 12 + aFlange * Math.Pow(ycg - hf / 2, 2) + bw * Math.Pow(h - hf, 3) / 12 + aWeb * Math.Pow(hf + (h - hf) / 2 - ycg, 2);
+        var mr = 1.2 * concrete.Fctm * ic / (flangeCompressed ? h - ycg : ycg);
+
+        var aeAs = Es / ecs * As;
+        double x, iII;
+        var width = flangeCompressed ? bf : bw;
+        x = (-aeAs + Math.Sqrt(aeAs * aeAs + 2 * width * aeAs * d)) / width;
+        iII = width * x * x * x / 3 + aeAs * (d - x) * (d - x);
+        if (flangeCompressed && x > hf)
+        {
+            // bw·x²/2 + (bf − bw)·hf·(x − hf/2) = αe·As·(d − x)
+            var (qa, qb, qc) = (bw / 2, (bf - bw) * hf + aeAs, -((bf - bw) * hf * hf / 2 + aeAs * d));
+            x = (-qb + Math.Sqrt(qb * qb - 4 * qa * qc)) / (2 * qa);
+            iII = bw * x * x * x / 3 + (bf - bw) * Math.Pow(hf, 3) / 12 + (bf - bw) * hf * Math.Pow(x - hf / 2, 2) + aeAs * (d - x) * (d - x);
+        }
 
         ma = Math.Abs(ma);
         if (ma <= mr)

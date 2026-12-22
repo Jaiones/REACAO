@@ -9,6 +9,7 @@ using Reacao.Codes.Nbr;
 using Reacao.Codes.Timber;
 using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
 using Reacao.Solver;
@@ -65,7 +66,7 @@ public static class ProjectMemorial
                 : new ApostilaElement($"Laje {d.Name} ({d.Product})", null, [], [new(CriteriaIssueKind.Error, "LAJE_MISTA", d.Error ?? "Laje não verificada.")]) { Group = DeckGroup }));
         }
 
-        elements.AddRange(Foundations(document, set, forces));
+        elements.AddRange(Foundations(document, set));
 
         var chapters = new List<MemorialChapter>();
         if (Wind(document) is { } wind)
@@ -101,6 +102,19 @@ public static class ProjectMemorial
         _ => "ligação genérica",
     };
 
+    /// <summary>Figura da ligação (vista do lado da viga apoiada); sem figura quando a geometria não fecha.</summary>
+    private static string? Figure(StructuralModel model, SteelConnection c)
+    {
+        try
+        {
+            return ConnectionFigure.Svg(model, c);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Ligações de aço (ConnectionChecks), com a trilha da verificação que governa.</summary>
     private static IEnumerable<ApostilaElement> Connections(StructuralModel model, IDesignForces forces)
     {
@@ -127,7 +141,7 @@ public static class ProjectMemorial
             var norm = governing?.Norm ?? r.Trail.Norm ?? new NormReference("ABNT NBR 8800", "2024");
             var check = new MemberCheck(r.Trail.Id, governing?.Title ?? r.Trail.Title, norm, r.Combination ?? "", 0,
                 governing?.Verdict?.Utilization ?? 0, r.Trail);
-            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup };
+            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup, Figure = Figure(model, c) };
         }
     }
 
@@ -167,61 +181,12 @@ public static class ProjectMemorial
     /// Fundações gravadas (formato 24) verificadas por <see cref="FoundationDesigner.Check"/> com as reações de cada
     /// combinação, nos eixos a e b da fundação, como a janela de Fundações faz.
     /// </summary>
-    private static IEnumerable<ApostilaElement> Foundations(StructuralModel model, ResultSet set, IDesignForces forces)
-    {
-        foreach (var f in model.Foundations.OrderBy(f => f.Id))
+    private static IEnumerable<ApostilaElement> Foundations(StructuralModel model, ResultSet set) =>
+        FoundationChecks.Run(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
-            var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-            IReadOnlyList<FoundationLoad> LoadsAt(int node)
-            {
-                var loads = new List<FoundationLoad>();
-                foreach (var c in forces.Combinations)
-                {
-                    if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
-                        continue;
-                    NodeReaction r;
-                    try
-                    {
-                        r = Reaction(state, node);
-                    }
-                    catch (KeyNotFoundException)
-                    {
-                        continue;
-                    }
-
-                    // O pilar age na fundação com o oposto da reação (ver FoundationsViewModel), girado para a e b.
-                    double ma = -r.My, mb = r.Mx, ha = -r.Fx, hb = -r.Fy;
-                    loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
-                        ha * cos + hb * sin, -ha * sin + hb * cos));
-                }
-
-                return loads;
-            }
-
-            var result = FoundationDesigner.Check(f, LoadsAt, n => model.Nodes.FirstOrDefault(x => x.Id == n) is { } p ? (p.X, p.Y) : (0, 0));
-            var kind = f.Kind switch
-            {
-                FoundationKind.Footing => "sapata isolada",
-                FoundationKind.EdgeFooting => "sapata de divisa",
-                FoundationKind.CombinedFooting => "sapata associada",
-                _ => "bloco sobre estacas",
-            };
-            var node = f.Columns.Count > 0 ? f.Columns[0].Node : 0;
-            yield return ApostilaElement.From(result) with
-            {
-                Name = $"Fundação {f.Id} ({kind}, nó {node}, {N(f.A)} × {N(f.B)} × {N(f.H)} m)",
-                Group = FoundationGroup,
-            };
-        }
-    }
-
-    private readonly record struct NodeReaction(double Fx, double Fy, double Fz, double Mx, double My);
-
-    private static NodeReaction Reaction(IResultState state, int node)
-    {
-        var r = state.Reaction(node);
-        return new(r.Fx, r.Fy, r.Fz, r.Mx, r.My);
-    }
+            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m)",
+            Group = FoundationGroup,
+        });
 
     /// <summary>Vento da NBR 6123: os dados do projeto e a pressão dinâmica no topo, com S1, S2 e S3 citados.</summary>
     private static MemorialChapter? Wind(StructuralModel model)
@@ -395,7 +360,8 @@ public static class ProjectMemorial
         var ribbed = SlabChecks.Ribbed(model, set);
         var punching = SlabChecks.PunchingChecks(model, set);
         var service = flexure.Count == 0 ? [] : SlabChecks.Serviceability(model, set);
-        if (flexure.Count == 0 && ribbed.Count == 0 && punching.Count == 0)
+        var prestressed = SlabChecks.Prestressed(model, set);
+        if (flexure.Count == 0 && ribbed.Count == 0 && punching.Count == 0 && prestressed.Count == 0)
             return null;
         static string Cm2(double m2) => N(m2 * 1e4, "0.00");
         var tables = new List<MemorialTable>();
@@ -424,6 +390,19 @@ public static class ProjectMemorial
                         $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
             {
                 Failing = service.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (prestressed.Count > 0)
+        {
+            static string Mpa(double kn) => N(kn / 1000, "0.00");
+            tables.Add(new MemorialTable("Lajes protendidas: tensões nas faces no ato e em serviço (17.2.4.3.2 e 17.2.4.4), tração positiva",
+                ["Laje", "Situação", "Combinação", "Ponto (x; y, direção)", "σ topo / base (MPa)", "Limite compressão / tração (MPa)", "Item", "Aproveitamento", "Situação"],
+                prestressed.Select(r => (IReadOnlyList<string>)[r.Name, r.Check.Situation, r.Combination, $"{N(r.X)}; {N(r.Y)}, {r.Direction}",
+                    $"{Mpa(r.Check.Top)} / {Mpa(r.Check.Bottom)}", $"{Mpa(r.Check.CompressionLimit)} / {Mpa(r.Check.TensionLimit)}", r.Check.Item,
+                    N(r.Check.Utilization, "0.00"), r.Ok ? "atende" : "NÃO ATENDE"]).ToList())
+            {
+                Failing = prestressed.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });
         }
 

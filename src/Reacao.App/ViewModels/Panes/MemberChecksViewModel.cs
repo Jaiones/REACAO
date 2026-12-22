@@ -61,6 +61,9 @@ public sealed partial class MemberChecksViewModel : Document
 
     public ObservableCollection<MemberCheckRow> Rows { get; } = [];
 
+    /// <summary>Cálculo da última verificação (a comparação de cálculos lê o maior aproveitamento dele).</summary>
+    public ResultSet? Set { get; private set; }
+
     [ObservableProperty]
     private MemberCheckRow? _selected;
 
@@ -118,6 +121,7 @@ public sealed partial class MemberChecksViewModel : Document
         Rows.Clear();
         ClearConcrete();
         Trail = "";
+        Set = set;
         if (set.Model is null)
             return;
         var model = document;
@@ -135,14 +139,17 @@ public sealed partial class MemberChecksViewModel : Document
             }
 
             // Lajes e punção (só na tela do concreto) saem mesmo sem barras de concreto.
-            var (slabs, ribbed, punching, deck, service) = await Task.Run(() => CheckSlabs(set, model));
+            var (slabs, ribbed, punching, deck, service, prestress) = await Task.Run(() => CheckSlabs(set, model));
             FillSlabs(slabs, ribbed, punching);
             FillDeck(deck);
             FillService(service);
+            FillPrestress(prestress);
+            _foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
 
             var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
             if (ids.Count == 0)
             {
+                FillConcrete(model); // as fundações aparecem no status mesmo sem barras de concreto
                 Message = _l["checks.noMembers"];
                 Colors = null;
                 return;

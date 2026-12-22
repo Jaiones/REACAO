@@ -25,6 +25,7 @@ public static partial class BuiltInCommands
         Ready(r, "file.importIfc", RibbonTab.File, "exchange", "ifc", () => shell.ImportModel("ifc"));
         Ready(r, "file.importCsv", RibbonTab.File, "exchange", "import", () => shell.ImportModel("csv"));
         Ready(r, "file.exportIfc", RibbonTab.File, "exchange", "export", () => shell.ExportModel("ifc"));
+        Ready(r, "file.exportIfcPhysical", RibbonTab.File, "exchange", "export", () => shell.ExportModel("ifc-fisico"));
         Ready(r, "file.exportCsv", RibbonTab.File, "exchange", "export", () => shell.ExportModel("csv"));
         Ready(r, "file.importDxf", RibbonTab.File, "exchange", "dxf", () => shell.ImportModel("dxf"));
         Ready(r, "file.exportDxf", RibbonTab.File, "exchange", "export", () => shell.ExportModel("dxf"));

@@ -20,7 +20,9 @@ Obra, cliente, local, responsável técnico, revisão e as normas adotadas. Vão
 ## Unidades, motor e cálculo
 
 - **Unidades**: kN, tf ou kgf; m, cm ou mm. Só muda a exibição: o núcleo calcula em kN e m.
-- **Motor e cálculo**: motor oficial (Reação ou OpenSees), P-Delta, modal e flambagem.
+- **Motor e cálculo**: **Modelo** (espacial ou pórtico plano XZ), motor oficial (Reação ou OpenSees), P-Delta, modal e
+  flambagem. Um pórtico desenhado todo no plano XZ precisa do modelo plano: no espacial ele não tem rigidez fora do
+  plano, e o Verificar avisa.
 
 ## Biblioteca e materiais
 

@@ -1,3 +1,5 @@
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Slabs;
 using Reacao.Core.Model;
 using Reacao.Core.Preprocessing;
@@ -11,6 +13,31 @@ namespace Reacao.Editor.Results;
 public sealed record PrestressedSlabRow(int Plate, string Name, string Combination, SlabStressCheck Check, double X, double Y, char Direction)
 {
     public bool Ok => Check.Ok;
+}
+
+/// <summary>
+/// Seção de laje protendida no ELU numa faixa perpendicular aos cabos (direção 'x' ou 'y'), em <paramref name="Station"/>
+/// (coordenada global ao longo dos cabos). Md e Miso em kN·m na largura <paramref name="Width"/> da faixa; Md já sem o
+/// isostático (só o hiperestático do cabo, com o γp da combinação). As em m² por metro, na face tracionada.
+/// <paramref name="Strip"/> é "pilar", "central" ou "laje" (largura toda, sem pilares), de <paramref name="From"/> a
+/// <paramref name="To"/> na coordenada transversal.
+/// </summary>
+public sealed record PrestressedUltimateRow(int Plate, string Name, string Combination, char Direction, double Station, double Width,
+    bool Top, double Md, double Miso, double Ap, PrestressedFlexure Result, string Strip = "laje", double From = 0, double To = 0)
+{
+    public bool Ok => Result.Ok;
+
+    public double AsPerMeter => Result.As / Width;
+}
+
+/// <summary>
+/// Abertura de fissuras de laje com protensão parcial (ELS-W) numa faixa e estação, na combinação frequente: N e M somados
+/// na largura (kN, kN·m), armadura passiva As (m², a do ELU ou a mínima da Tabela 19.1) e σs no estádio II com N, kN/m².
+/// </summary>
+public sealed record PrestressedCrackRow(int Plate, string Name, string Combination, char Direction, double Station, string Strip,
+    double From, double To, bool Top, double N, double M, double As, double SteelStress, double Wk, double WkLimit)
+{
+    public bool Ok => Wk <= WkLimit + 1e-12;
 }
 
 public static partial class SlabChecks
@@ -94,4 +121,358 @@ public static partial class SlabChecks
 
         return rows;
     }
+
+    /// <summary>
+    /// ELU das lajes com cabos (formato 35) por faixas: em cada estação (centro de cada fila de cascas) o momento das cascas
+    /// é somado em cada faixa de pilar e central (<see cref="Strips"/>, Figura 14.9 da NBR 6118:2023) com os cabos que
+    /// passam nela; do caso dos cabos (calculado pelo Motor com as perdas imediatas) fica só o
+    /// hiperestático, caso − γp·Σ P·e, reduzido pelas perdas progressivas, e o isostático passa para o lado resistente e a seção é dimensionada pelo <see cref="PrestressedSlabFlexure"/> com os cabos do
+    /// lado tracionado. Os momentos das cascas já trazem a concentração junto aos pilares, então não se usam as
+    /// porcentagens do 14.7.8 (que são do pórtico múltiplo). Pior estação por laje, direção, faixa, face e combinação última.
+    /// shortcut: casca entra inteira na faixa do seu centro; vão/dp tomado acima de 35 (o Δσp menor); cascas alinhadas aos
+    /// eixos globais; cabos sem área ou com traçado oblíquo ficam de fora.
+    /// </summary>
+    public static IReadOnlyList<PrestressedUltimateRow> PrestressedUltimate(StructuralModel document, ResultSet set)
+    {
+        var rows = new List<PrestressedUltimateRow>();
+        if (set.Model is null)
+            return rows;
+        var ultimate = new ResultDesignForces(set).Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
+        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        foreach (var plate in document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 } && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(p.Material)))
+        {
+            if (Fck(plate.Material) is not { } fck)
+                continue;
+            var concrete = new ConcreteDesignParameters(fck);
+            var h = plate.Thickness;
+            var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+            var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            foreach (var direction in new[] { 'x', 'y' })
+            {
+                double Along(Vector3 v) => direction == 'x' ? v.X : v.Y;
+                double Across(Vector3 v) => direction == 'x' ? v.Y : v.X;
+                var tendons = plate.Tendons!.Where(t => t.Area is > 0 && t.Path.Count >= 2 && t.Eccentricities.Count == t.Path.Count
+                    && Math.Abs(Along(t.Path[^1] - t.Path[0])) > Math.Abs(Across(t.Path[^1] - t.Path[0]))).ToList();
+                if (tendons.Count == 0)
+                    continue;
+                var forces = tendons.ToDictionary(t => t, t => SegmentForces(plate, t));
+                var stations = shells.Select(s => Math.Round(s.Nodes.Average(n => direction == 'x' ? n.X : n.Y), 6)).Distinct().Order().ToList();
+                var lines = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m)))
+                    .Select(n => direction == 'x' ? n.Y : n.X).ToList();
+                var across = shells.SelectMany(s => s.Nodes).Select(n => direction == 'x' ? n.Y : n.X).ToList();
+                var bands = Strips(lines, across.Min(), across.Max());
+                foreach (var combination in ultimate)
+                {
+                    if (set.States.FirstOrDefault(s => s.Name == combination && s.Kind == ResultKind.Combination)?.State is not { } state)
+                        continue;
+                    // Casos dos cabos na combinação, com o γp de cada um.
+                    var tendonTerms = (document.Combinations.FirstOrDefault(c => c.Name == combination)?.Terms ?? [])
+                        .Where(t => tendons.Any(k => k.LoadCase == t.Case.Name))
+                        .Select(t => (State: set.States.FirstOrDefault(s => s.Name == t.Case.Name && s.Kind == ResultKind.Case)?.State, t.Factor, t.Case.Name))
+                        .Where(t => t.State is not null).ToList();
+                    foreach (var station in stations)
+                    foreach (var (bandIndex, band) in bands.Index())
+                    {
+                        bool InBand(double v) => v >= band.From - 1e-9 && (v < band.To - 1e-9 || bandIndex == bands.Count - 1);
+                        double total = 0, width = 0, caseTotal = 0;
+                        foreach (var shell in shells)
+                        {
+                            var a = shell.Nodes.Select(n => direction == 'x' ? n.X : n.Y).ToArray();
+                            if (station < a.Min() - 1e-9 || station > a.Max() + 1e-9 || Math.Abs(Math.Round(a.Average(), 6) - station) > 1e-6)
+                                continue;
+                            var c = shell.Nodes.Select(n => direction == 'x' ? n.Y : n.X).ToArray();
+                            if (!InBand(c.Average()))
+                                continue;
+                            var f = state.Shell(shell.Id);
+                            total += (direction == 'x' ? f.Mx : f.My) * (c.Max() - c.Min());
+                            foreach (var (caseState, factor, _) in tendonTerms)
+                            {
+                                var g = caseState!.Shell(shell.Id);
+                                caseTotal += factor * (direction == 'x' ? g.Mx : g.My) * (c.Max() - c.Min());
+                            }
+
+                            width += c.Max() - c.Min();
+                        }
+
+                        if (width <= 0)
+                            continue;
+                        // Cabos que cortam a estação: força e excentricidade interpoladas no trecho.
+                        var cut = new List<(double P, double E, SlabTendon T, double Factor)>();
+                        foreach (var t in tendons)
+                        {
+                            for (var i = 0; i + 1 < t.Path.Count; i++)
+                            {
+                                var (s0, s1) = (Along(t.Path[i]), Along(t.Path[i + 1]));
+                                if ((station - s0) * (station - s1) > 0 || s0 == s1)
+                                    continue;
+                                var k = (station - s0) / (s1 - s0);
+                                if (!InBand(Across(t.Path[i]) + k * (Across(t.Path[i + 1]) - Across(t.Path[i]))))
+                                    break;
+                                var factor = tendonTerms.Where(x => x.Name == t.LoadCase).Sum(x => x.Factor);
+                                cut.Add((forces[t][i], t.Eccentricities[i] + k * (t.Eccentricities[i + 1] - t.Eccentricities[i]), t, factor));
+                                break;
+                            }
+                        }
+
+                        // O caso dos cabos vem com as perdas imediatas: hiperestático = caso − isostático imediato, reduzido pelas
+                        // progressivas; o isostático sai do momento e vai para o lado resistente com P∞.
+                        var hyperstatic = caseTotal - cut.Sum(c => c.Factor * c.P * c.E);
+                        var md = total - caseTotal + hyperstatic * (1 - cut.Select(c => c.T.LongTermLosses).DefaultIfEmpty(0).Max());
+                        foreach (var i in Enumerable.Range(0, cut.Count))
+                            cut[i] = cut[i] with { P = cut[i].P * (1 - cut[i].T.LongTermLosses) };
+                        var miso = cut.Sum(c => c.P * c.E);
+                        foreach (var top in new[] { false, true })
+                        {
+                            var m = top ? -md : md;
+                            if (m <= 0)
+                                continue;
+                            // Cabos do lado tracionado: dp = h/2 + |e|.
+                            var active = cut.Where(c => top ? c.E > 0 : c.E < 0).ToList();
+                            var ap = active.Sum(c => c.T.Area!.Value);
+                            var d = h - cover - Bar / 2;
+                            var dp = ap > 0 ? active.Sum(c => c.T.Area!.Value * (h / 2 + Math.Abs(c.E))) / ap : d;
+                            double sigmaPd = 0;
+                            if (ap > 0)
+                            {
+                                var t0 = active[0].T;
+                                var fpyk = t0.Fpyk ?? 0.9 * (t0.Fptk ?? 1_900_000); // CP-190 RB quando não informado
+                                var sigmaPInf = active.Sum(c => c.P) / ap;
+                                sigmaPd = PrestressedSlabFlexure.SigmaPd(t0.Bonded, sigmaPInf,
+                                    PrestressedSlabFlexure.UnbondedIncrease(fck, ap, width, dp, double.PositiveInfinity), fpyk);
+                            }
+
+                            var r = PrestressedSlabFlexure.Design(m, width, d, dp, ap, sigmaPd, concrete);
+                            var row = new PrestressedUltimateRow(plate.Id, plate.Name ?? "", combination, direction, station, width, top, m, miso, ap, r,
+                                band.Kind, band.From, band.To);
+                            var same = rows.FindIndex(x => x.Plate == plate.Id && x.Direction == direction && x.Top == top && x.Combination == combination
+                                && x.From == band.From && x.To == band.To);
+                            if (same < 0)
+                                rows.Add(row);
+                            else if (!r.Ok || (rows[same].Ok && r.As > rows[same].Result.As))
+                                rows[same] = row;
+                        }
+                    }
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// ELS-W das lajes com protensão parcial apoiadas em vigas (Tabela 13.4: wk ≤ 0,2 mm na frequente; a laje lisa fica só
+    /// com o ELS-F, Nota 2): nas mesmas faixas e estações do ELU, N e M da combinação frequente com a protensão depois de
+    /// todas as perdas, a passiva da faixa e σs pelo <see cref="PrestressedSlabCracking"/>; wk pelo 17.3.3.2 com Acr até
+    /// 7,5φ, sem passar de h/2. A passiva é a malha adotada (formato 34, φ e espaçamento da camada, x por fora e y por
+    /// dentro) e, sem ela, a do ELU com piso na mínima da Tabela 19.1 com a ativa e φ de 10 mm.
+    /// Pior estação por faixa, face e combinação.
+    /// shortcut: malha adotada uniforme na laje (sem reforço de faixa); cabo aderente também tratado como força externa.
+    /// </summary>
+    public static IReadOnlyList<PrestressedCrackRow> PrestressedCracking(StructuralModel document, ResultSet set)
+    {
+        var rows = new List<PrestressedCrackRow>();
+        if (set.Model is null)
+            return rows;
+        var ultimate = PrestressedUltimate(document, set);
+        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        Reacao.Solver.IResultState? StateOf(string name, ResultKind kind) => set.States.FirstOrDefault(s => s.Name == name && s.Kind == kind)?.State;
+        foreach (var plate in document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 } && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(p.Material)))
+        {
+            if (Fck(plate.Material) is not { } fck || plate.Tendons!.Min(t => t.Prestressing) != PrestressLevel.Partial)
+                continue;
+            if (!document.Members.Any(m => document.EffectiveDesign(m).Role == MemberRole.Beam && OnPlane(plate, m.Start) && OnPlane(plate, m.End)))
+                continue; // laje lisa: só ELS-F (Nota 2 da Tabela 13.4)
+            var concrete = new ConcreteDesignParameters(fck);
+            var h = plate.Thickness;
+            var adopted = Reacao.Codes.Concrete.ConcreteMemberDesigner.SlabLayers(document, plate.Id);
+            var losses = plate.Tendons!.GroupBy(t => t.LoadCase).ToDictionary(g => g.Key, g => g.Max(t => t.LongTermLosses));
+            var bonded = plate.Tendons!.All(t => t.Bonded) ? SlabPrestress.Bonded : SlabPrestress.Unbonded;
+            var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+            var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            foreach (var direction in new[] { 'x', 'y' })
+            {
+                var designed = ultimate.Where(r => r.Plate == plate.Id && r.Direction == direction).ToList();
+                if (designed.Count == 0)
+                    continue;
+                double Along(ShellElement s) => s.Nodes.Average(n => direction == 'x' ? n.X : n.Y);
+                double Across(ShellElement s) => s.Nodes.Average(n => direction == 'x' ? n.Y : n.X);
+                var stations = shells.Select(s => Math.Round(Along(s), 6)).Distinct().Order().ToList();
+                var bands = designed.Select(r => (r.From, r.To, r.Strip)).Distinct().OrderBy(b => b.From).ToList();
+                foreach (var combination in document.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent))
+                {
+                    if (StateOf(combination.Name, ResultKind.Combination) is not { } state)
+                        continue;
+                    var terms = new List<(Reacao.Solver.IResultState State, double Factor)> { (state, 1.0) };
+                    foreach (var (loadCase, factor) in combination.Terms.Where(t => losses.ContainsKey(t.Case.Name)))
+                    {
+                        if (StateOf(loadCase.Name, ResultKind.Case) is { } tendon)
+                            terms.Add((tendon, -factor * losses[loadCase.Name]));
+                    }
+
+                    foreach (var station in stations)
+                    foreach (var (bandIndex, band) in bands.Index())
+                    {
+                        double n = 0, m = 0, width = 0;
+                        foreach (var shell in shells.Where(s => Math.Abs(Math.Round(Along(s), 6) - station) < 1e-6))
+                        {
+                            var c = Across(shell);
+                            if (c < band.From - 1e-9 || (c >= band.To - 1e-9 && bandIndex < bands.Count - 1))
+                                continue;
+                            var w = shell.Nodes.Max(v => direction == 'x' ? v.Y : v.X) - shell.Nodes.Min(v => direction == 'x' ? v.Y : v.X);
+                            foreach (var (st, k) in terms)
+                            {
+                                var f = st.Shell(shell.Id);
+                                (n, m) = (n + k * (direction == 'x' ? f.Nx : f.Ny) * w, m + k * (direction == 'x' ? f.Mx : f.My) * w);
+                            }
+
+                            width += w;
+                        }
+
+                        if (width <= 0)
+                            continue;
+                        foreach (var top in new[] { false, true })
+                        {
+                            var face = top ? -m : m;
+                            if (face <= 0)
+                                continue;
+                            // Camada adotada da face e direção: x por fora, y por dentro da x.
+                            (Reacao.Codes.Concrete.Detailing.SlabLayer? layer, Reacao.Codes.Concrete.Detailing.SlabLayer? outer) = (direction, top) switch
+                            {
+                                ('x', false) => (adopted.BottomX, null),
+                                ('y', false) => (adopted.BottomY, adopted.BottomX),
+                                ('x', true) => (adopted.TopX, null),
+                                _ => (adopted.TopY, adopted.TopX),
+                            };
+                            var phi = layer?.Diameter ?? Bar;
+                            var d = h - cover - (outer?.Diameter ?? (layer is null && direction == 'y' ? Bar : 0)) - phi / 2;
+                            var same = designed.Where(r => r.From == band.From && r.To == band.To && r.Top == top).ToList();
+                            var ap = designed.Where(r => r.From == band.From && r.To == band.To).Select(r => r.Ap).DefaultIfEmpty(0).Max();
+                            var min = SlabMinimumSteel.PerMeter(top ? SlabSteelPosition.Negative : SlabSteelPosition.PositiveTwoWay, h, d, concrete,
+                                prestress: bonded, activeSteel: ap / width) * width;
+                            var steel = layer is not null ? layer.AreaPerMeter * width
+                                : Math.Max(same.Select(r => r.Result.As).Where(double.IsFinite).DefaultIfEmpty(0).Max(), min);
+                            var sigma = steel > 0 ? PrestressedSlabCracking.SteelStress(width, h, d, steel, n, face) : double.PositiveInfinity;
+                            var acr = Math.Min(h - d + 7.5 * phi, h / 2) * width;
+                            var wk = sigma <= 0 ? 0 : double.IsFinite(sigma) ? BeamCracking.Width(phi, sigma, steel / acr, concrete).Wk : double.PositiveInfinity;
+                            var row = new PrestressedCrackRow(plate.Id, plate.Name ?? "", combination.Name, direction, station, band.Strip, band.From, band.To,
+                                top, n, face, steel, sigma, wk, PrestressedSlabCracking.PartialLimit);
+                            var index = rows.FindIndex(x => x.Plate == plate.Id && x.Direction == direction && x.From == band.From && x.To == band.To
+                                && x.Top == top && x.Combination == combination.Name);
+                            if (index < 0)
+                                rows.Add(row);
+                            else if (wk > rows[index].Wk)
+                                rows[index] = row;
+                        }
+                    }
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Faixas de pilar e centrais na coordenada transversal (Figura 14.9 da NBR 6118:2023): cada fila de pilares leva uma
+    /// faixa de ℓ/4 para cada lado, com ℓ a distância à fila vizinha; do lado da borda, até a borda, mas não mais que
+    /// ℓ/4 do vão do outro lado. O que sobra entre as faixas de pilar é faixa central. Sem pilares, a laje inteira.
+    /// </summary>
+    internal static List<(double From, double To, string Kind)> Strips(IEnumerable<double> columnLines, double min, double max)
+    {
+        var c = columnLines.Select(v => Math.Round(v, 2)).Where(v => v >= min - 1e-6 && v <= max + 1e-6).Distinct().Order().ToList();
+        if (c.Count == 0)
+            return [(min, max, "laje")];
+        var bands = new List<(double From, double To, string Kind)>();
+        var cursor = min;
+        for (var i = 0; i < c.Count; i++)
+        {
+            var below = i > 0 ? (c[i] - c[i - 1]) / 4 : Math.Min(c[i] - min, (i + 1 < c.Count ? c[i + 1] - c[i] : max - c[i]) / 4);
+            var above = i + 1 < c.Count ? (c[i + 1] - c[i]) / 4 : Math.Min(max - c[i], (i > 0 ? c[i] - c[i - 1] : c[i] - min) / 4);
+            var (from, to) = (Math.Max(min, c[i] - below), Math.Min(max, c[i] + above));
+            if (from > cursor + 1e-6)
+                bands.Add((cursor, from, "central"));
+            bands.Add((from, to, "pilar"));
+            cursor = to;
+        }
+
+        if (max > cursor + 1e-6)
+            bands.Add((cursor, max, "central"));
+        return bands;
+    }
+
+    /// <summary>
+    /// Força vertical dos cabos da laje que passam a menos de d/2 da face do pilar interno e atravessam o contorno C'
+    /// (2d da face, tomado como retângulo), Σ Pk,inf·sen α pelo <see cref="Punching.TendonLift"/> (19.5.5). A força em cada
+    /// trecho é a do caso do cabo (perdas imediatas, como o Motor) menos as progressivas.
+    /// shortcut: sem os cantos arredondados do contorno; c1 segue o X global, como as aberturas.
+    /// </summary>
+    internal static double TendonLift(Plate plate, Node node, double c1, double c2, double d)
+    {
+        var crossings = new List<(double, double)>();
+        foreach (var t in plate.Tendons ?? [])
+        {
+            if (t.Path.Count < 2 || t.Eccentricities.Count != t.Path.Count)
+                continue;
+            var points = t.Path.Select((p, i) => new Vector3(p.X - node.X, p.Y - node.Y, t.Eccentricities[i])).ToArray();
+            if (!Enumerable.Range(0, points.Length - 1).Any(i => Clip(points[i], points[i + 1], c1 / 2 + d / 2, c2 / 2 + d / 2) is not null))
+                continue;
+            var forces = SegmentForces(plate, t).Select(f => f * (1 - t.LongTermLosses)).ToArray();
+            for (var i = 0; i + 1 < points.Length; i++)
+            {
+                if (Clip(points[i], points[i + 1], c1 / 2 + 2 * d, c2 / 2 + 2 * d) is not { } c)
+                    continue;
+                var (a, b) = (points[i], points[i + 1]);
+                var plan = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                var alpha = Math.Atan2(b.Z - a.Z, plan);
+                var losses = 1 - forces[i] / t.JackingForce;
+                var force = Punching.CharacteristicInferior(forces[i], losses);
+                // Entra no contorno dentro do trecho, sai dentro do trecho: uma travessia cada.
+                if (c.T0 > 0)
+                    crossings.Add((force, alpha));
+                if (c.T1 < 1)
+                    crossings.Add((force, alpha));
+            }
+        }
+
+        return Punching.TendonLift(crossings);
+    }
+
+    // Trecho do segmento a–b (em planta) dentro do retângulo |x| ≤ hx, |y| ≤ hy (Liang–Barsky); nulo se não toca.
+    private static (double T0, double T1)? Clip(Vector3 a, Vector3 b, double hx, double hy)
+    {
+        double t0 = 0, t1 = 1;
+        var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+        foreach (var (p, q) in new[] { (-dx, a.X + hx), (dx, hx - a.X), (-dy, a.Y + hy), (dy, hy - a.Y) })
+        {
+            if (p == 0)
+            {
+                if (q < 0)
+                    return null;
+                continue;
+            }
+
+            var r = q / p;
+            if (p < 0)
+                t0 = Math.Max(t0, r);
+            else
+                t1 = Math.Min(t1, r);
+            if (t0 > t1)
+                return null;
+        }
+
+        return (t0, t1);
+    }
+
+    // Força em cada trecho depois das perdas imediatas, a mesma que o Motor lança no caso do cabo (atrito, cravação com
+    // Area, encurtamento elástico, BothEnds): ShellTendonLoads.AddTo num caso descartável. As progressivas ficam com quem chama.
+    private static double[] SegmentForces(Plate plate, SlabTendon t) =>
+        [.. Reacao.Core.Loading.ShellTendonLoads.AddTo(new LoadCase("_"), new Reacao.Core.Loading.ShellTendon(
+            [.. t.Path.Select((p, i) => new Node(-1 - i, p.X, p.Y, p.Z))], PlaneGeometry.Normal(plate.Outline), t.Eccentricities, t.JackingForce)
+        {
+            CurvatureFriction = t.Friction,
+            Wobble = t.Wobble,
+            OtherLosses = t.ElasticShortening,
+            AnchorSlip = t.Area is > 0 ? t.AnchorSlip : 0,
+            AxialRigidity = (t.Area ?? 0) * t.Ep,
+            BothEnds = t.BothEnds,
+        })];
 }

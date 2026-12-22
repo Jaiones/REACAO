@@ -53,6 +53,8 @@ public static class ModelScan
         }
 
         // O que só a interface confere (observações; não impedem o cálculo).
+        if (IsPlanarIn3D(d))
+            result.Add(new ResultMessage(MessageSeverity.Warning, "scan.planarIn3d", l["scan.planarIn3d"], []));
         foreach (var lc in d.LoadCases.Where(x => x.Loads.Count == 0 && !x.IncludeSelfWeight))
             result.Add(new ResultMessage(MessageSeverity.Note, "scan.emptyCase", l.Format("scan.emptyCase", lc.Name), []));
 
@@ -93,6 +95,14 @@ public static class ModelScan
     }
 
     /// <summary>Resumo para a barra de status: verificações que passaram, erros e avisos.</summary>
+    /// <summary>
+    /// Teste de usuário novo (22/12): um pórtico desenhado no plano XZ num projeto espacial é mecanismo fora do plano
+    /// (o cálculo diz "sem rigidez em Rx"). Verdadeiro quando há barras, nenhuma casca, laje ou sólido e todos os nós em Y = 0.
+    /// </summary>
+    public static bool IsPlanarIn3D(ModelDocument d) =>
+        d.Space == ModelSpace.Space && d.Members.Count > 0 && d.Shells.Count + d.Plates.Count + d.Solids.Count == 0
+        && d.Nodes.Values.All(n => Math.Abs(n.Y) < 1e-6);
+
     public static (int Ok, int Errors, int Warnings) Summary(IReadOnlyList<ResultMessage> messages) =>
         (messages.Count(m => m.Severity == MessageSeverity.Ok),
          messages.Count(m => m.Severity == MessageSeverity.Error),
