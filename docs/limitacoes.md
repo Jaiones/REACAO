@@ -591,7 +591,7 @@ Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à
 | Furos | Só furos-padrão (Tabela 14); alargados e alongados ainda não |
 | Tipos | Viga-pilar e viga-viga (chapa de cisalhamento, cantoneiras de alma, chapa de extremidade), base de pilar e emenda com talas |
 | Verificação montada | Cantoneiras de alma, chapa de cisalhamento e chapa de extremidade, só à cortante; ligação genérica ainda não |
-| Chapa de cisalhamento: solda | A solda no apoio leva só V (a excentricidade fica com os parafusos); sem a regra de ductilidade da espessura da chapa |
+| Chapa de cisalhamento: solda e vizinhança | A solda no apoio leva só V (a excentricidade fica com os parafusos); a garganta ≥ 0,5·t_p (0,6 acima de 300 MPa) segue o SCI P358 e a solda padrão cresce com a chapa. Alma da viga sem recorte (sem rasgamento de viga recortada); contato na alma da viga com a menor distância entre o furo seguinte e a ponta da viga, sem separar as direções vertical e horizontal; alma do apoio (cisalhamento local e punção) só em alma de pilar ou de viga, não na mesa |
 | Chapa de extremidade: momento | Só a cortante, pelos cordões da alma; momento, solda das mesas, tração nos parafusos e efeito alavanca ainda não |
 | Chapa de extremidade: borda lateral | A distância do furo à borda lateral sai da largura da chapa; a `EndDistance` do grupo é ignorada |
 | Cantoneiras: esforços | Só a cortante; força normal na viga ainda não |
