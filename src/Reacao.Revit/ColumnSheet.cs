@@ -72,18 +72,18 @@ public static class ColumnSheet
         View Detail(AssemblyDetailViewOrientation from, string name, int scale, ViewDetailLevel level, IEnumerable<XYZ> crop)
         {
             var view = AssemblyViewUtils.CreateDetailSection(doc, assembly, from);
-            (view.Name, view.Scale, view.DetailLevel) = ($"Pilar {bar} - {name}", scale, level);
-            Paint(doc, view, column);
+            (view.Name, view.Scale, view.DetailLevel) = ($"Pilar {bar} - {name}", scale, ViewDetailLevel.Fine);
+            Paint(doc, view, column, level);
             foreach (var r in rebars)
                 r.SetUnobscuredInView(view, true);
             Crop(view, crop);
             return view;
         }
 
-        // Nas elevações o nível médio desenha cada vergalhão como uma linha; na seção o fino mostra a bitola.
+        // Nas elevações o nível baixo desenha cada vergalhão como uma linha; na seção o fino mostra a bitola.
         var ends = longitudinal.SelectMany(r => Axis(r)).ToList();
-        var sideH = Detail(AssemblyDetailViewOrientation.ElevationRight, "Vista H", tall, ViewDetailLevel.Medium, [.. corners, .. ends]);
-        var sideB = Detail(AssemblyDetailViewOrientation.ElevationFront, "Vista B", tall, ViewDetailLevel.Medium, [.. corners, .. ends]);
+        var sideH = Detail(AssemblyDetailViewOrientation.ElevationRight, "Vista H", tall, ViewDetailLevel.Coarse, [.. corners, .. ends]);
+        var sideB = Detail(AssemblyDetailViewOrientation.ElevationFront, "Vista B", tall, ViewDetailLevel.Coarse, [.. corners, .. ends]);
         var size = Math.Max(Extent(corners, XYZ.BasisX), Extent(corners, XYZ.BasisY));
         var section = Detail(AssemblyDetailViewOrientation.HorizontalDetail, "Seção", ScaleFor(size, 120, SectionScale, 25, 50), ViewDetailLevel.Fine, corners);
         doc.Regenerate();
@@ -149,10 +149,13 @@ public static class ColumnSheet
             var (from, to) = (axis.Min(p => p.Z), axis.Max(p => p.Z));
             double Y(double z) => down + PaperOf(z - bottom, sideH);
             draw.Line(SheetDrawing.Outline, (next, Y(from)), (next, Y(to)));
-            foreach (var (a, b) in new[] { (from, Math.Min(to, top)), (top, to) })
+            // A espera é o que sobra do comprimento da chamada, para as duas medidas somarem o C.
+            var total = group.First().get_Parameter(BuiltInParameter.REBAR_ELEM_LENGTH)?.AsDouble() ?? to - from;
+            var inside = Math.Min(to, top) - from;
+            foreach (var (a, b, text) in new[] { (from, from + inside, $"{WholeCentimeters(inside)}"), (top, to, $"{WholeCentimeters(total) - WholeCentimeters(inside)}") })
             {
                 if (Millimeters(b - a) > 1)
-                    draw.Text(Centimeters(b - a), next - 1, Y((a + b) / 2), HorizontalTextAlignment.Center, VerticalTextAlignment.Bottom, vertical: true);
+                    draw.Text(text, next - 1, Y((a + b) / 2), HorizontalTextAlignment.Center, VerticalTextAlignment.Bottom, vertical: true);
             }
 
             draw.Text($"{group.Sum(r => r.NumberOfBarPositions)} {group.Key} {Bar(group.First())}", next + 1, Y((from + Math.Min(to, top)) / 2),
@@ -208,7 +211,7 @@ public static class ColumnSheet
     }
 
     /// <summary>Concreto cinza e armadura azul, sem as marcas de corte das outras vistas.</summary>
-    private static void Paint(Document doc, View view, FamilyInstance column)
+    private static void Paint(Document doc, View view, FamilyInstance column, ViewDetailLevel rebar)
     {
         using var collector = new FilteredElementCollector(doc);
         var solid = collector.OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().FirstOrDefault(f => f.GetFillPattern().IsSolidFill)?.Id ?? ElementId.InvalidElementId;
@@ -218,7 +221,7 @@ public static class ColumnSheet
             .SetProjectionLineColor(black).SetCutLineColor(black).SetProjectionLineWeight(1).SetCutLineWeight(1);
         view.SetElementOverrides(column.Id, concrete);
         using var steel = new OverrideGraphicSettings();
-        steel.SetProjectionLineColor(blue).SetCutLineColor(blue).SetProjectionLineWeight(1).SetCutLineWeight(1);
+        steel.SetProjectionLineColor(blue).SetCutLineColor(blue).SetProjectionLineWeight(1).SetCutLineWeight(1).SetDetailLevel(rebar);
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Rebar), steel);
         var marks = new ElementId(BuiltInCategory.OST_Sections);
         if (view.CanCategoryBeHidden(marks))
@@ -420,7 +423,9 @@ public static class ColumnSheet
     private static double Diameter(Document doc, Rebar rebar) => ((RebarBarType)doc.GetElement(rebar.GetTypeId())).BarNominalDiameter;
 
     /// <summary>Pés em centímetros inteiros, como na lista de ferros.</summary>
-    private static string Centimeters(double feet) => Math.Round(Math.Round(Millimeters(feet), 3) / 10, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
+    private static int WholeCentimeters(double feet) => (int)Math.Round(Math.Round(Millimeters(feet), 3) / 10, MidpointRounding.AwayFromZero);
+
+    private static string Centimeters(double feet) => WholeCentimeters(feet).ToString(CultureInfo.InvariantCulture);
 
     private static FamilySymbol? TitleBlock(Document doc, string name)
     {
