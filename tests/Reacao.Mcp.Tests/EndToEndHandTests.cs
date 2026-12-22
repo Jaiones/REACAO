@@ -13,7 +13,11 @@ public sealed class EndToEndHandTests
 {
     private static ResultsReport State(string path, string state) => ReadTools.Results(path, state);
 
-    private static double SumFz(ResultsReport r) => r.Nos!.Sum(n => n.Fz ?? 0);
+    private static double SumFz(ResultsReport r)
+    {
+        Assert.Equal(r.Nos!.Sum(n => n.Fz ?? 0), r.SomaReacoes![2], 9);
+        return r.SomaReacoes[2];
+    }
 
     [Fact]
     public void Balanco_com_carga_uniforme_da_reacao_e_flecha_da_formula()

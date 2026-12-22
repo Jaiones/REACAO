@@ -178,6 +178,8 @@ public sealed class EndToEndTests
             TestContext.Current.TestOutputHelper?.WriteLine("maior: " + string.Join("; ", checks.Barras.Take(2).Select(b => $"{b.No} {b.Secao} {b.Aproveitamento:0.00} {b.Governa?.Titulo}")));
             Timed("uma barra", () => DesignTools.Checks(path, checks.Barras[0].No));
             Timed("resultados", () => ReadTools.Results(path));
+            Timed("resultados de G", () => ReadTools.Results(path, "G"));
+            Timed("envoltória", () => ReadTools.Results(path, "Envoltória"));
             Timed("estabilidade", () => StabilityTools.Stability(path));
             Timed("quantitativos", () => QuantityTools.Quantities(path));
             Timed("modelo", () => ReadTools.ReadModel(path));
