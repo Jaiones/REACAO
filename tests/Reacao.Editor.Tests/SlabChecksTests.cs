@@ -401,4 +401,15 @@ public sealed class SlabChecksTests
         Assert.True(row.GeometryOk);
         Assert.Empty(SlabChecks.Flexure(m, set)); // a nervurada não entra na aba das maciças
     }
+
+    [Fact]
+    public void Unbonded_increase_uses_the_span_between_the_column_lines_around_the_station()
+    {
+        // 17.2.2 c: ℓ é o vão de cada estação; fora das linhas (balanço) fica ∞, o acréscimo menor.
+        double[] lines = [0, 6, 14];
+        Assert.Equal(6, SlabChecks.SpanAt(lines, 2.5), 12);
+        Assert.Equal(8, SlabChecks.SpanAt(lines, 10), 12);
+        Assert.True(double.IsPositiveInfinity(SlabChecks.SpanAt(lines, 15)));
+        Assert.True(double.IsPositiveInfinity(SlabChecks.SpanAt([], 1)));
+    }
 }

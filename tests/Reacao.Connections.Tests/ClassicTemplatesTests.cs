@@ -397,6 +397,23 @@ public class ClassicTemplatesTests
         Assert.Empty(ConnectionGenerator.Mismatches(model, pinned));
     }
 
+    [Fact]
+    public void Pilar_continuo_com_viga_rigida_nas_duas_mesas_tem_um_jogo_de_enrijecedores_so()
+    {
+        // Antes as duas chapas estendidas punham os mesmos enrijecedores no pilar e eles se cruzavam (10,8 mm).
+        var model = Top();
+        var column = model.GetMember(1);
+        var beam = model.GetMember(2);
+        model.AddMember(new Member(4, model.GetNode(1), model.AddNode(5, 0, 0, 6), column.Section, column.Material));
+        model.AddMember(new Member(3, model.AddNode(4, -6, 0, 3), model.GetNode(1), beam.Section, beam.Material));
+        model.Connections = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections;
+        Assert.Equal(2, model.Connections.Count);
+        Assert.All(model.Connections, c => Assert.Equal(nameof(ClassicTemplates.ExtendedEndPlate), ((GenericConnection)c).Template));
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.NotEmpty(((GenericConnection)model.Connections[0]).Operations.OfType<StiffenerOperation>());
+        Assert.Empty(((GenericConnection)model.Connections[1]).Operations.OfType<StiffenerOperation>());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

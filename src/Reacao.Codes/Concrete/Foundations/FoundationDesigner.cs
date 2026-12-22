@@ -28,6 +28,9 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
     /// </summary>
     // shortcut: sapata sem o tronco de pirâmide (a favor do solo, contra o arrancamento só no chanfro).
     public double Weight { get; init; } = FoundationDesigner.ConcreteUnitWeight * A * B * H;
+
+    /// <summary>Coeficiente de atrito base–solo μ = tg δ; nulo = não informado (o deslizamento fica como nota).</summary>
+    public double? SoilFriction { get; init; }
 }
 
 /// <summary>Bloco rígido com n estacas iguais em polígono regular e pilar centrado. Dimensões em m, cargas em kN.</summary>
@@ -149,6 +152,8 @@ public static partial class FoundationDesigner
 
         if (Uplift(loads, f.Weight, "a sapata") is { } uplift)
             checks.Add(uplift);
+        if (f.SoilFriction is { } mu && Sliding(loads, f.Weight, mu) is { } sliding)
+            checks.Add(sliding);
         return WithSliding(new(nodeId, null, checks, notes), loads);
     }
 
@@ -221,10 +226,35 @@ public static partial class FoundationDesigner
     // shortcut: sem μ solo-concreto no critério, o deslizamento (NBR 6122) fica como nota; virar verificação quando o critério tiver μ.
     // O tombamento já aparece: resultante fora da base dá aproveitamento infinito no solo ou nas estacas.
     internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
-        r.Notes.Any(n => n.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
+        r.Notes.Any(n => n.Id == "DESLIZAMENTO") || r.Checks.Any(k => k.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
             ? r
             : r with { Notes = [.. r.Notes, new(CriteriaIssueKind.Note, "DESLIZAMENTO",
                 $"Força horizontal na base (até {Math.Sqrt(h.Ha * h.Ha + h.Hb * h.Hb):0.##} kN em {h.Combination}): o deslizamento no solo e o esforço lateral nas estacas não foram verificados (NBR 6122).")] };
+
+    /// <summary>Fator de segurança ao deslizamento usado na prática da NBR 6122 (combinações de serviço).</summary>
+    public const double SlidingSafetyFactor = 1.5;
+
+    /// <summary>
+    /// Deslizamento da base em serviço: FS·H ≤ μ·(N + W), H a resultante de Ha e Hb e W o peso da sapata e do aterro.
+    /// Nulo sem força horizontal; base tracionada (N + W ≤ 0) dá aproveitamento infinito.
+    /// </summary>
+    internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu)
+    {
+        var pushed = loads.Where(l => !l.Ultimate && Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).ToList();
+        if (pushed.Count == 0)
+            return null;
+        return Worst(pushed.Select(l =>
+        {
+            var h = Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb);
+            var resist = mu * (l.N + weight);
+            var u = resist > 0 ? SlidingSafetyFactor * h / resist : double.PositiveInfinity;
+            return new MemberCheck("DESLIZAMENTO", "Deslizamento da base", new NormReference("ABNT NBR 6122", "2019"), l.Combination, 0, u,
+                Step("DESLIZAMENTO", "Deslizamento da base", "FS·H ≤ μ·(N + W)", u,
+                    Sym("H", h, "kN", "força horizontal de serviço"), Sym("N", l.N, "kN", "força normal de serviço"),
+                    Sym("W", weight, "kN", "peso da sapata e do aterro"), Sym("μ", mu, "", "atrito base–solo"),
+                    Sym("FS", SlidingSafetyFactor, "", "fator de segurança")));
+        }));
+    }
 
     private static MemberCheck Worst(IEnumerable<MemberCheck> checks) => checks.MaxBy(k => k.Utilization)!;
 
