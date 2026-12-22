@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete;
 using Reacao.Connections.Design;
 using Reacao.Codes.Design;
 using Reacao.Editor.Document;
@@ -26,26 +27,62 @@ public static partial class AssistantReports
 
         var forces = new ResultDesignForces(result);
         if (!forces.Combinations.Any(c => c.Ultimate))
-            return new ChecksReport(source, [], Messages(result),
-                "Não há combinação última calculada: a verificação usa as combinações ELU do modelo.");
+            return new ChecksReport(source, [], Messages(result), NoUltimate(document));
 
-        var ids = barra is { } one ? new[] { one } : null;
-        // Madeira pela NBR 7190 (TimberMemberDesigner, ADR 0202) no lugar da linha da fachada de aço.
-        var timber = new Reacao.Codes.Timber.TimberMemberDesigner().Check(model, forces, ids).ToDictionary(r => r.MemberId);
-        var results = new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, ids).Select(r => timber.GetValueOrDefault(r.MemberId, r)).ToList();
+        var (results, codes) = Design(model, forces, barra is { } one ? [one] : null);
         var members = model.Members.ToDictionary(m => m.Id);
         var rows = results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization)
-            .Select(r => Row(r, members[r.MemberId].Section.Name, detailed: barra is not null, timber.ContainsKey(r.MemberId) && r.Checks.Count > 0))
+            .Select(r => Row(r, members[r.MemberId].Section.Name, detailed: barra is not null, codes.GetValueOrDefault(r.MemberId)))
             .ToList();
         var summary = new ChecksSummary(rows.Count, rows.Count(r => r.Situacao == "atende"), rows.Count(r => r.Situacao == "não atende"),
             rows.Count(r => r.Situacao == "não verificada"), Math.Max(0, rows.Count - Math.Max(1, limite)));
         return new ChecksReport(source, rows.Take(Math.Max(1, limite)).ToList(), Messages(result), Resumo: summary);
     }
 
-    private static MemberCheckInfo Row(MemberCheckResult r, string section, bool detailed, bool timber = false) => new(
+    /// <summary>
+    /// Por que não há combinação última nos resultados: o modelo não tem (falta gerar) ou tem e elas não calcularam
+    /// (mecanismo, barra solta, apoio faltando: as mensagens dizem onde).
+    /// </summary>
+    internal static string NoUltimate(ModelDocument document) =>
+        document.Combinations.Any(c => c.Kind is Core.Model.CombinationKind.UltimateNormal or Core.Model.CombinationKind.UltimateSpecial
+            or Core.Model.CombinationKind.UltimateExceptional || (c.Kind == Core.Model.CombinationKind.User && !c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase)))
+            ? "As combinações últimas do modelo não calcularam: veja as mensagens (mecanismo, barra solta ou apoio faltando)."
+            : "O modelo não tem combinação última: proponha gerar_combinacoes (NBR 8681, pela natureza dos casos) ou crie as combinações na tela.";
+
+    /// <summary>
+    /// Cada barra pela norma do material, como o memorial da tela: aço pela fachada (NBR 8800 ou NBR 14762), concreto
+    /// pela NBR 6118 e madeira pela NBR 7190 (ADR 0202). Devolve também o nome da norma das barras que não são de aço.
+    /// </summary>
+    internal static (List<MemberCheckResult> Results, Dictionary<int, string> Codes) Design(
+        Core.Model.StructuralModel model, ResultDesignForces forces, IReadOnlyCollection<int>? ids)
+    {
+        var chosen = model.Members.Where(m => ids is null || ids.Contains(m.Id)).ToList();
+        var concrete = chosen.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).Select(m => m.Id).ToList();
+        var timber = chosen.Where(m => m.Material.Kind == Core.Model.MaterialKind.Timber).Select(m => m.Id).ToList();
+        var steel = chosen.Select(m => m.Id).Except(concrete).Except(timber).ToList();
+        var results = new List<MemberCheckResult>();
+        var codes = new Dictionary<int, string>();
+        if (steel.Count > 0)
+            results.AddRange(new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, steel));
+        if (concrete.Count > 0)
+        {
+            results.AddRange(new ConcreteMemberDesigner().Check(model, forces, concrete));
+            concrete.ForEach(id => codes[id] = "NBR 6118");
+        }
+
+        if (timber.Count > 0)
+        {
+            results.AddRange(new Reacao.Codes.Timber.TimberMemberDesigner().Check(model, forces, timber));
+            timber.ForEach(id => codes[id] = "NBR 7190");
+        }
+
+        return (results, codes);
+    }
+
+    private static MemberCheckInfo Row(MemberCheckResult r, string section, bool detailed, string? code) => new(
         r.MemberId,
         section,
-        r.Code is { } code ? CodeName(code) : timber ? "NBR 7190" : null,
+        r.Code is { } c ? CodeName(c) : r.Checks.Count > 0 ? code : null,
         r.Checks.Count == 0 ? null : r.Utilization,
         r.Status switch { CheckStatus.Ok => "atende", CheckStatus.Fails => "não atende", _ => "não verificada" },
         r.Governing is { } g ? Check(g, trail: false) : null,

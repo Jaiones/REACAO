@@ -154,7 +154,8 @@ public sealed class AnalysisModel
             if (ribs is not null)
             {
                 plateRibs[plate.Id] = ribs;
-                if (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck)
+                // Sem capa, faixas soltas; com capa, a capa vira casca e segue o caminho das nervuras.
+                if (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck && !(plate.System.Topping > 0))
                 {
                     StripLoads(model, plate, ribs, notes);
                     plateShells[plate.Id] = Array.Empty<int>();
@@ -447,7 +448,14 @@ public sealed class AnalysisModel
         {
             // Faixa (40 cm no CYPECAD): retângulo com a inércia da faixa e a área que dá o peso do catálogo.
             spacing = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
-            var inertia = sys.InertiaPerMeter!.Value * spacing;
+            // Com capa em casca, a faixa fica com a inércia menos a da capa, que a casca já tem (como na nervura T).
+            var inertia = sys.InertiaPerMeter!.Value * spacing - (sys.Topping is > 0 and var hf ? spacing * hf * hf * hf / 12 : 0);
+            if (!(inertia > 0))
+            {
+                notes.Add($"Placa {plate.Id}: a laje {name} é calculada como maciça de {plate.Thickness:0.###} m; a inércia por metro precisa ser maior que a da capa sozinha.");
+                return null;
+            }
+
             var height = Math.Cbrt(12 * inertia / spacing);
             var area = plate.Material.UnitWeight > 0 ? sys.SelfWeight!.Value * spacing / plate.Material.UnitWeight : spacing * height;
             var (ra, rb) = (Math.Max(spacing, height), Math.Min(spacing, height));
@@ -538,15 +546,16 @@ public sealed class AnalysisModel
         }
 
         notes.Add(strips
-            ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m{(sys.Topping > 0 ? $", capa de {sys.Topping:0.###} m só como peso" : "")}."
+            ? sys.Topping > 0
+                ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas de {spacing:0.##} m e capa de {sys.Topping:0.###} m em casca, que distribui as cargas entre as faixas e as deixa contínuas nos apoios internos; apoiadas no contorno."
+                : $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m, sem capa."
             : $"Placa {plate.Id}: laje {name} como grelha de {ids.Count} nervuras T (entre-eixo {spacing:0.###} m) e capa de {sys.Topping:0.###} m em casca.");
         return ids;
     }
 
     /// <summary>
-    /// Cargas das faixas do alveolar e do steel deck, que não têm casca: a pressão da placa vira carga uniforme em cada
-    /// faixa, vezes a largura que ela leva (até o meio das vizinhas; a primeira e a última, até o contorno), e a capa entra como peso
-    /// nos casos com peso próprio.
+    /// Cargas das faixas do alveolar e do steel deck sem capa, que não têm casca: a pressão da placa vira carga uniforme
+    /// em cada faixa, vezes a largura que ela leva (até o meio das vizinhas; a primeira e a última, até o contorno).
     /// </summary>
     private static void StripLoads(StructuralModel model, Plate plate, IReadOnlyList<int> strips, List<string> notes)
     {
@@ -591,14 +600,6 @@ public sealed class AnalysisModel
                 foreach (var id in strips)
                 {
                     c.Add(new MemberUniformLoad(model.GetMember(id), dir, sign * load.Value * width[id]));
-                }
-            }
-
-            if (c.IncludeSelfWeight && sys.Topping is > 0 && plate.Material.UnitWeight > 0)
-            {
-                foreach (var id in strips)
-                {
-                    c.Add(new MemberUniformLoad(model.GetMember(id), LoadDirection.GlobalZ, -plate.Material.UnitWeight * sys.Topping.Value * width[id] * c.SelfWeightFactor));
                 }
             }
         }

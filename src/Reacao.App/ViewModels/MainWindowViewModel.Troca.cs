@@ -120,17 +120,17 @@ public sealed partial class MainWindowViewModel
             }
             else if (extension == "dxf")
             {
-                text = DxfModel.Export(model);
+                (text, warnings) = (DxfModel.Export(model), [_l["exchange.dxf.lost"]]);
             }
             else if (extension == RevitPackage.Extension)
             {
                 var set = ResultsView.Set;
-                var package = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, set.HasResults ? new ResultDesignForces(set) : null);
+                var package = RevitRebars.AddTo(RevitJoints.AddTo(RevitExchange.Export(model).Package, model), model, set.HasResults ? new ResultDesignForces(set) : null);
                 (text, warnings) = (package.ToJson(), package.Warnings);
             }
             else
             {
-                text = ModelCsv.Write(model);
+                (text, warnings) = (ModelCsv.Write(model), [_l["exchange.csv.lost"]]);
             }
 
             await File.WriteAllTextAsync(path, text);

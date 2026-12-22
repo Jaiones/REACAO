@@ -66,4 +66,25 @@ public class ConnectionNetSectionsTests
         Assert.Equal(Math.Max(1 - s.Eccentricity / lc, s.Width * s.Thickness / s.Area), net.Ct(s.Area), 12);
         Assert.Null(new ConnectionNetSections(model).At(3, atStart: true));
     }
+
+    /// <summary>
+    /// Tubo parafusado com chapa no rasgo (NBR 8800:2024, 5.2.4.1 e 5.2.5-d): A_n = A_g − 2·t·(t_chapa + 2 mm) e
+    /// C_t = [1 + (e_c/ℓ_c)^3,2]^−10 com ℓ_c o comprimento do rasgo; o mesmo que a verificação da cartela usa.
+    /// </summary>
+    [Theory]
+    [InlineData(Reacao.Catalogs.Profiles.ProfileShape.CircularTube, "d")]
+    [InlineData(Reacao.Catalogs.Profiles.ProfileShape.RectangularTube, "h")]
+    public void Tubo_na_cartela_tira_o_rasgo_e_usa_o_ct_do_tubo(Reacao.Catalogs.Profiles.ProfileShape shape, string key)
+    {
+        var model = BracingDesignTests.Frame(BracingDesignTests.Profile(shape, 80, 120, key));
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference()).Connections;
+        var c = model.Connections.OfType<GenericConnection>().Single(x => x.SupportedMember == 3);
+        var (_, s, l, _) = BracingTemplates.Read(model, c)!;
+        var net = new ConnectionNetSections(model).At(3, atStart: false)!;
+
+        Assert.True(net.Tube);
+        Assert.Equal(s.Area - 2 * s.Thickness * (l.Tab + 0.002), net.NetArea(s.Area), 12);
+        Assert.Equal(Math.Pow(1 + Math.Pow(s.Eccentricity / l.WeldLength, 3.2), -10), net.Ct(s.Area), 12);
+        Assert.True(net.Ct(s.Area) < 1);
+    }
 }
