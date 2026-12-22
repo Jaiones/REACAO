@@ -16,6 +16,17 @@ public sealed record StairFlight(double Alpha, double Load, double Md, double Vd
     public bool ShearOk => Vd <= VRd1;
 }
 
+/// <summary>Trecho do vão da escada na horizontal: lance (espelho e piso) ou patamar (espelho zero).</summary>
+/// <param name="Length">Comprimento horizontal do trecho, m.</param>
+/// <param name="Riser">Espelho e, m; zero no patamar.</param>
+/// <param name="Tread">Piso s, m; ignorado no patamar.</param>
+public sealed record StairSegment(double Length, double Riser = 0, double Tread = 0)
+{
+    public bool IsLanding => Riser == 0;
+
+    public static StairSegment Landing(double length) => new(length);
+}
+
 /// <summary>
 /// Escada de concreto armado com o lance como laje inclinada biapoiada nas extremidades (vigas ou patamares), armada na
 /// direção do lance, no roteiro de R. C. Carvalho e L. M. Pinheiro, <i>Cálculo e Detalhamento de Estruturas Usuais de
@@ -38,15 +49,60 @@ public static class Stair
     public static StairFlight Design(double span, double riser, double tread, double h, double finish, double live,
         ConcreteDesignParameters concrete, double edge = 0.03, double gammaF = 1.4)
     {
-        if (!(span > 0 && riser > 0 && tread > 0 && h > edge && edge > 0 && finish >= 0 && live >= 0))
-            throw new ArgumentException("Exige vão, espelho, piso e espessura maiores que zero, h > cobrimento e cargas não negativas.");
-        var alpha = Math.Atan(riser / tread);
-        var load = ConcreteUnitWeight * h / Math.Cos(alpha) + ConcreteUnitWeight * riser / 2 + finish + live;
-        var md = gammaF * load * span * span / 8;
-        var vd = gammaF * load * span / 2;
+        if (!(riser > 0 && tread > 0))
+            throw new ArgumentException("Exige espelho e piso maiores que zero.");
+        return Design([new StairSegment(span, riser, tread)], h, finish, live, concrete, edge, gammaF);
+    }
+
+    /// <summary>
+    /// Vão biapoiado com patamares e lances em sequência na horizontal (escada com patamar intermediário ou de chegada),
+    /// mesma espessura h em todo o vão. Cada trecho leva sua carga por m² de projeção (patamar 25·h + revestimento + uso);
+    /// o momento máximo fica onde a cortante zera. <see cref="StairFlight.Load"/> é a maior carga dos trechos.
+    /// Escada em L ou U: cada lance com os patamares em que se apoia vira um vão destes, na direção do lance; o patamar do
+    /// canto entra nos dois vãos com a carga inteira (a favor da segurança).
+    /// shortcut: patamar apoiado nas três bordas (placa) fica como faixa; usar a laje do modelo quando a tela pedir.
+    /// </summary>
+    public static StairFlight Design(IReadOnlyList<StairSegment> segments, double h, double finish, double live,
+        ConcreteDesignParameters concrete, double edge = 0.03, double gammaF = 1.4)
+    {
+        if (segments is not { Count: > 0 } || segments.Any(s => !(s.Length > 0 && s.Riser >= 0 && (s.IsLanding || s.Tread > 0)))
+            || !(h > edge && edge > 0 && finish >= 0 && live >= 0))
+            throw new ArgumentException("Exige trechos de comprimento maior que zero (lance com piso), h > cobrimento e cargas não negativas.");
+        var loads = segments.Select(s => s.IsLanding
+            ? ConcreteUnitWeight * h + finish + live
+            : ConcreteUnitWeight * h / Math.Cos(Math.Atan(s.Riser / s.Tread)) + ConcreteUnitWeight * s.Riser / 2 + finish + live).ToArray();
+        var span = segments.Sum(s => s.Length);
+        // Reação esquerda pelo momento em torno do apoio direito.
+        double x = 0, ra = 0;
+        for (var i = 0; i < loads.Length; i++)
+        {
+            ra += loads[i] * segments[i].Length * (span - x - segments[i].Length / 2) / span;
+            x += segments[i].Length;
+        }
+
+        var rb = loads.Zip(segments, (w, s) => w * s.Length).Sum() - ra;
+        // M(x0) = integral da cortante até onde ela zera, trecho a trecho.
+        double shear = ra, moment = 0;
+        for (var i = 0; i < loads.Length; i++)
+        {
+            var l = segments[i].Length;
+            if (shear - loads[i] * l <= 0)
+            {
+                var a = shear / loads[i];
+                moment += shear * a - loads[i] * a * a / 2;
+                break;
+            }
+
+            moment += shear * l - loads[i] * l * l / 2;
+            shear -= loads[i] * l;
+        }
+
+        var alpha = segments.Max(s => s.IsLanding ? 0 : Math.Atan(s.Riser / s.Tread));
+        var md = gammaF * moment;
+        var vd = gammaF * Math.Max(ra, rb);
         var d = h - edge;
         var main = RectangularBeamFlexure.Design(1, h, d, edge, md, concrete);
         var distribution = SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveOneWaySecondary, h, d, concrete, mainSteel: main.As);
-        return new StairFlight(alpha, load, md, vd, main, distribution, SlabShear.VRd1(1, d, main.As, concrete));
+        return new StairFlight(alpha, loads.Max(), md, vd, main, distribution, SlabShear.VRd1(1, d, main.As, concrete));
     }
 }

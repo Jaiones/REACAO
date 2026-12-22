@@ -61,4 +61,39 @@ public class StairAndTankTests
         Assert.Equal(BeamCracking.SteelStress(1, 0.15, steel, m), sigma, 9);
         Assert.True(Wk(steel / 1.02) > 0.1e-3);
     }
+
+    [Fact]
+    public void Stair_with_landing_takes_the_moment_where_the_shear_vanishes()
+    {
+        // Patamar de 1,2 m à esquerda e lance de 2,4 m (espelho 17,5, piso 28), h = 12 cm. Equilíbrio de viga biapoiada
+        // com duas cargas distribuídas por trecho (Martha, Análise de Estruturas, 2. ed., 2017).
+        var r = Stair.Design([StairSegment.Landing(1.2), new StairSegment(2.4, 0.175, 0.28)], 0.12, 1, 3, C25);
+        var cos = 0.28 / Math.Sqrt(0.28 * 0.28 + 0.175 * 0.175);
+        double p1 = 25 * 0.12 + 4, p2 = 25 * 0.12 / cos + 25 * 0.175 / 2 + 4, l = 3.6;
+        var ra = (p1 * 1.2 * (l - 0.6) + p2 * 2.4 * 1.2) / l;
+        var rb = p1 * 1.2 + p2 * 2.4 - ra;
+        Assert.True(ra - p1 * 1.2 > 0); // a cortante zera no lance
+        var a = (ra - p1 * 1.2) / p2;
+        var m = ra * (1.2 + a) - p1 * 1.2 * (0.6 + a) - p2 * a * a / 2;
+        Assert.Equal(1.4 * m, r.Md, 9);
+        Assert.Equal(1.4 * Math.Max(ra, rb), r.Vd, 9);
+        Assert.Equal(p2, r.Load, 9);
+        // O patamar mais leve baixa o momento em relação ao vão todo com a carga do lance.
+        Assert.True(r.Md < 1.4 * p2 * l * l / 8);
+    }
+
+    [Fact]
+    public void Tank_plate_uses_wood_armer_on_each_face_and_the_crack_limit_per_layer()
+    {
+        // Só mx: vira a faixa da parede na face inferior, em X.
+        var one = WaterTankPlate.Steel((10, 0, 0), (13, 0, 0), 0.20, 0.15, 0.010, C25);
+        Assert.Equal(WaterTankWall.Steel(10, 0.20, 0.15, 0.010, C25, ultimateMoment: 13).As, one.Bottom.AsX, 12);
+        Assert.Equal((0.0, 0.0, 0.0), (one.Bottom.AsY, one.Top.AsX, one.Top.AsY));
+
+        // Só mxy = 6: Wood-Armer dá ±6 nas duas direções das duas faces; Y por dentro (d − φ).
+        var twist = WaterTankPlate.Steel((0, 0, 6), (0, 0, 8), 0.20, 0.15, 0.010, C25);
+        Assert.Equal(WaterTankWall.Steel(6, 0.20, 0.14, 0.010, C25, ultimateMoment: 8).As, twist.Top.AsY, 12);
+        Assert.Equal(twist.Bottom.AsX, twist.Top.AsX, 12);
+        Assert.True(twist.Top.Wk <= 0.1e-3);
+    }
 }

@@ -80,6 +80,17 @@ public class FoundationDesignerTests
     }
 
     [Fact]
+    public void SlidingIsCheckedWhenTheSoilFrictionIsGiven()
+    {
+        // FS·H ≤ μ·(N + W) em serviço: H = 50 kN (30, 40), N = 200, W = 60, μ = 0,5 → 1,5·50/(0,5·260) = 75/130.
+        var r = FoundationDesigner.Footing(1, Footing with { SoilFriction = 0.5 }, [new("ELS", false, 200, Ha: 30, Hb: 40), new("ELU", true, 280)]);
+        Assert.Equal(75 / 130.0, r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
+        // Sem μ, nota.
+        Assert.Contains(FoundationDesigner.Footing(1, Footing, [new("ELS", false, 200, Ha: 30, Hb: 40), new("ELU", true, 280)]).Notes, n => n.Id == "DESLIZAMENTO");
+    }
+
+    [Fact]
     public void FlexibleFootingIsNotChecked()
     {
         var r = FoundationDesigner.Footing(1, Footing with { H = 0.4 }, [new("ELU", true, 1400)]);
