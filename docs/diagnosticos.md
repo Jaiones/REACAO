@@ -47,6 +47,7 @@ confere que todo código usado no núcleo e no solver está aqui e que todo cód
 | `MODELO_VAZIO` | `MODELO_VAZIO` | — | — | O modelo não tem barras, cascas nem sólidos. | The model has no members, shells or solids. |
 | `SEM_APOIOS` | `SEM_APOIOS` | — | — | O modelo não tem apoios. | The model has no supports. |
 | `PARTE_SEM_APOIO` | `PARTE_SEM_APOIO` | `barras` | Member (até 20) | As barras não chegam a nenhum apoio: essa parte fica solta e o cálculo vai acusar mecanismo. | The members do not reach any support: this part is loose and the analysis will report a mechanism. |
+| `CASO_FORA_DAS_COMBINACOES` | `CASO_FORA_DAS_COMBINACOES` | `caso` | — | O caso tem cargas, mas não entra em nenhuma combinação: fica fora das verificações. | The load case has loads but is in no combination: it is left out of the design checks. |
 | `NO_COORDENADA_INVALIDA` | `NO_INVALIDO` | — | Node | O nó tem coordenada que não é um número finito. | The node has a coordinate that is not a finite number. |
 | `NO_FORA_DO_PLANO` | `FORA_DO_PLANO` | — | Node | O nó está fora do plano XZ (Y ≠ 0) num modelo plano. | The node is off the XZ plane (Y ≠ 0) in a plane model. |
 | `NOS_COINCIDENTES` | `NOS_COINCIDENTES` | — | Node, Node | Os nós estão na mesma posição. | The nodes are at the same position. |
@@ -230,6 +231,7 @@ erro da análise.
 | `EIXOS_DOS_APOIOS` | Eixos dos apoios inclinados | Inclined support axes | modelo | `EIXOS_DE_APOIO_INVALIDOS` |
 | `RESTRICOES` | Igualdades e corpos rígidos | Equal-DOF and rigid-body constraints | modelo | `RESTRICAO_INVALIDA` |
 | `DIAFRAGMAS` | Diafragmas rígidos | Rigid diaphragms | modelo | `DIAFRAGMA_INVALIDO` |
+| `COMBINACOES` | Casos com carga nas combinações | Loaded cases in the combinations | modelo | `CASO_FORA_DAS_COMBINACOES` |
 | `CARGAS` | Cargas dos casos | Load case loads | caso de carga | `CARGA_FORA_DO_MODELO`, `CARGA_NAO_FINITA` |
 | `CARGAS_NO_PLANO` | Cargas no plano do modelo plano | Loads in the plane of a plane model | análise | `CARGA_FORA_DO_PLANO` |
 
@@ -240,7 +242,7 @@ verificação: `MODELO_VAZIO`, `SEM_APOIOS`, `PARTE_SEM_APOIO`, `NO_INVALIDO`, `
 `BARRAS_SOBREPOSTAS`, `CASCA_INVALIDA`, `CASCA_EMPENADA`, `SOLIDO_INVALIDO`, `RESTRICAO_INVALIDA`,
 `DIAFRAGMA_INVALIDO`, `BARRA_COMPRIMENTO_NULO`, `PROPRIEDADE_INVALIDA`, `LIGACAO_INVALIDA`,
 `COMBINACAO_NAO_SUPORTADA`, `LIBERACAO_NAS_DUAS_PONTAS`, `LIBERACOES_INSTAVEIS`, `EIXOS_DE_APOIO_INVALIDOS`,
-`CARGA_FORA_DO_MODELO`, `CARGA_NAO_FINITA`, `CARGA_FORA_DO_PLANO`.
+`CARGA_FORA_DO_MODELO`, `CARGA_NAO_FINITA`, `CARGA_FORA_DO_PLANO`, `CASO_FORA_DAS_COMBINACOES`.
 
 ## Ainda sem código próprio
 

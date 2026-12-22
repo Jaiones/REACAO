@@ -114,6 +114,33 @@ public class DiagnosticTests
         Assert.DoesNotContain(LinearStaticAnalysis.Run(fine, new LoadCase("P")).Diagnostics, d => d.Code == "MAL_CONDICIONADO");
     }
 
+    /// <summary>
+    /// Caso criado depois de gerar as combinações (exemplo da frente IA: balanço com um caso "Esquecido" de −50 kN):
+    /// fica fora de todas e a verificação das barras o ignora, então o verificador avisa. Caso vazio não avisa, e sem
+    /// combinações nenhum caso avisa (o cálculo usa os casos soltos).
+    /// </summary>
+    [Fact]
+    public void Caso_com_carga_fora_das_combinacoes_e_avisado()
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 3, 0, 0);
+        model.AddMember(Frame3(1, a, b));
+        model.AddSupport(Support.Fixed(a));
+        var dead = model.AddLoadCase(new LoadCase("G", includeSelfWeight: true));
+        var forgotten = model.AddLoadCase(new LoadCase("Esquecido").Add(new NodalLoad(b, Fz: -50)));
+        model.AddLoadCase(new LoadCase("Vazio"));
+        Assert.DoesNotContain(ModelValidator.Validate(model), i => i.Code == "CASO_FORA_DAS_COMBINACOES");
+
+        model.AddCombination("ELU", (dead, 1.4));
+        var issue = Assert.Single(ModelValidator.Validate(model), i => i.Code == "CASO_FORA_DAS_COMBINACOES");
+        Assert.Equal(IssueSeverity.Warning, issue.Severity);
+        Assert.Equal("Esquecido", issue.Diagnostic["caso"]);
+
+        model.AddCombination("ELU 2", (dead, 1.4), (forgotten, 1.5));
+        Assert.DoesNotContain(ModelValidator.Validate(model), i => i.Code == "CASO_FORA_DAS_COMBINACOES");
+    }
+
     [Fact]
     public void No_sobre_a_barra_e_parte_sem_apoio_apontam_os_elementos()
     {

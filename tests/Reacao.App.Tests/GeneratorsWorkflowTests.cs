@@ -148,8 +148,46 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Equal(g.ColumnSection, g.GablePostSection);
         lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3, gableEnds: true);
         Assert.Contains($"Mais {lines.Count(l => l.Post)} pilaretes nos oitões.", g.Summary, StringComparison.Ordinal);
+        g.ShedGablePostsText = "3"; // ímpar: o pilarete do meio cairia sob a cumeeira
+        Assert.False(g.CanGenerate);
+        g.ShedGablePostsText = "0";
         Assert.True(g.Generate());
         Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+    }
+
+    // Teste de usuário novo (22/12): a treliça só existia pelo assistente; agora está na galeria, com tesoura triangular.
+    [Fact]
+    public void Truss_is_generated_from_the_gallery_as_a_triangular_roof_truss()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "truss");
+        Assert.True(g.IsTruss);
+        Assert.False(g.HasColumns);
+
+        // Howe de 12 m em 6 painéis, apoio 0 e 2 m no meio: as mesmas linhas do Editor.
+        var lines = GeneratorEdits.TrussLines(new(0, 0, 0), TrussPattern.Howe, 12, 6, 0, 2);
+        Assert.Equal(lines.Count, g.Lines.Count);
+        Assert.StartsWith($"{lines.Count} barras e ", g.Summary, StringComparison.Ordinal);
+
+        // Madeira troca os perfis de aço pelas seções retangulares usuais.
+        g.Material = g.Materials.First(m => m.Kind == MaterialKind.Timber);
+        Assert.Equal("Mad 6x16", g.BeamSection!.Name);
+        Assert.Equal("Mad 6x12", g.BraceSection!.Name);
+
+        g.TrussPanelsText = "5";
+        Assert.False(g.CanGenerate);
+        Assert.Contains("par", g.Summary);
+        g.TrussPanelsText = "6";
+
+        Assert.True(g.Generate());
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(lines.Count, d.Members.Count);
+        Assert.Equal(2, d.Supports.Count);
+        Assert.Contains(d.Members.Values, m => m.Section.Name == g.BraceSection!.Name);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Empty(_s.Vm.Session.Document.Members);
     }
 
     [Fact]

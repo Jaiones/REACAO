@@ -26,7 +26,7 @@
           <TextBlock Text="{Binding V0Hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
         </StackPanel>
       </Grid>
-      <Grid ColumnDefinitions="220,360,300" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
+      <Grid ColumnDefinitions="220,360,300" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
         <TextBlock Text="{l:Tr wind.s1.situation}" VerticalAlignment="Top" Margin="0,6,0,0" />
         <StackPanel Grid.Column="1" Spacing="6">
           <ComboBox ItemsSource="{Binding S1Modes}" SelectedItem="{Binding S1Mode}" HorizontalAlignment="Stretch" />
@@ -93,6 +93,13 @@
         <TextBlock Grid.Row="9" Text="{l:Tr wind.eccentric}" VerticalAlignment="Center" />
         <CheckBox Grid.Row="9" Grid.Column="1" Content="{l:Tr wind.eccentric.check}" IsChecked="{Binding Eccentric}" />
         <TextBlock Grid.Row="9" Grid.Column="2" Text="{l:Tr wind.eccentric.hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+
+        <TextBlock Grid.Row="10" Text="{l:Tr wind.opening}" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <ComboBox ItemsSource="{Binding OpeningPanels}" SelectedItem="{Binding OpeningPanel}" DisplayMemberBinding="{Binding Label}" Width="200" />
+          <TextBox Text="{Binding OpeningRatio}" Width="80" Watermark="{l:Tr wind.opening.ratio}" IsVisible="{Binding HasOpening}" />
+        </StackPanel>
+        <TextBlock Grid.Row="10" Grid.Column="2" Text="{l:Tr wind.opening.hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
       </Grid>
       <TextBlock Text="{l:Tr wind.panels.none}" IsVisible="{Binding !HasPanels}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
       <StackPanel Orientation="Horizontal" Spacing="10">

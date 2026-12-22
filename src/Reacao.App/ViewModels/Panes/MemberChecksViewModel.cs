@@ -27,6 +27,9 @@ public sealed partial class MemberChecksViewModel : Document
     public static readonly uint[] Bands = [0xFF2E9E3E, 0xFFD64545];
     public const uint Unchecked = 0xFF8A8F98;
 
+    /// <summary>Atende com pendência (<see cref="PendingChecks"/>): laranja, entre o verde e o vermelho.</summary>
+    public const uint Pending = 0xFFE08A1E;
+
     private readonly Localizer _l;
     private readonly IMemberDesigner? _designer;
     private readonly Func<Member, bool> _include;
@@ -60,6 +63,27 @@ public sealed partial class MemberChecksViewModel : Document
         };
 
     public ObservableCollection<MemberCheckRow> Rows { get; } = [];
+
+    /// <summary>
+    /// O que ainda não foi verificado (elementos não verificados ou com pendência, avisos do cálculo), em cima da lista; vazio
+    /// quando não há.
+    /// </summary>
+    [ObservableProperty]
+    private string _pendencies = "";
+
+    private void FillPendencies(IReadOnlyCollection<MemberCheckResult> results, ResultSet set)
+    {
+        var lines = new List<string>();
+        if (results.Count(r => r.Status == CheckStatus.NotChecked) is > 0 and var n)
+            lines.Add(_l.Format("pend.notChecked", n));
+        if (results.Count(r => r.Pending().Count > 0) is > 0 and var p)
+            lines.Add(_l.Format("pend.pending", p));
+        if (_model is { } model)
+            lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model)); // mesma lista do assistente e do memorial
+        if (set.Messages.Count(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning) is > 0 and var w)
+            lines.Add(_l.Format("pend.messages", w));
+        Pendencies = lines.Count == 0 ? "" : _l["pend.title"] + " " + string.Join(" ", lines);
+    }
 
     /// <summary>Cálculo da última verificação (a comparação de cálculos lê o maior aproveitamento dele).</summary>
     public ResultSet? Set { get; private set; }
@@ -119,6 +143,7 @@ public sealed partial class MemberChecksViewModel : Document
     public async Task RunAsync(ResultSet set, StructuralModel document)
     {
         Rows.Clear();
+        Pendencies = "";
         ClearConcrete();
         Trail = "";
         Set = set;
@@ -161,9 +186,12 @@ public sealed partial class MemberChecksViewModel : Document
                 Rows.Add(RowOf(r, sections[r.MemberId]));
             FillConcrete(model);
             HoverNotes = Rows.ToDictionary(r => r.Member, HoverOf);
+            FillPendencies(results, set);
             Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));
-            Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok), results.Count(r => r.Status == CheckStatus.Fails),
-                results.Count(r => r.Status == CheckStatus.NotChecked));
+            var pending = results.Count(r => r.Pending().Count > 0);
+            Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok) - pending, results.Count(r => r.Status == CheckStatus.Fails),
+                results.Count(r => r.Status == CheckStatus.NotChecked))
+                + (pending > 0 ? " " + _l.Format("checks.summaryPending", pending) : "");
         }
         finally
         {
@@ -178,6 +206,7 @@ public sealed partial class MemberChecksViewModel : Document
     {
         CheckStatus.NotChecked => Unchecked,
         CheckStatus.Fails => Bands[^1],
+        _ when r.Pending().Count > 0 => Pending,
         _ => BandOf(r.Utilization),
     };
 
@@ -197,8 +226,11 @@ public sealed partial class MemberChecksViewModel : Document
         r.Status == CheckStatus.NotChecked ? null : Math.Round(r.Utilization, 3),
         r.Governing?.Title ?? r.Notes.FirstOrDefault()?.Message ?? "",
         r.Governing?.Combination ?? "",
-        _l["checks.status." + r.Status],
+        StatusOf(r),
         r);
+
+    /// <summary>"atende", "atende com pendência", "não atende" ou "não verificada".</summary>
+    public string StatusOf(MemberCheckResult r) => r.Pending().Count > 0 ? _l["checks.status.Pending"] : _l["checks.status." + r.Status];
 
     private string TrailOf(MemberCheckResult r)
     {

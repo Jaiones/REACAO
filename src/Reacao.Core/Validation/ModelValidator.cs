@@ -374,6 +374,18 @@ public static partial class ModelValidator
             }
         }
 
+        // Caso criado depois de gerar as combinações não entra em nenhuma e some da verificação sem aviso (achado da frente IA).
+        if (model.Combinations.Count > 0)
+        {
+            var combined = model.Combinations.SelectMany(c => c.Terms.Select(t => t.Case)).ToHashSet();
+            foreach (var loadCase in model.LoadCases.Where(c => !combined.Contains(c) && HasLoads(c)))
+            {
+                issues.Add(Issue(IssueSeverity.Warning, "CASO_FORA_DAS_COMBINACOES", "CASO_FORA_DAS_COMBINACOES",
+                    $"O caso \"{loadCase.Name}\" tem cargas, mas não entra em nenhuma combinação: fica fora das verificações. Gere as combinações de novo ou inclua o caso.",
+                    ("caso", loadCase.Name)));
+            }
+        }
+
         var cases = model.LoadCases.Concat(model.Combinations.SelectMany(c => c.Terms.Select(t => t.Case)));
         foreach (var loadCase in cases.Distinct())
         {
@@ -382,6 +394,13 @@ public static partial class ModelValidator
 
         return issues;
     }
+
+    private static bool HasLoads(LoadCase c) =>
+        c.IncludeSelfWeight || c.NodalLoads.Count + c.UniformLoads.Count + c.DistributedLoads.Count + c.PointLoads.Count
+        + c.PointMoments.Count + c.DistributedMoments.Count + c.SupportDisplacements.Count + c.TemperatureLoads.Count
+        + c.Elongations.Count + c.ShellPressures.Count + c.ShellTemperatures.Count + c.ShellPointLoads.Count
+        + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
+        + c.PlatePressures.Count + c.PanelLoads.Count > 0;
 
     private static void ValidateMember(Member m, bool plane, List<ModelIssue> issues)
     {

@@ -8,5 +8,10 @@
   "analysis.space.space": "Espacial (3D)",
   "analysis.space.planeXZ": "Pórtico plano XZ",
   "scan.planarIn3d": "Todas as barras estão no plano XZ, mas o modelo é espacial: fora do plano a estrutura vira mecanismo. Em Configuração > Análise, escolha Modelo \"Pórtico plano XZ\" (ou trave o deslocamento Y e as rotações fora do plano nos apoios).",
-  "edit.setSpace": "trocar o modelo (espacial ou plano)"
+  "edit.setSpace": "trocar o modelo (espacial ou plano)",
+  "analysis.construction": "Efeito construtivo",
+  "analysis.construction.enabled": "Carga permanente por etapa",
+  "analysis.construction.help.label": "Como funciona",
+  "analysis.construction.help": "A carga permanente é aplicada pavimento a pavimento, como a obra sobe: o peso de cada andar age só sobre a estrutura já construída até ele. Vale nas combinações lineares.",
+  "edit.setConstructionSequence": "alterar o efeito construtivo"
 }
