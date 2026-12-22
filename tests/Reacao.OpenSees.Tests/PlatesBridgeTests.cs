@@ -269,4 +269,120 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         var (model, load) = RigidHead(30, 6);
         await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, 5e-3);
     }
+
+    /// <summary>
+    /// Pós-tração da laje (formato 35): as cargas equivalentes do Reação contra o cabo de verdade no OpenSees, uma barra sem flexão por
+    /// trecho, presa por braço rígido aos nós da laje e encurtada até a força do trecho. O cabo quase não tem rigidez, para a
+    /// força não cair com a deformação da laje. Laje hiperestática (pilares e vigas), com três cabos: dois se cruzam e um
+    /// faz curva em planta. A força do trecho sai daqui pela fórmula de atrito P0·exp(−μ·α − k·s) (NBR 6118:2023, 9.6.3.3.2.2)
+    /// e pela conta à mão da cravação (9.6.3.3.2.3): no cabo x o recuo chega à outra ponta, no y para no caminho, e o curvo
+    /// tem macaco nas duas pontas.
+    /// </summary>
+    [Fact]
+    public async Task Cabos_de_pos_tracao_na_laje()
+    {
+        const double friction = 0.19, wobble = 0.0019, shortening = 0.02;
+        SlabTendon Tendon(string name, double force, params (double X, double Y, double E)[] points) =>
+            new(name, points.Select(p => new Vector3(p.X, p.Y, 3)).ToList(), points.Select(p => p.E).ToList(), force, "q")
+            {
+                Friction = friction, Wobble = wobble, ElasticShortening = shortening,
+            };
+        var tendons = new[]
+        {
+            Tendon("x", 600, Enumerable.Range(0, 17).Select(i => (i * 0.5, 2.0, -0.04 * i * (16 - i) / 64)).ToArray()) with { AnchorSlip = 0.006, Area = 5.6e-4 },
+            Tendon("y", 400, Enumerable.Range(0, 13).Select(i => (4.0, i * 0.5, 0.01 - 0.03 * i * (12 - i) / 36)).ToArray()) with { AnchorSlip = 0.0005, Area = 2.8e-4 },
+            Tendon("curvo", 500, (0, 3, 0), (2, 3.5, -0.03), (4, 4, -0.04), (6, 3.5, -0.03), (8, 3, 0)) with { BothEnds = true },
+        };
+        var (equivalent, load) = Floor(p => p with { Tendons = tendons });
+        var (bare, bareLoad) = Floor(p => p);
+        var (model, tendonLoad) = Floor(p => p with { Tendons = tendons.Select(x => x with { LoadCase = "pilares" }).ToArray() }); // mesma malha, cabos fora do caso q
+
+        var wire = new Material("cabo", 1, 0, 1);
+        var section = new Section("cabo", 1, 1e-6, 1e-6, 1e-6);
+        var (nextNode, nextMember) = (model.Nodes.Max(n => n.Id), model.Members.Max(m => m.Id));
+        var arms = new Dictionary<Node, List<Node>>();
+        foreach (var tendon in tendons)
+        {
+            var points = tendon.Path.Select((p, i) => p + new Vector3(0, 0, tendon.Eccentricities[i])).ToList();
+            var ends = points.Select((p, i) =>
+            {
+                var slab = model.Nodes.MinBy(n => (new Vector3(n.X, n.Y, n.Z) - tendon.Path[i]).Length)!;
+                if (tendon.Eccentricities[i] == 0)
+                {
+                    return slab;
+                }
+
+                var end = model.AddNode(++nextNode, p.X, p.Y, p.Z);
+                (arms.TryGetValue(slab, out var list) ? list : arms[slab] = new List<Node>()).Add(end);
+                return end;
+            }).ToList();
+            // Atrito de cada ancoragem ativa, no meio do trecho.
+            var spans = points.Zip(points.Skip(1), (a, b) => b - a).ToList();
+            var total = spans.Sum(d => d.Length);
+            double Bend(int i) => Math.Atan2(Vector3.Cross(spans[i - 1], spans[i]).Length, Vector3.Dot(spans[i - 1], spans[i]));
+            double Middle(int i) => spans.Take(i).Sum(d => d.Length) + spans[i].Length / 2;
+            double Friction(double angle, double s) => tendon.JackingForce * Math.Exp(-friction * angle - wobble * s);
+            var forces = spans.Select((_, i) =>
+            {
+                var first = Friction(Enumerable.Range(1, i).Sum(Bend), Middle(i));
+                return tendon.BothEnds ? Math.Max(first, Friction(Enumerable.Range(i + 1, spans.Count - 1 - i).Sum(Bend), total - Middle(i))) : first;
+            }).ToArray();
+            if (tendon.AnchorSlip > 0)
+            {
+                // Parábola: desvio constante por metro, P(s) = P0·e^(−c·s). O recuo w sai de Ep·Ap·δ = 2·∫₀ʷ (P(s) − P(w))·ds;
+                // se passa da outra ponta, a sobra se reparte por igual.
+                var c = friction * Bend(1) / spans[1].Length + wobble;
+                double P(double s) => tendon.JackingForce * Math.Exp(-c * s);
+                double Area(double w) => 2 * ((tendon.JackingForce - P(w)) / c - w * P(w));
+                var slip = tendon.Ep * tendon.Area!.Value * tendon.AnchorSlip;
+                var (w, over) = (total, 0.0);
+                if (Area(total) < slip)
+                {
+                    over = (slip - Area(total)) / total;
+                }
+                else
+                {
+                    for (var (lo, hi) = (0.0, total); hi - lo > 1e-9;)
+                    {
+                        w = (lo + hi) / 2;
+                        if (Area(w) < slip) lo = w; else hi = w;
+                    }
+                }
+
+                Output.WriteLine($"cabo {tendon.Name}: recuo da cravação {w:F2} m de {total:F2} m, sobra {over:F2} kN; ancoragem {forces[0]:F1} → {2 * P(w) - P(Middle(0)) - over:F1} kN");
+                forces = forces.Select((f, i) => Middle(i) < w ? 2 * P(w) - P(Middle(i)) - over : f).ToArray();
+            }
+
+            for (var i = 0; i < spans.Count; i++)
+            {
+                var member = model.AddMember(new Member(++nextMember, ends[i], ends[i + 1], section, wire));
+                tendonLoad.Add(new MemberElongation(member, -forces[i] * (1 - shortening) * spans[i].Length)); // EA = 1
+            }
+        }
+
+        foreach (var (slab, ends) in arms)
+        {
+            model.AddRigidBody($"cabo {slab.Id}", ends.Prepend(slab).ToArray());
+        }
+
+        var (_, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(tendonLoad) }, 1e-6);
+        Assert.True(opensees.Export.Supported, "Exportação bloqueada: " + string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+        var cable = opensees.Results.Statics.Single().Displacements;
+        var expected = LinearStaticAnalysis.Run(equivalent, load);
+        var without = LinearStaticAnalysis.Run(bare, bareLoad);
+
+        // O caso tem peso próprio e sobrecarga: a protensão precisa mudar a flecha para o teste valer.
+        var scale = equivalent.Nodes.Max(n => Math.Abs(expected.Displacement(n.Id).Uz));
+        var middle = equivalent.Nodes.MinBy(n => Math.Abs(n.X - 4) + Math.Abs(n.Y - 3) + Math.Abs(n.Z - 3))!;
+        var middleBare = bare.Nodes.MinBy(n => Math.Abs(n.X - 4) + Math.Abs(n.Y - 3) + Math.Abs(n.Z - 3))!;
+        Output.WriteLine($"meio da laje: {without.Displacement(middleBare.Id).Uz * 1000:F3} mm sem cabos, {expected.Displacement(middle.Id).Uz * 1000:F3} mm com cabos, OpenSees {cable[middle.Id].Uz * 1000:F3} mm");
+        Assert.True(Math.Abs(without.Displacement(middleBare.Id).Uz - expected.Displacement(middle.Id).Uz) > 0.1 * Math.Abs(without.Displacement(middleBare.Id).Uz));
+        var worst = equivalent.Nodes.Max(n =>
+        {
+            var (a, b) = (expected.Displacement(n.Id), cable[n.Id]);
+            return Math.Max(Math.Abs(a.Ux - b.Ux), Math.Max(Math.Abs(a.Uy - b.Uy), Math.Abs(a.Uz - b.Uz))) / scale;
+        });
+        Output.WriteLine($"maior diferença: {worst:E2}");
+        Assert.True(worst < 1e-3, $"diferença {worst:E2}");
+    }
 }

@@ -93,10 +93,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
         // como o concreto Cxx no ConcreteMemberDesigner.
-        if (m.Material.Kind != MaterialKind.Steel && !(m.Material.Kind == MaterialKind.Unspecified && SteelGrades.Find(m.Material.Name) is not null))
+        if (m.Material.Kind != MaterialKind.Steel && !(m.Material.Kind == MaterialKind.Unspecified && SteelGrades.Of(m.Material) is not null))
             return Refuse(m, null, "MATERIAL_NAO_ACO", $"O material \"{m.Material.Name}\" não é aço; a fachada só dimensiona aço por enquanto.");
-        if (SteelGrades.Find(m.Material.Name) is not { } grade)
-            return Refuse(m, SteelDesignCode.Nbr8800, "ACO_SEM_FY", $"O aço \"{m.Material.Name}\" não está no catálogo de aços: sem f_y e f_u.");
+        if (SteelGrades.Of(m.Material) is not { } grade)
+            return Refuse(m, SteelDesignCode.Nbr8800, "ACO_SEM_FY", $"O aço \"{m.Material.Name}\" não está no catálogo de aços e o material não traz f_y e f_u.");
         if (!m.IsPrismatic)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_VARIAVEL", "Barra de seção variável: use o Anexo G (Nbr8800Tapered) à parte.");
         if (Profile(m.Section) is not { } found)
@@ -110,6 +110,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var composite = CompositeOf(m.Section, profile, family);
         if (m.Section.Profile?.Arrangement is not null && composite is null)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, dois I em caixão ou em cruz, I com chapas laterais, I com platabandas e alveolares, laminados e de peças iguais, por enquanto.");
+        if (composite is null && profile.Shape == ProfileShape.RoundBar && m.Section.Profile?.Arrangement is null)
+            return WithPiece(RoundBar(m, profile, steel, design, forces, combinations, length), piece);
         if (composite is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
             return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net), piece);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
@@ -148,8 +150,6 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
-        if (composite is { MajorAxisOnly: true } && all.Any(t => t.F.Mz != 0 || t.F.Vy != 0))
-            return Refuse(m, SteelDesignCode.Nbr8800, "T_EIXO_DA_ALMA", $"Perfil \"{profile.Designation}\" com M_z ou V_y (em torno do eixo da alma): a fachada verifica a dupla cantoneira em T só fletida em torno do eixo paralelo à mesa.");
 
         var checks = new List<MemberCheck>();
         void Add(string id, string title, NormReference reference, (string C, SectionForces F) at, CalcStep trail)
@@ -313,8 +313,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         public Func<double, BuiltUpMember>? BuiltUp { get; init; }
     }
 
-    /// <summary>Seção composta que a fachada verifica: resistências pelo comprimento, área bruta e se só flete no eixo maior.</summary>
-    private sealed record Composite(Func<CodeSteel, double, Capacities> Capacities, double Area, bool MajorAxisOnly)
+    /// <summary>Seção composta que a fachada verifica: resistências pelo comprimento e área bruta.</summary>
+    private sealed record Composite(Func<CodeSteel, double, Capacities> Capacities, double Area)
     {
         /// <summary>Alveolares (ADR 0053): verificação nas aberturas com M_y e V_z da estação, e a nota da geometria adotada.</summary>
         public Func<CodeSteel, SectionForces, CalcStep>? Openings { get; init; }
@@ -360,12 +360,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     ? new BuiltUpSections.Angle(p.Area, p.Iy, p.Ix, p.CentroidY, p.CentroidX, p.J, angle.B, angle.A, angle.T, p.Rmin)
                     : new BuiltUpSections.Angle(p.Area, p.Ix, p.Iy, p.CentroidX, p.CentroidY, p.J, angle.A, angle.B, angle.T, p.Rmin);
                 // Abas horizontais embaixo no catálogo: M_y > 0 comprime as pontas das abas verticais (D.2.4).
-                return new((steel, _) => new(BuiltUpSections.DoubleAngleT(a, gap),
+                return new((steel, length) => new(BuiltUpSections.DoubleAngleT(a, gap),
                     (lb, _, m, hogging) => Nbr8800FlexureShapes.DoubleAngle(a, gap, steel, lb, !hogging, m),
-                    _ => throw new NotSupportedException("dupla cantoneira fletida em torno do eixo de simetria."),
+                    m => Nbr8800FlexureShapes.DoubleAngleMinorAxis(a, gap, steel, length, m),
                     new("nbr8800.cortante.abas", "Cortante nas abas verticais", v => Nbr8800Shear.DoubleAngle(a, steel, v)),
-                    new("nbr8800.cortante.mesa", "Cortante nas abas horizontais", _ => throw new NotSupportedException("cortante nas abas horizontais.")))
-                { BuiltUp = BuiltUp(BuiltUpKind.TwoAnglesT, a.MinRadius) }, 2 * p.Area, true);
+                    new("nbr8800.cortante.mesa", "Cortante nas abas horizontais", v => Nbr8800Shear.DoubleAngleFlange(a, steel, v)))
+                { BuiltUp = BuiltUp(BuiltUpKind.TwoAnglesT, a.MinRadius) }, 2 * p.Area);
             }
 
             case (CompositeArrangement.DoubleI, TaperedChannelSection u):
@@ -393,7 +393,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     m => Nbr8800FlexureShapes.MinorAxis(both, steel, moment: m),
                     new("nbr8800.cortante.alma", "Cortante nas almas", v => Nbr8800Flexure.Shear(both, steel, shear: v)),
                     new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(both, steel, v)))
-                { BuiltUp = BuiltUp(BuiltUpKind.TwoChannelsI, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)) }, area, false);
+                { BuiltUp = BuiltUp(BuiltUpKind.TwoChannelsI, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)) }, area);
             }
 
             case (CompositeArrangement.DoubleBox, TaperedChannelSection u) when connection == CompositeConnection.Welded && gap == 0:
@@ -442,7 +442,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     (lb, cb, m, hog) => Nbr8800FlexureShapes.MonoSymmetricI(hog ? hogging : sagging, steel, lb, cb, m),
                     m => Nbr8800FlexureShapes.MinorAxis(web, steel, moment: m),
                     new("nbr8800.cortante.alma", "Cortante na alma", v => Nbr8800Flexure.Shear(web, steel, shear: v)),
-                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(web, steel, v))), section.Area, false);
+                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(web, steel, v))), section.Area);
             }
 
             case (CompositeArrangement.DoubleBox, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI && (spacing is not null || gap == 0):
@@ -459,7 +459,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     m => Twice(Nbr8800FlexureShapes.MinorAxis(one, steel, moment: m / 2), m),
                     new("nbr8800.cortante.alma", "Cortante nas almas", v => TwiceShear(Nbr8800Flexure.Shear(one, steel, shear: v / 2), v)),
                     new("nbr8800.cortante.mesas", "Cortante nas mesas", v => TwiceShear(Nbr8800Shear.MinorAxis(one, steel, v / 2), v)))
-                { BuiltUp = BuiltUp(BuiltUpKind.Other, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)) }, section.Area, false);
+                { BuiltUp = BuiltUp(BuiltUpKind.Other, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)) }, section.Area);
             }
 
             case (CompositeArrangement.DoubleCross, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI && connection == CompositeConnection.Welded:
@@ -481,7 +481,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     (lb, cb, m, _) => Nbr8800Flexure.Resistance(one, steel, lb, cb, m),
                     m => Nbr8800Flexure.Resistance(one, steel, 0, 1.0, m),
                     new("nbr8800.cortante.z", "Cortante na alma do I em pé", v => Nbr8800Flexure.Shear(one, steel, shear: v)),
-                    new("nbr8800.cortante.y", "Cortante na alma do I girado", v => Nbr8800Flexure.Shear(one, steel, shear: v))), section.Area, false);
+                    new("nbr8800.cortante.y", "Cortante na alma do I girado", v => Nbr8800Flexure.Shear(one, steel, shear: v))), section.Area);
             }
 
             case (CompositeArrangement.Castellated or CompositeArrangement.Cellular, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI:
@@ -515,7 +515,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     (lb, cb, m, _) => CastellatedBeam.LateralTorsional(cs, steel, lb, cb, m),
                     m => Nbr8800FlexureShapes.MinorAxis(net, steel, moment: m),
                     new("nbr8800.cortante.alma", "Cortante no montante de alma", v => Nbr8800Flexure.Shear(net, steel, shear: v)),
-                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(net, steel, v))), net.Area, false)
+                    new("nbr8800.cortante.mesas", "Cortante nas mesas", v => Nbr8800Shear.MinorAxis(net, steel, v))), net.Area)
                 {
                     Openings = (steel, f) => CastellatedBeam.Check(cs, steel, new OpeningForces(f.My, f.Vz)).Trail,
                     OpeningsNote = adopted,
@@ -552,7 +552,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 (lb, cb, m, _) => Nbr8800FlexureShapes.Box(major, steel, lb, cb, m),
                 m => Nbr8800FlexureShapes.Box(minor, steel, 0, 1.0, m),
                 new("nbr8800.cortante.z", "Cortante nas almas", v => Nbr8800Shear.Box(major, steel, v)),
-                new("nbr8800.cortante.y", "Cortante nas mesas", v => Nbr8800Shear.Box(minor, steel, v))), area, false);
+                new("nbr8800.cortante.y", "Cortante nas mesas", v => Nbr8800Shear.Box(minor, steel, v))), area);
         }
 
         static FlexureResult Twice(FlexureResult one, double? moment)
@@ -588,7 +588,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     Elements = new[]
                     {
-                        new PlateElement("mesa", channel ? bf : bf / 2, tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, channel ? 2 : 4),
+                        new PlateElement("mesa", channel ? bf : bf / 2, tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, channel ? 2 : 4, Kc: welded ? Nbr8800Compression.Kc(s.H, tw) : null),
                         new PlateElement("alma", s.H, tw, PlateGroup.AA2),
                     },
                 };
@@ -626,7 +626,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     Elements =
                     [
-                        new PlateElement("mesa", t.Bf / 2, t.Tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, 2),
+                        new PlateElement("mesa", t.Bf / 2, t.Tf, welded ? PlateGroup.AL5 : PlateGroup.AL4, 2, Kc: welded ? Nbr8800Compression.Kc(t.D, t.Tw) : null),
                         new PlateElement("alma", t.D, t.Tw, PlateGroup.AL6),
                     ],
                 };
@@ -729,13 +729,24 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null
             || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido, a cartola e a cantoneira simples, isolados, por enquanto.");
-        if (m.Section.AxisOnLocalY == SectionAxis.Y)
-            return Refuse(m, SteelDesignCode.Nbr14762, "PERFIL_DEITADO", "Perfil deitado (eixo y do perfil no y local): ainda não verificado pela fachada.");
         var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr14762, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
+        if (m.Section.AxisOnLocalY == SectionAxis.Y)
+        {
+            // Perfil deitado: os eixos do perfil trocam com os locais (M_y local fletindo em torno do y do perfil e
+            // vice-versa), e o K·L também. O sinal do M_z local não diz qual lado do perfil comprime, então cada seção entra
+            // com os dois sinais do momento em x do perfil; FLT com L_b = L e C_b = 1, como no I deitado.
+            all = all.SelectMany(t =>
+            {
+                var f = t.F with { My = t.F.Mz, Mz = t.F.My, Vy = t.F.Vz, Vz = t.F.Vy };
+                return f.My == 0 ? new[] { (t.Combination, f) } : [(t.Combination, f), (t.Combination, f with { My = -f.My })];
+            }).ToList();
+            design = design with { BucklingY = design.BucklingZ, BucklingZ = design.BucklingY ?? new BucklingAxis(), LateralBuckling = null };
+            notes.Add(new(CriteriaIssueKind.Note, "PERFIL_DEITADO_LB", "Perfil deitado: flexão em torno do eixo x do perfil (M_z local) nos dois sentidos, com L_b igual ao comprimento da barra e C_b = 1."));
+        }
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         try
         {
@@ -776,6 +787,75 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
     private static CriteriaIssue ByName(CatalogProfile profile) =>
         new(CriteriaIssueKind.Note, "PERFIL_PELO_NOME", $"Seção sem referência ao catálogo: usado o perfil \"{profile.Designation}\" ({profile.Family}), de mesmo nome e mesma área.");
+
+    /// <summary>
+    /// Barra redonda (linha de corrente, tirante): só tração. Esbeltez da barra tracionada com r = d/4 (5.2.8.1, dispensada
+    /// na barra pré-tensionada), escoamento da seção bruta (5.2.2) e a parte rosqueada como barra redonda rosqueada
+    /// (6.3.3.1: 0,75·A_b·f_u/γ_a2, limitada a A_b·f_y/γ_a1). Compressão, momento ou cortante voltam como erro: a barra
+    /// redonda esbelta não é verificada à compressão pela fachada.
+    /// </summary>
+    private static MemberCheckResult RoundBar(Member m, CatalogProfile profile, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    {
+        if (combinations.Count == 0)
+            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
+        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
+        if (all.All(t => t.F.IsZero))
+            return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
+        // Na barra só de tração (corrente gerada) o N < 0 já veio zerado, e o peso próprio no vão dá M e V pequenos: a
+        // flexão entra na interação com a tração; o cortante do peso próprio é desprezado.
+        var tensionOnly = m.AxialLimit == AxialLimit.TensionOnly;
+        if (all.Any(t => t.F.N < 0 || (!tensionOnly && (t.F.My != 0 || t.F.Mz != 0 || t.F.Vy != 0 || t.F.Vz != 0)) || t.F.T != 0))
+            return Refuse(m, SteelDesignCode.Nbr8800, "BARRA_REDONDA_SO_TRACAO", $"Barra redonda \"{profile.Designation}\" com compressão, flexão ou cortante: a fachada verifica a barra redonda só à tração (marque a barra como só de tração).");
+
+        var area = profile.Properties.Area;
+        var d = Math.Sqrt(4 * area / Math.PI);
+        var checks = new List<MemberCheck>();
+        void Add(string id, string title, (string C, SectionForces F) at, CalcStep trail) =>
+            checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail) { Forces = at.F });
+        var tension = all.MaxBy(t => t.F.N);
+        if (Nbr8800.Slenderness(m, false, d / 4, design, length) is { Exempt: false } sl)
+            Add("nbr8800.esbeltez", "Esbeltez da barra tracionada", tension, new CalcStep
+            {
+                Id = "nbr8800.esbeltez",
+                Title = "Esbeltez da barra tracionada",
+                Formula = "L/r ≤ (L/r)_lim, r = d/4",
+                Symbols = [new("L/r", sl.Ratio, "", "índice de esbeltez"), new("(L/r)_lim", sl.Limit, "", "limite da norma")],
+                Value = sl.Ratio,
+                Norm = sl.Reference,
+                Verdict = new TrailVerdict(sl.Ratio <= sl.Limit, sl.Ratio / sl.Limit),
+            });
+        var gross = area * steel.Fy / Nbr8800.GammaA1;
+        Add("nbr8800.tracao", "Tração: escoamento da seção bruta", tension, new CalcStep
+        {
+            Id = "nbr8800.tracao",
+            Title = "Tração: escoamento da seção bruta",
+            Formula = "N_t,Rd = A_g·f_y/γ_a1",
+            Symbols = [new("A_g", area, "m²", "área bruta"), new("f_y", steel.Fy, "kN/m²", "escoamento"), new("γ_a1", Nbr8800.GammaA1, "", "ponderação")],
+            Value = gross,
+            Unit = "kN",
+            Norm = Nbr8800.Ref("5.2.2"),
+            Verdict = Nbr8800.Verdict(tension.F.N, gross),
+        });
+        var rod = Nbr8800Connections.BoltTension(d, BoltMaterial.Rod(steel), force: tension.F.N);
+        Add("nbr8800.tracao.rosca", "Tração na parte rosqueada", tension, rod.Trail);
+        var notes = new List<CriteriaIssue>
+        {
+            new(CriteriaIssueKind.Note, "BARRA_REDONDA_ROSCA", "Barra redonda verificada também como barra rosqueada nas pontas (6.3.3.1), com o diâmetro nominal do perfil.", Nbr8800.Ref("6.3.3.1")),
+        };
+        static double Moment(SectionForces f) => Math.Sqrt(f.My * f.My + f.Mz * f.Mz);
+        if (all.Any(t => Moment(t.F) != 0))
+        {
+            var bent = all.MaxBy(t => Moment(t.F));
+            var flexure = Nbr8800FlexureShapes.SolidCircle(d, steel, Moment(bent.F));
+            Add("nbr8800.flexao", "Flexão (peso próprio)", bent, flexure.Trail);
+            var worst = all.Where(t => Moment(t.F) != 0)
+                .Select(t => (At: t, Step: Nbr8800Combined.Interaction(t.F.N, gross, Moment(t.F), flexure.Resistance)))
+                .MaxBy(x => x.Step.Value);
+            Add("nbr8800.interacao", "Tração e flexão", worst.At, worst.Step);
+            notes.Add(new(CriteriaIssueKind.Note, "BARRA_REDONDA_PESO_PROPRIO", "Barra redonda só de tração com a flexão do peso próprio no vão: interação com a tração na seção bruta (5.5.1.2); o cortante é desprezado.", Nbr8800.Ref("5.5.1.2")));
+        }
+        return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
+    }
 
     /// <summary>
     /// Cantoneira simples laminada: esbeltez, tração (5.2) e compressão como cantoneira conectada por uma aba (5.3.5.4),

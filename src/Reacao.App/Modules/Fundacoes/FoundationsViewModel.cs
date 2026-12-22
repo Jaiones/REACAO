@@ -59,13 +59,13 @@ public sealed partial class FootingBarRow(string position, string diameter, stri
     /// <summary>As necessária (cm²) da última verificação; nula se ela não deu para esta posição.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(RequiredText), nameof(Ok))] private double? _required;
 
-    public string RequiredText => Required is { } r && double.IsFinite(r) ? r.ToString("0.00", CultureInfo.CurrentCulture) : "—";
+    public string RequiredText => Required is { } r && double.IsFinite(r) ? r.ToString("0.00", Localizer.Instance.Culture) : "—";
 
     /// <summary>As adotada, cm²: n·π·φ²/4.</summary>
     public double? Area => FoundationsViewModel.ParseNumber(Diameter) is { } d && int.TryParse(Count.Trim(), out var n) && n > 0 && d > 0
         ? n * Math.PI * d * d / 4 / 100 : null;
 
-    public string Adopted => Area?.ToString("0.00", CultureInfo.CurrentCulture) ?? "—";
+    public string Adopted => Area?.ToString("0.00", Localizer.Instance.Culture) ?? "—";
 
     public bool Ok => Required is not { } r || !double.IsFinite(r) || Area >= r - 1e-9;
 }
@@ -186,9 +186,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
             try
             {
                 var bars = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0);
+                // Na sapata as barras cobrem a base inteira, a no máximo 20 cm (NBR 6118:2023, 20.1, como nas lajes).
+                var mesh = row.Position is "a" or "b";
+                var count = mesh ? Math.Max(bars.Count, (int)Math.Ceiling((width - 2 * v[2]) / 0.20 - 1e-9) + 1) : bars.Count;
                 row.Diameter = Num(bars.Diameter * 1000);
-                row.Count = bars.Count.ToString(CultureInfo.InvariantCulture);
-                row.Spacing = row.Position is "a" or "b" && bars.Count > 1 ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
+                row.Count = count.ToString(CultureInfo.InvariantCulture);
+                row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (count - 1) * 1000)) : "";
             }
             catch (ArgumentException e)
             {
@@ -222,10 +225,42 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [ObservableProperty]
     private Choice<Foundation>? _selectedSaved;
 
+    // A fundação que os campos já mostram, para gravar e reler o documento não apagarem o que está digitado.
+    private Foundation? _own;
+    private bool _rebuilding;
+    private int? _selectedNode;
+
+    // De onde vieram as reações da aba Cargas; nulo quando as linhas são só digitadas.
+    private (string Node, ResultSet Results)? _loadsFrom;
+
     partial void OnSelectedSavedChanged(Choice<Foundation>? value)
     {
-        if (value is not null)
+        if (value is not null && !_rebuilding && !Equals(value.Value, _own))
             Show(value.Value);
+    }
+
+    /// <summary>As reações são de um nó só: em outro nó elas não valem, nem a verificação feita com elas.</summary>
+    partial void OnNodeChanged(string value)
+    {
+        ClearChecks();
+        if (_loadsFrom is { } from && from.Node != value.Trim())
+        {
+            Loads.Clear();
+            _loadsFrom = null;
+        }
+    }
+
+    partial void OnKindChanged(Choice<FoundationKind> value)
+    {
+        ClearChecks();
+        Bars.Clear(); // as posições mudam com o tipo (a e b na sapata, tirante no bloco)
+    }
+
+    private void ClearChecks()
+    {
+        Summary = "";
+        Checks.Clear();
+        Notes.Clear();
     }
 
     /// <summary>
@@ -235,27 +270,38 @@ public sealed partial class FoundationsViewModel : ObservableObject
     public void Refresh(ModelDocument d, SelectionSet selection)
     {
         _document = d;
-        var keep = SelectedSaved?.Value.Id;
-        Saved.Clear();
-        foreach (var f in d.Foundations.OrderBy(f => f.Id))
-            Saved.Add(new(_l.Format("foundations.saved.item", f.Id, KindName(f.Kind), string.Join(", ", f.Columns.Select(c => c.Node))), f));
-        if (selection.Nodes.Count == 1 && d.Supports.ContainsKey(selection.Nodes.First()))
+        var saved = d.Foundations.OrderBy(f => f.Id).ToList();
+        if (!saved.SequenceEqual(Saved.Select(s => s.Value)))
         {
-            var node = selection.Nodes.First();
-            if (Saved.FirstOrDefault(s => s.Value.Columns.Any(c => c.Node == node)) is { } saved)
-            {
-                SelectedSaved = saved;
-                return;
-            }
+            // Esvaziar a lista tira a escolha da caixa; os campos só mudam se a fundação escolhida mudou de fato.
+            var keep = SelectedSaved?.Value;
+            _rebuilding = true;
+            Saved.Clear();
+            foreach (var f in saved)
+                Saved.Add(new(_l.Format("foundations.saved.item", f.Id, KindName(f.Kind), string.Join(", ", f.Columns.Select(c => c.Node))), f));
+            SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == keep?.Id);
+            _rebuilding = false;
+            if (SelectedSaved is { } now && !Equals(now.Value, keep) && !Equals(now.Value, _own))
+                Show(now.Value);
+        }
 
-            SelectedSaved = null;
-            if (Node != node.ToString(CultureInfo.InvariantCulture))
-                Bars.Clear();
-            Node = node.ToString(CultureInfo.InvariantCulture);
+        // Só uma seleção nova leva a janela a outro nó: editar o modelo não troca o que está na tela.
+        int? node = selection.Nodes.Count == 1 && d.Supports.ContainsKey(selection.Nodes.First()) ? selection.Nodes.First() : null;
+        var moved = node != _selectedNode;
+        _selectedNode = node;
+        if (node is not { } n || !moved)
+            return;
+        if (Saved.FirstOrDefault(s => s.Value.Columns.Any(c => c.Node == n)) is { } there)
+        {
+            SelectedSaved = there;
             return;
         }
 
-        SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == keep);
+        SelectedSaved = null;
+        var text = n.ToString(CultureInfo.InvariantCulture);
+        if (Node != text)
+            Bars.Clear();
+        Node = text;
     }
 
     private string KindName(FoundationKind k) => Kinds.First(c => c.Value == k).Label;
@@ -319,17 +365,20 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         f = f with { Bars = bars.Count > 0 ? bars : null };
+        _own = f;
         try
         {
             _run(FoundationEdits.Set(f));
+            SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == f.Id);
         }
         catch (ArgumentException e)
         {
             Error = e.Message;
-            return;
         }
-
-        SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == f.Id);
+        finally
+        {
+            _own = null;
+        }
     }
 
     [RelayCommand]
@@ -447,6 +496,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         Loads.Clear();
+        ClearChecks();
+        _loadsFrom = (Node.Trim(), set);
         foreach (var c in forces.Combinations)
         {
             if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
@@ -482,9 +533,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     private void Check()
     {
         Error = "";
-        Summary = "";
-        Checks.Clear();
-        Notes.Clear();
+        ClearChecks();
         if (Loads.Count == 0)
         {
             Error = _l["foundations.error.noLoads"];
@@ -502,6 +551,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
             loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
         }
+
+        if (_loadsFrom is { } from && !ReferenceEquals(from.Results, _results()))
+            Notes.Add(_l["foundations.note.oldResults"]);
 
         // Divisa e associada: o pré-dimensionamento vem antes e já preenche a largura b que vai ao registro.
         if (IsPair && !CheckPair(loads))
@@ -599,7 +651,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         return true;
     }
 
-    private string Text(double v) => v.ToString("0.0", _l.Culture);
+    private string Text(double v) => (Math.Round(v, 1) + 0.0).ToString("0.0", _l.Culture);
 
     private static double? Parse(string s) =>
         double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;

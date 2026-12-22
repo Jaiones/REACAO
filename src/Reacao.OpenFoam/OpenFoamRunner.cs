@@ -100,12 +100,37 @@ public static class OpenFoamRunner
             }
 
             if (code != 0)
-                throw new InvalidOperationException($"{utility} falhou (código {code}). Veja {Path.Combine(directory, "log." + utility)}.");
+                throw new InvalidOperationException(Failure(utility, code, Path.Combine(directory, "log." + utility)));
             begin = end;
         }
 
         progress?.Report(new OpenFoamProgress(foamCase.Solver, 1, foamCase.Solver));
         return Read(foamCase, directory);
+    }
+
+    /// <summary>
+    /// Mensagem de falha com o trecho do log que diz o motivo, porque a pasta do caso costuma ser apagada no fim da rodada:
+    /// o bloco <c>FOAM FATAL ERROR</c> (até 8 linhas) ou, sem ele, as últimas 5 linhas, e uma dica para os casos conhecidos.
+    /// </summary>
+    internal static string Failure(string utility, int code, string logPath)
+    {
+        var lines = File.Exists(logPath)
+            ? File.ReadAllLines(logPath).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.All(c => c is '-' or '='))
+                .ToList()
+            : [];
+        var fatal = lines.FindIndex(l => l.Contains("FOAM FATAL", StringComparison.Ordinal));
+        var excerpt = fatal >= 0 ? lines.Skip(fatal).Take(8) : lines.TakeLast(5);
+        var text = string.Join(Environment.NewLine, excerpt);
+        var hint = text.Contains("Floating point exception", StringComparison.Ordinal) || text.Contains("sigFpe", StringComparison.Ordinal)
+            ? "O cálculo divergiu. Confira panos muito pequenos, sobrepostos ou com vértices repetidos, ou tente a malha grossa."
+            : utility == "snappyHexMesh"
+                ? "A malha não aceitou a geometria. Confira se os panos fecham a edificação sem frestas e sem panos sobrepostos."
+                : utility == "decomposePar" || text.Contains("mpirun", StringComparison.Ordinal)
+                    ? "A divisão em núcleos falhou. Confira se o OpenMPI da instalação do OpenFOAM está instalado."
+                    : "";
+        return $"{utility} falhou (código {code})."
+            + (text.Length > 0 ? Environment.NewLine + text : " O log não foi gravado.")
+            + (hint.Length > 0 ? Environment.NewLine + hint : "");
     }
 
     /// <summary>Iterações pedidas no <c>controlDict</c> do caso (o passo de tempo é 1).</summary>

@@ -73,6 +73,44 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void BeamWithTensionAddsNOverFydAndSmallEccentricityTensionsBothFaces()
+    {
+        // Viga 20 × 40, C30, d = h − borda: flexo-tração de grande excentricidade (17.2.2), Ms = Md − N·(d − h/2) e
+        // As = As(Ms) + N/fyd; com M/N < d − h/2, as duas faces tracionadas pelo equilíbrio em torno de cada armadura.
+        var model = Model(0.20, 0.40, MemberRole.Beam);
+        var c = new ConcreteDesignParameters(30);
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var d = 0.40 - edge;
+        var ys = d - 0.20;
+        var fyd = 500_000 / 1.15;
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 30, 0, 10, 0, 30, 0)])));
+        var k = r.Checks.Single(x => x.Id == "FLEXAO");
+        Assert.Equal("Flexo-tração", k.Title);
+        var expected = RectangularBeamFlexure.Design(0.2, 0.4, d, edge, 30 - 30 * ys, c).As + 30 / fyd;
+        Assert.Equal(expected / (0.04 * 0.08), k.Utilization, 9);
+
+        var small = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 300, 0, 0, 0, 10, 0)]))).Checks.Single(x => x.Id == "FLEXAO");
+        var near = 300 * (0.20 - edge + 10 / 300.0) / ((d - edge) * fyd);
+        var far = 300 * (ys - 10 / 300.0) / ((d - edge) * fyd);
+        Assert.Equal((Math.Max(near, RectangularBeamFlexure.Design(0.2, 0.4, d, edge, 0, c).AsMin) + far) / (0.04 * 0.08), small.Utilization, 9);
+        Assert.Equal(near + far, 300 / fyd, 9); // as duas faces somam N/fyd
+    }
+
+    [Fact]
+    public void BeamWithCompressionOrMinorAxisMomentIsNotChecked()
+    {
+        // Barra não marcada como pilar com Nd = −300 kN (> 10 % de fcd·Ac = 0,1·30000/1,4·0,08 = 171 kN): sem flexo-compressão,
+        // não verificada; momento no plano de menor inércia também.
+        var model = Model(0.20, 0.40, MemberRole.Beam);
+        var pressed = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, -300, 0, 10, 0, 30, 0)])));
+        Assert.Equal(CheckStatus.NotChecked, pressed.Status);
+        Assert.Contains(pressed.Notes, n => n.Id == "NORMAL_NA_VIGA" && n.Kind == CriteriaIssueKind.Error);
+        var oblique = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 0, 2, 10, 0, 30, 6)])));
+        Assert.Equal(CheckStatus.NotChecked, oblique.Status);
+        Assert.Equal(CheckStatus.Ok, Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, -100, 0, 10, 0, 30, 0)]))).Status);
+    }
+
+    [Fact]
     public void BeamWithTorsionChecksTheStrutsWithTheShearAtTheSamePoint()
     {
         // Viga 20 × 50, C30, TSd = 15 kN·m e VSd = 80 kN na ponta (17.7.2.2).
@@ -145,6 +183,32 @@ public class ConcreteMemberDesignerTests
         var pos = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 40, c).As, 20, c, ecs);
         var ei = (neg.EI * 0.9 + pos.EI * 4.2 + neg.EI * 0.9) / 6;
         Assert.Equal(ei, BeamDeflection.WeightedStiffness(6, neg.EI, 0.9, pos.EI, neg.EI, 0.9), 6);
+        var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1));
+        Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
+    }
+
+    [Fact]
+    public void TeeBeamDeflectionUsesTheFlangeInTheSpanAndTheWebAtTheSupports()
+    {
+        // T 20x60 mesa 80x12, 6 m, C30, mesmos esforços do vão contínuo: no vão a mesa comprimida (TeeStiffness com a As da
+        // T), nos apoios a alma (retângulo bw, mesa tracionada), ponderados pela Figura 17.3 (17.3.2.1.1).
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("T 20x60 mesa 80x12", out var tee));
+        var model = Model(0.20, 0.60, MemberRole.Beam, 6);
+        var old = model.GetMember(1);
+        model.RemoveMember(1);
+        model.AddMember(new Member(1, old.Start, old.End, tee!.ToCoreSection(), old.Material) { Design = old.Design });
+        model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var forces = new WithDeflection([new(0, 0, 0, 50, 0, -60, 0), new(3, 0, 0, 0, 0, 40, 0), new(6, 0, 0, -50, 0, -60, 0)],
+            [new(0, 0, 0, 25, 0, -30, 0), new(3, 0, 0, 0, 0, 20, 0), new(6, 0, 0, -25, 0, -30, 0)], -0.004);
+        var check = Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Checks.Single(c => c.Id == "FLECHA");
+
+        var c = new ConcreteDesignParameters(30);
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var d = 0.60 - edge;
+        var ecs = model.GetMember(1).Material.ElasticModulus;
+        var neg = BeamDeflection.TeeStiffness(0.8, 0.12, 0.2, 0.6, d, RectangularBeamFlexure.Design(0.2, 0.6, d, edge, 60, c).As, 30, c, ecs, false);
+        var pos = BeamDeflection.TeeStiffness(0.8, 0.12, 0.2, 0.6, d, TeeBeamFlexure.Design(0.8, 0.12, 0.2, 0.6, d, edge, 40, c).As, 20, c, ecs, true);
+        var ei = BeamDeflection.WeightedStiffness(6, neg.EI, 0.9, pos.EI, neg.EI, 0.9);
         var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1));
         Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
     }

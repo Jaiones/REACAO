@@ -88,7 +88,7 @@ public sealed class ConcreteTabsTests : IDisposable
 
         // A barra fora do dimensionamento aparece no status; escolher a linha seleciona a barra e mostra a trilha.
         var status = Assert.Single(vm.StatusRows, s => s.Code == "FORA_DO_DIMENSIONAMENTO");
-        Assert.Equal(3, status.Member);
+        Assert.Equal("3", status.Member);
         Assert.Equal("nota", status.Kind);
         vm.SelectedStatus = status;
         Assert.Equal([3], _s.Vm.Interaction.Selection.Members);

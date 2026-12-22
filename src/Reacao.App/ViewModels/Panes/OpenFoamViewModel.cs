@@ -27,15 +27,18 @@ public sealed partial class OpenFoamViewModel : Document
     private readonly Func<IOpenFoamService> _service;
     private readonly Action<string?> _persistPath;
     private readonly Action<EditCommand> _edit;
+    private readonly Action<EditCommand> _applyCases;
     private ModelDocument _document = new();
 
     /// <param name="path">Caminho das configurações (pasta da instalação ou etc/bashrc); vazio procura sozinho.</param>
     /// <param name="persistPath">Grava o caminho nas preferências (é da máquina, não do projeto).</param>
     /// <param name="edit">Aplica uma edição no documento (com desfazer).</param>
+    /// <param name="applyCases">Aplica os casos de vento gerados; a janela principal refaz junto as combinações, como no vento da norma.</param>
     public OpenFoamViewModel(Localizer l, Func<IOpenFoamService> service, string? path, Action<string?> persistPath,
-        Action<EditCommand> edit)
+        Action<EditCommand> edit, Action<EditCommand>? applyCases = null)
     {
         _edit = edit;
+        _applyCases = applyCases ?? edit;
         _l = l;
         _service = service;
         _persistPath = persistPath;
@@ -174,6 +177,7 @@ public sealed partial class OpenFoamViewModel : Document
             return;
         DeleteCaseFolder(); // sobra de uma rodada interrompida
         var notes = new List<string>();
+        var saved = new List<double>();
         try
         {
             Percent = 0;
@@ -197,6 +201,7 @@ public sealed partial class OpenFoamViewModel : Document
                 var run = await _service().RunAsync(installation, c, folder, token, step);
                 notes.AddRange(run.Messages.Select(m => $"{Angle(c.Direction)}: {m}"));
                 _edit(WindEdits.SetTunnel([OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder))]));
+                saved.Add(c.Direction);
             }
 
             Percent = 100;
@@ -204,13 +209,13 @@ public sealed partial class OpenFoamViewModel : Document
         }
         catch (OperationCanceledException)
         {
-            Status = _l["openfoam.cancelled"];
+            Status = _l["openfoam.cancelled"] + Resume(saved, cases.Count);
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or IOException or UnauthorizedAccessException or NotSupportedException
                                        or System.ComponentModel.Win32Exception)
         {
             Error = e.Message;
-            Status = "";
+            Status = Resume(saved, cases.Count).Trim();
         }
 
         finally
@@ -219,6 +224,16 @@ public sealed partial class OpenFoamViewModel : Document
         }
 
         Messages = string.Join(Environment.NewLine, notes);
+    }
+
+    // Rodada interrompida: as direções já gravadas no arquivo saem da seleção, e "Rodar" continua só com as que faltam.
+    private string Resume(List<double> saved, int total)
+    {
+        if (saved.Count == 0)
+            return "";
+        foreach (var row in Directions.Where(r => saved.Contains(r.Angle)))
+            row.IsChecked = false;
+        return " " + _l.Format("openfoam.resume", saved.Count, total);
     }
 
     /// <summary>Campos da janela do escoamento; sem eles (caso antigo, saída faltando) a direção guarda só o Cp.</summary>
@@ -287,7 +302,7 @@ public sealed partial class OpenFoamViewModel : Document
             return;
         }
 
-        _edit(WindEdits.ApplyGenerated(wind with { Directions = runs.Select(r => r.Case.Direction).ToList() }, g.Cases.Select(c => c.Case).ToList()));
+        _applyCases(WindEdits.ApplyGenerated(wind with { Directions = runs.Select(r => r.Case.Direction).ToList() }, g.Cases.Select(c => c.Case).ToList()));
         Status = _l.Format("openfoam.applied", g.Cases.Count);
         Messages = string.Join(Environment.NewLine, g.Warnings);
     }

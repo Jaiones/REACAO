@@ -92,6 +92,44 @@ public class LayeredShellTests
     }
 
     /// <summary>
+    /// Faixa grossa em cisalhamento transversal puro: todas as rotações presas, w livre na ponta, logo curvatura
+    /// nula, momento nulo e γxz constante. No regime elástico w = P·L/(κ·G·b·t) com κ = 5/6 (Reddy, Theory and
+    /// Analysis of Elastic Plates and Shells, 2ª ed., §6.2); com von Mises perfeitamente plástico cada camada escoa
+    /// em τ = fy/√3 (cisalhamento puro, Chen e Han, Plasticity for Structural Engineers, cap. 5). A distorção das
+    /// camadas segue o perfil parabólico φ = 1,25·(1 − 4z²/t²) de Reddy, e a cortante é o conjugado ∫τ·φ dz, logo
+    /// com todas as camadas escoadas V = (fy/√3)·b·∫φ dz = (5/6)·b·t·fy/√3: abaixo da área cheia b·t·fy/√3, a favor
+    /// da segurança. Sem τxz no critério as camadas ficariam elásticas e a força cresceria sem limite.
+    /// </summary>
+    [Fact]
+    public void Cortante_transversal_escoa_as_camadas_de_von_Mises()
+    {
+        const double e = 200e6, nu = 0.3, fy = 250e3, t = 0.05, length = 0.2, width = 0.1;
+        var g = e / (2 * (1 + nu));
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(model, V(0, 0, 0), V(length, 0, 0), V(length, width, 0), V(0, width, 0), 4, 1, new PanelProperties(t, Iso(e, nu)));
+        foreach (var node in mesh.Nodes)
+        {
+            model.AddSupport(Fix(node, true, true, node.X == 0, true, true, true));
+        }
+
+        var lc = new LoadCase("V");
+        foreach (var node in mesh.Edge(1))
+        {
+            lc.Add(new NodalLoad(node, Fz: -0.5));
+        }
+
+        var tip = mesh.Edge(1)[0];
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, mesh.Shells.ToDictionary(s => s, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, nu, fy), 20)),
+            new LayeredShellOptions { Steps = 100, ControlNode = tip, ControlComponent = 2, TargetDisplacement = -0.1 * length });
+        var elastic = length / (5.0 / 6 * g * width * t);
+        Near(steps[0].LoadFactor * elastic, -steps[0].Displacements[tip.Id].Uz, relative: 1e-3);
+        var plastic = 5.0 / 6 * width * t * fy / Math.Sqrt(3);
+        _out.WriteLine($"V = {steps[^1].LoadFactor:F3} ((5/6)·b·t·fy/√3 = {plastic:F3})");
+        Near(plastic, steps[^1].LoadFactor, relative: 5e-3);
+    }
+
+    /// <summary>
     /// A mesma faixa em balanço, com controle de carga até 1,5 vez a carga de colapso (2/√3)·Mp·b/L (Lubliner,
     /// Plasticity Theory, estado plano de deformação): com <see cref="LayeredShellOptions.StopAtFailure"/> a análise
     /// devolve os passos convergidos, todos abaixo do colapso, em vez de lançar.
@@ -940,5 +978,55 @@ public class LayeredShellTests
         _out.WriteLine($"giro numa etapa {single.Displacements[nodes[n, 0].Id].Ry:F5}; em duas {loaded:F5}; residual {residual:F5} (θ − ML/EI = {loaded - Math.Sign(loaded) * elastic:F5})");
         Near(single.Displacements[nodes[n, 0].Id].Ry, loaded, relative: 1e-4);
         Near(loaded - Math.Sign(loaded) * elastic, residual, relative: 2e-3);
+    }
+
+    /// <summary>
+    /// Chapa em balanço fletida no próprio plano por um binário na ponta (achado da comparação com o OpenSees): com o
+    /// momento constante, o giro da ponta é κ·L, e a seção retangular elastoplástica tem M = Mp·(1 − (κy/κ)²/3)
+    /// (Horne, Plastic Theory of Structures, 2ª ed., seção 2.3; encruamento E/999 desprezível). A 0,95·Mp,
+    /// κ = κy/√(3·0,05) e o giro é 0,0516 rad. Antes dos modos incompatíveis na parte em camadas, o giro trocava
+    /// de sinal perto do colapso (rigidez negativa na flexão no plano) e a análise dizia ter convergido.
+    /// </summary>
+    [Fact]
+    public void Chapa_fletida_no_plano_segue_o_momento_curvatura_plastico()
+    {
+        const int nz = 8, nx = 8 * nz;
+        const double length = 1.6, h = 0.2, t = 0.01, e = 200e6, fy = 250e3;
+        var model = new StructuralModel();
+        var steel = new Material("aço", e, ShearModulus: e / 2.6);
+        var n = new Node[nx + 1, nz + 1];
+        var id = 0;
+        for (var i = 0; i <= nx; i++)
+        {
+            for (var k = 0; k <= nz; k++)
+            {
+                n[i, k] = model.AddNode(++id, length * i / nx, 0, h * k / nz);
+                if (i < nx || k == 0)
+                {
+                    model.AddSupport(new Support(n[i, k], new[] { i == 0, true, i == 0, true, i == 0, true }));
+                }
+            }
+        }
+
+        for (var i = 0; i < nx; i++)
+        {
+            for (var k = 0; k < nz; k++)
+            {
+                model.AddShell(new ShellElement(i * nz + k + 1, n[i, k], n[i + 1, k], n[i + 1, k + 1], n[i, k + 1], t, steel));
+            }
+        }
+
+        var mp = fy * t * h * h / 4;
+        var load = model.AddLoadCase(new LoadCase("M").Add(new NodalLoad(n[nx, 0], Fx: -0.95 * mp / h)).Add(new NodalLoad(n[nx, nz], Fx: 0.95 * mp / h)));
+        model.AddRigidBody("ponta", Enumerable.Range(0, nz + 1).Select(k => n[nx, k]).ToArray());
+        var sections = model.Shells.ToDictionary(s => s, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, 0.3, fy, e / 999), 5));
+        var steps = LayeredShellAnalysis.Run(model, load, sections, new LayeredShellOptions { Steps = 19 });
+
+        var rotations = steps.Select(s => s.Displacements[n[nx, 0].Id].Ry).ToList();
+        Assert.All(rotations.Zip(rotations.Skip(1)), pair => Assert.True(pair.Second > pair.First, "o giro cresce com o momento"));
+        var kappaY = (2.0 / 3 * mp) / (e * t * h * h * h / 12);
+        var expected = kappaY / Math.Sqrt(3 * 0.05) * length;
+        _out.WriteLine($"giro {rotations[^1]:E4} (fechado {expected:E4})");
+        Near(expected, rotations[^1], relative: 0.03);
     }
 }
