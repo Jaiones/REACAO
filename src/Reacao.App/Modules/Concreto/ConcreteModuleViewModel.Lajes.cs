@@ -110,7 +110,8 @@ public sealed partial class ConcreteModuleViewModel
 
         if (ConcreteMemberDesigner.SlabRebars(model, item.Id, required) is { } rebars)
         {
-            var marks = rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, b.Count, (b.Points[^1] - b.Points[0]).Length)).ToList();
+            var marks = rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, b.Count,
+                b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum())).ToList();
             foreach (var s in BarSchedule.Summary(marks))
                 SlabSummary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
             SlabTotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
