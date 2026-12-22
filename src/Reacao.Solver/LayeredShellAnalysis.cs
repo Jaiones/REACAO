@@ -425,6 +425,9 @@ public sealed record LayeredShellOptions
     /// </summary>
     public int MaxHalvings { get; init; } = 6;
 
+    /// <summary>Encerra no primeiro trecho convergido em que a maior deformação plástica passa deste valor (padrão: sem limite).</summary>
+    public double StopAtPlasticStrain { get; init; } = double.PositiveInfinity;
+
     /// <summary>
     /// Pivô nulo da tangente relativo à própria linha (padrão: ao maior coeficiente da matriz). Use em malhas com elos
     /// ou molas muito rígidos ao lado de cascas que plastificam, sobretudo com o controle de deslocamento: o teste pela
@@ -673,6 +676,7 @@ public static class LayeredShellAnalysis
         }
 
         // Passo que não converge é dividido ao meio (até 2^MaxHalvings partes), voltando ao estado do início dele.
+        var stopped = false;
         void Advance(double from, double to, int depth, int step)
         {
             var savedQ = (double[])q.Clone();
@@ -695,6 +699,7 @@ public static class LayeredShellAnalysis
             if (converged)
             {
                 part.Commit();
+                stopped = part.PlasticStrains.Values.DefaultIfEmpty(0).Max() > options.StopAtPlasticStrain;
                 return;
             }
 
@@ -708,7 +713,10 @@ public static class LayeredShellAnalysis
             lambda = savedLambda;
             var middle = (from + to) / 2;
             Advance(from, middle, depth + 1, step);
-            Advance(middle, to, depth + 1, step);
+            if (!stopped)
+            {
+                Advance(middle, to, depth + 1, step);
+            }
         }
 
         foreach (var destination in path)
@@ -748,6 +756,10 @@ public static class LayeredShellAnalysis
                     PlasticStrain = part.PlasticStrains,
                     VonMises = part.VonMises,
                 });
+                if (stopped)
+                {
+                    return results;
+                }
             }
 
             origin = destination;

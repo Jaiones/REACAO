@@ -86,9 +86,11 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
 - Barra dividida nos cruzamentos: cada trecho é verificado com o próprio comprimento (K·L, Lb e flecha) até o usuário
   uni-los numa peça (ADR 00197; peça no arquivo desde o formato 29 e a flecha já mede pela peça; K·L, Lb e o vão L/n pela peça e a tela em
   andamento nas frentes).
-- Análise plástica das ligações: o passo é dividido no máximo até 1/8 (não 1/64) e o Newton desiste após 8 iterações sem
-  melhora; o que não converge sai como "inconclusivo", não como "não atende". Na chapa de extremidade de 2·Mp o Newton
-  diverge já a ~0,4·Mp da viga (causa a investigar contra o OpenSees: contato, malha ou passo inicial).
+- Análise plástica das ligações: o passo é dividido no máximo até 1/8 e o Newton desiste após 8 iterações sem melhora;
+  a análise para no primeiro trecho convergido em que alguma peça passa de 5% (não atende, com o fator em que parou), e
+  o que não converge antes disso sai como "inconclusivo". Na chapa de extremidade de 9,5 mm a chapa e a mesa do pilar
+  viram mecanismo entre 80 e 95 kN·m (~30% do Mp da viga) também no OpenSees: é perda real de rigidez, não contato nem
+  malha; acima disso só o encruamento E/1000 segura.
 - Cascas em camadas com controle de deslocamento: não há comprimento de arco; num patamar em que o fator de carga
   dispara (mecanismo), o passo é rejeitado (tolerância pelo fator do início do passo) e, com `StopAtFailure`, a análise
   devolve a curva até ali. Malhas com elos muito rígidos pedem `PivotPerRow`.

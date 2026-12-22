@@ -44,10 +44,11 @@ public sealed record FemWeldLink(int Operation, int Member, Vector3 Point);
 public sealed record FemPlasticPart(int Part, double PlasticStrain, double MaxVonMises, double Fy, bool Ok);
 
 /// <summary>Resultado da análise elastoplástica da ligação.</summary>
-/// <param name="Converged">A análise chegou ao fator de carga 1; falso = mecanismo antes da carga (não atende).</param>
-/// <param name="Problem">Mensagem do solver quando não convergiu.</param>
+/// <param name="Converged">A análise convergiu até o fator de carga 1 ou até alguma peça passar de 5% (aí não atende e
+/// <paramref name="Problem"/> diz o fator); falso = não convergiu antes disso (inconclusivo).</param>
+/// <param name="Problem">Mensagem do solver quando não convergiu, ou o fator em que parou ao passar de 5%.</param>
 /// <param name="Linear">A análise linear de onde saíram a malha e o contato.</param>
-/// <param name="Step">Último passo (fator 1), com ε̄p e von Mises por casca; nulo se não convergiu.</param>
+/// <param name="Step">Último passo convergido, com ε̄p e von Mises por casca; nulo se não convergiu.</param>
 public sealed record FemPlasticResult(bool Converged, IReadOnlyList<FemPlasticPart> Parts, string? Problem, ConnectionFemResult Linear, LayeredShellStep? Step)
 {
     /// <summary>A ligação atende: convergiu e nenhuma peça passa de 5%.</summary>
@@ -307,15 +308,19 @@ public static partial class ConnectionFem
         var sections = Sections(linear);
         try
         {
-            // Até 1/8 do passo: acima da resistência a análise só rasteja (passos de 1/64 com dez iterações cada) e a
-            // resposta é a mesma, não atende.
-            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], sections, new LayeredShellOptions { Steps = steps, MaxHalvings = 3 })[^1];
+            // Até 1/8 do passo: acima da resistência a análise só rasteja (passos de 1/64 com dez iterações cada). E para
+            // no primeiro trecho em que alguma peça passa de 5%: daí em diante a resposta é "não atende" de qualquer jeito
+            // (a chapa vira mecanismo e só o encruamento E/1000 segura; achado da ponte OpenSees).
+            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], sections, new LayeredShellOptions { Steps = steps, MaxHalvings = 3, StopAtPlasticStrain = PlasticLimit })[^1];
             var parts = linear.ShellPart.GroupBy(p => p.Value).Select(g =>
             {
                 var ep = g.Max(p => last.PlasticStrain.GetValueOrDefault(p.Key));
                 return new FemPlasticPart(g.Key, ep, g.Max(p => last.VonMises.GetValueOrDefault(p.Key)), fy[g.Key], ep <= PlasticLimit);
             }).OrderBy(p => p.Part).ToList();
-            return new FemPlasticResult(true, parts, null, linear, last);
+            var stopped = last.LoadFactor < 1 - 1e-9
+                ? $"Parou no fator de carga {last.LoadFactor:0.###}: a deformação plástica já passou de {PlasticLimit:P0}."
+                : null;
+            return new FemPlasticResult(true, parts, stopped, linear, last);
         }
         catch (InvalidOperationException e)
         {
