@@ -96,6 +96,7 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1b: exportar e importar o modelo analítico em IFC4 (`IfcStructuralAnalysisModel`: nós, barras, apoios, ligações das pontas, casos e cargas de nó e de barra), com ida e volta conferida no motor em 10⁻¹⁰ e conversão de unidades na leitura
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
 - [x] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2 (PR #348)
+- [x] Robustez da troca (frente Formato, 22/12): ida e volta de IFC, CSV e DXF com os dois exemplos e um pórtico de 47 mil barras; leitura do IFC de 7 min para 8 s e do CSV de 21 s para 0,4 s (busca de nó direta); o CSV passou a levar peso próprio, casos sem carga, tirante/escora e liberações e molas nas pontas; a tela avisa o que o CSV e o DXF não levam e o manual tem a tabela por formato (`ExchangeRobustnessTests`)
 
 ## Revit (v1.0, paralela)
 
