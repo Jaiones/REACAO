@@ -253,4 +253,29 @@ public class SteelMemberDesignerTests
         Assert.Equal(U(new LateralBuckling(), -200), U(topOnly, -200), 9);
         Assert.True(U(topOnly, -200) > U(topOnly, 200));
     }
+
+    /// <summary>
+    /// Aço do usuário (formato 37, ADR 0261): fora do catálogo, o f_y e o f_u do material valem; com nome do catálogo,
+    /// o f_y digitado vale sobre o do catálogo. Tração no escoamento da seção bruta, N_t,Rd = A_g·f_y/1,10 (NBR 8800:2024, 5.2.2).
+    /// </summary>
+    [Fact]
+    public void Aco_do_usuario_usa_o_f_y_do_material()
+    {
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 100, 0, 0, 0, 0, 0), new(6, 100, 0, 0, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        double Tension(Material material)
+        {
+            var (model, _) = Beam(W460, material: material);
+            var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+            Assert.DoesNotContain(r.Notes, n => n.Id == "ACO_SEM_FY");
+            return r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization;
+        }
+
+        var own = new Material("Aço da obra", 200e6, 77, 77e6) { Kind = MaterialKind.Steel, Fy = 300e3, Fu = 420e3 };
+        Assert.Equal(100 / (W460.Properties.Area * 300e3 / 1.10), Tension(own), 9);
+        var typed = SteelGrades.A572Grade50.ToCoreMaterial() with { Fy = 320e3 };
+        Assert.Equal(100 / (W460.Properties.Area * 320e3 / 1.10), Tension(typed), 9);
+
+        var (bare, _) = Beam(W460, material: own with { Fy = null, Fu = null });
+        Assert.Contains(Assert.Single(new SteelMemberDesigner().Check(bare, forces)).Notes, n => n.Id == "ACO_SEM_FY");
+    }
 }

@@ -49,6 +49,43 @@ public sealed class ModelExchangeTests : IDisposable
     }
 
     [Fact]
+    public async Task Physical_ifc_writes_every_member_with_its_catalog_profile()
+    {
+        await _s.Vm.OpenExampleAsync();
+        Assert.True(_s.Vm.Registry.Get("file.exportIfcPhysical").IsEnabled);
+        var path = Path.Combine(_dir, "galpao-fisico.ifc");
+        await _s.Vm.ExportModelAsync("ifc-fisico", path);
+        Assert.Empty(_d.Errors);
+        Assert.StartsWith("Gravado galpao-fisico.ifc", _s.Vm.Message);
+        var db = new GeometryGym.Ifc.DatabaseIfc(path);
+        var pieces = db.OfType<GeometryGym.Ifc.IfcBuiltElement>().ToList();
+        Assert.Equal(_s.Vm.Session.Document.Members.Count, pieces.Count(e => e is GeometryGym.Ifc.IfcBeam or GeometryGym.Ifc.IfcColumn or GeometryGym.Ifc.IfcMember));
+        // Perfil de catálogo: contorno real (mais de 4 vértices), não o retângulo dos limites.
+        Assert.All(pieces, e => Assert.True(((GeometryGym.Ifc.IfcPolyline)((GeometryGym.Ifc.IfcArbitraryClosedProfileDef)
+            ((GeometryGym.Ifc.IfcExtrudedAreaSolid)e.Representation.Representations[0].Items.First()).SweptArea).OuterCurve).Points.Count > 5));
+    }
+
+    [Fact]
+    public void Physical_ifc_carries_the_generated_connections()
+    {
+        var model = Reacao.Core.IO.ModelFile.FromJson(Reacao.App.Examples.Read("galpao-mezanino.reacao"));
+        model.Connections = [.. model.Connections,
+            .. Reacao.Connections.Design.ConnectionGenerator.GeneratePreferred(model, new Reacao.Connections.Design.ConnectionPreference()).Connections];
+        var (connections, skipped) = Reacao.App.Services.PhysicalConnections.Of(model);
+        Assert.Equal(0, skipped);
+        Assert.Equal(model.Connections.Count, connections.Count);
+        var text = Reacao.Interop.Ifc.IfcPhysicalExporter.Export(model, _ => null, "galpão", connections).Text;
+        var db = new GeometryGym.Ifc.DatabaseIfc(new StringReader(text));
+        Assert.Equal(connections.Count, db.OfType<GeometryGym.Ifc.IfcElementAssembly>().Count());
+        Assert.NotEmpty(db.OfType<GeometryGym.Ifc.IfcPlate>());
+        Assert.Contains(db.OfType<GeometryGym.Ifc.IfcMechanicalFastener>(), f => f.PredefinedType == GeometryGym.Ifc.IfcMechanicalFastenerTypeEnum.BOLT);
+        Assert.Contains(db.OfType<GeometryGym.Ifc.IfcMechanicalFastener>(), f => f.PredefinedType == GeometryGym.Ifc.IfcMechanicalFastenerTypeEnum.ANCHORBOLT);
+        Assert.NotEmpty(db.OfType<GeometryGym.Ifc.IfcFastener>());
+        // Medido em 22/12: 60 ligações, 1,7 MB; o arquivo continua leve.
+        Assert.True(text.Length < 5_000_000, $"{text.Length} bytes");
+    }
+
+    [Fact]
     public async Task Update_from_revit_keeps_the_loads_and_is_one_undo_step()
     {
         await _s.Vm.OpenExampleAsync();

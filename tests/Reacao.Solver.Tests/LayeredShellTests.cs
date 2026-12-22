@@ -92,6 +92,44 @@ public class LayeredShellTests
     }
 
     /// <summary>
+    /// Faixa grossa em cisalhamento transversal puro: todas as rotações presas, w livre na ponta, logo curvatura
+    /// nula, momento nulo e γxz constante. No regime elástico w = P·L/(κ·G·b·t) com κ = 5/6 (Reddy, Theory and
+    /// Analysis of Elastic Plates and Shells, 2ª ed., §6.2); com von Mises perfeitamente plástico cada camada escoa
+    /// em τ = fy/√3 (cisalhamento puro, Chen e Han, Plasticity for Structural Engineers, cap. 5). A distorção das
+    /// camadas segue o perfil parabólico φ = 1,25·(1 − 4z²/t²) de Reddy, e a cortante é o conjugado ∫τ·φ dz, logo
+    /// com todas as camadas escoadas V = (fy/√3)·b·∫φ dz = (5/6)·b·t·fy/√3: abaixo da área cheia b·t·fy/√3, a favor
+    /// da segurança. Sem τxz no critério as camadas ficariam elásticas e a força cresceria sem limite.
+    /// </summary>
+    [Fact]
+    public void Cortante_transversal_escoa_as_camadas_de_von_Mises()
+    {
+        const double e = 200e6, nu = 0.3, fy = 250e3, t = 0.05, length = 0.2, width = 0.1;
+        var g = e / (2 * (1 + nu));
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(model, V(0, 0, 0), V(length, 0, 0), V(length, width, 0), V(0, width, 0), 4, 1, new PanelProperties(t, Iso(e, nu)));
+        foreach (var node in mesh.Nodes)
+        {
+            model.AddSupport(Fix(node, true, true, node.X == 0, true, true, true));
+        }
+
+        var lc = new LoadCase("V");
+        foreach (var node in mesh.Edge(1))
+        {
+            lc.Add(new NodalLoad(node, Fz: -0.5));
+        }
+
+        var tip = mesh.Edge(1)[0];
+        var steps = LayeredShellAnalysis.Run(
+            model, lc, mesh.Shells.ToDictionary(s => s, _ => LayeredSection.Uniform(t, LayerMaterial.VonMises(e, nu, fy), 20)),
+            new LayeredShellOptions { Steps = 100, ControlNode = tip, ControlComponent = 2, TargetDisplacement = -0.1 * length });
+        var elastic = length / (5.0 / 6 * g * width * t);
+        Near(steps[0].LoadFactor * elastic, -steps[0].Displacements[tip.Id].Uz, relative: 1e-3);
+        var plastic = 5.0 / 6 * width * t * fy / Math.Sqrt(3);
+        _out.WriteLine($"V = {steps[^1].LoadFactor:F3} ((5/6)·b·t·fy/√3 = {plastic:F3})");
+        Near(plastic, steps[^1].LoadFactor, relative: 5e-3);
+    }
+
+    /// <summary>
     /// A mesma faixa em balanço, com controle de carga até 1,5 vez a carga de colapso (2/√3)·Mp·b/L (Lubliner,
     /// Plasticity Theory, estado plano de deformação): com <see cref="LayeredShellOptions.StopAtFailure"/> a análise
     /// devolve os passos convergidos, todos abaixo do colapso, em vez de lançar.

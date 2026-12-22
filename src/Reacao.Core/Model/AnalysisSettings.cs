@@ -114,6 +114,12 @@ public sealed record AnalysisSettings
     /// <summary>Imperfeição geométrica inicial por desaprumo no cálculo (formato 16, ADR 0240); nula = nenhuma.</summary>
     public SwayImperfection? Imperfection { get; init; }
 
+    /// <summary>
+    /// Efeito construtivo: os casos de natureza permanente entram pavimento a pavimento (cada andar carrega só a
+    /// estrutura construída até ele) em vez de agir de uma vez sobre o prédio pronto. Falso = carga de uma vez.
+    /// </summary>
+    public bool ConstructionSequence { get; init; }
+
     private static readonly PDeltaSettings DefaultPDelta = new();
     private static readonly ModalSettings DefaultModal = new();
     private static readonly BucklingSettings DefaultBuckling = new();
