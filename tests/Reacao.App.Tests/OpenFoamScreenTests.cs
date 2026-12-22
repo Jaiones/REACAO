@@ -140,6 +140,8 @@ public sealed class OpenFoamScreenTests : IDisposable
         var wind = _s.Vm.Session.Document.LoadCases.Where(c => c.WindOrigin is not null).ToList();
         Assert.Equal(2, wind.Count); // 0° e 90°, um Cpi
         Assert.All(wind, c => Assert.Contains("OpenFOAM", c.Description));
+        // Como no vento da norma (#716): as combinações da NBR 8681 são refeitas com os casos do túnel.
+        Assert.Contains(_s.Vm.Session.Document.Combinations, k => k.Terms.Any(t => wind.Any(w => w.Key == t.CaseKey)));
         Assert.Contains(f.Messages.Split(Environment.NewLine), m => m.StartsWith("OPENFOAM", StringComparison.Ordinal));
         _s.Vm.Session.History.Undo();
         Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.WindOrigin is not null);

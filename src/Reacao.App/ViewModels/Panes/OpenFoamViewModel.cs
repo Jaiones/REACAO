@@ -27,15 +27,18 @@ public sealed partial class OpenFoamViewModel : Document
     private readonly Func<IOpenFoamService> _service;
     private readonly Action<string?> _persistPath;
     private readonly Action<EditCommand> _edit;
+    private readonly Action<EditCommand> _applyCases;
     private ModelDocument _document = new();
 
     /// <param name="path">Caminho das configurações (pasta da instalação ou etc/bashrc); vazio procura sozinho.</param>
     /// <param name="persistPath">Grava o caminho nas preferências (é da máquina, não do projeto).</param>
     /// <param name="edit">Aplica uma edição no documento (com desfazer).</param>
+    /// <param name="applyCases">Aplica os casos de vento gerados; a janela principal refaz junto as combinações, como no vento da norma.</param>
     public OpenFoamViewModel(Localizer l, Func<IOpenFoamService> service, string? path, Action<string?> persistPath,
-        Action<EditCommand> edit)
+        Action<EditCommand> edit, Action<EditCommand>? applyCases = null)
     {
         _edit = edit;
+        _applyCases = applyCases ?? edit;
         _l = l;
         _service = service;
         _persistPath = persistPath;
@@ -287,7 +290,7 @@ public sealed partial class OpenFoamViewModel : Document
             return;
         }
 
-        _edit(WindEdits.ApplyGenerated(wind with { Directions = runs.Select(r => r.Case.Direction).ToList() }, g.Cases.Select(c => c.Case).ToList()));
+        _applyCases(WindEdits.ApplyGenerated(wind with { Directions = runs.Select(r => r.Case.Direction).ToList() }, g.Cases.Select(c => c.Case).ToList()));
         Status = _l.Format("openfoam.applied", g.Cases.Count);
         Messages = string.Join(Environment.NewLine, g.Warnings);
     }
