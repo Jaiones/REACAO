@@ -145,6 +145,11 @@ def ligacoes():
     return _relatorio("ligacoes")["ligacoes"]
 
 
+def fundacoes():
+    """As fundações gravadas e a verificação pela NBR 6118 com as reações do cálculo; e as armaduras editadas."""
+    return _relatorio("fundacoes")
+
+
 # ---- operações (o campo "tipo" vem primeiro, como o leitor do aplicativo exige) ----
 
 def no(x, y, z):
@@ -333,4 +338,25 @@ def tipo_laje(laje, sistema, direcao=None, **dados):
     if direcao is not None:
         op["direcao"] = list(direcao)
     op.update(dados)
+    return op
+
+
+def agrupar_barras(nome, barras):
+    """Grupo de barras (formato 29): ficam com as propriedades da primeira e mudar uma muda as outras."""
+    return {"tipo": "agrupar_barras", "nome": nome, "barras": list(barras)}
+
+
+def unir_peca(barras, nome=None):
+    """Barras alinhadas em cadeia viram uma peça verificada como um elemento só (formato 29)."""
+    op = {"tipo": "unir_peca", "barras": list(barras)}
+    if nome is not None:
+        op["nome"] = nome
+    return op
+
+
+def gerar_ligacoes(soldada=False, rigida=False, nos=None, emendas=False):
+    """Ligações clássicas que faltam, pelo gerador da janela de Ligações (parafusada ou soldada, articulada ou rígida)."""
+    op = {"tipo": "gerar_ligacoes", "soldada": soldada, "rigida": rigida, "emendas": emendas}
+    if nos is not None:
+        op["nos"] = list(nos)
     return op

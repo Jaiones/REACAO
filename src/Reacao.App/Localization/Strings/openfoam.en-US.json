@@ -34,5 +34,10 @@
   "openfoam.apply.tip": "Replaces the generated wind cases with cases using the OpenFOAM Cp in the directions run, with the wind assistant's Cpi. Warns about panels with less load than the NBR 6123 table.",
   "openfoam.applied": "{0} wind case(s) built with the OpenFOAM Cp. Check the warnings below.",
   "edit.windTunnel": "store the virtual tunnel result",
-  "openfoam.step": "Step: {0}."
+  "openfoam.step": "Step: {0}.",
+  "openfoam.iterations": "Iterations",
+  "openfoam.iterations.default": "Mesh default",
+  "openfoam.iterations.tip": "More iterations when Cp shows “still varying”: Cp is the mean of the last 40%.",
+  "openfoam.residual": "Pressure residual",
+  "openfoam.residual.axes": "Horizontal: iterations of the direction. Vertical: initial pressure residual on a log scale, from 1 (top) to 0.00001 (bottom). In the wake of a steady RANS it usually stalls near 0.01; what matters is Cp settling."
 }

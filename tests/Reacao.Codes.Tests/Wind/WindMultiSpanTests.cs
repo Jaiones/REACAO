@@ -1,0 +1,115 @@
+using Reacao.Codes.Nbr;
+using Reacao.Codes.Wind;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests.Wind;
+
+/// <summary>
+/// Telhados múltiplos de tramos iguais no gerador (Tabelas 10 e 12 da ABNT NBR 6123:2023, p. 24 e 26): galpão de
+/// 30 × 20 m, calha a 6 m, três tramos de a' = 10 m ao longo de X, cumeeiras paralelas a Y.
+/// </summary>
+public class WindMultiSpanTests
+{
+    private static Vector3 P(double x, double y, double z) => new(x, y, z);
+
+    private static StructuralModel Walls()
+    {
+        var m = new StructuralModel();
+        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(30, 0, 0), P(30, 0, 6), P(0, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(2, [P(30, 0, 0), P(30, 20, 0), P(30, 20, 6), P(30, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(3, [P(30, 20, 0), P(0, 20, 0), P(0, 20, 6), P(30, 20, 6)]));
+        m.SetLoadPanel(new LoadPanel(4, [P(0, 20, 0), P(0, 0, 0), P(0, 0, 6), P(0, 20, 6)]));
+        return m;
+    }
+
+    // Duas águas por tramo, cumeeira a 8 m no meio do tramo: θ = atan(2/5).
+    private static StructuralModel Symmetric()
+    {
+        var m = Walls();
+        for (var k = 0; k < 3; k++)
+        {
+            var x = 10.0 * k;
+            m.SetLoadPanel(new LoadPanel(10 + 2 * k, [P(x, 0, 6), P(x + 5, 0, 8), P(x + 5, 20, 8), P(x, 20, 6)]));
+            m.SetLoadPanel(new LoadPanel(11 + 2 * k, [P(x + 5, 0, 8), P(x + 10, 0, 6), P(x + 10, 20, 6), P(x + 5, 20, 8)]));
+        }
+        return m;
+    }
+
+    // Shed: água de 6 m a 8 m subindo para +X e face vertical de 8 m a 6 m no fim de cada tramo.
+    private static StructuralModel Sawtooth()
+    {
+        var m = Walls();
+        for (var k = 0; k < 3; k++)
+        {
+            var x = 10.0 * k;
+            m.SetLoadPanel(new LoadPanel(10 + 2 * k, [P(x, 0, 6), P(x + 10, 0, 8), P(x + 10, 20, 8), P(x, 20, 6)]));
+            m.SetLoadPanel(new LoadPanel(11 + 2 * k, [P(x + 10, 0, 6), P(x + 10, 20, 6), P(x + 10, 20, 8), P(x + 10, 0, 8)]));
+        }
+        return m;
+    }
+
+    private static WindGeneration Run(StructuralModel m, double direction) =>
+        WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.0], [direction]);
+
+    // Pressão externa no pano (positiva empurrando para dentro) dividida por q: deve ser o Ce.
+    private static double Ce(StructuralModel m, WindGeneration g, int panel, Vector3 outward)
+    {
+        var n = PlaneGeometry.Normal(m.FindLoadPanel(panel)!.Outline);
+        var force = n * g.Cases.Single().Case.PanelLoads.Single(l => l.Panel == panel).Value;
+        return -Vector3.Dot(force, outward) / g.DynamicPressure;
+    }
+
+    private static Vector3 UpOf(StructuralModel m, int panel)
+    {
+        var n = PlaneGeometry.Normal(m.FindLoadPanel(panel)!.Outline);
+        return n.Z >= 0 ? n : n * -1;
+    }
+
+    [Fact]
+    public void SymmetricAcrossRidgesUsesSpanZones()
+    {
+        var m = Symmetric();
+        var theta = Math.Atan(2.0 / 5) * 180 / Math.PI;
+        var ce = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.Symmetric, theta, 0).Ce;
+        var g = Run(m, 0);
+        var expected = new[] { "a*", "b*", "c*", "d*", "x*", "z*" };
+        for (var i = 0; i < 6; i++)
+            Assert.Equal(ce[expected[i]], Ce(m, g, 10 + i, UpOf(m, 10 + i)), 6);
+        Assert.Contains(g.Warnings, w => w.StartsWith("Telhado múltiplo: 3 tramos"));
+
+        // Vento a 180°: a* passa a ser a água de x = 25 a 30, voltada para +X.
+        var back = Run(m, 180);
+        Assert.Equal(ce["a*"], Ce(m, back, 15, UpOf(m, 15)), 6);
+        Assert.Equal(ce["z*"], Ce(m, back, 10, UpOf(m, 10)), 6);
+    }
+
+    /// <summary>α = 90°: b1 até h = 6 m da borda de barlavento, b2 até 12 m, b3 no resto: média (6·b1 + 6·b2 + 8·b3)/20.</summary>
+    [Fact]
+    public void SymmetricAlongRidgesUsesEdgeStrips()
+    {
+        var m = Symmetric();
+        var ce = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.Symmetric, 20, 90).Ce;
+        var g = Run(m, 90);
+        // A média na área é por pontos de integração: o degrau entre faixas dá erro da ordem de 0,01.
+        Assert.Equal((6 * ce["b1"] + 6 * ce["b2"] + 8 * ce["b3"]) / 20, Ce(m, g, 12, UpOf(m, 12)), 0.015);
+    }
+
+    /// <summary>Shed (Tabela 12): vento a 180° bate nas faces verticais (α = 0°), e a* é o tramo de x = 20 a 30.</summary>
+    [Fact]
+    public void SawtoothVerticalFacesFollowTable12()
+    {
+        var m = Sawtooth();
+        var theta = Math.Atan(2.0 / 10) * 180 / Math.PI;
+        var ce = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.VerticalFace, theta, 0).Ce;
+        var g = Run(m, 180);
+        Assert.Equal(ce["a*"], Ce(m, g, 15, new Vector3(1, 0, 0)), 6);
+        Assert.Equal(ce["b*"], Ce(m, g, 14, UpOf(m, 14)), 6);
+        Assert.Equal(ce["x*"], Ce(m, g, 11, new Vector3(1, 0, 0)), 6);
+        Assert.Equal(ce["z*"], Ce(m, g, 10, UpOf(m, 10)), 6);
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("Planta não retangular"));
+
+        var with = Run(m, 0); // vento de −X: α = 180°
+        var ce180 = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.VerticalFace, theta, 180).Ce;
+        Assert.Equal(ce180["z*"], Ce(m, with, 10, UpOf(m, 10)), 6);
+    }
+}

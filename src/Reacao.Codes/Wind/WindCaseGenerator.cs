@@ -109,6 +109,7 @@ public static class WindCaseGenerator
         }
         if (walls.Any(i =>
             {
+                if (i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3) return false; // parede sem chão (água vertical de shed, andar recuado)
                 var n = Outward(i.Normal, i.Center);
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
@@ -134,8 +135,14 @@ public static class WindCaseGenerator
         var wallCe = code.Coefficients.Walls(eave, b, a);
         var theta = roofs.Count == 0 ? 0 : roofs.Max(r => Math.Acos(Math.Min(1, Math.Abs(r.Normal.Z))) * 180 / Math.PI);
         RoofCoefficients? roofCe = null;
-        var ridgeOk = roofs.All(r => Math.Abs(Horizontal(Up(r.Normal), longAlongX).Along) < 0.05);
-        if (roofs.Count > 0 && !ridgeOk)
+        var multi = MultiSpan(roofs, walls, z0, x0, x1, y0, y1, code, warnings);
+        if (multi is not null)
+        {
+            walls = walls.Except(multi.Raised).ToList();
+            roofs = roofs.Concat(multi.Raised).ToList();
+        }
+        var ridgeOk = multi is null && roofs.All(r => Math.Abs(Horizontal(Up(r.Normal), longAlongX).Along) < 0.05);
+        if (roofs.Count > 0 && multi is null && !ridgeOk)
             warnings.Add("Telhado sem vento: a cumeeira não é paralela ao lado maior (caso fora da Tabela 7).");
         // Uma água: um plano só, inclinado (Tabela 8); `upslope` aponta, no plano horizontal, para o beiral alto.
         var oneSlope = roofs.Count > 0 && theta >= 0.5 && roofs.All(r => (Up(r.Normal) - Up(roofs[0].Normal)).Length < 1e-3);
@@ -210,13 +217,14 @@ public static class WindCaseGenerator
                 foreach (var (panel, normal, centroid) in info)
                 {
                     var isWall = walls.Any(i => i.Panel == panel);
-                    if (!isWall && roofCe is null) continue;
-                    var outward = isWall ? Outward(normal, centroid) : Up(normal);
+                    if (!isWall && roofCe is null && multi is null) continue;
+                    var outward = isWall ? Outward(normal, centroid) : multi?.Outward.GetValueOrDefault(panel) ?? Up(normal);
                     var facing = Vector3.Dot(outward, w);
                     double CeAt(Vector3 point)
                     {
                         var s = Vector3.Dot(point, w) - start;
                         if (isWall) return WallCe(point, facing);
+                        if (multi is not null) return multi.Ce(point, outward, w);
                         if (oneSlope)
                         {
                             // Tabela 8: H e I na metade do beiral alto; α = 90° quando o vento vem do lado alto.
@@ -248,6 +256,105 @@ public static class WindCaseGenerator
         }
 
         return new WindGeneration(cases, qMax, warnings);
+    }
+
+    // Telhado múltiplo reconhecido (Tabelas 10 a 12): `Spans` tramos iguais ao longo de `Across`, cumeeiras perpendiculares
+    // a ele; nos assimétricos as águas íngremes (ou verticais) olham para −Across.
+    private sealed record MultiSpanGeometry(
+        Nbr6123 Code, MultiSpanRoof Type, double Theta, Vector3 Across, int Spans, double Gutter, (double X0, double X1, double Y0, double Y1) Plan,
+        IReadOnlyList<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> Raised, IReadOnlyDictionary<LoadPanel, Vector3> Outward)
+    {
+        public double Ce(Vector3 point, Vector3 outward, Vector3 wind)
+        {
+            // α = 90°: vento paralelo às cumeeiras, faixas b1 e b2 de largura h a partir da borda de barlavento.
+            if (Math.Abs(Vector3.Dot(wind, Across)) < 0.5)
+            {
+                var along = Vector3.Dot(point, wind) - Range(wind).Min;
+                return Code.Coefficients.MultiSpan(Type, Theta, 90).Ce[along <= Gutter ? "b1" : along <= 2 * Gutter ? "b2" : "b3"];
+            }
+            // Simétrico: a* é o tramo de barlavento. Assimétrico: a* é o tramo para onde olham as águas íngremes, com
+            // α = 0° quando o vento bate nelas e 180° no sentido contrário.
+            var (u, alpha) = Type == MultiSpanRoof.Symmetric ? (wind, 0.0) : (Across, Vector3.Dot(wind, Across) > 0 ? 0.0 : 180.0);
+            var (lo, hi) = Range(u);
+            var k = Math.Clamp((int)Math.Floor((Vector3.Dot(point, u) - lo) / ((hi - lo) / Spans)), 0, Spans - 1);
+            var (first, second) = k == 0 ? ("a*", "b*") : k == Spans - 1 ? ("x*", "z*") : k == 1 ? ("c*", "d*") : ("m*", "n*");
+            return Code.Coefficients.MultiSpan(Type, Theta, alpha).Ce[Vector3.Dot(outward, u) < 0 ? first : second];
+        }
+
+        private (double Min, double Max) Range(Vector3 u)
+        {
+            var d = new[] { Plan.X0 * u.X + Plan.Y0 * u.Y, Plan.X1 * u.X + Plan.Y0 * u.Y, Plan.X0 * u.X + Plan.Y1 * u.Y, Plan.X1 * u.X + Plan.Y1 * u.Y };
+            return (d.Min(), d.Max());
+        }
+    }
+
+    /// <summary>
+    /// Reconhece telhado múltiplo de tramos iguais: todas as águas com cumeeira na mesma direção e mais de um plano voltado
+    /// para cada lado. Faces verticais que nascem na calha (sem tocar o chão) são a água vertical da Tabela 12.
+    /// </summary>
+    private static MultiSpanGeometry? MultiSpan(
+        List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> roofs, List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> walls,
+        double z0, double x0, double x1, double y0, double y1, Nbr6123 code, List<string> warnings)
+    {
+        if (roofs.Count < 3) return null;
+        var gutter = roofs.Min(r => r.Panel.Outline.Min(p => p.Z));
+        var raised = walls.Where(i => i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3 && Math.Abs(i.Panel.Outline.Min(p => p.Z) - gutter) < 1e-3).ToList();
+        foreach (var axis in new[] { new Vector3(1, 0, 0), new Vector3(0, 1, 0) })
+        {
+            var across = axis;
+            var perp = new Vector3(across.Y, across.X, 0);
+            if (!roofs.Concat(raised).All(r => Math.Abs(Vector3.Dot(r.Normal, perp)) < 0.05 && Math.Abs(Vector3.Dot(r.Normal, across)) > 0.05)) continue;
+            // Água vertical olha para longe da água inclinada que termina no topo dela.
+            var outward = new Dictionary<LoadPanel, Vector3>();
+            foreach (var r in roofs) outward[r.Panel] = Up(r.Normal);
+            foreach (var f in raised)
+            {
+                var top = f.Panel.Outline.Max(p => p.Z);
+                var below = roofs.Where(r => Math.Abs(r.Panel.Outline.Max(p => p.Z) - top) < 1e-3)
+                    .MinBy(r => Math.Abs(Vector3.Dot(r.Center - f.Center, across)));
+                if (below.Panel is null) return null;
+                outward[f.Panel] = across * Math.Sign(Vector3.Dot(f.Center - below.Center, across));
+            }
+            var all = roofs.Concat(raised).ToList();
+            double Theta((LoadPanel Panel, Vector3 Normal, Vector3 Center) r) => Math.Acos(Math.Min(1, Math.Abs(r.Normal.Z))) * 180 / Math.PI;
+            var minus = all.Where(r => Vector3.Dot(outward[r.Panel], across) < 0).ToList();
+            var plus = all.Except(minus).ToList();
+            int Planes(List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> side) =>
+                side.Select(r => Math.Round(Vector3.Dot(outward[r.Panel], r.Center), 2)).Distinct().Count();
+            var spans = Planes(minus);
+            if (spans < 2 || Planes(plus) != spans) return null;
+            var (tMinus, tPlus) = (minus.Select(Theta).ToList(), plus.Select(Theta).ToList());
+            if (tMinus.Max() - tMinus.Min() > 0.5 || tPlus.Max() - tPlus.Min() > 0.5)
+            {
+                warnings.Add("Telhado sem vento: telhado múltiplo com tramos de inclinações diferentes (as Tabelas 10 a 12 pedem tramos iguais).");
+                return null;
+            }
+            var (steep, gentle) = (Math.Max(tMinus[0], tPlus[0]), Math.Min(tMinus[0], tPlus[0]));
+            if (tPlus[0] > tMinus[0] + 0.5) across *= -1; // as íngremes passam a olhar para −Across
+            var (type, theta) = steep - gentle <= 0.5 ? (MultiSpanRoof.Symmetric, gentle)
+                : Math.Abs(steep - 60) <= 0.5 ? (MultiSpanRoof.Asymmetric, 60.0)
+                : steep >= 85 ? (MultiSpanRoof.VerticalFace, gentle)
+                : ((MultiSpanRoof?)null, 0.0);
+            if (type is null)
+            {
+                warnings.Add($"Telhado sem vento: telhado múltiplo assimétrico com água de {steep:0.#}° (as Tabelas 11 e 12 só trazem 60° e a vertical).");
+                return null;
+            }
+            var h = gutter - z0;
+            var width = (Math.Abs(across.X) > 0.5 ? x1 - x0 : y1 - y0) / spans;
+            if (h > width + 1e-6)
+                warnings.Add($"Telhado múltiplo com h = {h:0.##} m maior que o tramo a' = {width:0.##} m: as Tabelas 10 a 12 pedem h ≤ a'.");
+            var result = new MultiSpanGeometry(code, type.Value, Math.Round(theta, 6), across, spans, h, (x0, x1, y0, y1), raised, outward);
+            try { result.Ce(new Vector3((x0 + x1) / 2, (y0 + y1) / 2, gutter), across, across); }
+            catch (ArgumentOutOfRangeException e)
+            {
+                warnings.Add($"Telhado sem vento: {e.Message.Split(" (Parameter")[0]}");
+                return null;
+            }
+            warnings.Add($"Telhado múltiplo: {spans} tramos de {width:0.##} m, θ = {theta:0.#}°, {code.Coefficients.MultiSpan(type.Value, theta, 90).Source.Table}; Cpe médios das bordas (hachuras) não aplicados.");
+            return result;
+        }
+        return null;
     }
 
     /// <summary>
