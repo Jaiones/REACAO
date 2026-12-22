@@ -657,7 +657,47 @@ O que a comparação achou:
 - **Exemplo 4.18:** o livro erra uma das áreas do diagrama de momentos (0,5 × 5,0 × 22,5 = 56,25, impressa 52,25), e VB sai 29,01 kN em vez de 29,54. A integração numérica independente confirma 29,537 kN, igual ao Reação; VA, VD, MB e MC mudam até 6%. O livro também imprime MC com o sinal trocado.
 - **Exemplo 9.7:** o VA máximo do livro (21,88 kN) é o das três cargas sobre o vão; com a carga de 5 kN já fora do vão, VA = 28,13 kN. O livro considera essa posição para o cortante a L/3, mas não para VA.
 
-Não rodados: o 2.1 (propriedades plásticas da seção, que é do catálogo de seções e não do motor), o 4.22 (redistribuição de momentos, critério de projeto), os 6.1 a 6.4 (flambagem pelas curvas europeias de dimensionamento), os 9.1 a 9.3 (só traçado das linhas de influência, já coberto pelo 9.4 a 9.7) e os 10.1 a 10.10 (métodos aproximados, cujo resultado é de propósito diferente da análise exata). Os problemas propostos de cada capítulo (com solução no livro) ficam para outra rodada.
+Não rodados: o 2.1 (propriedades plásticas da seção, que é do catálogo de seções e não do motor), o 4.22 (redistribuição de momentos, critério de projeto), os 6.1 a 6.4 (flambagem pelas curvas europeias de dimensionamento), os 9.1 a 9.3 (só traçado das linhas de influência, já coberto pelo 9.4 a 9.7) e os 10.1 a 10.10 (métodos aproximados, cujo resultado é de propósito diferente da análise exata). Os problemas propostos estão na subseção seguinte.
+
+### Problemas propostos do McKenzie
+
+Testes em `McKenzieProblemsCh3Ch6Tests.cs`, `McKenzieProblemsCh4Tests.cs`, `McKenzieProblemsCh5Tests.cs` e `McKenzieProblemsCh7Ch9Tests.cs` (partes da mesma classe dos exemplos). Cada teste cita o problema e a página da solução. Onde o livro arredonda ou erra, o valor exato foi conferido por uma conta independente (rigidez direta ou integração em Python, fora do repositório), e o teste mostra o impresso e confere o exato. Nenhum erro do Reação apareceu.
+
+| Problemas | Assunto | Resultado |
+|---|---|---|
+| P3.1 a P3.10 | Treliças planas isostáticas (seções, nós, apoio rebaixado, banzo inclinado) | Iguais até 0,36% (arredondamento) |
+| P3.11 a P3.16 | Treliças espaciais | Até 0,5%; a parte de arredondamento conferida pela conta exata |
+| P3.17 a P3.20 | Deslocamentos pela carga unitária, falta de ajuste e temperatura | Até 0,35%; P3.19 com 0,57% (o livro soma com duas casas) |
+| P3.21 a P3.24 | Treliças hiperestáticas (recalque, diagonais cruzadas, temperatura, falta de ajuste) | Até 0,5%; nas barras de força pequena o livro arredonda u |
+| P4.1 a P4.10 | Vigas isostáticas, inclusive cargas triangulares | Até 0,15% |
+| P4.11 a P4.19 | Flechas por Macaulay e pela carga unitária | Até 0,15%; P4.13, P4.15 e P4.19 com erro do livro (abaixo) |
+| P4.17 a P4.23 | Pilaretes deformáveis, inércia linear, tirante e biela, vigas sobre treliças | Até 0,7% (P4.18 e P4.20 por arredondamento, conferidos pela conta exata) |
+| P4.24 a P4.32 | Vigas hiperestáticas pela carga unitária e por Cross, com recalque | Até 0,8%; P4.25, P4.27, P4.28, P4.31 e P4.32 conferidos pela conta exata (abaixo) |
+| P5.1 a P5.8 | Pórticos isostáticos e com uma redundante (apoio elástico, rótula com engaste) | Até 0,35% |
+| P5.9 a P5.22 | Pórticos por Cross, sem e com deslocamento lateral (P5.22 com recalques) | Até 2% nos momentos principais pelos fatores arredondados; conta exata conferida; P5.21 com erro do livro |
+| P6.5 | Carga crítica elástica de pilar treliçado | +0,39% (Ncr com I efetivo) e +0,45% (com o cortante das diagonais) das fórmulas contínuas, pela treliça discreta de 10 painéis |
+| P7.1 a P7.6 | Método da rigidez: viga contínua e pórticos | Igual à conta exata (< 0,01%); o impresso difere de 0,2 a 1,3% |
+| P8.1 a P8.21 | Colapso plástico de vigas contínuas (λ = 1,7) e de pórticos (vários vãos, dois pavimentos, duas águas, tirante, rótula interna) | Fator de colapso igual ao do livro, até 0,07%; nenhum mecanismo diferente |
+| P9.1 a P9.4 | Linhas de influência (balanços, faixa, trem de duas cargas, viga com rótula) | Até 0,13%, com dois erros do livro |
+
+O que a comparação achou (todos erros ou arredondamentos do livro):
+
+- **P3.4:** F_DE impresso −41,80 kN, mas a barra é tirante (+41,667 exato); 1/6 arredondado para 0,167 (VN = 125,14 contra 125,0).
+- **P3.21 e P3.24:** u = 0,71 e √2 = 1,42 levam a VG = 107,76 (exato 108,040) e VC = 10,98 (a própria tabela dá 10,87).
+- **P3.13:** o nó E só tem barras no plano y = 5 (mecanismo em y); o teste põe um apoio auxiliar em y, com reação nula.
+- **P4.13:** a flecha soma 2,61 em vez de 1,61 (−656,5/EI contra −646,78/EI).
+- **P4.15:** 0,42 no lugar de 5/12 (ponta +83,47/EI contra +91,33/EI).
+- **P4.19:** a flecha em G aparece como −7,36, −7,20 e −7,14 mm; o exato é 7,108 mm para cima.
+- **P4.25:** a solução usa 15 kN na ponta D, o enunciado mostra 4 kN; o teste confere as duas.
+- **P4.31:** a solução usa 2I em BE, a figura indica 1,5I; o teste confere as duas.
+- **P4.27 e P4.32:** MC = −31,27 na conta e 31,96 no diagrama (exato −32,064); a tabela de Cross do P4.32 não converge (MC = −24,6 contra −25,0).
+- **P5.21:** o par de equações do deslocamento lateral é resolvido errado (V'A = −11,46 em vez de −7,34); MA = 30,13 contra 35,37 kN·m exato, e os valores impressos não fecham o equilíbrio.
+- **P5.22:** a seta da figura aponta a carga em +x, mas a solução é a do Exemplo 5.4, em −x; o teste segue a solução.
+- **P7.4:** as horizontais impressas somam 49,5 kN, não os 50 aplicados (exato HA = 19,56 e HD = 30,44 kN).
+- **P9.1:** o enunciado pede o momento em B e a solução calcula em C; com a faixa só no balanço, o mínimo é 0,0 (livro 3,50 kN·m).
+- **P9.2:** os 13,60 kN de VA são o VA na posição do momento máximo; o máximo de VA é 20,8 kN.
+
+Não rodados: P6.1 a P6.4 e a verificação do banzo do P6.5 (resistência pelo EN 1993-1-1, que é dimensionamento). Ficaram sem conferir as reações que o livro diz não saírem de Cross com barras inextensíveis (P5.11, P5.14, P5.15 e P5.21) e os máximos aproximados do P5.22.
 
 ## Exemplos e problemas do Farshad (Design and Analysis of Shell Structures)
 
@@ -728,8 +768,9 @@ Fonte: MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio (apo
 | 6.5 e 6.6.1 a 6.6.3 | Método dos Deslocamentos: viga contínua, pórticos com A/I = 2 m⁻² e com barra inclinada | Iguais, inclusive os deslocamentos D1 a D3 do 6.6.3 |
 | 7.2.1, 7.3.1 a 7.3.3, 7.4.1 e 7.4.2 | Barras inextensíveis, articulações, vigas infinitamente rígidas, barra rígida com giro | Iguais |
 | 8.3, 8.4.1, 8.4.2 e 8.5 | Processo de Cross | Iguais à solução exata; no 8.4.1 o livro arredonda os coeficientes de distribuição (7,8 contra 7,94 exato) |
+| 10.7 | Envoltórias de viga com balanços: carga permanente e trem-tipo (eixos de 20 e 10 kN e 10 kN/m) pelas linhas de influência | Momentos iguais; cortantes até 0,2% abaixo (linha amostrada a cada 1 cm); ver abaixo |
 
-Não rodados: o 10.7 (envoltória de cargas móveis, que depende do trem-tipo desenhado) e os do apêndice B (viga conjugada, já cobertos pelos exemplos acima). Algumas figuras foram lidas com cuidado especial: no Ex. 01 há rótula também no apoio central; nos Ex. 05 e 11 a rótula fica no pilar logo acima ou abaixo da escora, não na escora; no 8.5 o apoio da direita é fixo.
+No 10.7, junto aos apoios do lado do balanço (Besq e Fdir), o livro dá ∓60 kN com o eixo de 10 kN encostado no apoio, do lado do balanço, e o Reação dá ∓49,95: a linha de influência guarda um valor por estação e interpola através do salto do cortante, e o eixo não alcança a ordenada cheia (contra a segurança; teste em Skip até o Motor guardar os dois lados do salto). Não rodado: o apêndice B (viga conjugada), que não está no PDF do acervo (a cópia pula da p. 312 para as referências). Algumas figuras foram lidas com cuidado especial: no Ex. 01 há rótula também no apoio central; nos Ex. 05 e 11 a rótula fica no pilar logo acima ou abaixo da escora, não na escora; no 8.5 o apoio da direita é fixo.
 
 ## Estruturas de Aço do Pfeil (análise)
 

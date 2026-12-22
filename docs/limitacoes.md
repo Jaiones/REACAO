@@ -102,9 +102,8 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
   de Mohr, propriedades de seções e dimensionamento por AISC e NFPA, que não passam pelo solver; alguns problemas
   estruturais ficaram de fora por figura ilegível ou dado faltando. A resolução comentada não é oficial e pode ter
   erros.
-- **McKenzie:** os problemas propostos de cada capítulo (com solução no livro).
-- **Martha:** exemplo 10.7 (envoltória de trem-tipo).
-- **Martha:** apêndice B.
+- **Martha:** apêndice B (viga conjugada): falta no PDF do acervo.
+- **Cargas móveis, cortante junto a salto da linha de influência:** a linha guarda um valor por estação e interpola através do salto; no Martha 10.7 o cortante junto ao apoio do balanço sai 17% abaixo do livro (contra a segurança) e, no meio do vão, até 0,2% abaixo com estações de 1 cm. Correção com a frente Motor.
 - **Guia da GRAITEC:** 5 casos sem dados no texto.
 - **Pórticos SMF do OpenSees:** só a parte elástica foi comparada (78 modos de 10 pórticos, ver benchmarks.md).
 - **Pórticos SMF do OpenSees, pushover e tempo:** exigem a mola IMK com degradação (Ibarra–Medina–Krawinkler), que o
