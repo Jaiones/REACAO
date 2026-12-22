@@ -8,5 +8,10 @@
   "analysis.space.space": "Spatial (3D)",
   "analysis.space.planeXZ": "Plane frame XZ",
   "scan.planarIn3d": "All members lie in the XZ plane, but the model is spatial: out of plane the structure is a mechanism. In Settings > Analysis, choose Model \"Plane frame XZ\" (or restrain Y and the out-of-plane rotations at the supports).",
-  "edit.setSpace": "change the model (spatial or plane)"
+  "edit.setSpace": "change the model (spatial or plane)",
+  "analysis.construction": "Construction sequence",
+  "analysis.construction.enabled": "Dead load by stage",
+  "analysis.construction.help.label": "How it works",
+  "analysis.construction.help": "Dead load is applied storey by storey, as the building goes up: each floor's weight acts only on the structure built up to it. Applies to linear combinations.",
+  "edit.setConstructionSequence": "change construction sequence"
 }
