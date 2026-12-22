@@ -99,7 +99,15 @@ internal sealed class RebarWriter(Document doc)
             kept = kept.Except(moved).ToList();
             var gone = old.Concat(moved.Select(m => m.Rebar)).ToList();
             var ghosts = gone.Select(r => (r.Id, Mark: RebarSheet.MarkOf(r), At: RebarSheet.Axis(r)[0])).ToList();
+            if (moved.Count > 0)
+            {
+                string Off((RevitRebar Source, Rebar Rebar) m) => string.Join("; ", target.Axes.Select(a => (Here: Reach(m.Rebar, a), There: Reach(m.Source, a)))
+                    .Select(r => $"{ModelReader.ToMeters(r.Here.Low - r.There.Low) * 1000:0} e {ModelReader.ToMeters(r.Here.High - r.There.High) * 1000:0} mm"));
+                _warnings.Add($"Armadura da {target.Name}: criadas de novo por não chegarem ao lugar: {string.Join(", ", moved.GroupBy(m => m.Source.Mark).Select(g => $"{g.Count()} {g.Key} ({Off(g.First())})"))}.");
+            }
+
             doc.Delete(gone.Select(r => r.Id).ToList());
+            _held.RemoveAll(h => !h.Rebar.IsValidObject);
             foreach (var (r, type, hook) in pending.Where(p => !kept.Exists(k => ReferenceEquals(k.Source, p.Source))))
             {
                 if (Create(r, host, target.Name, type, hook) is { } rebar)
@@ -113,7 +121,6 @@ internal sealed class RebarWriter(Document doc)
                     _heirs[ghost.Id] = heir.Id;
             }
 
-            _held.RemoveAll(h => !h.Rebar.IsValidObject);
             if (doc.GetElement(host.AssemblyInstanceId) is AssemblyInstance assembly && created.Count > 0)
                 assembly.AddMemberIds(created.Select(c => c.Rebar.Id).ToList());
         }
@@ -203,10 +210,10 @@ internal sealed class RebarWriter(Document doc)
         doc.Regenerate();
     }
 
-    private sealed record Detail(ElementId Id, ElementId View, ElementId Type, XYZ Position, double Rotation, ElementId Rebar);
+    private sealed record Detail(ElementId Id, ElementId View, ElementId Type, XYZ Position, XYZ? Center, double Rotation, ElementId Rebar);
 
     /// <param name="Zone">Faixa de estribos, que é do conjunto e não se refaz só com a etiqueta.</param>
-    private sealed record SheetTag(ElementId Id, ElementId View, ElementId Type, XYZ Head, TagOrientation Orientation, bool Leader, RebarPresentationMode? Mode, bool Zone, ElementId Rebar);
+    private sealed record SheetTag(ElementId Id, ElementId View, ElementId Type, XYZ Head, TagOrientation Orientation, bool Leader, RebarPresentationMode? Mode, bool Zone, bool Shown, ElementId Rebar);
 
     private readonly List<Detail> _details = [];
     private readonly List<SheetTag> _labels = [];
@@ -219,7 +226,7 @@ internal sealed class RebarWriter(Document doc)
         foreach (var detail in collector.OfCategory(BuiltInCategory.OST_RebarBendingDetails).WhereElementIsNotElementType().Where(RebarBendingDetail.IsBendingDetail))
         {
             if (RebarBendingDetail.GetHost(detail).ElementId is var rebar && rebars.Contains(rebar))
-                _details.Add(new(detail.Id, detail.OwnerViewId, detail.GetTypeId(), RebarBendingDetail.GetPosition(detail), RebarBendingDetail.GetRotation(detail), rebar));
+                _details.Add(new(detail.Id, detail.OwnerViewId, detail.GetTypeId(), RebarBendingDetail.GetPosition(detail), CenterOf(detail), RebarBendingDetail.GetRotation(detail), rebar));
         }
 
         using var filter = new ElementClassFilter(typeof(IndependentTag));
@@ -229,7 +236,7 @@ internal sealed class RebarWriter(Document doc)
             {
                 RebarPresentationMode? mode = doc.GetElement(tag.OwnerViewId) is View view && rebar.CanApplyPresentationMode(view) ? rebar.GetPresentationMode(view) : null;
                 _labels.Add(new(tag.Id, tag.OwnerViewId, tag.GetTypeId(), tag.TagHeadPosition, tag.TagOrientation, tag.HasLeader, mode,
-                    tag.MultiReferenceAnnotationId != ElementId.InvalidElementId, rebar.Id));
+                    tag.MultiReferenceAnnotationId != ElementId.InvalidElementId, CenterOf(tag) is not null, rebar.Id));
             }
         }
     }
@@ -240,7 +247,8 @@ internal sealed class RebarWriter(Document doc)
     /// </summary>
     public void RestoreDetails()
     {
-        foreach (var (id, view, type, position, rotation, rebar) in _details)
+        var centers = new List<(Element Detail, XYZ Center)>();
+        foreach (var (id, view, type, position, center, rotation, rebar) in _details)
         {
             if (doc.GetElement(id) is { } detail)
             {
@@ -248,12 +256,26 @@ internal sealed class RebarWriter(Document doc)
                     RebarBendingDetail.SetPosition(detail, position);
                 if (Math.Abs(RebarBendingDetail.GetRotation(detail) - rotation) > 1e-9)
                     RebarBendingDetail.SetRotation(detail, rotation);
+                if (center is not null)
+                    centers.Add((detail, center));
             }
             else if (_heirs.TryGetValue(rebar, out var heir))
             {
                 RebarSheet.Try(_warnings, $"Detalhe de dobra de {RebarSheet.MarkOf((Rebar)doc.GetElement(heir))}, refaça na folha",
                     () => RebarBendingDetail.Create(doc, view, heir, 0, (RebarBendingDetailType)doc.GetElement(type), position, rotation));
             }
+        }
+
+        // A posição do detalhe é a de uma ponta: a barra que cresceu o deixaria fora do meio.
+        doc.Regenerate();
+        foreach (var (detail, center) in centers)
+        {
+            if (CenterOf(detail) is not { } now)
+                continue;
+            var normal = ((View)doc.GetElement(detail.OwnerViewId)).ViewDirection;
+            var step = center - now - normal * (center - now).DotProduct(normal);
+            if (step.GetLength() > 1e-4)
+                RebarBendingDetail.SetPosition(detail, RebarBendingDetail.GetPosition(detail) + step);
         }
 
         foreach (var label in _labels)
@@ -278,6 +300,41 @@ internal sealed class RebarWriter(Document doc)
                 RebarSheet.Tag(doc, view, bar, label.Type, label.Head, label.Orientation, _warnings, label.Leader, IsSlab(heir) ? SlabSheet.Shown(bar.NumberOfBarPositions) : 0);
             }
         }
+
+        doc.Regenerate();
+        foreach (var label in _labels.Where(l => l is { Shown: true, Zone: false } && !IsSlab(l.Rebar)))
+        {
+            if (doc.GetElement(label.Id) is IndependentTag tag && CenterOf(tag) is null)
+                Reattach(tag, label);
+        }
+    }
+
+    /// <summary>O corte deixou de mostrar a barra da etiqueta, que some com ela: passa para outra da mesma posição que apareça.</summary>
+    private void Reattach(IndependentTag tag, SheetTag label)
+    {
+        var bar = (Rebar)doc.GetElement(label.Rebar);
+        var mark = RebarSheet.MarkOf(bar);
+        foreach (var other in Existing(doc, new HashSet<ElementId> { bar.GetHostId() }).Select(doc.GetElement).Cast<Rebar>().Where(r => r.Id != bar.Id && RebarSheet.MarkOf(r) == mark))
+        {
+            var moved = RebarSheet.Tag(doc, (View)doc.GetElement(label.View), other, label.Type, label.Head, label.Orientation, _warnings, label.Leader);
+            doc.Regenerate();
+            if (moved is not null && CenterOf(moved) is not null)
+            {
+                doc.Delete(tag.Id);
+                return;
+            }
+
+            if (moved is not null)
+                doc.Delete(moved.Id);
+        }
+
+        _warnings.Add($"Folha: o nome {mark} não aparece mais numa das vistas; etiquete a barra de novo.");
+    }
+
+    private XYZ? CenterOf(Element annotation)
+    {
+        using var box = annotation.get_BoundingBox((View)doc.GetElement(annotation.OwnerViewId));
+        return box is null ? null : (box.Min + box.Max) / 2;
     }
 
     private bool IsSlab(ElementId rebar) => doc.GetElement(rebar) is Rebar bar && doc.GetElement(bar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor);
