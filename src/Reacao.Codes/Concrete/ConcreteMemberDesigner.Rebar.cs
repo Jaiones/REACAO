@@ -206,6 +206,29 @@ public sealed partial class ConcreteMemberDesigner
         return new MemberRebars(memberId, c, list);
     }
 
+    /// <summary>
+    /// Lista de ferros tirada das mesmas barras que vão para o Revit, para as duas nunca divergirem: comprimento de uma
+    /// barra pela polilinha (ganchos de 90° entram como a perna da polilinha, a partir do vértice, um pouco a mais que o
+    /// arco: a favor da quantidade) mais as pontas de 135° de estribos e grampos; estribo fechado pelo perímetro do
+    /// polígono ou do círculo. Posições iguais (marca, φ e comprimento ao milímetro) somam as quantidades.
+    /// </summary>
+    public static IReadOnlyList<BarMark> ScheduleOf(MemberRebars rebars) =>
+        rebars.Bars.Select(b => (b.Mark, b.Diameter, Count: Math.Max(1, b.Count), Length: Math.Round(BarLength(b), 3)))
+            .GroupBy(x => (x.Mark, x.Diameter, x.Length))
+            .Select(g => new BarMark(g.Key.Mark, g.Key.Diameter, g.Sum(x => x.Count), g.Key.Length)).ToList();
+
+    /// <summary>Comprimento desenvolvido de uma barra do conjunto, m (ver <see cref="ScheduleOf"/>).</summary>
+    public static double BarLength(RebarPlacement b)
+    {
+        var hooks = b.HookAngle > 0 ? 2 * b.HookLength : 0;
+        if (b.Kind == RebarKind.Stirrup && b.Radius > 0)
+            return 2 * Math.PI * b.Radius + hooks;
+        var path = Enumerable.Range(0, b.Points.Count - 1).Sum(i => (b.Points[i + 1] - b.Points[i]).Length);
+        if (b.Kind == RebarKind.Stirrup)
+            path += (b.Points[0] - b.Points[^1]).Length;
+        return path + hooks;
+    }
+
     // Outra viga de concreto (não pilar) no mesmo nó e na mesma direção: o nó é apoio intermediário de viga contínua.
     private static bool ContinuesAt(StructuralModel model, Member m, Node node)
     {

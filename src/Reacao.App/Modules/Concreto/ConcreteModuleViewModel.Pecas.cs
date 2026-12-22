@@ -1,0 +1,109 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Walls;
+
+namespace Reacao.App.Modules.Concreto;
+
+/// <summary>
+/// Aba Muro, consolo e furo do módulo Concreto: calculadoras avulsas, sem o modelo, sobre
+/// <see cref="RetainingWall"/>, <see cref="Corbel"/> e <see cref="BeamHoles"/> (contas e fontes nos testes do Codes).
+/// Usa o fck da aba Escada e reservatório.
+/// </summary>
+public sealed partial class ConcreteModuleViewModel
+{
+    [ObservableProperty] private string _wallHeight = "3";
+    [ObservableProperty] private string _wallStem = "25";
+    [ObservableProperty] private string _wallToe = "0.6";
+    [ObservableProperty] private string _wallHeel = "1.4";
+    [ObservableProperty] private string _wallBase = "40";
+    [ObservableProperty] private string _soilWeight = "18";
+    [ObservableProperty] private string _soilFriction = "30";
+    [ObservableProperty] private string _soilBaseFriction = "0.5";
+    [ObservableProperty] private string _soilAllowable = "200";
+    [ObservableProperty] private string _soilSurcharge = "10";
+    [ObservableProperty] private string _wallResult = "";
+    [ObservableProperty] private string _corbelFd = "300";
+    [ObservableProperty] private string _corbelHd = "60";
+    [ObservableProperty] private string _corbelA = "25";
+    [ObservableProperty] private string _corbelB = "30";
+    [ObservableProperty] private string _corbelH = "50";
+    [ObservableProperty] private string _corbelD = "45";
+    [ObservableProperty] private string _corbelBearing = "15";
+    [ObservableProperty] private bool _corbelGerber;
+    [ObservableProperty] private bool _corbelIndirect;
+    [ObservableProperty] private string _corbelResult = "";
+    [ObservableProperty] private string _holeSize = "10";
+    [ObservableProperty] private string _holeToFace = "8";
+    [ObservableProperty] private string _holeToSupport = "1.5";
+    [ObservableProperty] private string _holeToNext = "";
+    [ObservableProperty] private bool _holeInTension = true;
+    [ObservableProperty] private string _holeBeamHeight = "60";
+    [ObservableProperty] private string _holeCover = "3";
+    [ObservableProperty] private string _holeResult = "";
+
+    private string Verdict(bool ok) => _l[ok ? "concreteModule.calc.passes" : "concreteModule.calc.fails"];
+
+    [RelayCommand]
+    private void DesignWall()
+    {
+        try
+        {
+            var g = new RetainingWallGeometry(Read(WallHeight), Read(WallStem) / 100, Read(WallToe, true), Read(WallHeel, true), Read(WallBase) / 100);
+            var soil = new RetainingSoil(Read(SoilWeight), Read(SoilFriction), Read(SoilBaseFriction), Read(SoilAllowable), Read(SoilSurcharge, true));
+            var r = RetainingWall.Check(g, soil, new ConcreteDesignParameters(Read(CalcFck)));
+            WallResult = _l.Format("concreteModule.wall.result", N(r.Ka, "0.###"), N(r.Overturning), Verdict(r.Overturning >= 2.0),
+                N(r.Sliding), Verdict(r.Sliding >= 1.5),
+                double.IsInfinity(r.MaxPressure) ? "∞" : N(r.MaxPressure, "0"), Verdict(r.MaxPressure <= soil.AllowablePressure),
+                N(r.StemMd), N(r.StemSteel * 1e4));
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            WallResult = e.Message;
+        }
+    }
+
+    [RelayCommand]
+    private void DesignCorbel()
+    {
+        try
+        {
+            var concrete = new ConcreteDesignParameters(Read(CalcFck));
+            var (fd, hd) = (Read(CorbelFd), Read(CorbelHd, true));
+            var (a, b, h, d, p) = (Read(CorbelA) / 100, Read(CorbelB) / 100, Read(CorbelH) / 100, Read(CorbelD) / 100, Read(CorbelBearing) / 100);
+            var r = CorbelGerber ? Corbel.Gerber(fd, hd, a, b, h, d, p, concrete) : Corbel.Design(fd, hd, a, b, h, d, p, concrete, CorbelIndirect);
+            CorbelResult = _l.Format("concreteModule.corbel.result", N(r.Tie), N(r.Lever * 100, "0.#"), N(r.TanTheta), Verdict(r.AngleOk),
+                N(r.StrutStress / 1000, "0.#"), N(r.StrutLimit / 1000, "0.#"), Verdict(r.StrutOk),
+                N(r.TieSteel * 1e4), N(r.Stitching * 1e4), N(r.Suspension * 1e4))
+                + (r.VeryShort ? " " + _l["concreteModule.corbel.veryShort"] : "");
+        }
+        catch (ArgumentException) when (Read(CorbelA) > Read(CorbelD))
+        {
+            CorbelResult = _l["concreteModule.corbel.long"];
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            CorbelResult = e.Message;
+        }
+    }
+
+    [RelayCommand]
+    private void CheckHole()
+    {
+        try
+        {
+            var next = string.IsNullOrWhiteSpace(HoleToNext) ? double.PositiveInfinity : Read(HoleToNext);
+            var hole = new BeamHole(Read(HoleSize) / 100, Read(HoleToFace, true) / 100, Read(HoleToSupport, true), next, HoleInTension);
+            var r = BeamHoles.Check(hole, Read(HoleBeamHeight) / 100, Read(HoleCover) / 100);
+            HoleResult = !r.Allowed ? _l["concreteModule.hole.notAllowed"]
+                : r.Exempt ? _l["concreteModule.hole.exempt"]
+                : _l.Format("concreteModule.hole.check", string.Join("; ", r.Failed.Select(f => _l["concreteModule.hole." + f])));
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            HoleResult = e.Message;
+        }
+    }
+}

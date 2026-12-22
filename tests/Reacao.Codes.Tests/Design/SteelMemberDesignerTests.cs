@@ -118,6 +118,10 @@ public class SteelMemberDesignerTests
             new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.019, 415e3), 9, false)).Resistance;
         Assert.Equal(expected, 300 / r.Checks.Single(c => c.Id == "nbr8800.mista").Utilization, 0);
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_CONECTORES");
+        // Estados-limite que a barra não verifica aparecem na ficha, em vez de sumir.
+        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_OMISSOES");
+        Assert.Contains(r.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS" && n.Reference!.Item == "5.7");
+        Assert.Contains(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
     }
 
     [Fact]

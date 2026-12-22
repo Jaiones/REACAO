@@ -132,22 +132,19 @@ public sealed partial class ConcreteMemberDesigner
                 continue;
             var section = diameter is null ? b * h : Math.PI * b * b / 4;
             var role = model.EffectiveDesign(m).Role;
-            var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
-            AdoptedBars? Bars(BarSet? s) => s is null ? null : new AdoptedBars(s.Count, s.Diameter);
-            var stirrups = saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null;
             IReadOnlyList<BarMark> marks = [];
             double formwork;
             if (role == MemberRole.Column)
             {
                 formwork = (diameter is null ? 2 * (b + h) : Math.PI * b) * m.Length;
-                if (DetailColumn(model, m.Id, forces, Bars(saved?.Longitudinal), stirrups) is { } c)
-                    marks = ColumnDetailing.Schedule(m.Length, b, h, c.Cover, c.Bars, c.Stirrups, c.Lap, c.Circle);
+                if (ColumnRebars(model, m.Id, forces) is { } c)
+                    marks = ScheduleOf(c);
             }
             else
             {
                 formwork = (b + 2 * h) * m.Length;
-                if (DetailBeam(model, m.Id, forces, Bars(saved?.Bottom), Bars(saved?.Top), stirrups) is { } d)
-                    marks = d.Result.Schedule(d.Stirrups);
+                if (BeamRebars(model, m.Id, forces) is { } d)
+                    marks = ScheduleOf(d);
             }
 
             list.Add(new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks));
@@ -160,12 +157,10 @@ public sealed partial class ConcreteMemberDesigner
             return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, []);
         }).ToList();
 
-        // Fundações: bloco a × b × h, fôrma das faces laterais e as barras gravadas na direção de a ou de b.
-        // shortcut: barras retas de face a face menos cobrimentos, sem ganchos nem estacas; entram com o detalhamento das fundações.
+        // Fundações: bloco a × b × h, fôrma das faces laterais e as mesmas barras que vão para o Revit (sem as esperas,
+        // que são do pilar).
         var foundations = model.Foundations.OrderBy(f => f.Id).Select(f => new ConcreteElementQuantity(f.Id, f.A * f.B * f.H,
-            2 * (f.A + f.B) * f.H,
-            (f.Bars ?? []).Select((bar, i) => new BarMark($"F{f.Id}.{i + 1}", bar.Diameter, bar.Count,
-                (bar.Position.Trim().Equals("b", StringComparison.OrdinalIgnoreCase) ? f.B : f.A) - 2 * f.Cover)).ToList())).ToList();
+            2 * (f.A + f.B) * f.H, FoundationRebars(model, f.Id) is { } r ? ScheduleOf(r) : [])).ToList();
 
         return new ConcreteQuantities(list) { Slabs = slabs, Foundations = foundations };
     }

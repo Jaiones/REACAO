@@ -111,14 +111,13 @@ public class ConnectionFemBridgeTests : BridgeTestBase
 
     /// <summary>
     /// Análise plástica (8.6b) da chapa de extremidade: o script da ponte com as cascas trocadas por LayeredShell de 5 camadas
-    /// de J2Plasticity (von Mises com o mesmo encruamento) e a carga em 10 passos. O cortante transversal entra no critério nos
-    /// dois, mas o Reação o distribui em parábola na espessura (capacidade 5/6 da área) e o OpenSees por igual (área cheia):
-    /// o Reação desloca mais, a favor da segurança (docs/limitacoes.md).
+    /// de J2Plasticity (von Mises com o mesmo encruamento) e a carga em 10 passos. O cortante transversal entra no
+    /// critério dos dois com a mesma distorção em todas as camadas.
     /// </summary>
     [Fact]
     public async Task Plastica_da_chapa_de_extremidade()
     {
-        const double load = 75;
+        const double load = 90;
         var installation = OpenSeesAvailability.Require();
         var model = Frame();
         var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.EndPlate(model, 1, 1, 1, 2));
@@ -156,8 +155,7 @@ public class ConnectionFemBridgeTests : BridgeTestBase
         var plastic = own.Max(d => (U(d.Value) - U(elastic.Displacement(d.Key))).Length);
         Output.WriteLine($"escala {scale:E3}, parte plástica {plastic:E3}, diferença {difference:E3}");
         Assert.True(plastic > 0.03 * scale, "A carga precisa plastificar a ligação.");
-        Assert.True(difference < 0.08 * scale, $"{difference:E3} de {scale:E3}");
-        Assert.True(scale > other.Displacements.Values.Max(d => U(d).Length), "O Reação precisa ficar a favor da segurança.");
+        Assert.True(difference < 0.03 * scale, $"{difference:E3} de {scale:E3}");
     }
 
 }
