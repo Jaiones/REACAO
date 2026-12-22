@@ -87,6 +87,16 @@ Troca do modelo por IFC no projeto `Reacao.Interop` (o DXF da 6.2 fica no mesmo 
 - [x] 6.1c, parte 1: conferência com arquivo de outro programa (exemplo `structural-curve-member` da buildingSMART, IFC 4.3 em polegadas: nós, barras, apoios, carga e reações), com leitura de unidades convertidas
 - [x] 6.1c, parte 2 (Interface B): comandos na aba Arquivo (Importar/Exportar IFC, DXF e CSV), depois do DXF da 6.2 (PR #348)
 
+## Revit (v1.0, paralela)
+
+Decisões na ADR 0180. Projeto do add-in: `src/Reacao.Revit`, fora da solução.
+
+- [x] 10.1a: pacote de troca `.rvtreacao` (`RevitPackage`), mapeamento de barras, perfis, materiais, níveis, eixos, apoios e liberações nos dois sentidos (`RevitExchange`), comparação do que muda no Revit (`RevitPlan`) e comandos Importar do Revit e Exportar para o Revit na aba Arquivo
+- [ ] 10.1b: add-in do Revit 2026 (exportar e atualizar)
+- [ ] 10.1c: atualizar o modelo aberto pelo pacote, sem perder cargas e critérios
+- [ ] 10.1d: ligações padrão do Revit nos dois sentidos
+- [ ] Teste dentro do Revit (computador do João)
+
 ## Ligações (v0.8, paralela)
 
 Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as verificações por componente do `Reacao.Codes` (ADR 0055). Desde 19/12 é um módulo auxiliar em janela própria, no jeito do CYPE Connect: ligação genérica por peças e operações, cálculo pelos componentes da NBR 8800 e por elementos finitos (ADR 0160, revisão).

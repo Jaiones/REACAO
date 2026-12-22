@@ -25,13 +25,15 @@ public sealed class ModelExchangeTests : IDisposable
     [InlineData("csv")]
     [InlineData("ifc")]
     [InlineData("dxf")]
+    [InlineData("rvtreacao")]
     public async Task Export_then_import_opens_the_same_frame_as_a_new_project(string extension)
     {
         await _s.Vm.OpenExampleAsync();
         var members = _s.Vm.Session.Document.Members.Count;
         var cases = _s.Vm.Session.Document.LoadCases.Count;
         var path = Path.Combine(_dir, "galpao." + extension);
-        Assert.True(_s.Vm.Registry.Get("file.export" + char.ToUpperInvariant(extension[0]) + extension[1..]).IsEnabled);
+        var command = extension == "rvtreacao" ? "Revit" : char.ToUpperInvariant(extension[0]) + extension[1..];
+        Assert.True(_s.Vm.Registry.Get("file.export" + command).IsEnabled);
 
         await _s.Vm.ExportModelAsync(extension, path);
         Assert.StartsWith("Gravado galpao." + extension, _s.Vm.Message);

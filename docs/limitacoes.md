@@ -517,6 +517,22 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Constante de torção | Só lida como `TorsionalConstantX`; sem ela a J fica nula, com aviso, e o motor recusa a barra de pórtico até o usuário preencher |
 | Modelo físico | Pilares, vigas e lajes como `IfcColumn`, `IfcBeam`, `IfcSlab` ainda não |
 
+## Revit (ADR 0180)
+
+Troca com o add-in pelo pacote `.rvtreacao` (`Reacao.Interop/Revit`). Já feito (10.1a): barras, perfis, materiais, níveis, eixos retos, apoios pontuais e liberações, nos dois sentidos.
+
+| Assunto | Como está |
+| --- | --- |
+| Teste dentro do Revit | Pendente: o mapeamento é testado no CI sem o Revit; o add-in depende do computador do João |
+| Importar do Revit | Abre como projeto novo; atualizar o modelo aberto sem perder cargas é a 10.1c |
+| Ligações | Não vão no pacote ainda (10.1d) |
+| Lajes, paredes, fundações e cargas | Não vão no pacote; a exportação avisa |
+| Barras de seção variável | Vão para o Revit só com a seção inicial, com aviso |
+| Barras curvas | O pacote só leva barras retas |
+| Ligação semirrígida e mola de apoio | Só solto ou preso; a rigidez não vai |
+| Justificação lateral (esquerda e direita) | Só a vertical (topo, centro, base); a lateral fica no centro |
+| Seção com o mesmo nome no catálogo | Fica o perfil do catálogo do Reação, mesmo que a família do Revit tenha cotas diferentes |
+
 ## Ligações montadas (ADR 0160)
 
 Modelo da ligação viga-pilar (`Reacao.Connections`) e verificação montada à cortante (8.2a). Uma limitação por linha.
