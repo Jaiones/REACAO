@@ -487,7 +487,6 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Tirante e escora em 2ª ordem pela ponte com a rigidez geométrica N/L (barra de seção agregada com transformação PDelta; a `corotTruss` foi medida e descartada): a escora deixa de bloquear e o tirante passa a dar a mesma diferença da treliça comum
 - [x] Rotações sem rigidez no espaço: o script trava as rotações de flexão do nó em que só chegam barras rotuladas (achado ao testar o espectro; antes a modal do OpenSees dava modos espúrios)
 - [x] Espectro, histórico no tempo, grandes deslocamentos e base elástica pelo executável Tcl (roteiro 7.3a a 7.3c): iguais ao Python em 10⁻¹⁰ com o executável simulado; o OpenSees.exe oficial segue sem teste (10.4)
-- [x] Tirantes e escoras pelo Tcl: colchete sobrando no script, que fazia o job semanal falhar (issue #578)
 - [x] Espectro com modo de período além do último ponto: a ponte dava resposta nula nesse modo (`-useLast` ignorado pelo OpenSees 3.8); agora vale o último valor, como no Reação
 
 ## v0.1 — concluída (tag `V0.1.0`, 01/12/2026)
