@@ -802,6 +802,11 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var n = new Vector(-u.Y, u.X);
             var size = arrow.IsNodal ? 8 : 5.5;
             ctx.DrawGeometry(picked ? selectedBrush : brush, null, Poly([head, head - u * size + n * (size * 0.45), head - u * size - n * (size * 0.45)]));
+            if (arrow.IsMoment) // seta dupla: vetor do momento pela regra da mão direita
+            {
+                var second = head - u * size * 0.9;
+                ctx.DrawGeometry(picked ? selectedBrush : brush, null, Poly([second, second - u * size + n * (size * 0.45), second - u * size - n * (size * 0.45)]));
+            }
         }
 
         var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
@@ -809,7 +814,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         foreach (var label in f.LoadLabels)
         {
             var text = new FormattedText(_vm!.Display.Units.Format(label.Value,
-                    label.IsNodal ? Reacao.Editor.Scene.Quantity.Force : Reacao.Editor.Scene.Quantity.ForcePerLength, l.Culture), l.Culture,
+                    label.IsMoment ? Reacao.Editor.Scene.Quantity.Moment : label.IsNodal ? Reacao.Editor.Scene.Quantity.Force : Reacao.Editor.Scene.Quantity.ForcePerLength, l.Culture), l.Culture,
                 FlowDirection.LeftToRight, face, 10.5, brush);
             ctx.DrawText(text, P(label.P) - new Vector(text.Width / 2, text.Height + 2));
         }

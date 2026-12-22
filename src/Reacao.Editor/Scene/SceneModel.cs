@@ -30,7 +30,11 @@ public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start,
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
 /// <summary>Carga nodal do caso mostrado: força resultante em kN (eixos globais).</summary>
-public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Source = null);
+public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Source = null)
+{
+    /// <summary>Momento nodal: <see cref="Force"/> é o vetor do momento (regra da mão direita), desenhado com seta dupla.</summary>
+    public bool IsMoment { get; init; }
+}
 
 /// <summary>
 /// Carga distribuída numa barra do caso mostrado, entre os pontos <see cref="A"/> e <see cref="B"/> do eixo, com
@@ -267,6 +271,9 @@ public sealed class SceneModel
                         var f = new Vec3(l.Fx, l.Fy, l.Fz);
                         if (f.Length > 0)
                             nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), f, load));
+                        var moment = new Vec3(l.Mx, l.My, l.Mz);
+                        if (moment.Length > 0)
+                            nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), moment, load) { IsMoment = true });
                         break;
                     case MemberUniformLoad l when byId.TryGetValue(l.Member.Id, out var m):
                         distributed.Add(new SceneMemberLoad(m.Id, m.Start, m.End, DirectionOf(m, l.Direction), l.Value, l.Value, load));
