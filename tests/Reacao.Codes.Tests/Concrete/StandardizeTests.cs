@@ -61,7 +61,9 @@ public class StandardizeTests
     {
         var model = Model();
         var forces = new Forces();
-        var s = ConcreteMemberDesigner.Standardize(model, forces);
+        // Pela folga padrão (25 %), a viga 2, com o dobro da carga, não arrasta a 1; com folga larga, as duas ficam juntas.
+        Assert.DoesNotContain(ConcreteMemberDesigner.Standardize(model, forces).Groups, g => g.Kind == "Vigas");
+        var s = ConcreteMemberDesigner.Standardize(model, forces, spread: 10);
 
         Assert.Contains(s.Groups, g => g.Kind == "Vigas" && g.Ids.SequenceEqual([1, 2]));
         Assert.Contains(s.Groups, g => g.Kind == "Pilares" && g.Ids.SequenceEqual([3, 4]));

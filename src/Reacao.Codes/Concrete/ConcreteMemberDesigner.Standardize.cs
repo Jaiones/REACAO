@@ -19,12 +19,37 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>
     /// Padroniza as armaduras, que é o que torna o projeto executável: pilares do mesmo lance (mesmas cotas de pé e topo)
     /// e mesma seção; vigas de mesma seção e mesmo comprimento (ao centímetro); sapatas e blocos de mesmas dimensões e
-    /// mesmo pilar. Cada grupo fica com a maior armadura de seus membros (gravada ou automática): longitudinal e de cada
+    /// mesmo pilar. Peças iguais na geometria com armaduras muito diferentes (ver spread) ficam em grupos separados. Cada grupo fica com a maior armadura de seus membros (gravada ou automática): longitudinal e de cada
     /// face pela maior área, estribo pela maior Asw/s, barras da fundação pela maior área em cada posição. Peça sozinha no
     /// grupo fica como está. Não grava nada: o chamador decide aplicar.
     /// </summary>
-    public static StandardReinforcement Standardize(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default)
+    /// <param name="spread">Folga da área de aço dentro de um grupo: peças iguais na geometria só ficam juntas enquanto a
+    /// armadura de cada uma não passa de (1 + spread) vez a menor do grupo, para a viga de borda não arrastar a interna.</param>
+    public static StandardReinforcement Standardize(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default,
+        double spread = 0.25)
     {
+        // Grupos pela geometria, divididos pela armadura de cada peça, da menor para a maior.
+        IEnumerable<List<T>> Split<T>(IEnumerable<T> items, Func<T, double> area)
+        {
+            var current = new List<T>();
+            var floor = 0.0;
+            foreach (var x in items.OrderBy(area))
+            {
+                if (current.Count > 0 && area(x) > (1 + spread) * floor + 1e-12)
+                {
+                    yield return current;
+                    current = [];
+                }
+
+                if (current.Count == 0)
+                    floor = area(x);
+                current.Add(x);
+            }
+
+            if (current.Count > 0)
+                yield return current;
+        }
+
         static double Area(BarSet? s) => s is null ? 0 : s.Count * Math.PI * s.Diameter * s.Diameter / 4;
         static double AswS(StirrupSet? s) => s is null ? 0 : s.Legs * Math.PI * s.Diameter * s.Diameter / 4 / s.Spacing;
         static BarSet? Most(IEnumerable<BarSet?> sets) => sets.Where(s => s is not null).MaxBy(Area);
@@ -72,9 +97,9 @@ public sealed partial class ConcreteMemberDesigner
             // Pilar: lance pelas cotas; viga: comprimento. Seção pelo nome e pelas cotas do contorno.
             return (column, m.Section.Name, Cm(m.Section.Bounds?.YMax - m.Section.Bounds?.YMin ?? 0), Cm(m.Section.Bounds?.ZMax - m.Section.Bounds?.ZMin ?? 0),
                 column ? Cm(lo) : Cm(m.Length), column ? Cm(hi) : 0, m.Material.Name);
-        }))
+        }).SelectMany(g => Split(g, a => Area(a.Bars.Longitudinal) + Area(a.Bars.Bottom) + Area(a.Bars.Top)).Select(l => (g.Key, List: l))))
         {
-            var list = g.ToList();
+            var list = g.List.OrderBy(a => a.Member.Id).ToList();
             if (list.Count > 1)
                 groups.Add(new(g.Key.column ? "Pilares" : "Vigas", [.. list.Select(a => a.Member.Id)]));
             var bars = list.Select(a => a.Bars).ToList();
@@ -92,9 +117,10 @@ public sealed partial class ConcreteMemberDesigner
         // Fundações iguais: tipo, dimensões, pilar e estacas; barras pela maior área em cada posição.
         var foundations = new List<Foundation>();
         foreach (var g in model.Foundations.GroupBy(f => (f.Kind, Cm(f.A), Cm(f.B), Cm(f.H), Cm(f.Cover), f.Fck,
-                     string.Join(";", f.Columns.Select(c => $"{Cm(c.Ap)}x{Cm(c.Bp)}")), string.Join(";", (f.Piles ?? []).Select(p => $"{Cm(p.X)},{Cm(p.Y)}")))))
+                     string.Join(";", f.Columns.Select(c => $"{Cm(c.Ap)}x{Cm(c.Bp)}")), string.Join(";", (f.Piles ?? []).Select(p => $"{Cm(p.X)},{Cm(p.Y)}"))))
+                     .SelectMany(g => Split(g, f => (f.Bars ?? []).Sum(b => b.Count * b.Diameter * b.Diameter))))
         {
-            var list = g.ToList();
+            var list = g.OrderBy(f => f.Id).ToList();
             if (list.Count < 2 || list.All(f => f.Bars is null))
             {
                 foundations.AddRange(list);
