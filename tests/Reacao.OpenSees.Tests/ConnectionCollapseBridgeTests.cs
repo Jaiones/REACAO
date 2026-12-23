@@ -26,9 +26,42 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
         import numpy as np
         import openseespy.opensees as ops
 
+        def espelho(d, N):
+            # Copia a viga e a ligação para o outro lado do pilar (x = 0) e solta as pontas dele do engaste da malha.
+            pilar = np.array(sorted({n for s in d['shells'] for n in s['n'] if abs(N[n][0]) < d['half']}))
+            X, de, novo = np.array([N[n] for n in pilar]), {}, max(N) + 1
+            no_pilar = set(map(int, pilar))
+            for n in list(N):
+                q = N[n] * np.array([-1, 1, 1])
+                if n in no_pilar:
+                    de[n] = int(pilar[np.argmin(np.linalg.norm(X - q, axis=1))])
+                else:
+                    de[n], N[novo] = novo, q
+                    novo += 1
+            escravos = {n for r in d['rigid'] for n in r[1:]}
+            d['shells'] += [dict(s, n=[de[n] for n in s['n']][::-1]) for s in d['shells'] if not set(s['n']) <= no_pilar]
+            d['members'] += [dict(m, i=de[m['i']], j=de[m['j']]) for m in d['members'] if not {m['i'], m['j']} <= no_pilar]
+            for r in list(d['rigid']):
+                if not set(r) <= no_pilar:
+                    q = [n for n in dict.fromkeys(de[n] for n in r[1:]) if n not in escravos]
+                    escravos |= set(q)
+                    d['rigid'].append([de[r[0]], *q])
+            presos = {n for n in d['fixed']}
+            d['rigid'] = [r for r in d['rigid'] if not set(r) & presos]
+            d['fixed'] = []
+            alturas = []
+            for z in sorted({round(float(N[n][2]), 3) for n in presos}):
+                N[novo] = np.array([0.0, 0.02, z])
+                alturas.append((novo, [n for n in presos & no_pilar if abs(N[n][2] - z) < 2e-3]))
+                novo += 1
+            return de[d['end']], alturas
+
         def colapso(d, sinal):
             E = 200e6
             N = {int(n[0]): np.array(n[1:]) for n in d['nodes']}
+            ponta2, alturas = None, []
+            if d['two']:
+                ponta2, alturas = espelho(d, N)
             usados = {n for s in d['shells'] for n in s['n']} | {m[k] for m in d['members'] for k in 'ij'} | {n for r in d['rigid'] for n in r}
             ops.wipe()
             ops.model('basic', '-ndm', 3, '-ndf', 6)
@@ -98,6 +131,18 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
                     e += 1
                     ops.geomTransf('Linear', e, *map(float, np.cross(v, y)))
                     ops.element('elasticBeamColumn', e, i, j, m['a'], E, E / 2.6, 2 * m['iy'], m['iy'], m['iy'], e)
+            for k, (centro, anel) in enumerate(alturas):
+                # O resto do pilar, elástico, até o meio dos andares de 4 m, onde o momento do vento é nulo.
+                meio = centro + 100000
+                x, y, z = map(float, N[centro])
+                ops.node(centro, x, y, z)
+                ops.node(meio, x, y, d['level'] + (2.0 if k else -2.0))
+                ops.fix(meio, 1, 1, 1 - k, 1, 0, 1)
+                for a, b, area, inercia in [(centro, meio, 0.01, 2e-4)] + [(centro, n, 0.02, 1e-3) for n in anel]:
+                    v = np.array(ops.nodeCoord(b)) - np.array(ops.nodeCoord(a))
+                    e += 1
+                    ops.geomTransf('Linear', e, *map(float, np.cross(v, [0, 1.0, 0] if abs(v[1]) < 0.9 * np.linalg.norm(v) else [1.0, 0, 0])))
+                    ops.element('elasticBeamColumn', e, a, b, area, E, E / 2.6, inercia, inercia, inercia, e)
             # O Reação só entrega os contatos fechados na análise linear; os abertos podem fechar perto do colapso.
             i0, j0, area = pares[0]
             v, L, _ = eixos(i0, j0)
@@ -109,7 +154,7 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
                 if n in ja or not any(q == placa and abs(normal @ v) > 0.99 for q, normal in pecas[n]):
                     continue
                 w = X - N[n]
-                ao_longo = w @ v
+                ao_longo = w @ (v if N[n][0] * N[i0][0] > 0 else -v) if d['two'] else w @ v
                 fora = np.linalg.norm(w - np.outer(ao_longo, v), axis=1)
                 c = np.where((abs(ao_longo - L) < 0.3 * L) & (fora < 0.1 * L + 1e-6))[0]
                 if len(c):
@@ -118,6 +163,8 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
             ops.timeSeries('Linear', 1)
             ops.pattern('Plain', 1, 1)
             ops.load(ponta, 0, 0, 0, 0, float(sinal), 0)
+            if ponta2:
+                ops.load(ponta2, 0, 0, 0, 0, float(sinal), 0)
             ops.constraints('Transformation')
             ops.numberer('RCM')
             ops.system('UmfPack')
@@ -137,6 +184,8 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
                 M.append(ops.getTime())
                 giro = ops.nodeDisp(ponta, 5)
                 passo = min(1e-3, 1.3 * passo)
+                if d['trace']:
+                    print(giro, M[-1], flush=True)
                 if len(M) > 14 and M[-1] < 1.004 * M[-6]:
                     break
             return max(M)
@@ -144,20 +193,34 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
         """;
 
     [Theory]
+    [InlineData("chapa estendida", 0.019, 0.020, false)]
+    [InlineData("joelho com mísula", 0.025, 0.024, false)]
+    [InlineData("cumeeira com mísula", 0.020, 0.020, false)]
     [InlineData("chapa estendida", 0.019, 0.020, true)]
-    [InlineData("joelho com mísula", 0.025, 0.024, true)]
-    [InlineData("cumeeira com mísula", 0.020, 0.020, true)]
-    public async Task Metodo_dos_componentes_abaixo_do_colapso(string kind, double thickness, double bolt, bool topTension)
+    public async Task Metodo_dos_componentes_abaixo_do_colapso(string kind, double thickness, double bolt, bool twoSided)
     {
-        var model = Portal(kind == "chapa estendida" ? 0 : 1);
+        // Dos dois lados: pilar que segue para cima, vigas iguais e o mesmo momento de vento nas duas (β = 2 no painel da alma).
+        const bool topTension = true;
+        var model = Portal(kind == "chapa estendida" ? 0 : 1, twoSided);
         var c = kind switch
         {
             "chapa estendida" => ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange, thickness, bolt),
             "joelho com mísula" => ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2, thickness, bolt),
             _ => ClassicTemplates.ApexHaunch(model, 1, 2, 2, 3, thickness, bolt),
         };
+        if (twoSided)
+        {
+            model.Connections =
+            [
+                c,
+                kind == "chapa estendida" ? ClassicTemplates.ExtendedEndPlate(model, 2, 1, 1, 6, SupportFace.ColumnFlange, thickness, bolt)
+                : ClassicTemplates.HaunchedKnee(model, 2, 1, 1, 6, thickness, bolt),
+            ];
+        }
+
         // Momento negativo na barra traciona a mesa de cima; o M_j,Rd sai do aproveitamento.
-        var norm = 100 / EndPlateMomentDesign.Governing(model, new Moment(topTension ? -100 : 100), c)!.Steps.Single(s => s.Id == "ligacao.momento.mj").Verdict!.Utilization;
+        double Norm(GenericConnection x) => 100 / EndPlateMomentDesign.Governing(model, new Moment(topTension ? -100 : 100), x)!.Steps.Single(s => s.Id == "ligacao.momento.mj").Verdict!.Utilization;
+        var norm = twoSided ? model.Connections.OfType<GenericConnection>().Min(Norm) : Norm(c);
 
         var fem = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(c.SupportedMember, Vector3.Zero, new Vector3(0, topTension ? 10 : -10, 0)) }, 0.03);
         var layout = c.Operations.OfType<BoltOperation>().First().Layout;
@@ -166,6 +229,10 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
         var data = JsonSerializer.Serialize(new
         {
             bolt,
+            two = twoSided,
+            half = 0.15,
+            level = 6,
+            trace = false,
             ft = Nbr8800Connections.BoltTension(layout.Diameter, ConnectionMaterials.Bolt(layout.Grade)).Resistance,
             nodes = fem.Mesh.Nodes.Select(n => new[] { n.Id, n.X, n.Y, n.Z }),
             shells = fem.Mesh.Shells.Select(s => new { n = s.Nodes.Select(x => x.Id), t = s.Thickness, part = fem.ShellPart[s.Id], fy = fy[fem.ShellPart[s.Id]] }),
@@ -178,13 +245,14 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
         var run = await OpenSeesRunner.RunAsync(OpenSeesAvailability.Require(), script, cancellationToken: Token);
         Assert.True(run.Succeeded, string.Join(" | ", run.Diagnostics.Select(x => x.Message)));
         var last = JsonDocument.Parse(run.ResultJson!).RootElement[0].GetDouble();
-        Output.WriteLine($"{kind}, chapa de {thickness * 1000} mm: M_j,Rd {norm:F0} kN·m, colapso {last:F0} kN·m, razão {last / norm:F2}");
-        // Parafuso preso num nó só e soldas fora do modelo: o colapso sai baixo, e a norma pode empatar com ele.
-        Assert.InRange(last / norm, 0.97, 1.4);
+        Output.WriteLine($"{kind}{(twoSided ? " dos dois lados" : "")}, chapa de {thickness * 1000} mm: M_j,Rd {norm:F0} kN·m, colapso {last:F0} kN·m, razão {last / norm:F2}");
+        // Parafuso preso num nó só e soldas fora do modelo: o colapso sai baixo, e a norma pode empatar com ele. Dos dois lados
+        // governa o painel da alma, que na norma não conta as mesas e os enrijecedores em pórtico nem desconta a cortante do pilar.
+        Assert.InRange(last / norm, 0.97, twoSided ? 1.7 : 1.4);
     }
 
-    /// <summary>Pilar CS 300 × 62 e duas vigas VS 450 × 51 até a cumeeira, em x = 10 m, <paramref name="rise"/> acima do beiral.</summary>
-    private static StructuralModel Portal(double rise)
+    /// <summary>Pilar CS 300 × 62 e duas vigas VS 450 × 51 até a cumeeira, em x = 10 m, <paramref name="rise"/> acima do beiral; dos dois lados, mais o pilar de cima e a viga espelhada.</summary>
+    private static StructuralModel Portal(double rise, bool twoSided)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
@@ -193,6 +261,12 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
         model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), knee, Profile("CS 300 x 62"), steel));
         model.AddMember(new Member(2, knee, ridge, Profile("VS 450 x 51"), steel));
         model.AddMember(new Member(3, ridge, model.AddNode(4, 20, 0, 6), Profile("VS 450 x 51"), steel));
+        if (twoSided)
+        {
+            model.AddMember(new Member(5, knee, model.AddNode(5, 0, 0, 10), Profile("CS 300 x 62"), steel));
+            model.AddMember(new Member(6, knee, model.AddNode(6, -10, 0, 6 + rise), Profile("VS 450 x 51"), steel));
+        }
+
         return model;
     }
 
@@ -200,6 +274,9 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU", true) };
 
-        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => new[] { new SectionForces(0, 0, 0, 0, 0, m, 0), new SectionForces(6, 0, 0, 0, 0, m, 0) };
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => new[] { new SectionForces(0, 0, 0, 0, 0, At(memberId), 0), new SectionForces(6, 0, 0, 0, 0, At(memberId), 0) };
+
+        // Vento: a viga 6, do outro lado do pilar, tem o momento de sinal trocado.
+        private double At(int memberId) => memberId == 6 ? -m : m;
     }
 }
