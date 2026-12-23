@@ -1,5 +1,4 @@
 using Reacao.Catalogs;
-using Reacao.Editor.Results;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
@@ -125,6 +124,11 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
 
     [Fact]
     public void Duas_naves_otimizadas_atendem() => Optimized(Shed(15, 6, 4, 6, 0.10, 0.50, naves: 2), 2 * 15 * 24, 30);
+
+    [Fact]
+    public void Duas_naves_altas_otimizadas_atendem_com_a_fila_do_meio_travada() =>
+        // 2 × 20 m com 10 m de pé-direito: sem a escora da fila do meio o pilar central ficava com 10 m livres fora do plano.
+        Optimized(Shed(20, 6, 4, 10, 0.10, 0.50, naves: 2), 2 * 20 * 24, 40);
 
     internal void Optimized(ModelDocument doc, double area, double maxRate)
     {
