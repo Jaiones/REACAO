@@ -113,6 +113,14 @@ public class WindEdgeCaseTests
         Assert.Throws<ArgumentException>(() => WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III,
             BuildingClass.B, 3, [0], opening: new WindDominantOpening(6, 3)));
 
+        // Face praticamente aberta (razão ≥ 6) na faixa de alta sucção: Cpi −1,1 (ADR 0120, decisão 21), com aviso; a
+        // barlavento e a sotavento nada muda além do que a tabela já dá.
+        var open = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [0],
+            opening: new WindDominantOpening(1, 6));
+        Assert.Equal(-1.1, open.Cases.Single(c => c.Direction == 0 && c.Cpi != 0).Cpi, 9);
+        Assert.Contains(open.Warnings, w => w.StartsWith("Vento a 0°: abertura dominante em zona de alta sucção com razão 6"));
+        Assert.Equal(-0.2, open.Cases.Single(c => c.Direction == 180 && c.Cpi != 0).Cpi, 9);
+
         // Pelo arquivo (formato 36): a abertura gravada em WindSettings chega ao gerador.
         m.Wind = new WindSettings { V0 = 30, Category = "III", BuildingClass = "B", S3Group = 3, Cpi = [0], DominantOpening = new WindDominantOpening(1, 3) };
         Assert.Equal([0.6, 0], WindCaseGenerator.Generate(m).Cases.Where(c => c.Direction == 90).Select(c => c.Cpi));
