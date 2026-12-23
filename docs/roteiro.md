@@ -263,6 +263,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Montante de guarda-corpo de lado na alma do banzo U: placa com quatro parafusos, verificada com o momento (ADR 0165)
 - [x] Varredura das ligações de contraventamento, terça e tubo em 11 galpões e no prédio de aço: mão-francesa × cartela, alma da terça, montante falso e "atende" sem análise corrigidos
 - [x] Varredura no prédio de aço (2 a 8 pavimentos, X, V e Λ), torres (X e K) e treliças (Pratt, Howe, Warren): solda da cartela no pé do pilar dimensionada depois do corte
+- [x] Nó soldado de tubo que reprova: saída proposta verificada (cartela no banzo ou banzo mais espesso), `TubeJoints.Check` como cálculo único para a troca pelo mais leve, parede do tubo sob a cartela (EN 1993-1-8, tabelas 7.5 e 7.13)
 - [x] Placa de base de pilar tubular (CHS e RHS) no gerador, pela área efetiva do SCI P358 cap. 7 com o concreto da NBR 8800 6.6.5 (`TubeBaseDesign`, `BracingTemplates.TubeBase`); item "Tube base plate" da lista do Revit
 - [x] Tubo entre duas chapas (sanduíche) na cartela: parafusos em corte duplo, cada chapa com metade da força, cartela centrada (`BraceLayout.Sandwich`); item "Sandwich plates" da lista do Revit
 - [x] Cartela comum para várias diagonais no mesmo apoio, plano e lado (`BracingTemplates.Gusset`, formato 31 com `OtherMembers`): contorno convexo das cartelas, cada diagonal verificada sozinha e a solda no apoio com a soma das forças; itens "Gusset plate" de 2 a 4 diagonais da lista do Revit
