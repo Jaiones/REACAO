@@ -244,7 +244,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Torção (5.5.2): sem ela a barra saía "atende" com qualquer T. Tubos pelo momento resistente de 5.5.2.1 e a
     /// interação de 5.5.2.2 (com os aproveitamentos já calculados, a favor da segurança); perfis abertos laminados por
     /// tensões (5.5.2.3), com τ de Saint-Venant na chapa mais grossa, τ = T·t_máx/J, e σ = |N|/A + |M_x|/W_x + |M_y|/W_y.
-    /// O resto (NBR 14762, compostas, seções sem espessura conhecida) volta não verificado, com o motivo.
+    /// Compostas de peças iguais pelas tensões com J, A e módulos da seção composta. O resto (NBR 14762, segundo perfil,
+    /// seções sem espessura conhecida) volta não verificado, com o motivo.
     /// </summary>
     private static MemberCheckResult WithTorsion(Member m, MemberCheckResult result, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
@@ -268,8 +269,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return Unchecked("a NBR 14762 não traz verificação de torção. Verifique à parte ou tire a torção do modelo (liberação na ponta).");
         if (Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade)
             return Unchecked("seção ou aço sem dados para a torção.");
-        if (m.Section.Profile?.Arrangement is not null)
-            return Unchecked("a fachada ainda não verifica torção em perfis compostos.");
+        var composite = m.Section.Profile is { Arrangement: not null };
+        if (composite && (m.Section.Profile!.Second is { } second && second != m.Section.Profile.Designation || m.Section.Profile.Arrangement == nameof(CompositeArrangement.CompositeSlab)
+            || m.Section.Bounds is null || !(m.Section.TorsionConstant > 0)))
+            return Unchecked("a fachada só verifica torção em compostas de peças iguais com a seção completa gravada.");
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var p = profile.Properties;
         double U(Func<MemberCheck, bool> pick) => result.Checks.Where(pick).Select(c => c.Utilization).DefaultIfEmpty(0).Max();
@@ -313,19 +316,25 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             AngleSection a => a.T,
             _ => null,
         };
-        if (tmax is not { } tm || !(p.J > 0) || !(p.Wx > 0) || !(p.Wy > 0))
+        // Composta aberta (dupla cantoneira, 2U, platabandas...): Saint-Venant com J, A e módulos da seção composta gravada
+        // (J das peças somadas, mais as ligações contínuas), t_máx da peça; achado da frente Testes com banzos de treliça.
+        var b = m.Section.Bounds;
+        var (j, area, wx, wy) = composite
+            ? (m.Section.TorsionConstant, m.Section.Area, m.Section.InertiaY / Math.Max(-b!.ZMin, b.ZMax), m.Section.InertiaZ / Math.Max(-b.YMin, b.YMax))
+            : (p.J, p.Area, p.Wx, p.Wy);
+        if (tmax is not { } tm || !(j > 0) || !(wx > 0) || !(wy > 0))
             return Unchecked("a fachada não tem a espessura das chapas desta seção para a tensão de torção.");
         // No I duplamente simétrico, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
         // bimomento, vale o limite superior B ≤ T_máx/λ (barra longa com torque concentrado): σ_w = T_máx·W_n/(λ·C_w), com
         // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054).
         var tmaxBy = all.GroupBy(t => t.C).ToDictionary(g => g.Key, g => g.Max(t => Math.Abs(t.F.T)));
-        double warping(string c) => profile.Section is CatalogI wi && p.Cw is > 0 and var cw
+        double warping(string c) => !composite && profile.Section is CatalogI wi && p.Cw is > 0 and var cw
             ? tmaxBy[c] * ((wi.D - wi.Tf) * wi.Bf / 4) / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
             : 0;
         var worst = all.Select(t =>
             {
-                var tau = Math.Abs(t.F.T) * tm / p.J;
-                var sigma = Math.Abs(t.F.N) / p.Area + Math.Abs(t.F.My) / p.Wx + Math.Abs(t.F.Mz) / p.Wy + warping(t.C);
+                var tau = Math.Abs(t.F.T) * tm / j;
+                var sigma = Math.Abs(t.F.N) / area + Math.Abs(t.F.My) / wx + Math.Abs(t.F.Mz) / wy + warping(t.C);
                 var step = Nbr8800Torsion.Stresses(sigma, tau, steel);
                 return (At: t, Step: step, Tau: tau);
             })
