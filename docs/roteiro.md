@@ -816,6 +816,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
 - [x] Viga mista com a inércia efetiva da seção mista na análise (ADR 00198; 22/12)
+- [x] Viga mista não escorada: fase de construção com o perfil sozinho (L.5.1.2; concreto fresco e sobrecarga de construção, flecha para contraflecha; 22/12)
 - [x] P-Delta mantém ligados os tirantes frouxos que travam a flambagem (correntes de terça do galpão gerado; 22/12)
 - [x] P-Delta divide as barras de pórtico em 2 trechos quando o projeto tem uma (P-δ dentro da barra; Ziemian; 22/12)
 - [x] Carga concentrada no steel deck com capa repartida pelas faixas na largura efetiva (EN 1994-1-1 9.4.3; 22/12)
