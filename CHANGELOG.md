@@ -33,6 +33,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Corrigido: em telhado inclinado, terças cujos nós ficavam centésimos de milímetro fora do plano do pano não recebiam a carga da telha nem do vento, e as vizinhas recebiam o triplo. Recalcule os galpões com carga em pano.
 - Corrigido: os casos de ponte rolante do gerador entram nas combinações com ψ0 = 1,0 (NBR 8681:2025, Tabela 6), não mais com 0,8.
 - Corrigido: na laje protendida, o cabo na divisa entre a faixa de pilar e a central conta metade em cada uma; faixas simétricas agora saem iguais.
+- Mais rápido: análise modal de galpões com muitas peças iguais (330 s para 5 s num galpão de 3 naves) e P-Delta de prédios com laje (cerca de 30 % menos tempo), sem mudar os números.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).
 - Troca de perfil pela família do catálogo, com nova análise e verificação.

@@ -152,7 +152,10 @@ public static class ModalAnalysis
             ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.").With("RIGIDEZ_NAO_POSITIVA");
         var sparseMass = snapshot.Extra!;
         (double[] Values, double[][] Vectors)? subspace = snapshot.Independent.Length >= GeneralizedEigen.SubspaceFrom
+            // Peças repetidas têm frequências quase iguais, que travam o subespaço pequeno: um mais largo converge em
+            // segundos, contra minutos da solução completa (como na flambagem).
             ? GeneralizedEigen.SolveLargest(chol, sparseMass, 1.0, modes)
+                ?? GeneralizedEigen.SolveLargest(chol, sparseMass, 1.0, modes, width: Math.Min(snapshot.Independent.Length, 8 * (modes + 8)))
             : null;
         if (subspace is null && snapshot.Independent.Length >= GeneralizedEigen.SubspaceFrom)
         {

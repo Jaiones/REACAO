@@ -791,7 +791,7 @@ public static class PanelMesher
     /// um corte, esse corte é pulado, para não ligar à barra um nó que não estava ligado. Devolve, para cada barra
     /// dividida, os trechos do início para o fim; o primeiro mantém o número da barra.
     /// </summary>
-    public static IReadOnlyDictionary<int, IReadOnlyList<Member>> SubdivideMembers(StructuralModel model, int divisions, double tolerance = 1e-6)
+    public static IReadOnlyDictionary<int, IReadOnlyList<Member>> SubdivideMembers(StructuralModel model, int divisions, double tolerance = 1e-6, Func<int, bool>? skip = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(divisions, 1);
         var result = new Dictionary<int, IReadOnlyList<Member>>();
@@ -808,7 +808,7 @@ public static class PanelMesher
             var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
             var axis = new Vector3(m.End.X, m.End.Y, m.End.Z) - a;
             if (m.Behavior != MemberBehavior.Frame || !m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None
-                || axis.Length <= divisions * tolerance)
+                || axis.Length <= divisions * tolerance || skip?.Invoke(m.Id) == true)
             {
                 continue;
             }

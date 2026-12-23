@@ -18,7 +18,7 @@ public sealed record MemberPiece(int MemberId, double Start, double End);
 /// barras de pórtico que recebem nós da malha são divididas nesses nós, com as cargas repartidas;</item>
 /// <item>com <see cref="AnalysisSettings.MemberDivisions"/> maior que 1, cada barra de pórtico prismática é dividida
 /// em partes iguais (<see cref="PanelMesher.SubdivideMembers"/>), para o P-Delta, a flambagem e a modal pegarem a
-/// curvatura dentro da barra; os trechos ficam em <see cref="MemberPieces"/>.</item>
+/// curvatura dentro da barra (o trecho que a malha da placa já deixou desse tamanho fica como está); os trechos ficam em <see cref="MemberPieces"/>.</item>
 /// </list>
 /// Sem placas, panos, disposição considerada nem divisões, a cópia é igual ao modelo. Os casos e as combinações estão na mesma
 /// ordem do modelo do usuário.
@@ -1142,7 +1142,9 @@ public sealed class AnalysisModel
         static Vector3 At(Node n) => new(n.X, n.Y, n.Z);
         var geometry = model.Members.ToDictionary(m => m.Id, m => (Start: At(m.Start), Length: (At(m.End) - At(m.Start)).Length));
 
-        foreach (var (id, parts) in PanelMesher.SubdivideMembers(model, divisions, tolerance))
+        // O trecho que a malha da laje já deixou no tamanho pedido fica como está: dividi-lo só aumenta o sistema.
+        bool Fine(int id) => owner[id].T1 - owner[id].T0 <= 1.0 / divisions + 1e-9;
+        foreach (var (id, parts) in PanelMesher.SubdivideMembers(model, divisions, tolerance, Fine))
         {
             var (original, t0, t1) = owner[id];
             var (a, length) = geometry[id];
