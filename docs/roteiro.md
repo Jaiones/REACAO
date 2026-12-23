@@ -821,6 +821,7 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Viga mista não escorada: fase de construção com o perfil sozinho (L.5.1.2; concreto fresco e sobrecarga de construção, flecha para contraflecha; 22/12)
 - [x] P-Delta mantém ligados os tirantes frouxos que travam a flambagem (correntes de terça do galpão gerado; 22/12)
 - [x] P-Delta divide as barras de pórtico em 2 trechos quando o projeto tem uma (P-δ dentro da barra; Ziemian; 22/12)
+- [x] Teste geral da carga de área: força, momento e faixa de cada barra em qualquer plano, pano e laje com abertura (22/12)
 - [x] Carga concentrada no steel deck com capa repartida pelas faixas na largura efetiva (EN 1994-1-1 9.4.3; 22/12)
 - [x] Problemas publicados que faltavam: placa torcida em malha distorcida, placa esconsa de Morley, flambagem por cisalhamento, tirante só de tração em P-Delta (22/12)
 - [x] Alveolar e steel deck com capa como faixas biapoiadas de viga a viga, capa só de membrana: secundária do prédio de aço com 79 de 81 kN·m (ADR 00199; 22/12)
