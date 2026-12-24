@@ -435,9 +435,9 @@ public static class ConnectionChecks
         {
             return c switch
             {
-                DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
-                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material.Name, shear, Dimension(beam, "d") ?? 0, ts, support.Material.Name), null),
-                EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
+                DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear), null),
+                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material, shear, Dimension(beam, "d") ?? 0, ts, support.Material), null),
+                EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
                 GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),
             };

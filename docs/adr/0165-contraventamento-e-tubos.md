@@ -34,6 +34,8 @@ O João pediu que o gerador monte e dimensione sozinho as ligações clássicas 
 
 Pé de pilar tubular (CHS ou RHS) sozinho num apoio ganha placa de base articulada com quatro chumbadores (`BracingTemplates.TubeBase`), verificada pela área efetiva do SCI P358 cap. 7 (verificações 1 a 4) com a pressão de contato do concreto da NBR 8800 6.6.5 e γ_a1 na espessura (`TubeBaseDesign`). O teste confere os exemplos 3 (RHS) e 4 (CHS) do P358.
 
+Desde 24/12, a base também sai com diagonais ou escora no mesmo apoio: ela é a do pilar e leva a soma das forças de todas as barras do nó. No arrancamento, a espessura da placa vem da maior de duas linhas de flexão, a reta do caso T1 da NBR 8800 6.7.2.2 e a tangente ao tubo em frente a cada chumbador, com a carga espraiada a 45°. O filete leva a tração junto com a cortante, e o chumbador, a interação de 6.3.3.4.
+
 ## Adendo (21/12): chapas sanduíche
 
 No tubo parafusado, a escada tenta, para o mesmo número de parafusos, duas chapas soldadas no rasgo, uma de cada lado da cartela, antes de aumentar a furação. Os parafusos passam a corte duplo, cada chapa leva metade da força, o rasgo corta o tubo em quatro pontos, e a compressão da cartela, agora centrada, segue a regra do tubo soldado (Whitmore, K = 1,2 desde o adendo da cartela comprimida). A leitura reconhece o sanduíche por duas chapas soldadas no tubo e presas pelos mesmos parafusos.
