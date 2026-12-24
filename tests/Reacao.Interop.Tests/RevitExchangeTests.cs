@@ -406,6 +406,10 @@ public class RevitExchangeTests
         Assert.Equal(new(25, 90, 806, 494), RevitSheetArea.Free(a1, [.. frame, .. Box(646, 10, 831, 90)]));
         Assert.Equal(new(-75, 60, 806, 574), RevitSheetArea.Free(new(-100, 50, 841, 594), [.. Box(-75, 60, 731, 634)]));
 
+        // Medidas do carimbo A1 do projeto: o contorno que o Revit dá passa 39,9 mm do papel à esquerda.
+        var free = RevitSheetArea.Free(new(0, 0, 880.9, 594), [.. Box(39.9, 0, 880.9, 594), .. Box(64.9, 10, 871, 584), .. Box(697.4, 12, 869.4, 582)]);
+        Assert.Equal((64.9, 10, 632.5, 574), (free.X, free.Y, Math.Round(free.Width, 6), free.Height));
+
         // Sem carimbo ou com linhas pela folha toda: margens da ABNT.
         var margins = new RevitSheetArea(25, 10, 806, 574);
         Assert.Equal(margins, RevitSheetArea.Free(a1, []));
