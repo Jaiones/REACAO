@@ -40,6 +40,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         // Cargas dos panos levadas às barras, para a massa do piso da vibração; montado só se alguma viga precisar.
         var loaded = new Lazy<Reacao.Core.Preprocessing.AnalysisModel?>(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null);
+        var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
         return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
@@ -73,14 +74,15 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var mixedScale = ief?.Symbols?.FirstOrDefault(s => s.Name == "I_a") is { } ia && ief.Symbols.FirstOrDefault(s => s.Name == "I_ef,ℓ") is { Value: > 0 } il
                 ? (Factor: ia.Value / il.Value, Ia: ia.Value, Ief: il.Value) : ((double Factor, double Ia, double Ief)?)null;
             var deflection = Deflection(model, member, forces, piece, mixedScale).ToList();
+            deflection.AddRange(ColumnDrift.Check(model, member, forces, columns.Value));
             if (mixedScale is not null && deflection.Count > 0 && result.Checks.Any(c => c.Id == "nbr8800.mista"))
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha do modelo com o perfil sozinho multiplicada por I_a/I_ef,ℓ (inércia efetiva de longa duração em toda a combinação de serviço, a favor da segurança). Na construção não escorada, a flecha do concreto fresco sobre o perfil sozinho fica com o usuário (contraflecha).", Nbr8800.Ref("L.5.2"))).ToList() };
             var notes = result.Notes.ToList();
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             if (deflection.Count == 0)
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
-                    ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela C.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço."
-                    : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo C")));
+                    ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela B.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço."
+                    : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo B")));
             var local = new List<MemberCheck>();
             if (result.Code == SteelDesignCode.Nbr8800 && Profile(member.Section) is var (shapeOf, _)
                 && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
@@ -386,6 +388,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         public double? Deflection(int memberId, string combination) => inner.Deflection(memberId, combination);
 
         public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => inner.DeflectionLocal(memberId, combination);
+
+        public double DeflectionSpanFactor(int memberId) => inner.DeflectionSpanFactor(memberId);
+
+        public (double X, double Y, double Z)? NodeDisplacement(int nodeId, string combination) => inner.NodeDisplacement(nodeId, combination);
 
         public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
 
@@ -1129,7 +1135,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     }
 
     /// <summary>
-    /// Flecha total nas combinações de serviço contra o limite da barra ou do grupo de flecha (NBR 8800, Anexo C). A
+    /// Flecha total nas combinações de serviço contra o limite da barra ou do grupo de flecha (NBR 8800, Anexo B). A
     /// flecha vem da fonte, já medida em relação à reta entre as pontas da barra ou do grupo.
     /// </summary>
     private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces, DesignPiece? piece, (double Factor, double Ia, double Ief)? mixed = null)
@@ -1138,14 +1144,17 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var design = model.EffectiveDesign(m);
         var limit = design.Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : piece?.Length ?? m.Length;
-        var where = group is not null ? $" do grupo \"{group.Name}\"" : piece is not null ? $" da peça \"{piece.Name}\"" : string.Empty;
+        // Balanço: L é o dobro do comprimento (Tabela B.1) e a flecha é a da ponta livre em relação à outra ponta.
+        var overhang = forces.DeflectionSpanFactor(m.Id) > 1;
+        span *= forces.DeflectionSpanFactor(m.Id);
+        var where = (overhang ? " (balanço: ponta livre em relação à outra)" : string.Empty) + (group is not null ? $" do grupo \"{group.Name}\"" : piece is not null ? $" da peça \"{piece.Name}\"" : string.Empty);
         var service = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToList();
-        // Viga de rolamento (Tabela C.1): com o limite horizontal no critério, a flecha se separa nos eixos locais, z contra
+        // Viga de rolamento (Tabela B.1): com o limite horizontal no critério, a flecha se separa nos eixos locais, z contra
         // o limite total (vertical) e y contra L/n_h (horizontal).
         var options = model.EffectiveDesignOptions(m);
         var lateral = options.TryGetValue(DeflectionKeys.HorizontalRatio, out var hv) && double.TryParse(hv, NumberStyles.Float, CultureInfo.InvariantCulture, out var nh) && nh > 0 ? nh : (double?)null;
         var split = lateral is not null && service.Any(c => forces.DeflectionLocal(m.Id, c) is not null);
-        var reference = Nbr8800.Ref("Anexo C", "Tabela C.1");
+        var reference = Nbr8800.Ref("Anexo B", "Tabela B.1");
 
         MemberCheck? Make(string id, string title, Func<string, double?> read, double allowed, string symbol, string meaning, bool scaled)
         {
@@ -1163,7 +1172,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 Symbols = new[]
                 {
                     new TrailSymbol(symbol, Math.Abs(d), "m", (composite is null ? meaning : "flecha da viga mista") + where),
-                    new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
+                    new TrailSymbol("L", span, "m", overhang ? "vão: dobro do comprimento do balanço" : group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
                     new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
                 }.Concat(composite is { } x
                     ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha do modelo, perfil sozinho"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }

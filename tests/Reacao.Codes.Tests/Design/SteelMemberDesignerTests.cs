@@ -405,7 +405,7 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
-    /// Viga de rolamento (NBR 8800:2024, Tabela C.1): com o limite horizontal no critério, a flecha vertical (eixo local z)
+    /// Viga de rolamento (NBR 8800:2024, Tabela B.1): com o limite horizontal no critério, a flecha vertical (eixo local z)
     /// vai contra o limite total, L/600, e a horizontal (eixo local y) contra L/400. Sem o limite horizontal, fica só a total.
     /// </summary>
     [Fact]
