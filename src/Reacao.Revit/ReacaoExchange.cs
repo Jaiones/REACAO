@@ -49,6 +49,7 @@ public static class ReacaoExchange
         using var all = new TransactionGroup(doc, "Receber do Reação");
         all.Start();
         List<string> warnings = [];
+        var outside = new HashSet<ElementId>();
         void Step(string name, Action action)
         {
             using var transaction = new Transaction(doc, name);
@@ -59,6 +60,7 @@ public static class ReacaoExchange
             action();
             if (transaction.Commit() != TransactionStatus.Committed)
                 throw new InvalidOperationException($"{name}: o Revit não aceitou e desfez tudo. {string.Join(" ", refused.Errors)}");
+            outside.UnionWith(refused.Outside);
         }
 
         var model = new ModelWriter(doc, incoming.Package);
@@ -84,6 +86,7 @@ public static class ReacaoExchange
 
             Step("Detalhes de dobra do Reação", writer.RestoreDetails);
             warnings.AddRange(writer.Check());
+            warnings.AddRange(RebarWriter.Outside(doc, RebarHost.Of(doc, incoming.Package), outside));
         }
 
         if (incoming.Package.Connections.Count > 0)
@@ -105,11 +108,20 @@ internal sealed class Refused : IFailuresPreprocessor
 {
     public List<string> Errors { get; } = [];
 
+    /// <summary>Vergalhões que o Revit acusou fora da peça: quem recebeu confere no fim e diz a peça e a marca.</summary>
+    public HashSet<ElementId> Outside { get; } = [];
+
     public FailureProcessingResult PreprocessFailures(FailuresAccessor failuresAccessor)
     {
         var errors = failuresAccessor.GetFailureMessages().Where(f => f.GetSeverity() == FailureSeverity.Error)
             .Select(f => $"{f.GetDescriptionText()} (elementos {string.Join(", ", f.GetFailingElementIds())})").ToList();
         Errors.AddRange(errors);
+        foreach (var warning in failuresAccessor.GetFailureMessages().Where(f => f.GetFailureDefinitionId() == BuiltInFailures.RebarFailures.OutSideOfHost && f.GetSeverity() == FailureSeverity.Warning))
+        {
+            Outside.UnionWith(warning.GetFailingElementIds());
+            failuresAccessor.DeleteWarning(warning);
+        }
+
         return errors.Count > 0 ? FailureProcessingResult.ProceedWithRollBack : FailureProcessingResult.Continue;
     }
 }
