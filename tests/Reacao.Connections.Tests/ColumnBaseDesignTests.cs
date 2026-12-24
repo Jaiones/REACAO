@@ -154,4 +154,40 @@ public class ColumnBaseDesignTests
         Assert.Equal(0.025, sized.PlateThickness, 9);
         Assert.True(ColumnBaseDesign.Governing(model, new Uplift(), sized).Check!.Result.Ok);
     }
+
+    private sealed class Biaxial(double weak) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, -100, 0, 0, 0, 5, weak), new SectionForces(3, -100, 0, 0, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// Momento no eixo fraco do pé do pilar (a 6.7 da NBR 8800 só lê o eixo forte): a base vai aos elementos finitos com
+    /// todos os esforços, em vez de reprovar sem conta. Com 3 kN·m passa; com 60 kN·m reprova.
+    /// </summary>
+    [Fact]
+    public void Momento_no_eixo_fraco_da_base_vai_aos_elementos_finitos()
+    {
+        var (model, c) = Model();
+        model.Connections = new SteelConnection[] { c };
+        var light = Assert.Single(ConnectionChecks.Run(model, new Biaxial(3))).Trail!;
+        var step = Assert.Single(light.All(), x => x.Id == "ligacao.momento-eixo-fraco");
+        Assert.Equal(3, step.Value, 1e-9);
+        Assert.Contains(step.All(), x => x.Title.StartsWith("Chumbador", StringComparison.Ordinal));
+        Assert.True(light.Verdict!.Ok, string.Join("; ", light.All().Where(x => x.Verdict is { Ok: false }).Select(x => $"{x.Title} {x.Verdict!.Utilization:F2}")));
+
+        Assert.False(Assert.Single(ConnectionChecks.Run(model, new Biaxial(60))).Trail!.Verdict!.Ok);
+    }
+
+    /// <summary>Só compressão: o equilíbrio pede pressão máxima acima da média N/(ℓ_x·ℓ_y), com ℓ_x = 410 e ℓ_y = 280 mm.</summary>
+    [Fact]
+    public void Pressao_no_concreto_equilibra_a_compressao()
+    {
+        var (model, c) = Model();
+        var fem = ConnectionFem.Analyze(model, ConnectionTemplates.ToGeneric(model, c), new[] { new MemberLoad(1, new Vector3(0, 0, -100), default) }, 0.05);
+        var mean = 100 / (0.41 * 0.28);
+        Assert.InRange(fem.ConcretePressure, mean, 6 * mean);
+    }
 }

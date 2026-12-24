@@ -41,8 +41,12 @@ public enum BraceShape
 /// <param name="Eccentricity">e_c de 5.2.5: do plano da ligação ao centroide.</param>
 /// <param name="Depth">Outra dimensão (aba de fora, mesa do U, lado do tubo perpendicular à cartela, mesa do I).</param>
 /// <param name="Flange">Espessura da mesa, no perfil I; 0 nos outros.</param>
-public sealed record BraceSection(BraceShape Shape, double Area, double Width, double Thickness, double Eccentricity, double Depth, double Flange = 0)
+/// <param name="ColdFormed">Formado a frio (cantoneira ou U dobrados).</param>
+public sealed record BraceSection(BraceShape Shape, double Area, double Width, double Thickness, double Eccentricity, double Depth, double Flange = 0, bool ColdFormed = false)
 {
+    /// <summary>Parede ligada pela NBR 14762 (formado a frio até 4,75 mm, 10.3.1); senão pela NBR 8800.</summary>
+    public bool ThinWall => ColdFormed && Thickness <= 0.00475 + 1e-12;
+
     /// <summary>Tubo: entra na cartela por um rasgo.</summary>
     public bool Tube => Shape is BraceShape.CircularTube or BraceShape.RectangularTube;
 }
@@ -176,7 +180,7 @@ public static class BracingDesign
                 // Distância do dorso da aba ligada ao centroide: aba ligada (leg·t) e aba de fora ((outer − t)·t). Na 2L é a
                 // mesma de cada cantoneira (5.2.5 trata cada metade com o seu plano de ligação).
                 var ec = (leg * t * t / 2 + (outer - t) * t * (t + (outer - t) / 2)) / (t * (leg + outer - t));
-                return new(twin ? BraceShape.DoubleAngle : BraceShape.Angle, area, leg, t, ec, outer);
+                return new(twin ? BraceShape.DoubleAngle : BraceShape.Angle, area, leg, t, ec, outer, ColdFormed: p.Shape == ProfileShape.ColdFormedAngle);
             }
 
             case ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel:
@@ -185,7 +189,7 @@ public static class BracingDesign
                 var (d, bf) = (cold ? D("bw") : D("d"), D("bf"));
                 var (tw, tf) = cold ? (D("t"), D("t")) : (D("tw"), D("tf"));
                 var ec = (d * tw * tw / 2 + 2 * (bf - tw) * tf * (tw + (bf - tw) / 2)) / (d * tw + 2 * (bf - tw) * tf);
-                return new(BraceShape.Channel, area, d, tw, ec, bf);
+                return new(BraceShape.Channel, area, d, tw, ec, bf, ColdFormed: cold);
             }
 
             case ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI when m.Design?.Role is MemberRole.Brace or MemberRole.Tie:
@@ -259,7 +263,9 @@ public static class BracingDesign
             BraceShape.CircularTube or BraceShape.RectangularTube => Nbr8800Tension.CtTube(s.Eccentricity, lc),
             _ => Nbr8800Tension.CtOpenSection(s.Eccentricity, lc, legs * s.Width * s.Thickness, s.Area),
         };
-        root.Add(Nbr8800Tension.Resistance(s.Area, Math.Min(net, s.Area), Math.Min(ct, 1), steel, tension).Trail.Titled("Diagonal à tração"));
+        var thin = s.ThinWall && !l.Welded;
+        root.Add((thin ? ThinTension(s, l, legs, steel, tension) : Nbr8800Tension.Resistance(s.Area, Math.Min(net, s.Area), Math.Min(ct, 1), steel, tension).Trail)
+            .Titled("Diagonal à tração"));
 
         if (!l.Welded)
         {
@@ -270,11 +276,18 @@ public static class BracingDesign
             var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
             root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, tabs, force: bolt).Trail
                 .Titled(tabs == 2 ? "Parafuso, corte duplo" : "Parafuso, corte simples"));
-            Parts.Spacing(root, group, Math.Min(l.Gusset, tabbed ? l.Tab : s.Thickness), Prefix);
+            // A borda máxima de 12·t é da chapa laminada (NBR 8800, 6.3.12); a parede formada a frio segue a NBR 14762 (10.3).
+            Parts.Spacing(root, group, thin ? l.Gusset : Math.Min(l.Gusset, tabbed ? l.Tab : s.Thickness), Prefix);
             var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
             var clear = Math.Min(l.Pitch - std, l.EndDistance - std / 2);
             root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, l.Gusset, plate, force: bolt).Trail.Titled("Pressão de contato na cartela"));
-            root.Add(tabbed
+            if (thin)
+            {
+                root.Add(Nbr14762Connections.Bearing(l.Diameter, s.Thickness, steel, bolt / legs).Trail.Titled("Esmagamento da parede da diagonal"));
+                root.Add(Nbr14762Connections.TearOut(s.Thickness, Math.Min(l.EndDistance, l.Pitch - std / 2), steel, bolt / legs).Trail
+                    .Titled("Rasgamento da diagonal entre furos ou até a ponta"));
+            }
+            else root.Add(tabbed
                 ? Nbr8800Connections.Bearing(clear, l.Diameter, l.Tab, plate, force: bolt / tabs).Trail.Titled(sandwich ? "Pressão de contato em cada chapa do tubo" : "Pressão de contato na chapa do tubo")
                 : Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt / legs).Trail.Titled(twin ? "Pressão de contato em cada cantoneira" : "Pressão de contato na diagonal"));
 
@@ -453,6 +466,13 @@ public static class BracingDesign
         }
 
         return best;
+    }
+
+    /// <summary>Tração na parede formada a frio parafusada (NBR 14762, 9.6.2), com uma linha de furos e C_t = 1 − 1,2·x/L.</summary>
+    private static CalcStep ThinTension(BraceSection s, BraceLayout l, int legs, Codes.Nbr.SteelGrade steel, double tension)
+    {
+        var net = Nbr14762Members.NetArea(s.Area, legs, Nbr14762Connections.Hole(l.Diameter, HoleKind.Standard).Width, s.Thickness);
+        return Nbr14762Members.Tension(s.Area, s.Area, net, Nbr14762Members.CtProfile(s.Eccentricity, (l.Bolts - 1) * l.Pitch), steel, tension);
     }
 
     /// <summary>Altura das chapas de emenda do I: a alma livre entre as mesas, menos 10 mm de cada lado (raio e solda).</summary>

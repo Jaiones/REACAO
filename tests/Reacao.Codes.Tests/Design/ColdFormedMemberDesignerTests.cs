@@ -6,6 +6,7 @@ using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using CodeSteel = Reacao.Codes.Nbr.SteelGrade;
+using CompositeConnection = Reacao.Catalogs.Profiles.CompositeConnection;
 
 namespace Reacao.Codes.Tests.Design;
 
@@ -565,5 +566,132 @@ public class ColdFormedMemberDesignerTests
         Assert.Equal(U(both, 2), U(topOnly, 2), 9);
         Assert.Equal(U(none, -2), U(topOnly, -2), 9);
         Assert.True(U(topOnly, -2) > U(topOnly, 2));
+    }
+
+    private sealed class PieceForces(double q, double n) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => [new("ELU", true)];
+
+        // Viga de 6 m em duas barras de 3 m: x da peça = x local, mais 3 na barra 2.
+        public SectionForces? ForcesAt(int memberId, string combination, double x) =>
+            (memberId == 2 ? x + 3 : x) is var px ? new(x, n, 0, q * (3 - px), 0, q * px * (6 - px) / 2, 0) : null;
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [.. new[] { 0, 1.5, 3 }.Select(x => ForcesAt(memberId, combination, x)!)];
+    }
+
+    private static StructuralModel PieceModel(MemberDesign design)
+    {
+        var model = new StructuralModel();
+        var (a, b, c) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), model.AddNode(3, 6, 0, 0));
+        model.AddMember(new Member(1, a, b, Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = design });
+        model.AddMember(new Member(2, b, c, Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = design });
+        model.SetPiece(new MemberPiece("T1", [1, 2]));
+        return model;
+    }
+
+    /// <summary>
+    /// Terça biapoiada de 6 m dividida em duas barras e unida em peça: L_b = 6 m e C_b = 12,5/11 da parábola inteira
+    /// (9.8.2.2, conta à mão pela fórmula da norma), como na barra única.
+    /// </summary>
+    [Fact]
+    public void C_b_da_terca_em_peca_le_o_diagrama_da_peca_inteira()
+    {
+        var whole = new StructuralModel();
+        whole.AddMember(new Member(1, whole.AddNode(1, 0, 0, 0), whole.AddNode(2, 6, 0, 0), Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Cb = 12.5 / 11 } },
+        });
+        static double U(MemberCheckResult r) => r.Checks.Single(c => c.Id == "nbr14762.flexao.x").Utilization;
+        var expected = U(new SteelMemberDesigner().Check(whole, new ParabolicForces(0.3, 6)).Single());
+
+        var piece = new SteelMemberDesigner().Check(PieceModel(new MemberDesign { Role = MemberRole.Purlin }), new PieceForces(0.3, 0));
+        Assert.All(piece, r => Assert.Equal(expected, U(r), 9));
+
+        // L_b informado igual ao comprimento é o trecho inteiro: lê o mesmo diagrama.
+        var full = new FlangeBracing { UnbracedLength = 6 };
+        var given = new SteelMemberDesigner().Check(PieceModel(new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = full, Bottom = full } }), new PieceForces(0.3, 0));
+        Assert.All(given, r => Assert.Equal(expected, U(r), 9));
+    }
+
+    /// <summary>Esbeltez da barra tracionada (9.6.3): comprimento destravado e raio de cada eixo, sem o K da flambagem.</summary>
+    [Fact]
+    public void Esbeltez_da_tracao_usa_os_travamentos_de_cada_eixo()
+    {
+        double Ratio(MemberDesign design) => new SteelMemberDesigner().Check(PieceModel(design), new PieceForces(0.1, 10))[0]
+            .Checks.Single(c => c.Id == "nbr14762.esbeltez.tracao").Trail.Value;
+        var p = Ue.Properties;
+        var (rx, ry) = (Math.Sqrt(p.Ix / p.Area), Math.Sqrt(p.Iy / p.Area));
+
+        Assert.Equal(6 / ry, Ratio(new MemberDesign()), 9);
+        Assert.Equal(Math.Max(6 / rx, 1.5 / ry), Ratio(new MemberDesign { BucklingZ = BucklingAxis.WithLength(1.5) }), 9);
+        Assert.Equal(6 / ry, Ratio(new MemberDesign { BucklingZ = BucklingAxis.WithFactor(2) }), 9);
+    }
+
+    /// <summary>Perfil deitado: L_b é o maior trecho entre os travamentos das duas faces; travar só uma não basta.</summary>
+    [Fact]
+    public void Perfil_deitado_usa_o_L_b_das_duas_faces()
+    {
+        double U(FlangeBracing? top, FlangeBracing? bottom, SectionAxis axis)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), Ue.ToCoreSection() with { AxisOnLocalY = axis },
+                SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { LateralBuckling = new() { Top = top, Bottom = bottom, Cb = 1 } } });
+            SectionForces mid = axis == SectionAxis.Y ? new(3, 0, 0, 0, 0, 0, 2.25) : new(3, 0, 0, 0, 0, 2.25, 0);
+            return new SteelMemberDesigner().Check(model, new Forces([mid])).Single().Checks.Single(c => c.Id == "nbr14762.flexao.x").Utilization;
+        }
+
+        var braced = new FlangeBracing { BracePositions = [2.0, 4.0] };
+        Assert.Equal(U(braced, braced, SectionAxis.X), U(braced, braced, SectionAxis.Y), 9);
+        Assert.Equal(U(null, null, SectionAxis.X), U(braced, null, SectionAxis.Y), 9);
+        Assert.True(U(braced, braced, SectionAxis.Y) < U(null, null, SectionAxis.Y));
+    }
+
+    /// <summary>
+    /// Dois U enrijecidos em I: com presilhas, cada peça sozinha com metade dos esforços (mesmo aproveitamento de um U
+    /// com metade da carga); soldados, a esbeltez sai do raio de giração da seção composta e o aproveitamento cai.
+    /// </summary>
+    [Fact]
+    public void Dois_U_em_I_levam_metade_dos_esforcos_cada_um()
+    {
+        MemberCheckResult Check(Section section, double k)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), section, SteelGrades.A572Grade50.ToCoreMaterial()));
+            return new SteelMemberDesigner().Check(model, new Forces([new(2, -10 * k, 0, 1 * k, 0, 2 * k, 0)])).Single();
+        }
+
+        Section Twin(CompositeConnection connection, CompositeData? data = null)
+        {
+            var catalog = ProfileCatalogs.All.First(c => c.Profiles.Any(p => ReferenceEquals(p, Ue)));
+            return new CompositeSection(Ue, CompositeArrangement.DoubleI, connection, data).ToCoreSection() with
+            {
+                Profile = new CatalogReference(catalog.Name, Ue.Designation) { Arrangement = nameof(CompositeArrangement.DoubleI), Connection = connection.ToString() },
+            };
+        }
+
+        static double U(MemberCheckResult r) => r.Checks.Max(c => c.Utilization);
+
+        var single = Check(Ue.ToCoreSection(), 1);
+        var battens = Check(Twin(CompositeConnection.BattenPlates, new CompositeData { Separation = 0, BattenSpacing = 1000 }), 2);
+        var welded = Check(Twin(CompositeConnection.Welded), 2);
+
+        Assert.Equal(U(single), U(battens), 9);
+        Assert.True(U(welded) < U(battens));
+        Assert.Contains(welded.Notes, n => n.Id == "NBR14762_DOIS_U");
+        var core = Twin(CompositeConnection.Welded);
+        Assert.Equal(4 / Math.Sqrt(Math.Min(core.InertiaY, core.InertiaZ) / core.Area),
+            welded.Checks.Single(c => c.Id == "nbr14762.esbeltez.compressao").Trail.Value, 9);
+    }
+
+    /// <summary>Torção até 10% de 0,6·f_y/γ_a1 (Saint-Venant, τ = T·t/J) é desprezada com nota; acima, não verificada.</summary>
+    [Theory]
+    [InlineData(0.09, "TORCAO_DESPREZADA")]
+    [InlineData(0.11, "TORCAO_NAO_VERIFICADA")]
+    public void Torcao_residual_nao_tira_a_verificacao(double share, string note)
+    {
+        var t = share * 0.6 * 345e3 / Nbr8800.GammaA1 * Ue.Properties.J / ((ColdFormedLippedChannelSection)Ue.Section).T;
+        var r = new SteelMemberDesigner().Check(Purlin(), new Forces([new(3, 0, 0, 0, t, 2, 0)])).Single();
+        Assert.Equal([note], r.Notes.Select(n => n.Id).Where(id => id.StartsWith("TORCAO", StringComparison.Ordinal)));
     }
 }

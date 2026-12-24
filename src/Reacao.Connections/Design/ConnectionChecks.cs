@@ -1,5 +1,6 @@
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -280,8 +281,9 @@ public static class ConnectionChecks
 
     /// <summary>
     /// Emenda e base de registro só leem o momento do eixo forte; com momento do eixo fraco acima de 0,5 kN·m e de 5% do
-    /// forte na mesma combinação, a trilha ganha um passo que reprova, em vez de "atende" calado (achado da ponte
-    /// OpenSees, 22/12). Fica fora do dimensionamento automático, que segue pelo eixo forte.
+    /// forte na mesma combinação, a trilha ganha a verificação da ligação pelos elementos finitos com todos os esforços,
+    /// nas combinações de maior momento fraco, maior tração e maior compressão entre essas (e, na base, o contato no
+    /// concreto, NBR 8800, 6.6.5); sem malha, um passo que reprova, em vez de "atende" calado. Fica fora do dimensionamento automático, que segue pelo eixo forte.
     /// </summary>
     private static void WeakMoment(StructuralModel model, IDesignForces forces, SteelConnection c, int memberId, CalcStep? trail)
     {
@@ -292,13 +294,24 @@ public static class ConnectionChecks
         }
 
         var lying = member.Section.AxisOnLocalY == SectionAxis.Y;
-        var worst = ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == memberId)
-            .Select(e => (e.Combination, Weak: Math.Abs(lying ? e.Forces.My : e.Forces.Mz), Strong: Math.Abs(lying ? e.Forces.Mz : e.Forces.My)))
+        var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
+        var weak = ends.Where(e => e.Member == memberId)
+            .Select(e => (e.Combination, Weak: Math.Abs(lying ? e.Forces.My : e.Forces.Mz), Strong: Math.Abs(lying ? e.Forces.Mz : e.Forces.My), e.Forces.N))
             .Where(x => x.Weak > 0.5 && x.Weak > 0.05 * x.Strong)
-            .DefaultIfEmpty()
-            .MaxBy(x => x.Weak);
-        if (worst.Combination is null)
+            .ToList();
+        if (weak.Count == 0)
         {
+            return;
+        }
+
+        var worst = weak.MaxBy(x => x.Weak);
+        var governing = new[] { worst.Combination, weak.MaxBy(x => x.N).Combination, weak.MinBy(x => x.N).Combination }.Distinct();
+        if (WeakByFem(model, c, ends, governing) is { } fem)
+        {
+            fem.Value = worst.Weak;
+            fem.Comment = $"A barra {memberId} leva M = {worst.Weak:F1} kN·m no eixo fraco ({worst.Combination}); a conta fechada só lê o eixo forte.";
+            trail.Add(fem);
+            Parts.Close(trail);
             return;
         }
 
@@ -313,6 +326,48 @@ public static class ConnectionChecks
             Verdict = new TrailVerdict(false, 1),
         });
         Parts.Close(trail);
+    }
+
+    /// <summary>A emenda ou a base como genérica nos elementos finitos, um passo por combinação; nulo se a malha não monta.</summary>
+    private static CalcStep? WeakByFem(StructuralModel model, SteelConnection c, IReadOnlyList<MemberEndForces> ends, IEnumerable<string> combinations)
+    {
+        const string id = "ligacao.momento-eixo-fraco";
+        var root = new CalcStep { Id = id, Title = "Momento no eixo fraco, pelos elementos finitos", Unit = "kN·m" };
+        try
+        {
+            var g = ConnectionTemplates.ToGeneric(model, c);
+            foreach (var combination in combinations)
+            {
+                var step = new CalcStep { Id = $"{id}.{combination}", Title = combination };
+                var fem = ConnectionFem.Analyze(model, g, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == combination)), 0.05);
+                foreach (var (x, i) in ConnectionFem.Check(model, g, fem).Select((x, i) => (x, i)))
+                {
+                    step.Add(new CalcStep { Id = $"{step.Id}.{i}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+                }
+
+                if (c is ColumnBaseConnection b)
+                {
+                    var rd = Nbr8800ColumnBase.BearingStrength(b.Fck, b.ConcreteAreaRatio);
+                    step.Add(new CalcStep
+                    {
+                        Id = $"{step.Id}.concreto",
+                        Title = "Contato no concreto (maior pressão sob a placa)",
+                        Value = fem.ConcretePressure,
+                        Unit = "kN/m²",
+                        Norm = Nbr8800.Ref("6.6.5"),
+                        Verdict = new TrailVerdict(fem.ConcretePressure <= rd, fem.ConcretePressure / rd),
+                    });
+                }
+
+                root.Add(Parts.Close(step));
+            }
+
+            return Parts.Close(root);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

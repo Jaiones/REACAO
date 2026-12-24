@@ -22,4 +22,26 @@ public static class BucklingLengths
             .Min();
         return Math.Min(braced, length);
     }
+
+    /// <summary>
+    /// Comprimentos destravados da barra tracionada em torno de y e de z local (NBR 8800, 5.2.8.1; NBR 14762, 9.6.3): os
+    /// mesmos travamentos da compressão, sem o coeficiente K, que é da flambagem, e sem passar do comprimento da peça.
+    /// </summary>
+    public static (double Ly, double Lz) Unbraced(MemberDesign design, double length)
+    {
+        ArgumentNullException.ThrowIfNull(design);
+        return (Math.Min(design.BucklingY?.Length ?? length, length),
+            design.BucklingZ is { } z ? Math.Min(z.Length ?? length, length) : WeakAxis(design, length));
+    }
+
+    /// <summary>
+    /// L_b do perfil deitado: o travamento lateral do perfil fletido em M_z só vale onde as duas faces (±z local) estão
+    /// presas, então vale o maior trecho das duas. Sem travamento informado, o comprimento da barra.
+    /// </summary>
+    public static double Lying(MemberDesign design, double length)
+    {
+        ArgumentNullException.ThrowIfNull(design);
+        return new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
+            .Max(f => (f ?? new FlangeBracing()).Segments(length).Max());
+    }
 }
