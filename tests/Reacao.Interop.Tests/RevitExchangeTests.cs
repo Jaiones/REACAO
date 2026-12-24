@@ -377,4 +377,38 @@ public class RevitExchangeTests
         foreach (var bad in new[] { bar with { Diameter = 0 }, bar with { Points = [new(0, 0, 0)] }, stirrup with { Spacing = 0 }, stirrup with { Points = [new(0, 0, 0)] } })
             Assert.Throws<InvalidDataException>(() => RevitPackage.FromJson((Frame() with { Rebars = [bad] }).ToJson()));
     }
+
+    [Fact]
+    public void Gone_rebar_without_the_same_mark_has_no_heir_and_the_others_keep_theirs()
+    {
+        RevitRebar Bar(string mark, double y) => new(10, mark, Stirrup: false, 0.0125, "CA-50", [new(0, y, 0), new(3, y, 0)], Z);
+        var created = new[] { Bar("N1", 0), Bar("N1", 0.2), Bar("N2", 0.1) };
+
+        var heirs = RevitRebarHeirs.Match([
+            new("N3", new(0, 0.1, 0), null), // a marca saiu do pacote
+            new("N1", new(0, 0.19, 0), null), // a mais perto das duas
+            new("N9", new(0, 0, 0), created[2]), // refeita com outra marca: vale a barra do pacote
+            new("N1", new(0, 0, 0), Bar("N1", 0))], created); // a do pacote não foi criada
+
+        Assert.Equal([null, 1, 2, null], heirs);
+        Assert.Equal([null], RevitRebarHeirs.Match([new("N1", new(0, 0, 0), null)], []));
+    }
+
+    [Fact]
+    public void Sheet_area_keeps_clear_of_the_title_block()
+    {
+        static RevitSheetArea.Edge[] Box(double x0, double y0, double x1, double y1) => [new(x0, y0, x1, y0), new(x1, y0, x1, y1), new(x1, y1, x0, y1), new(x0, y1, x0, y0)];
+        var a1 = new RevitSheetArea(0, 0, 841, 594);
+        var frame = Box(25, 10, 831, 584);
+
+        // Coluna de quadros à direita, carimbo no canto de baixo e folha fora da origem.
+        Assert.Equal(new(25, 10, 639, 574), RevitSheetArea.Free(a1, [.. Box(0, 0, 841, 594), .. frame, .. Box(664, 10, 831, 584), .. Box(664, 10, 831, 90)]));
+        Assert.Equal(new(25, 90, 806, 494), RevitSheetArea.Free(a1, [.. frame, .. Box(646, 10, 831, 90)]));
+        Assert.Equal(new(-75, 60, 806, 574), RevitSheetArea.Free(new(-100, 50, 841, 594), [.. Box(-75, 60, 731, 634)]));
+
+        // Sem carimbo ou com linhas pela folha toda: margens da ABNT.
+        var margins = new RevitSheetArea(25, 10, 806, 574);
+        Assert.Equal(margins, RevitSheetArea.Free(a1, []));
+        Assert.Equal(margins, RevitSheetArea.Free(a1, Enumerable.Range(1, 8).Select(i => new RevitSheetArea.Edge(0, 66 * i, 841, 66 * i)).ToList()));
+    }
 }

@@ -101,7 +101,7 @@ internal sealed class RebarWriter(Document doc)
             var moved = kept.Where(k => Distance(k.Rebar, k.Source) > ModelReader.ToFeet(Tolerance)).ToList();
             kept = kept.Except(moved).ToList();
             var gone = old.Concat(moved.Select(m => m.Rebar)).ToList();
-            var ghosts = gone.Select(r => (r.Id, Mark: RebarSheet.MarkOf(r), At: RebarSheet.Axis(r)[0], moved.Find(m => m.Rebar.Id == r.Id).Source)).ToList();
+            var ghosts = gone.Select(r => (r.Id, Bar: new RevitGoneRebar(RebarSheet.MarkOf(r), ModelReader.Meters(RebarSheet.Axis(r)[0]), moved.Find(m => m.Rebar.Id == r.Id).Source))).ToList();
             if (moved.Count > 0)
             {
                 string Off((RevitRebar Source, Rebar Rebar) m) => string.Join("; ", target.Axes.Select(a => (Here: Reach(m.Rebar, a), There: Reach(m.Source, a)))
@@ -118,10 +118,22 @@ internal sealed class RebarWriter(Document doc)
             }
 
             Hold(target, created);
-            foreach (var ghost in ghosts)
+            var heirs = RevitRebarHeirs.Match(ghosts.Select(g => g.Bar).ToList(), created.Select(c => c.Source).ToList());
+            var alone = new List<(ElementId Id, string Mark)>();
+            foreach (var ((id, bar), heir) in ghosts.Zip(heirs))
             {
-                if (created.Where(c => ghost.Source is null ? c.Source.Mark == ghost.Mark : ReferenceEquals(c.Source, ghost.Source)).MinBy(c => ModelWriter.Feet(c.Source.Points[0]).DistanceTo(ghost.At)).Rebar is { } heir)
-                    _heirs[ghost.Id] = heir.Id;
+                if (heir is { } index)
+                    _heirs[id] = created[index].Rebar.Id;
+                else
+                    alone.Add((id, bar.Mark));
+            }
+
+            if (alone.Count > 0)
+            {
+                static string Marks(IEnumerable<(ElementId Id, string Mark)> bars) => string.Join(", ", bars.Select(b => b.Mark).Distinct().Order(StringComparer.Ordinal));
+                var drawn = alone.Where(a => _details.Exists(d => d.Rebar == a.Id) || _labels.Exists(l => l.Rebar == a.Id)).ToList();
+                _warnings.Add($"Armadura da {target.Name}: barras antigas apagadas sem outra no lugar, de {Marks(alone)}." +
+                    (drawn.Count > 0 ? $" Na folha, refaça o detalhe de dobra ou a etiqueta de {Marks(drawn)}, se a posição ainda existir." : ""));
             }
 
             if (doc.GetElement(host.AssemblyInstanceId) is AssemblyInstance assembly && created.Count > 0)
@@ -166,6 +178,24 @@ internal sealed class RebarWriter(Document doc)
         }
 
         return _warnings;
+    }
+
+    /// <summary>
+    /// Das barras que o Revit acusou fora da peça ao gravar, as que terminaram mesmo fora dela, com a peça e a marca. O aviso dele sai
+    /// também de passo intermediário e não diz nem uma nem outra.
+    /// </summary>
+    public static List<string> Outside(Document doc, IEnumerable<RebarHost> targets, IReadOnlySet<ElementId> accused)
+    {
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        using var inside = new SolidCurveIntersectionOptions();
+        bool Touches(Element host, Rebar bar) => RebarSheet.Solids(host, options).Where(s => s.Solid.Volume > 0).Any(s =>
+            new[] { 0, bar.NumberOfBarPositions - 1 }.Distinct().SelectMany(i => bar.GetTransformedCenterlineCurves(false, false, false, MultiplanarOption.IncludeOnlyPlanarCurves, i))
+                .Any(c => s.Solid.IntersectWithCurve(c.CreateTransformed(s.At.Inverse), inside).SegmentCount > 0));
+
+        // O acusado pode não ser do pacote: a barra que o usuário pôs numa peça que mudou de lugar também entra no aviso.
+        var names = targets.Where(t => t.Element is not null).DistinctBy(t => t.Element!.Id).ToDictionary(t => t.Element!.Id, t => t.Name);
+        return accused.Select(doc.GetElement).OfType<Rebar>().Where(r => doc.GetElement(r.GetHostId()) is { } host && !Touches(host, r)).GroupBy(r => r.GetHostId())
+            .Select(g => $"Armadura da {names.GetValueOrDefault(g.Key, $"peça {g.Key}")}: ficou fora da peça {string.Join(", ", g.Select(r => $"{RebarSheet.MarkOf(r)} (vergalhão {r.Id})"))}. Confira o lugar da peça no Revit.").ToList();
     }
 
     /// <summary>Armaduras que o Reação criou nestes elementos.</summary>

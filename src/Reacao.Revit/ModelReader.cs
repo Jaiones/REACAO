@@ -335,7 +335,7 @@ internal static class ModelReader
 
     public static double ToFeet(double meters) => UnitUtils.ConvertToInternalUnits(meters, UnitTypeId.Meters);
 
-    private static RevitPoint Meters(XYZ p) => new(ToMeters(p.X), ToMeters(p.Y), ToMeters(p.Z));
+    internal static RevitPoint Meters(XYZ p) => new(ToMeters(p.X), ToMeters(p.Y), ToMeters(p.Z));
 
     private static RevitPoint Unit(XYZ v) => new(v.X, v.Y, v.Z);
 }
