@@ -39,6 +39,7 @@ internal static class RebarSheet
         if (host.AssemblyInstanceId != ElementId.InvalidElementId)
             throw new InvalidOperationException($"{the} {bar} já está numa montagem. Desfaça a montagem antes de criar a folha.");
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
+        var lines = LinesOf(doc, block, warnings);
 
         using var all = new TransactionGroup(doc, $"Folha: {the}");
         all.Start();
@@ -63,7 +64,7 @@ internal static class RebarSheet
 
             // Sem regenerar, a folha nova ainda não tem contorno.
             doc.Regenerate();
-            tableAt = draw(sheet, AreaOf(doc, sheet), assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
+            tableAt = draw(sheet, AreaOf(sheet, lines), assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
         });
 
         // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
@@ -120,8 +121,8 @@ internal static class RebarSheet
     internal static void Bend(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, List<string> warnings) => Bend(doc, view, [rebar], type, at, warnings);
 
     /// <summary>
-    /// O mesmo, da primeira barra da posição que o Revit aceitar: ele recusa a que não aparece na vista, como a que o corte deixa para
-    /// trás de quem olha.
+    /// O mesmo, da primeira barra da posição que o Revit aceitar: no corte ele recusa o conjunto que fica inteiro de um
+    /// dos lados do plano, conforme o lado.
     /// </summary>
     /// <returns>A barra aceita e o lugar dela no conjunto, para a etiqueta; a primeira, se nenhuma foi aceita.</returns>
     internal static (Rebar Bar, int Index) Bend(Document doc, View view, IEnumerable<Rebar> mark, RebarBendingDetailType type, XYZ at, List<string> warnings)
@@ -425,24 +426,43 @@ internal static class RebarSheet
     }
 
     /// <summary>
+    /// Linhas do carimbo em milímetros da folha, que são as da família: o Revit põe o carimbo na origem. A folha não as entrega, e a
+    /// família só abre fora de transação.
+    /// </summary>
+    internal static List<RevitSheetArea.Edge> LinesOf(Document doc, FamilySymbol block, List<string> warnings)
+    {
+        Document? family = null;
+        try
+        {
+            family = doc.EditFamily(block.Family);
+            // As medidas podem mudar de um tipo para outro, e a família abre no último usado.
+            if (family.FamilyManager.Types.Cast<FamilyType>().FirstOrDefault(t => t.Name == block.Name) is { } type && family.FamilyManager.CurrentType?.Name != type.Name)
+                Do(family, "Tipo", () => family.FamilyManager.CurrentType = type);
+
+            using var collector = new FilteredElementCollector(family);
+            return collector.OfClass(typeof(CurveElement)).Cast<CurveElement>()
+                .Where(c => (c.LineStyle as GraphicsStyle)?.GraphicsStyleCategory.Id != new ElementId(BuiltInCategory.OST_InvisibleLines))
+                .Select(c => c.GeometryCurve.Tessellate()).SelectMany(p => p.Zip(p.Skip(1), (a, b) => new RevitSheetArea.Edge(Millimeters(a.X), Millimeters(a.Y), Millimeters(b.X), Millimeters(b.Y)))).ToList();
+        }
+        catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            warnings.Add($"Carimbo {block.FamilyName}: não deu para ler as linhas dele, e a folha saiu com as margens da ABNT. {e.Message}");
+            return [];
+        }
+        finally
+        {
+            family?.Close(false);
+        }
+    }
+
+    /// <summary>
     /// Campo de desenho da folha, sem a moldura nem os quadros do carimbo. Só vale antes de pôr as vistas: uma que passe do papel
     /// aumenta o contorno que o Revit dá à folha.
     /// </summary>
-    internal static RevitSheetArea AreaOf(Document doc, ViewSheet sheet)
+    internal static RevitSheetArea AreaOf(ViewSheet sheet, List<RevitSheetArea.Edge> lines)
     {
-        static IEnumerable<GeometryObject> Flat(GeometryElement geometry) => geometry.SelectMany(g => g is GeometryInstance i ? Flat(i.GetInstanceGeometry()) : [g]);
-        static RevitSheetArea.Edge Edge(XYZ a, XYZ b) => new(Millimeters(a.X), Millimeters(a.Y), Millimeters(b.X), Millimeters(b.Y));
-        IEnumerable<RevitSheetArea.Edge> Edges(GeometryObject line)
-        {
-            var points = line switch { Curve c => c.Tessellate(), PolyLine p => p.GetCoordinates(), _ => [] };
-            return points.Zip(points.Skip(1), Edge);
-        }
-
-        using var options = new Options { View = sheet };
-        using var collector = new FilteredElementCollector(doc, sheet.Id);
-        var edges = collector.OfCategory(BuiltInCategory.OST_TitleBlocks).WhereElementIsNotElementType().SelectMany(b => b.get_Geometry(options) is { } drawn ? Flat(drawn).SelectMany(Edges).ToList() : []).ToList();
         var outline = sheet.Outline;
-        return RevitSheetArea.Free(new(Millimeters(outline.Min.U), Millimeters(outline.Min.V), Millimeters(outline.Max.U - outline.Min.U), Millimeters(outline.Max.V - outline.Min.V)), edges);
+        return RevitSheetArea.Free(new(Millimeters(outline.Min.U), Millimeters(outline.Min.V), Millimeters(outline.Max.U - outline.Min.U), Millimeters(outline.Max.V - outline.Min.V)), lines);
     }
 
     internal const string TooBig = "O desenho passa do campo livre da folha: use um carimbo maior.";

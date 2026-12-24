@@ -88,7 +88,7 @@ inferior, outra com a superior e a tabela de ferros, na maior escala que couber 
 Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
 
-As folhas ocupam só o campo livre do carimbo: o add-in lê as linhas dele e usa o maior retângulo vazio, sem a moldura e sem os quadros.
+As folhas ocupam só o campo livre do carimbo: o add-in lê as linhas da família dele e usa o maior retângulo vazio, sem a moldura e sem os quadros.
 Na folha do bloco, os cortes ficam lado a lado ou, se faltar largura, um embaixo do outro, na maior escala que couber (de 1:25 a 1:100).
 Se nem assim couber, sai o aviso para usar um carimbo maior.
 

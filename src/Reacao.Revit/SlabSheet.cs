@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
+using Reacao.Interop.Revit;
 using static Reacao.Revit.RebarSheet;
 
 namespace Reacao.Revit;
@@ -90,6 +91,7 @@ public static class SlabSheet
         }
 
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
+        var lines = LinesOf(doc, block, warnings);
         using var all = new TransactionGroup(doc, $"Folha: {name}");
         all.Start();
         ViewSheet? sheet = null;
@@ -99,7 +101,7 @@ public static class SlabSheet
             sheet = ViewSheet.Create(doc, block.Id);
             (sheet.SheetNumber, sheet.Name) = (number, $"Armação - {name}");
             doc.Regenerate();
-            tableAt = Draw(doc, sheet, name, floors, rebars, warnings);
+            tableAt = Draw(doc, sheet, AreaOf(sheet, lines), name, floors, rebars, warnings);
         });
 
         ViewSchedule? table = null;
@@ -125,12 +127,11 @@ public static class SlabSheet
     }
 
     /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, string name, List<Floor> floors, List<Rebar> rebars, List<string> warnings)
+    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, string name, List<Floor> floors, List<Rebar> rebars, List<string> warnings)
     {
         const double Left = 25, Between = 45, Top = 46, Table = 125, Title = 31, TitleWidth = 105;
         var corners = floors.SelectMany(OutlineOf).ToList();
         var middle = Middle(corners);
-        var area = AreaOf(doc, sheet);
         bool IsTop(Rebar r) => Height(r) > Middle(OutlineOf((Floor)doc.GetElement(r.GetHostId()))).Z;
         var faces = new[] { (Top: false, Title: "Armadura inferior"), (Top: true, Title: "Armadura superior") }
             .Select(f => (f.Top, f.Title, Bars: rebars.Where(r => IsTop(r) == f.Top).ToList())).Where(f => f.Bars.Count > 0).ToList();
