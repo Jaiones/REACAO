@@ -181,8 +181,9 @@ internal sealed class RebarWriter(Document doc)
     }
 
     /// <summary>
-    /// Das barras que o Revit acusou fora da peça ao gravar, as que terminaram mesmo fora dela, com a peça e a marca. O aviso dele sai
-    /// também de passo intermediário e não diz nem uma nem outra.
+    /// Das barras que o Revit acusou fora da peça ao gravar, as que terminaram mesmo fora dela, com a peça e a marca. O aviso dele não
+    /// diz nem uma nem outra, e sai também para a barra no lugar certo: a laje unida à viga tira do volume dela a faixa do topo, onde fica
+    /// a armadura negativa. Por isso a barra dentro de uma peça unida conta como dentro.
     /// </summary>
     public static List<string> Outside(Document doc, IEnumerable<RebarHost> targets, IReadOnlySet<ElementId> accused)
     {
@@ -194,7 +195,7 @@ internal sealed class RebarWriter(Document doc)
 
         // O acusado pode não ser do pacote: a barra que o usuário pôs numa peça que mudou de lugar também entra no aviso.
         var names = targets.Where(t => t.Element is not null).DistinctBy(t => t.Element!.Id).ToDictionary(t => t.Element!.Id, t => t.Name);
-        return accused.Select(doc.GetElement).OfType<Rebar>().Where(r => doc.GetElement(r.GetHostId()) is { } host && !Touches(host, r)).GroupBy(r => r.GetHostId())
+        return accused.Select(doc.GetElement).OfType<Rebar>().Where(r => doc.GetElement(r.GetHostId()) is { } host && !JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).Prepend(host).Any(e => Touches(e, r))).GroupBy(r => r.GetHostId())
             .Select(g => $"Armadura da {names.GetValueOrDefault(g.Key, $"peça {g.Key}")}: ficou fora da peça {string.Join(", ", g.Select(r => $"{RebarSheet.MarkOf(r)} (vergalhão {r.Id})"))}. Confira o lugar da peça no Revit.").ToList();
     }
 

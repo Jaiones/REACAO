@@ -94,7 +94,8 @@ Se nem assim couber, sai o aviso para usar um carimbo maior.
 
 Ao receber um pacote numa peça já armada, a barra apagada passa o detalhe de dobra e a etiqueta para a nova da mesma marca. Se a marca
 deixou de existir, o resto entra normalmente e o aviso diz a peça e a marca. O vergalhão que o Revit acusa fora do hospedeiro é
-conferido no fim do recebimento: o aviso só sai, com a peça e a marca, se ele terminou mesmo fora.
+conferido no fim do recebimento: o aviso só sai, com a peça e a marca, se ele terminou mesmo fora. A barra de cima
+da viga cai na faixa que a laje unida a ela recorta: o Revit a acusa, mas ela está no concreto, e o aviso não sai.
 
 A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só redesenha a cópia que está na folha quando a tabela ou o
 arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador sem o add-in, reabra o arquivo antes de imprimir.
