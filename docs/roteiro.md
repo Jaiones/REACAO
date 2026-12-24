@@ -813,7 +813,8 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] SAP2000 2-014 (gradiente de temperatura em placa anular)
 - [x] Flambagem lateral com torção: momento crítico elástico com empenamento, contenções e altura da carga (ADR 0009)
 - [x] Vibração de piso pelo caminhar (NBR 8800:2024, Anexo I, avaliação simplificada, modo das vigas secundárias) na verificação por barra da viga de piso, com as chaves `vibration.*` do critério (`Nbr8800Vibration`)
-- [x] Flecha vertical e horizontal separadas na viga de rolamento (NBR 8800:2024, Tabela C.1), com `deflection.horizontalRatio` no critério e `IDesignForces.DeflectionLocal`
+- [x] Flecha vertical e horizontal separadas na viga de rolamento (NBR 8800:2024, Tabela B.1), com `deflection.horizontalRatio` no critério e `IDesignForces.DeflectionLocal`
+- [x] Deslocamento do topo do pilar de aço (H/300; H/400 e h/500 com pavimentos) e flecha da barra em balanço com vão de 2 x o balanço, na verificação por barra e no memorial (`ColumnDrift`, `IDesignForces.DeflectionSpanFactor`)
 - [x] Fadiga da viga de rolamento (NBR 8800:2024, Anexo H) pelas posições da ponte, com `fatigue.*` no critério e `IDesignForces.CaseForcesAt`
 - [x] Arquivo de modelo `.reacao` (JSON versionado; ADR 0009)
 - [x] Malha de triângulos para painel de contorno qualquer (Delaunay), com aberturas e pontos obrigatórios

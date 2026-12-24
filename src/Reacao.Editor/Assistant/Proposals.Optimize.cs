@@ -50,7 +50,8 @@ public sealed record OptimizeOp(string Grupos = "tipo") : ProposalOperation
                 throw new ProposalException(key == "tipo" ? "Nenhuma barra com perfil de catálogo para trocar." : "O modelo não tem grupos de barras.");
             if (GroupOptimizer.Analyze(d) is not { } forces || !forces.Combinations.Any(c => c.Ultimate))
                 throw new ProposalException("O modelo não calcula ou não tem combinação última: gere as combinações e confira as mensagens antes de dimensionar.");
-            return byDoc[key] = GroupOptimizer.Run(d, groups);
+            // H/300 no topo dos pilares, o padrão da janela da troca: a verificação cobra esse limite.
+            return byDoc[key] = GroupOptimizer.Run(d, groups, driftRatio: 300);
         }
     }
 }
