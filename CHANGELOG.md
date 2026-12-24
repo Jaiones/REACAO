@@ -11,6 +11,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 ### Aço e estabilidade (v0.4)
 
 - Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
+- Correções achadas ao comparar um galpão treliçado com um memorial externo: esbeltez da barra tracionada por eixo e com os travamentos, C_b da terça em peça, L_b informado no perfil deitado, dois U formando I ou caixão verificados, torção até 10% da resistência desprezada, treliça da cobertura lida como um pavimento só e barra só tração que não vira mais mecanismo no P-Delta.
+- Ligações: base e emenda com momento no eixo fraco vão aos elementos finitos em vez de reprovar sem conta, diagonal dobrada fina parafusada segue a NBR 14762, chapa estendida em viga baixa sem linhas de parafusos encavaladas e aproveitamento da base sem o 100% falso dos casos C3 e T3.
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.

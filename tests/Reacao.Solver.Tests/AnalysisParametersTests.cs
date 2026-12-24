@@ -195,7 +195,7 @@ public class AnalysisParametersTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>A divisão pula treliças e cortes onde já há nó, e recusa menos de uma divisão.</summary>
+    /// <summary>A divisão pula treliças, barras de um só sentido e cortes onde já há nó, e recusa menos de uma divisão.</summary>
     [Fact]
     public void Divisao_respeita_o_que_nao_pode_ser_dividido()
     {
@@ -203,6 +203,7 @@ public class AnalysisParametersTests(ITestOutputHelper output)
         var loose = model.AddPlaneNode(3, 0, L / 2);
         var far = model.AddPlaneNode(4, 3, L);
         model.AddMember(Truss(2, top, far));
+        model.AddMember(new Member(3, top, model.AddPlaneNode(5, 3, 0), model.GetMember(1).Section, model.GetMember(1).Material) { AxialLimit = AxialLimit.TensionOnly }); // desligada, os nós do meio ficariam soltos
         var pieces = PanelMesher.SubdivideMembers(model, 4);
         Assert.Equal(new[] { 1 }, pieces.Keys);
         Assert.Equal(3, pieces[1].Count);                                   // cortes em 1 m e 3 m; o de 2 m já tinha nó

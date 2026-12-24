@@ -787,7 +787,8 @@ public static class PanelMesher
     /// é a discretização para a 2ª ordem (P-Delta), a flambagem e a análise modal, em que a resposta dentro da barra
     /// depende do número de elementos. Altera o modelo: use numa cópia (o modelo de análise) quando o do usuário
     /// precisa ficar como está. As cargas vão para os trechos como em <see cref="SplitMembersAtNodes"/>, e as mesmas
-    /// barras ficam inteiras (treliça, seção variável, empenamento restringido). Onde já existe um nó na posição de
+    /// barras ficam inteiras (treliça, seção variável, empenamento restringido), e também a que só trabalha num sentido:
+    /// desligada, os nós do meio ficariam soltos e a estrutura viraria mecanismo. Onde já existe um nó na posição de
     /// um corte, esse corte é pulado, para não ligar à barra um nó que não estava ligado. Devolve, para cada barra
     /// dividida, os trechos do início para o fim; o primeiro mantém o número da barra.
     /// </summary>
@@ -807,7 +808,7 @@ public static class PanelMesher
         {
             var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
             var axis = new Vector3(m.End.X, m.End.Y, m.End.Z) - a;
-            if (m.Behavior != MemberBehavior.Frame || !m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None
+            if (m.Behavior != MemberBehavior.Frame || m.AxialLimit != AxialLimit.None || !m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None
                 || axis.Length <= divisions * tolerance || skip?.Invoke(m.Id) == true)
             {
                 continue;

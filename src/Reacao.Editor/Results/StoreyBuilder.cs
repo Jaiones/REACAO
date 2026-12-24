@@ -34,10 +34,14 @@ public static class StoreyBuilder
     /// <summary>Pilares com a coordenada perpendicular à direção estudada a menos disto são do mesmo pórtico (m).</summary>
     private const double FrameTolerance = 0.05;
 
+    /// <summary>Cotas a menos disto são o mesmo pavimento (m): banzos e montantes de uma tesoura, vigas em desnível.</summary>
+    private const double MinStorey = 1.5;
+
     /// <summary>
     /// Cota da base e cotas dos pavimentos acima dela, de baixo para cima. Pavimento é onde há diafragma (casca plana)
     /// ou uma cota escolhida (nível do modelo) com nós. Sem nenhum dos dois, valem as cotas das barras horizontais que
-    /// chegam a um pilar: as terças de um telhado, apoiadas nas tesouras e não nos pilares, não viram pavimento.
+    /// chegam a um pilar: as terças de um telhado, apoiadas nas tesouras e não nos pilares, não viram pavimento. Cotas a
+    /// menos de <see cref="MinStorey"/> da de cima (banzo inferior e superior de uma treliça) são um pavimento só, na de cima.
     /// </summary>
     public static (double Base, IReadOnlyList<double> Levels) Levels(StructuralModel model)
     {
@@ -49,9 +53,15 @@ public static class StoreyBuilder
             .Where(z => z > z0 + Tolerance).ToList();
         if (chosen.Count == 0)
         {
-            var columnNodes = model.Members.Where(Column).SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
+            var columnNodes = Columns(model).SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
             chosen = model.Members.Where(m => Math.Abs(m.Start.Z - m.End.Z) < Tolerance && (columnNodes.Contains(m.Start.Id) || columnNodes.Contains(m.End.Id)))
                 .Select(m => m.Start.Z).Where(z => z > z0 + Tolerance).ToList();
+            chosen = chosen.OrderDescending().Aggregate(new List<double>(), (kept, z) =>
+            {
+                if (kept.Count == 0 || kept[^1] - z >= MinStorey)
+                    kept.Add(z);
+                return kept;
+            });
         }
 
         var levels = new List<double>();
@@ -120,7 +130,7 @@ public static class StoreyBuilder
         // Pavimento rígido (laje plana ou diafragma): os nós andam juntos e vale a média. Sem ele (cobertura de galpão,
         // pórticos soltos) cada pórtico anda o seu: a média dos nós subestimaria o deslocamento do pórtico mais flexível
         // e daria γz e B2 contra a segurança; vale o maior deslocamento entre os topos de pilar da cota.
-        var columns = model.Members.Where(Column).ToList();
+        var columns = Columns(model);
         bool Rigid(double z) =>
             model.Shells.Any(sh => sh.Nodes.All(n => Math.Abs(n.Z - z) < Tolerance))
             || model.Diaphragms.Any(d => d.Nodes.Any(n => Math.Abs(n.Z - z) < Tolerance));
@@ -306,6 +316,26 @@ public static class StoreyBuilder
 
     /// <summary>Pilar: barra mais em pé que deitada (o eixo a menos de ~45° da vertical).</summary>
     private static bool Column(Member m) => Math.Abs(m.End.Z - m.Start.Z) > 0.7 * m.Length;
+
+    /// <summary>
+    /// Pilares do modelo: as barras em pé que sobem dos apoios, em cadeia, e as que nascem numa viga com pelo menos
+    /// <see cref="MinStorey"/>. Montante de treliça não é pilar.
+    /// </summary>
+    private static List<Member> Columns(StructuralModel model)
+    {
+        var columns = new List<Member>();
+        var reached = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        foreach (var m in model.Members.Where(Column).OrderBy(m => Math.Min(m.Start.Z, m.End.Z)))
+        {
+            var (low, high) = m.Start.Z < m.End.Z ? (m.Start, m.End) : (m.End, m.Start);
+            if (!reached.Contains(low.Id) && m.Length < MinStorey)
+                continue;
+            columns.Add(m);
+            reached.Add(high.Id);
+        }
+
+        return columns;
+    }
 
     private static bool Inclined(Member m)
     {
