@@ -241,38 +241,15 @@ public static class TubeBaseDesign
     /// </summary>
     public static BaseForces AtSupport(StructuralModel model, IDesignForces forces, Member column, int node)
     {
-        ArgumentNullException.ThrowIfNull(model);
-        ArgumentNullException.ThrowIfNull(forces);
-        ArgumentNullException.ThrowIfNull(column);
-        var bars = model.Members.Where(m => m.Start.Id == node || m.End.Id == node).ToList();
-        var up = BracingTemplates.Away(column, node);
         var (name, max) = ("", -1.0);
         double compression = 0, tension = 0, shear = 0;
-        foreach (var c in forces.Combinations.Where(c => c.Ultimate))
+        foreach (var e in ConnectionForces.AtSupport(model, forces, column, node))
         {
-            var total = new Vector3(0, 0, 0);
-            var read = false;
-            foreach (var m in bars)
-            {
-                var s = forces.Stations(m.Id, c.Name);
-                if (s.Count > 0)
-                {
-                    total += ConnectionFem.At(model, node, new MemberEndForces(m.Id, c.Name, m.Start.Id == node ? s[0] : s[^1])).Force;
-                    read = true;
-                }
-            }
-
-            if (!read)
-            {
-                continue;
-            }
-
-            var n = Vector3.Dot(total, up);
-            var v = (total - up * n).Length;
+            var (n, v) = (e.Forces.N, Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz));
             (compression, tension, shear) = (Math.Max(compression, -n), Math.Max(tension, n), Math.Max(shear, v));
             if (Math.Abs(n) + v > max)
             {
-                (name, max) = (c.Name, Math.Abs(n) + v);
+                (name, max) = (e.Combination, Math.Abs(n) + v);
             }
         }
 
