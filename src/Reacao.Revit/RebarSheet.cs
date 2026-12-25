@@ -43,6 +43,8 @@ internal static class RebarSheet
 
         return SheetArrange.Compose(doc, $"Folha: {the}", before, (part, warnings) =>
         {
+            if (host is FamilyInstance { StructuralType: StructuralType.Beam })
+                Do(doc, "Junção com a laje", () => Whole(doc, host, warnings));
             AssemblyInstance? assembly = null;
             Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
             if (axes is not null)
@@ -82,6 +84,16 @@ internal static class RebarSheet
 
             return (sheet!, area);
         });
+    }
+
+    /// <summary>
+    /// A laje unida tira o topo da viga, e o corte sairia com o estribo fora do concreto. Invertida a ordem da junção, a viga fica
+    /// inteira e a laje perde o encontro.
+    /// </summary>
+    private static void Whole(Document doc, Element host, List<string> warnings)
+    {
+        foreach (var floor in JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).OfType<Floor>().Where(f => JoinGeometryUtils.IsCuttingElementInJoin(doc, f, host)).ToList())
+            Try(warnings, "Junção com a laje", () => JoinGeometryUtils.SwitchJoinOrder(doc, floor, host));
     }
 
     /// <summary>Vista da montagem com concreto e armadura pintados, recortada em volta dos pontos.</summary>
@@ -355,8 +367,10 @@ internal static class RebarSheet
         double away, DimensionType style, string name, List<string> warnings)
     {
         var (low, high) = (corners.Min(p => p.DotProduct(along)), corners.Max(p => p.DotProduct(along)));
+        // A face de recorte não tem referência, mas a aresta dela com uma face da peça pode ter.
+        var edges = Edges(host).Where(e => Math.Abs(e.Direction.DotProduct(along)) < 1e-4).ToList();
         List<Reference> At(double end) => faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999 && Math.Abs(f.Origin.DotProduct(along) - end) < ModelReader.ToFeet(0.001))
-            .Select(f => f.Reference).Take(1).ToList();
+            .Select(f => f.Reference).Take(1).Concat(edges.Where(e => Math.Abs(e.At.DotProduct(along) - end) < ModelReader.ToFeet(0.001)).Select(e => e.Reference).Take(4)).ToList();
         List<Reference> Planes(params FamilyInstanceReferenceType[] types) => host is FamilyInstance f ? types.SelectMany(f.GetReferences).ToList() : [];
         IEnumerable<(Reference From, Reference To)> Pairs(List<Reference> from, List<Reference> to) => from.SelectMany(a => to.Select(b => (a, b)));
 
@@ -368,12 +382,21 @@ internal static class RebarSheet
             .Concat(Pairs(Planes(FamilyInstanceReferenceType.Left), Planes(FamilyInstanceReferenceType.Right)))
             .Concat(Pairs(Planes(FamilyInstanceReferenceType.Front), Planes(FamilyInstanceReferenceType.Back)))
             .Concat(Pairs([.. start, .. end], Planes(FamilyInstanceReferenceType.StrongReference, FamilyInstanceReferenceType.WeakReference)));
-        if (!pairs.Any(p => Measures(doc, view, line, p.From, p.To, style, high - low)))
-            warnings.Add($"Cota de {name} em {view.Name}: outra peça unida recorta a ponta, e a família não tem plano ali. Ponha essa cota à mão.");
+        var tried = new HashSet<string>();
+        if (pairs.Any(p => Measures(doc, view, line, p.From, p.To, style, high - low, tried)))
+            return;
+        // As faces mais afastadas que aceitam cota, se dão quase a peça toda: a cota fica, e o aviso diz a diferença.
+        var across = faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).OrderBy(f => f.Origin.DotProduct(along)).ToList();
+        var between = across.Count > 1 ? (across[^1].Origin - across[0].Origin).DotProduct(along) : 0;
+        var whole = Millimeters(high - low);
+        if (between > 0.95 * (high - low) && Measures(doc, view, line, across[0].Reference, across[^1].Reference, style, between, tried))
+            warnings.Add($"Cota de {name} em {view.Name}: ficou a de {Millimeters(between):0} mm, entre as faces planas; a peça inteira tem {whole:0} mm. Confira.");
+        else
+            warnings.Add($"Cota de {name} em {view.Name}: nenhuma referência da peça dá os {whole:0} mm dela. Ponha essa cota à mão. {(tried.Count > 0 ? "O Revit respondeu: " + string.Join("; ", tried.Take(3)) + "." : "Não há face nem plano nas pontas.")}");
     }
 
     /// <summary>Cria a cota entre as duas referências, só se ela der a medida pedida.</summary>
-    internal static bool Measures(Document doc, View view, Line line, Reference from, Reference to, DimensionType style, double wanted)
+    internal static bool Measures(Document doc, View view, Line line, Reference from, Reference to, DimensionType style, double wanted, HashSet<string>? tried = null)
     {
         using var attempt = new SubTransaction(doc);
         attempt.Start();
@@ -389,10 +412,13 @@ internal static class RebarSheet
                 attempt.Commit();
                 return true;
             }
+
+            tried?.Add($"{Millimeters(dimension.Value ?? 0):0} mm");
         }
         catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
         {
             // Referência que não se cota nesta direção: tenta a próxima.
+            tried?.Add(e.Message.TrimEnd('.'));
         }
 
         attempt.RollBack();
@@ -527,6 +553,14 @@ internal static class RebarSheet
         using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Where(f => f.Reference is not null)
             .Select(f => (s.At.OfVector(f.FaceNormal).Normalize(), s.At.OfPoint(f.Origin), f.Reference))).ToList();
+    }
+
+    /// <summary>Arestas retas da peça no modelo que aceitam cota.</summary>
+    private static List<(XYZ Direction, XYZ At, Reference Reference)> Edges(Element host)
+    {
+        using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
+        return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().Where(e => e.Reference is not null && e.AsCurve() is Line)
+            .Select(e => (s.At.OfVector(((Line)e.AsCurve()).Direction).Normalize(), s.At.OfPoint(e.Evaluate(0)), e.Reference))).ToList();
     }
 
     /// <summary>Pontos das arestas da peça no modelo.</summary>
