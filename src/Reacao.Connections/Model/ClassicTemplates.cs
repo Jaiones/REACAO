@@ -23,7 +23,8 @@ public static class ClassicTemplates
     /// como no exemplo C.1): a chapa passa da mesa de cima da viga e leva uma linha de parafusos fora dela, duas linhas
     /// logo abaixo da mesa tracionada, a 90 mm entre si, e uma junto da mesa de baixo, todas com duas colunas. Viga soldada
     /// na chapa pelas mesas e pela alma; na mesa do pilar, enrijecedores do pilar no nível das mesas da viga (no pilar contínuo, o de
-    /// cima fica na continuação, com posição negativa, formato 30). No topo do pilar, o pilar sobe até a
+    /// cima fica na continuação, com posição negativa, formato 30). Viga baixa perde as linhas de dentro que ficariam a menos
+    /// de 75 mm da vizinha. No topo do pilar, o pilar sobe até a
     /// borda da chapa e fecha com chapa de topo.
     /// </summary>
     /// <param name="thickness">Espessura da chapa (m).</param>
@@ -44,7 +45,11 @@ public static class ClassicTemplates
         var width = bf + 0.040;
         var top = h / 2 + RowFromFlange + EndDistance;
         var bottom = h / 2 + 0.025;
-        var rows = new[] { h / 2 + RowFromFlange, h / 2 - tf - RowFromFlange, h / 2 - tf - RowFromFlange - 0.090, -h / 2 + tf + RowFromFlange };
+        // Viga baixa: a linha de baixo (e depois a segunda de cima) só entra a 75 mm da vizinha, sem encavalar.
+        var (upper, lower) = (h / 2 - tf - RowFromFlange, -h / 2 + tf + RowFromFlange);
+        double[] rows = upper - 0.090 - lower >= 0.075 ? [h / 2 + RowFromFlange, upper, upper - 0.090, lower]
+            : upper - lower >= 0.075 ? [h / 2 + RowFromFlange, upper, lower]
+            : [h / 2 + RowFromFlange, upper];
         var layout = new BoltGroup(bolt, grade, 1, 2, 0.090, gauge, (width - gauge) / 2, EndDistance, ThreadsInShearPlane: true);
         var weld = new FilletWeld(thickness > 0.0125 + 1e-9 ? 0.008 : 0.006, bf, 485e3);
 

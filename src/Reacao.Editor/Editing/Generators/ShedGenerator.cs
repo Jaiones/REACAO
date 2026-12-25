@@ -25,7 +25,7 @@ public static partial class GeneratorEdits
 /// <param name="Beam">Seção da viga de rolamento.</param>
 /// <param name="Wheels">Rodas e forças da ponte (<see cref="Reacao.Codes.Nbr.CraneWheels"/>).</param>
 /// <param name="Bracket">Seção do consolo; nulo usa a do pilar.</param>
-/// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela C.1: 600 para
+/// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela B.1: 600 para
 /// pontes de capacidade nominal abaixo de 200 kN, 800 de 200 kN para cima).</param>
 public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.CraneWheels Wheels, double Offset = 0.5, double Step = 1.0,
     Section? Bracket = null, double DeflectionRatio = 600);
@@ -383,7 +383,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 d = PieceEdits.Create(PieceEdits.NextName(d), ids).Apply(d);
             }
 
-            // Flechas limites da ABNT NBR 8800:2024, Tabela C.1: L/180 nas terças e travessas de fechamento, L/250 nas vigas de
+            // Flechas limites da ABNT NBR 8800:2024, Tabela B.1: L/180 nas terças e travessas de fechamento, L/250 nas vigas de
             // cobertura. Sem elas a troca pelo mais leve só olha a resistência.
             var limited = d.Members;
             foreach (var m in d.Members.Values.Where(m => m.Design is { Role: MemberRole.Purlin or MemberRole.Beam, Deflection: null }))
@@ -418,7 +418,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             if (mezzanineBeams.Count > 0)
             {
                 // Vigas do mezanino biapoiadas (a principal, nas pontas da peça) e critérios próprios: flecha L/350 de viga de
-                // piso (Tabela C.1) e a troca pelo mais leve separa o mezanino dos pórticos.
+                // piso (Tabela B.1) e a troca pelo mais leve separa o mezanino dos pórticos.
                 var members = d.Members;
                 var chained = pieces.Values.Where(p => p.All(mezzanineBeams.Contains)).ToList();
                 foreach (var span in chained.Concat(mezzanineBeams.Where(id => !chained.Any(p => p.Contains(id))).Select(id => new List<int> { id })))
@@ -485,8 +485,10 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             // Consolo em balanço: função genérica, sem flecha de viga e fora do pórtico na troca pelo mais leve.
             (Name: "Galpão · consolos", Ids: brackets, Design: new MemberDesign { Role = MemberRole.Generic }),
         };
+        // Flecha horizontal da viga de rolamento L/400 (ABNT NBR 8800:2024, Tabela B.1), separada da vertical.
+        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = "400" };
         foreach (var c in criteria.Where(c => d.DesignCriteria.All(x => !string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase))))
-            d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design)) };
+            d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design) { Options = c.Ids == runways ? options : null }) };
         foreach (var c in criteria)
             foreach (var id in c.Ids)
                 members = members.SetItem(id, members[id].With(design: c.Design, criterion: (new CriterionLink(c.Name), c.Design)));

@@ -21,7 +21,7 @@ namespace Reacao.Editor.Tests;
 /// <remarks>
 /// Cargas como em <see cref="GeneratedShedOptimizeTests"/>: telha 0,15 kN/m², sobrecarga 0,25 kN/m² (ABNT NBR 8800:2024,
 /// B.5.1), fechamento 0,10 kN/m², vento com coeficientes redondos sobre a pressão q. Deslocamento do topo dos pilares
-/// H/300 e flechas L/180 (terças) e L/250 (vigas de cobertura), ABNT NBR 8800:2024, Tabela C.1. A faixa da taxa só
+/// H/300 e flechas L/180 (terças) e L/250 (vigas de cobertura), ABNT NBR 8800:2024, Tabela B.1. A faixa da taxa só
 /// pega um resultado absurdo; não é valor de referência.
 /// </remarks>
 public sealed class ShedSweepTests(ITestOutputHelper output)

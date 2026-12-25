@@ -30,13 +30,17 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
   roda em `/tmp/reacao-openfoam/<id>` dentro do Linux. Os `log.*` e o `postProcessing` voltam à pasta do caso a cada
   passo, e a pasta de trabalho é apagada no fim. No WSL isso também evita o `/mnt/c`, que é bem mais lento.
 - O caso grava a pressão média de cada pano a cada iteração (`postProcessing/pano_<n>/0/surfaceFieldValue.dat`).
-- Paralelo e andamento: depois do `checkMesh`, o `decomposePar` divide a malha pelos núcleos físicos (`lscpu`, ou
-  `nproc`), e o solver roda com `mpirun -np <n> ... -parallel`. Com um núcleo, ele roda sozinho. O `log.*` volta à pasta do caso a
+- Paralelo e andamento: logo depois do `blockMesh`, o `decomposePar` divide a malha de fundo pelos núcleos físicos
+  (`lscpu`, ou `nproc`), e o `snappyHexMesh`, o `checkMesh` e o solver rodam com `mpirun -np <n> ... -parallel`. Cada
+  `processor*` recebe o `0/` original: os panos que o snappy cria entram pelo grupo `wall`, e as fronteiras entre
+  processadores pela entrada `"proc.*"`. No galpão de exemplo (150 mil células), a malha caiu de cerca de 30 s para 8 a
+  11 s por direção (22/12/2026). Com um núcleo, ele roda sozinho. O `log.*` volta à pasta do caso a
   cada 5 s, e o `IProgress<OpenFoamProgress>` recebe a etapa, a iteração do solver e a fração da direção (o solver vale
   82% dela). Iterações: 300 na malha grossa, 800 na média e 1200 na fina, sem correção de não ortogonalidade na pressão (`nNonOrthogonalCorrectors 0`). No exemplo `galpao-mezanino`, cada direção leva cerca de 1 min com 4 núcleos (22/12/2026). Antes, com 500 iterações e uma correção, levava 1 min 30 s, e o Cp mudou até 0,01. Nos panos das formas da F.4 (T, U, shed), o Cp de 300 iterações ficou a até 0,01 do de 500. No galpão 40 × 20 × 8 m, malha grossa (188 mil
   células) com 4 núcleos, a v2506 levou 4 min 26 s com 1000 iterações. O Cp das iterações 400 a 500 ficou a até
   0,003 do Cp das iterações 800 a 1000.
 - Panos soltos (platibanda, marquise, parede de edificação aberta): `OpenFoamCaseBuilder.FreePanels` reconhece o pano com ar dos dois lados. Saem raios de logo à frente e de logo atrás do pano, na horizontal ou subindo; um lado está fora quando algum raio escapa sem cruzar outro pano. Na malha, o pano vira uma chapa de duas células de refino de espessura (0,75 m na grossa, 0,25 m na média): a frente é o patch `pano_<n>`, o verso é `pano_<n>_verso` e as bordas ficam em `pano_<n>_borda`, fora do Cp. O Cp é o líquido, frente menos verso, e o caso de vento recebe −q·Cp ao longo da normal do contorno, sem Cpi, como a força de muro do gerador. Antes, a superfície sem espessura deixava o pano com a pressão de um lado só.
+- Edificações vizinhas (formato 41, `StructuralModel.NeighborBuildings`): cada uma vira um bloco fechado no STL, patch `vizinho_<n>`, fora do Cp e do controlDict. A base no nível do chão desce uma célula abaixo dele, para não coincidir com a face do chão. O bloco que sai do domínio fica de fora, com aviso.
 - Falhas e interrupções: quando um utilitário sai com erro, a mensagem traz o bloco `FOAM FATAL ERROR` do log (ou as últimas linhas) e uma dica para os casos conhecidos (divergência, malha que recusa a geometria, divisão em núcleos), porque a pasta de trabalho é apagada no fim da rodada (`OpenFoamRunner.Failure`). Cada direção vai para o arquivo assim que termina; se a rodada para no meio (cancelada ou com falha), a tela desmarca as direções já gravadas e "Rodar" continua só com as que faltam.
 - Ideias do manual do RWIND Simulation (Dlubal, que também usa o OpenFOAM em regime permanente):
   - `OpenFoamProgress.Residuals` traz o resíduo inicial da pressão por iteração (`OpenFoamRunner.PressureResiduals`), e a tela mostra o gráfico em escala log. O RWIND aceita resíduo abaixo de 1e-3; aqui, na esteira, ele para perto de 1e-2 e quem decide é a estabilidade do Cp.

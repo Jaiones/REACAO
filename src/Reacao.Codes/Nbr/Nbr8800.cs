@@ -117,8 +117,9 @@ public static class Nbr8800
         var l = length ?? member.Length;
         if (!compression.Value)
         {
-            var r = minRadius ?? Math.Min(ry, rz);
-            return new SlendernessCheck(member.Id, false, l / r, TensionLimit, design.Pretensioned, Ref("5.2.8.1"));
+            var (ty, tz) = Design.BucklingLengths.Unbraced(design, l);
+            var slender = minRadius is { } r ? Math.Max(ty, tz) / r : Math.Max(ty / ry, tz / rz);
+            return new SlendernessCheck(member.Id, false, slender, TensionLimit, design.Pretensioned, Ref("5.2.8.1"));
         }
 
         var ly = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(l);

@@ -630,7 +630,7 @@ public static class Nbr8800CompositeBeam
     /// Flecha da viga mista biapoiada sob carga uniforme, pela análise elástica com os momentos de inércia efetivos
     /// (L.5.2.3): δ = 5·L⁴/(384·E)·[w_a/I_a + w_c/I_ef + w_ℓ/I_ef,ℓ], com w_a as cargas antes de o concreto atingir
     /// 0,75·f_ck (perfil isolado, só na construção não escorada), w_c as de curta duração e w_ℓ as permanentes e quase
-    /// permanentes depois do endurecimento. O limite vem do Anexo C (L/350 para vigas de piso).
+    /// permanentes depois do endurecimento. O limite vem do Anexo B (L/350 para vigas de piso).
     /// </summary>
     public static CalcStep Deflection(CompositeBeam beam, CompositeBeamResult r, double constructionLoad, double shortTermLoad, double longTermLoad, double limitRatio = 350)
     {
@@ -651,7 +651,7 @@ public static class Nbr8800CompositeBeam
             Symbols = new[] { S("w_a", constructionLoad, "kN/m", beam.Shored ? "antes de 0,75·f_ck (escorada: entra na seção mista)" : "antes de 0,75·f_ck, perfil isolado"), S("w_c", shortTermLoad, "kN/m", "curta duração"), S("w_ℓ", longTermLoad, "kN/m", "longa duração"), S("I_ef", r.EffectiveInertia, "m⁴", "curta duração"), S("I_ef,ℓ", r.EffectiveInertiaLongTerm, "m⁴", "longa duração") },
             Value = delta,
             Unit = "m",
-            Norm = Nbr8800.Ref("L.5.2.3 e Anexo C"),
+            Norm = Nbr8800.Ref("L.5.2.3 e Anexo B"),
             Verdict = Nbr8800.Verdict(delta, limit),
         };
     }

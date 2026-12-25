@@ -48,7 +48,7 @@ public static class RunwaySeatDesign
         }
 
         var (sr, sb) = (Section(runway), Section(bracket));
-        var (gr, gb) = (ConnectionMaterials.Steel(runway.Material.Name), ConnectionMaterials.Steel(bracket.Material.Name));
+        var (gr, gb) = (ConnectionMaterials.Steel(runway.Material), ConnectionMaterials.Steel(bracket.Material));
         Parts.Spacing(root, layout, Math.Min(sr.Tf, sb.Tf), Prefix);
         var hole = Nbr8800Connections.Hole(layout.Diameter, HoleKind.Standard).Width;
         // A força horizontal pode ir em qualquer sentido no plano: a menor distância livre até a borda.
