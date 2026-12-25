@@ -9,6 +9,10 @@ public enum EntityKind
     Solid,
     Support,
     Link,
+    /// <summary>Laje (placa do documento), pelo número.</summary>
+    Plate,
+    /// <summary>Pano de carga, pelo número.</summary>
+    Panel,
 }
 
 /// <summary>Referência a um elemento do modelo: tipo e número (o Id do nó, da barra, da casca...).</summary>

@@ -53,6 +53,39 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     private SteelConnection Only() => Assert.Single(_s.Vm.Session.Document.Connections);
 
+    // Cortante acima do atrito (NBR 8800, 6.7.2.3): Verificar oferece o dente e o botão o grava; com ele o aviso some.
+    [Fact]
+    public void Checking_a_base_that_slides_offers_the_shear_lug()
+    {
+        var model = ModelFile.FromJson(Frame());
+        model.AddSupport(new Support(model.GetNode(3), [true, true, true, true, true, true]));
+        model.AddSupport(new Support(model.GetNode(2), [true, true, true, true, false, false]));
+        var q = model.AddLoadCase(new LoadCase("Q"));
+        q.Add(new NodalLoad(model.GetNode(1), 5, 0, 60)); // arrancamento: sem compressão não há atrito
+        model.AddCombination("ELU", (q, 1.0));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [1] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+        c.NewKind = c.NewKinds.Single(k => k.Value == "columnBase");
+        c.CreateCommand.Execute(null);
+        Assert.False(c.CanAddLug);
+        _s.Vm.RunAnalysisNow();
+        c.CheckModelCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        Assert.Contains(c.ModelChecks, r => r.Title.StartsWith("Dente de cisalhamento necessário", StringComparison.Ordinal));
+        Assert.True(c.CanAddLug);
+
+        c.AddLugCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        Assert.NotNull(Assert.IsType<ColumnBaseConnection>(Only()).ShearLug);
+        Assert.False(c.CanAddLug);
+        _s.Vm.RunAnalysisNow();
+        c.CheckModelCommand.Execute(null);
+        Assert.False(c.CanAddLug);
+        Assert.DoesNotContain(c.ModelChecks, r => r.Title.StartsWith("Dente de cisalhamento necessário", StringComparison.Ordinal));
+    }
+
     // Base de pilar e emenda (formato 23): criar pela seleção, editar os campos e gravar com Aplicar.
     [Fact]
     public void Creates_and_edits_column_bases_and_splices()

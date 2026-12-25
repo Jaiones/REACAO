@@ -160,7 +160,9 @@ public sealed partial class MemberChecksViewModel
                 r.Error ?? _l[!r.GeometryOk ? "slab.ribbed.geometry" : !r.FlexureOk ? "slab.status.flexure" : "slab.status.shear"]);
         }
 
-        foreach (var p in punching.Where(p => !p.Ok || p.Result.NeedsReinforcement))
+        foreach (var p in punching.Where(p => p.Error is not null))
+            rows.Add(new ElementStatusRow(p.Column.ToString(c), _l["concrete.status.kind.Error"], "PUNCAO", p.Error!, null));
+        foreach (var p in punching.Where(p => p.Error is null && (!p.Ok || p.Result.NeedsReinforcement)))
         {
             rows.Add(new ElementStatusRow(p.Column.ToString(c), _l["concrete.status.kind." + (p.Ok ? "Deviation" : "Fails")], "PUNCAO",
                 Fails(_l[p.Ok ? "slab.status.punchingSteel" : "slab.status.punching"], p.Utilization, p.Combination), null));
@@ -241,8 +243,14 @@ public sealed partial class MemberChecksViewModel
         }
 
         OnPropertyChanged(nameof(HasRibbed));
-        foreach (var p in punching.OrderByDescending(p => p.Utilization))
+        foreach (var p in punching.OrderByDescending(p => p.Error is not null).ThenByDescending(p => p.Utilization))
         {
+            if (p.Error is { } error)
+            {
+                PunchingRows.Add(new PunchingCheckRow(p.Column, names.GetValueOrDefault(p.Plate, $"L{p.Plate}"), "", "", "", "", "", 0, "", error));
+                continue;
+            }
+
             var r = p.Result;
             var status = !r.CrushingOk ? _l["checks.status.Fails"] : r.NeedsReinforcement ? _l["slab.punching.needsSteel"] : _l["checks.status.Ok"];
             PunchingRows.Add(new PunchingCheckRow(p.Column, names.GetValueOrDefault(p.Plate, $"L{p.Plate}"), _l["slab.punching." + p.Position] + (p.Case == PunchingCase.Plain ? "" : " · " + _l["slab.punching." + p.Case]),

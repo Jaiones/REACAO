@@ -1,0 +1,123 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Reacao.App.ViewModels;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+/// <summary>
+/// Vigia de desempenho: o caminho do usuário em três modelos, com teto de tempo e de memória alocada por passo. Roda à
+/// parte (.github/workflows/desempenho.yml), e à mão, em Release e sem outro programa pesado aberto, com
+/// <c>DOTNET_gcServer=1 dotnet test tests/Reacao.App.Tests -c Release --filter PerformanceWatch -- xUnit.Explicit=on</c>.
+/// O tempo varia com a máquina: o teto é 3 vezes o medido em 25/12/2026 (4 núcleos, 16 GB), com no mínimo 5 s. A memória
+/// alocada quase não varia: 1,5 vez. Passo que ficou mais rápido de propósito: baixe a medida dele aqui.
+/// </summary>
+public sealed class PerformanceWatchTests : IDisposable
+{
+    private readonly Shell _s = new();
+    private readonly List<string> _table = [];
+    private readonly List<string> _exceeded = [];
+
+    public void Dispose() => _s.Dispose();
+
+    private MainWindowViewModel Vm => _s.Vm;
+
+    [Fact(Explicit = true)]
+    public async Task Full_example()
+    {
+        await Step("abrir", 0.5, 0.01, () => Vm.OpenExampleAsync(MainWindowViewModel.FullExample));
+        await Step("calcular", 3.7, 2.4, () => Vm.RunAnalysisAsync());
+        await Step("verificar", 1.7, 1.6, () => Vm.OpenMemberChecksAsync());
+        await Step("gerar ligações", 3.7, 1.5, GenerateConnections);
+        await Step("calcular com as ligações", 1.1, 2.3, () => Vm.RunAnalysisAsync());
+        await Step("memorial", 7.5, 7.6, Memorial);
+        await Step("P-Delta", 2.7, 7.8, () => Vm.RunAnalysisAsync(secondOrder: true));
+        await Close();
+    }
+
+    [Fact(Explicit = true)]
+    public async Task Concrete_building()
+    {
+        await Step("abrir", 0.6, 0.02, () => Open("predio-concreto-8-pavimentos"));
+        await Step("calcular", 8.1, 4.1, () => Vm.RunAnalysisAsync());
+        await Step("verificar", 4.9, 6.7, () => Vm.OpenConcreteChecksAsync());
+        await Step("memorial", 6.1, 8.2, Memorial);
+        await Step("P-Delta", 70, 69, () => Vm.RunAnalysisAsync(secondOrder: true));
+        await Close();
+    }
+
+    [Fact(Explicit = true)]
+    public async Task Steel_building()
+    {
+        await Step("abrir", 0.1, 0.01, () => Open("predio-aco-5-pavimentos"));
+        await Step("calcular", 46, 49, () => Vm.RunAnalysisAsync());
+        await Step("verificar", 2.0, 4.3, () => Vm.OpenMemberChecksAsync());
+        await Step("gerar ligações", 14, 28, GenerateConnections);
+        await Step("calcular com as ligações", 46, 49, () => Vm.RunAnalysisAsync());
+        await Step("memorial", 83, 133, Memorial);
+        await Close();
+    }
+
+    private Task Open(string model)
+    {
+        using var gz = new GZipStream(typeof(PerformanceWatchTests).Assembly.GetManifestResourceStream(model + ".reacao.gz")!, CompressionMode.Decompress);
+        Vm.Session.OpenJson(new StreamReader(gz, Encoding.UTF8).ReadToEnd());
+        return Task.CompletedTask;
+    }
+
+    private Task GenerateConnections()
+    {
+        Vm.OpenConnections();
+        return Vm.Connections!.GenerateCommand.ExecuteAsync(null);
+    }
+
+    private async Task Memorial()
+    {
+        Vm.OpenMemorial();
+        Assert.NotNull(await Vm.Memorial!.BuildAsync());
+    }
+
+    /// <param name="seconds">Tempo medido na máquina de referência.</param>
+    /// <param name="allocated">Memória alocada medida (GB).</param>
+    private async Task Step(string name, double seconds, double allocated, Func<Task> action)
+    {
+        GC.Collect();
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+        var clock = Stopwatch.StartNew();
+        await action();
+        Assert.True(name == "abrir" || Vm.LastResults.HasResults, name + ": " + Vm.Message);
+        Compare(name, "s", clock.Elapsed.TotalSeconds, Math.Max(5, 3 * seconds));
+        Compare(name, "GB alocados", (GC.GetTotalAllocatedBytes(precise: true) - before) / 1e9, Math.Max(0.5, 1.5 * allocated));
+    }
+
+    private void Compare(string step, string unit, double measured, double limit)
+    {
+        _table.Add($"| {step} | {measured:0.0} | {limit:0.0} | {unit} |");
+        if (measured > limit)
+            _exceeded.Add($"{step}: {measured:0.0} {unit}, limite {limit:0.0}");
+    }
+
+    /// <summary>Projeto novo no fim: o que o modelo ocupava tem de sair. Aí a tabela sai e os tetos são cobrados.</summary>
+    private async Task Close([CallerMemberName] string model = "")
+    {
+        var dialogs = new FakeDialogs();
+        dialogs.Answers.Enqueue(Reacao.App.Services.SaveChoice.Discard);
+        Vm.Dialogs = dialogs;
+        await Vm.NewProjectAsync();
+        for (var i = 0; i < 10; i++)
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Compare("memória que fica ao fechar", "GB", GC.GetTotalMemory(true) / 1e9, 0.5);
+        var table = $"### {model}\n\n| Passo | Medido | Limite | Unidade |\n|---|---|---|---|\n{string.Join("\n", _table)}\n\n";
+        TestContext.Current.TestOutputHelper!.WriteLine(table);
+        if (Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary)
+            await File.AppendAllTextAsync(summary, table, TestContext.Current.CancellationToken);
+        Assert.True(_exceeded.Count == 0, string.Join("\n", _exceeded));
+    }
+}

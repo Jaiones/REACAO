@@ -26,6 +26,7 @@ public sealed partial class MainWindowViewModel
     private void StartProgress(string stage)
     {
         ProgressPercent = null;
+        ProgressTitle = _l["progress.title"];
         StatusBar.Analysis = stage;
     }
 }

@@ -1,0 +1,9 @@
+{
+  "progress.title.checks": "Verificando",
+  "progress.work": "{0}: {1}",
+  "progress.cancelled": "Verificação cancelada: os resultados anteriores ficaram como estavam.",
+  "progress.stage.members": "Verificando as barras",
+  "progress.stage.connections": "Verificando as ligações",
+  "progress.stage.memorial": "Montando o memorial (verificações, ligações, fundações e capítulos)",
+  "checks.cancelled": "Verificação cancelada."
+}

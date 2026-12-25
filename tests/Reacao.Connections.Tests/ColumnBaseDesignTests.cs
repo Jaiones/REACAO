@@ -3,6 +3,7 @@ using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
+using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -86,11 +87,14 @@ public class ColumnBaseDesignTests
         var (bare, _) = ColumnBaseDesign.Governing(model, new Sliding(), c);
         Assert.False(bare!.Result.Ok);
         Assert.True(bare.Shear > bare.Result.ShearResistance);
+        Assert.Equal(bare.Shear / bare.Result.ShearResistance, bare.Result.Trail.Verdict!.Utilization, 9); // antes "não atende" com menos de 1,00
+        Assert.Contains(bare.Result.Trail.Steps, x => x.Verdict is { Ok: false } && x.Title.Contains("atrito", StringComparison.Ordinal));
 
         var lug = new ShearLug(0.150, 0.250, 0.019);
         var with = new ColumnBaseConnection(1, 1, 1, 1, 4, 0.019, 0.04, 0.2, 0.025, "MR250", "ASTM A36", 25e3) { ShearLug = lug };
         var (check, _) = ColumnBaseDesign.Governing(model, new Sliding(), with);
         Assert.True(check!.Result.Ok, check.Result.Trail.Comment);
+        Assert.DoesNotContain(check.Result.Trail.Steps, x => x.Verdict is { Ok: false });
         var step = check.Result.Trail.Steps.Single(x => x.Title == "Placa de cisalhamento");
         Assert.Equal(1.7 * 25e3 / 1.4 * 0.125 * 0.25, step.Value, 6);
         Assert.Equal(948.7, step.Value, 1);
@@ -153,6 +157,47 @@ public class ColumnBaseDesignTests
         Assert.Equal(new ShearLug(0.10, 0.25, 0.016), sized.ShearLug);
         Assert.Equal(0.025, sized.PlateThickness, 9);
         Assert.True(ColumnBaseDesign.Governing(model, new Uplift(), sized).Check!.Result.Ok);
+    }
+
+    private sealed class SlidingNotGoverning : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("Peso", true), new DesignCombination("Vento", true) };
+
+        // Peso: 3000 kN esmagam o concreto e governam a base; Vento: tração de 10 kN com cortante de 5 kN, sem atrito.
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "Peso"
+            ? new[] { new SectionForces(0, -3000, 0, 0, 0, 0, 0), new SectionForces(3, -3000, 0, 0, 0, 0, 0) }
+            : new[] { new SectionForces(0, 10, 0, 5, 0, 0, 0), new SectionForces(3, 10, 0, 5, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// A verificação diz sozinha que falta o dente, com as medidas, também quando a combinação que governa a base é outra
+    /// (6.7.2.3 e 6.7.2.4). Com o dente sugerido, o aviso some.
+    /// </summary>
+    [Fact]
+    public void A_verificacao_sugere_o_dente_que_falta()
+    {
+        var (model, c) = Model();
+        CalcStep? Step(IDesignForces forces, ColumnBaseConnection b)
+        {
+            model.Connections = new SteelConnection[] { b };
+            return Assert.Single(ConnectionChecks.Run(model, forces)).Trail!.All().SingleOrDefault(x => x.Id == "ligacao.base.dente");
+        }
+
+        // Tração: o mesmo dente da escada (t_pv,min = 14,8 mm com V = 50 kN e b_v = 100 mm).
+        Assert.Contains("100 × 250 × 16 mm", Step(new Uplift(), c)!.Title);
+        Assert.Null(Step(new Uplift(), SpliceBaseSizing.WithLug(c, new ShearLug(0.10, 0.25, 0.016))));
+
+        var hidden = Step(new SlidingNotGoverning(), c)!;
+        Assert.Contains("Vento", hidden.Comment);
+        Assert.Contains("5,0 kN", hidden.Comment);
+
+        // Placa fina: a chapa do dente não passa da placa de base, então a sugestão engrossa as duas.
+        var thin = new ColumnBaseConnection(1, 1, 1, 1, 4, 0.019, 0.04, 0.2, 0.0125, "MR250", "ASTM A36", 25e3);
+        var need = SpliceBaseSizing.SuggestLug(model, new Uplift(), thin)!.Value;
+        Assert.Equal((new ShearLug(0.10, 0.25, 0.016), 0.025), (need.Lug!, need.PlateThickness));
+        Assert.Contains("placa de base de 25 mm", Step(new Uplift(), thin)!.Title);
+
+        Assert.Null(SpliceBaseSizing.SuggestLug(model, new Forces(), c)); // o atrito basta
     }
 
     private sealed class Biaxial(double weak) : IDesignForces

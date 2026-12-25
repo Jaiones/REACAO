@@ -163,6 +163,9 @@ namespace Reacao.Core.IO;
 /// Versão 45 (ADR 0269): largura extra da barra só ao vento (<c>members[].windExtraWidth</c>, m), omitida quando zero.
 /// </para>
 /// <para>
+/// Versão 46 (ADR 0270): atrito das coberturas isoladas (<c>wind.isolatedFriction</c>), nulo = o valor da edição.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -170,7 +173,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 45;
+    public const int FormatVersion = 46;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";

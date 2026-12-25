@@ -60,7 +60,11 @@ public sealed class DocumentSession
         var document = Read(File.ReadAllText(path), out var migration);
         Load(document, path);
         _older = migration is null ? null : (Path.GetFullPath(path), migration.FromVersion);
+        RecheckPunching = migration is { FromVersion: < 45 } && Results.SlabChecks.PunchingWasWrong(BuildModel());
     }
+
+    /// <summary>O arquivo aberto é da época em que a punção de alguns pilares saía com força zero: verificar de novo.</summary>
+    public bool RecheckPunching { get; private set; }
 
     // Arquivo aberto que estava num formato anterior: antes de o primeiro Salvar trocá-lo pelo formato atual, o original
     // fica guardado ao lado (uma atualização com defeito não pode levar o projeto do usuário).
