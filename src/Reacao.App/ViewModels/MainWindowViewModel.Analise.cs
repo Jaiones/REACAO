@@ -260,6 +260,8 @@ public sealed partial class MainWindowViewModel
             ? _l.Format("status.analysis.states", set.States.Count, set.Engine.Name + " " + set.Engine.Version.Split('+')[0])
             : _l.Format("status.analysis.failed", errors);
         Message = set.HasResults ? _l.Format("analysis.done", set.States.Count) : _l.Format("analysis.failed", errors);
+        if (set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode))
+            Message += " " + _l["checks.combinationsNotGenerated"];
         if (set.HasResults)
             Ribbon.Select(RibbonTab.Results);
         Ribbon.RefreshState();
