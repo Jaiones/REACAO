@@ -93,5 +93,10 @@
   "foundations.resize.hint": "Sapatas isoladas gravadas, com as reações do último cálculo; nada é gravado até Aplicar.",
   "foundations.resize.row": "Sapata {0}: {1} → {2}",
   "foundations.resize.none": "Nenhuma sapata isolada gravada deixa de atender.",
-  "foundations.resize.apply": "Aplicar o ajuste"
+  "foundations.resize.apply": "Aplicar o ajuste",
+  "foundations.generate": "Gerar sapatas em todos os apoios",
+  "foundations.generate.hint": "Uma sapata isolada em cada apoio sem fundação, com o fck, o cobrimento e a tensão admissível dos campos, já ajustada pelas reações do último cálculo.",
+  "foundations.generate.none": "Todos os apoios já têm fundação.",
+  "foundations.generate.done": "{0} sapata(s) gerada(s) e ajustada(s). Dá para desfazer (Ctrl+Z).",
+  "foundations.generate.failing": "Não chegaram a atender nem com 6 m de lado: sapatas {0}. Confira as cargas ou use bloco sobre estacas."
 }

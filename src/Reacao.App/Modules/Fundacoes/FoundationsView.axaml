@@ -23,6 +23,8 @@
         <Button Content="{l:Tr foundations.save}" Command="{Binding SaveCommand}" />
         <Button Content="{l:Tr foundations.delete}" Command="{Binding DeleteSavedCommand}" />
       </StackPanel>
+      <Button Content="{l:Tr foundations.generate}" Command="{Binding GenerateFootingsCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+              ToolTip.Tip="{l:Tr foundations.generate.hint}" />
       <Button Content="{l:Tr foundations.resize}" Command="{Binding ResizeCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
               ToolTip.Tip="{l:Tr foundations.resize.hint}" />
       <ItemsControl ItemsSource="{Binding Resizes}">
