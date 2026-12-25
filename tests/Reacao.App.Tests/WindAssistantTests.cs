@@ -149,6 +149,18 @@ public sealed class WindAssistantTests : IDisposable
         t.VortexMass = "-1";
         t.CalculateVortexCommand.Execute(null);
         Assert.Contains("inválidos", t.VortexResult);
+
+        // Seção composta (Tabela 33): perfil I com vento na alma, b/a = 1,5 → St = 0,11; Vcr = f·d/St = 1·1/0,11.
+        t.VortexMass = "300";
+        t.VortexShape = t.VortexShapes.Single(s => s.Value == "IWindAlongWeb");
+        t.VortexRatio = "1,5";
+        t.CalculateVortexCommand.Execute(null);
+        Assert.Contains("St = 0,11 (Tabela 33)", t.VortexResult);
+        Assert.Contains($"= {(1 / 0.11).ToString("0.0", pt)} m/s", t.VortexResult);
+        Assert.Contains("10.4 só dá", t.VortexResult);
+        t.VortexRatio = "5";
+        t.CalculateVortexCommand.Execute(null);
+        Assert.DoesNotContain("Vcr", t.VortexResult); // fora da tabela: recusa, sem extrapolar
     }
 
     // Fio/cabo (Tabela 29) e faces da torre (Tabela 30): a tela repete o número do Codes.
