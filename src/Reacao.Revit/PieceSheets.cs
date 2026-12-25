@@ -1,3 +1,4 @@
+using System.IO;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 using Reacao.Interop.Revit;
@@ -21,6 +22,8 @@ internal static class PieceSheets
     /// <summary>Papel (mm) entre uma peça e outra, e coluna das tabelas à direita.</summary>
     private const double Gap = 14, Inset = 4, Tables = 85;
 
+    private const string TitleFamily = "Reação Título ";
+
     private const string List = "Relação do aço", Summary = "Resumo do aço";
 
     /// <summary>Cria as folhas das peças de uma categoria, na ordem dada, com quantas couberem em cada uma.</summary>
@@ -31,6 +34,8 @@ internal static class PieceSheets
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
         var lines = LinesOf(doc, block, warnings);
         var sheets = new List<ViewSheet>();
+        Titles(doc, warnings);
+        Try(warnings, "Tabelas do aço", () => CopyTables(doc));
         var (pieces, area, shelves) = (new List<int>(), default(RevitSheetArea), new RevitSheetShelves(0, 0, Gap));
         using var all = new TransactionGroup(doc, $"Folhas {kind.Many}");
         all.Start();
@@ -187,6 +192,65 @@ internal static class PieceSheets
         doc.Regenerate();
     }
 
+    private static List<FamilySymbol> TitleSymbols(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfCategory(BuiltInCategory.OST_ViewportLabel).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
+    }
+
+    /// <summary>
+    /// Carrega os dois títulos, o grande e o pequeno, feitos de uma família de título do próprio projeto que só tenha nome e escala: a letra
+    /// segue a do escritório, e só o tamanho muda. A família só abre fora de transação.
+    /// </summary>
+    private static void Titles(Document doc, List<string> warnings)
+    {
+        (string Name, double Size, double Scale)[] titles = [("Peça", 6, 3), ("Vista", 3, 2.5)];
+        var missing = titles.Where(t => !TitleSymbols(doc).Exists(s => s.FamilyName == TitleFamily + t.Name)).ToList();
+        if (missing.Count == 0)
+            return;
+        foreach (var source in TitleSymbols(doc).Where(s => !s.FamilyName.StartsWith(TitleFamily, StringComparison.Ordinal)).Select(s => s.Family).DistinctBy(f => f.Id).OrderBy(f => f.Name, StringComparer.Ordinal))
+        {
+            var family = doc.EditFamily(source);
+            var folder = Directory.CreateTempSubdirectory("reacao");
+            try
+            {
+                using var texts = new FilteredElementCollector(family);
+                using var curves = new FilteredElementCollector(family);
+                var types = texts.OfClass(typeof(TextElement)).Select(t => family.GetElement(t.GetTypeId())).DistinctBy(t => t.Id)
+                    .OrderByDescending(t => t.get_Parameter(BuiltInParameter.TEXT_SIZE)?.AsDouble() ?? 0).ToList();
+                // O balão é um círculo, e o título com texto fixo tem um tamanho de letra só.
+                if (types.Count != 2 || curves.OfClass(typeof(CurveElement)).Cast<CurveElement>().Any(c => c.GeometryCurve is Arc))
+                    continue;
+                foreach (var (name, size, scale) in missing)
+                {
+                    Do(family, "Tamanho do título", () =>
+                    {
+                        types[0].get_Parameter(BuiltInParameter.TEXT_SIZE).Set(Paper(size));
+                        types[1].get_Parameter(BuiltInParameter.TEXT_SIZE).Set(Paper(scale));
+                    });
+                    var file = Path.Combine(folder.FullName, $"{TitleFamily}{name}.rfa");
+                    using var options = new SaveAsOptions { OverwriteExistingFile = true };
+                    family.SaveAs(file, options);
+                    Do(doc, "Título das vistas", () => doc.LoadFamily(file));
+                }
+
+                return;
+            }
+            catch (Exception e) when (e is InvalidOperationException or IOException or Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                warnings.Add($"Título de vista feito de {source.Name}: {e.Message}");
+            }
+            finally
+            {
+                // O arquivo fica preso enquanto a família está aberta.
+                family.Close(false);
+                Try(warnings, "Pasta temporária do título", () => folder.Delete(recursive: true));
+            }
+        }
+
+        warnings.Add("Não há no projeto uma família de título de vista só com nome e escala: os títulos saem com o padrão do projeto, que tem balão.");
+    }
+
     /// <summary>Tipo de título de vista: o da peça, grande, ou o de uma vista dela, pequeno; os dois sem balão, com a família do Reação.</summary>
     private static void ChangeTitle(Document doc, Viewport port, string name, List<string> warnings) => Try(warnings, "Título da vista", () =>
     {
@@ -195,11 +259,8 @@ internal static class PieceSheets
         if (type is null)
         {
             type = ((ElementType)doc.GetElement(port.GetTypeId())).Duplicate(full);
-            const string Family = "Reação Título";
-            if (TagTypes(doc, BuiltInCategory.OST_ViewportLabel, Family).Find(t => t.FamilyName == Family && t.Name == name) is { } title)
+            if (TitleSymbols(doc).Find(t => t.FamilyName == TitleFamily + name) is { } title)
                 type.get_Parameter(BuiltInParameter.VIEWPORT_ATTR_LABEL_TAG)?.Set(title.Id);
-            else
-                warnings.Add($"O título \"{Family}\" não está no projeto: as vistas saem com o título padrão, que tem balão.");
             type.get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_EXTENSION_LINE)?.Set(1);
         }
 
@@ -277,6 +338,42 @@ internal static class PieceSheets
         return new($"{bar.GetHostId().Value}/{MarkOf(bar)}", type.Name.Contains("60", StringComparison.Ordinal) ? 60 : 50, Math.Round(Millimeters(type.BarNominalDiameter), 1), length, sides, IsTransverse(bar));
     }
 
+    private static List<ViewSchedule> SheetTablesOf(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(ViewSchedule)).Cast<ViewSchedule>().Where(t => !t.IsTemplate && IsSheetTable(t)).ToList();
+    }
+
+    /// <summary>
+    /// Traz as tabelas do arquivo que fica ao lado do add-in. O peso + 10 % é um valor calculado, e a API não cria a fórmula: só a tabela
+    /// feita no Revit a tem.
+    /// </summary>
+    private static void CopyTables(Document doc)
+    {
+        var file = Path.Combine(Path.GetDirectoryName(typeof(PieceSheets).Assembly.Location) ?? "", "Reação Tabelas.rvt");
+        var here = SheetTablesOf(doc).Select(t => t.Name).ToHashSet();
+        if ((here.Contains(List) && here.Contains(Summary)) || !File.Exists(file))
+            return;
+        var source = doc.Application.OpenDocumentFile(file);
+        try
+        {
+            var tables = SheetTablesOf(source).Where(t => t.Name is List or Summary && !here.Contains(t.Name)).Select(t => t.Id).ToList();
+            using var options = new CopyPasteOptions();
+            options.SetDuplicateTypeNamesHandler(new KeepTypes());
+            if (tables.Count > 0)
+                Do(doc, "Tabelas do aço", () => ElementTransformUtils.CopyElements(source, tables, doc, Transform.Identity, options));
+        }
+        finally
+        {
+            source.Close(false);
+        }
+    }
+
+    private sealed class KeepTypes : IDuplicateTypeNamesHandler
+    {
+        public DuplicateTypeAction OnDuplicateTypeNamesFound(DuplicateTypeNamesHandlerArgs args) => DuplicateTypeAction.UseDestinationTypes;
+    }
+
     /// <summary>A tabela do projeto com esse nome que mostra só o que há na folha; criada na primeira vez e usada em todas as folhas.</summary>
     private static ViewSchedule ScheduleOf(Document doc, string name, List<string> warnings)
     {
@@ -287,6 +384,8 @@ internal static class PieceSheets
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(BuiltInCategory.OST_Rebar));
         Fill(table, known.Exists(t => t.Name == name) ? $"{name} da folha" : name, warnings, summary: name == Summary, width: Tables);
         table.Definition.IsFilteredBySheet = true;
+        if (name == Summary)
+            warnings.Add("Resumo do aço sem o peso + 10 %: falta o arquivo \"Reação Tabelas.rvt\" ao lado do add-in.");
         return table;
     }
 }
