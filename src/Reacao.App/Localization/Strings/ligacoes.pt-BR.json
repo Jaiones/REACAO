@@ -118,6 +118,7 @@
   "connections.template.Cleat": "Terça na chapa de apoio",
   "connections.template.Lap": "Terças transpassadas",
   "connections.template.Splice": "Emenda de terça",
+  "connections.error.value": "{0}: valor inválido \"{1}\".",
   "connections.class.beamColumn": "Viga–pilar",
   "connections.class.beamBeam": "Viga–viga",
   "connections.class.splices": "Emendas",

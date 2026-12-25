@@ -12,6 +12,20 @@ namespace Reacao.Codes.Tests;
 public class Nbr6120CraneTests
 {
     [Fact]
+    public void CriticalPositionsAreWheelsOverSupportsAndBarreInEachSpan()
+    {
+        // Apoios a 0, 6 e 12 m, rodas a 0 e 3 m (resultante a 1,5 m), curso de 9 m. Roda sobre apoio: 0, 3, 6 e 9 m.
+        // Momento máximo (teorema de Barré; Süssekind, Curso de Análise Estrutural, vol. 1, linhas de influência): o meio
+        // do vão fica a meia distância entre a roda e a resultante. Vão de 0 a 6: 3 − (1,5 + 0)/2 = 2,25 e
+        // 3 − (1,5 + 3)/2 = 0,75; vão de 6 a 12: 8,25 e 6,75.
+        Assert.Equal(new[] { 0, 0.75, 2.25, 3, 6, 6.75, 8.25, 9 }, Nbr6120Crane.CriticalPositions([0, 6, 12], [0, 3], 9));
+
+        // Na posição 2,25 m, M sob a 1ª roda (P = 1 em cada): R_esq = (3,75 + 0,75)/6 = 0,75; M = 0,75·2,25 = 1,6875,
+        // igual a 2P/L·(L/2 − a/4)² = 2/6·2,25², o máximo da viga biapoiada com duas cargas iguais.
+        Assert.Equal(2.0 / 6 * 2.25 * 2.25, (3.75 + 0.75) / 6 * 2.25, 12);
+    }
+
+    [Fact]
     public void PositionsFormAnAlternativeGroup()
     {
         var steel = new Material("aço", 200e6, 0, 77e6);
@@ -42,6 +56,8 @@ public class Nbr6120CraneTests
         var last = group.Cases.First(c => c.Name.StartsWith("Ponte x = 9 m, trole em A, H+", StringComparison.Ordinal));
         Assert.Contains(last.PointLoads, l => l.Member.Id == 2 && l.Direction == LoadDirection.GlobalZ && Math.Abs(l.Position - 3) < 1e-9 && Math.Abs(l.Value + 75) < 1e-9);
         Assert.Contains(last.PointLoads, l => l.Member.Id == 12 && l.Direction == LoadDirection.GlobalZ && Math.Abs(l.Value + 25) < 1e-9);
+        // A descrição do caso mostra as cargas adotadas a quem assina o memorial.
+        Assert.Equal("Ponte rolante (NBR 6120, Anexo C): 2 rodas por lado, 60 kN por roda no lado do trole e 20 kN no outro, mais o impacto de 25% nas rodas; transversal 8 kN e longitudinal 6 kN por lado.", last.Description);
 
         Assert.Throws<ArgumentException>(() => Nbr6120Crane.AddPositions(m, a, new[] { b[1], b[0] }, crane, 3.0, "X"));
     }

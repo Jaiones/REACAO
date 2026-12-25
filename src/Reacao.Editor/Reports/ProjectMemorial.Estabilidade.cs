@@ -17,7 +17,7 @@ public static partial class ProjectMemorial
     /// γz (NBR 6118, 15.5.3) e B2 (NBR 8800, Anexo C) de cada combinação última nas direções X e Y, com os pavimentos do
     /// <see cref="StoreyBuilder"/> (o mesmo da aba Estabilidade global; sem pavimento rígido, o pórtico que governa).
     /// </summary>
-    internal static MemorialChapter? Stability(ResultSet set, IDesignForces forces)
+    internal static MemorialChapter? Stability(StructuralModel document, ResultSet set, IDesignForces forces)
     {
         if (set.Model is not { } model)
             return null;
@@ -78,7 +78,11 @@ public static partial class ProjectMemorial
         return new MemorialChapter("Estabilidade global",
             [
                 "γz pela NBR 6118 e B2 pela NBR 8800 em cada combinação última, com os pavimentos cortados nos nós de cada cota (os mesmos valores da aba Estabilidade global). Sem pavimento rígido, cada pórtico tem o seu γz e o seu B2, e vale o pior.",
-                set.Sway is not null ? "As imperfeições iniciais (h/333) entraram no cálculo." : "Sem as imperfeições iniciais no cálculo.",
+                set.Sway is not null ? "As imperfeições iniciais (h/333) entraram no cálculo."
+                    : document.LoadCases.Any(c => c.Imperfection is not null)
+                        ? "Imperfeições iniciais pelos casos de imperfeição do modelo, nas combinações últimas que os incluem."
+                        // A opção "Imperfeições globais nas combinações últimas" dos critérios só liga casos de imperfeição que existam.
+                        : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
             ],
             [new MemorialTable("γz e B2 por combinação", ["Combinação", "Direção", "γz", "Classificação (NBR 6118)", "B2", "Deslocabilidade (NBR 8800)", "Observação"], rows) { Failing = failing }])
         {
@@ -94,10 +98,10 @@ public static partial class ProjectMemorial
     {
         var rows = new List<IReadOnlyList<string>>();
         var steel = Quantities.SteelMass(document.Members) + ConnectionQuantities.Of(document).SteelMass;
-        var plan = Quantities.PlanArea(document.Members);
+        var (plan, slabs) = RateArea(document);
         if (steel > 0)
         {
-            rows.Add(["Aço das barras e das ligações", N(steel, "0") + " kg", plan > 0 ? N(plan, "0.#") + " m² em planta" : "—",
+            rows.Add(["Aço das barras e das ligações", N(steel, "0") + " kg", plan > 0 ? N(plan, "0.#") + (slabs ? " m² de lajes" : " m² em planta") : "—",
                 plan > 0 ? N(steel / plan, "0.0") + " kg/m²" : "—"]);
         }
 
@@ -110,7 +114,18 @@ public static partial class ProjectMemorial
         }
 
         return rows.Count == 0 ? null : new MemorialChapter("Quantitativos e taxas",
-            ["Massas pelos perfis e pelas peças das ligações; a área em planta é o contorno das barras (num prédio em L conta o canto vazio). A armadura do concreto é a do detalhamento automático (ou a adotada na tela), das peças com barras."],
+            ["Massas pelos perfis e pelas peças das ligações. A taxa do aço é por m² de laje (todos os pavimentos) quando o modelo tem lajes; sem lajes, pela área em planta, o contorno das barras (num prédio em L conta o canto vazio). A armadura do concreto é a do detalhamento automático (ou a adotada na tela), das peças com barras."],
             [new MemorialTable("Taxas", ["Item", "Quantidade", "Base", "Taxa"], rows)]);
+    }
+
+    /// <summary>
+    /// Área da taxa de aço: a soma das lajes horizontais (todos os pavimentos) ou, sem laje, a planta. Pela planta, o prédio
+    /// de aço de 5 pavimentos dava 230 kg/m², cinco vezes a taxa por área construída.
+    /// </summary>
+    public static (double Area, bool Slabs) RateArea(StructuralModel document)
+    {
+        var slabs = document.Plates.Where(p => p.Kind == PlateKind.Slab && Math.Abs(PlaneGeometry.Normal(p.Outline).Z) > 0.99)
+            .Sum(p => PlaneGeometry.Area(p.Outline));
+        return slabs > 0 ? (slabs, true) : (Quantities.PlanArea(document.Members), false);
     }
 }

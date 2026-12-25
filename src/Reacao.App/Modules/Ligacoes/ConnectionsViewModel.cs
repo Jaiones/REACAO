@@ -290,7 +290,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 return;
             }
 
-            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v));
+            // N também (a chapa de cisalhamento lê); campo vazio ou inválido conta como zero.
+            _ = double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n);
+            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), double.IsFinite(n) ? Math.Abs(n) : 0);
             if (problem is not null)
             {
                 Error = problem;
@@ -463,7 +465,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     // Tipo, face e papéis mudam a ligação gravada; as medidas digitadas só entram pelo Aplicar.
     private SteelConnection Build(SteelConnection c, int supporting, int supported, SupportFace face, bool typed = false) =>
         ConnectionForm.Build(KindOf(c), c.Id, c.Node, supporting, supported, face,
-            typed ? Fields.ToDictionary(f => f.Key, f => f.Text) : ConnectionForm.Flatten(c, _l.Culture).ToDictionary(x => x.Key, x => x.Value));
+            typed ? Fields.ToDictionary(f => f.Key, f => f.Text) : ConnectionForm.Flatten(c, _l.Culture).ToDictionary(x => x.Key, x => x.Value),
+            (key, text) => _l.Format("connections.error.value", Label(key), text));
 
     /// <summary>Peças pelo modelo pronto da ligação (<see cref="ConnectionTemplates.ToGeneric"/>): chapas, barras com o perfil e parafusos.</summary>
     private ConnectionPieces PiecesOf(SteelConnection? c)

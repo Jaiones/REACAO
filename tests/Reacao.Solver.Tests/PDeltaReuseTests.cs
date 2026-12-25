@@ -66,6 +66,36 @@ public class PDeltaReuseTests
         Assert.True(reused.Displacement(5).Ux > first.Displacement(5).Ux * 1.001);
     }
 
+    [Fact]
+    public void Primeira_ordem_pela_soma_dos_casos_da_o_mesmo_resultado()
+    {
+        // A 1ª ordem de um pórtico linear é a soma dos casos: o P-Delta parte dela sem montar e resolver de novo.
+        var (model, g, w) = Frame();
+        var combination = LoadCase.FromCombination(new LoadCombination("ELU", [(g, 1.4), (w, 1.4)]));
+        var direct = PDeltaAnalysis.Run(model, combination);
+
+        var factors = new LinearStaticAnalysis.FactorCache();
+        var rg = LinearStaticAnalysis.Run(model, g, factors);
+        var rw = LinearStaticAnalysis.Run(model, w, factors);
+        var summed = PDeltaAnalysis.Run(model, combination, CancellationToken.None, null, 1e-9, 50, factors, [(rg, 1.4), (rw, 1.4)]);
+        // Caso de outro modelo não serve: resolve a 1ª ordem como sempre.
+        var other = Frame();
+        var foreign = LinearStaticAnalysis.Run(other.Model, other.Gravity, new LinearStaticAnalysis.FactorCache());
+        var fallback = PDeltaAnalysis.Run(model, combination, CancellationToken.None, null, 1e-9, 50, factors, [(foreign, 1.4), (rw, 1.4)]);
+        Assert.Equal(1, factors.Factored);
+
+        foreach (var node in model.Nodes)
+        {
+            foreach (var r in new[] { summed, fallback })
+            {
+                var (a, b) = (direct.Displacement(node.Id), r.Displacement(node.Id));
+                Near(a.Ux, b.Ux, relative: 1e-9, absolute: 1e-15);
+                Near(a.Uy, b.Uy, relative: 1e-9, absolute: 1e-15);
+                Near(a.Uz, b.Uz, relative: 1e-9, absolute: 1e-15);
+            }
+        }
+    }
+
     /// <summary>
     /// Pilar perfeito em balanço com 1,5 vez a carga crítica de Euler π²·EI/(4·L²) (Timoshenko e Gere, Theory of
     /// Elastic Stability, 2ª ed., seção 2.1) e só carga axial: o refinamento não excita o modo de flambagem e

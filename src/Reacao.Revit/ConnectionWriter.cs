@@ -19,7 +19,8 @@ internal sealed class ConnectionWriter(Document doc)
         var types = typeCollector.OfClass(typeof(StructuralConnectionHandlerType)).Cast<StructuralConnectionHandlerType>()
             .Where(t => t.ConnectionGuid != Guid.Empty).GroupBy(t => t.ConnectionGuid).ToDictionary(g => g.Key, g => g.First().Id);
         using var collector = new FilteredElementCollector(doc);
-        var existing = collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>()
+        var handlers = collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>().ToList();
+        var existing = handlers
             .Where(c => BarNumbers.Of(c) is not null).GroupBy(c => BarNumbers.Of(c)!.Value).ToDictionary(g => g.Key, g => g.First());
 
         var created = 0;
@@ -36,6 +37,14 @@ internal sealed class ConnectionWriter(Document doc)
             if (c.TypeId == Guid.Empty || bars.Count < c.Bars.Count)
             {
                 _warnings.Add($"Ligação {c.Number} ({c.Type}): {(c.TypeId == Guid.Empty ? "o pacote não traz o identificador do tipo" : "falta barra no Revit")}.");
+                continue;
+            }
+
+            // A que nasceu no Revit e foi ao Reação volta com número: é a mesma, não outra por cima.
+            if (handlers.Find(h => BarNumbers.Of(h) is null && h.GetTypeId() == types.GetValueOrDefault(c.TypeId) && h.GetConnectedElementIds().ToHashSet().SetEquals(bars)
+                && (bars.Count > 1 || EndOf(bars[0], ModelReader.Meters(h.GetOrigin())) == EndOf(bars[0], c.Point))) is { } born)
+            {
+                BarNumbers.Set(born, c.Number);
                 continue;
             }
 

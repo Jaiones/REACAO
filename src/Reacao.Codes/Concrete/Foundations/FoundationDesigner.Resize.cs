@@ -17,7 +17,7 @@ public static partial class FoundationDesigner
     /// Propõe dimensões para a sapata isolada que não atende (a flexível primeiro sobe h até ficar rígida): cresce a e b de <paramref name="step"/> em
     /// <paramref name="step"/> com balanços iguais (a − ap = b − bp, a prática que iguala as armaduras nas duas
     /// direções) e h subindo de 5 em 5 cm até ficar rígida (h ≥ (a − ap)/3, 22.6.1), até todas as verificações
-    /// atenderem. As barras gravadas mantêm φ e espaçamento, com a quantidade refeita para a nova largura. Não grava
+    /// atenderem. As barras gravadas mantêm φ e espaçamento, com a quantidade refeita para a nova largura e, se o tirante da nova sapata pedir mais, mais barras do mesmo φ. Não grava
     /// nada; sapata que já atende volta igual. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
     /// com <see cref="FootingResize.Ok"/> falso (pede bloco sobre estacas ou outra solução).
     /// </summary>
@@ -31,7 +31,7 @@ public static partial class FoundationDesigner
         // Sapata flexível sobe h primeiro: sem isso nem chega a ser verificada pelo modelo de bielas.
         var current = f with { H = Rigid(f.A, f.B, f.H) };
         var check = Check(current, loadsAt, nodeXY);
-        while (check.Status == CheckStatus.Fails && current.A + step <= maxSide + 1e-9)
+        while (Short(check) && current.A + step <= maxSide + 1e-9)
         {
             // Balanço comum: o maior dos dois, mais um passo.
             var overhang = Math.Max(current.A - column.Ap, current.B - column.Bp) + step;
@@ -40,7 +40,31 @@ public static partial class FoundationDesigner
             check = Check(current, loadsAt, nodeXY);
         }
 
+        // A malha gravada que não cobre o tirante da nova sapata ganha barras (mesmo φ, espaçamento menor).
+        if (current.Bars is { Count: > 0 } && check.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(x => x.Name == "As,a")) is { } tie)
+        {
+            var bars = current.Bars;
+            List<FoundationBars> more = [.. bars.Select(bar => bar.Position.Trim().ToLowerInvariant() is "a" or "b" && Need(tie, bar.Position.Trim().ToLowerInvariant()) is var need
+                && Have(bars, bar.Position) is var have && have > 0 && need > have
+                ? Spread(bar with { Count = (int)Math.Ceiling(bar.Count * need / have - 1e-9) }, current) : bar)];
+            if (!more.SequenceEqual(bars))
+            {
+                current = current with { Bars = more };
+                check = Check(current, loadsAt, nodeXY);
+            }
+        }
+
         return new FootingResize(f, current, check);
+
+        static double Need(MemberCheck tie, string position) =>
+            tie.Trail.Symbols.First(x => x.Name == "As," + position).Value is var v && double.IsFinite(v) ? v / 1e4 : 0;
+        static double Have(IReadOnlyList<FoundationBars> bars, string position) => bars
+            .Where(x => x.Position.Trim().Equals(position.Trim(), StringComparison.OrdinalIgnoreCase)).Sum(x => x.Count * Math.PI * x.Diameter * x.Diameter / 4);
+        static FoundationBars Spread(FoundationBars bar, Foundation g) => bar.Spacing is null || bar.Count < 2 ? bar
+            : bar with { Spacing = Math.Floor(((bar.Position.Trim() == "a" ? g.B : g.A) - 2 * g.Cover) / (bar.Count - 1) * 100) / 100 };
+
+        // A malha gravada não se resolve crescendo a sapata: ela é refeita no fim.
+        static bool Short(MemberCheckResult c) => c.Checks.Any(k => k.Id != "ARMADURA_ADOTADA" && k.Utilization > 1);
 
         double Rigid(double a, double b, double h)
         {

@@ -32,6 +32,18 @@ public sealed record OptimizeResult(IReadOnlyList<GroupChoice> Groups, int Analy
     /// </summary>
     public double? Drift { get; init; }
 
+    /// <summary>
+    /// Ligações do modelo que atendiam antes da troca e não atendem com os perfis propostos (ids). A troca olha só as
+    /// barras: num nó soldado de tubos quem governa costuma ser a parede do banzo, então o aviso pede conferir os nós.
+    /// </summary>
+    public IReadOnlyList<int> ConnectionsLost { get; init; } = [];
+
+    /// <summary>
+    /// Grupos de tubo que a troca não deixou afinar tanto quanto as barras permitiam, para os nós soldados atenderem
+    /// (<see cref="TubeJoints.Check"/>).
+    /// </summary>
+    public IReadOnlyList<string> JointGroups { get; init; } = [];
+
     public double MassBefore => Groups.Sum(g => g.MassBefore);
 
     public double MassAfter => Groups.Sum(g => g.MassAfter);
@@ -115,7 +127,12 @@ public static class GroupOptimizer
         var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0 } m && (m.Design?.Role == MemberRole.Column
             || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
+        // Piso de massa por grupo vindo dos nós soldados de tubo: o banzo não afina além da parede que o nó pede.
+        var tubes = work.Any(w => w.Before.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube);
+        HashSet<int>? passingJoints = null;
+        IDesignForces? lastForces = null;
         double? drift = null;
+        IDesignForces? firstForces = null;
         while (analyses < maxAnalyses)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -125,11 +142,15 @@ public static class GroupOptimizer
             if (raw is null)
                 break;
             var forces = new CachedDesignForces(raw);
+            firstForces ??= forces;
             var model = ModelBridge.ToModel(current);
             drift = driftRatio is { } n ? Drift(model, raw, n) : null;
             for (var i = 0; i < work.Count; i++)
                 // shortcut: deslocamento ∝ 1/I com pilares e vigas mudando juntos; a análise seguinte confere.
                 minInertia[i] = frame[i] && drift is { } r ? chosen[i].ToCoreSection(work[i].Axis).InertiaY * r : 0;
+            lastForces = forces;
+            // Nós soldados de tubo que atendem com os perfis de antes: a troca não pode fazê-los reprovar.
+            passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Utilization <= 1).Select(j => j.Node).ToHashSet() : [];
             var next = new CatalogProfile[work.Count];
             for (var i = 0; i < work.Count; i++)
             {
@@ -170,13 +191,23 @@ public static class GroupOptimizer
             current = ApplyAll(document, work, chosen);
         }
 
+        var jointGroups = passingJoints is { Count: > 0 } && lastForces is not null
+            ? KeepJoints(document, work, chosen, ok, utilization, passingJoints, lastForces, designer, leads, cancellationToken) : [];
+        current = ApplyAll(document, work, chosen);
+
         // Grupo sem perfil que atenda fica como está (antes = depois), sem entrar na troca.
         var choices = work.Select((w, i) => ok[i]
             ? new GroupChoice(w.Group.Name, w.Group.Members, MixedName(document, w.Group), chosen[i].Designation,
                 Mass(document, w.Group.Members), Mass(current, w.Group.Members), utilization[i], true) { Section = chosen[i].ToCoreSection(w.Axis) }
             : new GroupChoice(w.Group.Name, w.Group.Members, MixedName(document, w.Group), MixedName(document, w.Group),
                 Mass(document, w.Group.Members), Mass(document, w.Group.Members), 0, false) { Section = document.Members[w.Group.Members[0]].Section }).ToList();
-        return new OptimizeResult(choices, analyses, converged, Accept(choices.Where(g => g.Ok && g.Before != g.After).ToList()), skipped) { Drift = drift };
+        var changed = choices.Where(g => g.Ok && g.Before != g.After).ToList();
+        var edit = Accept(changed);
+        return new OptimizeResult(choices, analyses, converged, edit, skipped)
+        {
+            Drift = drift, ConnectionsLost = changed.Count > 0 ? ConnectionsLost(document, edit, firstForces, analyze) : [],
+            JointGroups = jointGroups.Where(i => ok[i]).Select(i => work[i].Group.Name).ToList(),
+        };
     }
 
     /// <summary>
@@ -201,7 +232,9 @@ public static class GroupOptimizer
         var scaled = new ScaledDeflections(forces, members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
             ? t.Section.Area / trial.Area
             : current.Members[id].Section.InertiaY / trial.InertiaY),
-            members.ToDictionary(id => id, id => current.Members[id].Section.InertiaZ / trial.InertiaZ));
+            members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
+                ? t.Section.Area / trial.Area
+                : current.Members[id].Section.InertiaZ / trial.InertiaZ));
         return designer(model).Check(model, scaled, check ?? members, cancellationToken);
     }
 
@@ -216,8 +249,18 @@ public static class GroupOptimizer
 
         public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
 
-        public double? Deflection(int memberId, string combination) =>
-            inner.Deflection(memberId, combination) * (factors.TryGetValue(memberId, out var f) ? f : 1);
+        // A flecha total soma a vertical (cresce com I_y) e a horizontal (com I_z): escalar tudo por I_y errava a viga de
+        // rolamento, em que a horizontal governa (perfil estreito parecia atender e a troca ia e voltava).
+        public double? Deflection(int memberId, string combination)
+        {
+            var f = factors.TryGetValue(memberId, out var a) ? a : 1;
+            if (inner.Deflection(memberId, combination) is not { } total)
+                return null;
+            if (inner.DeflectionLocal(memberId, combination) is not { } d || d.Z * d.Z + d.Y * d.Y < 1e-30)
+                return total * f;
+            var g = lateral.TryGetValue(memberId, out var b) ? b : 1;
+            return total * Math.Sqrt((d.Z * d.Z * f * f + d.Y * d.Y * g * g) / (d.Z * d.Z + d.Y * d.Y));
+        }
 
         public double DeflectionSpanFactor(int memberId) => inner.DeflectionSpanFactor(memberId);
 
@@ -261,9 +304,72 @@ public static class GroupOptimizer
     }
 
     /// <summary>
+    /// Nós soldados de tubo que atendiam com os perfis de antes (<paramref name="passing"/>) e reprovam com os escolhidos
+    /// (<see cref="TubeJoints.Check"/>, o cálculo único do nó): o grupo das diagonais e depois o do banzo sobem, do perfil
+    /// escolhido para os mais pesados, até o mais leve que atende nas barras e devolve os nós; sem nenhum, volta ao de antes.
+    /// Devolve os grupos que subiram.
+    /// </summary>
+    private static HashSet<int> KeepJoints(ModelDocument document,
+        List<(OptimizeGroup Group, IReadOnlyList<CatalogProfile> Profiles, BendingAxis Axis, CatalogProfile Before)> work, CatalogProfile[] chosen,
+        bool[] ok, double[] utilization, HashSet<int> passing, IDesignForces forces, Func<StructuralModel, IMemberDesigner> designer, int[] leads,
+        CancellationToken cancellationToken)
+    {
+        // shortcut: esforços da última análise com os perfis subidos (a rigidez muda pouco); a verificação depois confere.
+        IReadOnlyList<TubeJointResult> Failing(ModelDocument d) =>
+            TubeJoints.Check(ModelBridge.ToModel(d), forces, remedies: false).Where(j => passing.Contains(j.Node) && j.Utilization > 1).ToList();
+        int Group(int member) => work.FindIndex(w => w.Group.Members.Contains(member));
+        var raised = new HashSet<int>();
+        var failing = Failing(ApplyAll(document, work, chosen));
+        // Diagonais primeiro (a parede fina delas sai do domínio de validade), depois o banzo.
+        var order = failing.SelectMany(j => j.Braces).Select(Group).Concat(failing.Select(j => Group(j.Chord))).Where(i => i >= 0 && ok[i]).Distinct().ToList();
+        foreach (var i in order)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var nodes = failing.Where(j => work[i].Group.Members.Contains(j.Chord) || j.Braces.Any(work[i].Group.Members.Contains)).Select(j => j.Node).ToHashSet();
+            if (nodes.Count == 0)
+                continue;
+            var start = chosen[i];
+            foreach (var p in work[i].Profiles.Where(p => p.MassPerMeter > start.MassPerMeter).Append(work[i].Before))
+            {
+                var results = Screened(ApplyAll(document, work, chosen), work[i].Group.Members, p, work[i].Axis, forces, designer, leads, i, cancellationToken);
+                if (results.Count != work[i].Group.Members.Count || !results.All(Passes))
+                    continue;
+                var trial = chosen.ToArray();
+                trial[i] = p;
+                var left = Failing(ApplyAll(document, work, trial));
+                if (left.Any(j => nodes.Contains(j.Node)) && p != work[i].Before)
+                    continue;
+                (chosen[i], utilization[i]) = (p, results.Max(r => r.Utilization));
+                raised.Add(i);
+                failing = left;
+                break;
+            }
+        }
+
+        return raised;
+    }
+
+    /// <summary>
     /// Atende, ou não tem esforço em nenhuma combinação (SEM_ESFORCOS: o tirante que nunca traciona, por exemplo), caso em
     /// que qualquer perfil serve e a barra não segura o grupo.
     /// </summary>
+    // Ligações que atendiam com os perfis de antes e não atendem com os propostos (uma análise a mais, só com ligações).
+
+    private static IReadOnlyList<int> ConnectionsLost(ModelDocument before, EditCommand edit, IDesignForces? beforeForces,
+        Func<ModelDocument, IDesignForces?> analyze)
+    {
+        if (before.Connections.Count == 0 || beforeForces is null)
+            return [];
+        var after = edit.Apply(before);
+        if (analyze(after) is not { } afterForces)
+            return [];
+        static HashSet<int> Failing(ModelDocument d, IDesignForces f) => ConnectionChecks.Run(ModelBridge.ToModel(d), f)
+            .Where(r => r.Trail?.All().Select(s => s.Verdict).OfType<Reacao.Codes.Trail.TrailVerdict>().Any(v => !v.Ok) == true)
+            .Select(r => r.Connection.Id).ToHashSet();
+        var was = Failing(before, beforeForces);
+        return Failing(after, afterForces).Where(id => !was.Contains(id)).Order().ToList();
+    }
+
     private static bool Passes(MemberCheckResult r) =>
         r.Status == CheckStatus.Ok || (r.Status == CheckStatus.NotChecked && r.Notes.Count > 0 && r.Notes.All(n => n.Id == "SEM_ESFORCOS"));
 

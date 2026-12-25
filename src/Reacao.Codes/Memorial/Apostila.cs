@@ -333,7 +333,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             Table(h, new MemorialTable(groups.Count > 1 ? group.Key : string.Empty,
                 ["Elemento", "Norma", "Verificação que governa", "Combinação", "x (m)", "Aproveitamento", "Situação"],
                 rows.Select(e => e.Governing is { } g
-                    ? (IReadOnlyList<string>)[e.Name, e.Code ?? "—", string.IsNullOrEmpty(g.Reference.Item) ? g.Title : $"{g.Title} ({g.Reference.Item})", g.Combination, N(g.X), g.Utilization.ToString("0.00", PtBr), Status(e)]
+                    ? (IReadOnlyList<string>)[e.Name, e.Code ?? "—", string.IsNullOrEmpty(g.Reference.Item) ? g.Title : $"{g.Title} — item {g.Reference.Item}", g.Combination, N(g.X), g.Utilization.ToString("0.00", PtBr), Status(e)]
                     : [e.Name, e.Code ?? "—", e.Notes.FirstOrDefault()?.Message ?? "—", "—", "—", "—", Status(e)]).ToList())
             {
                 Failing = rows.Select((e, i) => (e, i)).Where(t => t.e.Status == CheckStatus.Fails).Select(t => t.i).ToHashSet(),
@@ -514,7 +514,19 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         _ => "não verificado",
     };
 
-    private static string N(double v) => double.IsNaN(v) ? "—" : v.ToString("G5", PtBr);
+    // Até 5 algarismos significativos, com separador de milhar e sem notação científica entre 10⁻⁴ e 10¹⁰ (quem assina lê kN e m).
+    internal static string N(double v)
+    {
+        if (double.IsNaN(v))
+            return "—";
+        var a = Math.Abs(v);
+        if (a == 0)
+            return "0";
+        if (a >= 1e10 || a < 1e-4)
+            return v.ToString("0.####E+0", PtBr);
+        var decimals = Math.Clamp(4 - (int)Math.Floor(Math.Log10(a)), 0, 8);
+        return v.ToString("#,##0." + new string('#', decimals), PtBr);
+    }
 
     // Só os caracteres de marcação: acentos e símbolos (γ, ψ, ²) ficam legíveis no UTF-8.
     private static string E(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");

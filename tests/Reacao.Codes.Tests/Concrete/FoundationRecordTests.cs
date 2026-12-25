@@ -26,6 +26,22 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void SavedMeshBelowTheTieFails()
+    {
+        // Sapata 2 × 2 × 0,6, Nd = 1400: tirante T = Nd·(a − ap)/(8d) (22.6, modelo de bielas). Malha gravada de 4 φ8 em a
+        // contra As,a: falha; sem barra em b, a direção b fica com a escolha automática.
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000), new("ELU", true, 1400)];
+        var plain = FoundationDesigner.Check(f, _ => loads, At);
+        Assert.DoesNotContain(plain.Checks, k => k.Id == "ARMADURA_ADOTADA");
+        var need = plain.Checks.Single(k => k.Id == "BIELA_PILAR").Trail.Symbols.Single(s => s.Name == "As,a").Value / 1e4;
+        var r = FoundationDesigner.Check(f with { Bars = [new("a", 0.008, 4)] }, _ => loads, At);
+        Assert.Equal(need / (4 * Math.PI * 0.008 * 0.008 / 4), r.Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization, 9);
+        Assert.Equal(CheckStatus.Fails, r.Status);
+        Assert.Equal(CheckStatus.Ok, FoundationDesigner.Check(f with { Bars = [new("a", 0.0125, 12)] }, _ => loads, At).Status);
+    }
+
+    [Fact]
     public void SoilFrictionFromTheFileChecksTheSliding()
     {
         // Formato 42: μ gravado na fundação. FS·H ≤ μ·(N + W): H = 50 kN (30, 40), N = 1000, W = 25·2·2·0,6 = 60 kN.
@@ -89,6 +105,29 @@ public class FoundationRecordTests
         var expected = PileCap.Reactions([(0.8, 0), (-0.4, 0), (-0.4, 1.2)], 1200 + 72.9, -1200 * 0.4, -1200 * 0);
         Assert.Equal(expected.Max() / 400, g.Checks.Single(k => k.Id == "ESTACAS").Utilization, 9);
         Assert.Contains(g.Checks, k => k.Id == "BIELA_ESTACA");
+    }
+
+    [Fact]
+    public void SavedPileCapMeshIsCheckedOrMarkedNotChecked()
+    {
+        // Quatro estacas em quadrado (Blévot, 22.7): duas filas em cada direção, cada uma com o tirante de As da trilha.
+        // 4 φ10 em a (2 por fila) não cobrem; 2·As por direção com φ20 cobrem.
+        var piles = new FoundationPile[] { new(0.6, 0.6), new(-0.6, 0.6), new(-0.6, -0.6), new(0.6, -0.6) };
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.4, 0.4)], 1.8, 1.8, 0.9, 0.05, 30_000)
+        { Piles = piles, PileDiameter = 0.4, PileCapacity = 400 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1200), new("ELU", true, 1680)];
+        var tie = FoundationDesigner.Check(f, _ => loads, At).Checks.Single(k => k.Id == "BIELA_PILAR").Trail.Symbols.Single(x => x.Name == "As").Value / 1e4;
+        var weak = FoundationDesigner.Check(f with { Bars = [new("a", 0.010, 4)] }, _ => loads, At);
+        Assert.Equal(2 * tie / (4 * Math.PI * 0.01 * 0.01 / 4), weak.Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization, 9);
+        Assert.Equal(CheckStatus.Fails, weak.Status);
+        var bars = (int)Math.Ceiling(2 * tie / (Math.PI * 0.02 * 0.02 / 4));
+        Assert.True(FoundationDesigner.Check(f with { Bars = [new("a", 0.020, bars), new("b", 0.020, bars)] }, _ => loads, At).Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization <= 1);
+
+        // Três estacas em triângulo (tirantes fora de a e b): com barras gravadas, "não verificada", nunca "atende".
+        var triangle = f with { Piles = [new(0.7, 0), new(-0.35, 0.35 * Math.Sqrt(3)), new(-0.35, -0.35 * Math.Sqrt(3))], Bars = [new("a", 0.016, 6)] };
+        var t = FoundationDesigner.Check(triangle, _ => loads, At);
+        Assert.Equal(CheckStatus.NotChecked, t.Status);
+        Assert.Contains(t.Notes, n => n.Id == "MALHA_NAO_VERIFICADA");
     }
 
     private sealed class ToleranceComparer : IEqualityComparer<double>

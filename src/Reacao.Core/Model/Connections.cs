@@ -163,7 +163,10 @@ public abstract record SteelConnection
     public int Id { get; }
 
     /// <summary>Nó onde fica.</summary>
-    public int Node { get; }
+    public int Node { get; private init; }
+
+    /// <summary>A ligação num outro nó (nós fundidos: as barras passaram para ele).</summary>
+    public SteelConnection AtNode(int node) => this with { Node = node };
 
     /// <summary>Barra que apoia.</summary>
     public int SupportingMember { get; private init; }
