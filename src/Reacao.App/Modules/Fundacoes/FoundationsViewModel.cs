@@ -316,6 +316,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         if (Node != text)
             Bars.Clear();
         Node = text;
+        AutoLoads();
     }
 
     private string KindName(FoundationKind k) => Kinds.First(c => c.Value == k).Label;
@@ -357,6 +358,17 @@ public sealed partial class FoundationsViewModel : ObservableObject
             Span = Num(Math.Sqrt(Math.Pow(n2.X - n1.X, 2) + Math.Pow(n2.Y - n1.Y, 2)));
         if (f.Kind == FoundationKind.EdgeFooting)
             Gap = Num(Math.Max(0, f.A / 2 - first.Ap / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY)));
+        AutoLoads();
+    }
+
+    /// <summary>
+    /// Com cálculo feito e sem esforços na tela, o nó escolhido já traz as reações (antes era preciso apertar "Do modelo"
+    /// a cada sapata, e Verificar pedia as reações).
+    /// </summary>
+    private void AutoLoads()
+    {
+        if (Loads.Count == 0 && _results().Model is { } m && int.TryParse(Node.Trim(), out var node) && m.Supports.Any(x => x.Node.Id == node))
+            FromModel();
     }
 
     /// <summary>Grava a fundação dos campos no documento (troca a escolhida, ou cria uma nova), com desfazer.</summary>
