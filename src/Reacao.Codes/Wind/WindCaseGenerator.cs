@@ -161,11 +161,13 @@ public static class WindCaseGenerator
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
         int s3Group, IReadOnlyList<double> cpi, IReadOnlyList<double>? directions = null, IReadOnlyList<int>? panels = null,
         IReadOnlyList<WindNeighbor>? neighbors = null, double friction = 0, bool eccentric = false,
-        WindDominantOpening? opening = null)
+        WindDominantOpening? opening = null, double? isolatedFriction = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
         if (!(friction >= 0)) throw new ArgumentOutOfRangeException(nameof(friction), "O coeficiente de atrito não pode ser negativo.");
+        if (isolatedFriction is { } fi && !(fi >= 0 && fi < 1))
+            throw new ArgumentOutOfRangeException(nameof(isolatedFriction), "O coeficiente de atrito da cobertura isolada deve ficar entre 0 e 1.");
         if (cpi is null || cpi.Count == 0) throw new ArgumentException("Informe ao menos um Cpi.", nameof(cpi));
         if (opening is not null && !(opening.Ratio > 0)) throw new ArgumentOutOfRangeException(nameof(opening), "A razão de áreas da abertura dominante deve ser positiva.");
         directions ??= [0, 90, 180, 270];
@@ -241,7 +243,7 @@ public static class WindCaseGenerator
         if (walls.Count == 0 && neighbors is { Count: > 0 })
             warnings.Add("Vizinhança ignorada: a cobertura isolada (7.2) não tem fator de vizinhança na norma.");
         if (walls.Count == 0)
-            return IsolatedRoof(model, code, v0, s1, category, buildingClass, s3Group, directions, roofs, center, warnings);
+            return IsolatedRoof(model, code, v0, s1, category, buildingClass, s3Group, directions, roofs, center, warnings, isolatedFriction);
         // Altura da parede (h das Tabelas 6 a 8): topo horizontal mais alto das paredes. O oitão sobe até a cumeeira
         // pelas bordas inclinadas, que não contam; sem borda horizontal no topo, vale o ponto mais alto do pano.
         var eave = walls.Except(aboveRoof).Max(w => WallTop(w.Panel.Outline)) - z0;
@@ -788,7 +790,8 @@ public static class WindCaseGenerator
     /// </summary>
     private static WindGeneration IsolatedRoof(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass, int s3Group,
-        IReadOnlyList<double> directions, List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> roofs, Vector3 center, List<string> warnings)
+        IReadOnlyList<double> directions, List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> roofs, Vector3 center, List<string> warnings,
+        double? isolatedFriction)
     {
         var d = code.Raw.CoberturasIsoladas
             ?? throw new NotSupportedException($"Coberturas isoladas não cadastradas na {code.Designation}:{code.Edition}.");
@@ -832,17 +835,22 @@ public static class WindCaseGenerator
             if (slopeAxis != Vector3.Zero && Math.Abs(Vector3.Dot(w, slopeAxis)) < 0.5)
             {
                 // Atrito (7.2.2): Ft = c·q·a·b na direção do vento, nas duas faces juntas; por área do pano, c·q·cos θ.
-                if (d.Atrito is not { } f)
+                if (d.Atrito is not { } f && isolatedFriction is null)
                 {
                     warnings.AddPt($"Vento a {direction:0}°: paralelo à geratriz da cobertura isolada, sem caso (atrito não cadastrado nesta edição).");
                     continue;
                 }
+                // Coeficiente informado por quem chama tem prioridade sobre o da edição (0,5 impresso na de 2023, 0,05 na de 1988).
+                var c = isolatedFriction ?? d.Atrito!.Coeficiente;
+                var item = d.Atrito?.Item ?? "7.2.2";
                 var drag = new LoadCase($"Vento {direction:0}° cobertura isolada atrito") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
-                drag.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}° paralelo à geratriz, atrito Ft = {f.Coeficiente:0.0#}·q·a·b ({f.Item}), q = {q:0.###} kN/m².");
+                drag.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}° paralelo à geratriz, atrito Ft = {c:0.0##}·q·a·b ({item}), q = {q:0.###} kN/m².");
                 foreach (var (panel, normal, _) in roofs)
-                    drag.Add(new PanelLoad(panel.Id, f.Coeficiente * q * Math.Abs(normal.Z) * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
+                    drag.Add(new PanelLoad(panel.Id, c * q * Math.Abs(normal.Z) * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
                 cases.Add(new WindCase(drag, direction, 0));
-                warnings.AddPt($"Vento a {direction:0}°: paralelo à geratriz, atrito da cobertura isolada com Ft = {f.Coeficiente:0.0#}·q·a·b ({f.Item}).");
+                warnings.AddPt($"Vento a {direction:0}°: paralelo à geratriz, atrito da cobertura isolada com Ft = {c:0.0##}·q·a·b ({item}).");
+                if (c >= 0.1)
+                    warnings.AddPt($"Atrito da cobertura isolada com coeficiente {c:0.0##}: é o valor impresso na NBR 6123:2023; a de 1988 trazia 0,05, e o atrito em superfícies (6.1.5 e EN 1991-1-4, 7.5) fica entre 0,01 e 0,04 por face. Confira se o atrito governa a estrutura.");
                 continue;
             }
             var along = points.Select(p => Vector3.Dot(p, w)).ToList();
