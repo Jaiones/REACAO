@@ -181,16 +181,23 @@ public static class RevitExchange
             used.Add(m);
         }
 
-        var slabs = model.Plates.Where(IsSolidSlab).ToList();
+        var slabs = model.Plates.Where(IsFlatSlab).ToList();
         var ignored = new (int Count, string Name)[]
         {
-            (model.Plates.Count - slabs.Count, "placas (só vão as lajes maciças de concreto na horizontal)"), (model.Shells.Count, "cascas"), (model.Solids.Count, "sólidos"), (model.LoadCases.Count, "casos de carga"),
+            (model.Plates.Count - slabs.Count, "placas (só vão as lajes de concreto na horizontal)"), (model.Shells.Count, "cascas"), (model.Solids.Count, "sólidos"), (model.LoadCases.Count, "casos de carga"),
         };
         if (ignored.Any(i => i.Count > 0))
             warnings.Add($"Não vão para o Revit: {string.Join(", ", ignored.Where(i => i.Count > 0).Select(i => $"{i.Count} {i.Name}"))}.");
 
         if (slabs.Where(p => p.Regions is { Count: > 0 }).Select(p => p.Id).ToList() is { Count: > 0 } regions)
             warnings.Add($"Capitéis, rebaixos e regiões maciças não vão para o Revit; lajes: {string.Join(", ", regions)}.");
+
+        if (slabs.Where(p => LowerOf(p).Thickness > 0).Select(p => p.Id).ToList() is { Count: > 0 } layered)
+            warnings.Add($"Lajes aliviadas vão como piso de duas camadas, sem o desenho das nervuras: {string.Join(", ", layered)}. No Revit, o volume da camada de baixo não é só concreto.");
+        if (slabs.Where(p => p.System is { Type: not (SlabType.Solid or SlabType.PostTensioned) } && LowerOf(p).Thickness == 0).Select(p => p.Id).ToList() is { Count: > 0 } massive)
+            warnings.Add($"Lajes sem as medidas da capa e da altura vão como maciças: {string.Join(", ", massive)}.");
+        if (slabs.Where(p => p.Tendons is { Count: > 0 }).Select(p => p.Id).ToList() is { Count: > 0 } tendons)
+            warnings.Add($"Os cabos de protensão não vão para o Revit; lajes: {string.Join(", ", tendons)}.");
 
         var concrete = new Dictionary<int, Material>();
         foreach (var f in model.Foundations)
@@ -217,14 +224,35 @@ public static class RevitExchange
             warnings);
     }
 
-    private static bool IsSolidSlab(Plate p) => p is { Kind: PlateKind.Slab, System: null or { Type: SlabType.Solid } }
+    private static bool IsFlatSlab(Plate p) => p.Kind == PlateKind.Slab
         && p.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && p.Outline.All(q => Math.Abs(q.Z - p.Outline[0].Z) < 1e-3);
+
+    /// <summary>O que fica embaixo da capa na laje aliviada; espessura zero na maciça e na que não tem as medidas.</summary>
+    private static (double Thickness, string Name) LowerOf(Plate p)
+    {
+        if (p.System is not { Type: not (SlabType.Solid or SlabType.PostTensioned) } s || (s.TotalHeight ?? p.Thickness) - s.Topping is not (> 1e-3 and var depth) || !(s.Topping > 0))
+            return default;
+        var ribs = s is { RibSpacing: > 0, RibWidth: > 0 } ? $" {s.RibWidth * 100:0.#}/{s.RibSpacing * 100:0.#} cm" : "";
+        return (depth, s.Type switch
+        {
+            SlabType.Ribbed => $"Nervuras{ribs}",
+            SlabType.HollowCore => $"Painel alveolar {s.Product}",
+            SlabType.SteelDeck => $"Steel deck {s.Product}",
+            _ => $"Vigotas{ribs} {s.Product}",
+        });
+    }
 
     /// <summary>A placa do modelo é o plano médio, como no IFC.</summary>
     private static RevitSlab SlabOf(Plate p)
     {
         List<RevitPoint> Top(IReadOnlyList<Vector3> loop) => loop.Select(q => new RevitPoint(q.X, q.Y, p.Outline[0].Z + p.Thickness / 2)).ToList();
-        return new RevitSlab(p.Id, Foundation: false, Top(p.Outline), p.Thickness, p.Material.Name) { Openings = (p.Openings ?? []).Select(Top).ToList() };
+        var (lower, name) = LowerOf(p);
+        return new RevitSlab(p.Id, Foundation: false, Top(p.Outline), lower > 0 ? lower + p.System!.Topping!.Value : p.Thickness, p.Material.Name)
+        {
+            LowerThickness = lower,
+            LowerMaterial = name?.Trim() ?? "",
+            Openings = (p.Openings ?? []).Select(Top).ToList(),
+        };
     }
 
     private static RevitSlab SlabOf(StructuralModel model, Foundation f, string material)

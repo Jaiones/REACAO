@@ -82,6 +82,7 @@ public static class IfcPhysicalExporter
             cuts[(member, c.Node)] = cut;
 
         var missing = 0;
+        var drawn = new Dictionary<(bool Plate, int Id), IfcBuiltElement>();
         foreach (var m in model.Members.OrderBy(m => m.Id))
         {
             var loops = outline(m.Section) ?? Rectangle(m.Section);
@@ -103,9 +104,18 @@ public static class IfcPhysicalExporter
             // Placement: z ao longo da barra (direção da extrusão), x no y local; o v do perfil cai então no z local.
             var placement = Place(new Vector3(m.Start.X, m.Start.Y, m.Start.Z) + x * start, x, y);
             var shape = Extrusion(Profile(db, m.Section.Name, loops), length);
-            IfcBuiltElement element = Math.Abs(x.Z) > 0.999 ? new IfcColumn(storey, placement, shape)
-                : Math.Abs(x.Z) < 1e-3 ? new IfcBeam(storey, placement, shape)
-                : new IfcMember(storey, placement, shape);
+            // Classe pela função da barra; sem função, pela direção (vertical = pilar, horizontal = viga).
+            var role = m.Design?.Role ?? MemberRole.Generic;
+            IfcBuiltElement element = role switch
+            {
+                MemberRole.Column => new IfcColumn(storey, placement, shape) { PredefinedType = IfcColumnTypeEnum.COLUMN },
+                MemberRole.Beam => new IfcBeam(storey, placement, shape) { PredefinedType = IfcBeamTypeEnum.BEAM },
+                MemberRole.Brace or MemberRole.Tie => new IfcMember(storey, placement, shape) { PredefinedType = IfcMemberTypeEnum.BRACE },
+                MemberRole.Purlin => new IfcMember(storey, placement, shape) { PredefinedType = IfcMemberTypeEnum.PURLIN },
+                _ when Math.Abs(x.Z) > 0.999 => new IfcColumn(storey, placement, shape) { PredefinedType = IfcColumnTypeEnum.COLUMN },
+                _ when Math.Abs(x.Z) < 1e-3 => new IfcBeam(storey, placement, shape) { PredefinedType = IfcBeamTypeEnum.BEAM },
+                _ => new IfcMember(storey, placement, shape) { PredefinedType = IfcMemberTypeEnum.MEMBER },
+            };
             element.Name = $"Barra {m.Id}";
             element.ObjectType = m.Section.Name;
             Add(element, m.Material.Name, m.Material.Kind);
@@ -124,6 +134,7 @@ public static class IfcPhysicalExporter
                 _ = new IfcOpeningElement(element, new IfcLocalPlacement(placement, new IfcAxis2Placement3D(new IfcCartesianPoint(db, 0, 0, 0))),
                     new IfcProductDefinitionShape(new IfcShapeRepresentation(solid))) { Name = "Furo na alma" };
             }
+            drawn[(false, m.Id)] = element;
         }
 
         if (missing > 0)
@@ -138,9 +149,40 @@ public static class IfcPhysicalExporter
         foreach (var c in connections ?? [])
             Connection(c);
 
+        Reinforcement();
+
         foreach (var (ifc, elements) in byMaterial.Values)
             _ = new IfcRelAssociatesMaterial(ifc, elements);
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
+
+        // Armadura adotada: o modelo guarda quantidade, bitola e espaçamento, não a posição das barras, então ela vai como texto
+        // no elemento (Reacao_Reinforcement), sem IfcReinforcingBar.
+        void Reinforcement()
+        {
+            var br = System.Globalization.CultureInfo.GetCultureInfo("pt-BR"); // bitola em mm com vírgula, como no projeto
+            string Bars(BarSet b) => string.Format(br, "{0} Ø {1:0.#} mm", b.Count, b.Diameter * 1000);
+            string Mesh(SlabBars b) => string.Format(br, "Ø {0:0.#} mm c/ {1:0.#} cm", b.Diameter * 1000, b.Spacing * 100);
+            var count = 0;
+            void Set(bool plate, int id, IEnumerable<(string Name, string? Value)> values)
+            {
+                var props = values.Where(v => v.Value is not null)
+                    .Select(v => (IfcProperty)new IfcPropertySingleValue(db, v.Name, new IfcLabel(v.Value!))).ToList();
+                if (props.Count == 0 || !drawn.TryGetValue((plate, id), out var e))
+                    return;
+                _ = new IfcPropertySet(e, IfcNames.ReinforcementSet, props);
+                count++;
+            }
+
+            foreach (var r in model.Reinforcements)
+                Set(false, r.Member, [("Inferior", r.Bottom is { } b ? Bars(b) : null), ("Superior", r.Top is { } t ? Bars(t) : null),
+                    ("Longitudinal", r.Longitudinal is { } l ? Bars(l) : null),
+                    ("Estribos", r.Stirrups is { } st ? string.Format(br, "Ø {0:0.#} mm c/ {1:0.#} cm, {2} ramos", st.Diameter * 1000, st.Spacing * 100, st.Legs) : null)]);
+            foreach (var r in model.SlabReinforcements)
+                Set(true, r.Plate, [("Inferior X", r.BottomX is { } bx ? Mesh(bx) : null), ("Inferior Y", r.BottomY is { } by ? Mesh(by) : null),
+                    ("Superior X", r.TopX is { } tx ? Mesh(tx) : null), ("Superior Y", r.TopY is { } ty ? Mesh(ty) : null)]);
+            if (count > 0)
+                warnings.Add($"{count} armadura(s) adotada(s) vão como texto no elemento (Reacao_Reinforcement): as barras não são desenhadas, porque o modelo não guarda a posição delas.");
+        }
 
         void Plate(Plate p)
         {
@@ -162,7 +204,8 @@ public static class IfcPhysicalExporter
             IfcBuiltElement Piece(string name, string piece, IReadOnlyList<SectionLoop> loops, double from, double depth)
             {
                 var shape = Extrusion(Profile(db, piece, loops), depth, from);
-                IfcBuiltElement e = wall ? new IfcWall(storey, Place(o, z, x), shape) : new IfcSlab(storey, Place(o, z, x), shape);
+                IfcBuiltElement e = wall ? new IfcWall(storey, Place(o, z, x), shape) { PredefinedType = IfcWallTypeEnum.SOLIDWALL }
+                    : new IfcSlab(storey, Place(o, z, x), shape) { PredefinedType = IfcSlabTypeEnum.FLOOR };
                 e.Name = name;
                 e.ObjectType = piece;
                 Add(e, p.Material.Name, p.Material.Kind);
@@ -174,7 +217,7 @@ public static class IfcPhysicalExporter
                          && s.RibSpacing > 0 && s.RibWidth > 0 && s.Topping > 0 && s.TotalHeight > s.Topping;
             var layer = ribbed ? s!.Topping!.Value : p.Thickness;
             List<SectionLoop> main = [new(outer, false), .. holes.Concat(recesses.Select(r => Flat(r.Outline))).Select(h => new SectionLoop(h, true))];
-            Piece(label, ribbed ? $"capa {layer * 100:0.#} cm" : $"{p.Thickness * 100:0.#} cm", main, top - layer, layer);
+            drawn[(true, p.Id)] = Piece(label, ribbed ? $"capa {layer * 100:0.#} cm" : $"{p.Thickness * 100:0.#} cm", main, top - layer, layer);
 
             if (s is not null && s.Type != SlabType.Solid && !ribbed)
                 warnings.Add($"Placa {p.Id}: sólido maciço na espessura (tipo {s.Type} sem as medidas de nervura, capa e altura).");
@@ -287,8 +330,8 @@ public static class IfcPhysicalExporter
                 var shape = new IfcProductDefinitionShape(new IfcShapeRepresentation(FaceSet(db, piece.Faces)));
                 IfcElement e = piece.Kind switch
                 {
-                    PhysicalPieceKind.Plate => new IfcPlate(assembly, placement, shape),
-                    PhysicalPieceKind.Profile => new IfcMember(assembly, placement, shape),
+                    PhysicalPieceKind.Plate => new IfcPlate(assembly, placement, shape) { PredefinedType = IfcPlateTypeEnum.SHEET },
+                    PhysicalPieceKind.Profile => new IfcMember(assembly, placement, shape) { PredefinedType = IfcMemberTypeEnum.MEMBER },
                     PhysicalPieceKind.Bolt => new IfcMechanicalFastener(assembly, placement, shape) { PredefinedType = IfcMechanicalFastenerTypeEnum.BOLT },
                     PhysicalPieceKind.AnchorBolt => new IfcMechanicalFastener(assembly, placement, shape) { PredefinedType = IfcMechanicalFastenerTypeEnum.ANCHORBOLT },
                     _ => new IfcFastener(assembly, placement, shape) { PredefinedType = IfcFastenerTypeEnum.WELD },
@@ -386,8 +429,18 @@ public static class IfcPhysicalExporter
 
     private static IfcProfileDef Profile(DatabaseIfc db, string name, IReadOnlyList<SectionLoop> loops)
     {
-        IfcPolyline Closed(IReadOnlyList<(double U, double V)> pts) =>
-            new(db, pts.Append(pts[0]).Select(p => Tuple.Create(p.U, p.V)));
+        // O último ponto é o mesmo objeto do primeiro (regra GEM111 da buildingSMART), e pontos repetidos em seguida saem.
+        IfcPolyline Closed(IReadOnlyList<(double U, double V)> pts)
+        {
+            var points = pts.Where((p, i) => i == 0 || Math.Abs(p.U - pts[i - 1].U) > 1e-9 || Math.Abs(p.V - pts[i - 1].V) > 1e-9)
+                .Select(p => new IfcCartesianPoint(db, p.U, p.V)).ToList();
+            if (points.Count > 1 && Same(points[^1], points[0]))
+                points.RemoveAt(points.Count - 1);
+            return new IfcPolyline([.. points, points[0]]);
+        }
+
+        static bool Same(IfcCartesianPoint a, IfcCartesianPoint b) =>
+            Math.Abs(a.Coordinates[0] - b.Coordinates[0]) < 1e-9 && Math.Abs(a.Coordinates[1] - b.Coordinates[1]) < 1e-9;
         var outer = loops.First(l => !l.IsHole);
         var holes = loops.Where(l => l.IsHole).Select(l => (IfcCurve)Closed(l.Points)).ToList();
         return holes.Count == 0

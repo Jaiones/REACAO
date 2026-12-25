@@ -247,6 +247,31 @@ public sealed class ConnectionsModuleTests : IDisposable
         c.SelectedPart = null;
         Assert.Empty(c.PartSteps);
         Assert.Null(c.Pieces.Selected);
+
+        // Clique na vista: o raio que passa por uma face da chapa escolhe a peça dela na aba Resultados.
+        var plate = c.Pieces.Plates.First(p => c.PartResults.Any(r => r.Part == p.Part));
+        // A face de fora (a de contato fica atrás de outra peça) e perto de um canto, longe dos parafusos.
+        int? Shoot(Vector3[] f, out Vector3 at)
+        {
+            var middle = new Vector3(f.Average(v => v.X), f.Average(v => v.Y), f.Average(v => v.Z));
+            at = f[0] * 0.9 + middle * 0.1;
+            var n = Vector3.Cross(f[1] - f[0], f[2] - f[0]).Normalized();
+            return c.Pieces.PartAt(at + n * 2, n * -1);
+        }
+
+        var center = new Vector3(0, 0, 0);
+        Assert.Contains(plate.Faces.Where(f => f.Length >= 3), f => Shoot(f, out center) == plate.Part);
+        Assert.Null(c.Pieces.PartAt(center + new Vector3(50, 50, 50), new Vector3(0, 0, 1)));
+        c.PickedPart = plate.Part;
+        Assert.Equal(plate.Part, c.SelectedPart?.Part);
+        Assert.Equal(plate.Part, c.Pieces.Selected);
+
+        // Trocar de ligação e voltar não apaga as cores nem a tabela da última conta.
+        var row = c.Selected;
+        c.Selected = null;
+        c.Selected = row;
+        Assert.Equal(parts.Keys.Order(), c.Pieces.Utilization!.Keys.Order());
+        Assert.Equal(parts.Count, c.PartResults.Count);
     }
 
     // Aba Elementos finitos (8.6a, ADR 0162): a rigidez pela malha (ConnectionFem.RotationalStiffness), fora do fio da tela.

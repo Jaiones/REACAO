@@ -6,9 +6,9 @@ using static Reacao.Revit.RebarSheet;
 namespace Reacao.Revit;
 
 /// <summary>
-/// Folha de um vão de viga já armado (ADR 0180, 10.1f), pela mesma regra da do pilar e no arranjo que o João escolheu: elevação
+/// Folha de um vão de viga já armado (ADR 0180, 10.1f), pela mesma regra da do pilar e no arranjo que o João escolheu, desenhada por <see cref="PieceSheets"/>: elevação
 /// em 1:50 com as barras de cima destacadas acima dela e as de baixo, abaixo; faixas de estribo cotadas; à direita, a seção no
-/// meio do vão em 1:25 com o estribo embaixo; e a tabela de ferros.
+/// meio do vão em 1:25 com o estribo embaixo.
 /// </summary>
 public static class BeamSheet
 {
@@ -23,10 +23,12 @@ public static class BeamSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        Build(doc, "A viga", "da viga", ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar), bar, number, titleBlock, (sheet, area, assembly, beam, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, beam, rebars, warnings));
+        PieceSheets.CreateOne(doc, Kind(doc), bar, number, titleBlock);
 
-    /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element beam, List<Rebar> rebars, List<string> warnings)
+    internal static PieceSheets.Kind Kind(Document doc) => new("V", "A viga", "da viga", "das vigas",
+        (sheet, area, assembly, bar, beam, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, beam, rebars, warnings));
+
+    private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element beam, List<Rebar> rebars, List<string> warnings)
     {
         if (beam.Location is not LocationCurve { Curve: Line line } || Math.Abs(line.Direction.Z) > 1e-3)
             throw new InvalidOperationException($"A viga {bar} não é reta e horizontal: a folha ainda não atende esse caso.");
@@ -50,6 +52,8 @@ public static class BeamSheet
         along = side.RightDirection;
         var section = Facing("Seção A-A", ScaleFor(Extent(corners, XYZ.BasisZ), 100, 25, 50), ViewDetailLevel.Fine, corners, SectionMargin,
             v => Math.Abs(v.ViewDirection.DotProduct(along)) > 0.99, AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB);
+        var letter = CutLetter(doc, sheet);
+        section.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"SEÇÃO {letter}-{letter}");
         var cut = new ElementId(BuiltInCategory.OST_Sections);
         if (section.CanCategoryBeHidden(cut))
             section.SetCategoryHidden(cut, true);
@@ -92,9 +96,9 @@ public static class BeamSheet
 
         var (upper, lower) = (Rows(above), Rows(below));
         // Acima do balão do corte, que passa uns 16 mm da viga.
-        var over = height / 2 + 24 + Row * Math.Max(0, upper.Count - 1);
+        var over = height / 2 + 27 + Row * Math.Max(0, upper.Count - 1);
         var (x, y) = (Left + length / 2, area.Height - 50 - over);
-        var place = Place(doc, sheet, area, side, middle, x, y, "1", length / 2, -(over + 12));
+        var place = Place(doc, sheet, area, side, middle, x, y, $"V{bar}", length / 2, -(over + 12));
         void Lay(Rebar rebar, double up)
         {
             var (from, to) = Span(rebar);
@@ -104,17 +108,18 @@ public static class BeamSheet
             var axis = Axis(rebar);
             var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;
             var legsUp = straight < -ModelReader.ToFeet(0.02);
-            Tag(doc, side, rebar, tag, at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
+            // Posição em vários conjuntos: a etiqueta diria só a quantidade do primeiro.
+            Tag(doc, side, rebar, rebars.Count(r => MarkOf(r) == MarkOf(rebar)) == 1 ? tag : TagType(doc, "chamada", warnings), at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
         }
 
         for (var i = 0; i < upper.Count; i++)
             upper[i].ForEach(b => Lay(b, over - Row * i));
         // Abaixo da seta do corte.
-        Dimension(doc, side, beam, corners, faces, along, -XYZ.BasisZ, 17, style, "comprimento", warnings);
-        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 25, style, warnings, length: true);
+        Dimension(doc, side, beam, corners, faces, along, -XYZ.BasisZ, 21, style, "comprimento", warnings);
+        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 29, style, warnings, length: true);
         // A de baixo mais comprida fecha o desenho: as linhas descem da mais curta para ela.
         for (var i = 0; i < lower.Count; i++)
-            lower[i].ForEach(b => Lay(b, -(height / 2 + 43 + Row * (lower.Count - 1 - i))));
+            lower[i].ForEach(b => Lay(b, -(height / 2 + 47 + Row * (lower.Count - 1 - i))));
         side.CropBoxActive = false;
         doc.Regenerate();
         place();
@@ -122,8 +127,8 @@ public static class BeamSheet
         // À direita, a seção com as cotas e, embaixo dela, o estribo.
         var (wide, high) = (PaperOf(Extent(corners, section.RightDirection), section), PaperOf(Extent(corners, XYZ.BasisZ), section));
         var across = Left + length + 45 + wide / 2;
-        var center = area.Height - 50 - high / 2;
-        Place(doc, sheet, area, section, middle, across, center, "A", wide / 2, -(high / 2 + 12));
+        var center = y;
+        Place(doc, sheet, area, section, middle, across, center, letter, wide / 2, -(high / 2 + 12));
         Dimension(doc, section, beam, corners, faces, section.RightDirection, -XYZ.BasisZ, 7, style, "largura", warnings);
         Dimension(doc, section, beam, corners, faces, XYZ.BasisZ, -section.RightDirection, 7, style, "altura", warnings);
         var next = high / 2 + 18;
@@ -138,8 +143,5 @@ public static class BeamSheet
             Tag(doc, section, shape, group.Count() == 1 ? tag : TagType(doc, "chamada", warnings), at - XYZ.BasisZ * (Paper(half + 10) * section.Scale), TagOrientation.Horizontal, warnings);
             next += 2 * half + 24;
         }
-
-        var under = Math.Min(y - height / 2 - 43 - Row * Math.Max(1, lower.Count), center - next);
-        return At(area, Left, under - 15);
     }
 }

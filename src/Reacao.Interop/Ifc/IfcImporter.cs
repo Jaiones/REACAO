@@ -727,14 +727,14 @@ public static class IfcImporter
             LocalAxisX = axisX,
         };
         var own = s.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values)).ToList();
-        if (own.Any(x => x.Item1 == IfcNames.PlateSet))
+        if (own.Any(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)))
         {
             plate = plate with
             {
                 System = IfcNames.FromJson<SlabSystem>(Text(own, IfcNames.PlateSet, IfcNames.SlabSystem)),
                 Regions = IfcNames.FromJson<List<SlabRegion>>(Text(own, IfcNames.PlateSet, IfcNames.Regions)),
                 Tendons = IfcNames.FromJson<List<SlabTendon>>(Text(own, IfcNames.PlateSet, IfcNames.Tendons)),
-                StiffnessFactor = own.Where(x => x.Item1 == IfcNames.PlateSet).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
+                StiffnessFactor = own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                     .FirstOrDefault(p => p.Name == IfcNames.Stiffness)?.NominalValue?.Value is double f && f is > 0 and <= 1 ? f : 1,
             };
         }
@@ -776,7 +776,7 @@ public static class IfcImporter
 
     /// <summary>Texto de uma propriedade do conjunto com o nome dado.</summary>
     private static string? Text(IEnumerable<(string? Set, IEnumerable<IfcProperty> Properties)> sets, string set, string name) =>
-        sets.Where(x => x.Set == set).SelectMany(x => x.Properties).OfType<IfcPropertySingleValue>()
+        sets.Where(x => IfcNames.Is(x.Set, set)).SelectMany(x => x.Properties).OfType<IfcPropertySingleValue>()
             .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value as string;
 
     private static IEnumerable<(string?, IEnumerable<IfcProperty>)> Sets(IfcProfileDef p) => p.HasProperties.Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.Properties.Values));
