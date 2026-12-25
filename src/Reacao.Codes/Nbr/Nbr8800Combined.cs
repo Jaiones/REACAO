@@ -28,7 +28,8 @@ public static class Nbr8800Combined
         return new CalcStep
         {
             Id = "nbr8800.flexocompressao",
-            Title = axialForce < 0 ? "Flexo-tração: interação" : "Força axial e momentos fletores: interação",
+            // Os chamadores usam sinais diferentes para N (tração positiva na barra, compressão positiva no pilar misto): título neutro.
+            Title = "Força axial e momentos fletores: interação",
             Formula = high ? "N_Sd/N_Rd + 8/9 · (M_x,Sd/M_x,Rd + M_y,Sd/M_y,Rd) ≤ 1,0" : "N_Sd/(2·N_Rd) + M_x,Sd/M_x,Rd + M_y,Sd/M_y,Rd ≤ 1,0",
             Symbols = new[]
             {
