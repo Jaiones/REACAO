@@ -23,6 +23,19 @@
         <Button Content="{l:Tr foundations.save}" Command="{Binding SaveCommand}" />
         <Button Content="{l:Tr foundations.delete}" Command="{Binding DeleteSavedCommand}" />
       </StackPanel>
+      <Button Content="{l:Tr foundations.resize}" Command="{Binding ResizeCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+              ToolTip.Tip="{l:Tr foundations.resize.hint}" />
+      <ItemsControl ItemsSource="{Binding Resizes}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="m:FootingResizeRow">
+            <Grid ColumnDefinitions="*">
+              <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Margin="0,2" IsVisible="{Binding Ok}" />
+              <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Margin="0,2" IsVisible="{Binding !Ok}" Foreground="{DynamicResource R.Danger}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button Content="{l:Tr foundations.resize.apply}" Command="{Binding ApplyResizeCommand}" IsVisible="{Binding CanApplyResize}" />
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
       <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
       <ItemsControl ItemsSource="{Binding Notes}">

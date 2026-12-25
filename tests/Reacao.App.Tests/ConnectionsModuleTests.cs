@@ -151,7 +151,7 @@ public sealed class ConnectionsModuleTests : IDisposable
 
         c.Fields.Single(f => f.Key == "angles.t").Text = "x";
         c.ApplyCommand.Execute(null);
-        Assert.Contains("angles.t", c.Error);
+        Assert.Contains("valor inválido \"x\"", c.Error);
         Assert.Same(a, Only());
 
         c.Face = c.Faces.Single(f => f.Value == SupportFace.ColumnWeb);

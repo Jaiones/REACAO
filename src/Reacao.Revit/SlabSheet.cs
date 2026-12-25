@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
+using Reacao.Interop.Revit;
 using static Reacao.Revit.RebarSheet;
 
 namespace Reacao.Revit;
@@ -76,7 +77,7 @@ public static class SlabSheet
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int slab, string number, string titleBlock = "")
     {
         ArgumentNullException.ThrowIfNull(doc);
-        var warnings = new List<string>();
+        var before = new List<string>();
         var chosen = ModelReader.Slabs(doc).Find(f => !ModelReader.IsFoundation(f) && BarNumbers.Of(f) == slab) ?? throw new InvalidOperationException($"A laje {slab} não está no projeto.");
         var floors = OnLevel(doc, chosen.LevelId);
         var rebars = RebarWriter.Existing(doc, floors.Select(f => f.Id).ToHashSet()).Select(doc.GetElement).Cast<Rebar>().ToList();
@@ -90,47 +91,48 @@ public static class SlabSheet
         }
 
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
-        using var all = new TransactionGroup(doc, $"Folha: {name}");
-        all.Start();
-        ViewSheet? sheet = null;
-        var tableAt = XYZ.Zero;
-        Do(doc, "Vistas", () =>
+        var lines = LinesOf(doc, block, before);
+        return SheetArrange.Compose(doc, $"Folha: {name}", before, (part, warnings) =>
         {
-            sheet = ViewSheet.Create(doc, block.Id);
-            (sheet.SheetNumber, sheet.Name) = (number, $"Armação - {name}");
-            doc.Regenerate();
-            tableAt = Draw(doc, sheet, name, floors, rebars, warnings);
-        });
-
-        ViewSchedule? table = null;
-        Do(doc, "Tabela de ferros", () => Try(warnings, "Tabela de ferros", () =>
-        {
-            table = ViewSchedule.CreateSchedule(doc, new ElementId(BuiltInCategory.OST_Rebar));
-            Fill(table, TableName(name), warnings);
-            var partition = table.Definition.AddField(table.Definition.GetSchedulableFields().First(f => f.ParameterId == new ElementId(BuiltInParameter.NUMBER_PARTITION_PARAM)));
-            partition.IsHidden = true;
-            table.Definition.AddFilter(new ScheduleFilter(partition.FieldId, ScheduleFilterType.BeginsWith, name + " "));
-        }));
-        if (table is not null)
-        {
-            Do(doc, "Tabela na folha", () =>
+            ViewSheet? sheet = null;
+            var (area, tableAt) = (default(RevitSheetArea), XYZ.Zero);
+            Do(doc, "Vistas", () =>
             {
-                table.RefreshData();
-                ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
+                sheet = ViewSheet.Create(doc, block.Id);
+                (sheet.SheetNumber, sheet.Name) = (number, $"Armação - {name}");
+                doc.Regenerate();
+                area = AreaOf(sheet, lines);
+                tableAt = Draw(doc, sheet, SheetArrange.Part(area, part), name, floors, rebars, warnings);
             });
-        }
 
-        all.Assimilate();
-        return (sheet!, warnings);
+            ViewSchedule? table = null;
+            Do(doc, "Tabela de ferros", () => Try(warnings, "Tabela de ferros", () =>
+            {
+                table = ViewSchedule.CreateSchedule(doc, new ElementId(BuiltInCategory.OST_Rebar));
+                Fill(table, TableName(name), warnings);
+                var partition = table.Definition.AddField(table.Definition.GetSchedulableFields().First(f => f.ParameterId == new ElementId(BuiltInParameter.NUMBER_PARTITION_PARAM)));
+                partition.IsHidden = true;
+                table.Definition.AddFilter(new ScheduleFilter(partition.FieldId, ScheduleFilterType.BeginsWith, name + " "));
+            }));
+            if (table is not null)
+            {
+                Do(doc, "Tabela na folha", () =>
+                {
+                    table.RefreshData();
+                    ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
+                });
+            }
+
+            return (sheet!, area);
+        });
     }
 
     /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, string name, List<Floor> floors, List<Rebar> rebars, List<string> warnings)
+    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, string name, List<Floor> floors, List<Rebar> rebars, List<string> warnings)
     {
         const double Left = 25, Between = 45, Top = 46, Table = 125, Title = 31, TitleWidth = 105;
         var corners = floors.SelectMany(OutlineOf).ToList();
         var middle = Middle(corners);
-        var area = AreaOf(doc, sheet);
         bool IsTop(Rebar r) => Height(r) > Middle(OutlineOf((Floor)doc.GetElement(r.GetHostId()))).Z;
         var faces = new[] { (Top: false, Title: "Armadura inferior"), (Top: true, Title: "Armadura superior") }
             .Select(f => (f.Top, f.Title, Bars: rebars.Where(r => IsTop(r) == f.Top).ToList())).Where(f => f.Bars.Count > 0).ToList();
@@ -212,8 +214,6 @@ public static class SlabSheet
         }
 
         var right = Left + (beside ? views.Count : 1) * (slot + Between);
-        if (right + Table > area.Width || (beside ? h : views.Count * h + Between + 10) > freeHeight)
-            warnings.Add(TooBig);
         return At(area, right, area.Height - Top);
     }
 

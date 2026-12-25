@@ -51,6 +51,11 @@ public class StairAndTankTests
         var sigma = BeamCracking.SteelStress(1, 0.09, steel, mfr);
         Assert.Equal(BeamCracking.Width(0.010, sigma, steel / 0.06, C25).Wk, s.CrackWidth, 12);
         Assert.Equal(s.Deflection <= 3.6 / 250 && s.CrackWidth <= 0.3e-3, s.Ok);
+
+        // Com a As do ELU informada, a adotada abaixo dela não atende, mesmo passando no serviço.
+        var short_ = Stair.Service(segments, 0.12, 1, 3, C25, ecs, steel, 0.010, required: 1.5 * steel);
+        Assert.Equal(1.5, short_.SteelRatio, 12);
+        Assert.False(short_.Ok);
     }
 
     [Fact]
