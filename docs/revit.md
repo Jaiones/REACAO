@@ -80,7 +80,8 @@ A sapata piramidal vai pela família "Sapata distribuída - Cônica", que o add-
 altura da borda e o topo plano do Reação, e o corte da folha cota as duas alturas. `docs/exemplos/sapata-piramidal-revit.rvtreacao`
 tem uma, e `sapata-piramidal-mudada-revit.rvtreacao` é a mesma com outras medidas, para ver a atualização.
 
-As lajes maciças de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2..., e com as malhas e os
+As lajes de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2...; a nervurada, a treliçada, a alveolar e a steel deck,
+como piso de duas camadas, a capa e o que fica embaixo dela. Vão também as malhas e os
 negativos do módulo de concreto: as malhas gravadas ou, com o modelo calculado, as do dimensionamento. As barras iguais de um pavimento
 têm a mesma posição. Com uma laje selecionada, **Folha de armação** cria uma folha só para todas as do nível: uma planta com a armadura
 inferior, outra com a superior e a tabela de ferros, na maior escala que couber (de 1:25 a 1:200). `docs/exemplos/laje-revit.rvtreacao` tem duas lajes, uma com abertura.
