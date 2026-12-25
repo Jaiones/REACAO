@@ -77,7 +77,18 @@ public static partial class ProjectMemorial
             chapters.Add(seismic);
         if (ultimate && Slabs(document, set) is { } slabs)
             chapters.Add(slabs with { Tables = [.. slabs.Tables, .. PrestressDesign(document, set)] });
+        var ultimateNames = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var supports = SupportEnvelopes(document, set, ultimateNames);
         var (loads, loadsOutside) = Loads(document, set);
+        if (SupportTable(supports) is { } reactions)
+        {
+            var l = loads ?? new MemorialChapter("Cargas e reações", [], []);
+            loads = l with
+            {
+                Paragraphs = [.. l.Paragraphs, "Reações de apoio: valores de cálculo (ELU) nos eixos globais; Fz > 0 = o apoio empurra a estrutura para cima (compressão na fundação), Fz < 0 = arrancamento. \"livre\" = o apoio não prende essa direção."],
+                Tables = [.. l.Tables, reactions],
+            };
+        }
         if (loads is not null)
             chapters.Add(loads);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
@@ -85,7 +96,7 @@ public static partial class ProjectMemorial
         if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
         if (Rates(document, ultimate ? forces : null) is { } rates)
-            chapters.Add(rates);
+            chapters.Add(Profiles(document) is { } profiles ? rates with { Tables = [.. rates.Tables, profiles] } : rates);
 
         // Avisos e erros do cálculo (carga que ficou fora, pano sem vento, caso fora das combinações) vão para as pendências.
         // O que as verificações não cobrem é a mesma lista do assistente (DesignCoverage).
@@ -100,6 +111,7 @@ public static partial class ProjectMemorial
         var data = MemorialBuilder.Build(document);
         data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
         var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
+        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count)] };
         if (level != ApostilaLevel.Tutorial)
             return doc;
         var member = exampleMember ?? results.Where(r => r.Checks.Count > 0).MaxBy(r => r.Utilization)?.MemberId ?? document.Members.FirstOrDefault()?.Id;
