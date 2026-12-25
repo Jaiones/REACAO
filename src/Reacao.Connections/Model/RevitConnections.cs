@@ -83,7 +83,8 @@ public static partial class RevitConnections
     {
         "Base plate" or "Tube base plate" or "Corner base plate" or "Base plate cut" or "Base plate with traverse, bolted" or "Base plate with traverse, welded" => 1,
         "Double side clip angle" or "Double side end plate with safety bolt" or "Through plate" or "Gusset plate for 2 diagonals" or "Gusset plate in center"
-            or "Two purlins with bolts" or "Two purlins with welds" or "Lap purlin plate" => 3,
+            or "Two purlins with bolts" or "Two purlins with welds" or "Lap purlin plate"
+            or "Double purlin splice angle connection" or "Double purlin splice folded plate connection" => 3,
         "Gusset plate for 3 diagonals" or "Four diagonals - middle gusset plate" => 4,
         _ => 2,
     };
@@ -188,6 +189,13 @@ public static partial class RevitConnections
                 if (Vertical(c.SupportingMember))
                 {
                     return ("Side rail connection bolts", null);
+                }
+
+                // Cantoneira ou chapa dobrada parafusada na mesa: "Single purlin ..." com uma terça, "Double purlin splice ... connection" com duas (leitura dos nomes; conferir no Revit 2026).
+                if (reads.Count > 0 && reads[0].Layout.BoltedSeat)
+                {
+                    var what = reads[0].Layout.Seat == PurlinSeat.Folded ? "folded plate" : "angle";
+                    return (reads.Count == 2 ? $"Double purlin splice {what} connection" : $"Single purlin {what}", null);
                 }
 
                 return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins with welds" : "Two purlins with bolts", null) : ("Purlin connection", null);
