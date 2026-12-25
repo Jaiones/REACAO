@@ -1364,6 +1364,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         }
 
         var (an, ct) = ends.Select(d => (An: d.NetArea(ag), Ct: d.Ct(ag))).MinBy(e => e.An * e.Ct);
+        // A ligação do modelo vence o critério digitado; se os dois divergem, um deles está errado e o usuário precisa saber.
+        if ((givenRatio is { } gr && Math.Abs(gr - an / ag) > 0.02) || (givenCt is { } gc && Math.Abs(gc - ct) > 0.02))
+            notes.Add(new(CriteriaIssueKind.Note, "TRACAO_CRITERIO_DIVERGE",
+                string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"A ligação do modelo dá A_n/A_g = {an / ag:0.###} e C_t = {ct:0.###}, diferentes do critério da barra (A_n/A_g = {givenRatio?.ToString("0.###", CultureInfo.GetCultureInfo("pt-BR")) ?? "vazio"}, C_t = {givenCt?.ToString("0.###", CultureInfo.GetCultureInfo("pt-BR")) ?? "vazio"}). Vale a ligação; confira qual está certa."),
+                Nbr8800.Ref("5.2.5")));
         return Nbr8800Tension.Resistance(ag, Math.Max(an, 1e-9), Math.Max(ct, 1e-9), steel, force); // linha que come a seção inteira reprova, sem exceção
     }
 

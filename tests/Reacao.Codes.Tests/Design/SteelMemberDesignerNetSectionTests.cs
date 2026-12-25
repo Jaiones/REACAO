@@ -100,4 +100,22 @@ public class SteelMemberDesignerNetSectionTests
         Assert.Contains(r.Notes, n => n.Id == "CRITERIO_INVALIDO" && n.Kind == CriteriaIssueKind.Error);
         Assert.Contains(r.Notes, n => n.Id == "TRACAO_SEM_FUROS");
     }
+
+    [Fact]
+    public void Ligacao_do_modelo_vence_o_criterio_e_avisa_quando_divergem()
+    {
+        // Mesma ligação do primeiro teste (C_t = 1 − 0,05/0,20 = 0,75); o critério diz C_t = 0,9: vale a ligação, com pendência.
+        var tf = ((Reacao.Catalogs.Sections.ISection)W460.Section).Tf;
+        var bolted = new NetSectionData(0.0205, [new NetChain([tf, tf, tf, tf], [])], ConnectionLength: 0.20, Eccentricity: 0.05);
+        var ag = W460.Properties.Area;
+        var an = ag - 4 * (0.0205 + 0.002) * tf;
+        var expected = Nbr8800Tension.Resistance(ag, an, 0.75, A572, 500).Resistance;
+
+        var differs = Check(new Holes(bolted, null), new() { [TensionKeys.Ct] = "0.9" });
+        Assert.Equal(500 / expected, differs.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.Contains(differs.Pending(), n => n.Id == "TRACAO_CRITERIO_DIVERGE");
+
+        var agrees = Check(new Holes(bolted, null), new() { [TensionKeys.Ct] = "0.75" });
+        Assert.DoesNotContain(agrees.Notes, n => n.Id == "TRACAO_CRITERIO_DIVERGE");
+    }
 }
