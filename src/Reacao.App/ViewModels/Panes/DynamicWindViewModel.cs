@@ -25,13 +25,15 @@ public sealed partial class DynamicWindViewModel : Document
 {
     private readonly Localizer _l;
     private readonly Action<EditCommand> _run;
-    private ModelDocument _document = new();
+    private readonly Func<ModelDocument> _document;
+    private ModelDocument? _computed; // documento do resultado mostrado
     private DynamicWindRunResult? _result;
 
-    public DynamicWindViewModel(Localizer l, Action<EditCommand> run)
+    public DynamicWindViewModel(Localizer l, Func<ModelDocument> document, Action<EditCommand> run)
     {
         _l = l;
         _run = run;
+        _document = document;
         Id = "DynamicWind";
         CanClose = true;
         CanFloat = true;
@@ -90,10 +92,9 @@ public sealed partial class DynamicWindViewModel : Document
     public ObservableCollection<string> Warnings { get; } = [];
 
     /// <summary>Lê o documento e traz V0, S1, S3 e a categoria do vento do projeto, quando há.</summary>
-    public void Refresh(ModelDocument document)
+    public void Refresh()
     {
-        _document = document;
-        if (document.Wind is not { } w)
+        if (_document().Wind is not { } w)
             return;
         var c = _l.Culture;
         V0 = w.V0.ToString("0.##", c);
@@ -131,8 +132,15 @@ public sealed partial class DynamicWindViewModel : Document
         IsBusy = true;
         try
         {
-            var (document, direction, category, zeta) = (_document, Direction.Value, Category.Value, Type.Value);
-            _result = await Task.Run(() => DynamicWindRun.Run(document, direction, v0, s1, s3, category, zeta, ca, width));
+            var (document, direction, category, zeta) = (_document(), Direction.Value, Category.Value, Type.Value);
+            var result = await Task.Run(() => DynamicWindRun.Run(document, direction, v0, s1, s3, category, zeta, ca, width));
+            if (!ReferenceEquals(document, _document()))
+            {
+                Error = _l["dynwind.error.changed"];
+                return;
+            }
+
+            (_result, _computed) = (result, document);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -178,8 +186,15 @@ public sealed partial class DynamicWindViewModel : Document
             return;
         }
 
+        if (!ReferenceEquals(_computed, _document()))
+        {
+            Error = _l["dynwind.error.changed"];
+            return;
+        }
+
         LoadCase[] cases = _result.Second is { } s ? [_result.Wind.Case, s.Wind.Case] : [_result.Wind.Case];
         _run(SeismicEdits.PutForceCases(cases, "edit.dynamicWindCase"));
+        _computed = _document();
         Summary += " " + _l.Format("dynwind.saved", string.Join("\", \"", cases.Select(x => x.Name)));
     }
 

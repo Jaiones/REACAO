@@ -29,6 +29,9 @@ public sealed class OpenFoamScreenTests : IDisposable
 
         public double? FailAt { get; set; }
 
+        /// <summary>Mensagens da direção que não estabiliza (a 0° tudo estabiliza).</summary>
+        public string[] Unstable { get; init; } = ["média"];
+
         public Task<OpenFoamInstallation?> LocateAsync(string? configured, CancellationToken cancellationToken = default) =>
             Task.FromResult<OpenFoamInstallation?>(new OpenFoamInstallation("/opt/of/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native));
 
@@ -42,7 +45,8 @@ public sealed class OpenFoamScreenTests : IDisposable
             // Resíduo do solver como o runner informa: duas iterações, para o gráfico.
             progress?.Report(new OpenFoamProgress(foamCase.Solver, 0.5, "x") { Residuals = [(1, 1.0), (250, 0.01)] });
             var cps = foamCase.Panels.Select(p => new PanelPressureCoefficient(p, foamCase.Direction, p == 1 ? 0.77 : -0.4, 0.01)).ToList();
-            return Task.FromResult(new OpenFoamRun(cps, AllStable || foamCase.Direction == 0, ["média"]));
+            var stable = AllStable || foamCase.Direction == 0;
+            return Task.FromResult(new OpenFoamRun(cps, stable, stable ? ["média"] : Unstable));
         }
     }
 
@@ -75,6 +79,22 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.False(f.Results.Last().Stable);
         Assert.Contains("v2506", f.InstallationText);
         Assert.Equal("/opt/of", _s.Store.Load().OpenFoamPath); // caminho é da máquina, vai para as preferências
+    }
+
+    /// <summary>Direção que não estabiliza: "não convergiu" só nos panos que a leitura do Cp apontou.</summary>
+    [Fact]
+    public async Task Only_the_panels_still_varying_are_marked_not_converged()
+    {
+        _s.Vm.OpenFoamBridge = new FakeBridge { Unstable = ["Pano 2: Cp ainda variando (erro da média 0.05 nas últimas 120 iterações).", "média"] };
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        Assert.True(_s.Vm.Registry.Run("loads.openfoam"));
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        f.Path = "/opt/of";
+        await f.RunCommand.ExecuteAsync(null);
+        var at90 = f.Results.Where(r => r.Direction == "90°").ToList();
+        Assert.Equal([2], at90.Where(r => !r.Stable).Select(r => r.Panel));
+        Assert.All(f.Results.Where(r => r.Direction == "0°"), r => Assert.True(r.Stable));
     }
 
     // Rodada interrompida no meio: a direção já gravada sai da seleção e "Rodar" continua com as que faltam.
@@ -187,5 +207,33 @@ public sealed class OpenFoamScreenTests : IDisposable
         await f.RunCommand.ExecuteAsync(null);
         Assert.Equal("", f.Error);
         Assert.False(Directory.Exists(old));
+    }
+
+    /// <summary>
+    /// Águas recuadas 0,25 m das paredes de beiral (como o galpão IBLab): a tela avisa antes de rodar; fechar só no túnel
+    /// não mexe nos panos do documento e fica nas mensagens gravadas de cada direção.
+    /// </summary>
+    [Fact]
+    public async Task Gaps_are_warned_before_running_and_closing_is_recorded()
+    {
+        var model = ModelFile.FromJson(ShedWithWind());
+        Vector3 P(double x, double y, double z) => new(x, y, z);
+        model.SetLoadPanel(new LoadPanel(5, [P(0, 0.25, 6.05), P(40, 0.25, 6.05), P(40, 10, 8), P(0, 10, 8)]));
+        model.SetLoadPanel(new LoadPanel(6, [P(0, 10, 8), P(40, 10, 8), P(40, 19.75, 6.05), P(0, 19.75, 6.05)]));
+        _s.Vm.OpenFoamBridge = new FakeBridge { AllStable = true };
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        Assert.True(_s.Vm.Registry.Run("loads.openfoam"));
+        var f = _s.Vm.OpenFoam!;
+        Assert.Contains("pano 5 a 0,255 m do pano 1", f.GapWarning);
+
+        f.CaseFolder = _dir;
+        f.Path = "/opt/of";
+        f.CloseGaps = true;
+        await f.RunCommand.ExecuteAsync(null);
+
+        var tunnel = _s.Vm.Session.Document.WindTunnel;
+        Assert.All(tunnel, t => Assert.StartsWith("Frestas fechadas só na geometria do túnel", t.Messages![0], StringComparison.Ordinal));
+        Assert.Contains("0°: Frestas fechadas", f.Messages);
+        Assert.Equal(0.25, _s.Vm.Session.Document.LoadPanels[5].Outline[0].Y, 12);
     }
 }

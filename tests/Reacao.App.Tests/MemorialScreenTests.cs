@@ -68,9 +68,10 @@ public sealed class MemorialScreenTests : IDisposable
 
         var path = Path.Combine(Path.GetTempPath(), $"memorial-{Guid.NewGuid():N}.html");
         string? opened = null;
+        var model = Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
         var screen = new Reacao.App.ViewModels.Panes.MemorialViewModel(_s.L)
         {
-            Source = () => (_s.Vm.ResultsView.Set, Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document)),
+            Source = () => (_s.Vm.ResultsView.Set, model),
             PickPath = _ => Task.FromResult<string?>(path),
             OpenFile = p => opened = p,
         };

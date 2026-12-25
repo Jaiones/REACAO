@@ -16,7 +16,7 @@ public class CoreShapeGuardTests
 
     [Theory]
     [InlineData(typeof(Node), "Id,X,Y,Z")]
-    [InlineData(typeof(Member), "AxialLimit,Behavior,ConnectionAtEnd,ConnectionAtStart,Criterion,Design,End,EndPoint,Foundation,Id,InertiaVariation,IsPrismatic,Length,Material,Modifiers,OffsetAtEnd,OffsetAtStart,Placement,RollAngle,Section,SectionAtEnd,SectionStations,Start,StartPoint,WarpingRestraint")]
+    [InlineData(typeof(Member), "AxialLimit,Behavior,ConnectionAtEnd,ConnectionAtStart,Criterion,Design,End,EndPoint,Foundation,Id,InertiaVariation,IsPrismatic,Length,Material,Modifiers,OffsetAtEnd,OffsetAtStart,Placement,RollAngle,Section,SectionAtEnd,SectionStations,Start,StartPoint,WarpingRestraint,WindExtraWidth")]
     [InlineData(typeof(Support), "Axes,Fixes,Node,Springs")]
     [InlineData(typeof(SolidElement), "Faces,Id,IsHexahedron,Material,Nodes,PoissonRatio,Volume")]
     public void Copied_entities_have_known_properties(Type type, string expected) =>
@@ -36,7 +36,7 @@ public class CoreShapeGuardTests
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
         // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SeismicCases,Shells,SlabReinforcements,Solids,Space,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,PileGroups,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SeismicCases,Shells,SlabReinforcements,Solids,Space,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
             Shape(typeof(StructuralModel)));
 
     [Fact]

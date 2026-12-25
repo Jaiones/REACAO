@@ -157,6 +157,12 @@ namespace Reacao.Core.IO;
 /// topo em volta do pilar); sem eles, a sapata tem altura constante.
 /// </para>
 /// <para>
+/// Versão 44 (ADR 0268): estacas em grupo (<c>pileGroups</c>); sem a lista, as molas das estacas são independentes.
+/// </para>
+/// <para>
+/// Versão 45 (ADR 0269): largura extra da barra só ao vento (<c>members[].windExtraWidth</c>, m), omitida quando zero.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -164,7 +170,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 43;
+    public const int FormatVersion = 45;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -178,6 +184,9 @@ public static class ModelFile
     };
 
     public static void Save(StructuralModel model, string path) => File.WriteAllText(path, ToJson(model));
+
+    /// <summary>A ligação como fica no arquivo (comparar ligações iguais sem conhecer cada tipo).</summary>
+    public static string ConnectionJson(SteelConnection c) => JsonSerializer.Serialize(ConnectionDto.From(c), Options);
 
     public static StructuralModel Load(string path) => FromJson(File.ReadAllText(path));
 
@@ -234,6 +243,7 @@ public static class ModelFile
                 Design = m.Design is { IsDefault: false } d ? d : null,
                 Criterion = LinkDto(model, m.Criterion),
                 Placement = PlacementDto.From(m.Placement),
+                WindExtraWidth = m.WindExtraWidth > 0 ? m.WindExtraWidth : null,
             }).ToList(),
             Supports = model.Supports.OrderBy(s => s.Node.Id).Select(s => new SupportDto
             {
@@ -284,6 +294,7 @@ public static class ModelFile
             WindTunnel = model.WindTunnel.Count == 0 ? null : model.WindTunnel.Select(TunnelDto.From).ToList(),
             NeighborBuildings = model.NeighborBuildings.Count == 0 ? null : model.NeighborBuildings.Select(NeighborDto.From).ToList(),
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.FindNode(id) is not null)).ToList() is { Count: > 0 } foundations ? foundations : null,
+            PileGroups = model.PileGroups.Where(g => g.Nodes.All(id => model.FindNode(id) is not null)).ToList() is { Count: > 0 } piles ? piles : null,
             Reinforcements = model.Reinforcements.Where(r => model.FindMember(r.Member) is not null).ToList() is { Count: > 0 } bars ? bars : null,
             SlabReinforcements = model.SlabReinforcements.Where(r => model.FindPlate(r.Plate) is not null).ToList() is { Count: > 0 } meshes ? meshes : null,
             TimberBuiltUps = model.TimberBuiltUps.Where(t => model.FindMember(t.Member) is not null).ToList() is { Count: > 0 } builtUps ? builtUps : null,
@@ -533,6 +544,9 @@ public static class ModelFile
                     linked++;
                 }
 
+                if (m.WindExtraWidth is { } extra && !(extra >= 0 && double.IsFinite(extra)))
+                    throw new InvalidDataException($"Barra {m.Id}: a largura extra ao vento precisa ser um número maior ou igual a zero.");
+
                 model.AddMember(new Member(
                     m.Id, model.GetNode(m.Start), model.GetNode(m.End), file.Sections[m.Section], file.Materials[m.Material], m.Behavior)
                 {
@@ -551,6 +565,7 @@ public static class ModelFile
                     Design = m.Design,
                     Criterion = link,
                     Placement = m.Placement?.ToPlacement(),
+                    WindExtraWidth = m.WindExtraWidth ?? 0,
                 });
             }
 
@@ -854,6 +869,22 @@ public static class ModelFile
                 }
 
                 model.Foundations = footings;
+            }
+
+            if (file.PileGroups is { } pileGroups)
+            {
+                if (pileGroups.GroupBy(g => g.Id).FirstOrDefault(g => g.Count() > 1) is { } twiceGroup)
+                    throw new InvalidDataException($"O grupo de estacas {twiceGroup.Key} está repetido.");
+                foreach (var g in pileGroups)
+                {
+                    if (g.Validate() is { Count: > 0 } groupErrors)
+                        throw new InvalidDataException(groupErrors[0]);
+                    foreach (var id in g.Nodes)
+                        if (model.FindNode(id) is null)
+                            throw new InvalidDataException($"Grupo de estacas {g.Id}: o nó {id} não existe.");
+                }
+
+                model.PileGroups = pileGroups;
             }
 
             if (file.Reinforcements is { } reinforcements)
@@ -1208,6 +1239,7 @@ public static class ModelFile
 
         /// <summary>Fundações (formato 24).</summary>
         public List<Foundation>? Foundations { get; set; }
+        public List<PileGroup>? PileGroups { get; set; }
 
         /// <summary>Armaduras editadas (formato 26).</summary>
         public List<MemberReinforcement>? Reinforcements { get; set; }
@@ -2114,6 +2146,9 @@ public static class ModelFile
         /// <summary>Critério de projeto e campos próprios (formato 14).</summary>
         public CriterionLink? Criterion { get; set; }
         public PlacementDto? Placement { get; set; }
+
+        /// <summary>Largura extra só ao vento, em m (formato 45).</summary>
+        public double? WindExtraWidth { get; set; }
     }
 
     private sealed record StationDto(double Position, int Section);

@@ -56,7 +56,7 @@ public static partial class DrawEdits
         return r == 0 ? 0 : r;
     }
 
-    private static (ModelDocument Doc, Node Node) EnsureNode(ModelDocument d, Vec3 p)
+    internal static (ModelDocument Doc, Node Node) EnsureNode(ModelDocument d, Vec3 p)
     {
         if (NodeAt(d, p) is { } n)
             return (d, n);
@@ -403,6 +403,7 @@ public static partial class DrawEdits
                 TimberBuiltUps = result.TimberBuiltUps.AddRange(d.TimberBuiltUps
                     .Where(t => memberMap.ContainsKey(t.Member)).Select(t => t with { Member = memberMap[t.Member].Id })),
             };
+            result = CopyAttached(d, result, map, memberMap, v => transform(v, k) - transform(Vec3.Zero, k));
             result = CopySurfaces(d, result, selection, k, transform, map, memberMap);
         }
 

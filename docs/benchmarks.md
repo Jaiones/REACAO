@@ -330,6 +330,7 @@ Os Exemplos 19 e 20 do manual antigo do SAP2000 (choque entre dois pórticos e i
 | Folga: balanço com batente elástico | Flecha e força no batente em 8 passos de carga | P/k_b até fechar; depois g + (P − k_b·g)/(k_b + k_s) | 10⁻⁹ |
 | Gancho: tirante com folga | Resultado espelhado | Idem | 10⁻⁹ |
 | Curvas p-y: estaca curta rígida, resistência última uniforme | Carga de ruptura e ponto de giro | Hu = pu·L·(√2 − 1); giro a L/√2 (Broms, 1964) | Converge a 0,97·Hu com giro entre 5,6 e 5,8 m (teoria 5,66); acusa mecanismo a 1,03·Hu |
+| Estacas em grupo: par igual e três em linha sob bloco rígido (`PileGroupTests`) | Recalque e carga de cada estaca | w = N·(1 + α)/k; N_ponta/N_centro = (1 − α₁)/(1 + α₂ − 2·α₁), da interação de Randolph e Wroth (1979) | Exato no par; 10⁻⁴ nas três estacas |
 | Amortecedor viscoso linear, resposta ao degrau | Deslocamento em cinco instantes | Solução do oscilador amortecido (Chopra, cap. 4) | 0,2% |
 | Oscilador elastoplástico sob degrau | Deslocamento máximo e mínimo seguinte | u_m = Ry·u_y/(2(Ry − F)) (balanço de energia; Biggs) | 4,00000·10⁻² contra 4,00000·10⁻² |
 | Choque contra batente com folga | Deslocamento máximo e força no batente | Balanço de energia, equação do 2º grau | 6,00000·10⁻⁴ contra 6,00000·10⁻⁴ |
@@ -1388,9 +1389,34 @@ Os testes estão em `EarlyStopTests`, com as histórias do Cp gravadas em `tests
 | --- | --- | --- | --- |
 | Galpão de exemplo, malha grossa, 0° / 90° / 180° / 270° | 138 / 143 / 149 / 145 de 300 | 0,011 | 3 min 38 s nas 4 direções (eram 5 min) |
 | Cubo de Silsoe, malha média | não parou (800) | 0 | 9 min |
+| Galpão de exemplo na Foundation 14 (compilada do código-fonte), malha grossa, 0° / 90° / 180° | 272 a 284 / não parou / não parou | sem rodada inteira a 0° para comparar | 1 min 15 s a 1 min 23 s a 0° |
 
 No cubo de Silsoe, a média do Cp nas faces laterais, na cobertura e a sotavento ainda anda até 0,1 em trechos de 50
 iterações, até a iteração 800. Por isso a parada não disparou, e o resultado contra o ensaio é o mesmo da rodada inteira.
+
+### Galpão IBLab 10 × 20 m com fechamento lateral (25/12/2026)
+
+Modelo da thread de comparação de memoriais (`galpao-10x20-paredes.reacao`, guardado nos arquivos do projeto), com
+V0 = 30 m/s, categoria III e classe A, rodado na v2506 com 4 núcleos. No arquivo, as águas começam a 0,25 m das paredes
+laterais. O túnel viu a edificação aberta nos beirais e tratou as paredes como panos soltos, e a 0° e 180° o OpenFOAM
+caiu ("No matching patches"). Os valores abaixo são de uma cópia com as águas encostadas nas paredes. Desde então, a
+falha diz na tela que a causa provável é uma fresta entre panos.
+
+| Vento | Pano | Ce do gerador | Cp do OpenFOAM (grossa / média) |
+| --- | --- | --- | --- |
+| 0° | Parede de barlavento | +0,70 | +0,86 / +0,87 |
+| 0° | Parede de sotavento | −0,60 | −0,44 / −0,44 |
+| 0° | Água de barlavento | −0,93 | −0,67 / −0,69 |
+| 0° | Água de sotavento | −0,60 | −0,58 / −0,59 |
+| 0° | Oitão e fachadas | −0,70 | −0,61 a −0,67 |
+| 90° | Fachada de barlavento | +0,70 | +0,85 / +0,86 |
+| 90° | Oitão de barlavento | +0,70 | +0,56 / +0,56 |
+| 90° | Paredes laterais | −0,425 | −0,42 / −0,41 |
+| 90° | Fachada de fundo | −0,30 | −0,15 / −0,18 |
+| 90° | Águas | −0,47 | −0,40 / −0,40 |
+
+O telhado e as paredes de sotavento ficam do lado da segurança. As paredes de barlavento passam a tabela por +0,15 a
++0,17 nas duas malhas, como no prisma (seção acima).
 
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 

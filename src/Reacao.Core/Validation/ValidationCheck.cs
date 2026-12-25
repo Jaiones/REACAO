@@ -90,6 +90,8 @@ public static partial class ModelValidator
         new("RESTRICOES", "Igualdades e corpos rígidos", "Equal-DOF and rigid-body constraints", ValidationStage.Model,
             new[] { "RESTRICAO_INVALIDA" },
             new[] { "RESTRICAO_POUCOS_NOS", "RESTRICAO_DEPENDENCIA_DUPLA", "RESTRICAO_DEPENDENTE_APOIADO", "RESTRICAO_DIAFRAGMA_E_OUTRA", "RESTRICAO_ENCADEADA" }),
+        new("ESTACAS", "Estacas em grupo", "Pile groups", ValidationStage.Model,
+            new[] { "GRUPO_DE_ESTACAS_INVALIDO", "ESTACAS_SEM_GRUPO" }, new[] { "GRUPO_DE_ESTACAS_INVALIDO", "ESTACAS_SEM_GRUPO" }),
         new("DIAFRAGMAS", "Diafragmas rígidos", "Rigid diaphragms", ValidationStage.Model,
             new[] { "DIAFRAGMA_INVALIDO" },
             new[] { "DIAFRAGMA_POUCOS_NOS", "DIAFRAGMA_NO_REPETIDO", "DIAFRAGMA_FORA_DA_COTA", "DIAFRAGMA_APOIO_INCLINADO", "DIAFRAGMA_APOIO_NO_PLANO" }),

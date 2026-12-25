@@ -74,6 +74,8 @@ confere que todo código usado no núcleo e no solver está aqui e que todo cód
 | `RESTRICAO_DEPENDENTE_APOIADO` | `RESTRICAO_INVALIDA` | `tipo`, `nome` | Node | O nó dependente (restrição "{nome}") tem apoio ou mola no grau de liberdade que a restrição governa: apoie o primeiro nó da restrição. | The dependent node (constraint "{nome}") has a support or spring in a constrained degree of freedom: support the first node instead. |
 | `RESTRICAO_DIAFRAGMA_E_OUTRA` | `RESTRICAO_INVALIDA` | — | Node | O nó está num diafragma e em outra restrição nos mesmos graus de liberdade. | The node is in a diaphragm and in another constraint for the same degrees of freedom. |
 | `RESTRICAO_ENCADEADA` | `RESTRICAO_INVALIDA` | — | Node | O nó é o primeiro de uma restrição e depende de outra: restrições encadeadas não são aceitas. | The node is the first node of a constraint and depends on another one: chained constraints are not allowed. |
+| `GRUPO_DE_ESTACAS_INVALIDO` | `GRUPO_DE_ESTACAS_INVALIDO` | `grupo`, `motivo` | — | Grupo de estacas {grupo}: {motivo} | Pile group {grupo}: {motivo} |
+| `ESTACAS_SEM_GRUPO` | `ESTACAS_SEM_GRUPO` | `quantidade` | — | {quantidade} apoios com mola vertical sob laje ou casca são calculados como molas independentes. Se forem estacas, o efeito de grupo não está considerado, e a estaca mais carregada pode sair menor do que é: crie um grupo de estacas com esses apoios. | {quantidade} supports with vertical springs under a slab or shell are analysed as independent springs. If they are piles, the group effect is not considered, and the most loaded pile may come out lower than it is: create a pile group with these supports. |
 | `DIAFRAGMA_POUCOS_NOS` | `DIAFRAGMA_INVALIDO` | `nome` | — | O diafragma "{nome}" precisa de pelo menos dois nós. | Diaphragm "{nome}" needs at least two nodes. |
 | `DIAFRAGMA_NO_REPETIDO` | `DIAFRAGMA_INVALIDO` | `nome` | Node | O nó está em mais de um diafragma (ou repetido no diafragma "{nome}"). | The node is in more than one diaphragm (or repeated in diaphragm "{nome}"). |
 | `DIAFRAGMA_FORA_DA_COTA` | `DIAFRAGMA_INVALIDO` | `nome` | Node | O nó não está na cota do diafragma "{nome}". | The node is not at the elevation of diaphragm "{nome}". |
@@ -231,6 +233,7 @@ erro da análise.
 | `SOLIDOS` | Sólidos | Solids | modelo | `SOLIDO_INVALIDO` |
 | `EIXOS_DOS_APOIOS` | Eixos dos apoios inclinados | Inclined support axes | modelo | `EIXOS_DE_APOIO_INVALIDOS` |
 | `RESTRICOES` | Igualdades e corpos rígidos | Equal-DOF and rigid-body constraints | modelo | `RESTRICAO_INVALIDA` |
+| `ESTACAS` | Estacas em grupo | Pile groups | modelo | `GRUPO_DE_ESTACAS_INVALIDO`, `ESTACAS_SEM_GRUPO` |
 | `DIAFRAGMAS` | Diafragmas rígidos | Rigid diaphragms | modelo | `DIAFRAGMA_INVALIDO` |
 | `COMBINACOES` | Casos com carga nas combinações | Loaded cases in the combinations | modelo | `CASO_FORA_DAS_COMBINACOES` |
 | `CARGAS` | Cargas dos casos | Load case loads | caso de carga | `CARGA_FORA_DO_MODELO`, `CARGA_NAO_FINITA` |

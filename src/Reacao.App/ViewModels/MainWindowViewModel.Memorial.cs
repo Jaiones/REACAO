@@ -29,6 +29,7 @@ public sealed partial class MainWindowViewModel
                     }
                 },
             };
+            WhenClosed(Memorial, Memorial.Abandon);
         }
 
         Dock.AddDocument(Memorial);

@@ -414,6 +414,31 @@ public class BracingDesignTests
     }
 
     /// <summary>
+    /// Pilar que segue pelo nó, com vigas alinhadas dos dois lados terminando nele (galpão de naves, pilar do meio): a viga
+    /// alinhada do outro lado não é continuação, então a cartela na viga também recua da face do pilar e da chapa de
+    /// extremidade (antes cruzava a chapa de extremidade em 8 mm).
+    /// </summary>
+    [Fact]
+    public void Contravento_em_pilar_continuo_com_vigas_alinhadas_fica_alem_da_face()
+    {
+        var model = Frame(Profile(ProfileShape.Angle, 60, 80, "b"));
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var top = model.Nodes.First(n => n.Id == 1);
+        var (column, beam) = (model.Members.First(m => m.Id == 1), model.Members.First(m => m.Id == 2));
+        model.AddMember(new Member(5, top, model.AddNode(6, 6, 6, 4), model.Members.First(m => m.Id == 3).Section, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.RemoveMember(3);
+        model.AddMember(new Member(7, top, model.AddNode(7, 0, 0, 5), column.Section, steel));
+        model.AddMember(new Member(8, top, model.AddNode(8, -6, 0, 4), beam.Section, steel));
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), new Axial(40));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal(2, c.SupportingMember);
+        var outline = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 2).Faces[0];
+        Assert.True(outline.Where(v => Math.Abs(v.Y) <= 0.15).All(v => v.X >= 0.15 + BracingTemplates.EndPlateAllowance + BracingTemplates.Gap - 1e-6),
+            string.Join(" ", outline.Select(v => $"({v.X:F3},{v.Y:F3})")));
+    }
+
+    /// <summary>
     /// Contravento de cobertura no beiral: a viga termina no nó, encostada no pilar (CS 300, d = b_f = 300 mm). Na faixa
     /// do pilar a cartela só começa depois da face dele e da maior chapa de extremidade: 150 + 31,5 + 15 = 196,5 mm do nó, com
     /// pelo menos 100 mm de solda; a ponta da diagonal passa desse ponto.

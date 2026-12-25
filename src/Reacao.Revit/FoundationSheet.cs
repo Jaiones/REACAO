@@ -69,7 +69,7 @@ public static class FoundationSheet
         (double Right, double Foot) Taken(int scale, bool stacked)
         {
             double On(double feet) => Millimeters(feet) / scale;
-            var (bottom, beside) = (On(sizeB) + (cap ? 22 : 14), On(sizeA) + (cap ? 22 : 14) + (Row + 6) * (Marks(cap ? [] : alongB).Count + Marks(starters).Count));
+            var (bottom, beside) = (On(sizeB) + (cap ? 22 : 14), On(sizeA) + (cap ? 28 : 14) + (Row + 6) * (Marks(cap ? [] : alongB).Count + Marks(starters).Count));
             foreach (var mark in Marks(cap ? [] : alongA).Concat(Marks(level)))
                 bottom += (IsTransverse(mark.First()) ? On(Extent(Axis(mark.First()), b)) : 0) + Row;
             var (start, end, line) = (Left + beside + 25, 0.0, area.Height - Top);
@@ -172,7 +172,7 @@ public static class FoundationSheet
             below += tall / 2 + Row;
         }
 
-        var aside = halfA + (cap ? 22 : 14);
+        var aside = halfA + (cap ? 28 : 14);
         // As esperas ficam ao lado das outras barras em pé, desdobradas na planta.
         foreach (var (mark, along) in Marks(cap ? [] : alongB).Select(m => (m, up)).Concat(Marks(starters).Select(m => (m, -right))))
         {

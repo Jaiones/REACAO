@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Concrete.Beams;
@@ -99,10 +101,20 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
         var result = design.Role == MemberRole.Column
-            ? Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle)
+            ? Columns.GetOrCreateValue(forces).GetOrAdd(new(model, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
+                    string.Join('|', model.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent).Select(c => c.Name))),
+                _ => new(() => Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle))).Value
             : Beam(m, b, h, flange, edge, concrete, stations, model, forces, criteria);
         return WithAdopted(model, m, result);
     }
+
+    // A conta do pilar é a mais demorada, e o memorial pede a mesma até três vezes: na verificação, na armadura dele e na
+    // espera do lance de baixo. Fica guardada com os esforços (que são de um cálculo só) e some com eles.
+    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<ColumnKey, Lazy<MemberCheckResult>>> Columns = [];
+
+    // Tudo o que entra em Column além dos esforços; seção e concreto vêm da barra, que não muda.
+    private readonly record struct ColumnKey(StructuralModel Model, Member Member, BucklingAxis? BucklingY, BucklingAxis? BucklingZ,
+        double Edge, double Humidity, double LoadingAge, string QuasiPermanent);
 
     // Mesa superior de viga T ou L, comprimida pelo My positivo (traciona a face −z, MemberChecks).
     private sealed record Flange(double Width, double Thickness, bool OneSide);

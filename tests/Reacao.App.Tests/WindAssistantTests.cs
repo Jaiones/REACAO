@@ -163,6 +163,38 @@ public sealed class WindAssistantTests : IDisposable
         Assert.DoesNotContain("Vcr", t.VortexResult); // fora da tabela: recusa, sem extrapolar
     }
 
+    // Pontes (Seção 11): a tela repete V̄ae, P_ae e as forças do Codes (BridgeWind), com o vento do projeto.
+    [Fact]
+    public void Bridge_tool_shows_the_code_numbers()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var t = _s.Vm.Wind!.Tools;
+        var pt = new System.Globalization.CultureInfo("pt-BR");
+        t.CalculateBridgeCommand.Execute(null);
+        Assert.Contains("V0", t.BridgeResult); // sem vento gravado
+
+        _s.Vm.Wind.V0 = "30";
+        _s.Vm.Wind.GenerateCommand.Execute(null);
+        t.CalculateBridgeCommand.Execute(null);
+        var w = _s.Vm.Session.Document.Wind!;
+        var code = Nbr6123.Edition2023;
+        var bw = new Reacao.Codes.Wind.BridgeWind(code);
+        var cat = Enum.Parse<TerrainCategory>(w.Category);
+        var vae = bw.MeanHourlySpeed(30, w.S1, code.S3(w.S3Group).Value, cat, 15);
+        var pae = bw.Susceptibility(12, 15000, 40, 2, vae);
+        var cls = w.BuildingClass is null ? code.ClassFor(40) : Enum.Parse<BuildingClass>(w.BuildingClass);
+        var vk = code.CharacteristicSpeed(30, w.S1, code.S2(cat, cls, 15).Value, code.S3(1).Value);
+        var f = bw.DeckLoads(vk, 12, 2.5);
+        Assert.Contains($"= {vae.ToString("0.0", pt)} m/s (Tabela 35)", t.BridgeResult);
+        Assert.Contains($"P_ae = {pae.ToString("0.0000", pt)}, Classe {bw.SusceptibilityClass(pae)}", t.BridgeResult);
+        Assert.Contains($"Fx = {f.Fx.ToString("0.00", pt)} kN/m", t.BridgeResult);
+        Assert.Contains("ζ = 2,5 % (Tabela 36)", t.BridgeResult); // concreto armado, o padrão
+        t.BridgeMass = "0";
+        t.CalculateBridgeCommand.Execute(null);
+        Assert.Contains("inválidos", t.BridgeResult);
+    }
+
     // Fio/cabo (Tabela 29) e faces da torre (Tabela 30): a tela repete o número do Codes.
     [Fact]
     public void Cable_and_tower_tools_show_the_code_numbers()

@@ -27,7 +27,7 @@ public static partial class AssistantReports
             if (forces is null)
                 notice = "O modelo não foi calculado: só os dados das ligações (veja as mensagens).";
             else if (!forces.Combinations.Any(c => c.Ultimate))
-                notice = NoUltimate(document) + " Só os dados das ligações.";
+                notice = NoUltimate(document, result) + " Só os dados das ligações.";
             else
             {
                 checks = ConnectionChecks.Run(result.Model!, forces).ToDictionary(r => r.Connection.Id);
@@ -55,10 +55,12 @@ public static partial class AssistantReports
                 _ => new ConnectionInfo(c.Id, c is GenericConnection { Template: { } t } ? $"genérica, modelo {t}" : c.GetType().Name, c.Node, c.SupportingMember, c.SupportedMember, face, null, null, [], []),
             };
             if (!checks.TryGetValue(c.Id, out var check))
-                return info;
+                return info with { Situacao = "não verificada" };
             var verdict = check.Trail?.Verdict;
             return info with
             {
+                // Sem veredito (sem esforço, problema de geometria) é "não verificada", como na tela; nunca "atende".
+                Situacao = verdict is null || check.Problem is not null ? "não verificada" : verdict.Ok ? "atende" : "não atende",
                 Combinacao = check.Combination,
                 Cortante = check.Combination is null ? null : Math.Round(check.Shear, 3),
                 Aproveitamento = verdict?.Utilization,
@@ -89,6 +91,9 @@ public sealed record ConnectionInfo(int Ligacao, string Tipo, int No, int Apoio,
     public bool? Atende { get; init; }
     public string? Problema { get; init; }
     public string? Trilha { get; init; }
+
+    /// <summary>atende, não atende ou não verificada (sem cálculo, sem esforço ou com problema que impediu verificar).</summary>
+    public string Situacao { get; init; } = "não verificada";
 }
 
 /// <summary>As ligações do modelo.</summary>

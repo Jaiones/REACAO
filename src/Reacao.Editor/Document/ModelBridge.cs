@@ -71,6 +71,7 @@ public static class ModelBridge
             WindTunnel = model.WindTunnel.ToImmutableList(),
             NeighborBuildings = model.NeighborBuildings.ToImmutableList(),
             Foundations = model.Foundations.ToImmutableList(),
+            PileGroups = model.PileGroups.ToImmutableList(),
             Reinforcements = model.Reinforcements.ToImmutableList(),
             SlabReinforcements = model.SlabReinforcements.ToImmutableList(),
             TimberBuiltUps = model.TimberBuiltUps.ToImmutableList(),
@@ -219,6 +220,7 @@ public static class ModelBridge
         model.WindTunnel = doc.WindTunnel;
         model.NeighborBuildings = doc.NeighborBuildings;
         model.Foundations = doc.Foundations;
+        model.PileGroups = doc.PileGroups;
         model.Reinforcements = doc.Reinforcements;
         model.SlabReinforcements = doc.SlabReinforcements;
         model.TimberBuiltUps = doc.TimberBuiltUps;

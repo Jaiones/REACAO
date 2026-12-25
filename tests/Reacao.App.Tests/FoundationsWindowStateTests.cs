@@ -52,13 +52,20 @@ public sealed class FoundationsWindowStateTests : IDisposable
 
         Select(3);
         Assert.Equal("3", f.Node);
-        Assert.Empty(f.Loads); // antes, os 100 kN do nó 1 verificavam a sapata do nó 3, de 700 kN
+        // Antes, os 100 kN do nó 1 verificavam a sapata do nó 3, de 700 kN; agora vêm as reações do nó 3 (25/12).
+        Assert.NotEmpty(f.Loads);
+        Assert.All(f.Loads, l => Assert.True(double.Parse(l.N.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture) > 500, l.N));
         Assert.Empty(f.Checks);
         Assert.Equal("", f.Summary);
+    }
 
-        // Linhas digitadas não são de nó nenhum: ficam.
+    [Fact]
+    public void Typed_rows_belong_to_no_node_and_stay()
+    {
+        var f = Open();
+        f.Loads.Clear();
         f.AddLoadCommand.Execute(null);
-        f.Node = "1";
+        f.Node = "3";
         Assert.Single(f.Loads);
     }
 

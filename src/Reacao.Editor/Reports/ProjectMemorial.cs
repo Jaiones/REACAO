@@ -91,6 +91,8 @@ public static partial class ProjectMemorial
         }
         if (loads is not null)
             chapters.Add(loads);
+        if (Piles(document, set) is { } piles)
+            chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
         if (ultimate && Stability(document, set, forces) is { } stability)
@@ -110,9 +112,15 @@ public static partial class ProjectMemorial
             ?? (ultimate && limit is not null
                 ? $"As combinações gravadas não são as da NBR 8681 com os critérios atuais, que não puderam ser geradas: {limit.Message} As verificações usaram as combinações gravadas."
                 : null);
-        IEnumerable<string> noUltimate = incomplete is not null ? [incomplete]
-            : ultimate || document.Members.Count == 0 ? []
-            : [$"Sem combinação última (ELU) no cálculo: as {document.Members.Count} barra(s) não foram verificadas."];
+        // Erro dos critérios (combinações geradas que não batem mais com eles, classe desconhecida): fica nas pendências e a
+        // conclusão não pode dizer "atende" sem ressalva.
+        var criteriaErrors = data.Criteria.Issues.Where(i => i.Kind == CriteriaIssueKind.Error && i.Id != "LIMITE").Select(i => $"Critérios: {i.Message}").Distinct().ToList();
+        var stale = ultimate && incomplete is null && criteriaErrors.Count > 0;
+        IEnumerable<string> noUltimate = incomplete is not null ? [incomplete, .. criteriaErrors]
+            : ultimate || document.Members.Count == 0 ? criteriaErrors
+            : [$"Sem combinação última (ELU) no cálculo: as {document.Members.Count} barra(s) não foram verificadas.", .. criteriaErrors];
+        if (stale)
+            incomplete = string.Join(" ", criteriaErrors.Select(e => e["Critérios: ".Length..]));
         // Barra sem limite de flecha sai "atende" (só com a nota): uma linha com a contagem para não passar despercebido.
         if (results.Count(r => r.Notes.Any(n => n.Id == "FLECHA_NAO_VERIFICADA")) is > 0 and var noDeflection)
             noUltimate = noUltimate.Append($"{noDeflection} barra(s) sem verificação de flecha: sem limite de flecha nos critérios ou sem combinação de serviço (ELS).");
@@ -122,7 +130,7 @@ public static partial class ProjectMemorial
         data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
         var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
         var conclusion = incomplete ?? (ultimate || document.Members.Count == 0 ? null : "Nada foi verificado: o cálculo não tem combinação última (ELU). Gere as combinações e calcule de novo.");
-        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion)] };
+        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion, chapters)] };
         if (level != ApostilaLevel.Tutorial)
             return doc;
         var member = exampleMember ?? results.Where(r => r.Checks.Count > 0).MaxBy(r => r.Utilization)?.MemberId ?? document.Members.FirstOrDefault()?.Id;
@@ -133,8 +141,8 @@ public static partial class ProjectMemorial
     }
 
     // As linhas da cobertura terminam com as ferramentas do assistente "(gerar_ligacoes e reacao_ligacoes)": servem à IA,
-    // não a quem assina o memorial.
-    private static string WithoutTools(string line) =>
+    // não a quem assina o memorial nem a quem lê a tela.
+    public static string WithoutTools(string line) =>
         System.Text.RegularExpressions.Regex.Replace(line, @" \((?:proposta \w+|gerar_\w+) e reacao_\w+\)(?=\.$)", "");
 
     // Valores das opções dos critérios como a tela da Configuração os mostra (configuracao.pt-BR.json, criteria.value.*): o
@@ -152,7 +160,13 @@ public static partial class ProjectMemorial
     // Laje sem nome saía com a coluna vazia no memorial: vale o id, como na tela.
     private static string Slab(int plate, string? name) => string.IsNullOrEmpty(name) ? $"L{plate}" : name;
 
-    private static string N(double v, string format = "0.##") => double.IsFinite(v) ? v.ToString(format, PtBr) : "—";
+    private static string N(double v, string format = "0.##")
+    {
+        if (!double.IsFinite(v))
+            return "—";
+        var s = v.ToString(format, PtBr);
+        return s.StartsWith('-') && s.AsSpan(1).IndexOfAnyExcept("0,.") < 0 ? s[1..] : s; // sem "-0,0" nas reações
+    }
 
     private static string Kind(SteelConnection c) => c switch
     {
@@ -252,7 +266,35 @@ public static partial class ProjectMemorial
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
-        });
+        }).Concat(SlabChecks.PileGroups(model, set).Select(r => ApostilaElement.From(r.Result) with
+        {
+            Name = $"Grupo de estacas {r.Group.Id} ({r.Piles.Count} estacas de {N(r.Group.Diameter)} m)",
+            Group = FoundationGroup,
+            Member = null,
+            Node = r.Result.MemberId,
+        }));
+
+    /// <summary>Reação e recalque de cada estaca dos grupos (formato 44, ADR 0268), com os dados da interação.</summary>
+    private static MemorialChapter? Piles(StructuralModel model, ResultSet set)
+    {
+        var groups = SlabChecks.PileGroups(model, set);
+        if (groups.Count == 0)
+            return null;
+        static string Or(double? v, string format) => v is { } x ? double.IsFinite(x) ? N(x, format) : "∞" : "—";
+        return new MemorialChapter("Estacas em grupo",
+            ["Cada estaca carregada afunda as vizinhas (interação de Randolph e Wroth, 1979, com o fator ξ de Mylonakis e Gazetas, 1998). Rk são as reações de serviço, Rd a de cálculo e w o maior recalque de serviço da cabeça; valor negativo é tração. A punção usa a taxa mínima de armadura da laje.",
+             .. groups.Select(g => $"Grupo {g.Group.Id}: D = {N(g.Group.Diameter)} m, raio de influência r_m = {N(g.Group.InfluenceRadius)} m, ξ = {N(g.Group.Interaction)}, carga admissível {(g.Group.Capacity is { } c ? N(c, "0.#") + " kN" : "não informada")}.")],
+            groups.Select(g => new MemorialTable($"Grupo {g.Group.Id}: reações e recalques",
+                ["Nó", "x (m)", "y (m)", "Rk,máx (kN)", "Rk,mín (kN)", "Rd,máx (kN)", "w (mm)", "Rk / Radm", "Punção"],
+                g.Piles.Select(p => (IReadOnlyList<string>)[p.Node.ToString(PtBr), N(p.X), N(p.Y), Or(p.Max, "0.0"), Or(p.Min, "0.0"), Or(p.Design, "0.0"),
+                    Or(p.Settlement * 1000, "0.00"), Or(p.Utilization, "0.00"), Or(p.Punching, "0.00")]).ToList())
+            {
+                Failing = g.Piles.Select((p, i) => (p, i)).Where(t => t.p.Utilization > 1 || t.p.Punching > 1).Select(t => t.i).ToHashSet(),
+            }).ToList())
+        {
+            Norms = [new NormReference("ABNT NBR 6122", "2019"), new NormReference("ABNT NBR 6118", "2023", "19.5")],
+        };
+    }
 
     /// <summary>Vento da NBR 6123: os dados do projeto e a pressão dinâmica no topo, com S1, S2 e S3 citados.</summary>
     private static MemorialChapter? Wind(StructuralModel model)
@@ -519,7 +561,7 @@ public static partial class ProjectMemorial
             });
             tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Situação"],
-                punching.Select(r => (IReadOnlyList<string>)[r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, N(r.Fsd, "0.#"),
+                punching.Select(r => (IReadOnlyList<string>)[r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
                     $"{N(r.Result.TauSdC / 1000, "0.00")} / {N(r.Result.TauRd2 / 1000, "0.00")}",
                     $"{N(r.Result.TauSdC1 / 1000, "0.00")} / {N(r.Result.TauRd1 / 1000, "0.00")}",
                     r.Result.NeedsReinforcement ? Cm2(r.Result.AswRequired) : "—",

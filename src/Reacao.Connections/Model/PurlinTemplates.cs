@@ -450,7 +450,8 @@ public static class PurlinTemplates
         // No beiral (pilar e tesoura no nó) a terça se apoia na tesoura: a barra mais deitada primeiro.
         // Apoio: perfil I, ou banzo de treliça em cantoneira (simples ou 2L) ou tubo, com a chapa na face de cima.
         var support = here.Where(m => m.Design?.Role != MemberRole.Purlin
-                && (ConnectionChecks.Dimension(m, "d") is not null || (m.Section.Bounds is not null && BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle } or { Tube: true })))
+                && (ConnectionChecks.Dimension(m, "d") is not null
+                    || (m.Section.Bounds is not null && BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle or BraceShape.Channel } or { Tube: true })))
             // Longarina (terça de fechamento lateral): sem barra deitada, apoia no pilar.
             .Where(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5)
             .OrderBy(m => Math.Abs(Direction(m, node).Z)).FirstOrDefault();
@@ -506,6 +507,24 @@ public static class PurlinTemplates
         }
 
         return (plane, Vector3.Dot(f.V, web) >= 0 ? 1 : -1, d);
+    }
+
+    /// <summary>
+    /// Largura do apoio sob a chapa da terça, ao longo dela: a projeção da seção do apoio na direção da terça (b_f na
+    /// tesoura I, a mesa de 50 mm do banzo U de treliça). A solda e a seção engastada da chapa ficam nessa largura.
+    /// </summary>
+    public static double SeatWidth(StructuralModel model, int node, Member purlin, Member support)
+    {
+        ArgumentNullException.ThrowIfNull(purlin);
+        ArgumentNullException.ThrowIfNull(support);
+        var p = Direction(purlin, node);
+        var r = support.LocalAxes();
+        var (y, z) = (new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
+        var (wy, wz) = support.Section.Bounds is { } b ? (b.YMax - b.YMin, b.ZMax - b.ZMin)
+            : (ConnectionChecks.Dimension(support, "bf"), ConnectionChecks.Dimension(support, "d")) is ({ } bf, { } d)
+                ? support.Section.AxisOnLocalY == SectionAxis.Y ? (d, bf) : (bf, d)
+                : (double.PositiveInfinity, double.PositiveInfinity);
+        return Math.Abs(Vector3.Dot(p, y)) * wy + Math.Abs(Vector3.Dot(p, z)) * wz;
     }
 
     private static PartPlacement Place(int member, PartPlane plane, double u, double v, double o) =>
