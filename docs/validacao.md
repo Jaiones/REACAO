@@ -241,7 +241,7 @@ Fonte: R. F. Paiva, trabalho de conclusão de curso, UFRJ Macaé, 2023 (pantheon
 | γz (x e y) | 1,07 e 1,10 | 1,070 e 1,098 com o módulo da edição de 2014 | Edição: em 2014 os fatores 0,4 e 0,8 valem sobre E_ci. Em 2023 valem sobre E_cs, que pode crescer 10% (15.5.1): y passa a 1,103, ou 1,114 sem os 10%, e deixa de ser de nós fixos |
 | Vento no pilar P2 e na viga V1 | 57,04 e 50,10 kN·m; 17,89 kN | até 0,5% | A fonte põe a fundação 0,50 m abaixo do térreo nesta conta e não no γz |
 | V1, carga vertical (kN·m) | 24,34 no vão; 38,57 no apoio | iguais com os pilares da fonte | Erro da fonte: usa a inércia fraca dos pilares, mas a planta tem 50 cm no plano. Com a certa, o momento da ponta vai de 10,4 a 24,0, contra a segurança, e o do vão cai a 18,8 |
-| Flecha da V1 (mm) | 0,422 | 0,437 | Sem causa identificada (3,5%); o limite é 17,3 mm |
+| Flecha da V1 (mm) | 0,4222 e 0,1581 nos dois vãos | 0,437 e 0,164 | A fonte calcula esta flecha com E = 25 000 MPa, e não com os 24 150 que declara; com 25 000 o Reação dá 0,4222 e 0,1581 |
 | V1, armaduras (cm²) | 1,87 e 5,62; V_Rd2 477,32 kN | iguais | Nenhuma |
 | Laje nervurada, M e flecha | 19,18 e 14,95 kN·m/m; 0,705 cm | até 1% | Método: tabela de placa lá, elementos finitos aqui |
 | Laje nervurada, armadura (cm²/nervura) | 1,67 e 1,29 | iguais | Nenhuma |

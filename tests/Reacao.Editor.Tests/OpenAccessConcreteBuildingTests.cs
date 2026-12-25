@@ -138,10 +138,10 @@ public sealed class OpenAccessConcreteBuildingTests
     }
 
     // V1 com os meios pilares de cima e de baixo (figuras 43 a 47). x é o lado do pilar no plano do pórtico.
-    private static AnalysisResult BeamV1(double load, double columnWidth, double columnDepth)
+    private static AnalysisResult BeamV1(double load, double columnWidth, double columnDepth, double e = Ecs)
     {
         var m = StructuralModel.Plane();
-        var c = new Material("C25", Ecs, 0, Ecs / 2.4);
+        var c = new Material("C25", e, 0, e / 2.4);
         var column = Section.Plane("P", 1e4, columnWidth * Math.Pow(columnDepth, 3) / 12);
         double[] at = [0, 4.325, 7.98];
         var n = at.Select((x, i) => m.AddPlaneNode(i + 1, x, 0)).ToArray();
@@ -196,9 +196,12 @@ public sealed class OpenAccessConcreteBuildingTests
     [Fact]
     public void Flecha_da_V1()
     {
-        // 0,422 mm na monografia, 0,437 aqui (3,5 %); causa não identificada, e a folga até o limite (17,3 mm) é grande.
-        var w = -BeamV1(21.32, 0.5, 0.2).DeflectionsAlong(1, Fractions(4.325)).Min(p => p.Uz);
-        Assert.Equal(1, w / 0.422e-3, 0.04);
+        // Figura 43: 0,4222 e 0,1581 mm. Fecham com E = 25 000 MPa, e não com os 24 150 que a monografia declara: nesta
+        // conta o módulo não foi trocado. Com E_cs a flecha é 3,5 % maior (0,437 mm).
+        var published = BeamV1(21.32, 0.5, 0.2, e: 25000e3);
+        Assert.Equal(0.4222e-3, -published.DeflectionsAlong(1, Fractions(4.325)).Min(p => p.Uz), 0.0002e-3);
+        Assert.Equal(0.1581e-3, -published.DeflectionsAlong(2, Fractions(3.655)).Min(p => p.Uz), 0.0002e-3);
+        Assert.Equal(0.437e-3, -BeamV1(21.32, 0.5, 0.2).DeflectionsAlong(1, Fractions(4.325)).Min(p => p.Uz), 0.0005e-3);
     }
 
     [Fact]
