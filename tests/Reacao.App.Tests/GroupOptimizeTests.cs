@@ -148,4 +148,16 @@ public sealed class GroupOptimizeTests : IDisposable
         Assert.True(row.Choice.Ok);
         Assert.Equal(linear, row.After);
     }
+
+    [Fact]
+    public async Task Lost_p_delta_combinations_say_nothing_was_checked_in_second_order()
+    {
+        // Pedido do coordenador (bateria de galpões, 25/12): a troca com P-Delta que perde combinações não pode parecer pronta.
+        _s.Vm.Session.OpenJson(Beams());
+        var optimize = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document, _ => null) { SecondOrder = true };
+        optimize.Cancel();
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        Assert.Contains(_s.L["optgroups.pDeltaLost"], optimize.Message);
+        Assert.DoesNotContain(_s.L["optgroups.firstOrder"], optimize.Message);
+    }
 }

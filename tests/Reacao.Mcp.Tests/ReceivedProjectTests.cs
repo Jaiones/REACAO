@@ -16,8 +16,6 @@ namespace Reacao.Mcp.Tests;
 /// barras pela leitura e vento só nas barras. Os números de engenharia vêm do solver; os testes conferem que a
 /// montagem pelo assistente chega ao mesmo modelo que a tela.
 /// </summary>
-// Fora do paralelo: outra sessão aberta ao mesmo tempo troca os perfis do arquivo no cadastro único do programa.
-[Collection(nameof(AnalysisCacheTests))]
 public sealed class ReceivedProjectTests
 {
     private static Proposal Propose(DocumentSession s, string json) =>
@@ -279,5 +277,268 @@ public sealed class ReceivedProjectTests
         Assert.Contains(d.Nodes.Values, n => Math.Abs(n.X) < 1e-9 && Math.Abs(n.Y - 1) < 1e-9 && Math.Abs(n.Z - 2) < 1e-9);
         Assert.Contains("mais de uma volta", Assert.Throws<ProposalException>(() => Propose(s, """[{"tipo":"copia_polar","barras":[1],"copias":5,"angulo":90}]""")).Message);
         Assert.Contains("Não existe a barra", Assert.Throws<ProposalException>(() => Propose(s, """[{"tipo":"copia_polar","barras":[99],"copias":1,"angulo":90}]""")).Message);
+    }
+
+    public static TheoryData<string, string> Generators() => new()
+    {
+        { """{"tipo":"gerar_galpao","vao":20,"modulos":[5,5,5,5],"alturaPilar":6,"alturaCumeeira":8,"tercas":3,"secaoPilar":"W 360 x 32,9","secaoViga":"W 360 x 32,9","secaoTerca":"W 150 x 13,0","secaoContraventamento":"L 50,80 x 4,76","material":"MR250","apoio":"rotula"}""",
+          """{"tipo":"acrescentar_pano","contorno":[[0,0,6],[0,20,6],[10,20,8],[10,0,8]],"vao":[1,0,0.2]},{"tipo":"acrescentar_pano","contorno":[[10,0,8],[10,20,8],[20,20,6],[20,0,6]],"vao":[1,0,-0.2]}""" },
+        { """{"tipo":"gerar_galpao","vao":15,"modulos":[6,6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,"secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88","material":"MR250","apoio":"engaste","mezanino":{"largura":5,"altura":3.5,"secaoViga":"W 310 x 32,7","secaoPilar":"W 200 x 26,6"}}""",
+          """{"tipo":"acrescentar_pano","contorno":[[0,0,7],[0,24,7],[7.5,24,8.5],[7.5,0,8.5]],"vao":[1,0,0.2]},{"tipo":"acrescentar_pano","contorno":[[7.5,0,8.5],[7.5,24,8.5],[15,24,7],[15,0,7]],"vao":[1,0,-0.2]}""" },
+        { """{"tipo":"gerar_galpao","vao":15,"modulos":[6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,"secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88","material":"MR250","apoio":"engaste","ponte":{"altura":5,"secaoViga":"W 410 x 46,1","distanciaRodas":2.5,"cargaMaxRoda":60,"cargaMinRoda":20,"cargaIcada":100,"pesoTrole":15,"passo":3}}""",
+          """{"tipo":"acrescentar_pano","contorno":[[0,0,7],[0,18,7],[7.5,18,8.5],[7.5,0,8.5]],"vao":[1,0,0.2]},{"tipo":"acrescentar_pano","contorno":[[7.5,0,8.5],[7.5,18,8.5],[15,18,7],[15,0,7]],"vao":[1,0,-0.2]}""" },
+        { """{"tipo":"gerar_predio_aco","vaosX":[8,8],"vaosY":[9],"alturas":[3.5,3.5],"secaoPilar":"HP 310 x 110,0","secaoViga":"W 460 x 60,0","secaoSecundaria":"W 360 x 51,0","secaoContraventamento":"W 200 x 26,6","material":"A572-50","laje":{"alturaForma":0.075,"espessuraCapa":0.075,"fck":25}}""",
+          "" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Generators))]
+    public void Panos_dos_geradores_carregam_todas_as_barras_do_plano(string generator, string panels)
+    {
+        // Galpão gerado com os panos do telhado pela linha do topo dos pilares e da cumeeira, como o roteiro do assistente
+        // faz, e o prédio de aço com os panos que o gerador cria: nenhuma barra fora do plano nem carga concentrada numa
+        // só (o erro do galpão refeito pelo assistente).
+        var s = new DocumentSession();
+        Approve(s, "[" + generator + (panels.Length > 0 ? "," + panels : "") + "]");
+        Assert.NotEmpty(s.Document.LoadPanels);
+        Approve(s, """[{"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},{"tipo":"carga_pano","caso":"Q","valor":-1,"panos":[""" +
+            string.Join(",", s.Document.LoadPanels.Keys) + "]}]");
+        Assert.DoesNotContain(ReadTools.VerificationMessages(Save(s)), m => m.Codigo is "PANO_FORA_DO_PLANO" or "PANO_CARGA_CONCENTRADA");
+    }
+
+    [Fact]
+    public void Pano_numa_direcao_com_tercas_fora_do_plano_acusa_a_carga_concentrada_na_que_ficou()
+    {
+        // Três terças a 1 m (x = 0, 1, 2) e o pano inclinado só passando pela de x = 0 e pela de x = 2: a do meio fica fora
+        // e as de borda recebem 1 m cada, o dobro da faixa de 0,5 m.
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"acrescentar_barra","xi":0,"yi":0,"zi":3,"xf":0,"yf":5,"zf":3,"secao":"W 200 x 26,6","material":"ASTM A572 Grau 50","funcao":"terca"},
+             {"tipo":"acrescentar_barra","xi":1,"yi":0,"zi":3.05,"xf":1,"yf":5,"zf":3.05,"secao":"W 200 x 26,6","material":"ASTM A572 Grau 50","funcao":"terca"},
+             {"tipo":"acrescentar_barra","xi":2,"yi":0,"zi":3,"xf":2,"yf":5,"zf":3,"secao":"W 200 x 26,6","material":"ASTM A572 Grau 50","funcao":"terca"},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,3],[2,0,3],[2,5,3],[0,5,3]],"vao":[1,0,0],"caso":"Q","valor":1}]
+            """);
+        var m = Assert.Single(ReadTools.VerificationMessages(Save(s)), m => m.Codigo == "PANO_CARGA_CONCENTRADA");
+        Assert.Contains("1 m de largura de carga para 0.5 m de faixa", m.Texto);
+    }
+
+    /// <summary>
+    /// Prédio de concreto pequeno (18 × 10 m, 3 × 2 vãos, 5 pisos de 3 m, o predio-concreto-blocos-estacas dos testes de
+    /// desempenho) lançado do zero pelo assistente, barra por barra como um projeto recebido: pilares 25×50, vigas 20×50,
+    /// lajes de 12 cm, revestimento 1,5 e sobrecarga 2 kN/m², vento V0 35 nas fachadas, combinações, verificações, blocos
+    /// de 3 estacas e memorial. Conferido à mão: as reações de G e Q fecham com o peso das barras e lajes mais as cargas de
+    /// área (equilíbrio global; Martha, Análise de Estruturas, 2. ed., 2017, cap. 2).
+    /// </summary>
+    [Fact]
+    public void Predio_de_concreto_lancado_barra_por_barra_ate_o_memorial()
+    {
+        double[] xs = [0, 6, 12, 18], ys = [0, 5, 10];
+        var ops = new List<string>();
+        string Bar(double xi, double yi, double zi, double xf, double yf, double zf, string sec, string role) =>
+            FormattableString.Invariant($$"""{"tipo":"acrescentar_barra","xi":{{xi}},"yi":{{yi}},"zi":{{zi}},"xf":{{xf}},"yf":{{yf}},"zf":{{zf}},"secao":"{{sec}}","material":"C30","funcao":"{{role}}"}""");
+        for (var k = 0; k < 5; k++)
+            foreach (var x in xs)
+                foreach (var y in ys)
+                    ops.Add(Bar(x, y, 3 * k, x, y, 3 * k + 3, "Ret 25x50", "pilar"));
+        for (var k = 1; k <= 5; k++)
+        {
+            foreach (var y in ys)
+                for (var i = 0; i < 3; i++) ops.Add(Bar(xs[i], y, 3 * k, xs[i + 1], y, 3 * k, "Ret 20x50", "viga"));
+            foreach (var x in xs)
+                for (var j = 0; j < 2; j++) ops.Add(Bar(x, ys[j], 3 * k, x, ys[j + 1], 3 * k, "Ret 20x50", "viga"));
+            for (var i = 0; i < 3; i++)
+                for (var j = 0; j < 2; j++)
+                    ops.Add(FormattableString.Invariant($$"""{"tipo":"acrescentar_placa","contorno":[[{{xs[i]}},{{ys[j]}},{{3 * k}}],[{{xs[i + 1]}},{{ys[j]}},{{3 * k}}],[{{xs[i + 1]}},{{ys[j + 1]}},{{3 * k}}],[{{xs[i]}},{{ys[j + 1]}},{{3 * k}}]],"espessura":0.12,"material":"C30","malha":1}"""));
+        }
+        var feet = string.Join(",", xs.SelectMany(x => ys.Select(y => FormattableString.Invariant($"[{x},{y},0]"))));
+        ops.Add($$"""{"tipo":"definir_apoio","pontos":[{{feet}}],"apoio":"engaste"}""");
+        var s = new DocumentSession();
+        Approve(s, "[" + string.Join(",", ops) + "]");
+        Assert.Equal((60, 85, 30, 12), (s.Document.Members.Values.Count(m => m.Start.Z != m.End.Z), s.Document.Members.Values.Count(m => m.Start.Z == m.End.Z), s.Document.Plates.Count, s.Document.Supports.Count));
+
+        var plates = string.Join(",", s.Document.Plates.Keys);
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"carga_laje","caso":"G","lajes":[{{plates}}],"valor":-1.5},
+             {"tipo":"carga_laje","caso":"Q","lajes":[{{plates}}],"valor":-2},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[18,0,0],[18,0,15],[0,0,15]]},
+             {"tipo":"acrescentar_pano","contorno":[[0,10,0],[18,10,0],[18,10,15],[0,10,15]]},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[0,10,0],[0,10,15],[0,0,15]]},
+             {"tipo":"acrescentar_pano","contorno":[[18,0,0],[18,10,0],[18,10,15],[18,0,15]]},
+             {"tipo":"gerar_vento","v0":35,"cpi":[0.2,-0.3],"categoria":"II","grupoS3":3,"direcoes":[0,90]},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var bases = s.Document.Supports.Keys.Order().ToList();
+        Approve(s, "[" + string.Join(",", bases.Select(n => $$"""
+            {"tipo":"fundacao","elemento":"bloco","pilares":[{"no":{{n}},"ap":0.25,"bp":0.5}],"a":2.2,"b":2.2,"altura":0.8,"fck":30,
+             "estacas":[[0.6928,0],[-0.3464,0.6],[-0.3464,-0.6]],"diametroEstaca":0.4,"cargaEstaca":500}
+            """)) + "]");
+
+        var d = s.Document;
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var bars = d.Members.Values.Sum(m => m.Material.UnitWeight * m.Section.Area * m.Length);
+            var slabs = 0.12 * 25 * 18 * 10 * 5;
+            Assert.Equal(bars + slabs + 1.5 * 18 * 10 * 5, ReadTools.Results(path, "G").SomaReacoes![2], 1e-4 * (bars + slabs));
+            Assert.Equal(2 * 18 * 10 * 5, ReadTools.Results(path, "Q").SomaReacoes![2], 1e-3);
+
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.All(checks.Barras, b => Assert.Equal("NBR 6118", b.Norma));
+            TestContext.Current.TestOutputHelper?.WriteLine($"resumo: {JsonSerializer.Serialize(checks.Resumo)}");
+            var review = DesignTools.Review(path);
+            Assert.Empty(review.CargasSemDestino);
+            Assert.Empty(review.PanosSemVento);
+            var foundations = FoundationTools.Foundations(path);
+            Assert.Equal(12, foundations.Fundacoes.Count);
+            Assert.All(foundations.Fundacoes, f => Assert.NotEmpty(f.Verificacoes!));
+            foreach (var f in foundations.Fundacoes.Take(3))
+                TestContext.Current.TestOutputHelper?.WriteLine($"bloco {f.Fundacao}: " + string.Join("; ", f.Verificacoes!.Select(v => $"{v.Verificacao} {v.Aproveitamento:0.00} {(v.Atende ? "ok" : "NÃO")}")));
+            Assert.DoesNotContain(ReadTools.VerificationMessages(path), m => m.Codigo.StartsWith("PANO_", StringComparison.Ordinal));
+            var memorial = ExportTools.Export("memorial", folder, "predio-concreto", path: path, nivel: "resumo");
+            var text = File.ReadAllText(memorial.Gravados.Single());
+            Assert.Contains("NBR 6118", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
+    /// Prédio de aço de 2 pisos com laje mista (16 × 9 m, vãos de 8 m, secundárias a cada 8/3 m) lançado do zero pelo
+    /// assistente, sem o gerador: pilares engastados, principais em X contínuas e rígidas nos pilares (pórtico), vigas em Y
+    /// e secundárias rotuladas e mistas (steel deck de 75 mm com capa de 75 mm), X nas fachadas de x = 0 e 16, panos
+    /// numa direção, vento, combinações, verificações e memorial. Conferido à mão: as reações de G fecham com o piso mais o
+    /// peso das barras e a secundária biapoiada leva M = w·L²/8 (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3).
+    /// </summary>
+    [Fact]
+    public void Predio_de_aco_com_laje_mista_lancado_sem_o_gerador_ate_o_memorial()
+    {
+        var ops = new List<string>();
+        string Bar(double xi, double yi, double zi, double xf, double yf, double zf, string sec, string role, string? kind = null) =>
+            FormattableString.Invariant($$"""{"tipo":"acrescentar_barra","xi":{{xi}},"yi":{{yi}},"zi":{{zi}},"xf":{{xf}},"yf":{{yf}},"zf":{{zf}},"secao":"{{sec}}","material":"A572-50","funcao":"{{role}}"{{(kind is null ? "" : $",\"tipoBarra\":\"{kind}\"")}}}""");
+        double[] xs = [0, 8, 16], ys = [0, 9];
+        foreach (var z in new[] { 0.0, 3.5 })
+            foreach (var x in xs)
+                foreach (var y in ys)
+                    ops.Add(Bar(x, y, z, x, y, z + 3.5, "HP 250 x 62,0", "pilar"));
+        foreach (var z in new[] { 3.5, 7.0 })
+        {
+            foreach (var y in ys)
+                ops.Add(Bar(0, y, z, 16, y, z, "W 410 x 46,1", "viga"));
+            foreach (var x in xs)
+                ops.Add(Bar(x, 0, z, x, 9, z, "W 410 x 46,1", "viga"));
+            foreach (var x in new[] { 8.0 / 3, 16.0 / 3, 8 + 8.0 / 3, 8 + 16.0 / 3 })
+                ops.Add(Bar(x, 0, z, x, 9, z, "W 360 x 32,9", "viga"));
+            foreach (var x in new[] { 0.0, 16 })
+            {
+                ops.Add(Bar(x, 0, z - 3.5, x, 9, z, "Redondo 25,40", "diagonal", "contraventamento"));
+                ops.Add(Bar(x, 9, z - 3.5, x, 0, z, "Redondo 25,40", "diagonal", "contraventamento"));
+            }
+        }
+
+        var feet = string.Join(",", xs.SelectMany(x => ys.Select(y => FormattableString.Invariant($"[{x},{y},0]"))));
+        ops.Add($$"""{"tipo":"definir_apoio","pontos":[{{feet}}],"apoio":"engaste"}""");
+        var s = new DocumentSession();
+        Approve(s, "[" + string.Join(",", ops) + "]");
+        var d = s.Document;
+        // As diagonais se cruzam sem nó (cada X é um par de barras); as principais foram divididas pelas vigas que chegam nelas.
+        var floorY = d.Members.Values.Where(m => m.Start.Z == m.End.Z && m.Start.X == m.End.X).Select(m => m.Id).ToList();
+        var secondaries = floorY.Where(id => d.Members[id].Start.X % 8 != 0).ToList();
+        Assert.Equal((12, 8, 14), (d.Members.Values.Count(m => m.Start.X == m.End.X && m.Start.Y == m.End.Y), secondaries.Count, floorY.Count));
+        Assert.Equal(2 * 2 * 6, d.Members.Values.Count(m => m.Start.Z == m.End.Z && m.Start.Y == m.End.Y));
+
+        string Ids(IEnumerable<int> ids) => string.Join(",", ids);
+        var rods = d.Members.Values.Where(m => m.Section.Name.StartsWith("Redondo", StringComparison.Ordinal)).Select(m => m.Id).ToList();
+        Approve(s, $$"""
+            [{"tipo":"alterar_barras","barras":[{{Ids(floorY)}}],"rotulas":"ambas"},
+             {"tipo":"viga_mista","barras":[{{Ids(floorY)}}],"criterio":"Vigas de piso mistas","espessura":0.075,"fck":25,"laje":"perpendicular",
+              "alturaForma":0.075,"distancia":2.6667,"conectores":12},
+             {"tipo":"diafragma","cotas":[3.5,7]},
+             {"tipo":"criterio_aco","barras":[{{Ids(rods)}}],"preTensionado":true}]
+            """);
+        d = s.Document;
+        Assert.All(floorY, id => Assert.Equal(EndConnection.Pinned, d.Members[id].ConnectionAtStart));
+
+        var panels = new List<string>();
+        foreach (var z in new[] { 3.5, 7.0 })
+            for (var a = 0; a < 2; a++)
+                panels.Add(FormattableString.Invariant($$"""{"tipo":"acrescentar_pano","contorno":[[{{8 * a}},0,{{z}}],[{{8 * a + 8}},0,{{z}}],[{{8 * a + 8}},9,{{z}}],[{{8 * a}},9,{{z}}]],"vao":[1,0,0]}"""));
+        Approve(s, "[" + string.Join(",", panels) + """
+            ,{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"carga_pano","caso":"G","valor":-3.5},
+             {"tipo":"carga_pano","caso":"Q","valor":-3},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[16,0,0],[16,0,7],[0,0,7]]},
+             {"tipo":"acrescentar_pano","contorno":[[0,9,0],[16,9,0],[16,9,7],[0,9,7]]},
+             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[0,9,0],[0,9,7],[0,0,7]]},
+             {"tipo":"acrescentar_pano","contorno":[[16,0,0],[16,9,0],[16,9,7],[16,0,7]]},
+             {"tipo":"gerar_vento","v0":30,"cpi":[0],"categoria":"IV","grupoS3":2,"direcoes":[0,90]},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+
+        d = s.Document;
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var selfWeight = d.Members.Values.Sum(m => m.Material.UnitWeight * m.Section.Area * m.Length);
+            Assert.Equal(3.5 * 16 * 9 * 2 + selfWeight, ReadTools.Results(path, "G").SomaReacoes![2], 1e-6 * 3.5 * 16 * 9 * 2);
+
+            // Secundária do 1º piso em x = 8/3, na combinação última de G e Q de maior carga: w = γg·(3,5·8/3 + peso) + γq·3·8/3.
+            var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 0, TestContext.Current.CancellationToken);
+            var forces = new Reacao.Editor.Results.ResultDesignForces(set);
+            var (kg, kq) = (d.LoadCases.Single(c => c.Name == "G").Key, d.LoadCases.Single(c => c.Name == "Q").Key);
+            var sec = d.Members.Values.Single(m => secondaries.Contains(m.Id) && Math.Abs(m.Start.X - 8.0 / 3) < 1e-3 && m.Start.Z == 3.5);
+            double W(CombinationEntry c) => c.Terms.Sum(t => t.CaseKey == kg ? t.Factor * (3.5 * 8 / 3 + sec.Material.UnitWeight * sec.Section.Area)
+                : t.CaseKey == kq ? t.Factor * 3 * 8 / 3 : 0);
+            var combo = d.Combinations.Where(c => c.Kind == CombinationKind.UltimateNormal && c.Terms.All(t => t.CaseKey == kg || t.CaseKey == kq)).MaxBy(W)!;
+            var hand = W(combo) * 81 / 8;
+            var solver = forces.Stations(sec.Id, combo.Name).Max(f => Math.Max(Math.Abs(f.My), Math.Abs(f.Mz)));
+            Assert.Equal(hand, solver, 0.03 * hand);
+
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            TestContext.Current.TestOutputHelper?.WriteLine($"resumo: {JsonSerializer.Serialize(checks.Resumo)}");
+            foreach (var b in checks.Barras.Where(b => b.Aproveitamento is not <= 1).Take(10))
+                TestContext.Current.TestOutputHelper?.WriteLine(JsonSerializer.Serialize(b));
+            // Vento só a 0° e 90°: as 4 diagonais do outro sentido de cada X nunca tracionam e ficam sem verificação.
+            Assert.Equal((0, 4), (checks.Resumo!.NaoAtendem, checks.Resumo.NaoVerificadas));
+            Assert.All(checks.Barras.Where(b => secondaries.Contains(b.No)), b => Assert.Contains(b.Notas, n => n.Contains("mista", StringComparison.OrdinalIgnoreCase)));
+            var review = DesignTools.Review(path);
+            Assert.Empty(review.CargasSemDestino);
+            Assert.Empty(review.PanosSemVento);
+            Assert.DoesNotContain(ReadTools.VerificationMessages(path), m => m.Codigo.StartsWith("PANO_", StringComparison.Ordinal));
+            var memorial = ExportTools.Export("memorial", folder, "predio-aco", path: path, nivel: "resumo");
+            Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("""[{"tipo":"alterar_barras","barras":[1],"rotulas":"meio"}]""", "ambas, inicio, fim ou nenhuma")]
+    [InlineData("""[{"tipo":"viga_mista","barras":[1],"criterio":"M","espessura":75,"fck":25,"distancia":3,"conectores":10,"alturaForma":0.075}]""", "em metros")]
+    [InlineData("""[{"tipo":"viga_mista","barras":[1],"criterio":"M","espessura":0.075,"fck":25,"distancia":3,"conectores":10}]""", "alturaForma")]
+    [InlineData("""[{"tipo":"viga_mista","barras":[2],"criterio":"M","espessura":0.1,"fck":25,"distancia":3,"conectores":10,"laje":"macica"}]""", "não são de aço")]
+    [InlineData("""[{"tipo":"diafragma","cotas":[9]}]""", "pelo menos dois")]
+    public void Rotula_viga_mista_e_diafragma_recusam_pedido_errado(string json, string reason)
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"acrescentar_barra","xi":0,"yi":0,"zi":3,"xf":6,"yf":0,"zf":3,"secao":"W 310 x 32,7","material":"A572-50"},
+             {"tipo":"acrescentar_barra","xi":0,"yi":2,"zi":3,"xf":6,"yf":2,"zf":3,"secao":"Ret 20x50","material":"C30"}]
+            """);
+        var e = Assert.Throws<ProposalException>(() => Propose(s, json));
+        Assert.Contains(reason, e.Message, StringComparison.Ordinal);
     }
 }

@@ -9,6 +9,7 @@ using Reacao.Codes.Concrete;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
+using Reacao.App.ViewModels;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -173,7 +174,8 @@ public sealed partial class MemberChecksViewModel : Document
             var forces = new ResultDesignForces(set);
             if (!forces.Combinations.Any(c => c.Ultimate))
             {
-                Message = _l[set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode) ? "checks.combinationsNotGenerated" : "checks.noCombinations"];
+                Message = set.Messages.FirstOrDefault(m => m.Code == MemoryShortCode) is { } memory ? memory.Text
+                    : _l[set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode) ? "checks.combinationsNotGenerated" : "checks.noCombinations"];
                 Colors = null;
                 return;
             }
@@ -209,7 +211,13 @@ public sealed partial class MemberChecksViewModel : Document
                 return;
             }
 
-            var results = await Task.Run(() => (_designer ?? Steel(model)).Check(model, forces, ids));
+            var designer = _designer ?? Steel(model);
+            var results = await Work.RunAsync(_l["progress.stage.members"], (progress, token) =>
+            {
+                var done = 0;
+                return Reacao.Editor.Reports.ProjectMemorial.CheckInChunks(designer, model, forces, ids,
+                    n => progress.Report(new AnalysisProgress(done += n, ids.Count, "")), token);
+            });
             if (run != _run)
                 return;
             var sections = model.Members.ToDictionary(m => m.Id, m => m.Section.Name);
@@ -224,12 +232,24 @@ public sealed partial class MemberChecksViewModel : Document
                 results.Count(r => r.Status == CheckStatus.NotChecked))
                 + (pending > 0 ? " " + _l.Format("checks.summaryPending", pending) : "") + OtherElements();
         }
+        catch (OperationCanceledException) when (run == _run)
+        {
+            Rows.Clear();
+            Colors = null;
+            Message = _l["checks.cancelled"];
+        }
         finally
         {
             if (run == _run)
                 IsBusy = false;
         }
     }
+
+    // shortcut: o código do Motor em texto; trocar por AnalysisRunner.MemoryShortCode quando o PR #1101 entrar.
+    internal const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
+
+    /// <summary>Quem mostra o andamento e o Cancelar da verificação (a janela principal); sem janela, roda direto.</summary>
+    public ILongWork Work { get; set; } = DirectWork.Instance;
 
     [RelayCommand]
     private void ClearColors() => Colors = null;

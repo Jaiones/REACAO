@@ -22,6 +22,7 @@ public sealed partial class MainWindowViewModel
                     return (set, MemorialModel());
                 },
                 Builder = BuildMemorial,
+                Work = this,
                 SelectMember = id =>
                 {
                     Interaction.Tool = ToolMode.Select;

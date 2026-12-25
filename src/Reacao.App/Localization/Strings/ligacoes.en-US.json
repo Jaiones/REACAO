@@ -70,6 +70,8 @@
   "connections.op.weldPart": "{0} · {1} mm weld from part {2} to part {3}",
   "connections.op.cut": "{0} · Cut of member {1} at {2} mm from the node",
   "connections.op.extend": "{0} · Extension of member {1} by {2} mm past the node",
+  "connections.addLug": "Add shear lug",
+  "connections.addLug.tip": "The base shear exceeds friction. Saves the sized lug and, if needed, a thicker plate; then run the analysis again.",
   "connections.checkModel": "Check with the model combinations",
   "connections.model.ok": "OK in combination {0} (V_Sd = {1} kN): maximum utilization {2}.",
   "connections.model.fail": "Fails in combination {0} (V_Sd = {1} kN): maximum utilization {2}.",

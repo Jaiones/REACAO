@@ -73,7 +73,82 @@ public class FoundationRecordTests
         { SoilPressure = 300, LeverNode = 2, OffsetX = 0.85 };
         var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 800)], At);
         var direct = AssociatedFootings.Edge(800, 5, 2, 0.3, 0, 300);
-        Assert.Equal(direct.Width / 1.5, r.Checks.Single(k => k.Id == "SOLO").Utilization, 9);
+        // R1 = 800·5/4,15 = 963,9 kN, com o peso 25·2·1,5·0,6 = 45 kN: σ = 1008,9/3 = 336,3 kPa > 300. Antes só a
+        // largura sem o peso (b = 1,61 m contra 1,5) era conferida.
+        var soil = r.Checks.Single(k => k.Id == "SOLO");
+        Assert.Equal((direct.EdgeReaction + 45) / 3 / 300, soil.Utilization, 9);
+        Assert.Equal(direct.Width, soil.Trail.Symbols.Single(x => x.Name == "bnec").Value, 9);
+    }
+
+    [Fact]
+    public void EdgeFootingChecksTheFootingAndGivesTheLeverBeamForces()
+    {
+        // Mesma sapata no ELU (Nd = 1120 kN) e momento transversal de 30 kN·m em serviço: σ ganha 6·30/(2·1,5²) = 40 kPa.
+        // R1d = 1120·5/4,15 = 1349,4 kN; tirante transversal R1d·(1,5 − 0,3)/(8·0,54) = 374,8 kN (22.6.3); τSd = 1120/((0,3
+        // + 2·0,3)·0,54) = 2305 kPa (três faces); viga alavanca Md = 1120·0,85 = 952 kN·m e Vd = 1349,4 − 1120 = 229,4 kN.
+        var f = new Foundation(1, FoundationKind.EdgeFooting, [new(1, 0.3, 0.3)], 2, 1.5, 0.6, 0.05, 30_000)
+        { SoilPressure = 400, LeverNode = 2, OffsetX = 0.85, FillHeight = 0 };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 800, Mb: 30), new("ELU", true, 1120)], At);
+        var r1 = 800 * 5 / 4.15;
+        Assert.Equal(((r1 + 45) / 3 + 40) / 400, r.Checks.Single(k => k.Id == "SOLO").Utilization, 9);
+        var elu = r.Checks.Single(k => k.Id == "BIELA_PILAR");
+        double Sym(string n) => elu.Trail.Symbols.Single(x => x.Name == n).Value;
+        var r1d = 1120 * 5 / 4.15;
+        Assert.Equal(r1d, Sym("R1d"), 9);
+        Assert.Equal(StrutAndTie.TieSteel(r1d * 1.2 / (8 * 0.54)) * 1e4, Sym("As,b"), 9);
+        Assert.Equal(1120 / (0.9 * 0.54) / Reacao.Codes.Concrete.Slabs.Punching.TauRd2(new Reacao.Codes.Concrete.ConcreteDesignParameters(30)), elu.Utilization, 9);
+        Assert.Equal(952, Sym("Md,viga"), 9);
+        Assert.Equal(r1d - 1120, Sym("Vd,viga"), 9);
+        var lever = Assert.Single(r.Notes, n => n.Id == "VIGA_ALAVANCA");
+        Assert.Contains("952,0 kN·m", lever.Message);
+        Assert.True(PendingChecks.IsPending(lever));
+        Assert.DoesNotContain(r.Notes, n => n.Id == "ATERRO_NAO_INFORMADO");
+
+        // A viga alavanca 30 × 90 com esses esforços: As = 952 kN·m pelo bloco retangular e estribos pelo modelo I.
+        var beam = AssociatedFootings.LeverBeam(952, r1d - 1120, 0.30, 0.90, 0.03, new Reacao.Codes.Concrete.ConcreteDesignParameters(30));
+        var d = 0.90 - 0.03 - 0.005 - 0.01;
+        Assert.Equal(Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(0.30, 0.90, d, 0.045, 952, new(30)).As, beam.As, 12);
+        Assert.True(beam.Ok);
+    }
+
+    [Fact]
+    public void CombinedFootingIsDesignedAsAnInvertedBeam()
+    {
+        // Pilares de 840 e 560 kN (ELU) a 4 m, sapata 6 × 1 × 0,8 centrada na resultante: pressão uniforme de 1400/6 kN/m,
+        // os mesmos momentos e cortante da viga de AssociatedFootings.Combined (Md+ = 228,7 no balanço, Md− = −336 entre os
+        // pilares, V = 513,3 kN), As nas duas faces pelo bloco retangular (17.2.2) e tirante de cada pilar pelas bielas (22.6.3,
+        // com o braço limitado a 2·(b − b⊥)/4 = 0,35 m, como na sapata isolada).
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 1.6, FillHeight = 0 };
+        var r = FoundationDesigner.Check(f, n => [new("ELS", false, n == 1 ? 600 : 400), new("ELU", true, n == 1 ? 840 : 560)], At);
+        var beam = r.Checks.Single(k => k.Id == "VIGA_ASSOCIADA");
+        double Sym(string n) => beam.Trail.Symbols.Single(x => x.Name == n).Value;
+        var closed = AssociatedFootings.Combined(840, 0, 560, 4, 6, 200);
+        Assert.Equal(closed.MaxPositive, Sym("Md+"), 0.5);
+        Assert.Equal(closed.MaxNegative, Sym("Md−"), 0.5);
+        Assert.Equal(closed.MaxShear, Sym("VSd"), 0.5);
+        Assert.Equal(228.67, Sym("Md+"), 0.5);
+        Assert.Equal(-336, Sym("Md−"), 0.5);
+        var d = 0.8 - 0.05 - 0.01;
+        var concrete = new Reacao.Codes.Concrete.ConcreteDesignParameters(30);
+        Assert.Equal(Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, 0.8, d, 0.06, -Sym("Md−"), concrete).As * 1e4, Sym("As,sup"), 9);
+        Assert.Equal((StrutAndTie.TieSteel(SpreadFooting.Tie(840, 1, 0.3, d)!.Value) + StrutAndTie.TieSteel(SpreadFooting.Tie(560, 1, 0.3, d)!.Value)) * 1e4, Sym("As,b"), 9);
+        Assert.True(beam.Utilization < 1);
+    }
+
+    [Fact]
+    public void ColumnInTensionChecksTheInvertedStrutsAndMissingFillIsPending()
+    {
+        // Sapata 2 × 2 × 0,6 sem aterro informado: W = 60 kN; pilar tracionado com 40 kN ≤ 0,9·60 = 54: a sapata trabalha
+        // invertida, tirantes de cima 40·(2 − 0,4)/(8·0,54) (22.6.3). Sem a altura do aterro, a pendência aparece.
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300 };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 500), new("ELU", true, 700), new("VENTO", true, -40)], At);
+        var pulled = r.Checks.Single(k => k.Id == "BIELA_TRACAO");
+        Assert.Equal("VENTO", pulled.Combination);
+        Assert.Equal(StrutAndTie.TieSteel(40 * 1.6 / (8 * 0.54)) * 1e4, pulled.Trail.Symbols.Single(x => x.Name == "As,sup,a").Value, 9);
+        var fill = Assert.Single(r.Notes, n => n.Id == "ATERRO_NAO_INFORMADO");
+        Assert.True(PendingChecks.IsPending(fill));
+        Assert.DoesNotContain(FoundationDesigner.Check(f with { FillHeight = 0 }, _ => [new("ELS", false, 500)], At).Notes, n => n.Id == "ATERRO_NAO_INFORMADO");
     }
 
     [Fact]
@@ -85,6 +160,23 @@ public class FoundationRecordTests
         { SoilPressure = 200, OffsetX = 1.6 };
         var r = FoundationDesigner.Check(f, n => [new("ELS", false, n == 1 ? 600 : 400)], At);
         Assert.Equal(1120 / 6.0 / 200, r.Checks.Single(k => k.Id == "SOLO").Utilization, 3);
+    }
+
+    [Fact]
+    public void CombinedFootingKeepsTheCombinationThatPullsOneColumn()
+    {
+        // A mesma sapata com o vento que traciona o pilar 1 (−100 kN) e comprime o 2 (400 kN): N = 420 kN com o peso,
+        // M = 100·1,6 + 400·2,4 = 1120 kN·m, e = 2,667 m, contato 3·(3 − e) = 1 m, σ = 2·420/1 = 840 kPa. Antes essa combinação
+        // era descartada e a sapata saía "atende" só com a gravidade.
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 1.6 };
+        var r = FoundationDesigner.Check(f, n => [new("ELS G", false, n == 1 ? 600 : 400), new("ELS V", false, n == 1 ? -100 : 400),
+            new("ELU V", true, n == 1 ? -300 : 100)], At);
+        var soil = r.Checks.Single(k => k.Id == "SOLO");
+        Assert.Equal("ELS V", soil.Combination);
+        Assert.Equal(840 / 200.0, soil.Utilization, 3);
+        // Arrancamento pela soma dos dois pilares: 200 kN contra 0,9·120.
+        Assert.Equal(200 / 108.0, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
     }
 
     [Fact]

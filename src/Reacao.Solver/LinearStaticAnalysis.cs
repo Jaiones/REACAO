@@ -86,7 +86,8 @@ public static class LinearStaticAnalysis
         // anterior): conferida termo a termo, então só vale quando é a mesma.
         factors ??= new FactorCache();
         var data = Check(model, loadCase, factors);
-        for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
+        var turns = new OneSidedTurns();
+        for (var iteration = 0; iteration < MaxAxialLimitIterations + 2 * limited.Count; iteration++)
         {
             solves++;
             SolveOptions Options(bool slack) =>
@@ -111,6 +112,7 @@ public static class LinearStaticAnalysis
 
             ordering ??= used.Nearby;
             var next = Forbidden(limited, snapshot);
+            next.ExceptWith(turns.Neutral);
             var nextContact = snapshot.FoundationContact;
             var sameContact = contact is null
                 ? nextContact.Values.All(state => state.All(c => c))
@@ -125,6 +127,7 @@ public static class LinearStaticAnalysis
                 var notes = result.Diagnostics.ToList();
                 notes.Add(new Diagnostic("ANALISE_NAO_LINEAR", "Análise não linear (barras de um só sentido ou base elástica que descola): os resultados deste caso não podem ser somados aos de outros casos."));
                 AddSlackNotes(model, inactive, notes);
+                turns.AddNotes(limited, snapshot, notes);
 
                 var lifted = nextContact.Where(kv => kv.Value.Any(c => !c)).Select(kv => kv.Key).OrderBy(i => i).ToList();
                 if (lifted.Count > 0)
@@ -148,13 +151,12 @@ public static class LinearStaticAnalysis
                 return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells, solves) { Factors = factors });
             }
 
-            inactive = next;
+            inactive = turns.Next(inactive, next);
             contact = nextContact;
             liftedShells = snapshot.LiftedShells;
         }
 
-        throw new InvalidOperationException(
-            "A análise com barras de um só sentido ou base que descola não convergiu: o conjunto ativo ficou oscilando.").With("CONJUNTO_ATIVO_OSCILANDO");
+        throw Oscillating();
     }
 
     /// <summary>Observações do estado das barras de um só sentido: as desligadas e os pares com meia rigidez.</summary>
@@ -208,6 +210,86 @@ public static class LinearStaticAnalysis
         }
 
         return result;
+    }
+
+    private static Exception Oscillating() => new InvalidOperationException(
+        "A análise com barras de um só sentido ou base que descola não convergiu: o conjunto ativo ficou oscilando.").With("CONJUNTO_ATIVO_OSCILANDO");
+
+    /// <summary>
+    /// Próximo conjunto de barras desligadas. Trocar todas de uma vez é rápido, mas pode voltar a um conjunto já tentado e
+    /// oscilar para sempre; daí em diante troca só a de menor número, regra que chega à solução em número finito de passos
+    /// (Murty, "Note on a Bard-type scheme for solving the complementarity problem", Opsearch 11, 1974).
+    /// </summary>
+    internal sealed class OneSidedTurns
+    {
+        /// <summary>Deformação contrária aceita na barra que fica entre os dois estados: 5·10⁻⁵ dá cerca de 3% do escoamento do aço.</summary>
+        private const double NeutralStrain = 5e-5;
+
+        private readonly HashSet<string> _tried = [];
+        private bool _oneByOne;
+
+        /// <summary>
+        /// Barras sem estado coerente: ligadas ficam pouco contra o sentido, desligadas voltam a trabalhar (a torção da barra
+        /// sai junto com o esforço normal e muda a resposta). Ficam ligadas.
+        /// </summary>
+        public HashSet<int> Neutral { get; } = [];
+
+        public HashSet<int> Next(HashSet<int> current, HashSet<int> wanted)
+        {
+            if (wanted.SetEquals(current))
+            {
+                return wanted;
+            }
+
+            var repeated = !_tried.Add(string.Join(",", current.Order()));
+            if (!repeated && !_oneByOne)
+            {
+                return wanted;
+            }
+
+            var id = current.Except(wanted).Concat(wanted.Except(current)).Min();
+            var next = current.ToHashSet();
+            if (repeated && _oneByOne)
+            {
+                Neutral.Add(id);
+                next.Remove(id);
+                return next;
+            }
+
+            if (!_oneByOne)
+            {
+                _oneByOne = true;
+                _tried.Clear();
+                _tried.Add(string.Join(",", current.Order()));
+            }
+
+            if (!next.Remove(id))
+            {
+                next.Add(id);
+            }
+
+            return next;
+        }
+
+        /// <summary>Avisa das barras que ficaram ligadas sem estado coerente; acusa a oscilação quando a deformação contrária não é pequena.</summary>
+        public void AddNotes(IEnumerable<Member> limited, Snapshot snapshot, List<Diagnostic> notes)
+        {
+            if (Neutral.Count == 0)
+            {
+                return;
+            }
+
+            if (limited.Any(m => Neutral.Contains(m.Id) && Math.Abs(snapshot.Elongation[m.Id]) > NeutralStrain * m.Length))
+            {
+                throw Oscillating();
+            }
+
+            var ids = Neutral.Order().ToList();
+            notes.Add(Diagnostic.Create(
+                "BARRAS_UM_SENTIDO_NEUTRAS",
+                $"Barras de um só sentido praticamente sem esforço, que ficaram ligadas com um esforço contrário muito pequeno porque o estado delas oscilava: {string.Join(", ", ids)}.",
+                Diagnostic.List(EntityKind.Member, "barras", ids)));
+        }
     }
 
     /// <summary>
