@@ -245,7 +245,10 @@ public static partial class ProjectMemorial
     {
         if (model.Connections.Count == 0)
             yield break;
-        foreach (var r in ConnectionChecks.Run(model, forces))
+        // Do mesmo cálculo, a verificação já feita pela leitura das ligações (sobre o modelo calculado) vale aqui.
+        var checks = forces is Results.ResultDesignForces rd && rd.Set.Model?.Connections.Count == model.Connections.Count
+            ? rd.ConnectionChecks() : ConnectionChecks.Run(model, forces);
+        foreach (var r in checks)
         {
             var c = r.Connection;
             var name = $"Ligação {c.Id} ({Kind(c)}, nó {c.Node})";
