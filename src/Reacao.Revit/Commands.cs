@@ -135,6 +135,46 @@ public sealed class ColumnSheetCommand : IExternalCommand
     }
 }
 
+/// <summary>Cria a planta de forma dos pavimentos do que está selecionado ou, sem seleção, de todos os que têm viga ou laje.</summary>
+[Transaction(TransactionMode.Manual)]
+public sealed class FormSheetCommand : IExternalCommand
+{
+    private const string Title = "Planta de forma";
+
+    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    {
+        var ui = commandData.Application.ActiveUIDocument;
+        var doc = ui.Document;
+        var selected = ui.Selection.GetElementIds().Select(doc.GetElement).Select(FormSheet.LevelOf).OfType<Level>().Select(l => l.Id).ToHashSet();
+        var levels = FormSheet.Levels(doc).Where(l => selected.Count == 0 || selected.Contains(l.Id)).ToList();
+        if (levels.Count == 0)
+        {
+            Messages.Show(Title, "Não há pavimento com viga ou laje.", "Selecione uma viga ou laje do pavimento, ou nada para fazer todos.", []);
+            return Result.Cancelled;
+        }
+
+        var (notes, last, created) = (new List<string>(), (ViewSheet?)null, 0);
+        foreach (var level in levels)
+        {
+            try
+            {
+                (last, var warnings) = FormSheet.Create(doc, level);
+                created++;
+                notes.AddRange(warnings.Where(w => !notes.Contains(w)));
+            }
+            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                notes.Add(e.Message);
+            }
+        }
+
+        if (last is not null)
+            ui.RequestViewChange(last);
+        Messages.Show(Title, $"{created} folha(s) criada(s).", $"{levels.Count} pavimento(s).", notes);
+        return created > 0 ? Result.Succeeded : Result.Failed;
+    }
+}
+
 internal static class Messages
 {
     public static void Show(string title, string instruction, string content, IReadOnlyList<string> notes)

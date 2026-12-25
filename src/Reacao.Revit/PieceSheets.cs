@@ -202,7 +202,7 @@ internal static class PieceSheets
     /// Carrega os dois títulos, o grande e o pequeno, feitos de uma família de título do próprio projeto que só tenha nome e escala: a letra
     /// segue a do escritório, e só o tamanho muda. A família só abre fora de transação.
     /// </summary>
-    private static void Titles(Document doc, List<string> warnings)
+    internal static void Titles(Document doc, List<string> warnings)
     {
         (string Name, double Size, double Scale)[] titles = [("Peça", 6, 3), ("Vista", 3, 2.5)];
         var missing = titles.Where(t => !TitleSymbols(doc).Exists(s => s.FamilyName == TitleFamily + t.Name)).ToList();
@@ -252,7 +252,7 @@ internal static class PieceSheets
     }
 
     /// <summary>Tipo de título de vista: o da peça, grande, ou o de uma vista dela, pequeno; os dois sem balão, com a família do Reação.</summary>
-    private static void ChangeTitle(Document doc, Viewport port, string name, List<string> warnings) => Try(warnings, "Título da vista", () =>
+    internal static void ChangeTitle(Document doc, Viewport port, string name, List<string> warnings) => Try(warnings, "Título da vista", () =>
     {
         var full = $"Reação {name.ToLowerInvariant()}";
         var type = port.GetValidTypes().Select(doc.GetElement).OfType<ElementType>().FirstOrDefault(t => t.Name == full);
@@ -302,7 +302,7 @@ internal static class PieceSheets
         : string.Join(", ", pieces.Take(3).Select(p => $"{code}{p}")) + (pieces.Count > 3 ? $" e mais {pieces.Count - 3}" : "");
 
     /// <summary>O número seguinte ao maior das folhas do projeto que são só número.</summary>
-    private static string NextNumber(Document doc, ViewSheet but)
+    internal static string NextNumber(Document doc, ViewSheet but)
     {
         using var collector = new FilteredElementCollector(doc);
         var last = collector.OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Where(s => s.Id != but.Id).Select(s => int.TryParse(s.SheetNumber, out var n) ? n : 0).DefaultIfEmpty(0).Max();
