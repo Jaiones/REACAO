@@ -56,7 +56,7 @@ public static partial class DrawEdits
         return r == 0 ? 0 : r;
     }
 
-    private static (ModelDocument Doc, Node Node) EnsureNode(ModelDocument d, Vec3 p)
+    internal static (ModelDocument Doc, Node Node) EnsureNode(ModelDocument d, Vec3 p)
     {
         if (NodeAt(d, p) is { } n)
             return (d, n);

@@ -14,7 +14,10 @@ namespace Reacao.Editor.Assistant;
 /// <param name="Barras">Barras que recebem o vento.</param>
 /// <param name="Arranjo">trelicas (reticulados planos paralelos), torre_quadrada, torre_triangular ou isoladas (Tabela 26 pela forma do perfil).</param>
 /// <param name="Direcoes">Direções em graus (0 = vento ao longo de +X); sem elas, 0 e 90.</param>
-public sealed record MemberWindOp(IReadOnlyList<int> Barras, string Arranjo = "trelicas", IReadOnlyList<double>? Direcoes = null) : ProposalOperation
+/// <param name="Acrescimo">Só nas isoladas: largura (m) somada à da seção, para o que ela não tem (cordão de luzes, cabos, revestimento).</param>
+/// <param name="BarrasAcrescimo">Barras que levam o acréscimo; sem elas, todas.</param>
+public sealed record MemberWindOp(IReadOnlyList<int> Barras, string Arranjo = "trelicas", IReadOnlyList<double>? Direcoes = null,
+    double Acrescimo = 0, IReadOnlyList<int>? BarrasAcrescimo = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -48,6 +51,14 @@ public sealed record MemberWindOp(IReadOnlyList<int> Barras, string Arranjo = "t
         if (directions.Any(a => !double.IsFinite(a)))
             throw new ProposalException("Direção inválida.");
 
+        if (!(Acrescimo >= 0 && Acrescimo < 1))
+            throw new ProposalException("Acréscimo de largura entre 0 e 1 m (é a largura do que a seção não tem, em m).");
+        if (Acrescimo > 0 && kind != "isoladas")
+            throw new ProposalException("O acréscimo de largura só vale no arranjo isoladas (Tabela 26 barra a barra).");
+        if (BarrasAcrescimo?.FirstOrDefault(id => !Barras.Contains(id)) is { } outside and not 0)
+            throw new ProposalException($"A barra {outside} do acréscimo não está nas barras do vento.");
+        var extra = Acrescimo > 0 ? (BarrasAcrescimo ?? Barras).Distinct().ToDictionary(id => id, _ => Acrescimo) : null;
+
         var ids = Barras.ToHashSet();
         var members = ModelBridge.ToModel(d).Members.Where(m => ids.Contains(m.Id)).ToList();
         var points = members.SelectMany(m => new[] { m.StartPoint, m.EndPoint }).ToList();
@@ -66,7 +77,7 @@ public sealed record MemberWindOp(IReadOnlyList<int> Barras, string Arranjo = "t
                 {
                     "torre_quadrada" => MemberWindLoads.Tower(name, members, code, TowerSection.Square, q, a),
                     "torre_triangular" => MemberWindLoads.Tower(name, members, code, TowerSection.Triangle, q, a),
-                    "isoladas" => MemberWindLoads.IsolatedBars(name, members, code, q, a),
+                    "isoladas" => MemberWindLoads.IsolatedBars(name, members, code, q, a, extraWidth: extra),
                     _ => MemberWindLoads.PlaneLattices(name, members, code, q, a),
                 };
             }).ToList();
