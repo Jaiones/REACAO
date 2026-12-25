@@ -91,7 +91,7 @@ public static partial class SlabChecks
                 punching.Add(p);
             }
 
-            var (sMax, sMin, dMax) = (s.MaxBy(t => t.R), s.MinBy(t => t.R), u.MaxBy(t => t.R));
+            var (sMax, sMin, dMax) = (s.DefaultIfEmpty().MaxBy(t => t.R), s.DefaultIfEmpty().MinBy(t => t.R), u.DefaultIfEmpty().MaxBy(t => t.R));
             rows.Add(new GroupPileRow(id, head.X, head.Y, s.Length > 0 ? sMax.R : null, sMax.Name ?? "", s.Length > 0 ? sMin.R : null, sMin.Name ?? "",
                 u.Length > 0 ? dMax.R : null, dMax.Name ?? "", settlement, used, punch));
         }

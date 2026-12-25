@@ -91,6 +91,9 @@ public sealed record MemorialChapter(string Title, IReadOnlyList<string> Paragra
 {
     /// <summary>Itens de norma citados no capítulo, que vão para as referências.</summary>
     public IReadOnlyList<NormReference> Norms { get; init; } = [];
+
+    /// <summary>Figuras do capítulo em SVG inline, geradas pelo programa (croqui do vento), depois dos parágrafos.</summary>
+    public IReadOnlyList<string> Figures { get; init; } = [];
 }
 
 /// <summary>
@@ -456,6 +459,9 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         {
             h.Append("<p>").Append(E(p)).Append("</p>");
         }
+
+        foreach (var f in chapter.Figures)
+            h.Append("<figure class=\"fig\">").Append(f).Append("</figure>");
 
         foreach (var t in chapter.Tables)
         {

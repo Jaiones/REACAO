@@ -64,6 +64,23 @@ public class ConnectionChecksTests
         Assert.Contains("rode a análise", r.Problem);
     }
 
+    private sealed class OutOfTheResult : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => [];
+    }
+
+    [Fact]
+    public void Barra_fora_do_resultado_deixa_a_ligacao_nao_verificada()
+    {
+        // Há combinação última, mas a viga não está nela (barra lançada depois do cálculo): antes saía "atende" com V = 0.
+        var (model, _) = Model();
+        var r = Assert.Single(ConnectionChecks.Run(model, new OutOfTheResult()));
+        Assert.Null(r.Trail);
+        Assert.Contains("barra 2", r.Problem);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

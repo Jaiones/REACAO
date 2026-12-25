@@ -27,5 +27,17 @@ public class WindMemorialTraceTests
         Assert.Equal(6 * memorial.Panels.Select(p => p.Direction).Distinct().Count(), tables[1].Rows.Count);
         Assert.Contains(tables[1].Rows, r => r[3].Contains("Tabela", StringComparison.Ordinal));
         Assert.Empty(ProjectMemorial.WindTrace(ModelBridge.ToModel(d))); // sem dados de vento, nada
+
+        // Prancha: uma planta por direção, com cada pano rotulado pelo Ce e pela pressão Ce·q do memorial.
+        var figures = ProjectMemorial.WindFigures(model);
+        var directions = memorial.Panels.Select(p => p.Direction).Distinct().ToList();
+        Assert.Equal(directions.Count, figures.Count);
+        var first = memorial.Panels.First(p => p.Direction == directions[0]);
+        Assert.StartsWith("<svg", figures[0]);
+        Assert.Contains($"P{first.Panel}: {first.Ce.ToString("0.00", PtBr)} · {(first.Ce * first.Q).ToString("0.00", PtBr)}", figures[0]);
+        Assert.Equal(6, figures[0].Split("P", StringSplitOptions.None).Count(x => x.Length > 0 && char.IsDigit(x[0])));
+        Assert.Empty(ProjectMemorial.WindFigures(ModelBridge.ToModel(d)));
     }
+
+    private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
 }

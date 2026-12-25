@@ -14,7 +14,7 @@ public sealed class PileGroupChecksTests
 {
     private const double L = 4, H = 0.8, N = 1000, D = 0.3;
 
-    private static (StructuralModel Model, ResultSet Set) Raft(double offset, double? capacity, double load = N)
+    internal static (StructuralModel Model, ResultSet Set) Raft(double offset, double? capacity, double load = N)
     {
         var c30 = new Material("C30", 26_838_405, 25, 26_838_405 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
         var m = new StructuralModel();

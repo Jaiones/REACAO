@@ -107,7 +107,7 @@ public sealed class FileRoundTripAuditTests
         m.SetLayer(LayerTarget.Plate, plate.Id, "Camada");
         m.SetLayer(LayerTarget.LoadPanel, panel.Id, "Camada");
         m.SlabReinforcements = [new SlabReinforcement(plate.Id) { BottomX = new SlabBars(0.008, 0.15) }];
-        m.Wind = (m.Wind ?? new WindSettings()) with { DominantOpening = new WindDominantOpening(panel.Id, 2) };
+        m.Wind = (m.Wind ?? new WindSettings()) with { DominantOpening = new WindDominantOpening(panel.Id, 2), IsolatedFriction = 0.3 };
         m.NeighborBuildings = [new NeighborBuilding([new(40, 0, 0), new(50, 0, 0), new(50, 10, 0), new(40, 10, 0)], 10)];
         m.WindTunnel = [new WindTunnelDirection(0, "v2406", 32.5, new WindTunnelMesh(0.8, 120, 60, 30, 3), [new(panel.Id, -0.6, 0.02)])];
         m.ProfileDefinitions = [new ProfileDefinition("CX 100", "rhs", new Dictionary<string, double> { ["h"] = 0.1, ["b"] = 0.1, ["t"] = 0.004 })];
