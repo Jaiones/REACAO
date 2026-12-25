@@ -35,7 +35,7 @@ public static class SagRodDesign
     /// Com <paramref name="beam"/>, é o X de barra redonda da cobertura atravessando a alma da viga I: a mesma conta, com
     /// a tração inteira contra a alma (a arruela biselada leva a barra inclinada), a favor da segurança.
     /// </summary>
-    public static CalcStep Check(double diameter, string rodSteel, double web, string webSteel, IReadOnlyList<double> tensions, int id = 0, bool beam = false)
+    public static CalcStep Check(double diameter, ConnectionSteel rodSteel, double web, ConnectionSteel webSteel, IReadOnlyList<double> tensions, int id = 0, bool beam = false)
     {
         ArgumentNullException.ThrowIfNull(tensions);
         if (!(diameter > 0) || !(web > 0) || tensions.Count == 0)
@@ -62,7 +62,7 @@ public static class SagRodDesign
             Symbols = new[]
             {
                 new TrailSymbol("t", web, "m", beam ? "alma da viga" : "alma da terça"), new TrailSymbol("d_w", dw, "m", "arruela lisa, 2·d"),
-                new TrailSymbol("f_u", fu, "kN/m²", webSteel), new TrailSymbol("F_t,Sd", force, "kN", "maior tração das barras"),
+                new TrailSymbol("f_u", fu, "kN/m²", webSteel.Name), new TrailSymbol("F_t,Sd", force, "kN", "maior tração das barras"),
             },
             Value = rd,
             Unit = "kN",

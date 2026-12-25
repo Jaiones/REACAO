@@ -1,0 +1,105 @@
+using System.Globalization;
+using Reacao.Codes.Nbr;
+using Reacao.Codes.Stability;
+using Reacao.Codes.Trail;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Design;
+
+/// <summary>
+/// Deslocamento horizontal do topo dos pilares de aço em relação à base, nas combinações de serviço (NBR 8800:2024, Anexo B,
+/// Tabela B.1): H/300 com um pavimento; H/400 e h/500 entre pavimentos com dois ou mais. O n do topo pode vir do critério.
+/// </summary>
+internal static class ColumnDrift
+{
+    /// <summary>Prumada de cada pilar: os nós de baixo para cima, e entre eles os que ficam em pavimento.</summary>
+    internal sealed class Lines
+    {
+        private readonly Dictionary<int, IReadOnlyList<Node>> _nodes = new();
+        private readonly IReadOnlyList<double> _levels;
+
+        public Lines(StructuralModel model)
+        {
+            // Pavimento é onde há laje ou pano de carga na horizontal: a altura das barras (longarina, travessa, mesa de uma torre)
+            // não serve, porque daria pavimentos a um galpão.
+            _levels = model.Shells.Select(x => x.Nodes.Select(n => n.Z)).Concat(model.LoadPanels.Select(x => x.Outline.Select(v => v.Z)))
+                .Where(z => z.Max() - z.Min() < 1e-3).Select(z => z.First()).Distinct().ToList();
+            var columns = StoreyLevels.Columns(model).Select(m => (m.Id, Low: m.Start.Z < m.End.Z ? m.Start : m.End, High: m.Start.Z < m.End.Z ? m.End : m.Start)).ToList();
+            var from = columns.ToLookup(c => c.Low.Id);
+            var continued = new HashSet<int>();
+            foreach (var first in columns.OrderBy(c => c.Low.Z))
+            {
+                if (!continued.Add(first.Id))
+                    continue;
+                var (line, ids, last) = (new List<Node> { first.Low, first.High }, new List<int> { first.Id }, first);
+                while (from[last.High.Id].FirstOrDefault(c => !continued.Contains(c.Id) && Aligned(last.Low, last.High, c.High)) is { Id: > 0 } next)
+                {
+                    continued.Add(next.Id);
+                    ids.Add(next.Id);
+                    line.Add(next.High);
+                    last = next;
+                }
+
+                foreach (var id in ids)
+                    _nodes[id] = line;
+            }
+        }
+
+        /// <summary>Base, nós nos pavimentos e topo da prumada da barra; nulo quando ela não é pilar.</summary>
+        public (IReadOnlyList<Node> Nodes, IReadOnlyList<Node> Floors)? Of(int memberId) => _nodes.TryGetValue(memberId, out var line)
+            ? (line, line.Skip(1).Where(n => _levels.Any(z => Math.Abs(z - n.Z) < 1e-3)).ToList()) : null;
+
+        private static bool Aligned(Node a, Node b, Node c)
+        {
+            var (u, v) = ((X: b.X - a.X, Y: b.Y - a.Y, Z: b.Z - a.Z), (X: c.X - b.X, Y: c.Y - b.Y, Z: c.Z - b.Z));
+            return (u.X * v.X + u.Y * v.Y + u.Z * v.Z) / Math.Sqrt((u.X * u.X + u.Y * u.Y + u.Z * u.Z) * (v.X * v.X + v.Y * v.Y + v.Z * v.Z)) > 0.999;
+        }
+    }
+
+    internal static IEnumerable<MemberCheck> Check(StructuralModel model, Member m, IDesignForces forces, Lines lines)
+    {
+        if (model.EffectiveDesign(m).Role != MemberRole.Column || lines.Of(m.Id) is not var (nodes, floors))
+            yield break;
+        var several = floors.Count > 1;
+        var n = model.EffectiveDesignOptions(m).TryGetValue(DeflectionKeys.ColumnTopRatio, out var text)
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var own) && own > 0 ? own : several ? 400 : 300;
+        if (Make("nbr8800.pilar.topo", "Deslocamento do topo do pilar", "H", [(nodes[0], nodes[^1])], n) is { } top)
+            yield return top;
+        if (several && Make("nbr8800.pilar.pavimento", "Deslocamento entre pavimentos", "h", floors.Prepend(nodes[0]).Zip(floors).ToList(), 500) is { } storey)
+            yield return storey;
+
+        MemberCheck? Make(string id, string title, string height, IReadOnlyList<(Node Low, Node High)> pairs, double ratio)
+        {
+            var worst = (Combination: string.Empty, D: 0.0, H: 0.0, U: -1.0);
+            foreach (var c in forces.Combinations.Where(c => !c.Ultimate))
+                foreach (var (low, high) in pairs)
+                    if (forces.NodeDisplacement(low.Id, c.Name) is { } a && forces.NodeDisplacement(high.Id, c.Name) is { } b && high.Z - low.Z is > 0 and var h)
+                    {
+                        var d = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                        if (d * ratio / h > worst.U)
+                            worst = (c.Name, d, h, d * ratio / h);
+                    }
+
+            if (worst.U < 0)
+                return null;
+            var reference = Nbr8800.Ref("Anexo B", "Tabela B.1");
+            return new MemberCheck(id, title, reference, worst.Combination, m.Length / 2, worst.U, new CalcStep
+            {
+                Id = id,
+                Title = title,
+                Formula = $"δ ≤ δ_lim, δ_lim = {height}/n",
+                Symbols =
+                [
+                    new TrailSymbol("δ", worst.D, "m", "deslocamento horizontal do nó de cima em relação ao de baixo (resultante de x e y)"),
+                    new TrailSymbol(height, worst.H, "m", height == "H" ? "altura do pilar, da base ao topo" : "altura do andar"),
+                    new TrailSymbol("n", ratio, "", height == "h" ? "entre pavimentos" : several ? "dois ou mais pavimentos, ou o n do critério" : "um pavimento, ou o n do critério"),
+                    new TrailSymbol("δ_lim", worst.H / ratio, "m", "deslocamento limite"),
+                ],
+                Value = worst.D,
+                Unit = "m",
+                Norm = reference,
+                Verdict = new TrailVerdict(worst.U <= 1, worst.U),
+            });
+        }
+    }
+}
