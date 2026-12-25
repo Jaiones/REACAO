@@ -71,4 +71,17 @@ public sealed class MemorialReviewTests
         Assert.Equal(["Sismo X", "Forças horizontais equivalentes, H = 10 kN"], table.Rows.Single());
         Assert.DoesNotContain(chapter.Paragraphs, p => p.Contains("espectral", StringComparison.Ordinal));
     }
+
+    // A tabela de critérios da NBR 8681 mostrava os valores gravados ("pelo-material", "psi0", "nao") e a classe de ψ vazia.
+    [Fact]
+    public void Criteria_options_read_as_on_the_configuration_screen()
+    {
+        var (m, _) = Frame();
+        m.Criteria = new ProjectCriteria { Code = "NBR8681:2025", Level = CriteriaLevel.Advanced };
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        var options = ProjectMemorial.Build(m, set, ApostilaLevel.Technical).Data.Criteria.Options;
+        Assert.Contains(options, o => o.Value == "Pelo material de cada elemento");
+        Assert.Contains(options, o => o.Value == "(nenhuma)");
+        Assert.DoesNotContain(options, o => o.Value is "pelo-material" or "psi0" or "nao" or "auto" or "");
+    }
 }
