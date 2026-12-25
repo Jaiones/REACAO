@@ -54,10 +54,10 @@ public class SteelDesignLimitsTests
     {
         var a = Nbr8800Combined.Interaction(100, 400, 50, 200, 25, 100);
         Assert.Equal(0.25 + 8.0 / 9.0 * 0.5, a.Value, 9);
-        Assert.Equal("5.5.1.2-a)", a.Norm!.Item);
+        Assert.Equal("5.5.1.2-a", a.Norm!.Item); // sem o ")" da alínea: entre parênteses saía "(5.5.1.2-a))"
         var b = Nbr8800Combined.Interaction(40, 400, 100, 200);
         Assert.Equal(0.55, b.Value, 9);
-        Assert.Equal("5.5.1.2-b)", b.Norm!.Item);
+        Assert.Equal("5.5.1.2-b", b.Norm!.Item);
         Assert.False(Nbr8800Combined.Interaction(300, 400, 100, 200).Verdict!.Ok);
     }
 

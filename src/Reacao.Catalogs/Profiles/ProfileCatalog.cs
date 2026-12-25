@@ -303,7 +303,35 @@ public static class ProfileCatalogs
     /// Catálogo dos perfis que o usuário cadastrou (o Editor o põe aqui ao carregar o cadastro); nulo sem perfis. Fica
     /// fora de <see cref="All"/>, que são só os catálogos embutidos.
     /// </summary>
-    public static ProfileCatalog? User { get; set; }
+    public static ProfileCatalog? User
+    {
+        get => Scoped.Value is { } scope ? scope.Catalog : _user;
+        set => _user = value;
+    }
+
+    private static ProfileCatalog? _user;
+    private static readonly AsyncLocal<UserScope?> Scoped = new();
+
+    private sealed record UserScope(ProfileCatalog? Catalog);
+
+    /// <summary>
+    /// Troca o catálogo do usuário só para o fluxo atual (a thread e as tarefas que ela cria) até o descarte: a
+    /// verificação de um documento acha os perfis dele, e não os de outro documento aberto ao mesmo tempo.
+    /// </summary>
+    public static IDisposable UseUser(ProfileCatalog? catalog)
+    {
+        var old = Scoped.Value;
+        Scoped.Value = new UserScope(catalog);
+        return new Restore(old);
+    }
+
+    /// <summary>Como <see cref="UseUser"/>, sem devolver: vale até o fim do fluxo assíncrono atual (um pedido do servidor MCP).</summary>
+    public static void EnterUser(ProfileCatalog? catalog) => Scoped.Value = new UserScope(catalog);
+
+    private sealed class Restore(UserScope? old) : IDisposable
+    {
+        public void Dispose() => Scoped.Value = old;
+    }
 
     /// <summary>
     /// Os catálogos embutidos e o do usuário: para achar o perfil de uma referência gravada na seção (verificação, troca

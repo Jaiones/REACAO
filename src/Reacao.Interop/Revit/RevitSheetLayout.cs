@@ -66,7 +66,8 @@ public static class RevitSheetLayout
             {
                 var (box, vertical) = labels[i];
                 var others = labels.Select((l, k) => Moved(l.Box, shifts[k].X, shifts[k].Y)).Where((_, k) => k != i).Concat(texts).ToList();
-                var around = drawings.Where(d => !Touches(box, d, 0)).ToList();
+                // Do desenho em que a etiqueta já nasce, evita só o lado mais cheio, que é o da barra com a medida dela.
+                var around = drawings.Select(d => Touches(box, d, 0) ? Fuller(d, box, vertical) : d).ToList();
                 double Cost((double X, double Y) shift) => Moved(box, shift.X, shift.Y) is var at ? 1000 * others.Count(o => Touches(at, o, gap)) + 200 * around.Count(d => Touches(at, d, 0)) : 0;
                 if (Cost(shifts[i]) == 0)
                     continue;
@@ -83,6 +84,14 @@ public static class RevitSheetLayout
     /// <summary>Se os dois retângulos ficam a menos da folga um do outro.</summary>
     public static bool Touches(RevitSheetArea a, RevitSheetArea b, double gap) =>
         a.X < b.X + b.Width + gap && b.X < a.X + a.Width + gap && a.Y < b.Y + b.Height + gap && b.Y < a.Y + a.Height + gap;
+
+    private static RevitSheetArea Fuller(RevitSheetArea drawing, RevitSheetArea label, bool vertical)
+    {
+        var (before, after) = vertical ? (label.X - drawing.X, drawing.X + drawing.Width - label.X - label.Width) : (label.Y - drawing.Y, drawing.Y + drawing.Height - label.Y - label.Height);
+        var side = Math.Max(0, Math.Max(before, after));
+        return vertical ? drawing with { X = before > after ? drawing.X : drawing.X + drawing.Width - side, Width = side }
+            : drawing with { Y = before > after ? drawing.Y : drawing.Y + drawing.Height - side, Height = side };
+    }
 
     private static RevitSheetArea Moved(RevitSheetArea r, double x, double y) => r with { X = r.X + x, Y = r.Y + y };
 }
