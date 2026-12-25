@@ -67,6 +67,25 @@ public class WindPlanShapeTests
         Assert.Contains("planta não retangular", g.Memorial!.ToText());
     }
 
+    /// <summary>
+    /// Paredes do vão do U que não olham para o vento: o túnel virtual (Ponte OpenFOAM, entrada a 10H, malha grossa) deu
+    /// −0,43 a −0,55 nas faces do pátio contra −0,30 da tabela no retângulo envolvente; elas levam a maior sucção das
+    /// paredes da Tabela 6 nessa direção, e a de barlavento do vão (fundo, painel 3) fica com C.
+    /// </summary>
+    [Fact]
+    public void ReentrantWallsNotFacingTheWindGetTheWorstWallSuction()
+    {
+        var g = Run(Building(U));
+        var ce = g.Memorial!.Panels.ToDictionary(t => t.Panel, t => t.Ce);
+        var walls = Enumerable.Range(1, U.Length).ToList();
+        var worst = walls.Min(i => ce[i]);
+        Assert.Equal(worst, ce[2], 9);
+        Assert.Equal(worst, ce[4], 9);
+        Assert.True(ce[8] > worst + 0.05, $"lateral externa {ce[8]} x {worst}"); // x = 0, fora do vão: zonas da tabela
+        Assert.True(ce[3] > 0);
+        Assert.Contains("canto reentrante", g.Memorial!.Panels.Single(t => t.Panel == 2).Zones);
+    }
+
     [Fact]
     public void RectangleHasNoPlanWarning() =>
         Assert.DoesNotContain(Run(Building([(0, 0), (30, 0), (30, 20), (0, 20)])).Warnings, w => w.StartsWith("Planta não retangular"));

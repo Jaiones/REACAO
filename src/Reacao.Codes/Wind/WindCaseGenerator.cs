@@ -230,15 +230,17 @@ public static class WindCaseGenerator
             if (plus != minus) return plus ? normal * -1 : normal;
             return Vector3.Dot(normal, centroid - center) >= 0 ? normal : normal * -1;
         }
-        var nonRectangular = walls.Any(i =>
+        // Paredes que não estão no contorno do retângulo envolvente: as do canto reentrante de L, T e U.
+        var reentrant = walls.Where(i =>
             {
                 if (i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3) return false; // parede sem chão (água vertical de shed, andar recuado)
                 var n = Outward(i.Normal, i.Center);
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
-            });
+            }).Select(i => i.Panel).ToHashSet();
+        var nonRectangular = reentrant.Count > 0;
         if (nonRectangular)
-            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento, e toda zona de sucção da cobertura recebe a maior sucção da tabela nessa direção (no túnel virtual, a cobertura de L e U deu −0,82 contra −0,67 do retângulo). As paredes junto ao canto reentrante podem ficar contra a segurança: confira a planta em L, T ou U pelo túnel virtual OpenFOAM.");
+            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento, e toda zona de sucção da cobertura recebe a maior sucção da tabela nessa direção (no túnel virtual, a cobertura de L e U deu −0,73 a −0,82 contra −0,67 do retângulo). As paredes do canto reentrante que não olham para o vento recebem a maior sucção das paredes nessa direção (túnel: −0,43 a −0,55 contra −0,30 da tabela); a que olha para o vento dentro do vão pode ter sucção (túnel: −0,20 no U) e a paralela ao vento junto à haste do T, pressão (+0,16): confira a planta em L, T ou U pelo túnel virtual OpenFOAM.");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
             warnings.Add("Beiral: a face de baixo recebe o Ce da parede logo abaixo (Nota 1 da Tabela 7), no lugar do Cpi.");
         if (walls.Count == 0 && neighbors is { Count: > 0 })
@@ -460,6 +462,11 @@ public static class WindCaseGenerator
                     ? facing < -0.5 ? (wallCe.C0, "C") : facing > 0.5 ? (wallCe.D0, "D") : s <= x ? (wallCe.A1B1, "A1/B1") : s <= a / 2 ? (wallCe.A2B2, "A2/B2") : (wallCe.A3B3 ?? wallCe.A2B2, "A3/B3")
                     : facing < -0.5 ? (wallCe.A90, "A") : facing > 0.5 ? (wallCe.B90, "B") : s <= Math.Min(2 * eave, b / 2) ? (wallCe.C1D1, "C1/D1") : (wallCe.C2D2, "C2/D2");
             }
+            // Canto reentrante (túnel virtual, entrada a 10H): a ala desvia o escoamento e as paredes do vão que não olham para
+            // o vento ficaram com −0,43 a −0,55 contra −0,30 da tabela; levam a maior sucção das paredes nesta direção.
+            var wallSuction = alpha0
+                ? Math.Min(wallCe.D0, Math.Min(wallCe.A1B1, Math.Min(wallCe.A2B2, wallCe.A3B3 ?? wallCe.A2B2)))
+                : Math.Min(wallCe.B90, Math.Min(wallCe.C1D1, wallCe.C2D2));
             string[] roofNames = roofCe is null || multi is not null ? []
                 : oneSlope ? (roofAlongX ? Math.Abs(w.X) > 0.5 : Math.Abs(w.Y) > 0.5) ? ["H/L até b/2", "H/L de b/2 a a/2", "I/J"] : ["H/I", "L/J"]
                 : (roofAlongX ? Math.Abs(w.X) > 0.5 : Math.Abs(w.Y) > 0.5) ? ["E/G", "F/H", "I/J"] : ["E/F", "G/H"];
@@ -510,7 +517,13 @@ public static class WindCaseGenerator
                     double CeAt(Vector3 point)
                     {
                         var s = Vector3.Dot(point, w) - start;
-                        if (isWall) { var (ce, zone) = WallZone(point, facing); zones.Add(zone); return ce; }
+                        if (isWall)
+                        {
+                            var (ce, zone) = WallZone(point, facing);
+                            if (facing > -0.5 && reentrant.Contains(panel) && ce > wallSuction) (ce, zone) = (wallSuction, zone + " (canto reentrante)");
+                            zones.Add(zone);
+                            return ce;
+                        }
                         if (multi is not null) { zones.Add("múltiplo"); return multi.Ce(point, outward, w); }
                         int i;
                         if (oneSlope)
