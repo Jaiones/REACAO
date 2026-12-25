@@ -9,8 +9,8 @@ namespace Reacao.App.ViewModels.Panes;
 /// <summary>
 /// Ponte rolante no gerador de galpão (GeneratorEdits.ShedCrane, pedido da frente Catálogo no #918). O usuário dá a
 /// geometria, as cargas das rodas e os dados da ponte; impacto vertical (C.1), força transversal (C.2, Tabela C.1) e
-/// longitudinal (C.2) saem da NBR 6120:2019. Flecha L/600 abaixo de 200 kN de carga içada e L/800 a partir dela (ABNT NBR
-/// 8800:2024, Tabela B.1).
+/// longitudinal (C.2) saem da NBR 6120:2019. Flecha L/750, a dos regimes leve e moderado
+/// (ABNT NBR 8800:2024, Tabela B.1); nos regimes pesado e severo o usuário muda no critério.
 /// </summary>
 public sealed partial class GeneratorsViewModel
 {
@@ -56,7 +56,7 @@ public sealed partial class GeneratorsViewModel
             double[] offsets = s > 0 ? [0.0, s] : [0.0];
             var wheels = new CraneWheels(offsets, max, min, annexes.CraneVerticalImpact(op),
                 annexes.CraneTransverseForce(op, lifted, trolley, total).Force, annexes.CraneLongitudinalForce(offsets.Length * max));
-            return new GeneratorEdits.ShedCrane(CraneHeight, CraneSection, wheels, DeflectionRatio: lifted < 200 ? 600 : 800);
+            return new GeneratorEdits.ShedCrane(CraneHeight, CraneSection, wheels, DeflectionRatio: 750);
         }
     }
 
