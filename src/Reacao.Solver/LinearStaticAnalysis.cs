@@ -68,6 +68,7 @@ public static class LinearStaticAnalysis
             var once = new SolveOptions { Factors = factors };
             var single = RunOnce(model, loadCase, once, out _);
             nearby = once.Nearby;
+            single.Factor = nearby is null ? null : new WeakReference<Cholesky>(nearby);
             return single;
         }
 

@@ -503,7 +503,8 @@ public static class AnalysisRunner
                     if (secondOrder || single)
                     {
                         var r = secondOrder
-                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors)
+                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors,
+                                c.Terms.All(t => solved.ContainsKey(t.Case)) ? c.Terms.Select(t => (solved[t.Case], t.Factor)).ToList() : null)
                             : CombinationAnalysis.RunAsSingleCase(model, c, factors);
                         // shortcut: a combinação resolvida como caso único (P-Delta, tirantes) carrega o prédio pronto de uma
                         // vez, sem o efeito construtivo; levar as etapas ao P-Delta pede a rigidez geométrica por etapa.
