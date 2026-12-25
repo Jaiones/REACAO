@@ -106,7 +106,7 @@ public static partial class SlabChecks
                     .GroupBy(x => x.Check.Situation)
                     .Select(g => g.MaxBy(x => x.Check.Utilization));
                 foreach (var (shell, direction, c) in worst)
-                    rows.Add(new PrestressedSlabRow(plate.Id, plate.Name ?? "", combination, c,
+                    rows.Add(new PrestressedSlabRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name), combination, c,
                         shell.Nodes.Average(n => n.X), shell.Nodes.Average(n => n.Y), direction));
             }
 
@@ -204,6 +204,9 @@ public static partial class SlabChecks
                     foreach (var (bandIndex, band) in bands.Index())
                     {
                         bool InBand(double v) => v >= band.From - 1e-9 && (v < band.To - 1e-9 || bandIndex == bands.Count - 1);
+                        // Cabo na divisa de duas faixas: metade para cada uma (inteiro numa só, faixas simétricas saíam diferentes).
+                        double Share(double v) => v < band.From - 1e-6 || v > band.To + 1e-6 ? 0
+                            : (bandIndex > 0 && v < band.From + 1e-6) || (bandIndex < bands.Count - 1 && v > band.To - 1e-6) ? 0.5 : 1;
                         double total = 0, width = 0, caseTotal = 0;
                         foreach (var shell in shells)
                         {
@@ -227,7 +230,7 @@ public static partial class SlabChecks
                         if (width <= 0)
                             continue;
                         // Cabos que cortam a estação: força e excentricidade interpoladas no trecho.
-                        var cut = new List<(double P, double E, SlabTendon T, double Factor)>();
+                        var cut = new List<(double P, double E, SlabTendon T, double Ap, double Factor)>();
                         foreach (var t in tendons)
                         {
                             for (var i = 0; i + 1 < t.Path.Count; i++)
@@ -236,10 +239,11 @@ public static partial class SlabChecks
                                 if ((station - s0) * (station - s1) > 0 || s0 == s1)
                                     continue;
                                 var k = (station - s0) / (s1 - s0);
-                                if (!InBand(Across(t.Path[i]) + k * (Across(t.Path[i + 1]) - Across(t.Path[i]))))
+                                var share = Share(Across(t.Path[i]) + k * (Across(t.Path[i + 1]) - Across(t.Path[i])));
+                                if (share == 0)
                                     break;
                                 var factor = tendonTerms.Where(x => x.Name == t.LoadCase).Sum(x => x.Factor);
-                                cut.Add((forces[t][i], t.Eccentricities[i] + k * (t.Eccentricities[i + 1] - t.Eccentricities[i]), t, factor));
+                                cut.Add((share * forces[t][i], t.Eccentricities[i] + k * (t.Eccentricities[i + 1] - t.Eccentricities[i]), t, share * t.Area!.Value, factor));
                                 break;
                             }
                         }
@@ -258,9 +262,9 @@ public static partial class SlabChecks
                                 continue;
                             // Cabos do lado tracionado: dp = h/2 + |e|.
                             var active = cut.Where(c => top ? c.E > 0 : c.E < 0).ToList();
-                            var ap = active.Sum(c => c.T.Area!.Value);
+                            var ap = active.Sum(c => c.Ap);
                             var d = h - cover - Bar / 2;
-                            var dp = ap > 0 ? active.Sum(c => c.T.Area!.Value * (h / 2 + Math.Abs(c.E))) / ap : d;
+                            var dp = ap > 0 ? active.Sum(c => c.Ap * (h / 2 + Math.Abs(c.E))) / ap : d;
                             var span = SpanAt(supports, station);
                             double sigmaPd = 0;
                             if (ap > 0)
@@ -273,7 +277,7 @@ public static partial class SlabChecks
                             }
 
                             var r = PrestressedSlabFlexure.Design(m, width, d, dp, ap, sigmaPd, concrete);
-                            var row = new PrestressedUltimateRow(plate.Id, plate.Name ?? "", combination, direction, station, width, top, m, miso, ap, r,
+                            var row = new PrestressedUltimateRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name), combination, direction, station, width, top, m, miso, ap, r,
                                 band.Kind, band.From, band.To)
                             {
                                 Span = span,
@@ -393,7 +397,7 @@ public static partial class SlabChecks
                             var sigma = steel > 0 ? PrestressedSlabCracking.SteelStress(width, h, d, steel, n, face) : double.PositiveInfinity;
                             var acr = Math.Min(h - d + 7.5 * phi, h / 2) * width;
                             var wk = sigma <= 0 ? 0 : double.IsFinite(sigma) ? BeamCracking.Width(phi, sigma, steel / acr, concrete).Wk : double.PositiveInfinity;
-                            var row = new PrestressedCrackRow(plate.Id, plate.Name ?? "", combination.Name, direction, station, band.Strip, band.From, band.To,
+                            var row = new PrestressedCrackRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name), combination.Name, direction, station, band.Strip, band.From, band.To,
                                 top, n, face, steel, sigma, wk, PrestressedSlabCracking.PartialLimit) { Diameter = phi, Spacing = layer?.Spacing };
                             var index = rows.FindIndex(x => x.Plate == plate.Id && x.Direction == direction && x.From == band.From && x.To == band.To
                                 && x.Top == top && x.Combination == combination.Name);

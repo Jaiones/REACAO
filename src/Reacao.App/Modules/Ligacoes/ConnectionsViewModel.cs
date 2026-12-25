@@ -666,6 +666,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
+        // Nada mudou: a ligação fica como estava (a clássica não vira genérica).
+        if (ops.SequenceEqual(g.Operations))
+            return;
+
         if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops, g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template })))
         {
             Status = c is GenericConnection ? "" : _l["connections.op.toGeneric"];
@@ -1174,8 +1178,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [RelayCommand]
     private void Apply()
     {
-        if (Current is { } c)
-            Execute(() => ConnectionEdits.Replace(Build(c, c.SupportingMember, c.SupportedMember, c.Face, typed: true)));
+        if (Current is not { } c)
+            return;
+        // Campos como abertos: nada a gravar (a tela arredonda a 0,01 mm e reescreveria a ligação).
+        var shown = c is GenericConnection ? null : ConnectionForm.Flatten(c, _l.Culture).ToDictionary(x => x.Key, x => x.Value);
+        if (shown is not null && Fields.All(f => shown.TryGetValue(f.Key, out var t) && t == f.Text))
+            return;
+        Execute(() => ConnectionEdits.Replace(Build(c, c.SupportingMember, c.SupportedMember, c.Face, typed: true)));
     }
 
     [RelayCommand]

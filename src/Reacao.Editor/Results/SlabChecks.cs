@@ -209,10 +209,11 @@ public static partial class SlabChecks
             return [];
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        // A grelha do cálculo é refeita do documento (mesma malha e mesmos números do modelo calculado).
-        var built = AnalysisModel.Build(document);
-        return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, built.PlateRibs.GetValueOrDefault(p.Id),
-            built.PlateRibs.GetValueOrDefault(p.Id) is [var first, ..] ? WithTopping(built.Model.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)).ToList();
+        // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
+        var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Model) is { } known ? (known, set.Model)
+            : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
+        return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id),
+            ribs.GetValueOrDefault(p.Id) is [var first, ..] ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)).ToList();
     }
 
     private static RibbedSlabRow RibbedOf(StructuralModel document, ResultSet set, ResultDesignForces forces, IReadOnlyList<string> ultimate,

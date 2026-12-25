@@ -244,7 +244,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var factor = ecs * span.Ic / ei;
         var creep = BeamDeflection.CreepFactor(criteria.LoadingAge / 30.0);
         var total = Math.Abs(elastic) * factor * (1 + creep);
-        var allowed = model.EffectiveDesign(m).Deflection?.Total?.Allowed(L) ?? L / 250;
+        // Balanço: o vão equivalente é o dobro do comprimento (Tabela 13.3).
+        var spanL = L * forces.DeflectionSpanFactor(m.Id);
+        var allowed = model.EffectiveDesign(m).Deflection?.Total?.Allowed(spanL) ?? spanL / 250;
         var u = total / allowed;
         return new MemberCheck("FLECHA", "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, L / 2, u,
             Step("FLECHA", "Flecha total com fissuração e fluência", "δ = δel·Ecs·Ic/(EI)eq·(1 + αf) ≤ δlim", u,

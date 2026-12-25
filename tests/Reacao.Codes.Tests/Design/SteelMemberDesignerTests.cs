@@ -96,11 +96,17 @@ public class SteelMemberDesignerTests
             new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.0159, 415e3), 31, false)).Resistance;
         Assert.Equal(expected, rd, 0);
         Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.flexao.x");
-        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
-        // Atende com pendência, nunca só "atende": cisalhamento longitudinal da laje e fase de construção ficam de fora.
-        Assert.Equal(CheckStatus.Ok, r.Status);
-        Assert.Contains(r.Pending(), n => n.Id == "VIGA_MISTA_OMISSOES");
-        Assert.Contains(r.Pending(), n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
+        Assert.DoesNotContain(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
+        Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_OMISSOES");
+
+        // Não escorada (L.5.1.2-g, -j): o perfil sozinho, biapoiado, com o peso próprio (1,25), a laje fresca de 10 cm
+        // (25 kN/m³, 1,4) e 1 kN/m² de construção (1,5) na faixa de 2,8 m; laje maciça não trava a mesa: L_b = 9 m e
+        // C_b = 12,5/11 da carga uniforme (5.4.2.3). Nesse vão o W 460 sozinho não passa.
+        var q = 1.25 * 78.5 * W460.Properties.Area + (1.4 * 25 * 0.10 + 1.5 * 1.0) * 2.8;
+        var construction = r.Checks.Single(c => c.Id == "nbr8800.mista.construcao");
+        Assert.Equal(q * 81 / 8 / Nbr8800Flexure.Resistance(Codes(W460), new CodeSteel(250e3, 400e3, 200e6, 77e6), 9, 12.5 / 11).Resistance, construction.Utilization, 9);
+        Assert.True(construction.Utilization > 1);
+        Assert.Equal(CheckStatus.Fails, r.Status);
     }
 
     /// <summary>
@@ -399,7 +405,7 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
-    /// Viga de rolamento (NBR 8800:2024, Tabela C.1): com o limite horizontal no critério, a flecha vertical (eixo local z)
+    /// Viga de rolamento (NBR 8800:2024, Tabela B.1): com o limite horizontal no critério, a flecha vertical (eixo local z)
     /// vai contra o limite total, L/600, e a horizontal (eixo local y) contra L/400. Sem o limite horizontal, fica só a total.
     /// </summary>
     [Fact]
@@ -455,6 +461,19 @@ public class SteelMemberDesignerTests
         var allowable = Math.Max(Math.Pow(329 * 44e8 / 2e6, 0.333), 69) * 1000;
         Assert.Equal(range / allowable, r.Checks.Single(c => c.Id == "nbr8800.fadiga").Utilization, 9);
         Assert.DoesNotContain(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
+
+        // Sem as chaves, a barra carregada pelas posições da ponte fica com a fadiga pendente (não sai "atende" limpo).
+        var bare = new StructuralModel();
+        var beam = bare.AddMember(new Member(1, bare.AddNode(1, 0, 0, 0), bare.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+        });
+        var wheel = bare.AddLoadCase(new LoadCase("P1"));
+        wheel.Add(new MemberPointLoad(beam, LoadDirection.GlobalZ, -100, 3));
+        bare.AddLoadGroup("Ponte", LoadGroupRelation.Alternative, wheel, bare.AddLoadCase(new LoadCase("P2")));
+        var pending = new SteelMemberDesigner().Check(bare, forces).Single();
+        Assert.Contains(pending.Pending(), n => n.Id == "FADIGA_PONTE_NAO_VERIFICADA");
+        Assert.DoesNotContain(pending.Checks, c => c.Id == "nbr8800.fadiga");
     }
 
     /// <summary>

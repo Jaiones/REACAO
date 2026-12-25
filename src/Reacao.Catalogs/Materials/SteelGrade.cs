@@ -75,6 +75,18 @@ public static class SteelGrades
     /// <summary>ASTM A992: fy = 345 MPa, fu = 450 MPa.</summary>
     public static SteelGrade A992 { get; } = new("ASTM A992", "ASTM A992", 345 * MPa, 450 * MPa);
 
+    /// <summary>ASTM A500 Grau B, tubo circular: fy = 290 MPa, fu = 400 MPa (ASTM A500/A500M-07).</summary>
+    public static SteelGrade A500GradeBRound { get; } = new("ASTM A500 Grau B circular", "ASTM A500", 290 * MPa, 400 * MPa);
+
+    /// <summary>ASTM A500 Grau B, tubo quadrado ou retangular: fy = 315 MPa, fu = 400 MPa.</summary>
+    public static SteelGrade A500GradeBShaped { get; } = new("ASTM A500 Grau B retangular", "ASTM A500", 315 * MPa, 400 * MPa);
+
+    /// <summary>ASTM A500 Grau C, tubo circular: fy = 315 MPa, fu = 425 MPa.</summary>
+    public static SteelGrade A500GradeCRound { get; } = new("ASTM A500 Grau C circular", "ASTM A500", 315 * MPa, 425 * MPa);
+
+    /// <summary>ASTM A500 Grau C, tubo quadrado ou retangular: fy = 345 MPa, fu = 425 MPa.</summary>
+    public static SteelGrade A500GradeCShaped { get; } = new("ASTM A500 Grau C retangular", "ASTM A500", 345 * MPa, 425 * MPa);
+
     /// <summary>ABNT NBR 7008-1 ZAR 230 (chapa zincada dos perfis formados a frio): fy = 230 MPa, fu = 310 MPa.</summary>
     public static SteelGrade ZAR230 { get; } = new("ZAR 230", "ABNT NBR 7008-1", 230 * MPa, 310 * MPa);
 
@@ -98,7 +110,7 @@ public static class SteelGrades
     /// ABNT NBR 14762 pede aos aços estruturais.
     /// </summary>
     public static IReadOnlyList<SteelGrade> All { get; } =
-        new[] { BR190, MR250, AR350, AR350COR, AR415, A36, A572Grade50, A572Grade60, A992, ZAR230, ZAR250, ZAR280, ZAR320, ZAR345, ZAR400 };
+        new[] { BR190, MR250, AR350, AR350COR, AR415, A36, A572Grade50, A572Grade60, A992, A500GradeBRound, A500GradeBShaped, A500GradeCRound, A500GradeCShaped, ZAR230, ZAR250, ZAR280, ZAR320, ZAR345, ZAR400 };
 
     /// <summary>
     /// Aço do material da barra (formato 37, ADR 0261): o f_y e o f_u que o usuário digitou valem sobre os do catálogo,

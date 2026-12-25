@@ -1,7 +1,19 @@
 using Reacao.Catalogs.Materials;
 using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
 
 namespace Reacao.Connections.Model;
+
+/// <summary>
+/// Aço de uma peça da ligação: o material da barra (com o f_y e o f_u que o usuário digitou) ou, nas chapas e
+/// chumbadores, só o nome do catálogo que a ligação grava.
+/// </summary>
+public readonly record struct ConnectionSteel(string Name, Material? Material = null)
+{
+    public static implicit operator ConnectionSteel(string name) => new(name);
+
+    public static implicit operator ConnectionSteel(Material material) => new(material.Name, material);
+}
 
 /// <summary>Os materiais da ligação pelos nomes que o modelo guarda (ADR 0160).</summary>
 public static class ConnectionMaterials
@@ -21,10 +33,16 @@ public static class ConnectionMaterials
         ?? Bolts.FirstOrDefault(b => string.Equals(b.Name.Replace("F3125 ", "", StringComparison.Ordinal), name.Trim(), StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"Parafuso \"{name}\" fora da lista ({string.Join(", ", Bolts.Select(b => b.Name))}).");
 
-    /// <summary>Aço do catálogo pelo nome, já nas tensões que as verificações de 6.x usam.</summary>
-    public static Codes.Nbr.SteelGrade Steel(string name)
+    /// <summary>O aço, já nas tensões que as verificações de 6.x usam: o da barra pelo material dela, o da chapa pelo catálogo.</summary>
+    public static Codes.Nbr.SteelGrade Steel(ConnectionSteel steel)
     {
-        var g = SteelGrades.Find(name) ?? throw new ArgumentException($"Aço \"{name}\" fora do catálogo.");
+        if (steel.Material is { Kind: not (MaterialKind.Steel or MaterialKind.Unspecified) })
+        {
+            throw new ArgumentException($"O material \"{steel.Name}\" não é aço.");
+        }
+
+        var g = (steel.Material is { } m ? SteelGrades.Of(m) : SteelGrades.Find(steel.Name))
+            ?? throw new ArgumentException($"Aço \"{steel.Name}\" fora do catálogo{(steel.Material is null ? "" : " e sem f_y e f_u no material")}.");
         return new Codes.Nbr.SteelGrade(g.Fy, g.Fu, g.ElasticModulus, g.ShearModulus);
     }
 }
