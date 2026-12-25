@@ -95,7 +95,8 @@ public static partial class ProjectMemorial
     /// conclusão. Nada é calculado de novo: sai dos elementos já verificados e das reações das combinações últimas.
     /// </summary>
     internal static MemorialChapter Summary(StructuralModel document, IReadOnlyList<ApostilaElement> elements, IReadOnlySet<string> ultimate,
-        IReadOnlyList<SupportEnvelope> supports, int pendingLines, string? incomplete = null, IReadOnlyList<MemorialChapter>? chapters = null)
+        IReadOnlyList<SupportEnvelope> supports, int pendingLines, string? incomplete = null, IReadOnlyList<MemorialChapter>? chapters = null,
+        IReadOnlyList<string>? loadIssues = null)
     {
         var text = new List<string>();
         var tables = new List<MemorialTable>();
@@ -176,12 +177,18 @@ public static partial class ProjectMemorial
             .Where(c => c.Tables.Count > 0).ToList();
         foreach (var (title, failingTables) in chapterFails)
             text.Add($"{title}: {failingTables.Sum(t => t.Failing.Count)} linha(s) em vermelho ({string.Join("; ", failingTables.Select(t => t.Title.Split(" (")[0]))}).");
+        // Carga de pano que não chegou às barras: a soma das reações confere mesmo com a carga na barra errada, então o resumo
+        // avisa e a conclusão não diz "atende" sem a ressalva.
+        var loads = loadIssues?.Count ?? 0;
+        if (loads > 0)
+            text.Add($"Cargas: {loads} aviso(s) de carga que não chegou às barras como devia (lista nas pendências). A soma das reações confere mesmo assim, porque a carga foi para outra barra: os esforços dessas barras podem estar errados.");
         var anyFail = elements.Any(e => e.Status == CheckStatus.Fails) || chapterFails.Count > 0;
         var notChecked = elements.Count(e => e.Status == CheckStatus.NotChecked);
         text.Add("Conclusão: " + (incomplete is not null ? (incomplete.StartsWith("Nada foi verificado", StringComparison.Ordinal) ? incomplete : "a verificação não está completa. " + incomplete)
             : checkedOnes.Count == 0 ? "nenhum elemento foi verificado."
             : anyFail ? "há itens que não atendem (em vermelho no quadro de aproveitamentos ou nos capítulos citados acima); o projeto precisa ser revisto."
             : notChecked > 0 ? $"os elementos verificados atendem; {notChecked} elemento(s) ficaram sem verificação."
+            : loads > 0 ? "os elementos verificados atendem, mas há carga que não chegou às barras (ver Cargas acima): confira antes de assinar."
             : "todos os elementos verificados atendem.") +
             (pendingLines > 0 ? " Os itens das pendências do projeto, no capítulo seguinte, precisam ser resolvidos ou justificados antes da assinatura." : string.Empty));
         return new MemorialChapter("Resumo dos resultados", text, tables);

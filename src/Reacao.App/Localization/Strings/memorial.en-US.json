@@ -16,5 +16,8 @@
   "memorial.fileName.Summary": "report-summary",
   "memorial.fileName.Technical": "report-technical",
   "memorial.fileName.Tutorial": "tutorial",
-  "tip.report.memorial": "Builds the calculation report in HTML (summary, technical or tutorial) with steel and concrete checks; the PDF comes from the browser's print."
+  "tip.report.memorial": "Builds the calculation report in HTML (summary, technical or tutorial) with steel and concrete checks; the PDF comes from the browser's print.",
+  "memorial.generatePdf": "Save PDF",
+  "exchange.export.html": "Save the report as HTML",
+  "exchange.export.pdf": "Save the report as PDF"
 }

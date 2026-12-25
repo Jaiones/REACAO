@@ -126,10 +126,15 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
 
         IsBusy = true;
         Message = _l.Format("optgroups.progress", 1);
-        // O progresso chega por outra fila e pode vir depois do fim: sem a trava, "cálculo N" apagava a mensagem final.
+        // O Progress entrega na thread do pool, e um aviso atrasado chegava depois do fim e apagava a mensagem final.
         var gate = new object();
         var finished = false;
-        var progress = new Progress<string>(n => { lock (gate) { if (!finished && !run.IsCancellationRequested) Message = _l.Format("optgroups.progress", n); } });
+        var progress = new Progress<string>(n =>
+        {
+            lock (gate)
+                if (!finished && !run.IsCancellationRequested)
+                    Message = _l.Format("optgroups.progress", n);
+        });
         try
         {
             var analyze = _analyze ?? (Linear is { HasResults: true } linear && !SecondOrder

@@ -101,5 +101,6 @@
   "foundations.generate.none": "Every support already has a foundation.",
   "foundations.generate.done": "{0} footing(s) generated and resized. Undo with Ctrl+Z.",
   "foundations.generate.failing": "Still failing even at 6 m sides: footings {0}. Check the loads or use a pile cap.",
-  "foundations.resize.bars": "Footing {0}: {1}, bars {2} → {3}"
+  "foundations.resize.bars": "Footing {0}: {1}, bars {2} → {3}",
+  "foundations.note.secondOnlyN": "Column 2 entered only with the typed axial force N2, without moments or shears: run the analysis to bring its forces per combination."
 }

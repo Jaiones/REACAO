@@ -234,9 +234,12 @@ public static class CriteriaFields
         var top = new CriteriaField(DeflectionKeys.ColumnTopRatio, new("Topo do pilar: n de H/n", "Column top: n of H/n", null), CriteriaFieldKind.Number, string.Empty, null,
             new("Deslocamento horizontal do topo do pilar em relação à base nas combinações de serviço. Vazio: H/300 com um pavimento; H/400 e h/500 entre pavimentos com dois ou mais.",
                 "Horizontal displacement of the column top relative to its base in the serviceability combinations. Empty: H/300 for one storey; H/400 and h/500 between floors for two or more.", annexB));
+        var topRare = new CriteriaField(DeflectionKeys.ColumnTopRare, new("Topo do pilar também na combinação rara", "Column top also in the rare combination", null), CriteriaFieldKind.Boolean, string.Empty, false,
+            new("Marque quando o deslocamento pode danificar elementos sujeitos à fissuração, como alvenaria. Desmarcado: só as combinações frequentes, quando o modelo as tem.",
+                "Check when the displacement may damage elements prone to cracking, such as masonry. Unchecked: only the frequent combinations, when the model has them.", annexB));
         return role switch
         {
-            MemberRole.Column => [by, bz, skip, cb, top, .. filled, .. net, checkOnly],
+            MemberRole.Column => [by, bz, skip, cb, top, topRare, .. filled, .. net, checkOnly],
             MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, .. net, checkOnly],
             MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, .. net, checkOnly],
             MemberRole.Brace => [by, bz, skip, .. net, checkOnly],
