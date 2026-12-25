@@ -242,7 +242,7 @@ public static class OpenFoamRunner
             if (error > StabilityTolerance)
             {
                 stable = false;
-                messages.Add($"Pano {panel}: Cp ainda variando (erro da média {error:0.###} nas últimas {window.Count} iterações).");
+                messages.Add($"Pano {panel}: {Unconverged} (erro da média {error:0.###} nas últimas {window.Count} iterações).");
             }
 
             list.Add(new PanelPressureCoefficient(panel, foamCase.Direction, mean, sd));
@@ -255,6 +255,18 @@ public static class OpenFoamRunner
         messages.Add($"Cp pela média das últimas {AveragingWindow:P0} das iterações, com ½·Vk(h)² = {q:0.##} m²/s² (Vk(h) = {foamCase.Inlet.ReferenceSpeed:0.###} m/s).");
         return new OpenFoamRun(list, stable, messages);
     }
+
+    // Texto da mensagem de pano sem convergência; a tela acha os panos por ele (UnconvergedPanels).
+    private const string Unconverged = "Cp ainda variando";
+
+    /// <summary>
+    /// Panos cuja média do Cp ainda variava no fim (mensagens "Pano N: Cp ainda variando" de <see cref="Read"/>, que vão
+    /// para o arquivo com a direção).
+    /// </summary>
+    /// shortcut: lido das mensagens porque o formato 22 guarda só a estabilidade da direção; virar campo do pano se o formato mudar.
+    public static IReadOnlySet<int> UnconvergedPanels(IEnumerable<string>? messages) =>
+        (messages ?? []).Select(m => Regex.Match(m, $@"^Pano (\d+): {Unconverged}"))
+            .Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToHashSet();
 
     /// <summary>Série do Cp de cada pano, na ordem de <see cref="OpenFoamCase.Panels"/>; pano solto dá o Cp líquido.</summary>
     internal static List<List<double>> Series(OpenFoamCase foamCase, string directory)

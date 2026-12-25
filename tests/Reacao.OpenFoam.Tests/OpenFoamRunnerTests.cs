@@ -66,6 +66,10 @@ public class OpenFoamRunnerTests
             var drifting = OpenFoamRunner.Read(c, ramp);
             Assert.False(drifting.Stable);
             Assert.Contains(drifting.Messages, m => m.StartsWith("Pano 1:"));
+            // A tela marca "não convergiu" pano a pano pelas mensagens.
+            Assert.Equal(c.Panels.ToHashSet(), OpenFoamRunner.UnconvergedPanels(drifting.Messages));
+            Assert.Empty(OpenFoamRunner.UnconvergedPanels(run.Messages));
+            Assert.Empty(OpenFoamRunner.UnconvergedPanels(null));
         }
         finally
         {
