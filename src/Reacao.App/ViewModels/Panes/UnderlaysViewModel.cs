@@ -9,6 +9,7 @@ using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
 using Reacao.Editor.Underlays;
+using Reacao.Interop.Ifc;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -197,6 +198,7 @@ public sealed partial class UnderlayRow : ObservableObject
 public sealed class UnderlayLibrary
 {
     private readonly Dictionary<string, (DateTime Stamp, DwgDrawing Drawing)> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IfcPlan> _plans = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Pasta do projeto aberto (para achar o desenho ao lado dele).</summary>
     public Func<string?> ProjectFolder { get; init; } = () => null;
@@ -217,9 +219,22 @@ public sealed class UnderlayLibrary
         var stamp = File.GetLastWriteTimeUtc(found);
         if (_cache.TryGetValue(found, out var c) && c.Stamp == stamp)
             return c.Drawing;
-        var drawing = DwgDrawing.Read(found);
+        var drawing = Path.GetExtension(found).Equals(".ifc", StringComparison.OrdinalIgnoreCase) ? Ifc(found) : DwgDrawing.Read(found);
         _cache[found] = (stamp, drawing);
         return drawing;
+    }
+
+    /// <summary>Pavimentos do IFC de arquitetura já lido por <see cref="Load"/>; vazio para DWG, DXF e PDF.</summary>
+    public IReadOnlyList<IfcPlanStorey> Storeys(string path) =>
+        _plans.TryGetValue(Path.GetFullPath(path), out var plan) ? plan.Storeys : [];
+
+    /// <summary>IFC de outra disciplina como planta cortada (m), com as camadas "pavimento · classe".</summary>
+    private DwgDrawing Ifc(string path)
+    {
+        var plan = IfcPlanCut.Read(File.ReadAllText(path));
+        _plans[Path.GetFullPath(path)] = plan;
+        return new DwgDrawing(Path.GetFileNameWithoutExtension(path),
+            plan.Lines.Select(l => new DwgLine(new Vec2(l.X1, l.Y1), new Vec2(l.X2, l.Y2), l.Layer, l.Color)).ToList(), 1);
     }
 
     /// <summary>Máscaras do documento com os desenhos; um desenho que não abre fica vazio, com a mensagem.</summary>
@@ -336,7 +351,16 @@ public sealed partial class UnderlaysViewModel : Document
         try
         {
             var drawing = _library.Load(path, out _);
-            if (!_execute(UnderlayEdits.Add(Underlay.Create(Rows.Count + 1, path, drawing, _defaultElevation()).ToModel())))
+            // IFC com pavimentos: uma máscara por pavimento, na cota dele, só com as camadas dele (as sem pavimento vão na de baixo).
+            var storeys = _library.Storeys(path).Where(s => drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal))).ToList();
+            var added = storeys.Count == 0
+                ? [Underlay.Create(Rows.Count + 1, path, drawing, _defaultElevation()).ToModel()]
+                : storeys.Select((s, i) => (Underlay.Create(Rows.Count + 1 + i, path, drawing, s.Elevation) with
+                {
+                    HiddenLayers = drawing.Layers.Where(l => !l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
+                        && (i > 0 || storeys.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal)))).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                }).ToModel()).ToList();
+            if (!_execute(UnderlayEdits.AddMany(added)))
                 return null;
             Error = drawing.Segments.Count == 0 ? L["underlays.error.empty"] : "";
             return Rows.LastOrDefault();

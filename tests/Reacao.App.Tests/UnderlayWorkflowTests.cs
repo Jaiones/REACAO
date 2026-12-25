@@ -151,4 +151,30 @@ public sealed class UnderlayWorkflowTests : IDisposable
         Assert.True(third.Vm.Underlays!.Rows.Single().IsMissing);
         Assert.Empty(third.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
     }
+
+    /// <summary>
+    /// IFC de arquitetura como máscara (pedido do coordenador, 25/12): uma máscara por pavimento, na cota dele, mostrando
+    /// só as camadas dele; as sem pavimento ficam na de baixo. Tudo num passo do desfazer.
+    /// </summary>
+    [Fact]
+    public async Task Architecture_ifc_gives_one_underlay_per_storey_at_its_level()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.underlay");
+        var pane = _s.Vm.Underlays!;
+        var path = Path.Combine(_dir, "arquitetura.ifc");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"), path);
+        Assert.NotNull(pane.Import(path));
+        Assert.Equal("", pane.Error);
+
+        var saved = _s.Vm.Session.Document.Underlays;
+        Assert.Equal([0.0, 3.0], saved.Select(u => u.Origin[2]));
+        Assert.All(saved, u => Assert.Equal(1, u.Scale)); // o IFC já vem em metros
+        Assert.Equal(["Pavimento 1 · IfcFurniture", "Pavimento 1 · IfcWall"], saved[0].HiddenLayers!);
+        Assert.Equal(["Térreo · IfcSlab", "Térreo · IfcWall"], saved[1].HiddenLayers!);
+        Assert.NotEmpty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Empty(_s.Vm.Session.Document.Underlays);
+    }
 }
