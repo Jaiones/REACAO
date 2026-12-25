@@ -13,7 +13,7 @@ processo separado e o Reação lê as pressões. Nada do OpenFOAM vem junto com 
 - `OpenFoamCaseBuilder`: monta o caso de uma direção de vento a partir dos panos de carga:
   - STL com um sólido por pano; cada pano vira o patch `pano_<número>` depois do `snappyHexMesh`;
   - modelo girado para o vento soprar em +x, centro da base da edificação na origem;
-  - domínio de 5H a montante, 15H a jusante, 5H acima e nas laterais, alargadas até 3% de obstrução (COST 732, AIJ);
+  - domínio de 10H a montante, 15H a jusante, 5H acima e nas laterais, alargadas até 3% de obstrução (COST 732, AIJ);
   - malha de fundo de H/4, H/6 ou H/8 (grossa, média, fina) e refino de superfície nível 2, 3 ou 3, com caixa de esteira;
   - entrada com Vk(z) = V0·S1·S2(z)·S3 da NBR 6123 tabelado (`timeVaryingMappedFixedValue`), k e ω por Richards e
     Hoxey (1993) com z0 pela categoria;

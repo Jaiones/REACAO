@@ -420,7 +420,7 @@ public static partial class ProjectMemorial
         var paragraphs = new List<string>
         {
             "Coeficientes de pressão externa calculados pelo túnel virtual, com o OpenFOAM instalado pelo usuário: RANS " +
-            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 5H a montante e 15H a jusante (COST 732). " +
+            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 10H a montante e 15H a jusante (COST 732, com a entrada no dobro do mínimo). " +
             "O perfil de entrada é o Vk(z) da NBR 6123 pela categoria de rugosidade, com z0 equivalente. O Cp de cada pano é a " +
             "média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão (σ) nessas iterações.",
             "O RANS permanente tende a dar menos sucção que a real nas zonas de separação (beirais, cantos e cobertura). Por isso o " +
