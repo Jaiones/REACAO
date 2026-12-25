@@ -49,6 +49,23 @@ public sealed class MemberDesignEditsTests
     }
 
     [Fact]
+    public void Travamento_da_peca_e_medido_ao_longo_dela()
+    {
+        var model = new Reacao.Core.Model.StructuralModel();
+        var (a, b, c) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), model.AddNode(3, 6, 0, 0));
+        var (section, steel) = (new Section("S", 0.01, 1e-5, 1e-5, 1e-7), new Material("aço", 200e6, 0, 77e6));
+        model.AddMember(new Member(1, a, b, section, steel));
+        model.AddMember(new Member(2, b, c, section, steel));
+        var changes = new Dictionary<int, (MemberDesign, SectionPlacement)>
+        {
+            [1] = Pair(MemberDesign.Default with { LateralBuckling = new LateralBuckling { Top = new FlangeBracing { BracePositions = [5] } } }),
+        };
+        Assert.Single(MemberDesignEdits.Problems(ModelBridge.FromModel(model), changes));
+        model.SetPiece(new MemberPiece("V1", [1, 2]));
+        Assert.Empty(MemberDesignEdits.Problems(ModelBridge.FromModel(model), changes)); // 5 m fica fora da barra 1 e dentro da peça de 6 m
+    }
+
+    [Fact]
     public void Insertion_point_takes_the_catalog_outline_as_section_bounds()
     {
         var h = Portico();

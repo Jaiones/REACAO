@@ -308,6 +308,7 @@ public sealed class Nbr6123
         public Wind.VortexData? Vortices { get; set; }
         public Wind.MemberWindData? Barras { get; set; }
         public Wind.IsolatedRoofData? CoberturasIsoladas { get; set; }
+        public Wind.BridgeWindData? Pontes { get; set; }
     }
 
     internal sealed class PlateData

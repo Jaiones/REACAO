@@ -355,6 +355,18 @@ public class ConcreteMemberDesignerTests
         Assert.True(Strip(a).Utilization(1575, Get("Md,tot,i"), 0) <= 1 + 1e-9);
         Assert.True(Strip(0.9 * a).Utilization(1575, Get("Md,tot,i"), 0) > 1);
 
+        // Detalhamento: a As da faixa por metro vale para a lâmina inteira (a ponta mais comprimida troca com o vento), mais
+        // que a da seção com 8 barras; o automático cobre essa As e a gravada abaixo dela não atende.
+        var model = Model(1.20, 0.20, MemberRole.Column, 3);
+        var whole = Get("As,faixa/m") * 1e-4 * 1.20;
+        Assert.True(whole > r.Checks.Single(k => k.Id == "FLEXO_COMPRESSAO").Trail.Symbols.Single(x => x.Name == "As").Value * 1e-4);
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, forces)!;
+        Assert.True(detail.Bars.Area >= whole - 1e-12);
+        Assert.Equal(whole, detail.RequiredArea, 12);
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(8, 0.020) }];
+        var adopted = new ConcreteMemberDesigner().Check(model, forces).Single().Checks.Single(k => k.Id == "ARMADURA_ADOTADA");
+        Assert.Equal(whole / (8 * Math.PI * 0.02 * 0.02 / 4), adopted.Utilization, 9);
+
         // Pilar comum (lados 30 × 30) não ganha a verificação; lâmina com λ ≥ 90 é recusada.
         Assert.DoesNotContain(new ConcreteMemberDesigner().Check(Model(0.30, 0.30, MemberRole.Column, 3), forces).Single().Checks, k => k.Id == "PILAR_PAREDE");
         var qp = new TwoCombinations([new(0, -2400, 0, 0, 0, 20, 300), new(5.5, -2400, 0, 0, 0, 20, 300)],

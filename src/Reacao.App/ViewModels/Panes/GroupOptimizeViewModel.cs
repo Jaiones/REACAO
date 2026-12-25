@@ -142,8 +142,8 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
                 + (result.Drift is { } drift && ratio is { } n
                     ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))
                     : "")
-                // shortcut: a troca da tela roda em 1ª ordem (a P-Delta do galpão gerado perde combinações), ligar secondOrder quando o Motor resolver.
-                + " " + _l["optgroups.firstOrder"]
+                // A troca termina na P-Delta; quando ela não fecha todas as combinações, o resultado é de 1ª ordem e a tela avisa.
+                + (result.SecondOrder ? "" : " " + _l["optgroups.firstOrder"])
                 + (result.ConnectionsLost.Count > 0 ? " " + _l.Format("optgroups.connectionsLost", string.Join(", ", result.ConnectionsLost)) : "")
                 + (result.JointGroups.Count > 0 ? " " + _l.Format("optgroups.jointGroups", string.Join(", ", result.JointGroups)) : "");
         }

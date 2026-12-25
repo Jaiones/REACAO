@@ -71,7 +71,7 @@ public sealed class ReadTools
     {
         limite = Math.Max(0, limite);
         var (document, source) = Open(path);
-        var result = AnalysisRunner.Run(document, version: 0);
+        var result = AssistantReports.Analyze(document);
         var model = result.Model;
         var engine = result.Engine;
 
@@ -159,6 +159,16 @@ public sealed class ReadTools
         if (!File.Exists(path))
             throw new McpException($"Arquivo não encontrado: {path}");
 
+        var full = Path.GetFullPath(path);
+        var info = new FileInfo(full);
+        var key = (full, info.LastWriteTimeUtc, info.Length);
+        lock (OpenLock)
+        {
+            // O mesmo arquivo, sem mudar, devolve o mesmo documento: assim o cálculo guardado em AssistantReports.Analyze vale.
+            if (lastOpen is { } last && last.Key == key)
+                return (last.Document, full, full);
+        }
+
         var session = new DocumentSession();
         try
         {
@@ -169,8 +179,13 @@ public sealed class ReadTools
             throw new McpException($"Não foi possível ler o arquivo: {e.Message}");
         }
 
-        return (session.Document, Path.GetFullPath(path), Path.GetFullPath(path));
+        lock (OpenLock)
+            lastOpen = (key, session.Document);
+        return (session.Document, full, full);
     }
+
+    private static readonly object OpenLock = new();
+    private static ((string Path, DateTime Written, long Length) Key, ModelDocument Document)? lastOpen;
 
     /// <summary>Nome do estado para mostrar: a envoltória não tem nome no núcleo, então recebe "Envoltória".</summary>
     internal static string DisplayName(ResultState state) => AssistantReports.StateName(state);

@@ -244,6 +244,26 @@ public class Nbr8681Tests
     }
 
     /// <summary>
+    /// Vento lançado à mão, sem grupo: as quatro direções não atuam juntas, então saem como o grupo alternativo do teste
+    /// acima (só permanentes e cada direção sozinha), com a nota que explica. Contagem feita à mão: 1 + 4 = 5.
+    /// </summary>
+    [Fact]
+    public void LooseWindCasesAreAlternatives()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.Families] = "elu-normal";
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "nao";
+        var g = Case(model, "PP", LoadNature.Permanent, "pp-metalica");
+        var winds = new[] { "V0", "V90", "V180", "V270" }.Select(n => Case(model, n, LoadNature.Wind)).ToArray();
+        var result = Code.Generate(model, criteria);
+
+        Assert.Equal(5, result.Combinations.Count);
+        Assert.All(result.Combinations, c => Assert.True(c.Terms.Count(t => winds.Contains(t.Case)) <= 1));
+        Assert.All(winds, w => Assert.True(Has(result.Combinations, CombinationKind.UltimateNormal, new[] { g, w }, 1.25, 1.4)));
+        Assert.Contains(result.Issues, i => i.Id == "VENTO_ALTERNATIVO");
+    }
+
+    /// <summary>
     /// Ações agrupadas (NBR 8681:2025, Tabelas 2 e 5): 1,35 para as permanentes e 1,5 para as variáveis. As variáveis
     /// conjuntas exigem as permanentes agrupadas (nota da Tabela 5), e a temperatura pode ficar com o 1,2 da Tabela 4.
     /// </summary>
