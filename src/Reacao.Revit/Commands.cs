@@ -67,7 +67,7 @@ public sealed class ReceiveCommand : IExternalCommand
     }
 }
 
-/// <summary>Cria uma folha de armação para cada pilar, viga ou fundação selecionado, e uma por pavimento de laje, que já recebeu armadura do Reação.</summary>
+/// <summary>Cria as folhas de armação do que está selecionado e já recebeu armadura do Reação: pilares juntos, vigas juntas, uma por fundação e uma por pavimento de laje.</summary>
 [Transaction(TransactionMode.Manual)]
 public sealed class ColumnSheetCommand : IExternalCommand
 {
@@ -77,16 +77,16 @@ public sealed class ColumnSheetCommand : IExternalCommand
     {
         var ui = commandData.Application.ActiveUIDocument;
         var doc = ui.Document;
+        (Func<Element, int?> NumberOf, PieceSheets.Kind Kind)[] together = [(ColumnSheet.NumberOf, ColumnSheet.Kind(doc)), (BeamSheet.NumberOf, BeamSheet.Kind(doc))];
         (Func<Element, int?> NumberOf, string Code, Func<Document, int, string, (ViewSheet Sheet, IReadOnlyList<string> Warnings)> Create)[] kinds =
         [
-            (ColumnSheet.NumberOf, "P", (d, n, s) => ColumnSheet.Create(d, n, s)),
-            (BeamSheet.NumberOf, "V", (d, n, s) => BeamSheet.Create(d, n, s)),
             (FoundationSheet.NumberOf, "F", (d, n, s) => FoundationSheet.Create(d, n, s)),
             (SlabSheet.NumberOf, "L", (d, n, s) => SlabSheet.Create(d, n, s)),
         ];
         var selected = ui.Selection.GetElementIds().Select(doc.GetElement).ToList();
         var parts = kinds.SelectMany(k => selected.Select(k.NumberOf).OfType<int>().Distinct().Order().Select(n => (Number: n, k.Code, k.Create))).ToList();
-        if (parts.Count == 0)
+        var groups = together.Select(k => (k.Kind, Pieces: selected.Select(k.NumberOf).OfType<int>().Distinct().Order().ToList())).Where(g => g.Pieces.Count > 0).ToList();
+        if (parts.Count + groups.Count == 0)
         {
             Messages.Show(Title, "Selecione um ou mais pilares, vigas, lajes ou fundações.", "Servem os que vieram do Reação com armadura.", []);
             return Result.Cancelled;
@@ -95,6 +95,21 @@ public sealed class ColumnSheetCommand : IExternalCommand
         using var collector = new FilteredElementCollector(doc);
         var numbers = collector.OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(s => s.SheetNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var (notes, last, created) = (new List<string>(), (ViewSheet?)null, 0);
+        foreach (var (kind, pieces) in groups)
+        {
+            try
+            {
+                var (sheets, warnings) = PieceSheets.Create(doc, kind, pieces);
+                numbers.UnionWith(sheets.Select(s => s.SheetNumber));
+                (last, created) = (sheets[^1], created + sheets.Count);
+                notes.AddRange(warnings.Where(w => !notes.Contains(w)));
+            }
+            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                notes.Add(e.Message);
+            }
+        }
+
         foreach (var part in parts)
         {
             // Curto: o carimbo do projeto escreve o total de folhas logo depois de uns cinco caracteres.
@@ -115,7 +130,7 @@ public sealed class ColumnSheetCommand : IExternalCommand
 
         if (last is not null)
             ui.RequestViewChange(last);
-        Messages.Show(Title, $"{created} folha(s) criada(s).", $"{parts.Count} peça(s) selecionada(s).", notes);
+        Messages.Show(Title, $"{created} folha(s) criada(s).", $"{parts.Count + groups.Sum(g => g.Pieces.Count)} peça(s) selecionada(s).", notes);
         return created > 0 ? Result.Succeeded : Result.Failed;
     }
 }

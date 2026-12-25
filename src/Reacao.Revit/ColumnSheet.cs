@@ -22,10 +22,12 @@ public static class ColumnSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        Build(doc, "O pilar", "do pilar", ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar), bar, number, titleBlock, (sheet, area, assembly, column, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, column, rebars, warnings));
+        PieceSheets.Create(doc, Kind(doc), [bar], number, titleBlock) is var (sheets, warnings) ? (sheets[0], warnings) : default;
 
-    /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
+    internal static PieceSheets.Kind Kind(Document doc) => new("P", "O pilar", "do pilar", "dos pilares",
+        (sheet, area, assembly, bar, column, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, column, rebars, warnings));
+
+    private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
     {
         var faces = Faces(column);
         var edges = Corners(column);
@@ -49,6 +51,8 @@ public static class ColumnSheet
         var size = Math.Max(Extent(corners, XYZ.BasisX), Extent(corners, XYZ.BasisY));
         var section = Detail(doc, assembly, AssemblyDetailViewOrientation.HorizontalDetail, name, "Seção", ScaleFor(size, 120, SectionScale, 25, 50), ViewDetailLevel.Fine,
             column, rebars, corners, SectionMargin);
+        // A seção leva o título do pilar.
+        section.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"P{bar}");
         foreach (var view in new[] { sideH, sideB })
         {
             // Só a seção mostra onde ficam as Vistas H e B.
@@ -68,22 +72,21 @@ public static class ColumnSheet
         var details = DetailType(doc, warnings);
         var tag = TagType(doc, "chamada", warnings);
 
-        // Seção com as cotas em cima e à esquerda; à direita, o detalhe de dobra de cada estribo e grampo.
+        // Seção com as cotas em cima e à esquerda; embaixo, o detalhe de dobra de cada estribo e grampo.
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
-        var x = Left + 14 + wide / 2;
+        var x = Left + 14 + Math.Max(wide, ShapeColumn) / 2;
         Place(doc, sheet, area, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin + 13);
         Dimension(doc, section, column, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
         Dimension(doc, section, column, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
-        var next = x + wide / 2 + SectionMargin + 2;
+        var (next, under) = (x + Math.Max(wide / 2 + SectionMargin, ShapeColumn / 2) + 2, high / 2 + SectionMargin + 10);
         foreach (var shape in transverse.GroupBy(MarkOf).OrderBy(g => IsTie(g.First())).ThenBy(g => g.Key, StringComparer.Ordinal))
         {
             var axis = Axis(shape.First());
-            var width1 = Math.Max(ShapeColumn, PaperOf(Extent(axis, section.RightDirection), section) + 16);
-            var at = InPlane(section, Middle(corners)) + section.RightDirection * (Paper(next + width1 / 2 - x) * section.Scale);
+            var half1 = PaperOf(Extent(axis, section.UpDirection), section) / 2;
+            var at = InPlane(section, Middle(corners)) - section.UpDirection * (Paper(under + half1) * section.Scale);
             Bend(doc, section, shape.First(), details, at, warnings);
-            var under = at - section.UpDirection * (Extent(axis, section.UpDirection) / 2 + Paper(13) * section.Scale);
-            Tag(doc, section, shape.First(), tag, under, TagOrientation.Horizontal, warnings);
-            next += width1;
+            Tag(doc, section, shape.First(), tag, at - section.UpDirection * (Paper(half1 + 10) * section.Scale), TagOrientation.Horizontal, warnings);
+            under += 2 * half1 + 22;
         }
 
         // Vista H com os níveis à esquerda e as barras longitudinais à direita; Vista B com as faixas de estribo.
@@ -118,7 +121,6 @@ public static class ColumnSheet
         doc.Regenerate();
         placeH();
         placeB();
-        return At(area, Left, up - high - 80);
     }
 
     /// <summary>Cota de nível nativa na base e no topo do concreto, à esquerda da vista.</summary>

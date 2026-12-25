@@ -47,7 +47,7 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
         foreach (var copy in collector.OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>().ToList())
         {
             // Folha presa por outra pessoa no modelo compartilhado: mover a tabela barraria a mudança do vergalhão.
-            if (doc.GetElement(copy.ScheduleId) is not ViewSchedule table || !(assemblies.Contains(table.AssociatedAssemblyInstanceId) || SlabSheet.IsTable(table, slabs))
+            if (doc.GetElement(copy.ScheduleId) is not ViewSchedule table || !(assemblies.Contains(table.AssociatedAssemblyInstanceId) || (assemblies.Count > 0 && PieceSheets.IsSheetTable(table)) || SlabSheet.IsTable(table, slabs))
                 || (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, copy.Id) == CheckoutStatus.OwnedByOtherUser))
                 continue;
             var step = XYZ.BasisX / 304.8;
