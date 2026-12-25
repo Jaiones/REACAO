@@ -32,7 +32,7 @@ public static class ModelEdits
                 nodes = nodes.SetItem(id, new Node(id, n.X + dx, n.Y + dy, n.Z + dz));
             }
 
-            return d with { Nodes = nodes };
+            return DrawEdits.SurfacesFollowNodes(d, d with { Nodes = nodes });
         }, ids.Count);
 
     /// <summary>

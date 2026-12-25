@@ -138,6 +138,8 @@ public sealed partial class MainWindowViewModel
                     finished = true;
                 ApplyResults(set, doc);
                 _linearOf = pDelta ? null : doc;
+                if (set.HasResults)
+                    Message += RevisionNotes(doc, set);
                 if (!set.HasResults && ModelScan.IsPlanarIn3D(doc))
                     Message += " " + _l["scan.planarIn3d"];
                 if (combined > 0 && set.HasResults)
@@ -243,6 +245,25 @@ public sealed partial class MainWindowViewModel
     }
 
     public void CancelAnalysis() => _analysisCancel?.Cancel();
+
+    /// <summary>
+    /// O que ficou velho depois de uma revisão do projeto (mudar vão, pé-direito, perfil, carga): o vento gerado para a
+    /// geometria antiga e as sapatas que não atendem mais com as reações novas. Antes nada avisava (revisão do galpão, 25/12).
+    /// </summary>
+    private string RevisionNotes(Reacao.Editor.Document.ModelDocument doc, Reacao.Editor.Results.ResultSet set)
+    {
+        var notes = "";
+        if (Reacao.Editor.Editing.WindEdits.IsStale(doc))
+            notes += " " + _l["scan.windStale"];
+        if (doc.Foundations.Count > 0 && set.Model is { } model)
+        {
+            var failing = Reacao.Editor.Results.FoundationChecks.Run(model, set).Count(c => c.Result.Status != Reacao.Codes.Design.CheckStatus.Ok);
+            if (failing > 0)
+                notes += " " + _l.Format("analysis.foundationsFail", failing);
+        }
+
+        return notes;
+    }
 
     private void ApplyResults(Reacao.Editor.Results.ResultSet set, Reacao.Editor.Document.ModelDocument doc)
     {
