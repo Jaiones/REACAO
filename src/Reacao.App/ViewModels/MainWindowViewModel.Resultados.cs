@@ -128,7 +128,13 @@ public sealed partial class MainWindowViewModel
             return;
         try
         {
-            await File.WriteAllTextAsync(path, ResultsCsv.Write(ResultsView.Scene, ResultsView.Set, Units), new System.Text.UTF8Encoding(true));
+            // Direto no arquivo: com mil combinações o texto passa de 1 GB e não cabe numa string.
+            var (scene, set, units) = (ResultsView.Scene, ResultsView.Set, Units);
+            await Task.Run(() =>
+            {
+                using var writer = new StreamWriter(path, false, new System.Text.UTF8Encoding(true));
+                ResultsCsv.Write(writer, scene, set, units);
+            });
             Message = _l.Format("results.export.done", path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

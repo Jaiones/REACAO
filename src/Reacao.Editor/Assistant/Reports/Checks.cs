@@ -18,7 +18,7 @@ public static partial class AssistantReports
     /// <see cref="ChecksSummary"/>. Num prédio de mil barras a lista inteira passa de 600 kB, grande demais para a conversa.</param>
     public static ChecksReport Checks(ModelDocument document, string source, int? barra = null, int limite = 40)
     {
-        var result = AnalysisRunner.Run(document, version: 0);
+        var result = Analyze(document);
         if (result.Model is null)
             return new ChecksReport(source, [], Messages(result), "O modelo não foi calculado: veja as mensagens.");
         // Barras do documento: a barra dividida no cálculo é verificada inteira (os esforços são lidos pelo número dela).

@@ -21,7 +21,7 @@ public static partial class AssistantReports
         var messages = (IReadOnlyList<MessageInfo>)[];
         if (!document.Connections.IsEmpty)
         {
-            var result = AnalysisRunner.Run(document, version: 0);
+            var result = Analyze(document);
             messages = Messages(result);
             var forces = result.Model is null ? null : new ResultDesignForces(result);
             if (forces is null)
