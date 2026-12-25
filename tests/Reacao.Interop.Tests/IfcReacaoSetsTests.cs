@@ -47,7 +47,7 @@ public sealed class IfcReacaoSetsTests
     }
 
     /// <summary>
-    /// Furos na alma (formato 47): o IFC analítico leva em Pset_ReacaoMember e volta igual; o físico corta a alma com
+    /// Furos na alma (formato 47): o IFC analítico leva em Reacao_Member e volta igual; o físico corta a alma com
     /// IfcOpeningElement (redondo e retangular de canto arredondado).
     /// </summary>
     [Fact]
