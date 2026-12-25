@@ -18,6 +18,43 @@ public sealed class SessionTests : IDisposable
         return path;
     }
 
+    /// <summary>
+    /// Salvar por cima de um arquivo de formato anterior guarda antes o original ao lado (nome.formato-NN.reacao), uma
+    /// vez só: se a atualização tiver defeito, o projeto do usuário continua no disco.
+    /// </summary>
+    [Fact]
+    public void Saving_over_an_older_format_keeps_the_original()
+    {
+        var path = FrameFile();
+        var old = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        old["format"] = 40;
+        var original = old.ToJsonString();
+        File.WriteAllText(path, original);
+
+        var s = new DocumentSession();
+        s.Open(path);
+        s.History.Execute(ModelEdits.MoveNodes([2], 0, 0, 1));
+        s.Save();
+        var backup = DocumentSession.BackupPath(path, 40);
+        Assert.Equal(backup, s.LastBackup);
+        Assert.Equal(Path.Combine(_dir, "portico.formato-40.reacao"), backup);
+        Assert.Equal(original, File.ReadAllText(backup));
+        Assert.Contains($"\"format\": {ModelFile.FormatVersion}", File.ReadAllText(path));
+
+        // O segundo Salvar já grava sobre o formato atual: nenhuma cópia nova, e a guardada fica como estava.
+        s.History.Execute(ModelEdits.MoveNodes([2], 0, 0, 1));
+        s.Save();
+        Assert.Null(s.LastBackup);
+        Assert.Equal(original, File.ReadAllText(backup));
+
+        // Arquivo já no formato atual não ganha cópia.
+        var current = new DocumentSession();
+        current.Open(path);
+        current.Save();
+        Assert.Null(current.LastBackup);
+        Assert.Single(Directory.GetFiles(_dir, "*.formato-*"));
+    }
+
     [Fact]
     public void New_session_is_clean_and_untitled()
     {

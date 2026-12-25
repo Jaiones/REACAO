@@ -1,6 +1,7 @@
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
 using Xunit;
 
@@ -75,6 +76,14 @@ public sealed class ShedFromScratchTests : IDisposable
         Assert.All(d.Foundations, x => Assert.Equal(0, Math.Round(x.A / 0.05, 6) % 1, 6));
         var checks = FoundationChecks.Run(ModelBridge.ToModel(d), vm.ResultsView.Set);
         Assert.All(checks, c => Assert.Equal(CheckStatus.Ok, c.Result.Status));
+        // Escolher o apoio na estrutura abre a sapata dele já com as reações: Verificar não pede "Do modelo".
+        var footing = d.Foundations[^1];
+        vm.Interaction.Selection = SelectionSet.Of(nodes: [footing.Columns[0].Node]);
+        Assert.Equal(footing.Id, f.SelectedSaved?.Value.Id);
+        Assert.NotEmpty(f.Loads);
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.NotEmpty(f.Checks);
         f.GenerateFootingsCommand.Execute(null);
         Assert.Equal(_s.L["foundations.generate.none"], f.Error);
 

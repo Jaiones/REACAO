@@ -50,9 +50,9 @@ public class IfcExternalFileTests
     {
         var import = IfcImporter.Import(await Download());
 
-        // O arquivo traz J como "TorsionalSectionModulus", nome que o Pset_ProfileMechanical não tem.
+        // O arquivo traz J como "TorsionalSectionModulus", nome que o Pset_ProfileMechanical não tem: J sai da forma do I.
         var warning = Assert.Single(import.Warnings);
-        Assert.Contains("TorsionalConstantX", warning);
+        Assert.Contains("J calculado(s) pela forma", warning);
         var model = import.Model;
         Assert.Equal(ModelSpace.Space, model.Space);
 
@@ -82,7 +82,8 @@ public class IfcExternalFileTests
             Assert.Equal(170 * Math.Pow(Inch, 4), m.Section.InertiaY, 1e-14);
             Assert.Equal(16.7 * Math.Pow(Inch, 4), m.Section.InertiaZ, 1e-14);
             Assert.Equal("ASTM A36", m.Material.Name);
-            Assert.Equal(0.284011391108717 * 0.45359237 / Math.Pow(Inch, 3) / 1000, m.Material.MassDensity, 1e-9);
+            // A unidade declarada é lb/in³ com a polegada cúbica arredondada no arquivo (1,639E-05 m³): vale a declarada.
+            Assert.Equal(0.284011391108717 * 0.45359237 / 1.639e-5 / 1000, m.Material.MassDensity, 1e-9);
         });
 
         // Axis do arquivo é o z local: X global nos pilares, Z global na viga. A inércia maior (Y) fica no plano do pórtico.

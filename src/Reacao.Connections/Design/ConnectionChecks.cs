@@ -43,6 +43,13 @@ public static class ConnectionChecks
             .AsParallel().Select(g => (g.Id, Result: ByFem(model, forces, g))).ToDictionary(x => x.Id, x => x.Result);
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
+            // Barra da ligação sem esforços em nenhuma combinação última (fora do resultado): não verificada, em vez de "atende" com zero.
+            if (Unread(model, forces, c) is { } unread)
+            {
+                results.Add(new(c, null, 0, null, $"Ligação {c.Id}: a barra {unread} não tem esforços nas combinações últimas; calcule de novo."));
+                continue;
+            }
+
             if (fem.TryGetValue(c.Id, out var byFem))
             {
                 results.Add(byFem);
@@ -129,6 +136,19 @@ public static class ConnectionChecks
         return results;
     }
 
+    private static int? Unread(StructuralModel model, IDesignForces forces, SteelConnection c)
+    {
+        int[] ids = c switch
+        {
+            SpliceConnection s => [s.MemberA],
+            ColumnBaseConnection b => [b.Column],
+            GenericConnection g => [g.SupportedMember, .. g.OtherMembers ?? []],
+            _ => [c.SupportedMember],
+        };
+        return ids.Where(id => model.Members.Any(m => m.Id == id) && !forces.Combinations.Any(k => k.Ultimate && forces.Stations(id, k.Name).Count > 0))
+            .Select(id => (int?)id).FirstOrDefault();
+    }
+
     /// <summary>
     /// Enrijecedores (e chapa de topo) do pilar que o gerador deixou só na primeira ligação do nó
     /// (ConnectionGenerator.SharedCaps): existem na obra, então entram na malha das outras ligações do mesmo pilar.
@@ -180,16 +200,15 @@ public static class ConnectionChecks
 
             var root = new CalcStep { Id = "ligacao.mef", Title = $"Ligação {g.Id}: elementos finitos{(g.Template is { } name ? $" ({name})" : "")}" };
             var i = 0;
-            foreach (var (combination, loads) in sets)
+            var withCaps = SharedStiffeners(model, g);
+            foreach (var (combination, linear) in sets.Select(s => s.Combination).Zip(ConnectionFem.AnalyzeEach(model, withCaps, sets.Select(s => s.Loads), 0.05)))
             {
-                var withCaps = SharedStiffeners(model, g);
-                var linear = ConnectionFem.Analyze(model, withCaps, loads, 0.05);
                 var checks = ConnectionFem.Check(model, withCaps, linear);
                 // Peça acima de f_y na análise linear (pico local): decide a elastoplástica, pelo limite de 5% (ADR 0163);
                 // leva uns 15 s, então só roda nesse caso (prédio de 8 pavimentos, 22/12: σ_vM 1,12 na linear e menos da metade do limite na elastoplástica).
                 if (checks.Any(x => !x.Ok && x.Title.StartsWith("Tensão de von Mises", StringComparison.Ordinal)))
                 {
-                    checks = ConnectionFem.Check(model, withCaps, linear, ConnectionFem.Plastic(model, withCaps, loads, 0.05));
+                    checks = ConnectionFem.Check(model, withCaps, linear, ConnectionFem.PlasticFrom(linear));
                 }
 
                 foreach (var x in checks)
@@ -388,10 +407,11 @@ public static class ConnectionChecks
         try
         {
             var g = ConnectionTemplates.ToGeneric(model, c);
-            foreach (var combination in combinations)
+            var names = combinations.ToList();
+            var fems = ConnectionFem.AnalyzeEach(model, g, names.Select(name => ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name))), 0.05);
+            foreach (var (combination, fem) in names.Zip(fems))
             {
                 var step = new CalcStep { Id = $"{id}.{combination}", Title = combination };
-                var fem = ConnectionFem.Analyze(model, g, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == combination)), 0.05);
                 foreach (var (x, i) in ConnectionFem.Check(model, g, fem).Select((x, i) => (x, i)))
                 {
                     step.Add(new CalcStep { Id = $"{step.Id}.{i}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });

@@ -66,6 +66,7 @@ item 3). Conferido com o OpenSeesPy 3.8.0.0; cada linha exportada tem teste que 
 | Casca triangular isotrópica | A mesma seção + `element('ASDShellT3', tag, n1, n2, n3, sec)` | Só na 1ª ordem, modal, espectro e histórico no tempo; em 2ª ordem, flambagem, grandes deslocamentos e sobre base elástica **bloqueia**. Diferença que cai com a malha: ver "casca" em [diferencas-de-formulacao.md](diferencas-de-formulacao.md). |
 | Placa fina (Kirchhoff); material ortotrópico; fator de rigidez nulo; base elástica de um só sentido | **Bloqueia** | O OpenSees não tem elemento igual. |
 | Casca sobre base elástica nos dois sentidos | `zeroLength` na normal: −kᵢⱼ entre cada par de nós e Σⱼkᵢⱼ de cada nó ao terreno | kᵢⱼ = k·∫NᵢNⱼ dA, a mesma matriz do Reação. O aviso do OpenSees sobre `zeroLength` com comprimento é esperado. |
+| Estacas em grupo (ADR 0268) | `zeroLength` em Z: K_ij entre o nó i e o terreno j, −K_ij entre os dois nós e entre os dois terrenos | A mesma matriz cheia do grupo; a reação da estaca sai no terreno dela. Em nó só de sólidos **bloqueia**. |
 | Temperatura na casca | **Bloqueia** | |
 | Tetraedro de 4 nós | `nDMaterial('ElasticIsotropic', tag, E, ν, ρ)` + `element('FourNodeTetrahedron', tag, n1, n2, n3, n4, mat)` | Mesma ordem de nós e o mesmo elemento: coincide em todos os algarismos. Nó só de sólidos tem `-ndf 3`; nó comum a sólido e barra ganha um gêmeo de 3 graus ligado por `equalDOF 1 2 3`. |
 | Carga de face e peso próprio do sólido; massa | Cargas nodais equivalentes (V/4 e A/3 por nó) e `ops.mass` com V·ρ/4 | |

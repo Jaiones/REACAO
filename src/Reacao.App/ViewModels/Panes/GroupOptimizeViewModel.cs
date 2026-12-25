@@ -143,7 +143,7 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
                     ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))
                     : "")
                 // A troca termina na P-Delta; quando ela não fecha todas as combinações, o resultado é de 1ª ordem e a tela avisa.
-                + (result.SecondOrder ? "" : " " + _l["optgroups.firstOrder"])
+                + (result.SecondOrder ? "" : " " + _l[SecondOrder ? "optgroups.pDeltaLost" : "optgroups.firstOrder"])
                 + (result.ConnectionsLost.Count > 0 ? " " + _l.Format("optgroups.connectionsLost", string.Join(", ", result.ConnectionsLost)) : "")
                 + (result.JointGroups.Count > 0 ? " " + _l.Format("optgroups.jointGroups", string.Join(", ", result.JointGroups)) : "");
         }

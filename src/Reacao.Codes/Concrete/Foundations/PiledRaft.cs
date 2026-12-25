@@ -11,6 +11,12 @@ public sealed record RaftPile(double X, double Y, double Diameter, double Servic
 /// <summary>Pilar ou pedestal sobre o radier: centro, c1 (paralelo a X) × c2, força e momentos de cálculo, kN e m.</summary>
 public sealed record RaftColumn(double X, double Y, double C1, double C2, double Fsd, double Msd1 = 0, double Msd2 = 0);
 
+/// <summary>Armadura do radier por metro, m²/m: inferior e superior nas direções X e Y.</summary>
+public sealed record RaftSteel(double BottomX, double BottomY, double TopX, double TopY)
+{
+    public double Max => Math.Max(Math.Max(BottomX, BottomY), Math.Max(TopX, TopY));
+}
+
 /// <summary>Punção de uma estaca no radier, contorno circular (pilar circular invertido), kN/m².</summary>
 public sealed record RaftPilePunching(double TauSdC, double TauRd2, double TauSdC1, double TauRd1)
 {
@@ -58,25 +64,50 @@ public static class PiledRaft
     public static RaftPilePunching Pile(RaftPile pile, double dx, double dy, double rhoX, double rhoY,
         ConcreteDesignParameters concrete, (double XMin, double YMin, double XMax, double YMax)? raft = null)
     {
+        return Pile(pile, dx, dy, rhoX, rhoY, concrete, ArcInside(pile.X, pile.Y, pile.Diameter / 2 + (dx + dy), raft));
+    }
+
+    /// <summary>
+    /// Punção da estaca com o comprimento <paramref name="u1"/> de C' já medido (radier de contorno qualquer) e o resto da
+    /// força que atravessa C' (<paramref name="others"/>, kN): as estacas vizinhas dentro dele menos os pilares.
+    /// </summary>
+    public static RaftPilePunching Pile(RaftPile pile, double dx, double dy, double rhoX, double rhoY,
+        ConcreteDesignParameters concrete, double u1, double others = 0)
+    {
         if (!(pile.Diameter > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige diâmetro, dx e dy maiores que zero.");
         var d = (dx + dy) / 2;
         var f = Math.Max(pile.Design, 0);
         return new RaftPilePunching(f / (Math.PI * pile.Diameter * d), Punching.TauRd2(concrete),
-            f / (ArcInside(pile.X, pile.Y, pile.Diameter / 2 + 2 * d, raft) * d), Punching.TauRd1(d, rhoX, rhoY, concrete));
+            Math.Max(f + others, 0) / (u1 * d), Punching.TauRd1(d, rhoX, rhoY, concrete));
     }
 
     /// <summary>Comprimento do círculo de centro (x, y) e raio r que fica dentro do retângulo.</summary>
     public static double ArcInside(double x, double y, double r, (double XMin, double YMin, double XMax, double YMax)? box)
     {
-        if (box is not { } b) return 2 * Math.PI * r;
+        return box is not { } b ? 2 * Math.PI * r : ArcInside(x, y, r, (px, py) => px >= b.XMin && px <= b.XMax && py >= b.YMin && py <= b.YMax);
+    }
+
+    /// <summary>Comprimento do círculo que fica dentro de um contorno qualquer, dado pelo teste de ponto.</summary>
+    public static double ArcInside(double x, double y, double r, Func<double, double, bool> inside)
+    {
         const int n = 7200; // 0,05°: erro de discretização bem abaixo de 0,1 %
-        var inside = 0;
-        for (var i = 0; i < n; i++)
-        {
-            var t = 2 * Math.PI * (i + 0.5) / n;
-            var (px, py) = (x + r * Math.Cos(t), y + r * Math.Sin(t));
-            if (px >= b.XMin && px <= b.XMax && py >= b.YMin && py <= b.YMax) inside++;
-        }
-        return 2 * Math.PI * r * inside / n;
+        return 2 * Math.PI * r / n * Enumerable.Range(0, n).Select(i => 2 * Math.PI * (i + 0.5) / n)
+            .Count(t => inside(x + r * Math.Cos(t), y + r * Math.Sin(t)));
+    }
+
+    /// <summary>
+    /// Armadura de um ponto do radier: momentos de Wood e Armer de (mxd, myd, mxyd) de cálculo (mx &gt; 0 traciona a face
+    /// inferior), flexão por faixa de 1 m e, em cada face e direção, nunca menos que a mínima de 17.3.5.2.1 (0,15 % de Ac
+    /// no C30). y por dentro de x: dy &lt; dx.
+    /// shortcut: mínima cheia nas duas faces (como armadura negativa da Tabela 19.1), a favor da segurança no radier espesso.
+    /// </summary>
+    public static RaftSteel Reinforcement(double mxd, double myd, double mxyd, double h, double dx, double dy,
+        ConcreteDesignParameters concrete, double fyk = 500_000)
+    {
+        var m = WoodArmer.Moments(mxd, myd, mxyd);
+        var fyd = fyk / 1.15;
+        double Steel(double md, double d) =>
+            Math.Max(WoodArmer.SteelPerMeter(md, h, d, concrete, fyk), Beams.RectangularBeamFlexure.MinimumSteel(1, h, d, concrete, fyd));
+        return new RaftSteel(Steel(m.BottomX, dx), Steel(m.BottomY, dy), Steel(m.TopX, dx), Steel(m.TopY, dy));
     }
 }

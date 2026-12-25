@@ -63,6 +63,13 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(OptimizeOp), "dimensionar_aco")]
 [JsonDerivedType(typeof(DynamicWindOp), "vento_dinamico")]
 [JsonDerivedType(typeof(MemberWindOp), "vento_barras")]
+[JsonDerivedType(typeof(ProfileOp), "perfil")]
+[JsonDerivedType(typeof(SteelCriterionOp), "criterio_aco")]
+[JsonDerivedType(typeof(CompositeBeamOp), "viga_mista")]
+[JsonDerivedType(typeof(DiaphragmOp), "diafragma")]
+[JsonDerivedType(typeof(AddCombinationOp), "acrescentar_combinacao")]
+[JsonDerivedType(typeof(TowerOp), "gerar_torre")]
+[JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -117,7 +124,8 @@ public abstract record ProposalOperation
     private protected static Section ResolveSection(ModelDocument d, string? name) =>
         d.SectionsInUse.FirstOrDefault(s => s.Name == name)
         ?? ProfileCatalogs.FindAll(name ?? "").FirstOrDefault()?.ToCoreSection()
-        ?? throw new ProposalException($"Seção \"{name}\" não está no modelo nem no catálogo.");
+        ?? ProfileOp.Section(d, name)
+        ?? throw new ProposalException($"Seção \"{name}\" não está no modelo nem no catálogo: um perfil fora do catálogo entra antes pela operação perfil.");
 
     /// <summary>Seção simples pela designação ou composta pelo catálogo; uma das duas, nunca as duas.</summary>
     private protected static Section ResolveSection(ModelDocument d, string? name, CompositeSpec? composite) => composite switch
@@ -337,7 +345,9 @@ public sealed record CompositeSpec(string Perfil, string Disposicao, string? Lig
 
         try
         {
-            return new CompositeSection(profile, option.Arrangement, connection, data, SegundoPerfil is null ? null : Profile(SegundoPerfil)).ToCoreSection();
+            // Com as quatro partes na referência ao catálogo, como a tela grava: sem elas a verificação não acha as cotas.
+            return Catalog.CompositeReferences.ToSection(new CompositeSection(profile, option.Arrangement, connection, data,
+                SegundoPerfil is null ? null : Profile(SegundoPerfil)));
         }
         catch (ArgumentException e)
         {
@@ -424,20 +434,25 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var add = DrawEdits.AddMember(new Vec3(Xi, Yi, Zi), new Vec3(Xf, Yf, Zf), ResolveSection(d, Secao, Composta), ResolveMaterial(d, Material),
             Kind(TipoBarra) ?? MemberKind.Frame, Role(Funcao) ?? MemberRole.Generic);
         var roll = Radians(Rotacao) ?? 0;
-        return roll == 0 ? add : new EditCommand(add.NameKey, doc =>
+        // Liga a barra ao que ela toca, como o desenho na tela: as de pórtico se dividem nos nós e nos cruzamentos.
+        return new EditCommand(add.NameKey, doc =>
         {
             var id = doc.NextMemberId;
-            return PropertyEdits.SetMembers([id], new MemberChanges { RollAngle = roll }).Apply(add.Apply(doc));
+            var next = add.Apply(doc);
+            if (roll != 0)
+                next = PropertyEdits.SetMembers([id], new MemberChanges { RollAngle = roll }).Apply(next);
+            return next.Members.TryGetValue(id, out var m) ? DrawEdits.SplitAtNodes(DrawEdits.SplitAtCrossings(next, m), DrawEdits.MergeTolerance).Doc : next;
         });
     }
 }
 
 /// <summary>
 /// Altera barras existentes pelo número: seção (designação ou composta), material, tipo de barra, função e rotação do
-/// perfil (graus). Só os campos informados mudam.
+/// perfil (graus) e rótulas nas pontas (ambas, inicio, fim ou nenhuma: flexão solta, torção presa). Só os campos
+/// informados mudam.
 /// </summary>
 public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = null, string? Material = null, string? TipoBarra = null,
-    string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null) : ProposalOperation
+    string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null, string? Rotulas = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -446,8 +461,9 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
         foreach (var id in Barras)
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
-        if (Secao is null && Composta is null && Material is null && TipoBarra is null && Funcao is null && Rotacao is null)
-            throw new ProposalException("Diga o que alterar: secao (ou composta), material, tipoBarra, funcao ou rotacao.");
+        if (Secao is null && Composta is null && Material is null && TipoBarra is null && Funcao is null && Rotacao is null && Rotulas is null)
+            throw new ProposalException("Diga o que alterar: secao (ou composta), material, tipoBarra, funcao, rotacao ou rotulas.");
+        var ends = Ends(Rotulas);
         var section = Secao is null && Composta is null ? null : ResolveSection(d, Secao, Composta);
         var material = Material is null ? null : ResolveMaterial(d, Material);
         var kind = Kind(TipoBarra);
@@ -468,10 +484,31 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
                 changes.Add(new($"barra {id}, função", Name(m.Design?.Role ?? MemberRole.Generic), Name(role.Value)));
             if (roll is not null)
                 changes.Add(new($"barra {id}, rotação do perfil", Degrees(m.RollAngle), Degrees(roll.Value)));
+            if (ends is { } e)
+                changes.Add(new($"barra {id}, pontas", Ends(m.ConnectionAtStart, m.ConnectionAtEnd), Ends(e.Start, e.End)));
         }
 
         return changes;
     }
+
+    private static (EndConnection Start, EndConnection End)? Ends(string? text) => text?.Trim().ToLowerInvariant() switch
+    {
+        null => null,
+        "ambas" or "rotulada" or "rotuladas" => (EndConnection.Pinned, EndConnection.Pinned),
+        "inicio" or "início" => (EndConnection.Pinned, EndConnection.Rigid),
+        "fim" => (EndConnection.Rigid, EndConnection.Pinned),
+        "nenhuma" or "rigida" or "rígida" or "engastada" => (EndConnection.Rigid, EndConnection.Rigid),
+        _ => throw new ProposalException($"Rótulas \"{text}\": use ambas, inicio, fim ou nenhuma."),
+    };
+
+    private static string Ends(EndConnection start, EndConnection end) =>
+        (start == EndConnection.Pinned, end == EndConnection.Pinned) switch
+        {
+            (true, true) => "rotuladas",
+            (true, false) => "rótula no início",
+            (false, true) => "rótula no fim",
+            _ => start == EndConnection.Rigid && end == EndConnection.Rigid ? "rígidas" : "liberações próprias",
+        };
 
     internal override EditCommand ToEdit(ModelDocument d)
     {
@@ -485,6 +522,8 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
             RollAngle = Radians(Rotacao),
             Behavior = kind is null ? null : behavior,
             AxialLimit = kind is null ? null : axial,
+            ConnectionAtStart = Ends(Rotulas)?.Start,
+            ConnectionAtEnd = Ends(Rotulas)?.End,
         });
         var role = Role(Funcao);
         return role is null ? props : new EditCommand(props.NameKey, doc => SetRole(ids, role.Value).Apply(props.Apply(doc)));
@@ -647,10 +686,13 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
 /// <summary>
 /// Gerador de treliça plana (roteiro 5.2c): modelo Pratt, Howe ou Warren, vão em painéis iguais (número par), altura nos
 /// apoios e no meio (iguais: banzos paralelos; a do meio maior: banzo curvo; a dos apoios nula: triangular). Barras
-/// rotuladas, biapoiada (rótula fixa no início e móvel no fim). Só geometria, seções e apoios.
+/// rotuladas, biapoiada (rótula fixa no início e móvel no fim). Banzo "reto" faz o superior em duas águas retas em vez da
+/// parábola. Sem apoios (tesoura sobre pilares) a treliça se liga às barras de pórtico que passam pelos nós dela. Rígida
+/// deixa todas as barras de pórtico (nós soldados).
 /// </summary>
 public sealed record TrussOp(string Modelo, double Vao, int Paineis, double AlturaApoio, double AlturaMeio, string SecaoBanzo,
-    string SecaoDiagonal, string Material, string Direcao = "X", double X = 0, double Y = 0, double Z = 0) : ProposalOperation
+    string SecaoDiagonal, string Material, string Direcao = "X", double X = 0, double Y = 0, double Z = 0, string Banzo = "curvo",
+    bool Apoios = true, bool Rigida = false) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -660,16 +702,24 @@ public sealed record TrussOp(string Modelo, double Vao, int Paineis, double Altu
         var web = ResolveSection(d, SecaoDiagonal).Name;
         var material = Label(ResolveMaterial(d, Material));
         var (first, last) = GeneratorEdits.TrussSupports(Origin, Vao, AlongY(Direcao));
-        return lines.Select(l => new ProposalChange($"{(l.Role == MemberRole.Beam ? "banzo" : "diagonal ou montante")} novo {P(l.Start)} → {P(l.End)} m",
-                "—", $"{(l.Role == MemberRole.Beam ? chord : web)}, {material}"))
-            .Append(new ProposalChange($"base {P(first)} m, apoio", "—", "rótula"))
-            .Append(new ProposalChange($"base {P(last)} m, apoio", "—", "rótula móvel ao longo do vão"))
-            .ToList();
+        var changes = lines.Select(l => new ProposalChange($"{(l.Role == MemberRole.Beam ? "banzo" : "diagonal ou montante")} novo {P(l.Start)} → {P(l.End)} m",
+            "—", $"{(l.Role == MemberRole.Beam ? chord : web)}, {material}"));
+        return Apoios
+            ? changes.Append(new ProposalChange($"base {P(first)} m, apoio", "—", "rótula"))
+                .Append(new ProposalChange($"base {P(last)} m, apoio", "—", "rótula móvel ao longo do vão")).ToList()
+            : changes.ToList();
     }
 
     internal override EditCommand ToEdit(ModelDocument d) =>
         GeneratorEdits.Truss(Origin, Pattern(), Vao, Paineis, AlturaApoio, AlturaMeio, AlongY(Direcao), ResolveSection(d, SecaoBanzo),
-            ResolveSection(d, SecaoDiagonal), ResolveMaterial(d, Material));
+            ResolveSection(d, SecaoDiagonal), ResolveMaterial(d, Material), StraightTop(), Apoios, Rigida);
+
+    private bool StraightTop() => Plain(Banzo) switch
+    {
+        "curvo" or "parabola" => false,
+        "reto" or "duas aguas" => true,
+        _ => throw new ProposalException($"Banzo \"{Banzo}\" desconhecido: use curvo ou reto."),
+    };
 
     private Vec3 Origin => new(X, Y, Z);
 
@@ -685,7 +735,7 @@ public sealed record TrussOp(string Modelo, double Vao, int Paineis, double Altu
     {
         try
         {
-            return GeneratorEdits.TrussLines(Origin, Pattern(), Vao, Paineis, AlturaApoio, AlturaMeio, AlongY(Direcao));
+            return GeneratorEdits.TrussLines(Origin, Pattern(), Vao, Paineis, AlturaApoio, AlturaMeio, AlongY(Direcao), StraightTop());
         }
         catch (ArgumentException e)
         {
@@ -772,9 +822,29 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
 
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
-        var settings = Settings();
+        var settings = Settings(d);
         if (settings.Validate() is { Count: > 0 } errors)
             throw new ProposalException(string.Join(" ", errors));
+        if (OnlySettings(d))
+        {
+            // Torre, árvore, treliça solta: sem pano, o vento vai às barras (vento_barras) ou ao dinâmico; aqui só os dados.
+            // sem gerador para conferir, o V0 passa aqui pela faixa do mapa de isopletas da edição escolhida
+            try
+            {
+                (settings.Edition == "NBR6123:1988" ? Reacao.Codes.Nbr.Nbr6123.Edition1988 : Reacao.Codes.Nbr.Nbr6123.Edition2023).CharacteristicSpeed(settings.V0, 1, 1, 1);
+            }
+            catch (ArgumentOutOfRangeException e)
+            {
+                throw new ProposalException(e.Message.Split(" (Parameter")[0]);
+            }
+
+            List<ProposalChange> only = [new("dados do vento", d.Wind is { } was ? Summary(was) : "—", Summary(settings)),
+                new("observação", "—", "sem panos de carga: só os dados do vento, para vento_barras e vento_dinamico; nenhum caso nos panos")];
+            if (BasicSpeed().From is { } source)
+                only.Insert(0, new ProposalChange("V0 lido do mapa", "—", $"{F(settings.V0)} m/s pelas {source}; confira com o usuário"));
+            return only;
+        }
+
         if (Cpi is null || Cpi.Count == 0)
             throw new ProposalException("Vento: informe ao menos um Cpi.");
         WindGeneration g;
@@ -807,14 +877,16 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
 
     internal override EditCommand ToEdit(ModelDocument d)
     {
-        var settings = Settings();
-        return WindEdits.ApplyGenerated(settings, Generate(d, settings).Cases.Select(c => c.Case).ToList());
+        var settings = Settings(d);
+        return WindEdits.ApplyGenerated(settings, OnlySettings(d) ? [] : Generate(d, settings).Cases.Select(c => c.Case).ToList());
     }
+
+    private bool OnlySettings(ModelDocument d) => d.LoadPanels.IsEmpty || Panos is { Count: 0 };
 
     private static WindGeneration Generate(ModelDocument d, WindSettings settings) =>
         WindCaseGenerator.Generate(ModelBridge.ToModel(d with { Wind = settings }));
 
-    private WindSettings Settings() => new()
+    private WindSettings Settings(ModelDocument d) => new()
     {
         Edition = Edicao,
         V0 = BasicSpeed().V0,
@@ -822,9 +894,9 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
         Category = Categoria?.Trim().ToUpperInvariant() ?? "",
         BuildingClass = string.IsNullOrWhiteSpace(Classe) ? null : Classe.Trim().ToUpperInvariant(),
         S3Group = GrupoS3,
-        Cpi = Cpi ?? [],
+        Cpi = Cpi is { Count: > 0 } ? Cpi : OnlySettings(d) ? [0] : [],
         Directions = Direcoes ?? [0, 90, 180, 270],
-        Panels = Panos,
+        Panels = Panos is { Count: 0 } ? null : Panos,
         Friction = Atrito,
         Eccentric = Excentricidade,
     };

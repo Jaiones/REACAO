@@ -6,6 +6,8 @@ using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
 using Reacao.Editor.Results;
 
+using Reacao.App.ViewModels;
+
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>Uma ligação na aba de resultados: tipo, nó, combinação que governa, aproveitamento e a trilha.</summary>
@@ -57,9 +59,15 @@ public sealed partial class ConnectionChecksViewModel : Document
             SelectNode?.Invoke(value.Node);
     }
 
+    private int _run;
+
+    /// <summary>Tela fechada: a verificação em andamento não preenche nem pinta mais nada.</summary>
+    public void Abandon() => _run++;
+
     /// <summary>Verifica as ligações do modelo calculado em segundo plano.</summary>
     public async Task RunAsync(ResultSet set)
     {
+        var run = ++_run; // só a última verificação preenche a tela
         Rows.Clear();
         NodeColors = null;
         if (set.Model is not { } model)
@@ -73,7 +81,8 @@ public sealed partial class ConnectionChecksViewModel : Document
         var forces = new ResultDesignForces(set);
         if (!forces.Combinations.Any(c => c.Ultimate))
         {
-            Message = _l[set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode) ? "checks.combinationsNotGenerated" : "checks.noCombinations"];
+            Message = set.Messages.FirstOrDefault(m => m.Code == MemberChecksViewModel.MemoryShortCode) is { } memory ? memory.Text
+                : _l[set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode) ? "checks.combinationsNotGenerated" : "checks.noCombinations"];
             return;
         }
 
@@ -81,7 +90,9 @@ public sealed partial class ConnectionChecksViewModel : Document
         Message = _l["checks.running"];
         try
         {
-            var results = await Task.Run(() => ConnectionChecks.Run(model, forces));
+            var results = await Work.RunAsync(_l["progress.stage.connections"], (_, _) => ConnectionChecks.Run(model, forces));
+            if (run != _run)
+                return;
             var lines = results.Select(Line).OrderByDescending(r => r.Utilization ?? -1).ToList();
             // Nó com mais de uma ligação fica com a pior (a lista já vem da pior para a melhor).
             NodeColors = lines.GroupBy(r => r.Node).ToDictionary(g => g.Key, g => g.First().Utilization is { } u
@@ -91,11 +102,21 @@ public sealed partial class ConnectionChecksViewModel : Document
             Message = _l.Format("checks.summary", lines.Count(r => r.Utilization <= 1), lines.Count(r => r.Utilization > 1),
                 lines.Count(r => r.Utilization is null));
         }
+        catch (OperationCanceledException) when (run == _run)
+        {
+            Rows.Clear();
+            NodeColors = null;
+            Message = _l["checks.cancelled"];
+        }
         finally
         {
-            IsBusy = false;
+            if (run == _run)
+                IsBusy = false;
         }
     }
+
+    /// <summary>Quem mostra o andamento e o Cancelar (a janela principal); sem janela, roda direto.</summary>
+    public ILongWork Work { get; set; } = DirectWork.Instance;
 
     private ConnectionCheckLine Line(ConnectionCheckResult r)
     {

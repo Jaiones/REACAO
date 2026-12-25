@@ -1,6 +1,8 @@
 {
   "edit.generateShed": "gerar galpão ({0} barras)",
   "edit.generateTruss": "gerar treliça ({0} barras)",
+  "edit.rigidDiaphragm": "diafragma rígido em {0} piso(s)",
+  "edit.generateTower": "gerar torre treliçada ({0} barras)",
   "edit.generateSpaceFrame": "gerar pórtico espacial ({0} barras)",
   "edit.generateGrid": "gerar grelha ({0} barras)"
 }

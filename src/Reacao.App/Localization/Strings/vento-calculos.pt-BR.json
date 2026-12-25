@@ -114,5 +114,9 @@
   "windtools.bridge.structure.CableStayedConcrete": "Estaiada de concreto",
   "windtools.bridge.structure.CableStayedSteel": "Estaiada de aço",
   "windtools.bridge.structure.SuspensionConcrete": "Pênsil de concreto",
-  "windtools.bridge.structure.SuspensionSteel": "Pênsil de aço"
+  "windtools.bridge.structure.SuspensionSteel": "Pênsil de aço",
+  "windtools.bridge.apply": "Lançar nas barras selecionadas",
+  "windtools.bridge.case": "Vento na ponte",
+  "windtools.bridge.caseDescription": "NBR 6123, 11.3: Fx = {0} kN/m, Fz = {1} / {2} kN/m, torção = {3} kN·m/m, Fy = {4} kN/m (por metro de tabuleiro, divididos entre as longarinas)",
+  "windtools.bridge.applied": "{0} casos lançados nas barras selecionadas, no grupo alternativo do vento nas barras: {1}"
 }

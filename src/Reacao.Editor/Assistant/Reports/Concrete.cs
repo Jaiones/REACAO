@@ -35,7 +35,7 @@ public static partial class AssistantReports
         }).ToList();
         var punching = SlabChecks.PunchingChecks(model, set).Select(p => new PunchingInfo(p.Column, p.Plate,
             p.Position switch { PunchingPosition.Interior => "interno", PunchingPosition.Edge => "borda", _ => "canto" },
-            p.Combination, R(p.Fsd, 2), R(p.Utilization), p.Ok, p.Result.NeedsReinforcement, Cm2(p.Result.AswRequired))).ToList();
+            p.Combination, R(p.Fsd, 2), R(p.Utilization), p.Ok, p.Result.NeedsReinforcement, Cm2(p.Result.AswRequired), p.Error)).ToList();
         // Lajes com cabos: as mesmas linhas da tela e do memorial (tensões no ato e em serviço, ELU e ELS-W que governam).
         var prestressed = SlabChecks.Prestressed(model, set).Select(r => new PrestressedSlabInfo(r.Plate, $"tensões, {r.Check.Situation}", r.Combination,
                 r.Direction.ToString(), R(r.Check.Utilization), r.Ok, $"topo {R(r.Check.Top / 1000, 2)} e base {R(r.Check.Bottom / 1000, 2)} MPa ({r.Check.Item})"))
@@ -95,7 +95,7 @@ public sealed record SlabInfo(int Laje, string Nome, double Espessura, double Md
 
 /// <summary>Punção num pilar (19.5): posição, combinação, F_Sd (kN), aproveitamento, se a biela atende e a armadura por contorno (cm²).</summary>
 public sealed record PunchingInfo(int Pilar, int Laje, string Posicao, string Combinacao, double Fsd, double Aproveitamento, bool Atende,
-    bool PedeArmadura, double ArmaduraPorContorno);
+    bool PedeArmadura, double ArmaduraPorContorno, string? Erro);
 
 /// <summary>O concreto do modelo.</summary>
 public sealed record ConcreteReport(string Arquivo, IReadOnlyList<ConcreteMemberInfo> Barras, ConcreteTotal? Total, IReadOnlyList<SlabInfo> Lajes,

@@ -254,12 +254,22 @@ public static partial class OpenSeesExporter
 
                     foreach (var d in Enumerable.Range(0, Ndf(id)).Where(d => !_fixity[id][d] && s.Springs[d] > 0))
                     {
-                        body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(s.Springs[d]) }, $"mola {DofNames[d]} do nó {id}"));
+                        body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(d == 2 && _pileStiffness.TryGetValue(id, out var pile) ? pile : s.Springs[d]) }, $"mola {DofNames[d]} do nó {id}"));
                         mats.Add(I(material));
                         dirs.Add(I(d + 1));
                     }
 
                     body.Add(new Cmd("element", new[] { S("zeroLength"), I(_groundElement[id]), I(ground), I(_nodeTag[id]), S("-mat") }.Concat(mats).Append(S("-dir")).Concat(dirs).ToArray()));
+                }
+            }
+
+            if (_pileLinks.Count > 0)
+            {
+                body.Add(new Remark("Estacas em grupo: molas verticais que somam a rigidez cheia do grupo (as negativas ligam nó a nó e terreno a terreno)"));
+                foreach (var (element, from, to, k) in _pileLinks)
+                {
+                    body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(k) }));
+                    body.Add(new Cmd("element", new[] { S("zeroLength"), I(element), I(from), I(to), S("-mat"), I(material), S("-dir"), I(3) }));
                 }
             }
 

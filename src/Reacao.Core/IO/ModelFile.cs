@@ -160,6 +160,9 @@ namespace Reacao.Core.IO;
 /// Versão 44 (ADR 0268): estacas em grupo (<c>pileGroups</c>); sem a lista, as molas das estacas são independentes.
 /// </para>
 /// <para>
+/// Versão 45 (ADR 0269): largura extra da barra só ao vento (<c>members[].windExtraWidth</c>, m), omitida quando zero.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -167,7 +170,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 44;
+    public const int FormatVersion = 45;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -181,6 +184,9 @@ public static class ModelFile
     };
 
     public static void Save(StructuralModel model, string path) => File.WriteAllText(path, ToJson(model));
+
+    /// <summary>A ligação como fica no arquivo (comparar ligações iguais sem conhecer cada tipo).</summary>
+    public static string ConnectionJson(SteelConnection c) => JsonSerializer.Serialize(ConnectionDto.From(c), Options);
 
     public static StructuralModel Load(string path) => FromJson(File.ReadAllText(path));
 
@@ -237,6 +243,7 @@ public static class ModelFile
                 Design = m.Design is { IsDefault: false } d ? d : null,
                 Criterion = LinkDto(model, m.Criterion),
                 Placement = PlacementDto.From(m.Placement),
+                WindExtraWidth = m.WindExtraWidth > 0 ? m.WindExtraWidth : null,
             }).ToList(),
             Supports = model.Supports.OrderBy(s => s.Node.Id).Select(s => new SupportDto
             {
@@ -537,6 +544,9 @@ public static class ModelFile
                     linked++;
                 }
 
+                if (m.WindExtraWidth is { } extra && !(extra >= 0 && double.IsFinite(extra)))
+                    throw new InvalidDataException($"Barra {m.Id}: a largura extra ao vento precisa ser um número maior ou igual a zero.");
+
                 model.AddMember(new Member(
                     m.Id, model.GetNode(m.Start), model.GetNode(m.End), file.Sections[m.Section], file.Materials[m.Material], m.Behavior)
                 {
@@ -555,6 +565,7 @@ public static class ModelFile
                     Design = m.Design,
                     Criterion = link,
                     Placement = m.Placement?.ToPlacement(),
+                    WindExtraWidth = m.WindExtraWidth ?? 0,
                 });
             }
 
@@ -2135,6 +2146,9 @@ public static class ModelFile
         /// <summary>Critério de projeto e campos próprios (formato 14).</summary>
         public CriterionLink? Criterion { get; set; }
         public PlacementDto? Placement { get; set; }
+
+        /// <summary>Largura extra só ao vento, em m (formato 45).</summary>
+        public double? WindExtraWidth { get; set; }
     }
 
     private sealed record StationDto(double Position, int Section);

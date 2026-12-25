@@ -142,7 +142,14 @@ public static class BracingTemplates
         static bool Upright(Member m, int node) => Math.Abs(Direction(m, node).Z) >= Math.Cos(25 * Math.PI / 180);
         var others = model.Members.Where(m => m != brace && m != support && (m.Start.Id == node || m.End.Id == node) && Framing(m)
             && !(Upright(support, node) && !Upright(m, node))).ToList();
-        if (others.Count == 0 || others.Any(m => Vector3.Dot(Direction(m, node), d) < -0.99))
+        // Pilar que segue pelo nó (acima e abaixo): as vigas dos dois lados terminam na face dele, mesmo alinhadas; a cartela
+        // na viga recua da face do pilar e da chapa de extremidade da viga.
+        var column = others.Where(m => Upright(m, node)).ToList();
+        if (!Upright(support, node) && column.Any(a => column.Any(b => Vector3.Dot(Direction(a, node), Direction(b, node)) < -0.99)))
+        {
+            others = column;
+        }
+        else if (others.Count == 0 || others.Any(m => Vector3.Dot(Direction(m, node), d) < -0.99))
         {
             return 0;
         }
@@ -517,8 +524,27 @@ public static class BracingTemplates
     /// </summary>
     internal static (GussetPlane Plane, double Offset, double Width, double Thickness, double Sin)? FlangeOf(StructuralModel model, int node, Member brace, Member support)
     {
-        if (PlaneOf(model, node, brace, support) is not { } p
-            || (ConnectionChecks.Dimension(support, "d"), ConnectionChecks.Dimension(support, "bf"), ConnectionChecks.Dimension(support, "tf")) is not ({ } d, { } bf, { } tf))
+        if (PlaneOf(model, node, brace, support) is not { } p)
+        {
+            return null;
+        }
+
+        // U ou Z formado a frio (terça, banzo de treliça leve): a cantoneira encosta no dorso da alma.
+        if (ConnectionChecks.Dimension(support, "tf") is null && PurlinDesign.Section(support) is { } ps)
+        {
+            var w = ConnectionGeometry.Frame(model, node, Place(p, brace.Id, 0, 0, 0));
+            if (Math.Abs(Vector3.Dot(w.N, WebNormal(support))) < 0.99)
+            {
+                return null;
+            }
+
+            // shortcut: lado da alma pelo mesmo critério da mesa (normal para cima ou +); ler o lado do dorso pelos eixos do perfil quando o desenho pedir.
+            var s = Math.Abs(w.N.Z) > 0.5 ? Math.Sign(w.N.Z) : 1;
+            var a = Vector3.Dot(Direction(brace, node), Direction(support, node));
+            return (p, s * ps.Eccentricity, ps.Depth - 2 * ps.Thickness, ps.Thickness, Math.Sqrt(Math.Max(0, 1 - a * a)));
+        }
+
+        if ((ConnectionChecks.Dimension(support, "d"), ConnectionChecks.Dimension(support, "bf"), ConnectionChecks.Dimension(support, "tf")) is not ({ } d, { } bf, { } tf))
         {
             return null;
         }
@@ -575,7 +601,8 @@ public static class BracingTemplates
         var a = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
         if (b is null || a is null || ops.OfType<PlateOperation>().Any() || ops.OfType<BoltOperation>().ToList() is not [var bolts]
             || !bolts.Parts.Contains(-a.Id) || !bolts.Parts.Contains(-b.Id) || bolts.Layout.Rows != 1
-            || BracingDesign.Section(b) is not { Shape: BraceShape.Angle or BraceShape.Flat } s || ConnectionChecks.Dimension(a, "tf") is not { } tf)
+            || BracingDesign.Section(b) is not { Shape: BraceShape.Angle or BraceShape.Flat } s
+            || (ConnectionChecks.Dimension(a, "tf") ?? PurlinDesign.Section(a)?.Thickness) is not { } tf)
         {
             return null;
         }
@@ -1316,8 +1343,10 @@ public static class BracingTemplates
             var limit = 0.5;
             if (rods.Count > 0)
             {
+                // Banzo U formado a frio da treliça (galpão leve) serve como a alma da viga I.
                 var webs = here.Where(m => m.Design?.Role is not (MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie or MemberRole.Column)
-                    && ConnectionChecks.Dimension(m, "tw") is not null && ConnectionChecks.Dimension(m, "tf") is not null
+                    && ((ConnectionChecks.Dimension(m, "tw") is not null && ConnectionChecks.Dimension(m, "tf") is not null)
+                        || BracingDesign.Section(m) is { Shape: BraceShape.Channel } && PurlinDesign.Section(m) is not null)
                     && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(m, node.Id))) < 0.95)).ToList();
                 // X de parede: sem viga no nó, a barra atravessa a alma do pilar.
                 if (webs.Count == 0 && carriers.Count == 0)
@@ -1327,14 +1356,19 @@ public static class BracingTemplates
                 }
 
                 // A barra precisa furar a alma: chegar com componente na normal dela (no plano da alma ela passaria rente).
-                webs = webs.Where(m => rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), WebNormal(m))) > 0.3)).ToList();
+                // No banzo U deitado da treliça leve (alma na horizontal), a barra da cobertura fura a aba, de mesma espessura.
+                webs = webs.Where(m => rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), WebNormal(m))) > 0.3
+                    || (ConnectionChecks.Dimension(m, "tf") is null && Math.Abs(Vector3.Dot(Direction(r, node.Id), FlangeNormal(m))) > 0.3))).ToList();
                 if (webs.Count > 0)
                 {
                     (carriers, limit) = (webs, 0.95);
                 }
             }
 
-            if (rods.Count > 0 && carriers.Count > 0 && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(carriers[0], node.Id))) < limit))
+            // Na terça, a barra inclinada no plano da cobertura (diagonal do X ancorada na terça) também fura a alma.
+            if (rods.Count > 0 && carriers.Count > 0 && rods.All(r => Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(carriers[0], node.Id))) < limit
+                || (limit < 0.95 && Math.Abs(Vector3.Dot(Direction(r, node.Id), Direction(carriers[0], node.Id))) < 0.95
+                    && Math.Abs(Vector3.Dot(Direction(r, node.Id), WebNormal(carriers[0]))) > 0.3)))
             {
                 created.Add(PurlinTemplates.SagRod(model, next, node.Id, carriers[0].Id, rods.Select(r => r.Id).ToList(),
                     carriers.Skip(1).Where(m => !existing.Contains((node.Id, m.Id))).Select(m => m.Id).ToList()));
@@ -1411,7 +1445,8 @@ public static class BracingTemplates
                         continue;
                     }
 
-                    layout = PurlinDesign.Size(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), preference.Welded);
+                    layout = PurlinDesign.Size(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), preference.Welded,
+                        width: PurlinTemplates.SeatWidth(model, node.Id, purlins[0], model.Members.First(m => m.Id == support)));
                 }
 
                 created.Add(PurlinTemplates.Cleat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), layout));
@@ -1650,14 +1685,30 @@ public static class BracingTemplates
 
             // Nó sem barra de apoio (canto da treliça: ponta do banzo, montante e diagonal, todas de cantoneira): chapa de nó
             // com todas parafusadas ou soldadas nela, como no cruzamento.
-            if (!supported.Contains(node.Id) && braces.Count >= 2 && here.Where(m => m.Design?.Role != MemberRole.Purlin).All(braces.Contains)
-                && !braces.Any(b => existing.Contains((node.Id, b.Id))) && Coplanar(braces, node.Id))
+            // Banzo emendado no nó com barras fora do plano da treliça (contravento da cobertura na cumeeira): a chapa de nó leva
+            // só as do plano do banzo, e as de fora vão em cartela no banzo.
+            var cutChords = chordSplices.TryGetValue(node.Id, out var cutHere) ? braces.Where(b => b.Id == cutHere.A || b.Id == cutHere.B).ToList() : [];
+            var plate = cutChords.Count == 2 && !Coplanar(braces, node.Id) && Coplanar(cutChords, node.Id)
+                ? braces.Where(b => cutChords.Contains(b) || Coplanar([.. cutChords, b], node.Id)).ToList()
+                : braces;
+            if (!supported.Contains(node.Id) && plate.Count >= 2 && here.Where(m => m.Design?.Role != MemberRole.Purlin).All(braces.Contains)
+                && !plate.Any(b => existing.Contains((node.Id, b.Id))) && Coplanar(plate, node.Id))
             {
-                var ids = braces.Select(b => b.Id).ToList();
-                var x = braces.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
+                var ids = plate.Select(b => b.Id).ToList();
+                var x = plate.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
                 created.Add(Crossing(model, next, node.Id, x));
-                keys[next++] = $"chapa-no|{string.Join("|", braces.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
-                continue;
+                keys[next++] = $"chapa-no|{string.Join("|", plate.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
+                if (plate.Count == braces.Count)
+                {
+                    continue;
+                }
+
+                foreach (var b in plate)
+                {
+                    existing.Add((node.Id, b.Id));
+                }
+
+                braces = [.. braces.Except(plate), .. cutChords];
             }
 
             var sized = new List<(Member Brace, Member Support, BraceLayout Layout)>();
@@ -1670,12 +1721,19 @@ public static class BracingTemplates
 
                 // O apoio cujo plano com a diagonal contém outra barra do nó (o painel do contraventamento: pilar e escora na
                 // parede, viga e escora na cobertura) vem antes; senão a diagonal de parede iria para a viga do beiral.
-                var choice = here.Except(braces).Where(m => m.Design?.Role != MemberRole.Purlin)
+                var choice = here.Except(braces.Except(cutChords)).Where(m => m != brace && m.Design?.Role != MemberRole.Purlin)
                     .Select(m => (Member: m, Plane: PlaneOf(model, node.Id, brace, m)))
                     .Where(x => x.Plane is not null)
                     .OrderByDescending(x => Panel(here, brace, x.Member, node.Id))
                     .ThenBy(x => Rank(x.Member, node.Id))
                     .FirstOrDefault();
+                // Mão-francesa modelada entre a terça e a tesoura: na ponta da terça só há terças; a cantoneira vai direto na alma.
+                if (choice.Member is null && here.Where(m => m != brace).All(m => m.Design?.Role == MemberRole.Purlin))
+                {
+                    choice = here.Where(m => m != brace && FlangeOf(model, node.Id, brace, m) is not null)
+                        .Select(m => (Member: m, Plane: PlaneOf(model, node.Id, brace, m))).FirstOrDefault();
+                }
+
                 if (choice.Member is null)
                 {
                     continue;
@@ -1687,7 +1745,8 @@ public static class BracingTemplates
                 {
                     var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : BracingDesign.GoverningAxial(forces, brace, node.Id);
                     var direct = BracingDesign.Ladder(bs, false).Where(l => FitsFlange(l, flange.Width, flange.Sin))
-                        .FirstOrDefault(l => BracingDesign.CheckDirect(bs, l, flange.Thickness, choice.Member.Material, brace.Material, tension, compression).Verdict!.Ok);
+                        .FirstOrDefault(l => BracingDesign.CheckDirect(bs, l, flange.Thickness, choice.Member.Material, brace.Material, tension, compression,
+                            thin: BracingDesign.ThinSupport(choice.Member)).Verdict!.Ok);
                     if (direct is not null)
                     {
                         created.Add(Direct(model, next, node.Id, brace.Id, choice.Member.Id, direct));
@@ -1852,9 +1911,18 @@ public static class BracingTemplates
     /// banzo contínuo, não uma ponta. A dobra cobre o banzo curvo ou poligonal da treliça (Warren e Pratt com alturas
     /// diferentes); a cumeeira mais inclinada fica como duas pontas.
     /// </summary>
+    // Pilar que segue pelo nó (acima e abaixo): o banzo deitado dos dois lados termina na face dele, mesmo em linha.
     private static bool Continues(Member m, int node, StructuralModel model) =>
         model.Members.Any(o => o != m && (o.Start.Id == node || o.End.Id == node) && o.Section.Name == m.Section.Name
-            && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink));
+            && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink))
+        && !(Math.Abs(Direction(m, node).Z) < Math.Cos(25 * Math.PI / 180) && ColumnThrough(model, node));
+
+    private static bool ColumnThrough(StructuralModel model, int node)
+    {
+        var up = model.Members.Where(o => (o.Start.Id == node || o.End.Id == node) && o.Design?.Role == MemberRole.Column
+            && Math.Abs(Direction(o, node).Z) >= Math.Cos(25 * Math.PI / 180)).ToList();
+        return up.Any(a => up.Any(b => Vector3.Dot(Direction(a, node), Direction(b, node)) < -0.99));
+    }
 
     /// <summary>Maior dobra do banzo contínuo num nó (rad).</summary>
     public const double Kink = 20 * Math.PI / 180;
@@ -2030,6 +2098,12 @@ public static class BracingTemplates
     {
         var r = m.LocalAxes();
         return m.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[2, 0], r[2, 1], r[2, 2]) : new Vector3(r[1, 0], r[1, 1], r[1, 2]);
+    }
+
+    private static Vector3 FlangeNormal(Member m)
+    {
+        var r = m.LocalAxes();
+        return m.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[1, 0], r[1, 1], r[1, 2]) : new Vector3(r[2, 0], r[2, 1], r[2, 2]);
     }
 
     /// <summary>Direção da barra saindo do nó.</summary>

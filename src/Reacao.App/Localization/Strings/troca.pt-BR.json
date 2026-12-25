@@ -23,5 +23,10 @@
   "exchange.dxf.lost": "O DXF leva só o fio das barras e a seção pelo nome da camada: material, giro, ligações das pontas, apoios e cargas ficam fora.",
   "cmd.file.exportIfcPhysical": "Exportar IFC físico",
   "tip.file.exportIfcPhysical": "Grava as peças com volume (barras com o perfil real, lajes, paredes e fundações, com material e nome) num IFC separado, para compatibilizar com arquitetura e instalações.",
-  "exchange.physical.skipped": "{0} ligação(ões) sem peças montáveis (barra ou peça faltando) ficaram fora do IFC físico."
+  "exchange.physical.skipped": "{0} ligação(ões) sem peças montáveis (barra ou peça faltando) ficaram fora do IFC físico.",
+  "exchange.ifc.split.title": "Dividir barras nos nós",
+  "exchange.ifc.split.message": "{0} nó(s) ligado(s) a barras caem no meio delas, sem dividi-las. Do jeito que está, a barra passa por cima do nó e o cálculo pode parar em mecanismo. Dividir essas barras nos nós? As cargas são repartidas pelos trechos.",
+  "exchange.ifc.split.yes": "Dividir",
+  "exchange.ifc.split.no": "Manter como no arquivo",
+  "exchange.ifc.split.done": "{0} barra(s) dividida(s) nos nós do meio, em {1} trechos."
 }
