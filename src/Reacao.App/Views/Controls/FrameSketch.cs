@@ -69,7 +69,12 @@ public sealed class FrameSketch : Control
         // Torre: o primeiro canto não fica à esquerda; a abscissa parte do canto de menor X.
         var left = m.IsTower ? m.Lines.Min(l => Math.Min(l.Start.X, l.End.X)) : first.X;
         double A(Vec v) => alongY ? v.Y - first.Y : v.X - left;
-        foreach (var l in m.Lines)
+        // Torre: as faces de trás e dos lados tracejadas por baixo, a da frente cheia por cima.
+        var front = IsFront(m);
+        var back = new Pen(new SolidColorBrush(mute), 1, new DashStyle([4, 3], 0));
+        foreach (var l in m.Lines.Where(l => !front(l)))
+            ctx.DrawLine(back, P(A(new(l.Start.X, l.Start.Y)), l.Start.Z - first.Z), P(A(new(l.End.X, l.End.Y)), l.End.Z - first.Z));
+        foreach (var l in m.Lines.Where(front).OrderBy(l => l.IsColumn))
             ctx.DrawLine(l.IsColumn ? col : beam, P(A(new(l.Start.X, l.Start.Y)), l.Start.Z - first.Z), P(A(new(l.End.X, l.End.Y)), l.End.Z - first.Z));
 
         // Apoios: hachura (engaste) ou triângulo (rótula).
@@ -125,6 +130,24 @@ public sealed class FrameSketch : Control
             Label(h.ToString("0.##", m.L.Culture), new Point(x0 - 42, y0 - (z + h / 2) * k), vertical: true);
             z += h;
         }
+    }
+
+    /// <summary>
+    /// Barra da face da frente da torre (olhando ao longo de +Y, a face entre os dois cantos consecutivos de menor y médio):
+    /// as duas pontas no ângulo entre esses cantos, em torno do eixo da torre. Nos outros geradores, todas.
+    /// </summary>
+    public static Func<Reacao.Editor.Editing.GeneratorEdits.Line, bool> IsFront(GeneratorsViewModel m)
+    {
+        if (!m.IsTower || m.Lines.Count == 0)
+            return _ => true;
+        var points = m.Lines.SelectMany(l => new[] { l.Start, l.End }).ToList();
+        double cx = points.Average(p => p.X), cy = points.Average(p => p.Y), z0 = points.Min(p => p.Z);
+        double Angle(Reacao.Editor.Scene.Vec3 p) => (Math.Atan2(p.Y - cy, p.X - cx) + 2 * Math.PI) % (2 * Math.PI);
+        var feet = points.Where(p => Math.Abs(p.Z - z0) < 1e-9).DistinctBy(p => (Math.Round(p.X, 6), Math.Round(p.Y, 6))).OrderBy(Angle).ToList();
+        var i = Enumerable.Range(0, feet.Count).MinBy(k => feet[k].Y + feet[(k + 1) % feet.Count].Y);
+        double a = Angle(feet[i]), arc = (Angle(feet[(i + 1) % feet.Count]) - a + 2 * Math.PI) % (2 * Math.PI);
+        bool Inside(Reacao.Editor.Scene.Vec3 p) => (Angle(p) - a + 2 * Math.PI + 1e-6) % (2 * Math.PI) <= arc + 2e-6;
+        return l => Inside(l.Start) && Inside(l.End);
     }
 
     private readonly record struct Vec(double X, double Y);
