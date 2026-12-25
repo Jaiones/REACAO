@@ -337,5 +337,8 @@
   "connections.mismatch.title": "Check the member ends: these connections do not match the analysis model.",
   "connections.mismatch.PinnedOnContinuousEnd": "{0} pinned connection(s) on a continuous end (nodes {1}): release the moment at the member end or generate rigid.",
   "connections.mismatch.RigidOnReleasedEnd": "{0} rigid connection(s) on a released end (nodes {1}): remove the release or generate pinned.",
-  "connections.mismatch.ContinuousWithoutConnection": "{0} continuous end(s) without a connection (nodes {1}): the analysis counts on a fixity that no connection provides."
+  "connections.mismatch.ContinuousWithoutConnection": "{0} continuous end(s) without a connection (nodes {1}): the analysis counts on a fixity that no connection provides.",
+  "connections.alike": "Also apply to the {0} identical connections",
+  "connections.alike.done": "The change also went into {0} identical connections. Ctrl+Z undoes them all.",
+  "edit.connectionAlike": "edit {0} identical connections"
 }

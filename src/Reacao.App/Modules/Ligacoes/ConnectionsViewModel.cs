@@ -118,7 +118,24 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     public ObservableCollection<LibraryRow> Library { get; } = [];
 
     // Grupo de cada ligação da última geração (mesmos perfis, face e tipo); só nesta sessão.
+    /// <summary>Grupo de cada ligação: ligações iguais (<see cref="ConnectionEdits.Key"/>), refeito a cada mudança.</summary>
     private readonly Dictionary<int, int> _groups = [];
+
+    /// <summary>
+    /// A mudança na ligação escolhida vale também para as iguais a ela (mesmo tipo, medidas e perfis), cada uma no seu
+    /// nó, como nos grupos de ligações do CYPE Connect. Desmarcado, a ligação sai do grupo.
+    /// </summary>
+    [ObservableProperty]
+    private bool _applyToAlike = true;
+
+    /// <summary>Quantas outras ligações são iguais à escolhida.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AlikeText), nameof(HasAlike))]
+    private int _alikeCount;
+
+    public bool HasAlike => AlikeCount > 0;
+
+    public string AlikeText => _l.Format("connections.alike", AlikeCount);
 
     [ObservableProperty]
     private string _status = "";
@@ -370,14 +387,27 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>Relê as ligações do documento e a seleção da janela principal.</summary>
     public void Refresh(ModelDocument d, SelectionSet selection)
     {
+        if (!ReferenceEquals(d, _document))
+        {
+            Status = ""; // o aviso da última ação não vale para o documento novo (desfazer, outra janela)
+            Regroup(d);
+        }
+
+        var selectionChanged = !Equals(selection, _selection);
         _document = d;
         _selection = selection;
         var keep = Selected?.Id;
+        // Nó escolhido na estrutura com ligação: a lista vai a ela (a escolhida fica, se já está num dos nós).
+        var kept = d.Connections.FirstOrDefault(c => c.Id == keep);
+        if (selectionChanged && selection.Nodes.Count > 0 && (kept is null || !selection.Nodes.Contains(kept.Node))
+            && d.Connections.FirstOrDefault(c => selection.Nodes.Contains(c.Node)) is { } at)
+            keep = at.Id;
         Rows.Clear();
         foreach (var c in d.Connections.OrderBy(c => c.Id))
             Rows.Add(new ConnectionRow(c.Id, _l.Format("connections.row", c.Id, c.Node, KindName(c), c.SupportedMember, c.SupportingMember)
                 + (_groups.TryGetValue(c.Id, out var g) ? _l.Format("connections.row.group", g) : ""), SketchOf(c)));
         Selected = Rows.FirstOrDefault(r => r.Id == keep) ?? Rows.FirstOrDefault();
+        CountAlike();
         SelectionHint = Pair() is { } p ? _l.Format("connections.selection", p.Supported, p.Supporting, p.Node)
             : selection.Nodes.Count > 0 ? _l.Format("connections.selection.nodes", string.Join(", ", selection.Nodes))
             : _l["connections.selection.none"];
@@ -393,8 +423,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     public bool ShowConnection3d => HasSelected && !ShowStructure;
 
+    private void CountAlike() =>
+        AlikeCount = Selected is { } r && _groups.TryGetValue(r.Id, out var g) ? _groups.Count(x => x.Value == g) - 1 : 0;
+
     partial void OnSelectedChanged(ConnectionRow? value)
     {
+        CountAlike();
         if (value is not null)
             ShowStructure = false;
         OnPropertyChanged(nameof(ShowConnection3d));
@@ -447,13 +481,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         if (_loading || value is null || Current is not { } c || KindOf(c) == value.Value || c is ColumnBaseConnection or SpliceConnection)
             return;
-        Execute(() => ConnectionEdits.Replace(ConnectionForm.Initial(ModelBridge.ToModel(_document), value.Value, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)));
+        ReplaceCurrent(() => ConnectionForm.Initial(ModelBridge.ToModel(_document), value.Value, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face));
     }
 
     partial void OnFaceChanged(Choice<SupportFace>? value)
     {
         if (!_loading && value is not null && Current is { } c && c.Face != value.Value)
-            Execute(() => ConnectionEdits.Replace(Build(c, c.SupportingMember, c.SupportedMember, value.Value)));
+            ReplaceCurrent(() => Build(c, c.SupportingMember, c.SupportedMember, value.Value));
     }
 
     private string Label(string key)
@@ -673,9 +707,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         if (ops.SequenceEqual(g.Operations))
             return;
 
-        if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops, g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template })))
+        if (ReplaceCurrent(() => new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops, g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template }))
         {
-            Status = c is GenericConnection ? "" : _l["connections.op.toGeneric"];
+            if (c is not GenericConnection)
+                Status = string.Join(" ", new[] { _l["connections.op.toGeneric"], Status }.Where(x => x.Length > 0));
             Load(Current);
             SelectedOperation = Math.Min(select, Operations.Count - 1);
         }
@@ -1096,10 +1131,6 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
-        _groups.Clear();
-        for (var g = 0; g < made.Groups.Count; g++)
-            foreach (var id in made.Groups[g])
-                _groups[id] = g + 1;
         if (Execute(() => ConnectionEdits.AddAll(made.Connections)))
         {
             Status = _l.Format("connections.generate.done", made.Connections.Count, made.Groups.Count);
@@ -1127,7 +1158,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void UseTemplate(LibraryRow? row)
     {
         if (row?.Connection is { } c && Current is not null)
-            Execute(() => ConnectionEdits.Replace(c));
+            ReplaceCurrent(() => c);
     }
 
     /// <summary>Escolha automática: o primeiro modelo pronto que serve (<see cref="ConnectionLibrary.Best"/>).</summary>
@@ -1174,7 +1205,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Swap()
     {
         if (Current is { } c)
-            Execute(() => ConnectionEdits.Replace(Build(c, c.SupportedMember, c.SupportingMember, c.Face)));
+            ReplaceCurrent(() => Build(c, c.SupportedMember, c.SupportingMember, c.Face));
     }
 
     /// <summary>Grava os campos digitados.</summary>
@@ -1187,7 +1218,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         var shown = c is GenericConnection ? null : ConnectionForm.Flatten(c, _l.Culture).ToDictionary(x => x.Key, x => x.Value);
         if (shown is not null && Fields.All(f => shown.TryGetValue(f.Key, out var t) && t == f.Text))
             return;
-        Execute(() => ConnectionEdits.Replace(Build(c, c.SupportingMember, c.SupportedMember, c.Face, typed: true)));
+        ReplaceCurrent(() => Build(c, c.SupportingMember, c.SupportedMember, c.Face, typed: true));
     }
 
     [RelayCommand]
@@ -1572,7 +1603,33 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 list.Add(new ConnectionMemberModel(r.Member, r.Forces, d));
         }
 
-        Execute(() => ConnectionEdits.Replace(g with { MemberModels = list.Count > 0 ? list : null }));
+        ReplaceCurrent(() => g with { MemberModels = list.Count > 0 ? list : null });
+    }
+
+    /// <summary>Refaz os grupos de ligações iguais (só os de duas ou mais), numerados pela primeira de cada um.</summary>
+    private void Regroup(ModelDocument d)
+    {
+        _groups.Clear();
+        var number = new Dictionary<string, int>();
+        foreach (var g in d.Connections.OrderBy(c => c.Id).GroupBy(c => ConnectionEdits.Key(d, c)).Where(g => g.Count() > 1))
+            foreach (var c in g)
+                _groups[c.Id] = number.TryGetValue(g.Key, out var n) ? n : number[g.Key] = number.Count + 1;
+    }
+
+    /// <summary>
+    /// Troca a ligação escolhida pela que <paramref name="make"/> monta e, com <see cref="ApplyToAlike"/>, faz o mesmo nas iguais a
+    /// ela; diz em quantas a mudança entrou.
+    /// </summary>
+    private bool ReplaceCurrent(Func<SteelConnection> make)
+    {
+        if (Current is not { } before)
+            return Execute(() => ConnectionEdits.Replace(make()));
+        var alike = ApplyToAlike ? ConnectionEdits.Alike(_document, before) : [];
+        if (!Execute(() => make() is var after && alike.Count == 0 ? ConnectionEdits.Replace(after) : ConnectionEdits.ReplaceAlike(before, after, alike)))
+            return false;
+        if (alike.Count > 0)
+            Status = _l.Format("connections.alike.done", alike.Count);
+        return true;
     }
 
     private bool Execute(Func<EditCommand> make)

@@ -55,6 +55,25 @@ public sealed class ReadyProjectEditTests : IDisposable
     }
 
     [Fact]
+    public void Matriz_polar_leva_o_que_e_das_barras_e_a_volta_completa_nao_duplica()
+    {
+        var doc = ModelBridge.FromModel(FileRoundTripAuditTests.Full());
+        var ring = DrawEdits.PolarArray(All(doc), new Vec3(-50, -50, 0), Vec3.UnitZ, Math.PI / 2, 3).Apply(doc);
+
+        Assert.Equal(4 * doc.Connections.Count, ring.Connections.Count);
+        Assert.Equal(4 * doc.Foundations.Count, ring.Foundations.Count);
+        Assert.Equal(4 * doc.Pieces.Count, ring.Pieces.Count);
+        Assert.Empty(EditSweepTests.Dangling(ring));
+        // A quarta cópia cai sobre a original: nós unidos, nada repetido.
+        var full = DrawEdits.PolarArray(All(doc), new Vec3(-50, -50, 0), Vec3.UnitZ, Math.PI / 2, 4).Apply(doc);
+        Assert.Equal(ring.Nodes.Count, full.Nodes.Count);
+        Assert.Equal(ring.Members.Count, full.Members.Count);
+        Assert.Equal(ring.Connections.Count, full.Connections.Count);
+        Assert.Equal(ring.Foundations.Count, full.Foundations.Count);
+        Assert.Empty(EditSweepTests.Dangling(full));
+    }
+
+    [Fact]
     public void Apagar_pilar_diz_o_que_foi_junto_e_desfazer_volta_igual()
     {
         _s.Vm.Session.OpenJson(ModelFile.ToJson(FileRoundTripAuditTests.Full()));
