@@ -9,6 +9,7 @@ using AngleSection = Reacao.Catalogs.Sections.AngleSection;
 using CircularTubeSection = Reacao.Catalogs.Sections.CircularTubeSection;
 using ColdFormedLippedChannelSection = Reacao.Catalogs.Sections.ColdFormedLippedChannelSection;
 using RectangularTubeSection = Reacao.Catalogs.Sections.RectangularTubeSection;
+using RectangleSection = Reacao.Catalogs.Sections.RectangleSection;
 using TaperedChannelSection = Reacao.Catalogs.Sections.TaperedChannelSection;
 using TaperedISection = Reacao.Catalogs.Sections.TaperedISection;
 using MonosymmetricISection = Reacao.Catalogs.Sections.MonosymmetricISection;
@@ -498,13 +499,15 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return WithPiece(RoundBar(m, profile, steel, design, forces, combinations, length), piece);
         if (composite is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
             return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net, options), piece);
+        if (composite is null && profile.Shape == ProfileShape.Rail)
+            return Refuse(m, SteelDesignCode.Nbr8800, "TRILHO_NAO_VERIFICADO", $"Trilho \"{profile.Designation}\": a NBR 8800 não tem procedimento para o trilho como barra (o boleto, a alma e o patim não se enquadram nas Tabelas F.1 e D.1). Modele o trilho como carga sobre a viga de rolamento, que é verificada como I, I com U de capa ou caixão.");
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
         var lyingLb = BucklingLengths.Lying(design, length);
         Capacities cap;
         try
         {
             if ((composite is { } cs ? (lying ? null : cs.Capacities(steel, length)) : Build(profile, family, steel, lying, lying ? lyingLb : length, design.LateralBuckling?.Cb ?? 1.0)) is not { } built)
-                return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas, U laminado, T, cantoneira simples e tubos circulares e retangulares por enquanto.");
+                return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica I e H de mesas paralelas, U laminado, T, cantoneira simples, barra chata e tubos circulares e retangulares por enquanto.");
             cap = built;
         }
         catch (NotSupportedException e)
@@ -522,7 +525,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             notes.Add(ByName(profile));
         if (m.Section.AxisOnLocalY is null && profile.Shape != ProfileShape.CircularTube)
             notes.Add(new(CriteriaIssueKind.Note, "EIXO_PRESUMIDO", "Disposição da seção não informada: considerado o perfil em pé (eixo x no y local)."));
-        if (lying && profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeChannel or ProfileShape.Tee)
+        if (lying && profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeChannel or ProfileShape.Tee or ProfileShape.FlatBar)
             notes.Add(new(CriteriaIssueKind.Note, "PERFIL_DEITADO_LB", LyingNote("flexão em torno do eixo de maior inércia (M_z)", lyingLb, design)));
         if (tube && family.Fabrication == Fabrication.ColdFormed)
             notes.Add(new(CriteriaIssueKind.Note, "TUBO_COM_COSTURA_NBR8800", "Tubo com costura verificado pela NBR 8800 (paredes pela Tabela F.1, tubo circular por 5.3.4.3, D.2.6 e D.2.7)."));
@@ -1170,6 +1173,23 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 return new(compression,
                     (lb, _, m, hogging) => Nbr8800FlexureShapes.Tee(s, steel, lb, hogging, m),
                     Weak, web, flange);
+            }
+
+            case RectangleSection bar when profile.Shape == ProfileShape.FlatBar:
+            {
+                // Barra chata em pé: a largura b do catálogo fica no z local (H da seção) e a espessura t no y (B). Sem
+                // flambagem local (uma chapa de bordas livres flamba como a barra em torno do eixo fraco). Flexão em torno
+                // do eixo forte com a FLT da Tabela D.1; em torno do fraco, M_pl (D.2.5). Deitada, M_y flete em torno do
+                // eixo fraco e M_z em torno do forte, com o L_b do deitado e C_b = 1 ou o informado, como no I deitado.
+                var (t, b) = (bar.B, bar.H);
+                var compression = new CompressionSection(p.Area, lying ? p.Iy : p.Ix, lying ? p.Ix : p.Iy, p.J, 0);
+                FlexureResult Strong(double lb, double cb, double? m) => Nbr8800FlexureShapes.SolidRectangle(t, b, steel, lb, cb, m);
+                FlexureResult Weak(double? m) => Nbr8800FlexureShapes.SolidRectangle(b, t, steel, 0, 1.0, m);
+                var alongB = new ShearCheck("nbr8800.cortante.b", "Cortante na direção da largura", v => Nbr8800Shear.SolidRectangle(b, t, steel, v));
+                var alongT = new ShearCheck("nbr8800.cortante.t", "Cortante na direção da espessura", v => Nbr8800Shear.SolidRectangle(t, b, steel, v));
+                return lying
+                    ? new(compression, (_, _, m, _) => Weak(m), m => Strong(length, lyingCb, m), alongT, alongB)
+                    : new(compression, (lb, cb, m, _) => Strong(lb, cb, m), Weak, alongB, alongT);
             }
 
             case RectangularTubeSection t:
