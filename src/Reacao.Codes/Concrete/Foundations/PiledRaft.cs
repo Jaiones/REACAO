@@ -11,6 +11,12 @@ public sealed record RaftPile(double X, double Y, double Diameter, double Servic
 /// <summary>Pilar ou pedestal sobre o radier: centro, c1 (paralelo a X) × c2, força e momentos de cálculo, kN e m.</summary>
 public sealed record RaftColumn(double X, double Y, double C1, double C2, double Fsd, double Msd1 = 0, double Msd2 = 0);
 
+/// <summary>Armadura do radier por metro, m²/m: inferior e superior nas direções X e Y.</summary>
+public sealed record RaftSteel(double BottomX, double BottomY, double TopX, double TopY)
+{
+    public double Max => Math.Max(Math.Max(BottomX, BottomY), Math.Max(TopX, TopY));
+}
+
 /// <summary>Punção de uma estaca no radier, contorno circular (pilar circular invertido), kN/m².</summary>
 public sealed record RaftPilePunching(double TauSdC, double TauRd2, double TauSdC1, double TauRd1)
 {
@@ -78,5 +84,21 @@ public static class PiledRaft
             if (px >= b.XMin && px <= b.XMax && py >= b.YMin && py <= b.YMax) inside++;
         }
         return 2 * Math.PI * r * inside / n;
+    }
+
+    /// <summary>
+    /// Armadura de um ponto do radier: momentos de Wood e Armer de (mxd, myd, mxyd) de cálculo (mx &gt; 0 traciona a face
+    /// inferior), flexão por faixa de 1 m e, em cada face e direção, nunca menos que a mínima de 17.3.5.2.1 (0,15 % de Ac
+    /// no C30). y por dentro de x: dy &lt; dx.
+    /// shortcut: mínima cheia nas duas faces (como armadura negativa da Tabela 19.1), a favor da segurança no radier espesso.
+    /// </summary>
+    public static RaftSteel Reinforcement(double mxd, double myd, double mxyd, double h, double dx, double dy,
+        ConcreteDesignParameters concrete, double fyk = 500_000)
+    {
+        var m = WoodArmer.Moments(mxd, myd, mxyd);
+        var fyd = fyk / 1.15;
+        double Steel(double md, double d) =>
+            Math.Max(WoodArmer.SteelPerMeter(md, h, d, concrete, fyk), Beams.RectangularBeamFlexure.MinimumSteel(1, h, d, concrete, fyd));
+        return new RaftSteel(Steel(m.BottomX, dx), Steel(m.BottomY, dy), Steel(m.TopX, dx), Steel(m.TopY, dy));
     }
 }

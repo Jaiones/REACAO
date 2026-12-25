@@ -98,4 +98,16 @@ public sealed class PrestressedSlabStressesTests
         // Seção sem tração (N grande): sem fissura.
         Assert.Equal(0, PrestressedSlabCracking.SteelStress(1, 0.16, 0.13, 5e-4, -2000, 30));
     }
+
+    [Fact]
+    public void Cracked_factor_adds_the_prestress_compression_to_the_cracking_moment()
+    {
+        // 17.3.2.1.1 (Branson, α = 1,5) com σN na fissuração. Faixa de 1 m, h = 20 cm, d = 17 cm, As = 5 cm²/m, C30,
+        // Ecs = 26,84 GPa: fr = 1,5·0,3·30^(2/3) = 4,345 MPa. σN = −1 MPa e σM = 4 MPa: Mr/Ma = 5,345/4 > 1, sem fissura.
+        var c30 = new ConcreteDesignParameters(30);
+        Assert.Equal(1, PrestressedSlabStresses.CrackedFactor(-5000, 3000, 0.20, 0.17, 5e-4, c30, 2.684e7), 12);
+        // σM = 8 MPa: (Mr/Ma)³ = (5,345/8)³ = 0,298; αe = 7,824, x = 3,277 cm, III = 8,540e-5 m⁴, Ic = 6,667e-4 m⁴:
+        // Ieq = 0,298·Ic + 0,702·III = 2,587e-4 → Ic/Ieq = 2,577.
+        Assert.Equal(2.577, PrestressedSlabStresses.CrackedFactor(-9000, 7000, 0.20, 0.17, 5e-4, c30, 2.684e7), 3);
+    }
 }
