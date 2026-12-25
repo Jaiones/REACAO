@@ -231,6 +231,12 @@ public class OpenFoamRunnerTests
             Assert.DoesNotContain("Create time", message);
             Assert.Contains("não aceitou a geometria", message);
 
+            // Galpão IBLab (25/12): saída real da v2506 em paralelo, com o pano solto sem células.
+            var missing = Path.Combine(dir, "log.foamRun");
+            File.WriteAllText(missing, "[3] --> FOAM FATAL ERROR: (openfoam-2506)\n[3] surfaceFieldValue pano_4: patch(pano_4):\nNo matching patches: (pano_4)\n" +
+                                       "Primary job  terminated normally, but 1 process returned\nmpirun noticed that process rank 3 exited\n");
+            Assert.Contains("Um pano sumiu da malha", OpenFoamRunner.Failure("foamRun", 1, missing));
+
             var solver = Path.Combine(dir, "log.simpleFoam");
             File.WriteAllText(solver, "Time = 12\n#0  Foam::error::printStack(Foam::Ostream&)\n#1  Foam::sigFpe::sigHandler(int)\nFloating point exception (core dumped)\n");
             Assert.Contains("divergiu", OpenFoamRunner.Failure("simpleFoam", 136, solver));

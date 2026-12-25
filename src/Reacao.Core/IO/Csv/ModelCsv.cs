@@ -88,9 +88,9 @@ public static class ModelCsv
     {
         ArgumentNullException.ThrowIfNull(model);
         var sb = new StringBuilder();
-        sb.Append(Materials).Append("\nmaterial;e;g;peso;dilatacao;densidade\n");
+        sb.Append(Materials).Append("\nmaterial;e;g;peso;dilatacao;densidade;tipo;fy;fu\n");
         foreach (var m in model.Members.Select(b => b.Material).Concat(model.Shells.Select(s => s.Material)).Concat(model.Plates.Select(p => p.Material)).Distinct())
-            sb.Append($"{T(m.Name)};{N(m.ElasticModulus)};{N(m.ShearModulus)};{N(m.UnitWeight)};{N(m.ThermalExpansion)};{N(m.MassDensity)}\n");
+            sb.Append($"{T(m.Name)};{N(m.ElasticModulus)};{N(m.ShearModulus)};{N(m.UnitWeight)};{N(m.ThermalExpansion)};{N(m.MassDensity)};{(m.Kind == default ? "" : m.Kind.ToString())};{N(m.Fy)};{N(m.Fu)}\n");
         sb.Append(Sections).Append("\nsecao;area;iy;iz;j;ay;az\n");
         foreach (var s in model.Members.Select(b => b.Section).Distinct())
             sb.Append($"{T(s.Name)};{N(s.Area)};{N(s.InertiaY)};{N(s.InertiaZ)};{N(s.TorsionConstant)};{N(s.ShearAreaY)};{N(s.ShearAreaZ)}\n");
@@ -202,8 +202,16 @@ public static class ModelCsv
         Each(Materials, c =>
         {
             var name = Cell(c, 0);
+            // tipo, fy e fu (kN/m²) são opcionais: sem eles (CSV antigo) o aço não seria reconhecido pela verificação.
+            var kind = Cell(c, 6).Length == 0 ? default
+                : Enum.TryParse<MaterialKind>(Cell(c, 6), true, out var k) ? k : throw new FormatException($"Tipo de material \"{Cell(c, 6)}\" desconhecido.");
             mats[name] = materials?.Invoke(name) ?? new Material(name, Num(c, 1, "e"), Num(c, 3, "peso"), Num(c, 2, "g"), Num(c, 4, "dilatacao"),
-                Num(c, 5, "densidade"));
+                Num(c, 5, "densidade"))
+            {
+                Kind = kind,
+                Fy = Cell(c, 7).Length == 0 ? null : Num(c, 7, "fy"),
+                Fu = Cell(c, 8).Length == 0 ? null : Num(c, 8, "fu"),
+            };
         });
         var secs = new Dictionary<string, Section>(StringComparer.Ordinal);
         Each(Sections, c =>

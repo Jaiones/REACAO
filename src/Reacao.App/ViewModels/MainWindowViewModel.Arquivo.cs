@@ -136,6 +136,8 @@ public sealed partial class MainWindowViewModel
             DropAutoSave();
             RefreshTexts();
             RememberRecent(Session.FilePath!);
+            if (Session.LastBackup is { } backup)
+                Message = _l.Format("file.olderBackup", Path.GetFileName(backup));
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
