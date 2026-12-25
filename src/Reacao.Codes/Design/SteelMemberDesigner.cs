@@ -1278,8 +1278,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 // Em pé, a altura h do tubo fica no z local e M_y flete em torno do eixo x do perfil; deitado, b e h trocam.
                 var (b, h, ix, iy) = lying ? (t.H, t.B, p.Iy, p.Ix) : (t.B, t.H, p.Ix, p.Iy);
                 var radius = t.R > 0 ? t.R : (double?)null;
-                var major = BoxSection.RectangularTube(b, h, t.T) with { CornerRadius = radius };
-                var minor = BoxSection.RectangularTube(h, b, t.T) with { CornerRadius = radius };
+                var (zx, zy) = lying ? (p.Zy, p.Zx) : (p.Zx, p.Zy);
+                var major = BoxSection.RectangularTube(b, h, t.T) with { CornerRadius = radius, Actual = (p.Area, ix, iy, p.J, zx) };
+                var minor = BoxSection.RectangularTube(h, b, t.T) with { CornerRadius = radius, Actual = (p.Area, iy, ix, p.J, zy) };
                 var compression = new CompressionSection(p.Area, ix, iy, p.J, 0)
                 {
                     Elements = new[]
