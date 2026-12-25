@@ -183,6 +183,9 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
             }));
         }
 
+        if (bar.Purlin && instance.get_Parameter(BuiltInParameter.INSTANCE_STRUCT_USAGE_PARAM) is { IsReadOnly: false } usage)
+            usage.Set((int)StructuralInstanceUsage.Purlin);
+
         doc.Regenerate();
         Turn(instance, bar);
     }

@@ -117,7 +117,8 @@ arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador 
 
 As ligações padrão lançadas no Revit também voltam: ao enviar, as que ligam barras numeradas vão no pacote, e o Reação põe no nó o
 modelo pronto do mesmo tipo, com as medidas iniciais dele. A API do Revit não abre as de chapas e parafusos: confira-as em Ligações. Ligação que o
-Reação já tem fica como está; tipo sem modelo pronto para as barras fica de fora, com aviso. Falta conferir a volta dentro do Revit.
+Reação já tem fica como está; tipo sem modelo pronto para as barras fica de fora, com aviso. Voltam também as de três ou mais barras: vigas dos dois lados, cartelas com até três diagonais, chapa no meio do X e terças. A viga presa por
+uma ligação de terça, ou com o uso estrutural "Terça" no Revit, entra como terça. Falta conferir a volta dentro do Revit.
 
 Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações saem com as
 medidas padrão do Revit: acerte chapas e parafusos pelo memorial.
