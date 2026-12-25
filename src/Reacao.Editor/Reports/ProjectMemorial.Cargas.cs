@@ -33,13 +33,13 @@ public static partial class ProjectMemorial
         var failing = cases.Select((c, i) => (c, i)).Where(x => x.c.PanelsLost || x.c.Unbalanced).Select(x => x.i).ToHashSet();
         var tables = new List<MemorialTable>
         {
-            new("Carga por caso", ["Caso", "Panos, Σ|q|·A (kN)", "Dos panos às barras (kN)", "Cargas aplicadas Fx; Fy; Fz (kN)", "Reações Fx; Fy; Fz (kN)", "Confere"], rows)
+            new("Carga por caso", ["Caso", "Panos, Σ|q|·A (kN)", "Dos panos ao cálculo (kN)", "Cargas aplicadas Fx; Fy; Fz (kN)", "Reações Fx; Fy; Fz (kN)", "Confere"], rows)
                 { Failing = failing },
         };
         if (shares.Count > 0)
         {
             tables.Add(new MemorialTable("Repartição dos panos", ["Pano", "Área (m²)", "Área sem barra (m²)", "Barras que recebem", "Maior área de influência (m²)", "Sem carga no plano"],
-                shares.Select(s => (IReadOnlyList<string>)[Label(s), N(s.Area), s.Unassigned > 1e-3 * s.Area ? N(s.Unassigned) : "—", s.Shares.Count.ToString(PtBr),
+                shares.Select(s => (IReadOnlyList<string>)[Label(s), N(s.Area), s.Unassigned > 1e-3 * s.Area ? N(s.Unassigned) : "—", s.OnPlates ? "pela laje" : s.Shares.Count.ToString(PtBr),
                     s.Shares.Count == 0 ? "—" : $"{N(s.Shares.Values.Max())} (barra {s.Shares.MaxBy(kv => kv.Value).Key})",
                     s.Unloaded.Count == 0 ? "—" : Ids(s.Unloaded)]).ToList())
                 { Failing = shares.Select((s, i) => (s, i)).Where(x => x.s.Unloaded.Count > 0 || x.s.Unassigned > 1e-3 * x.s.Area).Select(x => x.i).ToHashSet() });

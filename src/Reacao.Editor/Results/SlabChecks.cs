@@ -17,6 +17,15 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
     double AsBottomX, double AsBottomY, double AsTopX, double AsTopY, double AsMinBottom, double AsMinTop, string? Error)
 {
     public bool Ok => Error is null;
+
+    /// <summary>
+    /// Maior As necessária (com a mínima) sobre a da malha gravada (formato 34), entre as camadas gravadas; 0 sem malha
+    /// gravada. Acima de 1 a malha gravada não atende, mesmo com o cálculo da laje feito (<see cref="Ok"/>).
+    /// </summary>
+    public double MeshUtilization { get; init; }
+
+    /// <summary>Cálculo feito e malha gravada suficiente.</summary>
+    public bool MeshOk => Ok && MeshUtilization <= 1 + 1e-9;
 }
 
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
@@ -59,9 +68,15 @@ public static partial class SlabChecks
 {
     private const double Bar = 0.010; // bitola de referência da laje para a altura útil (eixo da 1ª camada a φ/2 do cobrimento)
 
-    /// <summary>Lajes de concreto do documento com cascas no cálculo (as treliçadas e alveolares ficam de fora).</summary>
+    /// <summary>
+    /// Lajes de concreto do documento com cascas no cálculo (as treliçadas e alveolares ficam de fora, e as com cabos vão
+    /// para <see cref="PrestressedUltimate"/>: nas cascas delas o isostático do cabo entra como carga).
+    /// </summary>
     public static IReadOnlyList<SlabFlexureRow> Flexure(StructuralModel document, ResultSet set) =>
-        Slabs(document).Select(p => FlexureOf(document, set, p, out _)).ToList();
+        Reinforced(document).Select(p => FlexureOf(document, set, p, out _)).Select(r => r.Ok && document.SlabReinforcements.FirstOrDefault(x => x.Plate == r.Plate) is { } saved
+            ? r with { MeshUtilization = new[] { (saved.BottomX, r.AsBottomX), (saved.BottomY, r.AsBottomY), (saved.TopX, r.AsTopX), (saved.TopY, r.AsTopY) }
+                .Where(x => x.Item1 is not null).Select(x => x.Item2 / (Math.PI * x.Item1!.Diameter * x.Item1.Diameter / 4 / x.Item1.Spacing)).DefaultIfEmpty(0).Max() }
+            : r).ToList();
 
     /// <summary>Punção nos pilares de concreto que apoiam as lajes sem viga chegando no nó.</summary>
     public static IReadOnlyList<PunchingRow> PunchingChecks(StructuralModel document, ResultSet set)
@@ -309,6 +324,9 @@ public static partial class SlabChecks
 
         return list;
     }
+
+    /// <summary>Lajes de concreto armado: as maciças sem cabos.</summary>
+    private static IEnumerable<Plate> Reinforced(StructuralModel document) => Slabs(document).Where(p => p.Tendons is not { Count: > 0 });
 
     private static IEnumerable<Plate> Slabs(StructuralModel document) =>
         document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && ConcreteMemberDesigner.IsConcrete(p.Material))

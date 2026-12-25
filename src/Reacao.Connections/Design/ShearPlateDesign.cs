@@ -33,8 +33,10 @@ public static class ShearPlateDesign
     /// <param name="supportThickness">Espessura da alma (ou mesa) do apoio onde a chapa é soldada (m); zero pula as
     /// verificações do apoio.</param>
     /// <param name="supportSteel">Aço do apoio.</param>
+    /// <param name="axial">|N_Sd| da viga na ligação (kN): soma ao parafuso, à solda e confere a chapa e a alma à tração
+    /// (SCI P358, amarração da chapa de cisalhamento).</param>
     public static CalcStep Check(ShearPlateConnection c, double beamWeb, ConnectionSteel beamSteel, double shear, double beamDepth = 0,
-        double supportThickness = 0, ConnectionSteel? supportSteel = null)
+        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(shear >= 0))
@@ -51,16 +53,18 @@ public static class ShearPlateDesign
             throw new ArgumentException("Os parafusos não cabem na largura da chapa.");
         }
 
-        var force = Parts.EccentricBoltForce(b, shear, e);
+        axial = Math.Abs(axial);
+        var force = Parts.EccentricBoltForce(b, shear, e, axial: axial);
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {c.Id}: chapa de cisalhamento" };
         root.Add(new CalcStep
         {
             Id = Prefix + ".forca-parafuso",
             Title = "Força no parafuso mais solicitado",
-            Formula = "F = √[(V/n + V·e·x/Σr²)² + (V·e·y/Σr²)²]",
+            Formula = axial > 0 ? "F = √[(V/n + V·e·x/Σr²)² + (N/n + V·e·y/Σr²)²]" : "F = √[(V/n + V·e·x/Σr²)² + (V·e·y/Σr²)²]",
             Symbols = new[]
             {
                 new TrailSymbol("V", shear, "kN", "cortante de cálculo"),
+                new TrailSymbol("N", axial, "kN", "força normal de cálculo"),
                 new TrailSymbol("n", b.Count, "", "parafusos"),
                 new TrailSymbol("e", e, "m", "da face do apoio ao centro do grupo"),
             },
@@ -87,8 +91,17 @@ public static class ShearPlateDesign
                 .Titled("Cisalhamento da alma da viga"));
         }
 
+        if (axial > 0)
+        {
+            // Força normal: chapa e alma da viga na altura da chapa, brutas e sem os furos de uma coluna (6.5.4 com 5.2).
+            var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(b.Diameter, HoleKind.Standard).Width);
+            var net = p.Height - b.Rows * hole;
+            root.Add(Nbr8800Connections.ElementTension(p.Height * p.Thickness, net * p.Thickness, plate, force: axial).Trail.Titled("Chapa à força normal"));
+            root.Add(Nbr8800Connections.ElementTension(p.Height * beamWeb, net * beamWeb, beamSteelGrade, force: axial).Trail.Titled("Alma da viga à força normal, na altura da chapa"));
+        }
+
         var w = c.Weld;
-        root.Add(Nbr8800Connections.FilletWeld(w.Leg, w.Length, w.ElectrodeStrength, force: shear / 2).Trail
+        root.Add(Nbr8800Connections.FilletWeld(w.Leg, w.Length, w.ElectrodeStrength, force: Math.Sqrt(shear * shear + axial * axial) / 2).Trail
             .Titled("Solda da chapa no apoio, por cordão"));
         // Ductilidade: a solda não pode ser a peça mais fraca (SCI P358, Check 8: a ≥ 0,5·t_p até f_y 275 MPa, 0,6·t_p acima).
         var ratio = ThroatRatio(p);

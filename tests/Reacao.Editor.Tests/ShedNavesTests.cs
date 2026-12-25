@@ -14,10 +14,12 @@ public sealed class ShedNavesTests
         var two = GeneratorEdits.ShedLines(new Vec3(0, 0, 0), 15, [6, 6], 6, 7, 3, sagRods: 1, girtSpaces: 3, gableEnds: true, naves: 2);
         bool Middle(GeneratorEdits.ShedLine l) => Math.Abs(l.Start.X - 15) < 1e-9 && Math.Abs(l.End.X - 15) < 1e-9;
 
-        // Fila do meio: um pilar inteiro por pórtico (sem longarina para dividir), sem longarina, corrente nem X de parede.
+        // Fila do meio: pilar inteiro no pórtico interno; nos das pontas, dividido nas 2 longarinas do oitão (3 trechos numa peça).
+        // Sem longarina de parede, corrente nem X de parede.
         var middle = two.Where(Middle).ToList();
-        Assert.Equal(3, middle.Count(l => l.Role == MemberRole.Column && !l.Post));
-        Assert.All(middle.Where(l => l.Role == MemberRole.Column), l => Assert.Equal(-1, l.Piece));
+        Assert.Equal(1 + 3 + 3, middle.Count(l => l.Role == MemberRole.Column && !l.Post));
+        Assert.Equal(-1, Assert.Single(middle, l => l.Role == MemberRole.Column && Math.Abs(l.Start.Y - 6) < 1e-9).Piece);
+        Assert.Equal(2, middle.Where(l => l.Role == MemberRole.Column && l.Piece >= 0).Select(l => l.Piece).Distinct().Count());
         Assert.DoesNotContain(middle, l => l.Girt || l.SagRod || l.Role == MemberRole.Tie);
         // Terça do beiral do meio uma vez por trecho de corrente (2 módulos × 2 trechos).
         Assert.Equal(4, middle.Count(l => l.Role == MemberRole.Purlin && Math.Abs(l.Start.Z - 6) < 1e-9));

@@ -63,6 +63,14 @@ public sealed class SlabChecksTests
         Assert.Equal(Math.Max(WoodArmer.SteelPerMeter(row.MdBottomX, H, row.D, concrete), row.AsMinBottom), row.AsBottomX, 9);
         Assert.Equal(SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, H, row.D, concrete), row.AsMinBottom, 9);
 
+        // Malha gravada (formato 34): φ5 c/20 em x por baixo fica abaixo da As e não atende (antes saía "atende" igual).
+        Assert.True(row.MeshOk);
+        m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.005, 0.20) }];
+        var saved = Assert.Single(SlabChecks.Flexure(m, set));
+        Assert.Equal(row.AsBottomX / (Math.PI * 0.005 * 0.005 / 4 / 0.20), saved.MeshUtilization, 9);
+        Assert.False(saved.MeshOk);
+        m.SlabReinforcements = [];
+
         // Para os negativos: um ponto por casca dentro da laje; biapoiada, sem momento negativo (o mínimo parte de zero).
         var moments = SlabChecks.Moments(m, set);
         Assert.Equal(set.Model!.Shells.Count, moments.Count);
@@ -188,6 +196,15 @@ public sealed class SlabChecksTests
         Assert.Equal((0.13, double.PositiveInfinity), (Math.Round(withP.Dp, 9), withP.Span));
         Assert.True(withP.Ok);
         Assert.Equal(plain.AsPerMeter, withP.AsPerMeter, 0.03 * plain.AsPerMeter);
+
+        // Malha gravada por baixo em x menor que a passiva necessária: a faixa não atende (antes, "atende" igual).
+        // φ5 no espaçamento que dá metade da As da faixa.
+        var spacing = Math.PI * 0.005 * 0.005 / 4 * B / (0.5 * plain.Result.As);
+        m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.005, spacing) }];
+        var meshed = SlabChecks.PrestressedUltimate(m, Run(m)).Single(r => r.Combination == "ELU" && r.Direction == 'x' && !r.Top);
+        Assert.Equal(0.5 * plain.Result.As, meshed.AdoptedAs!.Value, 9);
+        Assert.True(meshed.Result.Ok);
+        Assert.False(meshed.Ok);
     }
 
     [Fact]
@@ -264,6 +281,36 @@ public sealed class SlabChecksTests
         var middle = rows.Where(r => r.Strip == "central" && r.Top).ToList();
         Assert.Equal(2, middle.Count);
         Assert.True(column.Md / column.Width > middle.Max(r => r.Md / r.Width));
+    }
+
+    [Fact]
+    public void Prestressed_service_stresses_use_the_mean_of_the_strip_and_not_the_peak_over_the_column()
+    {
+        // Laje lisa 4 × 4 com pilar no centro, malha de 0,25 m e quase permanente = Q: a pior tensão sai de N e M médios
+        // da faixa de pilar (1,5 a 2,5) na fila de cascas que governa, σ = N/h ± 6M/h². O pico da casca junto ao pilar é
+        // maior e cresce ao refinar a malha, por isso não serve de critério.
+        var m = FlatSlab(p => p with
+        {
+            MeshSize = 0.25,
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(4, 2, 0)], [0, 0], 1e-6, "P") { Area = 1e-4, Prestressing = PrestressLevel.Limited }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        m.AddCombination(new LoadCombination("QP", [(m.LoadCases.Single(c => c.Name == "Q"), 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var set = Run(m);
+        var row = SlabChecks.Prestressed(m, set).Single(r => r.Combination == "QP");
+        var qp = set.States.Single(s => s.Name == "QP" && s.Kind == ResultKind.Combination).State!;
+        var shells = set.Model!.Shells.Where(s => s.Id > Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock && s.Id <= 2 * Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock).ToList();
+        double Coordinate(ShellElement e, bool along) => e.Nodes.Average(n => (row.Direction == 'x') == along ? n.X : n.Y);
+        var station = row.Direction == 'x' ? row.X : row.Y;
+        var strip = shells.Where(e => Math.Abs(Coordinate(e, true) - station) < 1e-6 && Coordinate(e, false) is > 1.5 and < 2.5).ToList();
+        Assert.Equal(4, strip.Count); // quatro cascas de 0,25 m na faixa de pilar de 1 m
+        double M(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My;
+        double N(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Nx : qp.Shell(e.Id).Ny;
+        var (mean, axial) = (strip.Average(M), strip.Average(N));
+        Assert.Equal(axial / H - 6 * mean / (H * H), row.Check.Top, 6);
+        Assert.Equal(axial / H + 6 * mean / (H * H), row.Check.Bottom, 6);
+        var peak = shells.Max(e => Math.Abs(row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My));
+        Assert.True(peak > Math.Abs(mean) * 1.05);
     }
 
     [Fact]

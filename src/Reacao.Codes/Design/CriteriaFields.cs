@@ -71,7 +71,7 @@ public static class ColdFormedKeys
 /// <summary>
 /// Campos de critério de cada norma de aço por tipo de barra (roteiro 4.2b). Só o contrato e os padrões: guardar os
 /// critérios no arquivo é da frente Formato (formato 14), e a herança barra → critério é do editor. Os padrões de
-/// flecha são os da NBR 8800:2024, Anexo B, Tabela B.1 (viga de piso L/350, terça L/180); a NBR 14762 remete a eles.
+/// flecha são os da NBR 8800:2024, Anexo B, Tabela B.1 (viga de piso L/350, terça L/250; conferidos com o texto da norma em 25/12/2026); a NBR 14762 remete a eles.
 /// Comprimentos e travamentos de cada barra (Lb, posições) não entram: dependem da barra, não do tipo.
 /// </summary>
 public static class CriteriaFields
@@ -198,8 +198,8 @@ public static class CriteriaFields
             ?
             [
                 new(DeflectionKeys.HorizontalRatio, new("Flecha horizontal: n de L/n", "Horizontal deflection: n of L/n", null), CriteriaFieldKind.Number, string.Empty, null,
-                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 400 na Tabela B.1). Vazio: só a flecha total.",
-                        "Crane runway beam: splits the deflection into vertical (local z, against the total limit) and horizontal (local y, against L/n; 400 in Table B.1). Empty: total deflection only.", Nbr8800.Ref("Anexo B", "Tabela B.1"))),
+                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 500 na Tabela B.1, 750 no regime severo). Vazio: só a flecha total.",
+                        "Crane runway beam: splits the deflection into vertical (local z, against the total limit) and horizontal (local y, against L/n; 500 in Table B.1, 750 for severe service). Empty: total deflection only.", Nbr8800.Ref("Anexo B", "Tabela B.1"))),
                 new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do concreto (MPa)", "Composite column: concrete f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
                     new("Tubo de aço preenchido sem armadura ou perfil I revestido (Anexo M, modelo de cálculo I). Vazio: perfil de aço só.",
                         "Concrete-filled steel tube without rebar or encased I section (Annex M, design model I). Empty: steel section only.", Nbr8800.Ref("Anexo M"))),
@@ -218,7 +218,7 @@ public static class CriteriaFields
         {
             MemberRole.Column => [by, bz, skip, cb, top, .. filled, checkOnly],
             MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, checkOnly],
-            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, checkOnly],
+            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, checkOnly],
             MemberRole.Brace => [by, bz, skip, checkOnly],
             MemberRole.Tie => [pretensioned, checkOnly],
             _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, checkOnly],

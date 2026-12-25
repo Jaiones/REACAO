@@ -15,7 +15,7 @@ public class CriteriaFieldsTests
         static object? Total(MemberRole r) =>
             CriteriaFields.For(SteelDesignCode.Nbr8800, r).Single(f => f.Key == CriteriaKeys.DeflectionTotal).Default;
         Assert.Equal(350.0, Total(MemberRole.Beam));
-        Assert.Equal(180.0, Total(MemberRole.Purlin));
+        Assert.Equal(250.0, Total(MemberRole.Purlin));
         Assert.Null(Total(MemberRole.Generic));
         Assert.DoesNotContain(CriteriaFields.For(SteelDesignCode.Nbr8800, MemberRole.Column), f => f.Key == CriteriaKeys.DeflectionTotal);
     }

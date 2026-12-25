@@ -64,6 +64,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
+            // Tubo certificado por edição antiga da A500 pode ter f_y menor no circular (290 e 315 MPa na A500-07).
+            if (SteelGrades.Of(member.Material) is { Standard: "ASTM A500" } a500 && result.Checks.Count > 0)
+                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "ACO_A500_EDICAO_2023", $"{a500.Name}: f_y = {a500.Fy / 1000:0} MPa e f_u = {a500.Fu / 1000:0} MPa, mínimos da ASTM A500/A500M-23 (Tabela 2). Confira o certificado: edições antigas davam f_y menor no tubo circular.")).ToList() };
             result = FilledTube(model, member, result, forces, ultimate, piece?.Length ?? member.Length);
             result = WithTorsion(member, result, slack ? new TensionOnlyForces(forces) : forces, ultimate, piece?.Length ?? member.Length);
             if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
@@ -81,7 +84,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             if (deflection.Count == 0)
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
-                    ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela B.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço."
+                    ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela B.1 sugere L/350 em vigas de piso e L/250 em terças) ou sem a flecha da combinação de serviço."
                     : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo B")));
             var local = new List<MemberCheck>();
             if (result.Code == SteelDesignCode.Nbr8800 && Profile(member.Section) is var (shapeOf, _)

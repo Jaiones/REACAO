@@ -20,15 +20,15 @@ public static partial class GeneratorEdits
 /// Ponte rolante do galpão: em cada nave, um caminho de rolamento junto a cada fila de pilares, na altura
 /// <paramref name="Height"/> (eixo da viga, a partir da base), afastado <paramref name="Offset"/> do eixo do pilar para
 /// dentro da nave, num consolo engastado no pilar. A viga de rolamento é biapoiada em cada módulo. As cargas da ponte
-/// vão em casos por posição, a cada <paramref name="Step"/>, num grupo alternativo (NBR 6120:2019, Anexo C).
+/// vão em casos por posição, num grupo alternativo (NBR 6120:2019, Anexo C): a cada <paramref name="Step"/> ou, sem ele, só nas posições críticas de cada vão (roda sobre o apoio e momento máximo).
 /// </summary>
 /// <param name="Beam">Seção da viga de rolamento.</param>
 /// <param name="Wheels">Rodas e forças da ponte (<see cref="Reacao.Codes.Nbr.CraneWheels"/>).</param>
 /// <param name="Bracket">Seção do consolo; nulo usa a do pilar.</param>
-/// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela B.1: 600 para
-/// pontes de capacidade nominal abaixo de 200 kN, 800 de 200 kN para cima).</param>
-public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.CraneWheels Wheels, double Offset = 0.5, double Step = 1.0,
-    Section? Bracket = null, double DeflectionRatio = 600);
+/// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela B.1: 750 nos regimes
+/// leve e moderado, 1000 no pesado e 1250 no severo).</param>
+public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.CraneWheels Wheels, double Offset = 0.5, double? Step = null,
+    Section? Bracket = null, double DeflectionRatio = 750);
 
     /// <summary>
     /// Linhas de um galpão de duas águas (roteiro 5.2b). Pórticos transversais ao longo de X, com vão
@@ -70,7 +70,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         for (var k = 0; k < naves; k++)
         {
             var nave = ShedNave(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts,
-                leftWall: k == 0, rightWall: k == naves - 1, mezzanineHeight: k == 0 && mezzanine ? mezzanineHeight : 0, craneHeight: craneHeight);
+                leftWall: k == 0, rightWall: k == naves - 1, mezzanineHeight: k == 0 && mezzanine ? mezzanineHeight : 0, craneHeight: craneHeight,
+                craneOffset: craneOffset);
             foreach (var l in nave)
             {
                 // Fila de pilares e terça do beiral comuns a duas naves entram uma vez.
@@ -124,7 +125,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
     }
 
     private static List<ShedLine> ShedNave(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
-        int sagRods, int girtSpaces, bool gableEnds, int gablePosts, bool leftWall, bool rightWall, double mezzanineHeight, double craneHeight)
+        int sagRods, int girtSpaces, bool gableEnds, int gablePosts, bool leftWall, bool rightWall, double mezzanineHeight, double craneHeight,
+        double craneOffset = 0)
     {
         if (gableEnds && (gablePosts < 0 || gablePosts % 2 == 1))
             throw new ArgumentException("O número de pilaretes do oitão precisa ser par: com número ímpar, um pilarete cai sob a cumeeira e interfere na junta das vigas.");
@@ -163,7 +165,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         {
             foreach (var right in new[] { false, true })
             {
-                var wall = right ? rightWall : leftWall;
+                // Pilar sem parede (fila do meio entre naves) se divide nas longarinas do oitão, nos pórticos das pontas.
+                var wall = (right ? rightWall : leftWall) || gableEnds && (k == 0 || k == frames.Count - 1);
                 // O pilar da esquerda se divide também na viga do mezanino; os dois, no consolo da ponte rolante.
                 var heights = (wall ? girts : []).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
                     .Distinct().Order().Prepend(0.0).Append(eave).ToList();
@@ -195,10 +198,16 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
 
                 stations.Add(span);
                 foreach (var z in girts)
-                    for (var s = 0; s + 1 < stations.Count; s++)
+                {
+                    // Longarina na altura do consolo da ponte: começa e termina na ponta do consolo, que já sai do pilar nessa
+                    // linha (senão as duas se sobrepõem e o nó fica sobre a barra).
+                    var bracketLevel = craneHeight > 0 && Math.Abs(z - craneHeight) < DrawEdits.MergeTolerance;
+                    var at = bracketLevel ? stations.Select((x, i) => i == 0 ? craneOffset : i == stations.Count - 1 ? span - craneOffset : x).ToList() : stations;
+                    for (var s = 0; s + 1 < at.Count; s++)
                         // A longarina do oitão chega ao pilar da direita em furo oblongo: não amarra a abertura do pórtico da ponta.
-                        lines.Add(new(frames[k] + new Vec3(stations[s], 0, z), frames[k] + new Vec3(stations[s + 1], 0, z), MemberRole.Purlin, Girt: true,
-                            SlottedEnd: s + 2 == stations.Count));
+                        lines.Add(new(frames[k] + new Vec3(at[s], 0, z), frames[k] + new Vec3(at[s + 1], 0, z), MemberRole.Purlin, Girt: true,
+                            SlottedEnd: s + 2 == at.Count));
+                }
             }
 
         for (var k = 0; k < bays.Count; k++)
@@ -382,13 +391,13 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 d = PieceEdits.Create(PieceEdits.NextName(d), ids).Apply(d);
             }
 
-            // Flechas limites da ABNT NBR 8800:2024, Tabela B.1: L/180 nas terças e travessas de fechamento, L/250 nas vigas de
+            // Flechas limites da ABNT NBR 8800:2024, Tabela B.1: L/250 nas terças, nas travessas de fechamento e nas vigas de
             // cobertura. Sem elas a troca pelo mais leve só olha a resistência.
             var limited = d.Members;
             foreach (var m in d.Members.Values.Where(m => m.Design is { Role: MemberRole.Purlin or MemberRole.Beam, Deflection: null }))
                 limited = limited.SetItem(m.Id, m.With(design: m.Design! with
                 {
-                    Deflection = new DeflectionLimits { Total = new DeflectionLimit(m.Design.Role == MemberRole.Beam ? 250 : 180) },
+                    Deflection = new DeflectionLimits { Total = new DeflectionLimit(250) },
                 }));
             d = d with { Members = limited };
 
@@ -402,7 +411,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                     {
                         DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(name, material.Kind, new MemberDesign
                         {
-                            Role = MemberRole.Purlin, Deflection = new DeflectionLimits { Total = new DeflectionLimit(180) },
+                            Role = MemberRole.Purlin, Deflection = new DeflectionLimits { Total = new DeflectionLimit(250) },
                         }) { Options = new Dictionary<string, string> { ["coldFormed.panelOnTensionFlange"] = "true" } }),
                     };
                 var linked = d.Members;
@@ -465,7 +474,16 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 for (var k = 0; k < naves; k++)
                     foreach (var (outline, i) in ShedPanels(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge).Select((o, i) => (o, i)))
                         if (!(i == 0 && k > 0) && !(i == 1 && k < naves - 1)) // sem pano de parede entre naves
-                            d = PanelEdits.Add(outline, PanelDistribution.TwoWay, null, null, 0).Apply(d);
+                        {
+                            // A telha vence o vão entre terças (ou longarinas) e só se apoia nelas: numa direção, ao longo da
+                            // água ou na vertical, a carga não vai direto às vigas e pilares, que são paralelos a ela. Parede
+                            // sem longarina leva a carga aos pilares (duas direções). Tirantes ficam sempre de fora.
+                            Vec3? along = i >= 4 ? outline[3] - outline[0] : girtSpaces > 0 ? new Vec3(0, 0, 1) : null;
+                            d = PanelEdits.Add(outline, along is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, along, null, 0).Apply(d);
+                            var id = d.LoadPanels.Keys.Max();
+                            var label = new[] { "Parede esquerda", "Parede direita", "Oitão frontal", "Oitão do fundo", "Cobertura, água esquerda", "Cobertura, água direita" }[i];
+                            d = d with { LoadPanels = d.LoadPanels.SetItem(id, d.LoadPanels[id] with { Name = naves > 1 && i >= 2 ? $"{label} (nave {k + 1})" : label }) };
+                        }
             return d;
         }, lines.Count);
     }
@@ -484,8 +502,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             // Consolo em balanço: função genérica, sem flecha de viga e fora do pórtico na troca pelo mais leve.
             (Name: "Galpão · consolos", Ids: brackets, Design: new MemberDesign { Role = MemberRole.Generic }),
         };
-        // Flecha horizontal da viga de rolamento L/400 (ABNT NBR 8800:2024, Tabela B.1), separada da vertical.
-        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = "400" };
+        // Flecha horizontal da viga de rolamento L/500, fora do regime severo (ABNT NBR 8800:2024, Tabela B.1), separada da vertical.
+        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = "500" };
         foreach (var c in criteria.Where(c => d.DesignCriteria.All(x => !string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase))))
             d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design) { Options = c.Ids == runways ? options : null }) };
         foreach (var c in criteria)
@@ -503,8 +521,13 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         {
             var name = paths.Count > 2 ? $"Ponte {k / 2 + 1}" : "Ponte";
             groups.Add((name, model.LoadCases.Count));
-            Reacao.Codes.Nbr.Nbr6120Crane.AddPositions(model, paths[k].Select(model.GetMember).ToList(), paths[k + 1].Select(model.GetMember).ToList(),
-                crane.Wheels, crane.Step, name);
+        {
+            var (a, b) = (paths[k].Select(model.GetMember).ToList(), paths[k + 1].Select(model.GetMember).ToList());
+            if (crane.Step is { } step)
+                Reacao.Codes.Nbr.Nbr6120Crane.AddPositions(model, a, b, crane.Wheels, step, name);
+            else
+                Reacao.Codes.Nbr.Nbr6120Crane.AddCriticalPositions(model, a, b, crane.Wheels, name);
+        }
         }
 
         var keys = new List<int>();

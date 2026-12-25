@@ -97,7 +97,9 @@ public static partial class ProjectMemorial
             noUltimate = noUltimate.Append($"{noDeflection} barra(s) sem verificação de flecha: sem limite de flecha nos critérios ou sem combinação de serviço (ELS).");
         var outside = loadsOutside.Concat(noUltimate).Concat(DesignCoverage.Outside(document, slabsChecked: ultimate).Select(WithoutTools)).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
-        var doc = new ApostilaDocument(level, MemorialBuilder.Build(document), elements) { Chapters = chapters, Outside = outside };
+        var data = MemorialBuilder.Build(document);
+        data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
+        var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
         if (level != ApostilaLevel.Tutorial)
             return doc;
         var member = exampleMember ?? results.Where(r => r.Checks.Count > 0).MaxBy(r => r.Utilization)?.MemberId ?? document.Members.FirstOrDefault()?.Id;
@@ -111,6 +113,18 @@ public static partial class ProjectMemorial
     // não a quem assina o memorial.
     private static string WithoutTools(string line) =>
         System.Text.RegularExpressions.Regex.Replace(line, @" \((?:proposta \w+|gerar_\w+) e reacao_\w+\)(?=\.$)", "");
+
+    // Valores das opções dos critérios como a tela da Configuração os mostra (configuracao.pt-BR.json, criteria.value.*): o
+    // memorial saía com o valor gravado no arquivo ("pelo-material", "psi0", "nao") e com a classe de ψ vazia.
+    private static readonly Dictionary<string, string> OptionLabels = new(StringComparer.Ordinal)
+    {
+        [""] = "(nenhuma)", ["metalica"] = "Metálica", ["pre-moldada-ou-madeira"] = "Pré-moldada ou madeira",
+        ["moldada-no-local"] = "Concreto moldado no local", ["nao-informada"] = "Não informada", ["pelo-material"] = "Pelo material de cada elemento",
+        ["separadas"] = "Separadas", ["agrupadas"] = "Agrupadas", ["conjuntas"] = "Conjuntas", ["sim"] = "Sim", ["nao"] = "Não",
+        ["por-acao"] = "Por ação", ["auto"] = "Automático", ["psi0"] = "ψ0", ["psi2"] = "ψ2", ["elu"] = "Nas combinações últimas", ["todas"] = "Todas",
+    };
+
+    private static string OptionLabel(string value) => OptionLabels.GetValueOrDefault(value, value);
 
     // Laje sem nome saía com a coluna vazia no memorial: vale o id, como na tela.
     private static string Slab(int plate, string? name) => string.IsNullOrEmpty(name) ? $"L{plate}" : name;
@@ -421,9 +435,9 @@ public static partial class ProjectMemorial
                 flexure.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(r.Thickness * 100, "0.#"),
                     $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
                     $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
-                    r.Error ?? "atende"]).ToList())
+                    r.Error ?? (r.MeshOk ? "atende" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
             {
-                Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.MeshOk).Select(t => t.i).ToHashSet(),
             });
         }
 

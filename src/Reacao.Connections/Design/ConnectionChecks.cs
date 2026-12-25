@@ -89,14 +89,16 @@ public static class ConnectionChecks
             }
 
             var governing = GoverningShear(model, forces, c, beam);
-            var (trail, problem) = Check(model, c, governing.V);
+            // A chapa de cisalhamento lê N: a maior das combinações, junto com a maior cortante (do lado seguro).
+            var axial = c is ShearPlateConnection ? ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max() : 0;
+            var (trail, problem) = Check(model, c, governing.V, axial);
             if (trail is not null && StrongMoment(forces, c, beam) is { } moment)
             {
                 trail.Add(moment);
                 Parts.Close(trail);
             }
 
-            Uncovered(model, forces, c, beam.Id, trail, axial: false, flat: false, weak: true);
+            Uncovered(model, forces, c, beam.Id, trail, axial: c is ShearPlateConnection, flat: false, weak: true);
 
             results.Add(new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem));
         }
@@ -181,7 +183,16 @@ public static class ConnectionChecks
             foreach (var (combination, loads) in sets)
             {
                 var withCaps = SharedStiffeners(model, g);
-                foreach (var x in ConnectionFem.Check(model, withCaps, ConnectionFem.Analyze(model, withCaps, loads, 0.05)))
+                var linear = ConnectionFem.Analyze(model, withCaps, loads, 0.05);
+                var checks = ConnectionFem.Check(model, withCaps, linear);
+                // Peça acima de f_y na análise linear (pico local): decide a elastoplástica, pelo limite de 5% (ADR 0163);
+                // leva uns 15 s, então só roda nesse caso (prédio de 8 pavimentos, 22/12: σ_vM 1,12 na linear e menos da metade do limite na elastoplástica).
+                if (checks.Any(x => !x.Ok && x.Title.StartsWith("Tensão de von Mises", StringComparison.Ordinal)))
+                {
+                    checks = ConnectionFem.Check(model, withCaps, linear, ConnectionFem.Plastic(model, withCaps, loads, 0.05));
+                }
+
+                foreach (var x in checks)
                 {
                     var title = sets.Count > 1 ? $"{x.Title} ({combination})" : x.Title;
                     root.Add(new CalcStep { Id = $"ligacao.mef.{i++}", Title = title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
@@ -219,8 +230,8 @@ public static class ConnectionChecks
 
     /// <summary>
     /// Esforços que a verificação de registro não lê (força normal, cortante no plano das mesas, torção): acima de
-    /// 0,5 kN (kN·m) e de 5% da força que ela lê (0,1 m dela na torção), a trilha ganha um passo que reprova, em vez de
-    /// "atende" calado. <paramref name="axial"/> e <paramref name="flat"/> dizem se a verificação já lê N e a cortante
+    /// 0,5 kN (kN·m) e de 5% da força que ela lê (0,1 m dela na torção), a trilha ganha a verificação da ligação como
+    /// genérica pelos elementos finitos nessa combinação; sem malha, um passo que reprova, em vez de "atende" calado. <paramref name="axial"/> e <paramref name="flat"/> dizem se a verificação já lê N e a cortante
     /// no plano das mesas; <paramref name="weak"/> inclui o momento no eixo fraco (a emenda e a base têm passo próprio).
     /// </summary>
     private static void Uncovered(StructuralModel model, IDesignForces forces, SteelConnection c, int memberId, CalcStep? trail, bool axial, bool flat, bool weak = false)
@@ -266,6 +277,21 @@ public static class ConnectionChecks
             return;
         }
 
+        // Pelos elementos finitos (a ligação vira genérica), em cada combinação achada, com todos os esforços dela.
+        var steps = found.GroupBy(x => x.Value.Combination).Select(x => FemAt(model, forces, c, x.Key, "ligacao.nao-verificado", "Esforços fora da forma fechada",
+            $"A barra {memberId} leva " + string.Join("; ", x.Select(y => $"{y.Key} = {y.Value.Value:F1} {y.Value.Unit}")) + ", que a verificação em forma fechada não confere.",
+            x.Max(y => y.Value.Value), "")).ToList();
+        if (steps.All(x => x is not null))
+        {
+            foreach (var x in steps)
+            {
+                trail.Add(x!);
+            }
+
+            Parts.Close(trail);
+            return;
+        }
+
         trail.Add(new CalcStep
         {
             Id = "ligacao.nao-verificado",
@@ -277,6 +303,32 @@ public static class ConnectionChecks
             Verdict = new TrailVerdict(false, 1),
         });
         Parts.Close(trail);
+    }
+
+    /// <summary>
+    /// A ligação como genérica (<see cref="ConnectionTemplates.ToGeneric"/>) pelos elementos finitos, com os esforços da
+    /// combinação dada nas pontas das barras: um passo com as verificações por peça. Nulo quando não dá para montar a
+    /// malha (a trilha então reprova pedindo a verificação).
+    /// </summary>
+    private static CalcStep? FemAt(StructuralModel model, IDesignForces forces, SteelConnection c, string combination, string id, string title, string comment, double value, string unit)
+    {
+        try
+        {
+            var g = ConnectionTemplates.ToGeneric(model, c);
+            var loads = ConnectionFem.LoadsFrom(model, c, ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Combination == combination));
+            var step = new CalcStep { Id = id, Title = $"{title}, pelos elementos finitos ({combination})", Comment = comment, Value = value, Unit = unit };
+            var i = 0;
+            foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05)))
+            {
+                step.Add(new CalcStep { Id = $"{id}.{i++}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+            }
+
+            return i > 0 ? Parts.Close(step) : null;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -405,7 +457,8 @@ public static class ConnectionChecks
     }
 
     /// <summary>Verifica a ligação para a cortante dada (kN). Devolve a trilha, ou o motivo de não verificar.</summary>
-    public static (CalcStep? Trail, string? Problem) Check(StructuralModel model, SteelConnection c, double shear)
+    /// <param name="axial">|N| da viga apoiada (kN); só a chapa de cisalhamento lê.</param>
+    public static (CalcStep? Trail, string? Problem) Check(StructuralModel model, SteelConnection c, double shear, double axial = 0)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
@@ -436,7 +489,7 @@ public static class ConnectionChecks
             return c switch
             {
                 DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear), null),
-                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material, shear, Dimension(beam, "d") ?? 0, ts, support.Material), null),
+                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material, shear, Dimension(beam, "d") ?? 0, ts, support.Material, axial), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
                 GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),
