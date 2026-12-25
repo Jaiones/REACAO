@@ -7,6 +7,7 @@ using Reacao.App.Localization;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
 using Reacao.Core.Model;
+using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
 
@@ -73,11 +74,11 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _originZ = "0";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _columnSection;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _beamSection;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Material? _material;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate), nameof(HasSpaceSlabs))] private Material? _material;
 
     /// <summary>Gerador escolhido na galeria.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(IsSteel), nameof(HasPurlin), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY))]
+    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(IsSteel), nameof(HasPurlin), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY), nameof(HasSpaceSlabs))]
     private GeneratorKind _kind;
 
     public bool IsShed => Kind.Key == "shed";
@@ -100,7 +101,7 @@ public sealed partial class GeneratorsViewModel : Document
     public bool HasPurlin => IsShed || IsSteel;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSteel), nameof(HasBrace), nameof(HasPurlin), nameof(Summary), nameof(CanGenerate))]
+    [NotifyPropertyChangedFor(nameof(IsSteel), nameof(HasBrace), nameof(HasPurlin), nameof(Summary), nameof(CanGenerate), nameof(HasSpaceSlabs))]
     private bool _steelDeck;
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _steelSecondariesText = "2";
@@ -176,6 +177,17 @@ public sealed partial class GeneratorsViewModel : Document
 
     /// <summary>Panos de carga do galpão ou do prédio (paredes/fachadas, pisos e cobertura): sem eles o vento não tem onde agir.</summary>
     [ObservableProperty] private bool _shedPanels = true;
+
+    /// <summary>
+    /// Prédio de concreto: laje maciça em cada piso (contorno do piso, como a ferramenta Laje desenharia), no lugar dos panos
+    /// de piso. Antes era um contorno de 5 cliques por pavimento (prédio de concreto pela tela, 25/12).
+    /// </summary>
+    [ObservableProperty] private bool _spaceSlabs = true;
+
+    /// <summary>Espessura da laje gerada nos pisos (m), a mesma padrão da ferramenta Laje.</summary>
+    [ObservableProperty] private string _spaceSlabText = "0,12";
+
+    public bool HasSpaceSlabs => IsSpace && !SteelDeck && Material?.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete;
 
     /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
     public bool SketchAlongY => IsFrame && (bool)Direction.Value;
@@ -475,12 +487,18 @@ public sealed partial class GeneratorsViewModel : Document
             if (IsShed)
             {
                 var i = ShedInput!.Value;
-                var n = ShedLines.Count;
+                var n = 0;
                 var shed = GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
                     PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection, i.Girts, GirtSection,
                     ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput);
                 var roofLoad = false;
-                var done = _execute(shed with { Apply = d => RoofLiveLoad(d, shed.Apply(d), out roofLoad) });
+                var done = _execute(shed with { Apply = d =>
+                {
+                    var after = shed.Apply(d);
+                    // Conta as barras criadas, não as linhas: o pilarete do oitão divide a viga da ponta (Catálogo, 25/12).
+                    n = after.Members.Count - d.Members.Count;
+                    return RoofLiveLoad(d, after, out roofLoad);
+                } });
                 (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad ? " " + L["gen.shed.roofLive"] : ""), false) : ("", false);
                 return done;
             }
@@ -506,9 +524,23 @@ public sealed partial class GeneratorsViewModel : Document
             if (IsSpace)
             {
                 var m = GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count;
-                var built = _execute(GeneratorEdits.SpaceFrame(Origin!.Value, Spans, SpansY, Heights, ColumnSection!, BeamSection!, Material!,
-                    (SupportType)Support.Value, ShedPanels));
-                (Message, MessageIsError) = built ? (L.Format("gen.space.done", m), false) : ("", false);
+                var frame = GeneratorEdits.SpaceFrame(Origin!.Value, Spans, SpansY, Heights, ColumnSection!, BeamSection!, Material!,
+                    (SupportType)Support.Value, ShedPanels);
+                var slabs = 0;
+                if (HasSpaceSlabs && SpaceSlabs)
+                {
+                    if (Num(SpaceSlabText) is not ({ } h and > 0 and < 1))
+                    {
+                        (Message, MessageIsError) = (L["gen.space.slabInvalid"], true);
+                        return false;
+                    }
+
+                    var bare = frame.Apply;
+                    frame = frame with { Apply = d => FloorSlabs(bare(d), h, out slabs) };
+                }
+
+                var built = _execute(frame);
+                (Message, MessageIsError) = built ? (L.Format("gen.space.done", m) + (slabs > 0 ? " " + L.Format("gen.space.slabs", slabs) : ""), false) : ("", false);
                 return built;
             }
 
@@ -523,6 +555,27 @@ public sealed partial class GeneratorsViewModel : Document
             (Message, MessageIsError) = (e.Message, true);
             return false;
         }
+    }
+
+    /// <summary>Uma laje por piso no contorno do prédio; os panos de piso saem (a carga vai na laje), os de fachada ficam para o vento.</summary>
+    private ModelDocument FloorSlabs(ModelDocument d, double thickness, out int count)
+    {
+        var o = Origin!.Value;
+        var (lx, ly) = (Spans.Sum(), SpansY.Sum());
+        var spec = new PlateSpec(thickness, Material!, 0.5);
+        var z = o.Z;
+        count = 0;
+        foreach (var h in Heights)
+        {
+            z += h;
+            var floor = z;
+            d = PlateEdits.AddPlate([new(o.X, o.Y, floor), new(o.X + lx, o.Y, floor), new(o.X + lx, o.Y + ly, floor), new(o.X, o.Y + ly, floor)], spec).Apply(d);
+            foreach (var panel in d.LoadPanels.Values.Where(p => p.Outline.All(v => Math.Abs(v.Z - floor) < 1e-6)).Select(p => p.Id).ToList())
+                d = PanelEdits.Delete(panel).Apply(d);
+            count++;
+        }
+
+        return d.Wind is { Panels: { } wp } wind ? d with { Wind = wind with { Panels = wp.Where(d.LoadPanels.ContainsKey).ToList() } } : d;
     }
 
     [RelayCommand]
