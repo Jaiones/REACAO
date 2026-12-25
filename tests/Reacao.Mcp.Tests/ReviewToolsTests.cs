@@ -133,4 +133,39 @@ public sealed class PendingChecksToolTests
             File.Delete(path);
         }
     }
+
+    /// <summary>
+    /// A mesma pendência em várias barras vira uma linha só, com as barras dela: barra a barra, a revisão da árvore de
+    /// Natal de teste (1.723 barras) passava de 150 kB.
+    /// </summary>
+    [Fact]
+    public void Pendencia_repetida_vem_numa_linha_com_as_barras()
+    {
+        // Dois tirantes iguais aos do teste acima: TRACAO_SEM_FUROS nos dois.
+        Reacao.Core.Model.Section Of(string d) =>
+            (Reacao.Catalogs.Profiles.ProfileCatalogs.Gerdau.TryFind(d, out var p) ? p : throw new InvalidOperationException()).ToCoreSection();
+        var m = new Reacao.Core.Model.StructuralModel();
+        var q = m.AddLoadCase(new Reacao.Core.Model.LoadCase("Q"));
+        foreach (var y in new[] { 0.0, 3.0 })
+        {
+            var a = m.AddNode(m.Nodes.Count + 1, 0, y, 3);
+            var b = m.AddNode(m.Nodes.Count + 1, 6, y, 3);
+            m.AddMember(new Reacao.Core.Model.Member(m.Members.Count + 1, a, b, Of("W 460 x 52,0"), Reacao.Catalogs.Materials.SteelGrades.A572Grade50.ToCoreMaterial()));
+            m.AddSupport(new Reacao.Core.Model.Support(a, [true, true, true, true, false, false]));
+            m.AddSupport(new Reacao.Core.Model.Support(b, [false, true, true, false, false, false]));
+            q.Add(new Reacao.Core.Model.NodalLoad(b, 50, 0, 0, 0, 0, 0));
+        }
+
+        m.AddCombination("ELU", (q, 1.4));
+        var path = DesignToolsTests.Save(m);
+        try
+        {
+            var pending = DesignTools.Review(path).VerificacoesOmitidas.BarrasComPendencia;
+            Assert.StartsWith("barras 1, 2: ", Assert.Single(pending));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, true);
+        }
+    }
 }

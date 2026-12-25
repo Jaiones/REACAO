@@ -28,5 +28,25 @@ public sealed class CsvToolsTests
 
         Assert.Equal(ModelCsv.Write(ModelFile.Load(path)), report.Modelo);
         Assert.Contains("# Reações", report.Resultados);
+        Assert.Null(report.Aviso);
+
+        // Resultados maiores do que cabe na conversa: a ferramenta para de montar o texto e manda gravar com reacao_exportar,
+        // que grava o arquivo inteiro sem passar por uma string (o galpão com ponte rolante passava de 1 GB e esgotava a memória).
+        var limit = Reacao.Editor.Assistant.AssistantReports.ResultsLimit;
+        Reacao.Editor.Assistant.AssistantReports.ResultsLimit = report.Resultados!.Length - 1;
+        try
+        {
+            var big = CsvTools.Csv(path, resultados: true);
+            Assert.Null(big.Resultados);
+            Assert.Contains("reacao_exportar", big.Aviso);
+        }
+        finally
+        {
+            Reacao.Editor.Assistant.AssistantReports.ResultsLimit = limit;
+        }
+
+        var saved = ExportTools.Export("csv", dir, "pilar", resultados: true, path: path);
+        Assert.Equal(report.Resultados, File.ReadAllText(saved.Gravados[1]));
+        Directory.Delete(dir, true);
     }
 }

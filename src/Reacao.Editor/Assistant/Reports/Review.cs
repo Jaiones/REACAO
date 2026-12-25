@@ -18,7 +18,7 @@ public static partial class AssistantReports
     /// </summary>
     public static ReviewReport Review(ModelDocument document, string source)
     {
-        var result = AnalysisRunner.Run(document, version: 0);
+        var result = Analyze(document);
         var messages = Messages(result);
         var lost = messages.Where(m => LostLoadCodes.Contains(m.Codigo) || IsLostByAnalysis(m)).ToList();
         var loose = messages.Where(m => LooseCodes.Contains(m.Codigo)).ToList();
@@ -38,8 +38,12 @@ public static partial class AssistantReports
         {
             var (results, _) = Design(model, forces, null);
             notChecked.AddRange(results.Where(r => r.Status == CheckStatus.NotChecked).Select(r => r.MemberId).Order());
-            pending.AddRange(results.Where(r => r.Pending().Count > 0).OrderBy(r => r.MemberId)
-                .Select(r => $"barra {r.MemberId}: {string.Join("; ", r.Pending().Select(n => n.Message))}"));
+            // Uma linha por pendência, com as barras dela: barra a barra, a árvore de Natal de teste passava de 150 kB.
+            pending.AddRange(results.Where(r => r.Pending().Count > 0)
+                .GroupBy(r => string.Join("; ", r.Pending().Select(n => n.Message)))
+                .Select(g => (Ids: g.Select(r => r.MemberId).Order().ToList(), Text: g.Key))
+                .OrderBy(g => g.Ids[0])
+                .Select(g => $"{(g.Ids.Count == 1 ? "barra" : "barras")} {string.Join(", ", g.Ids)}: {g.Text}"));
         }
 
         var used = lost.Concat(loose).Select(m => m.Codigo).Append("PANO_SEM_VENTO").ToHashSet();

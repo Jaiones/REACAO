@@ -213,6 +213,11 @@ public sealed class AssistantRoutesTests
             var checks = DesignTools.Checks(path, limite: 1000);
             Assert.Null(checks.Aviso);
             Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            // Centenas de combinações da ponte: a estabilidade lista só as 40 mais críticas, a que governa primeiro.
+            var stability = StabilityTools.Stability(path);
+            Assert.True(stability.Total > 40, $"{stability.Total} linhas");
+            Assert.Equal(40, stability.Linhas.Count);
+            Assert.NotNull(stability.Linhas[0].Trilha);
             var memorial = ExportTools.Export("memorial", folder, "galpao-ponte", path: path, nivel: "resumo");
             Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
         }
