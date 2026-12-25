@@ -295,3 +295,153 @@ public sealed record PolarCopyOp(IReadOnlyList<int> Barras, int Copias, double A
         return (Centro is { } c ? new Vec3(c[0], c[1], c[2]) : Vec3.Zero, axis);
     }
 }
+
+/// <summary>
+/// Viga mista de aço e concreto (NBR 8800:2024, Anexo L), como o gerador de prédio de aço grava: o critério de nome dado
+/// guarda a laje (espessura acima da fôrma, f_ck, tipo e altura da fôrma, conector, escoramento) e cada barra guarda a
+/// distância às vizinhas e os conectores entre o apoio e o meio do vão. O critério é criado se não existir; se existir,
+/// a laje dele é trocada. Quem verifica é a fachada de aço.
+/// </summary>
+/// <param name="Laje">macica, perpendicular (nervuras da fôrma perpendiculares à viga) ou paralela.</param>
+public sealed record CompositeBeamOp(IReadOnlyList<int> Barras, string Criterio, double Espessura, double Fck, double Distancia,
+    int Conectores, string Laje = "perpendicular", double? AlturaForma = null, double DiametroConector = 0.019, double FuConector = 415,
+    bool Escorada = false) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (slab, own) = Options(d);
+        var old = CriterionEdits.Find(d, Criterio);
+        string Text(IReadOnlyDictionary<string, string>? o) => o is null || !o.ContainsKey(Reacao.Codes.Design.CompositeBeamKeys.SlabThickness)
+            ? "sem laje mista"
+            : $"laje {o[Reacao.Codes.Design.CompositeBeamKeys.SlabThickness]} m, fck {o[Reacao.Codes.Design.CompositeBeamKeys.Fck]} MPa, tipo {o[Reacao.Codes.Design.CompositeBeamKeys.SlabKind]}";
+        return
+        [
+            new($"critério {Criterio}", old is null ? "—" : Text(old.Options), Text(slab)),
+            new($"barras {SteelCriterionOp.Ranges(Barras)}", "aço só",
+                $"mistas, {F(Distancia)} m entre vigas, {Conectores} conector(es) do apoio ao meio do vão"),
+        ];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (slab, own) = Options(d);
+        var ids = Barras.Distinct().ToList();
+        return new EditCommand("edit.criterionLink", doc =>
+        {
+            var old = CriterionEdits.Find(doc, Criterio);
+            var criteria = old is null
+                ? doc.DesignCriteria.Add(new DesignCriterion(Criterio, MaterialKind.Steel, new MemberDesign { Role = MemberRole.Beam }) { Options = slab })
+                : doc.DesignCriteria.Replace(old, old with { Options = Merge(old.Options, slab) });
+            doc = CriterionEdits.Link(ids, Criterio).Apply(doc with { DesignCriteria = criteria });
+            var members = doc.Members;
+            foreach (var id in ids)
+            {
+                var m = members[id];
+                members = members.SetItem(id, m.With(criterion: (m.Criterion! with { Options = Merge(m.Criterion!.Options, own) }, m.Design)));
+            }
+
+            return doc with { Members = members };
+        }, ids.Count, Criterio);
+    }
+
+    private static Dictionary<string, string> Merge(IReadOnlyDictionary<string, string>? a, IReadOnlyDictionary<string, string> b)
+    {
+        var r = a is null ? new Dictionary<string, string>() : new Dictionary<string, string>(a);
+        foreach (var (k, v) in b)
+            r[k] = v;
+        return r;
+    }
+
+    private (Dictionary<string, string> Slab, Dictionary<string, string> Own) Options(ModelDocument d)
+    {
+        if (Barras is null || Barras.Count == 0)
+            throw new ProposalException("Informe as barras.");
+        if (string.IsNullOrWhiteSpace(Criterio))
+            throw new ProposalException("Informe o nome do critério da viga mista.");
+        var missing = Barras.Where(id => !d.Members.ContainsKey(id)).ToList();
+        if (missing.Count > 0)
+            throw new ProposalException($"Barras inexistentes: {SteelCriterionOp.Ranges(missing)}.");
+        var notSteel = Barras.Where(id => d.Members[id].Material.Kind != MaterialKind.Steel).ToList();
+        if (notSteel.Count > 0)
+            throw new ProposalException($"Barras {SteelCriterionOp.Ranges(notSteel)} não são de aço.");
+        if (CriterionEdits.Find(d, Criterio) is { } c && c.Material != MaterialKind.Steel)
+            throw new ProposalException($"O critério \"{Criterio}\" não é de aço.");
+        var kind = Laje?.Trim().ToLowerInvariant() switch
+        {
+            "macica" or "maciça" => 1,
+            "perpendicular" => 2,
+            "paralela" => 3,
+            _ => throw new ProposalException($"Laje \"{Laje}\": use macica, perpendicular ou paralela."),
+        };
+        if (kind != 1 && AlturaForma is not > 0)
+            throw new ProposalException("A laje com fôrma de aço precisa da alturaForma (m).");
+        if (!(Espessura > 0 && Espessura < 1))
+            throw new ProposalException($"Espessura {F(Espessura)} m fora do esperado: informe em metros a espessura acima da fôrma.");
+        if (!(Distancia > 0) || Conectores < 1)
+            throw new ProposalException("Distância entre vigas (m) e número de conectores (≥ 1) precisam ser positivos.");
+        if (!(DiametroConector > 0 && DiametroConector < 0.1))
+            throw new ProposalException($"Diâmetro do conector {F(DiametroConector)} m: informe em metros (ex. 0.019).");
+        string S(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var slab = new Dictionary<string, string>
+        {
+            [Reacao.Codes.Design.CompositeBeamKeys.SlabThickness] = S(Espessura),
+            [Reacao.Codes.Design.CompositeBeamKeys.Fck] = S(Fck),
+            [Reacao.Codes.Design.CompositeBeamKeys.SlabKind] = S(kind),
+            [Reacao.Codes.Design.CompositeBeamKeys.FormHeight] = S(kind == 1 ? 0 : AlturaForma!.Value),
+            [Reacao.Codes.Design.CompositeBeamKeys.StudDiameter] = S(DiametroConector),
+            [Reacao.Codes.Design.CompositeBeamKeys.StudFu] = S(FuConector),
+            [Reacao.Codes.Design.CompositeBeamKeys.Shored] = Escorada ? "true" : "false",
+        };
+        var own = new Dictionary<string, string>
+        {
+            [Reacao.Codes.Design.CompositeBeamKeys.BeamSpacing] = S(Distancia),
+            [Reacao.Codes.Design.CompositeBeamKeys.StudCount] = S(Conectores),
+        };
+        try
+        {
+            Reacao.Codes.Design.CompositeBeamCriteria.FromOptions(Merge(slab, own));
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            throw new ProposalException(e.Message);
+        }
+
+        return (slab, own);
+    }
+}
+
+/// <summary>
+/// Diafragma rígido no plano de cada piso (laje que trava os nós no próprio plano), como o gerador de prédio grava: um
+/// por cota, com todos os nós daquela altura; o de mesmo nome ("Piso z") é trocado.
+/// </summary>
+public sealed record DiaphragmOp(IReadOnlyList<double> Cotas) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d) =>
+        [.. Levels(d).Select(l => new ProposalChange(l.Name, d.Diaphragms.Any(x => x.Name == l.Name) ? "diafragma existente" : "—",
+            $"diafragma rígido com {l.Nodes.Count} nós"))];
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var levels = Levels(d);
+        return new EditCommand("edit.rigidDiaphragm", doc => doc with
+        {
+            Diaphragms = doc.Diaphragms.RemoveAll(x => levels.Any(l => l.Name == x.Name)).AddRange(levels),
+        }, levels.Count);
+    }
+
+    private List<RigidDiaphragm> Levels(ModelDocument d)
+    {
+        if (Cotas is null || Cotas.Count == 0)
+            throw new ProposalException("Informe as cotas (m) dos pisos.");
+        var list = new List<RigidDiaphragm>();
+        foreach (var z in Cotas.Distinct())
+        {
+            var nodes = d.Nodes.Values.Where(n => Math.Abs(n.Z - z) < DrawEdits.MergeTolerance).ToList();
+            if (nodes.Count < 2)
+                throw new ProposalException($"Na cota {F(z)} m há {nodes.Count} nó(s): o diafragma precisa de pelo menos dois.");
+            list.Add(new RigidDiaphragm($"Piso {F(z)}", nodes));
+        }
+
+        return list;
+    }
+}
