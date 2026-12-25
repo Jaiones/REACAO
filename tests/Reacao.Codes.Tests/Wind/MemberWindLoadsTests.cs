@@ -356,4 +356,32 @@ public class MemberWindLoadsTests
             .Sum(l => l.Value * l.Member.Length);
         Assert.Equal(0.57 * fa * (6 + 4 * Math.Sqrt(2)) / (14 + 4 * Math.Sqrt(2)), face1, 3e-3);
     }
+
+    /// <summary>
+    /// Tubo Ø 88,9 cadastrado pelo usuário: a mesma carga do tubo igual do catálogo (seção circular, 8.2), e não a do
+    /// quadrado que envolve o tubo.
+    /// </summary>
+    [Fact]
+    public void Tubo_do_usuario_leva_o_coeficiente_de_secao_circular()
+    {
+        var (catalog, tube) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.CircularTube && Math.Abs(x.p.Dimensions["d"] - 88.9) < 0.2);
+        var embedded = tube.ToCoreSection();
+        // O catálogo do usuário traz o mesmo perfil com outro nome de catálogo.
+        var (before, user) = (ProfileCatalogs.User, new CatalogReference("Usuário (teste do vento)", tube.Designation));
+        double Load(Section s) => Assert.Single(MemberWindLoads.IsolatedBars("V", [Bar(1, 0, 0, 0, 0, 0, 4, s)], Nbr6123.Edition2023, _ => 0.5, 0).Case.UniformLoads).Value;
+        try
+        {
+            ProfileCatalogs.User = ProfileCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes($$"""
+                { "fabricante": "Usuário", "catalogo": "{{user.Catalog}}", "unidade": "mm", "familias": [
+                  { "familia": "Tubos", "formato": "tubo-circular", "fabricacao": "laminado", "cotas": ["d", "t"],
+                    "perfis": [["{{tube.Designation}}", {{tube.Dimensions["d"].ToString(System.Globalization.CultureInfo.InvariantCulture)}}, {{tube.Dimensions["t"].ToString(System.Globalization.CultureInfo.InvariantCulture)}}]] }] }
+                """)));
+            Assert.Equal(Load(embedded), Load(embedded with { Profile = user }), 1e-9);
+        }
+        finally
+        {
+            ProfileCatalogs.User = before;
+        }
+    }
 }

@@ -34,6 +34,20 @@ public static partial class DrawEdits
     private static bool IsMirror(Func<Vec3, Vec3> linear) =>
         Vec3.Dot(Vec3.Cross(linear(Vec3.UnitX), linear(Vec3.UnitY)), linear(Vec3.UnitZ)) < 0;
 
+    /// <summary>A laje levada pela transformação: contorno, aberturas, eixo local, regiões e cabos (todos em coordenadas do modelo).</summary>
+    private static Plate Transformed(Plate p, Func<Vec3, Vec3> point, Func<Vec3, Vec3> linear, bool mirror)
+    {
+        IReadOnlyList<Vector3> Outline(IReadOnlyList<Vector3> o) => Ordered(o.Select(v => Point(v, point)).ToList(), mirror);
+        return p with
+        {
+            Outline = Outline(p.Outline),
+            Openings = p.Openings?.Select(Outline).ToList(),
+            LocalAxisX = p.LocalAxisX is { } x ? Direction(x, linear) : null,
+            Regions = p.Regions?.Select(r => r with { Outline = Outline(r.Outline) }).ToList(),
+            Tendons = p.Tendons?.Select(t => t with { Path = t.Path.Select(v => Point(v, point)).ToList() }).ToList(),
+        };
+    }
+
     /// <summary>Move as lajes e os panos selecionados pela translação e o ponto das cargas pontuais das cascas que andaram.</summary>
     private static ModelDocument MoveSurfaces(ModelDocument d, SelectionSet selection, Vec3 delta)
     {
@@ -41,12 +55,7 @@ public static partial class DrawEdits
         var plates = d.Plates;
         foreach (var id in selection.Plates.Where(d.Plates.ContainsKey))
         {
-            var p = d.Plates[id];
-            plates = plates.SetItem(id, p with
-            {
-                Outline = p.Outline.Select(v => Point(v, T)).ToList(),
-                Openings = p.Openings?.Select(o => (IReadOnlyList<Vector3>)o.Select(v => Point(v, T)).ToList()).ToList(),
-            });
+            plates = plates.SetItem(id, Transformed(d.Plates[id], T, v => v, mirror: false));
         }
 
         var panels = d.LoadPanels;
@@ -78,18 +87,8 @@ public static partial class DrawEdits
         var plateMap = new Dictionary<int, int>();
         foreach (var id in selection.Plates.Where(original.Plates.ContainsKey))
         {
-            var p = original.Plates[id];
             var nid = d.Plates.IsEmpty ? 1 : d.Plates.Keys.Max() + 1;
-            d = d with
-            {
-                Plates = d.Plates.Add(nid, p with
-                {
-                    Id = nid,
-                    Outline = Outline(p.Outline),
-                    Openings = p.Openings?.Select(Outline).ToList(),
-                    LocalAxisX = p.LocalAxisX is { } x ? Direction(x, L) : null,
-                }),
-            };
+            d = d with { Plates = d.Plates.Add(nid, Transformed(original.Plates[id], T, L, mirror) with { Id = nid }) };
             plateMap[id] = nid;
         }
 
@@ -126,6 +125,27 @@ public static partial class DrawEdits
 
         if (plateMap.Count == 0 && panelMap.Count == 0 && shellMap.Count == 0)
             return d;
+
+        // A cópia leva a camada e a armadura da laje, como a barra copiada.
+        var layers = d.LayerAssignments.ToBuilder();
+        void Layer(LayerTarget target, int from, int to)
+        {
+            if (original.LayerAssignments.TryGetValue((target, from), out var name))
+                layers[(target, to)] = name;
+        }
+
+        foreach (var (from, to) in plateMap)
+            Layer(LayerTarget.Plate, from, to);
+        foreach (var (from, to) in panelMap)
+            Layer(LayerTarget.LoadPanel, from, to);
+        foreach (var (from, to) in shellMap)
+            Layer(LayerTarget.Shell, from, to.Id);
+        d = d with
+        {
+            LayerAssignments = layers.ToImmutable(),
+            SlabReinforcements = d.SlabReinforcements.AddRange(original.SlabReinforcements
+                .Where(r => plateMap.ContainsKey(r.Plate)).Select(r => r with { Plate = plateMap[r.Plate] })),
+        };
 
         object? Copy(object load) => load switch
         {

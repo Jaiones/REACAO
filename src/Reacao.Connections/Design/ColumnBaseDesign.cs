@@ -16,8 +16,8 @@ public sealed record ColumnBaseCheck(string Combination, double Axial, double Mo
 
 /// <summary>
 /// Base de pilar montada (roteiro 8.2c, ADR 0161) sobre <see cref="Nbr8800ColumnBase"/>: as cotas do perfil I de
-/// catálogo do pilar e os dados da ligação formam a base da NBR 8800 (6.7), e os esforços vêm das combinações na ponta
-/// do pilar que fica no nó.
+/// catálogo do pilar e os dados da ligação formam a base da NBR 8800 (6.7), e os esforços são os de todas as barras
+/// do nó, em cada combinação (a diagonal presa no pé entra).
 /// </summary>
 public static class ColumnBaseDesign
 {
@@ -51,7 +51,7 @@ public static class ColumnBaseDesign
 
     /// <summary>
     /// Verifica a base em todas as combinações últimas e devolve a de maior aproveitamento (as que não atendem vêm
-    /// antes). N da barra (tração positiva) vira N_Sd de compressão positiva; o momento é o do eixo de maior inércia.
+    /// antes). N (tração positiva) vira N_Sd de compressão positiva; o momento é o do eixo de maior inércia.
     /// </summary>
     public static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {

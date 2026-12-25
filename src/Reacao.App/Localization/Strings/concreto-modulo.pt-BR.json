@@ -186,8 +186,6 @@
   "concreteModule.rate.Fundações": "Fundações",
   "concreteModule.wall.heelTop": "em cima",
   "concreteModule.wall.heelBottom": "embaixo",
-  "concreteModule.stair.notChecked": "Não verificados aqui: flecha e abertura de fissura.",
-  "concreteModule.wall.shearNotChecked": "Não verificado aqui: cortante no fuste, na ponta e no talão.",
   "concreteModule.corbel.noHorizontal": "Hd = 0: nenhuma força horizontal foi considerada; confira retração, temperatura e frenagem no apoio.",
   "concreteModule.standard.title": "Padronizar armaduras por grupo (opcional)",
   "concreteModule.standard.note": "Pilares do mesmo lance e seção, vigas de mesma seção e comprimento e fundações iguais recebem a maior armadura do grupo. Peças com armaduras muito diferentes ficam em grupos separados: a folga diz quanto a armadura de uma peça pode passar da menor do grupo.",
@@ -201,5 +199,10 @@
   "concreteModule.standard.kind.beam": "Vigas",
   "concreteModule.standard.kind.column": "Pilares",
   "concreteModule.standard.kind.foundation": "Fundações",
-  "edit.standardize": "Padronizar armaduras ({0})"
+  "edit.standardize": "Padronizar armaduras ({0})",
+  "concreteModule.stair.bar": "φ da armadura principal (mm)",
+  "concreteModule.stair.service": "Serviço: flecha {0} mm (limite {1} mm), fissura {2} mm (limite {3} mm): {4}.",
+  "concreteModule.stair.serviceFails": "não atende; aumente a espessura ou a armadura",
+  "concreteModule.wall.shear": "Cortante (19.4.1): fuste Vd = {0} e VRd1 = {1} kN/m; ponta {2} e {3}; talão {4} e {5}: {6}.",
+  "concreteModule.wall.shearFails": "não atende sem estribos; aumente a espessura"
 }

@@ -48,16 +48,22 @@ public static class OpenFoamRunner
     public const int Batches = 5;
 
     // Etapas de uma direção: utilitário (nome do log), comando e fração da direção ao fim da etapa. O solver pesa mais.
-    // O decomposePar e o mpirun só entram com mais de um núcleo ($n, contado no script).
-    private static (string Log, string Command, double End)[] Steps(string solver) =>
-    [
-        ("blockMesh", "blockMesh", 0.02),
-        ("snappyHexMesh", "snappyHexMesh -overwrite", 0.15),
-        ("checkMesh", "checkMesh", 0.17),
-        ("decomposePar", "if [ \"$n\" -gt 1 ]; then sed -i \"s/^numberOfSubdomains .*/numberOfSubdomains $n;/\" system/decomposeParDict && " +
-                         "decomposePar -force && for d in processor*; do cp -r constant/boundaryData \"$d\"/constant/; done; else echo serial; fi", 0.18),
-        (solver, $"if [ \"$n\" -gt 1 ]; then mpirun -np \"$n\" {solver} -parallel; else {solver}; fi", 1.0),
-    ];
+    // Com mais de um núcleo ($n, contado no script), o caso é dividido logo depois do blockMesh e a malha refinada
+    // também roda em paralelo. Cada processor recebe o 0/ original (com o grupo "wall"), que serve aos panos que o snappy
+    // cria; o 0/ que o decomposePar escreve lista só os patches do blockMesh.
+    internal static (string Log, string Command, double End)[] Steps(string solver)
+    {
+        static string Parallel(string tool) => $"if [ \"$n\" -gt 1 ]; then mpirun -np \"$n\" {tool} -parallel; else {tool}; fi";
+        return
+        [
+            ("blockMesh", "blockMesh", 0.02),
+            ("decomposePar", "if [ \"$n\" -gt 1 ]; then sed -i \"s/^numberOfSubdomains .*/numberOfSubdomains $n;/\" system/decomposeParDict && " +
+                             "decomposePar -force && for d in processor*; do cp -r constant/boundaryData \"$d\"/constant/; rm -rf \"$d\"/0; cp -r 0 \"$d\"/; done; else echo serial; fi", 0.03),
+            ("snappyHexMesh", Parallel("snappyHexMesh -overwrite"), 0.15),
+            ("checkMesh", Parallel("checkMesh"), 0.17),
+            (solver, Parallel(solver), 1.0),
+        ];
+    }
 
     /// <summary>
     /// Grava o caso em <paramref name="directory"/>, roda e lê os Cp. O solver roda em paralelo nos núcleos físicos da

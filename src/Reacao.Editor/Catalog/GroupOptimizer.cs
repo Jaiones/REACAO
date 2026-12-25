@@ -231,6 +231,10 @@ public static class GroupOptimizer
             return total * Math.Sqrt((d.Z * d.Z * f * f + d.Y * d.Y * g * g) / (d.Z * d.Z + d.Y * d.Y));
         }
 
+        public double DeflectionSpanFactor(int memberId) => inner.DeflectionSpanFactor(memberId);
+
+        // Sem NodeDisplacement: o topo do pilar depende da estrutura inteira, não do perfil em teste; quem o limita é driftRatio.
+
         // Na flecha separada, a vertical cresce com I_y e a horizontal com I_z do perfil em teste.
         public (double Z, double Y)? DeflectionLocal(int memberId, string combination) =>
             inner.DeflectionLocal(memberId, combination) is { } d
@@ -240,7 +244,7 @@ public static class GroupOptimizer
 
     /// <summary>
     /// Maior razão entre o deslocamento horizontal do topo de cada pilar (peça ou barra sozinha) em relação à base e o
-    /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela C.1: H/300 no topo dos pilares de galpão).
+    /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela B.1: H/300 no topo dos pilares de galpão).
     /// </summary>
     private static double? Drift(StructuralModel model, IDesignForces forces, double n)
     {
