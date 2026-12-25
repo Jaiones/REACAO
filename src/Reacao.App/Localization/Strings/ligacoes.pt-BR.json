@@ -70,6 +70,8 @@
   "connections.op.weldPart": "{0} · Solda de {1} mm da peça {2} na peça {3}",
   "connections.op.cut": "{0} · Corte da barra {1} a {2} mm do nó",
   "connections.op.extend": "{0} · Prolongamento da barra {1} em {2} mm além do nó",
+  "connections.addLug": "Pôr dente de cisalhamento",
+  "connections.addLug.tip": "A cortante desta base passa do atrito. Grava o dente calculado e, se preciso, a placa mais grossa; depois calcule de novo.",
   "connections.checkModel": "Verificar pelas combinações do modelo",
   "connections.model.ok": "Atende na combinação {0} (V_Sd = {1} kN): aproveitamento máximo {2}.",
   "connections.model.fail": "Não atende na combinação {0} (V_Sd = {1} kN): aproveitamento máximo {2}.",

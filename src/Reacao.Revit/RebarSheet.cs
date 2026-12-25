@@ -33,46 +33,31 @@ internal static class RebarSheet
     {
         var before = new List<string>();
         var host = found ?? throw new InvalidOperationException($"{the} {bar} não está no projeto.");
-        var rebars = RebarWriter.Existing(doc, [host.Id]);
-        if (rebars.Count == 0)
-            throw new InvalidOperationException($"{the} {bar} não tem armadura do Reação. Receba o pacote com armadura antes.");
-        if (host.AssemblyInstanceId != ElementId.InvalidElementId)
-            throw new InvalidOperationException($"{the} {bar} já está numa montagem. Desfaça a montagem antes de criar a folha.");
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
         var lines = LinesOf(doc, block, before);
 
         return SheetArrange.Compose(doc, $"Folha: {the}", before, (part, warnings) =>
         {
-            if (host is FamilyInstance { StructuralType: StructuralType.Beam })
-                Do(doc, "Junção com a laje", () => Whole(doc, host, warnings));
-            AssemblyInstance? assembly = null;
-            Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
+            var assembly = Assemble(doc, the, host, bar, warnings, with);
             if (axes is not null)
-                Do(doc, "Orientação da montagem", () => assembly!.SetTransform(axes));
+                Do(doc, "Orientação da montagem", () => ((AssemblyInstance)doc.GetElement(assembly)).SetTransform(axes));
 
             // As vistas só podem ser criadas depois de a montagem existir no modelo.
             ViewSheet? sheet = null;
             var (area, tableAt) = (default(RevitSheetArea), XYZ.Zero);
             Do(doc, "Vistas", () =>
             {
-                sheet = AssemblyViewUtils.CreateSheet(doc, assembly!.Id, block.Id);
+                sheet = AssemblyViewUtils.CreateSheet(doc, assembly, block.Id);
                 (sheet.SheetNumber, sheet.Name) = (number, $"Armação {of} {bar}");
-                // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.
-                using (var others = new FilteredElementCollector(doc))
-                {
-                    if (others.OfClass(typeof(AssemblyInstance)).Count(a => a.GetTypeId() == assembly.GetTypeId()) == 1)
-                        Try(warnings, "Nome da montagem", () => assembly.AssemblyTypeName = $"{char.ToUpperInvariant(the[2])}{the[3..]} {bar}");
-                }
-
                 // Sem regenerar, a folha nova ainda não tem contorno.
                 doc.Regenerate();
                 area = AreaOf(sheet, lines);
-                tableAt = draw(sheet, SheetArrange.Part(area, part), assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
+                tableAt = draw(sheet, SheetArrange.Part(area, part), assembly, host, RebarWriter.Existing(doc, [host.Id]).Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
             });
 
             // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
             ViewSchedule? table = null;
-            Do(doc, "Tabela de ferros", () => table = Table(doc, assembly!.Id, $"{the[2..]} {bar}", warnings));
+            Do(doc, "Tabela de ferros", () => table = Table(doc, assembly, $"{the[2..]} {bar}", warnings));
             if (table is not null)
             {
                 Do(doc, "Tabela na folha", () =>
@@ -84,6 +69,45 @@ internal static class RebarSheet
 
             return (sheet!, area);
         });
+    }
+
+    /// <summary>Monta a peça com os vergalhões dela, em transações próprias.</summary>
+    /// <param name="with">Outros elementos da montagem, como as estacas do bloco.</param>
+    internal static ElementId Assemble(Document doc, string the, Element host, int bar, List<string> warnings, IEnumerable<ElementId>? with = null)
+    {
+        var rebars = RebarWriter.Existing(doc, [host.Id]);
+        if (rebars.Count == 0)
+            throw new InvalidOperationException($"{the} {bar} não tem armadura do Reação. Receba o pacote com armadura antes.");
+        if (host.AssemblyInstanceId != ElementId.InvalidElementId)
+            throw new InvalidOperationException($"{the} {bar} já está numa montagem. Desfaça a montagem antes de criar a folha.");
+        if (host is FamilyInstance { StructuralType: StructuralType.Beam })
+            Do(doc, "Junção com a laje", () => Whole(doc, host, warnings));
+        AssemblyInstance? assembly = null;
+        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
+        if (Equal(doc, assembly!) is not null)
+        {
+            // Duas montagens iguais em tudo menos na categoria do nome são tipos diferentes.
+            Do(doc, "Categoria do nome", () => assembly!.NamingCategoryId = new ElementId(BuiltInCategory.OST_Rebar));
+            if (Equal(doc, assembly!) is { } twin)
+                throw new InvalidOperationException($"{the} {bar} é igual à montagem {twin.AssemblyTypeName}, e o Revit daria as vistas de uma à outra. Apague a folha e a montagem dela e crie a folha com as duas juntas.");
+        }
+
+        // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.
+        Do(doc, "Nome da montagem", () =>
+        {
+            using var others = new FilteredElementCollector(doc);
+            if (others.OfClass(typeof(AssemblyInstance)).Count(a => a.GetTypeId() == assembly!.GetTypeId()) == 1)
+                Try(warnings, "Nome da montagem", () => assembly!.AssemblyTypeName = $"{char.ToUpperInvariant(the[2])}{the[3..]} {bar}");
+        });
+        return assembly!.Id;
+    }
+
+    /// <summary>Outra montagem do projeto que o Revit considera igual a esta.</summary>
+    private static AssemblyInstance? Equal(Document doc, AssemblyInstance assembly)
+    {
+        using var others = new FilteredElementCollector(doc);
+        return others.OfClass(typeof(AssemblyInstance)).Cast<AssemblyInstance>().FirstOrDefault(a => a.Id != assembly.Id && a.NamingCategoryId == assembly.NamingCategoryId
+            && AssemblyInstance.CompareAssemblyInstances(a, assembly) is AssemblyDifferenceNone);
     }
 
     /// <summary>
@@ -199,8 +223,9 @@ internal static class RebarSheet
         return table;
     }
 
-    /// <summary>As colunas e a soma por posição de uma tabela de vergalhões.</summary>
-    internal static void Fill(ViewSchedule table, string name, List<string> warnings)
+    /// <summary>As colunas e a soma por posição de uma tabela de vergalhões; no resumo, por bitola.</summary>
+    /// <param name="width">Largura da tabela no papel, em mm.</param>
+    internal static void Fill(ViewSchedule table, string name, List<string> warnings, bool summary = false, double width = 100)
     {
         table.Name = name;
         var definition = table.Definition;
@@ -215,7 +240,7 @@ internal static class RebarSheet
             }
 
             var field = definition.AddField(source);
-            (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(millimeters), ScheduleHorizontalAlignment.Center);
+            (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(millimeters * width / 100), ScheduleHorizontalAlignment.Center);
             if (total && field.CanTotal())
                 field.DisplayType = ScheduleFieldDisplayType.Totals;
             if (unit is not null)
@@ -227,15 +252,47 @@ internal static class RebarSheet
             return field;
         }
 
-        var mark = Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 14);
-        var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", 28);
-        Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 16, total: true);
-        Column(BuiltInParameter.REBAR_ELEM_LENGTH, "Comp. (cm)", 22, UnitTypeId.Centimeters);
-        Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", 20, UnitTypeId.Meters, 0.01, total: true);
+        var mark = summary ? null : Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 11);
+        var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", summary ? 60 : 29);
+        if (!summary)
+        {
+            Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 18, total: true);
+            // As barras de uma posição variam milímetros, e o Revit escreveria "varia".
+            if (Column(BuiltInParameter.REBAR_ELEM_LENGTH, "Comp. (cm)", 22, UnitTypeId.Centimeters) is { } each && each.CanDisplayMinMax())
+                each.DisplayType = ScheduleFieldDisplayType.Max;
+        }
+
+        Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", summary ? 40 : 20, UnitTypeId.Meters, 0.01, total: true);
         foreach (var field in new[] { mark, type }.OfType<ScheduleField>())
             definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
         definition.IsItemized = false;
+        Letter(table);
     }
+
+    /// <summary>Letra das tabelas, como nas pranchas do João: a padrão do projeto é grande para as colunas.</summary>
+    internal static void Letter(ViewSchedule table)
+    {
+        var doc = table.Document;
+        ElementId Type(double size)
+        {
+            var name = $"Reação {size:0.0} mm";
+            using var collector = new FilteredElementCollector(doc);
+            var types = collector.OfClass(typeof(TextNoteType)).Cast<TextNoteType>().ToList();
+            if (types.Find(t => t.Name == name) is { } ready)
+                return ready.Id;
+            var type = types[0].Duplicate(name);
+            type.get_Parameter(BuiltInParameter.TEXT_FONT)?.Set(Font);
+            type.get_Parameter(BuiltInParameter.TEXT_SIZE)?.Set(Paper(size));
+            foreach (var plain in new[] { BuiltInParameter.TEXT_STYLE_BOLD, BuiltInParameter.TEXT_STYLE_ITALIC, BuiltInParameter.TEXT_STYLE_UNDERLINE })
+                type.get_Parameter(plain)?.Set(0);
+            type.get_Parameter(BuiltInParameter.TEXT_WIDTH_SCALE)?.Set(1.0);
+            return type.Id;
+        }
+
+        (table.TitleTextTypeId, table.HeaderTextTypeId, table.BodyTextTypeId) = (Type(3), Type(2), Type(2));
+    }
+
+    internal const string Font = "Arial";
 
     /// <summary>Concreto cinza e armadura azul.</summary>
     internal static void Paint(Document doc, View view, Element host, ViewDetailLevel rebar)
@@ -482,6 +539,13 @@ internal static class RebarSheet
         }
     }
 
+    /// <summary>Primeira letra livre para o corte: o Revit não repete número de detalhe na folha.</summary>
+    internal static string CutLetter(Document doc, ViewSheet sheet)
+    {
+        var used = sheet.GetAllViewports().Select(p => doc.GetElement(p).get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.AsString()).ToHashSet();
+        return Enumerable.Range(0, 26 * 27).Select(i => (i < 26 ? "" : $"{(char)('A' + i / 26 - 1)}") + (char)('A' + i % 26)).First(l => !used.Contains(l));
+    }
+
     /// <summary>
     /// Linhas do carimbo em milímetros da folha, que são as da família: o Revit põe o carimbo na origem. A folha não as entrega, e a
     /// família só abre fora de transação.
@@ -608,7 +672,8 @@ internal static class RebarSheet
     /// <summary>Grampo: um trecho reto só, fora os ganchos.</summary>
     internal static bool IsTie(Rebar rebar) => rebar.GetTransformedCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0).Count == 1;
 
-    internal static string MarkOf(Rebar rebar) => rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.AsString() ?? "";
+    /// <summary>Marca da barra no Reação, mesmo que uma folha já a tenha numerado.</summary>
+    internal static string MarkOf(Rebar rebar) => RebarMarks.Of(rebar);
 
     /// <summary>Posições do primeiro e do último estribo do conjunto na direção, em pés; arredondadas para comparar conjuntos.</summary>
     internal static (double From, double To) Range(Rebar rebar, XYZ along)

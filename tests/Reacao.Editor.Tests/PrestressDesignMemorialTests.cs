@@ -14,8 +14,7 @@ public sealed class PrestressDesignMemorialTests
 {
     private const double E = 26_838_405, L = 4, B = 2;
 
-    [Fact]
-    public void Ultimate_and_cracking_tables_take_the_governing_station_of_each_strip()
+    internal static StructuralModel Slab()
     {
         var c30 = new Material("C30", E, 25, E / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
         var m = new StructuralModel();
@@ -39,6 +38,13 @@ public sealed class PrestressDesignMemorialTests
         var p = m.AddLoadCase(new LoadCase("P"));
         m.AddCombination(new LoadCombination("ELU", [(q, 1.4), (p, 1.2)]) { Kind = CombinationKind.UltimateNormal });
         m.AddCombination(new LoadCombination("FREQ", [(q, 1.0), (p, 1.0)]) { Kind = CombinationKind.ServiceFrequent });
+        return m;
+    }
+
+    [Fact]
+    public void Ultimate_and_cracking_tables_take_the_governing_station_of_each_strip()
+    {
+        var m = Slab();
         var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
 
         var all = SlabChecks.PrestressedUltimate(m, set);

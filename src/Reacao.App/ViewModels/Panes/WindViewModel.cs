@@ -242,6 +242,7 @@ public sealed partial class WindViewModel : Document
             Panels = _document.Wind?.Panels ?? WindEdits.EnvelopePanels(_document), // 0,04 é o padrão: fica nulo para o arquivo não mudar à toa.
             Friction = Friction is { } f && Math.Abs(f.Value - WindCaseGenerator.DefaultFriction) > 1e-9 ? f.Value : null, Eccentric = Eccentric,
             DominantOpening = opening,
+            IsolatedFriction = _document.Wind?.IsolatedFriction, // sem campo na tela: mantém o que veio do arquivo
         };
 
         WindSettings? Fail(string key)

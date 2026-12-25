@@ -96,9 +96,11 @@ public static class Nbr8800ColumnBase
 
         var notes = new List<string>();
         var ok = true;
+        var narrow = 0.0;
         if (ly < bf + 0.025)
         {
             ok = false;
+            narrow = (bf + 0.025) / ly;
             notes.Add("ℓ_y menor que b_f + 25 mm (6.7.2.1).");
         }
 
@@ -223,10 +225,30 @@ public static class Nbr8800ColumnBase
             Norm = Nbr8800.Ref("6.7.2.2"),
             Verdict = Nbr8800.Verdict(tmin, b.PlateThickness),
         });
-        // O aproveitamento traz também o contato no concreto, para a base reprovada por σ_c não aparecer abaixo de 1; em C3
+        var slip = 0.0;
+        if (shear > 0)
+        {
+            // Sem compressão no concreto não há razão V_Sd/V_Rd a mostrar; reprova com 1,00.
+            slip = vrd > 0 ? shear / vrd : 1;
+            root.Add(new CalcStep
+            {
+                Id = "nbr8800.base.atrito",
+                Title = shear <= vrd ? "Cortante por atrito" : vrd > 0
+                    ? "Cortante acima do atrito: pede placa de cisalhamento ou arruelas soldadas"
+                    : "Sem compressão no concreto não há atrito: a cortante pede placa de cisalhamento ou arruelas soldadas",
+                Formula = "V_Sd ≤ V_Rd = μ·σ·ℓ_c·ℓ_y/γ_a2 ≤ τ_c,Rd·ℓ_x·ℓ_y",
+                Symbols = new[] { S("V_Sd", shear, "kN", "cortante") },
+                Value = vrd,
+                Unit = "kN",
+                Norm = Nbr8800.Ref("6.7.2.3"),
+                Verdict = new TrailVerdict(shear <= vrd, slip),
+            });
+        }
+
+        // O aproveitamento traz também o contato no concreto e a largura mínima, para a base reprovada por eles não aparecer abaixo de 1; em C3
         // e T3 o método impõe σ_c = σ_c,Rd na faixa comprimida, e isso não é aproveitamento.
         var contact = kase is "C1" or "C2" ? sigma / sigmaRd : 0;
-        root.Verdict = new TrailVerdict(ok, Math.Max(Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter), contact));
+        root.Verdict = new TrailVerdict(ok, Math.Max(Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter), Math.Max(Math.Max(contact, slip), narrow)));
         root.Comment = notes.Count == 0 ? "Condições de 6.7.1.5 atendidas." : string.Join(" ", notes);
         return new ColumnBaseResult(kase, tmin, dbmin, ft, sigma, vrd, ok, root);
     }

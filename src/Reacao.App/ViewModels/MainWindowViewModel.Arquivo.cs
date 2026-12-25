@@ -75,6 +75,8 @@ public sealed partial class MainWindowViewModel
             RememberRecent(path);
             if (CatalogLinkMessage() is { Length: > 0 } links)
                 Message = links;
+            if (Session.RecheckPunching)
+                Message = _l["open.recheckPunching"];
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {

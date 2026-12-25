@@ -102,7 +102,7 @@ internal static class SheetArrange
     }
 
     /// <summary>Afasta as etiquetas de cima dos textos de cota, das marcas de corte e umas das outras.</summary>
-    private static void Labels(Document doc, View view)
+    internal static void Labels(Document doc, View view)
     {
         List<T> In<T>() where T : Element
         {
@@ -194,7 +194,7 @@ internal static class SheetArrange
         return new(across.Min(), up.Min(), across.Max() - across.Min(), up.Max() - up.Min());
     }
 
-    private static RevitSheetArea On(Outline outline)
+    internal static RevitSheetArea On(Outline outline)
     {
         using (outline)
         {

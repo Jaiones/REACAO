@@ -67,6 +67,7 @@ public sealed partial class MainWindowViewModel
         if (checks?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(checks))
         {
             checks = create();
+            checks.Work = this;
             checks.SelectMember = id =>
             {
                 Interaction.Tool = ToolMode.Select;

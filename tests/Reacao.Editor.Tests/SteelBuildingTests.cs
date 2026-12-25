@@ -62,7 +62,7 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
         Case("VY", LoadNature.Variable, false, x => Math.Abs(x.Start.Y) < 1e-6 ? (LoadDirection.GlobalY, 1.2 * q * Trib(x.Start.X, SpansX)) : null);
         var d = ModelBridge.FromModel(m);
         int K(int i) => d.LoadCases[i].Key;
-        var panels = d.LoadPanels.Keys.ToList();
+        var panels = d.LoadPanels.Values.Where(p => p.Outline.All(v => Math.Abs(v.Z - p.Outline[0].Z) < 1e-9)).Select(p => p.Id).ToList();
         d = PanelEdits.SetLoad(panels, K(0), -3.5).Apply(d);
         d = PanelEdits.SetLoad(panels, K(1), -3.0).Apply(d);
         d = PropertyEdits.AddCombination("ELU 01 — 1,4 G + 1,5 Q", [new(K(0), 1.4), new(K(1), 1.5)]).Apply(d);
@@ -87,7 +87,7 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
         Assert.Equal(5 * 12, d.Members.Values.Count(m => C(m) == "Prédio · vigas secundárias"));
         Assert.Equal(5, d.Diaphragms.Count);
         Assert.All(d.Diaphragms, x => Assert.Equal(12 + 3 * 6, x.Nodes.Count)); // pilares e pontas das secundárias
-        Assert.Equal(5 * 6, d.LoadPanels.Count);
+        Assert.Equal(5 * 6 + 5 * (2 * 3 + 2 * 2), d.LoadPanels.Count); // pisos e fachadas
         Assert.Equal(5 * 9, d.Pieces.Count);
 
         // Secundária: torção solta no início, rotulada no fim; viga mista com fôrma perpendicular e conectores até o meio do vão.
