@@ -16,6 +16,8 @@ namespace Reacao.Mcp.Tests;
 /// barras pela leitura e vento só nas barras. Os números de engenharia vêm do solver; os testes conferem que a
 /// montagem pelo assistente chega ao mesmo modelo que a tela.
 /// </summary>
+// Fora do paralelo: outra sessão aberta ao mesmo tempo troca os perfis do arquivo no cadastro único do programa.
+[Collection(nameof(AnalysisCacheTests))]
 public sealed class ReceivedProjectTests
 {
     private static Proposal Propose(DocumentSession s, string json) =>
