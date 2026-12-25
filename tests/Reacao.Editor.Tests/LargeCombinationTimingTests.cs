@@ -71,6 +71,8 @@ public sealed class LargeCombinationTimingTests(ITestOutputHelper output)
     /// <remarks>
     /// Medição, rodada à mão (dotnet test --filter LargeCombinationTiming -- xUnit.Explicit=on). Em 22/12, em Debug
     /// com 4 núcleos: linear 3,6 s; P-Delta 77 s antes e 35 s depois de reaproveitar as fatorações (19 s sem a confirmação direta da última iteração).
+    /// Em 25/12, em Release com 4 núcleos e o coletor de servidor do aplicativo (com as barras em 2 trechos na 2ª ordem):
+    /// linear 2,6 s; P-Delta 10,5 s antes e 9,5 s depois da geométrica global guardada por barra e dos gradientes conjugados.
     /// </remarks>
     [Theory(Explicit = true)]
     [InlineData(false)]
@@ -86,12 +88,15 @@ public sealed class LargeCombinationTimingTests(ITestOutputHelper output)
         var run = clock.Elapsed;
         Assert.False(results.HasErrors, string.Join(" | ", results.Messages.Select(x => x.Text)));
         clock.Restart();
-        var envelope = results.States.Single(s => s.Kind == ResultKind.Envelope).Envelope!;
+        var state = results.States.Single(s => s.Kind == ResultKind.Envelope);
+        var envelope = state.Envelope!;
         var peak = 0.0;
         foreach (var member in model.Members)
             for (var x = 0; x <= 10; x++)
             {
-                (Reacao.Solver.InternalForces max, Reacao.Solver.InternalForces min) = envelope.InternalForcesAt(member.Id, member.Length * x / 10);
+                // Em 2ª ordem as barras são divididas no cálculo: a tela lê pelos trechos (Locate).
+                var (piece, at) = state.Locate(member.Id, member.Length * x / 10);
+                (Reacao.Solver.InternalForces max, Reacao.Solver.InternalForces min) = envelope.InternalForcesAt(piece, at);
                 peak = Math.Max(peak, Math.Max(Math.Abs(max.Mz), Math.Abs(min.Mz)));
             }
 

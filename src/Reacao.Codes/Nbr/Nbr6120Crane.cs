@@ -23,6 +23,8 @@ public sealed record CraneWheels(
 /// </summary>
 public static class Nbr6120Crane
 {
+    private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+
     /// <summary>
     /// Monta as posições ao longo dos dois caminhos de rolamento, a cada <paramref name="step"/>, com todas as rodas
     /// dentro do caminho. Cargas verticais para baixo (−Z), a transversal no plano horizontal, perpendicular ao caminho,
@@ -114,7 +116,12 @@ public static class Nbr6120Crane
                 {
                     var side = trolleyOnA ? "A" : "B";
                     var label = senses.Length == 1 ? "" : sense > 0 ? ", H+" : ", H−";
-                    var lc = new LoadCase($"{name} x = {x:0.###} m, trole em {side}{label}") { Nature = LoadNature.Variable };
+                    var lc = new LoadCase($"{name} x = {x:0.###} m, trole em {side}{label}")
+                    {
+                        Nature = LoadNature.Variable,
+                        // Quem assina precisa ver as cargas adotadas (Anexo C da NBR 6120): rodas, impacto e forças horizontais.
+                        Description = string.Create(PtBr, $"Ponte rolante (NBR 6120, Anexo C): {n} rodas por lado, {crane.MaxWheelLoad:0.##} kN por roda no lado do trole e {crane.MinWheelLoad:0.##} kN no outro, mais o impacto de {crane.Impact * 100:0.#}% nas rodas; transversal {crane.TransversePerSide:0.##} kN e longitudinal {crane.LongitudinalPerSide:0.##} kN por lado."),
+                    };
                     foreach (var (chain, max) in new[] { (a, trolleyOnA), (b, !trolleyOnA) })
                     {
                         var v = factor * (max ? crane.MaxWheelLoad : crane.MinWheelLoad);

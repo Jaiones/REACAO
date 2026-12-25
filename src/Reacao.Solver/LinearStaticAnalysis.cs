@@ -350,7 +350,13 @@ public static class LinearStaticAnalysis
 
             NodeToLocal = MemberMatrices.NodeToLocal(m);
             Global = MemberMatrices.ToGlobal(NodeToLocal, Connected);
+            _geometricGlobal = new Lazy<double[,]>(() => MemberMatrices.ToGlobal(NodeToLocal, MemberMatrices.GeometricStiffness(Stiffness.L, 1)));
         }
+
+        private readonly Lazy<double[,]> _geometricGlobal;
+
+        /// <summary>Rigidez geométrica global para esforço normal unitário (só usada sem ligação condensada).</summary>
+        public double[,] GeometricGlobal => _geometricGlobal.Value;
 
         public static MemberCache Of(Member m) => Table.GetValue(m, x => new MemberCache(x));
 
@@ -392,30 +398,46 @@ public static class LinearStaticAnalysis
 
     /// <summary>Opções de uma resolução do sistema.</summary>
     /// <summary>
-    /// Resolve K·x = f com a fatoração de uma matriz vizinha P (refinamento iterativo: x += P⁻¹·(f − K·x)). Serve
+    /// Resolve K·x = f com a fatoração de uma matriz vizinha P (gradientes conjugados precondicionados por P). Serve
     /// quando K − P é pequena diante de K, como entre as iterações do P-Delta (só a rigidez geométrica muda). Nulo
     /// quando não converge depressa (K longe de P, ou perto da flambagem): aí quem chama fatora K.
     /// </summary>
     private static double[]? Refine(SparseMatrix k, Cholesky nearby, double[] f, double[]? start)
     {
+        // Gradientes conjugados com a fatoração vizinha como precondicionador: K é simétrica e, enquanto não há
+        // flambagem, positiva definida. Converge em menos passos que o refinamento iterativo simples (cada passo custa
+        // o mesmo: um produto por K e uma solução com a fatoração). Curvatura não positiva = perda de rigidez: devolve
+        // nulo e a matriz é fatorada (a fatoração acusa a flambagem).
+        var n = f.Length;
         var x = start is null ? nearby.Solve(f) : (double[])start.Clone();
+        var kx = k.Multiply(x);
+        var r = new double[n];
+        for (var i = 0; i < n; i++)
+        {
+            r[i] = f[i] - kx[i];
+        }
+
+        var z = nearby.Solve(r);
+        var p = (double[])z.Clone();
+        var rz = Dot(r, z);
         var previous = double.PositiveInfinity;
         for (var iteration = 0; iteration < 40; iteration++)
         {
-            var kx = k.Multiply(x);
-            var r = new double[f.Length];
-            for (var i = 0; i < r.Length; i++)
+            var kp = k.Multiply(p);
+            var curvature = Dot(p, kp);
+            if (!(curvature > 0))
             {
-                r[i] = f[i] - kx[i];
+                return rz == 0 ? x : null;
             }
 
-            var dx = nearby.Solve(r);
+            var alpha = rz / curvature;
             double size = 0, step = 0;
-            for (var i = 0; i < x.Length; i++)
+            for (var i = 0; i < n; i++)
             {
-                x[i] += dx[i];
+                x[i] += alpha * p[i];
+                r[i] -= alpha * kp[i];
                 size = Math.Max(size, Math.Abs(x[i]));
-                step = Math.Max(step, Math.Abs(dx[i]));
+                step = Math.Max(step, Math.Abs(alpha * p[i]));
             }
 
             if (step <= 1e-13 * size)
@@ -423,17 +445,36 @@ public static class LinearStaticAnalysis
                 return x;
             }
 
-            if (step > 0.5 * previous || double.IsNaN(step))
+            if (double.IsNaN(step) || (iteration >= 2 && step > previous))
             {
-                // Parou de cair: no piso do arredondamento (resíduo f − K·x em dupla precisão) a solução já é tão boa
-                // quanto a da fatoração direta; acima dele, converge devagar demais ou diverge.
+                // Parou de cair: no piso do arredondamento a solução já é tão boa quanto a da fatoração direta; acima
+                // dele, converge devagar demais.
                 return step <= 1e-10 * size ? x : null;
             }
 
             previous = step;
+            z = nearby.Solve(r);
+            var next = Dot(r, z);
+            var beta = next / rz;
+            rz = next;
+            for (var i = 0; i < n; i++)
+            {
+                p[i] = z[i] + beta * p[i];
+            }
         }
 
         return null;
+    }
+
+    private static double Dot(double[] a, double[] b)
+    {
+        var sum = 0.0;
+        for (var i = 0; i < a.Length; i++)
+        {
+            sum += a[i] * b[i];
+        }
+
+        return sum;
     }
 
     internal sealed class SolveOptions
@@ -804,6 +845,7 @@ public static class LinearStaticAnalysis
                 options.Connections is not null && options.Connections.TryGetValue(m.Id, out var pair) ? pair : null;
             double[,]? kLinear = null;
             double[,]? extraLocal = null;
+            double? geometricGlobal = null;
             var inactive = off.Contains(m.Id);
             if (options.AxialForces is not null && options.AxialForces.TryGetValue(m.Id, out var axial) && axial != 0
                 && !inactive)
@@ -823,6 +865,22 @@ public static class LinearStaticAnalysis
                     bool[]? contact = null;
                     options.FoundationContact?.TryGetValue(m.Id, out contact);
                     (kl, fef, foundation) = FoundationElement.Build(m, stiffness, loads, contact, axial);
+                }
+                else if (ReferenceEquals(kl, cache.Local) && replaced is null && cache.Recover is null)
+                {
+                    // Barra sem ligação a condensar (o caso comum do P-Delta): a diferença para a linear é a própria
+                    // geométrica, e a global sai da guardada para N = 1 (Kg é linear em N), sem transformar de novo.
+                    kl = (double[,])kl.Clone();
+                    for (var i = 0; i < MemberMatrices.Size; i++)
+                    {
+                        for (var j = 0; j < MemberMatrices.Size; j++)
+                        {
+                            kl[i, j] += kgeo[i, j];
+                        }
+                    }
+
+                    geometric[m.Id] = kgeo;
+                    geometricGlobal = axial;
                 }
                 else
                 {
@@ -904,7 +962,9 @@ public static class LinearStaticAnalysis
             }
 
             var b = cache.NodeToLocal;
-            var kg = ReferenceEquals(kc, cache.Connected) ? cache.Global : MemberMatrices.ToGlobal(b, kc);
+            var kg = ReferenceEquals(kc, cache.Connected) || geometricGlobal is not null ? cache.Global : MemberMatrices.ToGlobal(b, kc);
+            var unitGeometric = geometricGlobal is null ? null : cache.GeometricGlobal;
+            var geometricAxial = geometricGlobal ?? 0;
             var feg = MemberMatrices.TransposeMultiply(b, fc);
 
             var start = DofPerNode * index[m.Start.Id];
@@ -921,7 +981,7 @@ public static class LinearStaticAnalysis
                 f[map[i]] -= feg[i];
                 for (var j = 0; j < MemberMatrices.Size; j++)
                 {
-                    k.Add(map[i], map[j], kg[i, j]);
+                    k.Add(map[i], map[j], unitGeometric is null ? kg[i, j] : kg[i, j] + geometricAxial * unitGeometric[i, j]);
                 }
             }
 
