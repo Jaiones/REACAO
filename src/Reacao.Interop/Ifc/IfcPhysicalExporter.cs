@@ -119,6 +119,21 @@ public static class IfcPhysicalExporter
             element.Name = $"Barra {m.Id}";
             element.ObjectType = m.Section.Name;
             Add(element, m.Material.Name, m.Material.Kind);
+            // Furos na alma: abertura extrudada no y local, que atravessa só a alma (o furo fica entre as mesas). A posição conta
+            // do início da barra deformável; shortcut: trecho rígido inicial tomado como ao longo do eixo.
+            var through = m.Section.Bounds is { } b ? 2 * (b.YMax - b.YMin) + 0.1 : 2.0;
+            foreach (var o in m.WebOpenings)
+            {
+                IfcProfileDef hole = o.Shape == WebOpeningShape.Circle ? new IfcCircleProfileDef(db, "Furo", o.Width / 2)
+                    : o.CornerRadius > 0 ? new IfcRoundedRectangleProfileDef(db, "Furo", o.Width, o.Height, o.CornerRadius)
+                    : new IfcRectangleProfileDef(db, "Furo", o.Width, o.Height);
+                var at = new IfcAxis2Placement3D(new IfcCartesianPoint(db, -through / 2, o.Offset, o.Position + m.OffsetAtStart.Length - start),
+                    new IfcDirection(db, 1, 0, 0), new IfcDirection(db, 0, 0, 1));
+                // Perfil do furo: x ao longo da barra, y = −z local (o furo é simétrico, o centro já está no deslocamento).
+                var solid = new IfcExtrudedAreaSolid(hole, at, new IfcDirection(db, 0, 0, 1), through);
+                _ = new IfcOpeningElement(element, new IfcLocalPlacement(placement, new IfcAxis2Placement3D(new IfcCartesianPoint(db, 0, 0, 0))),
+                    new IfcProductDefinitionShape(new IfcShapeRepresentation(solid))) { Name = "Furo na alma" };
+            }
             drawn[(false, m.Id)] = element;
         }
 

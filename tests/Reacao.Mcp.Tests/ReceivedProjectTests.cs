@@ -541,4 +541,28 @@ public sealed class ReceivedProjectTests
         var e = Assert.Throws<ProposalException>(() => Propose(s, json));
         Assert.Contains(reason, e.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Pano_pela_lista_de_barras_carrega_so_as_escolhidas()
+    {
+        // Oitão: a carga da parede (pano vertical em y = 0) vai só para a viga de cima, como no modelo da tela, e não para a
+        // de baixo, que também está no plano. Soma: 2 kN/m² × 6 × 3 m = 36 kN na viga de cima.
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"acrescentar_barra","xi":0,"yi":0,"zi":3,"xf":6,"yf":0,"zf":3,"secao":"W 200 x 26,6","material":"A572-50","funcao":"viga"},
+             {"tipo":"acrescentar_barra","xi":0,"yi":0,"zi":0,"xf":6,"yf":0,"zf":0,"secao":"W 200 x 26,6","material":"A572-50","funcao":"viga"},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"}]
+            """);
+        var top = s.Document.Members.Values.Single(m => m.Start.Z == 3).Id;
+        var p = Propose(s, $$"""[{"tipo":"acrescentar_pano","contorno":[[0,0,0],[6,0,0],[6,0,3],[0,0,3]],"caso":"Q","valor":-2,"barras":[{{top}}]}]""");
+        Assert.Contains($"carga só nas barras {top}", p.Changes[0][0].Depois);
+        Assert.True(p.Apply(s.History, [0]));
+        var panel = Assert.Single(s.Document.LoadPanels.Values);
+        Assert.Equal([top], panel.Members);
+        var model = Reacao.Editor.Document.ModelBridge.ToModel(s.Document);
+        var r = Reacao.Core.Preprocessing.PanelLoadDistribution.Distribute(model, model.LoadPanels.Single(), new PanelLoad(panel.Id, -2, LoadDirection.GlobalZ));
+        Assert.All(r.Loads, l => Assert.Equal(top, l.Member.Id));
+        Assert.Equal(-36, r.Loads.Sum(l => l.StartValue * ((l.EndPosition ?? l.Member.Length) - l.StartPosition)), 1e-6);
+        Assert.Contains("inexistentes", Assert.Throws<ProposalException>(() => Propose(s, """[{"tipo":"acrescentar_pano","contorno":[[0,0,0],[6,0,0],[6,0,3],[0,0,3]],"barras":[99]}]""")).Message);
+    }
 }

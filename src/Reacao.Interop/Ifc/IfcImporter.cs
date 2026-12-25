@@ -95,7 +95,7 @@ public static class IfcImporter
         var warnings = new List<string>();
         var analysis = db.OfType<IfcStructuralAnalysisModel>().FirstOrDefault()
             ?? throw new InvalidDataException(Physical(db) is > 0 and var n
-                ? $"O IFC tem {n} elemento(s) físico(s) (vigas, pilares, lajes, paredes), mas não tem modelo analítico (IfcStructuralAnalysisModel). O Reação lê só o modelo analítico: exporte-o do programa de origem, ou use o IFC como referência."
+                ? $"O IFC tem {n} elemento(s) físico(s) (vigas, pilares, lajes, paredes), mas não tem modelo analítico (IfcStructuralAnalysisModel). O Reação lê só o modelo analítico: exporte-o do programa de origem, ou abra o IFC como máscara de fundo (painel Máscaras > Importar), para lançar a estrutura por cima."
                 : "O arquivo IFC não tem modelo analítico (IfcStructuralAnalysisModel).");
         if (db.OfType<IfcStructuralAnalysisModel>().Count() > 1)
         {
@@ -234,9 +234,14 @@ public static class IfcImporter
                 AxialLimit = limit,
                 ConnectionAtStart = Connection(start),
                 ConnectionAtEnd = Connection(end),
-                Design = IfcNames.FromJson<MemberDesign>(Text(c.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values)), IfcNames.MemberSet, IfcNames.Design)),
+                Design = IfcNames.FromJson<MemberDesign>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Design)),
+                WebOpenings = IfcNames.FromJson<List<MemberWebOpening>>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.WebOpenings)) is { } holes
+                    && holes.All(o => o is not null && o.Problem(double.PositiveInfinity, null) is null) ? holes : [],
             });
         }
+
+        static IEnumerable<(string?, IEnumerable<IfcProperty>)> OwnSets(IfcStructuralCurveMember c) =>
+            c.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values));
 
         // Nós ligados à barra que caem no meio dela: a barra não passa por eles no cálculo enquanto não for dividida.
         var onMembers = new HashSet<Node>();
@@ -887,7 +892,7 @@ public static class IfcImporter
     /// Fatores do arquivo para m, kN e kg, pelas unidades de comprimento, força e massa do projeto: SI com prefixo ou
     /// convertidas (polegada, libra-força...). As unidades derivadas (pressão, inércia...) saem dessas três.
     /// </summary>
-    private static IfcUnits Units(DatabaseIfc db, List<string> warnings)
+    internal static IfcUnits Units(DatabaseIfc db, List<string> warnings)
     {
         var units = db.Project?.UnitsInContext?.Units.OfType<IfcNamedUnit>().ToList() ?? new List<IfcNamedUnit>();
         double Scale(IfcUnitEnum type, string name)

@@ -195,6 +195,17 @@ public sealed class FoundationsModuleTests : IDisposable
         Assert.Equal("", f.Error);
         var solo = Assert.Single(f.Checks, x => x.Item == "Tensão no solo da sapata de divisa");
         Assert.True(solo.Ok);
+
+        // Viga alavanca com a seção digitada: armadura de cima e estribos pelos esforços da verificação junto ao pilar
+        // (AssociatedFootings.LeverBeam, frente Concreto); a pendência VIGA_ALAVANCA sai porque a tela respondeu.
+        var lever = Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]);
+        Assert.True(lever.Ok);
+        Assert.StartsWith("As = ", lever.Utilization);
+        Assert.DoesNotContain(f.Notes, n => n.Contains("viga alavanca", StringComparison.OrdinalIgnoreCase) && n.Contains("não", StringComparison.OrdinalIgnoreCase) && !n.Contains("aterro", StringComparison.OrdinalIgnoreCase));
+        (f.LeverBw, f.LeverH) = ("0,08", "0,20"); // seção pequena demais: a biela esmaga ou passa da armadura máxima
+        f.CheckCommand.Execute(null);
+        Assert.False(Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]).Ok);
+        (f.LeverBw, f.LeverH) = ("0,25", "0,60");
         f.Node2 = "";
 
         f.Kind = f.Kinds[3];

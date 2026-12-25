@@ -81,6 +81,7 @@ public static class MemberDesignEdits
                     OffsetAtStart = copy.OffsetAtStart, OffsetAtEnd = copy.OffsetAtEnd, WarpingRestraint = copy.WarpingRestraint,
                     SectionAtEnd = copy.SectionAtEnd, SectionStations = copy.SectionStations, InertiaVariation = copy.InertiaVariation, AxialLimit = copy.AxialLimit,
                     Modifiers = copy.Modifiers, Foundation = copy.Foundation, Design = newDesign, Criterion = link, Placement = newPlacement,
+                    WindExtraWidth = copy.WindExtraWidth, WebOpenings = copy.WebOpenings,
                 });
             }
 

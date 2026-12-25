@@ -874,6 +874,7 @@ public static class PanelMesher
                 Criterion = m.Criterion,
                 Placement = m.Placement,
                 WindExtraWidth = m.WindExtraWidth,
+                WebOpenings = m.WebOpeningsBetween(t0 * m.Length, t1 * m.Length, i + 2 == stations.Count),
             };
             pieces.Add(model.AddMember(piece));
             parts.Add((piece, t0, t1));
