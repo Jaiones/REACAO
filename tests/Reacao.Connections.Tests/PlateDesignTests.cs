@@ -74,6 +74,29 @@ public class PlateDesignTests
         Assert.Equal(19.5 / rd, weld.Verdict!.Utilization, 1e-9);
     }
 
+    /// <summary>
+    /// Grupo de Pfeil 3.5.6 (8. ed., p. 84-85, V = 39 kN a 200 mm) com N = 20 kN na viga: forma fechada do método
+    /// elástico com N/n somado na direção da viga (Pfeil, item 3.4.2), chapa 220 × 12 à tração (NBR 8800, 6.5.4 e 5.2)
+    /// e os cordões com a resultante √(V² + N²)/2.
+    /// </summary>
+    [Fact]
+    public void Chapa_de_cisalhamento_le_a_forca_normal_da_viga()
+    {
+        var root = ShearPlateDesign.Check(Pfeil356(), 0.008, "MR250", 39, axial: 20);
+        // Σr² = 6·0,05² + 4·0,06² = 0,0294 m²; M = 39·0,2 = 7,8 kN·m; parafuso do canto.
+        var fx = 20.0 / 6 + 7.8 * 0.06 / 0.0294;
+        var fy = 39.0 / 6 + 7.8 * 0.05 / 0.0294;
+        Assert.Equal(Math.Sqrt(fx * fx + fy * fy), Step(root, "Força no parafuso mais solicitado").Value, 1e-6);
+        var plate = Step(root, "Chapa à força normal");
+        Assert.Equal(20 / plate.Value, plate.Verdict!.Utilization, 1e-9);
+        Assert.Equal(0.22 * 0.012 * 250e3 / 1.10, plate.Value, 1e-6); // escoamento da bruta governa
+        Assert.NotNull(Step(root, "Alma da viga à força normal, na altura da chapa").Verdict);
+        var weld = Step(root, "Solda da chapa no apoio, por cordão");
+        Assert.Equal(Math.Sqrt(39 * 39 + 20 * 20) / 2 / weld.Value, weld.Verdict!.Utilization, 1e-9);
+        // Sem N, nada de tração na trilha.
+        Assert.DoesNotContain(ShearPlateDesign.Check(Pfeil356(), 0.008, "MR250", 39).Steps, s => s.Title == "Chapa à força normal");
+    }
+
     [Fact]
     public void Chapa_de_cisalhamento_falha_com_a_cortante_grande()
     {

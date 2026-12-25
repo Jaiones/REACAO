@@ -290,7 +290,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 return;
             }
 
-            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v));
+            // N também (a chapa de cisalhamento lê); campo vazio ou inválido conta como zero.
+            _ = double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n);
+            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), double.IsFinite(n) ? Math.Abs(n) : 0);
             if (problem is not null)
             {
                 Error = problem;

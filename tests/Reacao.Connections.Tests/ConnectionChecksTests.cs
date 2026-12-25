@@ -116,4 +116,34 @@ public class ConnectionChecksTests
         Assert.Equal(ShearPlateDesign.Check(shear, 0.0063, "MR250", 100).Verdict, ConnectionChecks.Check(model, shear, 100).Trail!.Verdict);
         Assert.Equal(EndPlateDesign.Check(end, 0.0063, "MR250", 0.0095, "MR250", 100).Verdict, ConnectionChecks.Check(model, end, 100).Trail!.Verdict);
     }
+
+    private sealed class Small(double n, double flat) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            memberId == 2 ? new[] { new SectionForces(0, n, flat, 20, 0, 0, 0), new SectionForces(6, n, flat, -20, 0, 0, 0) } : [];
+    }
+
+    [Fact]
+    public void Chapa_de_cisalhamento_le_N_e_manda_a_cortante_fora_do_plano_aos_elementos_finitos()
+    {
+        var (model, _) = Model();
+        var bolts = new BoltGroup(0.016, "ASTM F3125 A325", 3, 1, 0.070, 0, 0.040, 0.040);
+        var shear = new ShearPlateConnection(8, 1, 1, 2, SupportFace.ColumnFlange, new ConnectionPlate(0.010, 0.10, 0.22, "MR250"), bolts, new FilletWeld(0.008, 0.22, 485e3));
+        model.Connections = new SteelConnection[] { shear };
+
+        // N = 10 kN: a forma fechada lê (passo da chapa à tração) e nada fica "não verificado".
+        var axial = Assert.Single(ConnectionChecks.Run(model, new Small(10, 0))).Trail!;
+        Assert.Contains(axial.All(), x => x.Title == "Chapa à força normal");
+        Assert.DoesNotContain(axial.All(), x => x.Id.StartsWith("ligacao.nao-verificado", StringComparison.Ordinal));
+        Assert.True(axial.Verdict!.Ok, string.Join("; ", axial.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => $"{x.Title} {x.Verdict!.Utilization:F2}")));
+
+        // Cortante de 2 kN no plano das mesas (mais de 5% de V = 20 kN): a ligação vai como genérica aos elementos finitos nessa combinação.
+        var flat = Assert.Single(ConnectionChecks.Run(model, new Small(0, 2))).Trail!;
+        var fem = Assert.Single(flat.All(), x => x.Id == "ligacao.nao-verificado");
+        Assert.NotEmpty(fem.Steps);
+        Assert.True(fem.Verdict!.Ok, string.Join("; ", fem.Steps.Where(x => !x.Verdict!.Ok).Select(x => $"{x.Title} {x.Value:F2}")));
+        Assert.True(flat.Verdict!.Ok);
+    }
 }

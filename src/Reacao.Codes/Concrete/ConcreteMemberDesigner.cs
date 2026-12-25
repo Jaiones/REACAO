@@ -11,8 +11,10 @@ namespace Reacao.Codes.Concrete;
 
 /// <summary>
 /// Fachada do concreto armado pela ABNT NBR 6118:2023 para a tela de verificações: barras de concreto de seção
-/// retangular nas combinações últimas. É um pré-dimensionamento: a armadura sai do cálculo, e o aproveitamento compara a
-/// armadura necessária com a máxima de 4 % da seção (17.3.5.2.4 e 17.3.5.3.2, 8 % já contando as emendas).
+/// retangular nas combinações últimas. É um pré-dimensionamento: a armadura sai do cálculo. Na viga o aproveitamento da
+/// flexão compara a armadura necessária com a máxima de 4 % da seção (17.3.5.2.4); no pilar e no pilar-parede é o esforço
+/// sobre a resistência da seção com a armadura adotada (a necessária, com piso na mínima), e passa de 1 só quando ela
+/// excede 4 % de Ac (17.3.5.3.2, 8 % já contando as emendas).
 /// <list type="bullet">
 /// <item>Viga (qualquer tipo que não seja pilar): flexão simples no plano de maior inércia (17.2.2 e 17.3.5.2) no ponto de
 /// maior momento e cortante pelo modelo I (17.4.2.2), com VSd/VRd2.</item>
@@ -352,6 +354,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         MemberCheck? worst = null;
         double? worstSteel = null;
+        var demands = new List<(string Combination, double Nd, Func<double, (double Y, double Z)?> Moments)>();
         var notes = new List<CriteriaIssue>();
         // As combinações mais carregadas primeiro: as outras só são calculadas se não passarem com a armadura já achada.
         var ordered = combinations.Select(c => (Name: c, S: forces.Stations(m.Id, c))).Where(c => c.S.Count > 0)
@@ -395,6 +398,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var asMin = nd > 0 ? ColumnDetailing.MinimumSteel(nd, ac) : 0.004 * ac;
+            demands.Add((combination, nd, moments));
             // Triagem com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
             if (worstSteel is { } known && asMin <= known
                 && (Passes(b, h, edge, nd, moments, concrete, known, 8, circle) || Passes(b, h, edge, nd, moments, concrete, known, 24, circle)))
@@ -407,7 +411,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             worstSteel = reached ? asReq : null;
             var final = reached ? moments(asReq) : null;
             worst = new MemberCheck("FLEXO_COMPRESSAO", "Flexo-compressão oblíqua", Norm with { Item = "17.2.5, 15.8.3 e 17.3.5.3" }, combination, 0, u,
-                Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac", u,
+                Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac e (Nd, Md,tot) dentro da resistência com As", u,
                     Sym("Nd", nd, "kN", "compressão de cálculo"),
                     Sym("λy", lambdaY, "", "esbeltez em torno de y"), Sym("λz", lambdaZ, "", "esbeltez em torno de z"),
                     Sym("Md,tot,y", final?.Y ?? double.NaN, "kN·m", $"momento total em torno de y ({method})"),
@@ -424,6 +428,19 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         if (worst is null)
             return Refuse(m, "SEM_ESFORCOS", "O pilar não tem esforços nas combinações últimas.");
+        // Aproveitamento = esforço contra a resistência da seção com a As adotada (a necessária, com piso na mínima), na pior
+        // combinação; acima de 4 % de Ac fica As/As,máx (> 1). Pilar na armadura mínima sai abaixo de 1 sem ser "10 %".
+        if (worstSteel is { } adopted && adopted <= 0.04 * ac * (1 + 1e-9))
+        {
+            var section = Section(b, h, edge, adopted, concrete, circle);
+            var effort = demands.Select(d => (d.Combination, U: d.Moments(adopted) is { } mm ? section.Utilization(d.Nd, mm.Y, mm.Z) : double.PositiveInfinity))
+                .MaxBy(x => x.U);
+            worst.Trail.Value = effort.U;
+            worst.Trail.Verdict = new TrailVerdict(effort.U <= 1, effort.U);
+            worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("η", effort.U, "", $"esforço sobre a resistência com As (pior combinação: {effort.Combination})")];
+            worst = worst with { Utilization = effort.U };
+        }
+
         List<MemberCheck> checks = [worst];
         if (!circle && Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9)
         {
@@ -472,6 +489,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (le * Math.Sqrt(12) / t >= 90)
             return null;
         MemberCheck? worst = null;
+        var worstAs = 0.0;
         foreach (var (name, raw) in combinations)
         {
             var s = raw.Select(f => f with { N = gammaN * f.N, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList();
@@ -489,11 +507,14 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, _ => (total, 0), concrete, out var reached);
             var asMin = ColumnDetailing.MinimumSteel(strip.Nd, strip.Width * t);
             var asReq = Math.Max(steel, asMin);
-            var u = reached ? asReq / (0.04 * strip.Width * t) : double.PositiveInfinity;
-            if (worst is not null && !(u > worst.Utilization))
+            var u = !reached ? double.PositiveInfinity
+                : asReq > 0.04 * strip.Width * t ? asReq / (0.04 * strip.Width * t)
+                : Section(strip.Width, t, edge, asReq, concrete).Utilization(strip.Nd, total, 0);
+            if (worst is not null && !(asReq > worstAs || (asReq == worstAs && u > worst.Utilization)))
                 continue;
+            worstAs = asReq;
             worst = new MemberCheck("PILAR_PAREDE", "Pilar-parede: faixa mais comprimida", Norm with { Item = "15.9.3" }, name, 0, u,
-                Step("PILAR_PAREDE", "Efeito localizado de 2ª ordem (faixa isolada)", "As,faixa ≤ 0,04·a·t", u,
+                Step("PILAR_PAREDE", "Efeito localizado de 2ª ordem (faixa isolada)", "As,faixa ≤ 0,04·a·t e (Nd,i, Md,tot,i) dentro da resistência", u,
                     Sym("faixas", strips.Count, "", "número de faixas de largura até 3t ≤ 1 m"),
                     Sym("a", strip.Width, "m", "largura da faixa"), Sym("t", t, "m", "espessura da lâmina"),
                     Sym("ℓe", le, "m", "comprimento de flambagem fora do plano"), Sym("λ", moment.Lambda, "", "esbeltez da faixa"),

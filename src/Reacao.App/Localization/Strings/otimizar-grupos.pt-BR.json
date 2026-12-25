@@ -30,5 +30,7 @@
   "optgroups.drift.over": "Deslocamento do topo passa do limite H/{1} ({0}): a rigidez do pórtico governa.",
   "optgroups.firstOrder": "A troca rodou em 1ª ordem: confira o modelo com a análise P-Delta antes de aceitar.",
   "optgroups.secondOrder": "Com 2ª ordem (P-Delta)",
-  "optgroups.secondOrder.tip": "Cada análise da troca é feita pela P-Delta, e o perfil mais leve é escolhido já com os efeitos de 2ª ordem. É mais lento."
+  "optgroups.secondOrder.tip": "Cada análise da troca é feita pela P-Delta, e o perfil mais leve é escolhido já com os efeitos de 2ª ordem. É mais lento.",
+  "optgroups.connectionsLost": "As ligações {0} atendiam e deixam de atender com os perfis novos (a troca olha só as barras): confira as ligações antes de aceitar.",
+  "optgroups.jointGroups": "Os grupos {0} ficaram mais pesados do que as barras pediam, para os nós soldados de tubo continuarem atendendo."
 }

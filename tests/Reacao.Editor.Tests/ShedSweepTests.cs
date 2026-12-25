@@ -1,11 +1,11 @@
 using Reacao.Catalogs;
-using Reacao.Editor.Results;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
+using Reacao.Editor.Results;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
 using Xunit;
@@ -119,9 +119,20 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         Optimized(Shed(span, bay, bays, eave, slope, q), span * bay * bays, maxRate, secondOrder: true);
 
     [Fact]
+    public void Tres_naves_calculam_com_o_pilar_do_meio_dividido_nas_longarinas_do_oitao()
+    {
+        // Achado da frente de contraventamentos: sem a divisão, o nó da longarina ficava sobre o pilar (NO_SOBRE_BARRA) e
+        // todas as combinações paravam em mecanismo.
+        var doc = Shed(12, 6, 2, 6, 0.10, 0.50, naves: 3);
+        var set = AnalysisRunner.Run(doc, 0, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(set.Messages, m => m.Text.Contains("NO_SOBRE_BARRA") || m.Severity == MessageSeverity.Error);
+        Assert.Equal(doc.Combinations.Count, set.States.Count(s => s.Kind == ResultKind.Combination));
+    }
+
+    [Fact]
     public void Duas_naves_otimizadas_atendem() => Optimized(Shed(15, 6, 4, 6, 0.10, 0.50, naves: 2), 2 * 15 * 24, 30);
 
-    internal void Optimized(ModelDocument doc, double area, double maxRate, bool secondOrder = false)
+    internal OptimizeResult Optimized(ModelDocument doc, double area, double maxRate, bool secondOrder = false)
     {
         var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: secondOrder ? 12 : 8, driftRatio: 300,
             cancellationToken: TestContext.Current.CancellationToken, secondOrder: secondOrder);
@@ -144,5 +155,6 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         output.WriteLine($"{mass:0} kg, {mass / area:0.0} kg/m², {bad.Count} barras não atendem");
         Assert.Empty(bad);
         Assert.InRange(mass / area, 8, maxRate);
+        return r;
     }
 }

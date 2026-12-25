@@ -93,5 +93,10 @@
   "foundations.resize.hint": "Saved isolated footings, with the reactions of the last analysis; nothing is saved until Apply.",
   "foundations.resize.row": "Footing {0}: {1} → {2}",
   "foundations.resize.none": "No saved isolated footing fails.",
-  "foundations.resize.apply": "Apply the resize"
+  "foundations.resize.apply": "Apply the resize",
+  "foundations.generate": "Generate footings at all supports",
+  "foundations.generate.hint": "One isolated footing at each support without a foundation, with the fck, cover and allowable pressure of the fields, already resized with the reactions of the last analysis.",
+  "foundations.generate.none": "Every support already has a foundation.",
+  "foundations.generate.done": "{0} footing(s) generated and resized. Undo with Ctrl+Z.",
+  "foundations.generate.failing": "Still failing even at 6 m sides: footings {0}. Check the loads or use a pile cap."
 }

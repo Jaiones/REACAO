@@ -48,5 +48,15 @@ public sealed class PrestressMemorialTests
         Assert.Equal(rows.Count, table.Rows.Count);
         Assert.Contains(table.Rows, r => r[2] == "ato");
         Assert.Contains(table.Rows, r => r[2] == "QP");
+
+        // Os cabos com traçado, forças e perdas: o reto sem atrito nem cravação não perde nada no ato, e o P∞ fica com 75 %.
+        // A laje com cabos não aparece na tabela de concreto armado (o isostático do cabo entra nas cascas como carga).
+        var tendons = Assert.Single(Assert.Single(doc.Chapters, c => c.Title == "Lajes e punção").Tables, t => t.Title.StartsWith("Lajes protendidas: cabos", StringComparison.Ordinal));
+        var row = Assert.Single(tendons.Rows);
+        Assert.Equal(["L1", "C1", "P", "2, 4, 0/0"], row.Take(4));
+        Assert.Equal("25", row[7]);
+        Assert.Equal("limitada", row[10]);
+        Assert.Empty(SlabChecks.Flexure(m, set));
+        Assert.Empty(SlabChecks.Serviceability(m, set));
     }
 }
