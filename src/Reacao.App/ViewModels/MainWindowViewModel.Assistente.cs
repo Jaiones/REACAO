@@ -67,7 +67,7 @@ public sealed partial class MainWindowViewModel
     public async Task StopAssistantChannelAsync()
     {
         if (_channel is not null)
-            await _channel.DisposeAsync();
+            await _channel.DisposeAsync().ConfigureAwait(false); // o fim do programa espera por isto na thread da tela: voltar a ela trava
         _channel = null;
     }
 

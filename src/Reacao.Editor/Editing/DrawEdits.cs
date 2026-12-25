@@ -133,8 +133,8 @@ public static partial class DrawEdits
 
         // O que era da barra inteira vale para cada trecho; o que fica num nó passa ao trecho que chega a ele.
         IReadOnlyList<int> All(IReadOnlyList<int> ids) => ids.SelectMany(id => pieces.TryGetValue(id, out var parts) ? parts.Select(x => x.Id) : [id]).ToList();
-        Func<int, int> At(int node) => id => pieces.TryGetValue(id, out var parts)
-            && parts.FirstOrDefault(x => x.Start.Id == node || x.End.Id == node) is { } part ? part.Id : id;
+        Func<int, int> At(int node) => id => pieces.TryGetValue(id, out var parts) && model.FindNode(node) is { } at
+            && parts.FirstOrDefault(x => ModelEdits.Passes(x, at)) is { } part ? part.Id : id;
         IEnumerable<T> Each<T>(T item, int member, Func<int, T> copy) =>
             pieces.TryGetValue(member, out var parts) ? parts.Select(x => x.Id == member ? item : copy(x.Id)) : [item];
         return (d with

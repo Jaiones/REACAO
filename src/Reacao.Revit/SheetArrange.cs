@@ -1,0 +1,200 @@
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Structure;
+using Reacao.Interop.Revit;
+using static Reacao.Revit.RebarSheet;
+
+namespace Reacao.Revit;
+
+/// <summary>
+/// Último passo de toda folha: mede o que o Revit desenhou e tira de cima do carimbo e uns dos outros as vistas, os títulos, a tabela e
+/// as etiquetas. Só move elementos do Revit; não desenha nada.
+/// </summary>
+internal static class SheetArrange
+{
+    /// <summary>Folga (mm) entre um desenho e outro na folha.</summary>
+    private const double Gap = 4;
+
+    /// <summary>Monta a folha com <paramref name="make"/> e a arruma. O que não couber é refeito em escala menor.</summary>
+    /// <param name="before">Avisos de antes da folha.</param>
+    /// <param name="make">Cria a folha usando só a fração pedida do campo livre, e devolve a folha e o campo inteiro.</param>
+    internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Compose(Document doc, string title, List<string> before, Func<double, List<string>, (ViewSheet Sheet, RevitSheetArea Area)> make)
+    {
+        double[] parts = [1, 0.8, 0.6];
+        foreach (var part in parts)
+        {
+            var warnings = new List<string>(before);
+            using var all = new TransactionGroup(doc, title);
+            all.Start();
+            var (sheet, area) = make(part, warnings);
+            var fits = true;
+            Do(doc, "Arranjo da folha", () => fits = Arrange(doc, sheet, area, warnings));
+            if (!fits && part > parts[^1])
+            {
+                all.RollBack();
+                continue;
+            }
+
+            if (!fits)
+                warnings.Add(TooBig);
+            all.Assimilate();
+            return (sheet, warnings);
+        }
+
+        throw new InvalidOperationException(TooBig);
+    }
+
+    /// <summary>A parte de cima e à esquerda do campo livre, para o desenho escolher uma escala menor.</summary>
+    internal static RevitSheetArea Part(RevitSheetArea area, double part) => new(area.X, area.Y + area.Height * (1 - part), area.Width * part, area.Height * part);
+
+    private static bool Arrange(Document doc, ViewSheet sheet, RevitSheetArea area, List<string> warnings)
+    {
+        doc.Regenerate();
+        var ports = sheet.GetAllViewports().Select(doc.GetElement).Cast<Viewport>().ToList();
+        foreach (var port in ports)
+        {
+            // A planta de lajes já escolhe o lugar das etiquetas, contando as barras e as aberturas.
+            if (doc.GetElement(port.ViewId) is View view and not ViewPlan)
+                Try(warnings, $"Lugar das etiquetas em {view.Name}", () => Labels(doc, view));
+        }
+
+        doc.Regenerate();
+        var (moves, blocks) = (new List<Action<XYZ>>(), new List<IReadOnlyList<RevitSheetArea>>());
+        foreach (var port in ports)
+        {
+            var body = On(port.GetBoxOutline());
+            var title = On(port.GetLabelOutline());
+            if (title.Width > 0 && RevitSheetLayout.Touches(body, title, 0))
+            {
+                // O título sobre o próprio desenho vai para fora dele, pelo lado mais perto.
+                var (down, up) = (body.Y - Gap - title.Y - title.Height, body.Y + body.Height + Gap - title.Y);
+                var step = -down < up ? down : up;
+                port.LabelOffset += new XYZ(0, Paper(step), 0);
+                title = title with { Y = title.Y + step };
+            }
+
+            blocks.Add(title.Width > 0 ? [body, title] : [body]);
+            moves.Add(by => port.SetBoxCenter(port.GetBoxCenter() + by));
+        }
+
+        using var collector = new FilteredElementCollector(doc, sheet.Id);
+        foreach (var table in collector.OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>().Where(t => !t.IsTitleblockRevisionSchedule).ToList())
+        {
+            using var box = table.get_BoundingBox(sheet);
+            if (box is null)
+                continue;
+            blocks.Add([On(new Outline(box.Min, box.Max))]);
+            moves.Add(by => table.Point += by);
+        }
+
+        var shifts = RevitSheetLayout.Arrange(area, blocks, Gap);
+        foreach (var (move, shift) in moves.Zip(shifts))
+        {
+            if (shift is var (x, y) && (x, y) != (0, 0))
+                move(new XYZ(Paper(x), Paper(y), 0));
+        }
+
+        return !shifts.Contains(null);
+    }
+
+    /// <summary>Afasta as etiquetas de cima dos textos de cota, das marcas de corte e umas das outras.</summary>
+    private static void Labels(Document doc, View view)
+    {
+        List<T> In<T>() where T : Element
+        {
+            using var collector = new FilteredElementCollector(doc, view.Id);
+            return collector.OfClass(typeof(T)).Cast<T>().ToList();
+        }
+
+        var (texts, labels, tags) = (new List<RevitSheetArea>(), new List<(RevitSheetArea, bool)>(), new List<IndependentTag>());
+        // A etiqueta da faixa de estribos anda com a cota dela: fica onde está.
+        var fixedTags = In<MultiReferenceAnnotation>().Select(a => a.TagId).ToHashSet();
+        using (var measure = new SubTransaction(doc))
+        {
+            // Com a linha de chamada, o contorno da etiqueta não é o do texto.
+            measure.Start();
+            foreach (var tag in In<IndependentTag>().Where(t => t.HasLeader))
+                tag.HasLeader = false;
+            doc.Regenerate();
+            foreach (var tag in In<IndependentTag>())
+            {
+                if (Box(tag, view) is not { } box)
+                    continue;
+                if (fixedTags.Contains(tag.Id))
+                {
+                    texts.Add(box);
+                    continue;
+                }
+
+                labels.Add((box, tag.TagOrientation == TagOrientation.Vertical));
+                tags.Add(tag);
+            }
+
+            measure.RollBack();
+        }
+
+        foreach (var dimension in In<Dimension>().Where(d => d is not SpotDimension))
+        {
+            var parts = TextsOf(dimension);
+            var upright = dimension.Curve is Line line && Math.Abs(line.Direction.DotProduct(view.UpDirection)) > 0.7;
+            foreach (var (at, text) in parts)
+            {
+                if (at is null || string.IsNullOrEmpty(text))
+                    continue;
+                // O ponto do texto fica no meio da base dele. O texto é de 2,5 mm.
+                var (x, y, length) = (Along(at, view.RightDirection, view), Along(at, view.UpDirection, view), 2.2 * text.Length);
+                texts.Add(upright ? new(x - 3.5, y - length / 2, 4, length) : new(x - length / 2, y - 0.5, length, 4));
+            }
+        }
+
+        texts.AddRange(In<SpotDimension>().Select(s => Box(s, view)).OfType<RevitSheetArea>());
+        using var marks = new FilteredElementCollector(doc, view.Id);
+        texts.AddRange(marks.OfCategory(BuiltInCategory.OST_Viewers).ToList().Select(m => Box(m, view)).OfType<RevitSheetArea>());
+        using var all = new FilteredElementCollector(doc, view.Id);
+        var drawings = all.ToList().Where(RebarBendingDetail.IsBendingDetail).Select(d => Box(d, view)).OfType<RevitSheetArea>().ToList();
+
+        foreach (var (tag, (x, y)) in tags.Zip(RevitSheetLayout.Separate(labels, texts, drawings, 0.5)))
+        {
+            if ((x, y) != (0, 0))
+                tag.TagHeadPosition += (view.RightDirection * Paper(x) + view.UpDirection * Paper(y)) * view.Scale;
+        }
+    }
+
+    /// <summary>Lugar e texto de cada trecho da cota; o Revit não diz o lugar do texto de vãos iguais.</summary>
+    private static List<(XYZ? At, string? Text)> TextsOf(Dimension dimension)
+    {
+        try
+        {
+            return dimension.NumberOfSegments > 1 ? dimension.Segments.Cast<DimensionSegment>().Select(s => ((XYZ?)s.TextPosition, (string?)s.ValueString)).ToList()
+                : [(dimension.TextPosition, dimension.ValueString)];
+        }
+        catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    private static double Along(XYZ point, XYZ along, View view) => Millimeters(point.DotProduct(along)) / view.Scale;
+
+    /// <summary>Contorno do elemento na vista, em milímetros de papel; nulo se ele não aparece.</summary>
+    private static RevitSheetArea? Box(Element element, View view)
+    {
+        using var box = element.get_BoundingBox(view);
+        if (box is null)
+            return null;
+        // A caixa é paralela aos eixos do modelo, e a vista pode ser girada: contam os oito cantos.
+        var corners = new[] { box.Min.X, box.Max.X }.SelectMany(x => new[] { box.Min.Y, box.Max.Y }.SelectMany(y => new[] { box.Min.Z, box.Max.Z }.Select(z => box.Transform.OfPoint(new XYZ(x, y, z))))).ToList();
+        var (across, up) = (corners.ConvertAll(c => Along(c, view.RightDirection, view)), corners.ConvertAll(c => Along(c, view.UpDirection, view)));
+        return new(across.Min(), up.Min(), across.Max() - across.Min(), up.Max() - up.Min());
+    }
+
+    private static RevitSheetArea On(Outline outline)
+    {
+        using (outline)
+        {
+            if (outline.IsEmpty)
+                return default;
+            var (min, max) = (outline.MinimumPoint, outline.MaximumPoint);
+            return new(Millimeters(min.X), Millimeters(min.Y), Millimeters(max.X - min.X), Millimeters(max.Y - min.Y));
+        }
+    }
+}

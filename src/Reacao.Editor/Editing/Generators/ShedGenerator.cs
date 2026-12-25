@@ -25,10 +25,10 @@ public static partial class GeneratorEdits
 /// <param name="Beam">Seção da viga de rolamento.</param>
 /// <param name="Wheels">Rodas e forças da ponte (<see cref="Reacao.Codes.Nbr.CraneWheels"/>).</param>
 /// <param name="Bracket">Seção do consolo; nulo usa a do pilar.</param>
-/// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela B.1: 600 para
-/// pontes de capacidade nominal abaixo de 200 kN, 800 de 200 kN para cima).</param>
+/// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela B.1: 750 nos regimes
+/// leve e moderado, 1000 no pesado e 1250 no severo).</param>
 public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.CraneWheels Wheels, double Offset = 0.5, double Step = 1.0,
-    Section? Bracket = null, double DeflectionRatio = 600);
+    Section? Bracket = null, double DeflectionRatio = 750);
 
     /// <summary>
     /// Linhas de um galpão de duas águas (roteiro 5.2b). Pórticos transversais ao longo de X, com vão
@@ -383,13 +383,13 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 d = PieceEdits.Create(PieceEdits.NextName(d), ids).Apply(d);
             }
 
-            // Flechas limites da ABNT NBR 8800:2024, Tabela B.1: L/180 nas terças e travessas de fechamento, L/250 nas vigas de
+            // Flechas limites da ABNT NBR 8800:2024, Tabela B.1: L/250 nas terças, nas travessas de fechamento e nas vigas de
             // cobertura. Sem elas a troca pelo mais leve só olha a resistência.
             var limited = d.Members;
             foreach (var m in d.Members.Values.Where(m => m.Design is { Role: MemberRole.Purlin or MemberRole.Beam, Deflection: null }))
                 limited = limited.SetItem(m.Id, m.With(design: m.Design! with
                 {
-                    Deflection = new DeflectionLimits { Total = new DeflectionLimit(m.Design.Role == MemberRole.Beam ? 250 : 180) },
+                    Deflection = new DeflectionLimits { Total = new DeflectionLimit(250) },
                 }));
             d = d with { Members = limited };
 
@@ -403,7 +403,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                     {
                         DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(name, material.Kind, new MemberDesign
                         {
-                            Role = MemberRole.Purlin, Deflection = new DeflectionLimits { Total = new DeflectionLimit(180) },
+                            Role = MemberRole.Purlin, Deflection = new DeflectionLimits { Total = new DeflectionLimit(250) },
                         }) { Options = new Dictionary<string, string> { ["coldFormed.panelOnTensionFlange"] = "true" } }),
                     };
                 var linked = d.Members;
@@ -485,8 +485,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             // Consolo em balanço: função genérica, sem flecha de viga e fora do pórtico na troca pelo mais leve.
             (Name: "Galpão · consolos", Ids: brackets, Design: new MemberDesign { Role = MemberRole.Generic }),
         };
-        // Flecha horizontal da viga de rolamento L/400 (ABNT NBR 8800:2024, Tabela B.1), separada da vertical.
-        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = "400" };
+        // Flecha horizontal da viga de rolamento L/500, fora do regime severo (ABNT NBR 8800:2024, Tabela B.1), separada da vertical.
+        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = "500" };
         foreach (var c in criteria.Where(c => d.DesignCriteria.All(x => !string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase))))
             d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design) { Options = c.Ids == runways ? options : null }) };
         foreach (var c in criteria)

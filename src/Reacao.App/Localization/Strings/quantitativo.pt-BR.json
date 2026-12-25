@@ -30,5 +30,6 @@
   "quantities.skipped": "Ligações fora do quantitativo: {0}.",
   "quantities.tab.pieces": "Peças",
   "quantities.col.pieceLength": "Comprimento da peça (m)",
-  "quantities.rate": "Aço total: {0} kg em {1} m² de planta, {2} kg/m²."
+  "quantities.rate": "Aço total: {0} kg em {1} m² de planta, {2} kg/m².",
+  "quantities.rate.slabs": "Aço total: {0} kg em {1} m² de lajes, {2} kg/m²."
 }

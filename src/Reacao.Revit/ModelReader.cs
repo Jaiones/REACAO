@@ -113,9 +113,26 @@ internal static class ModelReader
             Materials = materials.Values.ToList(),
             Bars = bars,
             Supports = Supports(doc, warnings),
+            Connections = Connections(doc),
             Warnings = warnings,
             LastNumber = seen.Count > 0 ? seen.Max() : 0,
         };
+    }
+
+    /// <summary>
+    /// Ligações padrão do Revit entre barras numeradas, com o número do Reação ou zero na que ele ainda não conhece. As genéricas,
+    /// sem peças, ficam de fora.
+    /// </summary>
+    private static List<RevitConnection> Connections(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>()
+            .Select(c => (Handler: c, Type: doc.GetElement(c.GetTypeId()) as StructuralConnectionHandlerType, Bars: c.GetConnectedElementIds().Select(id => BarNumbers.Of(doc.GetElement(id))).ToList()))
+            .Where(c => c.Type is not null && c.Type.ConnectionGuid != Guid.Empty && c.Bars.Count > 0 && c.Bars.TrueForAll(b => b is not null))
+            .Select(c => new RevitConnection(BarNumbers.Of(c.Handler) ?? 0, c.Type!.Name, c.Bars.ConvertAll(b => b!.Value), Meters(c.Handler.GetOrigin()), new Dictionary<string, double>(), new Dictionary<string, string>())
+            {
+                TypeId = c.Type.ConnectionGuid,
+            }).ToList();
     }
 
     public static List<Level> Levels(Document doc)

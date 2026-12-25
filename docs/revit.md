@@ -88,9 +88,11 @@ inferior, outra com a superior e a tabela de ferros, na maior escala que couber 
 Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
 
-As folhas ocupam só o campo livre do carimbo: o add-in lê as linhas dele e usa o maior retângulo vazio, sem a moldura e sem os quadros.
+As folhas ocupam só o campo livre do carimbo: o add-in lê as linhas da família dele e usa o maior retângulo vazio, sem a moldura e sem os quadros.
 Na folha do bloco, os cortes ficam lado a lado ou, se faltar largura, um embaixo do outro, na maior escala que couber (de 1:25 a 1:100).
-Se nem assim couber, sai o aviso para usar um carimbo maior.
+No fim, o add-in mede cada vista, título e tabela como o Revit os desenhou e afasta o que encosta no carimbo ou em outro desenho; se não couber, refaz
+a folha em escala menor. Dentro das vistas, a etiqueta que cai sobre um texto de cota, uma marca de corte ou outra etiqueta corre ao longo da barra
+até ficar livre. Falta conferir esse arranjo no Revit. Se nem assim couber, sai o aviso para usar um carimbo maior.
 
 Ao receber um pacote numa peça já armada, a barra apagada passa o detalhe de dobra e a etiqueta para a nova da mesma marca. Se a marca
 deixou de existir, o resto entra normalmente e o aviso diz a peça e a marca. O vergalhão que o Revit acusa fora do hospedeiro é
@@ -99,6 +101,10 @@ da viga cai na faixa que a laje unida a ela recorta: o Revit a acusa, mas ela es
 
 A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só redesenha a cópia que está na folha quando a tabela ou o
 arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador sem o add-in, reabra o arquivo antes de imprimir.
+
+As ligações padrão lançadas no Revit também voltam: ao enviar, as que ligam barras numeradas vão no pacote, e o Reação põe no nó o
+modelo pronto do mesmo tipo, com as medidas iniciais dele. A API do Revit não abre as de chapas e parafusos: confira-as em Ligações. Ligação que o
+Reação já tem fica como está; tipo sem modelo pronto para as barras fica de fora, com aviso. Falta conferir a volta dentro do Revit.
 
 Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações saem com as
 medidas padrão do Revit: acerte chapas e parafusos pelo memorial.
