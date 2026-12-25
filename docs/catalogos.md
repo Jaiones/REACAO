@@ -238,6 +238,8 @@ Decisão do João em 19/12/2026 (4.6a): nenhum fabricante brasileiro publica can
 
 Decisão do João em 19/12/2026 (4.6d): sem tabela de fabricante brasileiro, entram as séries da Aluminum Association.
 
+Ligas (`AluminumAlloys`, 22/12/2026): 6061-T6, 6063-T5, 6063-T6, 6005-T5, 6351-T5, 6351-T6 e 6082-T6, com f_y e f_u mínimos da Aluminum Association (Aluminum Standards and Data, Tabela 11.1, perfis extrudados) e E = 70 000 MPa, G = 27 000 MPa, α = 23·10⁻⁶/°C e ρ = 2700 kg/m³ (EN 1999-1-1:2007, 3.2.5).
+
 - **Fonte:** tabelas de perfis do Aluminum Design Manual (Parte VI), lidas da base do pacote efficalc 1.2.7 (licença MIT). Só as cotas; cantoneiras com r1 e r2 da tabela (r2 limitado a t em duas bitolas finas), I com o raio da raiz, U de mesas paralelas como `U-inclinado` com inclinação zero, tubos retangulares de cantos vivos.
 - **Fora:** perfis I e U das séries American Standard, Wide Flange e Army-Navy (mesas inclinadas com cotas que a base não traz completas).
 - **Massa:** 2700 kg/m³ pela fabricação da família (`CatalogProfile.Density`).
