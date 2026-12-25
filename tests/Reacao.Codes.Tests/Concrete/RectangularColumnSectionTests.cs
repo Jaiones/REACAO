@@ -90,4 +90,37 @@ public class RectangularColumnSectionTests
         var t = sp / (sp - sq);
         return Math.Max(0, ex * (p.Mx + t * (q.Mx - p.Mx)) + ey * (p.My + t * (q.My - p.My)));
     }
+
+    [Theory]
+    [InlineData(0.05)] // domínio 2, quase tudo tracionado
+    [InlineData(0.25)] // domínio 3
+    [InlineData(0.90)] // domínio 5
+    public void ConcreteBlocksSumLikeFibreByFibre(double x)
+    {
+        // A integração em blocos contra a definição: tensão da parábola-retângulo (8.2.10.1) em cada uma das 40 × 40 fibras.
+        const double theta = 1.1, b = 0.20, h = 0.40, fyd = 500_000 / 1.15;
+        ReinforcingBar[] bars = [new(-0.06, -0.16, Phi20), new(0.06, 0.16, Phi20)];
+        var (n, mx, my) = new RectangularColumnSection(b, h, bars, C25).Resultant(theta, x);
+        var (ux, uy) = (Math.Cos(theta), Math.Sin(theta));
+        var half = ux * b / 2 + uy * h / 2;
+        var d = half + 0.06 * ux + 0.16 * uy;
+        var k = C25.EpsCu / x;
+        if (d > x) k = Math.Min(k, 0.010 / (d - x));
+        if (x > 2 * half) k = Math.Min(k, C25.EpsC2 / (x - (1 - C25.EpsC2 / C25.EpsCu) * 2 * half));
+        double Strain(double px, double py) => k * (px * ux + py * uy - half + x);
+        double sn = 0, sx = 0, sy = 0;
+        void Add(double f, double px, double py) => (sn, sx, sy) = (sn + f, sx + f * py, sy + f * px);
+        for (var i = 0; i < 40; i++)
+            for (var j = 0; j < 40; j++)
+            {
+                var (px, py) = (-b / 2 + (i + 0.5) * b / 40, -h / 2 + (j + 0.5) * h / 40);
+                Add(C25.Stress(Math.Min(Strain(px, py), C25.EpsCu)) * b * h / 1600, px, py);
+            }
+
+        foreach (var r in bars)
+            Add(Math.Clamp(210e6 * Strain(r.X, r.Y), -fyd, fyd) * r.Area, r.X, r.Y);
+        Assert.Equal(sn, n, 1e-8);
+        Assert.Equal(sx, mx, 1e-8);
+        Assert.Equal(sy, my, 1e-8);
+    }
 }

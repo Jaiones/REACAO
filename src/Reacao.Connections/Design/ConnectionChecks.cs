@@ -180,16 +180,15 @@ public static class ConnectionChecks
 
             var root = new CalcStep { Id = "ligacao.mef", Title = $"Ligação {g.Id}: elementos finitos{(g.Template is { } name ? $" ({name})" : "")}" };
             var i = 0;
-            foreach (var (combination, loads) in sets)
+            var withCaps = SharedStiffeners(model, g);
+            foreach (var (combination, linear) in sets.Select(s => s.Combination).Zip(ConnectionFem.AnalyzeEach(model, withCaps, sets.Select(s => s.Loads), 0.05)))
             {
-                var withCaps = SharedStiffeners(model, g);
-                var linear = ConnectionFem.Analyze(model, withCaps, loads, 0.05);
                 var checks = ConnectionFem.Check(model, withCaps, linear);
                 // Peça acima de f_y na análise linear (pico local): decide a elastoplástica, pelo limite de 5% (ADR 0163);
                 // leva uns 15 s, então só roda nesse caso (prédio de 8 pavimentos, 22/12: σ_vM 1,12 na linear e menos da metade do limite na elastoplástica).
                 if (checks.Any(x => !x.Ok && x.Title.StartsWith("Tensão de von Mises", StringComparison.Ordinal)))
                 {
-                    checks = ConnectionFem.Check(model, withCaps, linear, ConnectionFem.Plastic(model, withCaps, loads, 0.05));
+                    checks = ConnectionFem.Check(model, withCaps, linear, ConnectionFem.PlasticFrom(linear));
                 }
 
                 foreach (var x in checks)
@@ -388,10 +387,11 @@ public static class ConnectionChecks
         try
         {
             var g = ConnectionTemplates.ToGeneric(model, c);
-            foreach (var combination in combinations)
+            var names = combinations.ToList();
+            var fems = ConnectionFem.AnalyzeEach(model, g, names.Select(name => ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name))), 0.05);
+            foreach (var (combination, fem) in names.Zip(fems))
             {
                 var step = new CalcStep { Id = $"{id}.{combination}", Title = combination };
-                var fem = ConnectionFem.Analyze(model, g, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == combination)), 0.05);
                 foreach (var (x, i) in ConnectionFem.Check(model, g, fem).Select((x, i) => (x, i)))
                 {
                     step.Add(new CalcStep { Id = $"{step.Id}.{i}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });

@@ -65,7 +65,8 @@ public static class LinearStaticAnalysis
             || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         if (limited.Count == 0 && !oneSided)
         {
-            var once = new SolveOptions { Factors = factors };
+            // Outra carga ou outro conjunto de contatos na mesma malha: a ordem de eliminação da anterior serve.
+            var once = new SolveOptions { Factors = factors, Ordering = factors?.Latest };
             var single = RunOnce(model, loadCase, once, out _);
             nearby = once.Nearby;
             single.Factor = nearby is null ? null : new WeakReference<Cholesky>(nearby);
@@ -254,6 +255,18 @@ public static class LinearStaticAnalysis
             }
 
             return null;
+        }
+
+        /// <summary>A fatoração usada por último, que empresta a ordem de eliminação à próxima.</summary>
+        internal Cholesky? Latest
+        {
+            get
+            {
+                lock (_entries)
+                {
+                    return _entries.First?.Value.Factor;
+                }
+            }
         }
 
         /// <summary>Quantas fatorações foram feitas e guardadas.</summary>
