@@ -29,7 +29,7 @@ public static class RhsJointDesign
     public const string WarningId = Prefix + ".aviso";
 
     /// <summary>k_n = 1,3 − 0,4·n/β ≤ 1 com o banzo comprimido (n &gt; 0); 1 tracionado.</summary>
-    public static double Kn(double n, double beta) => n > 0 ? Math.Min(1, 1.3 - 0.4 * n / beta) : 1;
+    public static double Kn(double n, double beta) => n > 0 ? Math.Clamp(1.3 - 0.4 * n / beta, TubeJointDesign.MinimumChordFactor, 1) : 1;
 
     /// <summary>Afastamento entre os pés de duas diagonais vizinhas, com os eixos cruzando o eixo do banzo.</summary>
     public static double Gap(double h0, RhsBrace a, RhsBrace b)
@@ -140,19 +140,19 @@ public static class RhsJointDesign
         });
 
         // Ponte OpenSees (25/12): dentro do domínio da tabela 7.8, com β < 0,6 e b₀/t₀ > 15 o modelo de cascas colapsou (3% de
-        // b₀) a até 0,76 da tabela 7.10. Decisão do João (25/12): a face fica limitada também pela média das tabelas 7.10 e 7.11.
+        // b₀) a até 0,76 da tabela 7.10. Decisão do João (25/12): a face fica limitada também por 1/3 da tabela 7.10 + 2/3 da 7.11.
         var calibrated = k && beta < 0.6 && b0 / t0 > 15;
         if (calibrated)
         {
             root.Add(new CalcStep
             {
                 Id = WarningId,
-                Title = "Face do banzo limitada pela média das tabelas 7.10 e 7.11 (calibração do Reação)",
+                Title = "Face do banzo limitada por 1/3 da tabela 7.10 e 2/3 da 7.11 (calibração do Reação)",
                 Symbols = new[] { new TrailSymbol("β", beta, "", "< 0,6"), new TrailSymbol("b₀/t₀", b0 / t0, "", "> 15") },
                 Norm = K,
                 Comment = "Nó K/N dentro do domínio da tabela 7.8, mas na faixa β < 0,6 com b₀/t₀ > 15 a conferência com elementos finitos de casca "
                     + "(OpenSees, colapso a 3% de b₀) achou a tabela 7.10 acima do colapso (até 1/0,76). Nessa faixa a plastificação da face é o "
-                    + "menor entre a tabela 7.10 e a média dela com a do nó T/Y da tabela 7.11 (colapso/média de 0,95 a 1,24 em 11 casos). "
+                    + "menor entre a tabela 7.10 e (N_7.10 + 2·N_7.11)/3, com a do nó T/Y da tabela 7.11 (colapso/resistência de 0,97 ou mais em todos os casos conferidos, inclusive os de canto). "
                     + "Essa limitação é calibração do Reação, não é da norma.",
             });
         }
@@ -182,7 +182,7 @@ public static class RhsJointDesign
                 var tee = round * kn * fy0 * t0 * t0 / ((1 - beta) * sin) * (2 * (b.H / b0) / sin + 4 * Math.Sqrt(1 - beta)) / g;
                 if (calibrated)
                 {
-                    face = Math.Min(face, (face + tee) / 2);
+                    face = Math.Min(face, (face + 2 * tee) / 3);
                 }
                 if (kt)
                 {
@@ -204,7 +204,7 @@ public static class RhsJointDesign
                 else
                 {
                     Add("Plastificação da face do banzo", calibrated
-                            ? "N_i,Rd = mín(N_7.10; (N_7.10 + N_7.11)/2), N_7.10 = 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·(b₁ + b₂ + h₁ + h₂)/(4·b₀)/γ_a1"
+                            ? "N_i,Rd = mín(N_7.10; (N_7.10 + 2·N_7.11)/3), N_7.10 = 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·(b₁ + b₂ + h₁ + h₂)/(4·b₀)/γ_a1"
                             : "N_i,Rd = 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·(b₁ + b₂ + h₁ + h₂)/(4·b₀)/γ_a1", face, K,
                         new TrailSymbol("k_n", kn, "", $"n = {n:0.000}"), new TrailSymbol("γ", gamma, "", "b₀/(2·t₀)"));
                 }

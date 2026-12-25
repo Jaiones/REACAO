@@ -75,4 +75,16 @@ public class RevitSheetLayoutTests
         Assert.False(Touches(boxes[0], boxes[1], 1));
         Assert.DoesNotContain(boxes, b => Touches(b, drawing[0], 0));
     }
+
+    [Fact]
+    public void Label_under_its_bar_does_not_jump_to_the_side_of_the_bar_length()
+    {
+        // Barra de cima com as pernas para baixo: a medida fica em cima dela, a etiqueta embaixo, e o balão do corte encosta na etiqueta.
+        RevitSheetArea label = new(38, 2, 24, 2.5), drawing = new(0, 0, 100, 13), bubble = new(45, -10, 10, 11.8);
+
+        var shift = Separate([(label, false)], [bubble], [drawing], 0.5)[0];
+
+        Assert.False(Touches(label with { X = label.X + shift.X, Y = label.Y + shift.Y }, bubble, 0.5));
+        Assert.Equal(0, shift.Y);
+    }
 }
