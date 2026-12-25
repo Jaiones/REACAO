@@ -24,7 +24,7 @@ public sealed class ConcretePiecesTests
         Assert.Contains($"As = {N(r.StemSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
         Assert.Contains($"Ponta: Md = {N(r.ToeMd)} kN·m/m, As = {N(r.ToeSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
         Assert.Contains($"Talão: Md = {N(Math.Abs(r.HeelMd))} kN·m/m, As = {N(r.HeelSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
-        Assert.EndsWith("Não verificado aqui: cortante no fuste, na ponta e no talão.", vm.WallResult, StringComparison.Ordinal);
+        Assert.Contains($"fuste Vd = {N(r.StemVd)} e VRd1 = {N(r.StemVRd1)} kN/m; ponta {N(r.ToeVd)} e {N(r.ToeVRd1)}; talão {N(r.HeelVd)} e {N(r.HeelVRd1)}", vm.WallResult, StringComparison.Ordinal);
         Assert.True(r.ToeSteel > 0 && r.HeelSteel > 0);
     }
 

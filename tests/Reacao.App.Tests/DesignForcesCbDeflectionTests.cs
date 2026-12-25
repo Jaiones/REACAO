@@ -87,7 +87,7 @@ public sealed class DesignForcesCbDeflectionTests : IDisposable
     }
 
     /// <summary>
-    /// Viga de rolamento (Tabela C.1 da NBR 8800): a flecha separada nos eixos locais. Com 20 kN/m para baixo e 2 kN/m de
+    /// Viga de rolamento (Tabela B.1 da NBR 8800): a flecha separada nos eixos locais. Com 20 kN/m para baixo e 2 kN/m de
     /// lado, a vertical é a do caso acima e a horizontal 5·q_h·L⁴/(384·E·I_z) (mesma solução fechada, eixo fraco), mais
     /// a parcela do cortante; a total é a resultante das duas no meio do vão.
     /// </summary>

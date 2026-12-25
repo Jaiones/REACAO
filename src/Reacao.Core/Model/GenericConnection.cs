@@ -485,6 +485,37 @@ public sealed record GenericConnection : SteelConnection
 
     private readonly IReadOnlyList<ConnectionMemberModel>? memberModels;
 
+    /// <inheritdoc/>
+    public override SteelConnection WithMembers(Func<int, int> map)
+    {
+        // Barra como −id nas peças (formato 27); número positivo de peça é uma operação.
+        int P(int part) => part < 0 ? -map(-part) : part;
+        int? Q(int? part) => part is { } p ? P(p) : null;
+        PartPlacement At(PartPlacement a) => a with { Member = map(a.Member), Part = Q(a.Part) };
+        ConnectionOperation Op(ConnectionOperation o) => o switch
+        {
+            PlateOperation x => x with { At = At(x.At) },
+            StiffenerOperation x => x with { Member = map(x.Member) },
+            ContactOperation x => x with { PartA = P(x.PartA), PartB = P(x.PartB) },
+            BoltOperation x => x with { At = At(x.At), Parts = x.Parts.Select(P).ToList() },
+            WeldOperation x => x with { Part = P(x.Part), Target = x.TargetIsMember && x.Target > 0 ? map(x.Target) : P(x.Target) },
+            HoleOperation x => x with { Part = P(x.Part) },
+            ProfileOperation x => x with { At = At(x.At) },
+            ReferencePlaneOperation x => x with { At = At(x.At) },
+            AnchorOperation x => x with { At = At(x.At), Parts = x.Parts.Select(P).ToList() },
+            CopeOperation x => x with { Member = map(x.Member) },
+            CutOperation x => x with { Member = map(x.Member), Part = Q(x.Part) },
+            ExtendOperation x => x with { Member = map(x.Member), Part = Q(x.Part) },
+            _ => o,
+        };
+        return new GenericConnection(Id, Node, SupportingMember == 0 ? 0 : map(SupportingMember), map(SupportedMember), Face,
+            Operations.Select(Op).ToList(), OtherMembers?.Select(map).ToList())
+        {
+            MemberModels = MemberModels?.Select(m => m with { Member = map(m.Member) }).ToList(),
+            Template = Template,
+        };
+    }
+
     /// <summary>
     /// Chave do modelo pronto de onde a ligação veio, para a janela dar nome e desenho (formato 32, ADR 0256); nula =
     /// montada à mão. Valores livres, preenchidos pelos geradores.

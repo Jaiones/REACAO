@@ -4,8 +4,8 @@ using Reacao.Interop.Revit;
 
 namespace Reacao.Revit;
 
-/// <summary>Cria e atualiza no Revit as barras do <see cref="RevitPlan"/>. Precisa de transação aberta; nada é apagado.</summary>
-internal sealed class ModelWriter(Document doc, RevitPackage package)
+/// <summary>Cria e atualiza no Revit as barras do <see cref="RevitPlan"/> e as fundações do pacote. Precisa de transação aberta; nada é apagado.</summary>
+internal sealed partial class ModelWriter(Document doc, RevitPackage package)
 {
     private readonly FamilyTypes _types = new(doc, package);
     private readonly List<string> _warnings = [];
@@ -44,6 +44,7 @@ internal sealed class ModelWriter(Document doc, RevitPackage package)
                 _warnings.Add($"Barra {bar.Id}: era pilar vertical no Revit e ficou inclinada (ou o contrário); refaça à mão.");
         }
 
+        Slabs();
         BarNumbers.RaiseMark(doc, package.LastNumber);
         if (_materialsCreated.Count > 0)
             _warnings.Add($"Materiais criados no projeto, com as propriedades do Reação e a aparência do material da família: {string.Join(", ", _materialsCreated)}.");
@@ -110,6 +111,9 @@ internal sealed class ModelWriter(Document doc, RevitPackage package)
         }
     }
 
+    private Material MaterialFor(RevitMaterial wanted, Material? look) =>
+        _materials.FirstOrDefault(m => new RevitMaterial(m.Name, wanted.Kind).Matches(wanted)) ?? CreateMaterial(wanted, look);
+
     /// <summary>Cria o material com as propriedades do Reação; a aparência e as hachuras vêm do material da família.</summary>
     private Material CreateMaterial(RevitMaterial wanted, Material? look)
     {
@@ -165,9 +169,7 @@ internal sealed class ModelWriter(Document doc, RevitPackage package)
     /// <summary>Material, justificação e giro, depois de a barra estar no lugar.</summary>
     private void Finish(FamilyInstance instance, RevitBar bar)
     {
-        var wanted = package.MaterialOf(bar);
-        var kind = wanted.Kind;
-        var material = _materials.FirstOrDefault(m => new RevitMaterial(m.Name, kind).Matches(wanted)) ?? CreateMaterial(wanted, ModelReader.MaterialElementOf(doc, instance));
+        var material = MaterialFor(package.MaterialOf(bar), ModelReader.MaterialElementOf(doc, instance));
         if (instance.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is { IsReadOnly: false } p)
             p.Set(material.Id);
 

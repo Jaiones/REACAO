@@ -20,7 +20,7 @@ namespace Reacao.Editor.Tests;
 /// capa (f_ck 25 MPa). Cargas de teste, não de projeto: permanente 3,5 kN/m² (laje e revestimento) mais o peso próprio,
 /// uso 3,0 kN/m², vento q = 0,6 kN/m² com coeficiente total 1,2 nos pilares da fachada de barlavento. Combinações da
 /// ABNT NBR 8681 com γ_g = 1,4, γ_q = 1,5, ψ0 = 0,6 do vento como secundária; serviço com G + Q e G + 0,3 V.
-/// Deslocamento entre pavimentos h/500 (ABNT NBR 8800:2024, Tabela C.1). O mesmo prédio montado à mão está em
+/// Deslocamento entre pavimentos h/500 (ABNT NBR 8800:2024, Tabela B.1). O mesmo prédio montado à mão está em
 /// /mnt/project-files/testes-desempenho/predio-aco-5-pavimentos-laje-mista.reacao (frente de testes).
 /// </remarks>
 public sealed class SteelBuildingTests(ITestOutputHelper output)

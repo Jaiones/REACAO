@@ -297,6 +297,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         // Sem limite nos critérios, viga e terça usam L/300, o lado mais rigoroso da faixa de δ_fin da Tabela 21 (L/150 a L/300).
         var limit = model.EffectiveDesign(m).Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : length;
+        var overhang = forces.DeflectionSpanFactor(m.Id) > 1;
+        span *= forces.DeflectionSpanFactor(m.Id); // balanço: L é o dobro do comprimento
         if (limit?.Allowed(span) is not { } allowed)
             return null;
         var worst = forces.Combinations.Where(c => !c.Ultimate)
@@ -318,7 +320,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             {
                 new TrailSymbol("δ_inst", Math.Abs(d), "m", "maior flecha das combinações de serviço"),
                 new TrailSymbol("ϕ", phi, "", $"coeficiente de fluência, classe de umidade {criteria.Moisture}"),
-                new TrailSymbol("L", span, "m", group is not null ? "vão do grupo de flecha" : "comprimento da barra ou da peça"),
+                new TrailSymbol("L", span, "m", overhang ? "vão: dobro do comprimento do balanço" : group is not null ? "vão do grupo de flecha" : "comprimento da barra ou da peça"),
                 new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
             },
             Value = fin,
