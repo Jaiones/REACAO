@@ -259,7 +259,9 @@ public static partial class ProjectMemorial
             var norm = governing?.Norm ?? r.Trail.Norm ?? new NormReference("ABNT NBR 8800", "2024");
             var check = new MemberCheck(r.Trail.Id, governing?.Title ?? r.Trail.Title, norm, r.Combination ?? "", 0,
                 governing?.Verdict?.Utilization ?? 0, r.Trail);
-            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], []) { Group = ConnectionGroup, Figure = Figure(model, c), Node = c.Node };
+            var warnings = r.Trail.All().Where(s => s.Id.EndsWith(".aviso", StringComparison.Ordinal))
+                .Select(s => new CriteriaIssue(CriteriaIssueKind.Note, "LIGACAO_AVISO", $"{s.Title}. {s.Comment}", s.Norm)).ToList();
+            yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], warnings) { Group = ConnectionGroup, Figure = Figure(model, c), Node = c.Node };
         }
     }
 
