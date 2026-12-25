@@ -87,11 +87,17 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         Assert.Contains("limite", notes[0]);
     }
 
-    [Fact]
-    public void Galpao_com_ponte_rolante_otimizado_atende()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Galpao_com_ponte_rolante_otimizado_atende(bool horizontalApart)
     {
         // Base engastada, a usual em galpão com ponte: com base rotulada o deslocamento do topo pela ponte governa os pilares.
         var doc = ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5, crane: Crane(), baseSupport: SupportType.Fixed);
+        // Sem a flecha horizontal separada (modelo do usuário), a total soma a horizontal da força transversal: a troca
+        // precisa escalá-la pelo I_z, senão a viga de rolamento estreita parece atender e a troca vai e volta (achado da IA).
+        if (!horizontalApart)
+            doc = doc with { DesignCriteria = [.. doc.DesignCriteria.Select(c => c with { Options = null })] };
         int Key(string name) => doc.LoadCases.First(c => c.Name == name).Key;
         var (g, q) = (Key("G"), Key("Q"));
         // ELU com a ponte como principal (γ = 1,5, NBR 8681) e a sobrecarga de cobertura secundária (ψ0 = 0,8); ELS rara.
@@ -102,6 +108,9 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
             doc = PropertyEdits.AddCombination($"ELS — G + {name}", [new(g, 1.0), new(p, 1.0)]).Apply(doc);
         }
 
-        new ShedSweepTests(output).Optimized(doc, 20 * 24, 60);
+        var r = new ShedSweepTests(output).Optimized(doc, 20 * 24, 60);
+        // Escalada só pelo I_y, a viga de rolamento ia a W 610 x 92,0; com a horizontal pelo I_z fica bem abaixo disso.
+        var runway = r.Groups.Single(x => x.Name.Contains("rolamento", StringComparison.Ordinal));
+        Assert.True(runway.Section!.Area * 7850 < 80, $"{runway.After}");
     }
 }

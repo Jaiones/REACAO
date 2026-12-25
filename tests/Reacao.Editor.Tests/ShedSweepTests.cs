@@ -125,7 +125,7 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
     [Fact]
     public void Duas_naves_otimizadas_atendem() => Optimized(Shed(15, 6, 4, 6, 0.10, 0.50, naves: 2), 2 * 15 * 24, 30);
 
-    internal void Optimized(ModelDocument doc, double area, double maxRate)
+    internal OptimizeResult Optimized(ModelDocument doc, double area, double maxRate)
     {
         var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, driftRatio: 300, cancellationToken: TestContext.Current.CancellationToken);
         foreach (var g in r.Groups)
@@ -146,5 +146,6 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         output.WriteLine($"{mass:0} kg, {mass / area:0.0} kg/m², {bad.Count} barras não atendem");
         Assert.Empty(bad);
         Assert.InRange(mass / area, 8, maxRate);
+        return r;
     }
 }
