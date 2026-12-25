@@ -66,6 +66,8 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(ProfileOp), "perfil")]
 [JsonDerivedType(typeof(SteelCriterionOp), "criterio_aco")]
 [JsonDerivedType(typeof(AddCombinationOp), "acrescentar_combinacao")]
+[JsonDerivedType(typeof(TowerOp), "gerar_torre")]
+[JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>

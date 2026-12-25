@@ -5,6 +5,7 @@ using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
 
 namespace Reacao.Editor.Assistant;
 
@@ -185,5 +186,112 @@ public sealed record AddCombinationOp(string Nome, IReadOnlyDictionary<string, d
         }
 
         return terms.ToImmutable();
+    }
+}
+
+/// <summary>
+/// Torre treliçada (triangular, quadrada ou de mais lados), reta ou afunilada, pela função do núcleo que a tela também usa
+/// (<see cref="GeneratorEdits.Tower"/>). A diferença resume as barras por grupo, porque uma torre passa de mil barras.
+/// </summary>
+public sealed record TowerOp(int Lados, double LarguraBase, double LarguraTopo, double Altura, int Paineis, string Diagonal,
+    string SecaoMontante, string SecaoDiagonal, string? SecaoHorizontal, string Material, double X = 0, double Y = 0, double Z = 0,
+    string Apoio = "rotula") : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var lines = Lines();
+        var (leg, brace, horizontal, material) = Parts(d);
+        var support = SetSupportOp.Type(Apoio);
+        List<ProposalChange> changes =
+        [
+            new("torre nova", "—", $"{Lados} lados, face de {F(LarguraBase)} m na base e {F(LarguraTopo)} m no topo, {F(Altura)} m de altura em {Paineis} painéis, diagonais {Bracing() switch { TowerBracing.X => "em X", TowerBracing.Single => "simples (zigue-zague)", _ => "em K" }}, base no centro {P(new Vec3(X, Y, Z))} m"),
+            new("montantes", "—", $"{lines.Count(l => l.Role == MemberRole.Column)} barras, {leg.Name}, {Label(material)}, contínuas"),
+            new("diagonais", "—", $"{lines.Count(l => l.Role == MemberRole.Brace)} barras, {brace.Name}, rotuladas"),
+            new("horizontais", "—", $"{lines.Count(l => l.Role == MemberRole.Beam)} barras, {horizontal.Name}, contínuas"),
+        ];
+        if (support != SupportType.None)
+            changes.Add(new("pés das montantes", "—", $"{Lados} apoios, {SetSupportOp.Name(support)}"));
+        return changes;
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (leg, brace, horizontal, material) = Parts(d);
+        return GeneratorEdits.Tower(new Vec3(X, Y, Z), Lados, LarguraBase, LarguraTopo, Altura, Paineis, Bracing(), leg, brace, horizontal,
+            material, SetSupportOp.Type(Apoio));
+    }
+
+    private (Section Leg, Section Brace, Section Horizontal, Material Material) Parts(ModelDocument d)
+    {
+        Finite("Torre", X, Y, Z);
+        var brace = ResolveSection(d, SecaoDiagonal);
+        return (ResolveSection(d, SecaoMontante), brace, string.IsNullOrWhiteSpace(SecaoHorizontal) ? brace : ResolveSection(d, SecaoHorizontal),
+            ResolveMaterial(d, Material));
+    }
+
+    private TowerBracing Bracing() => Plain(Diagonal ?? "") switch
+    {
+        "x" => TowerBracing.X,
+        "simples" or "z" or "zigue-zague" or "ziguezague" => TowerBracing.Single,
+        "k" or "v" => TowerBracing.K,
+        _ => throw new ProposalException($"Diagonal \"{Diagonal}\" desconhecida: use x, simples ou k."),
+    };
+
+    private IReadOnlyList<GeneratorEdits.TrussLine> Lines()
+    {
+        try
+        {
+            return GeneratorEdits.TowerLines(new Vec3(X, Y, Z), Lados, LarguraBase, LarguraTopo, Altura, Paineis, Bracing());
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
+}
+
+/// <summary>
+/// Matriz polar das barras dadas (com os nós, apoios e o que mais a cópia da tela leva): <c>Copias</c> cópias, cada uma
+/// girada mais <c>Angulo</c> graus em torno do eixo que passa por <c>Centro</c> na direção <c>Eixo</c> (vertical, se
+/// omitido), pela mesma edição da tela (<see cref="DrawEdits.PolarArray"/>). Nós que caem sobre nós existentes se fundem.
+/// </summary>
+public sealed record PolarCopyOp(IReadOnlyList<int> Barras, int Copias, double Angulo, double[]? Centro = null, double[]? Eixo = null)
+    : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (center, axis) = Check(d);
+        return
+        [
+            new("cópia polar", "—", $"{Barras.Count} barra(s) {SteelCriterionOp.Ranges(Barras)} em {Copias} cópia(s), de {F(Angulo)}° em {F(Angulo)}° em torno do eixo {P(axis)} por {P(center)} m: até {Barras.Count * Copias} barras novas"),
+        ];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (center, axis) = Check(d);
+        return DrawEdits.PolarArray(new SelectionSet { Members = [.. Barras] }, center, axis, Angulo * Math.PI / 180, Copias);
+    }
+
+    private (Vec3 Center, Vec3 Axis) Check(ModelDocument d)
+    {
+        if (Barras is not { Count: > 0 })
+            throw new ProposalException("Informe as barras a copiar (os números vêm de reacao_listar_barras).");
+        foreach (var id in Barras)
+            if (!d.Members.ContainsKey(id))
+                throw new ProposalException($"Não existe a barra {id}.");
+        if (Copias is < 1 or > 360)
+            throw new ProposalException("Cópias: de 1 a 360.");
+        Finite("Cópia polar", [Angulo, .. Centro ?? [], .. Eixo ?? []]);
+        if (Math.Abs(Angulo) < 1e-9 || Math.Abs(Angulo) > 360)
+            throw new ProposalException("O ângulo entre cópias (graus) não pode ser nulo nem passar de 360.");
+        if (Centro is not (null or { Length: 3 }) || Eixo is not (null or { Length: 3 }))
+            throw new ProposalException("Centro e eixo são [x, y, z].");
+        var axis = Eixo is { } e ? new Vec3(e[0], e[1], e[2]) : new Vec3(0, 0, 1);
+        if (axis.Length < 1e-9)
+            throw new ProposalException("O eixo da cópia polar não pode ser nulo.");
+        if (Math.Abs(Angulo * Copias) > 360 + 1e-6)
+            throw new ProposalException("As cópias dão mais de uma volta: reduza o ângulo ou o número de cópias.");
+        return (Centro is { } c ? new Vec3(c[0], c[1], c[2]) : Vec3.Zero, axis);
     }
 }
