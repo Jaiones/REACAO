@@ -1195,6 +1195,9 @@ public static class ClassicTemplates
         // A alma da mísula é a borda nessas duas (a mesa da viga e a da mísula recebem a solda na face).
         ops.Add(new WeldOperation(w + 4, web, beam.Id, true, Cap(weld, twh) with { Length = 2 * length }));
         ops.Add(new WeldOperation(w + 5, flange, web, false, Cap(weld, twh) with { Length = 2 * len }));
+        // Ponta da mesa da mísula na mesa de baixo da viga: sem ela, a força da mesa descia toda pela alma da mísula e
+        // a solda 9 recebia um pico na ponta (galpões de 30 e 40 m, 22/12).
+        ops.Add(new WeldOperation(w + 6, flange, beam.Id, true, Cap(weld, Math.Min(tm, tf)) with { Length = 2 * bf }));
         // A mesa de baixo da viga continua dentro da mísula: as linhas de parafusos pulam a faixa dela.
         return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(bottom + tf / 2, face), bottom + tf / 2),
             V(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2), tw + 2 * webLeg);
