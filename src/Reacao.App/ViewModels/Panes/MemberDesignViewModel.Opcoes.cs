@@ -57,7 +57,7 @@ public sealed partial class MemberDesignViewModel
             var label = f.Label.For(c.Name) + (f.Default is { } d ? $" ({L["design.norm.default"]} {Shown(d, c)})" : "");
             object row = f.Kind == CriteriaFieldKind.Boolean
                 ? new DesignFlag(label, values.Count == 1 ? bool.TryParse(values[0], out var b) ? b : f.Default as bool? ?? false : null)
-                : new DesignText(label, f.Unit, values.Count == 1 && values[0] is { } v ? Shown(v, c) : "", values.Count > 1);
+                : new DesignText(label, f.Unit, values.Count == 1 && values[0] is { } v ? Shown(v, c) : "", values.Count > 1 ? L["properties.many.placeholder"] : "");
             _options.Add((f, row));
             NormOptions.Add(row);
         }

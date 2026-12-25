@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Results;
 using Reacao.Interop.Revit;
 
 namespace Reacao.Editor.Editing;
@@ -108,6 +109,13 @@ public static class RevitEdits
             d = original;
         if (d.Plates.Count + d.LoadPanels.Count > 0 && updates.Any(u => u.Moved))
             warnings.Add("Lajes, paredes e panos de carga não acompanham as barras que mudaram de lugar: confira os contornos.");
+        if (package.Connections.Count > 0)
+        {
+            var (joints, notes) = RevitJoints.Read(package, ModelBridge.ToModel(d));
+            warnings.AddRange(notes);
+            d = joints.Count > 0 ? d with { Connections = d.Connections.AddRange(joints) } : d;
+        }
+
         if (d.Members.Count > 0 && d.Supports.Count > 0)
             warnings.RemoveAll(w => w == RevitExchange.NoSupports);
         var incoming = package.Bars.Select(b => b.Id).ToHashSet();

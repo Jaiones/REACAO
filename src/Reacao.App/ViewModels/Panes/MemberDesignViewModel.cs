@@ -15,7 +15,7 @@ namespace Reacao.App.ViewModels.Panes;
 /// Campo de texto da janela Tipo de barra: começa com o valor comum das barras selecionadas (vazio, com "vários",
 /// quando diferem). Só os campos mudados são aplicados.
 /// </summary>
-public sealed partial class DesignText(string label, string unit, string initial, bool mixed) : ObservableObject
+public sealed partial class DesignText(string label, string unit, string initial, string placeholder) : ObservableObject
 {
     public string Label { get; } = label;
 
@@ -23,7 +23,7 @@ public sealed partial class DesignText(string label, string unit, string initial
 
     public string Initial { get; } = initial;
 
-    public string Placeholder { get; } = mixed ? "vários" : "";
+    public string Placeholder { get; } = placeholder;
 
     [ObservableProperty]
     private string _text = initial;
@@ -315,13 +315,13 @@ public sealed partial class MemberDesignViewModel : Document
         DesignText Text<T>(IReadOnlyList<T> items, Func<T, double?> get, string label, string unit)
         {
             var values = items.Select(get).Distinct().ToList();
-            return new DesignText(L[label], unit, values.Count == 1 ? N(values[0]) : "", values.Count > 1);
+            return new DesignText(L[label], unit, values.Count == 1 ? N(values[0]) : "", values.Count > 1 ? L["properties.many.placeholder"] : "");
         }
 
         DesignText List(Func<MemberDesign, FlangeBracing?> get, string label)
         {
             var values = designs.Select(x => string.Join("; ", get(x)?.BracePositions?.Select(p => p.ToString("0.###", c)) ?? [])).Distinct().ToList();
-            return new DesignText(L[label], "m", values.Count == 1 ? values[0] : "", values.Count > 1);
+            return new DesignText(L[label], "m", values.Count == 1 ? values[0] : "", values.Count > 1 ? L["properties.many.placeholder"] : "");
         }
 
         DesignFlag Flag(Func<MemberDesign, bool> get, string label)

@@ -75,14 +75,17 @@ public static class SteelGrades
     /// <summary>ASTM A992: fy = 345 MPa, fu = 450 MPa.</summary>
     public static SteelGrade A992 { get; } = new("ASTM A992", "ASTM A992", 345 * MPa, 450 * MPa);
 
-    /// <summary>ASTM A500 Grau B, tubo circular: fy = 290 MPa, fu = 400 MPa (ASTM A500/A500M-07).</summary>
-    public static SteelGrade A500GradeBRound { get; } = new("ASTM A500 Grau B circular", "ASTM A500", 290 * MPa, 400 * MPa);
+    // ASTM A500/A500M-23, Tabela 2: uma linha só para tubos circulares, quadrados e retangulares (edições antigas davam
+    // fy menor no circular: 290 e 315 MPa na A500-07). Os nomes "circular" e "retangular" ficam porque os arquivos os gravam.
+
+    /// <summary>ASTM A500 Grau B, tubo circular: fy = 315 MPa, fu = 400 MPa (ASTM A500/A500M-23, Tabela 2).</summary>
+    public static SteelGrade A500GradeBRound { get; } = new("ASTM A500 Grau B circular", "ASTM A500", 315 * MPa, 400 * MPa);
 
     /// <summary>ASTM A500 Grau B, tubo quadrado ou retangular: fy = 315 MPa, fu = 400 MPa.</summary>
     public static SteelGrade A500GradeBShaped { get; } = new("ASTM A500 Grau B retangular", "ASTM A500", 315 * MPa, 400 * MPa);
 
-    /// <summary>ASTM A500 Grau C, tubo circular: fy = 315 MPa, fu = 425 MPa.</summary>
-    public static SteelGrade A500GradeCRound { get; } = new("ASTM A500 Grau C circular", "ASTM A500", 315 * MPa, 425 * MPa);
+    /// <summary>ASTM A500 Grau C, tubo circular: fy = 345 MPa, fu = 425 MPa (ASTM A500/A500M-23, Tabela 2).</summary>
+    public static SteelGrade A500GradeCRound { get; } = new("ASTM A500 Grau C circular", "ASTM A500", 345 * MPa, 425 * MPa);
 
     /// <summary>ASTM A500 Grau C, tubo quadrado ou retangular: fy = 345 MPa, fu = 425 MPa.</summary>
     public static SteelGrade A500GradeCShaped { get; } = new("ASTM A500 Grau C retangular", "ASTM A500", 345 * MPa, 425 * MPa);
