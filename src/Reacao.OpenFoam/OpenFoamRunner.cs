@@ -150,9 +150,13 @@ public static class OpenFoamRunner
             ? "O cálculo divergiu. Confira panos muito pequenos, sobrepostos ou com vértices repetidos, ou tente a malha grossa."
             : utility == "snappyHexMesh"
                 ? "A malha não aceitou a geometria. Confira se os panos fecham a edificação sem frestas e sem panos sobrepostos."
-                : utility == "decomposePar" || text.Contains("mpirun", StringComparison.Ordinal)
-                    ? "A divisão em núcleos falhou. Confira se o OpenMPI da instalação do OpenFOAM está instalado."
-                    : "";
+                : text.Contains("No matching patches", StringComparison.Ordinal)
+                    // Galpão IBLab (25/12): águas a 0,25 m das paredes; o túnel viu as paredes como panos soltos e a face
+                    // de um deles ficou sem células.
+                    ? "Um pano sumiu da malha. Costuma ser fresta entre panos, como água do telhado que não encosta na parede: o túnel vê a edificação aberta e trata as paredes como panos soltos (veja os avisos do caso). Feche as frestas e rode de novo."
+                    : utility == "decomposePar" || text.Contains("mpirun", StringComparison.Ordinal)
+                        ? "A divisão em núcleos falhou. Confira se o OpenMPI da instalação do OpenFOAM está instalado."
+                        : "";
         return $"{utility} falhou (código {code})."
             + (text.Length > 0 ? Environment.NewLine + text : " O log não foi gravado.")
             + (hint.Length > 0 ? Environment.NewLine + hint : "");
@@ -242,7 +246,7 @@ public static class OpenFoamRunner
             if (error > StabilityTolerance)
             {
                 stable = false;
-                messages.Add($"Pano {panel}: Cp ainda variando (erro da média {error:0.###} nas últimas {window.Count} iterações).");
+                messages.Add($"Pano {panel}: {Unconverged} (erro da média {error:0.###} nas últimas {window.Count} iterações).");
             }
 
             list.Add(new PanelPressureCoefficient(panel, foamCase.Direction, mean, sd));
@@ -255,6 +259,18 @@ public static class OpenFoamRunner
         messages.Add($"Cp pela média das últimas {AveragingWindow:P0} das iterações, com ½·Vk(h)² = {q:0.##} m²/s² (Vk(h) = {foamCase.Inlet.ReferenceSpeed:0.###} m/s).");
         return new OpenFoamRun(list, stable, messages);
     }
+
+    // Texto da mensagem de pano sem convergência; a tela acha os panos por ele (UnconvergedPanels).
+    private const string Unconverged = "Cp ainda variando";
+
+    /// <summary>
+    /// Panos cuja média do Cp ainda variava no fim (mensagens "Pano N: Cp ainda variando" de <see cref="Read"/>, que vão
+    /// para o arquivo com a direção).
+    /// </summary>
+    /// shortcut: lido das mensagens porque o formato 22 guarda só a estabilidade da direção; virar campo do pano se o formato mudar.
+    public static IReadOnlySet<int> UnconvergedPanels(IEnumerable<string>? messages) =>
+        (messages ?? []).Select(m => Regex.Match(m, $@"^Pano (\d+): {Unconverged}"))
+            .Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToHashSet();
 
     /// <summary>Série do Cp de cada pano, na ordem de <see cref="OpenFoamCase.Panels"/>; pano solto dá o Cp líquido.</summary>
     internal static List<List<double>> Series(OpenFoamCase foamCase, string directory)

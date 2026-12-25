@@ -100,5 +100,6 @@
   "foundations.generate.hint": "Uma sapata isolada em cada apoio sem fundação, com o fck, o cobrimento e a tensão admissível dos campos, já ajustada pelas reações do último cálculo.",
   "foundations.generate.none": "Todos os apoios já têm fundação.",
   "foundations.generate.done": "{0} sapata(s) gerada(s) e ajustada(s). Dá para desfazer (Ctrl+Z).",
-  "foundations.generate.failing": "Não chegaram a atender nem com 6 m de lado: sapatas {0}. Confira as cargas ou use bloco sobre estacas."
+  "foundations.generate.failing": "Não chegaram a atender nem com 6 m de lado: sapatas {0}. Confira as cargas ou use bloco sobre estacas.",
+  "foundations.resize.bars": "Sapata {0}: {1}, armadura {2} → {3}"
 }

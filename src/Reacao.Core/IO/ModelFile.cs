@@ -182,6 +182,9 @@ public static class ModelFile
 
     public static void Save(StructuralModel model, string path) => File.WriteAllText(path, ToJson(model));
 
+    /// <summary>A ligação como fica no arquivo (comparar ligações iguais sem conhecer cada tipo).</summary>
+    public static string ConnectionJson(SteelConnection c) => JsonSerializer.Serialize(ConnectionDto.From(c), Options);
+
     public static StructuralModel Load(string path) => FromJson(File.ReadAllText(path));
 
     /// <summary>Lê o arquivo e informa a migração feita, se o arquivo era de versão anterior.</summary>

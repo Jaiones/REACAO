@@ -39,8 +39,12 @@ public sealed partial class FoundationsViewModel
         // As fundações do documento como estão agora; as reações, do último cálculo.
         _resizes = FoundationChecks.Resize(ModelBridge.ToModel(_document), set);
         string Size(Foundation f) => $"{Num(f.A)} × {Num(f.B)} × {Num(f.H)} m";
+        // Só a armadura muda: a linha diz as barras, senão parecia "2,35 → 2,35" sem mudança nenhuma.
+        string Bars(Foundation f) => string.Join(", ", (f.Bars ?? []).Select(x => $"{x.Position}: {x.Count} φ {Num(x.Diameter * 1000)}"));
         foreach (var r in _resizes)
-            Resizes.Add(new FootingResizeRow(_l.Format("foundations.resize.row", r.Before.Id, Size(r.Before), Size(r.After)), r.Ok));
+            Resizes.Add(new FootingResizeRow(Size(r.Before) == Size(r.After) && Bars(r.Before) != Bars(r.After)
+                ? _l.Format("foundations.resize.bars", r.Before.Id, Size(r.Before), Bars(r.Before), Bars(r.After))
+                : _l.Format("foundations.resize.row", r.Before.Id, Size(r.Before), Size(r.After)), r.Ok));
         if (_resizes.Count == 0)
             Error = _l["foundations.resize.none"];
         CanApplyResize = _run is not null && _resizes.Any(r => r.Changed);
@@ -99,6 +103,10 @@ public sealed partial class FoundationsViewModel
         static double Up(double v) => Math.Ceiling(Math.Round(v / 0.05, 6)) * 0.05;
         var final = made.Select(f => resized.TryGetValue(f.Id, out var r) ? r.After : f)
             .Select(f => Rigid(f with { A = Math.Round(Up(f.A), 2), B = Math.Round(Up(f.B), 2) })).ToList();
+        // Arredondar os lados deixa a malha curta para a largura nova: mais uma passada do ajuste refaz as barras.
+        var again = FoundationChecks.Resize(ModelBridge.ToModel(_document with { Foundations = _document.Foundations.AddRange(final) }), set)
+            .ToDictionary(r => r.Before.Id);
+        final = [.. final.Select(f => again.TryGetValue(f.Id, out var r) && r.Ok ? r.After : f)];
         // O lado maior pede altura maior para a sapata seguir rígida (senão sai do modelo de bielas e fica sem verificar).
         static Foundation Rigid(Foundation f)
         {

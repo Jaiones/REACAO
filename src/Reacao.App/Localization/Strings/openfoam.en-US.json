@@ -25,7 +25,7 @@
   "openfoam.results": "Mean Cp per panel",
   "openfoam.col.panel": "Panel",
   "openfoam.col.direction": "Direction",
-  "openfoam.unstable": "Cp still varying in this direction",
+  "openfoam.unstable": "not converged: the mean Cp was still changing at the end",
   "openfoam.error.notFound": "OpenFOAM not found. Enter the installation folder or its etc/bashrc (on Windows, use WSL).",
   "openfoam.error.notReady": "The project lacks load panels or wind data.",
   "openfoam.error.directions": "Tick at least one direction.",
