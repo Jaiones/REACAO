@@ -384,4 +384,24 @@ public class MemberWindLoadsTests
             ProfileCatalogs.User = before;
         }
     }
+
+    /// <summary>
+    /// Acréscimo de diâmetro só para o vento (cordão de luzes de 15 mm, como no memorial da árvore de Natal): tubo
+    /// Ø 48,3 ao longo de Y, vento em X, q = 0,6 kN/m² (Re = 70 000·31,3·0,0633 ≈ 1,4·10⁵, subcrítico, Ca = 1,2 da
+    /// Tabela 27): F = 1,2·0,6·(0,0483 + 0,015) = 0,045576 kN/m, contra 0,034776 sem o cordão. Na barra retangular
+    /// 0,10 × 0,20 da Tabela 26 (Cx 2,1, c 0,20) com 0,05 a mais: 2,1·1·0,25 = 0,525 kN/m.
+    /// </summary>
+    [Fact]
+    public void Acrescimo_de_largura_so_para_o_vento()
+    {
+        var tube = ProfileCatalogs.All.SelectMany(c => c.Profiles)
+            .First(p => p.Shape == ProfileShape.CircularTube && Math.Abs(p.Dimensions["d"] - 48.3) < 0.05).ToCoreSection();
+        var bar = Bar(7, 0, 0, 0, 0, 4, 0, tube);
+        double Load(Member m, double q, IReadOnlyDictionary<int, double>? e) =>
+            Assert.Single(MemberWindLoads.IsolatedBars("V", [m], Nbr6123.Edition2023, _ => q, 0, extraWidth: e).Case.UniformLoads).Value;
+        Assert.Equal(1.2 * 0.6 * 0.0483, Load(bar, 0.6, null), 1e-6);
+        Assert.Equal(1.2 * 0.6 * 0.0633, Load(bar, 0.6, new Dictionary<int, double> { [7] = 0.015 }), 1e-6);
+        Assert.Equal(1.2 * 0.6 * 0.0483, Load(bar, 0.6, new Dictionary<int, double> { [8] = 0.015 }), 1e-6);
+        Assert.Equal(0.525, Load(Bar(1, 0, 0, 0, 0, 5, 0), 1.0, new Dictionary<int, double> { [1] = 0.05 }), 1e-9);
+    }
 }
