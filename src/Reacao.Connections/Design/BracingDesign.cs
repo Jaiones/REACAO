@@ -485,7 +485,9 @@ public static class BracingDesign
     /// </summary>
     /// <param name="flange">Espessura da mesa do apoio.</param>
     /// <param name="supportSteel">Aço do apoio.</param>
-    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, ConnectionSteel supportSteel, ConnectionSteel braceSteel, double tension, double compression, int id = 0)
+    /// <param name="thin">Apoio de chapa fina (alma de U formado a frio, até 4,75 mm): esmagamento pela NBR 14762.</param>
+    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, ConnectionSteel supportSteel, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
+        bool thin = false)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -505,10 +507,13 @@ public static class BracingDesign
         var bolt = n / l.Bolts;
         var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
         root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 1, force: bolt).Trail.Titled("Parafuso, corte simples"));
-        Parts.Spacing(root, group, Math.Min(flange, s.Thickness), Prefix);
+        // Na alma fina os furos ficam longe das bordas dela: as distâncias às bordas são as da diagonal.
+        Parts.Spacing(root, group, thin ? s.Thickness : Math.Min(flange, s.Thickness), Prefix);
         var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
         var clear = Math.Min(l.Pitch - std, l.EndDistance - std / 2);
-        root.Add(Nbr8800Connections.Bearing(l.Pitch - std, l.Diameter, flange, mesa, force: bolt).Trail.Titled("Pressão de contato na mesa"));
+        root.Add(thin
+            ? Nbr14762Connections.Bearing(l.Diameter, flange, mesa, bolt).Trail.Titled("Esmagamento da alma do apoio (NBR 14762)")
+            : Nbr8800Connections.Bearing(l.Pitch - std, l.Diameter, flange, mesa, force: bolt).Trail.Titled("Pressão de contato na mesa"));
         root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt).Trail.Titled("Pressão de contato na diagonal"));
         if (s.Shape == BraceShape.Angle)
         {
@@ -520,6 +525,10 @@ public static class BracingDesign
 
         return Parts.Close(root);
     }
+
+    /// <summary>Apoio de U ou Z formado a frio (sem mesa de perfil I) com alma até 4,75 mm.</summary>
+    internal static bool ThinSupport(Member support) =>
+        ConnectionChecks.Dimension(support, "tf") is null && PurlinDesign.Section(support) is { ThinWall: true };
 
     /// <summary>
     /// Resistência da sobreposição excêntrica (chapa da diagonal sobre a cartela) à compressão pelas linhas de
@@ -1293,7 +1302,8 @@ public static class BracingDesign
                 var each = purlins.Select(p =>
                 {
                     var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
-                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id);
+                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id,
+                        PurlinTemplates.SeatWidth(model, c.Node, p.Purlin, model.Members.First(m => m.Id == c.SupportingMember)));
                     return (f.Combination, Trail: trail);
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
@@ -1316,7 +1326,7 @@ public static class BracingDesign
             {
                 var (name, tension, compression) = GoverningAxial(forces, direct.Brace, c.Node);
                 return (name.Length > 0 ? name : null, Flag(CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material, direct.Brace.Material,
-                    tension, compression, c.Id), forces, direct.Brace, c.Node), null);
+                    tension, compression, c.Id, ThinSupport(direct.Support)), forces, direct.Brace, c.Node), null);
             }
 
             if (BracingTemplates.ReadAll(model, c) is { Count: > 0 } braces)

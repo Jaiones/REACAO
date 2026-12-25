@@ -140,7 +140,9 @@ public static class PurlinDesign
     /// flexão fora do plano por V_lat na altura dos parafusos. Solda: dois filetes ao longo da chapa, com o binário
     /// do momento entre eles (braço igual à espessura da chapa).
     /// </summary>
-    public static CalcStep Check(PurlinSection s, PurlinLayout l, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, int id = 0)
+    /// <param name="seat">Largura do apoio sob a chapa, ao longo da terça (mesa estreita do banzo U ou da cantoneira): a solda e
+    /// a seção engastada da chapa ficam só nela.</param>
+    public static CalcStep Check(PurlinSection s, PurlinLayout l, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, int id = 0, double seat = double.PositiveInfinity)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -206,7 +208,8 @@ public static class PurlinDesign
 
         // Chapa engastada na mesa, fletida fora do plano por V_lat na altura dos parafusos (Z = b·t²/4, γ_a1 = 1,10).
         var m = vLat * PurlinLayout.BoltHeight(s);
-        var z = l.Width * l.Cleat * l.Cleat / 4;
+        var b = Math.Min(l.Width, seat);
+        var z = b * l.Cleat * l.Cleat / 4;
         var mRd = z * plate.Fy / Nbr8800.GammaA1;
         root.Add(new CalcStep
         {
@@ -218,7 +221,7 @@ public static class PurlinDesign
             Norm = Nbr8800.Ref("5.4.2.2"),
             Symbols = new[]
             {
-                new TrailSymbol("M_Sd", m, "kN·m", "V_lat × altura dos parafusos"), new TrailSymbol("b", l.Width, "m", "largura da chapa"),
+                new TrailSymbol("M_Sd", m, "kN·m", "V_lat × altura dos parafusos"), new TrailSymbol("b", b, "m", b < l.Width ? "largura do apoio sob a chapa" : "largura da chapa"),
                 new TrailSymbol("t", l.Cleat, "m", "espessura da chapa"),
             },
             Verdict = new TrailVerdict(m <= mRd, m / mRd),
@@ -232,7 +235,7 @@ public static class PurlinDesign
 
         // Solda: dois filetes de comprimento b; o momento vira binário entre eles.
         var cord = Math.Sqrt(Math.Pow(n / 2, 2) + Math.Pow(vWeb / 2 + m / l.Cleat, 2));
-        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(l.Width, l.WeldLeg), BracingDesign.Fw, force: cord).Trail
+        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(b, l.WeldLeg), BracingDesign.Fw, force: cord).Trail
             .Titled("Solda da chapa de apoio na mesa, por cordão"));
         return Parts.Close(root);
     }
@@ -595,13 +598,14 @@ public static class PurlinDesign
     }
 
     /// <summary>O primeiro degrau da escada que passa; se nenhum passar, o de menor aproveitamento.</summary>
-    public static PurlinLayout Size(PurlinSection s, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, bool welded = false, PurlinSeat seat = PurlinSeat.Welded)
+    public static PurlinLayout Size(PurlinSection s, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, bool welded = false, PurlinSeat seat = PurlinSeat.Welded,
+        double width = double.PositiveInfinity)
     {
         PurlinLayout? best = null;
         var lowest = double.MaxValue;
         foreach (var l in Ladder(s, welded, seat))
         {
-            var v = Check(s, l, purlinSteel, n, vWeb, vLat).Verdict!;
+            var v = Check(s, l, purlinSteel, n, vWeb, vLat, seat: width).Verdict!;
             if (v.Ok)
             {
                 return l;
