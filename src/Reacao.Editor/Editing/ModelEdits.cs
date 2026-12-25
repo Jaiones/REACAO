@@ -139,6 +139,62 @@ public static class ModelEdits
         };
     }
 
+    /// <summary>
+    /// Tira o que ficou apontando para nó, barra, laje ou pano que não existe mais (as mesmas regras com que o arquivo é
+    /// gravado), para a tela não trabalhar com registros soltos até salvar. Chamado a cada edição; sem nada solto,
+    /// devolve o mesmo documento.
+    /// </summary>
+    public static ModelDocument DropDangling(ModelDocument d)
+    {
+        bool M(int id) => d.Members.ContainsKey(id);
+        bool At(int member, int node) => d.Members.TryGetValue(member, out var m) && d.Nodes.TryGetValue(node, out var n) && Passes(m, n);
+        bool ConnectionOk(SteelConnection c) => d.Nodes.ContainsKey(c.Node) && (c.SupportingMember == 0 || At(c.SupportingMember, c.Node))
+            && At(c.SupportedMember, c.Node) && ((c as GenericConnection)?.OtherMembers ?? []).All(M);
+        ImmutableList<T> Keep<T>(ImmutableList<T> list, Func<T, bool> ok) => list.All(ok) ? list : list.Where(ok).ToImmutableList();
+        ImmutableList<T> Trim<T>(ImmutableList<T> list, Func<T, IReadOnlyList<int>> members, Func<T, List<int>, T> with, int min) =>
+            list.All(x => members(x).All(M)) ? list
+            : list.Select(x => members(x).All(M) ? x : with(x, members(x).Where(M).ToList())).Where(x => members(x).Count >= min).ToImmutableList();
+
+        var panels = d.LoadPanels;
+        foreach (var p in d.LoadPanels.Values.Where(p => p.Members?.All(M) == false))
+            panels = panels.SetItem(p.Id, p with { Members = p.Members!.Where(M).ToList() is { Count: > 0 } kept ? kept : null });
+        var tunnel = Keep(d.WindTunnel, t => t.Panels.All(x => d.LoadPanels.ContainsKey(x.Panel)));
+        if (!ReferenceEquals(tunnel, d.WindTunnel))
+            tunnel = d.WindTunnel.Select(t => t with { Panels = t.Panels.Where(x => d.LoadPanels.ContainsKey(x.Panel)).ToList() }).ToImmutableList();
+
+        var next = d with
+        {
+            Connections = Keep(d.Connections, ConnectionOk),
+            Foundations = Keep(d.Foundations, f => f.Nodes.All(d.Nodes.ContainsKey)),
+            Reinforcements = Keep(d.Reinforcements, r => M(r.Member)),
+            SlabReinforcements = Keep(d.SlabReinforcements, r => d.Plates.ContainsKey(r.Plate)),
+            TimberBuiltUps = Keep(d.TimberBuiltUps, t => M(t.Member)),
+            TimberJoints = Keep(d.TimberJoints, j => d.Nodes.ContainsKey(j.Node) && j.Members.All(m => At(m, j.Node))),
+            MemberGroups = Trim(d.MemberGroups, g => g.Members, (g, l) => g with { Members = l }, 1),
+            DeflectionGroups = Trim(d.DeflectionGroups, g => g.Members, (g, l) => g with { Members = l }, 1),
+            Pieces = Trim(d.Pieces, p => p.Members, (p, l) => p with { Members = l }, 2),
+            LoadPanels = panels,
+            WindTunnel = tunnel,
+            Wind = d.Wind?.DominantOpening is { } o && !d.LoadPanels.ContainsKey(o.Panel) ? d.Wind with { DominantOpening = null } : d.Wind,
+        };
+        return next == d ? d : next;
+    }
+
+    /// <summary>
+    /// A barra chega ao nó ou passa por ele (barra contínua pelo nó, como o pilar que apoia uma viga no meio).
+    /// </summary>
+    public static bool Passes(Member m, Node n)
+    {
+        if (m.Start.Id == n.Id || m.End.Id == n.Id)
+            return true;
+        var (ax, ay, az) = (m.End.X - m.Start.X, m.End.Y - m.Start.Y, m.End.Z - m.Start.Z);
+        var (px, py, pz) = (n.X - m.Start.X, n.Y - m.Start.Y, n.Z - m.Start.Z);
+        var l2 = ax * ax + ay * ay + az * az;
+        var t = l2 > 0 ? (px * ax + py * ay + pz * az) / l2 : -1;
+        var (dx, dy, dz) = (px - t * ax, py - t * ay, pz - t * az);
+        return t is >= 0 and <= 1 && dx * dx + dy * dy + dz * dz <= 1e-12 * Math.Max(l2, 1);
+    }
+
     /// <summary>Troca a seção das barras informadas.</summary>
     public static EditCommand SetSection(IReadOnlyCollection<int> ids, Section section) =>
         new("edit.setSection", d =>
