@@ -81,7 +81,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             if (deflection.Count == 0)
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
-                    ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela B.1 sugere L/350 em vigas de piso e L/180 em terças) ou sem a flecha da combinação de serviço."
+                    ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela B.1 sugere L/350 em vigas de piso e L/250 em terças) ou sem a flecha da combinação de serviço."
                     : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo B")));
             var local = new List<MemberCheck>();
             if (result.Code == SteelDesignCode.Nbr8800 && Profile(member.Section) is var (shapeOf, _)
