@@ -30,6 +30,9 @@ public sealed partial class MainWindowViewModel
     /// <summary>Resultados do último cálculo.</summary>
     public Reacao.Editor.Results.ResultSet LastResults { get; private set; } = Reacao.Editor.Results.ResultSet.Empty;
 
+    // Documento cujo LastResults é a análise linear do Reação: a troca pelo mais leve começa dela, sem calcular de novo.
+    private Reacao.Editor.Document.ModelDocument? _linearOf;
+
     /// <summary>Cálculo em andamento.</summary>
     [ObservableProperty]
     private bool _isRunning;
@@ -134,6 +137,9 @@ public sealed partial class MainWindowViewModel
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
+                _linearOf = pDelta ? null : doc;
+                if (set.HasResults)
+                    Message += RevisionNotes(doc, set);
                 if (!set.HasResults && ModelScan.IsPlanarIn3D(doc))
                     Message += " " + _l["scan.planarIn3d"];
                 if (combined > 0 && set.HasResults)
@@ -235,9 +241,29 @@ public sealed partial class MainWindowViewModel
     {
         var doc = Session.Document;
         ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version), doc);
+        _linearOf = doc;
     }
 
     public void CancelAnalysis() => _analysisCancel?.Cancel();
+
+    /// <summary>
+    /// O que ficou velho depois de uma revisão do projeto (mudar vão, pé-direito, perfil, carga): o vento gerado para a
+    /// geometria antiga e as sapatas que não atendem mais com as reações novas. Antes nada avisava (revisão do galpão, 25/12).
+    /// </summary>
+    private string RevisionNotes(Reacao.Editor.Document.ModelDocument doc, Reacao.Editor.Results.ResultSet set)
+    {
+        var notes = "";
+        if (Reacao.Editor.Editing.WindEdits.IsStale(doc))
+            notes += " " + _l["scan.windStale"];
+        if (doc.Foundations.Count > 0 && set.Model is { } model)
+        {
+            var failing = Reacao.Editor.Results.FoundationChecks.Run(model, set).Count(c => c.Result.Status != Reacao.Codes.Design.CheckStatus.Ok);
+            if (failing > 0)
+                notes += " " + _l.Format("analysis.foundationsFail", failing);
+        }
+
+        return notes;
+    }
 
     private void ApplyResults(Reacao.Editor.Results.ResultSet set, Reacao.Editor.Document.ModelDocument doc)
     {
@@ -255,6 +281,8 @@ public sealed partial class MainWindowViewModel
             ? _l.Format("status.analysis.states", set.States.Count, set.Engine.Name + " " + set.Engine.Version.Split('+')[0])
             : _l.Format("status.analysis.failed", errors);
         Message = set.HasResults ? _l.Format("analysis.done", set.States.Count) : _l.Format("analysis.failed", errors);
+        if (set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode))
+            Message += " " + _l["checks.combinationsNotGenerated"];
         if (set.HasResults)
             Ribbon.Select(RibbonTab.Results);
         Ribbon.RefreshState();

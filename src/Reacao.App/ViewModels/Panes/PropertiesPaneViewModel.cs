@@ -470,7 +470,11 @@ public sealed partial class PropertiesPaneViewModel : Tool
             common, v => Run(PlateEdits.SetPlates(ids, material: materials.First(m => m.Name == (string)v))), Many));
         AddSlabSystemFields(ids, plates);
         if (ids.Count != 1)
+        {
+            // Lajes do prédio inteiro de uma vez: revestimento e uso iguais em todos os pisos (prédio de concreto pela tela, 25/12).
+            AddPlateLoads(ids);
             return;
+        }
 
         var id = ids.Min;
         try
@@ -484,7 +488,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
         AddPlateCorners(id);
         AddPlateOpenings(id);
-        AddPlateLoads(id);
+        AddPlateLoads([id]);
     }
 
     /// <summary>Aberturas da laje: cantos e área, com o botão que tira a abertura.</summary>
@@ -547,10 +551,12 @@ public sealed partial class PropertiesPaneViewModel : Tool
     private string PlateDirectionLabel(int i) => i < 6 ? _l["panel.dir." + i] : _l["plate.dir." + i];
 
     /// <summary>Cargas de uma laje em todos os casos, com acrescentar, inverter e apagar (mesma lista do pano).</summary>
-    private void AddPlateLoads(int plateId)
+    private void AddPlateLoads(IReadOnlyCollection<int> plateIds)
     {
         var rows = new List<PanelLoadRow>();
-        foreach (var c in _document.LoadCases)
+        var plateId = plateIds.Min();
+        // Com várias lajes a lista fica vazia (cada uma tem as suas) e acrescentar põe a carga em todas, num passo de desfazer.
+        foreach (var c in plateIds.Count == 1 ? _document.LoadCases : [])
         {
             for (var i = 0; i < c.Loads.Count; i++)
             {
@@ -570,7 +576,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
             ActiveCaseKey?.Invoke(), directions, (caseKey, magnitude, dir) =>
             {
                 var (axis, sign) = PlateDirections[dir];
-                return Run(PlateEdits.AddPlatePressure(plateId, caseKey, sign * magnitude, axis)) ? null : _l["panel.loads.failed"];
+                return Run(PlateEdits.AddPlatePressure(plateIds, caseKey, sign * magnitude, axis)) ? null : _l["panel.loads.failed"];
             }, _l["panel.loads.invalid"]));
     }
 

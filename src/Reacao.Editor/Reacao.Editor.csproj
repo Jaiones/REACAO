@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Reacao.Editor.Tests" />
+    <InternalsVisibleTo Include="Reacao.Mcp.Tests" />
   </ItemGroup>
 
 </Project>

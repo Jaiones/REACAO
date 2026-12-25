@@ -17,10 +17,11 @@ namespace Reacao.Mcp.Tools;
 public sealed class StabilityTools
 {
     [McpServerTool(Name = "reacao_estabilidade", ReadOnly = true, Idempotent = true)]
-    [Description("Estabilidade global calculada pelo Reação sobre as combinações últimas do solver, em cada direção (X, Y) com força horizontal: γz e sua classificação (NBR 6118, 15.5), parâmetro α e o limite, B2 máximo dos andares e a classificação de deslocabilidade da NBR 8800 (4.10.4), com a trilha de cálculo. Usa a imperfeição geométrica gravada no modelo, se houver. Repita os números como vierem; não calcule nem estime γz, α ou B2.")]
-    public static StabilityReport Stability([Description(ReadTools.PathHelp)] string? path = null)
+    [Description("Estabilidade global calculada pelo Reação sobre as combinações últimas do solver, em cada direção (X, Y) com força horizontal: γz e sua classificação (NBR 6118, 15.5), parâmetro α e o limite, B2 máximo dos andares e a classificação de deslocabilidade da NBR 8800 (4.10.4), com a trilha de cálculo nas que governam. Lista as combinações mais críticas primeiro, até o limite; Total diz quantas foram calculadas. Usa a imperfeição geométrica gravada no modelo, se houver. Repita os números como vierem; não calcule nem estime γz, α ou B2.")]
+    public static StabilityReport Stability([Description(ReadTools.PathHelp)] string? path = null,
+        [Description("Quantas linhas listar, das mais críticas para as menos (padrão 40)")] int limite = 40)
     {
         var (document, source) = ReadTools.Open(path);
-        return ReadTools.Report(() => AssistantReports.Stability(document, source));
+        return ReadTools.Report(() => AssistantReports.Stability(document, source, limite));
     }
 }

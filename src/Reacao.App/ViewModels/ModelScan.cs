@@ -55,6 +55,8 @@ public static class ModelScan
         // O que só a interface confere (observações; não impedem o cálculo).
         if (IsPlanarIn3D(d))
             result.Add(new ResultMessage(MessageSeverity.Warning, "scan.planarIn3d", l["scan.planarIn3d"], []));
+        if (WindEdits.IsStale(d))
+            result.Add(new ResultMessage(MessageSeverity.Warning, "scan.windStale", l["scan.windStale"], []));
         foreach (var lc in d.LoadCases.Where(x => x.Loads.Count == 0 && !x.IncludeSelfWeight))
             result.Add(new ResultMessage(MessageSeverity.Note, "scan.emptyCase", l.Format("scan.emptyCase", lc.Name), []));
 

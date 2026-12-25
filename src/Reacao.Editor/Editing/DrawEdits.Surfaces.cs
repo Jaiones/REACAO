@@ -48,6 +48,61 @@ public static partial class DrawEdits
         };
     }
 
+    /// <summary>
+    /// Lajes e panos acompanham os nós que andaram: o vértice que estava sobre um nó movido vai junto (o pano de parede
+    /// estica quando o pórtico da ponta se afasta; a laje inteira anda se todos os cantos andaram). Sem isso, alongar um
+    /// módulo ou subir o pé-direito deixava a carga de área e o vento no contorno antigo, sem aviso (revisão do galpão,
+    /// 25/12). Laje ou pano que ficaria fora do plano (um nó só movido num canto) fica como estava.
+    /// </summary>
+    internal static ModelDocument SurfacesFollowNodes(ModelDocument before, ModelDocument after, SelectionSet? alreadyMoved = null)
+    {
+        static (long, long, long) Key(double x, double y, double z) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000), (long)Math.Round(z * 1000));
+        var still = new HashSet<(long, long, long)>();
+        var moved = new Dictionary<(long, long, long), Vec3>();
+        foreach (var (id, n) in before.Nodes)
+        {
+            var key = Key(n.X, n.Y, n.Z);
+            if (after.Nodes.TryGetValue(id, out var m) && (m.X != n.X || m.Y != n.Y || m.Z != n.Z))
+                moved[key] = new Vec3(m.X - n.X, m.Y - n.Y, m.Z - n.Z);
+            else
+                still.Add(key);
+        }
+
+        foreach (var key in still)
+            moved.Remove(key); // um nó parado no mesmo ponto: o vértice fica
+        if (moved.Count == 0)
+            return after;
+        Vec3? DeltaOf(Vector3 v) => moved.TryGetValue(Key(v.X, v.Y, v.Z), out var dv) ? dv : null;
+        Vector3 Shifted(Vector3 v) => DeltaOf(v) is { } dv ? new Vector3(Round(v.X + dv.X), Round(v.Y + dv.Y), Round(v.Z + dv.Z)) : v;
+
+        var panels = after.LoadPanels;
+        foreach (var (id, p) in after.LoadPanels)
+        {
+            if (alreadyMoved?.Panels.Contains(id) == true || !p.Outline.Any(v => DeltaOf(v) is not null))
+                continue;
+            var next = p with { Outline = p.Outline.Select(Shifted).ToList() };
+            if (next.Validate() is not { Count: > 0 })
+                panels = panels.SetItem(id, next);
+        }
+
+        var plates = after.Plates;
+        foreach (var (id, p) in after.Plates)
+        {
+            if (alreadyMoved?.Plates.Contains(id) == true)
+                continue;
+            var deltas = p.Outline.Select(DeltaOf).ToList();
+            if (deltas.All(x => x is null))
+                continue;
+            var next = deltas.All(x => x is { } dv && deltas[0] is { } d0 && (dv - d0).Length < 1e-9)
+                ? Transformed(p, v => v + deltas[0]!.Value, v => v, mirror: false)
+                : p with { Outline = p.Outline.Select(Shifted).ToList() };
+            if (next.Validate() is not { Count: > 0 })
+                plates = plates.SetItem(id, next);
+        }
+
+        return panels == after.LoadPanels && plates == after.Plates ? after : after with { LoadPanels = panels, Plates = plates };
+    }
+
     /// <summary>Move as lajes e os panos selecionados pela translação e o ponto das cargas pontuais das cascas que andaram.</summary>
     private static ModelDocument MoveSurfaces(ModelDocument d, SelectionSet selection, Vec3 delta)
     {

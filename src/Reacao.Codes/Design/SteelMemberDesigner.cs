@@ -543,7 +543,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double? nc = null;
         if (compression.F.N < 0 && !design.SkipBuckling)
         {
-            var r = Nbr8800Compression.Resistance(cap.Compression, new UnbracedLengths(lx, ly, length), steel, cap.BuiltUp?.Invoke(length), -compression.F.N);
+            var r = Nbr8800Compression.Resistance(cap.Compression, new UnbracedLengths(lx, ly, BucklingLengths.Torsion(design, length)), steel, cap.BuiltUp?.Invoke(length), -compression.F.N);
             nc = r.Resistance;
             Add("nbr8800.compressao", "Compressão", Nbr8800.Ref("5.3.2"), compression, r.Trail);
         }

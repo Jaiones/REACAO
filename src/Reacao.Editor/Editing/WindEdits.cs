@@ -83,6 +83,34 @@ public static class WindEdits
             return AlternativeGroup(d);
         }, generated.Count);
 
+    /// <summary>
+    /// Os casos de vento gerados não batem mais com o que o gerador daria agora (a geometria dos panos mudou: alongar um
+    /// módulo, subir o pé-direito, apagar um pano). O vento depende de h, a e b, então fica velho sem aviso se ninguém
+    /// gerar de novo (revisão do galpão, 25/12). Falso sem dados de vento ou sem casos gerados.
+    /// </summary>
+    public static bool IsStale(ModelDocument d)
+    {
+        var stored = d.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        if (d.Wind is null || stored.Count == 0)
+            return false;
+        IReadOnlyList<LoadCase> generated;
+        try
+        {
+            generated = Reacao.Codes.Wind.WindCaseGenerator.Generate(ModelBridge.ToModel(d)).Cases.Select(c => c.Case).ToList();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return true;
+        }
+
+        if (generated.Count != stored.Count)
+            return true;
+        static string Text(IEnumerable<object> loads) => string.Join(";", loads.OfType<PanelLoad>()
+            .OrderBy(l => l.Panel).ThenBy(l => l.Direction).Select(l => $"{l.Panel}:{l.Direction}:{Math.Round(l.Value, 3)}"));
+        return generated.Any(g => stored.FirstOrDefault(c => c.WindOrigin == g.WindOrigin) is not { } s
+            || Text(s.Loads) != Text(ModelBridge.LoadsOf(g)));
+    }
+
     /// <summary>Nome do grupo alternativo dos casos de vento nas barras (Seção 8).</summary>
     public const string MemberGroupName = "Vento nas barras";
 

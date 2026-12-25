@@ -27,6 +27,11 @@ public sealed record OptimizeOp(string Grupos = "tipo") : ProposalOperation
         if (!r.Converged)
             changes.Add(new ProposalChange("observação", "—", $"Os grupos ainda mudavam depois de {r.Analyses} cálculos: calcule e verifique de novo depois de aplicar."));
         changes.AddRange(r.Skipped.Select(x => new ProposalChange("fora da troca", "—", x)));
+        changes.AddRange(r.JointGroups.Select(g => new ProposalChange($"grupo {g}", "—", "perfil limitado pelos nós soldados de tubo, não só pelas barras")));
+        // As ligações que atendiam e deixam de atender com os perfis novos (a troca não refaz ligação nem nó de tubo).
+        if (r.ConnectionsLost.Count > 0)
+            changes.Add(new ProposalChange("ligações que deixam de atender", "atendem",
+                $"ligações {string.Join(", ", r.ConnectionsLost)} não atendem com os perfis novos: confira em reacao_ligacoes e ajuste-as ou recuse a troca"));
         return changes;
     }
 

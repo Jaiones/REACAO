@@ -72,5 +72,6 @@
   "plate.slabDirection.x": "Along X",
   "plate.slabDirection.y": "Along Y",
   "plate.slabDirection.both": "Two-way",
-  "plate.slabError": "Not applied"
+  "plate.slabError": "Not applied",
+  "scan.windStale": "Wind was generated for another geometry (the panels changed): open Wind and generate again before trusting the results."
 }
