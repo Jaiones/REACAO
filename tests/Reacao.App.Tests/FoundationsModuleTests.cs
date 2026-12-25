@@ -74,7 +74,8 @@ public sealed class FoundationsModuleTests : IDisposable
         var radius = 1.2 / (2 * Math.Sin(Math.PI / 4));
         var cap = FoundationDesigner.PileCapCheck(1, new PileCapData(4, radius, Math.PI / 4, 0.6, 0.4, 0.2, 0.4, 600, 0.05, 25), loads);
         Assert.Equal(cap.Checks.Select(c => c.Title), f.Checks.Select(c => c.Item));
-        Assert.Equal(cap.Notes.Select(n => n.Message), f.Notes);
+        // A janela não pede a altura do aterro: a pendência de aterro não informado vem junto.
+        Assert.Equal(cap.Notes.Select(n => n.Message), f.Notes.Where(n => !n.StartsWith("Altura do aterro", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -161,7 +162,7 @@ public sealed class FoundationsModuleTests : IDisposable
         f.Node2 = "4";
         f.CheckCommand.Execute(null);
         Assert.Equal("", f.Error);
-        var solo = Assert.Single(f.Checks, x => x.Item == "Largura da sapata de divisa");
+        var solo = Assert.Single(f.Checks, x => x.Item == "Tensão no solo da sapata de divisa");
         Assert.True(solo.Ok);
         f.Node2 = "";
 
