@@ -1354,6 +1354,20 @@ em que o barlavento ficou acima da Tabela 6 (a favor da segurança). Uma causa p
 deforma no terreno liso até chegar à edificação (limitacoes.md, "Perfil não homogêneo no terreno"). O critério
 inicial (até 0,15 do ensaio) falhou por 0,02. O critério do teste ficou em não ficar abaixo do ensaio por mais de
 0,05 nem acima por mais de 0,2, a dispersão entre estudos.
+### Parada antecipada do solver (25/12/2026)
+
+O solver para quando o Cp de todos os panos estabiliza: depois de 100 iterações, o erro da média tem de estar em até
+0,03 e a média da janela pode ter mudado no máximo 0,01 desde um quarto das iterações atrás (`OpenFoamRunner.CanStop`).
+Os testes estão em `EarlyStopTests`, com as histórias do Cp gravadas em `tests/Reacao.OpenFoam.Tests/Data/ParadaAntecipada`.
+
+| Caso (v2506, 4 núcleos) | Parou em | Maior diferença de Cp contra a rodada inteira | Tempo |
+| --- | --- | --- | --- |
+| Galpão de exemplo, malha grossa, 0° / 90° / 180° / 270° | 138 / 143 / 149 / 145 de 300 | 0,011 | 3 min 38 s nas 4 direções (eram 5 min) |
+| Cubo de Silsoe, malha média | não parou (800) | 0 | 9 min |
+
+No cubo de Silsoe, a média do Cp nas faces laterais, na cobertura e a sotavento ainda anda até 0,1 em trechos de 50
+iterações, até a iteração 800. Por isso a parada não disparou, e o resultado contra o ensaio é o mesmo da rodada inteira.
+
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 
 Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
