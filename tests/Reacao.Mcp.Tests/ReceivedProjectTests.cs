@@ -186,4 +186,96 @@ public sealed class ReceivedProjectTests
         var old = ModelCsv.Write(model).Replace(";tipo;fy;fu", "").Replace(";Steel;290000;400000", "");
         Assert.Equal(MaterialKind.Unspecified, ModelCsv.Read(old).Model!.Members.First().Material.Kind);
     }
+
+    [Fact]
+    public void Pano_com_canto_fora_da_altura_das_tercas_avisa()
+    {
+        // Achado ao refazer o galpão: o canto do beiral digitado na altura do pilar (5,50 e não 5,525) deixou as terças
+        // 24 mm fora do plano do pano, e o vento do telhado inteiro foi para a terça da cumeeira (flecha 3 vezes maior).
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"acrescentar_barra","xi":0,"yi":0,"zi":3,"xf":0,"yf":5,"zf":3,"secao":"W 200 x 26,6","material":"ASTM A572 Grau 50","funcao":"viga"},
+             {"tipo":"acrescentar_barra","xi":1,"yi":0,"zi":3,"xf":1,"yf":5,"zf":3,"secao":"W 200 x 26,6","material":"ASTM A572 Grau 50","funcao":"terca"},
+             {"tipo":"acrescentar_barra","xi":2,"yi":0,"zi":3,"xf":2,"yf":5,"zf":3,"secao":"W 200 x 26,6","material":"ASTM A572 Grau 50","funcao":"viga"},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"}]
+            """);
+        var wrong = """[{"tipo":"acrescentar_pano","contorno":[[0,0,3],[2,0,3.04],[2,5,3.04],[0,5,3]],"vao":[1,0,0],"caso":"Q","valor":1}]""";
+        Assert.Contains(Propose(s, wrong).Changes[0], c => c.Alvo == "aviso" && c.Depois.Contains("fora do plano"));
+        Assert.DoesNotContain(Propose(s, """[{"tipo":"acrescentar_pano","contorno":[[0,0,3],[2,0,3],[2,5,3],[0,5,3]],"vao":[1,0,0],"caso":"Q","valor":1}]""").Changes[0],
+            c => c.Alvo == "aviso");
+        // o pano errado aprovado aparece nas mensagens do modelo (e na revisão), apontando a terça
+        Approve(s, wrong);
+        var m = Assert.Single(ReadTools.VerificationMessages(Save(s)), m => m.Codigo == "PANO_FORA_DO_PLANO");
+        Assert.StartsWith("Pano 1: 2 barra(s)", m.Texto); // a terça (20 mm) e a viga de x = 2 (40 mm)
+        Assert.Contains("40 mm", m.Texto);
+    }
+
+    [Theory]
+    [InlineData(4, "x")]
+    [InlineData(4, "simples")]
+    [InlineData(4, "k")]
+    [InlineData(3, "x")]
+    public void Torre_trelicada_gerada_equilibra_o_momento_do_vento_nas_montantes(int sides, string bracing)
+    {
+        // Torre reta, face b = 2 m, h = 10 m, 5 painéis, pés rotulados; 5 kN em X em cada nó do topo. Pelo método das
+        // seções (Hibbeler, Estática, 12ª ed., cap. 6.4), o momento na base H·h sai em binário nas montantes: na torre
+        // quadrada, as duas de barlavento e as duas de sotavento a ±b/2 dão Fz = ±H·h/(2·b) em cada pé.
+        var s = new DocumentSession();
+        Approve(s, $$"""
+            [{"tipo":"gerar_torre","lados":{{sides}},"larguraBase":2,"larguraTopo":2,"altura":10,"paineis":5,"diagonal":"{{bracing}}",
+              "secaoMontante":"Tubo Ø 88,90 x 3,00","secaoDiagonal":"Tubo Ø 42,20 x 2,65","material":"ASTM A572 Grau 50"},
+             {"tipo":"acrescentar_caso","nome":"V","natureza":"vento"}]
+            """);
+        var d = s.Document;
+        Assert.Equal(sides, d.Supports.Count);
+        var top = d.Nodes.Values.Where(n => Math.Abs(n.Z - 10) < 1e-6).Select(n => n.Id).ToList();
+        Assert.Equal(bracing == "k" ? 2 * sides : sides, top.Count); // no K, o meio de cada horizontal também
+        top = [.. top.Where(id => d.Members.Values.Any(m => m.Design?.Role == MemberRole.Column && (m.Start.Id == id || m.End.Id == id)))];
+        Approve(s, $$"""[{"tipo":"acrescentar_carga_nodal","caso":"V","nos":[{{string.Join(",", top)}}],"fx":5,"fy":0,"fz":0}]""");
+        var r = ReadTools.Results(Save(s), "V", limite: 0);
+        var total = 5.0 * sides;
+        Assert.Equal(-total, r.SomaReacoes![0], 6);
+        Assert.Equal(0, r.SomaReacoes[2], 6);
+        if (sides == 4)
+            Assert.All(r.Nos!.Where(n => n.Fz is not null), n => Assert.Equal(total * 10 / (2 * 2), Math.Abs(n.Fz!.Value), 3));
+    }
+
+    [Fact]
+    public void Torre_afunilada_tem_a_face_do_topo_com_a_largura_pedida()
+    {
+        var s = new DocumentSession();
+        var p = Propose(s, """
+            [{"tipo":"gerar_torre","lados":4,"larguraBase":3,"larguraTopo":1,"altura":12,"paineis":6,"diagonal":"x",
+              "secaoMontante":"Tubo Ø 88,90 x 3,00","secaoDiagonal":"Tubo Ø 42,20 x 2,65","material":"ASTM A572 Grau 50","apoio":"engaste"}]
+            """);
+        Assert.Contains(p.Changes[0], c => c.Alvo == "montantes" && c.Depois.StartsWith("24 barras"));
+        Assert.True(p.Apply(s.History, [0]));
+        var top = s.Document.Nodes.Values.Where(n => Math.Abs(n.Z - 12) < 1e-6).ToList();
+        Assert.All(top, n => Assert.Equal(0.5, Math.Max(Math.Abs(n.X), Math.Abs(n.Y)), 9));
+        var bottom = s.Document.Nodes.Values.Where(n => Math.Abs(n.Z) < 1e-6).ToList();
+        Assert.All(bottom, n => Assert.Equal(1.5, Math.Max(Math.Abs(n.X), Math.Abs(n.Y)), 9));
+        Assert.Contains("lados", Assert.Throws<ProposalException>(() => Propose(s, """[{"tipo":"gerar_torre","lados":2,"larguraBase":1,"larguraTopo":1,"altura":5,"paineis":2,"diagonal":"x","secaoMontante":"Tubo Ø 88,90 x 3,00","secaoDiagonal":"Tubo Ø 42,20 x 2,65","material":"ASTM A572 Grau 50"}]""")).Message);
+        Assert.Contains("x, simples ou k", Assert.Throws<ProposalException>(() => Propose(s, """[{"tipo":"gerar_torre","lados":4,"larguraBase":1,"larguraTopo":1,"altura":5,"paineis":2,"diagonal":"w","secaoMontante":"Tubo Ø 88,90 x 3,00","secaoDiagonal":"Tubo Ø 42,20 x 2,65","material":"ASTM A572 Grau 50"}]""")).Message);
+    }
+
+    [Fact]
+    public void Copia_polar_de_um_galho_funde_o_no_do_eixo()
+    {
+        // Galho = barra radial do eixo (0,0,3) até (1,0,2) e uma vertical sob a ponta; 3 cópias de 90°: 4 galhos que
+        // dividem o nó do eixo (8 barras, 1 + 4·2 nós) e os 4 apoios da vertical.
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"acrescentar_barra","xi":0,"yi":0,"zi":3,"xf":1,"yf":0,"zf":2,"secao":"Tubo Ø 42,20 x 2,65","material":"ASTM A572 Grau 50"},
+             {"tipo":"acrescentar_barra","xi":1,"yi":0,"zi":2,"xf":1,"yf":0,"zf":0,"secao":"Tubo Ø 42,20 x 2,65","material":"ASTM A572 Grau 50"},
+             {"tipo":"definir_apoio","pontos":[[1,0,0]],"apoio":"rotula"}]
+            """);
+        Approve(s, """[{"tipo":"copia_polar","barras":[1,2],"copias":3,"angulo":90}]""");
+        var d = s.Document;
+        Assert.Equal(8, d.Members.Count);
+        Assert.Equal(9, d.Nodes.Count);
+        Assert.Equal(4, d.Supports.Count);
+        Assert.Contains(d.Nodes.Values, n => Math.Abs(n.X) < 1e-9 && Math.Abs(n.Y - 1) < 1e-9 && Math.Abs(n.Z - 2) < 1e-9);
+        Assert.Contains("mais de uma volta", Assert.Throws<ProposalException>(() => Propose(s, """[{"tipo":"copia_polar","barras":[1],"copias":5,"angulo":90}]""")).Message);
+        Assert.Contains("Não existe a barra", Assert.Throws<ProposalException>(() => Propose(s, """[{"tipo":"copia_polar","barras":[99],"copias":1,"angulo":90}]""")).Message);
+    }
 }

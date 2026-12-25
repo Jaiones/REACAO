@@ -121,6 +121,40 @@ public static class PanelLoadDistribution
         return new PanelDistributionResult(loads, shares.Unassigned * cellForce);
     }
 
+    /// <summary>
+    /// Barras que o pano carregaria, mas que ficaram um pouco fora do plano dele (mais que a tolerância e até
+    /// <paramref name="maxOffset"/> m): a carga delas vai, sem aviso, para as que estão no plano. Acontece com o canto do
+    /// contorno digitado na altura do pilar, e não na da terça. Devolve a barra e o maior afastamento das pontas (m).
+    /// </summary>
+    public static IReadOnlyList<(Member Member, double Offset)> OffPlane(StructuralModel model, LoadPanel panel, double maxOffset = 0.15)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(panel);
+        var outline = panel.Outline;
+        var normal = PlaneGeometry.Normal(outline);
+        var origin = outline[0];
+        var u = (outline[1] - origin - normal * Vector3.Dot(outline[1] - origin, normal)).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double X, double Y) To2D(Vector3 p) => (Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v));
+        var polygon = outline.Select(To2D).ToArray();
+        var wanted = panel.Members?.ToHashSet();
+        var found = new List<(Member, double)>();
+        foreach (var m in model.Members.OrderBy(m => m.Id))
+        {
+            if (wanted is not null ? !wanted.Contains(m.Id) : m.Behavior == MemberBehavior.Truss || m.AxialLimit != AxialLimit.None)
+                continue;
+            var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
+            var b = new Vector3(m.End.X, m.End.Y, m.End.Z);
+            var offset = Math.Max(Math.Abs(Vector3.Dot(a - origin, normal)), Math.Abs(Vector3.Dot(b - origin, normal)));
+            // o meio da barra dentro do contorno: a barra que só encosta na borda (o banzo da outra água) não conta
+            var (pa, pb) = (To2D(a), To2D(b));
+            if (offset > PlaneTolerance && offset <= maxOffset && Inside(polygon, ((pa.X + pb.X) / 2, (pa.Y + pb.Y) / 2)))
+                found.Add((m, offset));
+        }
+
+        return found;
+    }
+
     /// <summary>Quantas células do pano cada barra recebe, trecho a trecho: só geometria, vale para qualquer carga do pano.</summary>
     private sealed record Shares(int Resolution, (int Id, (double X, double Y) A, (double X, double Y) B)[] Bars, double[]?[] Bins, double Unassigned, int CellCount);
 

@@ -1,6 +1,7 @@
 {
   "edit.generateShed": "generate shed ({0} members)",
   "edit.generateTruss": "generate truss ({0} members)",
+  "edit.generateTower": "generate lattice tower ({0} members)",
   "edit.generateSpaceFrame": "generate space frame ({0} members)",
   "edit.generateGrid": "generate grid ({0} members)"
 }

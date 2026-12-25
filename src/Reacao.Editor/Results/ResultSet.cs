@@ -1,4 +1,5 @@
 using Reacao.Core.Diagnostics;
+using Reacao.Core.Preprocessing;
 using Reacao.Core.Model;
 using Reacao.Core.Validation;
 using Reacao.Editor.Document;
@@ -259,7 +260,23 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
+    }
+
+    /// <summary>
+    /// Barras dentro do contorno de um pano, mas fora do plano dele por poucos centímetros: a carga delas vai toda para as
+    /// que estão no plano (a terça da cumeeira, no galpão refeito pelo assistente, recebia o vento do telhado inteiro).
+    /// </summary>
+    private static IEnumerable<ResultMessage> PanelsOffPlane(StructuralModel model)
+    {
+        foreach (var panel in model.LoadPanels)
+        {
+            var off = PanelLoadDistribution.OffPlane(model, panel);
+            if (off.Count > 0)
+                yield return new ResultMessage(MessageSeverity.Warning, "PANO_FORA_DO_PLANO",
+                    $"Pano {panel.Id}: {off.Count} barra(s) dentro do contorno ficaram fora do plano dele (até {off.Max(o => o.Offset) * 1000:0} mm) e não recebem a carga, que vai para as que estão no plano. Confira a altura dos cantos do pano: barras {string.Join(", ", off.Take(8).Select(o => o.Member.Id))}{(off.Count > 8 ? "…" : "")}.",
+                    [.. off.Select(o => EntityRef.Member(o.Member.Id))]);
+        }
     }
 
     /// <summary>
@@ -325,7 +342,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
