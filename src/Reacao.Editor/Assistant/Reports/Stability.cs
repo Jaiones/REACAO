@@ -18,7 +18,7 @@ public static partial class AssistantReports
     public static StabilityReport Stability(ModelDocument document, string source, int limite = 40)
     {
         var result = Analyze(document);
-        if (result.Model is not { } model)
+        if (result.Model is not { } model || !result.HasResults)
             return new StabilityReport(source, [], Messages(result), null, "O modelo não foi calculado: veja as mensagens.");
 
         var withImperfection = result.Sway is not null;

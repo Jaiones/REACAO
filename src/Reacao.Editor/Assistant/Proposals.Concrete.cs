@@ -51,6 +51,9 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
         };
         if (Fundacao is { } wanted && d.Foundations.All(x => x.Id != wanted))
             throw new ProposalException($"A fundação {wanted} não existe.");
+        // NBR 6118:2023 (8.2.1): classes C20 a C90. Fora disso o mais comum é o valor ter vindo em kPa ou kgf/cm².
+        if (Fck is < 20 or > 90)
+            throw new ProposalException($"fck {F(Fck)} MPa fora das classes da NBR 6118 (C20 a C90): confira a unidade (MPa).");
         foreach (var n in (Pilares ?? []).Select(p => p.No).Concat(NoAlavanca is { } l ? [l] : []))
         {
             if (!d.Supports.ContainsKey(n))

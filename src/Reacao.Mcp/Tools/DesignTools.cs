@@ -27,7 +27,7 @@ public sealed class DesignTools
     }
 
     [McpServerTool(Name = "reacao_revisar_modelo", ReadOnly = true, Idempotent = true)]
-    [Description("Revisão do modelo antes de entregar, pelo solver e pelas verificações do Reação: cargas sem destino (fora do modelo, de caso fora das combinações ou de pano sem barra), nós soltos e partes sem apoio, panos sem vento, verificações omitidas (o que as verificações de barra não cobrem, barras não verificadas e barras que atendem com pendência, com o que falta) e as demais mensagens de erro ou aviso. Limpo só quando não há nada disso. Leia tudo ao usuário, item por item; não diga que o modelo está pronto se Limpo for falso.")]
+    [Description("Revisão do modelo antes de entregar, pelo solver e pelas verificações do Reação: cargas sem destino (fora do modelo, de caso fora das combinações ou de pano sem barra), nós soltos e partes sem apoio, panos sem vento, verificações omitidas (o que as verificações de barra não cobrem, barras não verificadas, barras que atendem com pendência, com o que falta, e ligações e fundações não verificadas) e as demais mensagens de erro ou aviso. Limpo só quando não há nada disso. Leia tudo ao usuário, item por item; não diga que o modelo está pronto se Limpo for falso.")]
     public static ReviewReport Review([Description(ReadTools.PathHelp)] string? path = null)
     {
         var (document, source) = ReadTools.Open(path);
