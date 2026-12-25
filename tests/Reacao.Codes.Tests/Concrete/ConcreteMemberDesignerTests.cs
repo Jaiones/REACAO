@@ -288,6 +288,34 @@ public class ConcreteMemberDesignerTests
         Assert.Equal(ecc, k.Trail.Symbols.Single(x => x.Name == "ecc,y").Value, 9);
     }
 
+    /// <summary>
+    /// Concreto criado fora do catálogo: com o tipo de concreto, a classe vale em qualquer palavra do nome e dá o mesmo
+    /// resultado do C30 do catálogo; sem classe no nome, a barra fica não verificada com a mensagem de como corrigir.
+    /// </summary>
+    [Fact]
+    public void Concreto_fora_do_catalogo_pela_classe_no_nome()
+    {
+        var forces = new Forces([new(0, 0, 0, 150, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -150, 0, 0, 0)]);
+        var reference = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), forces));
+        StructuralModel Renamed(string name)
+        {
+            var model = new StructuralModel();
+            var mat = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Name = name, Kind = MaterialKind.CastInPlaceConcrete };
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), new RectangleSection(0.20, 0.50).ToCoreSection(), mat)
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam },
+            });
+            return model;
+        }
+
+        var named = Assert.Single(new ConcreteMemberDesigner().Check(Renamed("Concreto usinado C30"), forces));
+        Assert.Equal(reference.Checks.Single(k => k.Id == "FLEXAO").Utilization, named.Checks.Single(k => k.Id == "FLEXAO").Utilization, 12);
+
+        var nameless = Assert.Single(new ConcreteMemberDesigner().Check(Renamed("Concreto da obra"), forces));
+        Assert.Equal(CheckStatus.NotChecked, nameless.Status);
+        Assert.Contains("Concreto C30", Assert.Single(nameless.Notes, n => n.Id == "CONCRETO_SEM_FCK").Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void SteelMembersAndOtherSectionsAreNotChecked()
     {
