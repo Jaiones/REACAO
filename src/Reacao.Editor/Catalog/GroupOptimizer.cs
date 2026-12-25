@@ -93,7 +93,7 @@ public static class GroupOptimizer
     public static OptimizeResult Run(ModelDocument document, IReadOnlyList<OptimizeGroup> groups,
         Func<ModelDocument, IDesignForces?>? analyze = null, Func<StructuralModel, IMemberDesigner>? designer = null,
         int maxAnalyses = 6, IProgress<string>? progress = null, CancellationToken cancellationToken = default, double? driftRatio = null,
-        bool secondOrder = false)
+        bool secondOrder = false, bool rareDrift = false)
     {
         // Com secondOrder, cada análise é a P-Delta: o perfil mais leve é escolhido com os efeitos de 2ª ordem (a verificação
         // não os amplifica: ESFORCOS_DA_ANALISE).
@@ -156,7 +156,7 @@ public static class GroupOptimizer
             var forces = new CachedDesignForces(raw);
             firstForces ??= forces;
             var model = ModelBridge.ToModel(current);
-            drift = driftRatio is { } n ? Drift(model, raw, n) : null;
+            drift = driftRatio is { } n ? Drift(model, raw, n, DriftCombinations(current, rareDrift)) : null;
             for (var i = 0; i < work.Count; i++)
                 // shortcut: deslocamento ∝ 1/I com pilares e vigas mudando juntos; a análise seguinte confere.
                 minInertia[i] = frame[i] && drift is { } r ? chosen[i].ToCoreSection(work[i].Axis).InertiaY * r : 0;
@@ -207,6 +207,44 @@ public static class GroupOptimizer
         var jointGroups = passingJoints is { Count: > 0 } && lastForces is not null
             ? KeepJoints(document, work, chosen, ok, utilization, passingJoints, lastForces, designer, leads, cancellationToken) : [];
         current = ApplyAll(document, work, chosen);
+        // Os grupos que subiram pelos nós mudam a rigidez: a última análise já não vale para os outros (na Warren o banzo ia de
+        // 96 % a 109 % na P-Delta refeita). Calcula de novo e sobe o grupo que deixar de atender, até a análise confirmar.
+        for (var extra = 0; jointGroups.Count > 0 && extra < 3; extra++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var again = analyze(current) ?? firstOrder?.Invoke(current);
+            if (again is null)
+                break;
+            analyses++;
+            var forces = new CachedDesignForces(again);
+            var raised = false;
+            for (var i = 0; i < work.Count; i++)
+            {
+                if (!ok[i])
+                    continue;
+                var results = Trial(current, work[i].Group.Members, chosen[i], work[i].Axis, forces, designer, cancellationToken);
+                if (results.All(Passes))
+                {
+                    utilization[i] = results.Max(r => r.Utilization);
+                    continue;
+                }
+
+                var up = work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter)
+                    .Select(p => (p, R: Trial(current, work[i].Group.Members, p, work[i].Axis, forces, designer, cancellationToken)))
+                    .FirstOrDefault(t => t.R.All(Passes));
+                if (up.p is null)
+                {
+                    ok[i] = false;
+                    continue;
+                }
+
+                (chosen[i], utilization[i], raised) = (up.p, up.R.Max(r => r.Utilization), true);
+            }
+
+            current = ApplyAll(document, work, chosen);
+            if (!raised)
+                break;
+        }
 
         // Grupo sem perfil que atenda fica como está (antes = depois), sem entrar na troca.
         var choices = work.Select((w, i) => ok[i]
@@ -287,10 +325,23 @@ public static class GroupOptimizer
     }
 
     /// <summary>
+    /// Combinações de serviço para o deslocamento do topo: a Tabela B.1 não fixa qual; a B.2.4 deixa a escolha ao
+    /// responsável e pede a rara só quando o deslocamento pode danificar peças frágeis, como alvenaria. Fechamento em telha é
+    /// estado-limite reversível (B.2.3): vale a frequente (4.8.7.3), com <paramref name="rare"/> para quem tem alvenaria.
+    /// Sem combinação gerada desse tipo (combinações do usuário), valem todas as de serviço (nulo).
+    /// </summary>
+    private static IReadOnlySet<string>? DriftCombinations(ModelDocument d, bool rare)
+    {
+        var kind = rare ? CombinationKind.ServiceRare : CombinationKind.ServiceFrequent;
+        var names = d.Combinations.Where(c => c.Kind == kind).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        return names.Count > 0 ? names : null;
+    }
+
+    /// <summary>
     /// Maior razão entre o deslocamento horizontal do topo de cada pilar (peça ou barra sozinha) em relação à base e o
     /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela B.1: H/300 no topo dos pilares de galpão).
     /// </summary>
-    private static double? Drift(StructuralModel model, IDesignForces forces, double n)
+    private static double? Drift(StructuralModel model, IDesignForces forces, double n, IReadOnlySet<string>? only)
     {
         if (forces is not ResultDesignForces result)
             return null;
@@ -308,7 +359,7 @@ public static class GroupOptimizer
             var h = top.Z - bottom.Z;
             if (h <= 0)
                 continue;
-            foreach (var c in result.Combinations.Where(c => !c.Ultimate))
+            foreach (var c in result.Combinations.Where(c => !c.Ultimate && (only is null || only.Contains(c.Name))))
                 if (result.NodeDisplacement(top.Id, c.Name) is { } ut && result.NodeDisplacement(bottom.Id, c.Name) is { } ub)
                     worst = Math.Max(worst ?? 0, Math.Sqrt(Math.Pow(ut.X - ub.X, 2) + Math.Pow(ut.Y - ub.Y, 2)) / (h / n));
         }
