@@ -1561,7 +1561,7 @@ estaticamente exato, e a parcela de cada barra.
 | Duas direções em L (côncavo) | Força total, nada fora, as seis barras carregadas | Exato |
 | Laje 6 × 4 m com abertura 2 × 1 m | Pressão das cascas = q·22 m², momento nulo no centroide da área líquida | 10⁻⁹ |
 
-Nó arredondado a 0,1 mm (como a tela grava) em pano inclinado fica no teste do #955 (`PanelNormalLoadTests`).
+Nó arredondado a 0,1 mm (como a tela grava): pano inclinado no teste do #955 (`PanelNormalLoadTests`); laje com casca sobre quatro vigas nos mesmos quatro planos em `Laje_inclinada_com_nos_arredondados_leva_a_carga_aos_apoios` (vigas cortadas nos nós da malha, sem nó sobre barra, reação na normal = q·A até 1e-6).
 
 ## Problemas publicados que faltavam (`PublishedBenchmarkTests`, 22/12)
 
