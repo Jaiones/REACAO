@@ -32,6 +32,9 @@ public static partial class DrawEdits
         {
             foreach (var f in d.Foundations.Where(f => f.Columns.All(c => nodes.ContainsKey(c.Node))))
             {
+                // A cópia caiu sobre um nó que já tem fundação (matriz polar de volta completa, nós unidos): fica a que existe.
+                if (f.Columns.Any(c => result.Foundations.Any(o => o.Columns.Any(oc => oc.Node == nodes[c.Node].Id))))
+                    continue;
                 var offset = linear(new Vec3(f.OffsetX, f.OffsetY, 0));
                 var axis = linear(new Vec3(Math.Cos(f.Rotation), Math.Sin(f.Rotation), 0));
                 var id = result.Foundations.Count == 0 ? 1 : result.Foundations.Max(o => o.Id) + 1;
@@ -53,7 +56,8 @@ public static partial class DrawEdits
         {
             int Map(int id) => members.TryGetValue(id, out var m) ? m.Id : id;
             foreach (var c in d.Connections.Where(c => nodes.ContainsKey(c.Node) && MembersOf(c).All(members.ContainsKey)))
-                result = result with { Connections = result.Connections.Add(c.WithMembers(Map).AtNode(nodes[c.Node].Id).WithId(ConnectionEdits.NextId(result))) };
+                if (!result.Connections.Any(o => o.Node == nodes[c.Node].Id && o.SupportedMember == Map(c.SupportedMember)))
+                    result = result with { Connections = result.Connections.Add(c.WithMembers(Map).AtNode(nodes[c.Node].Id).WithId(ConnectionEdits.NextId(result))) };
         }
 
         return result;
