@@ -19,7 +19,7 @@ public static class CompositeReferences
     {
         if (c.Arrangement == CompositeArrangement.Single)
             return c.Profile.ToCoreSection();
-        var catalog = ProfileCatalogs.All.FirstOrDefault(k => k.Profiles.Contains(c.Profile))?.Name ?? "Usuário";
+        var catalog = ProfileCatalogs.All.FirstOrDefault(k => k.Profiles.Contains(c.Profile))?.Name ?? UserProfiles.CatalogName;
         return c.ToCoreSection() with
         {
             Profile = new CatalogReference(catalog, c.Profile.Designation)

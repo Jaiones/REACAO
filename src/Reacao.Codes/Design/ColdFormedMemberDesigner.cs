@@ -53,6 +53,9 @@ internal static class ColdFormedMemberDesigner
         /// </summary>
         public CompressionSection? Global { get; init; }
 
+        /// <summary>Dois Ue em caixão com solda contínua: os enrijecedores ficam presos um no outro e não há modo distorcional.</summary>
+        public bool Closed { get; init; }
+
         /// <summary>Verifica M_z (9.8.2 em torno do eixo vertical, nos dois sentidos): U, U enrijecido, cartola e Z.</summary>
         public bool MinorAxis { get; init; }
 
@@ -222,10 +225,10 @@ internal static class ColdFormedMemberDesigner
         var (bw, bf, d, t) = (shape.Bw, shape.Bf, shape.D, shape.T);
         var section = shape.Section;
         var global = shape.Global ?? section;
-        var (nDist, mDist, mDistDown) = StripCache.GetOrAdd(shape.Key, _ =>
+        var (nDist, mDist, mDistDown) = StripCache.GetOrAdd(shape.Closed ? shape.Key + " fechado" : shape.Key, _ =>
         {
             // Sem enrijecedor de borda não há modo distorcional (9.7.3 e 9.8.2.3 valem para elementos com enrijecedor).
-            if (shape.D <= 0)
+            if (shape.D <= 0 || shape.Closed)
                 return (null, null, null);
             double? Moment(string bending, Func<StripSection> strips) =>
                 Curve(shape, bending, () => strips().BendingAboutX().Section, steel.E).Distortional?.CriticalStress * strips().BendingAboutX().Wc;
@@ -543,7 +546,7 @@ internal static class ColdFormedMemberDesigner
                     ? Nbr14762Members.MonosymmetricLateralMoment(new CompressionSection(p.Area, p.Iy, p.Ix, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, Y0: section.X0), lx, BucklingLengths.Torsion(design, length), steel, jz, right == scRight)
                     : shape.Lateral == LateralBucklingShape.PointSymmetricZ ? null
                     : Nbr14762Members.ElasticLateralMoment(swapped, lx, BucklingLengths.Torsion(design, length), steel, LateralBucklingShape.Symmetric);
-                double? dist = shape.D > 0 && sig.Distortional is { } dm ? dm.CriticalStress * wcStrip : null;
+                double? dist = shape.D > 0 && !shape.Closed && sig.Distortional is { } dm ? dm.CriticalStress * wcStrip : null;
                 var r = Nbr14762Members.Flexure(p.Wy, wc, local.CriticalStress * wcStrip, me, dist, steel, Math.Abs(mz.F.Mz));
                 if (worst is null || r.Resistance < worst.Value.Rd)
                     worst = (r.Resistance, r.Trail);

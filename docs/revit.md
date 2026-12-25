@@ -56,18 +56,30 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 - O botão "Folha de armação", que cria a folha de cada pilar ou viga selecionado, e a escala menor para pilar alto ou largo.
 - As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
 
+Selecione vigas ou pilares e clique em **Folha de armação**: as peças vão juntas, com quantas couberem em cada folha. Cada peça tem um título só
+(V37), cuja linha pega todo o desenho dela; as vistas levam títulos pequenos. As peças iguais (mesma seção, medidas e barras, com até 5 mm de
+diferença) saem num desenho só, com o título "V37 = V45". As barras são numeradas em sequência na folha (N1, N2...), com o mesmo número nas iguais, e
+a **Relação do aço** e o **Resumo do aço** à direita somam todas as peças da folha, também as iguais que não têm desenho próprio: as barras delas levam
+a folha no parâmetro de projeto "Folha do Reação". O peso com 10 % é um valor calculado, que a API do Revit não cria: vem das tabelas do arquivo
+`Reação Tabelas.rvt`, ao lado da `Reacao.Revit.dll`. Sem ele, o resumo sai só com os comprimentos, e o add-in avisa.
+
+O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com o nome e a seção das vigas e dos pilares, cotas entre os eixos
+(ou entre os centros dos pilares, se não há eixos) e as tabelas de vigas e de pilares. Entram só as peças com número do Reação e, se o nível tem
+concreto, só as de concreto. A marca do Revit recebe o nome da peça (V7, P3) quando está vazia. O nome aparece na planta pelas etiquetas
+`Reação Viga.rfa` e `Reação Pilar.rfa`, ao lado da DLL; sem elas, sai a etiqueta padrão do projeto.
+
 A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
-em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, tabela de ferros, cotas em cm e
+em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, cotas em cm e
 cotas de nível. Conferido no Revit 2026 em cópias de teste: mudando a bitola, a quantidade, o espaçamento ou a altura do
 pilar, vistas, detalhes de dobra, faixas, etiquetas, cotas e tabela acompanham sem gerar a folha de novo, inclusive pelo Editar montagem e ao desfazer.
-Falta conferir vergalhão acrescentado depois da folha e pilares iguais na mesma montagem. As chamadas usam a família de etiqueta "Reação Vergalhão", que o
+Falta conferir vergalhão acrescentado depois da folha. As chamadas usam a família de etiqueta "Reação Vergalhão", que o
 add-in carrega do arquivo `Reação Vergalhão.rfa` ao lado da `Reacao.Revit.dll`; sem ela, saem com a etiqueta padrão do projeto.
 A família não vai no repositório, porque foi feita a partir da biblioteca do Revit.
 
 A folha da viga segue a mesma regra, no arranjo escolhido pelo João: elevação do vão em 1:50 com as barras de cima destacadas
-acima e as de baixo abaixo, faixas de estribo cotadas, seção em 1:25 com o estribo embaixo e tabela de ferros. As barras iguais e
+acima e as de baixo abaixo, faixas de estribo cotadas, seção em 1:25 com o estribo embaixo. As barras iguais e
 igualmente espaçadas vão ao Revit como um conjunto, e a etiqueta mostra a quantidade dele e a camada
-("2 N3 ø25.0 C=744 (1c)"; a camada vai nos Comentários do vergalhão). Uma folha por vão, só para viga reta e
+("2 N3 ø25.0 C=744 (1c)"; a camada vai nos Comentários do vergalhão). Um desenho por vão, só para viga reta e
 horizontal; os pilares de apoio não aparecem, porque a vista mostra só a montagem. O exemplo `docs/exemplos/viga-revit.rvtreacao`
 é uma viga de 20 × 50 cm com dois vãos de 6 m, com carga só de demonstração. Conferido no Revit 2026 em cópias de teste: as barras ficam a menos de 1 mm do pacote, e
 mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
@@ -80,7 +92,8 @@ A sapata piramidal vai pela família "Sapata distribuída - Cônica", que o add-
 altura da borda e o topo plano do Reação, e o corte da folha cota as duas alturas. `docs/exemplos/sapata-piramidal-revit.rvtreacao`
 tem uma, e `sapata-piramidal-mudada-revit.rvtreacao` é a mesma com outras medidas, para ver a atualização.
 
-As lajes maciças de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2..., e com as malhas e os
+As lajes de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2...; a nervurada, a treliçada, a alveolar e a steel deck,
+como piso de duas camadas, a capa e o que fica embaixo dela. Vão também as malhas e os
 negativos do módulo de concreto: as malhas gravadas ou, com o modelo calculado, as do dimensionamento. As barras iguais de um pavimento
 têm a mesma posição. Com uma laje selecionada, **Folha de armação** cria uma folha só para todas as do nível: uma planta com a armadura
 inferior, outra com a superior e a tabela de ferros, na maior escala que couber (de 1:25 a 1:200). `docs/exemplos/laje-revit.rvtreacao` tem duas lajes, uma com abertura.

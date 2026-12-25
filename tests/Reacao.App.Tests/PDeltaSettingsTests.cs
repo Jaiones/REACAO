@@ -25,11 +25,11 @@ public sealed class PDeltaSettingsTests : IDisposable
         tol.Text = "0";
         tol.CommitCommand.Execute(null);
         Assert.NotEmpty(tol.Error);
-        Assert.Equal(1e-9, _s.Vm.Session.Document.Analysis.PDelta.Tolerance);
-        tol = criteria.AnalysisFields.OfType<TextField>().Single(f => f.Label == "Tolerância do esforço normal");
-        tol.Text = "1E-6";
-        tol.CommitCommand.Execute(null);
         Assert.Equal(1e-6, _s.Vm.Session.Document.Analysis.PDelta.Tolerance);
+        tol = criteria.AnalysisFields.OfType<TextField>().Single(f => f.Label == "Tolerância do esforço normal");
+        tol.Text = "1E-4";
+        tol.CommitCommand.Execute(null);
+        Assert.Equal(1e-4, _s.Vm.Session.Document.Analysis.PDelta.Tolerance);
 
         var iter = criteria.AnalysisFields.OfType<TextField>().Single(f => f.Label == "Máximo de iterações");
         Assert.Equal("50", iter.Text);
@@ -55,7 +55,7 @@ public sealed class PDeltaSettingsTests : IDisposable
 
         var json = Reacao.Core.IO.ModelFile.ToJson(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document));
         var back = Reacao.Core.IO.ModelFile.FromJson(json).Analysis.PDelta;
-        Assert.Equal((true, 1e-6, 20), (back.Enabled, back.Tolerance, back.MaxIterations));
+        Assert.Equal((true, 1e-4, 20), (back.Enabled, back.Tolerance, back.MaxIterations));
         Assert.Equal(4, Reacao.Core.IO.ModelFile.FromJson(json).Analysis.MemberDivisions);
 
         _s.Vm.Registry.Run("edit.undo");

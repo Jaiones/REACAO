@@ -70,7 +70,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.FocusedDockableChanged += (_, e) => OnDockableActivated(e.Dockable);
         Dock.DockableClosed += (_, e) => OnDockableClosed(e.Dockable);
 
-        Session = new DocumentSession();
+        Session = new DocumentSession { Profiles = UserProfileRegistry };
         Tools = new ToolRunner(Session, Interaction, new ToolOptions { UserProfiles = UserProfileRegistry }, _l, () => ActiveCaseKey);
         UserProfileRegistry.Changed += (_, _) => Tools.Options.Refresh(Session.Document, _l);
         Tools.ViewPlanePicked += OpenPlaneView;

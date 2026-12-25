@@ -12,7 +12,14 @@ namespace Reacao.Connections.Design;
 /// <param name="Moment">M_Sd no eixo de maior inércia do pilar.</param>
 /// <param name="Shear">V_Sd (resultante das duas cortantes).</param>
 /// <param name="Result">Resultado da NBR 8800, 6.7.</param>
-public sealed record ColumnBaseCheck(string Combination, double Axial, double Moment, double Shear, ColumnBaseResult Result);
+public sealed record ColumnBaseCheck(string Combination, double Axial, double Moment, double Shear, ColumnBaseResult Result)
+{
+    /// <summary>|V_y| e |V_z| no eixo do pilar, de que <see cref="Shear"/> é a resultante (o dente leva cada uma de um jeito).</summary>
+    public double Vy { get; init; }
+
+    /// <inheritdoc cref="Vy"/>
+    public double Vz { get; init; }
+}
 
 /// <summary>
 /// Base de pilar montada (roteiro 8.2c, ADR 0161) sobre <see cref="Nbr8800ColumnBase"/>: as cotas do perfil I de
@@ -55,10 +62,17 @@ public static class ColumnBaseDesign
     /// </summary>
     public static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
+        var (checks, problem) = Each(model, forces, c);
+        return (checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).FirstOrDefault(), problem);
+    }
+
+    /// <summary>A base em cada combinação última, ou o motivo de não verificar (lista vazia).</summary>
+    internal static (IReadOnlyList<ColumnBaseCheck> Checks, string? Problem) Each(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
         var (b, problem) = Build(model, c);
         if (b is null)
         {
-            return (null, problem);
+            return ([], problem);
         }
 
         var lying = model.Members.First(m => m.Id == c.Column).Section.AxisOnLocalY == SectionAxis.Y;
@@ -70,22 +84,17 @@ public static class ColumnBaseDesign
                 {
                     var f = e.Forces;
                     var (n, m, v) = (-f.N, Math.Abs(lying ? f.Mz : f.My), Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz));
-                    return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, Math.Abs(f.Vy), Math.Abs(f.Vz), Nbr8800ColumnBase.Check(b, n, m, v)));
+                    return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, Math.Abs(f.Vy), Math.Abs(f.Vz), Nbr8800ColumnBase.Check(b, n, m, v))) { Vy = Math.Abs(f.Vy), Vz = Math.Abs(f.Vz) };
                 })
                 .ToList();
         }
         catch (ArgumentException e)
         {
             // Combinação que a 6.7 não cobre (sem força axial): a base fica não verificada, sem derrubar as outras ligações.
-            return (null, $"Ligação {c.Id}: {e.Message}");
+            return ([], $"Ligação {c.Id}: {e.Message}");
         }
 
-        if (checks.Count == 0)
-        {
-            return (null, $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}.");
-        }
-
-        return (checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).First(), null);
+        return (checks, checks.Count == 0 ? $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}." : null);
     }
 
     /// <summary>Espessura da argamassa sob a placa, e_n de 6.7.2.4 (m).</summary>
@@ -95,6 +104,10 @@ public static class ColumnBaseDesign
     /// <summary>Perna do filete de cada lado do dente: o máximo que a borda mais fina permite (NBR 8800, 6.2.6.2), em mm inteiro, ao menos 6 mm.</summary>
     public static double LugWeldLeg(ShearLug lug, double plateThickness) =>
         Math.Max(0.006, Math.Floor(Nbr8800Connections.MaxFilletLeg(Math.Min(lug.Thickness, plateThickness)) * 1000 + 1e-6) / 1000);
+
+    /// <summary>O dente com placa de <paramref name="plateThickness"/> atende a V_y e V_z (<see cref="LugCheck"/>).</summary>
+    internal static bool LugHolds(ColumnBaseConnection c, ShearLug lug, double plateThickness, double vy, double vz) =>
+        LugCheck(c, lug, plateThickness, vy, vz).Ok;
 
     /// <summary>
     /// Com dente de cisalhamento, a cortante que o atrito não leva (6.7.2.3) vai toda para o dente (6.7.2.4): a base passa se
