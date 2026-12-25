@@ -102,7 +102,7 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
                 r = lado / math.sin(d['a'])
                 xa, ya = [v for v in X if abs(v - x) < r + 1e-6], [v for v in Y if v < lado + 1e-6]
                 pe = [(xa[-1], y) for y in ya] + [(v, lado) for v in xa[::-1][1:]] + [(xa[0], y) for y in ya[::-1][1:]]
-                fim.append(diagonal(m, [np.array([*p, meia]) for p in pe], np.array([x, 0, meia]), d['v'], 3 * d['b'], d['t'], 18))
+                fim.append(diagonal(m, [np.array([*p, meia]) for p in pe], np.array([x, 0, meia]), d['v'], d['L'] * d['b'], d['t'], 6 * d['L']))
             return pontas, fim, (pes[0][0], pes[0][1], meia), (pes[0][0], meia, 0)
 
         def circular(m, d0, t0, diagonais, solda):
@@ -145,7 +145,7 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
                     for s, t in zip(S, S[1:]):
                         q((a, s), (b, s), (b, t), (a, t))
             pontas = [m.tampa([P(x, s) for s in inteiro], (x, 0, 1e-4)) for x in (esquerda[0], direita[-1])]
-            fim = [diagonal(m, [P(*p) for p in c], np.array([d['x'], 0, d0 / 2]), d['v'], 3 * d['b'], d['t'], 14) for d, c in zip(diagonais, curvas)]
+            fim = [diagonal(m, [P(*p) for p in c], np.array([d['x'], 0, d0 / 2]), d['v'], d['L'] * d['b'], d['t'], 5 * d['L']) for d, c in zip(diagonais, curvas)]
             return pontas, fim, P(*curvas[0][2 * k]), (curvas[0][2 * k][0], R, 0)
 
         def colapso(d):
@@ -161,6 +161,14 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
                     ops.fix(n, 0, 1, 1, 1, int(len(fim) == 1), 1)
                 elif abs(p[1]) < 1e-7:
                     ops.fix(n, 0, 1, 0, 1, 0, 1)
+            if len(fim) == 2:  # a ponta é o meio da diagonal, ponto de inflexão da treliça: gira, mas não sai do eixo
+                for n, g in zip(fim, d['diagonais']):
+                    longe = len(m.X) + 1000 + n
+                    ops.node(longe, *map(float, m.X[n] + np.array([-g['v'][2], 0, g['v'][0]])))
+                    ops.fix(longe, 1, 1, 1, 1, 1, 1)
+                    m.e += 1
+                    ops.uniaxialMaterial('Elastic', m.e, E)
+                    ops.element('Truss', m.e, n, longe, 1e-2, m.e)
             ops.timeSeries('Linear', 1)
             ops.pattern('Plain', 1, 1)
             for n, g in zip(fim, d['diagonais']):
@@ -245,10 +253,11 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
 
         """;
 
-    /// <summary>Banzo e diagonais iguais, quadrados ou circulares, A36; nó T a 90° com a diagonal comprimida ou nó K a 45°.</summary>
+    /// <summary>Banzo e diagonais iguais, quadrados ou circulares, A36; nó T a 90° com a diagonal comprimida ou nó K a 45° com as pontas das diagonais presas ao eixo delas.</summary>
     [Theory]
     [InlineData(false, false, 0.150, 0.0063, 0.090, 0.0063)]
     [InlineData(false, true, 0.150, 0.0063, 0.090, 0.0063)]
+    [InlineData(false, true, 0.150, 0.0063, 0.0675, 0.0063)]
     [InlineData(true, false, 0.1683, 0.0063, 0.0889, 0.0063)]
     [InlineData(true, true, 0.1683, 0.0063, 0.0889, 0.0063)]
     public async Task No_soldado_contra_o_colapso(bool round, bool k, double b0, double t0, double b, double t)
@@ -259,9 +268,12 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
         var area = round ? Math.PI * (b0 - t0) * t0 : 4 * (b0 - t0) * t0;
         var leans = k ? new[] { -Math.Cos(angle), Math.Cos(angle) } : new[] { 0.0 };
         // Banzo só tracionado (k_n = k_p = 1); 1 kN na diagonal: a resistência é o inverso do aproveitamento, sem a solda.
+        var braces = leans.Select((x, i) => new RhsBrace(i + 1, b, b, t, false, angle, x, i, 1 - i, leg)).ToList();
         var step = round
             ? TubeJointDesign.Check(b0, t0, area, steel, 0, leans.Select((x, i) => new TubeBrace(i + 1, b, t, angle, i, 1 - i, leg) { Lean = x }).ToList(), steel)
-            : RhsJointDesign.Check(b0, b0, t0, area, steel, 0, leans.Select((x, i) => new RhsBrace(i + 1, b, b, t, false, angle, x, i, 1 - i, leg)).ToList(), steel);
+            : RhsJointDesign.Check(b0, b0, t0, area, steel, 0, braces, steel);
+        // Diagonais afastadas até o afastamento mínimo, como na verificação.
+        var e = k && !round ? Math.Ceiling(1000 * Math.Max(0, Math.Max(2 * t, 0.5 * (b0 - b)) - RhsJointDesign.Gap(b0, braces[0], braces[1])) * Math.Tan(angle) / 2) / 1000 : 0;
         var norm = 1 / step.Steps.Where(s => s.Id.EndsWith(".modo", StringComparison.Ordinal) || s.Id.EndsWith(".face", StringComparison.Ordinal) || s.Id.EndsWith(".puncao", StringComparison.Ordinal))
             .Max(s => s.Verdict!.Utilization);
         Assert.True(step.Steps[0].Verdict!.Ok, step.Steps[0].Comment);
@@ -274,13 +286,14 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
             perna = leg,
             fy = 250e3 / 1.1,
             h = Hardening,
-            diagonais = leans.Select((x, i) => new { b, t, a = angle, x = b0 / 2 * x / Math.Sin(angle), n = i == 0 ? -1.0 : 1.0 }),
+            diagonais = leans.Select((x, i) => new { b, t, a = angle, x = (b0 / 2 + e) * x / Math.Sin(angle), n = i == 0 ? -1.0 : 1.0, L = k ? 5 : 3 }),
         });
         var last = await Collapse("colapso", data);
         Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"nó {(k ? "K" : "T")} {(round ? "circular" : "retangular")}: norma {norm:F0} kN, colapso {last:F0} kN, razão {last / norm:F2}"));
-        // K retangular: 0,94. O 8,9 da tabela 7.10 vem de ensaios até a ruptura, e o modelo não tem a resistência real do aço; medido
-        // com f_y nominal, sem o γ_a1, o colapso (243 kN) ainda passa da resistência de cálculo do Reação (235 kN).
-        Assert.InRange(last / norm, 0.9, 2.0);
+
+        // Diagonal estreita (β < 0,6) em banzo esbelto (b₀/t₀ > 15): a fórmula da tabela 7.10 passa do colapso, até 0,76
+        // (docs/limitacoes.md, "Nó soldado de treliça em tubo").
+        Assert.InRange(last / norm, k && !round && b < 0.6 * b0 ? 0.75 : 1.0, 2.0);
     }
 
     /// <summary>
