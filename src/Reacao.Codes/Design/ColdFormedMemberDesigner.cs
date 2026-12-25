@@ -19,11 +19,12 @@ internal static class ColdFormedMemberDesigner
 {
     private static readonly ConcurrentDictionary<string, (double? NDist, double? MDist, double? MDistDown)> StripCache = new();
 
-    // A curva só depende do perfil e do tipo de flexão: as terças iguais de um galpão a calculam uma vez.
-    private static readonly ConcurrentDictionary<(string Shape, string Bending), SignatureCurve> Curves = new();
+    // A curva só depende do perfil e do tipo de flexão: as terças iguais de um galpão a calculam uma vez (Lazy:
+    // verificadas em paralelo, as outras esperam a primeira em vez de repetir a conta).
+    private static readonly ConcurrentDictionary<(string Shape, string Bending), Lazy<SignatureCurve>> Curves = new();
 
     private static SignatureCurve Curve(Shape shape, string bending, Func<StripSection> strips, double e) =>
-        Curves.GetOrAdd((shape.Key, bending), _ => FiniteStrip.Signature(strips(), MinHalfWave, MaxHalfWave, e: e));
+        Curves.GetOrAdd((shape.Key, bending), _ => new(() => FiniteStrip.Signature(strips(), MinHalfWave, MaxHalfWave, e: e))).Value;
 
     /// <summary>Faixa de meias ondas da curva de assinatura (m).</summary>
     private const double MinHalfWave = 0.02, MaxHalfWave = 3.0;
@@ -225,12 +226,10 @@ internal static class ColdFormedMemberDesigner
             // Sem enrijecedor de borda não há modo distorcional (9.7.3 e 9.8.2.3 valem para elementos com enrijecedor).
             if (shape.D <= 0)
                 return (null, null, null);
-            static double? Real(double v) => double.IsNaN(v) ? null : v;
-            var strips = shape.Strips();
-            var n = FiniteStrip.DistortionalForce(strips, MinHalfWave, MaxHalfWave, steel.E).Value;
-            var m = FiniteStrip.BendingMoments(strips, MinHalfWave, MaxHalfWave, steel.E).Value;
-            var down = shape.Hat is { } hat ? Real(FiniteStrip.BendingMoments(hat.StripsDown(), MinHalfWave, MaxHalfWave, steel.E).Value) : Real(m);
-            return (Real(n), Real(m), down);
+            double? Moment(string bending, Func<StripSection> strips) =>
+                Curve(shape, bending, () => strips().BendingAboutX().Section, steel.E).Distortional?.CriticalStress * strips().BendingAboutX().Wc;
+            var m = Moment("Mx", shape.Strips);
+            return (Curve(shape, "N", shape.Strips, steel.E).DistortionalForce, m, shape.Hat is { } hat ? Moment("Mx-", hat.StripsDown) : m);
         });
 
         var tension = Max(f => f.N);

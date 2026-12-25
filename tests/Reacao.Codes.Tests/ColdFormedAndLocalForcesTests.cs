@@ -52,6 +52,15 @@ public class ColdFormedAndLocalForcesTests
         Assert.Equal(sig.Distortional!.CriticalStress * wc, step.Value, 0);
     }
 
+    /// <summary>Seção toda tracionada não flamba: a curva, resolvida em paralelo, devolve o erro da conta, não um AggregateException.</summary>
+    [Fact]
+    public void Curva_sem_flambagem_devolve_o_erro_da_conta()
+    {
+        var section = StripSection.LippedChannel(0.2, 0.075, 0.02, 0.002);
+        var tension = section with { Stresses = section.Nodes.Select(_ => -1.0).ToArray() };
+        Assert.Throws<InvalidOperationException>(() => FiniteStrip.Signature(tension, 0.02, 3));
+    }
+
     /// <summary>
     /// Flexão pelo MSE (9.8.2): W = W_c = 46 cm³, M_ℓ = 12, M_e = 8, M_dist = 10 kN·m, f_y = 250 MPa.
     /// Escoamento: λp = 0,979, W_ef = W·(1 − 0,22/λp)/λp → 8,279 kN·m. FLT: λ0 = 1,199, χ_FLT = 0,666, λp = 0,799 →
