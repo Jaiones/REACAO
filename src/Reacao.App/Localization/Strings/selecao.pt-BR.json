@@ -72,5 +72,6 @@
   "plate.slabDirection.x": "Ao longo de X",
   "plate.slabDirection.y": "Ao longo de Y",
   "plate.slabDirection.both": "Duas direções",
-  "plate.slabError": "Não aplicado"
+  "plate.slabError": "Não aplicado",
+  "scan.windStale": "O vento foi gerado para outra geometria (os panos mudaram): abra Vento e gere de novo antes de confiar nos resultados."
 }

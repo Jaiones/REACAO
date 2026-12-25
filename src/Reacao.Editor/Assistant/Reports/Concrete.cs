@@ -14,7 +14,7 @@ public static partial class AssistantReports
     public static ConcreteReport Concrete(ModelDocument document, string source)
     {
         var set = Analyze(document);
-        if (set.Model is null)
+        if (set.Model is null || !set.HasResults)
             return new ConcreteReport(source, [], null, [], [], Messages(set), "O modelo não foi calculado: veja as mensagens.");
         var model = ModelBridge.ToModel(document);
         var flexure = SlabChecks.Flexure(model, set);

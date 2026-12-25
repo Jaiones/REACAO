@@ -91,7 +91,8 @@ public static class BeamSheet
         }
 
         var (upper, lower) = (Rows(above), Rows(below));
-        var over = height / 2 + 14 + Row * Math.Max(0, upper.Count - 1);
+        // Acima do balão do corte, que passa uns 16 mm da viga.
+        var over = height / 2 + 24 + Row * Math.Max(0, upper.Count - 1);
         var (x, y) = (Left + length / 2, area.Height - 50 - over);
         var place = Place(doc, sheet, area, side, middle, x, y, "1", length / 2, -(over + 12));
         void Lay(Rebar rebar, double up)

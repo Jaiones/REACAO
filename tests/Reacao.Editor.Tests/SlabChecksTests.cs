@@ -148,13 +148,26 @@ public sealed class SlabChecksTests
         m.AddLoadCase(p);
         m.AddCombination(new LoadCombination("QP", [(g, 1.0), (p, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
 
-        var rows = SlabChecks.Prestressed(m, Run(m));
+        var set = Run(m);
+        var rows = SlabChecks.Prestressed(m, set);
         var transfer = rows.Single(r => r.Combination == "ato");
         Assert.Equal(6 * 0.8 / (H * H), transfer.Check.Top, 0.05 * 6 * 0.8 / (H * H)); // topo tracionado no meio do vão
         var service = rows.Single(r => r.Combination == "QP");
         Assert.Equal(6 * 2.0 / (H * H), service.Check.Bottom, 0.05 * 6 * 2.0 / (H * H));
         Assert.Equal(0.45 * 30_000, service.Check.CompressionLimit, 6); // laje sem viga: lisa, ELS-F só na frequente
         Assert.True(transfer.Ok && service.Ok);
+
+        // Flecha na quase permanente: 1 kN/m² líquido na faixa biapoiada de 4 m, 5qL⁴/(384·E·h³/12) (placa em flexão
+        // cilíndrica: vezes 1 − ν², com bordas livres fica entre as duas), vezes (1 + φ) da Tabela 8.1 com h = 16 cm, 70 % e
+        // 30 dias (17.3.2.1.3); ℓ = menor lado sem pilares, limite ℓ/250.
+        var deflection = Assert.Single(SlabChecks.PrestressedDeflection(m, set));
+        var beam = 5 * 1.0 * Math.Pow(L, 4) / (384 * E * H * H * H / 12);
+        Assert.InRange(deflection.Elastic, 0.9 * beam, 1.05 * beam);
+        var phi = Reacao.Codes.Concrete.ConcreteCreep.Coefficient(30, 70, 16, 30);
+        Assert.Equal(phi, deflection.Creep, 12);
+        Assert.Equal(deflection.Elastic * (1 + phi), deflection.Deflection, 12);
+        Assert.Equal(B / 250, deflection.Limit, 12);
+        Assert.True(deflection.Uncracked);
     }
 
     [Fact]

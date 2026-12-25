@@ -44,13 +44,38 @@ public static class ColumnDetailing
 
     /// <summary>
     /// Estribo automático: φt = maior entre o do critério e φℓ/4 na série comercial, e o maior espaçamento em cm
-    /// inteiros que atende 18.4.3 (200 mm, menor dimensão e 12φℓ do CA-50).
+    /// inteiros que atende 18.4.3 (200 mm, menor dimensão e 12φℓ do CA-50). No pilar-parede com <paramref name="count"/>
+    /// barras, sobe φt e depois aperta o espaçamento até a armadura horizontal de 18.5 (<see cref="WallHorizontalSteel"/>).
     /// </summary>
-    public static AdoptedStirrups AutoStirrups(double b, double h, double diameter, double criterionStirrup)
+    public static AdoptedStirrups AutoStirrups(double b, double h, double diameter, double criterionStirrup, int count = 0)
     {
-        var phiT = new[] { 0.005, 0.0063, 0.008, 0.010, 0.0125 }.FirstOrDefault(d => d >= Math.Max(criterionStirrup, diameter / 4) - 1e-9);
-        var s = Math.Min(Math.Min(0.200, Math.Min(b, h)), 12 * diameter);
-        return new AdoptedStirrups(phiT > 0 ? phiT : diameter / 4, Math.Floor(s * 100 + 1e-9) / 100);
+        double[] series = [0.005, 0.0063, 0.008, 0.010, 0.0125];
+        var phiT = series.FirstOrDefault(d => d >= Math.Max(criterionStirrup, diameter / 4) - 1e-9);
+        var s = Math.Floor(Math.Min(Math.Min(0.200, Math.Min(b, h)), 12 * diameter) * 100 + 1e-9) / 100;
+        var auto = new AdoptedStirrups(phiT > 0 ? phiT : diameter / 4, s);
+        if (count < 4 || WallHorizontalSteel(b, h, new AdoptedBars(count, diameter)) is not { } need)
+            return auto;
+        static double PerMeter(AdoptedStirrups t) => Math.PI * t.Diameter * t.Diameter / 4 / t.Spacing;
+        foreach (var d in series.Where(d => d >= auto.Diameter - 1e-9))
+            if (PerMeter(auto with { Diameter = d }) >= need - 1e-12)
+                return auto with { Diameter = d };
+        var big = auto with { Diameter = Math.Max(auto.Diameter, series[^1]) };
+        for (var sp = s; sp >= 0.05 - 1e-9; sp -= 0.01)
+            if (PerMeter(big with { Spacing = Math.Round(sp, 2) }) >= need - 1e-12)
+                return big with { Spacing = Math.Round(sp, 2) };
+        return big with { Spacing = 0.05 };
+    }
+
+    /// <summary>
+    /// Pilar-parede (maior lado &gt; 5× o menor, 18.5): armadura horizontal mínima por metro de face, 25 % da longitudinal
+    /// por metro da maior face (barras dessa face, cantos incluídos, pelo comprimento dela), m²/m. Null fora do pilar-parede.
+    /// </summary>
+    public static double? WallHorizontalSteel(double b, double h, AdoptedBars bars)
+    {
+        if (Math.Max(b, h) <= 5 * Math.Min(b, h)) return null;
+        var (nw, nh) = Layout(b, h, bars.Count);
+        var (n, side) = b >= h ? (nw, b) : (nh, h);
+        return 0.25 * n * Math.PI * bars.Diameter * bars.Diameter / 4 / side;
     }
 
     /// <summary>Verificações do pilar com as barras e os estribos adotados; <paramref name="requiredArea"/> em m².</summary>
@@ -65,7 +90,13 @@ public static class ColumnDetailing
         double Axis(double side, int n) => (side - 2 * (cover + stirrups.Diameter) - phi) / (n - 1);
         var axisMax = Math.Max(Axis(b, nw), Axis(h, nh));
         var freeMin = Math.Min(Axis(b, nw), Axis(h, nh)) - phi;
-        return Checks(least, ac, requiredArea, bars, stirrups, aggregate, axisMax, freeMin);
+        var checks = Checks(least, ac, requiredArea, bars, stirrups, aggregate, axisMax, freeMin);
+        if (WallHorizontalSteel(b, h, bars) is not { } wall)
+            return checks;
+        // Cada estribo dá uma barra horizontal em cada face maior.
+        var provided = Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing;
+        return [.. checks, new("ARMADURA_HORIZONTAL_PAREDE", "Pilar-parede: horizontal por metro de face ≥ 25 % da longitudinal por metro da maior face",
+            "18.5", wall * 1e4, provided * 1e4, "cm²/m", provided >= wall - 1e-12)];
     }
 
     /// <summary>

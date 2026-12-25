@@ -41,7 +41,17 @@ public static class BucklingLengths
     public static double Lying(MemberDesign design, double length)
     {
         ArgumentNullException.ThrowIfNull(design);
-        return new[] { design.LateralBuckling?.Top, design.LateralBuckling?.Bottom }
-            .Max(f => (f ?? new FlangeBracing()).Segments(length).Max());
+        var (top, bottom) = (design.LateralBuckling?.Top, design.LateralBuckling?.Bottom);
+        // Com as posições das duas, só conta a seção travada nas duas ao mesmo tempo.
+        if (top is { UnbracedLength: null, BracePositions: { } a } && bottom is { UnbracedLength: null, BracePositions: { } b })
+            return new FlangeBracing { BracePositions = a.Where(x => b.Any(y => Math.Abs(x - y) < 1e-6)).ToList() }.Segments(length).Max();
+        return new[] { top, bottom }.Max(f => (f ?? new FlangeBracing()).Segments(length).Max());
     }
+
+    /// <summary>
+    /// K·L à torção na compressão (NBR 8800, 5.3.5; NBR 14762, 9.7.2): a seção com as duas mesas travadas lateralmente não
+    /// gira em torno do eixo da barra, então vale o maior trecho entre essas seções, o mesmo da FLT. Com uma mesa só
+    /// travada, ou sem travamento, o comprimento da barra.
+    /// </summary>
+    public static double Torsion(MemberDesign design, double length) => Math.Min(Lying(design, length), length);
 }

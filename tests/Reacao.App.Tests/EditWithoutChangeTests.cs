@@ -10,7 +10,7 @@ namespace Reacao.App.Tests;
 /// <summary>
 /// Abrir uma janela de edição e gravar sem mudar nada não muda o arquivo, e copiar, espelhar e dividir barras levam o que
 /// é delas fora do registro da barra. O modelo é o da auditoria do arquivo (<see cref="FileRoundTripAuditTests.Full"/>),
-/// com um registro de cada lista dos formatos 1 a 43. Achados que motivaram: a sapata piramidal perdia a rampa na
+/// com um registro de cada lista dos formatos 1 a 44. Achados que motivaram: a sapata piramidal perdia a rampa na
 /// janela de Fundações, e qualquer edição tirava as lajes e os panos da camada.
 /// </summary>
 public sealed class EditWithoutChangeTests : IDisposable

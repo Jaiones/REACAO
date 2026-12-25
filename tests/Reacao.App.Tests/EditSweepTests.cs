@@ -38,6 +38,7 @@ public sealed class EditSweepTests
         foreach (var r in d.TimberBuiltUps) M("madeira", r.Member);
         foreach (var j in d.TimberJoints) { N($"junta {j.Id}", j.Node); foreach (var x in j.Members) M($"junta {j.Id}", x); }
         foreach (var f in d.Foundations) foreach (var n in f.Nodes) N($"fundação {f.Id}", n);
+        foreach (var g in d.PileGroups) foreach (var n in g.Nodes) N($"estacas {g.Id}", n);
         foreach (var p in d.LoadPanels.Values) foreach (var x in p.Members ?? []) M($"pano {p.Id}", x);
         foreach (var r in d.SlabReinforcements) if (!d.Plates.ContainsKey(r.Plate)) bad.Add($"armadura de laje: laje {r.Plate}");
         if (d.Wind?.DominantOpening is { } op && !d.LoadPanels.ContainsKey(op.Panel)) bad.Add($"abertura dominante: pano {op.Panel}");
@@ -92,7 +93,7 @@ public sealed class EditSweepTests
         };
         foreach (var id in m.Connections.SelectMany(c => new[] { c.SupportingMember, c.SupportedMember }).Concat(m.Reinforcements.Select(r => r.Member)).Concat(m.Pieces.SelectMany(p => p.Members)).Concat(m.DeflectionGroups.SelectMany(p => p.Members)).Concat(m.LoadPanels.SelectMany(p => p.Members ?? [])).Where(x => x > 0).Distinct().Take(60))
             edits.Add(($"apagar barra {id}", ModelEdits.DeleteMembers([id])));
-        foreach (var id in m.Connections.Select(c => c.Node).Concat(m.Foundations.SelectMany(f => f.Nodes)).Concat(m.TimberJoints.Select(j => j.Node)).Distinct().Take(30))
+        foreach (var id in m.Connections.Select(c => c.Node).Concat(m.Foundations.SelectMany(f => f.Nodes)).Concat(m.TimberJoints.Select(j => j.Node)).Concat(m.PileGroups.SelectMany(g => g.Nodes)).Distinct().Take(30))
             edits.Add(($"apagar nó {id}", ModelEdits.DeleteNodes([id])));
         foreach (var id in doc.Plates.Keys) edits.Add(($"apagar laje {id}", PlateEdits.DeletePlates([id])));
         foreach (var id in doc.LoadPanels.Keys) edits.Add(($"apagar pano {id}", PanelEdits.Delete(id)));

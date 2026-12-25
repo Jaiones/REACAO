@@ -423,6 +423,12 @@ public static partial class OpenSeesExporter
                 _slaveDofs[node.Id] = dofs;
             }
 
+            if (_model.PileGroups.Count > 0)
+            {
+                Block("estacas em grupo", "A ponte ainda não exporta a rigidez que liga as estacas do grupo; as molas sozinhas dariam outro resultado.");
+                return;
+            }
+
             var touched = _model.EqualConstraints.SelectMany(c => c.Nodes).Concat(_model.Diaphragms.SelectMany(d => d.Nodes))
                 .Concat(_model.RigidBodies.SelectMany(b => b.Nodes)).Where(n => _solidOnly.Contains(n.Id)).Select(n => EntityRef.Node(n.Id)).Distinct().ToArray();
             if (touched.Length > 0)

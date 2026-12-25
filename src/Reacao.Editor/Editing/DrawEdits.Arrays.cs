@@ -154,6 +154,7 @@ public static partial class DrawEdits
             Foundations = d.Foundations.Where(f => f.Nodes.All(n => Free(t => d.Foundations.Any(x => x.Nodes.Contains(t)), n)))
                 .Select(f => f with { Columns = f.Columns.Select(c => c with { Node = Node(c.Node) }).ToList(), LeverNode = f.LeverNode is { } l ? Node(l) : null })
                 .ToImmutableList(),
+            PileGroups = d.PileGroups.Select(g => g.Nodes.Any(target.ContainsKey) ? g with { Nodes = g.Nodes.Select(Node).Distinct().ToList() } : g).ToImmutableList(),
             Members = members,
             Supports = supports,
             LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.Select(Retarget).ToImmutableList() }).ToImmutableList(),

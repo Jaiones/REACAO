@@ -1229,7 +1229,7 @@ public static class BracingDesign
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)
             {
                 var f = TubeBaseDesign.AtSupport(model, forces, tubeBase.Column, c.Node);
-                return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
+                return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f, c.Id), null);
             }
 
             if (BracingTemplates.ReadTubePurlin(model, c) is { } flat && Section(flat.Chord) is null)

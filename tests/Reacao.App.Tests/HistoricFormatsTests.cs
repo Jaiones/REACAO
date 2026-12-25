@@ -7,7 +7,7 @@ using Xunit;
 namespace Reacao.App.Tests;
 
 /// <summary>
-/// Exemplos do próprio repositório gravados em cada formato antigo (1 a 43, tirados do histórico do git, e o mezanino
+/// Exemplos do próprio repositório gravados em cada formato antigo (1 a 44, tirados do histórico do git, e o mezanino
 /// com ligações no 18): o arquivo abre, gravar e reabrir dá o mesmo texto, e a análise do arquivo antigo e a do
 /// arquivo regravado dão os mesmos deslocamentos em todos os casos e combinações.
 /// </summary>
@@ -31,7 +31,7 @@ public sealed class HistoricFormatsTests
     [Fact]
     public void Every_old_format_opens_saves_and_analyzes_with_the_same_result()
     {
-        using var zip = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "Historico", "exemplos-formatos-1-43.zip"));
+        using var zip = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "Historico", "exemplos-formatos-1-44.zip"));
         var formats = new SortedSet<int>();
         var fails = new List<string>();
         foreach (var entry in zip.Entries)
@@ -52,6 +52,6 @@ public sealed class HistoricFormatsTests
                 fails.Add($"{entry.Name}: resultado diferente depois de gravar");
         }
         Assert.Empty(fails);
-        Assert.Equal(Enumerable.Range(1, 43), formats);
+        Assert.Equal(Enumerable.Range(1, 44), formats);
     }
 }

@@ -973,6 +973,8 @@ public sealed partial class ToolRunner : ObservableObject
                 if (ok)
                     _i.Selection = Added(doc0, _session.Document);
                 Message = _l.Format("tool.done.mirror", sel.Count);
+                if (ok && DrawEdits.ConnectionsWithin(doc0, sel) is > 0 and var lost)
+                    Message += " " + _l.Format("tool.mirror.noConnections", lost);
                 Finish();
                 return ok;
 

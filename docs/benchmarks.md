@@ -330,6 +330,7 @@ Os Exemplos 19 e 20 do manual antigo do SAP2000 (choque entre dois pórticos e i
 | Folga: balanço com batente elástico | Flecha e força no batente em 8 passos de carga | P/k_b até fechar; depois g + (P − k_b·g)/(k_b + k_s) | 10⁻⁹ |
 | Gancho: tirante com folga | Resultado espelhado | Idem | 10⁻⁹ |
 | Curvas p-y: estaca curta rígida, resistência última uniforme | Carga de ruptura e ponto de giro | Hu = pu·L·(√2 − 1); giro a L/√2 (Broms, 1964) | Converge a 0,97·Hu com giro entre 5,6 e 5,8 m (teoria 5,66); acusa mecanismo a 1,03·Hu |
+| Estacas em grupo: par igual e três em linha sob bloco rígido (`PileGroupTests`) | Recalque e carga de cada estaca | w = N·(1 + α)/k; N_ponta/N_centro = (1 − α₁)/(1 + α₂ − 2·α₁), da interação de Randolph e Wroth (1979) | Exato no par; 10⁻⁴ nas três estacas |
 | Amortecedor viscoso linear, resposta ao degrau | Deslocamento em cinco instantes | Solução do oscilador amortecido (Chopra, cap. 4) | 0,2% |
 | Oscilador elastoplástico sob degrau | Deslocamento máximo e mínimo seguinte | u_m = Ry·u_y/(2(Ry − F)) (balanço de energia; Biggs) | 4,00000·10⁻² contra 4,00000·10⁻² |
 | Choque contra batente com folga | Deslocamento máximo e força no batente | Balanço de energia, equação do 2º grau | 6,00000·10⁻⁴ contra 6,00000·10⁻⁴ |
@@ -1388,6 +1389,7 @@ Os testes estão em `EarlyStopTests`, com as histórias do Cp gravadas em `tests
 | --- | --- | --- | --- |
 | Galpão de exemplo, malha grossa, 0° / 90° / 180° / 270° | 138 / 143 / 149 / 145 de 300 | 0,011 | 3 min 38 s nas 4 direções (eram 5 min) |
 | Cubo de Silsoe, malha média | não parou (800) | 0 | 9 min |
+| Galpão de exemplo na Foundation 14 (compilada do código-fonte), malha grossa, 0° / 90° / 180° | 272 a 284 / não parou / não parou | sem rodada inteira a 0° para comparar | 1 min 15 s a 1 min 23 s a 0° |
 
 No cubo de Silsoe, a média do Cp nas faces laterais, na cobertura e a sotavento ainda anda até 0,1 em trechos de 50
 iterações, até a iteração 800. Por isso a parada não disparou, e o resultado contra o ensaio é o mesmo da rodada inteira.
