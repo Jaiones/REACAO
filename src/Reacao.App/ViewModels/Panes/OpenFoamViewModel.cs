@@ -267,9 +267,14 @@ public sealed partial class OpenFoamViewModel : Document
     {
         Results.Clear();
         foreach (var t in _document.WindTunnel)
+        {
+            // Pano a pano pelas mensagens; arquivo sem elas marca a direção inteira.
+            var unconverged = OpenFoamRunner.UnconvergedPanels(t.Messages);
             foreach (var cp in t.Panels)
                 Results.Add(new OpenFoamCpRow(cp.Panel, Angle(t.Direction), cp.Cp.ToString("+0.00;-0.00;0.00", _l.Culture),
-                    cp.StandardDeviation.ToString("0.000", _l.Culture), t.Stable));
+                    cp.StandardDeviation.ToString("0.000", _l.Culture),
+                    t.Stable || (unconverged.Count > 0 && !unconverged.Contains(cp.Panel))));
+        }
         ShowFlowDirections();
     }
 
