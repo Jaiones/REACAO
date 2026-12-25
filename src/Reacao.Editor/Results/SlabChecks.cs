@@ -375,6 +375,21 @@ public static partial class SlabChecks
         return list;
     }
 
+    /// <summary>
+    /// A punção deste modelo saía com força errada (até zero) antes do formato 45: pilar que nasce na laje ou no radier, ou
+    /// lançado de cima para baixo. Quem abre um arquivo daquela época precisa verificar de novo.
+    /// </summary>
+    public static bool PunchingWasWrong(StructuralModel document)
+    {
+        var slabs = Reinforced(document).ToList();
+        if (slabs.Count == 0)
+            return false;
+        var at = document.Members.SelectMany(m => new[] { (Node: m.Start, Member: m), (Node: m.End, Member: m) }).ToLookup(x => x.Node, x => x.Member);
+        return at.Any(g => g.All(m => IsColumn(document, m))
+            && (g.Any(m => m.Start.Z > m.End.Z) || g.All(m => Other(m, g.Key).Z > g.Key.Z))
+            && slabs.Any(p => OnPlane(p, g.Key)));
+    }
+
     /// <summary>Lajes de concreto armado: as maciças sem cabos.</summary>
     private static IEnumerable<Plate> Reinforced(StructuralModel document) => Slabs(document).Where(p => p.Tendons is not { Count: > 0 });
 

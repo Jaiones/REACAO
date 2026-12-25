@@ -1,4 +1,5 @@
 {
   "catalogLink.linked": "Sections linked to the catalog by name and properties: {0}.",
-  "catalogLink.unmatched": "No match in the catalog (no connections or profile swap): {0}."
+  "catalogLink.unmatched": "No match in the catalog (no connections or profile swap): {0}.",
+  "open.recheckPunching": "Punching of columns that start on the slab or raft, or were drawn from top to bottom, used zero force in the version that saved this file. Run the analysis and check punching again."
 }

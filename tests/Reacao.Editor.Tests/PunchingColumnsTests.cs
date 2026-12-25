@@ -1,7 +1,9 @@
 using Reacao.Codes.Design;
+using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
+using Reacao.Editor.Session;
 using Xunit;
 
 namespace Reacao.Editor.Tests;
@@ -119,5 +121,34 @@ public sealed class PunchingColumnsTests
         var changed = Assert.Single(SlabChecks.PunchingChecks(Slab(true, true, false, 300), set));
         Assert.Contains("ELU", changed.Error);
         Assert.False(changed.Ok);
+    }
+
+    // Arquivo gravado antes da correção (até o formato 44) com pilar que nasce na laje ou desenhado de cima para baixo.
+    [Theory]
+    [InlineData(true, false, false, 40, false)] // pilar embaixo, lançado de baixo para cima: a conta já era certa
+    [InlineData(true, false, true, 40, true)]
+    [InlineData(false, true, false, 40, true)]
+    [InlineData(false, true, false, 0, false)] // formato atual: sem aviso
+    public void An_old_file_asks_to_check_punching_again(bool below, bool above, bool flipped, int format, bool expected)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".reacao");
+        try
+        {
+            ModelFile.Save(Slab(below, above, flipped, 300), path);
+            if (format > 0)
+            {
+                var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+                json["format"] = format;
+                File.WriteAllText(path, json.ToJsonString());
+            }
+
+            var session = new DocumentSession();
+            session.Open(path);
+            Assert.Equal(expected, session.RecheckPunching);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }
