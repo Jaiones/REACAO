@@ -828,6 +828,7 @@ public static class WindCaseGenerator
         // eixo da inclinação no plano: para onde a água sobe (uma água) ou a normal horizontal de uma das águas.
         var slopeAxis = tan < 1e-9 ? Vector3.Zero : Unit(new Vector3(-ups[0].X, -ups[0].Y, 0));
         var cases = new List<WindCase>();
+        var trace = new List<WindPanelTrace>();
         foreach (var direction in directions)
         {
             var rad = direction * Math.PI / 180;
@@ -848,6 +849,8 @@ public static class WindCaseGenerator
                 foreach (var (panel, normal, _) in roofs)
                     drag.Add(new PanelLoad(panel.Id, c * q * Math.Abs(normal.Z) * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
                 cases.Add(new WindCase(drag, direction, 0));
+                var source = string.Create(PtBr, $"{item}, atrito Ft = {c:0.0##}·q·a·b ({(isolatedFriction is null ? "valor da edição" : "coeficiente informado")})");
+                trace.AddRange(roofs.Select(r => new WindPanelTrace(direction, r.Panel.Id, "cobertura isolada", source, "atrito", c, q)));
                 warnings.AddPt($"Vento a {direction:0}°: paralelo à geratriz, atrito da cobertura isolada com Ft = {c:0.0##}·q·a·b ({item}).");
                 if (c >= 0.1)
                     warnings.AddPt($"Atrito da cobertura isolada com coeficiente {c:0.0##}: é o valor impresso na NBR 6123:2023; a de 1988 trazia 0,05, e o atrito em superfícies (6.1.5 e EN 1991-1-4, 7.5) fica entre 0,01 e 0,04 por face. Confira se o atrito governa a estrutura.");
@@ -891,11 +894,16 @@ public static class WindCaseGenerator
                 {
                     var pushDown = AreaAverage(panel.Outline, p => q * down(panel, normal, p));
                     load.Add(new PanelLoad(panel.Id, -pushDown * Math.Sign(Vector3.Dot(normal, Up(normal))), LoadDirection.LocalZ));
+                    trace.Add(new WindPanelTrace(direction, panel.Id, "cobertura isolada", $"Tabela {(oneSlope ? "24" : "25")}", $"carregamento {loading}", pushDown / q, q));
                 }
                 cases.Add(new WindCase(load, direction, 0));
             }
         }
-        return new WindGeneration(cases, q, warnings);
+        var vk = code.CharacteristicSpeed(v0, s1, code.S2(category, cls, Math.Max(zTop - ground, Tolerance)).Value, s3);
+        var memorial = new WindMemorial($"{code.Designation}:{code.Edition}", v0, s1, category.ToString(), cls.ToString(), s3Group, s3,
+            free, zTop - ground, points.Max(p => p.X) - points.Min(p => p.X), points.Max(p => p.Y) - points.Min(p => p.Y), [],
+            [new WindProfilePoint(zTop - ground, code.S2(category, cls, Math.Max(zTop - ground, Tolerance)).Value, vk, q)], trace);
+        return new WindGeneration(cases, q, warnings, memorial);
     }
 
     /// <summary>

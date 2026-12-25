@@ -63,12 +63,15 @@ public class IsolatedRoofTests
         Assert.Equal(-1.525 * q, Down(model, l2, 1), 6);
         Assert.Contains(g.Warnings, w => w.StartsWith("Vento a 0°: paralelo à geratriz, atrito"));
         Assert.Contains(g.Warnings, w => w.StartsWith("Atrito da cobertura isolada com coeficiente"));
+        // O memorial mostra o coeficiente adotado.
+        Assert.Contains("7.2.2, atrito Ft = 0,5·q·a·b (valor da edição)", g.Memorial!.ToText());
 
         // Coeficiente informado (0,05, o da de 1988): Ft = 0,05·q·a·b e sem o aviso do valor alto.
         var low = WindCaseGenerator.Generate(model, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.0], [0.0], isolatedFriction: 0.05);
         var lowTotal = low.Cases[0].Case.PanelLoads.Sum(l => l.Value * PlaneGeometry.Area(model.FindLoadPanel(l.Panel)!.Outline));
         Assert.Equal(0.05 * q * 20 * 10, lowTotal, 6);
         Assert.DoesNotContain(low.Warnings, w => w.StartsWith("Atrito da cobertura isolada com coeficiente"));
+        Assert.Contains("Ft = 0,05·q·a·b (coeficiente informado)", low.Memorial!.ToText());
     }
 
     /// <summary>
