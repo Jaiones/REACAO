@@ -63,6 +63,14 @@ public sealed class SlabChecksTests
         Assert.Equal(Math.Max(WoodArmer.SteelPerMeter(row.MdBottomX, H, row.D, concrete), row.AsMinBottom), row.AsBottomX, 9);
         Assert.Equal(SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, H, row.D, concrete), row.AsMinBottom, 9);
 
+        // Malha gravada (formato 34): φ5 c/20 em x por baixo fica abaixo da As e não atende (antes saía "atende" igual).
+        Assert.True(row.MeshOk);
+        m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.005, 0.20) }];
+        var saved = Assert.Single(SlabChecks.Flexure(m, set));
+        Assert.Equal(row.AsBottomX / (Math.PI * 0.005 * 0.005 / 4 / 0.20), saved.MeshUtilization, 9);
+        Assert.False(saved.MeshOk);
+        m.SlabReinforcements = [];
+
         // Para os negativos: um ponto por casca dentro da laje; biapoiada, sem momento negativo (o mínimo parte de zero).
         var moments = SlabChecks.Moments(m, set);
         Assert.Equal(set.Model!.Shells.Count, moments.Count);
@@ -188,6 +196,15 @@ public sealed class SlabChecksTests
         Assert.Equal((0.13, double.PositiveInfinity), (Math.Round(withP.Dp, 9), withP.Span));
         Assert.True(withP.Ok);
         Assert.Equal(plain.AsPerMeter, withP.AsPerMeter, 0.03 * plain.AsPerMeter);
+
+        // Malha gravada por baixo em x menor que a passiva necessária: a faixa não atende (antes, "atende" igual).
+        // φ5 no espaçamento que dá metade da As da faixa.
+        var spacing = Math.PI * 0.005 * 0.005 / 4 * B / (0.5 * plain.Result.As);
+        m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.005, spacing) }];
+        var meshed = SlabChecks.PrestressedUltimate(m, Run(m)).Single(r => r.Combination == "ELU" && r.Direction == 'x' && !r.Top);
+        Assert.Equal(0.5 * plain.Result.As, meshed.AdoptedAs!.Value, 9);
+        Assert.True(meshed.Result.Ok);
+        Assert.False(meshed.Ok);
     }
 
     [Fact]

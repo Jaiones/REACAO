@@ -16,6 +16,10 @@ public static partial class ProjectMemorial
         var outside = new List<string>();
         foreach (var s in shares.Where(s => s.Unloaded.Count > 0))
             outside.Add($"Pano {Label(s)}: {s.Unloaded.Count} barra(s) no plano do pano, dentro dele, sem carga do pano ({Ids(s.Unloaded)}); confira se os nós estão no plano.");
+        foreach (var s in shares.Where(s => s.Unassigned > 1e-3 * s.Area))
+            outside.Add(s.Shares.Count == 0
+                ? $"Pano {Label(s)}: nenhuma barra recebe a carga do pano ({N(s.Area)} m²); a carga dele não entra no cálculo."
+                : $"Pano {Label(s)}: {N(s.Unassigned)} m² dos {N(s.Area)} m² sem barra perto; essa parte da carga não entra no cálculo.");
         foreach (var c in cases.Where(c => c.PanelsLost))
             outside.Add($"Caso \"{c.Case}\": {N(c.Panels - c.ToMembers)} kN da carga dos panos ({N(c.Panels)} kN) não chegaram às barras.");
         foreach (var c in cases.Where(c => c.Unbalanced))
@@ -34,11 +38,11 @@ public static partial class ProjectMemorial
         };
         if (shares.Count > 0)
         {
-            tables.Add(new MemorialTable("Repartição dos panos", ["Pano", "Área (m²)", "Barras que recebem", "Maior área de influência (m²)", "Sem carga no plano"],
-                shares.Select(s => (IReadOnlyList<string>)[Label(s), N(s.Area), s.Shares.Count.ToString(PtBr),
+            tables.Add(new MemorialTable("Repartição dos panos", ["Pano", "Área (m²)", "Área sem barra (m²)", "Barras que recebem", "Maior área de influência (m²)", "Sem carga no plano"],
+                shares.Select(s => (IReadOnlyList<string>)[Label(s), N(s.Area), s.Unassigned > 1e-3 * s.Area ? N(s.Unassigned) : "—", s.Shares.Count.ToString(PtBr),
                     s.Shares.Count == 0 ? "—" : $"{N(s.Shares.Values.Max())} (barra {s.Shares.MaxBy(kv => kv.Value).Key})",
                     s.Unloaded.Count == 0 ? "—" : Ids(s.Unloaded)]).ToList())
-                { Failing = shares.Select((s, i) => (s, i)).Where(x => x.s.Unloaded.Count > 0).Select(x => x.i).ToHashSet() });
+                { Failing = shares.Select((s, i) => (s, i)).Where(x => x.s.Unloaded.Count > 0 || x.s.Unassigned > 1e-3 * x.s.Area).Select(x => x.i).ToHashSet() });
         }
 
         return (new MemorialChapter("Cargas e reações",

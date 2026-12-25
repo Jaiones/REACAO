@@ -8,7 +8,7 @@ namespace Reacao.Editor.Catalog;
 
 /// <summary>
 /// Materiais oferecidos para as barras: os em uso, todos os aços do catálogo, os concretos usuais e as classes de
-/// madeira da NBR 7190-1:2022 (com o G médio da norma). Usado pela ferramenta de barra e pelo painel de propriedades.
+/// madeira da NBR 7190-1:2022 (com o G médio da norma) e as ligas de alumínio. Usado pela ferramenta de barra e pelo painel de propriedades.
 /// </summary>
 public static class MaterialChoices
 {
@@ -30,13 +30,15 @@ public static class MaterialChoices
             Add(Concrete.FromFck(fck).ToCoreMaterial());
         foreach (var t in TimberClasses.All)
             Add(t.ToCoreMaterial(t.ShearModulus));
+        foreach (var a in AluminumAlloys.All)
+            Add(a.ToCoreMaterial());
         return list;
     }
 
     /// <summary>
     /// Material que combina com o perfil da seção, quando o atual não combina: a classe da madeira do perfil (ou a
-    /// primeira madeira), o primeiro concreto ou o primeiro aço da lista. Nulo quando o atual já serve, quando a seção
-    /// não vem do catálogo e no alumínio, que ainda não tem material no catálogo.
+    /// primeira madeira), o primeiro concreto, o primeiro aço ou a primeira liga de alumínio da lista. Nulo quando o atual já serve, quando a seção
+    /// não vem do catálogo.
     /// </summary>
     public static Material? Matching(Section section, IReadOnlyList<Material> choices, Material? current)
     {
@@ -50,6 +52,7 @@ public static class MaterialChoices
         {
             ProfileMaterial.Steel => MaterialKind.Steel,
             ProfileMaterial.Timber => MaterialKind.Timber,
+            ProfileMaterial.Aluminium => MaterialKind.Aluminum,
             ProfileMaterial.Concrete => MaterialKind.CastInPlaceConcrete,
             _ => (MaterialKind?)null,
         };
