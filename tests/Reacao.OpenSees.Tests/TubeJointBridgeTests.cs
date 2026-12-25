@@ -1,6 +1,14 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
 using Reacao.OpenSees;
 using Xunit;
 
@@ -49,11 +57,14 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
                 # Vigas rígidas: o rigidLink com mestre parcialmente apoiado acumula errado a partir do 2º passo.
                 m = s.no(centro)
                 for n in dict.fromkeys(s.no(p) for p in pontos):
-                    s.e += 1
-                    v = s.X[n] - s.X[m]
-                    ops.geomTransf('Linear', s.e, *map(float, np.cross(v, [0, 1.0, 0] if abs(v[1]) < 0.9 * np.linalg.norm(v) else [1.0, 0, 0])))
-                    ops.element('elasticBeamColumn', s.e, m, n, 0.02, E, E / 2.6, 1e-4, 1e-4, 1e-4, s.e)
+                    s.viga(m, n)
                 return m
+
+            def viga(s, a, b):
+                s.e += 1
+                v = s.X[b] - s.X[a]
+                ops.geomTransf('Linear', s.e, *map(float, np.cross(v, [0, 1.0, 0] if abs(v[1]) < 0.9 * np.linalg.norm(v) else [1.0, 0, 0])))
+                ops.element('elasticBeamColumn', s.e, a, b, 0.02, E, E / 2.6, 1e-4, 1e-4, 1e-4, s.e)
 
         def divide(pontos, passo):
             p = sorted(set(round(v, 7) for v in pontos))
@@ -154,6 +165,9 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
             ops.pattern('Plain', 1, 1)
             for n, g in zip(fim, d['diagonais']):
                 ops.load(n, *map(float, g['v'] * g['n'] / 2), 0, 0, 0)
+            return empurra(fim[0], math.copysign(1, d['diagonais'][0]['n']), pe, lateral, d['b0'])
+
+        def empurra(no, sentido, pe, lateral, b0):
             ops.constraints('Transformation')
             ops.numberer('RCM')
             ops.system('UmfPack')
@@ -161,10 +175,10 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
             ops.algorithm('Newton')
             ops.integrator('LoadControl', 1.0)
             ops.analysis('Static')
-            passo = primeiro = 2e-4 * d['b0']
+            passo = primeiro = 2e-4 * b0
             carga = [0.0]
             while passo > primeiro / 200 and len(carga) < 150:
-                ops.integrator('DisplacementControl', fim[0], 3, math.copysign(passo, d['diagonais'][0]['n']))
+                ops.integrator('DisplacementControl', no, 3, sentido * passo)
                 for algoritmo in ('Newton', 'NewtonLineSearch', 'KrylovNewton'):
                     ops.algorithm(algoritmo)
                     if ops.analyze(1) == 0:
@@ -172,13 +186,62 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
                 else:
                     passo /= 3
                     continue
-                if abs(ops.nodeDisp(pe, 3) - ops.nodeDisp(lateral, 3)) > 0.03 * d['b0']:
+                if abs(ops.nodeDisp(pe, 3) - ops.nodeDisp(lateral, 3)) > 0.03 * b0:
                     break
                 carga.append(ops.getTime())
                 passo = min(1.3 * passo, 6 * primeiro)
                 if carga[-1] < 0.95 * max(carga):
                     break
             return max(carga)
+
+        def cartela(d):
+            # Meia seção do tubo com as costas apoiadas; cartela elástica no plano de simetria; chapa de reforço em cascas
+            # próprias, presa à face só pelo contorno. A faixa do filete ganha a perna na espessura.
+            m = Malha(d['fy'], d['h'])
+            b0, t0, h1, meia = d['b0'], d['t0'], d['h1'], (d['b0'] - d['t0']) / 2
+            w, tp, bp, lp = d['tg'] / 2 + 0.8 * d['perna'], d['tp'], d['bp'], d['lp']
+            comprido, largo = (lp / 2, bp / 2) if tp else (h1 / 2, w)
+            borda = comprido + 0.8 * b0
+            X = divide([-borda - 2.2 * b0, -borda, -comprido, -h1 / 2, 0, h1 / 2, comprido, borda, borda + 2.2 * b0], lambda a, b: b0 / 6 if max(abs(a), abs(b)) < borda + 1e-6 else b0 / 2)
+            Y, Z = divide([0, w, largo, meia], lambda a, b: b0 / 10), divide([-meia, meia], lambda a, b: b0 / 8)
+            anel = [(y, meia) for y in Y] + [(meia, z) for z in Z[::-1][1:]] + [(y, -meia) for y in Y[::-1][1:]]
+            solda = lambda x1, x2, y: d['perna'] if y < w + 1e-6 and abs(x1 + x2) < h1 else 0
+            for x1, x2 in zip(X, X[1:]):
+                for p, q in zip(anel, anel[1:]):
+                    m.quad([(x1, *p), (x2, *p), (x2, *q), (x1, *q)], t0 + (solda(x1, x2, q[0]) if not tp and p[1] == q[1] == meia else 0))
+            z = meia
+            if tp:
+                z += (t0 + tp) / 2
+                xs, ys = [x for x in X if abs(x) < lp / 2 + 1e-6], [y for y in Y if y < bp / 2 + 1e-6]
+                for x1, x2 in zip(xs, xs[1:]):
+                    for y1, y2 in zip(ys, ys[1:]):
+                        m.quad([(x1, y1, z), (x2, y1, z), (x2, y2, z), (x1, y2, z)], tp + solda(x1, x2, y2))
+                for x in xs:
+                    for y in ys:
+                        if abs(x) > lp / 2 - 1e-6 or y > bp / 2 - 1e-6:
+                            m.viga(m.no((x, y, meia)), m.no((x, y, z)))
+            ops.section('ElasticMembranePlateSection', 999, E, 0.3, d['tg'] / 2, 0.0)
+            xs, alto = [x for x in X if abs(x) < h1 / 2 + 1e-6], [z + 0.02 * i for i in range(7)]
+            for x1, x2 in zip(xs, xs[1:]):
+                for a, b in zip(alto, alto[1:]):
+                    m.e += 1
+                    ops.element('ShellNLDKGQ', m.e, *[m.no(p) for p in ((x1, 0, a), (x2, 0, a), (x2, 0, b), (x1, 0, b))], 999)
+            cabo = m.tampa([(x, 0, alto[-1]) for x in xs], (0, 0, alto[-1] + 1e-4))
+            pontas = [m.tampa([(x, *p) for p in anel], (x, 0, 1e-4)) for x in (X[0], X[-1])]
+            for n, p in m.X.items():
+                if n in pontas:
+                    ops.fix(n, int(n == pontas[0]), 1, 1, 1, 1, 1)
+                elif abs(p[1]) < 1e-7:
+                    ops.fix(n, 0, 1, 0, 1, 0, 1)
+                elif abs(p[1] - meia) < 1e-7 and abs(p[2] + meia) < 1e-7:
+                    ops.fix(n, 0, 0, 1, 0, 0, 0)
+            ops.timeSeries('Linear', 1)
+            ops.pattern('Plain', 1, 1)
+            ops.load(cabo, 0, 0, d['n'] / 2, 0, -d['m'] / 2, 0)
+            x = h1 / 2 if d['m'] else 0.0
+            pe = m.no((x, 0, z))
+            lateral = min(m.X, key=lambda n: np.linalg.norm(m.X[n] - np.array([x, meia, 0])))
+            return empurra(pe, 1, pe, lateral, b0)
 
         """;
 
@@ -213,14 +276,97 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
             h = Hardening,
             diagonais = leans.Select((x, i) => new { b, t, a = angle, x = b0 / 2 * x / Math.Sin(angle), n = i == 0 ? -1.0 : 1.0 }),
         });
-        var script = Script.ReplaceLineEndings("\n") + $"resultado = colapso(json.loads('{data}'))\nwith open(sys.argv[1], 'w') as arquivo: json.dump([resultado], arquivo)\n";
-        var run = await OpenSeesRunner.RunAsync(OpenSeesAvailability.Require(), script, cancellationToken: Token);
-        Assert.True(run.Succeeded, string.Join(" | ", run.Diagnostics.Select(x => x.Message)));
-        var last = JsonDocument.Parse(run.ResultJson!).RootElement[0].GetDouble();
+        var last = await Collapse("colapso", data);
         Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"nó {(k ? "K" : "T")} {(round ? "circular" : "retangular")}: norma {norm:F0} kN, colapso {last:F0} kN, razão {last / norm:F2}"));
         // K retangular: 0,94. O 8,9 da tabela 7.10 vem de ensaios até a ruptura, e o modelo não tem a resistência real do aço; medido
         // com f_y nominal, sem o γ_a1, o colapso (243 kN) ainda passa da resistência de cálculo do Reação (235 kN).
         Assert.InRange(last / norm, 0.9, 2.0);
+    }
+
+    /// <summary>
+    /// Cartela de 8 mm soldada na face de pilar 100 × 100 × 4,75 (MR250), diagonal tracionada a 90° ou a 45° do pilar. Compara com o
+    /// colapso a maior força que o Reação aprova sem reforço (EN 1993-1-8, tabela 7.12) e a maior com a chapa de reforço que ele
+    /// propõe, limitada também pelas paredes laterais do tubo (tabelas 7.11 e 7.14).
+    /// </summary>
+    [Theory]
+    [InlineData(4.0, false)]
+    [InlineData(4.0, true)]
+    [InlineData(7.0, false)]
+    [InlineData(7.0, true)]
+    public async Task Cartela_na_face_de_pilar_tubular_contra_o_colapso(double top, bool reinforced)
+    {
+        const double b0 = 0.1, t0 = 0.00475;
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section P(string name) => ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == name).ToCoreSection();
+        var n = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 4), model.AddNode(3, 0, 0, 8), model.AddNode(4, 3, 0, top) };
+        model.AddMember(new Member(1, n[0], n[1], P("Tubo 100 x 100 x 4,75"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, n[1], n[2], P("Tubo 100 x 100 x 4,75"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(3, n[1], n[3], P("Tubo Ø 60,30 x 3,00"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddSupport(Support.Pinned(n[0]));
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), new BraceForce(150), nodes: new HashSet<int> { 2 }).Connections;
+        var c = Assert.IsType<GenericConnection>(Assert.Single(model.Connections));
+        var weld = c.Operations.OfType<WeldOperation>().Single(w => w.TargetIsMember && w.Target == c.SupportingMember);
+        var gusset = c.Operations.OfType<PlateOperation>().Single(o => o.Id == weld.Part);
+
+        // Maior força aprovada: na parede sozinha, ou com a chapa da "Saída proposta" (com as medidas que o texto dá).
+        (double Plate, double Width, double Length)? Approved(double f)
+        {
+            var steps = BracingDesign.Governing(model, new BraceForce(f), c)!.Value.Trail!.All().ToList();
+            if (steps.Single(x => x.Title.StartsWith("Parede do tubo sob a cartela", StringComparison.Ordinal)).Verdict!.Ok)
+            {
+                return (0, 0, 0);
+            }
+
+            var plate = Regex.Match(steps.Single(x => x.Title == "Saída proposta").Comment!, @"chapa de reforço de ([\d.,]+) mm soldada .*?, de (\d+) × (\d+) mm");
+            double Metres(int i) => double.Parse(plate.Groups[i].Value.Replace(',', '.'), CultureInfo.InvariantCulture) / 1000;
+            return reinforced && plate.Success ? (Metres(1), Metres(2), Metres(3)) : null;
+        }
+
+        var (low, high) = (1.0, 5000.0);
+        while (high - low > 0.5)
+        {
+            var middle = (low + high) / 2;
+            (low, high) = Approved(middle) is null ? (low, middle) : (middle, high);
+        }
+
+        var (tp, bp, lp) = Approved(low)!.Value;
+        Assert.Equal(reinforced, tp > 0);
+        var angle = Math.Atan2(3, top - 4);
+        var data = JsonSerializer.Serialize(new
+        {
+            b0,
+            t0,
+            h1 = weld.Weld.Length,
+            tg = gusset.Thickness,
+            perna = weld.Weld.Leg,
+            tp,
+            bp,
+            lp,
+            fy = 250e3 / 1.1,
+            h = Hardening,
+            n = Math.Sin(angle),
+            m = top > 4 ? Math.Cos(angle) * b0 / 2 : 0,
+        });
+        var last = await Collapse("cartela", data);
+        Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"cartela {weld.Weld.Length * 1000:F0} mm, reforço {tp * 1000:F1} × {bp * 1000:F0} × {lp * 1000:F0} mm: aprovado {low:F0} kN, colapso {last:F0} kN, razão {last / low:F2}"));
+        Assert.InRange(last / low, 0.97, 2.5);
+    }
+
+    private async Task<double> Collapse(string function, string data)
+    {
+        var script = Script.ReplaceLineEndings("\n") + $"resultado = {function}(json.loads('{data}'))\nwith open(sys.argv[1], 'w') as arquivo: json.dump([resultado], arquivo)\n";
+        var run = await OpenSeesRunner.RunAsync(OpenSeesAvailability.Require(), script, cancellationToken: Token);
+        Assert.True(run.Succeeded, string.Join(" | ", run.Diagnostics.Select(x => x.Message)));
+        return JsonDocument.Parse(run.ResultJson!).RootElement[0].GetDouble();
+    }
+
+    private sealed class BraceForce(double n) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new SectionForces(0, memberId == 3 ? n : 0, 0, 0, 0, 0, 0), new SectionForces(1, memberId == 3 ? n : 0, 0, 0, 0, 0, 0)];
     }
 
     /// <summary>Encruamento linear até f_u: (400 − 250) MPa em 15% de deformação, E/200. Sem ele o nó K retangular cai a 0,8.</summary>
