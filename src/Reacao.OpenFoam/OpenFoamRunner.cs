@@ -150,9 +150,13 @@ public static class OpenFoamRunner
             ? "O cálculo divergiu. Confira panos muito pequenos, sobrepostos ou com vértices repetidos, ou tente a malha grossa."
             : utility == "snappyHexMesh"
                 ? "A malha não aceitou a geometria. Confira se os panos fecham a edificação sem frestas e sem panos sobrepostos."
-                : utility == "decomposePar" || text.Contains("mpirun", StringComparison.Ordinal)
-                    ? "A divisão em núcleos falhou. Confira se o OpenMPI da instalação do OpenFOAM está instalado."
-                    : "";
+                : text.Contains("No matching patches", StringComparison.Ordinal)
+                    // Galpão IBLab (25/12): águas a 0,25 m das paredes; o túnel viu as paredes como panos soltos e a face
+                    // de um deles ficou sem células.
+                    ? "Um pano sumiu da malha. Costuma ser fresta entre panos, como água do telhado que não encosta na parede: o túnel vê a edificação aberta e trata as paredes como panos soltos (veja os avisos do caso). Feche as frestas e rode de novo."
+                    : utility == "decomposePar" || text.Contains("mpirun", StringComparison.Ordinal)
+                        ? "A divisão em núcleos falhou. Confira se o OpenMPI da instalação do OpenFOAM está instalado."
+                        : "";
         return $"{utility} falhou (código {code})."
             + (text.Length > 0 ? Environment.NewLine + text : " O log não foi gravado.")
             + (hint.Length > 0 ? Environment.NewLine + hint : "");
