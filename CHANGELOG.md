@@ -23,6 +23,11 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
 - Estacas em grupo na janela de Fundações: criar o grupo pelos nós selecionados, com reação, recalque, carga admissível e punção de cada estaca na tela e no memorial, e aviso depois do cálculo quando o grupo deixa de atender.
 - Punção do pilar que nasce no radier: a força do pilar entra na conta, descontadas as estacas dentro do contorno (antes a tela de lajes tomava força zero e a verificação saía atendida, contra a segurança). Confira de novo os radiers.
+- Verificação sem esforço não sai mais como "atende" (todas contra a segurança; confira de novo o que já foi verificado):
+  - punção: pilar desenhado de cima para baixo e laje de transição empurrada para baixo tomavam força zero; pilar de aço ou madeira direto na laje, pilar sem dimensões ou sem esforços aparece como "punção não verificada". Ao abrir um arquivo gravado por versão anterior com um desses pilares, o programa pede para verificar a punção de novo;
+  - sapata associada: a combinação que traciona um dos dois pilares era descartada;
+  - lajes e ligações cuja peça ficou sem esforços numa combinação última aparecem como não verificadas.
+- Base de pilar I que reprova só pela cortante mostra o motivo e o aproveitamento V_Sd/V_Rd do atrito (antes aparecia "não atende" com aproveitamento abaixo de 1,00 e nenhuma linha reprovada).
 - Sapata com arrancamento e momento: pressão no solo com solução fechada, peso da sapata nas bielas e barras sugeridas mais econômicas; gravar a fundação não esconde os resultados.
 - Sapata isolada ganha a verificação de tombamento no ELU, com aproveitamento finito, inclusive com o pilar tracionado (antes a sapata que tombava saía como biela infinita, e com o pilar tracionado o tombamento não era visto no ELU). Confira de novo as sapatas de galpões leves.
 - Verificação de terças de chapa dobrada em segundos (galpão treliçado: de mais de 4 minutos para 3 s) e lançamento de panos dez vezes mais rápido.

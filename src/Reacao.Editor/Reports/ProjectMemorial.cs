@@ -561,11 +561,12 @@ public static partial class ProjectMemorial
             });
             tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Situação"],
-                punching.Select(r => (IReadOnlyList<string>)[r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
+                punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), "", "", "", "", "", "", e] :
+                    [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
                     $"{N(r.Result.TauSdC / 1000, "0.00")} / {N(r.Result.TauRd2 / 1000, "0.00")}",
                     $"{N(r.Result.TauSdC1 / 1000, "0.00")} / {N(r.Result.TauRd1 / 1000, "0.00")}",
                     r.Result.NeedsReinforcement ? Cm2(r.Result.AswRequired) : "—",
-                    !r.Ok ? "NÃO ATENDE" : r.Result.NeedsReinforcement ? "armar punção" : "atende"]).ToList())
+                    !r.Ok ? "NÃO ATENDE" : r.Result.NeedsReinforcement ? "armar punção" : "atende"])).ToList())
             {
                 Failing = punching.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });
