@@ -2124,7 +2124,7 @@ public static class BracingTemplates
     internal static double Angle(Member a, Member b, int node) =>
         Math.Acos(Math.Min(1, Math.Abs(Vector3.Dot(Direction(a, node), Direction(b, node)))));
 
-    private static Vector3 Direction(Member m, int node)
+    internal static Vector3 Direction(Member m, int node)
     {
         var (a, b) = m.Start.Id == node ? (m.Start, m.End) : (m.End, m.Start);
         var d = new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);

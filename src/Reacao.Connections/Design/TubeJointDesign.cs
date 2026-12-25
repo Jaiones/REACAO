@@ -13,6 +13,9 @@ public sealed record TubeBrace(int Member, double Diameter, double Thickness, do
 {
     /// <summary>Cosseno com sinal entre a diagonal e o sentido do banzo (só o nó KT usa, para ordenar os pés ao longo do banzo).</summary>
     public double Lean { get; init; }
+
+    /// <summary>Há outra diagonal do outro lado do banzo, no mesmo plano (nó X): a face também é limitada pela linha do nó X da tabela 7.2.</summary>
+    public bool Crossed { get; init; }
 }
 
 /// <summary>
@@ -199,6 +202,12 @@ public static class TubeJointDesign
             {
                 face = Math.Pow(gamma, 0.2) * kp * fy0 * t0 * t0 / sin * (2.8 + 14.2 * beta * beta) / g;
                 formula = "N_1,Rd = γ^0,2·k_p·f_y0·t₀²/sen θ₁·(2,8 + 14,2·β²)/γ_a1";
+                if (b.Crossed)
+                {
+                    // Nó X (diagonais dos dois lados do banzo): o menor entre o nó T/Y e o X, porque os sinais das duas não são casados.
+                    face = Math.Min(face, kp * fy0 * t0 * t0 / sin * 5.2 / (1 - 0.81 * beta) / g);
+                    formula = "N_1,Rd = mín(γ^0,2·(2,8 + 14,2·β²); 5,2/(1 − 0,81·β))·k_p·f_y0·t₀²/sen θ₁/γ_a1 (nó X)";
+                }
             }
 
             root.Add(new CalcStep

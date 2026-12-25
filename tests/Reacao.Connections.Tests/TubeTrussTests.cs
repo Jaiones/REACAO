@@ -460,4 +460,44 @@ public class TubeTrussTests
             Assert.True(failed.Count == 0 || r.Trail.All().Any(x => x.Title == "Saída proposta" && x.Comment!.StartsWith("Recomendado:", StringComparison.Ordinal)), $"ligação {r.Connection.Id} sem saída");
         });
     }
+
+    /// <summary>
+    /// Nó X circular (EN 1993-1-8, tabela 7.2): banzo 168,3 × 5,0 sem compressão, diagonal 88,9 × 4,0 a 90° com outra do outro
+    /// lado. β = 0,528: o nó X dá 5,2/(1 − 0,81·β) = 9,09, abaixo do T/Y γ^0,2·(2,8 + 14,2·β²) = 11,9; a face fica com o X,
+    /// N_Rd = 9,09·f_y0·t₀²/1,10. Sem a outra diagonal, volta ao T/Y.
+    /// </summary>
+    [Fact]
+    public void No_X_circular_limita_a_face_pela_linha_do_no_X()
+    {
+        var (d0, t0, d1) = (0.1683, 0.005, 0.0889);
+        var brace = new TubeBrace(1, d1, 0.004, Math.PI / 2, 0, 40, 0.005) { Crossed = true };
+        var beta = d1 / d0;
+        var x = 250e3 * t0 * t0 * 5.2 / (1 - 0.81 * beta) / 1.10;
+        var t = Math.Pow(d0 / (2 * t0), 0.2) * 250e3 * t0 * t0 * (2.8 + 14.2 * beta * beta) / 1.10;
+        Assert.True(x < t);
+        var face = TubeJointDesign.Check(d0, t0, 0.0026, "MR250", 0, [brace], "MR250").All().First(s => s.Title == "Plastificação da face do banzo (barra 1)");
+        Assert.Equal(x, face.Value, 6);
+        var alone = TubeJointDesign.Check(d0, t0, 0.0026, "MR250", 0, [brace with { Crossed = false }], "MR250").All().First(s => s.Title == "Plastificação da face do banzo (barra 1)");
+        Assert.Equal(t, alone.Value, 6);
+    }
+
+    /// <summary>Diagonais de tubo dos dois lados do banzo no mesmo plano formam nó X; do mesmo lado, não.</summary>
+    [Fact]
+    public void Diagonal_do_outro_lado_do_banzo_marca_no_X()
+    {
+        var model = new StructuralModel();
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        var tube = BracingDesignTests.Profile(ProfileShape.CircularTube, 80, 120, "d");
+        var node = model.AddNode(1, 0, 0, 0);
+        var chord = new Member(1, model.AddNode(2, -2, 0, 0), node, tube, steel);
+        model.AddMember(chord);
+        model.AddMember(new Member(2, node, model.AddNode(3, 2, 0, 0), tube, steel));
+        var up = new Member(3, node, model.AddNode(4, 0, 0, 1), tube, steel);
+        model.AddMember(up);
+        Assert.False(BracingDesign.Crossed(model, 1, chord, up));
+        model.AddMember(new Member(4, node, model.AddNode(5, 1, 0, 1), tube, steel));
+        Assert.False(BracingDesign.Crossed(model, 1, chord, up));
+        model.AddMember(new Member(5, node, model.AddNode(6, 0, 0, -1), tube, steel));
+        Assert.True(BracingDesign.Crossed(model, 1, chord, up));
+    }
 }

@@ -912,9 +912,28 @@ public static class BracingDesign
 
         var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
             BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
-            { Lean = BracingTemplates.Cos(x.Brace.Brace, chord, c.Node) }).ToList();
+            { Lean = BracingTemplates.Cos(x.Brace.Brace, chord, c.Node), Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace) }).ToList();
         return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
             braces[0].Brace.Material, c.Id)));
+    }
+
+    /// <summary>
+    /// Há outra barra de tubo do outro lado do banzo, no mesmo plano (nó X): a diagonal <paramref name="brace"/> e ela empurram ou
+    /// puxam a parede do banzo dos dois lados.
+    /// </summary>
+    internal static bool Crossed(StructuralModel model, int node, Member chord, Member brace)
+    {
+        var axis = BracingTemplates.Direction(chord, node);
+        Vector3 Side(Member m)
+        {
+            var d = BracingTemplates.Direction(m, node);
+            var p = d - axis * Vector3.Dot(d, axis);
+            return p.Length < 1e-9 ? p : p * (1 / p.Length);
+        }
+
+        var own = Side(brace);
+        return own.Length > 0 && model.Members.Any(m => m.Id != brace.Id && m.Id != chord.Id && (m.Start.Id == node || m.End.Id == node)
+            && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Vector3.Dot(Side(m), own) < -0.99);
     }
 
     /// <summary>
