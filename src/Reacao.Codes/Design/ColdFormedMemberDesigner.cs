@@ -46,6 +46,12 @@ internal static class ColdFormedMemberDesigner
         /// </summary>
         public bool AxialOnly { get; init; }
 
+        /// <summary>
+        /// Dois U soldados que trabalham juntos: metade da seção composta por peça, para a flambagem global, a FLT e a
+        /// esbeltez; nulo no perfil sozinho, que usa <see cref="Section"/>.
+        /// </summary>
+        public CompressionSection? Global { get; init; }
+
         /// <summary>Verifica M_z (9.8.2 em torno do eixo vertical, nos dois sentidos): U, U enrijecido, cartola e Z.</summary>
         public bool MinorAxis { get; init; }
 
@@ -206,11 +212,14 @@ internal static class ColdFormedMemberDesigner
         List<CriteriaIssue> notes,
         double? bearing = null,
         bool panel = false,
-        Func<string, double, SectionForces?>? forcesAt = null)
+        Func<string, double, SectionForces?>? forcesAt = null,
+        Func<double, double>? toPiece = null,
+        double? memberLength = null)
     {
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
         var (bw, bf, d, t) = (shape.Bw, shape.Bf, shape.D, shape.T);
         var section = shape.Section;
+        var global = shape.Global ?? section;
         var (nDist, mDist, mDistDown) = StripCache.GetOrAdd(shape.Key, _ =>
         {
             // Sem enrijecedor de borda não há modo distorcional (9.7.3 e 9.8.2.3 valem para elementos com enrijecedor).
@@ -234,7 +243,18 @@ internal static class ColdFormedMemberDesigner
             nt = step.Value;
             add("nbr14762.tracao", "Tração", Nbr14762.Ref("9.6"), tension, step);
             add("nbr14762.esbeltez.tracao", "Esbeltez da barra tracionada", Nbr14762.Ref("9.6"), tension,
-                Nbr14762.TensionSlenderness(length, p.Rmin));
+                TensionSlenderness());
+        }
+
+        // 9.6.3 com o comprimento destravado e o raio de cada eixo. Na cantoneira e no Z o eixo de menor inércia não é um
+        // eixo local da barra: o maior comprimento com o raio mínimo.
+        CalcStep TensionSlenderness()
+        {
+            var (ly, lz) = BucklingLengths.Unbraced(design, length);
+            if (shape.AxialOnly || shape.Lateral == LateralBucklingShape.PointSymmetricZ)
+                return Nbr14762.TensionSlenderness(Math.Max(ly, lz), p.Rmin);
+            var (rx, ry) = (Math.Sqrt(global.Ix / global.Area), Math.Sqrt(global.Iy / global.Area));
+            return ly / rx > lz / ry ? Nbr14762.TensionSlenderness(ly, rx) : Nbr14762.TensionSlenderness(lz, ry);
         }
 
         if (compression.F.N < 0 && !design.SkipBuckling)
@@ -257,7 +277,7 @@ internal static class ColdFormedMemberDesigner
                 mse = new EffectiveSectionData(kl, bw, t);
             }
 
-            var r = Nbr14762.Compression(section, lengths, steel, axialForce: -compression.F.N, mse: mse);
+            var r = Nbr14762.Compression(global, lengths, steel, axialForce: -compression.F.N, mse: mse);
             nc = r.Resistance;
             add("nbr14762.compressao", "Compressão", Nbr14762.Ref("9.7.2"), compression, r.Trail);
             // O limite KL/r ≤ 200 entra no status, não só na trilha da compressão.
@@ -310,7 +330,7 @@ internal static class ColdFormedMemberDesigner
                 (lb, cb, mx) = GoverningSegment(flange, sagging, group, lb, cb, ml, wc, mDist);
             var me = hat is { } h
                 ? Nbr14762Members.MonosymmetricLateralMoment(section, lb, lb, steel, h.J, h.ShearCenterAbove == !down)
-                : Nbr14762Members.ElasticLateralMoment(section, lb, lb, steel, shape.Lateral, cb);
+                : Nbr14762Members.ElasticLateralMoment(global, lb, lb, steel, shape.Lateral, cb);
             var r = Nbr14762Members.Flexure(p.Wx, wc, ml, me, down ? mDistDown : mDist, steel, Math.Abs(mx.F.My));
             // 9.8.4 usa o M_Rd de 9.8.2.1 (início de escoamento da seção efetiva), sem FLT nem distorcional.
             var m0 = Nbr14762Members.Flexure(p.Wx, wc, ml, null, null, steel).Resistance;
@@ -357,18 +377,21 @@ internal static class ColdFormedMemberDesigner
             List<(string Combination, SectionForces F)> group, double lbMax, double cbGiven, double ml, double wc, double? md)
         {
             var fallback = (lbMax, cbGiven, (group.MaxBy(a => Math.Abs(a.F.My)).Combination, group.MaxBy(a => Math.Abs(a.F.My)).F));
-            if (forcesAt is null || flange?.UnbracedLength is not null)
+            // L_b informado que cobre a barra toda é o trecho inteiro; menor, não se sabe onde ele está.
+            if (forcesAt is null || flange?.UnbracedLength is { } given && Math.Abs(given - length) > 1e-9)
                 return fallback;
+            // Na peça, os trechos correm ao longo dela: contam os que cobrem a barra, e o C_b lê o diagrama das vizinhas.
+            double Px(double x) => toPiece?.Invoke(x) ?? x;
             var start = 0.0;
             var segments = (flange ?? new FlangeBracing()).Segments(length).Select(l => (A: (start += l) - l, B: start, L: l)).ToList();
             var resistance = new Dictionary<(double, double), double>();
             double Rd(double l, double c) => resistance.TryGetValue((l, c), out var v) ? v
-                : resistance[(l, c)] = Nbr14762Members.Flexure(p.Wx, wc, ml, Nbr14762Members.ElasticLateralMoment(section, l, l, steel, shape.Lateral, c), md, steel, null).Resistance;
+                : resistance[(l, c)] = Nbr14762Members.Flexure(p.Wx, wc, ml, Nbr14762Members.ElasticLateralMoment(global, l, l, steel, shape.Lateral, c), md, steel, null).Resistance;
             (double U, double Lb, double Cb, (string, SectionForces) At)? best = null;
             foreach (var (a, b, l) in segments)
                 foreach (var c in group.Select(g => g.Combination).Distinct())
                 {
-                    var inside = group.Where(g => g.Combination == c && g.F.X >= a - 1e-9 && g.F.X <= b + 1e-9).ToList();
+                    var inside = group.Where(g => g.Combination == c && Px(g.F.X) >= a - 1e-9 && Px(g.F.X) <= b + 1e-9).ToList();
                     if (inside.Count == 0)
                         continue;
                     var peak = inside.MaxBy(g => Math.Abs(g.F.My));
@@ -414,8 +437,9 @@ internal static class ColdFormedMemberDesigner
         }
 
         // Força concentrada nas pontas (Anexo D): só com a terça apoiada pela mesa (c informado); a reação é o V_z da ponta.
-        var tol = 1e-6 * length;
-        var ends = all.Where(a => a.F.X <= tol || a.F.X >= length - tol).ToList();
+        var own = memberLength ?? length;
+        var tol = 1e-6 * own;
+        var ends = all.Where(a => a.F.X <= tol || a.F.X >= own - tol).ToList();
         if (ends.Count > 0 && ends.MaxBy(a => Math.Abs(a.F.Vz)) is var support && support.F.Vz != 0)
         {
             if (bearing is { } c)

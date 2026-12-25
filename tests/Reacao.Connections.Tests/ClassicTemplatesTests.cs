@@ -15,14 +15,14 @@ public class ClassicTemplatesTests
     private const double H = 0.45, Tf = 0.0095;
 
     /// <summary>Viga no topo do pilar: o pilar termina no nó 1.</summary>
-    internal static StructuralModel Top()
+    internal static StructuralModel Top(Section? beam = null)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
         Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
         var top = model.AddNode(1, 0, 0, 3);
         model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), top, Profile("CS 300 x 62"), steel));
-        model.AddMember(new Member(2, top, model.AddNode(2, 6, 0, 3), Profile("VS 450 x 51"), steel));
+        model.AddMember(new Member(2, top, model.AddNode(2, 6, 0, 3), beam ?? Profile("VS 450 x 51"), steel));
         return model;
     }
 
@@ -736,5 +736,20 @@ public class ClassicTemplatesTests
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
         Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+    }
+
+    /// <summary>
+    /// W 200 x 26,6 (d = 207, t_f = 8,4 mm): entre as mesas cabem 190,2 mm, e as quatro linhas deixavam duas a 10 mm uma da
+    /// outra. A viga baixa fica com três linhas, todas a pelo menos 75 mm (2,7·d_b com parafuso de 27 mm, NBR 8800, 6.3.9).
+    /// </summary>
+    [Fact]
+    public void Chapa_estendida_em_viga_baixa_nao_encavala_as_linhas()
+    {
+        var w200 = new Section("W 200 x 26,6", 0.00342, 2.611e-5, 3.3e-6, 7.65e-8) { Profile = new CatalogReference(ProfileCatalogs.Gerdau.Name, "W 200 x 26,6") };
+        var model = Top(w200);
+        var c = ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange);
+        var rows = c.Operations.OfType<BoltOperation>().Select(b => b.At.Z).Order().ToList();
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows.Zip(rows.Skip(1), (a, b) => b - a), gap => Assert.True(gap >= 0.075));
     }
 }

@@ -268,7 +268,8 @@ public static class UserProfiles
     {
         var used = document.Members.Values.Select(m => m.Section).Concat(document.Members.Values.Select(m => m.SectionAtEnd).OfType<Section>())
             .Select(s => s.Profile).OfType<CatalogReference>()
-            .Where(r => r.Catalog == CatalogName).Select(r => r.Designation).ToHashSet(StringComparer.Ordinal);
+            // O segundo perfil da composta vem só pela designação: vai junto se for um perfil do usuário.
+            .SelectMany(r => new[] { r.Catalog == CatalogName ? r.Designation : null, r.Second }).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var list = registry.All.Where(p => used.Contains(p.Designation)).Select(ToDefinition).ToImmutableList();
         return document.ProfileDefinitions.SequenceEqual(list) ? document : document with { ProfileDefinitions = list };
     }
