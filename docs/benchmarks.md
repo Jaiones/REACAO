@@ -1418,6 +1418,58 @@ falha diz na tela que a causa provável é uma fresta entre panos.
 O telhado e as paredes de sotavento ficam do lado da segurança. As paredes de barlavento passam a tabela por +0,15 a
 +0,17 nas duas malhas, como no prisma (seção acima).
 
+
+### Entrada do túnel: de 5H para 10H a montante (25/12/2026)
+
+O barlavento saía acima da Tabela 6 no prisma, no galpão IBLab e no galpão de exemplo, sempre por +0,15 ou mais.
+Conferido no galpão IBLab fechado, a 0°, na malha grossa da v2506, com sondas de pressão e velocidade e com o mesmo
+caso sem a edificação:
+
+- **Pressão de referência:** a pressão longe da edificação fica entre −0,01·q e 0 nas bordas da entrada e na saída.
+  O Cp é referido a ela (p = 0 na saída), e isso está certo.
+- **Altura de q:** o Cp usa q(h) no topo (6 m). Na beirada (5,5 m), o q é só 1,5% menor.
+- **Perfil de entrada:** é o Vk(z) da NBR 6123, constante abaixo de 5 m. Sem a edificação, no lugar dela, U(6 m) fica
+  1,6% acima da entrada com 5H de terreno à frente e 3,5% com 15H. Isso dá 3% a 7% a mais de q, que entra no Cp.
+- **Modelo de turbulência:** é k-ω SST, não o k-ε padrão. Não foi trocado neste estudo.
+- **Entrada perto demais:** com a entrada a 5H da face de barlavento, o mínimo do COST 732, a pressão na linha de centro
+  da entrada fica em +0,155·q. A edificação ainda empurra a pressão até lá, e a velocidade fixa da entrada põe pressão
+  total a mais no escoamento. No centro da face, o Cp chega a 1,03, acima do 0,96 que a estagnação do perfil daria.
+
+| Entrada a montante da face | Parede de barlavento (média) | Centro da face | Sotavento | Água de barlavento | Água de sotavento |
+| --- | --- | --- | --- | --- | --- |
+| 5H (antes) | +0,863 | +1,03 | −0,44 | −0,67 | −0,58 |
+| 10H | +0,743 | | −0,42 | −0,61 | −0,54 |
+| 15H | +0,716 | +0,85 | −0,42 | −0,57 | −0,54 |
+| 25H | +0,729 | | −0,41 | −0,61 | −0,56 |
+
+A partir de 10H o Cp de barlavento fica em +0,72 a +0,74, dentro da tolerância de estabilidade (0,03). A entrada
+passou a 10H (`OpenFoamCaseBuilder.Upstream`), com cerca de 23% de células a mais na malha de fundo. Com ela:
+
+| Caso (malha grossa, salvo o cubo) | Pano | 5H | 10H | Norma ou ensaio |
+| --- | --- | --- | --- | --- |
+| Prisma 40 × 20 × 6, 0° | Barlavento | +0,86 | +0,74 | +0,7 |
+| Prisma, 0° | A1/B1; cobertura E/G | −0,78; −0,82 | −0,70; −0,74 | −0,8 |
+| Prisma, 0° | Sotavento; A3/B3; I/J | −0,20; −0,08; −0,10 | −0,18; −0,07; −0,11 | −0,3; −0,2; −0,2 |
+| Prisma, 90° | Barlavento (três panos) | +0,90; +1,09; +0,99 | +0,74; +0,83; +0,79 | +0,7 |
+| Prisma, 90° | Cobertura, metade a sotavento | −0,66 a −0,71 | −0,60 a −0,64 | −0,4 |
+| L, 90° | Cobertura | −0,82 | −0,73 | −0,67 (retângulo envolvente) |
+| U, 90° | Cobertura | −0,82 | −0,74 | −0,65 (retângulo envolvente) |
+| T, 0° | Parede y = 10 junto à haste | +0,21 | +0,16 | −0,70 (gerador) |
+| U, 0° | Faces internas x = 30 / x = 10 | −0,20 / −0,44 | −0,20 / −0,43 | +0,70 / −0,30 (gerador) |
+| Cubo de Silsoe, malha média | Faixa de baixo, meio e faixa de cima da linha central | +0,98; +1,02; +0,79 | +0,93; +1,00; +0,79 | 0,85 (média das 9 tomadas) |
+
+No cubo, com largura igual à altura, a entrada mexe pouco (−0,02 no centro). O efeito cresce com a largura da face,
+que leva a pressão da edificação mais longe a montante. O 0,85 de Gough et al. (2019) é a média das nove tomadas
+de pressão das linhas centrais da face, cinco na vertical e quatro na horizontal (seção 4.2). A média dos cinco panos
+do túnel que essas linhas cortam (centro, faixas de cima e de baixo, faixas laterais) dá +0,86. A posição das tomadas
+não coincide com a dos panos, então a comparação é aproximada. O ensaio em túnel do mesmo artigo dá menos que a escala
+real e menos que o CFD.
+
+Conclusão: a maior parte do excesso a barlavento vinha do túnel (entrada perto demais), e não da simplificação da
+Tabela 6. Com 10H, as paredes de barlavento das formas largas ficam entre +0,72 e +0,83, contra +0,7. O que sobra é da
+ordem da aceleração do perfil no terreno (3% a 7% de q) e da diferença entre malhas. As conclusões de canto reentrante
+das plantas em T e U não mudaram. A sucção a mais na cobertura do L e do U a 90° caiu de 0,15 para 0,06 a 0,09.
+
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 
 Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
