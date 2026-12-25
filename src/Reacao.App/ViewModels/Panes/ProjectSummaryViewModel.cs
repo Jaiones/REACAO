@@ -49,6 +49,10 @@ public sealed partial class ProjectSummaryViewModel : Document
     [ObservableProperty]
     private string _message = "";
 
+    /// <summary>A conclusão do memorial, a mesma frase (conta as tabelas em vermelho dos capítulos, que a lista não mostra).</summary>
+    [ObservableProperty]
+    private string _conclusion = "";
+
     [ObservableProperty]
     private bool _isBusy;
 
@@ -84,6 +88,7 @@ public sealed partial class ProjectSummaryViewModel : Document
             Items.Clear();
             Pendencies.Clear();
             Rates.Clear();
+            Conclusion = "";
             Message = _l["memorial.noResults"];
             return;
         }
@@ -130,6 +135,7 @@ public sealed partial class ProjectSummaryViewModel : Document
             foreach (var r in t.Rows)
                 Rates.Add(r[3] == "—" ? $"{r[0]}: {r[1]} ({r[2]})" : $"{r[0]}: {r[3]} ({r[1]} / {r[2]})");
 
+        Conclusion = doc.Opening.SelectMany(ch => ch.Paragraphs).LastOrDefault(p => p.StartsWith("Conclusão:", StringComparison.Ordinal)) ?? "";
         var all = doc.Elements.Count;
         var fails = doc.Elements.Count(e => e.Status == CheckStatus.Fails);
         Message = _l.Format("summary.message", all, fails, Items.Count - fails, Pendencies.Count);
