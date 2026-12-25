@@ -37,6 +37,9 @@ public static partial class ModelValidator
     /// <summary>Tolerância geométrica para nós coincidentes e barras de comprimento nulo.</summary>
     public const double GeometricTolerance = 1e-9;
 
+    /// <summary>Maior coordenada aceita (10 000 km em metros): acima dela é erro de digitação ou de unidade.</summary>
+    public const double MaximumCoordinate = 1e7;
+
     private static readonly string[] ForceNames = { "normal", "cortante em y", "cortante em z", "torção" };
 
     /// <summary>Esforço no argumento "esforco" dos diagnósticos (ver docs/diagnosticos.md).</summary>
@@ -128,9 +131,16 @@ public static partial class ModelValidator
         }
 
         var nodes = model.Nodes.ToList();
-        foreach (var node in nodes.Where(n => !double.IsFinite(n.X) || !double.IsFinite(n.Y) || !double.IsFinite(n.Z)))
+        // A negação pega também NaN. Com coordenada absurda as conferências seguintes não têm sentido (nem acabam): para aqui.
+        var far = nodes.Where(n => !(Math.Abs(n.X) <= MaximumCoordinate && Math.Abs(n.Y) <= MaximumCoordinate && Math.Abs(n.Z) <= MaximumCoordinate)).ToList();
+        foreach (var node in far)
         {
-            issues.Add(Issue(IssueSeverity.Error, "NO_INVALIDO", "NO_COORDENADA_INVALIDA", $"O nó {node.Id} tem coordenada que não é um número finito.", EntityRef.Node(node.Id)));
+            issues.Add(Issue(IssueSeverity.Error, "NO_INVALIDO", "NO_COORDENADA_INVALIDA", $"O nó {node.Id} tem coordenada que não é um número finito ou é grande demais. Confira a unidade.", EntityRef.Node(node.Id)));
+        }
+
+        if (far.Count > 0)
+        {
+            return issues;
         }
 
         foreach (var solid in model.Solids)
