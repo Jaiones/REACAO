@@ -620,6 +620,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             else
                 notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_SOLDA_SEM_DADOS", "Solda intermitente sem o comprimento do trecho ou a perna do filete: o trecho mínimo não foi conferido.", Nbr8800.Ref("6.2.6.2.4")));
         }
+        // Na flexão em torno do eixo de simetria (M_z, V_y), a dupla cantoneira e os dois U em I trabalham como uma peça só
+        // se as presilhas ou os trechos de solda passarem o fluxo de cisalhamento entre os perfis. A resistência dessas
+        // ligações a esse fluxo não é verificada: a barra fica com pendência, não "atende".
+        if (cap.BuiltUp is not null && m.Section.Profile?.Arrangement is nameof(CompositeArrangement.DoubleTee) or nameof(CompositeArrangement.DoubleI)
+            && all.Any(t => Math.Abs(t.F.Vy) > 1e-6 || Math.Abs(t.F.Mz) > 1e-6))
+            notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_FLUXO_CISALHAMENTO", "Barra composta com M_z ou V_y: a flexão em torno do eixo de simetria conta com os perfis juntos, mas a resistência das presilhas ou dos trechos de solda ao fluxo de cisalhamento entre eles (V·Q/I) não foi verificada. Confira as ligações à parte.", Nbr8800.Ref(m.Section.Profile.Connection == nameof(CompositeConnection.IntermittentWeld) ? "6.2.5" : "5.3.6")));
         // Com presilhas ou solda intermitente, 5.3.6.2 só vale com as ligações das pontas soldadas ou com parafusos
         // protendidos; as intermediárias não têm força a resistir na norma (o efeito delas está em 5.3.6.3).
         if (cap.BuiltUp is not null && compression.F.N < 0)

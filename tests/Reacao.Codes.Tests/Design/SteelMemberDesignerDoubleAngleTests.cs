@@ -140,6 +140,11 @@ public class SteelMemberDesignerDoubleAngleTests
         var shortWeld = Check(CompositeConnection.IntermittentWeld, [new(0, 50, 0, 0, 0, 0, 0), new(2, 50, 0, 0, 0, 0, 0)], new() { ["WeldSpacing"] = 500, ["WeldLength"] = 30, ["WeldLeg"] = 8 });
         Assert.Equal(40.0 / 30, shortWeld.Checks.Single(c => c.Id == "nbr8800.composta.solda").Utilization, 9);
         Assert.Contains(ok.Notes, n => n.Id == "COMPOSTA_LIGACAO_PONTAS");
+
+        // Com M_z e V_y o fluxo de cisalhamento entre as cantoneiras não é verificado: pendência, não "atende".
+        Assert.DoesNotContain(ok.Notes, n => n.Id == "COMPOSTA_FLUXO_CISALHAMENTO");
+        var bent = Check(CompositeConnection.BattenPlates, [new(0, -20, 0.5, 0, 0, 0, 0), new(1, -20, 0, 0, 0, 0, 0.25), new(2, -20, -0.5, 0, 0, 0, 0)], new() { ["BattenSpacing"] = 500 });
+        Assert.Contains(bent.Notes, n => n.Id == "COMPOSTA_FLUXO_CISALHAMENTO" && PendingChecks.IsPending(n));
     }
 
     // Sem o espaçamento, o aviso diz o que falta, não que a disposição não é verificada.
