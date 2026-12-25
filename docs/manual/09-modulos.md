@@ -24,8 +24,12 @@ Selecione um nó com apoio e abra **Análise > Módulos > Fundações**: sapata 
 sobre estacas. As abas Cargas, Seção, Armadura e Cálculo detalhado mostram a verificação pela NBR 6118. A fundação
 gravada aparece no 3D principal.
 
-Na aba de geometria há também a altura e o peso do **aterro** sobre a fundação (entram no peso que estabiliza) e o
-**atrito base–solo μ = tg δ**. Com o μ informado, a sapata também é verificada ao deslizamento em serviço.
+Na aba de geometria há também a altura e o peso do **aterro** sobre a fundação (entram no peso que estabiliza; 18 kN/m³
+quando o peso fica vazio) e o **atrito base–solo μ = tg δ**. Com o μ informado, a sapata também é verificada ao
+deslizamento em serviço (fator de segurança 1,5).
+
+A sapata piramidal (altura menor na borda) vem do arquivo `.reacao`: a janela ainda não edita a rampa, mas a mantém
+ao mudar as outras medidas, enquanto ela couber. A verificação ainda usa a altura junto ao pilar em toda a sapata.
 
 ![Fundações no 3D](imagens/vista-3d-fundacoes.png)
 
