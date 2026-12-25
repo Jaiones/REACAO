@@ -536,6 +536,9 @@ public static class AnalysisRunner
                             ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors,
                                 c.Terms.All(t => solved.ContainsKey(t.Case)) ? c.Terms.Select(t => (solved[t.Case], t.Factor)).ToList() : null)
                             : CombinationAnalysis.RunAsSingleCase(model, c, factors);
+                        // Sem a cópia majorada das cargas das barras em cada combinação, mil combinações cabem em ~0,3 GB
+                        // em vez de ~3 GB (galpão com ponte rolante e tirantes).
+                        CombinationAnalysis.ShareCaseLoads(r, c);
                         // shortcut: a combinação resolvida como caso único (P-Delta, tirantes) carrega o prédio pronto de uma
                         // vez, sem o efeito construtivo; levar as etapas ao P-Delta pede a rigidez geométrica por etapa.
                         var once = c.Terms.Any(t => staged.ContainsKey(t.Case))
