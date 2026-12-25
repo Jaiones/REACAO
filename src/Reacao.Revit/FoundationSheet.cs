@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
+using Reacao.Interop.Revit;
 using static Reacao.Revit.RebarSheet;
 
 namespace Reacao.Revit;
@@ -13,6 +14,9 @@ public static class FoundationSheet
 {
     /// <summary>Papel (mm) entre uma barra destacada e a seguinte, com a etiqueta e os ganchos.</summary>
     private const double Row = 21;
+
+    /// <summary>Papel (mm) entre um corte e o título do que vai embaixo dele.</summary>
+    private const double Under = 35;
 
     /// <summary>Número gravado na fundação pelo Reação; nulo se o elemento não é fundação ou não veio dele.</summary>
     internal static int? NumberOf(Element element) => ModelReader.IsFoundation(element) && (element is Floor || element is FamilyInstance f && ModelReader.IsPyramid(f.Symbol)) ? BarNumbers.Of(element) : null;
@@ -37,18 +41,17 @@ public static class FoundationSheet
 
         var a = axes.BasisX;
         return Build(doc, "A fundação", "da fundação", footing, foundation, number, titleBlock,
-            (sheet, assembly, host, rebars, warnings) => Draw(doc, sheet, assembly, foundation, host, a, rebars, warnings),
+            (sheet, area, assembly, host, rebars, warnings) => Draw(doc, sheet, area, assembly, foundation, host, a, rebars, warnings),
             ModelReader.Piles(doc, foundation).Select(p => p.Id), axes);
     }
 
     /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int foundation, Element host, XYZ a, List<Rebar> rebars, List<string> warnings)
+    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int foundation, Element host, XYZ a, List<Rebar> rebars, List<string> warnings)
     {
-        const double Left = 60, Between = 60, Margin = 24, Top = 70;
+        const double Left = 35, Between = 60, Margin = 24, Top = 60, Table = 105;
         var b = XYZ.BasisZ.CrossProduct(a);
         var corners = Corners(host);
         var middle = Middle(corners);
-        var (sheetWidth, sheetHeight) = (Millimeters(sheet.Outline.Max.U - sheet.Outline.Min.U), Millimeters(sheet.Outline.Max.V - sheet.Outline.Min.V));
         var loops = rebars.Where(IsTransverse).ToList();
         var straight = rebars.Except(loops).ToList();
         // A direção da barra é a do trecho mais comprido; a espera é a que sobe.
@@ -62,8 +65,49 @@ public static class FoundationSheet
         var upright = loops.Except(level).ToList();
         var cap = upright.Count > 0 || ModelReader.Piles(doc, foundation).Count > 0;
 
-        var scale = Math.Max(ScaleFor(cap ? 2 * sizeA + sizeB : 2 * sizeA, sheetWidth - Left - 3 * Between - 20, 25, 50, 75, 100),
-            ScaleFor(Math.Max(sizeB, depth + rise), sheetHeight - 200, 25, 50, 75, 100));
+        // O que cada escala ocupa, com a mesma conta do desenho mais abaixo: a planta com as barras destacadas, e os cortes ao lado dela.
+        (double Right, double Foot) Taken(int scale, bool stacked)
+        {
+            double On(double feet) => Millimeters(feet) / scale;
+            var (bottom, beside) = (On(sizeB) + (cap ? 22 : 14), On(sizeA) + (cap ? 22 : 14) + (Row + 6) * (Marks(cap ? [] : alongB).Count + Marks(starters).Count));
+            foreach (var mark in Marks(cap ? [] : alongA).Concat(Marks(level)))
+                bottom += (IsTransverse(mark.First()) ? On(Extent(Axis(mark.First()), b)) : 0) + Row;
+            var (start, end, line) = (Left + beside + 25, 0.0, area.Height - Top);
+            var foot = line - bottom;
+            foreach (var (size, bars, first) in cap ? [(sizeA, alongA, true), (sizeB, [.. alongB, .. upright], false)] : new[] { (sizeA, new List<Rebar>(), true) })
+            {
+                var (over, under) = Heights(On, bars, first && upright.Count > 0);
+                (var low, end) = (line - Math.Max(0, over - On(depth) / 2 - 10) - On(depth) / 2 - under, Math.Max(end, start + 20 + On(size) + 25));
+                foot = Math.Min(foot, low);
+                if (stacked)
+                    line = low - Under;
+                else
+                    start += 20 + On(size) + Between;
+            }
+
+            return (end, foot);
+        }
+
+        // Papel (mm) acima e abaixo do meio do corte, com as barras destacadas nele.
+        (double Over, double Under) Heights(Func<double, double> on, List<Rebar> bars, bool zone)
+        {
+            var (over, under) = (on(depth) / 2 + on(rise) + (zone ? 24 : 10), on(depth) / 2 + (cap ? 12 : 18));
+            foreach (var mark in Marks(bars))
+            {
+                var tall = on(Extent(Axis(mark.First()), XYZ.BasisZ));
+                (over, under) = Above(mark) ? (over + tall + Row, under) : (over, under + tall + Row);
+            }
+
+            return (over, under);
+        }
+
+        bool Above(IGrouping<string, Rebar> mark) => Height(mark.First()) > middle.Z && !upright.Contains(mark.First());
+
+        // Na maior escala que couber; no bloco, com o corte B-B ao lado do A-A ou, se faltar largura, embaixo dele.
+        int[] scales = [25, 50, 75, 100];
+        var options = from s in scales from under in cap ? new[] { false, true } : [false] select (Scale: s, Stacked: under);
+        var (scale, stacked) = options.Where(o => Taken(o.Scale, o.Stacked) is var (right, low) && right <= area.Width && low - 15 >= (o.Stacked ? 0 : TableHeight(rebars)))
+            .DefaultIfEmpty((scales[^1], false)).First();
         var name = $"Fundação {foundation}";
         View Facing(string title, IEnumerable<XYZ> crop, double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options) =>
             RebarSheet.Facing(doc, assembly, name, title, scale, ViewDetailLevel.Fine, host, rebars, crop, margin, fits, options);
@@ -107,7 +151,7 @@ public static class FoundationSheet
         // Planta: largura em cima e comprimento à esquerda; embaixo e à direita, as barras da sapata ou, no bloco, os estribos.
         // No bloco, a cota passa das setas dos cortes, no meio dos lados.
         var (halfA, halfB) = (PaperOf(sizeA) / 2, PaperOf(sizeB) / 2);
-        var (x, y) = (Left + halfA, sheetHeight - Top - halfB);
+        var (x, y) = (Left + halfA, area.Height - Top - halfB);
         Dimension(doc, plan, corners, faces, right, up, cap ? 25 : 9, style, "lado a", warnings);
         Dimension(doc, plan, corners, faces, up, -right, cap ? 25 : 9, style, "lado b", warnings);
         var piles = ModelReader.Piles(doc, foundation);
@@ -121,7 +165,7 @@ public static class FoundationSheet
             below += tall / 2;
             var at = InPlane(plan, middle) - up * (Paper(below) * scale);
             if (closed)
-                Bend(doc, plan, mark.First(), details, at, warnings);
+                Bend(doc, plan, mark, details, at, warnings);
             else
                 BendAlong(doc, plan, mark.First(), details, at, right, warnings);
             Tag(doc, plan, mark.First(), TagOf(mark), at - up * (Paper(tall / 2 + 12) * scale), TagOrientation.Horizontal, warnings);
@@ -138,8 +182,10 @@ public static class FoundationSheet
             aside += Row + 6;
         }
 
-        Place(doc, sheet, plan, middle, x, y, "1", halfA, -(halfB + (cap ? 38 : 20)));
+        Place(doc, sheet, area, plan, middle, x, y, "1", halfA, -(halfB + (cap ? 38 : 20)));
         var (next, foot) = (x + aside + 25, y - below);
+        var (planFoot, sectionTop, widest) = (foot, area.Height - Top, 0.0);
+        var firstSection = next;
 
         // Os cortes à direita da planta, com o topo do concreto na mesma linha.
         for (var i = 0; i < sections.Count; i++)
@@ -151,12 +197,11 @@ public static class FoundationSheet
             foreach (var mark in Marks(cap ? bars : []))
             {
                 // As pernas apontam para dentro da peça; a etiqueta fica do lado do trecho reto.
-                var (axis, height) = (Axis(mark.First()), Height(mark.First()));
-                var (tall, top) = (PaperOf(Extent(axis, XYZ.BasisZ)), height > middle.Z && !upright.Contains(mark.First()));
+                var (tall, top) = (PaperOf(Extent(Axis(mark.First()), XYZ.BasisZ)), Above(mark));
                 var row = top ? over + tall / 2 : -(under + tall / 2);
                 var at = InPlane(view, middle) + XYZ.BasisZ * (Paper(row) * scale);
-                Bend(doc, view, mark.First(), details, at, warnings);
-                Tag(doc, view, mark.First(), TagOf(mark), at + XYZ.BasisZ * (Paper((tall / 2 + 9) * (top ? 1 : -1)) * scale), TagOrientation.Horizontal, warnings);
+                var (bar, index) = Bend(doc, view, mark, details, at, warnings);
+                Tag(doc, view, bar, TagOf(mark), at + XYZ.BasisZ * (Paper((tall / 2 + 9) * (top ? 1 : -1)) * scale), TagOrientation.Horizontal, warnings, index: index);
                 (over, under) = top ? (over + tall + Row, under) : (over, under + tall + Row);
             }
 
@@ -165,8 +210,9 @@ public static class FoundationSheet
             if (sloped)
                 EdgeHeight(doc, view, corners, (FamilyInstance)host, faces, style, warnings);
             var center = next + 20 + half;
-            var line = sheetHeight - Top - Math.Max(0, over - PaperOf(depth) / 2 - 10) - PaperOf(depth) / 2;
-            next = center + half + Between;
+            var line = sectionTop - Math.Max(0, over - PaperOf(depth) / 2 - 10) - PaperOf(depth) / 2;
+            widest = Math.Max(widest, center + half + 25);
+            next = stacked ? firstSection : center + half + Between;
             if (i == 0)
             {
                 ColumnSheet.Elevations(doc, view, corners, faces, warnings);
@@ -176,7 +222,7 @@ public static class FoundationSheet
             // A etiqueta do arranque já traz o espaçamento na planta da sapata.
             foreach (var (mark, k) in Marks(i == 1 ? level : []).Select((m, k) => (m, k)))
                 Zones(doc, view, corners, [.. mark], XYZ.BasisZ, -view.RightDirection, 9 + 13 * k, style, warnings);
-            var place = Place(doc, sheet, view, middle, center, line, i == 0 ? "A" : "B", half, -over);
+            var place = Place(doc, sheet, area, view, middle, center, line, i == 0 ? "A" : "B", half, -over);
             if (!cap)
             {
                 // Só o nome de cada posição, apontando a barra: a bitola e a quantidade estão na planta.
@@ -205,11 +251,15 @@ public static class FoundationSheet
             }
 
             foot = Math.Min(foot, line - under);
+            if (stacked)
+                sectionTop = line - under - Under;
         }
 
-        if (next - Between > sheetWidth || foot < 60)
-            warnings.Add("O desenho passa do tamanho da folha: use um carimbo maior.");
-        return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(foot - 15), 0);
+        // Com um corte embaixo do outro, a tabela vai logo abaixo da planta, na coluna dela.
+        var table = (stacked && Left + Table <= firstSection ? planFoot : foot) - 15;
+        if (widest > area.Width || foot < 0 || table < TableHeight(rebars))
+            warnings.Add(TooBig);
+        return At(area, Left, table);
     }
 
     /// <summary>Cota de eixo a eixo das estacas, presa a elas; uma por posição na direção.</summary>
@@ -237,9 +287,9 @@ public static class FoundationSheet
     private static void EdgeHeight(Document doc, View view, List<XYZ> corners, FamilyInstance host, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, DimensionType style, List<string> warnings)
     {
         var (side, wanted) = (view.RightDirection, host.Symbol.LookupParameter("h1").AsDouble());
-        var bottom = faces.Where(f => f.Normal.Z < -0.9999).MinBy(f => f.Origin.Z).Reference;
+        var bottom = faces.Where(f => f.Normal.Z < -0.9999).OrderBy(f => f.Origin.Z).Select(f => f.Reference).FirstOrDefault();
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(9) * view.Scale);
-        foreach (var plane in host.GetReferences(FamilyInstanceReferenceType.WeakReference))
+        foreach (var plane in bottom is null ? [] : host.GetReferences(FamilyInstanceReferenceType.WeakReference))
         {
             // Os planos de pé não se cotam na vertical.
             using var attempt = new SubTransaction(doc);

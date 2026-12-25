@@ -107,6 +107,16 @@ public static class WindCaseGenerator
     /// retângulo envolvente dos panos e o do contorno da vizinha, que precisam se confrontar (projeções sobrepostas no
     /// outro eixo); altura do topo dela medida da base dos panos. Vizinha de canto (sem face confrontante) fica de fora, com aviso.
     /// </summary>
+    /// <summary>
+    /// Cpi de abertura dominante na faixa de alta sucção com razão ≥ 6 (face praticamente aberta). A tabela de 6.3.2.2
+    /// para em −0,9; no túnel virtual (galpão com o oitão aberto, vento a 90°, malhas grossa e média) a sucção interna
+    /// ficou entre −1,0 e −1,1. Ajuste a favor da segurança, decidido pelo João (ADR 0120, decisão 21).
+    /// </summary>
+    public const double OpenFaceSuctionCpi = -1.1;
+
+    private static double HighSuctionCpi(Nbr6123 code, double ratio) =>
+        ratio >= 6 ? OpenFaceSuctionCpi : code.Coefficients.InternalPressure(Permeability.DominantOpeningHighSuction, ratio)[0];
+
     private static (List<WindNeighbor> Neighbors, List<string> Skipped) Neighbors(StructuralModel model, IReadOnlyList<int>? panels)
     {
         var (list, skipped) = (new List<WindNeighbor>(), new List<string>());
@@ -553,13 +563,15 @@ public static class WindCaseGenerator
                 var s = Vector3.Dot(o.Centroid, w) - start;
                 var highSuction = Math.Abs(o.Facing) < 0.5 && s <= (alpha0 ? x : Math.Min(2 * eave, b / 2));
                 var c = o.Facing < -0.5 ? code.Coefficients.InternalPressure(Permeability.DominantOpeningWindward, opening.Ratio)[0]
-                    : highSuction ? code.Coefficients.InternalPressure(Permeability.DominantOpeningHighSuction, opening.Ratio)[0]
+                    : highSuction ? HighSuctionCpi(code, opening.Ratio)
                     : Math.Round(o.S0 / o.S2, 3);
                 // Portão aberto e fechado: além do Cpi da abertura, os Cpi informados valem com ela fechada, e o pior dos
                 // dois sai da combinação (a favor da segurança, porque o portão pode estar de um jeito ou de outro na tempestade).
                 cpiHere = [c, .. cpi.Where(x => Math.Abs(x - c) > 1e-9)];
                 if (o.Facing < -0.5 && opening.Ratio >= 6)
                     warnings.Add($"Vento a {direction:0}°: abertura dominante a barlavento com razão {opening.Ratio:0.#} (face praticamente aberta): no túnel virtual, o galpão com o oitão aberto deu sucção líquida 9% a 15% maior que q·(Ce − Cpi) com Cpi = {c:0.0#} nas laterais e na cobertura; confira pelo túnel virtual OpenFOAM.");
+                if (highSuction && opening.Ratio >= 6)
+                    warnings.Add($"Vento a {direction:0}°: abertura dominante em zona de alta sucção com razão {opening.Ratio:0.#} (face praticamente aberta): Cpi = {OpenFaceSuctionCpi:0.0#} em vez de {code.Coefficients.InternalPressure(Permeability.DominantOpeningHighSuction, opening.Ratio)[0]:0.0#} da tabela, porque o túnel virtual deu carga líquida 0,18 maior na parede de barlavento (ADR 0120, decisão 21).");
                 warnings.Add($"Vento a {direction:0}°: abertura dominante no pano {opening.Panel} "
                     + (o.Facing < -0.5 ? "a barlavento" : highSuction ? "em zona de alta sucção" : o.Facing > 0.5 ? "a sotavento" : "em face paralela ao vento")
                     + $", Cpi = {c:0.0##} (6.3.2.2) aberta; fechada, os Cpi informados.");

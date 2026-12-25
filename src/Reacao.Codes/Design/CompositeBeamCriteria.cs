@@ -32,6 +32,9 @@ public static class CompositeBeamKeys
 
     /// <summary>Construção escorada.</summary>
     public const string Shored = "composite.shored";
+
+    /// <summary>Sobrecarga de construção na fase não escorada (kN/m²). Vazio: 1 kN/m².</summary>
+    public const string ConstructionLoad = "composite.constructionLoad";
 }
 
 /// <summary>Viga mista informada no critério da barra (NBR 8800:2024, Anexo L).</summary>
@@ -109,11 +112,14 @@ public static class CompositeColumnKeys
     public const string BarCover = "compositeColumn.barCover";
 }
 
-/// <summary>Chave da flecha horizontal (viga de rolamento, Tabela C.1 da NBR 8800:2024).</summary>
+/// <summary>Chave da flecha horizontal (viga de rolamento, Tabela B.1 da NBR 8800:2024).</summary>
 public static class DeflectionKeys
 {
     /// <summary>n de L/n da flecha horizontal (eixo local y). Vazio: só a flecha total, sem separar as direções.</summary>
     public const string HorizontalRatio = "deflection.horizontalRatio";
+
+    /// <summary>n de H/n do deslocamento horizontal do topo do pilar em relação à base. Vazio: 300 com um pavimento, 400 com mais.</summary>
+    public const string ColumnTopRatio = "deflection.columnTopRatio";
 }
 
 /// <summary>Chaves da fadiga (Anexo H da NBR 8800:2024).</summary>

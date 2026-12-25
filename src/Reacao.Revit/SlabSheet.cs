@@ -127,10 +127,10 @@ public static class SlabSheet
     /// <returns>O canto da tabela de ferros na folha.</returns>
     private static XYZ Draw(Document doc, ViewSheet sheet, string name, List<Floor> floors, List<Rebar> rebars, List<string> warnings)
     {
-        const double Left = 50, Between = 45, Top = 56, Table = 125, Title = 31, TitleWidth = 105;
+        const double Left = 25, Between = 45, Top = 46, Table = 125, Title = 31, TitleWidth = 105;
         var corners = floors.SelectMany(OutlineOf).ToList();
         var middle = Middle(corners);
-        var (sheetWidth, sheetHeight) = (Millimeters(sheet.Outline.Max.U - sheet.Outline.Min.U), Millimeters(sheet.Outline.Max.V - sheet.Outline.Min.V));
+        var area = AreaOf(doc, sheet);
         bool IsTop(Rebar r) => Height(r) > Middle(OutlineOf((Floor)doc.GetElement(r.GetHostId()))).Z;
         var faces = new[] { (Top: false, Title: "Armadura inferior"), (Top: true, Title: "Armadura superior") }
             .Select(f => (f.Top, f.Title, Bars: rebars.Where(r => IsTop(r) == f.Top).ToList())).Where(f => f.Bars.Count > 0).ToList();
@@ -148,7 +148,7 @@ public static class SlabSheet
         int[] scales = [25, 50, 75, 100, 125, 200];
         doc.Regenerate();
         var (width, height) = (Extent(corners, views[0].RightDirection), Extent(corners, views[0].UpDirection));
-        var (freeWidth, freeHeight) = (sheetWidth - Left - 25, sheetHeight - Top - 60);
+        var (freeWidth, freeHeight) = (area.Width - Left - 15, area.Height - Top - 50);
         var row = Math.Max(ScaleFor(views.Count * width, freeWidth - Table - Between * views.Count, scales), ScaleFor(height, freeHeight, scales));
         var column = Math.Max(ScaleFor(width, freeWidth - Table - Between, scales), ScaleFor(views.Count * height, freeHeight - (Between + 10) * (views.Count - 1), scales));
         var (beside, scale) = (row <= column, Math.Min(row, column));
@@ -207,14 +207,14 @@ public static class SlabSheet
 
             Try(warnings, "Lugar das etiquetas", labels.Arrange);
 
-            var (x, y) = beside ? (Left + w / 2 + i * (slot + Between), sheetHeight - Top - h / 2) : (Left + w / 2, sheetHeight - Top - h / 2 - i * (h + Between + 10));
-            Place(doc, sheet, view, middle, x, y, $"{i + 1}", w / 2, -(h / 2 + Title));
+            var (x, y) = beside ? (Left + w / 2 + i * (slot + Between), area.Height - Top - h / 2) : (Left + w / 2, area.Height - Top - h / 2 - i * (h + Between + 10));
+            Place(doc, sheet, area, view, middle, x, y, $"{i + 1}", w / 2, -(h / 2 + Title));
         }
 
         var right = Left + (beside ? views.Count : 1) * (slot + Between);
-        if (right + Table > sheetWidth || (beside ? h : views.Count * h + Between + 10) > freeHeight)
-            warnings.Add("O desenho passa do tamanho da folha: use um carimbo maior.");
-        return new XYZ(sheet.Outline.Min.U + Paper(right), sheet.Outline.Min.V + Paper(sheetHeight - Top), 0);
+        if (right + Table > area.Width || (beside ? h : views.Count * h + Between + 10) > freeHeight)
+            warnings.Add(TooBig);
+        return At(area, right, area.Height - Top);
     }
 
     /// <summary>Planta estrutural do nível, cortada logo acima da laje: os pilares que seguem aparecem cortados e as vigas, tracejadas.</summary>

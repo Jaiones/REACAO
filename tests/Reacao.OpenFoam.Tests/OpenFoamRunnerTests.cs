@@ -241,4 +241,20 @@ public class OpenFoamRunnerTests
             Directory.Delete(dir, true);
         }
     }
+
+    /// <summary>
+    /// Com vários núcleos o caso é dividido antes do snappyHexMesh, que roda em paralelo; cada processor recebe o 0/
+    /// original, cujos campos valem para os panos pelo grupo "wall" e para as fronteiras entre processadores.
+    /// </summary>
+    [Fact]
+    public void Mesh_runs_in_parallel_after_the_case_is_split()
+    {
+        var steps = OpenFoamRunner.Steps("simpleFoam");
+        Assert.Equal(["blockMesh", "decomposePar", "snappyHexMesh", "checkMesh", "simpleFoam"], steps.Select(s => s.Log));
+        Assert.Contains("cp -r 0", steps[1].Command);
+        Assert.Contains("mpirun -np \"$n\" snappyHexMesh -overwrite -parallel", steps[2].Command);
+        var c = OpenFoamCaseBuilder.Build(Nbr6123BenchmarkTests.Prism(), Reacao.Codes.Nbr.Nbr6123.Edition2023, 30, 1,
+            Reacao.Codes.Nbr.TerrainCategory.III, null, 3, 0, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+        Assert.All(new[] { "0/U", "0/p", "0/k", "0/omega", "0/nut" }, f => Assert.Contains("\"proc.*\"", c.Files[f]));
+    }
 }

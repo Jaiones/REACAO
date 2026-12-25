@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
+using Reacao.Interop.Revit;
 using static Reacao.Revit.RebarSheet;
 
 namespace Reacao.Revit;
@@ -22,16 +23,15 @@ public static class BeamSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        Build(doc, "A viga", "da viga", ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar), bar, number, titleBlock, (sheet, assembly, beam, rebars, warnings) => Draw(doc, sheet, assembly, bar, beam, rebars, warnings));
+        Build(doc, "A viga", "da viga", ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar), bar, number, titleBlock, (sheet, area, assembly, beam, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, beam, rebars, warnings));
 
     /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, Element beam, List<Rebar> rebars, List<string> warnings)
+    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element beam, List<Rebar> rebars, List<string> warnings)
     {
         if (beam.Location is not LocationCurve { Curve: Line line } || Math.Abs(line.Direction.Z) > 1e-3)
             throw new InvalidOperationException($"A viga {bar} não é reta e horizontal: a folha ainda não atende esse caso.");
-        const double Left = 55, SectionMargin = 8;
+        const double Left = 30, SectionMargin = 8;
         var corners = Corners(beam);
-        var (sheetWidth, sheetHeight) = (Millimeters(sheet.Outline.Max.U - sheet.Outline.Min.U), Millimeters(sheet.Outline.Max.V - sheet.Outline.Min.V));
         var stirrups = rebars.Where(IsTransverse).ToList();
         var middle = Middle(corners);
         var marks = rebars.Except(stirrups).GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.First()).ToList();
@@ -43,7 +43,7 @@ public static class BeamSheet
         View Facing(string title, int scale, ViewDetailLevel level, IEnumerable<XYZ> crop, double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options) =>
             RebarSheet.Facing(doc, assembly, name, title, scale, level, beam, rebars, crop, margin, fits, options);
 
-        var scale = ScaleFor(Extent(corners, along), sheetWidth - 2 * Left - 80, 50, 75, 100);
+        var scale = ScaleFor(Extent(corners, along), area.Width - Left - 125, 50, 75, 100, 125, 150);
         var side = Facing("Elevação", scale, ViewDetailLevel.Coarse, [.. corners, .. ends], 1, v => Math.Abs(v.RightDirection.DotProduct(along)) > 0.99,
             AssemblyDetailViewOrientation.ElevationFront, AssemblyDetailViewOrientation.ElevationRight);
         side.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"V{bar}");
@@ -92,8 +92,8 @@ public static class BeamSheet
 
         var (upper, lower) = (Rows(above), Rows(below));
         var over = height / 2 + 14 + Row * Math.Max(0, upper.Count - 1);
-        var (x, y) = (Left + length / 2, sheetHeight - 60 - over);
-        var place = Place(doc, sheet, side, middle, x, y, "1", length / 2, -(over + 12));
+        var (x, y) = (Left + length / 2, area.Height - 50 - over);
+        var place = Place(doc, sheet, area, side, middle, x, y, "1", length / 2, -(over + 12));
         void Lay(Rebar rebar, double up)
         {
             var (from, to) = Span(rebar);
@@ -121,8 +121,8 @@ public static class BeamSheet
         // À direita, a seção com as cotas e, embaixo dela, o estribo.
         var (wide, high) = (PaperOf(Extent(corners, section.RightDirection), section), PaperOf(Extent(corners, XYZ.BasisZ), section));
         var across = Left + length + 45 + wide / 2;
-        var center = sheetHeight - 60 - high / 2;
-        Place(doc, sheet, section, middle, across, center, "A", wide / 2, -(high / 2 + 12));
+        var center = area.Height - 50 - high / 2;
+        Place(doc, sheet, area, section, middle, across, center, "A", wide / 2, -(high / 2 + 12));
         Dimension(doc, section, corners, faces, section.RightDirection, -XYZ.BasisZ, 7, style, "largura", warnings);
         Dimension(doc, section, corners, faces, XYZ.BasisZ, -section.RightDirection, 7, style, "altura", warnings);
         var next = high / 2 + 18;
@@ -139,6 +139,8 @@ public static class BeamSheet
         }
 
         var under = Math.Min(y - height / 2 - 43 - Row * Math.Max(1, lower.Count), center - next);
-        return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(under - 15), 0);
+        if (across + Math.Max(wide / 2, 30) > area.Width || under - 15 - TableHeight(rebars) < 0)
+            warnings.Add(TooBig);
+        return At(area, Left, under - 15);
     }
 }

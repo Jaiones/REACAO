@@ -150,7 +150,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.7b: geração automática das ligações nos nós (viga em pilar, mesa ou alma, e viga secundária na principal), com grupos de ligações iguais (`ConnectionGenerator.Generate`, ADR 0161); desde 20/12, só as clássicas (perfis I de catálogo, sem contraventamento, terça ou tirante, sem chapa sobrando)
 - [x] 8.7c: biblioteca de modelos prontos com escolha automática pela compatibilidade (`ConnectionLibrary.Options` e `Best`: face aceita, cabe na alma, passa na verificação; ADR 0161)
 - [x] 8.2b: emendas de viga e de pilar com talas parafusadas (`SpliceDesign`, método de Pfeil, 8. ed., item 9.4.2; ligada em `ConnectionChecks.Run`)
-- [x] 8.2c: bases de pilar (`ColumnBaseDesign`: base da NBR 8800, 6.7, montada pelo perfil do pilar, na combinação que governa; ligada em `ConnectionChecks.Run`)
+- [x] 8.2c: bases de pilar (`ColumnBaseDesign`: base da NBR 8800, 6.7, montada pelo perfil do pilar, na combinação que governa, com a soma das barras do nó em `ConnectionForces.AtSupport`; ligada em `ConnectionChecks.Run`)
 - [x] 8.3, parte 1 (Motor): `ConnectionSprings.Apply` põe a S_i de cada ligação como mola à rotação no eixo forte da ponta da barra apoiada, numa cópia do modelo, com a classificação de 6.1.2 nas notas; a reanálise é a análise comum da cópia
 - [x] 8.3, parte 2a: `ConnectionStiffness.Initial` (método dos componentes da EN 1993-1-8, 6.3) para a chapa de extremidade rente na mesa do pilar; cantoneiras, chapa de cisalhamento e chapa baixa voltam como rótula
 - [x] 8.3, parte 2b: chamada na análise da tela (Motor): `AnalysisRunner.Prepare` aplica `ConnectionSprings` com a `ConnectionStiffness.Initial` de cada ligação gravada; `AnalysisRunner.UseConnectionStiffness` desliga (opção na tela fica com a Interface A)
@@ -263,7 +263,9 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] Montante de guarda-corpo de lado na alma do banzo U: placa com quatro parafusos, verificada com o momento (ADR 0165)
 - [x] Varredura das ligações de contraventamento, terça e tubo em 11 galpões e no prédio de aço: mão-francesa × cartela, alma da terça, montante falso e "atende" sem análise corrigidos
 - [x] Varredura no prédio de aço (2 a 8 pavimentos, X, V e Λ), torres (X e K) e treliças (Pratt, Howe, Warren): solda da cartela no pé do pilar dimensionada depois do corte
+- [x] Nó soldado de tubo que reprova: saída proposta verificada (cartela no banzo ou banzo mais espesso), `TubeJoints.Check` como cálculo único para a troca pelo mais leve, parede do tubo sob a cartela (EN 1993-1-8, tabelas 7.5 e 7.13)
 - [x] Placa de base de pilar tubular (CHS e RHS) no gerador, pela área efetiva do SCI P358 cap. 7 com o concreto da NBR 8800 6.6.5 (`TubeBaseDesign`, `BracingTemplates.TubeBase`); item "Tube base plate" da lista do Revit
+- [x] Base de pilar tubular no arrancamento (flexão da placa e solda) e com diagonais no mesmo apoio (reação do nó inteiro, `TubeBaseDesign.AtSupport`); aço do usuário nas ligações (`ConnectionSteel`), ASTM A500 no catálogo e vento de seção circular no tubo cadastrado pelo usuário
 - [x] Tubo entre duas chapas (sanduíche) na cartela: parafusos em corte duplo, cada chapa com metade da força, cartela centrada (`BraceLayout.Sandwich`); item "Sandwich plates" da lista do Revit
 - [x] Cartela comum para várias diagonais no mesmo apoio, plano e lado (`BracingTemplates.Gusset`, formato 31 com `OtherMembers`): contorno convexo das cartelas, cada diagonal verificada sozinha e a solda no apoio com a soma das forças; itens "Gusset plate" de 2 a 4 diagonais da lista do Revit
 - [x] Cruzamento em X com chapa central (`BracingTemplates.Crossing`): quatro diagonais em duas retas no mesmo plano, cada uma parando fora da faixa da outra; sem barra de apoio
@@ -288,6 +290,7 @@ Ligações de aço montadas no projeto `Reacao.Connections` (ADR 0160), sobre as
 - [x] 8.8f: abertura em perfil (`HoleOperation` com peça negativa, na vista e nos elementos finitos)
 - [x] 8.8f: plano de referência na vista (`ConnectionGeometry.ReferencePlanes`, quadrado sem espessura; o corte pelo plano veio no #933) e chapa frontal como operação composta (`ConnectionOperations.FrontPlate`: recuo da barra, chapa perpendicular com sobra e soldas nas mesas e na alma), sem formato novo
 - [x] Ligações dos geradores novos: viga de rolamento assentada na ponta do consolo (`ClassicTemplates.RunwaySeat`, `RunwaySeatDesign`, NBR 8800 6.3, 5.7.3, 5.7.4 e 5.7.9); topo de pilar com duas vigas dimensionado também pelos elementos finitos, com a chapa de topo da vizinha na malha; bases com placas de 63,5 e 75 mm na escada; joelhos dimensionados nas três combinações que governam, com a mísula e as soldas dela subindo com a chapa; β do painel do pilar interno (EN 1993-1-8, 5.3(9)); solda da mesa da viga inclinada na malha (achados da ponte OpenSees)
+- [x] Galpão treliçado de 10 × 20 m comparado com memorial externo (24/12): 1.031 trechos e 484 ligações sem reprovação indevida; base e emenda com momento no eixo fraco pelos elementos finitos, com a pressão no concreto; diagonal dobrada fina pela NBR 14762 (10.3); linhas da chapa estendida em viga baixa
 - [x] 8.6: elementos finitos de casca da ligação no solver do Reação, com o OpenSees como conferência (ADR 0162): 8.6a malha e análise linear com von Mises por peça; 8.6b elastoplástica com limite de 5%; 8.6c rigidez à rotação e classificação; 8.6d contato e flambagem; conferência da malha linear no OpenSees (`ConnectionFemBridgeTests`: chapa de extremidade, chapa de cisalhamento e base)
 
 ## Testes e desempenho (paralela)
@@ -316,6 +319,9 @@ Uso do programa de ponta a ponta, como um engenheiro faria, com os exemplos e co
 - [x] P-Delta de prédio com lajes: sem fatorações repetidas nem cópias das cascas (#855, 8 combinações de 57 s para 37 s), com menos memória (#909) e montando a rigidez das cascas uma vez só, com a iteração convergida conferida por Lanczos em vez de nova fatoração: prédio de concreto de 8 pavimentos, 112 combinações, de 225 s para 103 s; prédio de aço de 5 pavimentos, 96 combinações, de 212 s para 136 s; resultados iguais em 1e-10
 - [x] Galpão com ponte rolante refeito do zero ao memorial (22/12, 20 × 30 m, 1.296 combinações): flecha da verificação integrada numa varredura por barra (verificação do aço de 19 min para 17 s, mesmos aproveitamentos); terça com nó arredondado a 0,1 mm recebe a sua faixa do pano (antes a carga ia toda para uma em cada três); casos da ponte com a classe de ψ da viga de rolamento (ψ0 = 1,0, Tabela 6 da NBR 8681:2025); a tela de combinações mostra o motivo da falha antes dos avisos
 - [x] Prédio com laje lisa protendida do zero ao memorial (22/12, 3 pavimentos de 24 × 16 m, 126 cabos): fluxo completo em menos de 30 s, ELU por faixa conferido com a estática; cabo na divisa de duas faixas vai metade para cada uma (as faixas de borda simétricas saíam diferentes)
+- [x] Galpão de 3 naves com treliça e telhado inclinado (1.455 barras) e prédio de concreto de 5 pavimentos com blocos sobre estacas do zero ao memorial (22/12): peso, sobrecarga, parcela das terças e carga dos blocos conferidos à mão
+- [x] Modal de estrutura com peças repetidas: subespaço mais largo antes da solução completa (galpão de 3 naves: 330 s para 5 s, mesmos 12 modos)
+- [x] 2ª ordem com laje: o trecho de viga que a malha já deixou curto não se divide de novo (prédio de 8 pavimentos: 41 s para 27 s em 24 combinações, mesmos esforços)
 - [x] Prédio de concreto de 8 pavimentos (24 × 15 m, 391 barras, 96 lajes, cobertura lisa) do gerador ao memorial: modelo de cálculo montado em 1,7 s em vez de 13 s (cada barra dividida relia todas as cargas do caso), análise de 28 s para 8 a 13 s e tela de forças sísmicas de 49 s para 7 s; peso, sobrecarga, cortante na base e pilar interno conferem com a conta à mão
 - [x] Punção no pilar onde várias lajes se encontram: um contorno só, com o ângulo de laje em volta do pilar (saía como quatro cantos, cada um com a força inteira, e o aproveitamento era quase quatro vezes o certo)
 - [x] Carga de pano que não acha barra vira aviso (`CARGA_FORA_DO_CALCULO`), lajes sobrepostas também (`LAJES_SOBREPOSTAS`), e lajes, punção e verificações de serviço que não atendem entram no Status dos elementos e no resumo da tela do concreto
@@ -339,6 +345,7 @@ CFD de vento como motor auxiliar e opcional, com o OpenFOAM do usuário em proce
 - [x] F.4, parte 2e: platibanda e marquise como panos soltos (espessura na malha, Cp líquido sem Cpi) contra o gerador, malhas grossa e média (benchmarks.md)
 - [x] F.4, parte 2f: duas águas com a cumeeira paralela ao lado menor (20 × 30, 20 × 40 e 15 × 45 m) contra o gerador, malhas grossa e média; zona IJ contra a segurança, gerador ajustado pela frente Vento (benchmarks.md)
 - [x] F.4, parte 2g: duas naves (duas águas e shed), lanternim, cobertura isolada com e sem obstrução e galpão com um oitão aberto contra o gerador; divergências confirmadas na malha média passadas ao Vento; a cobertura isolada passa a ficar no alto (chão pelo nó mais baixo) (benchmarks.md)
+- [x] Edificação vizinha do arquivo (formato 41) no túnel virtual, como obstáculo sem Cp
 - [x] F.4, parte 2b: cubo de Silsoe contra o único valor aberto (Gough et al. 2019, CC BY); a base TPU não tem licença aberta
 - [x] F.5: casos de vento com o Cp do OpenFOAM (`OpenFoamWindCases`), no formato dos casos do 5.1c, com aviso de carga menor que as Tabelas e recusa de Cp instável; sem formato novo
 - [x] F.6 (tela, parte 1): Cargas > Túnel virtual (OpenFOAM) localiza a instalação, gera um caso por direção na pasta do projeto, roda em sequência com cancelamento e lista o Cp médio e o desvio de cada pano
@@ -576,6 +583,7 @@ Ordem definida pela ADR 0090.
 - **v0.4**, falta: ligar o dimensionamento à interface (aba de verificações por barra, frente de interface).
 - [x] **v0.4**, Normas (PR #161, sexta parte): NBR 14762 além da compressão (9.6, 9.8, 9.9), faixas finitas sob flexão, NBR 8800 forças localizadas (5.7) e barras de seção variável (Anexo G).
 - [x] **v0.4**, Normas: forças localizadas da NBR 8800 (5.7) ligadas à verificação da barra I nos nós (viga sobre pilar ou apoio, pilar sobre viga, terça, joelho com painel), com o par de enrijecedores necessário (5.7.9); divisão com a frente Ligações para não verificar duas vezes.
+- [x] Torção nas compostas laminadas de peças iguais por Saint-Venant com a seção composta (22/12; banzos de dupla cantoneira da frente Testes)
 - [x] Forças localizadas nos nós (22/12): viga contínua sobre o topo do pilar não carrega as mesas do pilar, e o par de compressões nas duas mesas (5.7.6) também vira enrijecedor (achado do Catálogo no galpão de duas naves)
 - [x] **v0.4**, Normas (PR #161, sétima parte): NBR 14762 com MLE na flexão, shear lag (9.4), terças com painel (Anexo F) e vigas mistas (Anexo G); conector em perfil U (L.8.2.2) e fadiga (Anexo H) da NBR 8800.
 - [x] **v0.4**, Normas (PR #161, oitava parte, ADR 0055): ligações metálicas do Reacao.Codes — NBR 8800:2024, Seção 6 (rigidez, soldas com centro instantâneo de rotação, parafusos, atrito, efeito alavanca, furos e distâncias, pinos, elementos de ligação, rasgamento, pressão de contato e bases de pilares) e NBR 14762:2010, Seção 10 (soldas, parafusos, rasgamento e parafusos auto-atarraxantes).
@@ -806,7 +814,8 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] SAP2000 2-014 (gradiente de temperatura em placa anular)
 - [x] Flambagem lateral com torção: momento crítico elástico com empenamento, contenções e altura da carga (ADR 0009)
 - [x] Vibração de piso pelo caminhar (NBR 8800:2024, Anexo I, avaliação simplificada, modo das vigas secundárias) na verificação por barra da viga de piso, com as chaves `vibration.*` do critério (`Nbr8800Vibration`)
-- [x] Flecha vertical e horizontal separadas na viga de rolamento (NBR 8800:2024, Tabela C.1), com `deflection.horizontalRatio` no critério e `IDesignForces.DeflectionLocal`
+- [x] Flecha vertical e horizontal separadas na viga de rolamento (NBR 8800:2024, Tabela B.1), com `deflection.horizontalRatio` no critério e `IDesignForces.DeflectionLocal`
+- [x] Deslocamento do topo do pilar de aço (H/300; H/400 e h/500 com pavimentos) e flecha da barra em balanço com vão de 2 x o balanço, na verificação por barra e no memorial (`ColumnDrift`, `IDesignForces.DeflectionSpanFactor`)
 - [x] Fadiga da viga de rolamento (NBR 8800:2024, Anexo H) pelas posições da ponte, com `fatigue.*` no critério e `IDesignForces.CaseForcesAt`
 - [x] Arquivo de modelo `.reacao` (JSON versionado; ADR 0009)
 - [x] Malha de triângulos para painel de contorno qualquer (Delaunay), com aberturas e pontos obrigatórios
@@ -816,8 +825,10 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Cascas: temperatura, rigidez geométrica (flambagem e P-Delta), massa consistente e ortotropia
 - [x] Fatoração em perfil (skyline) com renumeração de Cuthill-McKee
 - [x] Viga mista com a inércia efetiva da seção mista na análise (ADR 00198; 22/12)
+- [x] Viga mista não escorada: fase de construção com o perfil sozinho (L.5.1.2; concreto fresco e sobrecarga de construção, flecha para contraflecha; 22/12)
 - [x] P-Delta mantém ligados os tirantes frouxos que travam a flambagem (correntes de terça do galpão gerado; 22/12)
 - [x] P-Delta divide as barras de pórtico em 2 trechos quando o projeto tem uma (P-δ dentro da barra; Ziemian; 22/12)
+- [x] Teste geral da carga de área: força, momento e faixa de cada barra em qualquer plano, pano e laje com abertura (22/12)
 - [x] Carga concentrada no steel deck com capa repartida pelas faixas na largura efetiva (EN 1994-1-1 9.4.3; 22/12)
 - [x] Problemas publicados que faltavam: placa torcida em malha distorcida, placa esconsa de Morley, flambagem por cisalhamento, tirante só de tração em P-Delta (22/12)
 - [x] Alveolar e steel deck com capa como faixas biapoiadas de viga a viga, capa só de membrana: secundária do prédio de aço com 79 de 81 kN·m (ADR 00199; 22/12)

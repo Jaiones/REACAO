@@ -88,6 +88,15 @@ inferior, outra com a superior e a tabela de ferros, na maior escala que couber 
 Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
 
+As folhas ocupam só o campo livre do carimbo: o add-in lê as linhas dele e usa o maior retângulo vazio, sem a moldura e sem os quadros.
+Na folha do bloco, os cortes ficam lado a lado ou, se faltar largura, um embaixo do outro, na maior escala que couber (de 1:25 a 1:100).
+Se nem assim couber, sai o aviso para usar um carimbo maior.
+
+Ao receber um pacote numa peça já armada, a barra apagada passa o detalhe de dobra e a etiqueta para a nova da mesma marca. Se a marca
+deixou de existir, o resto entra normalmente e o aviso diz a peça e a marca. O vergalhão que o Revit acusa fora do hospedeiro é
+conferido no fim do recebimento: o aviso só sai, com a peça e a marca, se ele terminou mesmo fora. A barra de cima
+da viga cai na faixa que a laje unida a ela recorta: o Revit a acusa, mas ela está no concreto, e o aviso não sai.
+
 A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só redesenha a cópia que está na folha quando a tabela ou o
 arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador sem o add-in, reabra o arquivo antes de imprimir.
 

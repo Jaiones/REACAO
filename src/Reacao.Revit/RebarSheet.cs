@@ -1,6 +1,7 @@
 using System.IO;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
+using Reacao.Interop.Revit;
 
 namespace Reacao.Revit;
 
@@ -18,8 +19,8 @@ internal static class RebarSheet
     /// <summary>Família de etiqueta com quantidade, marca, bitola e comprimento; sem ela, vale a padrão do projeto.</summary>
     private const string TagFamily = "Reação Vergalhão";
 
-    /// <summary>Desenha as vistas na folha e devolve o canto da tabela de ferros.</summary>
-    internal delegate XYZ Drawing(ViewSheet sheet, ElementId assembly, Element host, List<Rebar> rebars, List<string> warnings);
+    /// <summary>Desenha as vistas no campo livre da folha e devolve o canto da tabela de ferros.</summary>
+    internal delegate XYZ Drawing(ViewSheet sheet, RevitSheetArea area, ElementId assembly, Element host, List<Rebar> rebars, List<string> warnings);
 
     /// <summary>Monta a peça com os vergalhões e cria a folha; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="the">A peça com artigo, para as mensagens: "O pilar".</param>
@@ -62,7 +63,7 @@ internal static class RebarSheet
 
             // Sem regenerar, a folha nova ainda não tem contorno.
             doc.Regenerate();
-            tableAt = draw(sheet, assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
+            tableAt = draw(sheet, AreaOf(doc, sheet), assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
         });
 
         // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
@@ -116,8 +117,33 @@ internal static class RebarSheet
     }
 
     /// <summary>Detalhe de dobra nativo da barra, em escala, centrado no ponto.</summary>
-    internal static void Bend(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, List<string> warnings) =>
-        Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () => RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, 0));
+    internal static void Bend(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, List<string> warnings) => Bend(doc, view, [rebar], type, at, warnings);
+
+    /// <summary>
+    /// O mesmo, da primeira barra da posição que o Revit aceitar: ele recusa a que não aparece na vista, como a que o corte deixa para
+    /// trás de quem olha.
+    /// </summary>
+    /// <returns>A barra aceita e o lugar dela no conjunto, para a etiqueta; a primeira, se nenhuma foi aceita.</returns>
+    internal static (Rebar Bar, int Index) Bend(Document doc, View view, IEnumerable<Rebar> mark, RebarBendingDetailType type, XYZ at, List<string> warnings)
+    {
+        var bars = mark.SelectMany(r => new[] { 0, r.NumberOfBarPositions - 1 }.Distinct().Select(i => (Bar: r, Index: i))).ToList();
+        var refused = "";
+        foreach (var (bar, index) in bars)
+        {
+            try
+            {
+                RebarBendingDetail.Create(doc, view.Id, bar.Id, index, type, at, 0);
+                return (bar, index);
+            }
+            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                refused = e.Message;
+            }
+        }
+
+        warnings.Add($"Detalhe de dobra de {MarkOf(bars[0].Bar)} em {view.Name}: {refused}");
+        return bars[0];
+    }
 
     /// <summary>
     /// Desdobra na planta uma barra de pé. O Revit a deita na direção em que ela corre, com o que sobe à esquerda; aqui essa direção
@@ -375,13 +401,13 @@ internal static class RebarSheet
     }
 
     /// <summary>
-    /// Põe a vista na folha com o ponto do modelo no ponto do papel (mm) e o título à esquerda e abaixo dele (mm); a marca vai
+    /// Põe a vista na folha com o ponto do modelo no ponto do campo livre (mm) e o título à esquerda e abaixo dele (mm); a marca vai
     /// no título e na seta da vista na seção.
     /// </summary>
     /// <returns>O que repõe vista e título no lugar quando o contorno da vista muda.</returns>
-    internal static Action Place(Document doc, ViewSheet sheet, View view, XYZ model, double x, double y, string mark, double titleLeft, double titleBelow)
+    internal static Action Place(Document doc, ViewSheet sheet, RevitSheetArea area, View view, XYZ model, double x, double y, string mark, double titleLeft, double titleBelow)
     {
-        var target = new XYZ(sheet.Outline.Min.U + Paper(x), sheet.Outline.Min.V + Paper(y), 0);
+        var target = At(area, x, y);
         var viewport = Viewport.Create(doc, sheet.Id, view.Id, target);
         viewport.LabelLineLength = Paper(24);
         viewport.get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.Set(mark);
@@ -397,6 +423,35 @@ internal static class RebarSheet
             viewport.LabelOffset = new XYZ(target.X - Paper(titleLeft) - box.MinimumPoint.X, target.Y - Paper(titleBelow) - box.MinimumPoint.Y, 0);
         }
     }
+
+    /// <summary>
+    /// Campo de desenho da folha, sem a moldura nem os quadros do carimbo. Só vale antes de pôr as vistas: uma que passe do papel
+    /// aumenta o contorno que o Revit dá à folha.
+    /// </summary>
+    internal static RevitSheetArea AreaOf(Document doc, ViewSheet sheet)
+    {
+        static IEnumerable<GeometryObject> Flat(GeometryElement geometry) => geometry.SelectMany(g => g is GeometryInstance i ? Flat(i.GetInstanceGeometry()) : [g]);
+        static RevitSheetArea.Edge Edge(XYZ a, XYZ b) => new(Millimeters(a.X), Millimeters(a.Y), Millimeters(b.X), Millimeters(b.Y));
+        IEnumerable<RevitSheetArea.Edge> Edges(GeometryObject line)
+        {
+            var points = line switch { Curve c => c.Tessellate(), PolyLine p => p.GetCoordinates(), _ => [] };
+            return points.Zip(points.Skip(1), Edge);
+        }
+
+        using var options = new Options { View = sheet };
+        using var collector = new FilteredElementCollector(doc, sheet.Id);
+        var edges = collector.OfCategory(BuiltInCategory.OST_TitleBlocks).WhereElementIsNotElementType().SelectMany(b => b.get_Geometry(options) is { } drawn ? Flat(drawn).SelectMany(Edges).ToList() : []).ToList();
+        var outline = sheet.Outline;
+        return RevitSheetArea.Free(new(Millimeters(outline.Min.U), Millimeters(outline.Min.V), Millimeters(outline.Max.U - outline.Min.U), Millimeters(outline.Max.V - outline.Min.V)), edges);
+    }
+
+    internal const string TooBig = "O desenho passa do campo livre da folha: use um carimbo maior.";
+
+    /// <summary>Altura da tabela de ferros no papel (mm): o cabeçalho e uma linha por posição e bitola.</summary>
+    internal static double TableHeight(List<Rebar> rebars) => 28 + 6.3 * rebars.Select(r => (MarkOf(r), r.GetTypeId())).Distinct().Count();
+
+    /// <summary>Ponto da folha, pelos milímetros a partir do canto de baixo do campo livre.</summary>
+    internal static XYZ At(RevitSheetArea area, double x, double y) => new(Paper(area.X + x), Paper(area.Y + y), 0);
 
     /// <summary>Sólidos da peça; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
     internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options)

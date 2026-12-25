@@ -154,4 +154,125 @@ public class ColumnBaseDesignTests
         Assert.Equal(0.025, sized.PlateThickness, 9);
         Assert.True(ColumnBaseDesign.Governing(model, new Uplift(), sized).Check!.Result.Ok);
     }
+
+    private sealed class Biaxial(double weak) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, -100, 0, 0, 0, 5, weak), new SectionForces(3, -100, 0, 0, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// Momento no eixo fraco do pé do pilar (a 6.7 da NBR 8800 só lê o eixo forte): a base vai aos elementos finitos com
+    /// todos os esforços, em vez de reprovar sem conta. Com 3 kN·m passa; com 60 kN·m reprova.
+    /// </summary>
+    [Fact]
+    public void Momento_no_eixo_fraco_da_base_vai_aos_elementos_finitos()
+    {
+        var (model, c) = Model();
+        model.Connections = new SteelConnection[] { c };
+        var light = Assert.Single(ConnectionChecks.Run(model, new Biaxial(3))).Trail!;
+        var step = Assert.Single(light.All(), x => x.Id == "ligacao.momento-eixo-fraco");
+        Assert.Equal(3, step.Value, 1e-9);
+        Assert.Contains(step.All(), x => x.Title.StartsWith("Chumbador", StringComparison.Ordinal));
+        Assert.True(light.Verdict!.Ok, string.Join("; ", light.All().Where(x => x.Verdict is { Ok: false }).Select(x => $"{x.Title} {x.Verdict!.Utilization:F2}")));
+
+        Assert.False(Assert.Single(ConnectionChecks.Run(model, new Biaxial(60))).Trail!.Verdict!.Ok);
+    }
+
+    /// <summary>Só compressão: o equilíbrio pede pressão máxima acima da média N/(ℓ_x·ℓ_y), com ℓ_x = 410 e ℓ_y = 280 mm.</summary>
+    [Fact]
+    public void Pressao_no_concreto_equilibra_a_compressao()
+    {
+        var (model, c) = Model();
+        var fem = ConnectionFem.Analyze(model, ConnectionTemplates.ToGeneric(model, c), new[] { new MemberLoad(1, new Vector3(0, 0, -100), default) }, 0.05);
+        var mean = 100 / (0.41 * 0.28);
+        Assert.InRange(fem.ConcretePressure, mean, 6 * mean);
+    }
+
+    /// <summary>Pilar com N = −200 kN e M_y = 12 kN·m; diagonal com N = +400 kN; baldrame de concreto com cortante de 50 kN.</summary>
+    private sealed class Braced : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var f = memberId switch
+            {
+                1 => new SectionForces(0, -200, 0, 0, 0, 12, 0),
+                2 => new SectionForces(0, 400, 0, 0, 0, 0, 0),
+                _ => new SectionForces(0, 0, 0, 50, 0, 0, 0),
+            };
+            return new[] { f, f };
+        }
+    }
+
+    /// <summary>
+    /// Equilíbrio do nó com a diagonal a 45° presa no pé: a base leva N = −200 + 400/√2 = +82,8 kN (arrancamento, e não os
+    /// 200 kN de compressão do pilar) e V = 400/√2 = 282,8 kN, com o pilar lançado de baixo para cima ou de cima para baixo.
+    /// O baldrame de concreto, que apoia direto no bloco, e a diagonal com base própria ficam de fora.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_diagonal_no_pe_do_pilar_entra_na_base(bool downwards)
+    {
+        var (model, c) = Model();
+        var column = model.Members.First(m => m.Id == 1);
+        model = new StructuralModel();
+        var foot = model.AddNode(1, 0, 0, 0);
+        var top = model.AddNode(2, 0, 0, 3);
+        model.AddMember(new Member(1, downwards ? top : foot, downwards ? foot : top, column.Section, column.Material));
+        model.AddMember(new Member(2, foot, model.AddNode(3, 3, 0, 3), column.Section, column.Material));
+        model.AddMember(new Member(3, foot, model.AddNode(4, 0, 3, 0), column.Section, column.Material with { Kind = MaterialKind.CastInPlaceConcrete }));
+
+        var n = -200 + 400 / Math.Sqrt(2);
+        var forces = new Braced();
+        var end = Assert.Single(ConnectionForces.At(model, forces, c, ForceFilter.All));
+        Assert.Equal(n, end.Forces.N, 6);
+        Assert.Equal(12, end.Forces.My, 6); // a diagonal só tem força normal: o momento segue o do pilar
+        // A resultante, vista como carga no nó, é a soma vetorial das duas barras.
+        var load = ConnectionFem.At(model, 1, end).Force;
+        Assert.Equal(0, (load - new Vector3(400 / Math.Sqrt(2), 0, n)).Length, 6);
+
+        var check = ColumnBaseDesign.Governing(model, forces, c).Check!;
+        Assert.Equal(-n, check.Axial, 6);
+        Assert.Equal(400 / Math.Sqrt(2), check.Shear, 6);
+        Assert.False(check.Result.Ok); // sem compressão não há atrito para a cortante
+
+        model.Connections = [new ColumnBaseConnection(9, 1, 2, 1, 4, 0.019, 0.04, 0.2, 0.025, "MR250", "ASTM A36", 25e3)];
+        Assert.Equal(-200, Assert.Single(ConnectionForces.At(model, forces, c, ForceFilter.All)).Forces.N, 6);
+        Assert.True(ColumnBaseDesign.Governing(model, forces, c).Check!.Result.Ok); // só com a força do pilar a mesma base passa
+    }
+
+    /// <summary>
+    /// Barra rígida no pé: o momento dela soma com o do pilar no equilíbrio do nó. Viga em +X com M_y = −30 kN·m no nó inicial
+    /// aplica o momento global −M_y·y_viga; o pilar de mesmo eixo local y recebe a parcela projetada nele.
+    /// </summary>
+    [Fact]
+    public void O_momento_da_outra_barra_soma_no_pe()
+    {
+        var (model, c) = Model();
+        var foot = model.Nodes.First(x => x.Id == 1);
+        var column = model.Members.First(m => m.Id == 1);
+        model.AddMember(new Member(2, foot, model.AddNode(3, 3, 0, 0), column.Section, column.Material));
+        var forces = new Moments();
+        var total = ConnectionFem.At(model, 1, new MemberEndForces(1, "C1", forces.Stations(1, "C1")[0])).Moment
+            + ConnectionFem.At(model, 1, new MemberEndForces(2, "C1", forces.Stations(2, "C1")[0])).Moment;
+        var read = ConnectionFem.At(model, 1, Assert.Single(ConnectionForces.At(model, forces, c, ForceFilter.All))).Moment;
+        Assert.Equal(0, (total - read).Length, 9);
+        Assert.True((read - ConnectionFem.At(model, 1, new MemberEndForces(1, "C1", forces.Stations(1, "C1")[0])).Moment).Length > 29);
+    }
+
+    private sealed class Moments : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var f = memberId == 1 ? new SectionForces(0, -200, 3, 5, 1, 12, 2) : new SectionForces(0, 4, 6, 7, 2, -30, 3);
+            return new[] { f, f };
+        }
+    }
 }
