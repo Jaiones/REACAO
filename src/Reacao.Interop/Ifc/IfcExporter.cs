@@ -94,6 +94,11 @@ public static class IfcExporter
                 },
             };
             members[m.Id] = member;
+            if (m.Design is { IsDefault: false } design)
+            {
+                // Dados de projeto do Reação (tipo da barra, flambagem, flechas), para a volta: outros programas ignoram.
+                _ = new IfcPropertySet(member, IfcNames.MemberSet, [new IfcPropertySingleValue(db, IfcNames.Design, new IfcText(IfcNames.Json(design)))]);
+            }
         }
 
         // Lajes e paredes: superfície do modelo analítico (contorno, aberturas, espessura e material).
@@ -108,12 +113,15 @@ public static class IfcExporter
 
             plates[p.Id] = Surface(db, analysis, p, material);
             var lost = new List<string>();
-            if (p.System is not null) lost.Add("tipo de laje (nervuras, vigotas, alveolar)");
-            if (p.Regions is { Count: > 0 }) lost.Add("regiões (maciça, capitel, rebaixo)");
-            if (p.Tendons is { Count: > 0 }) lost.Add("cabos de protensão");
-            if (p.StiffnessFactor != 1) lost.Add("fator de rigidez");
+            var own = new List<IfcProperty>();
+            if (p.System is not null) { lost.Add("tipo de laje (nervuras, vigotas, alveolar)"); own.Add(new IfcPropertySingleValue(db, IfcNames.SlabSystem, new IfcText(IfcNames.Json(p.System)))); }
+            if (p.Regions is { Count: > 0 }) { lost.Add("regiões (maciça, capitel, rebaixo)"); own.Add(new IfcPropertySingleValue(db, IfcNames.Regions, new IfcText(IfcNames.Json(p.Regions)))); }
+            if (p.Tendons is { Count: > 0 }) { lost.Add("cabos de protensão"); own.Add(new IfcPropertySingleValue(db, IfcNames.Tendons, new IfcText(IfcNames.Json(p.Tendons)))); }
+            if (p.StiffnessFactor != 1) { lost.Add("fator de rigidez"); own.Add(new IfcPropertySingleValue(db, IfcNames.Stiffness, new IfcReal(p.StiffnessFactor))); }
             if (lost.Count > 0)
             {
+                // O Reação lê de volta pelo conjunto próprio; os outros programas veem a superfície maciça.
+                _ = new IfcPropertySet(plates[p.Id], IfcNames.PlateSet, own);
                 solid.Add((p.Id, string.Join(", ", lost)));
             }
         }
@@ -121,7 +129,7 @@ public static class IfcExporter
         // Um aviso por tipo de perda: a barra de mensagens mostra só os primeiros, e um por laje esconderia os outros.
         warnings.AddRange(solid.GroupBy(x => x.Lost).Select(g => (g.Count() == 1 ? $"Placa {g.First().Plate}: exportada como superfície maciça"
             : $"Placas {string.Join(", ", g.Take(10).Select(x => x.Plate))}{(g.Count() > 10 ? $" e mais {g.Count() - 10}" : "")}: exportadas como superfície maciça")
-            + $"; ficaram de fora {g.Key}."));
+            + $"; {g.Key} vão só no conjunto Pset_ReacaoPlate, que outros programas não leem."));
 
         var cases = new Dictionary<LoadCase, IfcStructuralLoadCase>(ReferenceEqualityComparer.Instance);
         foreach (var c in model.LoadCases)
@@ -217,11 +225,36 @@ public static class IfcExporter
         var fromPanels = new List<MemberDistributedLoad>();
         foreach (var l in c.PanelLoads)
         {
-            var share = model.FindLoadPanel(l.Panel) is { } panel ? PanelLoadDistribution.Distribute(model, panel, l) : null;
+            var panel = model.FindLoadPanel(l.Panel);
+            var share = panel is null ? null : PanelLoadDistribution.Distribute(model, panel, l);
             fromPanels.AddRange(Merged(share?.Loads ?? []));
-            if (share is null || Math.Abs(share.Unassigned) > 1e-9)
+            var unassigned = share?.Unassigned ?? 0;
+            if (panel is not null && share is { Loads.Count: 0 } && Math.Abs(unassigned) > 1e-9)
             {
-                warnings.Add($"Caso \"{c.Name}\", pano {l.Panel}: {(share is null ? "o pano não existe e a carga ficou" : FormattableString.Invariant($"{Math.Abs(share.Unassigned):0.###} kN sem barra perto ficaram"))} fora do arquivo.");
+                // Pano sem barra nenhuma: vai como pressão nas placas do mesmo plano que ficam dentro dele, como no cálculo.
+                var covered = 0.0;
+                foreach (var (plate, sign) in PlatesUnder(model, panel).Where(x => plates.ContainsKey(x.Plate.Id)))
+                {
+                    var force = new IfcStructuralLoadPlanarForce(db);
+                    var v = l.Value * Kilo;
+                    switch (l.Direction)
+                    {
+                        case LoadDirection.GlobalX: force.PlanarForceX = v; break;
+                        case LoadDirection.GlobalY: force.PlanarForceY = v; break;
+                        case LoadDirection.GlobalZ: force.PlanarForceZ = v; break;
+                        default: force.PlanarForceZ = sign * v; break;
+                    }
+
+                    _ = new IfcStructuralPlanarAction(lc, plates[plate.Id], force, l.Direction is LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ, false);
+                    covered += PlaneGeometry.Area(plate.Outline);
+                }
+
+                unassigned = Math.Abs(l.Value) * Math.Max(0, PlaneGeometry.Area(panel.Outline) - covered);
+            }
+
+            if (panel is null || Math.Abs(unassigned) > 1e-6 * Math.Max(1, Math.Abs(l.Value) * PlaneGeometry.Area(panel.Outline)))
+            {
+                warnings.Add($"Caso \"{c.Name}\", pano {l.Panel}: {(panel is null ? "o pano não existe e a carga ficou" : FormattableString.Invariant($"{Math.Abs(unassigned):0.###} kN sem barra nem placa perto ficaram"))} fora do arquivo.");
             }
         }
 
@@ -404,11 +437,55 @@ public static class IfcExporter
         properties.AddProperty(new IfcPropertySingleValue(db, "ShearAreaY", new IfcAreaMeasure(s.ShearAreaY)));
         properties.AddProperty(new IfcPropertySingleValue(db, "ShearAreaZ", new IfcAreaMeasure(s.ShearAreaZ)));
         properties.AddProperty(new IfcPropertySingleValue(db, "WarpingConstant", new IfcWarpingConstantMeasure(s.WarpingConstant)));
+        if (s.Profile is not null || s.AxisOnLocalY is not null)
+        {
+            // Perfil de catálogo e posição (em pé ou deitado), para a verificação pela norma na volta.
+            var own = new IfcProfileProperties(profile) { Name = IfcNames.ProfileSet };
+            if (s.Profile is { } catalog)
+                own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Catalog, new IfcText(IfcNames.Json(catalog))));
+            if (s.AxisOnLocalY is { } axis)
+                own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Axis, new IfcLabel(axis.ToString())));
+        }
+
         return profile;
+    }
+
+    /// <summary>Placas no plano do pano com o contorno todo dentro dele, e o sinal da normal da placa em relação à do pano.</summary>
+    private static IEnumerable<(Plate Plate, double Sign)> PlatesUnder(StructuralModel model, LoadPanel panel)
+    {
+        var normal = PlaneGeometry.Normal(panel.Outline);
+        var origin = panel.Outline[0];
+        var u = (panel.Outline[1] - origin).Normalized();
+        var w = Vector3.Cross(normal, u);
+        (double X, double Y) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, w));
+        var polygon = panel.Outline.Select(To2D).ToArray();
+        foreach (var plate in model.Plates)
+        {
+            var own = PlaneGeometry.Normal(plate.Outline);
+            if (Math.Abs(Vector3.Dot(own, normal)) < 1 - 1e-6 || plate.Outline.Any(q => Math.Abs(Vector3.Dot(q - origin, normal)) > 1e-3))
+                continue;
+
+            // Cada vértice um milímetro para dentro da placa: contorno da placa sobre o do pano conta como dentro.
+            var center = plate.Outline.Aggregate((a, b) => a + b) * (1.0 / plate.Outline.Count);
+            if (plate.Outline.All(q => Inside(polygon, To2D(q + (center - q).Normalized() * 1e-3))))
+                yield return (plate, Math.Sign(Vector3.Dot(own, normal)));
+        }
+    }
+
+    private static bool Inside((double X, double Y)[] polygon, (double X, double Y) p)
+    {
+        var inside = false;
+        for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
+        {
+            var (a, b) = (polygon[i], polygon[j]);
+            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X)
+                inside = !inside;
+        }
+
+        return inside;
     }
 }
 
-/// <summary>Nomes do conjunto de propriedades próprio do Reação no IFC.</summary>
 internal static class IfcNames
 {
     public const string MaterialSet = "Pset_ReacaoMaterial";
@@ -416,4 +493,32 @@ internal static class IfcNames
     public const string Kind = "Kind";
     public const string Fy = "Fy";
     public const string Fu = "Fu";
+    public const string ProfileSet = "Pset_ReacaoProfile";
+    public const string Catalog = "Catalog";
+    public const string Axis = "AxisOnLocalY";
+    public const string MemberSet = "Pset_ReacaoMember";
+    public const string Design = "Design";
+    public const string PlateSet = "Pset_ReacaoPlate";
+    public const string SlabSystem = "System";
+    public const string Regions = "Regions";
+    public const string Tendons = "Tendons";
+    public const string Stiffness = "StiffnessFactor";
+
+    private static readonly System.Text.Json.JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
+    public static string Json<T>(T value) => System.Text.Json.JsonSerializer.Serialize(value, Options);
+
+    public static T? FromJson<T>(string? text) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<T>(text, Options); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
 }

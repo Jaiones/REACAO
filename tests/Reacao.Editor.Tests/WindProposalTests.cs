@@ -91,6 +91,8 @@ public sealed class WindProposalTests
         Assert.Throws<ProposalException>(() => Proposal.Create(shed, "t", "", [new WindOp(30, [0.2], Categoria: "VI")]));
         Assert.Throws<ProposalException>(() => Proposal.Create(shed, "t", "", [new WindOp(30, [])]));
         Assert.Throws<ProposalException>(() => Proposal.Create(shed, "t", "", [new WindOp(30, [0.2], Direcoes: [45])]));
-        Assert.Throws<ProposalException>(() => Proposal.Create(ModelDocument.Empty(), "t", "", [new WindOp(30, [0.2])]));
+        // sem panos (torre, árvore) a proposta grava só os dados, para o vento nas barras; V0 fora do mapa continua recusado
+        Assert.Contains(Proposal.Create(ModelDocument.Empty(), "t", "", [new WindOp(30, [0.2])]).Changes[0], c => c.Alvo == "observação");
+        Assert.Throws<ProposalException>(() => Proposal.Create(ModelDocument.Empty(), "t", "", [new WindOp(300, [])]));
     }
 }

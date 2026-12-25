@@ -100,4 +100,22 @@ public static class PrestressedSlabStresses
         yield return new SlabStressCheck(name, tension is null ? "17.2.4.4.1" : "17.2.4.4 e Tabela 13.4", top, bottom,
             compressionApplies ? compression : double.PositiveInfinity, tension ?? double.PositiveInfinity);
     }
+
+    /// <summary>
+    /// Fator Ic/Ieq da flecha de uma faixa de 1 m de laje protendida (17.3.2.1.1 com a protensão): a compressão média σN
+    /// soma ao momento de fissuração, Mr = (1,5·fct,m − σN)·W, e Ma = σM·W, com σN e σM tirados das tensões nas faces
+    /// (tração positiva). Ieq de Branson pela <see cref="Beams.BeamDeflection.Stiffness"/> com a passiva <paramref name="As"/>
+    /// no estádio II (a ativa não entra: a favor da segurança). 1 sem fissura.
+    /// </summary>
+    public static double CrackedFactor(double top, double bottom, double h, double d, double As, ConcreteDesignParameters concrete, double ecs)
+    {
+        var (sn, sm) = ((top + bottom) / 2, Math.Abs(top - bottom) / 2);
+        var fr = 1.5 * concrete.Fctm;
+        if (sm <= 1e-9 && sn < fr) return 1;
+        // Stiffness usa Mr = fr·W; Ma ajustado para que Mr/Ma = (fr − σN)/σM. Seção toda tracionada além de fr: estádio II puro.
+        var w = h * h / 6;
+        var ma = sn >= fr ? double.MaxValue / 1e6 : sm * w * fr / (fr - sn);
+        var k = Beams.BeamDeflection.Stiffness(1, h, d, As, ma, concrete, ecs);
+        return ecs * k.Ic / k.EI;
+    }
 }

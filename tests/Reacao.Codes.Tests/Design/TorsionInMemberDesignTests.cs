@@ -149,4 +149,21 @@ public class TorsionInMemberDesignTests
         Assert.Contains(beam.Notes, n => n.Id == "FLECHA_NAO_VERIFICADA");
         Assert.Contains(beam.Notes, n => n.Id == "VIBRACAO_NAO_VERIFICADA");
     }
+
+    [Fact]
+    public void Viga_tubular_nao_recebe_as_notas_de_fadiga_e_vibracao()
+    {
+        // As notas genéricas de fadiga e vibração são das vigas de piso em perfil I; em tubo (banzo de treliça, torre) só
+        // poluíam a lista (varredura dos modelos de teste, 25/12).
+        var tube = ProfileCatalogs.ArcelorMittalTubesAndColdFormed.TryFind("Tubo 100 x 50 x 2,00", out var t) ? t : throw new InvalidOperationException();
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), tube.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+        });
+        var beam = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 0, 0, 1, 0, 0, 0), new(1.5, 0, 0, 0, 0, 1, 0)])));
+
+        Assert.NotEmpty(beam.Checks);
+        Assert.DoesNotContain(beam.Notes, n => n.Id is "FADIGA_NAO_VERIFICADA" or "VIBRACAO_NAO_VERIFICADA");
+    }
 }

@@ -19,6 +19,7 @@ public static class PendingChecks
         "MADEIRA_APOIO_MINIMO", // compressão normal às fibras sem o comprimento de apoio
         "FLAMBAGEM_DESLIGADA",
         "TRACAO_SEM_FUROS", // área líquida igual à bruta: furos das ligações não conferidos
+        "TRACAO_CRITERIO_DIVERGE", // A_n/A_g ou C_t do critério diferente do da ligação do modelo
         "DESLIZAMENTO", // fundação com força horizontal sem o atrito do solo
         "CORTANTE_PILAR_CIRCULAR",
         "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração

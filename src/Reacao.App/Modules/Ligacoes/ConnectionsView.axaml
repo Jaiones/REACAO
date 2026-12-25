@@ -78,6 +78,7 @@
                 <Button Content="{l:Tr connections.library.auto}" Command="{Binding AutoTemplateCommand}" />
                 <Button Content="{l:Tr connections.swap}" Command="{Binding SwapCommand}" />
                 <Button Content="{l:Tr connections.delete}" Command="{Binding DeleteCommand}" />
+                <CheckBox Content="{Binding AlikeText}" IsChecked="{Binding ApplyToAlike}" IsVisible="{Binding HasAlike}" VerticalAlignment="Center" />
               </StackPanel>
             </DockPanel>
           </Border>

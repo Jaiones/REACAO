@@ -137,7 +137,10 @@
             <CheckBox Grid.Row="7" Grid.ColumnSpan="2" Content="{l:Tr windtools.bridge.truss}" IsChecked="{Binding BridgeTruss}" />
             <CheckBox Grid.Row="8" Grid.ColumnSpan="2" Content="{l:Tr windtools.bridge.simplified}" IsChecked="{Binding BridgeSimplifiedLift}" />
           </Grid>
-          <Button Content="{l:Tr windtools.calculate}" Command="{Binding CalculateBridgeCommand}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="{l:Tr windtools.calculate}" Command="{Binding CalculateBridgeCommand}" />
+            <Button Content="{l:Tr windtools.bridge.apply}" Command="{Binding ApplyBridgeCommand}" />
+          </StackPanel>
           <SelectableTextBlock Text="{Binding BridgeResult}" FontSize="12.5" TextWrapping="Wrap" />
         </StackPanel>
       </TabItem>
