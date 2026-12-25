@@ -43,6 +43,13 @@ public static class ConnectionChecks
             .AsParallel().Select(g => (g.Id, Result: ByFem(model, forces, g))).ToDictionary(x => x.Id, x => x.Result);
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
+            // Barra da ligação sem esforços em nenhuma combinação última (fora do resultado): não verificada, em vez de "atende" com zero.
+            if (Unread(model, forces, c) is { } unread)
+            {
+                results.Add(new(c, null, 0, null, $"Ligação {c.Id}: a barra {unread} não tem esforços nas combinações últimas; calcule de novo."));
+                continue;
+            }
+
             if (fem.TryGetValue(c.Id, out var byFem))
             {
                 results.Add(byFem);
@@ -127,6 +134,19 @@ public static class ConnectionChecks
         }
 
         return results;
+    }
+
+    private static int? Unread(StructuralModel model, IDesignForces forces, SteelConnection c)
+    {
+        int[] ids = c switch
+        {
+            SpliceConnection s => [s.MemberA],
+            ColumnBaseConnection b => [b.Column],
+            GenericConnection g => [g.SupportedMember, .. g.OtherMembers ?? []],
+            _ => [c.SupportedMember],
+        };
+        return ids.Where(id => model.Members.Any(m => m.Id == id) && !forces.Combinations.Any(k => k.Ultimate && forces.Stations(id, k.Name).Count > 0))
+            .Select(id => (int?)id).FirstOrDefault();
     }
 
     /// <summary>

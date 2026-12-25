@@ -8,6 +8,8 @@ using Reacao.Codes.Memorial;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
 
+using Reacao.App.ViewModels;
+
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>Um grupo do resumo: quantos elementos atendem, atendem com pendência, não atendem e não foram verificados.</summary>
@@ -60,7 +62,10 @@ public sealed partial class ProjectSummaryViewModel : Document
     public Func<(ResultSet Set, StructuralModel Document)>? Source { get; init; }
 
     /// <summary>Monta o memorial (padrão: <see cref="Reacao.Editor.Reports.ProjectMemorial.Build"/>); a janela passa a montagem guardada.</summary>
-    public Func<StructuralModel, ResultSet, ApostilaLevel, int?, ApostilaDocument>? Builder { get; init; }
+    public MemorialBuild? Builder { get; init; }
+
+    /// <summary>Quem mostra o andamento e o Cancelar (a janela principal); sem janela, roda direto.</summary>
+    public ILongWork Work { get; init; } = DirectWork.Instance;
 
     /// <summary>Leva o 3D até a barra.</summary>
     public Action<int>? SelectMember { get; init; }
@@ -99,7 +104,13 @@ public sealed partial class ProjectSummaryViewModel : Document
         try
         {
             var (set, model) = source;
-            doc = await Task.Run(() => (Builder ?? Reacao.Editor.Reports.ProjectMemorial.Build)(model, set, ApostilaLevel.Summary, null));
+            var build = Builder ?? Reacao.Editor.Reports.ProjectMemorial.BuildWithProgress;
+            doc = await Work.RunAsync(_l["progress.stage.memorial"], (progress, token) => build(model, set, ApostilaLevel.Summary, null, progress, token));
+        }
+        catch (OperationCanceledException)
+        {
+            Message = _l["checks.cancelled"];
+            return;
         }
         finally
         {

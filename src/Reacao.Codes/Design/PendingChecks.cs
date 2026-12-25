@@ -25,6 +25,7 @@ public static class PendingChecks
         "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração
         "FADIGA_PONTE_NAO_VERIFICADA", // barra de caminho de ponte sem as chaves da fadiga (Anexo H)
         "ENRIJECEDOR_NECESSARIO", // forças localizadas (5.7): atende só com o par de enrijecedores indicado
+        "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, que não entram no detalhamento
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
     };
 

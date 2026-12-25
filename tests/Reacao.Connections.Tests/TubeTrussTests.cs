@@ -79,13 +79,21 @@ public class TubeTrussTests
         Assert.Equal(gap, RhsJointDesign.Gap(b0, braces[0], braces[1]), 9);
         Assert.Equal(0.0293, gap, 4);
         var gamma = b0 / (2 * t0);
-        var face = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(gamma) / s45 * (4 * b1 / (4 * b0)) / 1.10;
+        var k710 = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(gamma) / s45 * (4 * b1 / (4 * b0)) / 1.10;
+        // β = 0,5 com b₀/t₀ = 21: a face fica limitada pela média com o nó T/Y da tabela 7.11 (calibração do Reação pela ponte OpenSees).
+        var t711 = 250e3 * t0 * t0 / ((1 - 0.5) * s45) * (2 * (b1 / b0) / s45 + 4 * Math.Sqrt(0.5)) / 1.10;
+        var face = Math.Min(k710, (k710 + t711) / 2);
+        Assert.True(face < k710);
         var beff = Math.Min(b1, 10 / (b0 / t0) * t0 / t1 * b1);
         var brace = 250e3 * t1 * (2 * b1 - 4 * t1 + b1 + beff) / 1.10;
         var trail = RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, braces, "MR250").All().ToList();
         Assert.Equal(face, trail.First(x => x.Title == "Plastificação da face do banzo (barra 1)").Value, 6);
         Assert.Equal(brace, trail.First(x => x.Title == "Ruptura da diagonal (barra 2)").Value, 6);
         Assert.True(trail.Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+        var warning = trail.Single(x => x.Id == RhsJointDesign.WarningId);
+        Assert.Null(warning.Verdict);
+        var wide = new[] { braces[0] with { H = 0.06, B = 0.06 }, braces[1] with { H = 0.06, B = 0.06 } };
+        Assert.DoesNotContain(RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, wide, "MR250").All(), x => x.Id == RhsJointDesign.WarningId);
     }
 
     /// <summary>Diagonais grossas demais para o banzo se sobrepõem (g &lt; t₁ + t₂): o nó sai reprovado pelo domínio, com o motivo.</summary>
@@ -153,7 +161,11 @@ public class TubeTrussTests
         var range = all.Single(x => x.Title == "Domínio de validade do nó");
         Assert.True(range.Verdict!.Ok, range.Comment);
         Assert.Equal(0.013 / b0, range.Symbols!.Single(x => x.Name == "e/h₀").Value, 9);
-        var face = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(b0 / (2 * t0)) * (6 * b / (6 * b0)) / 1.10;
+        var k713 = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(b0 / (2 * t0)) * (6 * b / (6 * b0)) / 1.10;
+        // β = 0,42 com b₀/t₀ = 25: limitada pela média com o nó T/Y da tabela 7.11 da vertical (calibração do Reação).
+        var beta = b / b0;
+        var t711 = 250e3 * t0 * t0 / (1 - beta) * (2 * b / b0 + 4 * Math.Sqrt(1 - beta)) / 1.10;
+        var face = Math.Min(k713, (k713 + t711) / 2);
         var vertical = all.Single(x => x.Title == "Plastificação da face do banzo, soma das diagonais (barra 2)");
         Assert.Equal(face, vertical.Value, 6);
         Assert.Equal((20 + 40 * Math.Sin(a)) / face, vertical.Verdict!.Utilization, 9);
@@ -325,27 +337,27 @@ public class TubeTrussTests
     }
 
     /// <summary>
-    /// Nó K em tubo quadrado que reprova na face do banzo (100 × 100 × 3,0, diagonais 50 × 50 × 3,0, 80 kN): a cartela não
-    /// passa (o momento das diagonais na face fina do banzo, tabela 7.12) e a saída é o banzo 100 × 100 × 4,75 do mesmo
-    /// catálogo. O aproveitamento do nó que a troca pelo mais leve lê (<see cref="TubeJoints.Check"/>) é o mesmo da
+    /// Nó K em tubo quadrado que reprova na face do banzo (100 × 100 × 3,0, diagonais 50 × 50 × 3,0, 50 kN): a cartela não
+    /// passa (o momento das diagonais na face fina do banzo, tabela 7.12) e a saída é o banzo 100 × 100 × 4,25 do mesmo
+    /// catálogo (β = 0,5: face limitada pela média das tabelas 7.10 e 7.11). O aproveitamento do nó que a troca pelo mais leve lê (<see cref="TubeJoints.Check"/>) é o mesmo da
     /// verificação das ligações.
     /// </summary>
     [Fact]
     public void No_de_tubo_quadrado_que_reprova_propoe_banzo_mais_espesso()
     {
-        var (model, forces) = KNode("Tubo 100 x 100 x 3,00", "Tubo 50 x 50 x 3,00", 80);
+        var (model, forces) = KNode("Tubo 100 x 100 x 3,00", "Tubo 50 x 50 x 3,00", 50);
         var result = Assert.Single(TubeJoints.Check(model, forces));
         Assert.Equal(2, result.Node);
         Assert.True(result.Utilization > 1);
         var remedy = Assert.Single(result.Remedies);
         Assert.Equal(TubeJoints.ThickerChord, remedy.Kind);
-        Assert.Equal("Tubo 100 x 100 x 4,75", remedy.Designation);
+        Assert.Equal("Tubo 100 x 100 x 4,25", remedy.Designation);
         Assert.True(remedy.Utilization <= 1);
 
         model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
         var r = Assert.Single(ConnectionChecks.Run(model, forces));
         Assert.Equal(result.Utilization, r.Trail!.Verdict!.Utilization, 12);
-        Assert.Contains("banzo Tubo 100 x 100 x 4,75", r.Trail.All().Single(x => x.Title == "Saída proposta").Comment, StringComparison.Ordinal);
+        Assert.Contains("banzo Tubo 100 x 100 x 4,25", r.Trail.All().Single(x => x.Title == "Saída proposta").Comment, StringComparison.Ordinal);
         Assert.Empty(TubeJoints.Check(model, new Axial(m => m switch { 3 => 20, 4 => -20, _ => -40 }), remedies: true).SelectMany(x => x.Remedies));
     }
 

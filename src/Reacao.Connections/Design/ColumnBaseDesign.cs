@@ -98,11 +98,12 @@ public static class ColumnBaseDesign
     /// </summary>
     private static ColumnBaseResult WithLug(ColumnBaseConnection c, ColumnBase b, double n, double m, double v, ColumnBaseResult r)
     {
-        if (r.Ok || c.ShearLug is not { } lug || v <= r.ShearResistance || !Nbr8800ColumnBase.Check(b, n, m, 0).Ok)
+        if (r.Ok || c.ShearLug is not { } lug || v <= r.ShearResistance || Nbr8800ColumnBase.Check(b, n, m, 0) is not { Ok: true } rest)
         {
             return r;
         }
 
+        r = rest; // com o dente, o atrito sai da conta
         var (shear, tmin, _) = Nbr8800ColumnBase.ShearLug(lug.Depth, lug.Width, Grout, c.Fck, ConnectionMaterials.Steel(c.PlateSteel), v, c.PlateThickness);
         var ok = shear.Trail.Verdict!.Ok && tmin <= lug.Thickness && tmin <= c.PlateThickness;
         r.Trail.Add(shear.Trail);

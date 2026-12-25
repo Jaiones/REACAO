@@ -340,6 +340,18 @@ public class ClassicTemplatesTests
     }
 
     [Fact]
+    public void Soldas_da_alma_e_da_ponta_da_misula_levam_a_perna_maxima_da_borda()
+    {
+        // NBR 8800, 6.2.6.2: borda de espessura t ≥ 6,3 mm aceita perna até t − 1,5 mm. Chapa de 31,5 mm: alma e mesa
+        // da mísula de 16 mm (metade da chapa, para cima na série), perna de 14 mm (14,5 em mm inteiro), acima dos 12 mm de sempre da chapa.
+        var model = Portal();
+        var c = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2, 0.0315, 0.027);
+        var welds = c.Operations.OfType<WeldOperation>().ToDictionary(w => w.Id);
+        Assert.Equal(0.014, welds[7].Weld.Leg, 9);
+        Assert.Equal(0.014, welds[11].Weld.Leg, 9);
+    }
+
+    [Fact]
     public void Joelho_com_misula_tem_a_chapa_na_mesa_do_pilar_e_a_misula_embaixo_da_viga()
     {
         var model = Portal();

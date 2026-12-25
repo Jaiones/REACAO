@@ -62,6 +62,35 @@ public class DriftAndOverhangTests
         Assert.DoesNotContain(checks, c => c.Id == "nbr8800.pilar.pavimento");
     }
 
+    /// <summary>
+    /// NBR 8800:2024, B.2.3 e B.2.4: com fechamento não sujeito à fissuração vale a combinação frequente (vento com ψ1 = 0,3);
+    /// a rara só quando o critério pede. Deslocamento linear: o da frequente é 0,3 vez o da rara.
+    /// </summary>
+    [Fact]
+    public void Topo_do_pilar_pela_frequente_e_a_rara_so_a_pedido()
+    {
+        MemberCheck Run(bool rare)
+        {
+            var m = new StructuralModel();
+            var (a, b) = (m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 5));
+            var design = new MemberDesign { Role = MemberRole.Column };
+            m.SetDesignCriterion(new DesignCriterion("Pilar", MaterialKind.Steel, design) { Options = new Dictionary<string, string> { [DeflectionKeys.ColumnTopRare] = rare ? "true" : "false" } });
+            m.AddMember(new Member(1, a, b, W, Steel) { Design = design, Criterion = new CriterionLink("Pilar") });
+            m.AddSupport(Support.Fixed(a));
+            var load = new LoadCase("vento").Add(new NodalLoad(b, Fx: 10));
+            m.AddLoadCase(load);
+            m.AddCombination(new LoadCombination("ELS-R", [(load, 1.0)]) { Kind = CombinationKind.ServiceRare });
+            m.AddCombination(new LoadCombination("ELS-F", [(load, 0.3)]) { Kind = CombinationKind.ServiceFrequent });
+            m.AddCombination(new LoadCombination("ELU", [(load, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+            return Checks(m, 1).Single(c => c.Id == "nbr8800.pilar.topo");
+        }
+
+        var (frequent, rare) = (Run(false), Run(true));
+        Assert.Equal("ELS-F", frequent.Combination);
+        Assert.Equal("ELS-R", rare.Combination);
+        Assert.Equal(0.3 * rare.Utilization, frequent.Utilization, 1e-6);
+    }
+
     /// <summary>Pavimento é laje ou pano de carga: só a viga no meio da altura (longarina, travessa) não faz andar.</summary>
     [Theory]
     [InlineData(true)]
