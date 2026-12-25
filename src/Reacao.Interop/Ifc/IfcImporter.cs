@@ -768,6 +768,9 @@ public static class IfcImporter
                     .FirstOrDefault(x => x.Name == IfcNames.Kind)?.NominalValue?.Value is string k && Enum.TryParse<MaterialKind>(k, out var kind) ? kind : MaterialKind.Unspecified,
                 Fy = p.TryGetValue(IfcNames.Fy, out var fy) ? fy * stress : null,
                 Fu = p.TryGetValue(IfcNames.Fu, out var fu) ? fu * stress : null,
+                Fck = p.TryGetValue(IfcNames.Fck, out var fck) ? fck * stress : null,
+                Grade = ifc.HasProperties.SelectMany(x => x.Properties.Values).OfType<IfcPropertySingleValue>()
+                    .FirstOrDefault(x => x.Name == IfcNames.Grade)?.NominalValue?.Value as string,
             };
         }
 

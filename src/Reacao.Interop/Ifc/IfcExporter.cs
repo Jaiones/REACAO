@@ -404,6 +404,10 @@ public static class IfcExporter
             own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fy, new IfcPressureMeasure(fy * Kilo)));
         if (m.Fu is { } fu)
             own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fu, new IfcPressureMeasure(fu * Kilo)));
+        if (m.Fck is { } fck)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fck, new IfcPressureMeasure(fck * Kilo)));
+        if (m.Grade is { } grade)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Grade, new IfcLabel(grade)));
         return material;
     }
 
@@ -496,6 +500,8 @@ internal static class IfcNames
     public const string Kind = "Kind";
     public const string Fy = "Fy";
     public const string Fu = "Fu";
+    public const string Fck = "Fck";
+    public const string Grade = "Grade";
     public const string ProfileSet = "Pset_ReacaoProfile";
     public const string Catalog = "Catalog";
     public const string Axis = "AxisOnLocalY";
