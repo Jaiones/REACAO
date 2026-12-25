@@ -291,9 +291,33 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
         var last = await Collapse("colapso", data);
         Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"nó {(k ? "K" : "T")} {(round ? "circular" : "retangular")}: norma {norm:F0} kN, colapso {last:F0} kN, razão {last / norm:F2}"));
 
-        // Diagonal estreita (β < 0,6) em banzo esbelto (b₀/t₀ > 15): a fórmula da tabela 7.10 passa do colapso, até 0,76
+        // Diagonal estreita (β < 0,6) em banzo esbelto (b₀/t₀ > 15): a fórmula da tabela 7.10 passa da carga a 3% de b₀, até 0,76
         // (docs/limitacoes.md, "Nó soldado de treliça em tubo").
         Assert.InRange(last / norm, k && !round && b < 0.6 * b0 ? 0.75 : 1.0, 2.0);
+    }
+
+    /// <summary>
+    /// O modelo contra ensaio: nó KJ-22 de O. Fleischer, "Axial beanspruchte K-Knoten aus dünnwandigen Rechteckhohlprofilen",
+    /// tese, KIT, Karlsruhe, 2014, tabelas 5.2 e 5.3: 163 kN com 3% de b₀ de afundamento (medidas e f_y medidos).
+    /// </summary>
+    [Fact]
+    public async Task No_K_retangular_contra_ensaio()
+    {
+        const double b = 0.080, t = 0.003, gap = 0.0369;
+        var angle = Math.PI / 4;
+        var x = gap / 2 + b / 2 / Math.Sin(angle);
+        var last = await Collapse("colapso", JsonSerializer.Serialize(new
+        {
+            redondo = false,
+            b0 = 0.1502,
+            t0 = 0.0037,
+            perna = 1.2 * t,
+            fy = 459e3,
+            h = Hardening,
+            diagonais = new[] { -1.0, 1.0 }.Select(side => new { b, t, a = angle, x = side * x, n = side, L = 5 }),
+        }));
+        Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"KJ-22: ensaio 163 kN, modelo {last:F0} kN, razão {last / 163:F2}"));
+        Assert.InRange(last / 163, 0.85, 1.05);
     }
 
     /// <summary>
