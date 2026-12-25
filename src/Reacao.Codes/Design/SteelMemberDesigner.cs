@@ -439,6 +439,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (composite is null && m.Section.Profile is { Connection: nameof(CompositeConnection.BattenPlates) or nameof(CompositeConnection.IntermittentWeld) } loose
             && !(loose.Data?.GetValueOrDefault(loose.Connection == nameof(CompositeConnection.BattenPlates) ? nameof(CompositeData.BattenSpacing) : nameof(CompositeData.WeldSpacing)) > 0))
             return Refuse(m, SteelDesignCode.Nbr8800, "COMPOSTA_SEM_ESPACAMENTO", $"Perfil \"{profile.Designation}\" composto sem o espaçamento das {(loose.Connection == nameof(CompositeConnection.BattenPlates) ? "presilhas" : "soldas")}: informe-o na seção (ABNT NBR 8800:2024, 5.3.6).");
+        if (composite is null && m.Section.Profile is { Arrangement: nameof(CompositeArrangement.DoubleBox), Connection: nameof(CompositeConnection.BattenPlates) or nameof(CompositeConnection.IntermittentWeld) } apart
+            && apart.Data?.GetValueOrDefault(nameof(CompositeData.Separation)) > 0)
+            return Refuse(m, SteelDesignCode.Nbr8800, "COMPOSTA_AFASTADA_PENDENTE", $"Perfil \"{profile.Designation}\": dois perfis afastados ligados por presilhas formam coluna com enlace, fora de 5.3.6.2 (só vale em contato ou com chapa espaçadora). A força de flambagem pede análise de estabilidade (ABNT NBR 8800:2024, 5.3.6.4), que a verificação ainda não faz.");
         if (m.Section.Profile?.Arrangement is not null && composite is null)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, dois I em caixão ou em cruz, I com chapas laterais, I com platabandas e alveolares, laminados e de peças iguais, por enquanto.");
         if (composite is null && profile.Shape == ProfileShape.RoundBar && m.Section.Profile?.Arrangement is null)
@@ -547,6 +550,27 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             nc = r.Resistance;
             Add("nbr8800.compressao", "Compressão", Nbr8800.Ref("5.3.2"), compression, r.Trail);
         }
+
+        // Presilhas e solda descontínua: o espaçamento vira verificação própria (antes só aparecia na trilha da
+        // compressão e não reprovava a barra). Comprimida, 5.3.6.1; tracionada, 5.2.8.2.
+        if (cap.BuiltUp?.Invoke(length) is { } bu && (compression.F.N < 0 || tension.F.N > 0))
+            Add("nbr8800.composta.espacamento", "Barra composta: espaçamento das ligações", Nbr8800.Ref(compression.F.N < 0 ? "5.3.6.1" : "5.2.8.2"),
+                compression.F.N < 0 ? compression : tension, BuiltUpSpacing(bu, length, compression.F.N < 0
+                    ? 0.75 * Math.Max(lx / cap.Compression.Rx, ly / cap.Compression.Ry) : (double?)null));
+        if (cap.BuiltUp is not null && m.Section.Profile is { Connection: nameof(CompositeConnection.IntermittentWeld) } weld
+            && (compression.F.N < 0 || tension.F.N > 0))
+        {
+            var (lw, w) = (weld.Data?.GetValueOrDefault(nameof(CompositeData.WeldLength)) ?? 0, weld.Data?.GetValueOrDefault(nameof(CompositeData.WeldLeg)) ?? 0);
+            if (lw > 0 && w > 0)
+                Add("nbr8800.composta.solda", "Barra composta: trecho de solda intermitente", Nbr8800.Ref("6.2.6.2.4"),
+                    compression.F.N < 0 ? compression : tension, IntermittentWeldSegment(lw * 1e-3, w * 1e-3));
+            else
+                notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_SOLDA_SEM_DADOS", "Solda intermitente sem o comprimento do trecho ou a perna do filete: o trecho mínimo não foi conferido.", Nbr8800.Ref("6.2.6.2.4")));
+        }
+        // Com presilhas ou solda intermitente, 5.3.6.2 só vale com as ligações das pontas soldadas ou com parafusos
+        // protendidos; as intermediárias não têm força a resistir na norma (o efeito delas está em 5.3.6.3).
+        if (cap.BuiltUp is not null && compression.F.N < 0)
+            notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_LIGACAO_PONTAS", "Barra composta verificada por 5.3.6.2: as ligações das pontas entre os perfis devem ser soldadas ou com parafusos protendidos (superfície Classe A ou B), e isso precisa constar no projeto.", Nbr8800.Ref("5.3.6.2")));
 
         // Flexão em x por trecho destravado de cada mesa e por combinação: Cb do diagrama do trecho (5.4.2.3), salvo o
         // informado. Sem esforços nos pontos do trecho, Cb = 1, a favor da segurança.
@@ -757,6 +781,53 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         public string? OpeningsNote { get; init; }
     }
 
+    /// <summary>Trecho de solda intermitente de filete: comprimento efetivo de pelo menos 4·w e 40 mm (6.2.6.2.4).</summary>
+    internal static CalcStep IntermittentWeldSegment(double length, double leg)
+    {
+        var min = Math.Max(4 * leg, 0.040);
+        return new CalcStep
+        {
+            Id = "nbr8800.composta.solda",
+            Title = "Barra composta: trecho de solda intermitente",
+            Formula = "ℓ_w ≥ 4 · w e ℓ_w ≥ 40 mm",
+            Symbols = [new("ℓ_w", length, "m", "comprimento do trecho"), new("w", leg, "m", "perna do filete"), new("ℓ_w,min", min, "m", "comprimento mínimo")],
+            Value = length,
+            Unit = "m",
+            Norm = Nbr8800.Ref("6.2.6.2.4"),
+            Verdict = new TrailVerdict(length >= min - 1e-12, min / length),
+        };
+    }
+
+    /// <summary>
+    /// Espaçamento das ligações entre os perfis da composta (presilhas ou trechos de solda): ℓ/r_min de um perfil até
+    /// 3/4 da maior esbeltez da composta na compressão (5.3.6.1) ou até 300 na tração (5.2.8.2), e na compressão pelo
+    /// menos duas ligações intermediárias, o que pede ℓ ≤ L/3 (5.3.6.1).
+    /// </summary>
+    internal static CalcStep BuiltUpSpacing(BuiltUpMember b, double length, double? compressionLimit)
+    {
+        var component = b.Spacing / b.ComponentMinRadius;
+        var limit = compressionLimit ?? 300;
+        var u = component / limit;
+        if (compressionLimit is not null)
+            u = Math.Max(u, b.Spacing / (length / 3));
+        var max = Math.Min(limit * b.ComponentMinRadius, compressionLimit is null ? double.PositiveInfinity : length / 3);
+        return new CalcStep
+        {
+            Id = "nbr8800.composta.espacamento",
+            Title = "Barra composta: espaçamento das ligações",
+            Formula = compressionLimit is null ? "ℓ / r_min ≤ 300" : "ℓ / r_min ≤ 3/4 · (L/r)0; ℓ ≤ L/3 (duas ligações intermediárias)",
+            Symbols =
+            [
+                new("ℓ", b.Spacing, "m", "distância entre ligações"), new("r_min", b.ComponentMinRadius, "m", "raio mínimo de um perfil"),
+                new("ℓ/r_min", component, "", "esbeltez de um perfil entre ligações"), new("limite", limit, "", compressionLimit is null ? "tração" : "3/4 · (L/r)0"),
+            ],
+            Value = component,
+            Norm = Nbr8800.Ref(compressionLimit is null ? "5.2.8.2" : "5.3.6.1"),
+            Verdict = new TrailVerdict(u <= 1 + 1e-9, u),
+            Comment = $"Espaçamento máximo: {max.ToString("0.###", CultureInfo.InvariantCulture)} m.",
+        };
+    }
+
     /// <summary>
     /// Compostas laminadas que a fachada verifica, ou nulo (outra disposição, peças diferentes, ligação genérica):
     /// dupla cantoneira em T, dois U em I ou em caixão (abas para dentro, soldados), I com chapas laterais e I com
@@ -872,7 +943,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     (steel, m) => Nbr8800FlexureShapes.CapChannelMinorAxis(web, c.Ix, c.Zx, dc, bc, tfc, steel, m));
             }
 
-            case (CompositeArrangement.DoubleBox, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI && (spacing is not null || gap == 0):
+            case (CompositeArrangement.DoubleBox, CatalogI i) when profile.Shape == ProfileShape.ParallelFlangeI && gap == 0:
             {
                 // Dois I lado a lado: soma dos dois, cada um com metade do esforço e a sua FLT. A seção fechada pela solda
                 // resistiria mais (a favor da segurança). Com presilhas, barra composta de 5.3.6 com K_i = 0,86.
