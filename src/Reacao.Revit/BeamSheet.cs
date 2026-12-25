@@ -108,7 +108,8 @@ public static class BeamSheet
             var axis = Axis(rebar);
             var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;
             var legsUp = straight < -ModelReader.ToFeet(0.02);
-            Tag(doc, side, rebar, tag, at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
+            // Posição em vários conjuntos: a etiqueta diria só a quantidade do primeiro.
+            Tag(doc, side, rebar, rebars.Count(r => MarkOf(r) == MarkOf(rebar)) == 1 ? tag : TagType(doc, "chamada", warnings), at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
         }
 
         for (var i = 0; i < upper.Count; i++)

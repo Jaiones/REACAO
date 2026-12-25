@@ -361,7 +361,8 @@ internal static class PieceSheets
             SheetKey.Set(doc, key, RebarsOf(doc, hosts));
             Renumber(doc, sheet, warnings);
             pieces.Sort();
-            sheet.Name = $"Armação {(pieces.Count == 1 ? $"{kind.Of} {pieces[0]}" : $"{kind.Many} {Names(kind.Code, pieces)}")}";
+            // Curto: no carimbo do projeto cabem uns 25 caracteres numa linha.
+            sheet.Name = pieces.Count == 1 ? $"Armação {kind.Of} {pieces[0]}" : $"{char.ToUpperInvariant(kind.Many[4])}{kind.Many[5..]} {Names(kind.Code, pieces)}";
         });
         Do(doc, "Lugar das etiquetas", () =>
         {
@@ -387,7 +388,7 @@ internal static class PieceSheets
     }
 
     private static string Names(string code, List<int> pieces) => pieces.Count > 2 && pieces[^1] - pieces[0] == pieces.Count - 1 ? $"{code}{pieces[0]} a {code}{pieces[^1]}"
-        : string.Join(", ", pieces.Take(3).Select(p => $"{code}{p}")) + (pieces.Count > 3 ? $" e mais {pieces.Count - 3}" : "");
+        : string.Join(", ", pieces.Take(pieces.Count > 3 ? 2 : 3).Select(p => $"{code}{p}")) + (pieces.Count > 3 ? $" e mais {pieces.Count - 2}" : "");
 
     /// <summary>O número seguinte ao maior das folhas do projeto que são só número.</summary>
     internal static string NextNumber(Document doc, ViewSheet but)

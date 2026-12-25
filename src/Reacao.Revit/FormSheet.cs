@@ -123,7 +123,7 @@ public static class FormSheet
         var (low, high) = (here.Min(p => p.Z), here.Max(p => p.Z));
         var corners = here.Concat(columns.SelectMany(Corners).Select(p => new XYZ(p.X, p.Y, high))).ToList();
         var middle = Middle(corners);
-        var view = SlabSheet.Plan(doc, level, low, high, name, $"Forma do pavimento {level.Name} (nível {Millimeters(level.Elevation) / 10:0})");
+        var view = SlabSheet.Plan(doc, level, low, high, name, $"Forma do pavimento {level.Name} (nível {(Millimeters(level.Elevation) / 1000).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m)");
         // Só a estrutura do pavimento, sem os outros elementos do modelo nem as marcas das outras vistas.
         ElementId[] shown = [.. new[] { BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Walls, BuiltInCategory.OST_Stairs }.Select(c => new ElementId(c))];
         ElementId[] marks = [.. new[] { BuiltInCategory.OST_Elev, BuiltInCategory.OST_Sections, BuiltInCategory.OST_Callouts, BuiltInCategory.OST_ReferenceViewer }.Select(c => new ElementId(c))];
