@@ -120,6 +120,13 @@ public sealed record AnalysisSettings
     /// </summary>
     public bool ConstructionSequence { get; init; }
 
+    /// <summary>
+    /// Redução das cargas variáveis de uso nos pilares (NBR 6120:2019, 6.12): a força normal de dimensionamento dos
+    /// trechos de pilar usa a dos casos variáveis de uso reduzida pelos pisos de <see cref="StructuralModel.LoadReductionFloors"/>.
+    /// Falso = sem redução (a tela de redução segue só como consulta).
+    /// </summary>
+    public bool LoadReduction { get; init; }
+
     private static readonly PDeltaSettings DefaultPDelta = new();
     private static readonly ModalSettings DefaultModal = new();
     private static readonly BucklingSettings DefaultBuckling = new();

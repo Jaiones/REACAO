@@ -76,7 +76,7 @@ public class CoreShapeGuardTests
     [Fact]
     public void Format_5_analysis_settings_have_known_properties() =>
         // Formato 5 (ADR 0048): motor oficial; registro imutável, passa inteiro pela ponte. ConstructionSequence no formato 39.
-        Assert.Equal("Buckling,ConstructionSequence,Engine,Imperfection,IsDefault,MemberDivisions,Modal,PDelta", Shape(typeof(AnalysisSettings)));
+        Assert.Equal("Buckling,ConstructionSequence,Engine,Imperfection,IsDefault,LoadReduction,MemberDivisions,Modal,PDelta", Shape(typeof(AnalysisSettings)));
 
     [Fact]
     public void Format_8_assistant_log_has_known_properties()

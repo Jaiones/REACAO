@@ -1,4 +1,5 @@
 using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using Reacao.Editor.Scene;
 
@@ -23,6 +24,10 @@ public sealed class ResultDesignForces : IDesignForces
     // combinação. Ficam com esta instância: guardar com o resultado custava ~300 MB no prédio de 8 pavimentos.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), SectionForces[]> _stations = new();
 
+    // Redução da NBR 6120 (6.12): por trecho de pilar do cálculo, quanto sai da força normal de cada caso variável de uso.
+    private readonly Dictionary<int, (string Case, double Cut)[]> _reduction;
+    private readonly Dictionary<string, Dictionary<string, double>> _factors;
+
     // Barras que chegam a cada nó e nós presos por outra coisa, para achar a ponta livre do balanço.
     private readonly Lazy<ILookup<int, int>> _touching;
     private readonly Lazy<HashSet<int>> _held;
@@ -42,6 +47,53 @@ public sealed class ResultDesignForces : IDesignForces
             .Concat(_model.Shells.SelectMany(s => s.Nodes).Concat(_model.Solids.SelectMany(s => s.Nodes)).Concat(_model.Diaphragms.SelectMany(d => d.Nodes)).Select(n => n.Id))
             .Concat(_model.EqualConstraints.SelectMany(c => c.Nodes).Select(n => n.Id)).Concat(_model.RigidBodies.SelectMany(c => c.Nodes).Select(n => n.Id)).ToHashSet());
         Combinations = combinations.Select(s => new DesignCombination(s.Name, IsUltimate(s.Name))).ToList();
+        var plumb = set.Plumb ?? _model;
+        _reduction = plumb.Analysis.LoadReduction ? LoadReduction(_model, plumb.LoadReductionFloors, _cases) : [];
+        _factors = _reduction.Count == 0 ? [] : _model.Combinations.GroupBy(c => c.Name)
+            .ToDictionary(g => g.Key, g => g.First().Terms.GroupBy(t => t.Case.Name).ToDictionary(t => t.Key, t => t.Sum(x => x.Factor)));
+    }
+
+    /// <summary>Caso que a NBR 6120 (6.12) deixa reduzir: variável de uso normal, fora vento, temperatura e ponte rolante.</summary>
+    internal static bool Reducible(LoadCase c) =>
+        c.Nature == LoadNature.Variable && c.Occurrence == LoadOccurrence.Normal && c.Imperfection is null && c.PsiClass != Nbr8681.CraneRunwayPsi;
+
+    /// <summary>
+    /// Parcela tirada da força normal de cada trecho de pilar, por caso redutível: N do caso no topo do trecho menos Σ αₙ·ΔNₙ
+    /// dos pisos acima (<see cref="Nbr6120Reduction"/>). Só são pisos as cotas gravadas; os nós entre elas (divisões, trechos)
+    /// ficam com o α do piso de cima. Piso sem uso gravado não é redutível.
+    /// </summary>
+    internal static Dictionary<int, (string Case, double Cut)[]> LoadReduction(StructuralModel model, IReadOnlyList<LoadReductionFloor> floors, IReadOnlyDictionary<string, ResultState> cases)
+    {
+        var reducible = model.LoadCases.Where(Reducible).Select(c => c.Name).Where(cases.ContainsKey).ToList();
+        var cut = new Dictionary<int, List<(string, double)>>();
+        if (reducible.Count == 0 || floors.Count == 0)
+            return [];
+        var rules = Nbr6120.Edition2019.Rules;
+        foreach (var stack in Nbr6120Reduction.ColumnStacks(model))
+        {
+            var floorOf = stack.FloorElevationsTopDown.Select(z => floors.FirstOrDefault(f => Math.Abs(f.Elevation - z) < 1e-6)).ToList();
+            var listed = floorOf.Where(f => f is not null).Select(f => new FloorUse(f!.Use, f.Reducible)).ToList();
+            var alphas = rules.ReductionMultipliers(listed);
+            foreach (var name in reducible)
+            {
+                var state = cases[name].State!;
+                double above = 0, reduced = 0, alpha = 1;
+                var k = 0;
+                for (var i = 0; i < stack.SegmentsTopDown.Count; i++)
+                {
+                    var m = stack.SegmentsTopDown[i];
+                    if (floorOf[i] is not null)
+                        alpha = alphas[k++];
+                    var n = state.InternalForcesAt(m.Id, m.Start.Z >= m.End.Z ? 0 : m.Length).N;
+                    reduced += alpha * (n - above);
+                    above = n;
+                    if (n != reduced)
+                        (cut.TryGetValue(m.Id, out var list) ? list : cut[m.Id] = []).Add((name, n - reduced));
+                }
+            }
+        }
+
+        return cut.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
     }
 
     public IReadOnlyList<DesignCombination> Combinations { get; }
@@ -62,11 +114,16 @@ public sealed class ResultDesignForces : IDesignForces
         return _members.TryGetValue(memberId, out var m) ? (m.Start, m.End, m.Length) : null;
     }
 
-    private static SectionForces At(ResultState result, int memberId, double x)
+    private SectionForces At(ResultState result, int memberId, double x, string? combination = null)
     {
         var (piece, at) = result.Locate(memberId, x);
         var f = result.State!.InternalForcesAt(piece, at);
-        return new SectionForces(x, f.N, f.Vy, f.Vz, f.T, f.My, f.Mz);
+        var n = f.N;
+        // Redução linear por cima da combinação: em P-Delta a parcela tirada é a de 1ª ordem do caso.
+        if (combination is not null && _reduction.TryGetValue(piece, out var cuts) && _factors.TryGetValue(combination, out var factors))
+            foreach (var (name, cut) in cuts)
+                n -= factors.GetValueOrDefault(name) * cut;
+        return new SectionForces(x, n, f.Vy, f.Vz, f.T, f.My, f.Mz);
     }
 
     public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
@@ -104,7 +161,7 @@ public sealed class ResultDesignForces : IDesignForces
             }
         }
 
-        return xs.Select(x => At(result, memberId, x)).ToArray();
+        return xs.Select(x => At(result, memberId, x, combination)).ToArray();
     }
 
     /// <summary>Esforços numa posição qualquer da barra, para os pontos do Cb (NBR 8800, 5.4.2.3).</summary>
@@ -112,7 +169,7 @@ public sealed class ResultDesignForces : IDesignForces
     {
         if (!_states.TryGetValue(combination, out var result) || Span(memberId) is null)
             return null;
-        return At(result, memberId, x);
+        return At(result, memberId, x, combination);
     }
 
     public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) =>
