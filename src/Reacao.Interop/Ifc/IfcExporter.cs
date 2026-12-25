@@ -94,11 +94,14 @@ public static class IfcExporter
                 },
             };
             members[m.Id] = member;
+            // Dados de projeto do Reação (tipo da barra, flambagem, flechas) e furos na alma, para a volta: outros programas ignoram.
+            var ownMember = new List<IfcProperty>();
             if (m.Design is { IsDefault: false } design)
-            {
-                // Dados de projeto do Reação (tipo da barra, flambagem, flechas), para a volta: outros programas ignoram.
-                _ = new IfcPropertySet(member, IfcNames.MemberSet, [new IfcPropertySingleValue(db, IfcNames.Design, new IfcText(IfcNames.Json(design)))]);
-            }
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Design, new IfcText(IfcNames.Json(design))));
+            if (m.WebOpenings.Count > 0)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.WebOpenings, new IfcText(IfcNames.Json(m.WebOpenings))));
+            if (ownMember.Count > 0)
+                _ = new IfcPropertySet(member, IfcNames.MemberSet, ownMember);
         }
 
         // Lajes e paredes: superfície do modelo analítico (contorno, aberturas, espessura e material).
@@ -498,6 +501,7 @@ internal static class IfcNames
     public const string Axis = "AxisOnLocalY";
     public const string MemberSet = "Pset_ReacaoMember";
     public const string Design = "Design";
+    public const string WebOpenings = "WebOpenings";
     public const string PlateSet = "Pset_ReacaoPlate";
     public const string SlabSystem = "System";
     public const string Regions = "Regions";
