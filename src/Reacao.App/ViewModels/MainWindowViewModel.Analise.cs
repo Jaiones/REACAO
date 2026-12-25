@@ -262,6 +262,14 @@ public sealed partial class MainWindowViewModel
                 notes += " " + _l.Format("analysis.foundationsFail", failing);
         }
 
+        if (doc.PileGroups.Count > 0 && set.Model is not null)
+        {
+            var failing = Reacao.Editor.Results.SlabChecks.PileGroups(Reacao.Editor.Document.ModelBridge.ToModel(doc), set)
+                .Count(g => g.Result.Checks.Any(c => !c.Ok));
+            if (failing > 0)
+                notes += " " + _l.Format("analysis.pilesFail", failing);
+        }
+
         return notes;
     }
 

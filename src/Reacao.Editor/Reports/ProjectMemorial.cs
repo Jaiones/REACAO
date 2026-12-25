@@ -91,6 +91,8 @@ public static partial class ProjectMemorial
         }
         if (loads is not null)
             chapters.Add(loads);
+        if (Piles(document, set) is { } piles)
+            chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
         if (ultimate && Stability(document, set, forces) is { } stability)
@@ -264,7 +266,35 @@ public static partial class ProjectMemorial
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
-        });
+        }).Concat(SlabChecks.PileGroups(model, set).Select(r => ApostilaElement.From(r.Result) with
+        {
+            Name = $"Grupo de estacas {r.Group.Id} ({r.Piles.Count} estacas de {N(r.Group.Diameter)} m)",
+            Group = FoundationGroup,
+            Member = null,
+            Node = r.Result.MemberId,
+        }));
+
+    /// <summary>Reação e recalque de cada estaca dos grupos (formato 44, ADR 0268), com os dados da interação.</summary>
+    private static MemorialChapter? Piles(StructuralModel model, ResultSet set)
+    {
+        var groups = SlabChecks.PileGroups(model, set);
+        if (groups.Count == 0)
+            return null;
+        static string Or(double? v, string format) => v is { } x ? double.IsFinite(x) ? N(x, format) : "∞" : "—";
+        return new MemorialChapter("Estacas em grupo",
+            ["Cada estaca carregada afunda as vizinhas (interação de Randolph e Wroth, 1979, com o fator ξ de Mylonakis e Gazetas, 1998). Rk são as reações de serviço, Rd a de cálculo e w o maior recalque de serviço da cabeça; valor negativo é tração. A punção usa a taxa mínima de armadura da laje.",
+             .. groups.Select(g => $"Grupo {g.Group.Id}: D = {N(g.Group.Diameter)} m, raio de influência r_m = {N(g.Group.InfluenceRadius)} m, ξ = {N(g.Group.Interaction)}, carga admissível {(g.Group.Capacity is { } c ? N(c, "0.#") + " kN" : "não informada")}.")],
+            groups.Select(g => new MemorialTable($"Grupo {g.Group.Id}: reações e recalques",
+                ["Nó", "x (m)", "y (m)", "Rk,máx (kN)", "Rk,mín (kN)", "Rd,máx (kN)", "w (mm)", "Rk / Radm", "Punção"],
+                g.Piles.Select(p => (IReadOnlyList<string>)[p.Node.ToString(PtBr), N(p.X), N(p.Y), Or(p.Max, "0.0"), Or(p.Min, "0.0"), Or(p.Design, "0.0"),
+                    Or(p.Settlement * 1000, "0.00"), Or(p.Utilization, "0.00"), Or(p.Punching, "0.00")]).ToList())
+            {
+                Failing = g.Piles.Select((p, i) => (p, i)).Where(t => t.p.Utilization > 1 || t.p.Punching > 1).Select(t => t.i).ToHashSet(),
+            }).ToList())
+        {
+            Norms = [new NormReference("ABNT NBR 6122", "2019"), new NormReference("ABNT NBR 6118", "2023", "19.5")],
+        };
+    }
 
     /// <summary>Vento da NBR 6123: os dados do projeto e a pressão dinâmica no topo, com S1, S2 e S3 citados.</summary>
     private static MemorialChapter? Wind(StructuralModel model)
@@ -531,7 +561,7 @@ public static partial class ProjectMemorial
             });
             tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Situação"],
-                punching.Select(r => (IReadOnlyList<string>)[r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, N(r.Fsd, "0.#"),
+                punching.Select(r => (IReadOnlyList<string>)[r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
                     $"{N(r.Result.TauSdC / 1000, "0.00")} / {N(r.Result.TauRd2 / 1000, "0.00")}",
                     $"{N(r.Result.TauSdC1 / 1000, "0.00")} / {N(r.Result.TauRd1 / 1000, "0.00")}",
                     r.Result.NeedsReinforcement ? Cm2(r.Result.AswRequired) : "—",

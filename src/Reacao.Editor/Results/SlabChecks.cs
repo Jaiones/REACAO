@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Concrete.Slabs;
 using Reacao.Core.Model;
 using Reacao.Core.Preprocessing;
@@ -31,12 +32,15 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
 /// <param name="Plate">A placa, ou a primeira delas quando várias se encontram no pilar.</param>
 /// <param name="Position">Interno, borda ou canto, pelo ângulo de laje em volta do nó, somadas as placas que se encontram nele.</param>
-/// <param name="Fsd">Força de punção: o normal do pilar de baixo menos o do de cima, kN.</param>
+/// <param name="Fsd">Força de punção: o normal do pilar de baixo menos o do de cima, kN; no pilar que nasce na laje (radier), o normal dele.</param>
 /// <param name="TendonLift">Σ Pk,inf·sen α dos cabos que atravessam C' (19.5.5), kN; a conta usa FSd − ela.</param>
 /// <param name="Utilization">O maior entre τSd/τRd2 no contorno C e τSd/τRd1 no C' (acima de 1 no C' pede armadura de punção).</param>
 public sealed record PunchingRow(int Column, int Plate, PunchingPosition Position, string Combination, double Fsd, double Msd1, double Msd2,
     PunchingResult Result, double Utilization, PunchingCase Case = PunchingCase.Plain, double TendonLift = 0)
 {
+    /// <summary>Reações das estacas sob o radier com centro dentro de C', que descem direto; a conta usa FSd menos elas (kN).</summary>
+    public double PileRelief { get; init; }
+
     /// <summary>A biela junto ao pilar não esmaga; a armadura de punção (se pedida) resolve o resto.</summary>
     public bool Ok => Result.CrushingOk;
 }
@@ -119,7 +123,11 @@ public static partial class SlabChecks
             var (c1, c2) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
             var position = PositionOf(around.Sum(s => AngleAt(s.Plate, node)));
             var perShell = around.SelectMany(s => s.PerShell).ToDictionary(kv => kv.Key, kv => kv.Value);
-            var (rhoX, rhoY) = Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy);
+            // Pilar que nasce na laje (radier ou transição) empurra para baixo: a face tracionada é a de baixo.
+            var raft = below is null;
+            var (rhoX, rhoY) = Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy, raft);
+            var piles = raft ? document.PileGroups.SelectMany(g => g.Nodes, (g, id) => (g.Diameter, Node: document.Nodes.FirstOrDefault(n => n.Id == id)))
+                .Where(p => p.Node is not null && around.Any(s => OnPlane(s.Plate, p.Node))).ToList() : [];
             // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C (só pilar interno).
             // shortcut: capitel só quando está inteiro numa placa; repartido entre placas fica de fora, a favor da segurança.
             var capital = position == PunchingPosition.Interior && around.Count == 1 ? Capital(document, plate, node, c1, c2, dx) : null;
@@ -134,8 +142,11 @@ public static partial class SlabChecks
             {
                 var bottom = below is null ? null : forces.ForcesAt(below.Id, combination, below.Length);
                 var top = above is null ? null : forces.ForcesAt(above.Id, combination, 0);
-                var reaction = Math.Abs(bottom?.N ?? 0) - Math.Abs(top?.N ?? 0);
-                var fsd = Math.Max(0, reaction - lift);
+                var reaction = raft ? Math.Abs(top?.N ?? 0) : Math.Abs(bottom?.N ?? 0) - Math.Abs(top?.N ?? 0);
+                var relief = piles.Count == 0 || top is not { N: < 0 } ? 0 : PiledRaft.InsideC1(new RaftColumn(node.X, node.Y, c1, c2, reaction),
+                    piles.Select(p => new RaftPile(p.Node!.X, p.Node.Y, p.Diameter, 0, PileReaction(set, combination, p.Node.Id) ?? 0, 0)),
+                    (dx + dy) / 2).Sum(p => Math.Max(p.Design, 0));
+                var fsd = Math.Max(0, reaction - lift - relief);
                 var msd1 = Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
                 var msd2 = Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
                 var (result, u) = position switch
@@ -149,7 +160,7 @@ public static partial class SlabChecks
                     _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, thickness)),
                 };
                 if (worst is null || u > worst.Utilization)
-                    worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, lift);
+                    worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, lift) { PileRelief = relief };
             }
 
             if (worst is not null)
@@ -394,13 +405,13 @@ public static partial class SlabChecks
             Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null);
     }
 
-    // ρ das armaduras de topo junto ao pilar: média das cascas que tocam o nó, com a mínima por baixo (19.5.3.2).
+    // ρ das armaduras de topo junto ao pilar (de baixo no pilar que nasce na laje): média das cascas que tocam o nó, com a mínima por baixo (19.5.3.2).
     private static (double X, double Y) Rho(StructuralModel analysis, Node node,
-        Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell, SlabFlexureRow row, double dx, double dy)
+        Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell, SlabFlexureRow row, double dx, double dy, bool bottom)
     {
         var around = analysis.Shells.Where(s => perShell.ContainsKey(s.Id) && s.Nodes.Any(n => n.Id == node.Id)).Select(s => perShell[s.Id]).ToList();
-        var asx = around.Count == 0 ? row.AsTopX : Math.Max(around.Average(a => a.Tx), row.AsMinTop);
-        var asy = around.Count == 0 ? row.AsTopY : Math.Max(around.Average(a => a.Ty), row.AsMinTop);
+        var asx = around.Count == 0 ? (bottom ? row.AsBottomX : row.AsTopX) : Math.Max(around.Average(a => bottom ? a.Bx : a.Tx), bottom ? row.AsMinBottom : row.AsMinTop);
+        var asy = around.Count == 0 ? (bottom ? row.AsBottomY : row.AsTopY) : Math.Max(around.Average(a => bottom ? a.By : a.Ty), bottom ? row.AsMinBottom : row.AsMinTop);
         return (asx / dx, asy / dy);
     }
 
