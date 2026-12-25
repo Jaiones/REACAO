@@ -225,11 +225,14 @@ public static class AnalysisRunner
         var need = each * combinations;
         if (need <= 0.8 * freeBytes)
             return null;
-        return new ResultMessage(MessageSeverity.Error, "MEMORIA_INSUFICIENTE",
+        return new ResultMessage(MessageSeverity.Error, MemoryShortCode,
             $"As {combinations} combinações, resolvidas uma a uma (tirantes, base que descola ou 2ª ordem), precisam de cerca de " +
             $"{need / 1e9:0.0} GB para guardar os resultados, e há {freeBytes / 1e9:0.0} GB livres. Nada foi calculado. Feche outros " +
             "programas ou reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas).", []);
     }
+
+    /// <summary>Código do erro de <see cref="CombinationMemory"/>: combinações que não cabem na memória livre, nada calculado.</summary>
+    public const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
 
     /// <summary>Memória física livre agora (bytes).</summary>
     private static long FreeMemory()

@@ -26,7 +26,7 @@ public sealed class CombinationMemoryTests
         Assert.Null(AnalysisRunner.CombinationMemory(model, 12_096, 8_000_000_000));
         var refused = AnalysisRunner.CombinationMemory(model, 12_096, 1_000_000_000);
         Assert.NotNull(refused);
-        Assert.Equal("MEMORIA_INSUFICIENTE", refused!.Code);
+        Assert.Equal(AnalysisRunner.MemoryShortCode, refused!.Code);
         Assert.Equal(MessageSeverity.Error, refused.Severity);
         Assert.Contains("12096", refused.Text);
     }
