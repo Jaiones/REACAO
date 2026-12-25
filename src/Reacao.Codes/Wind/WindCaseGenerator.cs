@@ -114,6 +114,10 @@ public static class WindCaseGenerator
     /// </summary>
     public const double OpenFaceSuctionCpi = -1.1;
 
+    // Descrições dos casos com vírgula decimal, como o resto do memorial; o nome do caso fica com ponto (entra nas
+    // combinações e nos arquivos gravados).
+    private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+
     private static double HighSuctionCpi(Nbr6123 code, double ratio) =>
         ratio >= 6 ? OpenFaceSuctionCpi : code.Coefficients.InternalPressure(Permeability.DominantOpeningHighSuction, ratio)[0];
 
@@ -591,8 +595,8 @@ public static class WindCaseGenerator
                 var tag = side == 0 ? "" : side > 0 ? " e+" : " e−";
                 var (thrust, arm) = (0.0, 0.0);
                 var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}{tag}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
-                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m²"
-                    + (side == 0 ? "." : $", resultante deslocada {side * e:+0.##;-0.##} m na direção {(Math.Abs(across.X) > 0.5 ? "X" : "Y")} (6.1.4).");
+                load.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m²")
+                    + (side == 0 ? "." : string.Create(PtBr, $", resultante deslocada {side * e:+0.##;-0.##} m na direção {(Math.Abs(across.X) > 0.5 ? "X" : "Y")} (6.1.4)."));
                 foreach (var t in terms)
                 {
                     var inward = t.S0 + side * t.S1 - c * t.S2;
@@ -827,7 +831,7 @@ public static class WindCaseGenerator
                     continue;
                 }
                 var drag = new LoadCase($"Vento {direction:0}° cobertura isolada atrito") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
-                drag.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}° paralelo à geratriz, atrito Ft = {f.Coeficiente:0.0#}·q·a·b ({f.Item}), q = {q:0.###} kN/m².";
+                drag.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}° paralelo à geratriz, atrito Ft = {f.Coeficiente:0.0#}·q·a·b ({f.Item}), q = {q:0.###} kN/m².");
                 foreach (var (panel, normal, _) in roofs)
                     drag.Add(new PanelLoad(panel.Id, f.Coeficiente * q * Math.Abs(normal.Z) * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
                 cases.Add(new WindCase(drag, direction, 0));
@@ -867,7 +871,7 @@ public static class WindCaseGenerator
                     down = (_, normal, _) => Vector3.Dot(Up(normal), w) < 0 ? cpb : cps;
                 }
                 var load = new LoadCase($"Vento {direction:0}° cobertura isolada carregamento {loading}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
-                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}°, carregamento {loading} (Tabela {(oneSlope ? "24" : "25")}), q = {q:0.###} kN/m².";
+                load.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}°, carregamento {loading} (Tabela {(oneSlope ? "24" : "25")}), q = {q:0.###} kN/m².");
                 foreach (var (panel, normal, _) in roofs)
                 {
                     var pushDown = AreaAverage(panel.Outline, p => q * down(panel, normal, p));
