@@ -212,6 +212,44 @@ public static class GroupOptimizer
         var jointGroups = passingJoints is { Count: > 0 } && lastForces is not null
             ? KeepJoints(document, work, chosen, ok, utilization, passingJoints, lastForces, designer, leads, cancellationToken) : [];
         current = ApplyAll(document, work, chosen);
+        // Os grupos que subiram pelos nós mudam a rigidez: a última análise já não vale para os outros (na Warren o banzo ia de
+        // 96 % a 109 % na P-Delta refeita). Calcula de novo e sobe o grupo que deixar de atender, até a análise confirmar.
+        for (var extra = 0; jointGroups.Count > 0 && extra < 3; extra++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var again = analyze(current) ?? firstOrder?.Invoke(current);
+            if (again is null)
+                break;
+            analyses++;
+            var forces = new CachedDesignForces(again);
+            var raised = false;
+            for (var i = 0; i < work.Count; i++)
+            {
+                if (!ok[i])
+                    continue;
+                var results = Trial(current, work[i].Group.Members, chosen[i], work[i].Axis, forces, designer, cancellationToken);
+                if (results.All(Passes))
+                {
+                    utilization[i] = results.Max(r => r.Utilization);
+                    continue;
+                }
+
+                var up = work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter)
+                    .Select(p => (p, R: Trial(current, work[i].Group.Members, p, work[i].Axis, forces, designer, cancellationToken)))
+                    .FirstOrDefault(t => t.R.All(Passes));
+                if (up.p is null)
+                {
+                    ok[i] = false;
+                    continue;
+                }
+
+                (chosen[i], utilization[i], raised) = (up.p, up.R.Max(r => r.Utilization), true);
+            }
+
+            current = ApplyAll(document, work, chosen);
+            if (!raised)
+                break;
+        }
 
         // Grupo sem perfil que atenda fica como está (antes = depois), sem entrar na troca.
         var choices = work.Select((w, i) => ok[i]
