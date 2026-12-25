@@ -142,7 +142,14 @@ public static class BracingTemplates
         static bool Upright(Member m, int node) => Math.Abs(Direction(m, node).Z) >= Math.Cos(25 * Math.PI / 180);
         var others = model.Members.Where(m => m != brace && m != support && (m.Start.Id == node || m.End.Id == node) && Framing(m)
             && !(Upright(support, node) && !Upright(m, node))).ToList();
-        if (others.Count == 0 || others.Any(m => Vector3.Dot(Direction(m, node), d) < -0.99))
+        // Pilar que segue pelo nó (acima e abaixo): as vigas dos dois lados terminam na face dele, mesmo alinhadas; a cartela
+        // na viga recua da face do pilar e da chapa de extremidade da viga.
+        var column = others.Where(m => Upright(m, node)).ToList();
+        if (!Upright(support, node) && column.Any(a => column.Any(b => Vector3.Dot(Direction(a, node), Direction(b, node)) < -0.99)))
+        {
+            others = column;
+        }
+        else if (others.Count == 0 || others.Any(m => Vector3.Dot(Direction(m, node), d) < -0.99))
         {
             return 0;
         }
@@ -1650,14 +1657,30 @@ public static class BracingTemplates
 
             // Nó sem barra de apoio (canto da treliça: ponta do banzo, montante e diagonal, todas de cantoneira): chapa de nó
             // com todas parafusadas ou soldadas nela, como no cruzamento.
-            if (!supported.Contains(node.Id) && braces.Count >= 2 && here.Where(m => m.Design?.Role != MemberRole.Purlin).All(braces.Contains)
-                && !braces.Any(b => existing.Contains((node.Id, b.Id))) && Coplanar(braces, node.Id))
+            // Banzo emendado no nó com barras fora do plano da treliça (contravento da cobertura na cumeeira): a chapa de nó leva
+            // só as do plano do banzo, e as de fora vão em cartela no banzo.
+            var cutChords = chordSplices.TryGetValue(node.Id, out var cutHere) ? braces.Where(b => b.Id == cutHere.A || b.Id == cutHere.B).ToList() : [];
+            var plate = cutChords.Count == 2 && !Coplanar(braces, node.Id) && Coplanar(cutChords, node.Id)
+                ? braces.Where(b => cutChords.Contains(b) || Coplanar([.. cutChords, b], node.Id)).ToList()
+                : braces;
+            if (!supported.Contains(node.Id) && plate.Count >= 2 && here.Where(m => m.Design?.Role != MemberRole.Purlin).All(braces.Contains)
+                && !plate.Any(b => existing.Contains((node.Id, b.Id))) && Coplanar(plate, node.Id))
             {
-                var ids = braces.Select(b => b.Id).ToList();
-                var x = braces.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
+                var ids = plate.Select(b => b.Id).ToList();
+                var x = plate.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
                 created.Add(Crossing(model, next, node.Id, x));
-                keys[next++] = $"chapa-no|{string.Join("|", braces.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
-                continue;
+                keys[next++] = $"chapa-no|{string.Join("|", plate.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
+                if (plate.Count == braces.Count)
+                {
+                    continue;
+                }
+
+                foreach (var b in plate)
+                {
+                    existing.Add((node.Id, b.Id));
+                }
+
+                braces = [.. braces.Except(plate), .. cutChords];
             }
 
             var sized = new List<(Member Brace, Member Support, BraceLayout Layout)>();
@@ -1670,7 +1693,7 @@ public static class BracingTemplates
 
                 // O apoio cujo plano com a diagonal contém outra barra do nó (o painel do contraventamento: pilar e escora na
                 // parede, viga e escora na cobertura) vem antes; senão a diagonal de parede iria para a viga do beiral.
-                var choice = here.Except(braces).Where(m => m.Design?.Role != MemberRole.Purlin)
+                var choice = here.Except(braces.Except(cutChords)).Where(m => m != brace && m.Design?.Role != MemberRole.Purlin)
                     .Select(m => (Member: m, Plane: PlaneOf(model, node.Id, brace, m)))
                     .Where(x => x.Plane is not null)
                     .OrderByDescending(x => Panel(here, brace, x.Member, node.Id))
@@ -1852,9 +1875,18 @@ public static class BracingTemplates
     /// banzo contínuo, não uma ponta. A dobra cobre o banzo curvo ou poligonal da treliça (Warren e Pratt com alturas
     /// diferentes); a cumeeira mais inclinada fica como duas pontas.
     /// </summary>
+    // Pilar que segue pelo nó (acima e abaixo): o banzo deitado dos dois lados termina na face dele, mesmo em linha.
     private static bool Continues(Member m, int node, StructuralModel model) =>
         model.Members.Any(o => o != m && (o.Start.Id == node || o.End.Id == node) && o.Section.Name == m.Section.Name
-            && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink));
+            && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink))
+        && !(Math.Abs(Direction(m, node).Z) < Math.Cos(25 * Math.PI / 180) && ColumnThrough(model, node));
+
+    private static bool ColumnThrough(StructuralModel model, int node)
+    {
+        var up = model.Members.Where(o => (o.Start.Id == node || o.End.Id == node) && o.Design?.Role == MemberRole.Column
+            && Math.Abs(Direction(o, node).Z) >= Math.Cos(25 * Math.PI / 180)).ToList();
+        return up.Any(a => up.Any(b => Vector3.Dot(Direction(a, node), Direction(b, node)) < -0.99));
+    }
 
     /// <summary>Maior dobra do banzo contínuo num nó (rad).</summary>
     public const double Kink = 20 * Math.PI / 180;
