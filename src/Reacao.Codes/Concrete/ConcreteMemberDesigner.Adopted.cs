@@ -1,0 +1,53 @@
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Concrete;
+
+public sealed partial class ConcreteMemberDesigner
+{
+    /// <summary>
+    /// Armadura editada (formato 26) contra a necessária: sem isso, a barra com menos aço que o cálculo pede saía como
+    /// "atende", porque as verificações comparam a armadura necessária com a máxima. Viga: a face tracionada de cada
+    /// flexão (My positivo traciona a de baixo) e a comprimida com As', e os estribos (Asw/s de todos os ramos); pilar: a
+    /// longitudinal toda. Só entra o que foi gravado.
+    /// </summary>
+    private static MemberCheckResult WithAdopted(StructuralModel model, Member m, MemberCheckResult result)
+    {
+        if (model.Reinforcements.FirstOrDefault(r => r.Member == m.Id) is not { } saved || result.Checks.Count == 0)
+            return result;
+        static double Area(BarSet? set) => set is null ? double.NaN : set.Count * Math.PI * set.Diameter * set.Diameter / 4;
+        static double Cm2(MemberCheck c, string name) => (c.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value ?? double.NaN) / 1e4;
+        var worst = (U: 0.0, Need: 0.0, Have: 0.0, What: "", Check: (MemberCheck?)null);
+        void Compare(MemberCheck c, double need, double have, string what)
+        {
+            if (!double.IsFinite(have) || !(need > 0))
+                return;
+            var u = have > 0 ? need / have : double.PositiveInfinity;
+            if (u > worst.U)
+                worst = (u, need, have, what, c);
+        }
+
+        foreach (var c in result.Checks)
+        {
+            if (c.Id == "FLEXO_COMPRESSAO")
+                Compare(c, Cm2(c, "As"), Area(saved.Longitudinal), "longitudinal do pilar");
+            else if (c.Id == "FLEXAO")
+            {
+                var bottom = (c.Forces?.My ?? 0) >= 0;
+                Compare(c, Cm2(c, "As"), Area(bottom ? saved.Bottom : saved.Top), bottom ? "inferior" : "superior");
+                Compare(c, Cm2(c, "As'"), Area(bottom ? saved.Top : saved.Bottom), bottom ? "superior (compressão)" : "inferior (compressão)");
+            }
+            else if (c.Id == "CORTANTE" && saved.Stirrups is { } st)
+                Compare(c, Cm2(c, "Asw/s"), st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing, "estribos (por metro)");
+        }
+
+        if (worst.Check is not { } governing)
+            return result;
+        var check = new MemberCheck("ARMADURA_ADOTADA", "Armadura editada", governing.Reference, governing.Combination, governing.X, worst.U,
+            Step("ARMADURA_ADOTADA", $"Armadura editada contra a necessária ({worst.What})", "As,nec ≤ As,adot", worst.U,
+                Sym("As,nec", worst.Need * 1e4, worst.What.StartsWith("estribos") ? "cm²/m" : "cm²", $"necessária na verificação {governing.Id}"),
+                Sym("As,adot", worst.Have * 1e4, worst.What.StartsWith("estribos") ? "cm²/m" : "cm²", "gravada na barra")))
+        { Forces = governing.Forces };
+        return result with { Checks = [.. result.Checks, check] };
+    }
+}

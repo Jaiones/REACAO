@@ -210,6 +210,51 @@ public class TubeTrussTests
         Assert.Equal(3, BracingTemplates.ReadTubeJoint(model, joint)!.Value.Braces.Count);
     }
 
+    /// <summary>
+    /// Diagonal Ø 60,3 × 3,0 a 45° numa cartela soldada na face de pilar 100 × 100 × 4,75 (MR250, cartela A36), 60 kN de
+    /// tração. A parede do pilar segue a tabela 7.12 da EN 1993-1-8 (chapa longitudinal): N_Rd = f_y0·t₀²/(1 − t₁/b₀)·
+    /// (2·h₁/b₀ + 4·√(1 − t₁/b₀))/1,10, com N_⊥ = 60·sen 45° e o momento das componentes ao longo do pilar (60·cos 45°·b₀/2)
+    /// num binário de duas metades da cartela. O gerador alonga a cartela até a parede passar; com 150 kN nem a mais
+    /// longa passa, e a saída proposta é a chapa de reforço na face (t_p no lugar de t₀, b_p = b₀ − 2·t₀, tabela 7.14).
+    /// </summary>
+    [Theory]
+    [InlineData(60.0)]
+    [InlineData(150.0)]
+    public void Cartela_na_face_de_pilar_tubular_cresce_ou_propoe_reforco(double f)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (column, web) = (P("Tubo 100 x 100 x 4,75"), P("Tubo Ø 60,30 x 3,00"));
+        var n = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 4), model.AddNode(3, 0, 0, 8), model.AddNode(4, 3, 0, 7) };
+        model.AddMember(new Member(1, n[0], n[1], column, steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, n[1], n[2], column, steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(3, n[1], n[3], web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddSupport(Support.Pinned(n[0]));
+        var forces = new Axial(m => m == 3 ? f : 0);
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), forces, nodes: new HashSet<int> { 2 }).Connections;
+        var c = Assert.IsType<GenericConnection>(Assert.Single(model.Connections));
+        Assert.Equal(nameof(BracingTemplates.Gusset), c.Template);
+        var trail = BracingDesign.Governing(model, forces, c)!.Value.Trail!;
+        var wall = trail.All().Single(x => x.Title == "Parede do tubo sob a cartela (barra 1)" || x.Title == "Parede do tubo sob a cartela (barra 2)");
+        var h1 = wall.Symbols!.Single(x => x.Name == "h₁").Value;
+        var t1 = c.Operations.OfType<PlateOperation>().Single(o => o.Name == "Cartela").Thickness;
+        double Rd(double l, double t, double b, double fy) => fy * t * t / (1 - t1 / b) * (2 * l / b + 4 * Math.Sqrt(1 - t1 / b)) / 1.10;
+        double U(double t, double b, double fy) => f * Math.Sqrt(0.5) / Rd(h1, t, b, fy) + f * Math.Sqrt(0.5) * 0.05 / (h1 / 2 * Rd(h1 / 2, t, b, fy));
+        Assert.Equal(U(0.00475, 0.1, 250e3), wall.Verdict!.Utilization, 6);
+        if (f < 100)
+        {
+            Assert.True(wall.Verdict.Ok);
+            Assert.True(h1 > 0.15, $"h₁ = {h1}"); // cresceu além da cartela da diagonal
+            return;
+        }
+
+        Assert.False(wall.Verdict.Ok);
+        var proposal = trail.All().Single(x => x.Title == "Saída proposta").Comment!;
+        Assert.StartsWith("Recomendado: chapa de reforço de 16 mm", proposal, StringComparison.Ordinal); // t_p ≥ 2·t₁ com cartela de 8 mm
+        var reinforced = BracingDesign.ChordWall(model, forces, c, [model.Members.First(m => m.Id == 3)], plate: 0.016)!;
+        Assert.Equal(U(0.016, 0.1 - 2 * 0.00475, 250e3), reinforced.Verdict!.Utilization, 6);
+    }
+
     /// <summary>Nó K isolado: banzo 1–2 contínuo no nó 2, diagonais 3 (tracionada, +f) e 4 (comprimida, −f) a 53,13°, banzo comprimido a 2·f.</summary>
     private static (StructuralModel Model, Axial Forces) KNode(string chordName, string webName, double f)
     {
@@ -263,7 +308,7 @@ public class TubeTrussTests
 
     /// <summary>
     /// Nó K em tubo quadrado que reprova na face do banzo (100 × 100 × 3,0, diagonais 50 × 50 × 3,0, 80 kN): a cartela não
-    /// passa (o momento das diagonais na face fina do banzo, tabela 7.13) e a saída é o banzo 100 × 100 × 4,75 do mesmo
+    /// passa (o momento das diagonais na face fina do banzo, tabela 7.12) e a saída é o banzo 100 × 100 × 4,75 do mesmo
     /// catálogo. O aproveitamento do nó que a troca pelo mais leve lê (<see cref="TubeJoints.Check"/>) é o mesmo da
     /// verificação das ligações.
     /// </summary>
@@ -376,7 +421,13 @@ public class TubeTrussTests
         Assert.Equal(endPost ? 2 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeCap)));
         Assert.Equal(boxPurlin ? 3 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubePurlin)));
         Assert.Empty(ConnectionInterference.Find(model));
-        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0)
-            .All(x => x.Title.StartsWith("Parede do tubo sob a cartela", StringComparison.Ordinal)), $"ligação {r.Connection.Id}: {r.Problem} {string.Join("; ", r.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => x.Title + " " + x.Verdict!.Utilization.ToString("0.00")) ?? [])}"));
+        // Só a parede do pilar de tubo sob a cartela pode reprovar (50 kN do banzo na face de 4,75 mm), e então com saída proposta.
+        Assert.All(ConnectionChecks.Run(model, forces), r =>
+        {
+            var failed = r.Trail!.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).ToList();
+            Assert.True(r.Problem is null && failed.All(x => x.Title.StartsWith("Parede do tubo sob a cartela", StringComparison.Ordinal)),
+                $"ligação {r.Connection.Id}: {r.Problem} {string.Join("; ", failed.Select(x => x.Title + " " + x.Verdict!.Utilization.ToString("0.00")))}");
+            Assert.True(failed.Count == 0 || r.Trail.All().Any(x => x.Title == "Saída proposta" && x.Comment!.StartsWith("Recomendado:", StringComparison.Ordinal)), $"ligação {r.Connection.Id} sem saída");
+        });
     }
 }

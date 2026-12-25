@@ -216,9 +216,13 @@ public static class BracingTemplates
     /// Apoio de cantoneira simples (perna de torre): a chapa é aparafusada na aba da perna que está no plano dela, com
     /// esta linha de parafusos ao longo da perna, em vez de soldada (<see cref="LegLap"/>).
     /// </param>
+    /// <param name="minFace">
+    /// Comprimento mínimo da cartela ao longo da face do apoio (m): a borda soldada cresce para os dois lados, centrada no
+    /// trecho de agora. Serve para espalhar a força na parede de um tubo (<see cref="BracingDesign.ChordWall"/>).
+    /// </param>
     public static GenericConnection Gusset(StructuralModel model, int id, int node, int support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces,
-        BoltGroup? legBolts = null) =>
-        Build(model, id, node, support, braces, nameof(Gusset), legBolts);
+        BoltGroup? legBolts = null, double minFace = 0) =>
+        Build(model, id, node, support, braces, nameof(Gusset), legBolts, minFace);
 
     /// <summary>
     /// Cruzamento em X: as diagonais que chegam ao nó (todas contraventamento) parafusadas ou soldadas numa chapa central,
@@ -238,7 +242,7 @@ public static class BracingTemplates
     }
 
     private static GenericConnection Build(StructuralModel model, int id, int node, int? support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces, string template,
-        BoltGroup? legBolts = null)
+        BoltGroup? legBolts = null, double minFace = 0)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(braces);
@@ -318,6 +322,20 @@ public static class BracingTemplates
             var (nu, nv) = (first.Plane.Nu, first.Plane.Nv);
             outline = Clip(outline.Select(c => (c.U - cut.From * nu, c.V - cut.From * nv)).ToList(), nu, nv)
                 .Select(c => (c.U + cut.From * nu, c.V + cut.From * nv)).ToList();
+        }
+
+        // Cartela alongada na face do apoio: dois cantos na face, centrados no trecho soldado de agora.
+        bool OnSupport((double U, double V) c) => Math.Abs(c.U * first.Plane.Nu + c.V * first.Plane.Nv - first.Plane.Face) < 0.002;
+        var (gu, gv) = (-first.Plane.Nv, first.Plane.Nu);
+        if (minFace > 0 && support is not null && legBolts is null && outline.Where(OnSupport).Select(c => c.U * gu + c.V * gv).ToList() is { Count: > 1 } edge
+            && edge.Max() - edge.Min() < minFace)
+        {
+            // Apoio que termina no nó: só cresce para o lado da barra; que continua: para os dois lados.
+            var on = model.Members.First(m => m.Id == support);
+            var way = Direction(on, node) is var d && !Continues(on, node, model) ? Math.Sign(Vector3.Dot(d, first.Frame.U) * gu + Vector3.Dot(d, first.Frame.V) * gv) : 0;
+            var from = way > 0 ? edge.Min() : way < 0 ? edge.Max() - minFace : (edge.Max() + edge.Min() - minFace) / 2;
+            (double, double) At(double t) => (first.Plane.Face * first.Plane.Nu + t * gu, first.Plane.Face * first.Plane.Nv + t * gv);
+            outline = Hull(outline.Append(At(from)).Append(At(from + minFace)));
         }
 
         // Pé de pilar no apoio: a cartela e as chapas das diagonais param no nível do nó, apoiadas na placa de base (a placa é de outra ligação).
@@ -1713,6 +1731,11 @@ public static class BracingTemplates
                     gusset = WeldAtBase(model, forces, gusset, next, node.Id, g);
                 }
 
+                if (forces is not null && legBolts is null && BracingDesign.Section(g[0].Support) is { Tube: true })
+                {
+                    gusset = LongerOnTube(model, forces, gusset, next, node.Id, g[0].Support.Id);
+                }
+
                 created.Add(gusset);
                 keys[next++] = $"cartela|{g[0].Support.Section.Name}|{legBolts}|{string.Join("|", g.Select(x => $"{x.Brace.Section.Name}|{x.Layout}"))}";
             }
@@ -1720,6 +1743,39 @@ public static class BracingTemplates
 
         var groups = created.GroupBy(c => keys[c.Id]).Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
         return new GeneratedConnections(created, groups);
+    }
+
+    /// <summary>
+    /// Cartela soldada na face de um tubo (banzo ou pilar): se a parede dele não aguenta a cartela
+    /// (<see cref="BracingDesign.ChordWall"/>), a cartela cresce ao longo do tubo, de 25 em 25 mm, até a parede passar ou
+    /// até 4 vezes a face (o limite de η da tabela 7.5) e metade da barra. Fica a primeira que passa; senão, a mais longa, e a verificação
+    /// propõe a saída (<see cref="TubeJoints.WallProposal"/>).
+    /// </summary>
+    private static GenericConnection LongerOnTube(StructuralModel model, IDesignForces forces, GenericConnection gusset, int id, int node, int support)
+    {
+        var reads = ReadAll(model, gusset);
+        var braces = reads.Select(r => r.Brace).ToList();
+        if (BracingDesign.ChordWall(model, forces, gusset, braces) is not { Verdict.Ok: false })
+        {
+            return gusset;
+        }
+
+        var cs = BracingDesign.Section(model.Members.First(m => m.Id == support))!;
+        var face = Math.Max(cs.Width, Breadth(cs));
+        var start = gusset.Operations.OfType<WeldOperation>().First(w => w.TargetIsMember && w.Target == support).Weld.Length;
+        var tube = model.Members.First(m => m.Id == support);
+        var longest = gusset;
+        for (var h = Math.Floor(start / 0.025 + 1e-9) * 0.025 + 0.025; h <= Math.Min(4 * face, tube.Length / 2) + 1e-9; h += 0.025)
+        {
+            longest = Gusset(model, id, node, support, reads.Select(r => (r.Brace.Id, r.Layout)).ToList(), minFace: h);
+            if (BracingDesign.ChordWall(model, forces, longest, braces) is { Verdict.Ok: true })
+            {
+                return longest;
+            }
+        }
+
+        // Nenhuma passa: fica a mais longa, que deixa a saída proposta (reforço, tubo mais grosso) mais leve.
+        return longest;
     }
 
     /// <summary>
