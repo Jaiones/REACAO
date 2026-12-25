@@ -284,6 +284,36 @@ public sealed class SlabChecksTests
     }
 
     [Fact]
+    public void Prestressed_service_stresses_use_the_mean_of_the_strip_and_not_the_peak_over_the_column()
+    {
+        // Laje lisa 4 × 4 com pilar no centro, malha de 0,25 m e quase permanente = Q: a pior tensão sai de N e M médios
+        // da faixa de pilar (1,5 a 2,5) na fila de cascas que governa, σ = N/h ± 6M/h². O pico da casca junto ao pilar é
+        // maior e cresce ao refinar a malha, por isso não serve de critério.
+        var m = FlatSlab(p => p with
+        {
+            MeshSize = 0.25,
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(4, 2, 0)], [0, 0], 1e-6, "P") { Area = 1e-4, Prestressing = PrestressLevel.Limited }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        m.AddCombination(new LoadCombination("QP", [(m.LoadCases.Single(c => c.Name == "Q"), 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var set = Run(m);
+        var row = SlabChecks.Prestressed(m, set).Single(r => r.Combination == "QP");
+        var qp = set.States.Single(s => s.Name == "QP" && s.Kind == ResultKind.Combination).State!;
+        var shells = set.Model!.Shells.Where(s => s.Id > Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock && s.Id <= 2 * Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock).ToList();
+        double Coordinate(ShellElement e, bool along) => e.Nodes.Average(n => (row.Direction == 'x') == along ? n.X : n.Y);
+        var station = row.Direction == 'x' ? row.X : row.Y;
+        var strip = shells.Where(e => Math.Abs(Coordinate(e, true) - station) < 1e-6 && Coordinate(e, false) is > 1.5 and < 2.5).ToList();
+        Assert.Equal(4, strip.Count); // quatro cascas de 0,25 m na faixa de pilar de 1 m
+        double M(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My;
+        double N(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Nx : qp.Shell(e.Id).Ny;
+        var (mean, axial) = (strip.Average(M), strip.Average(N));
+        Assert.Equal(axial / H - 6 * mean / (H * H), row.Check.Top, 6);
+        Assert.Equal(axial / H + 6 * mean / (H * H), row.Check.Bottom, 6);
+        var peak = shells.Max(e => Math.Abs(row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My));
+        Assert.True(peak > Math.Abs(mean) * 1.05);
+    }
+
+    [Fact]
     public void Long_term_losses_also_reduce_the_hyperstatic_moment_of_strips_without_tendons()
     {
         // Pela faixa central não passa cabo: todo o momento do caso P nela é hiperestático e cai com as perdas progressivas.
