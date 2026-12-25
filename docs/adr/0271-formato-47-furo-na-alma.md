@@ -32,6 +32,9 @@ medida no trecho. Compartilhar propriedades num grupo não leva os furos: eles s
 
 ## Consequências
 
+- Enquanto a norma da barra não verifica o furo, a barra que atende sai com a pendência `FURO_NA_ALMA_NAO_VERIFICADO`
+  (`PendingChecks`, posta no percurso comum das fachadas), e não "atende" limpo. A fachada que passar a verificar o furo
+  dá à verificação um código começado por `FURO`, e a pendência some sozinha.
 - Concreto liga o `BeamHole` à verificação da viga; Normas faz a viga de aço com abertura.
 - IFC analítico leva os furos em `Pset_ReacaoMember.WebOpenings` (só para a volta ao Reação); IFC físico corta a alma com
   `IfcOpeningElement`. CSV e DXF não levam o campo.
