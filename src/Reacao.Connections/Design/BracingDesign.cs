@@ -835,7 +835,7 @@ public static class BracingDesign
     /// b_p = b₀ − 2·t₀ e f_yp no lugar de t₀, b₀ e f_y0, como a tabela 7.14 faz no nó reforçado. Ignorada no tubo circular.
     /// </param>
     internal static CalcStep? ChordWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces,
-        BraceSection? tubeAs = null, double plate = 0)
+        BraceSection? tubeAs = null, double plate = 0, double plateLength = 0)
     {
         if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || (tubeAs ?? Section(chord)) is not { Tube: true } cs
             || braces.Any(b => b.Id == chord.Id)
@@ -871,6 +871,21 @@ public static class BracingDesign
 
         var nRd = Resistance(h1);
         var mRd = circular ? h1 * nRd : h1 / 2 * Resistance(h1 / 2);
+        // Com reforço, as paredes laterais do tubo cedem antes da face (conferido no OpenSees: acima de 12,5 mm a 7.12 cresce
+        // com t_p² e passa do colapso). Linha das paredes laterais de β = 1 da tabela 7.11 (N) e da 7.14 (M_ip), com o
+        // comprimento da chapa no lugar de h₁ e f_b = χ·f_y0 (curva c) também na tração, a favor da segurança.
+        var (sideN, sideM) = (double.PositiveInfinity, double.PositiveInfinity);
+        if (reinforced)
+        {
+            var lp = Math.Max(plateLength, h1);
+            var h0 = Math.Min(cs.Width, BracingTemplates.Breadth(cs));
+            var lambda = 3.46 * (h0 / t0 - 2) / (Math.PI * Math.Sqrt(ConnectionMaterials.Steel(chord.Material).E / fy0));
+            var phi = 0.5 * (1 + 0.49 * (lambda - 0.2) + lambda * lambda);
+            var fb = Math.Min(1, 1 / (phi + Math.Sqrt(Math.Max(0, phi * phi - lambda * lambda)))) * fy0;
+            (sideN, sideM) = (fb * t0 * (2 * lp + 10 * t0) / Nbr8800.GammaA1, 0.5 * fb * t0 * Math.Pow(lp + 5 * t0, 2) / Nbr8800.GammaA1);
+            (nRd, mRd) = (Math.Min(nRd, sideN), Math.Min(mRd, sideM));
+        }
+
         var (u, nSd, mSd, combination) = (0.0, 0.0, 0.0, "");
         foreach (var k in forces.Combinations.Where(k => k.Ultimate))
         {
@@ -906,9 +921,11 @@ public static class BracingDesign
                 new TrailSymbol("h₁", h1, "m", "cartela ao longo do banzo"), new TrailSymbol(circular ? "d₀/t₀" : reinforced ? "b_p/t_p" : "b₀/t₀", slender, "", $"até {limit:0}"),
                 new TrailSymbol("N_⊥", nSd, "kN", combination), new TrailSymbol("N_Rd", nRd, "kN", ""),
                 new TrailSymbol("M", mSd, "kN·m", "componentes ao longo do banzo × meia altura"), new TrailSymbol("M_Rd", mRd, "kN·m", circular ? "h₁·N_Rd" : "binário em h₁/2"),
-            },
+            }.Concat(reinforced
+                ? new[] { new TrailSymbol("N_paredes", sideN, "kN", "paredes laterais: f_b·t₀·(2·ℓ_p + 10·t₀)/γ_a1"), new TrailSymbol("M_paredes", sideM, "kN·m", "paredes laterais: 0,5·f_b·t₀·(ℓ_p + 5·t₀)²/γ_a1") }
+                : []).ToArray(),
             Value = u,
-            Norm = new NormReference("EN 1993-1-8", "2005", circular ? "7.4.2" : "7.5.2", circular ? "Tabela 7.5" : reinforced ? "Tabelas 7.12 e 7.14" : "Tabela 7.12"),
+            Norm = new NormReference("EN 1993-1-8", "2005", circular ? "7.4.2" : "7.5.2", circular ? "Tabela 7.5" : reinforced ? "Tabelas 7.11, 7.12 e 7.14" : "Tabela 7.12"),
             Comment = slender > limit ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
             Verdict = new TrailVerdict(u <= 1, u),
         };
