@@ -238,6 +238,8 @@ public class ConnectionsTests
         Assert.Equal(69.01851, c3.AnchorTension, 4);
         Assert.Equal(0.031522154, c3.MinPlateThickness, 8);
         Assert.Equal(0.019885848, c3.MinAnchorDiameter, 8);
+        // σ_c = σ_c,Rd é hipótese do caso, não aproveitamento: com pouca carga a base não aparece a 100%.
+        Assert.True(Nbr8800ColumnBase.Check(b, 5, 2).Trail.Verdict!.Utilization < 0.95);
         Assert.Equal(146.0123, c3.ShearResistance, 3);
         Assert.False(c3.Ok);
 

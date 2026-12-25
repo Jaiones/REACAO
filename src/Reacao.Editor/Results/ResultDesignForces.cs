@@ -23,6 +23,10 @@ public sealed class ResultDesignForces : IDesignForces
     // combinação. Ficam com esta instância: guardar com o resultado custava ~300 MB no prédio de 8 pavimentos.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), SectionForces[]> _stations = new();
 
+    // Barras que chegam a cada nó e nós presos por outra coisa, para achar a ponta livre do balanço.
+    private readonly Lazy<ILookup<int, int>> _touching;
+    private readonly Lazy<HashSet<int>> _held;
+
     public ResultDesignForces(ResultSet set)
     {
         _model = set.Model ?? throw new ArgumentException("Resultado sem modelo de análise.", nameof(set));
@@ -33,6 +37,10 @@ public sealed class ResultDesignForces : IDesignForces
         var combinations = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToList();
         _states = combinations.ToDictionary(s => s.Name);
         _cases = set.States.Where(s => s.Kind == ResultKind.Case && s.State is not null).GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First());
+        _touching = new(() => _model.Members.SelectMany(m => new[] { (Node: m.Start.Id, m.Id), (Node: m.End.Id, m.Id) }).ToLookup(t => t.Node, t => t.Id));
+        _held = new(() => _model.Supports.Select(s => s.Node.Id)
+            .Concat(_model.Shells.SelectMany(s => s.Nodes).Concat(_model.Solids.SelectMany(s => s.Nodes)).Concat(_model.Diaphragms.SelectMany(d => d.Nodes)).Select(n => n.Id))
+            .Concat(_model.EqualConstraints.SelectMany(c => c.Nodes).Select(n => n.Id)).Concat(_model.RigidBodies.SelectMany(c => c.Nodes).Select(n => n.Id)).ToHashSet());
         Combinations = combinations.Select(s => new DesignCombination(s.Name, IsUltimate(s.Name))).ToList();
     }
 
@@ -109,18 +117,11 @@ public sealed class ResultDesignForces : IDesignForces
 
     private (double Total, (double Z, double Y)? Local)? Measure(int memberId, string combination)
     {
-        if (!_states.TryGetValue(combination, out var result) || Span(memberId) is not { } member)
+        if (!_states.TryGetValue(combination, out var result) || Span(memberId) is null)
             return null;
-        var chain = (_model.DeflectionGroupOf(memberId)?.Members ?? PieceChain(memberId))?.Select(id => (Id: id, Span: Span(id))).ToList();
-        var members = chain is not null && chain.All(m => m.Span is not null)
-            ? chain.Select(m => (m.Id, Span: m.Span!.Value)).ToList()
-            : [(Id: memberId, Span: member)];
-        var ends = members.SelectMany(m => new[] { m.Span.Start, m.Span.End }).GroupBy(n => n.Id).Where(g => g.Count() == 1).Select(g => g.First()).ToList();
-        if (ends.Count != 2)
-        {
-            members = [(memberId, member)]; // grupo que não forma cadeia: mede só a barra
-            ends = [member.Start, member.End];
-        }
+        var (members, ends) = Chain(memberId)!.Value;
+        // Balanço: a flecha é contra a ponta presa, e não contra a corda, que esconderia o deslocamento da ponta livre.
+        var free = FreeEnd(ends, members.Select(m => m.Id));
 
         var a = new Vec3(ends[0].X, ends[0].Y, ends[0].Z);
         var b = new Vec3(ends[1].X, ends[1].Y, ends[1].Z);
@@ -128,6 +129,10 @@ public sealed class ResultDesignForces : IDesignForces
         var ub = NodeDisplacement(result, ends[1].Id);
         if (ua is null || ub is null)
             return null;
+        if (free == 0)
+            ua = ub;
+        else if (free == 1)
+            ub = ua;
         var axis = b - a;
         var span2 = Vec3.Dot(axis, axis);
         var max = 0.0;
@@ -159,9 +164,41 @@ public sealed class ResultDesignForces : IDesignForces
         return (max, local is null ? null : (maxZ, maxY));
     }
 
+    public double DeflectionSpanFactor(int memberId) =>
+        Chain(memberId) is var (members, ends) && FreeEnd(ends, members.Select(m => m.Id)) is not null ? 2 : 1;
+
+    /// <summary>Barras em que a flecha é medida (a barra, o grupo de flecha ou a peça) e os dois nós das pontas.</summary>
+    private (List<(int Id, (Node Start, Node End, double Length) Span)> Members, List<Node> Ends)? Chain(int memberId)
+    {
+        if (Span(memberId) is not { } member)
+            return null;
+        var chain = (_model.DeflectionGroupOf(memberId)?.Members ?? PieceChain(memberId))?.Select(id => (Id: id, Span: Span(id))).ToList();
+        var members = chain is not null && chain.All(m => m.Span is not null)
+            ? chain.Select(m => (m.Id, Span: m.Span!.Value)).ToList()
+            : [(Id: memberId, Span: member)];
+        var ends = members.SelectMany(m => new[] { m.Span.Start, m.Span.End }).GroupBy(n => n.Id).Where(g => g.Count() == 1).Select(g => g.First()).ToList();
+        if (ends.Count != 2)
+        {
+            members = [(memberId, member)]; // grupo que não forma cadeia: mede só a barra
+            ends = [member.Start, member.End];
+        }
+        return (members, ends);
+    }
+
+    /// <summary>Índice da ponta livre quando só uma das duas é: nada mais chega ao nó, nem barra, apoio, casca, sólido ou vínculo.</summary>
+    private int? FreeEnd(IReadOnlyList<Node> ends, IEnumerable<int> members)
+    {
+        var own = members.SelectMany(id => _pieces.TryGetValue(id, out var spans) ? spans.Select(s => s.Member) : [id]).ToHashSet();
+        bool Free(Node n) => !_held.Value.Contains(n.Id) && _touching.Value[n.Id].All(own.Contains);
+        return (Free(ends[0]), Free(ends[1])) switch { (true, false) => 0, (false, true) => 1, _ => null };
+    }
+
     /// <summary>Deslocamento do nó (m) na combinação; nulo quando a combinação ou o nó não existem.</summary>
     public Vec3? NodeDisplacement(int nodeId, string combination) =>
         _states.TryGetValue(combination, out var result) ? NodeDisplacement(result, nodeId) : null;
+
+    (double X, double Y, double Z)? IDesignForces.NodeDisplacement(int nodeId, string combination) =>
+        NodeDisplacement(nodeId, combination) is { } u ? (u.X, u.Y, u.Z) : null;
 
     private static Vec3? NodeDisplacement(ResultState result, int nodeId)
     {

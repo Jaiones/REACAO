@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
+using Reacao.Interop.Revit;
 using static Reacao.Revit.RebarSheet;
 
 namespace Reacao.Revit;
@@ -21,20 +22,19 @@ public static class ColumnSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        Build(doc, "O pilar", "do pilar", bar, number, titleBlock, (sheet, assembly, column, rebars, warnings) => Draw(doc, sheet, assembly, bar, column, rebars, warnings));
+        Build(doc, "O pilar", "do pilar", ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar), bar, number, titleBlock, (sheet, area, assembly, column, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, column, rebars, warnings));
 
     /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, ElementId assembly, int bar, FamilyInstance column, List<Rebar> rebars, List<string> warnings)
+    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
     {
         var corners = Corners(column);
         var (bottom, top) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
-        var (sheetWidth, sheetHeight) = (Millimeters(sheet.Outline.Max.U - sheet.Outline.Min.U), Millimeters(sheet.Outline.Max.V - sheet.Outline.Min.V));
         var transverse = rebars.Where(IsTransverse).ToList();
         var longitudinal = rebars.Except(transverse).ToList();
         var ends = longitudinal.SelectMany(r => Axis(r)).ToList();
         var rise = Math.Max(0, ends.Select(p => p.Z).DefaultIfEmpty(top).Max() - top);
 
-        var tall = ScaleFor(top - bottom + rise, sheetHeight - 100, ElevationScale, 50, 75, 100);
+        var tall = ScaleFor(top - bottom + rise, area.Height - 80, ElevationScale, 50, 75, 100);
         var name = $"Pilar {bar}";
         // Nas elevações o nível baixo desenha cada vergalhão como uma linha; na seção o fino mostra a bitola.
         var sideH = Detail(doc, assembly, AssemblyDetailViewOrientation.ElevationRight, name, "Vista H", tall, ViewDetailLevel.Coarse, column, rebars, [.. corners, .. ends]);
@@ -56,10 +56,10 @@ public static class ColumnSheet
 
         doc.Regenerate();
 
-        const double Left = 55;
+        const double Left = 30;
         double PaperOf(double feet, View view) => Millimeters(feet) / view.Scale;
         double Width(View view) => PaperOf(Extent(corners, view.RightDirection), view);
-        var up = sheetHeight - 45 - PaperOf(rise, sideH);
+        var up = area.Height - 35 - PaperOf(rise, sideH);
         var down = up - PaperOf(top - bottom, sideH);
         var faces = Faces(column);
         var style = DimensionStyle(doc, "Reação cm", 0.1);
@@ -69,7 +69,7 @@ public static class ColumnSheet
         // Seção com as cotas em cima e à esquerda; à direita, o detalhe de dobra de cada estribo e grampo.
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
         var x = Left + 14 + wide / 2;
-        Place(doc, sheet, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin + 13);
+        Place(doc, sheet, area, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin + 13);
         Dimension(doc, section, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
         Dimension(doc, section, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
         var next = x + wide / 2 + SectionMargin + 2;
@@ -88,7 +88,7 @@ public static class ColumnSheet
         var half = Width(sideH) / 2;
         var center = next + 30 + half;
         var foot = Middle(corners) is var m ? new XYZ(m.X, m.Y, bottom) : XYZ.Zero;
-        var placeH = Place(doc, sheet, sideH, foot, center, down, "H", half + 3, 16);
+        var placeH = Place(doc, sheet, area, sideH, foot, center, down, "H", half + 3, 16);
         Elevations(doc, sideH, corners, faces, warnings);
         next = half + 14;
         foreach (var group in longitudinal.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -103,7 +103,7 @@ public static class ColumnSheet
 
         half = Width(sideB) / 2;
         center += next + half;
-        var placeB = Place(doc, sheet, sideB, foot, center, down, "B", half + 3, 16);
+        var placeB = Place(doc, sheet, area, sideB, foot, center, down, "B", half + 3, 16);
         Zones(doc, sideB, corners, transverse.Where(r => !IsTie(r)).ToList(), XYZ.BasisZ, sideB.RightDirection, 8, style, warnings);
         Dimension(doc, sideB, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
         // Na vista de montagem só há a montagem: sem recorte ela cresce sozinha com o pilar, e a cota de altura não some.
@@ -111,24 +111,28 @@ public static class ColumnSheet
         doc.Regenerate();
         placeH();
         placeB();
-        if (center + half + 30 > sheetWidth - 10)
-            warnings.Add("O desenho passa da largura da folha: use um carimbo maior.");
-        return new XYZ(sheet.Outline.Min.U + Paper(Left), sheet.Outline.Min.V + Paper(up - high - 80), 0);
+        if (center + half + 30 > area.Width || up - high - 80 - TableHeight(rebars) < 0)
+            warnings.Add(TooBig);
+        return At(area, Left, up - high - 80);
     }
 
     /// <summary>Cota de nível nativa na base e no topo do concreto, à esquerda da vista.</summary>
-    private static void Elevations(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<string> warnings)
+    internal static void Elevations(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<string> warnings)
     {
         var flat = faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).OrderBy(f => f.Origin.Z).ToList();
         if (flat.Count < 2)
             return;
         // O ponto tem de cair na própria face, não no plano da vista, que passa fora do pilar.
-        var edge = Middle(corners) - view.RightDirection * (Extent(corners, view.RightDirection) / 2 - Paper(0.5) * view.Scale);
+        XYZ Left(List<XYZ> points, double millimeters) => Middle(points) - view.RightDirection * (Extent(points, view.RightDirection) / 2 + Paper(millimeters) * view.Scale);
         foreach (var face in new[] { flat[0], flat[^1] })
         {
+            // O topo da sapata piramidal é menor que a base.
+            var own = corners.Where(p => Math.Abs(p.Z - face.Origin.Z) < ModelReader.ToFeet(0.001)).ToList();
+            var edge = Left(own.Count > 0 ? own : corners, -0.5);
             var origin = new XYZ(edge.X, edge.Y, face.Origin.Z);
             // O Revit escreve do fim da chamada para o pilar: 18 mm deixam o texto fora dele.
-            var end = origin - view.RightDirection * (Paper(18) * view.Scale);
+            var outside = Left(corners, 17.5);
+            var end = new XYZ(outside.X, outside.Y, face.Origin.Z);
             Try(warnings, "Cota de nível", () =>
             {
                 var spot = doc.Create.NewSpotElevation(view, face.Reference, origin, end, end, origin, true);
@@ -151,7 +155,7 @@ public static class ColumnSheet
     }
 
     /// <summary>O Revit cria a vista a metros do pilar; aproximada, a marca dela aparece na seção, a <paramref name="away"/> mm de papel da face.</summary>
-    private static void Approach(Document doc, View view, List<XYZ> corners, double away, List<string> warnings) =>
+    internal static void Approach(Document doc, View view, List<XYZ> corners, double away, List<string> warnings) =>
         Try(warnings, $"Marca de {view.Name}", () =>
         {
             doc.Regenerate();

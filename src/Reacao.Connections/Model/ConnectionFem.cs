@@ -26,6 +26,9 @@ public sealed record ConnectionFemResult(StructuralModel Mesh, AnalysisResult Re
 
     /// <summary>Elos da malha que fazem cada solda.</summary>
     public IReadOnlyList<FemWeldLink> WeldLinks { get; init; } = Array.Empty<FemWeldLink>();
+
+    /// <summary>Maior pressão da placa de base no concreto (kN/m²): força da mola do nó pela área dele; 0 sem concreto.</summary>
+    public double ConcretePressure { get; init; }
 }
 
 /// <summary>Trecho de um parafuso entre duas peças (um plano de corte).</summary>
@@ -211,7 +214,12 @@ public static partial class ConnectionFem
             })
             .OrderBy(p => p.Part)
             .ToList();
-        return new ConnectionFemResult(mesh, result, b.ShellPart, parts, b.EndNodes) { BoltLinks = b.BoltLinks, WeldLinks = b.WeldLinks };
+        return new ConnectionFemResult(mesh, result, b.ShellPart, parts, b.EndNodes) 
+        {
+            BoltLinks = b.BoltLinks,
+            WeldLinks = b.WeldLinks,
+            ConcretePressure = b.ConcreteAreas.Select(x => Math.Max(-result.MemberEnd(x.Key).FxJ, 0) / x.Value).DefaultIfEmpty(0).Max(),
+        };
     }
 
     /// <summary>
@@ -396,6 +404,9 @@ public static partial class ConnectionFem
 
         /// <summary>Barras de contato: id da barra na malha → número do par de contato (estável entre montagens).</summary>
         public Dictionary<int, int> Contacts { get; } = new();
+
+        /// <summary>Molas do concreto (barra da malha → área da placa que ela representa).</summary>
+        public Dictionary<int, double> ConcreteAreas { get; } = new();
 
         /// <summary>Nós de cada par de contato, ativo ou não.</summary>
         public Dictionary<int, (Node A, Node B)> Pairs { get; } = new();
@@ -1022,6 +1033,7 @@ public static partial class ConnectionFem
                 {
                     Link(n, ground, stiffness * a / total * length / SteelE, truss: true);
                     Contacts[_member] = pair;
+                    ConcreteAreas[_member] = a;
                 }
             }
 

@@ -34,7 +34,7 @@ public static class SpliceDesign
             return (null, $"Ligação {c.Id}: a barra {member.Id} não tem perfil I de catálogo.");
         }
 
-        var steel = ConnectionMaterials.Steel(member.Material.Name);
+        var steel = ConnectionMaterials.Steel(member.Material);
         var (n, v, m) = (Math.Abs(axial), Math.Abs(shear), Math.Abs(moment));
         var af = bf * tf;
         var aw = (d - 2 * tf) * tw;

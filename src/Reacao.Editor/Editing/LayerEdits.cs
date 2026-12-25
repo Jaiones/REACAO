@@ -221,6 +221,8 @@ public static class LayerEdits
             LayerTarget.Member => d.Members.ContainsKey(k.Id),
             LayerTarget.Shell => d.Shells.ContainsKey(k.Id),
             LayerTarget.Support => d.Supports.ContainsKey(k.Id),
+            LayerTarget.Plate => d.Plates.ContainsKey(k.Id),
+            LayerTarget.LoadPanel => d.LoadPanels.ContainsKey(k.Id),
             _ => false,
         };
         var dead = d.LayerAssignments.Keys.Where(k => !Alive(k)).ToList();
