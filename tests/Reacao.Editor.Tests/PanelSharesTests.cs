@@ -88,4 +88,21 @@ public sealed class PanelSharesTests
         Assert.Contains(doc.Outside, l => l.StartsWith("Pano 2: nenhuma barra recebe", StringComparison.Ordinal));
         Assert.Contains(doc.Outside, l => l.StartsWith("Caso \"Q\": 12 kN da carga dos panos (24 kN)", StringComparison.Ordinal));
     }
+
+    // Pano sem barra no plano de uma laje: o cálculo passa a carga à laje (AnalysisModel.PanelsOnPlates), não é perda. Antes, os
+    // panos 90 e 91 da cobertura do prédio de 8 pavimentos saíam como carga perdida (alarme falso achado pela thread dos bugs).
+    [Fact]
+    public void Panel_over_a_slab_without_members_goes_to_the_slab()
+    {
+        var m = Roof(0);
+        var concrete = new Material("C30", 2.6e7, 25, 1.1e7) { Kind = MaterialKind.CastInPlaceConcrete };
+        Vector3[] top = [new Vector3(0, 0, 1), new Vector3(6, 0, 1), new Vector3(6, 4, 1), new Vector3(0, 4, 1)];
+        m.SetPlate(new Plate(1, top, 0.1, concrete, 1) { Kind = PlateKind.Slab });
+        m.SetLoadPanel(new LoadPanel(2, top));
+        m.LoadCases.Single(c => c.Name == "Q").Add(new PanelLoad(2, -0.5));
+        var share = Assert.Single(PanelShares.Of(m), s => s.Panel == 2);
+        Assert.True(share.OnPlates);
+        Assert.Equal(0, share.Unassigned);
+        Assert.Empty(share.Unloaded);
+    }
 }
