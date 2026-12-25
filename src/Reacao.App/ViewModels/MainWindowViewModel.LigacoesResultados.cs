@@ -18,6 +18,7 @@ public sealed partial class MainWindowViewModel
         {
             ConnectionChecks = new ConnectionChecksViewModel(_l)
             {
+                Work = this,
                 SelectNode = node =>
                 {
                     Interaction.Tool = ToolMode.Select;

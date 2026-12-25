@@ -10,6 +10,8 @@ using Reacao.Core.Model;
 using Reacao.Editor.Results;
 using Reacao.Solver;
 
+using Reacao.App.ViewModels;
+
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>
@@ -55,7 +57,10 @@ public sealed partial class MemorialViewModel : Document
     public Func<(ResultSet Set, StructuralModel Document)>? Source { get; init; }
 
     /// <summary>Monta o memorial (padrão: <see cref="Reacao.Editor.Reports.ProjectMemorial.Build"/>); a janela passa a montagem guardada.</summary>
-    public Func<StructuralModel, ResultSet, ApostilaLevel, int?, ApostilaDocument>? Builder { get; init; }
+    public MemorialBuild? Builder { get; init; }
+
+    /// <summary>Quem mostra o andamento e o Cancelar (a janela principal); sem janela, roda direto.</summary>
+    public ILongWork Work { get; init; } = DirectWork.Instance;
 
     /// <summary>Pergunta onde gravar o HTML (nulo: cancelado).</summary>
     public Func<string, Task<string?>>? PickPath { get; init; }
@@ -79,7 +84,13 @@ public sealed partial class MemorialViewModel : Document
         Message = _l["memorial.running"];
         try
         {
-            return await Task.Run(() => (Builder ?? Reacao.Editor.Reports.ProjectMemorial.Build)(model, set, level, chosen));
+            var build = Builder ?? Reacao.Editor.Reports.ProjectMemorial.BuildWithProgress;
+            return await Work.RunAsync(_l["progress.stage.memorial"], (progress, token) => build(model, set, level, chosen, progress, token));
+        }
+        catch (OperationCanceledException)
+        {
+            Message = _l["checks.cancelled"];
+            return null;
         }
         finally
         {

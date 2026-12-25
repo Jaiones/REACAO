@@ -35,7 +35,13 @@ public static partial class ProjectMemorial
 
     /// <summary>Monta o memorial. <paramref name="document"/> é o modelo do documento (barras inteiras, números da tela).</summary>
     /// <param name="exampleMember">Barra da análise explicada (só no nível apostila); nula: a de maior aproveitamento.</param>
-    public static ApostilaDocument Build(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember = null)
+    public static ApostilaDocument Build(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember = null) =>
+        BuildWithProgress(document, set, level, exampleMember, null, CancellationToken.None);
+
+    /// <summary><see cref="Build"/> com andamento e Cancelar (a verificação do galpão com ponte leva minutos).</summary>
+    /// <param name="progress">Andamento: uma unidade por barra verificada e uma por etapa depois delas (ligações, fundações, capítulos).</param>
+    public static ApostilaDocument BuildWithProgress(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember,
+        IProgress<Reacao.Editor.Results.AnalysisProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(set);
@@ -43,6 +49,15 @@ public static partial class ProjectMemorial
         var ultimate = forces.Combinations.Any(c => c.Ultimate);
         var results = new List<MemberCheckResult>();
         var elements = new List<ApostilaElement>();
+        var total = (ultimate ? document.Members.Count : 0) + 5;
+        var done = 0;
+        void Step(string what, int count = 1)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            done += count;
+            progress?.Report(new Reacao.Editor.Results.AnalysisProgress(Math.Min(done, total), total, what));
+        }
+
         if (ultimate)
         {
             void Members(IMemberDesigner designer, Func<Member, bool> which, string group)
@@ -50,7 +65,7 @@ public static partial class ProjectMemorial
                 var ids = document.Members.Where(which).Select(m => m.Id).ToList();
                 if (ids.Count == 0)
                     return;
-                var checks = designer.Check(document, forces, ids);
+                var checks = CheckInChunks(designer, document, forces, ids, n => Step(group, n), cancellationToken);
                 results.AddRange(checks);
                 elements.AddRange(checks.OrderBy(r => r.MemberId).Select(r => ApostilaDocument.Named(document, r) with { Group = group }));
             }
@@ -60,6 +75,7 @@ public static partial class ProjectMemorial
             Members(new ConcreteMemberDesigner(), m => ConcreteMemberDesigner.IsConcrete(m.Material), ConcreteGroup);
             Members(new TimberMemberDesigner(), m => m.Material.Kind == MaterialKind.Timber, TimberGroup);
             elements.AddRange(Connections(document, forces));
+            Step(ConnectionGroup);
             // Steel deck: a faixa que governa de cada laje mista (Anexo N), com a trilha.
             elements.AddRange(SlabChecks.SteelDeck(document, set).Select(d => d.Result is { } r
                 ? new ApostilaElement($"Laje {d.Name} ({d.Product}, vão {N(d.Span)} m, a pior de {d.Strips} faixa(s))", "ABNT NBR 8800", r.Checks, r.Notes) { Group = DeckGroup }
@@ -67,6 +83,7 @@ public static partial class ProjectMemorial
         }
 
         elements.AddRange(Foundations(document, set));
+        Step(FoundationGroup);
 
         var chapters = new List<MemorialChapter>();
         if (Wind(document) is { } wind)
@@ -77,6 +94,7 @@ public static partial class ProjectMemorial
             chapters.Add(seismic);
         if (ultimate && Slabs(document, set) is { } slabs)
             chapters.Add(slabs with { Tables = [.. slabs.Tables, .. PrestressDesign(document, set)] });
+        Step("Lajes e punção");
         var ultimateNames = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var supports = SupportEnvelopes(document, set, ultimateNames);
         var (loads, loadsOutside) = Loads(document, set);
@@ -97,8 +115,10 @@ public static partial class ProjectMemorial
             chapters.Add(steel);
         if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
+        Step("Estabilidade global");
         if (Rates(document, ultimate ? forces : null) is { } rates)
             chapters.Add(Profiles(document) is { } profiles ? rates with { Tables = [.. rates.Tables, profiles] } : rates);
+        Step("Quantitativos e taxas");
 
         // Avisos e erros do cálculo (carga que ficou fora, pano sem vento, caso fora das combinações) vão para as pendências.
         // O que as verificações não cobrem é a mesma lista do assistente (DesignCoverage).
@@ -106,7 +126,10 @@ public static partial class ProjectMemorial
         // Limite de combinações da NBR 8681 (galpão com ponte rolante): o motivo vai na abertura, com destaque, e a conclusão
         // do resumo diz que nada foi verificado, em vez de um memorial vazio ou "atende".
         var data = MemorialBuilder.Build(document);
-        var notGenerated = set.Messages.FirstOrDefault(m => m.Code == AnalysisRunner.CombinationsMissingCode)?.Text;
+        // shortcut: o código do Motor em texto; trocar por AnalysisRunner.MemoryShortCode quando o PR #1101 entrar.
+        const string memoryShort = "MEMORIA_INSUFICIENTE";
+        var notGenerated = set.Messages.FirstOrDefault(m => m.Code == AnalysisRunner.CombinationsMissingCode)?.Text
+            ?? (set.Messages.FirstOrDefault(m => m.Code == memoryShort) is { } memory ? $"Nada foi verificado: {memory.Text}" : null);
         var limit = data.Criteria.Issues.FirstOrDefault(i => i.Kind == CriteriaIssueKind.Error && i.Id == "LIMITE");
         var incomplete = notGenerated
             ?? (ultimate && limit is not null
@@ -125,7 +148,7 @@ public static partial class ProjectMemorial
         if (results.Count(r => r.Notes.Any(n => n.Id == "FLECHA_NAO_VERIFICADA")) is > 0 and var noDeflection)
             noUltimate = noUltimate.Append($"{noDeflection} barra(s) sem verificação de flecha: sem limite de flecha nos critérios ou sem combinação de serviço (ELS).");
         var outside = noUltimate.Concat(loadsOutside).Concat(DesignCoverage.Outside(document, slabsChecked: ultimate).Select(WithoutTools)).Concat(set.Messages
-            .Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning && m.Code != AnalysisRunner.CombinationsMissingCode)
+            .Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning && m.Code != AnalysisRunner.CombinationsMissingCode && m.Code != memoryShort)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
         data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
         var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
@@ -138,6 +161,24 @@ public static partial class ProjectMemorial
         return member is { } mid && caseResult is not null && set.Model!.Members.Any(m => m.Id == mid)
             ? doc with { Analysis = MemberWalkthroughBuilder.Explain(set.Model!, caseResult, mid) }
             : doc;
+    }
+
+    /// <summary>
+    /// Verifica as barras em pedaços, para dar andamento e parar no Cancelar entre um pedaço e outro (galpão com ponte: minutos).
+    /// Cada pedaço ainda roda em paralelo dentro do verificador.
+    /// </summary>
+    public static IReadOnlyList<MemberCheckResult> CheckInChunks(IMemberDesigner designer, StructuralModel model, IDesignForces forces,
+        IReadOnlyList<int> ids, Action<int>? checkedCount = null, CancellationToken cancellationToken = default)
+    {
+        var all = new List<MemberCheckResult>(ids.Count);
+        foreach (var chunk in ids.Chunk(Math.Max(64, ids.Count / 40)))
+        {
+            all.AddRange(designer.Check(model, forces, chunk, cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
+            checkedCount?.Invoke(chunk.Length);
+        }
+
+        return all;
     }
 
     // As linhas da cobertura terminam com as ferramentas do assistente "(gerar_ligacoes e reacao_ligacoes)": servem à IA,
