@@ -98,7 +98,7 @@ public static class TubeJointDesign
     /// Emenda de topo do banzo no nó, com solda de penetração total: pela NBR 8800, 6.2.5.1 (tabela 8), a solda resiste
     /// como o metal-base, e a emenda como a seção bruta do banzo, N_Rd = A_g·f_y/γ_a1.
     /// </summary>
-    public static CalcStep ButtSplice(double area, string steel, double force, int member)
+    public static CalcStep ButtSplice(double area, ConnectionSteel steel, double force, int member)
     {
         var resist = area * ConnectionMaterials.Steel(steel).Fy / Nbr8800.GammaA1;
         return new CalcStep
@@ -126,8 +126,8 @@ public static class TubeJointDesign
     /// Verifica o nó: banzo d₀ × t₀ de aço <paramref name="chordSteel"/>, maior compressão no banzo
     /// <paramref name="chordCompression"/> (kN) e as diagonais (uma: T/Y; duas do mesmo lado: K/N).
     /// </summary>
-    public static CalcStep Check(double d0, double t0, double chordArea, string chordSteel, double chordCompression, IReadOnlyList<TubeBrace> braces,
-        string braceSteel, int id = 0)
+    public static CalcStep Check(double d0, double t0, double chordArea, ConnectionSteel chordSteel, double chordCompression, IReadOnlyList<TubeBrace> braces,
+        ConnectionSteel braceSteel, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(braces);
         if (braces.Count is < 1 or > 3)
@@ -244,7 +244,7 @@ public static class TubeJointDesign
     /// ≤ N_1,Rd·sen θ₁ = k_g·k_p·f_y0·t₀²·(1,8 + 10,2·d_m/d₀)/γ_a1. Com as envoltórias de tração e de compressão de cada
     /// diagonal, a soma junta as trações e as compressões de todas (a favor da segurança).
     /// </summary>
-    private static CalcStep CheckKt(double d0, double t0, double chordArea, string chordSteel, double chordCompression, IReadOnlyList<TubeBrace> braces, int id)
+    private static CalcStep CheckKt(double d0, double t0, double chordArea, ConnectionSteel chordSteel, double chordCompression, IReadOnlyList<TubeBrace> braces, int id)
     {
         var fy0 = ConnectionMaterials.Steel(chordSteel).Fy;
         var g = Nbr8800.GammaA1;

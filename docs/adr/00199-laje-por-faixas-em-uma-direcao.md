@@ -23,5 +23,6 @@ Desde o #695 a laje alveolar ou de steel deck com capa era montada com a capa em
 
 - Viga 156 sob a sobrecarga: 49 → 79 kN·m (81 à mão), V 75 → 35 kN (36 à mão), sem momento negativo na rótula.
 - A carga concentrada na laje fica na faixa em que cai: a largura efetiva (Anexo Q) fica com o projetista. Antes a capa espalhava a carga pelas vizinhas.
+- Atualização (22/12): no steel deck com capa, a carga concentrada de um nó vai às faixas pela largura efetiva da EN 1994-1-1 9.4.3. O núcleo recebe a largura por um delegate em `AnalysisModel.Build` (`DeckLoadWidth`), que o `AnalysisRunner` preenche com `Nbr8800CompositeSlab.LoadWidth` (frente Normas); o núcleo não depende das normas.
 - Na borda livre paralela às faixas, a capa que sobra além da última faixa (meio entre-eixo) pendura nela por um binário com a vizinha: a faixa da borda fica cerca de 10% acima da conta e a vizinha 10% abaixo; a soma fecha. A verificação pega a maior.
 - Continuidade da laje sobre apoio sem barra (parede, apoio de nó) continua: a faixa só é cortada em barra.

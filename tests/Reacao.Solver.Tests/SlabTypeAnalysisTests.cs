@@ -387,6 +387,54 @@ public class StripSlabTests
     }
 
     /// <summary>
+    /// Steel deck de 6 m × 2,4 m com capa de 0,05 m e 10 kN num nó a 1 m do apoio, sobre a faixa do meio (y = 1,0). A
+    /// largura efetiva é a da EN 1994-1-1, 9.4.3 (fórmula 9.2, vão biapoiado): b_em = 2·h_c + 2·L_p·(1 − L_p/L) =
+    /// 0,1 + 2·1·(5/6) = 1,7667 m, centrada no nó. Cada faixa leva P vezes a parte da largura dela dentro de b_em: as três
+    /// do meio, 0,40/1,7667; as de y = 0,2 e 1,8, 0,2833/1,7667; a de y = 2,2, nada. Sem a largura, a carga fica no nó.
+    /// </summary>
+    [Fact]
+    public void Carga_concentrada_no_steel_deck_vai_pela_largura_efetiva()
+    {
+        StructuralModel Deck()
+        {
+            var model = new StructuralModel();
+            var outline = new[] { new Vector3(0, 0, 0), new Vector3(L, 0, 0), new Vector3(L, 2.4, 0), new Vector3(0, 2.4, 0) };
+            var node = model.AddNode(1, 1.0, 1.0, 0);
+            model.SetPlate(new Plate(1, outline, 0.2, Concrete, 0.4)
+            {
+                System = new SlabSystem(SlabType.SteelDeck) { Direction = new Vector3(1, 0, 0), Product = "MF-75", InertiaPerMeter = Im, SelfWeight = Weight, Topping = Topping },
+            });
+            model.AddLoadCase(new LoadCase("P")).Add(new NodalLoad(node, Fz: -10));
+            return model;
+        }
+
+        double? seen = null;
+        var built = AnalysisModel.Build(Deck(), deckLoadWidth: (hc, lp, span, width) =>
+        {
+            Assert.Equal((Topping, 1.0, L, 2.4), (hc, lp, span, width));
+            return (seen = 2 * hc + 2 * lp * (1 - lp / span)).Value;
+        });
+        Near(0.1 + 2 * (5.0 / 6), seen!.Value, relative: 1e-12);
+        var a = built.Model;
+        Assert.Empty(a.LoadCases[0].NodalLoads);
+        Assert.Contains(built.Notes, n => n.Contains("largura efetiva"));
+        foreach (var n in a.Nodes.Where(n => n.X < 1e-9 || n.X > L - 1e-9).ToList())
+            a.AddSupport(new Support(n, new[] { n.X < 1e-9, true, true, true, false, false }));
+        var r = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
+        double Line(double y) => a.Supports.Where(sp => Math.Abs(sp.Node.Y - y) < 1e-9).Sum(sp => r.Reaction(sp.Node.Id).Fz);
+        var b = 0.1 + 2 * (5.0 / 6);
+        Near(10, a.Supports.Sum(sp => r.Reaction(sp.Node.Id).Fz), relative: 1e-9);
+        foreach (var y in new[] { 0.6, 1.0, 1.4 })
+            Near(10 * 0.4 / b, Line(y), relative: 0.02);
+        foreach (var y in new[] { 0.2, 1.8 })
+            Near(10 * (b / 2 - 0.6) / b, Line(y), relative: 0.02);
+        Assert.InRange(Line(2.2), -0.05, 0.05);
+
+        // Sem a largura (ou num alveolar), a carga continua no nó da capa.
+        Assert.Single(AnalysisModel.Build(Deck()).Model.LoadCases[0].NodalLoads);
+    }
+
+    /// <summary>
     /// Alveolar com capa em dois vãos de 6 m, com viga de aço flexível no meio (x = 6): as faixas são biapoiadas de viga a
     /// viga (ADR 00199), então a viga leva a área de influência, q·L·b, como na laje biapoiada (Martha, Análise de
     /// Estruturas, 2. ed., 2017, cap. 3: reação q·L/2 em cada apoio). Com faixas e capa contínuas sobre a viga, ela

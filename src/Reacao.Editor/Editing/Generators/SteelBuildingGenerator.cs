@@ -24,7 +24,7 @@ public static partial class GeneratorEdits
     /// laje) e tem um pano de carga por vão, numa direção ao longo de X (a fôrma apoia nas secundárias). Com
     /// <paramref name="deck"/>, as vigas recebem o critério de viga mista (ABNT NBR 8800:2024, Anexo L). Critérios próprios
     /// ("Prédio · …") separam vigas principais, secundárias, vigas em Y, pilares e contraventamento na troca pelo mais leve;
-    /// as vigas ficam com a flecha L/350 de viga de piso (Tabela C.1).
+    /// as vigas ficam com a flecha L/350 de viga de piso (Tabela B.1).
     /// </summary>
     public static EditCommand SteelBuilding(Vec3 origin, IReadOnlyList<double> spansX, IReadOnlyList<double> spansY, IReadOnlyList<double> heights,
         Section column, Section girder, Section secondary, Section brace, Material material, SupportType baseSupport, int secondaries = 2,

@@ -66,4 +66,104 @@ public class TubeBaseDesignTests
         Assert.True(r.Trail!.Verdict!.Ok);
         Assert.Contains(r.Trail.All(), s => s.Title == "Espessura da placa");
     }
+
+    /// <summary>
+    /// Conta à mão da placa 350 × 350 com 4 chumbadores a 40 mm da borda, tubo Ø 168,3 × 10,97 e T = 313,6 kN (78,4 kN em
+    /// cada um), f_y = 250 MPa e γ_a1 = 1,10. Tangente no canto: braço √2·135 − 84,15 = 106,8 mm e largura 2·84,15 = 168,3 mm
+    /// (faixa do chumbador vizinho), M = 8,37 kN·m, t = √(4·8,37·1,1/(0,1683·250 000)) = 29,6 mm. Linha reta a 0,80·d: braço
+    /// 135 − 67,3 = 67,7 mm, M = 10,61 kN·m em 350 mm, t = 23,1 mm. Vale a maior.
+    /// </summary>
+    [Fact]
+    public void Placa_no_arrancamento_confere_com_a_conta_a_mao()
+    {
+        var s = new BraceSection(BraceShape.CircularTube, 0.00542, 0.1683, 0.01097, 0, 0.1683);
+        var l = new TubeBaseLayout(0.35, 0.35, 0.0315, 0.0222, 0.04, 0.010, 30e3);
+        Assert.Equal(0.0296, TubeBaseDesign.UpliftThickness(s, l, 313.6, 250e3, 1.10), 4);
+
+        // Tubo quadrado 150 na mesma placa: do canto do tubo ao chumbador 60·√2 = 84,9 mm, largura 2·84,9 = 169,7 mm:
+        // t = √(4·78,4·0,0849·1,1/(0,1697·250 000)) = 26,3 mm; a linha reta a 0,95·h (braço 63,75 mm) dá 22,4 mm.
+        var box = new BraceSection(BraceShape.RectangularTube, 0.005, 0.150, 0.008, 0, 0.150);
+        Assert.Equal(0.0263, TubeBaseDesign.UpliftThickness(box, l, 313.6, 250e3, 1.10), 4);
+
+        Assert.True(TubeBaseDesign.Check(s, l, 0, 313.6, 33).Verdict!.Ok);
+        var thin = TubeBaseDesign.Check(s, l with { Plate = 0.0125 }, 0, 313.6, 33);
+        Assert.False(thin.Verdict!.Ok); // antes passava: só os chumbadores eram conferidos
+        Assert.Equal(0.0296 / 0.0125, thin.Verdict.Utilization, 1);
+        Assert.True(TubeBaseDesign.Check(s, TubeBaseDesign.Size(s, new BaseForces("", 0, 313.6, 33)), 0, 313.6, 33).Verdict!.Ok);
+    }
+
+    /// <summary>Pilar com N e diagonal a 45° com tração D: a placa recebe a reação do nó, não só a do pilar.</summary>
+    private sealed class Braced(double column, double brace) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, memberId == 1 ? column : brace, 0, 0, 0, 0, 0), new SectionForces(4, memberId == 1 ? column : brace, 0, 0, 0, 0, 0) };
+    }
+
+    private static StructuralModel BracedFoot(Material steel)
+    {
+        var section = Tube(168, 11);
+        var model = new StructuralModel();
+        var foot = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, foot, model.AddNode(2, 0, 0, 4), section, steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, foot, model.AddNode(3, 4, 0, 4), Tube(88, 4), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddSupport(Support.Fixed(foot));
+        return model;
+    }
+
+    private static Section Tube(double d, double t)
+    {
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .Where(x => x.p.Shape == ProfileShape.CircularTube && x.p.Dimensions.ContainsKey("t"))
+            .MinBy(x => Math.Abs(x.p.Dimensions["d"] - d) + Math.Abs(x.p.Dimensions["t"] - t));
+        return p.ToCoreSection();
+    }
+
+    [Fact]
+    public void Pilar_tubular_com_diagonal_no_apoio_ganha_placa_com_a_reacao_do_no()
+    {
+        var model = BracedFoot(SteelGrades.MR250.ToCoreMaterial());
+        var forces = new Braced(-200, 100);
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(true, true), forces);
+        var plate = Assert.Single(made.Connections, c => c is GenericConnection { Template: nameof(BracingTemplates.TubeBase) });
+        Assert.Contains(made.Connections, c => c.SupportedMember == 2); // a diagonal segue com a ligação dela no pilar
+
+        // Equilíbrio do nó: N = 200 − 100/√2 = 129,3 kN de compressão e V = 100/√2 = 70,7 kN.
+        var f = TubeBaseDesign.AtSupport(model, forces, model.Members.First(m => m.Id == 1), 1);
+        Assert.Equal(200 - 100 / Math.Sqrt(2), f.Compression, 6);
+        Assert.Equal(0, f.Tension, 6);
+        Assert.Equal(100 / Math.Sqrt(2), f.Shear, 6);
+
+        model.Connections = made.Connections;
+        var results = ConnectionChecks.Run(model, forces);
+        Assert.All(results, r => Assert.Null(r.Problem));
+        Assert.True(results.First(r => r.Connection.Id == plate.Id).Trail!.Verdict!.Ok);
+
+        // Gerar de novo não repete a base; e a base entra quando só a diagonal já tinha ligação.
+        Assert.DoesNotContain(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(true, true), forces).Connections, c => c.SupportingMember == 0);
+        model.Connections = [.. made.Connections.Where(c => c.Id != plate.Id)];
+        Assert.Contains(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(true, true), forces).Connections, c => c.SupportingMember == 0);
+    }
+
+    /// <summary>
+    /// Aço que não está no catálogo, com f_y e f_u no material: as ligações são verificadas com ele. Sem f_y e f_u, ou com
+    /// material que não é aço, a ligação diz por quê.
+    /// </summary>
+    [Fact]
+    public void Aco_do_usuario_vale_nas_ligacoes()
+    {
+        var own = SteelGrades.MR250.ToCoreMaterial() with { Name = "Aço da obra", Fy = 290e3, Fu = 400e3 };
+        var model = BracedFoot(own);
+        var forces = new Braced(-200, 100);
+        model.Connections = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(true, true), forces).Connections;
+        Assert.NotEmpty(model.Connections);
+        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.Null(r.Problem));
+
+        Assert.Equal(290e3, ConnectionMaterials.Steel(own).Fy);
+        // O f_y digitado vale também no aço que tem nome de catálogo.
+        Assert.Equal(230e3, ConnectionMaterials.Steel(SteelGrades.A36.ToCoreMaterial() with { Fy = 230e3 }).Fy);
+        Assert.Throws<ArgumentException>(() => ConnectionMaterials.Steel(own with { Fy = null, Fu = null }));
+        Assert.Throws<ArgumentException>(() => ConnectionMaterials.Steel(own with { Kind = MaterialKind.Aluminum }));
+    }
 }
