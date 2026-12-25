@@ -63,6 +63,13 @@ internal static class ColumnDrift
         var several = floors.Count > 1;
         var n = model.EffectiveDesignOptions(m).TryGetValue(DeflectionKeys.ColumnTopRatio, out var text)
             && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var own) && own > 0 ? own : several ? 400 : 300;
+        // B.2.3/B.2.4: galpão com fechamento metálico é estado-limite reversível, e vale a combinação frequente; a rara só a
+        // pedido (alvenaria). Sem combinação marcada como frequente (combinações digitadas), ficam todas as de serviço.
+        var rare = model.EffectiveDesignOptions(m).TryGetValue(DeflectionKeys.ColumnTopRare, out var rt) && bool.TryParse(rt, out var rv) && rv;
+        var frequent = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent).Select(c => c.Name).ToHashSet();
+        var service = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToList();
+        if (!rare && service.Any(frequent.Contains))
+            service = service.Where(frequent.Contains).ToList();
         if (Make("nbr8800.pilar.topo", "Deslocamento do topo do pilar", "H", [(nodes[0], nodes[^1])], n) is { } top)
             yield return top;
         if (several && Make("nbr8800.pilar.pavimento", "Deslocamento entre pavimentos", "h", floors.Prepend(nodes[0]).Zip(floors).ToList(), 500) is { } storey)
@@ -71,13 +78,13 @@ internal static class ColumnDrift
         MemberCheck? Make(string id, string title, string height, IReadOnlyList<(Node Low, Node High)> pairs, double ratio)
         {
             var worst = (Combination: string.Empty, D: 0.0, H: 0.0, U: -1.0);
-            foreach (var c in forces.Combinations.Where(c => !c.Ultimate))
+            foreach (var c in service)
                 foreach (var (low, high) in pairs)
-                    if (forces.NodeDisplacement(low.Id, c.Name) is { } a && forces.NodeDisplacement(high.Id, c.Name) is { } b && high.Z - low.Z is > 0 and var h)
+                    if (forces.NodeDisplacement(low.Id, c) is { } a && forces.NodeDisplacement(high.Id, c) is { } b && high.Z - low.Z is > 0 and var h)
                     {
                         var d = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
                         if (d * ratio / h > worst.U)
-                            worst = (c.Name, d, h, d * ratio / h);
+                            worst = (c, d, h, d * ratio / h);
                     }
 
             if (worst.U < 0)

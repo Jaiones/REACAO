@@ -70,7 +70,8 @@ internal static class ColdFormedMemberDesigner
         CompressionSection Channel() => new(p.Area, p.Ix, p.Iy, p.J, p.Cw ?? 0, SectionSymmetry.MonoX, X0: (p.ShearCenterX ?? p.CentroidX) - p.CentroidX);
         // Z: ponto-simétrico, centro de cisalhamento no centroide; flambagem pelos eixos principais.
         CompressionSection Zee() => new(p.Area, p.I1, p.I2, p.J, p.Cw ?? 0);
-        var key = $"{section.Name}|{section.T}|{section.InnerRadius}";
+        // Chave com todas as medidas: dois perfis do usuário com o mesmo nome e medidas diferentes não podem dividir o cache.
+        var key = $"{section.Name}|{section.T}|{section.InnerRadius}|{p.Area}|{p.Ix}|{p.Iy}";
         CompressionSection Angle(ColdFormedAngleSection a)
         {
             double dx = (p.ShearCenterX ?? p.CentroidX) - p.CentroidX, dy = (p.ShearCenterY ?? p.CentroidY) - p.CentroidY;
