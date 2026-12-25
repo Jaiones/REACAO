@@ -383,6 +383,62 @@ public sealed partial class GeneratorsViewModel : Document
     private Section? DefaultPurlin() => Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
     private Section? DefaultBrace() => Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
 
+    // Galpão: terça e longarina em Ue formado a frio e X de barra redonda montada apertada (a cantoneira de 50 reprovava na
+    // esbeltez 300 e a troca pelo mais leve ia para L 127; o U laminado reprovava na flecha). Teste do galpão 10 × 20 m, 25/12.
+    private const string ShedPurlin = "Ue 200 x 75 x 20 x 2,00", ShedBrace = "Redondo 12,70";
+
+    /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
+    private void ApplyKindDefaults()
+    {
+        Section? Named(string name) => Sections.FirstOrDefault(s => s.Name == name);
+        if (IsShed)
+        {
+            var purlin = DefaultPurlin();
+            if (PurlinSection == purlin && Named(ShedPurlin) is { } p)
+            {
+                if (GirtSection == PurlinSection)
+                    GirtSection = p;
+                PurlinSection = p;
+            }
+
+            if (BraceSection == DefaultBrace() && Named(ShedBrace) is { } b)
+                BraceSection = b;
+            return;
+        }
+
+        if (PurlinSection?.Name == ShedPurlin && DefaultPurlin() is { } u)
+        {
+            if (GirtSection == PurlinSection)
+                GirtSection = u;
+            PurlinSection = u;
+        }
+
+        if (BraceSection?.Name == ShedBrace)
+            BraceSection = DefaultBrace();
+    }
+
+    partial void OnKindChanged(GeneratorKind value) => ApplyKindDefaults();
+
+    /// <summary>
+    /// Sobrecarga de 0,25 kN/m² nos panos novos da cobertura (mínimo para coberturas comuns da ABNT NBR 8800:2008, Anexo B,
+    /// B.5.1), no primeiro caso variável ainda vazio que não é de vento; sem caso assim, nada muda. Teste do galpão 10 × 20 m:
+    /// o caso "Sobrecarga de uso" saía vazio e o cálculo rodava só com o peso próprio.
+    /// </summary>
+    private static Reacao.Editor.Document.ModelDocument RoofLiveLoad(Reacao.Editor.Document.ModelDocument before,
+        Reacao.Editor.Document.ModelDocument after, out bool applied)
+    {
+        applied = false;
+        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).Select(p => p.Id).ToList();
+        if (roof.Count == 0
+            || after.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Variable && c.WindOrigin is null && c.Loads.IsEmpty) is not { } live)
+            return after;
+        applied = true;
+        return Reacao.Editor.Editing.PanelEdits.SetLoad(roof, live.Key, -0.25).Apply(after);
+
+        static bool Vertical(IReadOnlyList<Vector3> o) =>
+            o.Count < 3 || Math.Abs(Vector3.Cross(o[1] - o[0], o[2] - o[0]).Normalized().Z) < 1e-6;
+    }
+
     /// <summary>Repõe as escolhas nas listas; sem escolha, os padrões: pilar e viga do maior perfil W, o primeiro material.</summary>
     public void Refresh()
     {
@@ -397,6 +453,7 @@ public sealed partial class GeneratorsViewModel : Document
         CraneSection = Kept(nameof(CraneSection)) ?? BeamSection;
         CraneMode ??= CraneOperations[0];
         Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
+        ApplyKindDefaults();
     }
 
     private Section? Kept(string field) => _chosen.TryGetValue(field, out var s) ? Add(s) : null;
@@ -419,10 +476,12 @@ public sealed partial class GeneratorsViewModel : Document
             {
                 var i = ShedInput!.Value;
                 var n = ShedLines.Count;
-                var done = _execute(GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
+                var shed = GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
                     PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection, i.Girts, GirtSection,
-                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput));
-                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n), false) : ("", false);
+                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput);
+                var roofLoad = false;
+                var done = _execute(shed with { Apply = d => RoofLiveLoad(d, shed.Apply(d), out roofLoad) });
+                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad ? " " + L["gen.shed.roofLive"] : ""), false) : ("", false);
                 return done;
             }
 
