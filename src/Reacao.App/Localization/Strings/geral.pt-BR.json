@@ -142,7 +142,7 @@
   "file.filter": "Modelo do Reação",
   "example.galpao": "Exemplo — galpão 20 × 18 m",
   "view.empty": "Modelo vazio",
-  "view.empty.hint": "Abra um arquivo .reacao ou o exemplo em Arquivo › Exemplo.",
+  "view.empty.hint": "Comece por Modelo › Geradores (galpão, prédio, treliça), desenhe com Barra ou abra o exemplo em Arquivo › Exemplo.",
   "plane.all": "Todos os níveis",
   "plane.level": "Nível Z = {0} m",
   "plane.frameY": "Pórtico Y = {0} m",
