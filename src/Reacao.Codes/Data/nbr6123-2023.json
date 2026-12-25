@@ -1201,7 +1201,15 @@
       "placaVentoParalelo": 0.16,
       "placaVentoPerpendicular": 0.15,
       "retanguloL2SobreL1": [0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 5.0, 10.0],
-      "retanguloSt": [0.12, 0.12, 0.09, 0.06, 0.06, 0.15, 0.11, 0.09]
+      "retanguloSt": [0.12, 0.12, 0.09, 0.06, 0.06, 0.15, 0.11, 0.09],
+        "secoesCompostas": {
+          "observacao": "Perfis da Tabela 33 pela razão b/a (a = mesa, b = alma; cantoneira de abas iguais), linear entre os pontos.",
+          "iVentoAlma": { "bSobreA": [1.0, 1.5, 2.0], "st": [0.12, 0.11, 0.14] },
+          "iVentoMesas": { "bSobreA": [2.0, 4.0], "st": [0.14, 0.14] },
+          "uVentoAlma": { "bSobreA": [2.0, 4.0], "st": [0.14, 0.14] },
+          "tVentoAlma": { "bSobreA": [0.5, 1.0, 2.0], "st": [0.15, 0.13, 0.08] },
+          "cantoneira": { "bSobreA": [1.0], "st": [0.13] }
+        }
     },
     "circular": {
       "item": "10.4",
