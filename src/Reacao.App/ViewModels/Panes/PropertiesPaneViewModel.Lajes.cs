@@ -132,7 +132,10 @@ public sealed partial class PropertiesPaneViewModel
             Fields.Add(new TextField(_l["plate.slabTopping"], Common(systems, s => Cm(s.Topping)) ?? "", Many,
                 Length((o, v) => o with { Capa = v }), "cm"));
         if (type == SlabType.PostTensioned)
+        {
+            AddTendonFields(ids, plates);
             return;
+        }
 
         // Direção global X ou Y (laje horizontal); nervurada e treliçada também em duas direções.
         var directions = new List<Choice<object>> { new(_l["plate.slabDirection.x"], "x"), new(_l["plate.slabDirection.y"], "y") };

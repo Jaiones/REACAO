@@ -59,7 +59,8 @@ public sealed class CombinedResult : IResultState
         }
 
         return MemberDeflection.Along(m, xs, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
-            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: strain);
+            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: strain,
+            polynomialForces: _parts.All(p => p.Result.SecondOrder?.ContainsKey(memberId) != true));
     }
 
     public NodeDisplacement Displacement(int nodeId)

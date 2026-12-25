@@ -119,7 +119,10 @@ public sealed partial class GlobalStabilityViewModel : Document
             IsBusy = false;
         }
 
-        var imperfection = set.Sway is null ? "" : " " + _l["stability.withImperfection"];
+        var imperfection = " " + _l[set.Sway is null ? "stability.withoutImperfection" : "stability.withImperfection"];
+        // A redução de 80% das rigidezes da NBR 8800 (4.10.7) não é automática: a tela avisa quando ela é pedida.
+        if (Rows.Any(r => r.SwayClass == _l["stability.sway." + Codes.Stability.SwayClass.Medium] || r.SwayClass == _l["stability.sway." + Codes.Stability.SwayClass.Large]))
+            imperfection += " " + _l["stability.reducedStiffness"];
         Message = Rows.Count > 0 ? _l.Format("stability.summary", Rows.Count) + imperfection
             : StoreyBuilder.Levels(model).Levels.Count == 0 ? _l["stability.noLevels"] : _l["stability.noHorizontal"];
     }
@@ -138,7 +141,7 @@ public sealed partial class GlobalStabilityViewModel : Document
         }
         catch (ArgumentException e)
         {
-            notes.Add("γz: " + e.Message);
+            notes.Add("γz: " + e.Message.Split(" (Parameter")[0]);
         }
 
         try
@@ -150,7 +153,7 @@ public sealed partial class GlobalStabilityViewModel : Document
         }
         catch (ArgumentException e)
         {
-            notes.Add("α: " + e.Message);
+            notes.Add("α: " + e.Message.Split(" (Parameter")[0]);
         }
 
         try
@@ -161,7 +164,7 @@ public sealed partial class GlobalStabilityViewModel : Document
         }
         catch (ArgumentException e)
         {
-            notes.Add("B2: " + e.Message);
+            notes.Add("B2: " + e.Message.Split(" (Parameter")[0]);
         }
 
         var storeys = string.Join("\n", input.Storeys.Select((s, i) => string.Format(CultureInfo.InvariantCulture,

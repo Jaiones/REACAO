@@ -118,6 +118,44 @@ public sealed class StoreyBuilderTests
     }
 
     /// <summary>
+    /// Galpão com tesoura treliçada ligada ao pilar em dois pontos (banzo inferior a 5 m, superior a 5,5 m) e montantes com
+    /// vigas longitudinais: um pavimento só, no topo do pilar. Um pilar que nasce numa viga continua valendo.
+    /// </summary>
+    [Fact]
+    public void Truss_chords_and_posts_are_one_storey()
+    {
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var section = new Section("s", 0.01, 2e-4, 2e-4, 1e-6);
+        var id = 1;
+        var nodes = new Dictionary<(double, double, double), Node>();
+        Node N(double x, double y, double z) => nodes.TryGetValue((x, y, z), out var n) ? n : nodes[(x, y, z)] = m.AddNode(nodes.Count + 1, x, y, z);
+        void Bar(Node a, Node b) => m.AddMember(new Member(id++, a, b, section, steel));
+        foreach (var y in new[] { 0.0, 5.0 })
+        {
+            foreach (var x in new[] { 0.0, 10.0 })
+            {
+                Bar(N(x, y, 0), N(x, y, 5));
+                Bar(N(x, y, 5), N(x, y, 5.5));
+                Bar(N(x, y, 5), N(5, y, 5));
+                Bar(N(x, y, 5.5), N(5, y, 6));
+                m.AddSupport(Support.Fixed(N(x, y, 0)));
+            }
+
+            Bar(N(5, y, 5), N(5, y, 6));
+        }
+
+        foreach (var (x, z) in new[] { (0.0, 5.0), (0.0, 5.5), (5.0, 6.0), (10.0, 5.0), (10.0, 5.5) })
+            Bar(N(x, 0, z), N(x, 5, z));
+
+        Assert.Equal([5.5], StoreyBuilder.Levels(m).Levels);
+
+        Bar(N(5, 0, 5), N(5, 0, 8));
+        Bar(N(5, 0, 8), N(8, 0, 8));
+        Assert.Equal([5.5, 8.0], StoreyBuilder.Levels(m).Levels);
+    }
+
+    /// <summary>
     /// Pilar que passa pelo pavimento sem nó nele (galpão com mezanino): o pilar da esquerda vai inteiro de 0 a 6 m e o
     /// pavimento de 3 m é só o do pilar da direita, com um balanço de 3 m. Pela estática do trecho acima de cada corte,
     /// o 1º andar leva ΣN = 300 kN e ΣH = 15 kN e o 2º, 100 kN e 5 kN, como no pórtico com os dois pilares cortados.

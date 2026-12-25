@@ -72,8 +72,30 @@ horizontal; os pilares de apoio não aparecem, porque a vista mostra só a monta
 é uma viga de 20 × 50 cm com dois vãos de 6 m, com carga só de demonstração. Conferido no Revit 2026 em cópias de teste: as barras ficam a menos de 1 mm do pacote, e
 mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
 
+Sapatas e blocos sobre estacas gravados no Reação vão ao Revit como laje de fundação, com a espessura e o concreto deles, e as
+estacas usam a família de estaca do projeto. A armadura adotada vai junto; as esperas do pilar, só com o modelo calculado. A folha
+traz planta com as malhas anotadas, cortes A-A e B-B com as barras destacadas e tabela de ferros. O exemplo
+`docs/exemplos/fundacao-revit.rvtreacao` tem uma sapata e um bloco de duas estacas, com carga só de demonstração.
+A sapata piramidal vai pela família "Sapata distribuída - Cônica", que o add-in carrega da biblioteca em português do Revit, com a
+altura da borda e o topo plano do Reação, e o corte da folha cota as duas alturas. `docs/exemplos/sapata-piramidal-revit.rvtreacao`
+tem uma, e `sapata-piramidal-mudada-revit.rvtreacao` é a mesma com outras medidas, para ver a atualização.
+
+As lajes maciças de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2..., e com as malhas e os
+negativos do módulo de concreto: as malhas gravadas ou, com o modelo calculado, as do dimensionamento. As barras iguais de um pavimento
+têm a mesma posição. Com uma laje selecionada, **Folha de armação** cria uma folha só para todas as do nível: uma planta com a armadura
+inferior, outra com a superior e a tabela de ferros, na maior escala que couber (de 1:25 a 1:200). `docs/exemplos/laje-revit.rvtreacao` tem duas lajes, uma com abertura.
+
 Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
+
+As folhas ocupam só o campo livre do carimbo: o add-in lê as linhas dele e usa o maior retângulo vazio, sem a moldura e sem os quadros.
+Na folha do bloco, os cortes ficam lado a lado ou, se faltar largura, um embaixo do outro, na maior escala que couber (de 1:25 a 1:100).
+Se nem assim couber, sai o aviso para usar um carimbo maior.
+
+Ao receber um pacote numa peça já armada, a barra apagada passa o detalhe de dobra e a etiqueta para a nova da mesma marca. Se a marca
+deixou de existir, o resto entra normalmente e o aviso diz a peça e a marca. O vergalhão que o Revit acusa fora do hospedeiro é
+conferido no fim do recebimento: o aviso só sai, com a peça e a marca, se ele terminou mesmo fora. A barra de cima
+da viga cai na faixa que a laje unida a ela recorta: o Revit a acusa, mas ela está no concreto, e o aviso não sai.
 
 A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só redesenha a cópia que está na folha quando a tabela ou o
 arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador sem o add-in, reabra o arquivo antes de imprimir.

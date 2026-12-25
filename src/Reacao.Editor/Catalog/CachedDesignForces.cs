@@ -26,6 +26,10 @@ public sealed class CachedDesignForces(IDesignForces source) : IDesignForces
     public (double Z, double Y)? DeflectionLocal(int memberId, string combination) =>
         _local.TryGetValue((memberId, combination), out var v) ? v : Read(_local, (memberId, combination), () => source.DeflectionLocal(memberId, combination));
 
+    public double DeflectionSpanFactor(int memberId) => source.DeflectionSpanFactor(memberId);
+
+    // Sem NodeDisplacement: o topo do pilar depende da estrutura inteira, e trocar o perfil em teste não o muda sem nova análise.
+
     public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) =>
         _case.TryGetValue((memberId, loadCase, x), out var v) ? v : Read(_case, (memberId, loadCase, x), () => source.CaseForcesAt(memberId, loadCase, x));
 
