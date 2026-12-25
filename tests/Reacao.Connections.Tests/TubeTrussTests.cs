@@ -251,8 +251,26 @@ public class TubeTrussTests
         Assert.False(wall.Verdict.Ok);
         var proposal = trail.All().Single(x => x.Title == "Saída proposta").Comment!;
         Assert.StartsWith("Recomendado: chapa de reforço de 16 mm", proposal, StringComparison.Ordinal); // t_p ≥ 2·t₁ com cartela de 8 mm
-        var reinforced = BracingDesign.ChordWall(model, forces, c, [model.Members.First(m => m.Id == 3)], plate: 0.016)!;
-        Assert.Equal(U(0.016, 0.1 - 2 * 0.00475, 250e3), reinforced.Verdict!.Utilization, 6);
+        // Com reforço, N_Rd e M_Rd também ficam limitados pelas paredes laterais (tabelas 7.11 e 7.14, ℓ_p no lugar de h₁, f_b = χ·f_y0).
+        var bp = 0.1 - 2 * 0.00475;
+        var lp = h1 + Math.Sqrt(bp * (bp - t1));
+        var reinforced = BracingDesign.ChordWall(model, forces, c, [model.Members.First(m => m.Id == 3)], plate: 0.016, plateLength: lp)!;
+        var sideN = reinforced.Symbols!.Single(x => x.Name == "N_paredes").Value;
+        var sideM = reinforced.Symbols!.Single(x => x.Name == "M_paredes").Value;
+        var expected = f * Math.Sqrt(0.5) / Math.Min(Rd(h1, 0.016, bp, 250e3), sideN) + f * Math.Sqrt(0.5) * 0.05 / Math.Min(h1 / 2 * Rd(h1 / 2, 0.016, bp, 250e3), sideM);
+        Assert.Equal(expected, reinforced.Verdict!.Utilization, 6);
+        Assert.True(reinforced.Verdict.Ok);
+
+        // Chapa de 25 mm com ℓ_p = 490 mm: a face pela 7.12 passaria de 2000 kN, mas as paredes laterais cedem antes (OpenSees:
+        // colapso 1676 kN). Linha das paredes de β = 1 da EN 1993-1-8, tabela 7.11, com ℓ_p no lugar de h₁: λ = 3,46·(100/4,75 − 2)
+        // /(π·√(200 000/250)) = 0,742, curva c: χ = 0,699, f_b = 174,7 MPa; N = 174,7·4,75·(2·490 + 10·4,75)/1,10 = 774,9 kN.
+        var thick = BracingDesign.ChordWall(model, forces, c, [model.Members.First(m => m.Id == 3)], plate: 0.025, plateLength: 0.49)!;
+        var lambda = 3.46 * (100 / 4.75 - 2) / (Math.PI * Math.Sqrt(200e6 / 250e3));
+        var phi = 0.5 * (1 + 0.49 * (lambda - 0.2) + lambda * lambda);
+        var fb = 250e3 / (phi + Math.Sqrt(phi * phi - lambda * lambda));
+        Assert.Equal(774.9, fb * 0.00475 * (2 * 0.49 + 10 * 0.00475) / 1.10, 1);
+        Assert.Equal(fb * 0.00475 * (2 * 0.49 + 10 * 0.00475) / 1.10, thick.Symbols!.Single(x => x.Name == "N_Rd").Value, 6);
+        Assert.Equal(thick.Symbols!.Single(x => x.Name == "N_paredes").Value, thick.Symbols!.Single(x => x.Name == "N_Rd").Value, 9);
     }
 
     /// <summary>Nó K isolado: banzo 1–2 contínuo no nó 2, diagonais 3 (tracionada, +f) e 4 (comprimida, −f) a 53,13°, banzo comprimido a 2·f.</summary>
