@@ -188,4 +188,32 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.Equal("", f.Error);
         Assert.False(Directory.Exists(old));
     }
+
+    /// <summary>
+    /// Águas recuadas 0,25 m das paredes de beiral (como o galpão IBLab): a tela avisa antes de rodar; fechar só no túnel
+    /// não mexe nos panos do documento e fica nas mensagens gravadas de cada direção.
+    /// </summary>
+    [Fact]
+    public async Task Gaps_are_warned_before_running_and_closing_is_recorded()
+    {
+        var model = ModelFile.FromJson(ShedWithWind());
+        Vector3 P(double x, double y, double z) => new(x, y, z);
+        model.SetLoadPanel(new LoadPanel(5, [P(0, 0.25, 6.05), P(40, 0.25, 6.05), P(40, 10, 8), P(0, 10, 8)]));
+        model.SetLoadPanel(new LoadPanel(6, [P(0, 10, 8), P(40, 10, 8), P(40, 19.75, 6.05), P(0, 19.75, 6.05)]));
+        _s.Vm.OpenFoamBridge = new FakeBridge { AllStable = true };
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        Assert.True(_s.Vm.Registry.Run("loads.openfoam"));
+        var f = _s.Vm.OpenFoam!;
+        Assert.Contains("pano 5 a 0,255 m do pano 1", f.GapWarning);
+
+        f.CaseFolder = _dir;
+        f.Path = "/opt/of";
+        f.CloseGaps = true;
+        await f.RunCommand.ExecuteAsync(null);
+
+        var tunnel = _s.Vm.Session.Document.WindTunnel;
+        Assert.All(tunnel, t => Assert.StartsWith("Frestas fechadas só na geometria do túnel", t.Messages![0], StringComparison.Ordinal));
+        Assert.Contains("0°: Frestas fechadas", f.Messages);
+        Assert.Equal(0.25, _s.Vm.Session.Document.LoadPanels[5].Outline[0].Y, 12);
+    }
 }
