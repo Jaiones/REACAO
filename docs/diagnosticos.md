@@ -102,6 +102,7 @@ confere que todo código usado no núcleo e no solver está aqui e que todo cód
 | `BARRA_AREA_DE_CISALHAMENTO_NEGATIVA` | `PROPRIEDADE_INVALIDA` | — | Member | A barra tem área de cisalhamento negativa. | The member has a negative shear area. |
 | `BARRA_TIMOSHENKO_SEM_G` | `PROPRIEDADE_INVALIDA` | — | Member | A barra usa área de cisalhamento (viga de Timoshenko) e precisa do módulo transversal G. | The member uses a shear area (Timoshenko beam) and needs the shear modulus G. |
 | `APOIO_EIXOS_INVALIDOS` | `EIXOS_DE_APOIO_INVALIDOS` | — | Node, Support | Os eixos do apoio precisam formar uma matriz 3×3 ortonormal. | The support axes must form an orthonormal 3×3 matrix. |
+| `MOLA_EM_GRAU_FIXO` | `MOLA_EM_GRAU_FIXO` | `graus` | Node, Support | O apoio tem mola num grau que também está fixo: o grau fixo vale e a mola não entra no cálculo (aviso). | The support has a spring on a direction that is also fixed: the fixity governs and the spring is not used (warning). |
 | `APOIO_INCLINADO_FORA_DO_PLANO` | `FORA_DO_PLANO` | — | Node, Support | No modelo plano, o apoio inclinado precisa manter o eixo y' igual ao Y global. | In a plane model, the inclined support must keep its y' axis equal to the global Y. |
 | `CARGA_FORA_DO_MODELO` | `CARGA_FORA_DO_MODELO` | `caso`, `carga`, `numero` | Node, Member, Shell ou Solid | Caso "{caso}": {carga} cita o elemento {numero}, que não pertence a este modelo. | Load case "{caso}": {carga} refers to element {numero}, which is not in this model. |
 | `CARGA_PESO_PROPRIO_NAO_FINITO` | `CARGA_NAO_FINITA` | `caso` | — | Caso "{caso}": o fator do peso próprio não é um número finito. | Load case "{caso}": the self-weight factor is not a finite number. |
@@ -232,6 +233,7 @@ erro da análise.
 | `CASCAS` | Cascas | Shells | modelo | `CASCA_INVALIDA`, `CASCA_EMPENADA` |
 | `SOLIDOS` | Sólidos | Solids | modelo | `SOLIDO_INVALIDO` |
 | `EIXOS_DOS_APOIOS` | Eixos dos apoios inclinados | Inclined support axes | modelo | `EIXOS_DE_APOIO_INVALIDOS` |
+| `MOLAS_DOS_APOIOS` | Molas dos apoios em graus soltos | Support springs on free directions | modelo | `MOLA_EM_GRAU_FIXO` |
 | `RESTRICOES` | Igualdades e corpos rígidos | Equal-DOF and rigid-body constraints | modelo | `RESTRICAO_INVALIDA` |
 | `ESTACAS` | Estacas em grupo | Pile groups | modelo | `GRUPO_DE_ESTACAS_INVALIDO`, `ESTACAS_SEM_GRUPO` |
 | `DIAFRAGMAS` | Diafragmas rígidos | Rigid diaphragms | modelo | `DIAFRAGMA_INVALIDO` |
