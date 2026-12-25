@@ -54,6 +54,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Gerar as ligações, verificar pilares de concreto e montar o memorial ficaram mais rápidos, com os mesmos resultados: ligações do prédio de aço de 5 pavimentos de 100 para 16 s, memorial do prédio de concreto de 8 pavimentos de 23 para 8 s.
 - Abrir outro projeto solta da memória o cálculo do anterior (antes ficava guardado, às vezes com mais de 1 GB), fecha as telas com os números dele e não deixa comparar cálculos de projetos diferentes.
 - Corrigido: abrir outro projeto, fechar a tela ou editar o modelo no meio do cálculo, da verificação, do memorial, do vento dinâmico ou dos elementos finitos da ligação deixava números antigos na tela (cores do projeto anterior no 3D, verificações de dois cálculos misturadas, memorial do modelo antigo gravado sem aviso).
+- Corrigido: com desaprumo ligado, o cálculo parava com "arquivo danificado" quando uma barra inclinada que encurta tinha carga até a ponta (o exemplo completo em P-Delta depois de gerar as ligações).
+- Verificar as ligações rígidas pelos elementos finitos ficou mais rápido (prédio de aço com 382 ligações: de 129 s para 99 s), com os mesmos resultados.
 - Verificação e troca de perfis de chapa dobrada mais rápidas: a curva de flambagem de cada perfil sai três vezes mais rápido e é calculada uma vez só (85 perfis Ue de 23 para 9 s), com os mesmos resultados.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16); em galpão sem diafragma, γz e B2 por pórtico.

@@ -57,16 +57,48 @@ public static class GeometricImperfection
         return Moved(model, n => shape.TryGetValue(n.Id, out var d) ? (scale * d.X, scale * d.Y, scale * d.Z) : (0, 0, 0));
     }
 
+    private static readonly string[] Positions = ["position", "startPosition", "endPosition"];
+
     // Cópia pelo arquivo, como no AnalysisModel: as barras, os apoios e as cargas apontam para os nós novos.
     private static StructuralModel Moved(StructuralModel model, Func<Node, (double X, double Y, double Z)> offset)
     {
         var root = JsonNode.Parse(ModelFile.ToJson(model))!;
+        var shift = new Dictionary<int, Vector3>();
         foreach (var item in root["nodes"]!.AsArray())
         {
             var (dx, dy, dz) = offset(model.GetNode(item!["id"]!.GetValue<int>()));
             item["x"] = item["x"]!.GetValue<double>() + dx;
             item["y"] = item["y"]!.GetValue<double>() + dy;
             item["z"] = item["z"]!.GetValue<double>() + dz;
+            shift[item["id"]!.GetValue<int>()] = new Vector3(dx, dy, dz);
+        }
+
+        // A barra inclinada muda de comprimento (frações de milímetro) e o que é medido ao longo dela acompanha: a carga que
+        // ia até a ponta de uma barra que encurtou caía fora dela, e o cálculo parava com "arquivo danificado".
+        foreach (var item in root["members"]!.AsArray())
+        {
+            Stretch(item!["stations"], item["id"]!.GetValue<int>());
+        }
+
+        foreach (var list in root["loadCases"]!.AsArray().SelectMany(c => c!.AsObject()).Select(p => p.Value).OfType<JsonArray>())
+        {
+            Stretch(list, null);
+        }
+
+        void Stretch(JsonNode? items, int? id)
+        {
+            foreach (var item in items?.AsArray().OfType<JsonObject>() ?? [])
+            {
+                foreach (var key in Positions)
+                {
+                    if (item[key] is { } at && (id ?? item["member"]?.GetValue<int>()) is { } number)
+                    {
+                        var member = model.GetMember(number);
+                        var length = (member.EndPoint - member.StartPoint + (shift[member.End.Id] - shift[member.Start.Id])).Length;
+                        item[key] = at.GetValue<double>() * (length / member.Length);
+                    }
+                }
+            }
         }
 
         var moved = ModelFile.FromJson(root.ToJsonString(), out _);
