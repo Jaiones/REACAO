@@ -268,4 +268,45 @@ public class AreaLoadBalanceTests
         Near(Q * 22, Vector3.Dot(force, normal), relative: 1e-9);
         Assert.True(moment.Length <= 1e-9 * Math.Abs(Q) * 22 * 6, $"momento {moment.Length}");
     }
+
+    /// <summary>
+    /// Laje inclinada sobre quatro vigas com as coordenadas arredondadas a 0,1 mm, como a tela grava: a malha da laje
+    /// precisa cair nas vigas (as vigas cortadas nos nós da malha, sem nó solto sobre barra) e toda a pressão chegar aos
+    /// apoios. Antes do #955 a folga de 1e-6 deixava o pano de telhado inclinado sem carga; aqui a laje com casca.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Planes))]
+    public void Laje_inclinada_com_nos_arredondados_leva_a_carga_aos_apoios(double yaw, double slope)
+    {
+        var p = Plane.Tilted(yaw, slope);
+        static double R(double v) => Math.Round(v, 4);
+        Vector3 At(double x, double y) { var v = p.At(x, y); return new Vector3(R(v.X), R(v.Y), R(v.Z)); }
+        var corners = new[] { At(0, 0), At(6, 0), At(6, 4), At(0, 4) };
+        var model = new StructuralModel();
+        var nodes = corners.Select((c, i) => model.AddNode(i + 1, c.X, c.Y, c.Z)).ToArray();
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(i + 1, nodes[i], nodes[(i + 1) % 4], Beam, Concrete));
+            model.AddSupport(Support.Pinned(nodes[i]));
+        }
+
+        model.SetPlate(new Plate(1, corners, 0.12, Concrete, 0.5));
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, Q));
+        var built = AnalysisModel.Build(model);
+        Assert.Empty(built.LostLoads);
+        Assert.True(built.Model.Members.Count > 4, "as vigas não foram cortadas nos nós da malha");
+        var issues = built.Model.Validate();
+        Assert.DoesNotContain(issues, x => x.Diagnostic?.Code == "NO_SOBRE_BARRA" || x.Code == "NO_SOLTO");
+
+        var result = LinearStaticAnalysis.Run(built.Model, built.Model.LoadCases[0]);
+        var normal = PlaneGeometry.Normal(corners);
+        var reaction = model.Supports.Aggregate(Vector3.Zero, (sum, s) =>
+        {
+            var r = result.Reaction(s.Node.Id);
+            return sum + new Vector3(r.Fx, r.Fy, r.Fz);
+        });
+        var area = Vector3.Cross(corners[1] - corners[0], corners[3] - corners[0]).Length;
+        _out.WriteLine($"reação na normal {Vector3.Dot(reaction, normal):F4}, q·A = {-Q * area:F4}");
+        Near(-Q * area, Vector3.Dot(reaction, normal), relative: 1e-6);
+    }
 }

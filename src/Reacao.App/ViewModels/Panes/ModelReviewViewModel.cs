@@ -69,6 +69,8 @@ public sealed partial class ModelReviewViewModel : Document
             Add("outside", omitted.Fora);
             Add("notChecked", omitted.BarrasNaoVerificadas.Count == 0 ? [] : [_l.Format("review.members", string.Join(", ", omitted.BarrasNaoVerificadas))]);
             Add("pending", omitted.BarrasComPendencia);
+            Add("connectionsNotChecked", omitted.LigacoesNaoVerificadas.Count == 0 ? [] : [_l.Format("review.connections", string.Join(", ", omitted.LigacoesNaoVerificadas))]);
+            Add("foundationsNotChecked", omitted.FundacoesNaoVerificadas.Count == 0 ? [] : [_l.Format("review.foundations", string.Join(", ", omitted.FundacoesNaoVerificadas))]);
             Add("other", report.OutrasMensagens.Select(m => m.Texto));
             Message = report.Limpo ? _l["review.clean"] : _l.Format("review.summary", Rows.Count);
         }

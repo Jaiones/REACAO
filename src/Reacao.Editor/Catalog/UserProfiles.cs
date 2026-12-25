@@ -270,7 +270,10 @@ public static class UserProfiles
             .Select(s => s.Profile).OfType<CatalogReference>()
             // O segundo perfil da composta vem só pela designação: vai junto se for um perfil do usuário.
             .SelectMany(r => new[] { r.Catalog == CatalogName ? r.Designation : null, r.Second }).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var list = registry.All.Where(p => used.Contains(p.Designation)).Select(ToDefinition).ToImmutableList();
+        var list = registry.All.Where(p => used.Contains(p.Designation)).Select(ToDefinition)
+            // Os que o assistente cadastrou no documento e o computador ainda não conhece também vão.
+            .Concat(document.ProfileDefinitions.Where(p => used.Contains(p.Designation) && registry.All.All(r => r.Designation != p.Designation)))
+            .ToImmutableList();
         return document.ProfileDefinitions.SequenceEqual(list) ? document : document with { ProfileDefinitions = list };
     }
 

@@ -55,6 +55,12 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
         HasUserGroups = document.MemberGroups.Count > 0;
     }
 
+    /// <summary>
+    /// Análise linear já feita do documento aberto: a primeira volta da troca usa ela em vez de calcular de novo (no galpão de
+    /// 10 × 20 m, 4 s dos 42 s). Com 2ª ordem a proposta calcula tudo, porque a análise da tela é linear.
+    /// </summary>
+    public Reacao.Editor.Results.ResultSet? Linear { get; init; }
+
     public ObservableCollection<GroupOptimizeRow> Rows { get; } = [];
 
     /// <summary>O modelo tem grupos de barras do usuário (formato 29): dá para escolher por eles em vez do tipo da barra.</summary>
@@ -123,7 +129,10 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
         var progress = new Progress<string>(n => { if (!run.IsCancellationRequested) Message = _l.Format("optgroups.progress", n); });
         try
         {
-            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, _analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio, secondOrder: SecondOrder), run.Token);
+            var analyze = _analyze ?? (Linear is { HasResults: true } linear && !SecondOrder
+                ? d => ReferenceEquals(d, _document) ? new Reacao.Editor.Results.ResultDesignForces(linear) : GroupOptimizer.Analyze(d)
+                : null);
+            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio, secondOrder: SecondOrder), run.Token);
             foreach (var g in result.Groups)
                 Rows.Add(new GroupOptimizeRow(g));
             Totals = _l.Format("optgroups.totals", result.MassBefore.ToString("N0", _l.Culture), result.MassAfter.ToString("N0", _l.Culture),
@@ -133,8 +142,8 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
                 + (result.Drift is { } drift && ratio is { } n
                     ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))
                     : "")
-                // shortcut: a troca da tela roda em 1ª ordem (a P-Delta do galpão gerado perde combinações), ligar secondOrder quando o Motor resolver.
-                + " " + _l["optgroups.firstOrder"]
+                // A troca termina na P-Delta; quando ela não fecha todas as combinações, o resultado é de 1ª ordem e a tela avisa.
+                + (result.SecondOrder ? "" : " " + _l[SecondOrder ? "optgroups.pDeltaLost" : "optgroups.firstOrder"])
                 + (result.ConnectionsLost.Count > 0 ? " " + _l.Format("optgroups.connectionsLost", string.Join(", ", result.ConnectionsLost)) : "")
                 + (result.JointGroups.Count > 0 ? " " + _l.Format("optgroups.jointGroups", string.Join(", ", result.JointGroups)) : "");
         }

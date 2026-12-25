@@ -70,6 +70,8 @@
   "connections.op.weldPart": "{0} · {1} mm weld from part {2} to part {3}",
   "connections.op.cut": "{0} · Cut of member {1} at {2} mm from the node",
   "connections.op.extend": "{0} · Extension of member {1} by {2} mm past the node",
+  "connections.addLug": "Add shear lug",
+  "connections.addLug.tip": "The base shear exceeds friction. Saves the sized lug and, if needed, a thicker plate; then run the analysis again.",
   "connections.checkModel": "Check with the model combinations",
   "connections.model.ok": "OK in combination {0} (V_Sd = {1} kN): maximum utilization {2}.",
   "connections.model.fail": "Fails in combination {0} (V_Sd = {1} kN): maximum utilization {2}.",
@@ -118,6 +120,7 @@
   "connections.template.Cleat": "Purlin on cleat",
   "connections.template.Lap": "Lapped purlins",
   "connections.template.Splice": "Purlin splice",
+  "connections.error.value": "{0}: invalid value \"{1}\".",
   "connections.class.beamColumn": "Beam to column",
   "connections.class.beamBeam": "Beam to beam",
   "connections.class.splices": "Splices",
@@ -193,6 +196,7 @@
   "connections.tab.fem": "Analysis",
   "connections.fem.hint": "Shell mesh of the plates and of a stretch of each member, bolts as bars and welds as rigid links, in the Reação solver (linear elastic analysis). It takes from seconds to tens of seconds.",
   "connections.fem.stiffnessButton": "Rotational stiffness",
+  "connections.fem.changed": "The connection or the model changed during the calculation. Run it again.",
   "connections.fem.running": "Meshing and solving…",
   "connections.fem.stiffness": "Connection {0}: S_j,ini = {1} kN·m/rad, {2} by NBR 8800 (6.1.2), with the beam span in the model.",
   "connections.fem.rigidity.Pinned": "pinned",
@@ -335,5 +339,8 @@
   "connections.mismatch.title": "Check the member ends: these connections do not match the analysis model.",
   "connections.mismatch.PinnedOnContinuousEnd": "{0} pinned connection(s) on a continuous end (nodes {1}): release the moment at the member end or generate rigid.",
   "connections.mismatch.RigidOnReleasedEnd": "{0} rigid connection(s) on a released end (nodes {1}): remove the release or generate pinned.",
-  "connections.mismatch.ContinuousWithoutConnection": "{0} continuous end(s) without a connection (nodes {1}): the analysis counts on a fixity that no connection provides."
+  "connections.mismatch.ContinuousWithoutConnection": "{0} continuous end(s) without a connection (nodes {1}): the analysis counts on a fixity that no connection provides.",
+  "connections.alike": "Also apply to the {0} identical connections",
+  "connections.alike.done": "The change also went into {0} identical connections. Ctrl+Z undoes them all.",
+  "edit.connectionAlike": "edit {0} identical connections"
 }

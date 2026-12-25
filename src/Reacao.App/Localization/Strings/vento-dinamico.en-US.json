@@ -15,6 +15,7 @@
   "dynwind.compute": "Compute",
   "dynwind.save": "Save as load case",
   "dynwind.error.data": "Check the data: positive V0, S1, S3 and Ca, a building type and a positive width, if given.",
+  "dynwind.error.changed": "The model changed after this calculation. Compute again.",
   "dynwind.error.compute": "Compute before saving the case.",
   "dynwind.summary": "Mode {0}: f1 = {1} Hz, {2} of the mass in the wind direction; ξ = {3}; q0 = {4} kN/m²; total force {5} kN.",
   "dynwind.saved": "Case \"{0}\" saved in the model.",

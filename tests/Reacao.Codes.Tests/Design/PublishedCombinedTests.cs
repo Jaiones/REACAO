@@ -40,7 +40,7 @@ public class PublishedCombinedTests
         Assert.Equal(31.2 / 164.0, r.Checks.Single(c => c.Id == "nbr8800.flexao.y").Utilization, 0.005);
         // O livro soma 0,49 + 0,13 + 0,19 = 0,81 sem o 8/9 de 5.5.1.2-a); com ele, 0,49 + 8/9·(0,13 + 0,19) = 0,77.
         Assert.Equal(1120 / 2309.0 + 8.0 / 9 * (72.7 / 540.6 + 31.2 / 164.0), r.Checks.Single(c => c.Id == "nbr8800.interacao").Utilization, 0.02);
-        // Só ELU: a flecha não some calada (achado da frente IA).
-        Assert.Contains(r.Notes, n => n.Id == "FLECHA_NAO_VERIFICADA" && n.Message.Contains("combinação de serviço"));
+        // Pilar: a Tabela B.1 não dá flecha de pilar (o deslocamento lateral é do ColumnDrift), então sem a nota de flecha.
+        Assert.DoesNotContain(r.Notes, n => n.Id == "FLECHA_NAO_VERIFICADA");
     }
 }

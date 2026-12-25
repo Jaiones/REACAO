@@ -31,7 +31,7 @@ public static class BeamSheet
         if (beam.Location is not LocationCurve { Curve: Line line } || Math.Abs(line.Direction.Z) > 1e-3)
             throw new InvalidOperationException($"A viga {bar} não é reta e horizontal: a folha ainda não atende esse caso.");
         const double Left = 30, SectionMargin = 8;
-        var corners = Corners(beam);
+        var corners = beam is FamilyInstance whole ? WholeCorners(whole, line.Direction) : Corners(beam);
         var stirrups = rebars.Where(IsTransverse).ToList();
         var middle = Middle(corners);
         var marks = rebars.Except(stirrups).GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.First()).ToList();
@@ -91,7 +91,8 @@ public static class BeamSheet
         }
 
         var (upper, lower) = (Rows(above), Rows(below));
-        var over = height / 2 + 14 + Row * Math.Max(0, upper.Count - 1);
+        // Acima do balão do corte, que passa uns 16 mm da viga.
+        var over = height / 2 + 24 + Row * Math.Max(0, upper.Count - 1);
         var (x, y) = (Left + length / 2, area.Height - 50 - over);
         var place = Place(doc, sheet, area, side, middle, x, y, "1", length / 2, -(over + 12));
         void Lay(Rebar rebar, double up)
@@ -109,7 +110,7 @@ public static class BeamSheet
         for (var i = 0; i < upper.Count; i++)
             upper[i].ForEach(b => Lay(b, over - Row * i));
         // Abaixo da seta do corte.
-        Dimension(doc, side, corners, faces, along, -XYZ.BasisZ, 17, style, "comprimento", warnings);
+        Dimension(doc, side, beam, corners, faces, along, -XYZ.BasisZ, 17, style, "comprimento", warnings);
         Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 25, style, warnings, length: true);
         // A de baixo mais comprida fecha o desenho: as linhas descem da mais curta para ela.
         for (var i = 0; i < lower.Count; i++)
@@ -123,8 +124,8 @@ public static class BeamSheet
         var across = Left + length + 45 + wide / 2;
         var center = area.Height - 50 - high / 2;
         Place(doc, sheet, area, section, middle, across, center, "A", wide / 2, -(high / 2 + 12));
-        Dimension(doc, section, corners, faces, section.RightDirection, -XYZ.BasisZ, 7, style, "largura", warnings);
-        Dimension(doc, section, corners, faces, XYZ.BasisZ, -section.RightDirection, 7, style, "altura", warnings);
+        Dimension(doc, section, beam, corners, faces, section.RightDirection, -XYZ.BasisZ, 7, style, "largura", warnings);
+        Dimension(doc, section, beam, corners, faces, XYZ.BasisZ, -section.RightDirection, 7, style, "altura", warnings);
         var next = high / 2 + 18;
         foreach (var group in stirrups.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
@@ -139,8 +140,6 @@ public static class BeamSheet
         }
 
         var under = Math.Min(y - height / 2 - 43 - Row * Math.Max(1, lower.Count), center - next);
-        if (across + Math.Max(wide / 2, 30) > area.Width || under - 15 - TableHeight(rebars) < 0)
-            warnings.Add(TooBig);
         return At(area, Left, under - 15);
     }
 }

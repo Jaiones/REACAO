@@ -214,6 +214,10 @@ public static class PlateEdits
             return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.Add(new PlatePressure(plateId, value, direction)) }) };
         }, plateId);
 
+    /// <summary>A mesma carga por área em várias lajes, num passo de desfazer.</summary>
+    public static EditCommand AddPlatePressure(IReadOnlyCollection<int> plateIds, int caseKey, double value, ShellLoadDirection direction = ShellLoadDirection.GlobalZ) =>
+        new("edit.addPlatePressure", d => plateIds.Aggregate(d, (x, id) => AddPlatePressure(id, caseKey, value, direction).Apply(x)), plateIds.Count);
+
     /// <summary>Inverte o sentido da carga de laje na posição <paramref name="index"/> do caso.</summary>
     public static EditCommand FlipPlatePressure(int caseKey, int index) =>
         new("edit.flipPlatePressure", d =>

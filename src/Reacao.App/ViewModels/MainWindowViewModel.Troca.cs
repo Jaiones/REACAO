@@ -41,18 +41,31 @@ public sealed partial class MainWindowViewModel
             {
                 var r = IfcImporter.Import(text);
                 (model, warnings) = (r.Model, r.Warnings);
+                // Nós no meio das barras (grelha gravada sem dividir as vigas): o usuário decide se divide.
+                if (r.NodesOnMembers > 0 && await Dialogs.AskYesNoAsync(_l["exchange.ifc.split.title"],
+                        _l.Format("exchange.ifc.split.message", r.NodesOnMembers), _l["exchange.ifc.split.yes"], _l["exchange.ifc.split.no"]))
+                {
+                    // shortcut: a divisão olha todo nó contra toda barra; em modelo de dezenas de milhares de barras leva tempo.
+                    var split = Reacao.Core.Meshing.PanelMesher.SplitMembersAtNodes(model, IfcImporter.OnAxis);
+                    warnings = [_l.Format("exchange.ifc.split.done", split.Count, split.Values.Sum(p => p.Count)),
+                        .. warnings.Where(w => !w.Contains("sem dividi-las", StringComparison.Ordinal))];
+                }
             }
             else if (extension == "dxf")
             {
-                // A camada diz a seção pelo catálogo; o material é um só (A572 grau 50), trocado depois na tela.
-                var r = DxfModel.Import(text, name => ProfileCatalogs.FindAll(name).FirstOrDefault()?.ToCoreSection(),
+                // A camada diz a seção pelo catálogo, também o dos perfis do usuário; o material é um só (A572 grau 50), trocado depois na tela.
+                var r = DxfModel.Import(text, name => (ProfileCatalogs.FindAll(name).FirstOrDefault()
+                        ?? (ProfileCatalogs.User is { } user && user.TryFind(name, out var own) ? own : null))?.ToCoreSection(),
                     SteelGrades.A572Grade50.ToCoreMaterial());
                 (model, warnings) = (r.Model, r.Warnings);
             }
             else if (extension == RevitPackage.Extension)
             {
-                var r = RevitExchange.Import(RevitPackage.FromJson(text));
-                (model, warnings) = (r.Model, r.Warnings);
+                var package = RevitPackage.FromJson(text);
+                (model, var read) = RevitExchange.Import(package);
+                var (joints, notes) = RevitJoints.Read(package, model);
+                model.Connections = [.. joints];
+                warnings = [.. read, .. notes];
             }
             else
             {

@@ -1201,7 +1201,15 @@
       "placaVentoParalelo": 0.16,
       "placaVentoPerpendicular": 0.15,
       "retanguloL2SobreL1": [0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 5.0, 10.0],
-      "retanguloSt": [0.12, 0.12, 0.09, 0.06, 0.06, 0.15, 0.11, 0.09]
+      "retanguloSt": [0.12, 0.12, 0.09, 0.06, 0.06, 0.15, 0.11, 0.09],
+        "secoesCompostas": {
+          "observacao": "Perfis da Tabela 33 pela razão b/a (a = mesa, b = alma; cantoneira de abas iguais), linear entre os pontos.",
+          "iVentoAlma": { "bSobreA": [1.0, 1.5, 2.0], "st": [0.12, 0.11, 0.14] },
+          "iVentoMesas": { "bSobreA": [2.0, 4.0], "st": [0.14, 0.14] },
+          "uVentoAlma": { "bSobreA": [2.0, 4.0], "st": [0.14, 0.14] },
+          "tVentoAlma": { "bSobreA": [0.5, 1.0, 2.0], "st": [0.15, 0.13, 0.08] },
+          "cantoneira": { "bSobreA": [1.0], "st": [0.13] }
+        }
     },
     "circular": {
       "item": "10.4",
@@ -1730,5 +1738,23 @@
       "carregamento2": { "barlavento": [[0.6, -0.74], [6.5, -3.1]], "sotavento": [[0, -1.0], [5.0, -3.0]] }
     },
     "observacao": "Coeficientes lineares em tg θ: [a, b] dá a·tg θ + b; o segundo par vale acima de tgQuebra. Positivo empurra a face de cima para baixo."
+  },
+  "pontes": {
+    "item": "11",
+    "massaEspecificaAr": 1.226,
+    "suscetibilidade": { "item": "11.2.2", "fatorVelocidade": 0.65, "fator16": 16, "limiteClasse1": 0.04, "limiteClasse2": 1.0 },
+    "mediaHoraria": { "tabela": "Tabela 35", "p": [0.10, 0.16, 0.20, 0.25, 0.35], "bm": [1.25, 1.00, 0.85, 0.68, 0.44] },
+    "forcaX": { "item": "11.3.2", "a": 0.21, "b": 1.9304, "expoente": -1.279 },
+    "forcaZ": { "item": "11.3.3", "inclinacao": -0.0428, "parcela": 0.7472, "simplificado": 1.0, "excentricidadeSobreB": 0.25 },
+    "forcaY": { "item": "11.3.4", "facesSolidas": 0.25, "trelicadas": 0.50 },
+    "velocidadeCritica": { "item": "11.5", "vortices": 1.25, "frequenciaDispensaVortices": 5.0, "drapejamento": 2.0, "divergencia": 2.0, "galope": 1.25 },
+    "amortecimento": {
+      "tabela": "Tabela 36",
+      "acoAsfalto": 0.008, "acoConcreto": 0.010, "acoParafusada": 0.015, "acoRebitada": 0.015,
+      "concretoArmado": 0.025, "concretoProtensaoCompleta": 0.020, "concretoProtensaoParcial": 0.025,
+      "mistaAlmaCheia": 0.015, "mistaTrelicada": 0.020,
+      "aluminio": 0.020, "madeira": 0.080, "composito": 0.060,
+      "estaiadaConcreto": 0.03, "estaiadaAco": 0.015, "suspensaConcreto": 0.05, "suspensaAco": 0.025
+    }
   }
 }

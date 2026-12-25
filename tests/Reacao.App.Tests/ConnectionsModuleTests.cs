@@ -53,6 +53,39 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     private SteelConnection Only() => Assert.Single(_s.Vm.Session.Document.Connections);
 
+    // Cortante acima do atrito (NBR 8800, 6.7.2.3): Verificar oferece o dente e o botão o grava; com ele o aviso some.
+    [Fact]
+    public void Checking_a_base_that_slides_offers_the_shear_lug()
+    {
+        var model = ModelFile.FromJson(Frame());
+        model.AddSupport(new Support(model.GetNode(3), [true, true, true, true, true, true]));
+        model.AddSupport(new Support(model.GetNode(2), [true, true, true, true, false, false]));
+        var q = model.AddLoadCase(new LoadCase("Q"));
+        q.Add(new NodalLoad(model.GetNode(1), 5, 0, 60)); // arrancamento: sem compressão não há atrito
+        model.AddCombination("ELU", (q, 1.0));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [1] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+        c.NewKind = c.NewKinds.Single(k => k.Value == "columnBase");
+        c.CreateCommand.Execute(null);
+        Assert.False(c.CanAddLug);
+        _s.Vm.RunAnalysisNow();
+        c.CheckModelCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        Assert.Contains(c.ModelChecks, r => r.Title.StartsWith("Dente de cisalhamento necessário", StringComparison.Ordinal));
+        Assert.True(c.CanAddLug);
+
+        c.AddLugCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        Assert.NotNull(Assert.IsType<ColumnBaseConnection>(Only()).ShearLug);
+        Assert.False(c.CanAddLug);
+        _s.Vm.RunAnalysisNow();
+        c.CheckModelCommand.Execute(null);
+        Assert.False(c.CanAddLug);
+        Assert.DoesNotContain(c.ModelChecks, r => r.Title.StartsWith("Dente de cisalhamento necessário", StringComparison.Ordinal));
+    }
+
     // Base de pilar e emenda (formato 23): criar pela seleção, editar os campos e gravar com Aplicar.
     [Fact]
     public void Creates_and_edits_column_bases_and_splices()
@@ -151,7 +184,7 @@ public sealed class ConnectionsModuleTests : IDisposable
 
         c.Fields.Single(f => f.Key == "angles.t").Text = "x";
         c.ApplyCommand.Execute(null);
-        Assert.Contains("angles.t", c.Error);
+        Assert.Contains("valor inválido \"x\"", c.Error);
         Assert.Same(a, Only());
 
         c.Face = c.Faces.Single(f => f.Value == SupportFace.ColumnWeb);
@@ -252,6 +285,15 @@ public sealed class ConnectionsModuleTests : IDisposable
         var row = c.EndForces.Single();
         row.Vz = "20";
         row.My = "10";
+
+        // O modelo muda com a conta no meio: os números não aparecem na ligação editada.
+        var stale = c.FemStressCommand.ExecuteAsync(null);
+        _s.Vm.Session.History.Execute(ModelEdits.MoveNodes([1], 0, 0, -0.01));
+        await stale;
+        Assert.Equal(_s.L["connections.fem.changed"], c.FemResult);
+        Assert.Empty(c.FemParts);
+        _s.Vm.Undo();
+
         row.N = "x";
         await c.FemStressCommand.ExecuteAsync(null);
         Assert.Equal(_s.L.Format("connections.error.forceRow", row.Combination), c.Error);
@@ -511,8 +553,9 @@ public sealed class ConnectionsModuleTests : IDisposable
         // Esforços editáveis (8.7a): a tabela verifica cada linha da barra apoiada e a maior governa.
         c.CheckForcesCommand.Execute(null);
         Assert.Equal("", c.Error);
-        // A tabela verifica cada linha pela cortante; os passos do que a articulada não lê (momento, N...) são só do Run.
-        var worst = verdicts.Where(s => s.Id is not ("ligacao.momento-na-articulada" or "ligacao.nao-verificado") && s != direct.Trail).Max(s => s.Verdict!.Utilization);
+        // A tabela verifica cada linha pela cortante e pela normal; os passos do que a articulada não lê (momento...) são só do Run.
+        // (o que ela não lê vai aos elementos finitos, com os passos dentro de "ligacao.nao-verificado").
+        var worst = verdicts.Where(s => s.Id != "ligacao.momento-na-articulada" && !s.Id.StartsWith("ligacao.nao-verificado", StringComparison.Ordinal) && s != direct.Trail).Max(s => s.Verdict!.Utilization);
         Assert.Contains(worst.ToString("0.00", _s.L.Culture), c.ModelCheckHeader);
         Assert.All(c.EndForces.Where(r => r.Member != model2.Connections[0].SupportedMember), r => Assert.Equal("—", r.Utilization));
 

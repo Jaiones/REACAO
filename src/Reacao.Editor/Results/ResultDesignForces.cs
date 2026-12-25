@@ -69,8 +69,25 @@ public sealed class ResultDesignForces : IDesignForces
         return new SectionForces(x, f.N, f.Vy, f.Vz, f.T, f.My, f.Mz);
     }
 
-    public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
-        _stations.TryGetValue((memberId, combination), out var known) ? known : _stations.GetOrAdd((memberId, combination), Sample(memberId, combination));
+    public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+    {
+        if (_stations.TryGetValue((memberId, combination), out var known))
+            return known;
+        // shortcut: passando do teto, esquece tudo e recomeça (as seções são refeitas se pedidas de novo). Com milhares de
+        // combinações (galpão com ponte rolante: ~0,9 MB por combinação) a lembrança crescia sem fim; trocar por LRU se a
+        // releitura pesar.
+        if (Interlocked.Increment(ref _stored) > MaxStored)
+        {
+            _stations.Clear();
+            Interlocked.Exchange(ref _stored, 1);
+        }
+
+        return _stations.GetOrAdd((memberId, combination), Sample(memberId, combination));
+    }
+
+    // Barra × combinação guardadas (~1,6 kB cada no galpão com ponte; ~400 MB no teto).
+    internal const int MaxStored = 250_000;
+    private int _stored;
 
     private SectionForces[] Sample(int memberId, string combination)
     {

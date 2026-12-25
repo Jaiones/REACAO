@@ -366,5 +366,14 @@
   "status.crossNodes.tip": "Ligado: a barra lançada que cruza ou encosta no meio de outra barra de pórtico cria um nó ali e divide as duas. Barras de treliça (como as diagonais de um X) não se dividem.",
   "tip.model.generators": "Gera um pórtico plano por vãos e alturas, com esboço ao vivo; entra como um passo do desfazer.",
   "start.locked": "Comece um projeto novo, abra um arquivo ou o exemplo na aba Arquivo.",
-  "project.eye.tip": "Mostrar ou ocultar nas vistas (só a tela; o modelo não muda)"
+  "project.eye.tip": "Mostrar ou ocultar nas vistas (só a tela; o modelo não muda)",
+  "file.olderBackup": "O arquivo estava num formato anterior: o original ficou guardado como {0}, na mesma pasta.",
+  "scan.nearNodes": "{0} par(es) de nós a menos de 10 mm um do outro, sem vínculo: parecem o mesmo ponto lançado duas vezes e não se ligam no cálculo ({1}).",
+  "scan.looseEnds": "{0} barra(s) com ponta que não encosta em nada (nem barra, apoio, laje ou vínculo): confira se é balanço mesmo ({1}).",
+  "scan.baseWithoutSupport": "{0} nó(s) no nível da base sem apoio, onde outros nós têm: falta apoio no pé do pilar? ({1}).",
+  "scan.unloadedSlabs": "{0} laje(s) sem carga em nenhum caso, só com o peso próprio: falta sobrecarga ou revestimento? ({1}).",
+  "scan.unloadedPanels": "{0} pano(s) de carga sem carga em nenhum caso ({1}).",
+  "scan.escapes": "Conferência: {0} item(ns) para olhar no painel de mensagens.",
+  "scan.element.plate": "laje {0}",
+  "scan.element.panel": "pano {0}"
 }

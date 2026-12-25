@@ -79,10 +79,10 @@ public sealed class ColumnSheetCommand : IExternalCommand
         var doc = ui.Document;
         (Func<Element, int?> NumberOf, string Code, Func<Document, int, string, (ViewSheet Sheet, IReadOnlyList<string> Warnings)> Create)[] kinds =
         [
-            (ColumnSheet.NumberOf, "ARM-P", (d, n, s) => ColumnSheet.Create(d, n, s)),
-            (BeamSheet.NumberOf, "ARM-V", (d, n, s) => BeamSheet.Create(d, n, s)),
-            (FoundationSheet.NumberOf, "ARM-F", (d, n, s) => FoundationSheet.Create(d, n, s)),
-            (SlabSheet.NumberOf, "ARM-L", (d, n, s) => SlabSheet.Create(d, n, s)),
+            (ColumnSheet.NumberOf, "P", (d, n, s) => ColumnSheet.Create(d, n, s)),
+            (BeamSheet.NumberOf, "V", (d, n, s) => BeamSheet.Create(d, n, s)),
+            (FoundationSheet.NumberOf, "F", (d, n, s) => FoundationSheet.Create(d, n, s)),
+            (SlabSheet.NumberOf, "L", (d, n, s) => SlabSheet.Create(d, n, s)),
         ];
         var selected = ui.Selection.GetElementIds().Select(doc.GetElement).ToList();
         var parts = kinds.SelectMany(k => selected.Select(k.NumberOf).OfType<int>().Distinct().Order().Select(n => (Number: n, k.Code, k.Create))).ToList();
@@ -97,6 +97,7 @@ public sealed class ColumnSheetCommand : IExternalCommand
         var (notes, last, created) = (new List<string>(), (ViewSheet?)null, 0);
         foreach (var part in parts)
         {
+            // Curto: o carimbo do projeto escreve o total de folhas logo depois de uns cinco caracteres.
             var number = $"{part.Code}{part.Number}";
             for (var i = 2; !numbers.Add(number); i++)
                 number = $"{part.Code}{part.Number}-{i}";

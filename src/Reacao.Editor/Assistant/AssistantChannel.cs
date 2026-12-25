@@ -121,6 +121,11 @@ public static class AssistantChannel
         {
             return new ChannelResponse(false, e.Message);
         }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Uma falha num pedido não pode derrubar o canal: o laço do host pararia e o assistente perderia o App até reabrir.
+            return new ChannelResponse(false, $"O aplicativo não conseguiu atender o pedido ({e.GetType().Name}): {e.Message}");
+        }
     }
 
     /// <summary>Lado do servidor MCP: manda um pedido e espera a resposta. Nulo se o App não está aberto.</summary>
@@ -209,7 +214,7 @@ public sealed class AssistantChannelHost : IAsyncDisposable
                         {
                             response = AssistantChannel.Handle(JsonSerializer.Deserialize<ChannelRequest>(line, AssistantChannel.Json), inbox, session);
                         }
-                        catch (JsonException)
+                        catch (Exception e) when (e is JsonException or NotSupportedException)
                         {
                             response = new ChannelResponse(false, "Mensagem inválida.");
                         }

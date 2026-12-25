@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
 using static Reacao.Codes.Nbr.Nbr8800Compression;
@@ -239,12 +241,25 @@ public static class FiniteStrip
     public static SignatureCurve Signature(StripSection section, double minLength, double maxLength, int points = 60, double e = 200e6, double nu = 0.3)
     {
         Nbr8800.Positive(minLength, maxLength);
-        var curve = Enumerable.Range(0, points)
-            .Select(i => minLength * Math.Pow(maxLength / minLength, (double)i / (points - 1)))
-            .Select(l => new SignaturePoint(l, CriticalStress(section, l, e, nu)))
-            .ToList();
+        // Cada meia onda é um problema à parte. Parallel.For avança na própria thread de quem chama mesmo sem outra livre: as
+        // verificações das barras já rodam em paralelo e podem estar todas esperando esta curva.
+        var curve = new SignaturePoint[points];
+        try
+        {
+            Parallel.For(0, points, i =>
+            {
+                var l = minLength * Math.Pow(maxLength / minLength, (double)i / (points - 1));
+                curve[i] = new SignaturePoint(l, CriticalStress(section, l, e, nu));
+            });
+        }
+        catch (AggregateException error)
+        {
+            // Seção sem restrição ou sem flambagem: quem chama espera a exceção de CriticalStress, não o pacote do Parallel.
+            ExceptionDispatchInfo.Throw(error.InnerExceptions[0]);
+        }
+
         var minima = new List<SignaturePoint>();
-        for (var i = 1; i < curve.Count - 1; i++)
+        for (var i = 1; i < curve.Length - 1; i++)
         {
             if (curve[i].CriticalStress < curve[i - 1].CriticalStress && curve[i].CriticalStress <= curve[i + 1].CriticalStress)
                 minima.Add(Refine(section, curve[i - 1].HalfWavelength, curve[i + 1].HalfWavelength, e, nu));
@@ -429,22 +444,27 @@ public static class FiniteStrip
     private static double SmallestPositive(double[,] k, double[,] kg)
     {
         var n = k.GetLength(0);
+        // As faixas ligam só nós vizinhos: cada linha tem coeficientes a partir de first[i], e L começa na mesma coluna.
+        var first = new int[n];
+        for (var i = 0; i < n; i++)
+            while (first[i] < i && k[i, first[i]] == 0 && kg[i, first[i]] == 0) first[i]++;
         var l = new double[n, n];
         for (var j = 0; j < n; j++)
         {
             var sum = k[j, j];
-            for (var p = 0; p < j; p++) sum -= l[j, p] * l[j, p];
+            for (var p = first[j]; p < j; p++) sum -= l[j, p] * l[j, p];
             if (sum <= 0) throw new InvalidOperationException("Rigidez não positiva: a seção tem modo de corpo rígido ou restrições insuficientes.");
             l[j, j] = Math.Sqrt(sum);
             for (var i = j + 1; i < n; i++)
             {
+                if (first[i] > j) continue;
                 var v = k[i, j];
-                for (var p = 0; p < j; p++) v -= l[i, p] * l[j, p];
+                for (var p = Math.Max(first[i], first[j]); p < j; p++) v -= l[i, p] * l[j, p];
                 l[i, j] = v / l[j, j];
             }
         }
 
-        var mu = LargestEigenvalue(l, kg);
+        var mu = LargestEigenvalue(l, kg, first);
         if (mu <= 0) throw new InvalidOperationException("Sem flambagem sob compressão.");
         return 1 / mu;
     }
@@ -455,16 +475,21 @@ public static class FiniteStrip
     /// ~1,5 s por perfil dobrado na troca de perfil. Os valores de Ritz da tridiagonal saem por bisseção (sequência de
     /// Sturm); para quando o maior deles estabiliza ou o subespaço se esgota.
     /// </summary>
-    private static double LargestEigenvalue(double[,] l, double[,] kg)
+    private static double LargestEigenvalue(double[,] l, double[,] kg, int[] first)
     {
         var n = l.GetLength(0);
+        // Última linha com coeficiente em cada coluna.
+        var last = new int[n];
+        for (var i = 0; i < n; i++)
+            for (var j = first[i]; j <= i; j++)
+                last[j] = i;
         double[] Apply(double[] v)
         {
             var w = new double[n];
             for (var i = n - 1; i >= 0; i--)
             {
                 var x = v[i];
-                for (var p = i + 1; p < n; p++) x -= l[p, i] * w[p];
+                for (var p = i + 1; p <= last[i]; p++) x -= l[p, i] * w[p];
                 w[i] = x / l[i, i];
             }
 
@@ -472,14 +497,14 @@ public static class FiniteStrip
             for (var i = 0; i < n; i++)
             {
                 var x = 0.0;
-                for (var j = 0; j < n; j++) x += kg[i, j] * w[j];
+                for (var j = first[i]; j <= last[i]; j++) x += kg[i, j] * w[j];
                 z[i] = x;
             }
 
             for (var i = 0; i < n; i++)
             {
                 var x = z[i];
-                for (var p = 0; p < i; p++) x -= l[i, p] * z[p];
+                for (var p = first[i]; p < i; p++) x -= l[i, p] * z[p];
                 z[i] = x / l[i, i];
             }
 
@@ -511,7 +536,7 @@ public static class FiniteStrip
                     for (var i = 0; i < n; i++) r[i] -= c * v[i];
                 }
 
-            var largest = LargestTridiagonal(alpha, beta);
+            var largest = LargestTridiagonal(CollectionsMarshal.AsSpan(alpha), CollectionsMarshal.AsSpan(beta));
             stable = Math.Abs(largest - previous) <= 1e-13 * Math.Abs(largest) ? stable + 1 : 0;
             previous = largest;
             var b = Math.Sqrt(r.Sum(x => x * x));
@@ -525,9 +550,9 @@ public static class FiniteStrip
     }
 
     /// <summary>Maior autovalor da tridiagonal simétrica (diagonal <paramref name="d"/>, fora dela <paramref name="e"/>) por bisseção.</summary>
-    private static double LargestTridiagonal(IReadOnlyList<double> d, IReadOnlyList<double> e)
+    private static double LargestTridiagonal(ReadOnlySpan<double> d, ReadOnlySpan<double> e)
     {
-        var m = d.Count;
+        var m = d.Length;
         double lo = double.MaxValue, hi = double.MinValue;
         for (var i = 0; i < m; i++)
         {
@@ -537,11 +562,11 @@ public static class FiniteStrip
         }
 
         // Quantos autovalores abaixo de x (sequência de Sturm).
-        int Below(double x)
+        static int Below(ReadOnlySpan<double> d, ReadOnlySpan<double> e, double x)
         {
             var count = 0;
             var u = 1.0;
-            for (var i = 0; i < m; i++)
+            for (var i = 0; i < d.Length; i++)
             {
                 u = d[i] - x - (i > 0 ? e[i - 1] * e[i - 1] / u : 0);
                 if (u == 0) u = 1e-300;
@@ -554,7 +579,7 @@ public static class FiniteStrip
         for (var it = 0; it < 200 && hi - lo > 1e-15 * Math.Max(Math.Abs(hi), Math.Abs(lo)); it++)
         {
             var mid = (lo + hi) / 2;
-            if (Below(mid) == m) hi = mid; else lo = mid;
+            if (Below(d, e, mid) == m) hi = mid; else lo = mid;
         }
 
         return (lo + hi) / 2;

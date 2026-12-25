@@ -33,6 +33,9 @@ public sealed record OptimizeResult(IReadOnlyList<GroupChoice> Groups, int Analy
     /// </summary>
     public double? Drift { get; init; }
 
+    /// <summary>A última análise da troca foi a P-Delta (com secondOrder e as combinações todas convergindo).</summary>
+    public bool SecondOrder { get; init; }
+
     /// <summary>
     /// Ligações do modelo que atendiam antes da troca e não atendem com os perfis propostos (ids). A troca olha só as
     /// barras: num nó soldado de tubos quem governa costuma ser a parede do banzo, então o aviso pede conferir os nós.
@@ -95,6 +98,9 @@ public static class GroupOptimizer
     {
         // Com secondOrder, cada análise é a P-Delta: o perfil mais leve é escolhido com os efeitos de 2ª ordem (a verificação
         // não os amplifica: ESFORCOS_DA_ANALISE).
+        // Perfis iniciais fracos podem perder a rigidez na P-Delta: enquanto nenhuma P-Delta fechou, o passo usa a 1ª ordem
+        // para chegar perto, e a troca só termina numa análise de 2ª ordem.
+        Func<ModelDocument, IDesignForces?>? firstOrder = analyze is null && secondOrder ? d => Analyze(d) : null;
         analyze ??= d => Analyze(d, secondOrder);
         designer ??= Steel;
         var skipped = new List<string>();
@@ -136,6 +142,7 @@ public static class GroupOptimizer
         HashSet<int>? passingJoints = null;
         IDesignForces? lastForces = null;
         double? drift = null;
+        var (pDeltaClosed, firstOrderStep, lastClosed) = (false, false, false);
         IDesignForces? firstForces = null;
         while (analyses < maxAnalyses)
         {
@@ -143,6 +150,11 @@ public static class GroupOptimizer
             progress?.Report($"{analyses + 1}");
             var raw = analyze(current);
             analyses++;
+            firstOrderStep = raw is null && firstOrder is not null && !pDeltaClosed;
+            lastClosed = raw is not null;
+            pDeltaClosed |= lastClosed;
+            if (firstOrderStep)
+                raw = firstOrder!(current);
             if (raw is null)
                 break;
             var forces = new CachedDesignForces(raw);
@@ -177,13 +189,13 @@ public static class GroupOptimizer
             }
 
             var key = string.Join("|", next.Select(p => p.Designation));
-            if (next.SequenceEqual(chosen) && analyses > 1)
+            if (next.SequenceEqual(chosen) && analyses > 1 && !firstOrderStep)
             {
                 converged = true;
                 break;
             }
 
-            if (seen.Contains(key))
+            if (!firstOrderStep && seen.Contains(key))
             {
                 // Vai e volta entre dois arranjos: fica o mais pesado de cada grupo, que atendeu com os esforços de um deles.
                 for (var i = 0; i < work.Count; i++)
@@ -192,7 +204,8 @@ public static class GroupOptimizer
                 break;
             }
 
-            seen.Add(key);
+            if (!firstOrderStep)
+                seen.Add(key);
             chosen = next;
             current = ApplyAll(document, work, chosen);
         }
@@ -211,7 +224,7 @@ public static class GroupOptimizer
         var edit = Accept(changed);
         return new OptimizeResult(choices, analyses, converged, edit, skipped)
         {
-            Drift = drift, ConnectionsLost = changed.Count > 0 ? ConnectionsLost(document, edit, firstForces, analyze) : [],
+            Drift = drift, SecondOrder = secondOrder && lastClosed, ConnectionsLost = changed.Count > 0 ? ConnectionsLost(document, edit, firstForces, analyze) : [],
             JointGroups = jointGroups.Where(i => ok[i]).Select(i => work[i].Group.Name).ToList(),
         };
     }
@@ -239,7 +252,9 @@ public static class GroupOptimizer
         var scaled = new ScaledDeflections(forces, members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
             ? t.Section.Area / trial.Area
             : current.Members[id].Section.InertiaY / trial.InertiaY),
-            members.ToDictionary(id => id, id => current.Members[id].Section.InertiaZ / trial.InertiaZ));
+            members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
+                ? t.Section.Area / trial.Area
+                : current.Members[id].Section.InertiaZ / trial.InertiaZ));
         return designer(model).Check(model, scaled, check ?? members, cancellationToken);
     }
 
@@ -254,8 +269,18 @@ public static class GroupOptimizer
 
         public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => inner.CaseForcesAt(memberId, loadCase, x);
 
-        public double? Deflection(int memberId, string combination) =>
-            inner.Deflection(memberId, combination) * (factors.TryGetValue(memberId, out var f) ? f : 1);
+        // A flecha total soma a vertical (cresce com I_y) e a horizontal (com I_z): escalar tudo por I_y errava a viga de
+        // rolamento, em que a horizontal governa (perfil estreito parecia atender e a troca ia e voltava).
+        public double? Deflection(int memberId, string combination)
+        {
+            var f = factors.TryGetValue(memberId, out var a) ? a : 1;
+            if (inner.Deflection(memberId, combination) is not { } total)
+                return null;
+            if (inner.DeflectionLocal(memberId, combination) is not { } d || d.Z * d.Z + d.Y * d.Y < 1e-30)
+                return total * f;
+            var g = lateral.TryGetValue(memberId, out var b) ? b : 1;
+            return total * Math.Sqrt((d.Z * d.Z * f * f + d.Y * d.Y * g * g) / (d.Z * d.Z + d.Y * d.Y));
+        }
 
         public double DeflectionSpanFactor(int memberId) => inner.DeflectionSpanFactor(memberId);
 

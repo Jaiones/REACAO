@@ -68,10 +68,20 @@ public static class ColdFormedKeys
     public const string PanelOnTensionFlange = "coldFormed.panelOnTensionFlange";
 }
 
+/// <summary>Área líquida da tração quando a ligação não está no modelo (5.2.4 e 5.2.5): o usuário informa pela ligação que vai usar.</summary>
+public static class TensionKeys
+{
+    /// <summary>A_n/A_g da pior ponta (de 0 a 1): furos da ligação descontados.</summary>
+    public const string NetRatio = "tension.netRatio";
+
+    /// <summary>C_t da pior ponta (de 0 a 1), pela 5.2.5; 1 quando todos os elementos da seção estão ligados.</summary>
+    public const string Ct = "tension.ct";
+}
+
 /// <summary>
 /// Campos de critério de cada norma de aço por tipo de barra (roteiro 4.2b). Só o contrato e os padrões: guardar os
 /// critérios no arquivo é da frente Formato (formato 14), e a herança barra → critério é do editor. Os padrões de
-/// flecha são os da NBR 8800:2024, Anexo B, Tabela B.1 (viga de piso L/350, terça L/180); a NBR 14762 remete a eles.
+/// flecha são os da NBR 8800:2024, Anexo B, Tabela B.1 (viga de piso L/350, terça L/250; conferidos com o texto da norma em 25/12/2026); a NBR 14762 remete a eles.
 /// Comprimentos e travamentos de cada barra (Lb, posições) não entram: dependem da barra, não do tipo.
 /// </summary>
 public static class CriteriaFields
@@ -198,8 +208,8 @@ public static class CriteriaFields
             ?
             [
                 new(DeflectionKeys.HorizontalRatio, new("Flecha horizontal: n de L/n", "Horizontal deflection: n of L/n", null), CriteriaFieldKind.Number, string.Empty, null,
-                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 400 na Tabela B.1). Vazio: só a flecha total.",
-                        "Crane runway beam: splits the deflection into vertical (local z, against the total limit) and horizontal (local y, against L/n; 400 in Table B.1). Empty: total deflection only.", Nbr8800.Ref("Anexo B", "Tabela B.1"))),
+                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 500 na Tabela B.1, 750 no regime severo). Vazio: só a flecha total.",
+                        "Crane runway beam: splits the deflection into vertical (local z, against the total limit) and horizontal (local y, against L/n; 500 in Table B.1, 750 for severe service). Empty: total deflection only.", Nbr8800.Ref("Anexo B", "Tabela B.1"))),
                 new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do concreto (MPa)", "Composite column: concrete f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
                     new("Tubo de aço preenchido sem armadura ou perfil I revestido (Anexo M, modelo de cálculo I). Vazio: perfil de aço só.",
                         "Concrete-filled steel tube without rebar or encased I section (Annex M, design model I). Empty: steel section only.", Nbr8800.Ref("Anexo M"))),
@@ -209,19 +219,32 @@ public static class CriteriaFields
                 Encased(CompositeColumnKeys.BarCover, "eixo das barras de canto à face", "corner bar axis to the face"),
             ]
             : [];
+        var tensionRef = code == SteelDesignCode.Nbr8800 ? Nbr8800.Ref("5.2.5") : new NormReference("ABNT NBR 14762", "2010", "9.6");
+        CriteriaField[] net =
+        [
+            new(TensionKeys.NetRatio, new("Tração: A_n/A_g nas ligações", "Tension: A_n/A_g at the connections", null), CriteriaFieldKind.Number, string.Empty, null,
+                new("Fração da área bruta que sobra na seção dos furos da pior ponta. Vazio com a ligação fora do modelo: A_n = A_g e a barra fica com pendência. 1 em ligação soldada.",
+                    "Fraction of the gross area left at the bolt holes of the worst end. Empty with the connection outside the model: A_n = A_g and the member stays pending. 1 for welded connections.", tensionRef)),
+            new(TensionKeys.Ct, new("Tração: C_t nas ligações", "Tension: C_t at the connections", null), CriteriaFieldKind.Number, string.Empty, null,
+                new("Coeficiente de redução da área líquida pela excentricidade da ligação (cantoneira ou U ligados por uma aba ou pela alma). 1 quando todos os elementos da seção estão ligados.",
+                    "Net area reduction coefficient for connection eccentricity (angle or channel connected by one leg or by the web). 1 when every element of the section is connected.", tensionRef)),
+        ];
         var by = Buckling(CriteriaKeys.BucklingY, "y");
         var bz = Buckling(CriteriaKeys.BucklingZ, "z");
         var top = new CriteriaField(DeflectionKeys.ColumnTopRatio, new("Topo do pilar: n de H/n", "Column top: n of H/n", null), CriteriaFieldKind.Number, string.Empty, null,
             new("Deslocamento horizontal do topo do pilar em relação à base nas combinações de serviço. Vazio: H/300 com um pavimento; H/400 e h/500 entre pavimentos com dois ou mais.",
                 "Horizontal displacement of the column top relative to its base in the serviceability combinations. Empty: H/300 for one storey; H/400 and h/500 between floors for two or more.", annexB));
+        var topRare = new CriteriaField(DeflectionKeys.ColumnTopRare, new("Topo do pilar também na combinação rara", "Column top also in the rare combination", null), CriteriaFieldKind.Boolean, string.Empty, false,
+            new("Marque quando o deslocamento pode danificar elementos sujeitos à fissuração, como alvenaria. Desmarcado: só as combinações frequentes, quando o modelo as tem.",
+                "Check when the displacement may damage elements prone to cracking, such as masonry. Unchecked: only the frequent combinations, when the model has them.", annexB));
         return role switch
         {
-            MemberRole.Column => [by, bz, skip, cb, top, .. filled, checkOnly],
-            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, checkOnly],
-            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 180, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, checkOnly],
-            MemberRole.Brace => [by, bz, skip, checkOnly],
-            MemberRole.Tie => [pretensioned, checkOnly],
-            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, checkOnly],
+            MemberRole.Column => [by, bz, skip, cb, top, topRare, .. filled, .. net, checkOnly],
+            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, .. net, checkOnly],
+            MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, .. net, checkOnly],
+            MemberRole.Brace => [by, bz, skip, .. net, checkOnly],
+            MemberRole.Tie => [pretensioned, .. net, checkOnly],
+            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, .. net, checkOnly],
         };
     }
 }

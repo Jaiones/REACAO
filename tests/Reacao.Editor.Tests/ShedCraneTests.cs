@@ -4,6 +4,7 @@ using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
 using Reacao.Editor.Scene;
 using Xunit;
 
@@ -38,7 +39,7 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         Assert.All(runways, r => Assert.Equal(6.0, r.Start.Z, 9));
         Assert.All(runways, r => Assert.Equal(0, r.ConnectionAtEnd.My));
         Assert.Equal(new[] { 0.5, 19.5 }, runways.Select(r => r.Start.X).Distinct().Order());
-        Assert.Equal("400", doc.DesignCriteria.Single(c => c.Name == "Galpão · vigas de rolamento").Options!["deflection.horizontalRatio"]);
+        Assert.Equal("500", doc.DesignCriteria.Single(c => c.Name == "Galpão · vigas de rolamento").Options!["deflection.horizontalRatio"]);
         // O pilar se divide no consolo e vira uma peça.
         Assert.Contains(doc.Members.Values, m => m.Design?.Role == MemberRole.Column && m.Start.X == 0 && Math.Abs(m.End.Z - 6.0) < 1e-9);
 
@@ -72,6 +73,35 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Longarina_do_oitao_na_altura_do_consolo_nasce_na_ponta_dele()
+    {
+        // Achado da frente de testes: com longarina do oitão na altura do consolo, as duas se sobrepunham e a análise
+        // acusava nó sobre barra. Pé-direito 8 m com 4 trechos: longarinas a 2, 4 e 6 m; consolo a 6 m.
+        var doc = ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5, crane: Crane() with { Step = 6.0 });
+        var issues = Reacao.Core.Validation.ModelValidator.Validate(ModelBridge.ToModel(doc));
+        Assert.DoesNotContain(issues, i => i.ToString().Contains("NO_SOBRE_BARRA", StringComparison.Ordinal));
+
+        var lines = GeneratorEdits.ShedLines(new Vec3(0, 0, 0), 20, [6, 6], 8, 9, 3, girtSpaces: 4, gableEnds: true, craneHeight: 6, craneOffset: 0.5);
+        var atBracket = lines.Where(l => l.Girt && Math.Abs(l.Start.Z - 6) < 1e-9 && Math.Abs(l.Start.Y - l.End.Y) < 1e-9).ToList();
+        Assert.NotEmpty(atBracket);
+        Assert.Equal(0.5, atBracket.Min(l => Math.Min(l.Start.X, l.End.X)), 9);
+        Assert.Equal(19.5, atBracket.Max(l => Math.Max(l.Start.X, l.End.X)), 9);
+    }
+
+    [Fact]
+    public void Sem_passo_a_ponte_fica_so_nas_posicoes_criticas()
+    {
+        // Pedido da frente de testes: o passo de 1 m dava 116 posições e, com vento, as combinações da NBR 8681 passavam do
+        // limite. Sem passo: apoios a 0, 6, 12, 18 e 24 m, rodas a 0 e 2,5 m, curso 21,5 m. Roda sobre apoio: 0, 3,5, 6,
+        // 9,5, 12, 15,5, 18 e 21,5; momento máximo em cada vão (meio − 0,625 e meio − 1,875): 1,125, 2,375, 7,125, 8,375,
+        // 13,125, 14,375, 19,125 e 20,375. São 16 posições, com dois lados do trole e dois sentidos: 64 casos.
+        var doc = ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5, crane: Crane() with { Step = null });
+        var group = Assert.Single(doc.LoadGroups, g => g.Name == "Ponte");
+        Assert.Equal(64, group.CaseKeys.Length);
+        Assert.Contains(doc.LoadCases, c => c.Name.StartsWith("Ponte x = 2,375 m", StringComparison.Ordinal) || c.Name.StartsWith("Ponte x = 2.375 m", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Combinacoes_acima_do_limite_dizem_o_motivo_antes_dos_avisos()
     {
         // Doze sobrecargas independentes, cada uma com o aviso de classe de ψ: o motivo da falha não pode ficar atrás deles.
@@ -89,11 +119,17 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         Assert.Contains("limite", notes[0]);
     }
 
-    [Fact]
-    public void Galpao_com_ponte_rolante_otimizado_atende()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Galpao_com_ponte_rolante_otimizado_atende(bool horizontalApart)
     {
         // Base engastada, a usual em galpão com ponte: com base rotulada o deslocamento do topo pela ponte governa os pilares.
         var doc = ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5, crane: Crane(), baseSupport: SupportType.Fixed);
+        // Sem a flecha horizontal separada (modelo do usuário), a total soma a horizontal da força transversal: a troca
+        // precisa escalá-la pelo I_z, senão a viga de rolamento estreita parece atender e a troca vai e volta (achado da IA).
+        if (!horizontalApart)
+            doc = doc with { DesignCriteria = [.. doc.DesignCriteria.Select(c => c with { Options = null })] };
         int Key(string name) => doc.LoadCases.First(c => c.Name == name).Key;
         var (g, q) = (Key("G"), Key("Q"));
         // ELU com a ponte como principal (γ = 1,5, NBR 8681) e a sobrecarga de cobertura secundária (ψ0 = 0,8); ELS rara.
@@ -104,7 +140,10 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
             doc = PropertyEdits.AddCombination($"ELS — G + {name}", [new(g, 1.0), new(p, 1.0)]).Apply(doc);
         }
 
-        new ShedSweepTests(output).Optimized(doc, 20 * 24, 60);
+        var r = new ShedSweepTests(output).Optimized(doc, 20 * 24, 60);
+        // Escalada só pelo I_y, a viga de rolamento ia a W 610 x 92,0; com a horizontal pelo I_z fica bem abaixo disso.
+        var runway = r.Groups.Single(x => x.Name.Contains("rolamento", StringComparison.Ordinal));
+        Assert.True(runway.Section!.Area * 7850 < 80, $"{runway.After}");
     }
 
     [Fact]

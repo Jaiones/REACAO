@@ -35,12 +35,34 @@ public static class PurlinTemplates
         var (plane, up, top) = WebPlane(model, node, first, a);
         var (w, h) = (l.Width / 2, l.Height(s));
         double V(double height) => up * (top + height);
+        var foot = l.BoltedSeat ? l.Cleat : 0;
         var ops = new List<ConnectionOperation>
         {
-            new PlateOperation(1, new[] { (-w, V(0)), (w, V(0)), (w, V(h)), (-w, V(h)) }, l.Cleat, PurlinDesign.Steel, Place(first.Id, plane, 0, 0, -s.Eccentricity - l.Cleat))
-                { Name = "Chapa de apoio" },
-            new WeldOperation(2, 1, support, true, new FilletWeld(l.WeldLeg, l.Width, BracingDesign.Fw)) { Name = "Solda da chapa na mesa" },
+            new PlateOperation(1, new[] { (-w, V(foot)), (w, V(foot)), (w, V(h)), (-w, V(h)) }, l.Cleat, PurlinDesign.Steel, Place(first.Id, plane, 0, 0, -s.Eccentricity - l.Cleat))
+                { Name = l.BoltedSeat ? SeatNames[l.Seat].Standing : "Chapa de apoio" },
         };
+        if (l.BoltedSeat)
+        {
+            // Aba deitada sobre a mesa, do lado oposto ao da terça: de o = −e − Leg até o = −e (passa sob a aba em pé).
+            var (o0, o1) = (-s.Eccentricity - l.Leg, -s.Eccentricity);
+            var bolt = -s.Eccentricity - l.Cleat - l.SeatGauge;
+            // Na alma em XY (v = y), a aba fica no plano XZ (normal −y); na alma em XZ (v = z), no plano XY (normal +z).
+            var (at, boltsAt, outline) = plane == PartPlane.XY
+                ? (new PartPlacement(first.Id, 0, up > 0 ? top + l.Cleat : -top, 0, PartPlane.XZ), new PartPlacement(first.Id, 0, up * top, bolt, PartPlane.XZ),
+                    new[] { (-w, o0), (w, o0), (w, o1), (-w, o1) })
+                : (new PartPlacement(first.Id, 0, 0, up > 0 ? top : -top - l.Cleat, PartPlane.XY), new PartPlacement(first.Id, 0, -bolt, up * top, PartPlane.XY),
+                    new[] { (-w, -o1), (w, -o1), (w, -o0), (-w, -o0) });
+            ops.Add(new PlateOperation(2, outline, l.Cleat, PurlinDesign.Steel, at) { Name = SeatNames[l.Seat].Lying });
+            ops.Add(new ContactOperation(3, 1, 2, ContactKind.Welded) { Name = l.Seat == PurlinSeat.Folded ? "Dobra" : "Canto da cantoneira" });
+            var u = PurlinLayout.Gap + l.EndDistance;
+            ops.Add(new BoltOperation(4, new BoltGroup(l.Diameter, PurlinDesign.Grade, 1, 2, 0, 2 * u, l.SeatGauge, l.EndDistance), boltsAt, new[] { 2, -support })
+                { Name = "Parafusos na mesa" });
+        }
+        else
+        {
+            ops.Add(new WeldOperation(2, 1, support, true, new FilletWeld(l.WeldLeg, l.Width, BracingDesign.Fw)) { Name = "Solda da chapa na mesa" });
+        }
+
         var dir = Direction(first, node);
         foreach (var id2 in purlins)
         {
@@ -357,6 +379,13 @@ public static class PurlinTemplates
         return (a, b, s, new PurlinSpliceLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, plates[0].Thickness));
     }
 
+    /// <summary>Nomes das duas abas do apoio parafusado: a leitura reconhece a chapa dobrada pelo nome.</summary>
+    private static readonly Dictionary<PurlinSeat, (string Standing, string Lying)> SeatNames = new()
+    {
+        [PurlinSeat.Angle] = ("Aba em pé da cantoneira", "Aba deitada da cantoneira"),
+        [PurlinSeat.Folded] = ("Aba em pé da chapa dobrada", "Aba deitada da chapa dobrada"),
+    };
+
     /// <summary>Cada terça de uma ligação montada por <see cref="Cleat"/>; vazia se não for uma.</summary>
     public static IReadOnlyList<PurlinRead> Read(StructuralModel model, GenericConnection c)
     {
@@ -365,7 +394,19 @@ public static class PurlinTemplates
         var ops = c.Operations.Where(o => o.Enabled).ToList();
         var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == c.SupportingMember);
         var cleat = ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == weld?.Part);
-        if (weld is null || cleat is null)
+        // Apoio parafusado: a aba deitada presa à mesa e a aba em pé unida a ela.
+        var seatBolts = weld is null ? ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Contains(-c.SupportingMember)) : null;
+        var lying = ops.OfType<PlateOperation>().FirstOrDefault(p => seatBolts?.Parts.Contains(p.Id) == true);
+        var seat = PurlinSeat.Welded;
+        var leg = 0.0;
+        if (lying is not null && ops.OfType<ContactOperation>().FirstOrDefault(k => k.PartA == lying.Id || k.PartB == lying.Id) is { } joint)
+        {
+            cleat = ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == (joint.PartA == lying.Id ? joint.PartB : joint.PartA));
+            seat = lying.Name == SeatNames[PurlinSeat.Folded].Lying ? PurlinSeat.Folded : PurlinSeat.Angle;
+            leg = Math.Round(lying.Height, 6);
+        }
+
+        if ((weld is null && seat == PurlinSeat.Welded) || cleat is null)
         {
             return [];
         }
@@ -385,12 +426,12 @@ public static class PurlinTemplates
             {
                 // Soldada: a largura da chapa devolve a distância além da ponta (b = 2·(folga + 2·e)).
                 var e = Math.Round((cleat.Outline.Max(q => q.U) - PurlinLayout.Gap) / 2, 6);
-                reads.Add(new PurlinRead(p, s, new PurlinLayout(0, 0, 0, e, cleat.Thickness, weld.Weld.Leg)));
+                reads.Add(new PurlinRead(p, s, new PurlinLayout(0, 0, 0, e, cleat.Thickness, weld!.Weld.Leg)));
                 continue;
             }
 
             var g = bolts.Layout;
-            reads.Add(new PurlinRead(p, s, new PurlinLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, cleat.Thickness, weld.Weld.Leg)));
+            reads.Add(new PurlinRead(p, s, new PurlinLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, cleat.Thickness, weld?.Weld.Leg ?? 0, seat, leg)));
         }
 
         return reads;
@@ -409,7 +450,8 @@ public static class PurlinTemplates
         // No beiral (pilar e tesoura no nó) a terça se apoia na tesoura: a barra mais deitada primeiro.
         // Apoio: perfil I, ou banzo de treliça em cantoneira (simples ou 2L) ou tubo, com a chapa na face de cima.
         var support = here.Where(m => m.Design?.Role != MemberRole.Purlin
-                && (ConnectionChecks.Dimension(m, "d") is not null || (m.Section.Bounds is not null && BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle } or { Tube: true })))
+                && (ConnectionChecks.Dimension(m, "d") is not null
+                    || (m.Section.Bounds is not null && BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle or BraceShape.Channel } or { Tube: true })))
             // Longarina (terça de fechamento lateral): sem barra deitada, apoia no pilar.
             .Where(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5)
             .OrderBy(m => Math.Abs(Direction(m, node).Z)).FirstOrDefault();
@@ -465,6 +507,24 @@ public static class PurlinTemplates
         }
 
         return (plane, Vector3.Dot(f.V, web) >= 0 ? 1 : -1, d);
+    }
+
+    /// <summary>
+    /// Largura do apoio sob a chapa da terça, ao longo dela: a projeção da seção do apoio na direção da terça (b_f na
+    /// tesoura I, a mesa de 50 mm do banzo U de treliça). A solda e a seção engastada da chapa ficam nessa largura.
+    /// </summary>
+    public static double SeatWidth(StructuralModel model, int node, Member purlin, Member support)
+    {
+        ArgumentNullException.ThrowIfNull(purlin);
+        ArgumentNullException.ThrowIfNull(support);
+        var p = Direction(purlin, node);
+        var r = support.LocalAxes();
+        var (y, z) = (new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
+        var (wy, wz) = support.Section.Bounds is { } b ? (b.YMax - b.YMin, b.ZMax - b.ZMin)
+            : (ConnectionChecks.Dimension(support, "bf"), ConnectionChecks.Dimension(support, "d")) is ({ } bf, { } d)
+                ? support.Section.AxisOnLocalY == SectionAxis.Y ? (d, bf) : (bf, d)
+                : (double.PositiveInfinity, double.PositiveInfinity);
+        return Math.Abs(Vector3.Dot(p, y)) * wy + Math.Abs(Vector3.Dot(p, z)) * wz;
     }
 
     private static PartPlacement Place(int member, PartPlane plane, double u, double v, double o) =>

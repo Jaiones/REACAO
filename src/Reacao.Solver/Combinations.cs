@@ -56,6 +56,28 @@ public static class CombinationAnalysis
     public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, LinearStaticAnalysis.FactorCache factors) =>
         LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination), factors);
 
+    /// <summary>
+    /// Faz a combinação <paramref name="combination"/>, resolvida como caso único (tirantes, P-Delta), ler as cargas das
+    /// barras de cada caso (montadas uma vez por modelo) em vez de guardar a sua cópia majorada: os esforços não mudam e a memória da
+    /// combinação cai a ~1/10 (com muitas combinações, as cargas eram quase tudo o que ficava guardado). Não faz nada,
+    /// e devolve falso, se houver barra em base elástica, cuja reação entra
+    /// nas cargas guardadas.
+    /// </summary>
+    public static bool ShareCaseLoads(AnalysisResult combination, LoadCombination terms)
+    {
+        var model = combination.Model;
+        if (model.Members.Any(m => m.Foundation is not null))
+            return false;
+        var cases = CaseLoads.GetOrCreateValue(model);
+        combination.ShareLoads(terms.Terms.Select(t =>
+            ((IReadOnlyDictionary<int, LocalLoadSet>)cases.GetOrAdd(t.Case, c => LinearStaticAnalysis.BuildLocalLoads(model, c)), t.Factor)));
+        return true;
+    }
+
+    // Cargas das barras de cada caso, montadas uma vez por modelo e lidas por todas as combinações dele.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel,
+        System.Collections.Concurrent.ConcurrentDictionary<LoadCase, Dictionary<int, LocalLoadSet>>> CaseLoads = new();
+
     /// <summary>Combinação resolvida em 2ª ordem (P-Delta) como um caso único com as ações já majoradas.</summary>
     public static AnalysisResult RunSecondOrder(
         StructuralModel model, LoadCombination combination, double tolerance = 1e-9, int maxIterations = PDeltaAnalysis.DefaultMaxIterations) =>

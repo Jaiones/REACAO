@@ -15,7 +15,7 @@ namespace Reacao.App.ViewModels;
 /// olhado; o que só a interface sabe (casos vazios, materiais sem tipo, barras só tração, camadas escondidas) vem como
 /// observação. As verificações da etapa de análise só rodam no cálculo e ficam fora da lista de ✓.
 /// </summary>
-public static class ModelScan
+public static partial class ModelScan
 {
     /// <summary>Verificações que o Verificar confere sem calcular (etapas do modelo e dos casos de carga).</summary>
     public static IReadOnlyList<ValidationCheck> Checks { get; } = ModelValidator.Checks.Where(c => c.Stage != ValidationStage.Analysis).ToList();
@@ -44,6 +44,7 @@ public static class ModelScan
                 "CASCAS" => d.Shells.Count + d.Plates.Count, // as lajes viram cascas no cálculo
                 "SOLIDOS" => d.Solids.Count,
                 "RESTRICOES" => d.RigidBodies.Count + d.EqualConstraints.Count,
+                "ESTACAS" => d.PileGroups.Count,
                 "DIAFRAGMAS" => d.Diaphragms.Count,
                 "CARGAS" => d.LoadCases.Sum(x => x.Loads.Count),
                 _ => null,
@@ -55,8 +56,8 @@ public static class ModelScan
         // O que só a interface confere (observações; não impedem o cálculo).
         if (IsPlanarIn3D(d))
             result.Add(new ResultMessage(MessageSeverity.Warning, "scan.planarIn3d", l["scan.planarIn3d"], []));
-        foreach (var lc in d.LoadCases.Where(x => x.Loads.Count == 0 && !x.IncludeSelfWeight))
-            result.Add(new ResultMessage(MessageSeverity.Note, "scan.emptyCase", l.Format("scan.emptyCase", lc.Name), []));
+        if (WindEdits.IsStale(d))
+            result.Add(new ResultMessage(MessageSeverity.Warning, "scan.windStale", l["scan.windStale"], []));
 
         foreach (var m in d.MaterialsInUse.Where(m => m.Kind == MaterialKind.Unspecified))
         {
@@ -90,6 +91,7 @@ public static class ModelScan
                 l.Format("scan.hiddenLayers", string.Join(", ", hidden.Select(x => x.Name)), count), []));
         }
 
+        result.AddRange(Escapes(d, l));
         result.Add(new ResultMessage(MessageSeverity.Note, "scan.stability", l["scan.stability"], []));
         return result;
     }

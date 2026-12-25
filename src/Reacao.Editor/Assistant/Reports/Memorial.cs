@@ -14,8 +14,8 @@ public static partial class AssistantReports
     /// </summary>
     public static string? Memorial(ModelDocument document, ApostilaLevel level)
     {
-        var result = AnalysisRunner.Run(document, version: 0);
-        if (result.Model is null)
+        var result = Analyze(document);
+        if (result.Model is null || !result.HasResults)
             return null;
         return ProjectMemorial.Build(ModelBridge.ToModel(document), result, level).ToHtml();
     }

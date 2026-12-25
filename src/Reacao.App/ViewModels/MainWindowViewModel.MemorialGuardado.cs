@@ -30,15 +30,16 @@ public sealed partial class MainWindowViewModel
     }
 
     /// <summary><see cref="ProjectMemorial.Build"/> guardado; o nível só muda o documento (o tutorial, que explica uma barra, é montado à parte).</summary>
-    private ApostilaDocument BuildMemorial(StructuralModel model, ResultSet set, ApostilaLevel level, int? exampleMember)
+    private ApostilaDocument BuildMemorial(StructuralModel model, ResultSet set, ApostilaLevel level, int? exampleMember,
+        IProgress<Reacao.Editor.Results.AnalysisProgress>? progress, CancellationToken cancellationToken)
     {
         if (level == ApostilaLevel.Tutorial)
-            return ProjectMemorial.Build(model, set, level, exampleMember);
+            return ProjectMemorial.BuildWithProgress(model, set, level, exampleMember, progress, cancellationToken);
         Lazy<ApostilaDocument> doc;
         lock (_memorialLock)
         {
             if (_memorialBuilt is not { } b || !ReferenceEquals(b.Set, set) || !ReferenceEquals(b.Model, model))
-                _memorialBuilt = b = (set, model, new Lazy<ApostilaDocument>(() => ProjectMemorial.Build(model, set, ApostilaLevel.Technical)));
+                _memorialBuilt = b = (set, model, new Lazy<ApostilaDocument>(() => ProjectMemorial.BuildWithProgress(model, set, ApostilaLevel.Technical, null, progress, cancellationToken)));
             doc = b.Doc;
         }
 

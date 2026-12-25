@@ -97,7 +97,7 @@ public sealed partial class PanelRow(ToolOptions owner, int id, string text)
 public sealed partial class ToolOptions : ObservableObject
 {
     /// <summary>Perfis oferecidos quando o modelo ainda não tem barras (designações dos catálogos embutidos).</summary>
-    public static readonly string[] CommonProfiles = ["W 150 x 13,0", "W 200 x 15,0", "W 200 x 22,5", "W 250 x 25,3", "W 310 x 32,7", "U 152 x 12,2", "L 50,80 x 4,76"];
+    public static readonly string[] CommonProfiles = ["W 150 x 13,0", "W 200 x 15,0", "W 200 x 22,5", "W 250 x 25,3", "W 310 x 32,7", "U 152 x 12,2", "L 50,80 x 4,76", "Ue 200 x 75 x 20 x 2,00", "Redondo 12,70"];
 
     public ObservableCollection<Section> Sections { get; } = [];
 
@@ -973,6 +973,8 @@ public sealed partial class ToolRunner : ObservableObject
                 if (ok)
                     _i.Selection = Added(doc0, _session.Document);
                 Message = _l.Format("tool.done.mirror", sel.Count);
+                if (ok && DrawEdits.ConnectionsWithin(doc0, sel) is > 0 and var lost)
+                    Message += " " + _l.Format("tool.mirror.noConnections", lost);
                 Finish();
                 return ok;
 

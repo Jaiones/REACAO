@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Concrete.Beams;
@@ -11,8 +13,10 @@ namespace Reacao.Codes.Concrete;
 
 /// <summary>
 /// Fachada do concreto armado pela ABNT NBR 6118:2023 para a tela de verificações: barras de concreto de seção
-/// retangular nas combinações últimas. É um pré-dimensionamento: a armadura sai do cálculo, e o aproveitamento compara a
-/// armadura necessária com a máxima de 4 % da seção (17.3.5.2.4 e 17.3.5.3.2, 8 % já contando as emendas).
+/// retangular nas combinações últimas. É um pré-dimensionamento: a armadura sai do cálculo. Na viga o aproveitamento da
+/// flexão compara a armadura necessária com a máxima de 4 % da seção (17.3.5.2.4); no pilar e no pilar-parede é o esforço
+/// sobre a resistência da seção com a armadura adotada (a necessária, com piso na mínima), e passa de 1 só quando ela
+/// excede 4 % de Ac (17.3.5.3.2, 8 % já contando as emendas).
 /// <list type="bullet">
 /// <item>Viga (qualquer tipo que não seja pilar): flexão simples no plano de maior inércia (17.2.2 e 17.3.5.2) no ponto de
 /// maior momento e cortante pelo modelo I (17.4.2.2), com VSd/VRd2.</item>
@@ -96,10 +100,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
-        return design.Role == MemberRole.Column
-            ? Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle)
+        var result = design.Role == MemberRole.Column
+            ? Columns.GetOrCreateValue(forces).GetOrAdd(new(model, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
+                    string.Join('|', model.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent).Select(c => c.Name))),
+                _ => new(() => Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle))).Value
             : Beam(m, b, h, flange, edge, concrete, stations, model, forces, criteria);
+        return WithAdopted(model, m, result);
     }
+
+    // A conta do pilar é a mais demorada, e o memorial pede a mesma até três vezes: na verificação, na armadura dele e na
+    // espera do lance de baixo. Fica guardada com os esforços (que são de um cálculo só) e some com eles.
+    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<ColumnKey, Lazy<MemberCheckResult>>> Columns = [];
+
+    // Tudo o que entra em Column além dos esforços; seção e concreto vêm da barra, que não muda.
+    private readonly record struct ColumnKey(StructuralModel Model, Member Member, BucklingAxis? BucklingY, BucklingAxis? BucklingZ,
+        double Edge, double Humidity, double LoadingAge, string QuasiPermanent);
 
     // Mesa superior de viga T ou L, comprimida pelo My positivo (traciona a face −z, MemberChecks).
     private sealed record Flange(double Width, double Thickness, bool OneSide);
@@ -200,6 +215,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             checks.Add(crack);
         else
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
+
+        notes.AddRange(Suspension(model, m, h, forces));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
         if (-stations.Min(s => s.F.N) > 0.1 * concrete.Fcd * ac)
@@ -310,6 +327,83 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return worst;
     }
 
+    private static bool IsRole(StructuralModel model, Member o, MemberRole role) => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == role;
+
+    private static Vector3 Along(Member o, Node from)
+    {
+        var (a, b) = o.Start.Id == from.Id ? (o.Start, o.End) : (o.End, o.Start);
+        return new Vector3((b.X - a.X) / o.Length, (b.Y - a.Y) / o.Length, (b.Z - a.Z) / o.Length);
+    }
+
+    /// <summary>
+    /// Apoio indireto (18.3.6): viga que termina num nó da viga <paramref name="m"/> onde não há apoio nem pilar e por
+    /// onde <paramref name="m"/> continua. A reação de cálculo Rd da viga apoiada sobe pela de apoio em estribos de
+    /// suspensão: As,susp = Rd·(h1/h2)/fyd com h1 ≤ h2 (faces de cima no mesmo nível) e Rd/fyd com h1 &gt; h2 (Leonhardt e
+    /// Mönnig, Construções de Concreto, v. 3, Interciência, 1978; Celestino e Horowitz, Rev. IBRACON Estrut. Mater.,
+    /// v. 16, n. 1, 2023, eq. 3 e 4). Sai como aviso com a área, a somar aos estribos da cortante junto ao apoio.
+    /// </summary>
+    private static IEnumerable<CriteriaIssue> Suspension(StructuralModel model, Member m, double h2, IDesignForces forces)
+    {
+        var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
+        foreach (var n in new[] { m.Start, m.End })
+        {
+            if (supported.Contains(n.Id))
+                continue;
+            var here = model.Members.Where(o => o.Id != m.Id && (o.Start.Id == n.Id || o.End.Id == n.Id)).ToList();
+            if (here.Any(o => IsRole(model, o, MemberRole.Column)))
+                continue;
+            var dir = Along(m, n);
+            // A viga de apoio passa pelo nó: outra barra dela segue do outro lado, na mesma linha.
+            if (!here.Any(o => IsRole(model, o, MemberRole.Beam) && Vector3.Dot(Along(o, n), dir) < -0.98))
+                continue;
+            // Só a barra de id menor da viga de apoio avisa, para o mesmo apoio não sair duas vezes.
+            if (here.Any(o => o.Id < m.Id && IsRole(model, o, MemberRole.Beam) && Vector3.Dot(Along(o, n), dir) < -0.98))
+                continue;
+            foreach (var k in here.Where(o => IsRole(model, o, MemberRole.Beam) && Math.Abs(Vector3.Dot(Along(o, n), dir)) < 0.5))
+            {
+                var x = k.Start.Id == n.Id ? 0 : k.Length;
+                var rd = ultimate.Select(c => forces.ForcesAt(k.Id, c, x)?.Vz ?? 0).Select(Math.Abs).DefaultIfEmpty(0).Max();
+                if (rd < 1e-3 || k.Section.Bounds is not { } kb)
+                    continue;
+                var h1 = kb.ZMax - kb.ZMin;
+                var factor = h1 <= h2 ? h1 / h2 : 1;
+                var area = rd * factor / (500_000 / 1.15);
+                var pt = CultureInfo.GetCultureInfo("pt-BR");
+                yield return new CriteriaIssue(CriteriaIssueKind.Note, "ARMADURA_SUSPENSAO",
+                    $"A barra {k.Id} apoia-se nesta viga no nó {n.Id} (apoio indireto, 18.3.6): Rd = {rd.ToString("0.0", pt)} kN, "
+                    + $"As,susp = Rd·{(h1 <= h2 ? "h1/h2" : "1")}/fyd = {(area * 1e4).ToString("0.00", pt)} cm² em estribos de suspensão junto ao apoio, "
+                    + "somados aos da cortante.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Pilar que nasce numa viga (sem apoio nem pilar embaixo): as barras dele ancoram na viga, por aderência, sem
+    /// gancho por estarem comprimidas (9.4.2.4 e 9.4.2.5). Aviso com o maior φ cujo ℓb cabe na altura da viga menos o cobrimento.
+    /// </summary>
+    private static CriteriaIssue? ColumnOnBeam(StructuralModel model, Member m, ConcreteDesignParameters concrete, double cover)
+    {
+        var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
+        if (model.Supports.Any(s => s.Node.Id == foot.Id))
+            return null;
+        var here = model.Members.Where(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).ToList();
+        if (here.Any(o => IsRole(model, o, MemberRole.Column) && Math.Min(o.Start.Z, o.End.Z) < foot.Z - 1e-3))
+            return null;
+        var beams = here.Where(o => IsRole(model, o, MemberRole.Beam) && o.Section.Bounds is not null).ToList();
+        if (beams.Count == 0)
+            return null;
+        var hb = beams.Max(o => o.Section.Bounds!.ZMax - o.Section.Bounds!.ZMin);
+        var room = hb - cover;
+        var pt = CultureInfo.GetCultureInfo("pt-BR");
+        var fits = new[] { 0.010, 0.0125, 0.016, 0.020, 0.025, 0.032 }.Where(d => Detailing.Anchorage.Basic(d, concrete) <= room).ToList();
+        var text = fits.Count == 0 ? "nenhuma bitola de 10 a 32 mm ancora reta nessa altura: use gancho no fim da espera ou aumente a viga"
+            : $"cabem barras retas até φ{(fits[^1] * 1000).ToString("0.#", pt)} (ℓb = {(Detailing.Anchorage.Basic(fits[^1], concrete) * 100).ToString("0", pt)} cm)";
+        return new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_SOBRE_VIGA",
+            $"O pilar nasce na viga {beams.MaxBy(o => o.Section.Bounds!.ZMax - o.Section.Bounds!.ZMin)!.Id} (viga de transição, h = {(hb * 100).ToString("0", pt)} cm): "
+            + $"as barras dele ancoram na viga (9.4.2.4); {text}. A viga já recebe a carga do pilar no cálculo.");
+    }
+
     private static MemberCheckResult Column(StructuralModel model, Member m, MemberDesign design, double b, double h, double edge,
         ConcreteDesignParameters concrete, ConcreteCriteria criteria, IReadOnlyList<string> combinations, IDesignForces forces, bool circle = false)
     {
@@ -351,7 +445,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         MemberCheck? worst = null;
         double? worstSteel = null;
+        var demands = new List<(string Combination, double Nd, Func<double, (double Y, double Z)?> Moments)>();
         var notes = new List<CriteriaIssue>();
+        if (ColumnOnBeam(model, m, concrete, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)) is { } onBeam)
+            notes.Add(onBeam);
         // As combinações mais carregadas primeiro: as outras só são calculadas se não passarem com a armadura já achada.
         var ordered = combinations.Select(c => (Name: c, S: forces.Stations(m.Id, c))).Where(c => c.S.Count > 0)
             .OrderByDescending(c => c.S.Max(f => Math.Abs(f.My)) + c.S.Max(f => Math.Abs(f.Mz)) - 0.05 * Math.Min(h, b) * c.S.Min(f => f.N));
@@ -394,6 +491,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var asMin = nd > 0 ? ColumnDetailing.MinimumSteel(nd, ac) : 0.004 * ac;
+            demands.Add((combination, nd, moments));
             // Triagem com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
             if (worstSteel is { } known && asMin <= known
                 && (Passes(b, h, edge, nd, moments, concrete, known, 8, circle) || Passes(b, h, edge, nd, moments, concrete, known, 24, circle)))
@@ -406,7 +504,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             worstSteel = reached ? asReq : null;
             var final = reached ? moments(asReq) : null;
             worst = new MemberCheck("FLEXO_COMPRESSAO", "Flexo-compressão oblíqua", Norm with { Item = "17.2.5, 15.8.3 e 17.3.5.3" }, combination, 0, u,
-                Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac", u,
+                Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac e (Nd, Md,tot) dentro da resistência com As", u,
                     Sym("Nd", nd, "kN", "compressão de cálculo"),
                     Sym("λy", lambdaY, "", "esbeltez em torno de y"), Sym("λz", lambdaZ, "", "esbeltez em torno de z"),
                     Sym("Md,tot,y", final?.Y ?? double.NaN, "kN·m", $"momento total em torno de y ({method})"),
@@ -423,7 +521,27 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         if (worst is null)
             return Refuse(m, "SEM_ESFORCOS", "O pilar não tem esforços nas combinações últimas.");
+        // Aproveitamento = esforço contra a resistência da seção com a As adotada (a necessária, com piso na mínima), na pior
+        // combinação; acima de 4 % de Ac fica As/As,máx (> 1). Pilar na armadura mínima sai abaixo de 1 sem ser "10 %".
+        if (worstSteel is { } adopted && adopted <= 0.04 * ac * (1 + 1e-9))
+        {
+            var section = Section(b, h, edge, adopted, concrete, circle);
+            var effort = demands.Select(d => (d.Combination, U: d.Moments(adopted) is { } mm ? section.Utilization(d.Nd, mm.Y, mm.Z) : double.PositiveInfinity))
+                .MaxBy(x => x.U);
+            worst.Trail.Value = effort.U;
+            worst.Trail.Verdict = new TrailVerdict(effort.U <= 1, effort.U);
+            worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("η", effort.U, "", $"esforço sobre a resistência com As (pior combinação: {effort.Combination})")];
+            worst = worst with { Utilization = effort.U };
+        }
+
         List<MemberCheck> checks = [worst];
+        if (!circle && Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9)
+        {
+            if (WallStrip(m, b, h, leY, leZ, edge, gammaN, concrete, ordered.Select(c => (c.Name, c.S)).ToList()) is not { } wall)
+                return Refuse(m, "PILAR_PAREDE_ESBELTO", "Lâmina de pilar-parede com λ ≥ 90: o processo aproximado de 15.9.3 não vale; aumente a espessura ou trave a lâmina.");
+            checks.Add(wall);
+        }
+
         // Cortante nas duas direções (17.4.2.2, modelo I, a favor da segurança sem o acréscimo de Vc pela compressão).
         if (circle)
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "CORTANTE_PILAR_CIRCULAR", "A força cortante do pilar circular não foi verificada (17.4)."));
@@ -447,6 +565,60 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         }
 
         return new MemberCheckResult(m.Id, null, checks, notes);
+    }
+
+    /// <summary>
+    /// Pilar-parede (maior lado ≥ 5 vezes o menor, 15.9.1): efeito localizado de 2ª ordem pelo processo aproximado de
+    /// 15.9.3. A lâmina se divide em faixas de até 3t ≤ 1 m (<see cref="WallColumn.Strips"/>); a faixa mais comprimida,
+    /// com Ni de Nd e do momento no plano e o momento fora do plano por metro vezes a largura, vira pilar isolado de
+    /// espessura t com o ℓe fora do plano. null quando λ da lâmina passa de 90 (limite do processo).
+    /// </summary>
+    private static MemberCheck? WallStrip(Member m, double b, double h, double leY, double leZ, double edge, double gammaN,
+        ConcreteDesignParameters concrete, IReadOnlyList<(string Name, IReadOnlyList<SectionForces> S)> combinations)
+    {
+        // b no eixo y e h no z: com b comprido a lâmina fica no plano y, o momento fora do plano é My (usa h) e ℓe é o de y.
+        var alongY = b >= h;
+        var (length, t, le) = alongY ? (b, h, leY) : (h, b, leZ);
+        if (le * Math.Sqrt(12) / t >= 90)
+            return null;
+        MemberCheck? worst = null;
+        var worstAs = 0.0;
+        foreach (var (name, raw) in combinations)
+        {
+            var s = raw.Select(f => f with { N = gammaN * f.N, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList();
+            var nd = -s.Min(f => f.N);
+            if (!(nd > 0))
+                continue;
+            Func<SectionForces, double> outOf = alongY ? f => f.My : f => f.Mz, inPlane = alongY ? f => f.Mz : f => f.My;
+            var strips = WallColumn.Strips(length, t, nd, s.Max(f => Math.Abs(inPlane(f))), 0);
+            var strip = strips.MaxBy(x => x.Nd)!;
+            if (!(strip.Nd > 0))
+                continue;
+            var share = strip.Width / length;
+            var moment = ColumnSecondOrder.Design(strip.Width, t, le, strip.Nd, outOf(s[^1]) * share, outOf(s[0]) * share, concrete);
+            var total = Math.Max(moment.MdTotal, s.Max(f => Math.Abs(outOf(f))) * share);
+            var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, _ => (total, 0), concrete, out var reached);
+            var asMin = ColumnDetailing.MinimumSteel(strip.Nd, strip.Width * t);
+            var asReq = Math.Max(steel, asMin);
+            var u = !reached ? double.PositiveInfinity
+                : asReq > 0.04 * strip.Width * t ? asReq / (0.04 * strip.Width * t)
+                : Section(strip.Width, t, edge, asReq, concrete).Utilization(strip.Nd, total, 0);
+            if (worst is not null && !(asReq > worstAs || (asReq == worstAs && u > worst.Utilization)))
+                continue;
+            worstAs = asReq;
+            worst = new MemberCheck("PILAR_PAREDE", "Pilar-parede: faixa mais comprimida", Norm with { Item = "15.9.3" }, name, 0, u,
+                Step("PILAR_PAREDE", "Efeito localizado de 2ª ordem (faixa isolada)", "As,faixa ≤ 0,04·a·t e (Nd,i, Md,tot,i) dentro da resistência", u,
+                    Sym("faixas", strips.Count, "", "número de faixas de largura até 3t ≤ 1 m"),
+                    Sym("a", strip.Width, "m", "largura da faixa"), Sym("t", t, "m", "espessura da lâmina"),
+                    Sym("ℓe", le, "m", "comprimento de flambagem fora do plano"), Sym("λ", moment.Lambda, "", "esbeltez da faixa"),
+                    Sym("Nd,i", strip.Nd, "kN", "compressão da faixa (Nd e momento no plano)"),
+                    Sym("M1d,i", moment.M1dA, "kN·m", "momento de 1ª ordem fora do plano na faixa (com o mínimo)"),
+                    Sym("Md,tot,i", total, "kN·m", "momento total fora do plano na faixa"),
+                    Sym("As,faixa", reached ? asReq * 1e4 : double.NaN, "cm²", reached ? "armadura da faixa" : "não passa nem com 8 % da faixa"),
+                    Sym("As,faixa/m", reached ? asReq / strip.Width * 1e4 : double.NaN, "cm²/m", "a mesma por metro de lâmina"))) { Forces = s.MinBy(f => f.N) };
+        }
+
+        return worst;
     }
 
     private static double Le(BucklingAxis? axis, double length) => axis?.Length ?? (axis?.Factor ?? 1.0) * length;

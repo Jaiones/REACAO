@@ -1,3 +1,5 @@
+using Reacao.Core.Model;
+
 namespace Reacao.Solver;
 
 /// <summary>
@@ -6,8 +8,9 @@ namespace Reacao.Solver;
 /// </summary>
 internal sealed class LocalLoadSet
 {
-    private readonly List<(double A, double B, double[] V1, double[] V2, bool IsMoment)> _distributed = new();
+    private readonly List<(double A, double B, Vector3 V1, Vector3 V2, bool IsMoment)> _distributed = new();
     private readonly List<(double A, double[] V, bool IsMoment)> _points = new();
+    private int _next;
 
     /// <summary>Variação de comprimento da barra livre (temperatura uniforme, falta de ajuste).</summary>
     public double Elongation { get; set; }
@@ -28,10 +31,34 @@ internal sealed class LocalLoadSet
         _distributed.Count == 0 && _points.Count == 0 &&
         Elongation == 0 && FreeCurvatureXY == 0 && FreeCurvatureXZ == 0 && FreeStrainVariation == 0;
 
-    public void AddDistributed(double a, double b, double[] v1, double[] v2, bool isMoment)
+    public void AddDistributed(double a, double b, double[] v1, double[] v2, bool isMoment) =>
+        AddDistributed(a, b, new Vector3(v1[0], v1[1], v1[2]), new Vector3(v2[0], v2[1], v2[2]), isMoment);
+
+    private void AddDistributed(double a, double b, Vector3 v1, Vector3 v2, bool isMoment)
     {
-        _distributed.Add((a, b, v1, v2, isMoment));
         _summed = null;
+        // Numa combinação cada caso traz os mesmos trechos (o vento e a sobrecarga do mesmo pano): somados num só, em vez
+        // de guardados caso a caso. Eles vêm na mesma ordem, então a busca parte do trecho seguinte ao último somado.
+        for (var i = 0; i < _distributed.Count; i++)
+        {
+            var at = (_next + i) % _distributed.Count;
+            var kept = _distributed[at];
+            if (kept.A == a && kept.B == b && kept.IsMoment == isMoment)
+            {
+                _distributed[at] = (a, b, kept.V1 + v1, kept.V2 + v2, isMoment);
+                _next = at + 1;
+                return;
+            }
+        }
+
+        _distributed.Add((a, b, v1, v2, isMoment));
+    }
+
+    /// <summary>Solta a sobra das listas: as cargas ficam no resultado de cada caso e combinação.</summary>
+    public void Trim()
+    {
+        _distributed.TrimExcess();
+        _points.TrimExcess();
     }
 
     public void AddPoint(double a, double[] v, bool isMoment) => _points.Add((a, v, isMoment));
@@ -60,11 +87,7 @@ internal sealed class LocalLoadSet
                 continue;
             }
 
-            double[] At(double x)
-            {
-                var t = (x - da) / (db - da);
-                return new[] { v1[0] + (v2[0] - v1[0]) * t, v1[1] + (v2[1] - v1[1]) * t, v1[2] + (v2[2] - v1[2]) * t };
-            }
+            Vector3 At(double x) => v1 + (v2 - v1) * ((x - da) / (db - da));
 
             s.AddDistributed(lo - a, hi - a, At(lo), At(hi), isMoment);
         }
@@ -101,10 +124,18 @@ internal sealed class LocalLoadSet
     public double[] Before(double x, bool inclusive = false)
     {
         var r = new double[6];
+        Before(x, r, inclusive);
+        return r;
+    }
+
+    /// <summary>A mesma resultante, somada em <paramref name="r"/> (zerado por quem chama), sem alocar a cada seção.</summary>
+    public void Before(double x, double[] r, bool inclusive = false)
+    {
         if (_distributed.Count > SummedFrom)
         {
             (_summed ??= Summed.Of(_distributed)).Add(x, r);
-            return AddPoints(x, inclusive, r);
+            AddPoints(x, inclusive, r);
+            return;
         }
 
         foreach (var (a, b, v1, v2, isMoment) in _distributed)
@@ -118,9 +149,10 @@ internal sealed class LocalLoadSet
             var arm = x - a;              // distância do início do trecho até a seção
             for (var i = 0; i < 3; i++)
             {
-                var k = (v2[i] - v1[i]) / (b - a);
-                var sum = v1[i] * d + k * d * d / 2;                                        // ∫ q ds
-                var first = v1[i] * (arm * d - d * d / 2) + k * (arm * d * d / 2 - d * d * d / 3); // ∫ (x − s)·q ds
+                var q = Component(v1, i);
+                var k = (Component(v2, i) - q) / (b - a);
+                var sum = q * d + k * d * d / 2;                                        // ∫ q ds
+                var first = q * (arm * d - d * d / 2) + k * (arm * d * d / 2 - d * d * d / 3); // ∫ (x − s)·q ds
                 if (isMoment)
                 {
                     r[3 + i] += sum;
@@ -140,10 +172,12 @@ internal sealed class LocalLoadSet
             }
         }
 
-        return AddPoints(x, inclusive, r);
+        AddPoints(x, inclusive, r);
     }
 
-    private double[] AddPoints(double x, bool inclusive, double[] r)
+    private static double Component(Vector3 v, int i) => i == 0 ? v.X : i == 1 ? v.Y : v.Z;
+
+    private void AddPoints(double x, bool inclusive, double[] r)
     {
         foreach (var (a, v, isMoment) in _points)
         {
@@ -166,8 +200,6 @@ internal sealed class LocalLoadSet
             r[4] += (x - a) * v[2];
             r[5] -= (x - a) * v[1];
         }
-
-        return r;
     }
 
     // Acima disto as cargas distribuídas são somadas uma vez por trecho entre cortes: o vento repartido pelos panos
@@ -184,20 +216,20 @@ internal sealed class LocalLoadSet
     private sealed class Summed
     {
         private readonly double[] _cuts;
-        private readonly double[,] _c0;
-        private readonly double[,] _c1;
-        private readonly double[,] _f;
-        private readonly double[,] _g;
+        private readonly double[] _c0;
+        private readonly double[] _c1;
+        private readonly double[] _f;
+        private readonly double[] _g;
 
-        private Summed(double[] cuts, double[,] c0, double[,] c1, double[,] f, double[,] g) => (_cuts, _c0, _c1, _f, _g) = (cuts, c0, c1, f, g);
+        private Summed(double[] cuts, double[] c0, double[] c1, double[] f, double[] g) => (_cuts, _c0, _c1, _f, _g) = (cuts, c0, c1, f, g);
 
-        // Componentes 0–2: forças; 3–5: momentos distribuídos (só a resultante).
-        public static Summed Of(List<(double A, double B, double[] V1, double[] V2, bool IsMoment)> loads)
+        // Componentes 0–2: forças; 3–5: momentos distribuídos (só a resultante). Seis valores por trecho ou corte, em sequência.
+        public static Summed Of(List<(double A, double B, Vector3 V1, Vector3 V2, bool IsMoment)> loads)
         {
             var cuts = loads.SelectMany(l => new[] { l.A, l.B }).Distinct().Order().ToArray();
             var n = cuts.Length - 1;
-            var c0 = new double[n, 6];
-            var c1 = new double[n, 6];
+            var c0 = new double[6 * n];
+            var c1 = new double[6 * n];
             foreach (var (a, b, v1, v2, isMoment) in loads)
             {
                 if (!(b > a))
@@ -207,22 +239,24 @@ internal sealed class LocalLoadSet
                 {
                     for (var i = 0; i < 3; i++)
                     {
-                        var k = (v2[i] - v1[i]) / (b - a);
-                        c0[j, off + i] += v1[i] - k * a;
-                        c1[j, off + i] += k;
+                        var q = Component(v1, i);
+                        var k = (Component(v2, i) - q) / (b - a);
+                        c0[6 * j + off + i] += q - k * a;
+                        c1[6 * j + off + i] += k;
                     }
                 }
             }
 
-            var f = new double[n + 1, 6];
-            var g = new double[n + 1, 6];
+            var f = new double[6 * (n + 1)];
+            var g = new double[6 * (n + 1)];
             for (var j = 0; j < n; j++)
             {
                 var (s0, s1) = (cuts[j], cuts[j + 1]);
                 for (var i = 0; i < 6; i++)
                 {
-                    f[j + 1, i] = f[j, i] + c0[j, i] * (s1 - s0) + c1[j, i] * (s1 * s1 - s0 * s0) / 2;
-                    g[j + 1, i] = g[j, i] + c0[j, i] * (s1 * s1 - s0 * s0) / 2 + c1[j, i] * (s1 * s1 * s1 - s0 * s0 * s0) / 3;
+                    var at = 6 * j + i;
+                    f[at + 6] = f[at] + c0[at] * (s1 - s0) + c1[at] * (s1 * s1 - s0 * s0) / 2;
+                    g[at + 6] = g[at] + c0[at] * (s1 * s1 - s0 * s0) / 2 + c1[at] * (s1 * s1 * s1 - s0 * s0 * s0) / 3;
                 }
             }
 
@@ -238,15 +272,15 @@ internal sealed class LocalLoadSet
             j = j >= 0 ? Math.Min(j, n) : ~j - 1;
             var s0 = _cuts[Math.Min(j, n)];
             var end = Math.Min(x, _cuts[n]);
-            var F = new double[6];
-            var G = new double[6];
+            Span<double> F = stackalloc double[6];
+            Span<double> G = stackalloc double[6];
             for (var i = 0; i < 6; i++)
             {
-                (F[i], G[i]) = (_f[j, i], _g[j, i]);
+                (F[i], G[i]) = (_f[6 * j + i], _g[6 * j + i]);
                 if (j < n && end > s0)
                 {
-                    F[i] += _c0[j, i] * (end - s0) + _c1[j, i] * (end * end - s0 * s0) / 2;
-                    G[i] += _c0[j, i] * (end * end - s0 * s0) / 2 + _c1[j, i] * (end * end * end - s0 * s0 * s0) / 3;
+                    F[i] += _c0[6 * j + i] * (end - s0) + _c1[6 * j + i] * (end * end - s0 * s0) / 2;
+                    G[i] += _c0[6 * j + i] * (end * end - s0 * s0) / 2 + _c1[6 * j + i] * (end * end * end - s0 * s0 * s0) / 3;
                 }
             }
 

@@ -18,7 +18,7 @@ public static partial class AssistantReports
     /// </summary>
     public static ReviewReport Review(ModelDocument document, string source)
     {
-        var result = AnalysisRunner.Run(document, version: 0);
+        var result = Analyze(document);
         var messages = Messages(result);
         var lost = messages.Where(m => LostLoadCodes.Contains(m.Codigo) || IsLostByAnalysis(m)).ToList();
         var loose = messages.Where(m => LooseCodes.Contains(m.Codigo)).ToList();
@@ -33,21 +33,35 @@ public static partial class AssistantReports
         if (result.Model is null)
             checksNotice = "O modelo não calculou: as verificações não rodaram (veja as mensagens).";
         else if (new ResultDesignForces(result) is var forces && !forces.Combinations.Any(c => c.Ultimate))
-            checksNotice = NoUltimate(document);
+            checksNotice = NoUltimate(document, result);
         else
         {
             var (results, _) = Design(model, forces, null);
             notChecked.AddRange(results.Where(r => r.Status == CheckStatus.NotChecked).Select(r => r.MemberId).Order());
-            pending.AddRange(results.Where(r => r.Pending().Count > 0).OrderBy(r => r.MemberId)
-                .Select(r => $"barra {r.MemberId}: {string.Join("; ", r.Pending().Select(n => n.Message))}"));
+            // Uma linha por pendência, com as barras dela: barra a barra, a árvore de Natal de teste passava de 150 kB.
+            pending.AddRange(results.Where(r => r.Pending().Count > 0)
+                .GroupBy(r => string.Join("; ", r.Pending().Select(n => n.Message)))
+                .Select(g => (Ids: g.Select(r => r.MemberId).Order().ToList(), Text: g.Key))
+                .OrderBy(g => g.Ids[0])
+                .Select(g => $"{(g.Ids.Count == 1 ? "barra" : "barras")} {string.Join(", ", g.Ids)}: {g.Text}"));
         }
+
+        // Ligações e fundações pela mesma regra: sem verificação é "não verificada", nunca "atende".
+        var connections = document.Connections.IsEmpty ? []
+            : Connections(document, source).Ligacoes.Where(c => c.Situacao == "não verificada").Select(c => c.Ligacao).ToList();
+        var foundations = document.Foundations.IsEmpty ? []
+            : Foundations(document, source).Fundacoes.Where(f => f.Situacao is null or "não verificada").Select(f => f.Fundacao).ToList();
 
         var used = lost.Concat(loose).Select(m => m.Codigo).Append("PANO_SEM_VENTO").ToHashSet();
         var others = messages.Where(m => !used.Contains(m.Codigo) && !IsLostByAnalysis(m)
             && m.Severidade is nameof(MessageSeverity.Error) or nameof(MessageSeverity.Warning)).ToList();
-        var omitted = new ReviewChecks(DesignCoverage.Outside(model), notChecked, pending, checksNotice);
+        var omitted = new ReviewChecks(DesignCoverage.Outside(model), notChecked, pending, checksNotice)
+        {
+            LigacoesNaoVerificadas = connections,
+            FundacoesNaoVerificadas = foundations,
+        };
         var clean = lost.Count == 0 && loose.Count == 0 && wind.Count == 0 && others.Count == 0 && omitted.Fora.Count == 0
-            && notChecked.Count == 0 && pending.Count == 0 && checksNotice is null;
+            && notChecked.Count == 0 && pending.Count == 0 && checksNotice is null && connections.Count == 0 && foundations.Count == 0;
         return new ReviewReport(source, clean, lost, loose, wind, omitted, others);
     }
 
@@ -71,4 +85,8 @@ public sealed record ReviewReport(string Arquivo, bool Limpo, IReadOnlyList<Mess
 /// atendem com pendência (com o que falta) e, se as verificações não rodaram, o motivo.
 /// </summary>
 public sealed record ReviewChecks(IReadOnlyList<string> Fora, IReadOnlyList<int> BarrasNaoVerificadas, IReadOnlyList<string> BarrasComPendencia,
-    string? Aviso);
+    string? Aviso)
+{
+    public IReadOnlyList<int> LigacoesNaoVerificadas { get; init; } = [];
+    public IReadOnlyList<int> FundacoesNaoVerificadas { get; init; } = [];
+}

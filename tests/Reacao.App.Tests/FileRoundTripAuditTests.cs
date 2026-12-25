@@ -41,7 +41,7 @@ public sealed class FileRoundTripAuditTests
             .Concat(model.Reinforcements.Select(r => r.Member)).Concat(model.TimberBuiltUps.Select(t => t.Member))
             .Concat(model.TimberJoints.SelectMany(j => j.Members)).Where(id => id > 0).Distinct();
         var nodes = model.Connections.Select(c => c.Node).Concat(model.Foundations.SelectMany(f => f.Nodes))
-            .Concat(model.TimberJoints.Select(j => j.Node)).Concat(model.LayerAssignments.Keys.Where(k => k.Target == LayerTarget.Node).Select(k => k.Id))
+            .Concat(model.TimberJoints.Select(j => j.Node)).Concat(model.PileGroups.SelectMany(g => g.Nodes)).Concat(model.LayerAssignments.Keys.Where(k => k.Target == LayerTarget.Node).Select(k => k.Id))
             .Concat(model.Shells.SelectMany(s => s.Nodes.Select(n => n.Id))).Concat(model.Diaphragms.SelectMany(d => d.Nodes.Select(n => n.Id))).Distinct();
 
         var edits = members.Select(id => ModelEdits.DeleteMembers([id]))
@@ -87,6 +87,7 @@ public sealed class FileRoundTripAuditTests
         var column = m.Members.First(x => Math.Abs(x.Start.Z - x.End.Z) > 1 && x.Start.Z < 0.01);
         var top = column.End.Id;
         m.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(column.Start.Id, 0.2, 0.3)], 1.5, 1.5, 0.5, 0.05, 25000) { SoilPressure = 200, SoilFriction = 0.4, EdgeHeight = 0.25, TopMargin = 0.025 }];
+        m.PileGroups = [new PileGroup(1, m.Supports.Take(3).Select(s => s.Node.Id).ToList(), 0.4, 15, 0.8) { Capacity = 400 }];
         m.Reinforcements = [new MemberReinforcement(column.Id) { Longitudinal = new BarSet(4, 0.016) }];
         m.TimberBuiltUps = [new MemberTimberBuiltUp(column.Id, TimberBuiltUpKind.SpacedColumn, [new(0.06, 0.16)], new(TimberFastenerType.Bolt, 0.012, 400e3)) { Pieces = 2 }];
         m.TimberJoints = [new TimberJoint(1, top, m.Members.Where(x => x.Start.Id == top || x.End.Id == top).Select(x => x.Id).Take(2).ToList(), TimberJointKind.Notch) { Depth = 0.03, Heel = 0.2 }];
@@ -106,7 +107,7 @@ public sealed class FileRoundTripAuditTests
         m.SetLayer(LayerTarget.Plate, plate.Id, "Camada");
         m.SetLayer(LayerTarget.LoadPanel, panel.Id, "Camada");
         m.SlabReinforcements = [new SlabReinforcement(plate.Id) { BottomX = new SlabBars(0.008, 0.15) }];
-        m.Wind = (m.Wind ?? new WindSettings()) with { DominantOpening = new WindDominantOpening(panel.Id, 2) };
+        m.Wind = (m.Wind ?? new WindSettings()) with { DominantOpening = new WindDominantOpening(panel.Id, 2), IsolatedFriction = 0.3 };
         m.NeighborBuildings = [new NeighborBuilding([new(40, 0, 0), new(50, 0, 0), new(50, 10, 0), new(40, 10, 0)], 10)];
         m.WindTunnel = [new WindTunnelDirection(0, "v2406", 32.5, new WindTunnelMesh(0.8, 120, 60, 30, 3), [new(panel.Id, -0.6, 0.02)])];
         m.ProfileDefinitions = [new ProfileDefinition("CX 100", "rhs", new Dictionary<string, double> { ["h"] = 0.1, ["b"] = 0.1, ["t"] = 0.004 })];

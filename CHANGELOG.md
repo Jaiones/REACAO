@@ -15,11 +15,23 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Ligações: base e emenda com momento no eixo fraco vão aos elementos finitos em vez de reprovar sem conta, diagonal dobrada fina parafusada segue a NBR 14762, chapa estendida em viga baixa sem linhas de parafusos encavaladas e aproveitamento da base sem o 100% falso dos casos C3 e T3.
 - Deslocamento do topo do pilar de aço contra H/300 (H/400 e h/500 com dois ou mais pavimentos) na verificação e no memorial, com o n no critério; viga em balanço verificada pela flecha da ponta livre, com vão de duas vezes o balanço (antes dava flecha quase zero).
 - Base de pilar I: a força das diagonais presas no mesmo apoio entra na placa, nos chumbadores e na cortante (antes a verificação lia só a força do pilar, contra a segurança). Confira de novo as bases dos pilares contraventados.
+- Compressão com flexo-torção: o comprimento de torção passa a ser o trecho entre seções com as duas mesas travadas, como na FLT (antes era sempre o da peça inteira, e um banzo de treliça travado a cada 1,67 m era calculado com 10 m). E a tela aceita, numa barra de peça, travamento medido ao longo da peça.
+- Base de pilar tubular engastado: o momento do apoio entra no concreto, nos chumbadores, na placa e na solda (antes era ignorado, sem aviso, contra a segurança). Confira de novo as bases de tubo com apoio engastado e verifique se o apoio devia ser rotulado.
 - Correções achadas ao comparar uma torre de tubos com um memorial externo: placa de base de pilar tubular verificada à flexão e na solda quando há arrancamento (antes só os chumbadores eram conferidos), placa de base gerada também quando há diagonais no apoio, com a reação do nó inteiro, ligações verificadas com o aço cadastrado pelo usuário, ASTM A500 no catálogo e vento de seção circular no tubo cadastrado pelo usuário. Confira de novo as bases de tubo com arrancamento.
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
+- Estacas em grupo na janela de Fundações: criar o grupo pelos nós selecionados, com reação, recalque, carga admissível e punção de cada estaca na tela e no memorial, e aviso depois do cálculo quando o grupo deixa de atender.
+- Punção do pilar que nasce no radier: a força do pilar entra na conta, descontadas as estacas dentro do contorno (antes a tela de lajes tomava força zero e a verificação saía atendida, contra a segurança). Confira de novo os radiers.
+- Verificação sem esforço não sai mais como "atende" (todas contra a segurança; confira de novo o que já foi verificado):
+  - punção: pilar desenhado de cima para baixo e laje de transição empurrada para baixo tomavam força zero; pilar de aço ou madeira direto na laje, pilar sem dimensões ou sem esforços aparece como "punção não verificada". Ao abrir um arquivo gravado por versão anterior com um desses pilares, o programa pede para verificar a punção de novo;
+  - sapata associada: a combinação que traciona um dos dois pilares era descartada;
+  - lajes e ligações cuja peça ficou sem esforços numa combinação última aparecem como não verificadas.
+  - laje protendida sem resultado e estaca sem reação aparecem como não verificadas, e nó de tubos com diagonal sem esforço fica de fora (antes saía com aproveitamento zero); um teste geral passa por todas as verificações e falha se alguma atender sem ter recebido esforço.
+- Base de pilar I cuja cortante passa do atrito: a verificação dimensiona o dente de cisalhamento e, se preciso, a placa mais grossa, e um botão na janela Ligações grava os dois.
+- Base de pilar I que reprova só pela cortante mostra o motivo e o aproveitamento V_Sd/V_Rd do atrito (antes aparecia "não atende" com aproveitamento abaixo de 1,00 e nenhuma linha reprovada).
 - Sapata com arrancamento e momento: pressão no solo com solução fechada, peso da sapata nas bielas e barras sugeridas mais econômicas; gravar a fundação não esconde os resultados.
+- Sapata isolada ganha a verificação de tombamento no ELU, com aproveitamento finito, inclusive com o pilar tracionado (antes a sapata que tombava saía como biela infinita, e com o pilar tracionado o tombamento não era visto no ELU). Confira de novo as sapatas de galpões leves.
 - Verificação de terças de chapa dobrada em segundos (galpão treliçado: de mais de 4 minutos para 3 s) e lançamento de panos dez vezes mais rápido.
 - Tabela de combinações mostra o nome inteiro dos casos de vento; editar um fator não troca mais o caso.
 - Gerador mantém as escolhas depois de gerar e usa seção de concreto com material de concreto.
@@ -29,6 +41,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Prédios com lajes calculam muito mais rápido: no de 8 pavimentos o P-Delta passou de 177 s para 22 s, a flambagem de 34 s para 6 s e a modal de 17 s para 7 s.
 - Prédio de concreto com lajes: análise até três vezes mais rápida, e a punção do pilar interno com várias lajes em volta sai como pilar interno (antes, como quatro cantos).
 - Verificações, tabelas e memorial não usam mais o cálculo antigo depois de uma edição: a tela aberta diz "desatualizado" e o memorial pede para calcular de novo.
+- Corrigido: fechar o programa deixava um Reacao.exe rodando sem janela, um a cada vez que se fechava.
 - Avisos novos: carga de pano que ficou fora do cálculo e lajes sobrepostas.
 - Laje de steel deck (MF-50 e MF-75) entra no cálculo com o peso e a rigidez da chapa com o concreto; antes era calculada como maciça e ficava sem verificação.
 - Exportar IFC leva o vento e as outras cargas lançadas em panos, repartidas nas barras; antes os casos voltavam vazios.
@@ -39,21 +52,34 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Corrigido: os casos de ponte rolante do gerador entram nas combinações com ψ0 = 1,0 (NBR 8681:2025, Tabela 6), não mais com 0,8.
 - Corrigido: na laje protendida, o cabo na divisa entre a faixa de pilar e a central conta metade em cada uma; faixas simétricas agora saem iguais.
 - Mais rápido: análise modal de galpões com muitas peças iguais (330 s para 5 s num galpão de 3 naves) e P-Delta de prédios com laje (cerca de 30 % menos tempo), sem mudar os números.
+- Galpões com ponte rolante e tirantes calculam mais rápido (1.315 casos e combinações: linear de 28 para 17 s, P-Delta de 88 para 52 s) e com cerca de 40% menos memória, sem mudar os números; os avisos do modelo aparecem uma vez só no painel, e não de novo em cada combinação (de 13 mil para 2,6 mil mensagens).
+- Gerar as ligações, verificar pilares de concreto e montar o memorial ficaram mais rápidos, com os mesmos resultados: ligações do prédio de aço de 5 pavimentos de 100 para 16 s, memorial do prédio de concreto de 8 pavimentos de 23 para 8 s.
+- Abrir outro projeto solta da memória o cálculo do anterior (antes ficava guardado, às vezes com mais de 1 GB), fecha as telas com os números dele e não deixa comparar cálculos de projetos diferentes.
+- Corrigido: abrir outro projeto, fechar a tela ou editar o modelo no meio do cálculo, da verificação, do memorial, do vento dinâmico ou dos elementos finitos da ligação deixava números antigos na tela (cores do projeto anterior no 3D, verificações de dois cálculos misturadas, memorial do modelo antigo gravado sem aviso).
+- Corrigido: com desaprumo ligado, o cálculo parava com "arquivo danificado" quando uma barra inclinada que encurta tinha carga até a ponta (o exemplo completo em P-Delta depois de gerar as ligações).
+- Verificar as ligações rígidas pelos elementos finitos ficou mais rápido (prédio de aço com 382 ligações: de 129 s para 99 s), com os mesmos resultados.
+- Verificação e troca de perfis de chapa dobrada mais rápidas: a curva de flambagem de cada perfil sai três vezes mais rápido e é calculada uma vez só (85 perfis Ue de 23 para 9 s), com os mesmos resultados.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
-- Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).
+- Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16); em galpão sem diafragma, γz e B2 por pórtico.
+- Viga mista com a inércia efetiva na análise, conectores pela peça e flecha com I_ef; pilar misto de tubo preenchido e de perfil I revestido (NBR 8800:2024, Anexo M); vibração de piso pelo caminhar (Anexo I); forças localizadas (5.7) nos nós da barra I.
+- Efeito construtivo (pavimento a pavimento) nas cargas permanentes, gravado no projeto (formato 39).
+- Geradores: galpão com várias naves, mezanino, telha de aço e ponte rolante (NBR 6120, Anexo C); prédio de aço com laje mista; a troca pelo mais leve confere flecha e deslocamento do topo.
 - Troca de perfil pela família do catálogo, com nova análise e verificação.
 - Apostila do cálculo em três níveis e memorial na tela (ADR 0019).
 
 ### Vento, sismo e interface (v0.5 e v0.7)
 
 - NBR 6123:2023 (padrão; 1988 como alternativa) no gerador de casos: S1, S2, S3, Cpe e Cpi, coberturas, telhados múltiplos, força de atrito, vizinhança, vento dinâmico; tela guiada com mapa do Brasil e isopletas.
+- Vento: edificações vizinhas e abertura dominante gravadas no projeto (formatos 36 e 41), vento dinâmico com o 2º modo e conforto humano (9.6), pressões locais para telhas e fixações, vento nas barras isoladas e em torres, memorial rastreável com a tabela e a zona de cada pano.
 - NBR 15421: espectro de resposta, casos sísmicos e forças horizontais equivalentes com torção acidental.
 - Paredes como objeto (formato 17), tipos de laje (formatos 19 e 21), cascas em camadas com plasticidade.
 - Seleção, edição, snaps, apoio inclinado, tabelas e CSV, cor por caso, vista 3D em OpenGL, cartão de progresso com Cancelar, início pela aba Arquivo, exemplo completo do galpão.
 
 ### Revit (v1.0)
 
-- Troca do modelo com o Revit 2026 pelo pacote `.rvtreacao` (ADR 0180): pilares, vigas, contraventamentos, perfis (métricos ou em polegadas), materiais, níveis, eixos, apoios e a armadura calculada de pilares e vigas; importar, atualizar o modelo aberto sem perder cargas, e exportar. O add-in cria no projeto os tipos de perfil que faltam nas famílias de concreto e nas do template. Add-in em `src/Reacao.Revit` ([docs/revit.md](docs/revit.md)), testado no Revit 2026 com um modelo de 1.014 barras; a armadura ainda não foi testada lá.
+- Troca do modelo com o Revit 2026 pelo pacote `.rvtreacao` (ADR 0180): pilares, vigas, contraventamentos, perfis (métricos ou em polegadas), materiais, níveis, eixos, apoios e a armadura calculada de pilares e vigas; importar, atualizar o modelo aberto sem perder cargas, e exportar. O add-in cria no projeto os tipos de perfil que faltam nas famílias de concreto e nas do template. Add-in em `src/Reacao.Revit` ([docs/revit.md](docs/revit.md)), testado no Revit 2026 com um modelo de 1.014 barras.
+- Armadura de pilares e vigas como vergalhão nativo do Revit, e folhas de armação do pilar e da viga (elevação 1:50, seção, estribo desdobrado, faixas cotadas, tabela de ferros do Revit) feitas só de elementos do Revit ligados ao modelo, que acompanham a mudança da armadura; conferidas no Revit 2026 em 22/12/2026. Lajes e fundações ainda não.
+- Ligações padrão do Revit como Structural Connection nativa: oito tipos testados no Revit 2026; faltam os outros e a volta para o Reação.
 
 ### Instaladores (v1.0)
 
@@ -62,17 +88,31 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 
 ### Formatos e interoperabilidade (v0.6)
 
-- CSV de ida e volta, IFC4 (GeometryGym, MIT) e DXF; pacote público de benchmarks rodando no CI.
-- Formato do `.reacao` do 13 ao 31, cada um com migração do anterior.
+- CSV de ida e volta, IFC4 (GeometryGym, MIT) e DXF; pacote público de benchmarks rodando no CI. Combinações vão no CSV e no IFC, e cascas, placas e panos no CSV; ao exportar, a barra de mensagens conta o que ficou só no `.reacao`.
+- IFC físico para compatibilização (Arquivo > Exportar IFC físico): perfis reais, lajes, paredes, sapatas (a piramidal com a rampa), blocos, estacas e ligações com chapas, parafusos e soldas, conferido no IfcOpenShell.
+- Ler IFC: arquivos de outros programas entram ou são recusados com o motivo; 81 arquivos públicos da buildingSMART conferidos sem travar.
+- Formato do `.reacao` do 13 ao 43, cada um com migração do anterior; os exemplos gravados nos formatos 1 a 42 abrem sem perda. Do 32 ao 43: perfil adicional, plano de referência e abertura nas ligações (32), rigidez reduzida da laje e atrito/excentricidade do vento (33), armaduras de laje (34), cabos de protensão (35), abertura dominante (36), perfis próprios com f_y e f_u (37), aterro sobre a fundação (38), efeito construtivo (39), peças compostas e ligações de madeira (40), edificações vizinhas (41), atrito base–solo (42) e sapata piramidal (43).
+- Arquivo mais seguro: gravação por arquivo temporário, Salvar confere se o arquivo abriria de volta, cópia automática com Arquivo > Recuperar; desfazer, refazer e recuperar conferidos num modelo de 47 mil barras.
 
 ### Ligações e fundações (v0.8, módulos auxiliares)
 
 - Módulo de Ligações em janela própria (ADR 0100, 0160 a 0165), num fluxo inspirado no CYPE Connect: árvore de operações, esforços automáticos das combinações, geração automática com modelos prontos, dimensionamento automático, emendas, bases de pilar, contraventamentos e tubos; elementos finitos de casca da ligação (linear, elastoplástico, rigidez à rotação, flambagem) e verificação por eles; rigidez das ligações de volta à análise.
 - Módulo de Fundações em janela própria (ADR 0131): sapatas isoladas, de divisa e associadas, blocos sobre estacas, gravados no arquivo (formato 24).
+- Fundações com o peso próprio e o do aterro (formato 38), arrancamento, deslizamento pelo atrito base–solo (formato 42) e ajuste automático da sapata isolada que não atende (antes e depois, sem gravar; ainda sem botão na janela). Sapata piramidal (altura na borda e folga do topo, formato 43) gravada no arquivo e no IFC físico; a verificação e a janela ainda tratam a altura como constante.
+- Radier estaqueado com efeito de grupo (formato 44): cada estaca carregada afunda as vizinhas, e as de canto recebem mais carga. Sem o grupo, o programa agora avisa que as molas são independentes, porque a estaca mais carregada pode sair menor do que é. Conferido com um memorial externo de 16 estacas: a mais carregada a 0,6%, as demais a até 2,5% e o mesmo recalque máximo. Ainda sem campos na tela.
 
 ### Concreto (NBR 6118:2023)
 
 - Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
+- Lajes protendidas (ELU e ELS), muro de arrimo, consolo, dente Gerber e furo em viga; elevação da viga no padrão de detalhamento (camadas, faixas de estribo, estribo desdobrado); padronização das armaduras por grupo; quantitativo e taxas de aço por tipo de peça.
+
+### Assistente de IA
+
+- Roteiros completos pelo assistente, do gerador ao memorial: galpão em Belém (V0 pela posição, troca pelo mais leve), prédio de concreto de 5 andares e prédio de aço com laje mista; propostas novas de vento dinâmico, vento nas barras, carga nos pisos e madeira. Revisão do modelo (cargas sem destino, nós soltos, verificações omitidas) também na tela, com "Comparar antes e depois" no cartão da proposta.
+
+### Validação
+
+- Os 22 pórticos de Ziemian (análise linear, P-Delta, grandes deslocamentos e αcr), exemplos de Bastos, SCI P358/P398/P460 e um relatório do CYPE 3D comparados em `docs/benchmarks.md` e `docs/validacao.md`; ligações, viga mista, torres e torção conferidas contra o OpenSees.
 
 ### Desempenho
 

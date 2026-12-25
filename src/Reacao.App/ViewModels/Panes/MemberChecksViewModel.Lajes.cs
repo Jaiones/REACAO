@@ -152,13 +152,17 @@ public sealed partial class MemberChecksViewModel
 
         foreach (var s in slabs.Where(s => !s.Ok))
             Add(s.Plate, s.Name, "Error", "LAJE_FLEXAO", s.Error!);
+        foreach (var s in slabs.Where(s => s.Ok && !s.MeshOk))
+            Add(s.Plate, s.Name, "Fails", "LAJE_MALHA", _l.Format("slab.status.mesh", s.MeshUtilization.ToString("0.00", c)));
         foreach (var r in ribbed.Where(r => !r.Ok))
         {
             Add(r.Plate, r.Name, r.Error is null ? "Fails" : "Error", "LAJE_NERVURA",
                 r.Error ?? _l[!r.GeometryOk ? "slab.ribbed.geometry" : !r.FlexureOk ? "slab.status.flexure" : "slab.status.shear"]);
         }
 
-        foreach (var p in punching.Where(p => !p.Ok || p.Result.NeedsReinforcement))
+        foreach (var p in punching.Where(p => p.Error is not null))
+            rows.Add(new ElementStatusRow(p.Column.ToString(c), _l["concrete.status.kind.Error"], "PUNCAO", p.Error!, null));
+        foreach (var p in punching.Where(p => p.Error is null && (!p.Ok || p.Result.NeedsReinforcement)))
         {
             rows.Add(new ElementStatusRow(p.Column.ToString(c), _l["concrete.status.kind." + (p.Ok ? "Deviation" : "Fails")], "PUNCAO",
                 Fails(_l[p.Ok ? "slab.status.punchingSteel" : "slab.status.punching"], p.Utilization, p.Combination), null));
@@ -218,7 +222,7 @@ public sealed partial class MemberChecksViewModel
         {
             SlabRows.Add(s.Ok
                 ? new SlabRow(names[s.Plate], N(s.Thickness * 100, "0.#"), Pair(s.MdBottomX, s.MdBottomY, v => N(v)), Pair(-s.MdTopX, -s.MdTopY, v => N(v)),
-                    Pair(s.AsBottomX, s.AsBottomY, Cm), Pair(s.AsTopX, s.AsTopY, Cm), Pair(s.AsMinBottom, s.AsMinTop, Cm), _l["checks.status.Ok"])
+                    Pair(s.AsBottomX, s.AsBottomY, Cm), Pair(s.AsTopX, s.AsTopY, Cm), Pair(s.AsMinBottom, s.AsMinTop, Cm), _l[s.MeshOk ? "checks.status.Ok" : "checks.status.Fails"])
                 : new SlabRow(names[s.Plate], N(s.Thickness * 100, "0.#"), "", "", "", "", "", s.Error!));
         }
 
@@ -239,8 +243,14 @@ public sealed partial class MemberChecksViewModel
         }
 
         OnPropertyChanged(nameof(HasRibbed));
-        foreach (var p in punching.OrderByDescending(p => p.Utilization))
+        foreach (var p in punching.OrderByDescending(p => p.Error is not null).ThenByDescending(p => p.Utilization))
         {
+            if (p.Error is { } error)
+            {
+                PunchingRows.Add(new PunchingCheckRow(p.Column, names.GetValueOrDefault(p.Plate, $"L{p.Plate}"), "", "", "", "", "", 0, "", error));
+                continue;
+            }
+
             var r = p.Result;
             var status = !r.CrushingOk ? _l["checks.status.Fails"] : r.NeedsReinforcement ? _l["slab.punching.needsSteel"] : _l["checks.status.Ok"];
             PunchingRows.Add(new PunchingCheckRow(p.Column, names.GetValueOrDefault(p.Plate, $"L{p.Plate}"), _l["slab.punching." + p.Position] + (p.Case == PunchingCase.Plain ? "" : " · " + _l["slab.punching." + p.Case]),

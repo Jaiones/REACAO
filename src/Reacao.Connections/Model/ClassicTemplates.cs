@@ -1178,6 +1178,8 @@ public static class ClassicTemplates
         var (A, B, C) = ((xb, -h / 2), (xb + length, -h / 2), (Face(bottom + tf, face + t), bottom + tf));
         double Up(double x) => new[] { 0.0063, 0.008, 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025 }.FirstOrDefault(p => p >= x - 1e-9, x);
         var (tm, twh) = (Up(Math.Max(tf, t / 2)), Up(Math.Max(tw, t / 2)));
+        // Perna no máximo que a borda soldada permite (NBR 8800, 6.2.6.2), em mm inteiro, sem descer da de sempre.
+        FilletWeld Edge(double edge) => weld with { Leg = Math.Max(Cap(weld, edge).Leg, Math.Floor(Codes.Nbr.Nbr8800Connections.MaxFilletLeg(edge) * 1000 + 1e-6) / 1000) };
         ops.Add(new PlateOperation(web, new[] { A, C, B }, twh, steel, new PartPlacement(beam.Id, 0, twh / 2, 0, PartPlane.XZ)));
         // Mesa: no plano x–y girado de 90° (u na largura) e inclinado para seguir C–B, com a face de cima na linha C–B.
         var (dx, dz) = (B.Item1 - C.Item1, B.Item2 - C.Item2);
@@ -1190,11 +1192,16 @@ public static class ClassicTemplates
         var w = next + 4;
         ops.Add(new WeldOperation(w, plate, beam.Id, true, Cap(weld, Math.Min(t, tf))));
         ops.Add(new WeldOperation(w + 1, plate, beam.Id, true, Cap(weld, Math.Min(t, tw)) with { Length = 2 * (h - 2 * tf) }));
-        ops.Add(new WeldOperation(w + 2, web, plate, false, Cap(weld, Math.Min(t, twh)) with { Length = 2 * depth }));
+        // A alma da mísula leva a força de tração da mesa para a chapa: perna no máximo da borda dela (galpão de 40 m, 25/12).
+        ops.Add(new WeldOperation(w + 2, web, plate, false, Edge(twh) with { Length = 2 * depth }));
         ops.Add(new WeldOperation(w + 3, flange, plate, false, Cap(weld, Math.Min(t, tm))));
         // A alma da mísula é a borda nessas duas (a mesa da viga e a da mísula recebem a solda na face).
         ops.Add(new WeldOperation(w + 4, web, beam.Id, true, Cap(weld, twh) with { Length = 2 * length }));
         ops.Add(new WeldOperation(w + 5, flange, web, false, Cap(weld, twh) with { Length = 2 * len }));
+        // Ponta da mesa da mísula na mesa de baixo da viga: sem ela, a força da mesa descia toda pela alma da mísula e
+        // a solda 9 recebia um pico na ponta (galpões de 30 e 40 m, 22/12). A ponta concentra a força: perna no máximo que
+        // a borda da mesa da mísula permite (NBR 8800, 6.2.6.2), em mm inteiro; sem isso a escada acabava nela (galpão de 40 m, 25/12).
+        ops.Add(new WeldOperation(w + 6, flange, beam.Id, true, Edge(tm) with { Length = 2 * bf }));
         // A mesa de baixo da viga continua dentro da mísula: as linhas de parafusos pulam a faixa dela.
         return new HaunchPlate(plate, at, vTop, vBottom, X * x0 + v * vTop, P(Face(h / 2 - tf / 2, face), h / 2 - tf / 2), P(Face(bottom + tf / 2, face), bottom + tf / 2),
             V(Face(-h / 2 + tf / 2, face), -h / 2 + tf / 2), tw + 2 * webLeg);

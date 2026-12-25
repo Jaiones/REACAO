@@ -79,13 +79,21 @@ public class TubeTrussTests
         Assert.Equal(gap, RhsJointDesign.Gap(b0, braces[0], braces[1]), 9);
         Assert.Equal(0.0293, gap, 4);
         var gamma = b0 / (2 * t0);
-        var face = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(gamma) / s45 * (4 * b1 / (4 * b0)) / 1.10;
+        var k710 = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(gamma) / s45 * (4 * b1 / (4 * b0)) / 1.10;
+        // β = 0,5 com b₀/t₀ = 21: a face fica limitada pela média com o nó T/Y da tabela 7.11 (calibração do Reação pela ponte OpenSees).
+        var t711 = 250e3 * t0 * t0 / ((1 - 0.5) * s45) * (2 * (b1 / b0) / s45 + 4 * Math.Sqrt(0.5)) / 1.10;
+        var face = Math.Min(k710, (k710 + t711) / 2);
+        Assert.True(face < k710);
         var beff = Math.Min(b1, 10 / (b0 / t0) * t0 / t1 * b1);
         var brace = 250e3 * t1 * (2 * b1 - 4 * t1 + b1 + beff) / 1.10;
         var trail = RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, braces, "MR250").All().ToList();
         Assert.Equal(face, trail.First(x => x.Title == "Plastificação da face do banzo (barra 1)").Value, 6);
         Assert.Equal(brace, trail.First(x => x.Title == "Ruptura da diagonal (barra 2)").Value, 6);
         Assert.True(trail.Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+        var warning = trail.Single(x => x.Id == RhsJointDesign.WarningId);
+        Assert.Null(warning.Verdict);
+        var wide = new[] { braces[0] with { H = 0.06, B = 0.06 }, braces[1] with { H = 0.06, B = 0.06 } };
+        Assert.DoesNotContain(RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, wide, "MR250").All(), x => x.Id == RhsJointDesign.WarningId);
     }
 
     /// <summary>Diagonais grossas demais para o banzo se sobrepõem (g &lt; t₁ + t₂): o nó sai reprovado pelo domínio, com o motivo.</summary>
@@ -153,7 +161,11 @@ public class TubeTrussTests
         var range = all.Single(x => x.Title == "Domínio de validade do nó");
         Assert.True(range.Verdict!.Ok, range.Comment);
         Assert.Equal(0.013 / b0, range.Symbols!.Single(x => x.Name == "e/h₀").Value, 9);
-        var face = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(b0 / (2 * t0)) * (6 * b / (6 * b0)) / 1.10;
+        var k713 = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(b0 / (2 * t0)) * (6 * b / (6 * b0)) / 1.10;
+        // β = 0,42 com b₀/t₀ = 25: limitada pela média com o nó T/Y da tabela 7.11 da vertical (calibração do Reação).
+        var beta = b / b0;
+        var t711 = 250e3 * t0 * t0 / (1 - beta) * (2 * b / b0 + 4 * Math.Sqrt(1 - beta)) / 1.10;
+        var face = Math.Min(k713, (k713 + t711) / 2);
         var vertical = all.Single(x => x.Title == "Plastificação da face do banzo, soma das diagonais (barra 2)");
         Assert.Equal(face, vertical.Value, 6);
         Assert.Equal((20 + 40 * Math.Sin(a)) / face, vertical.Verdict!.Utilization, 9);
@@ -210,6 +222,69 @@ public class TubeTrussTests
         Assert.Equal(3, BracingTemplates.ReadTubeJoint(model, joint)!.Value.Braces.Count);
     }
 
+    /// <summary>
+    /// Diagonal Ø 60,3 × 3,0 a 45° numa cartela soldada na face de pilar 100 × 100 × 4,75 (MR250, cartela A36), 60 kN de
+    /// tração. A parede do pilar segue a tabela 7.12 da EN 1993-1-8 (chapa longitudinal): N_Rd = f_y0·t₀²/(1 − t₁/b₀)·
+    /// (2·h₁/b₀ + 4·√(1 − t₁/b₀))/1,10, com N_⊥ = 60·sen 45° e o momento das componentes ao longo do pilar (60·cos 45°·b₀/2)
+    /// num binário de duas metades da cartela. O gerador alonga a cartela até a parede passar; com 150 kN nem a mais
+    /// longa passa, e a saída proposta é a chapa de reforço na face (t_p no lugar de t₀, b_p = b₀ − 2·t₀, tabela 7.14).
+    /// </summary>
+    [Theory]
+    [InlineData(60.0)]
+    [InlineData(150.0)]
+    public void Cartela_na_face_de_pilar_tubular_cresce_ou_propoe_reforco(double f)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (column, web) = (P("Tubo 100 x 100 x 4,75"), P("Tubo Ø 60,30 x 3,00"));
+        var n = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 4), model.AddNode(3, 0, 0, 8), model.AddNode(4, 3, 0, 7) };
+        model.AddMember(new Member(1, n[0], n[1], column, steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, n[1], n[2], column, steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(3, n[1], n[3], web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddSupport(Support.Pinned(n[0]));
+        var forces = new Axial(m => m == 3 ? f : 0);
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), forces, nodes: new HashSet<int> { 2 }).Connections;
+        var c = Assert.IsType<GenericConnection>(Assert.Single(model.Connections));
+        Assert.Equal(nameof(BracingTemplates.Gusset), c.Template);
+        var trail = BracingDesign.Governing(model, forces, c)!.Value.Trail!;
+        var wall = trail.All().Single(x => x.Title == "Parede do tubo sob a cartela (barra 1)" || x.Title == "Parede do tubo sob a cartela (barra 2)");
+        var h1 = wall.Symbols!.Single(x => x.Name == "h₁").Value;
+        var t1 = c.Operations.OfType<PlateOperation>().Single(o => o.Name == "Cartela").Thickness;
+        double Rd(double l, double t, double b, double fy) => fy * t * t / (1 - t1 / b) * (2 * l / b + 4 * Math.Sqrt(1 - t1 / b)) / 1.10;
+        double U(double t, double b, double fy) => f * Math.Sqrt(0.5) / Rd(h1, t, b, fy) + f * Math.Sqrt(0.5) * 0.05 / (h1 / 2 * Rd(h1 / 2, t, b, fy));
+        Assert.Equal(U(0.00475, 0.1, 250e3), wall.Verdict!.Utilization, 6);
+        if (f < 100)
+        {
+            Assert.True(wall.Verdict.Ok);
+            Assert.True(h1 > 0.15, $"h₁ = {h1}"); // cresceu além da cartela da diagonal
+            return;
+        }
+
+        Assert.False(wall.Verdict.Ok);
+        var proposal = trail.All().Single(x => x.Title == "Saída proposta").Comment!;
+        Assert.StartsWith("Recomendado: chapa de reforço de 16 mm", proposal, StringComparison.Ordinal); // t_p ≥ 2·t₁ com cartela de 8 mm
+        // Com reforço, N_Rd e M_Rd também ficam limitados pelas paredes laterais (tabelas 7.11 e 7.14, ℓ_p no lugar de h₁, f_b = χ·f_y0).
+        var bp = 0.1 - 2 * 0.00475;
+        var lp = h1 + Math.Sqrt(bp * (bp - t1));
+        var reinforced = BracingDesign.ChordWall(model, forces, c, [model.Members.First(m => m.Id == 3)], plate: 0.016, plateLength: lp)!;
+        var sideN = reinforced.Symbols!.Single(x => x.Name == "N_paredes").Value;
+        var sideM = reinforced.Symbols!.Single(x => x.Name == "M_paredes").Value;
+        var expected = f * Math.Sqrt(0.5) / Math.Min(Rd(h1, 0.016, bp, 250e3), sideN) + f * Math.Sqrt(0.5) * 0.05 / Math.Min(h1 / 2 * Rd(h1 / 2, 0.016, bp, 250e3), sideM);
+        Assert.Equal(expected, reinforced.Verdict!.Utilization, 6);
+        Assert.True(reinforced.Verdict.Ok);
+
+        // Chapa de 25 mm com ℓ_p = 490 mm: a face pela 7.12 passaria de 2000 kN, mas as paredes laterais cedem antes (OpenSees:
+        // colapso 1676 kN). Linha das paredes de β = 1 da EN 1993-1-8, tabela 7.11, com ℓ_p no lugar de h₁: λ = 3,46·(100/4,75 − 2)
+        // /(π·√(200 000/250)) = 0,742, curva c: χ = 0,699, f_b = 174,7 MPa; N = 174,7·4,75·(2·490 + 10·4,75)/1,10 = 774,9 kN.
+        var thick = BracingDesign.ChordWall(model, forces, c, [model.Members.First(m => m.Id == 3)], plate: 0.025, plateLength: 0.49)!;
+        var lambda = 3.46 * (100 / 4.75 - 2) / (Math.PI * Math.Sqrt(200e6 / 250e3));
+        var phi = 0.5 * (1 + 0.49 * (lambda - 0.2) + lambda * lambda);
+        var fb = 250e3 / (phi + Math.Sqrt(phi * phi - lambda * lambda));
+        Assert.Equal(774.9, fb * 0.00475 * (2 * 0.49 + 10 * 0.00475) / 1.10, 1);
+        Assert.Equal(fb * 0.00475 * (2 * 0.49 + 10 * 0.00475) / 1.10, thick.Symbols!.Single(x => x.Name == "N_Rd").Value, 6);
+        Assert.Equal(thick.Symbols!.Single(x => x.Name == "N_paredes").Value, thick.Symbols!.Single(x => x.Name == "N_Rd").Value, 9);
+    }
+
     /// <summary>Nó K isolado: banzo 1–2 contínuo no nó 2, diagonais 3 (tracionada, +f) e 4 (comprimida, −f) a 53,13°, banzo comprimido a 2·f.</summary>
     private static (StructuralModel Model, Axial Forces) KNode(string chordName, string webName, double f)
     {
@@ -262,27 +337,27 @@ public class TubeTrussTests
     }
 
     /// <summary>
-    /// Nó K em tubo quadrado que reprova na face do banzo (100 × 100 × 3,0, diagonais 50 × 50 × 3,0, 80 kN): a cartela não
-    /// passa (o momento das diagonais na face fina do banzo, tabela 7.13) e a saída é o banzo 100 × 100 × 4,75 do mesmo
-    /// catálogo. O aproveitamento do nó que a troca pelo mais leve lê (<see cref="TubeJoints.Check"/>) é o mesmo da
+    /// Nó K em tubo quadrado que reprova na face do banzo (100 × 100 × 3,0, diagonais 50 × 50 × 3,0, 50 kN): a cartela não
+    /// passa (o momento das diagonais na face fina do banzo, tabela 7.12) e a saída é o banzo 100 × 100 × 4,25 do mesmo
+    /// catálogo (β = 0,5: face limitada pela média das tabelas 7.10 e 7.11). O aproveitamento do nó que a troca pelo mais leve lê (<see cref="TubeJoints.Check"/>) é o mesmo da
     /// verificação das ligações.
     /// </summary>
     [Fact]
     public void No_de_tubo_quadrado_que_reprova_propoe_banzo_mais_espesso()
     {
-        var (model, forces) = KNode("Tubo 100 x 100 x 3,00", "Tubo 50 x 50 x 3,00", 80);
+        var (model, forces) = KNode("Tubo 100 x 100 x 3,00", "Tubo 50 x 50 x 3,00", 50);
         var result = Assert.Single(TubeJoints.Check(model, forces));
         Assert.Equal(2, result.Node);
         Assert.True(result.Utilization > 1);
         var remedy = Assert.Single(result.Remedies);
         Assert.Equal(TubeJoints.ThickerChord, remedy.Kind);
-        Assert.Equal("Tubo 100 x 100 x 4,75", remedy.Designation);
+        Assert.Equal("Tubo 100 x 100 x 4,25", remedy.Designation);
         Assert.True(remedy.Utilization <= 1);
 
         model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
         var r = Assert.Single(ConnectionChecks.Run(model, forces));
         Assert.Equal(result.Utilization, r.Trail!.Verdict!.Utilization, 12);
-        Assert.Contains("banzo Tubo 100 x 100 x 4,75", r.Trail.All().Single(x => x.Title == "Saída proposta").Comment, StringComparison.Ordinal);
+        Assert.Contains("banzo Tubo 100 x 100 x 4,25", r.Trail.All().Single(x => x.Title == "Saída proposta").Comment, StringComparison.Ordinal);
         Assert.Empty(TubeJoints.Check(model, new Axial(m => m switch { 3 => 20, 4 => -20, _ => -40 }), remedies: true).SelectMany(x => x.Remedies));
     }
 
@@ -376,7 +451,13 @@ public class TubeTrussTests
         Assert.Equal(endPost ? 2 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeCap)));
         Assert.Equal(boxPurlin ? 3 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubePurlin)));
         Assert.Empty(ConnectionInterference.Find(model));
-        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0)
-            .All(x => x.Title.StartsWith("Parede do tubo sob a cartela", StringComparison.Ordinal)), $"ligação {r.Connection.Id}: {r.Problem} {string.Join("; ", r.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => x.Title + " " + x.Verdict!.Utilization.ToString("0.00")) ?? [])}"));
+        // Só a parede do pilar de tubo sob a cartela pode reprovar (50 kN do banzo na face de 4,75 mm), e então com saída proposta.
+        Assert.All(ConnectionChecks.Run(model, forces), r =>
+        {
+            var failed = r.Trail!.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).ToList();
+            Assert.True(r.Problem is null && failed.All(x => x.Title.StartsWith("Parede do tubo sob a cartela", StringComparison.Ordinal)),
+                $"ligação {r.Connection.Id}: {r.Problem} {string.Join("; ", failed.Select(x => x.Title + " " + x.Verdict!.Utilization.ToString("0.00")))}");
+            Assert.True(failed.Count == 0 || r.Trail.All().Any(x => x.Title == "Saída proposta" && x.Comment!.StartsWith("Recomendado:", StringComparison.Ordinal)), $"ligação {r.Connection.Id} sem saída");
+        });
     }
 }

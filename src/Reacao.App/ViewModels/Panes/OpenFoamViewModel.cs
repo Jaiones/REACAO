@@ -112,6 +112,14 @@ public sealed partial class OpenFoamViewModel : Document
     [ObservableProperty]
     private string _messages = "";
 
+    /// <summary>Fecha as frestas entre panos só na geometria do túnel, sem mexer no modelo (fica registrado no resultado).</summary>
+    [ObservableProperty]
+    private bool _closeGaps;
+
+    /// <summary>Frestas entre os panos, avisadas antes de rodar; vazio sem frestas.</summary>
+    [ObservableProperty]
+    private string _gapWarning = "";
+
     public string InstallationText => Installation is not { } i
         ? _l["openfoam.installation.none"]
         : _l.Format(i.IsTested ? "openfoam.installation.found" : "openfoam.installation.untested",
@@ -124,7 +132,10 @@ public sealed partial class OpenFoamViewModel : Document
     {
         var first = Directions.Count == 0 || !Equals(d.Wind?.Directions, _document.Wind?.Directions);
         var tunnel = Results.Count == 0 && d.WindTunnel.Count > 0 || !ReferenceEquals(d.WindTunnel, _document.WindTunnel);
+        var panels = !ReferenceEquals(d.LoadPanels, _document.LoadPanels) || Directions.Count == 0;
         _document = d;
+        if (panels)
+            GapWarning = OpenFoamCaseBuilder.Gaps(d.LoadPanels.Values.ToList(), close: false) is { Count: > 0 } g ? OpenFoamCaseBuilder.GapText(g.List) : "";
         if (tunnel)
             ShowTunnel();
         OnPropertyChanged(nameof(CanApply));
@@ -199,8 +210,9 @@ public sealed partial class OpenFoamViewModel : Document
                     ResidualChart = chart.ToList();
                 });
                 var run = await _service().RunAsync(installation, c, folder, token, step);
-                notes.AddRange(run.Messages.Select(m => $"{Angle(c.Direction)}: {m}"));
-                _edit(WindEdits.SetTunnel([OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder))]));
+                var direction = OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder));
+                notes.AddRange((direction.Messages ?? []).Select(m => $"{Angle(c.Direction)}: {m}")); // com as frestas fechadas, se houve
+                _edit(WindEdits.SetTunnel([direction]));
                 saved.Add(c.Direction);
             }
 
@@ -267,9 +279,14 @@ public sealed partial class OpenFoamViewModel : Document
     {
         Results.Clear();
         foreach (var t in _document.WindTunnel)
+        {
+            // Pano a pano pelas mensagens; arquivo sem elas marca a direção inteira.
+            var unconverged = OpenFoamRunner.UnconvergedPanels(t.Messages);
             foreach (var cp in t.Panels)
                 Results.Add(new OpenFoamCpRow(cp.Panel, Angle(t.Direction), cp.Cp.ToString("+0.00;-0.00;0.00", _l.Culture),
-                    cp.StandardDeviation.ToString("0.000", _l.Culture), t.Stable));
+                    cp.StandardDeviation.ToString("0.000", _l.Culture),
+                    t.Stable || (unconverged.Count > 0 && !unconverged.Contains(cp.Panel))));
+        }
         ShowFlowDirections();
     }
 
@@ -320,7 +337,7 @@ public sealed partial class OpenFoamViewModel : Document
     /// malha da tela) e o Cp vem do arquivo, então gerar os casos não pede rodar de novo.
     /// </summary>
     private OpenFoamWindCases.Direction Saved(StructuralModel model, OpenFoamLine line, WindTunnelDirection t) => new(
-        OpenFoamCaseBuilder.Build(model, t.Direction, line, Mesh.Value),
+        OpenFoamCaseBuilder.Build(model, t.Direction, line, Mesh.Value, closeGaps: CloseGaps),
         new OpenFoamRun(t.Panels.Select(p => new PanelPressureCoefficient(p.Panel, t.Direction, p.Cp, p.StandardDeviation)).ToList(), t.Stable, t.Messages ?? []),
         "");
 
@@ -339,7 +356,7 @@ public sealed partial class OpenFoamViewModel : Document
         {
             var model = ModelBridge.ToModel(_document);
             var list = directions
-                .Select(a => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}"), OpenFoamCaseBuilder.Build(model, a, line, Mesh.Value, Iterations.Value)))
+                .Select(a => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}"), OpenFoamCaseBuilder.Build(model, a, line, Mesh.Value, Iterations.Value, CloseGaps)))
                 .ToList();
             Messages = string.Join(Environment.NewLine, list[0].Item2.Warnings);
             return list;

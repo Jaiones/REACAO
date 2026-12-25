@@ -160,10 +160,16 @@ public abstract record SteelConnection
     }
 
     /// <summary>Número da ligação.</summary>
-    public int Id { get; }
+    public int Id { get; private init; }
+
+    /// <summary>A mesma ligação com outro número (cópia de barras com a ligação).</summary>
+    public SteelConnection WithId(int id) => this with { Id = id };
 
     /// <summary>Nó onde fica.</summary>
-    public int Node { get; }
+    public int Node { get; private init; }
+
+    /// <summary>A ligação num outro nó (nós fundidos: as barras passaram para ele).</summary>
+    public SteelConnection AtNode(int node) => this with { Node = node };
 
     /// <summary>Barra que apoia.</summary>
     public int SupportingMember { get; private init; }

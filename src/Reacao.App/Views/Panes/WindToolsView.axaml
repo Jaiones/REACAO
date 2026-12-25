@@ -47,7 +47,7 @@
       <TabItem Header="{l:Tr windtools.vortex}">
         <StackPanel Spacing="8" Margin="0,8">
           <TextBlock Text="{l:Tr windtools.vortex.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-          <Grid ColumnDefinitions="220,160" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+          <Grid ColumnDefinitions="220,260" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
             <TextBlock Text="{l:Tr windtools.vortex.height}" VerticalAlignment="Center" />
             <TextBox Grid.Column="1" Text="{Binding VortexHeight}" />
             <TextBlock Grid.Row="1" Text="{l:Tr windtools.vortex.diameter}" VerticalAlignment="Center" />
@@ -58,6 +58,10 @@
             <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding VortexMass}" />
             <TextBlock Grid.Row="4" Text="{l:Tr windtools.vortex.damping}" VerticalAlignment="Center" />
             <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding VortexDamping}" />
+            <TextBlock Grid.Row="5" Text="{l:Tr windtools.vortex.shape}" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding VortexShapes}" SelectedItem="{Binding VortexShape}" HorizontalAlignment="Stretch" />
+            <TextBlock Grid.Row="6" Text="{l:Tr windtools.vortex.ratio}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding VortexRatio}" />
           </Grid>
           <Button Content="{l:Tr windtools.calculate}" Command="{Binding CalculateVortexCommand}" />
           <SelectableTextBlock Text="{Binding VortexResult}" FontSize="12.5" TextWrapping="Wrap" />
@@ -110,6 +114,34 @@
           </Grid>
           <Button Content="{l:Tr windtools.members.generate}" Command="{Binding GenerateMemberWindCommand}" />
           <SelectableTextBlock Text="{Binding MemberWindResult}" FontSize="12.5" TextWrapping="Wrap" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="{l:Tr windtools.bridge}">
+        <StackPanel Spacing="8" Margin="0,8">
+          <TextBlock Text="{l:Tr windtools.bridge.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="260,260" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+            <TextBlock Text="{l:Tr windtools.bridge.height}" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Text="{Binding BridgeHeight}" />
+            <TextBlock Grid.Row="1" Text="{l:Tr windtools.bridge.width}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding BridgeWidth}" />
+            <TextBlock Grid.Row="2" Text="{l:Tr windtools.bridge.depth}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding BridgeDepth}" />
+            <TextBlock Grid.Row="3" Text="{l:Tr windtools.bridge.span}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding BridgeSpan}" />
+            <TextBlock Grid.Row="4" Text="{l:Tr windtools.bridge.mass}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding BridgeMass}" />
+            <TextBlock Grid.Row="5" Text="{l:Tr windtools.bridge.frequency}" VerticalAlignment="Center" />
+            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding BridgeFrequency}" />
+            <TextBlock Grid.Row="6" Text="{l:Tr windtools.bridge.structure}" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding BridgeStructures}" SelectedItem="{Binding BridgeStructure}" HorizontalAlignment="Stretch" />
+            <CheckBox Grid.Row="7" Grid.ColumnSpan="2" Content="{l:Tr windtools.bridge.truss}" IsChecked="{Binding BridgeTruss}" />
+            <CheckBox Grid.Row="8" Grid.ColumnSpan="2" Content="{l:Tr windtools.bridge.simplified}" IsChecked="{Binding BridgeSimplifiedLift}" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="{l:Tr windtools.calculate}" Command="{Binding CalculateBridgeCommand}" />
+            <Button Content="{l:Tr windtools.bridge.apply}" Command="{Binding ApplyBridgeCommand}" />
+          </StackPanel>
+          <SelectableTextBlock Text="{Binding BridgeResult}" FontSize="12.5" TextWrapping="Wrap" />
         </StackPanel>
       </TabItem>
     </TabControl>

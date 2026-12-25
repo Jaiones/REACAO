@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Concrete.Slabs;
+using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Core.Preprocessing;
 
@@ -17,19 +19,34 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
     double AsBottomX, double AsBottomY, double AsTopX, double AsTopY, double AsMinBottom, double AsMinTop, string? Error)
 {
     public bool Ok => Error is null;
+
+    /// <summary>
+    /// Maior As necessária (com a mínima) sobre a da malha gravada (formato 34), entre as camadas gravadas; 0 sem malha
+    /// gravada. Acima de 1 a malha gravada não atende, mesmo com o cálculo da laje feito (<see cref="Ok"/>).
+    /// </summary>
+    public double MeshUtilization { get; init; }
+
+    /// <summary>Cálculo feito e malha gravada suficiente.</summary>
+    public bool MeshOk => Ok && MeshUtilization <= 1 + 1e-9;
 }
 
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
 /// <param name="Plate">A placa, ou a primeira delas quando várias se encontram no pilar.</param>
 /// <param name="Position">Interno, borda ou canto, pelo ângulo de laje em volta do nó, somadas as placas que se encontram nele.</param>
-/// <param name="Fsd">Força de punção: o normal do pilar de baixo menos o do de cima, kN.</param>
+/// <param name="Fsd">Força de punção: o normal do pilar de baixo menos o do de cima, kN; no pilar que nasce na laje (radier), o normal dele.</param>
 /// <param name="TendonLift">Σ Pk,inf·sen α dos cabos que atravessam C' (19.5.5), kN; a conta usa FSd − ela.</param>
 /// <param name="Utilization">O maior entre τSd/τRd2 no contorno C e τSd/τRd1 no C' (acima de 1 no C' pede armadura de punção).</param>
 public sealed record PunchingRow(int Column, int Plate, PunchingPosition Position, string Combination, double Fsd, double Msd1, double Msd2,
     PunchingResult Result, double Utilization, PunchingCase Case = PunchingCase.Plain, double TendonLift = 0)
 {
+    /// <summary>Reações das estacas sob o radier com centro dentro de C', que descem direto; a conta usa FSd menos elas (kN).</summary>
+    public double PileRelief { get; init; }
+
+    /// <summary>Por que a punção não foi verificada (sem força do pilar, pilar sem dimensões ou que não é de concreto); nulo se foi.</summary>
+    public string? Error { get; init; }
+
     /// <summary>A biela junto ao pilar não esmaga; a armadura de punção (se pedida) resolve o resto.</summary>
-    public bool Ok => Result.CrushingOk;
+    public bool Ok => Error is null && Result.CrushingOk;
 }
 
 public enum PunchingPosition { Interior, Edge, Corner }
@@ -59,9 +76,15 @@ public static partial class SlabChecks
 {
     private const double Bar = 0.010; // bitola de referência da laje para a altura útil (eixo da 1ª camada a φ/2 do cobrimento)
 
-    /// <summary>Lajes de concreto do documento com cascas no cálculo (as treliçadas e alveolares ficam de fora).</summary>
+    /// <summary>
+    /// Lajes de concreto do documento com cascas no cálculo (as treliçadas e alveolares ficam de fora, e as com cabos vão
+    /// para <see cref="PrestressedUltimate"/>: nas cascas delas o isostático do cabo entra como carga).
+    /// </summary>
     public static IReadOnlyList<SlabFlexureRow> Flexure(StructuralModel document, ResultSet set) =>
-        Slabs(document).Select(p => FlexureOf(document, set, p, out _)).ToList();
+        Reinforced(document).Select(p => FlexureOf(document, set, p, out _)).Select(r => r.Ok && document.SlabReinforcements.FirstOrDefault(x => x.Plate == r.Plate) is { } saved
+            ? r with { MeshUtilization = new[] { (saved.BottomX, r.AsBottomX), (saved.BottomY, r.AsBottomY), (saved.TopX, r.AsTopX), (saved.TopY, r.AsTopY) }
+                .Where(x => x.Item1 is not null).Select(x => x.Item2 / (Math.PI * x.Item1!.Diameter * x.Item1.Diameter / 4 / x.Item1.Spacing)).DefaultIfEmpty(0).Max() }
+            : r).ToList();
 
     /// <summary>Punção nos pilares de concreto que apoiam as lajes sem viga chegando no nó.</summary>
     public static IReadOnlyList<PunchingRow> PunchingChecks(StructuralModel document, ResultSet set)
@@ -81,9 +104,12 @@ public static partial class SlabChecks
 
         foreach (var node in document.Nodes)
         {
-            var columns = document.Members.Where(m => (m.Start == node || m.End == node) && IsColumn(document, m)).ToList();
+            var touching = document.Members.Where(m => m.Start == node || m.End == node).ToList();
+            var columns = touching.Where(m => IsColumn(document, m)).ToList();
+            // Pilar de aço ou madeira direto na laje: a punção existe, mas o contorno do perfil ou da placa não é conhecido.
+            var other = touching.FirstOrDefault(m => !ConcreteMemberDesigner.IsConcrete(m.Material) && document.EffectiveDesign(m).Role == MemberRole.Column);
             // Com viga chegando no nó, a laje apoia na viga: não é punção.
-            if (columns.Count == 0 || document.Members.Any(m => (m.Start == node || m.End == node) && !IsColumn(document, m)))
+            if ((columns.Count == 0 && other is null) || touching.Any(m => m != other && !IsColumn(document, m)))
                 continue;
             // As placas que se encontram no pilar trabalham como uma laje só: um contorno crítico, com a força inteira.
             var around = slabs.Where(s => OnPlane(s.Plate, node)).ToList();
@@ -95,16 +121,31 @@ public static partial class SlabChecks
             var concrete = new ConcreteDesignParameters(around.Min(s => Fck(s.Plate.Material)!.Value));
             var dx = thinnest.Flexure.D;
             var dy = dx - Bar;
-            var below = columns.FirstOrDefault(m => m.End == node);
-            var above = columns.FirstOrDefault(m => m.Start == node);
-            var column = below ?? above!;
-            if (column.Section.Bounds is not { } b)
+            // De que lado do nó está cada pilar, pela cota da outra ponta: a barra pode ter sido lançada de cima para baixo.
+            var below = columns.FirstOrDefault(m => Other(m, node).Z < node.Z);
+            var above = columns.FirstOrDefault(m => Other(m, node).Z > node.Z);
+            PunchingRow Fail(int id, string error) => new(id, plate.Id, PunchingPosition.Interior, "", 0, 0, 0, new PunchingResult(0, 0, 0, 0, 0), 0) { Error = error };
+            if (other is not null)
+            {
+                rows.Add(Fail(other.Id, "Pilar que não é de concreto direto na laje: punção não verificada."));
                 continue;
+            }
+
+            if ((below ?? above) is not { } column)
+                continue;
+            if (column.Section.Bounds is not { } b)
+            {
+                rows.Add(Fail(column.Id, "O pilar não tem as dimensões da seção: punção não verificada."));
+                continue;
+            }
+
             // shortcut: c1 = largura (y local) e c2 = altura (z local) da seção, sem girar para a borda; com pilar girado em relação à borda, informar no memorial.
             var (c1, c2) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
             var position = PositionOf(around.Sum(s => AngleAt(s.Plate, node)));
             var perShell = around.SelectMany(s => s.PerShell).ToDictionary(kv => kv.Key, kv => kv.Value);
-            var (rhoX, rhoY) = Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy);
+            var (rhoTop, rhoBottom) = (Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy, false), Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy, true));
+            var piles = below is null ? document.PileGroups.SelectMany(g => g.Nodes, (g, id) => (g.Diameter, Node: document.Nodes.FirstOrDefault(n => n.Id == id)))
+                .Where(p => p.Node is not null && around.Any(s => OnPlane(s.Plate, p.Node))).ToList() : [];
             // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C (só pilar interno).
             // shortcut: capitel só quando está inteiro numa placa; repartido entre placas fica de fora, a favor da segurança.
             var capital = position == PunchingPosition.Interior && around.Count == 1 ? Capital(document, plate, node, c1, c2, dx) : null;
@@ -115,12 +156,27 @@ public static partial class SlabChecks
             // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
             var lift = position == PunchingPosition.Interior ? around.Sum(s => TendonLift(s.Plate, node, c1, c2, (dx + dy) / 2)) : 0;
             PunchingRow? worst = null;
+            string? missing = ultimate.Count == 0 ? "Não há combinações últimas nos resultados: punção não verificada." : null;
             foreach (var combination in ultimate)
             {
-                var bottom = below is null ? null : forces.ForcesAt(below.Id, combination, below.Length);
-                var top = above is null ? null : forces.ForcesAt(above.Id, combination, 0);
-                var reaction = Math.Abs(bottom?.N ?? 0) - Math.Abs(top?.N ?? 0);
-                var fsd = Math.Max(0, reaction - lift);
+                var bottom = below is null ? null : AtNode(forces, below, combination, node);
+                var top = above is null ? null : AtNode(forces, above, combination, node);
+                if ((below is not null && bottom is null) || (above is not null && top is null))
+                {
+                    missing = $"Sem a força do pilar na combinação {combination}: punção não verificada.";
+                    break;
+                }
+
+                // Força dos pilares na laje, para cima positiva: o de baixo comprimido empurra para cima e o de cima, para baixo.
+                // Na transição e no radier ela sai negativa, e a face tracionada é a de baixo.
+                var upward = (top?.N ?? 0) - (bottom?.N ?? 0);
+                var reaction = Math.Abs(upward);
+                var (rhoX, rhoY) = upward < 0 ? rhoBottom : rhoTop;
+                var tendons = upward < 0 ? 0 : lift; // o cabo que sobe junto ao pilar só alivia a laje que apoia nele
+                var relief = piles.Count == 0 || upward >= 0 ? 0 : PiledRaft.InsideC1(new RaftColumn(node.X, node.Y, c1, c2, reaction),
+                    piles.Select(p => new RaftPile(p.Node!.X, p.Node.Y, p.Diameter, 0, PileReaction(set, combination, p.Node.Id) ?? 0, 0)),
+                    (dx + dy) / 2).Sum(p => Math.Max(p.Design, 0));
+                var fsd = Math.Max(0, reaction - tendons - relief);
                 var msd1 = Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
                 var msd2 = Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
                 var (result, u) = position switch
@@ -134,15 +190,23 @@ public static partial class SlabChecks
                     _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, thickness)),
                 };
                 if (worst is null || u > worst.Utilization)
-                    worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, lift);
+                    worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, tendons) { PileRelief = relief };
             }
 
-            if (worst is not null)
+            if (missing is not null)
+                rows.Add(Fail(column.Id, missing));
+            else if (worst is not null)
                 rows.Add(worst);
         }
 
         return rows;
     }
+
+    private static Node Other(Member m, Node node) => m.Start == node ? m.End : m.Start;
+
+    // Esforços do pilar na ponta do nó, lidos como se ele subisse: lançado de cima para baixo, o z local troca de lado e My de sinal.
+    private static SectionForces? AtNode(ResultDesignForces forces, Member m, string combination, Node node) =>
+        forces.ForcesAt(m.Id, combination, m.Start == node ? 0 : m.Length) is { } f ? m.End.Z < m.Start.Z ? f with { My = -f.My } : f : null;
 
     private static (PunchingResult, double) Plain(PunchingResult r) => (r, Math.Max(r.TauSdC / r.TauRd2, r.TauSdC1 / r.TauRd1));
 
@@ -252,7 +316,7 @@ public static partial class SlabChecks
                     }
                     catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
                     {
-                        continue;
+                        return Fail($"Sem os esforços da casca {sh.Id} na combinação {st.Name}: laje não verificada.");
                     }
 
                     var m = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
@@ -261,9 +325,10 @@ public static partial class SlabChecks
                 }
             }
 
-            if (states.Count == 0 || mPos == 0 && mNeg == 0)
-                return Fail("A laje não tem esforços no cálculo (grelha ou casca).");
         }
+
+        if (mPos == 0 && mNeg == 0)
+            return Fail("A laje não tem esforços no cálculo (grelha ou casca).");
 
         var concrete = new ConcreteDesignParameters(fck);
         var positive = SlabTypeDesign.RibFlexure(sys, d, mPos, concrete);
@@ -309,6 +374,24 @@ public static partial class SlabChecks
 
         return list;
     }
+
+    /// <summary>
+    /// A punção deste modelo saía com força errada (até zero) antes do formato 45: pilar que nasce na laje ou no radier, ou
+    /// lançado de cima para baixo. Quem abre um arquivo daquela época precisa verificar de novo.
+    /// </summary>
+    public static bool PunchingWasWrong(StructuralModel document)
+    {
+        var slabs = Reinforced(document).ToList();
+        if (slabs.Count == 0)
+            return false;
+        var at = document.Members.SelectMany(m => new[] { (Node: m.Start, Member: m), (Node: m.End, Member: m) }).ToLookup(x => x.Node, x => x.Member);
+        return at.Any(g => g.All(m => IsColumn(document, m))
+            && (g.Any(m => m.Start.Z > m.End.Z) || g.All(m => Other(m, g.Key).Z > g.Key.Z))
+            && slabs.Any(p => OnPlane(p, g.Key)));
+    }
+
+    /// <summary>Lajes de concreto armado: as maciças sem cabos.</summary>
+    private static IEnumerable<Plate> Reinforced(StructuralModel document) => Slabs(document).Where(p => p.Tendons is not { Count: > 0 });
 
     private static IEnumerable<Plate> Slabs(StructuralModel document) =>
         document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && ConcreteMemberDesigner.IsConcrete(p.Material))
@@ -358,7 +441,7 @@ public static partial class SlabChecks
                 }
                 catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
                 {
-                    continue;
+                    return Fail($"Sem os esforços da casca {sh.Id} na combinação {st.Name}: laje não verificada.");
                 }
 
                 var m = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
@@ -376,13 +459,13 @@ public static partial class SlabChecks
             Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null);
     }
 
-    // ρ das armaduras de topo junto ao pilar: média das cascas que tocam o nó, com a mínima por baixo (19.5.3.2).
+    // ρ das armaduras de topo junto ao pilar (de baixo no pilar que nasce na laje): média das cascas que tocam o nó, com a mínima por baixo (19.5.3.2).
     private static (double X, double Y) Rho(StructuralModel analysis, Node node,
-        Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell, SlabFlexureRow row, double dx, double dy)
+        Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell, SlabFlexureRow row, double dx, double dy, bool bottom)
     {
         var around = analysis.Shells.Where(s => perShell.ContainsKey(s.Id) && s.Nodes.Any(n => n.Id == node.Id)).Select(s => perShell[s.Id]).ToList();
-        var asx = around.Count == 0 ? row.AsTopX : Math.Max(around.Average(a => a.Tx), row.AsMinTop);
-        var asy = around.Count == 0 ? row.AsTopY : Math.Max(around.Average(a => a.Ty), row.AsMinTop);
+        var asx = around.Count == 0 ? (bottom ? row.AsBottomX : row.AsTopX) : Math.Max(around.Average(a => bottom ? a.Bx : a.Tx), bottom ? row.AsMinBottom : row.AsMinTop);
+        var asy = around.Count == 0 ? (bottom ? row.AsBottomY : row.AsTopY) : Math.Max(around.Average(a => bottom ? a.By : a.Ty), bottom ? row.AsMinBottom : row.AsMinTop);
         return (asx / dx, asy / dy);
     }
 

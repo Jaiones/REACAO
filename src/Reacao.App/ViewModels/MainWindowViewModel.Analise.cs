@@ -30,6 +30,9 @@ public sealed partial class MainWindowViewModel
     /// <summary>Resultados do último cálculo.</summary>
     public Reacao.Editor.Results.ResultSet LastResults { get; private set; } = Reacao.Editor.Results.ResultSet.Empty;
 
+    // Documento cujo LastResults é a análise linear do Reação: a troca pelo mais leve começa dela, sem calcular de novo.
+    private Reacao.Editor.Document.ModelDocument? _linearOf;
+
     /// <summary>Cálculo em andamento.</summary>
     [ObservableProperty]
     private bool _isRunning;
@@ -69,6 +72,7 @@ public sealed partial class MainWindowViewModel
             var set = await Task.Run(() => kind == Reacao.Editor.Results.ResultKind.Mode
                 ? Reacao.Editor.Results.AnalysisRunner.RunModal(doc, version, token)
                 : Reacao.Editor.Results.AnalysisRunner.RunBuckling(doc, version, token), token);
+            token.ThrowIfCancellationRequested();
             var merged = set.HasResults ? LastResults.Append(set) : set;
             ApplyResults(merged, doc);
             var first = merged.States.ToList().FindIndex(s => s.Kind == kind);
@@ -131,9 +135,14 @@ public sealed partial class MainWindowViewModel
             {
                 var pDelta = secondOrder || doc.Analysis.PDelta.Enabled;
                 var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress, pDelta), token);
+                token.ThrowIfCancellationRequested(); // cancelado (ou outro projeto aberto) com a conta já no fim
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
+                _linearOf = pDelta ? null : doc;
+                Message += EscapeNotes(doc, set);
+                if (set.HasResults)
+                    Message += RevisionNotes(doc, set);
                 if (!set.HasResults && ModelScan.IsPlanarIn3D(doc))
                     Message += " " + _l["scan.planarIn3d"];
                 if (combined > 0 && set.HasResults)
@@ -156,11 +165,13 @@ public sealed partial class MainWindowViewModel
             if (mode == Reacao.Core.Model.AnalysisEngine.OpenSees)
             {
                 var set = await Task.Run(() => EngineRunner.RunOpenSeesAsync(doc, version, run, _l.Language, token), token);
+                token.ThrowIfCancellationRequested();
                 ApplyResults(set, doc);
             }
             else
             {
                 var comparison = await Task.Run(() => EngineRunner.CompareAsync(doc, version, run, _l.Language, cancellationToken: token), token);
+                token.ThrowIfCancellationRequested();
                 ApplyComparison(comparison, doc);
             }
         }
@@ -235,9 +246,50 @@ public sealed partial class MainWindowViewModel
     {
         var doc = Session.Document;
         ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version), doc);
+        _linearOf = doc;
     }
 
     public void CancelAnalysis() => _analysisCancel?.Cancel();
+
+    /// <summary>
+    /// O que ficou velho depois de uma revisão do projeto (mudar vão, pé-direito, perfil, carga): o vento gerado para a
+    /// geometria antiga e as sapatas que não atendem mais com as reações novas. Antes nada avisava (revisão do galpão, 25/12).
+    /// </summary>
+    private string RevisionNotes(Reacao.Editor.Document.ModelDocument doc, Reacao.Editor.Results.ResultSet set)
+    {
+        var notes = "";
+        if (Reacao.Editor.Editing.WindEdits.IsStale(doc))
+            notes += " " + _l["scan.windStale"];
+        if (doc.Foundations.Count > 0 && set.Model is { } model)
+        {
+            var failing = Reacao.Editor.Results.FoundationChecks.Run(model, set).Count(c => c.Result.Status != Reacao.Codes.Design.CheckStatus.Ok);
+            if (failing > 0)
+                notes += " " + _l.Format("analysis.foundationsFail", failing);
+        }
+
+        if (doc.PileGroups.Count > 0 && set.Model is not null)
+        {
+            var failing = Reacao.Editor.Results.SlabChecks.PileGroups(Reacao.Editor.Document.ModelBridge.ToModel(doc), set)
+                .Count(g => g.Result.Checks.Any(c => !c.Ok));
+            if (failing > 0)
+                notes += " " + _l.Format("analysis.pilesFail", failing);
+        }
+
+        return notes;
+    }
+
+    /// <summary>
+    /// Conferência rápida junto do cálculo (<see cref="ModelScan.Escapes"/>): as linhas vão para o painel de mensagens, com
+    /// clique que leva ao elemento, e a mensagem diz quantas há. Não impede o cálculo.
+    /// </summary>
+    private string EscapeNotes(Reacao.Editor.Document.ModelDocument doc, Reacao.Editor.Results.ResultSet set)
+    {
+        var escapes = ModelScan.Escapes(doc, _l);
+        if (escapes.Count == 0)
+            return "";
+        Dock.Messages!.Show([.. set.Messages, .. escapes]);
+        return " " + _l.Format("scan.escapes", escapes.Count);
+    }
 
     private void ApplyResults(Reacao.Editor.Results.ResultSet set, Reacao.Editor.Document.ModelDocument doc)
     {
@@ -255,6 +307,8 @@ public sealed partial class MainWindowViewModel
             ? _l.Format("status.analysis.states", set.States.Count, set.Engine.Name + " " + set.Engine.Version.Split('+')[0])
             : _l.Format("status.analysis.failed", errors);
         Message = set.HasResults ? _l.Format("analysis.done", set.States.Count) : _l.Format("analysis.failed", errors);
+        if (set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode))
+            Message += " " + _l["checks.combinationsNotGenerated"];
         if (set.HasResults)
             Ribbon.Select(RibbonTab.Results);
         Ribbon.RefreshState();
@@ -354,6 +408,11 @@ public sealed partial class MainWindowViewModel
         var points = Interaction.Selection.Nodes.Where(d.Nodes.ContainsKey).Select(n => At(d.Nodes[n])).ToList();
         var segments = Interaction.Selection.Members.Where(d.Members.ContainsKey)
             .Select(m => (At(d.Members[m].Start), At(d.Members[m].End))).ToList();
+        // Laje e pano: o contorno vira segmentos, para marcar e enquadrar.
+        var outlines = Interaction.Selection.Plates.Where(d.Plates.ContainsKey).Select(p => d.Plates[p].Outline)
+            .Concat(Interaction.Selection.Panels.Where(d.LoadPanels.ContainsKey).Select(p => d.LoadPanels[p].Outline));
+        foreach (var o in outlines)
+            segments.AddRange(o.Select((v, i) => (new Vec3(v.X, v.Y, v.Z), new Vec3(o[(i + 1) % o.Count].X, o[(i + 1) % o.Count].Y, o[(i + 1) % o.Count].Z))));
         if (points.Count + segments.Count == 0)
             return;
         Interaction.Flagged = new FlaggedElements(points, segments, row.Severity == Reacao.Editor.Results.MessageSeverity.Error);
@@ -367,7 +426,9 @@ public sealed partial class MainWindowViewModel
         var nodes = entities.Where(e => e.Kind is Reacao.Core.Diagnostics.EntityKind.Node or Reacao.Core.Diagnostics.EntityKind.Support)
             .Select(e => e.Number).Where(d.Nodes.ContainsKey);
         var members = entities.Where(e => e.Kind == Reacao.Core.Diagnostics.EntityKind.Member).Select(e => e.Number).Where(d.Members.ContainsKey);
+        var plates = entities.Where(e => e.Kind == Reacao.Core.Diagnostics.EntityKind.Plate).Select(e => e.Number).Where(d.Plates.ContainsKey);
+        var panels = entities.Where(e => e.Kind == Reacao.Core.Diagnostics.EntityKind.Panel).Select(e => e.Number).Where(d.LoadPanels.ContainsKey);
         Interaction.Tool = ToolMode.Select;
-        Interaction.Selection = SelectionSet.Of(nodes, members);
+        Interaction.Selection = SelectionSet.Of(nodes, members, panels, plates);
     }
 }

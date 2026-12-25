@@ -8,7 +8,10 @@ public sealed class AnalysisResult : IResultState
     private readonly IReadOnlyDictionary<int, NodeDisplacement> _displacements;
     private readonly IReadOnlyDictionary<int, SupportReaction> _reactions;
     private readonly IReadOnlyDictionary<int, MemberEndForces> _endForces;
-    private readonly IReadOnlyDictionary<int, LocalLoadSet> _loads;
+    private IReadOnlyDictionary<int, LocalLoadSet> _loads;
+    // Cargas das barras dadas pela soma das dos casos (combinação resolvida como caso único), no lugar de _loads.
+    private (IReadOnlyDictionary<int, LocalLoadSet> Loads, double Factor)[]? _loadTerms;
+    private IReadOnlySet<int>? _loadsOff;
     private readonly IReadOnlyDictionary<int, Resultant> _foundationReactions;
     private readonly StructuralModel _model;
 
@@ -80,7 +83,60 @@ public sealed class AnalysisResult : IResultState
         SolidNodalResults = SolidNodalResults,
         SolidNodeForce = SolidNodeForce,
         ShellNodalResults = ShellNodalResults,
+        _loadTerms = _loadTerms,
+        _loadsOff = _loadsOff,
     };
+
+    /// <summary>
+    /// Troca as cargas das barras, que numa combinação resolvida como caso único são a soma das cargas dos casos com os
+    /// coeficientes, pela referência aos resultados dos casos: cada combinação guardava a sua cópia majorada (no galpão
+    /// com ponte rolante, 93% da memória do resultado). Só vale quando as cargas guardadas não dependem dos
+    /// deslocamentos, o que a base elástica faz (a reação entra nas cargas).
+    /// </summary>
+    internal void ShareLoads(IEnumerable<(IReadOnlyDictionary<int, LocalLoadSet> Loads, double Factor)> terms)
+    {
+        _loadTerms = terms.Where(t => t.Factor != 0).ToArray();
+        // As barras desligadas (tirante frouxo) não guardam carga no resultado: as que têm carga num caso e nenhuma aqui.
+        _loadsOff = _loadTerms.SelectMany(t => t.Loads.Keys).Where(id => !_loads.ContainsKey(id)).ToHashSet();
+        _loads = new Dictionary<int, LocalLoadSet>();
+    }
+
+    private IEnumerable<LocalLoadSet> SharedLoads(int memberId) =>
+        _loadsOff?.Contains(memberId) == true
+            ? []
+            : _loadTerms!.Select(t => t.Loads.TryGetValue(memberId, out var l) ? l : null).OfType<LocalLoadSet>();
+
+    private double Shared(int memberId, Func<LocalLoadSet, double> value) =>
+        _loadsOff?.Contains(memberId) == true
+            ? 0
+            : _loadTerms!.Sum(t => t.Loads.TryGetValue(memberId, out var l) ? t.Factor * value(l) : 0);
+
+    /// <summary>Resultante das cargas da barra antes da seção (ver <see cref="LocalLoadSet.Before(double, bool)"/>).</summary>
+    private double[] LoadsBefore(int memberId, double x)
+    {
+        if (_loadTerms is null)
+            return _loads.TryGetValue(memberId, out var loads) ? loads.Before(x) : new double[6];
+        var r = new double[6];
+        if (_loadsOff?.Contains(memberId) == true)
+            return r;
+        var b = new double[6];
+        foreach (var (loads, factor) in _loadTerms)
+        {
+            if (!loads.TryGetValue(memberId, out var l))
+                continue;
+            Array.Clear(b);
+            l.Before(x, b);
+            for (var i = 0; i < 6; i++)
+                r[i] += factor * b[i];
+        }
+
+        return r;
+    }
+
+    private IEnumerable<double> Breakpoints(int memberId) =>
+        _loadTerms is null
+            ? _loads.TryGetValue(memberId, out var loads) ? loads.Breakpoints : []
+            : SharedLoads(memberId).SelectMany(l => l.Breakpoints);
 
     internal IReadOnlyDictionary<int, (ShellForces[] AtNodes, double[,] Axes)> ShellNodalResults { get; init; } =
         new Dictionary<int, (ShellForces[], double[,])>();
@@ -89,6 +145,15 @@ public sealed class AnalysisResult : IResultState
 
     /// <summary>Estado das partes de um só sentido no equilíbrio deste caso (nulo na análise linear comum).</summary>
     internal ActiveState? Active { get; init; }
+
+    /// <summary>
+    /// Fatoração que resolveu este caso linear, para a 2ª ordem das combinações partir dela; fraca, para o resultado
+    /// guardado na tela não segurar a memória da fatoração depois do cálculo.
+    /// </summary>
+    internal WeakReference<Linear.Cholesky>? Factor { get; set; }
+
+    /// <summary>Se este resultado é do modelo dado (o mesmo objeto).</summary>
+    internal bool IsOf(StructuralModel model) => ReferenceEquals(_model, model);
 
     internal IReadOnlyDictionary<int, SolidStress> SolidResults { get; init; } = new Dictionary<int, SolidStress>();
 
@@ -648,11 +713,15 @@ public sealed class AnalysisResult : IResultState
 
     /// <summary>Curvaturas livres da barra (gradiente de temperatura) nos planos x–y e x–z.</summary>
     internal (double XY, double XZ) FreeCurvature(int memberId) =>
-        _loads.TryGetValue(memberId, out var loads) ? (loads.FreeCurvatureXY, loads.FreeCurvatureXZ) : (0, 0);
+        _loadTerms is not null
+            ? (Shared(memberId, l => l.FreeCurvatureXY), Shared(memberId, l => l.FreeCurvatureXZ))
+            : _loads.TryGetValue(memberId, out var loads) ? (loads.FreeCurvatureXY, loads.FreeCurvatureXZ) : (0, 0);
 
     /// <summary>Variação da deformação livre ao longo da barra (temperatura que varia no eixo).</summary>
     internal double FreeStrainVariation(int memberId) =>
-        _loads.TryGetValue(memberId, out var loads) ? loads.FreeStrainVariation : 0;
+        _loadTerms is not null
+            ? Shared(memberId, l => l.FreeStrainVariation)
+            : _loads.TryGetValue(memberId, out var loads) ? loads.FreeStrainVariation : 0;
 
     public SupportReaction Reaction(int nodeId) => _reactions[nodeId];
 
@@ -692,8 +761,7 @@ public sealed class AnalysisResult : IResultState
     public MemberEndForces MemberEnd(int memberId) => _endForces[memberId];
 
     /// <inheritdoc/>
-    public IEnumerable<double> LoadBreakpoints(int memberId) =>
-        _loads.TryGetValue(memberId, out var loads) ? loads.Breakpoints : [];
+    public IEnumerable<double> LoadBreakpoints(int memberId) => Breakpoints(memberId);
 
     /// <summary>
     /// Resultante da reação da base elástica sobre a barra (eixos globais, momentos em torno da origem).
@@ -736,7 +804,7 @@ public sealed class AnalysisResult : IResultState
     private (double Fx, double Fy, double Fz, double Mx, double My, double Mz) FirstOrder(int memberId, double x)
     {
         var e = _endForces[memberId];
-        var b = _loads.TryGetValue(memberId, out var loads) ? loads.Before(x) : new double[6];
+        var b = LoadsBefore(memberId, x);
 
         // Resultante de tudo que atua à esquerda da seção, com momentos em relação à seção:
         // (−x, 0, 0) × F_I = (0, x·Fz, −x·Fy).
@@ -869,9 +937,8 @@ public sealed class AnalysisResult : IResultState
             stations.Add(length * i / divisions);
         }
 
-        if (_loads.TryGetValue(memberId, out var loads))
         {
-            foreach (var b in loads.Breakpoints)
+            foreach (var b in Breakpoints(memberId))
             {
                 if (b > 0 && b < length)
                 {
