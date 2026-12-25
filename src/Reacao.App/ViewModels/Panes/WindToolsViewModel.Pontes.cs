@@ -2,6 +2,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Wind;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -51,9 +53,50 @@ public sealed partial class WindToolsViewModel
     [ObservableProperty]
     private string _bridgeResult = "";
 
+    private BridgeDeckLoads? _bridgeLoads;
+
+    /// <summary>
+    /// Lança as forças por metro (11.3) nas barras selecionadas do tabuleiro: quatro casos de vento (dois lados, sustentação
+    /// para cima e para baixo) no grupo alternativo do vento nas barras, com desfazer.
+    /// </summary>
+    [RelayCommand]
+    private void ApplyBridge()
+    {
+        CalculateBridge();
+        if (_bridgeLoads is not { } f)
+            return;
+
+        var ids = SelectedMembers?.Invoke() ?? [];
+        if (ids.Count == 0 || Document is null || Run is null)
+        {
+            BridgeResult += Environment.NewLine + _l["windtools.members.none"];
+            return;
+        }
+
+        try
+        {
+            var c = _l.Culture;
+            var members = ModelBridge.ToModel(Document()).Members.Where(m => ids.Contains(m.Id)).ToList();
+            var made = BridgeWind.DeckCases(_l["windtools.bridge.case"], members, f);
+            var description = _l.Format("windtools.bridge.caseDescription", f.Fx.ToString("0.00", c), f.FzUp.ToString("0.00", c),
+                f.FzDown.ToString("0.00", c), f.Torsion.ToString("0.00", c), f.Fy.ToString("0.00", c));
+            foreach (var m in made)
+                m.Case.Description = description;
+            Run(WindEdits.AddMemberCases(made.Select(m => m.Case).ToList()));
+            BridgeResult = string.Join(Environment.NewLine,
+                new[] { BridgeResult, _l.Format("windtools.bridge.applied", made.Count, string.Join("; ", made.Select(m => m.Case.Name))) }
+                    .Concat(made[0].Warnings));
+        }
+        catch (ArgumentException e)
+        {
+            BridgeResult += Environment.NewLine + e.Message;
+        }
+    }
+
     [RelayCommand]
     private void CalculateBridge()
     {
+        _bridgeLoads = null;
         BridgeResult = "";
         if (!TryNumber(BridgeHeight, out var z) || !TryNumber(BridgeWidth, out var b) || !TryNumber(BridgeDepth, out var heq)
             || !TryNumber(BridgeSpan, out var lp) || !TryNumber(BridgeMass, out var m) || !TryNumber(BridgeFrequency, out var fv)
@@ -85,6 +128,7 @@ public sealed partial class WindToolsViewModel
             var s3g1 = code.S3(1).Value;
             var vk = code.CharacteristicSpeed(w.V0, w.S1, s2, s3g1);
             var f = bw.DeckLoads(vk, b, heq, BridgeTruss, BridgeSimplifiedLift);
+            _bridgeLoads = f;
             var structure = BridgeStructure?.Value ?? Reacao.Codes.Wind.BridgeStructure.ReinforcedConcrete;
             string N(double v, string fmt = "0.00") => v.ToString(fmt, c);
             var lines = new List<string>

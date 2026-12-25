@@ -16,7 +16,11 @@ public sealed class DocumentSession
     public DocumentSession()
     {
         History = new DocumentHistory(ModelDocument.Empty());
-        History.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+        History.Changed += (_, _) =>
+        {
+            RegisterDocumentProfiles();
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
     }
 
     /// <summary>Disparado depois de qualquer mudança: documento, arquivo ou situação de salvamento.</summary>
@@ -73,6 +77,16 @@ public sealed class DocumentSession
         var (document, report) = Catalog.CatalogLinks.Link(ModelBridge.FromModel(model));
         LastCatalogLinks = report;
         return document;
+    }
+
+    // Perfil cadastrado no documento por uma proposta do assistente: entra nos do arquivo, para a tela, o desenho e a
+    // verificação acharem as cotas como as de um perfil que veio no arquivo.
+    private void RegisterDocumentProfiles()
+    {
+        var known = Profiles.FromFile;
+        var added = Document.ProfileDefinitions.Where(p => known.All(k => k.Designation != p.Designation)).ToList();
+        if (added.Count > 0)
+            Profiles.SetFromFile([.. known, .. added.Select(Catalog.UserProfiles.FromDefinition)]);
     }
 
     private string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(Catalog.UserProfiles.WithDefinitions(document, Profiles)));

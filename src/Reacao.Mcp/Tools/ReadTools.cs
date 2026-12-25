@@ -53,6 +53,42 @@ public sealed class ReadTools
             c.Terms.Select(t => new CombinationTermInfo(names.GetValueOrDefault(t.CaseKey, $"caso {t.CaseKey}"), t.Factor)).ToList())).ToList();
     }
 
+    [McpServerTool(Name = "reacao_listar_barras", ReadOnly = true, Idempotent = true)]
+    [Description("Barras do modelo que passam pelos filtros (todos opcionais): seção (designação exata), função (pilar, viga, diagonal, terca, tirante, generica) e caixa [[xmin,ymin,zmin],[xmax,ymax,zmax]] em m que contém as duas pontas. Devolve os números de todas (para as operações de reacao_propor que pedem barras) e as primeiras até o limite com pontas, seção e função.")]
+    public static MemberListReport ListMembers(
+        [Description(PathHelp)] string? path = null,
+        [Description("Designação da seção, como no modelo")] string? secao = null,
+        [Description("Função da barra: pilar, viga, diagonal, terca, tirante ou generica")] string? funcao = null,
+        [Description("Caixa [[xmin,ymin,zmin],[xmax,ymax,zmax]] em m; a barra entra se as duas pontas estiverem nela")] double[][]? caixa = null,
+        [Description("Quantas barras detalhar (50); os números vêm todos")] int limite = 50)
+    {
+        var (document, source) = Open(path);
+        if (caixa is not null && (caixa.Length != 2 || caixa.Any(p => p is null || p.Length != 3)))
+            throw new McpException("A caixa são dois pontos [[xmin,ymin,zmin],[xmax,ymax,zmax]].");
+        var role = funcao is null ? (MemberRole?)null : funcao.Trim().ToLowerInvariant().Replace("ç", "c") switch
+        {
+            "pilar" or "poste" => MemberRole.Column,
+            "viga" => MemberRole.Beam,
+            "diagonal" => MemberRole.Brace,
+            "terca" => MemberRole.Purlin,
+            "tirante" => MemberRole.Tie,
+            "generica" => MemberRole.Generic,
+            _ => throw new McpException($"Função \"{funcao}\" desconhecida: use pilar, viga, diagonal, terca, tirante ou generica."),
+        };
+        bool Inside(Node n) => caixa is null || (n.X >= Math.Min(caixa[0][0], caixa[1][0]) - 1e-6 && n.X <= Math.Max(caixa[0][0], caixa[1][0]) + 1e-6
+            && n.Y >= Math.Min(caixa[0][1], caixa[1][1]) - 1e-6 && n.Y <= Math.Max(caixa[0][1], caixa[1][1]) + 1e-6
+            && n.Z >= Math.Min(caixa[0][2], caixa[1][2]) - 1e-6 && n.Z <= Math.Max(caixa[0][2], caixa[1][2]) + 1e-6);
+        var found = document.Members.Values
+            .Where(m => (secao is null || m.Section.Name == secao.Trim()) && (role is null || (m.Design?.Role ?? MemberRole.Generic) == role)
+                && Inside(m.Start) && Inside(m.End))
+            .ToList();
+        if (secao is not null && found.Count == 0 && document.Members.Values.All(m => m.Section.Name != secao.Trim()))
+            throw new McpException($"Nenhuma barra com a seção \"{secao}\": as do modelo são {string.Join(", ", document.Members.Values.Select(m => m.Section.Name).Distinct().Take(20))}.");
+        static double[] P(Node n) => [Math.Round(n.X, 4), Math.Round(n.Y, 4), Math.Round(n.Z, 4)];
+        return new MemberListReport(source, found.Count, found.Select(m => m.Id).ToList(),
+            found.Take(Math.Max(limite, 0)).Select(m => new MemberRow(m.Id, P(m.Start), P(m.End), m.Section.Name, (m.Design?.Role ?? MemberRole.Generic).ToString())).ToList());
+    }
+
     [McpServerTool(Name = "reacao_mensagens_verificacao", ReadOnly = true, Idempotent = true)]
     [Description("Mensagens da verificação do modelo (erros, avisos e observações), sem calcular. Cada mensagem aponta os elementos citados.")]
     public static IReadOnlyList<MessageInfo> VerificationMessages([Description(PathHelp)] string? path = null)
@@ -213,6 +249,12 @@ public sealed class ReadTools
 /// <summary>Resumo do modelo.</summary>
 public sealed record ModelSummary(string Arquivo, string Espaco, int Nos, int Barras, int Apoios, int Cascas, int Solidos,
     int Placas, int Casos, int Combinacoes, int Niveis, int Camadas);
+
+/// <summary>Barras achadas pelos filtros: os números de todas e o detalhe das primeiras.</summary>
+public sealed record MemberListReport(string Arquivo, int Total, IReadOnlyList<int> Numeros, IReadOnlyList<MemberRow> Barras);
+
+/// <summary>Uma barra: número, pontas (m), seção e função.</summary>
+public sealed record MemberRow(int No, double[] Inicio, double[] Fim, string Secao, string Funcao);
 
 /// <summary>Um caso de carga.</summary>
 public sealed record CaseInfo(int Chave, string Nome, string Natureza, string Ocorrencia, string? ClasseGamma, string? ClassePsi,
