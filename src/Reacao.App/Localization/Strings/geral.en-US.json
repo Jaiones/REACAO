@@ -366,5 +366,6 @@
   "status.crossNodes.tip": "On: a new member that crosses or touches the middle of another frame member creates a node there and splits both. Truss members (like the diagonals of an X) are not split.",
   "tip.model.generators": "Generates a plane frame from spans and heights, with a live sketch; one undo step.",
   "start.locked": "Start a new project, open a file or the example from the File tab.",
-  "project.eye.tip": "Show or hide in the views (display only; the model does not change)"
+  "project.eye.tip": "Show or hide in the views (display only; the model does not change)",
+  "file.olderBackup": "The file was in an older format: the original was kept as {0}, in the same folder."
 }
