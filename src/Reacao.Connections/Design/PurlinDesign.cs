@@ -117,7 +117,7 @@ public static class PurlinDesign
     /// flexão fora do plano por V_lat na altura dos parafusos. Solda: dois filetes ao longo da chapa, com o binário
     /// do momento entre eles (braço igual à espessura da chapa).
     /// </summary>
-    public static CalcStep Check(PurlinSection s, PurlinLayout l, string purlinSteel, double n, double vWeb, double vLat, int id = 0)
+    public static CalcStep Check(PurlinSection s, PurlinLayout l, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -285,7 +285,7 @@ public static class PurlinDesign
     /// centro do grupo, e a maior força no parafuso do canto. Chapa na seção da emenda: N/N_Rd + M/M_Rd ≤ 1 com
     /// Z = t·h²/4 (NBR 8800:2024, 5.5.1.2) e cortante 0,6·f_y·A/γ_a1 (5.4.3).
     /// </summary>
-    public static CalcStep CheckSplice(PurlinSection s, PurlinSpliceLayout l, string purlinSteel, double n, double vWeb, double m, double vLat, int id = 0)
+    public static CalcStep CheckSplice(PurlinSection s, PurlinSpliceLayout l, ConnectionSteel purlinSteel, double n, double vWeb, double m, double vLat, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -407,7 +407,7 @@ public static class PurlinDesign
     }
 
     /// <summary>O primeiro degrau que passa em todas as combinações; senão o de menor aproveitamento máximo.</summary>
-    public static PurlinSpliceLayout SizeSplice(PurlinSection s, string purlinSteel, IReadOnlyList<(string Combination, double N, double VWeb, double M, double VLat)> cases)
+    public static PurlinSpliceLayout SizeSplice(PurlinSection s, ConnectionSteel purlinSteel, IReadOnlyList<(string Combination, double N, double VWeb, double M, double VLat)> cases)
     {
         ArgumentNullException.ThrowIfNull(cases);
         PurlinSpliceLayout? best = null;
@@ -435,7 +435,7 @@ public static class PurlinDesign
     /// binário entre as pontas: F = M/(L − 2·e)/n_ponta, em corte simples, com esmagamento e rasgamento da alma.
     /// </summary>
     /// <param name="lap">Comprimento do transpasse (L), centrado no apoio.</param>
-    public static CalcStep CheckLap(PurlinSection s, PurlinLayout l, double lap, int endBolts, string purlinSteel, double n, double vWeb, double vLat, double m, int id = 0)
+    public static CalcStep CheckLap(PurlinSection s, PurlinLayout l, double lap, int endBolts, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, double m, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(l);
         var lever = lap - 2 * l.EndDistance;
@@ -479,7 +479,7 @@ public static class PurlinDesign
     public static IReadOnlyList<double> Laps { get; } = new[] { 0.3, 0.45, 0.6, 0.9, 1.2 };
 
     /// <summary>Transpasse: a chapa de <see cref="Size"/> e o menor comprimento (e 2 ou 3 parafusos por ponta) que passa.</summary>
-    public static (PurlinLayout Cleat, double Lap, int EndBolts) SizeLap(PurlinSection s, string purlinSteel, double n, double vWeb, double vLat, double m)
+    public static (PurlinLayout Cleat, double Lap, int EndBolts) SizeLap(PurlinSection s, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, double m)
     {
         var cleat = Size(s, purlinSteel, n, vWeb, vLat);
         var tries = Laps.SelectMany(lap => new[] { 2, 3 }.Select(b => (Lap: lap, Bolts: b))).Where(x => x.Lap - 2 * cleat.EndDistance > cleat.Width).ToList();
@@ -495,7 +495,7 @@ public static class PurlinDesign
     }
 
     /// <summary>O primeiro degrau da escada que passa; se nenhum passar, o de menor aproveitamento.</summary>
-    public static PurlinLayout Size(PurlinSection s, string purlinSteel, double n, double vWeb, double vLat, bool welded = false)
+    public static PurlinLayout Size(PurlinSection s, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, bool welded = false)
     {
         PurlinLayout? best = null;
         var lowest = double.MaxValue;

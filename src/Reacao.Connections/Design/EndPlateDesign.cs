@@ -26,7 +26,7 @@ public static class EndPlateDesign
     /// <param name="support">Espessura da parte do apoio onde a chapa se parafusa (m).</param>
     /// <param name="supportSteel">Aço do apoio (nome do catálogo).</param>
     /// <param name="shear">V_Sd (kN).</param>
-    public static CalcStep Check(EndPlateConnection c, double beamWeb, string beamSteel, double support, string supportSteel, double shear)
+    public static CalcStep Check(EndPlateConnection c, double beamWeb, ConnectionSteel beamSteel, double support, ConnectionSteel supportSteel, double shear)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(support > 0) || !(shear >= 0))

@@ -60,6 +60,38 @@ public class SteelMemberDesignerDoubleAngleTests
         return Assert.Single(new SteelMemberDesigner().Check(model, new Forces(stations)));
     }
 
+    /// <summary>
+    /// Torção pequena no banzo de treliça (terça girando com o vento): a dupla cantoneira com presilhas não perde a
+    /// verificação. τ = T·t/J de Saint-Venant com J da seção composta (soma das duas cantoneiras), σ = |N|/A, pela soma
+    /// de 5.5.2.3 (Timoshenko e Goodier, Teoria da Elasticidade, 3. ed., cap. 10). Achado da frente Testes.
+    /// </summary>
+    [Fact]
+    public void Torcao_pequena_na_dupla_cantoneira_e_verificada_por_Saint_Venant()
+    {
+        var shape = new CompositeSection(L.Profile, CompositeArrangement.DoubleTee, CompositeConnection.BattenPlates, new CompositeData { Separation = Gap * 1e3, BattenSpacing = 1000 });
+        var section = shape.ToCoreSection() with
+        {
+            Profile = new CatalogReference(L.Catalog.Name, L.Profile.Designation)
+            {
+                Arrangement = "DoubleTee", Connection = "BattenPlates", Data = new Dictionary<string, double> { ["Separation"] = Gap * 1e3, ["BattenSpacing"] = 1000 },
+            },
+        };
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 2, 0, 0), section, SteelGrades.A36.ToCoreMaterial())
+        {
+            Design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 2 }, Bottom = new() { UnbracedLength = 2 } } },
+        });
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 40, 0, 0, 0.033, 0, 0), new(2, 40, 0, 0, 0.033, 0, 0)])));
+
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO_NAO_VERIFICADA");
+        var tau = 0.033 * ((AngleSection)L.Profile.Section).T / section.TorsionConstant;
+        var expected = Nbr8800Torsion.Stresses(40 / section.Area, tau, A36);
+        var torsion = r.Checks.Single(c => c.Id == "nbr8800.torcao");
+        Assert.Equal(expected.Verdict!.Utilization, torsion.Utilization, 9);
+        Assert.True(torsion.Utilization < 1);
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_SAINT_VENANT");
+    }
+
     [Fact]
     public void Soldada_continua_comprime_como_uma_peca()
     {

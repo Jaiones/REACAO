@@ -43,7 +43,7 @@ public static class FlyBraceDesign
     /// </summary>
     /// <param name="purlinDepth">Altura da terça: o parafuso fica a meia altura da alma, e a distância até a mesa de baixo, na
     /// direção da força, é o l_f do rasgamento na alma da terça; nula = a mesma borda da cantoneira.</param>
-    public static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, string purlinSteel, int id = 0,
+    public static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, int id = 0,
         double? purlinDepth = null)
     {
         ArgumentNullException.ThrowIfNull(l);
@@ -104,7 +104,7 @@ public static class FlyBraceDesign
     }
 
     /// <summary>A menor cantoneira (parafuso de 16 mm) que passa; a maior, se nenhuma passar.</summary>
-    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, string purlinSteel, double? purlinDepth = null)
+    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, double? purlinDepth = null)
     {
         FlyBraceLayout? last = null;
         foreach (var angle in Angles)

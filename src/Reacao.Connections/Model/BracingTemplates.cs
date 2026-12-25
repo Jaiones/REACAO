@@ -1088,6 +1088,33 @@ public static class BracingTemplates
                 .FirstOrDefault(m => m is not null && m.Section.Name == chord.Section.Name && Cos(m, chord, c.Node) < -Math.Cos(Kink));
     }
 
+    /// <summary>
+    /// Cartela no lugar do nó soldado de tubo <paramref name="joint"/>: as diagonais dele dimensionadas pela escada
+    /// (soldadas, como o nó) numa cartela soldada no banzo. É a saída que a verificação propõe quando o nó reprova; não
+    /// entra no modelo. Nula se não for um nó de tubo ou se alguma diagonal não tiver plano com o banzo.
+    /// </summary>
+    internal static GenericConnection? GussetInstead(StructuralModel model, IDesignForces forces, GenericConnection joint)
+    {
+        if (ReadTubeJoint(model, joint) is not { } j)
+        {
+            return null;
+        }
+
+        var layouts = new List<(int Brace, BraceLayout Layout)>();
+        foreach (var (b, _) in j.Braces)
+        {
+            if (PlaneOf(model, joint.Node, b, j.Chord) is not { } plane || BracingDesign.Section(b) is not { } s)
+            {
+                return null;
+            }
+
+            var (_, tension, compression) = BracingDesign.GoverningAxial(forces, b, joint.Node);
+            layouts.Add((b.Id, BracingDesign.Size(s, l => Geometry(plane, s, l), b.Material, tension, compression, welded: true)));
+        }
+
+        return Gusset(model, joint.Id, joint.Node, j.Chord.Id, layouts);
+    }
+
     /// <summary>O banzo e as diagonais (barra, perna do filete) de um nó montado por <see cref="TubeJoint"/>; nulo se não for um.</summary>
     public static (Member Chord, IReadOnlyList<(Member Brace, double WeldLeg)> Braces)? ReadTubeJoint(StructuralModel model, GenericConnection c)
     {
@@ -1219,7 +1246,7 @@ public static class BracingTemplates
     /// Gera as ligações de contraventamento que faltam (ADR 0165): cada ponta de diagonal (cantoneira, U, barra chata ou
     /// tubo de catálogo, marcada como contraventamento ou tirante, ou inclinada entre 25° e 65°) ganha cartela na barra
     /// do nó que não é diagonal (viga I primeiro, depois pilar I, depois qualquer outra). Com <paramref name="splices"/>,
-    /// nó só com dois tubos circulares alinhados do mesmo perfil ganha emenda com chapas de topo. Pé de pilar tubular sozinho no apoio ganha placa de base
+    /// nó só com dois tubos circulares alinhados do mesmo perfil ganha emenda com chapas de topo. Pé de pilar tubular no apoio ganha placa de base
     /// (<see cref="TubeBaseDesign"/>). Parafusada ou soldada
     /// pela escolha do usuário; a escolha rígida não se aplica (contraventamento é articulado). Com os esforços, cada
     /// ligação é dimensionada pela tração e pela compressão das combinações últimas.
@@ -1245,7 +1272,7 @@ public static class BracingTemplates
                 && Vector3.Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99)
             {
                 var tension = forces is null ? 0 : BracingDesign.GoverningAxial(forces, here[0], node.Id).Tension;
-                var layout = forces is null ? BracingDesign.SpliceLadder(tube.Width).First() : BracingDesign.SizeSplice(tube.Width, tube.Thickness, tube.Area, here[0].Material.Name, tension);
+                var layout = forces is null ? BracingDesign.SpliceLadder(tube.Width).First() : BracingDesign.SizeSplice(tube.Width, tube.Thickness, tube.Area, here[0].Material, tension);
                 created.Add(TubeSplice(model, next, node.Id, here[0].Id, here[1].Id, layout));
                 keys[next++] = $"emenda-tubo|{here[0].Section.Name}|{layout}";
                 continue;
@@ -1257,7 +1284,7 @@ public static class BracingTemplates
             {
                 var tension = forces is null ? 0 : BracingDesign.GoverningAxial(forces, here[0], node.Id).Tension;
                 var layout = forces is null ? BracingDesign.BoxSpliceLadder(box.Width).First()
-                    : BracingDesign.SizeBoxSplice(box.Width, box.Depth, box.Thickness, box.Area, here[0].Material.Name, tension);
+                    : BracingDesign.SizeBoxSplice(box.Width, box.Depth, box.Thickness, box.Area, here[0].Material, tension);
                 created.Add(BoxSplice(model, next, node.Id, here[0].Id, here[1].Id, layout));
                 keys[next++] = $"emenda-tubo-ret|{here[0].Section.Name}|{layout}";
                 continue;
@@ -1322,7 +1349,7 @@ public static class BracingTemplates
                 && Vector3.Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99)
             {
                 var layout = forces is null ? PurlinDesign.SpliceLadder(spliced).First()
-                    : PurlinDesign.SizeSplice(spliced, here[0].Material.Name, here.SelectMany(m => PurlinDesign.SpliceForces(forces, m, node.Id)).ToList());
+                    : PurlinDesign.SizeSplice(spliced, here[0].Material, here.SelectMany(m => PurlinDesign.SpliceForces(forces, m, node.Id)).ToList());
                 created.Add(PurlinTemplates.Splice(model, next, node.Id, here[0].Id, here[1].Id, layout));
                 keys[next++] = $"emenda-terca|{here[0].Section.Name}|{layout}";
                 continue;
@@ -1342,7 +1369,7 @@ public static class BracingTemplates
                     && here.Count(m => m.Id != flyOn.Id && m.Section.Name == flyOn.Section.Name && Vector3.Dot(Direction(m, node.Id), Direction(flyOn, node.Id)) < -0.9) == 1
                     && PurlinTemplates.FlyGeometry(flyOn).Geometry is { } fly && FlyBraceDesign.Hogging(forces, flyOn, node.Id).Moment is < 0 and var hog)
                 {
-                    var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog, flyOn.Length, ps.Thickness, purlins[0].Material.Name, ps.Depth);
+                    var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog, flyOn.Length, ps.Thickness, purlins[0].Material, ps.Depth);
                     created.Add(PurlinTemplates.FlyBrace(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), flyLayout));
                     keys[next++] = $"maofrancesa|{flyOn.Section.Name}|{purlins.Count}|{flyLayout}";
                 }
@@ -1360,13 +1387,13 @@ public static class BracingTemplates
                     // shortcut: o transpasse sai sempre parafusado, mesmo com preferência por solda; soldar o transpasse se pedirem.
                     if (purlins.Count == 2 && moment > 1e-6)
                     {
-                        var (cleat, lap, ends) = PurlinDesign.SizeLap(ps, purlins[0].Material.Name, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), moment);
+                        var (cleat, lap, ends) = PurlinDesign.SizeLap(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), moment);
                         created.Add(PurlinTemplates.Lap(model, next, node.Id, support, purlins[0].Id, purlins[1].Id, cleat, lap, ends));
                         keys[next++] = $"transpasse|{purlins[0].Section.Name}|{cleat}|{lap}|{ends}";
                         continue;
                     }
 
-                    layout = PurlinDesign.Size(ps, purlins[0].Material.Name, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), preference.Welded);
+                    layout = PurlinDesign.Size(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), preference.Welded);
                 }
 
                 created.Add(PurlinTemplates.Cleat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), layout));
@@ -1422,7 +1449,7 @@ public static class BracingTemplates
                     {
                         var clear = channel.Depth - 2 * channel.Flange;
                         var side = forces is null ? RailingDesign.SideLadder(postSection, clear).First()
-                            : RailingDesign.Size(postSection, channel.Web, beams[0].Material.Name, RailingDesign.Governing(forces, upright, node.Id), clear: clear);
+                            : RailingDesign.Size(postSection, channel.Web, beams[0].Material, RailingDesign.Governing(forces, upright, node.Id), clear: clear);
                         created.Add(RailPostSide(model, next, node.Id, upright.Id, beams[0].Id, side));
                         keys[next++] = $"montante-alma|{upright.Section.Name}|{beams[0].Section.Name}|{side}";
                     }
@@ -1431,7 +1458,7 @@ public static class BracingTemplates
                 }
 
                 var layout = forces is null ? welded ? RailPostLayout.Weld(0.005) : RailingDesign.Ladder(postSection).First()
-                    : RailingDesign.Size(postSection, flange, beams[0].Material.Name, RailingDesign.Governing(forces, upright, node.Id), welded);
+                    : RailingDesign.Size(postSection, flange, beams[0].Material, RailingDesign.Governing(forces, upright, node.Id), welded);
                 created.Add(RailPost(model, next, node.Id, upright.Id, beams[0].Id, layout));
                 keys[next++] = $"montante|{upright.Section.Name}|{beams[0].Section.Name}|{layout}";
                 continue;
@@ -1450,14 +1477,18 @@ public static class BracingTemplates
                 continue;
             }
 
-            // Pé de pilar tubular (só ele no apoio): placa de base pela área efetiva (P358 cap. 7).
-            if (supported.Contains(node.Id) && here.Count == 1 && !taken.Contains(node.Id) && Math.Abs(Direction(here[0], node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
-                && BracingDesign.Section(here[0]) is { Tube: true } column)
+            // Pé de pilar tubular: placa de base pela área efetiva (P358 cap. 7). Com outras barras no apoio (diagonais, escora),
+            // a base é a do pilar, com a reação do nó inteiro, e elas seguem para a ligação delas no pilar.
+            if (supported.Contains(node.Id) && !existing.Contains((node.Id, 0)) && TubeFoot(here, node.Id) is { } foot)
             {
-                var layout = forces is null ? TubeBaseDesign.Ladder(column).First() : TubeBaseDesign.Size(column, TubeBaseDesign.Governing(forces, here[0], node.Id));
-                created.Add(TubeBase(model, next, node.Id, here[0].Id, layout));
-                keys[next++] = $"base-tubo|{here[0].Section.Name}|{layout}";
-                continue;
+                var column = BracingDesign.Section(foot)!;
+                var layout = forces is null ? TubeBaseDesign.Ladder(column).First() : TubeBaseDesign.Size(column, TubeBaseDesign.AtSupport(model, forces, foot, node.Id));
+                created.Add(TubeBase(model, next, node.Id, foot.Id, layout));
+                keys[next++] = $"base-tubo|{foot.Section.Name}|{layout}";
+                if (here.Count == 1)
+                {
+                    continue;
+                }
             }
 
             // Treliça de tubos (todas as barras do nó, fora as terças, são tubos): banzo contínuo e diagonais soldadas direto
@@ -1586,7 +1617,7 @@ public static class BracingTemplates
                 }
 
                 var (_, tension, compression) = BracingDesign.GoverningAxial(forces, brace, node.Id);
-                return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material.Name, tension, compression, preference.Welded);
+                return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material, tension, compression, preference.Welded);
             }
 
             // Cruzamento em X: só quatro diagonais no nó, em duas retas, no mesmo plano.
@@ -1638,7 +1669,7 @@ public static class BracingTemplates
                 {
                     var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : BracingDesign.GoverningAxial(forces, brace, node.Id);
                     var direct = BracingDesign.Ladder(bs, false).Where(l => FitsFlange(l, flange.Width, flange.Sin))
-                        .FirstOrDefault(l => BracingDesign.CheckDirect(bs, l, flange.Thickness, choice.Member.Material.Name, brace.Material.Name, tension, compression).Verdict!.Ok);
+                        .FirstOrDefault(l => BracingDesign.CheckDirect(bs, l, flange.Thickness, choice.Member.Material, brace.Material, tension, compression).Verdict!.Ok);
                     if (direct is not null)
                     {
                         created.Add(Direct(model, next, node.Id, brace.Id, choice.Member.Id, direct));
@@ -1673,7 +1704,7 @@ public static class BracingTemplates
                 if (LegLap(model, node.Id, g[0].Brace, g[0].Support, g.Max(x => x.Layout.Gusset)) is { } lap)
                 {
                     var bars = g.Select(x => (Direction(x.Brace, node.Id), forces is null ? 0 : BracingDesign.GoverningAxial(forces, x.Brace, node.Id) is var f ? Math.Max(f.Tension, f.Compression) : 0)).ToList();
-                    legBolts = BracingDesign.SizeLegBolts(g.Max(x => x.Layout.Gusset), lap.Thickness, lap.To - lap.From, g[0].Support.Material.Name, BracingDesign.Resultant(bars));
+                    legBolts = BracingDesign.SizeLegBolts(g.Max(x => x.Layout.Gusset), lap.Thickness, lap.To - lap.From, g[0].Support.Material, BracingDesign.Resultant(bars));
                 }
 
                 var gusset = Gusset(model, next, node.Id, g[0].Support.Id, g.Select(x => (x.Brace.Id, x.Layout)).ToList(), legBolts);
@@ -1720,6 +1751,22 @@ public static class BracingTemplates
         }
 
         return gusset;
+    }
+
+    /// <summary>
+    /// O pilar tubular que apoia no nó: a única barra em pé (até 25° da vertical) ou, com mais de uma, a única marcada como
+    /// pilar. Diagonal quase vertical ao lado de outras barras não conta.
+    /// </summary>
+    private static Member? TubeFoot(IReadOnlyList<Member> here, int node)
+    {
+        var upright = here.Where(m => Math.Abs(Direction(m, node).Z) >= Math.Cos(25 * Math.PI / 180)
+            && (here.Count == 1 || m.Design?.Role is not (MemberRole.Brace or MemberRole.Tie))).ToList();
+        if (upright.Count > 1)
+        {
+            upright = upright.Where(m => m.Design?.Role == MemberRole.Column).ToList();
+        }
+
+        return upright is [var foot] && BracingDesign.Section(foot) is { Tube: true } ? foot : null;
     }
 
     /// <summary>Diagonal: perfil aceito, não terça, e marcada como contraventamento ou tirante, ou inclinada entre 25° e 65°.</summary>

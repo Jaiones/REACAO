@@ -63,8 +63,8 @@ public static class RhsJointDesign
     /// lado (T/Y, K/N, KT). Diagonais sobrepostas no eixo do banzo: o nó é afastado até o afastamento mínimo
     /// (<see cref="TubeJointDesign.Offset"/>) e a excentricidade entra no domínio de validade.
     /// </summary>
-    public static CalcStep Check(double h0, double b0, double t0, double chordArea, string chordSteel, double chordCompression, IReadOnlyList<RhsBrace> braces,
-        string braceSteel, int id = 0)
+    public static CalcStep Check(double h0, double b0, double t0, double chordArea, ConnectionSteel chordSteel, double chordCompression, IReadOnlyList<RhsBrace> braces,
+        ConnectionSteel braceSteel, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(braces);
         var fy0 = ConnectionMaterials.Steel(chordSteel).Fy;

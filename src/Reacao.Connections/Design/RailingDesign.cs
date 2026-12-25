@@ -40,7 +40,7 @@ public static class RailingDesign
     /// <param name="flange">Espessura da mesa da viga.</param>
     /// <param name="web">Placa lateral parafusada na alma do banzo (<paramref name="flange"/> é então a espessura da alma): o
     /// momento também gira o grupo de parafusos no plano da placa, e essa cortante soma à da força cortante.</param>
-    public static CalcStep Check(BraceSection s, RailPostLayout l, double flange, string beamSteel, double tension, double shear, double moment, int id = 0, bool web = false)
+    public static CalcStep Check(BraceSection s, RailPostLayout l, double flange, ConnectionSteel beamSteel, double tension, double shear, double moment, int id = 0, bool web = false)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -190,7 +190,7 @@ public static class RailingDesign
     /// <summary>O primeiro degrau que passa; senão, o de menor aproveitamento.</summary>
     /// <param name="welded">Soldado direto na mesa: só a perna do filete muda (5, 6 e 8 mm).</param>
     /// <param name="clear">Placa lateral na alma: altura livre da alma; <paramref name="flange"/> é a espessura da alma.</param>
-    public static RailPostLayout Size(BraceSection s, double flange, string beamSteel, RailPostForces f, bool welded = false, double? clear = null)
+    public static RailPostLayout Size(BraceSection s, double flange, ConnectionSteel beamSteel, RailPostForces f, bool welded = false, double? clear = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         RailPostLayout? best = null;
