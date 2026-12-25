@@ -144,6 +144,9 @@ public static partial class ProjectMemorial
             : [$"Sem combinação última (ELU) no cálculo: as {document.Members.Count} barra(s) não foram verificadas.", .. criteriaErrors];
         if (stale)
             incomplete = string.Join(" ", criteriaErrors.Select(e => e["Critérios: ".Length..]));
+        // Redução da NBR 6120 (6.12): os usos dos pisos ficam gravados, mas a tela da redução é só consulta.
+        if (document.LoadReductionFloors.Any(f => f.Reducible))
+            noUltimate = noUltimate.Append("Redução das cargas variáveis da NBR 6120 (6.12) informada nos pisos e não aplicada: pilares e fundações foram verificados com a carga variável inteira, a favor da segurança.");
         // Barra sem limite de flecha sai "atende" (só com a nota): uma linha com a contagem para não passar despercebido.
         if (results.Count(r => r.Notes.Any(n => n.Id == "FLECHA_NAO_VERIFICADA")) is > 0 and var noDeflection)
             noUltimate = noUltimate.Append($"{noDeflection} barra(s) sem verificação de flecha: sem limite de flecha nos critérios ou sem combinação de serviço (ELS).");
@@ -153,7 +156,7 @@ public static partial class ProjectMemorial
         data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
         var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
         var conclusion = incomplete ?? (ultimate || document.Members.Count == 0 ? null : "Nada foi verificado: o cálculo não tem combinação última (ELU). Gere as combinações e calcule de novo.");
-        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion, chapters)] };
+        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion, chapters, loadsOutside)] };
         if (level != ApostilaLevel.Tutorial)
             return doc;
         var member = exampleMember ?? results.Where(r => r.Checks.Count > 0).MaxBy(r => r.Utilization)?.MemberId ?? document.Members.FirstOrDefault()?.Id;

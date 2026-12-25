@@ -10,6 +10,7 @@
       <TextBlock Text="{l:Tr reduction.case}" VerticalAlignment="Center" FontSize="12.5" />
       <ComboBox ItemsSource="{Binding Cases}" SelectedItem="{Binding SelectedCase}" MinWidth="160" FontSize="12.5" />
     </StackPanel>
+    <TextBlock DockPanel.Dock="Top" Text="{l:Tr reduction.consultOnly}" Foreground="#E08A1E" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,6" />
     <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
     <Grid ColumnDefinitions="300,*" ColumnSpacing="10">
       <DockPanel>
