@@ -139,8 +139,6 @@ public static class BeamSheet
         }
 
         var under = Math.Min(y - height / 2 - 43 - Row * Math.Max(1, lower.Count), center - next);
-        if (across + Math.Max(wide / 2, 30) > area.Width || under - 15 - TableHeight(rebars) < 0)
-            warnings.Add(TooBig);
         return At(area, Left, under - 15);
     }
 }

@@ -113,8 +113,6 @@ public static class ColumnSheet
         doc.Regenerate();
         placeH();
         placeB();
-        if (center + half + 30 > area.Width || up - high - 80 - TableHeight(rebars) < 0)
-            warnings.Add(TooBig);
         return At(area, Left, up - high - 80);
     }
 

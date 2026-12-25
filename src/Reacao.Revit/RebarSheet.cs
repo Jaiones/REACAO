@@ -31,7 +31,7 @@ internal static class RebarSheet
     internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Build(Document doc, string the, string of, Element? found, int bar, string number, string titleBlock, Drawing draw,
         IEnumerable<ElementId>? with = null, Transform? axes = null)
     {
-        var warnings = new List<string>();
+        var before = new List<string>();
         var host = found ?? throw new InvalidOperationException($"{the} {bar} não está no projeto.");
         var rebars = RebarWriter.Existing(doc, [host.Id]);
         if (rebars.Count == 0)
@@ -39,48 +39,49 @@ internal static class RebarSheet
         if (host.AssemblyInstanceId != ElementId.InvalidElementId)
             throw new InvalidOperationException($"{the} {bar} já está numa montagem. Desfaça a montagem antes de criar a folha.");
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
-        var lines = LinesOf(doc, block, warnings);
+        var lines = LinesOf(doc, block, before);
 
-        using var all = new TransactionGroup(doc, $"Folha: {the}");
-        all.Start();
-        AssemblyInstance? assembly = null;
-        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
-        if (axes is not null)
-            Do(doc, "Orientação da montagem", () => assembly!.SetTransform(axes));
-
-        // As vistas só podem ser criadas depois de a montagem existir no modelo.
-        ViewSheet? sheet = null;
-        var tableAt = XYZ.Zero;
-        Do(doc, "Vistas", () =>
+        return SheetArrange.Compose(doc, $"Folha: {the}", before, (part, warnings) =>
         {
-            sheet = AssemblyViewUtils.CreateSheet(doc, assembly!.Id, block.Id);
-            (sheet.SheetNumber, sheet.Name) = (number, $"Armação {of} {bar}");
-            // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.
-            using (var others = new FilteredElementCollector(doc))
+            AssemblyInstance? assembly = null;
+            Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
+            if (axes is not null)
+                Do(doc, "Orientação da montagem", () => assembly!.SetTransform(axes));
+
+            // As vistas só podem ser criadas depois de a montagem existir no modelo.
+            ViewSheet? sheet = null;
+            var (area, tableAt) = (default(RevitSheetArea), XYZ.Zero);
+            Do(doc, "Vistas", () =>
             {
-                if (others.OfClass(typeof(AssemblyInstance)).Count(a => a.GetTypeId() == assembly.GetTypeId()) == 1)
-                    Try(warnings, "Nome da montagem", () => assembly.AssemblyTypeName = $"{char.ToUpperInvariant(the[2])}{the[3..]} {bar}");
+                sheet = AssemblyViewUtils.CreateSheet(doc, assembly!.Id, block.Id);
+                (sheet.SheetNumber, sheet.Name) = (number, $"Armação {of} {bar}");
+                // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.
+                using (var others = new FilteredElementCollector(doc))
+                {
+                    if (others.OfClass(typeof(AssemblyInstance)).Count(a => a.GetTypeId() == assembly.GetTypeId()) == 1)
+                        Try(warnings, "Nome da montagem", () => assembly.AssemblyTypeName = $"{char.ToUpperInvariant(the[2])}{the[3..]} {bar}");
+                }
+
+                // Sem regenerar, a folha nova ainda não tem contorno.
+                doc.Regenerate();
+                area = AreaOf(sheet, lines);
+                tableAt = draw(sheet, SheetArrange.Part(area, part), assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
+            });
+
+            // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
+            ViewSchedule? table = null;
+            Do(doc, "Tabela de ferros", () => table = Table(doc, assembly!.Id, $"{the[2..]} {bar}", warnings));
+            if (table is not null)
+            {
+                Do(doc, "Tabela na folha", () =>
+                {
+                    table.RefreshData();
+                    ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
+                });
             }
 
-            // Sem regenerar, a folha nova ainda não tem contorno.
-            doc.Regenerate();
-            tableAt = draw(sheet, AreaOf(sheet, lines), assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
+            return (sheet!, area);
         });
-
-        // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
-        ViewSchedule? table = null;
-        Do(doc, "Tabela de ferros", () => table = Table(doc, assembly!.Id, $"{the[2..]} {bar}", warnings));
-        if (table is not null)
-        {
-            Do(doc, "Tabela na folha", () =>
-            {
-                table.RefreshData();
-                ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
-            });
-        }
-
-        all.Assimilate();
-        return (sheet!, warnings);
     }
 
     /// <summary>Vista da montagem com concreto e armadura pintados, recortada em volta dos pontos.</summary>

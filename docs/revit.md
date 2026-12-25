@@ -90,7 +90,9 @@ desse modo o Revit deixa as propriedades das barras da montagem só para leitura
 
 As folhas ocupam só o campo livre do carimbo: o add-in lê as linhas da família dele e usa o maior retângulo vazio, sem a moldura e sem os quadros.
 Na folha do bloco, os cortes ficam lado a lado ou, se faltar largura, um embaixo do outro, na maior escala que couber (de 1:25 a 1:100).
-Se nem assim couber, sai o aviso para usar um carimbo maior.
+No fim, o add-in mede cada vista, título e tabela como o Revit os desenhou e afasta o que encosta no carimbo ou em outro desenho; se não couber, refaz
+a folha em escala menor. Dentro das vistas, a etiqueta que cai sobre um texto de cota, uma marca de corte ou outra etiqueta corre ao longo da barra
+até ficar livre. Falta conferir esse arranjo no Revit. Se nem assim couber, sai o aviso para usar um carimbo maior.
 
 Ao receber um pacote numa peça já armada, a barra apagada passa o detalhe de dobra e a etiqueta para a nova da mesma marca. Se a marca
 deixou de existir, o resto entra normalmente e o aviso diz a peça e a marca. O vergalhão que o Revit acusa fora do hospedeiro é

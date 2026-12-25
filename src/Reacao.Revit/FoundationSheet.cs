@@ -184,7 +184,7 @@ public static class FoundationSheet
 
         Place(doc, sheet, area, plan, middle, x, y, "1", halfA, -(halfB + (cap ? 38 : 20)));
         var (next, foot) = (x + aside + 25, y - below);
-        var (planFoot, sectionTop, widest) = (foot, area.Height - Top, 0.0);
+        var (planFoot, sectionTop) = (foot, area.Height - Top);
         var firstSection = next;
 
         // Os cortes à direita da planta, com o topo do concreto na mesma linha.
@@ -206,12 +206,13 @@ public static class FoundationSheet
             }
 
             var sloped = host is FamilyInstance;
-            Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9, style, "altura", warnings);
+            // No Corte B-B, uma faixa de estribos de cada lado: do mesmo lado, as linhas de uma passariam sobre o texto da outra.
+            var rows = Marks(i == 1 ? level : []);
+            Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9 + 13 * (rows.Count / 2), style, "altura", warnings);
             if (sloped)
                 EdgeHeight(doc, view, corners, (FamilyInstance)host, faces, style, warnings);
             var center = next + 20 + half;
             var line = sectionTop - Math.Max(0, over - PaperOf(depth) / 2 - 10) - PaperOf(depth) / 2;
-            widest = Math.Max(widest, center + half + 25);
             next = stacked ? firstSection : center + half + Between;
             if (i == 0)
             {
@@ -220,8 +221,8 @@ public static class FoundationSheet
             }
 
             // A etiqueta do arranque já traz o espaçamento na planta da sapata.
-            foreach (var (mark, k) in Marks(i == 1 ? level : []).Select((m, k) => (m, k)))
-                Zones(doc, view, corners, [.. mark], XYZ.BasisZ, -view.RightDirection, 9 + 13 * k, style, warnings);
+            foreach (var (mark, k) in rows.Select((m, k) => (m, k)))
+                Zones(doc, view, corners, [.. mark], XYZ.BasisZ, view.RightDirection * (k % 2 == 0 ? -1 : 1), 9 + 13 * (k / 2), style, warnings);
             var place = Place(doc, sheet, area, view, middle, center, line, i == 0 ? "A" : "B", half, -over);
             if (!cap)
             {
@@ -257,8 +258,6 @@ public static class FoundationSheet
 
         // Com um corte embaixo do outro, a tabela vai logo abaixo da planta, na coluna dela.
         var table = (stacked && Left + Table <= firstSection ? planFoot : foot) - 15;
-        if (widest > area.Width || foot < 0 || table < TableHeight(rebars))
-            warnings.Add(TooBig);
         return At(area, Left, table);
     }
 
