@@ -28,7 +28,7 @@ public static partial class SlabChecks
     public static IReadOnlyList<SlabServiceRow> Serviceability(StructuralModel document, ResultSet set)
     {
         var ultimate = Flexure(document, set).ToDictionary(r => r.Plate);
-        return Slabs(document).Select(p => ServiceOf(document, set, p, ultimate.GetValueOrDefault(p.Id))).ToList();
+        return Reinforced(document).Select(p => ServiceOf(document, set, p, ultimate.GetValueOrDefault(p.Id))).ToList();
     }
 
     private static SlabServiceRow ServiceOf(StructuralModel document, ResultSet set, Plate plate, SlabFlexureRow? flexure)

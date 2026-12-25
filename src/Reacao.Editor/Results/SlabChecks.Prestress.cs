@@ -63,8 +63,12 @@ public static partial class SlabChecks
     /// caso dos cabos mais os casos com peso próprio, e cada combinação de serviço calculada com a protensão depois de
     /// todas as perdas (o caso dos cabos já vem com as imediatas; tira-se LongTermLosses da parcela dele). Os esforços
     /// das cascas trazem o isostático e o hiperestático juntos. Laje sem viga no plano conta como lisa (Nota 2 da Tabela
-    /// 13.4). Uma linha por laje e situação, com a casca e a direção que governam.
-    /// shortcut: o ato soma os casos com peso próprio inteiros; perdas progressivas e nível pelo pior cabo do caso.
+    /// 13.4). N e M são os médios de cada faixa de pilar e central (<see cref="Strips"/>) em cada fila de cascas, como no
+    /// ELU e no ELS-W: o pico da casca sobre o pilar depende da malha. As filas de cascas dentro de um pilar da faixa ficam
+    /// de fora (a tensão vale da face para fora). Uma linha por laje e situação, com a estação (X, Y no centro da faixa) e a
+    /// direção que governam.
+    /// shortcut: o ato soma os casos com peso próprio inteiros; perdas progressivas e nível pelo pior cabo do caso; casca
+    /// entra inteira na faixa do seu centro.
     /// </summary>
     public static IReadOnlyList<PrestressedSlabRow> Prestressed(StructuralModel document, ResultSet set)
     {
@@ -84,30 +88,59 @@ public static partial class SlabChecks
             var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
             var flat = !document.Members.Any(m => document.EffectiveDesign(m).Role == MemberRole.Beam && OnPlane(plate, m.Start) && OnPlane(plate, m.End));
 
-            // Esforços de uma soma de estados (estado, fator) em cada casca.
-            IEnumerable<(ShellElement Shell, double Nx, double Ny, double Mx, double My)> Sum(IReadOnlyList<(Reacao.Solver.IResultState State, double Factor)> terms) =>
-                shells.Select(s =>
+            // Faixas de pilar e centrais em cada direção, como no ELU: as tensões saem de N e M médios na faixa, não do pico
+            // da casca sobre o pilar, que cresce sem limite ao refinar a malha.
+            var columns = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m))).ToList();
+            // Meia largura de cada pilar (o menor lado da seção, a favor da segurança).
+            var faces = columns.Select(n => (n.X, n.Y, Half: document.Members.Where(m => (m.Start == n || m.End == n) && IsColumn(document, m))
+                .Select(m => m.Section.Bounds is { } b ? Math.Min(b.YMax - b.YMin, b.ZMax - b.ZMin) / 2 : 0).DefaultIfEmpty(0).Max())).ToList();
+            var layouts = new[] { 'x', 'y' }.Select(direction =>
+            {
+                double Along(ShellElement e) => Math.Round(e.Nodes.Average(n => direction == 'x' ? n.X : n.Y), 6);
+                double Across(ShellElement e) => e.Nodes.Average(n => direction == 'x' ? n.Y : n.X);
+                double Width(ShellElement e) => e.Nodes.Max(n => direction == 'x' ? n.Y : n.X) - e.Nodes.Min(n => direction == 'x' ? n.Y : n.X);
+                var across = shells.SelectMany(e => e.Nodes).Select(n => direction == 'x' ? n.Y : n.X).ToList();
+                var bands = Strips(columns.Select(n => direction == 'x' ? n.Y : n.X), across.Min(), across.Max());
+                var groups = shells.GroupBy(e =>
                 {
-                    double nx = 0, ny = 0, mx = 0, my = 0;
-                    foreach (var (state, k) in terms)
+                    var c = Across(e);
+                    var band = bands.FindIndex(b => c >= b.From - 1e-9 && c < b.To - 1e-9);
+                    return (Station: Along(e), Band: band < 0 ? bands.Count - 1 : band);
+                }).Select(g => (g.Key.Station, Band: bands[g.Key.Band], Shells: g.Select(e => (e.Id, W: Width(e))).ToList()))
+                    // Fila de cascas dentro de um pilar da faixa fica de fora: a tensão vale da face do pilar para fora.
+                    .Where(g => !faces.Any(c => Math.Abs((direction == 'x' ? c.X : c.Y) - g.Station) < c.Half - 1e-9
+                        && (direction == 'x' ? c.Y : c.X) is var a && a >= g.Band.From - 1e-9 && a <= g.Band.To + 1e-9)).ToList();
+                return (Direction: direction, Groups: groups);
+            }).ToList();
+
+            // N e M médios (por metro) de uma soma de estados (estado, fator) em cada faixa e estação.
+            IEnumerable<(char Direction, double Station, double Across, double N, double M)> Sum(IReadOnlyList<(Reacao.Solver.IResultState State, double Factor)> terms) =>
+                layouts.SelectMany(l => l.Groups.Select(g =>
+                {
+                    double n = 0, m = 0, width = 0;
+                    foreach (var (id, w) in g.Shells)
                     {
-                        var f = state.Shell(s.Id);
-                        (nx, ny, mx, my) = (nx + k * f.Nx, ny + k * f.Ny, mx + k * f.Mx, my + k * f.My);
+                        foreach (var (state, k) in terms)
+                        {
+                            var f = state.Shell(id);
+                            (n, m) = (n + k * (l.Direction == 'x' ? f.Nx : f.Ny) * w, m + k * (l.Direction == 'x' ? f.Mx : f.My) * w);
+                        }
+
+                        width += w;
                     }
 
-                    return (s, nx, ny, mx, my);
-                });
+                    return (l.Direction, g.Station, (g.Band.From + g.Band.To) / 2, n / width, m / width);
+                }));
 
-            void Worst(string combination, IEnumerable<(ShellElement Shell, double Nx, double Ny, double Mx, double My)> forces,
+            void Worst(string combination, IEnumerable<(char Direction, double Station, double Across, double N, double M)> forces,
                 Func<double, double, IEnumerable<SlabStressCheck>> check)
             {
-                var worst = forces.SelectMany(f => new[] { ('x', f.Nx, f.Mx), ('y', f.Ny, f.My) }
-                        .SelectMany(d => check(d.Item2, d.Item3).Select(c => (f.Shell, Direction: d.Item1, Check: c))))
+                var worst = forces.SelectMany(f => check(f.N, f.M).Select(c => (f, Check: c)))
                     .GroupBy(x => x.Check.Situation)
                     .Select(g => g.MaxBy(x => x.Check.Utilization));
-                foreach (var (shell, direction, c) in worst)
+                foreach (var (f, c) in worst)
                     rows.Add(new PrestressedSlabRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name), combination, c,
-                        shell.Nodes.Average(n => n.X), shell.Nodes.Average(n => n.Y), direction));
+                        f.Direction == 'x' ? f.Station : f.Across, f.Direction == 'x' ? f.Across : f.Station, f.Direction));
             }
 
             // Ato: 1,1·cabos + casos com peso próprio.
@@ -507,7 +540,8 @@ public static partial class SlabChecks
 
     // Força em cada trecho depois das perdas imediatas, a mesma que o Motor lança no caso do cabo (atrito, cravação com
     // Area, encurtamento elástico, BothEnds): ShellTendonLoads.AddTo num caso descartável. As progressivas ficam com quem chama.
-    private static double[] SegmentForces(Plate plate, SlabTendon t) =>
+    /// <summary>Força de cada trecho do cabo depois das perdas imediatas (atrito, cravação e encurtamento), kN.</summary>
+    internal static double[] SegmentForces(Plate plate, SlabTendon t) =>
         [.. Reacao.Core.Loading.ShellTendonLoads.AddTo(new LoadCase("_"), new Reacao.Core.Loading.ShellTendon(
             [.. t.Path.Select((p, i) => new Node(-1 - i, p.X, p.Y, p.Z))], PlaneGeometry.Normal(plate.Outline), t.Eccentricities, t.JackingForce)
         {

@@ -156,7 +156,7 @@ public class ConcreteMemberDesignerTests
         Assert.True(total > 60);
         // Na outra direção só o momento mínimo, também com 2ª ordem (λ > λ1).
         var other = ColumnSecondOrder.Design(0.30, 0.30, 4, 1200, 0, 0, c).MdTotal;
-        var asReq = k.Utilization * 0.04 * 0.09;
+        var asReq = k.Trail.Symbols.Single(x => x.Name == "As").Value * 1e-4;
         // Com a armadura achada a seção fica no limite (≤ 1), e com 10 % a menos não passa.
         RectangularColumnSection Section(double a)
         {
@@ -166,6 +166,24 @@ public class ConcreteMemberDesignerTests
         }
         Assert.True(Section(asReq).Utilization(1200, total, other) <= 1.0 + 1e-9);
         Assert.True(Section(0.9 * asReq).Utilization(1200, total, other) > 1.0);
+    }
+
+    [Fact]
+    public void ColumnAtMinimumSteelReportsTheEffortRatioAndNotAsOverAsMax()
+    {
+        // Pilar 30 × 30, C30, 3 m, Nd = 300 kN e My = 10 kN·m: As,mín = máx(0,15·Nd/fyd; 0,4 % Ac) = 3,6 cm² (17.3.5.3.1).
+        // O aproveitamento é o esforço sobre a resistência da seção com 3,6 cm², não 3,6/36 = 0,10.
+        var forces = new Forces([new(0, -300, 0, 0, 0, 10, 0), new(3, -300, 0, 0, 0, 10, 0)]);
+        var k = new ConcreteMemberDesigner().Check(Model(0.30, 0.30, MemberRole.Column, 3), forces).Single().Checks.Single(c => c.Id == "FLEXO_COMPRESSAO");
+        double Get(string n) => k.Trail.Symbols.Single(x => x.Name == n).Value;
+        Assert.Equal(3.6, Get("As"), 9);
+        Assert.Equal(Get("η"), k.Utilization, 12);
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var (x, y, a) = (0.15 - edge, 0.15 - edge, 3.6e-4 / 8);
+        var section = new RectangularColumnSection(0.30, 0.30, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a),
+            new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], new ConcreteDesignParameters(30));
+        Assert.Equal(section.Utilization(300, Get("Md,tot,y"), Get("Md,tot,z")), k.Utilization, 9);
+        Assert.InRange(k.Utilization, 0.15, 0.99);
     }
 
     private sealed class TwoCombinations(SectionForces[] ultimate, SectionForces[] quasiPermanent) : IDesignForces
@@ -326,7 +344,8 @@ public class ConcreteMemberDesignerTests
         Assert.InRange(Get("Md,tot,i"), 64.9, 65.0);
         // A faixa fica no limite com a armadura achada (8 barras iguais na seção 0,60 × 0,20).
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
-        var a = wall.Utilization * 0.04 * 0.6 * 0.2;
+        var a = Get("As,faixa") * 1e-4;
+        Assert.Equal(1, wall.Utilization, 2); // a armadura da faixa vem do equilíbrio: esforço ≈ resistência
         RectangularColumnSection Strip(double total)
         {
             var (x, y) = (0.30 - edge, 0.10 - edge);
