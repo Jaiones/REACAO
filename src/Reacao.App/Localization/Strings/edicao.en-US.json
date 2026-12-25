@@ -576,5 +576,13 @@
   "composite.data.WeldLeg": "Weld: fillet leg",
   "composite.data.SwapLegs": "Long legs back to back",
   "picker.second": "Second profile",
-  "picker.second.same": "same profile"
+  "picker.second.same": "same profile",
+  "delete.done": "{0} item(s) deleted. Ctrl+Z undoes.",
+  "delete.doneWith": "{0} item(s) deleted, along with: {1}. Ctrl+Z undoes.",
+  "delete.with.connections": "{0} connection(s)",
+  "delete.with.foundations": "{0} foundation(s)",
+  "delete.with.loads": "{0} load(s)",
+  "delete.with.reinforcements": "{0} reinforcement(s)",
+  "delete.with.groups": "{0} place(s) in groups and pieces",
+  "tool.mirror.noConnections": "{0} connection(s) were not mirrored (plates have a side): generate the connections of the copies."
 }
