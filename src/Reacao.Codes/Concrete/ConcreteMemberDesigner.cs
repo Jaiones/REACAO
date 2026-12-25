@@ -44,11 +44,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
         || (material.Kind == MaterialKind.Unspecified && Fck(material) is not null);
 
+    // Sem o tipo, só o nome que começa pela classe conta como concreto ("C30"); com o tipo de concreto, a classe vale em
+    // qualquer palavra do nome ("Concreto C30", "Bloco C 35").
     private static double? Fck(Material material) =>
-        ClassName().Match(material.Name) is { Success: true } match ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+        (material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete ? AnyClassName() : ClassName()).Match(material.Name) is { Success: true } match
+            ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
 
     [GeneratedRegex(@"^C(\d{2})\b")]
     private static partial Regex ClassName();
+
+    [GeneratedRegex(@"(?:^|[\s_\-(/])C\s?(\d{2})\b")]
+    private static partial Regex AnyClassName();
 
     private static MemberCheckResult Refuse(Member m, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, null, [], [new CriteriaIssue(kind, id, message)]);
@@ -61,7 +67,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (!IsConcrete(m.Material))
             return Refuse(m, "MATERIAL_NAO_CONCRETO", $"O material \"{m.Material.Name}\" não é concreto.");
         if (Fck(m.Material) is not { } fck || fck < 20 || fck > 90)
-            return Refuse(m, "CONCRETO_SEM_FCK", $"O nome do concreto \"{m.Material.Name}\" não diz a classe (C20 a C90).");
+            return Refuse(m, "CONCRETO_SEM_FCK", $"O nome do concreto \"{m.Material.Name}\" não diz a classe (C20 a C90), então falta o f_ck. Ponha a classe no nome do material, por exemplo \"Concreto C30\".");
         if (m.Section.Bounds is not { } bounds || !m.IsPrismatic)
             return Refuse(m, "SECAO_SEM_DIMENSOES", "A seção não tem as dimensões gravadas (só seções retangulares, T e L).");
         var (b, h) = (bounds.YMax - bounds.YMin, bounds.ZMax - bounds.ZMin);
