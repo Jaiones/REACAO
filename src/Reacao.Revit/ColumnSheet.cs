@@ -90,7 +90,10 @@ public static class ColumnSheet
         var foot = Middle(corners) is var m ? new XYZ(m.X, m.Y, bottom) : XYZ.Zero;
         var placeH = Place(doc, sheet, area, sideH, foot, center, down, "H", half + 3, 16);
         Elevations(doc, sideH, corners, faces, warnings);
-        next = half + 14;
+        // Fora do concreto e do gancho que passa dele.
+        var hooks = longitudinal.SelectMany(r => r.GetTransformedCenterlineCurves(false, false, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0)).SelectMany(c => c.Tessellate())
+            .Select(p => PaperOf((p - Middle(corners)).DotProduct(sideH.RightDirection), sideH));
+        next = hooks.Append(half).Max() + 14;
         foreach (var group in longitudinal.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             var axis = Axis(group.First());
