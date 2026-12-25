@@ -19,7 +19,7 @@ public sealed partial class ConcreteMemberDesigner
         (wall.Trail.Symbols.FirstOrDefault(s => s.Name == "As,faixa/m")?.Value ?? double.NaN) / 1e4
         * (m.Section.Bounds is { } b ? Math.Max(b.YMax - b.YMin, b.ZMax - b.ZMin) : double.NaN);
 
-    private static MemberCheckResult WithAdopted(StructuralModel model, Member m, MemberCheckResult result)
+    private static MemberCheckResult WithAdopted(StructuralModel model, Member m, MemberCheckResult result, IReadOnlyList<MemberCheck> flexures)
     {
         if (model.Reinforcements.FirstOrDefault(r => r.Member == m.Id) is not { } saved || result.Checks.Count == 0)
             return result;
@@ -35,7 +35,8 @@ public sealed partial class ConcreteMemberDesigner
                 worst = (u, need, have, what, c);
         }
 
-        foreach (var c in result.Checks)
+        // As duas faces da viga, e não só a da flexão que governa.
+        foreach (var c in result.Checks.Where(c => c.Id != "FLEXAO").Concat(flexures))
         {
             if (c.Id == "FLEXO_COMPRESSAO")
                 Compare(c, Cm2(c, "As"), Area(saved.Longitudinal), "longitudinal do pilar");
@@ -49,6 +50,9 @@ public sealed partial class ConcreteMemberDesigner
             }
             else if (c.Id == "CORTANTE" && saved.Stirrups is { } st)
                 Compare(c, Cm2(c, "Asw/s"), st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing, "estribos (por metro)");
+            else if (c.Id == "TORCAO" && saved.Stirrups is { } hoop && result.Checks.FirstOrDefault(k => k.Id == "CORTANTE") is { } shear)
+                // 17.7.2.3: o ramo externo leva a sua parte da cortante e a torção inteira.
+                Compare(c, Cm2(shear, "Asw/s") / hoop.Legs + Cm2(c, "A90/s"), Math.PI * hoop.Diameter * hoop.Diameter / 4 / hoop.Spacing, "estribos (um ramo externo, por metro, com a torção)");
         }
 
         if (worst.Check is not { } governing)

@@ -549,17 +549,15 @@ public sealed class AssistantRoutesTests
               "secaoViga":"W 460 x 60,0","secaoSecundaria":"W 360 x 51,0","secaoContraventamento":"W 200 x 26,6","material":"A572-50",
               "laje":{"alturaForma":0.075,"espessuraCapa":0.075,"fck":25}}]
             """);
-        Assert.Equal(2 * 2, s.Document.LoadPanels.Count);
+        // 2 vãos × 2 pisos de piso e, desde o #1100, os panos de fachada para o vento: por pavimento, 2 vãos em X e 1 em Y
+        // em cada face, 2 × (2 + 1) × 2 = 12.
+        Assert.Equal(2 * 2 + 12, s.Document.LoadPanels.Count);
         Assert.Contains(s.Document.DesignCriteria, c => c.Name == "Prédio · vigas secundárias" && c.Options!["composite.slab.kind"] == "2");
         Approve(s, $$"""
             [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
              {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
              {"tipo":"carga_pano","caso":"G","valor":-3.5},
              {"tipo":"carga_pano","caso":"Q","valor":-3},
-             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[16,0,0],[16,0,7],[0,0,7]]},
-             {"tipo":"acrescentar_pano","contorno":[[0,9,0],[16,9,0],[16,9,7],[0,9,7]]},
-             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[0,9,0],[0,9,7],[0,0,7]]},
-             {"tipo":"acrescentar_pano","contorno":[[16,0,0],[16,9,0],[16,9,7],[16,0,7]]},
              {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0],"categoria":"IV","grupoS3":2,"direcoes":[0,90]},
              {"tipo":"gerar_combinacoes"}]
             """);

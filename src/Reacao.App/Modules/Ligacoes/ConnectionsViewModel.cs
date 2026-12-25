@@ -443,7 +443,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ClearParts();
         ModelCheckHeader = "";
         Load(Current);
+        // Volta o resultado por peça (tabela e cores) da última conta desta ligação, se ela não mudou desde então.
+        if (Current is { } c && _lastChecks.TryGetValue(c.Id, out var last) && ReferenceEquals(last.Of, c))
+            ShowChecks(c, last.Checks);
     }
+
+    /// <summary>Última verificação por peça de cada ligação (pelo número), com a ligação como estava: trocar de ligação não apaga as cores.</summary>
+    private readonly Dictionary<int, (SteelConnection Of, IReadOnlyList<PartCheck> Checks)> _lastChecks = [];
 
     private void Load(SteelConnection? c)
     {
@@ -556,10 +562,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             PartSteps.Add(new ConnectionCheckRow(p.Title, Percent(p.Utilization), p.Ok));
         if (Pieces.Selected != value?.Part)
             Pieces = Pieces with { Selected = value?.Part };
+        OnPropertyChanged(nameof(PickedPart));
     }
 
     private void ClearParts()
     {
+        BaseWithLug = null;
         SelectedPart = null;
         PartResults.Clear();
         TypeMaxima.Clear();
@@ -586,6 +594,17 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Verifications.Clear();
         foreach (var v in _allVerifications.Where(v => !OnlyFailing || !v.Ok))
             Verifications.Add(v);
+    }
+
+    /// <summary>Peça clicada na vista 3D (número da peça; nulo = clique no vazio): escolhe a linha dela na aba Resultados.</summary>
+    public int? PickedPart
+    {
+        get => SelectedPart?.Part;
+        set
+        {
+            SelectedPart = value is { } part ? PartResults.FirstOrDefault(p => p.Part == part) : null;
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>Verificação escolhida na lista: destaca a peça dela na vista 3D.</summary>
@@ -788,6 +807,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void ShowChecks(SteelConnection c, IReadOnlyList<PartCheck> checks)
     {
         ClearParts();
+        _lastChecks[c.Id] = (c, checks);
         var names = OperationLabels(c);
         _partChecks = checks;
         var parts = _partChecks.GroupBy(p => p.Part)
@@ -962,6 +982,23 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             r.Combination ?? "", r.Shear.ToString("0.0", _l.Culture), (worst?.Utilization ?? 0).ToString("0.00", _l.Culture));
         CheckResult = r.Trail.ToText();
         ShowParts(c, r.Trail);
+        if (c is ColumnBaseConnection b && SpliceBaseSizing.SuggestLug(set.Model, forces, b) is { Lug: { } lug } need)
+            BaseWithLug = SpliceBaseSizing.WithLug(b, lug, need.PlateThickness);
+    }
+
+    /// <summary>A base escolhida com o dente de cisalhamento que falta, depois de verificar; nulo quando não precisa.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAddLug))]
+    private ColumnBaseConnection? _baseWithLug;
+
+    public bool CanAddLug => BaseWithLug is not null;
+
+    /// <summary>Grava o dente de cisalhamento sugerido (e a placa que ele pede) na base e, se marcado, nas iguais a ela.</summary>
+    [RelayCommand]
+    private void AddLug()
+    {
+        if (BaseWithLug is { } b && ReplaceCurrent(() => b))
+            BaseWithLug = null;
     }
 
     /// <summary>Quanto de cada barra aparece na vista 3D, a partir do nó (m).</summary>
