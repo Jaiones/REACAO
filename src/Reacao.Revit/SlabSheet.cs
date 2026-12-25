@@ -107,7 +107,7 @@ public static class SlabSheet
             Do(doc, "Vistas", () =>
             {
                 sheet = ViewSheet.Create(doc, block.Id);
-                sheet.Name = name;
+                sheet.Name = PieceSheets.LevelSheet("Lajes", (Level)doc.GetElement(chosen.LevelId));
                 sheet.SheetNumber = number.Length > 0 ? number : PieceSheets.NextNumber(doc, sheet);
                 doc.Regenerate();
                 area = AreaOf(sheet, lines);
@@ -347,7 +347,10 @@ public static class SlabSheet
         private const double Beam = 3;
 
         /// <summary>O mais longe que uma etiqueta fica da barra.</summary>
-        internal const double Farthest = 30;
+        internal const double Farthest = 45;
+
+        /// <summary>O mais longe do contorno das lajes: mais abaixo está o título.</summary>
+        private const double Outside = 24;
 
         private readonly List<Box> _slabs = slabs.Select(l => Around(view, middle, l)).ToList();
         private readonly List<Box> _openings = openings.Select(l => Around(view, middle, l)).ToList();
@@ -454,11 +457,15 @@ public static class SlabSheet
             }
         }
 
-        private double Alone(Box box, List<Box> leader, List<Box> rooms) => (rooms.Exists(r => r.Holds(box, Beam)) ? 0 : 400) + 400 * _openings.Count(o => o.Touches(box, 1))
+        /// <summary>No papel em volta das lajes, sem encostar em nenhuma: melhor que em cima do contorno, da abertura ou de outra barra.</summary>
+        private bool OnPaper(Box box) => _slabs.TrueForAll(s => !s.Touches(box, Beam)) && box.X - box.Width / 2 >= _slabs.Min(s => s.X - s.Width / 2) - Outside && box.X + box.Width / 2 <= _slabs.Max(s => s.X + s.Width / 2) + Outside
+            && box.Y - box.Height / 2 >= _slabs.Min(s => s.Y - s.Height / 2) - Outside && box.Y + box.Height / 2 <= _slabs.Max(s => s.Y + s.Height / 2) + Outside;
+
+        private double Alone(Box box, List<Box> leader, List<Box> rooms) => (rooms.Exists(r => r.Holds(box, Beam)) ? 0 : leader.Count > 0 && OnPaper(box) ? 60 : 400) + 400 * _openings.Count(o => o.Touches(box, 1))
             + 150 * _bars.Count(b => b.Touches(box, 0.5)) + 200 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
 
-        private static double Clash(Place a, Place b) => (a.Box.Touches(b.Box, 1.5) ? 800 : 0) + (a.Leader.Exists(p => b.Box.Touches(p, 1)) ? 200 : 0)
-            + (b.Leader.Exists(p => a.Box.Touches(p, 1)) ? 200 : 0) + (a.Leader.Exists(p => b.Leader.Exists(q => q.Touches(p, 1.5))) ? 100 : 0);
+        private static double Clash(Place a, Place b) => (a.Box.Touches(b.Box, 1.5) ? 800 : 0) + (a.Leader.Exists(p => b.Box.Touches(p, 1)) ? 600 : 0)
+            + (b.Leader.Exists(p => a.Box.Touches(p, 1)) ? 600 : 0) + (a.Leader.Exists(p => b.Leader.Exists(q => q.Touches(p, 1.5))) ? 100 : 0);
 
         private Box SizeOf(IndependentTag tag)
         {
