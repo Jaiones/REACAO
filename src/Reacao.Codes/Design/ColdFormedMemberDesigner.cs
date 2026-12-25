@@ -387,10 +387,13 @@ internal static class ColdFormedMemberDesigner
             double Rd(double l, double c) => resistance.TryGetValue((l, c), out var v) ? v
                 : resistance[(l, c)] = Nbr14762Members.Flexure(p.Wx, wc, ml, Nbr14762Members.ElasticLateralMoment(global, l, l, steel, shape.Lateral, c), md, steel, null).Resistance;
             (double U, double Lb, double Cb, (string, SectionForces) At)? best = null;
+            // Agrupado uma vez: o Where por combinação dentro do laço ficava quadrático no número de combinações.
+            var byCombination = group.GroupBy(g => g.Combination).ToList();
             foreach (var (a, b, l) in segments)
-                foreach (var c in group.Select(g => g.Combination).Distinct())
+                foreach (var byC in byCombination)
                 {
-                    var inside = group.Where(g => g.Combination == c && Px(g.F.X) >= a - 1e-9 && Px(g.F.X) <= b + 1e-9).ToList();
+                    var c = byC.Key;
+                    var inside = byC.Where(g => Px(g.F.X) >= a - 1e-9 && Px(g.F.X) <= b + 1e-9).ToList();
                     if (inside.Count == 0)
                         continue;
                     var peak = inside.MaxBy(g => Math.Abs(g.F.My));
