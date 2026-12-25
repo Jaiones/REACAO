@@ -1,0 +1,9 @@
+{
+  "progress.title.checks": "Checking",
+  "progress.work": "{0}: {1}",
+  "progress.cancelled": "Check cancelled: the previous results were left as they were.",
+  "progress.stage.members": "Checking the members",
+  "progress.stage.connections": "Checking the connections",
+  "progress.stage.memorial": "Building the report (checks, connections, foundations and chapters)",
+  "checks.cancelled": "Check cancelled."
+}

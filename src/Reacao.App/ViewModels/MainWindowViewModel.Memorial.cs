@@ -16,6 +16,7 @@ public sealed partial class MainWindowViewModel
             {
                 Source = () => (CurrentResults(), MemorialModel()),
                 Builder = BuildMemorial,
+                Work = this,
                 PickPath = name => Files.PickExchangeSaveAsync((Session.FileName is { } f ? Path.GetFileNameWithoutExtension(f) + "-" : "") + name, "html"),
                 OpenFile = path =>
                 {
