@@ -209,6 +209,11 @@ public class MemberCheckPropertyTests
         return null;
     });
 
+    [Theory, InlineData("aço"), InlineData("concreto"), InlineData("madeira")]
+    public void O_aproveitamento_e_a_situacao_dizem_o_mesmo(string kind) => Each(kind, bar =>
+        bar.Check().Checks.Where(c => c.Trail.Verdict is { } v && (v.Ok != c.Ok || double.IsNaN(c.Utilization) || c.Utilization < 0 || Math.Abs(v.Utilization - c.Utilization) > 1e-9 * Math.Max(1, c.Utilization)))
+            .Select(c => $"{c.Id}: {c.Utilization:0.0000}, trilha {c.Trail.Verdict}").FirstOrDefault());
+
     /// <summary>
     /// Barra levada até passar um pouco do limite: o perfil da mesma família com todas as cotas menores ou iguais não pode atender.
     /// Exceções da geometria: a esbeltez (alma mais baixa aumenta o raio de giração no eixo menor) e o U fletido no eixo menor
