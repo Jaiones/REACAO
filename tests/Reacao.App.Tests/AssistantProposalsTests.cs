@@ -234,6 +234,18 @@ public class AssistantProposalsTests
     }
 
     [AvaloniaFact]
+    public void Stopping_the_channel_does_not_need_the_ui_thread()
+    {
+        // O fim do programa (desktop.Exit) espera a parada parado na thread da tela: se ela precisar da tela, o processo
+        // fica rodando sem janela.
+        var (_, vm) = Open();
+        Pump(vm.StartAssistantChannelAsync("reacao-teste-" + Guid.NewGuid().ToString("N")[..8]));
+#pragma warning disable xUnit1031 // bloquear é o que o teste confere
+        Assert.True(vm.StopAssistantChannelAsync().Wait(TimeSpan.FromSeconds(10)));
+#pragma warning restore xUnit1031
+    }
+
+    [AvaloniaFact]
     public void Large_proposal_is_grouped_by_operation_and_paged_and_approves_in_one_step()
     {
         // Issue #143: treliça de 1000 painéis (3000 barras, como no MemberPropertiesProposalTests) e dois nós soltos.

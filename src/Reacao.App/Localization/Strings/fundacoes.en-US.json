@@ -88,5 +88,10 @@
   "foundations.fillWeight": "Fill unit weight (kN/m³)",
   "foundations.optional": "optional",
   "foundations.soilFriction": "Base–soil friction μ = tan δ",
-  "foundations.soilFriction.hint": "With μ, the footing is checked against sliding in service (FS 1.5). Empty: no check."
+  "foundations.soilFriction.hint": "With μ, the footing is checked against sliding in service (FS 1.5). Empty: no check.",
+  "foundations.resize": "Resize footings that fail",
+  "foundations.resize.hint": "Saved isolated footings, with the reactions of the last analysis; nothing is saved until Apply.",
+  "foundations.resize.row": "Footing {0}: {1} → {2}",
+  "foundations.resize.none": "No saved isolated footing fails.",
+  "foundations.resize.apply": "Apply the resize"
 }

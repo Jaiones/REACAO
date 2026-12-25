@@ -88,5 +88,10 @@
   "foundations.fillWeight": "Peso do aterro (kN/m³)",
   "foundations.optional": "opcional",
   "foundations.soilFriction": "Atrito base–solo μ = tg δ",
-  "foundations.soilFriction.hint": "Com μ informado, a sapata é verificada ao deslizamento em serviço (FS 1,5). Vazio: sem verificação."
+  "foundations.soilFriction.hint": "Com μ informado, a sapata é verificada ao deslizamento em serviço (FS 1,5). Vazio: sem verificação.",
+  "foundations.resize": "Ajustar as sapatas que não atendem",
+  "foundations.resize.hint": "Sapatas isoladas gravadas, com as reações do último cálculo; nada é gravado até Aplicar.",
+  "foundations.resize.row": "Sapata {0}: {1} → {2}",
+  "foundations.resize.none": "Nenhuma sapata isolada gravada deixa de atender.",
+  "foundations.resize.apply": "Aplicar o ajuste"
 }
