@@ -165,6 +165,7 @@ public sealed class SlabChecksTests
         Assert.InRange(deflection.Elastic, 0.9 * beam, 1.05 * beam);
         var phi = Reacao.Codes.Concrete.ConcreteCreep.Coefficient(30, 70, 16, 30);
         Assert.Equal(phi, deflection.Creep, 12);
+        Assert.Equal(1, deflection.Stiffness, 12); // sem fissura: rigidez bruta
         Assert.Equal(deflection.Elastic * (1 + phi), deflection.Deflection, 12);
         Assert.Equal(B / 250, deflection.Limit, 12);
         Assert.True(deflection.Uncracked);
