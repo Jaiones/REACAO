@@ -11,7 +11,7 @@
   "timber.options.moisture": "Classe de umidade (k_mod2)",
   "timber.options.moisture.tip": "Umidade do ambiente da peça (NBR 7190-1, 5.8.4.2, Tabela 5).",
   "timber.options.glued": "Madeira colada (MLC, MLCC, LVL)",
-  "timber.options.glued.tip": "Ligado: βc = 0,1 na estabilidade das peças comprimidas. Desligado (serrada ou roliça): βc = 0,2 (NBR 7190-1, 6.5.5).",
+  "timber.options.glued.tip": "Ligado: βc = 0,1 na estabilidade das peças comprimidas e resistências com k_mod3 = 0,95 (emendas dentadas; 6.7.4.9), que se muda no critério da barra. Desligado (serrada ou roliça): βc = 0,2 (NBR 7190-1, 6.5.5).",
   "timber.loadClass.1": "1 — Permanente",
   "timber.loadClass.2": "2 — Longa duração",
   "timber.loadClass.3": "3 — Média duração",
