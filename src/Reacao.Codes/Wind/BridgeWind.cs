@@ -184,10 +184,25 @@ public sealed class BridgeWind
             warnings.Add($"{list.Count - along.Count} barra(s) fora do eixo do tabuleiro sem vento de ponte.");
         if (along.Count == 0) throw new ArgumentException("Nenhuma barra selecionada segue o eixo do tabuleiro.", nameof(members));
         double T(Member m) => Vector3.Dot((m.StartPoint + m.EndPoint) * 0.5, across);
-        var lines = along.GroupBy(m => Math.Round(T(m) / 0.05)).Select(g => g.Average(T)).ToList();
+        // Tabuleiro rígido na seção (Courbon): cada longarina leva a parcela da sua rigidez. Fz e torção pela inércia
+        // vertical (Iy), Fx pela lateral (Iz), Fy pela área; sem a propriedade em alguma longarina, por igual.
+        var lines = along.GroupBy(m => Math.Round(T(m) / 0.05))
+            .Select(g => (T: g.Average(T), Members: g.ToList(), V: g.Average(m => m.Section.InertiaY), H: g.Average(m => m.Section.InertiaZ), A: g.Average(m => m.Section.Area)))
+            .ToList();
         var n = lines.Count;
-        var center = lines.Average();
-        var sumE2 = lines.Sum(t => (t - center) * (t - center));
+        double[] Share(Func<(double T, List<Member> Members, double V, double H, double A), double> k, string what)
+        {
+            if (lines.All(l => k(l) > 0)) return lines.Select(l => k(l)).ToArray();
+            if (n > 1) warnings.Add($"Longarina sem {what}: a parcela correspondente foi dividida por igual.");
+            return lines.Select(_ => 1.0).ToArray();
+        }
+        var kv = Share(l => l.V, "inércia vertical (Iy)");
+        var kh = Share(l => l.H, "inércia lateral (Iz)");
+        var ka = Share(l => l.A, "área");
+        var (sv, sh, sa) = (kv.Sum(), kh.Sum(), ka.Sum());
+        var deck = lines.Average(l => l.T); // a carga age no meio das longarinas
+        var stiff = lines.Select((l, i) => kv[i] * l.T).Sum() / sv;
+        var sumKe2 = lines.Select((l, i) => kv[i] * (l.T - stiff) * (l.T - stiff)).Sum();
         var cases = new List<MemberWindCase>();
         foreach (var side in new[] { 1, -1 })
             foreach (var (lift, label) in new[] { (loads.FzUp, "sustentação para cima"), (loads.FzDown, "sustentação para baixo") })
@@ -195,25 +210,29 @@ public sealed class BridgeWind
                 var name = $"{prefix} {(side > 0 ? "+" : "−")}transversal, {label}";
                 var lc = new LoadCase(name) { Nature = LoadNature.Wind };
                 var torque = -side * Math.Sign(lift) * loads.Torsion; // em torno do eixo; sustentação a barlavento (r = −lado·B/4)
-                var horizontal = across * (side * loads.Fx / n) + axis * (loads.Fy / n);
-                foreach (var m in along)
+                var aboutStiff = torque + lift * (deck - stiff); // levado ao centro de rigidez
+                for (var i = 0; i < n; i++)
                 {
-                    var fz = lift / n + (n > 1 && sumE2 > 1e-9 ? torque * (T(m) - center) / sumE2 : 0);
-                    if (Math.Abs(horizontal.X) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, horizontal.X));
-                    if (Math.Abs(horizontal.Y) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalY, horizontal.Y));
-                    if (Math.Abs(fz) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, fz));
-                    if (n == 1 && Math.Abs(torque) > 1e-9)
+                    var horizontal = across * (side * loads.Fx * kh[i] / sh) + axis * (loads.Fy * ka[i] / sa);
+                    var fz = lift * kv[i] / sv + (n > 1 && sumKe2 > 1e-12 ? aboutStiff * kv[i] * (lines[i].T - stiff) / sumKe2 : 0);
+                    foreach (var m in lines[i].Members)
                     {
-                        var r = m.LocalAxes();
-                        var sign = Math.Sign(r[0, 0] * axis.X + r[0, 1] * axis.Y);
-                        lc.Add(new MemberDistributedMoment(m, LoadDirection.LocalX, sign * torque, sign * torque));
+                        if (Math.Abs(horizontal.X) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, horizontal.X));
+                        if (Math.Abs(horizontal.Y) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalY, horizontal.Y));
+                        if (Math.Abs(fz) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, fz));
+                        if (n == 1 && Math.Abs(torque) > 1e-9)
+                        {
+                            var r = m.LocalAxes();
+                            var sign = Math.Sign(r[0, 0] * axis.X + r[0, 1] * axis.Y);
+                            lc.Add(new MemberDistributedMoment(m, LoadDirection.LocalX, sign * torque, sign * torque));
+                        }
                     }
                 }
 
                 cases.Add(new MemberWindCase(lc, 0, warnings));
             }
 
-        if (n > 1 && sumE2 <= 1e-9) warnings.Add("Longarinas sem afastamento transversal: torção não aplicada.");
+        if (n > 1 && sumKe2 <= 1e-12) warnings.Add("Longarinas sem afastamento transversal: torção não aplicada.");
         return cases;
     }
 
