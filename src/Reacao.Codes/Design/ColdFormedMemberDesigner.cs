@@ -70,7 +70,8 @@ internal static class ColdFormedMemberDesigner
         CompressionSection Channel() => new(p.Area, p.Ix, p.Iy, p.J, p.Cw ?? 0, SectionSymmetry.MonoX, X0: (p.ShearCenterX ?? p.CentroidX) - p.CentroidX);
         // Z: ponto-simétrico, centro de cisalhamento no centroide; flambagem pelos eixos principais.
         CompressionSection Zee() => new(p.Area, p.I1, p.I2, p.J, p.Cw ?? 0);
-        var key = $"{section.Name}|{section.T}|{section.InnerRadius}";
+        // Chave com todas as medidas: dois perfis do usuário com o mesmo nome e medidas diferentes não podem dividir o cache.
+        var key = $"{section.Name}|{section.T}|{section.InnerRadius}|{p.Area}|{p.Ix}|{p.Iy}";
         CompressionSection Angle(ColdFormedAngleSection a)
         {
             double dx = (p.ShearCenterX ?? p.CentroidX) - p.CentroidX, dy = (p.ShearCenterY ?? p.CentroidY) - p.CentroidY;
@@ -387,10 +388,13 @@ internal static class ColdFormedMemberDesigner
             double Rd(double l, double c) => resistance.TryGetValue((l, c), out var v) ? v
                 : resistance[(l, c)] = Nbr14762Members.Flexure(p.Wx, wc, ml, Nbr14762Members.ElasticLateralMoment(global, l, l, steel, shape.Lateral, c), md, steel, null).Resistance;
             (double U, double Lb, double Cb, (string, SectionForces) At)? best = null;
+            // Agrupado uma vez: o Where por combinação dentro do laço ficava quadrático no número de combinações.
+            var byCombination = group.GroupBy(g => g.Combination).ToList();
             foreach (var (a, b, l) in segments)
-                foreach (var c in group.Select(g => g.Combination).Distinct())
+                foreach (var byC in byCombination)
                 {
-                    var inside = group.Where(g => g.Combination == c && Px(g.F.X) >= a - 1e-9 && Px(g.F.X) <= b + 1e-9).ToList();
+                    var c = byC.Key;
+                    var inside = byC.Where(g => Px(g.F.X) >= a - 1e-9 && Px(g.F.X) <= b + 1e-9).ToList();
                     if (inside.Count == 0)
                         continue;
                     var peak = inside.MaxBy(g => Math.Abs(g.F.My));

@@ -230,14 +230,15 @@ public static class WindCaseGenerator
             if (plus != minus) return plus ? normal * -1 : normal;
             return Vector3.Dot(normal, centroid - center) >= 0 ? normal : normal * -1;
         }
-        if (walls.Any(i =>
+        var nonRectangular = walls.Any(i =>
             {
                 if (i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3) return false; // parede sem chão (água vertical de shed, andar recuado)
                 var n = Outward(i.Normal, i.Center);
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
-            }))
-            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento (aproximação que pode ficar contra a segurança na cobertura e nas paredes junto ao canto reentrante: confira a planta em L, T ou U pelo túnel virtual OpenFOAM).");
+            });
+        if (nonRectangular)
+            warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento, e toda zona de sucção da cobertura recebe a maior sucção da tabela nessa direção (no túnel virtual, a cobertura de L e U deu −0,82 contra −0,67 do retângulo). As paredes junto ao canto reentrante podem ficar contra a segurança: confira a planta em L, T ou U pelo túnel virtual OpenFOAM.");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
             warnings.Add("Beiral: a face de baixo recebe o Ce da parede logo abaixo (Nota 1 da Tabela 7), no lugar do Cpi.");
         if (walls.Count == 0 && neighbors is { Count: > 0 })
@@ -485,6 +486,14 @@ public static class WindCaseGenerator
             // Cumeeira curta (paralela ao lado menor): o túnel (Ponte OpenFOAM, 20 × 30 a 15 × 45 m) deu sucção quase
             // uniforme na água, −0,56 a −0,65 na zona IJ contra −0,2 a −0,4 da tabela; a água inteira leva o Ce de barlavento (EG).
             if (ridgeSwapped && roofAlpha0 && roofZone.Length == 3) roofZone[1] = roofZone[2] = Math.Min(roofZone[0], Math.Min(roofZone[1], roofZone[2]));
+            // Planta em L, T ou U: a ala abriga e desvia o escoamento, e a sucção não cai nas zonas de esteira do retângulo
+            // (túnel virtual: −0,82 na cobertura de L e U a 90° contra −0,67); toda zona de sucção leva a maior sucção da tabela.
+            if (nonRectangular && roofZone.Length > 0)
+            {
+                var worst = roofZone.Min();
+                for (var i = 0; i < roofZone.Length; i++)
+                    if (roofZone[i] < 0) roofZone[i] = worst;
+            }
             // Os panos são independentes: integra em paralelo e mantém a ordem.
             var found = new (LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)?[info.Count];
             var zonesOf = new SortedSet<string>?[info.Count];
@@ -564,6 +573,7 @@ public static class WindCaseGenerator
                     : lantern ? ("lanternim", oneSlope ? "Tabela 8 (zona do telhado)" : "Tabela 7 (zona do telhado)")
                     : ("telhado", oneSlope ? "Tabela 8" : "Tabela 7");
                 var fv = near.Count > 0 ? "; com fv (6.4.4)" : "";
+                if (!isWall && multi is null && nonRectangular) fv += "; planta não retangular: zonas de sucção com a maior sucção da tabela";
                 if (zonesOf[k]!.Contains("beiral")) fv += "; no beiral, Ce menos o Ce da parede abaixo e sem Cpi (Nota 1 da Tabela 7)";
                 var q0 = isWall ? t.S2 : qTop;
                 trace.Add(new WindPanelTrace(direction, t.Panel.Id, kind, $"{code.Designation}:{code.Edition}, {table}, α = {(alpha0 ? 0 : 90)}°{fv}",

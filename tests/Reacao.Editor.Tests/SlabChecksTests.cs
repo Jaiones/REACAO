@@ -453,11 +453,9 @@ public sealed class SlabChecksTests
         Assert.True(hole.Result.TauSdC1 / hole.Fsd > plain.Result.TauSdC1 / plain.Fsd); // mesmo esforço, perímetro menor
     }
 
-    [Fact]
-    public void One_way_ribbed_slab_gets_each_rib_as_a_tee_beam()
+    // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas.
+    internal static StructuralModel RibbedOneWay()
     {
-        // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas: M ≈ q·s·L²/8 = 10·0,5·36/8 = 22,5 kN·m
-        // por nervura (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), com a parte que a capa em casca leva somada.
         const double L = 6, B = 2;
         var (m, _) = Slab(L, B);
         var system = new SlabSystem(SlabType.Ribbed) { Direction = new Vector3(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
@@ -472,7 +470,17 @@ public sealed class SlabChecksTests
         var post = m.AddNode(100, 0, 0.25, -1); // o cálculo recusa modelo sem barras (ver o teste da laje em uma direção)
         m.AddSupport(new Support(post, [true, true, true, false, false, false]));
         m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        return m;
+    }
 
+    [Fact]
+    public void One_way_ribbed_slab_gets_each_rib_as_a_tee_beam()
+    {
+        // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas: M ≈ q·s·L²/8 = 10·0,5·36/8 = 22,5 kN·m
+        // por nervura (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), com a parte que a capa em casca leva somada.
+        const double L = 6;
+        var m = RibbedOneWay();
+        var system = m.Plates.Single().System!;
         var set = Run(m);
         Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
         var row = Assert.Single(SlabChecks.Ribbed(m, set));

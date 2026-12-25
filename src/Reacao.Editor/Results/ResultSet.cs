@@ -225,11 +225,14 @@ public static class AnalysisRunner
         var need = each * combinations;
         if (need <= 0.8 * freeBytes)
             return null;
-        return new ResultMessage(MessageSeverity.Error, "MEMORIA_INSUFICIENTE",
+        return new ResultMessage(MessageSeverity.Error, MemoryShortCode,
             $"As {combinations} combinações, resolvidas uma a uma (tirantes, base que descola ou 2ª ordem), precisam de cerca de " +
             $"{need / 1e9:0.0} GB para guardar os resultados, e há {freeBytes / 1e9:0.0} GB livres. Nada foi calculado. Feche outros " +
             "programas ou reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas).", []);
     }
+
+    /// <summary>Código do erro de <see cref="CombinationMemory"/>: combinações que não cabem na memória livre, nada calculado.</summary>
+    public const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
 
     /// <summary>Memória física livre agora (bytes).</summary>
     private static long FreeMemory()
@@ -248,6 +251,7 @@ public static class AnalysisRunner
     /// <summary>Só a verificação do modelo, sem calcular.</summary>
     public static IReadOnlyList<ResultMessage> Verify(ModelDocument document)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         StructuralModel model;
         try
         {
@@ -338,6 +342,7 @@ public static class AnalysisRunner
 
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         StructuralModel model;
         try
         {
@@ -442,6 +447,7 @@ public static class AnalysisRunner
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
         bool secondOrder = false)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
         // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
         // pórtico vão em 2 trechos; o documento não muda.
