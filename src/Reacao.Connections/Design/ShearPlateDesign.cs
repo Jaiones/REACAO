@@ -33,8 +33,8 @@ public static class ShearPlateDesign
     /// <param name="supportThickness">Espessura da alma (ou mesa) do apoio onde a chapa é soldada (m); zero pula as
     /// verificações do apoio.</param>
     /// <param name="supportSteel">Aço do apoio.</param>
-    public static CalcStep Check(ShearPlateConnection c, double beamWeb, string beamSteel, double shear, double beamDepth = 0,
-        double supportThickness = 0, string? supportSteel = null)
+    public static CalcStep Check(ShearPlateConnection c, double beamWeb, ConnectionSteel beamSteel, double shear, double beamDepth = 0,
+        double supportThickness = 0, ConnectionSteel? supportSteel = null)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(shear >= 0))

@@ -136,7 +136,31 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         Imperfection = _document.Analysis.Imperfection is not null;
         ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
         OnPropertyChanged(nameof(ImperfectionText));
+        (_loadedValues, _loadedImperfection) = (SettingsValues(), (Imperfection, ImperfectionDirection));
         _loading = false;
+    }
+
+    // O que a tela mostrava ao abrir: gravar sem mudar nada não reescreve o critério nem o desaprumo do arquivo.
+    private Dictionary<string, string?> _loadedValues = [];
+    private (bool On, int Direction) _loadedImperfection;
+
+    private Dictionary<string, string?> SettingsValues()
+    {
+        double? Read(string text, double scale = 1) =>
+            string.IsNullOrWhiteSpace(text) ? null
+            : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v * scale : double.NaN;
+        string? Text(double? v) => v?.ToString("G6", CultureInfo.InvariantCulture);
+        return new Dictionary<string, string?>
+        {
+            [ConcreteCriteriaKeys.Exposure] = (Exposure + 1).ToString(CultureInfo.InvariantCulture),
+            [ConcreteCriteriaKeys.Cover] = Text(Read(Cover, 0.001)),
+            [ConcreteCriteriaKeys.RigorousControl] = Rigorous ? "true" : null,
+            [ConcreteCriteriaKeys.Humidity] = Text(Read(Humidity)),
+            [ConcreteCriteriaKeys.LoadingAge] = Text(Read(LoadingAge)),
+            [ConcreteCriteriaKeys.Aggregate] = Text(Read(Aggregate, 0.001)),
+            [ConcreteCriteriaKeys.StirrupDiameter] = Text(Read(Stirrup, 0.001)),
+            [ConcreteCriteriaKeys.BarDiameters] = string.Join(";", LibraryRows.Where(r => r.Used && r.Diameter >= 0.008).Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture))),
+        };
     }
 
     // Opção em m guardada no critério, mostrada em mm.
@@ -163,21 +187,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         SettingsMessage = "";
         if (_run is null || _loading)
             return;
-        double? Read(string text, double scale = 1) =>
-            string.IsNullOrWhiteSpace(text) ? null
-            : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v * scale : double.NaN;
-        string? Text(double? v) => v?.ToString("G6", CultureInfo.InvariantCulture);
-        var values = new Dictionary<string, string?>
-        {
-            [ConcreteCriteriaKeys.Exposure] = (Exposure + 1).ToString(CultureInfo.InvariantCulture),
-            [ConcreteCriteriaKeys.Cover] = Text(Read(Cover, 0.001)),
-            [ConcreteCriteriaKeys.RigorousControl] = Rigorous ? "true" : null,
-            [ConcreteCriteriaKeys.Humidity] = Text(Read(Humidity)),
-            [ConcreteCriteriaKeys.LoadingAge] = Text(Read(LoadingAge)),
-            [ConcreteCriteriaKeys.Aggregate] = Text(Read(Aggregate, 0.001)),
-            [ConcreteCriteriaKeys.StirrupDiameter] = Text(Read(Stirrup, 0.001)),
-            [ConcreteCriteriaKeys.BarDiameters] = string.Join(";", LibraryRows.Where(r => r.Used && r.Diameter >= 0.008).Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture))),
-        };
+        var values = SettingsValues();
 
         // Confere com a mesma leitura do cálculo antes de gravar: valor inválido não entra no arquivo.
         try
@@ -203,11 +213,16 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         // Cada edição recarrega a tela pelo documento: lê tudo o que foi digitado antes da primeira.
         var (pDelta, nonlinearity, imperfection, direction, ratio) =
             (PDelta, PhysicalNonlinearity, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
-        _run(ConcreteSettingsEdits.SetOptions(values));
-        _run(CriteriaEdits.SetPDelta(enabled: pDelta));
+        var (loaded, loadedImperfection) = (_loadedValues, _loadedImperfection);
+        var changed = values.Where(kv => !loaded.TryGetValue(kv.Key, out var was) || was != kv.Value).ToDictionary();
+        if (changed.Count > 0)
+            _run(ConcreteSettingsEdits.SetOptions(changed));
+        if (pDelta != _document.Analysis.PDelta.Enabled)
+            _run(CriteriaEdits.SetPDelta(enabled: pDelta));
         if (nonlinearity != ConcreteSettingsEdits.HasPhysicalNonlinearity(_document))
             _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity));
-        _run(CriteriaEdits.SetImperfection(imperfection ? new SwayImperfection(direction == 1 ? 0 : 1, direction == 1 ? 1 : 0, ratio) : null));
+        if ((imperfection, direction) != loadedImperfection)
+            _run(CriteriaEdits.SetImperfection(imperfection ? new SwayImperfection(direction == 1 ? 0 : 1, direction == 1 ? 1 : 0, ratio) : null));
         SettingsMessage = _l["concreteModule.settings.saved"];
     }
 

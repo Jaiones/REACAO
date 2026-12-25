@@ -642,4 +642,28 @@ public class BracingDesignTests
         Assert.True(result.Trail!.Verdict!.Ok);
         Assert.Contains(result.Trail.All(), s => s.Title == "Chapa de topo e parafusos (efeito de alavanca)");
     }
+
+    /// <summary>
+    /// U 140 x 50 x 2,25 dobrado (f_u = 400 MPa) com 2 parafusos de 16 mm a cada 50 mm e 35 mm até a ponta: a parede segue a
+    /// NBR 14762:2010, conta à mão. Esmagamento (10.3.5): α_e = 0,183·2,25 + 1,53 = 1,9418 e 1,9418·16·2,25·400/1,55 =
+    /// 18,04 kN; rasgamento (10.3.4): 2,25·35·400/1,45 = 21,72 kN. A borda máxima de 12·t = 27 mm (NBR 8800, 6.3.12)
+    /// reprovava qualquer furação; agora vale só para a cartela (galpão conferido com memorial externo).
+    /// </summary>
+    [Fact]
+    public void Diagonal_dobrada_fina_parafusada_segue_a_NBR_14762()
+    {
+        var l = new BraceLayout(2, 0.016, 0.05, 0.035, 0.008, 0, 0, 0.006);
+        var u = new BraceSection(BraceShape.Channel, 5.23e-4, 0.140, 0.00225, 0.0113, 0.050, ColdFormed: true);
+        var trail = BracingDesign.Check(u, l, Simple, "MR 250", 25, 5);
+        Assert.Equal(18.04, trail.All().Single(x => x.Title == "Esmagamento da parede da diagonal").Value, 2);
+        Assert.Equal(21.72, trail.All().Single(x => x.Title.StartsWith("Rasgamento da diagonal", StringComparison.Ordinal)).Value, 2);
+        Assert.True(trail.Verdict!.Ok, string.Join("; ", trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
+
+        // 40 kN: 20 kN por parafuso passam do esmagamento.
+        Assert.False(BracingDesign.Check(u, l, Simple, "MR 250", 40, 0).Verdict!.Ok);
+
+        // A mesma parede laminada continua na NBR 8800, com a borda máxima.
+        Assert.Contains(BracingDesign.Check(u with { ColdFormed = false }, l, Simple, "MR 250", 25, 5).All(),
+            x => x.Title == "Distância máxima à borda" && x.Verdict is { Ok: false });
+    }
 }

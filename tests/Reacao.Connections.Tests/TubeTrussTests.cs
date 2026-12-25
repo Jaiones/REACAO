@@ -210,6 +210,82 @@ public class TubeTrussTests
         Assert.Equal(3, BracingTemplates.ReadTubeJoint(model, joint)!.Value.Braces.Count);
     }
 
+    /// <summary>Nó K isolado: banzo 1–2 contínuo no nó 2, diagonais 3 (tracionada, +f) e 4 (comprimida, −f) a 53,13°, banzo comprimido a 2·f.</summary>
+    private static (StructuralModel Model, Axial Forces) KNode(string chordName, string webName, double f)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (chord, web) = (P(chordName), P(webName));
+        var n = new[] { model.AddNode(1, -1, 0, 0), model.AddNode(2, 0, 0, 0), model.AddNode(3, 1, 0, 0), model.AddNode(4, -0.75, 0, 1), model.AddNode(5, 0.75, 0, 1) };
+        model.AddMember(new Member(1, n[0], n[1], chord, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, n[1], n[2], chord, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(3, n[1], n[3], web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, n[1], n[4], web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        return (model, new Axial(m => m switch { 3 => f, 4 => -f, _ => -2 * f }));
+    }
+
+    /// <summary>
+    /// Nó K de tubo circular fora do domínio da tabela 7.1 (banzo Ø 168,3 × 4,75, diagonais Ø 26,9 × 1,55, d₁/d₀ = 0,16 &lt; 0,2, 20 kN): a
+    /// verificação reprova e propõe a cartela soldada no banzo, já verificada, sem mexer no modelo. A parede do banzo sob
+    /// a cartela segue a tabela 7.5 (chapa longitudinal): N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·h₁/d₀)/1,10 e M_ip,Rd = h₁·N_Rd;
+    /// no nó K as componentes perpendiculares se anulam e fica o momento das componentes ao longo do banzo (0,6·20·2 kN)
+    /// com braço d₀/2.
+    /// </summary>
+    [Fact]
+    public void No_de_tubo_fora_do_dominio_propoe_cartela_no_banzo()
+    {
+        var (model, forces) = KNode("Tubo Ø 168,30 x 4,75", "Tubo Ø 26,90 x 1,55", 20);
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
+        var joint = Assert.IsType<GenericConnection>(Assert.Single(model.Connections));
+        var r = Assert.Single(ConnectionChecks.Run(model, forces));
+        Assert.False(r.Trail!.Verdict!.Ok);
+        Assert.False(r.Trail.All().Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+        var proposal = r.Trail.All().Single(x => x.Title == "Saída proposta");
+        Assert.Null(proposal.Verdict);
+        Assert.StartsWith("Recomendado: cartela soldada no banzo", proposal.Comment, StringComparison.Ordinal);
+        Assert.Equal(nameof(BracingTemplates.TubeJoint), Assert.IsType<GenericConnection>(Assert.Single(model.Connections)).Template); // nada trocado
+
+        var remedy = TubeJoints.Remedies(model, forces, joint, r.Trail.Verdict.Utilization)[0];
+        Assert.Equal(TubeJoints.Gusset, remedy.Kind);
+        Assert.True(remedy.Utilization <= 1);
+
+        // A parede do banzo na cartela proposta, em conta fechada.
+        var gusset = BracingTemplates.GussetInstead(model, forces, joint)!;
+        var wall = BracingDesign.Governing(model, forces, gusset)!.Value.Trail!.All().Single(x => x.Title == "Parede do tubo sob a cartela (barra 1)");
+        var h1 = wall.Symbols!.Single(x => x.Name == "h₁").Value;
+        var (d0, t0) = (0.1683, 0.00475);
+        var area = P("Tubo Ø 168,30 x 4,75").Area;
+        var np = 40 / area / 250e3;
+        var nRd = 5 * (1 - 0.3 * np * (1 + np)) * 250e3 * t0 * t0 * (1 + 0.25 * h1 / d0) / 1.10;
+        Assert.Equal(0, wall.Symbols!.Single(x => x.Name == "N_⊥").Value, 9);
+        Assert.Equal(2 * 20 * 0.6 * d0 / 2 / (h1 * nRd), wall.Verdict!.Utilization, 6);
+    }
+
+    /// <summary>
+    /// Nó K em tubo quadrado que reprova na face do banzo (100 × 100 × 3,0, diagonais 50 × 50 × 3,0, 80 kN): a cartela não
+    /// passa (o momento das diagonais na face fina do banzo, tabela 7.13) e a saída é o banzo 100 × 100 × 4,75 do mesmo
+    /// catálogo. O aproveitamento do nó que a troca pelo mais leve lê (<see cref="TubeJoints.Check"/>) é o mesmo da
+    /// verificação das ligações.
+    /// </summary>
+    [Fact]
+    public void No_de_tubo_quadrado_que_reprova_propoe_banzo_mais_espesso()
+    {
+        var (model, forces) = KNode("Tubo 100 x 100 x 3,00", "Tubo 50 x 50 x 3,00", 80);
+        var result = Assert.Single(TubeJoints.Check(model, forces));
+        Assert.Equal(2, result.Node);
+        Assert.True(result.Utilization > 1);
+        var remedy = Assert.Single(result.Remedies);
+        Assert.Equal(TubeJoints.ThickerChord, remedy.Kind);
+        Assert.Equal("Tubo 100 x 100 x 4,75", remedy.Designation);
+        Assert.True(remedy.Utilization <= 1);
+
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
+        var r = Assert.Single(ConnectionChecks.Run(model, forces));
+        Assert.Equal(result.Utilization, r.Trail!.Verdict!.Utilization, 12);
+        Assert.Contains("banzo Tubo 100 x 100 x 4,75", r.Trail.All().Single(x => x.Title == "Saída proposta").Comment, StringComparison.Ordinal);
+        Assert.Empty(TubeJoints.Check(model, new Axial(m => m switch { 3 => 20, 4 => -20, _ => -40 }), remedies: true).SelectMany(x => x.Remedies));
+    }
+
     private sealed class Axial(Func<int, double> n) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true), new DesignCombination("ELU2", true) };
@@ -300,6 +376,7 @@ public class TubeTrussTests
         Assert.Equal(endPost ? 2 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubeCap)));
         Assert.Equal(boxPurlin ? 3 : 0, made.Connections.OfType<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.TubePurlin)));
         Assert.Empty(ConnectionInterference.Find(model));
-        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Problem} {r.Trail?.Verdict?.Utilization}"));
+        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0)
+            .All(x => x.Title.StartsWith("Parede do tubo sob a cartela", StringComparison.Ordinal)), $"ligação {r.Connection.Id}: {r.Problem} {string.Join("; ", r.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => x.Title + " " + x.Verdict!.Utilization.ToString("0.00")) ?? [])}"));
     }
 }

@@ -107,7 +107,7 @@ public static partial class GeneratorEdits
                 d = DrawEdits.AddMember(l.Start, l.End, l.Role == MemberRole.Beam ? chord : web, material, MemberKind.Truss, l.Role).Apply(d);
             var (first, last) = TrussSupports(origin, span, alongY);
             // Flecha da treliça inteira: grupo de flecha no banzo inferior, de apoio a apoio, com L/250 (ABNT NBR 8800:2024,
-            // Tabela C.1, vigas de cobertura); sem ele cada barra mede a flecha só entre os próprios nós.
+            // Tabela B.1, vigas de cobertura); sem ele cada barra mede a flecha só entre os próprios nós.
             var bottom = d.Members.Values.Where(m => !before.Contains(m.Id) && m.Design?.Role == MemberRole.Beam && Math.Abs(m.Start.Z - origin.Z) < DrawEdits.MergeTolerance
                     && Math.Abs(m.End.Z - origin.Z) < DrawEdits.MergeTolerance)
                 .OrderBy(m => alongY ? Math.Min(m.Start.Y, m.End.Y) : Math.Min(m.Start.X, m.End.X)).Select(m => m.Id).ToList();

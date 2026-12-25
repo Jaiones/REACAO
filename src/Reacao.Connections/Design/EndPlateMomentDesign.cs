@@ -700,7 +700,7 @@ public static class EndPlateMomentDesign
         }).ToList();
         var welds = g.Operations.OfType<WeldOperation>().Where(w => w.Part == plate.Id).Select(w => w.Weld.Leg).DefaultIfEmpty(0.006).ToList();
         var steel = ConnectionMaterials.Steel(plate.Steel);
-        var beamSteel = ConnectionMaterials.Steel(beam.Material.Name);
+        var beamSteel = ConnectionMaterials.Steel(beam.Material);
         var zx = bf * tf * (h - tf) + tw * (h - 2 * tf) * (h - 2 * tf) / 4;
         var bolt = Nbr8800Connections.BoltTension(layout.Diameter, ConnectionMaterials.Bolt(layout.Grade)).Resistance;
 
@@ -708,7 +708,7 @@ public static class EndPlateMomentDesign
         if (g.Template != nameof(ClassicTemplates.ApexHaunch))
         {
             var support = model.Members.First(m => m.Id == g.SupportingMember);
-            var fy = ConnectionMaterials.Steel(support.Material.Name).Fy;
+            var fy = ConnectionMaterials.Steel(support.Material).Fy;
             // shortcut: enrijecedor no pilar conta nas duas mesas da viga (os modelos prontos põem os dois, ou a chapa
             // de topo no lugar do de cima); ler a posição quando houver modelo com um só.
             var stiffener = g.Operations.OfType<StiffenerOperation>().Where(x => x.Member == support.Id).MaxBy(x => x.Thickness);
