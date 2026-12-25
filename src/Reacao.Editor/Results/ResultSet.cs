@@ -248,6 +248,7 @@ public static class AnalysisRunner
     /// <summary>Só a verificação do modelo, sem calcular.</summary>
     public static IReadOnlyList<ResultMessage> Verify(ModelDocument document)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         StructuralModel model;
         try
         {
@@ -338,6 +339,7 @@ public static class AnalysisRunner
 
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         StructuralModel model;
         try
         {
@@ -442,6 +444,7 @@ public static class AnalysisRunner
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
         bool secondOrder = false)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
         // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
         // pórtico vão em 2 trechos; o documento não muda.

@@ -117,8 +117,12 @@ public sealed class DocumentSession
 
     private string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(Catalog.UserProfiles.WithDefinitions(document, Profiles)));
 
-    /// <summary>Cadastro de perfis do usuário que a sessão usa para gravar e abrir os perfis do arquivo.</summary>
-    public Catalog.UserProfileRegistry Profiles { get; init; } = Catalog.UserProfileRegistry.Shared;
+    /// <summary>
+    /// Cadastro de perfis do usuário que a sessão usa para gravar e abrir os perfis do arquivo. Cada sessão tem o seu,
+    /// com o cadastro do computador lido do <see cref="Catalog.UserProfileRegistry.Shared"/>: abrir um arquivo não troca
+    /// os perfis de outra sessão. A janela do programa passa o Shared.
+    /// </summary>
+    public Catalog.UserProfileRegistry Profiles { get; init; } = new(Catalog.UserProfileRegistry.Shared);
 
     /// <summary>Salva no arquivo atual ou no caminho informado (Salvar como).</summary>
     public void Save(string? path = null)
