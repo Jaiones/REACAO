@@ -172,9 +172,12 @@ internal static class PieceSheets
         // As folhas do pilar e da fundação cotam o nível do pé e do topo.
         if (foundation || host is FamilyInstance { StructuralType: StructuralType.Column })
             size = size.Append(Millimeters(Corners(host).Min(p => p.Z)));
-        var piles = foundation && BarNumbers.Of(host) is { } number ? ModelReader.Piles(doc, number) : [];
+        var number = BarNumbers.Of(host);
+        var piles = foundation && number is { } id ? ModelReader.Piles(doc, id) : [];
+        // A marca da fundação leva o número dela ("F3.1"), e as iguais têm números diferentes.
+        string Mark(Rebar bar) => MarkOf(bar) is var mark && foundation && mark.StartsWith($"F{number}.", StringComparison.Ordinal) ? mark[(mark.IndexOf('.', StringComparison.Ordinal) + 1)..] : mark;
         return new(host.GetTypeId().ToString(), size.ToList(), [.. piles.Select(p => new RevitPieceBars($"estaca/{p.GetTypeId()}", Values(own.OfPoint(((LocationPoint)p.Location).Point) - middle))),
-            .. RebarsOf(doc, [host.Id]).Select(b => new RevitPieceBars($"{MarkOf(b)}/{b.GetTypeId()}/{b.NumberOfBarPositions}",
+            .. RebarsOf(doc, [host.Id]).Select(b => new RevitPieceBars($"{Mark(b)}/{b.GetTypeId()}/{b.NumberOfBarPositions}",
             [.. At(b, 0), .. At(b, b.NumberOfBarPositions - 1), Millimeters(b.get_Parameter(BuiltInParameter.REBAR_ELEM_LENGTH)?.AsDouble() ?? 0)]))]);
     }
 

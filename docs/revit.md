@@ -87,7 +87,7 @@ mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
 Sapatas e blocos sobre estacas gravados no Reação vão ao Revit como laje de fundação, com a espessura e o concreto deles, e as
 estacas usam a família de estaca do projeto. A armadura adotada vai junto; as esperas do pilar, só com o modelo calculado. A folha
 segue o arranjo das vigas e dos pilares, com várias fundações, as iguais num desenho só (S1 = S2, sapata; B3, bloco), planta com as malhas anotadas e
-cortes com as barras destacadas. Esse arranjo ainda não foi conferido dentro do Revit. O exemplo
+cortes com as barras destacadas. O exemplo
 `docs/exemplos/fundacao-revit.rvtreacao` tem uma sapata e um bloco de duas estacas, com carga só de demonstração.
 A sapata piramidal vai pela família "Sapata distribuída - Cônica", que o add-in carrega da biblioteca em português do Revit, com a
 altura da borda e o topo plano do Reação, e o corte da folha cota as duas alturas. `docs/exemplos/sapata-piramidal-revit.rvtreacao`
@@ -119,7 +119,7 @@ arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador 
 As ligações padrão lançadas no Revit também voltam: ao enviar, as que ligam barras numeradas vão no pacote, e o Reação põe no nó o
 modelo pronto do mesmo tipo, com as medidas iniciais dele. A API do Revit não abre as de chapas e parafusos: confira-as em Ligações. Ligação que o
 Reação já tem fica como está; tipo sem modelo pronto para as barras fica de fora, com aviso. Voltam também as de três ou mais barras: vigas dos dois lados, cartelas com até três diagonais, chapa no meio do X e terças. A viga presa por
-uma ligação de terça, ou com o uso estrutural "Terça" no Revit, entra como terça. Falta conferir a volta dentro do Revit.
+uma ligação de terça, ou com o uso estrutural "Terça" no Revit, entra como terça.
 
 Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações saem com as
 medidas padrão do Revit: acerte chapas e parafusos pelo memorial.

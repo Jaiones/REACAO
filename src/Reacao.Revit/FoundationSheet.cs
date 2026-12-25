@@ -83,7 +83,7 @@ public static class FoundationSheet
             foreach (var (size, bars, first) in cap ? [(sizeA, alongA, true), (sizeB, [.. alongB, .. upright], false)] : new[] { (sizeA, new List<Rebar>(), true) })
             {
                 var (over, under) = Heights(On, bars, first && upright.Count > 0);
-                (var low, end) = (line - Math.Max(0, over - On(depth) / 2 - 10) - On(depth) / 2 - under, Math.Max(end, start + 20 + On(size) + 25));
+                (var low, end) = (line - Math.Max(0, over - On(depth) / 2 - 10) - On(depth) / 2 - under, Math.Max(end, start + 20 + On(size) + 30));
                 foot = Math.Min(foot, low);
                 if (stacked)
                     line = low - Under;
@@ -214,7 +214,7 @@ public static class FoundationSheet
             var sloped = host is FamilyInstance;
             // No Corte B-B, uma faixa de estribos de cada lado: do mesmo lado, as linhas de uma passariam sobre o texto da outra.
             var rows = Marks(i == 1 ? level : []);
-            Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9 + 13 * (rows.Count / 2), style, "altura", warnings);
+            Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9 + 17 * (rows.Count / 2), style, "altura", warnings);
             if (sloped)
                 EdgeHeight(doc, view, corners, (FamilyInstance)host, faces, style, warnings);
             var center = next + 20 + half;
@@ -232,7 +232,7 @@ public static class FoundationSheet
                 // A faixa de fora só tem linhas nas pontas; uma por estribo passaria sobre o texto da faixa de dentro.
                 foreach (var set in mark.Where(r => k > 1 && r.CanApplyPresentationMode(view)))
                     set.SetPresentationMode(view, RebarPresentationMode.FirstLast);
-                Zones(doc, view, corners, [.. mark], XYZ.BasisZ, view.RightDirection * (k % 2 == 0 ? -1 : 1), 9 + 13 * (k / 2), style, warnings);
+                Zones(doc, view, corners, [.. mark], XYZ.BasisZ, view.RightDirection * (k % 2 == 0 ? -1 : 1), 9 + 17 * (k / 2), style, warnings);
             }
 
             var letter = CutLetter(doc, sheet);

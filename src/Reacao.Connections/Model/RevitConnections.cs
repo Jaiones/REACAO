@@ -82,7 +82,7 @@ public static partial class RevitConnections
     public static int BarsOf(string revitType) => revitType switch
     {
         "Base plate" or "Tube base plate" or "Corner base plate" or "Base plate cut" or "Base plate with traverse, bolted" or "Base plate with traverse, welded" => 1,
-        "Double side clip angle" or "Double side end plate with safety bolt" or "Through plate" or "Moment connection beam to beam" or "Gusset plate for 2 diagonals" or "Gusset plate in center"
+        "Double side clip angle" or "Double side end plate with safety bolt" or "Through plate" or "Gusset plate for 2 diagonals" or "Gusset plate in center"
             or "Two purlins with bolts" or "Two purlins with welds" or "Lap purlin plate"
             or "Double purlin splice angle connection" or "Double purlin splice folded plate connection" or "Double tube brace gusset" => 3,
         "Gusset plate for 3 diagonals" or "Four diagonals - middle gusset plate" or "Triple tube brace gusset" => 4,

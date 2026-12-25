@@ -81,7 +81,6 @@ public class RevitJointsTests
     [InlineData("Double side end plate with safety bolt", "vigas")]
     [InlineData("Double side clip angle", "vigas")]
     [InlineData("Through plate", "vigas")]
-    [InlineData("Moment connection beam to beam", "vigas")]
     [InlineData("Gusset plate for 2 diagonals", "diagonais")]
     [InlineData("Gusset plate in center", "canto")]
     [InlineData("Four diagonals - middle gusset plate", "x")]
