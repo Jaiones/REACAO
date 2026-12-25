@@ -96,6 +96,55 @@ public class PDeltaReuseTests
         }
     }
 
+    [Fact]
+    public void Primeira_ordem_pela_soma_dos_casos_vale_com_laje()
+    {
+        // Laje de 2 × 2 cascas sobre quatro pilares: a membrana das cascas também é a soma dos casos.
+        var model = new StructuralModel();
+        var concrete = new Material("concreto", 30e6, 25, 12.5e6);
+        var top = new Node[3, 3];
+        var id = 0;
+        for (var i = 0; i < 3; i++)
+            for (var j = 0; j < 3; j++)
+                top[i, j] = model.AddNode(++id, 3.0 * i, 3.0 * j, 3.5);
+        var m = 0;
+        foreach (var (i, j) in new[] { (0, 0), (2, 0), (0, 2), (2, 2) })
+        {
+            var b = model.AddNode(++id, 3.0 * i, 3.0 * j, 0);
+            model.AddSupport(Support.Fixed(b));
+            model.AddMember(Frame3(++m, b, top[i, j]));
+        }
+
+        var s = 0;
+        for (var i = 0; i < 2; i++)
+            for (var j = 0; j < 2; j++)
+                model.AddShell(new ShellElement(++s, top[i, j], top[i + 1, j], top[i + 1, j + 1], top[i, j + 1], 0.15, concrete));
+        var g = model.AddLoadCase(new LoadCase("G"));
+        var w = model.AddLoadCase(new LoadCase("V"));
+        foreach (var n in top)
+        {
+            g.Add(new NodalLoad(n, Fz: -150));
+            w.Add(new NodalLoad(n, Fx: 4, Fy: 1));
+        }
+
+        var combination = LoadCase.FromCombination(new LoadCombination("ELU", [(g, 1.4), (w, 1.4)]));
+        var direct = PDeltaAnalysis.Run(model, combination);
+        var factors = new LinearStaticAnalysis.FactorCache();
+        var rg = LinearStaticAnalysis.Run(model, g, factors);
+        var rw = LinearStaticAnalysis.Run(model, w, factors);
+        var summed = PDeltaAnalysis.Run(model, combination, CancellationToken.None, null, 1e-9, 50, factors, [(rg, 1.4), (rw, 1.4)]);
+        Assert.Equal(1, factors.Factored);
+        foreach (var node in model.Nodes)
+        {
+            var (a, b) = (direct.Displacement(node.Id), summed.Displacement(node.Id));
+            Near(a.Ux, b.Ux, relative: 1e-9, absolute: 1e-15);
+            Near(a.Uy, b.Uy, relative: 1e-9, absolute: 1e-15);
+            Near(a.Uz, b.Uz, relative: 1e-9, absolute: 1e-15);
+        }
+
+        Assert.True(summed.Displacement(top[1, 1].Id).Ux > LinearStaticAnalysis.Run(model, combination).Displacement(top[1, 1].Id).Ux * 1.001);
+    }
+
     /// <summary>
     /// Pilar perfeito em balanço com 1,5 vez a carga crítica de Euler π²·EI/(4·L²) (Timoshenko e Gere, Theory of
     /// Elastic Stability, 2ª ed., seção 2.1) e só carga axial: o refinamento não excita o modo de flambagem e
