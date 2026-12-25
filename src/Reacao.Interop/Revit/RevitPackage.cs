@@ -201,7 +201,13 @@ public sealed record RevitSlab(int Number, bool Foundation, IReadOnlyList<RevitP
     /// <summary>Topo plano da sapata piramidal, na face de cima: dele, os panos descem até a borda.</summary>
     public IReadOnlyList<RevitPoint> Plateau { get; init; } = [];
 
-    internal bool IsValid => Number >= 1 && Outline is { Count: >= 3 } && Outline.All(p => p is not null) && Thickness > 0 && Material is not null
+    /// <summary>Camada de baixo da laje aliviada (nervuras, vigotas, painel ou chapa), dentro de <see cref="Thickness"/>; zero = maciça. A de cima, de concreto, é o resto.</summary>
+    public double LowerThickness { get; init; }
+
+    /// <summary>Nome da camada de baixo, que vira material no Revit ("Nervuras 9/49 cm").</summary>
+    public string LowerMaterial { get; init; } = "";
+
+    internal bool IsValid => LowerThickness >= 0 && LowerThickness < Thickness && (LowerThickness == 0 || LowerMaterial is { Length: > 0 }) && Number >= 1 && Outline is { Count: >= 3 } && Outline.All(p => p is not null) && Thickness > 0 && Material is not null
         && Rebars is not null && Rebars.All(r => r is { IsValid: true }) && Piles is not null && Piles.All(p => p is not null) && (Piles.Count == 0 || PileDiameter > 0)
         && EdgeThickness >= 0 && EdgeThickness < Thickness && Plateau is not null && Plateau.All(p => p is not null) && Plateau.Count == (EdgeThickness > 0 ? 4 : 0)
         && Openings is not null && Openings.All(o => o is { Count: >= 3 } && o.All(p => p is not null));

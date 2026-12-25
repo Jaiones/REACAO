@@ -16,5 +16,8 @@
   "memorial.fileName.Summary": "memorial-resumo",
   "memorial.fileName.Technical": "memorial-tecnico",
   "memorial.fileName.Tutorial": "apostila",
-  "tip.report.memorial": "Gera o memorial de cálculo em HTML (resumo, técnico ou apostila) com as verificações de aço e concreto; o PDF sai pela impressão do navegador."
+  "tip.report.memorial": "Gera o memorial de cálculo em HTML (resumo, técnico ou apostila) com as verificações de aço e concreto; o PDF sai pela impressão do navegador.",
+  "memorial.generatePdf": "Gerar PDF",
+  "exchange.export.html": "Gravar o memorial em HTML",
+  "exchange.export.pdf": "Gravar o memorial em PDF"
 }

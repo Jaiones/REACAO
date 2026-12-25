@@ -38,7 +38,9 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
         // A folha das lajes não tem montagem: a tabela dela é achada pelo nível.
         var slabs = changed.OfType<Rebar>().Select(r => r.GetHostId()).Distinct().Select(doc.GetElement).OfType<Floor>()
             .Where(f => BarNumbers.Of(f) is not null && !ModelReader.IsFoundation(f)).ToList();
-        if (assemblies.Count == 0 && slabs.Count == 0)
+        // A peça igual à desenhada não tem montagem, mas as barras dela contam na folha.
+        var keyed = assemblies.Count > 0 || changed.OfType<Rebar>().Any(b => SheetKey.Of(b).Length > 0);
+        if (!keyed && slabs.Count == 0)
             return;
         foreach (var bar in changed.OfType<Rebar>().Where(r => slabs.Exists(s => s.Id == r.GetHostId())))
             SlabSheet.Retag(bar, bar.NumberOfBarPositions);
@@ -47,7 +49,7 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
         foreach (var copy in collector.OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>().ToList())
         {
             // Folha presa por outra pessoa no modelo compartilhado: mover a tabela barraria a mudança do vergalhão.
-            if (doc.GetElement(copy.ScheduleId) is not ViewSchedule table || !(assemblies.Contains(table.AssociatedAssemblyInstanceId) || SlabSheet.IsTable(table, slabs))
+            if (doc.GetElement(copy.ScheduleId) is not ViewSchedule table || !(assemblies.Contains(table.AssociatedAssemblyInstanceId) || (keyed && PieceSheets.IsSheetTable(table)) || SlabSheet.IsTable(table, slabs))
                 || (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, copy.Id) == CheckoutStatus.OwnedByOtherUser))
                 continue;
             var step = XYZ.BasisX / 304.8;

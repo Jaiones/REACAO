@@ -630,8 +630,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
             Ma = l.Ma * cos + l.Mb * sin, Mb = -l.Ma * sin + l.Mb * cos, Ha = l.Ha * cos + l.Hb * sin, Hb = -l.Ha * sin + l.Hb * cos,
         };
         var first = loads.Select(ToAxes).ToList();
-        // shortcut: o segundo pilar da associada entra só com N2 nas combinações de serviço; trazer os esforços dele por combinação quando a tela tiver a segunda tabela.
-        var second = loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
+        // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
+        // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.
+        var fromModel = IsCombined ? SecondColumnLoads(record.Columns[1].Node) : [];
+        var second = fromModel.Count > 0
+            ? fromModel.Select(ToAxes).ToList()
+            : loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
+        if (IsCombined && fromModel.Count == 0)
+            Notes.Add(_l["foundations.note.secondOnlyN"]);
         var result = FoundationDesigner.Check(record, n => n == record.Columns[0].Node ? first : second,
             n => _document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0));
 
@@ -644,6 +650,27 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
         Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+    }
+
+    /// <summary>
+    /// Esforços do pilar 2 da associada em cada combinação do último cálculo, na mesma convenção da aba Cargas (eixos do
+    /// modelo); vazio sem resultado ou sem apoio no nó.
+    /// </summary>
+    private List<FoundationLoad> SecondColumnLoads(int node)
+    {
+        var set = _results();
+        if (set.Model is null || set.Model.Supports.All(x => x.Node.Id != node))
+            return [];
+        var list = new List<FoundationLoad>();
+        foreach (var c in new ResultDesignForces(set).Combinations)
+        {
+            if (set.States.FirstOrDefault(x => x.Name == c.Name)?.State is not { } state)
+                continue;
+            var r = state.Reaction(node);
+            list.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, -r.My, r.Mx, -r.Fx, -r.Fy));
+        }
+
+        return list;
     }
 
     /// <summary>

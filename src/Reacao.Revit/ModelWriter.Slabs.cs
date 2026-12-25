@@ -127,18 +127,21 @@ internal sealed partial class ModelWriter
         return warnings;
     }
 
-    /// <summary>Tipo de uma camada só, com a espessura e o material pedidos; sem ele, copia o do elemento ou outro do projeto.</summary>
+    /// <summary>Tipo com a espessura e o material pedidos, de uma camada ou, na laje aliviada, de duas; sem ele, copia o do elemento ou outro do projeto.</summary>
     private FloorType? SlabType(RevitSlab slab, Floor? here)
     {
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(FloorType)).Cast<FloorType>().Where(t => t.IsFoundationSlab == slab.Foundation).ToList();
         var wanted = package.MaterialNamed(slab.Material);
-        var thickness = ModelReader.ToFeet(slab.Thickness);
+        var lower = new RevitMaterial(slab.LowerMaterial);
+        var (thickness, below) = (ModelReader.ToFeet(slab.Thickness), ModelReader.ToFeet(slab.LowerThickness));
+        var count = below > 0 ? 2 : 1;
         bool Fits(FloorType type)
         {
             using var layers = type.GetCompoundStructure();
-            return layers is { LayerCount: 1 } && Math.Abs(layers.GetWidth() - thickness) < ModelReader.ToFeet(0.0005)
-                && doc.GetElement(layers.GetMaterialId(0)) is Material m && new RevitMaterial(m.Name, wanted.Kind).Matches(wanted);
+            return layers is not null && layers.LayerCount == count && Math.Abs(layers.GetWidth() - thickness) < ModelReader.ToFeet(0.0005)
+                && doc.GetElement(layers.GetMaterialId(0)) is Material m && new RevitMaterial(m.Name, wanted.Kind).Matches(wanted)
+                && (count == 1 || (Math.Abs(layers.GetLayerWidth(1) - below) < ModelReader.ToFeet(0.0005) && doc.GetElement(layers.GetMaterialId(1))?.Name == lower.Name));
         }
 
         var current = types.Find(t => t.Id == here?.GetTypeId());
@@ -151,12 +154,16 @@ internal sealed partial class ModelWriter
             return null;
         using var before = source.GetCompoundStructure();
         var material = MaterialFor(wanted, before is { LayerCount: > 0 } ? doc.GetElement(before.GetMaterialId(Math.Max(0, before.StructuralMaterialIndex))) as Material : null);
-        var name = $"{(slab.Foundation ? "Fundação" : "Laje")} {slab.Thickness * 1000:0} mm {slab.Material}";
+        var name = $"{(slab.Foundation ? "Fundação" : "Laje")} {slab.Thickness * 1000:0} mm {slab.Material}{(count > 1 ? $" - {lower.Name}" : "")}";
         var free = name;
         for (var i = 2; types.Exists(t => t.Name == free); i++)
             free = $"{name} ({i})";
         var type = (FloorType)source.Duplicate(free);
-        using var structure = CompoundStructure.CreateSingleLayerCompoundStructure(MaterialFunctionAssignment.Structure, thickness, material.Id);
+        // De cima para baixo: a capa e o que fica sob ela.
+        List<CompoundStructureLayer> parts = [new(thickness - below, MaterialFunctionAssignment.Structure, material.Id)];
+        if (count > 1)
+            parts.Add(new(below, MaterialFunctionAssignment.Structure, MaterialFor(lower, material).Id));
+        using var structure = CompoundStructure.CreateSimpleCompoundStructure(parts);
         // Laje só aceita camada sem acabamento de borda, e a estrutura nova vem com o das paredes.
         structure.EndCap = EndCapCondition.NoEndCap;
         structure.StructuralMaterialIndex = 0;
