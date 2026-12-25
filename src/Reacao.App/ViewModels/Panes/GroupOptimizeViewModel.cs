@@ -126,13 +126,16 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
 
         IsBusy = true;
         Message = _l.Format("optgroups.progress", 1);
-        var progress = new Progress<string>(n => { if (!run.IsCancellationRequested) Message = _l.Format("optgroups.progress", n); });
+        // Progress<T> entrega o aviso depois, noutro fio: um aviso atrasado não pode apagar a mensagem final.
+        var finished = 0;
+        var progress = new Progress<string>(n => { if (!run.IsCancellationRequested && Volatile.Read(ref finished) == 0) Message = _l.Format("optgroups.progress", n); });
         try
         {
             var analyze = _analyze ?? (Linear is { HasResults: true } linear && !SecondOrder
                 ? d => ReferenceEquals(d, _document) ? new Reacao.Editor.Results.ResultDesignForces(linear) : GroupOptimizer.Analyze(d)
                 : null);
             var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio, secondOrder: SecondOrder), run.Token);
+            Volatile.Write(ref finished, 1);
             foreach (var g in result.Groups)
                 Rows.Add(new GroupOptimizeRow(g));
             Totals = _l.Format("optgroups.totals", result.MassBefore.ToString("N0", _l.Culture), result.MassAfter.ToString("N0", _l.Culture),
