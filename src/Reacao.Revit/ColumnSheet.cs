@@ -27,7 +27,10 @@ public static class ColumnSheet
     /// <returns>O canto da tabela de ferros na folha.</returns>
     private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
     {
-        var corners = Corners(column);
+        var faces = Faces(column);
+        var edges = Corners(column);
+        // Com vigas unidas no topo, as arestas param no fundo delas, mas a face de cima continua lá.
+        List<XYZ> corners = [.. edges, .. faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).Select(f => f.Origin.Z).Distinct().SelectMany(z => edges.Select(p => new XYZ(p.X, p.Y, z)))];
         var (bottom, top) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
         var transverse = rebars.Where(IsTransverse).ToList();
         var longitudinal = rebars.Except(transverse).ToList();
@@ -61,7 +64,6 @@ public static class ColumnSheet
         double Width(View view) => PaperOf(Extent(corners, view.RightDirection), view);
         var up = area.Height - 35 - PaperOf(rise, sideH);
         var down = up - PaperOf(top - bottom, sideH);
-        var faces = Faces(column);
         var style = DimensionStyle(doc, "Reação cm", 0.1);
         var details = DetailType(doc, warnings);
         var tag = TagType(doc, "chamada", warnings);
