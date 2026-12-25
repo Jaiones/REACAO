@@ -25,6 +25,7 @@ Como ler a coluna "Causa":
 | Bases de pilar | SCI P460, exemplo 1 | Placa 6% mais grossa no Reação | Nenhum |
 | Ligações de momento | SCI P398, exemplo C.1 (pela malha) | Reação reprova no M_j,Rd do livro (linha 1 a 1,20) | Nenhum (lado seguro) |
 | Tubos (emendas e bases) | SCI P358, exemplos 3, 4 e 5 | Iguais | Nenhum |
+| Projetos completos (galpão, prédio de aço e prédio de concreto) | Três monografias de acesso aberto da UFMG e da UFRJ | Esforços até 4%; cada diferença maior tem causa | **Sim**, uma: seção composta com perfil do usuário saía "não verificada", corrigida |
 | Madeira NBR 7190:2022 | Sem exemplo público resolvido de flexocompressão pela edição de 2022 | Pendente | Pendente |
 
 ## Concreto armado (NBR 6118:2023)
@@ -192,6 +193,61 @@ Detalhes em [benchmarks.md](benchmarks.md), na seção "Vento: exemplos resolvid
 ## Estabilidade global
 
 Teste: `GlobalStabilityTests`. Os casos são γz de três pavimentos e do pilar em balanço, comparado com a solução fechada u = H·h³/(3·EI), α com o pilar equivalente e B2 com a classificação da NBR 8800:2024. O P-Delta confere com o fator k/(k − ΣP/h) (ver "Estabilidade e dinâmica" em [benchmarks.md](benchmarks.md)). Não há, nos arquivos do projeto, um edifício publicado com γz e P-Delta resolvidos para comparar de ponta a ponta.
+
+## Projetos completos de acesso aberto
+
+Três trabalhos acadêmicos com todos os números, escolhidos por serem bem diferentes entre si, foram refeitos no Reação do carregamento à verificação. Cada um é um teste do CI; a tolerância de cada número está no teste. Aqui ficam só os números necessários à comparação.
+
+### Galpão de perfis formados a frio
+
+Fonte: J. M. Maia, monografia de especialização, UFMG (repositorio.ufmg.br). Pórtico em dois Ue em caixão, NBR 14762:2010. Teste: `OpenAccessShedTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Análise elástica da 1ª iteração | reação 2,56 / 34,25 / 12,82 kN | iguais | Nenhuma |
+| 2ª ordem em FD1 (kN·m) | 81,97 e 83,90 | 80,97 e 82,60 | Método: B1 e B2 lá, P-Delta aqui (até 2%) |
+| M_Rd (kN·m) e χ | 146,26 e 0,669 | 145,92 e 0,669 | Arredondamento: inércia até 0,25% menor, com os cantos arredondados |
+| Flecha e deslocamento lateral (mm) | 39,46 e 12,83 | 39,55 e 12,86 | Arredondamento |
+| N_c,Rd do pilar (kN) | 391,25 | 592 | Erro da fonte: divide por π, e não por π², na força elástica N_ℓ (a favor da segurança) |
+| Momento em FD2 (kN·m) | 138,33 | 125,99 | Erro da fonte: B2 maior que 1 com os pilares tracionados (a favor da segurança) |
+| Estrutura deslocável na 2ª iteração | reação de 34,25 kN | 32,93 kN | Erro da fonte: usa a reação da iteração anterior (4%) |
+| Cortante resistente (kN) | 120,52 | o dobro | Erro da fonte: conta uma das duas almas (a favor da segurança) |
+| Interação N + M | soma dos quadrados | soma linear (9.9) | Erro da fonte, contra a segurança: 0,95 vira 0,98, ainda atende |
+
+### Prédio de aço de dois pavimentos
+
+Fonte: W. G. F. da Silva, monografia de especialização, UFMG, 2011 (repositorio.ufmg.br). Pórtico de 12 m com tesoura, NBR 8800:2008. Teste: `OpenAccessSteelBuildingTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Momentos em 5 combinações | 40 valores | média abaixo de 2%, pior 4,1% | A rigidez da tesoura não foi publicada |
+| 2ª ordem em C6 (kN·m) | 293,57; 522,01; 650,12 | até 0,5% | Método: MAES lá, P-Delta aqui |
+| Tesoura | 6 forças | até 0,2% | Arredondamento |
+| Dupla cantoneira (kN) | 106,93 e 20,85 | 108,45 e 20,98 | Arredondamento do catálogo (até 1,6%) |
+| Seções da análise | W 250 × 62 e PS 550 × 64 | as mesmas, para comparar | Erro da fonte: dimensiona W 310 × 79 e PS 600 × 111 com esforços das seções preliminares; com as finais o momento no vão sobe 4% a 5% |
+| Normal do pilar em C10 (kN) | 473,86 | 408 | Erro da fonte: repete o valor de C4 (a favor da segurança) |
+| Compressão do pilar | Q = 2,00 | Q = 1 | Erro da fonte, contra a segurança: dobra a resistência |
+| M_Rd do pilar (kN·m) | 376 | 338,2 | Erro da fonte, contra a segurança: C_b multiplica também a flambagem da mesa. A interação passa de 0,81 a 0,95, ainda atende |
+| Viga sem travamento, C_b | 2,39 | 1,27 | Erro da fonte, contra a segurança: C_b tirado das pontas. A viga só atende (0,70) com a trava das vigas secundárias a cada 3 m |
+
+### Prédio residencial de concreto
+
+Fonte: R. F. Paiva, trabalho de conclusão de curso, UFRJ Macaé, 2023 (pantheon.ufrj.br/handle/11422/20060). Nove níveis, C25, pórticos nas duas direções, NBR 6118:2014. Teste: `OpenAccessConcreteBuildingTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Deslocamento do topo com 1 kN (mm) | 0,0790 e 0,1166 | 0,0789 e 0,1166 | Nenhuma |
+| Vento frequente, 18 valores (cm) | 0,06 a 0,60 | iguais na casa publicada | Nenhuma |
+| γz (x e y) | 1,07 e 1,10 | 1,070 e 1,098 com o módulo da edição de 2014 | Edição: em 2014 os fatores 0,4 e 0,8 valem sobre E_ci. Em 2023 valem sobre E_cs, que pode crescer 10% (15.5.1): y passa a 1,103, ou 1,114 sem os 10%, e deixa de ser de nós fixos |
+| Vento no pilar P2 e na viga V1 | 57,04 e 50,10 kN·m; 17,89 kN | até 0,5% | A fonte põe a fundação 0,50 m abaixo do térreo nesta conta e não no γz |
+| V1, carga vertical (kN·m) | 24,34 no vão; 38,57 no apoio | iguais com os pilares da fonte | Erro da fonte: usa a inércia fraca dos pilares, mas a planta tem 50 cm no plano. Com a certa, o momento da ponta vai de 10,4 a 24,0, contra a segurança, e o do vão cai a 18,8 |
+| Flecha da V1 (mm) | 0,422 | 0,437 | Sem causa identificada (3,5%); o limite é 17,3 mm |
+| V1, armaduras (cm²) | 1,87 e 5,62; V_Rd2 477,32 kN | iguais | Nenhuma |
+| Laje nervurada, M e flecha | 19,18 e 14,95 kN·m/m; 0,705 cm | até 1% | Método: tabela de placa lá, elementos finitos aqui |
+| Laje nervurada, armadura (cm²/nervura) | 1,67 e 1,29 | iguais | Nenhuma |
+| Laje em balanço | 14,16 kN·m/m; 7,74 cm²/m | iguais com os dados da fonte | Erro da fonte, contra a segurança: esquece o γn = 1,45 dos balanços de 10 cm (13.2.4.1). Também aplica 2,0 em vez de 1,1 kN·m/m na borda. Com os dois acertos, 10 cm não bastam com armadura simples |
+| P2, menor dimensão (kN·m) | 48,2 | 51,8 | Erro da fonte: a excentricidade de 2ª ordem dela dá 1,39 cm, e não 1,1 cm. Precisaria de 18,5 cm², e não 16,4; os 6 φ 20 adotados (18,85 cm²) atendem |
+| P2, maior dimensão (kN·m) | 44,91 | 79,86 | Erro da fonte, contra a segurança: deixa de fora o momento do vento na base. Os 6 φ 20 atendem |
 
 ## Omissões silenciosas
 
