@@ -252,6 +252,15 @@ public sealed class ConnectionsModuleTests : IDisposable
         var row = c.EndForces.Single();
         row.Vz = "20";
         row.My = "10";
+
+        // O modelo muda com a conta no meio: os números não aparecem na ligação editada.
+        var stale = c.FemStressCommand.ExecuteAsync(null);
+        _s.Vm.Session.History.Execute(ModelEdits.MoveNodes([1], 0, 0, -0.01));
+        await stale;
+        Assert.Equal(_s.L["connections.fem.changed"], c.FemResult);
+        Assert.Empty(c.FemParts);
+        _s.Vm.Undo();
+
         row.N = "x";
         await c.FemStressCommand.ExecuteAsync(null);
         Assert.Equal(_s.L.Format("connections.error.forceRow", row.Combination), c.Error);

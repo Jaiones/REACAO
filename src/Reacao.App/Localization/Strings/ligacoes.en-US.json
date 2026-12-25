@@ -194,6 +194,7 @@
   "connections.tab.fem": "Analysis",
   "connections.fem.hint": "Shell mesh of the plates and of a stretch of each member, bolts as bars and welds as rigid links, in the Reação solver (linear elastic analysis). It takes from seconds to tens of seconds.",
   "connections.fem.stiffnessButton": "Rotational stiffness",
+  "connections.fem.changed": "The connection or the model changed during the calculation. Run it again.",
   "connections.fem.running": "Meshing and solving…",
   "connections.fem.stiffness": "Connection {0}: S_j,ini = {1} kN·m/rad, {2} by NBR 8800 (6.1.2), with the beam span in the model.",
   "connections.fem.rigidity.Pinned": "pinned",

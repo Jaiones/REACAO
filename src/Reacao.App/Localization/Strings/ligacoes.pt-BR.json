@@ -194,6 +194,7 @@
   "connections.tab.fem": "Cálculo",
   "connections.fem.hint": "Malha de cascas das chapas e de um trecho de cada barra, parafusos como barras e soldas como elos rígidos, no solver do Reação (análise linear elástica). A conta leva de segundos a dezenas de segundos.",
   "connections.fem.stiffnessButton": "Rigidez à rotação",
+  "connections.fem.changed": "A ligação ou o modelo mudou durante a conta. Rode de novo.",
   "connections.fem.running": "Calculando a malha…",
   "connections.fem.stiffness": "Ligação {0}: S_j,ini = {1} kN·m/rad, {2} pela NBR 8800 (6.1.2), com o vão da viga no modelo.",
   "connections.fem.rigidity.Pinned": "rotulada",

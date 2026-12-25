@@ -96,6 +96,7 @@ public sealed partial class MainWindowViewModel
             WhenClosed(checks, () =>
             {
                 Interaction.PropertyChanged -= select;
+                checks.Abandon();
                 checks.ClearColorsCommand.Execute(null);
             });
         }

@@ -32,7 +32,11 @@ public sealed partial class MainWindowViewModel
                     Display.NodeColorOverride = checks.NodeColors;
             };
             // Fechar a faixa tira as cores dos nós.
-            WhenClosed(checks, () => Display.NodeColorOverride = null);
+            WhenClosed(checks, () =>
+            {
+                checks.Abandon();
+                Display.NodeColorOverride = null;
+            });
         }
 
         Dock.ActivateView(Dock.View3D);
