@@ -60,7 +60,7 @@ public sealed class ApostilaTests
         Assert.Empty(doc.Bibliography);
         var html = doc.ToHtml();
         Assert.Contains("Quadro de aproveitamentos", html);
-        Assert.Contains("Tração (5.2.2)", html);
+        Assert.Contains("Tração — item 5.2.2", html);
         Assert.Contains("0,48", html); // 1500 / 3136,4
         Assert.Contains("não verificado", html);
         Assert.DoesNotContain("Ações e combinações", html);
@@ -80,7 +80,7 @@ public sealed class ApostilaTests
         var html = doc.ToHtml();
         Assert.Contains("Ações e combinações", html);
         Assert.Contains("<td>permanente</td>", html);
-        Assert.Contains("3136,4", html);
+        Assert.Contains("3.136,4", html);
         Assert.Contains("A seção não veio de um perfil de catálogo.", html);
         Assert.DoesNotContain("Passo com livro", html);
     }

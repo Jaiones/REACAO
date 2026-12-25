@@ -19,7 +19,10 @@ public sealed record StairFlight(double Alpha, double Load, double Md, double Vd
 /// <summary>Serviço do lance: flecha total e limite (m), abertura de fissuras e limite (m).</summary>
 public sealed record StairService(double Deflection, double DeflectionLimit, double CrackWidth, double CrackLimit)
 {
-    public bool Ok => Deflection <= DeflectionLimit && CrackWidth <= CrackLimit;
+    public bool Ok => Deflection <= DeflectionLimit && CrackWidth <= CrackLimit && SteelRatio <= 1 + 1e-9;
+
+    /// <summary>Armadura do ELU sobre a adotada (0 quando não informada): acima de 1 a adotada não basta no ELU.</summary>
+    public double SteelRatio { get; init; }
 }
 
 /// <summary>Trecho do vão da escada na horizontal: lance (espelho e piso) ou patamar (espelho zero).</summary>
@@ -129,9 +132,10 @@ public static class Stair
     /// <param name="ecs">Módulo secante Ecs, kN/m².</param>
     /// <param name="steel">Armadura principal adotada, m²/m.</param>
     /// <param name="diameter">φ da armadura principal, m.</param>
+    /// <param name="required">As do ELU (m²/m, <see cref="Design(IReadOnlyList{StairSegment}, double, double, double, ConcreteDesignParameters, double, double)"/>); com ela, adotada abaixo da necessária não atende.</param>
     public static StairService Service(IReadOnlyList<StairSegment> segments, double h, double finish, double live,
         ConcreteDesignParameters concrete, double ecs, double steel, double diameter, double edge = 0.03,
-        double psi1 = 0.4, double psi2 = 0.3, double crackLimit = 0.3e-3, double t0Months = 1)
+        double psi1 = 0.4, double psi2 = 0.3, double crackLimit = 0.3e-3, double t0Months = 1, double required = 0)
     {
         if (!(ecs > 0 && steel > 0 && diameter > 0 && h > edge))
             throw new ArgumentException("Exige Ecs, armadura e φ maiores que zero e h maior que a borda.");
@@ -143,6 +147,6 @@ public static class Stair
         var deflection = 5 * mqp * span * span / (48 * stiffness.EI) * (1 + BeamDeflection.CreepFactor(t0Months));
         var sigma = BeamCracking.SteelStress(1, d, steel, mfr);
         var crack = BeamCracking.Width(diameter, sigma, steel / Math.Min(edge + 7.5 * diameter, h / 2), concrete).Wk;
-        return new StairService(deflection, span / 250, crack, crackLimit);
+        return new StairService(deflection, span / 250, crack, crackLimit) { SteelRatio = required / steel };
     }
 }

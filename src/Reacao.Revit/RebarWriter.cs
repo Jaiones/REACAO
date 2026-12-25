@@ -5,7 +5,7 @@ using Reacao.Interop.Revit;
 namespace Reacao.Revit;
 
 /// <summary>Elemento de concreto que recebe a armadura.</summary>
-/// <param name="Name">Para os avisos: "barra 3", "fundação 1".</param>
+/// <param name="Name">Para os avisos: "da viga 3", "da fundação 1".</param>
 /// <param name="Element">Nulo quando o elemento não está no projeto.</param>
 /// <param name="Axes">Direções em que a posição das barras fica presa às faces; vazio na barra, que usa a dos estribos.</param>
 internal sealed record RebarHost(string Name, Element? Element, IReadOnlyList<RevitRebar> Rebars, IReadOnlyList<XYZ> Axes)
@@ -15,11 +15,12 @@ internal sealed record RebarHost(string Name, Element? Element, IReadOnlyList<Re
     {
         var bars = ModelReader.Bars(doc).Where(b => BarNumbers.Of(b) is not null).GroupBy(b => BarNumbers.Of(b)!.Value).ToDictionary(g => g.Key, g => g.First());
         var slabs = ModelReader.Slabs(doc);
-        return package.Rebars.GroupBy(r => r.Bar).Select(g => new RebarHost($"barra {g.Key}", bars.GetValueOrDefault(g.Key), g.ToList(), []))
+        return package.Rebars.GroupBy(r => r.Bar).Select(g => (Id: g.Key, Element: bars.GetValueOrDefault(g.Key), Rebars: g.ToList()))
+            .Select(g => new RebarHost($"{(g.Element?.Category.BuiltInCategory switch { BuiltInCategory.OST_StructuralColumns => "do pilar", null => "da barra", _ => "da viga" })} {g.Id}", g.Element, g.Rebars, []))
             .Concat(package.Slabs.Where(s => s.Rebars.Count > 0).Select(s =>
             {
                 var side = (ModelWriter.Feet(s.Outline[1]) - ModelWriter.Feet(s.Outline[0])).Normalize();
-                return new RebarHost($"{(s.Foundation ? "fundação" : "laje")} {s.Number}",
+                return new RebarHost($"{(s.Foundation ? "da fundação" : "da laje")} {s.Number}",
                     s.Foundation ? ModelReader.Foundation(doc, s.Number) : slabs.Find(f => BarNumbers.Of(f) == s.Number && !ModelReader.IsFoundation(f)), s.Rebars, [side, XYZ.BasisZ.CrossProduct(side), XYZ.BasisZ]);
             })).ToList();
     }
@@ -54,13 +55,13 @@ internal sealed class RebarWriter(Document doc)
         {
             if (target.Element is not { } host)
             {
-                _warnings.Add($"Armadura da {target.Name}: o elemento não está no Revit.");
+                _warnings.Add($"Armadura {target.Name}: o elemento não está no Revit.");
                 continue;
             }
 
             if (!RebarHostData.IsValidHost(host))
             {
-                _warnings.Add($"Armadura da {target.Name}: o elemento do Revit não aceita vergalhão; confira se o material dele é concreto.");
+                _warnings.Add($"Armadura {target.Name}: o elemento do Revit não aceita vergalhão; confira se o material dele é concreto.");
                 continue;
             }
 
@@ -104,9 +105,10 @@ internal sealed class RebarWriter(Document doc)
             var ghosts = gone.Select(r => (r.Id, Bar: new RevitGoneRebar(RebarSheet.MarkOf(r), ModelReader.Meters(RebarSheet.Axis(r)[0]), moved.Find(m => m.Rebar.Id == r.Id).Source))).ToList();
             if (moved.Count > 0)
             {
+                // Em viga e pilar não há direção para medir: sai só a quantidade.
                 string Off((RevitRebar Source, Rebar Rebar) m) => string.Join("; ", target.Axes.Select(a => (Here: Reach(m.Rebar, a), There: Reach(m.Source, a)))
                     .Select(r => $"{ModelReader.ToMeters(r.Here.Low - r.There.Low) * 1000:0} e {ModelReader.ToMeters(r.Here.High - r.There.High) * 1000:0} mm"));
-                _warnings.Add($"Armadura da {target.Name}: criadas de novo por não chegarem ao lugar: {string.Join(", ", moved.GroupBy(m => m.Source.Mark).Select(g => $"{g.Count()} {g.Key} ({Off(g.First())})"))}.");
+                _warnings.Add($"Armadura {target.Name}: criadas de novo por não chegarem ao lugar: {string.Join(", ", moved.GroupBy(m => m.Source.Mark).Select(g => $"{g.Count()} {g.Key}{(target.Axes.Count > 0 ? $" ({Off(g.First())})" : "")}"))}.");
             }
 
             doc.Delete(gone.Select(r => r.Id).ToList());
@@ -132,7 +134,7 @@ internal sealed class RebarWriter(Document doc)
             {
                 static string Marks(IEnumerable<(ElementId Id, string Mark)> bars) => string.Join(", ", bars.Select(b => b.Mark).Distinct().Order(StringComparer.Ordinal));
                 var drawn = alone.Where(a => _details.Exists(d => d.Rebar == a.Id) || _labels.Exists(l => l.Rebar == a.Id)).ToList();
-                _warnings.Add($"Armadura da {target.Name}: barras antigas apagadas sem outra no lugar, de {Marks(alone)}." +
+                _warnings.Add($"Armadura {target.Name}: barras antigas apagadas sem outra no lugar, de {Marks(alone)}." +
                     (drawn.Count > 0 ? $" Na folha, refaça o detalhe de dobra ou a etiqueta de {Marks(drawn)}, se a posição ainda existir." : ""));
             }
 
@@ -174,7 +176,7 @@ internal sealed class RebarWriter(Document doc)
             }
 
             if (moved.Count > 0)
-                _warnings.Add($"Armadura da {bar.Key}: o Revit não manteve a posição de {string.Join(", ", moved)}.");
+                _warnings.Add($"Armadura {bar.Key}: o Revit não manteve a posição de {string.Join(", ", moved)}.");
         }
 
         return _warnings;
@@ -196,7 +198,7 @@ internal sealed class RebarWriter(Document doc)
         // O acusado pode não ser do pacote: a barra que o usuário pôs numa peça que mudou de lugar também entra no aviso.
         var names = targets.Where(t => t.Element is not null).DistinctBy(t => t.Element!.Id).ToDictionary(t => t.Element!.Id, t => t.Name);
         return accused.Select(doc.GetElement).OfType<Rebar>().Where(r => doc.GetElement(r.GetHostId()) is { } host && !JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).Prepend(host).Any(e => Touches(e, r))).GroupBy(r => r.GetHostId())
-            .Select(g => $"Armadura da {names.GetValueOrDefault(g.Key, $"peça {g.Key}")}: ficou fora da peça {string.Join(", ", g.Select(r => $"{RebarSheet.MarkOf(r)} (vergalhão {r.Id})"))}. Confira o lugar da peça no Revit.").ToList();
+            .Select(g => $"Armadura {names.GetValueOrDefault(g.Key, $"da peça {g.Key}")}: ficou fora da peça {string.Join(", ", g.Select(r => $"{RebarSheet.MarkOf(r)} (vergalhão {r.Id})"))}. Confira o lugar da peça no Revit.").ToList();
     }
 
     /// <summary>Armaduras que o Reação criou nestes elementos.</summary>
@@ -488,7 +490,7 @@ internal sealed class RebarWriter(Document doc)
             useExistingShapeIfPossible: true, createNewShape: true);
         if (rebar is null)
         {
-            _warnings.Add($"Armadura {r.Mark} da {name}: o Revit não aceitou a forma.");
+            _warnings.Add($"Armadura {r.Mark} {name}: o Revit não aceitou a forma.");
             return null;
         }
 
@@ -545,7 +547,7 @@ internal sealed class RebarWriter(Document doc)
         }
 
         if (failed.Count > 0)
-            _warnings.Add($"Armadura da {target.Name}: o Revit não prendeu a posição de {string.Join(", ", failed)}.");
+            _warnings.Add($"Armadura {target.Name}: o Revit não prendeu a posição de {string.Join(", ", failed)}.");
         _held.RemoveAll(h => created.Exists(c => c.Rebar.Id == h.Rebar.Id));
         _held.AddRange(created.SelectMany(c => axes.Select(a => (target.Name, c.Source, c.Rebar, a))));
     }

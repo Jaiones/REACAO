@@ -96,9 +96,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
-        return design.Role == MemberRole.Column
+        var result = design.Role == MemberRole.Column
             ? Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle)
             : Beam(m, b, h, flange, edge, concrete, stations, model, forces, criteria);
+        return WithAdopted(model, m, result);
     }
 
     // Mesa superior de viga T ou L, comprimida pelo My positivo (traciona a face −z, MemberChecks).
@@ -424,6 +425,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (worst is null)
             return Refuse(m, "SEM_ESFORCOS", "O pilar não tem esforços nas combinações últimas.");
         List<MemberCheck> checks = [worst];
+        if (!circle && Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9)
+        {
+            if (WallStrip(m, b, h, leY, leZ, edge, gammaN, concrete, ordered.Select(c => (c.Name, c.S)).ToList()) is not { } wall)
+                return Refuse(m, "PILAR_PAREDE_ESBELTO", "Lâmina de pilar-parede com λ ≥ 90: o processo aproximado de 15.9.3 não vale; aumente a espessura ou trave a lâmina.");
+            checks.Add(wall);
+        }
+
         // Cortante nas duas direções (17.4.2.2, modelo I, a favor da segurança sem o acréscimo de Vc pela compressão).
         if (circle)
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "CORTANTE_PILAR_CIRCULAR", "A força cortante do pilar circular não foi verificada (17.4)."));
@@ -447,6 +455,56 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         }
 
         return new MemberCheckResult(m.Id, null, checks, notes);
+    }
+
+    /// <summary>
+    /// Pilar-parede (maior lado ≥ 5 vezes o menor, 15.9.1): efeito localizado de 2ª ordem pelo processo aproximado de
+    /// 15.9.3. A lâmina se divide em faixas de até 3t ≤ 1 m (<see cref="WallColumn.Strips"/>); a faixa mais comprimida,
+    /// com Ni de Nd e do momento no plano e o momento fora do plano por metro vezes a largura, vira pilar isolado de
+    /// espessura t com o ℓe fora do plano. null quando λ da lâmina passa de 90 (limite do processo).
+    /// </summary>
+    private static MemberCheck? WallStrip(Member m, double b, double h, double leY, double leZ, double edge, double gammaN,
+        ConcreteDesignParameters concrete, IReadOnlyList<(string Name, IReadOnlyList<SectionForces> S)> combinations)
+    {
+        // b no eixo y e h no z: com b comprido a lâmina fica no plano y, o momento fora do plano é My (usa h) e ℓe é o de y.
+        var alongY = b >= h;
+        var (length, t, le) = alongY ? (b, h, leY) : (h, b, leZ);
+        if (le * Math.Sqrt(12) / t >= 90)
+            return null;
+        MemberCheck? worst = null;
+        foreach (var (name, raw) in combinations)
+        {
+            var s = raw.Select(f => f with { N = gammaN * f.N, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList();
+            var nd = -s.Min(f => f.N);
+            if (!(nd > 0))
+                continue;
+            Func<SectionForces, double> outOf = alongY ? f => f.My : f => f.Mz, inPlane = alongY ? f => f.Mz : f => f.My;
+            var strips = WallColumn.Strips(length, t, nd, s.Max(f => Math.Abs(inPlane(f))), 0);
+            var strip = strips.MaxBy(x => x.Nd)!;
+            if (!(strip.Nd > 0))
+                continue;
+            var share = strip.Width / length;
+            var moment = ColumnSecondOrder.Design(strip.Width, t, le, strip.Nd, outOf(s[^1]) * share, outOf(s[0]) * share, concrete);
+            var total = Math.Max(moment.MdTotal, s.Max(f => Math.Abs(outOf(f))) * share);
+            var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, _ => (total, 0), concrete, out var reached);
+            var asMin = ColumnDetailing.MinimumSteel(strip.Nd, strip.Width * t);
+            var asReq = Math.Max(steel, asMin);
+            var u = reached ? asReq / (0.04 * strip.Width * t) : double.PositiveInfinity;
+            if (worst is not null && !(u > worst.Utilization))
+                continue;
+            worst = new MemberCheck("PILAR_PAREDE", "Pilar-parede: faixa mais comprimida", Norm with { Item = "15.9.3" }, name, 0, u,
+                Step("PILAR_PAREDE", "Efeito localizado de 2ª ordem (faixa isolada)", "As,faixa ≤ 0,04·a·t", u,
+                    Sym("faixas", strips.Count, "", "número de faixas de largura até 3t ≤ 1 m"),
+                    Sym("a", strip.Width, "m", "largura da faixa"), Sym("t", t, "m", "espessura da lâmina"),
+                    Sym("ℓe", le, "m", "comprimento de flambagem fora do plano"), Sym("λ", moment.Lambda, "", "esbeltez da faixa"),
+                    Sym("Nd,i", strip.Nd, "kN", "compressão da faixa (Nd e momento no plano)"),
+                    Sym("M1d,i", moment.M1dA, "kN·m", "momento de 1ª ordem fora do plano na faixa (com o mínimo)"),
+                    Sym("Md,tot,i", total, "kN·m", "momento total fora do plano na faixa"),
+                    Sym("As,faixa", reached ? asReq * 1e4 : double.NaN, "cm²", reached ? "armadura da faixa" : "não passa nem com 8 % da faixa"),
+                    Sym("As,faixa/m", reached ? asReq / strip.Width * 1e4 : double.NaN, "cm²/m", "a mesma por metro de lâmina"))) { Forces = s.MinBy(f => f.N) };
+        }
+
+        return worst;
     }
 
     private static double Le(BucklingAxis? axis, double length) => axis?.Length ?? (axis?.Factor ?? 1.0) * length;
