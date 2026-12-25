@@ -66,4 +66,66 @@ public static class AssociatedFootings
         var shears = new[] { Before(x1), After(x1), Before(x2), After(x2) }.Select(Math.Abs);
         return new CombinedFootingResult(start, n / (soilPressure * length), q, Math.Max(moments.Max(), 0), Math.Min(moments.Min(), 0), shears.Max());
     }
+
+    /// <summary>
+    /// Sapata associada no ELU como viga invertida ao longo do eixo dos pilares: pressão linear do solo com a resultante
+    /// de N1, N2 e dos momentos dos pilares nesse plano (triangular com descolamento quando e &gt; L/6), momentos e
+    /// cortantes pela integração da pressão menos as cargas e os momentos dos pilares (kN, m; s a partir do centro).
+    /// </summary>
+    /// <param name="m1">Momento do pilar 1 no plano do eixo, com o sinal que soma N·s no momento da base.</param>
+    public static (double MaxPositive, double MaxNegative, double MaxShear) CombinedUltimate(double n1, double m1, double s1, double n2, double m2,
+        double s2, double length)
+    {
+        var n = n1 + n2;
+        if (!(n > 0 && length > 0)) throw new ArgumentException("Exige N1 + N2 > 0 e L > 0.");
+        var e = (n1 * s1 + n2 * s2 + m1 + m2) / n;
+        if (Math.Abs(e) >= length / 2) throw new ArgumentException("A resultante sai da sapata.");
+        // Pressão por metro em x de −L/2 a L/2.
+        Func<double, double> p = Math.Abs(e) <= length / 6
+            ? x => n / length * (1 + 12 * e * x / (length * length))
+            : x =>
+            {
+                var c = 3 * (length / 2 - Math.Abs(e));      // trecho em contato, a partir da borda do lado de e
+                var t = e > 0 ? length / 2 - x : x + length / 2;
+                return t <= c ? 2 * n / c * (1 - t / c) : 0;
+            };
+        const int steps = 4000;
+        var dx = length / steps;
+        double v = 0, m = 0, vMax = 0, mPos = 0, mNeg = 0;
+        var loads = new[] { (S: s1, N: n1, M: m1), (S: s2, N: n2, M: m2) };
+        for (var i = 0; i < steps; i++)
+        {
+            var x0 = -length / 2 + i * dx;
+            var x1 = x0 + dx;
+            foreach (var l in loads.Where(l => l.S >= x0 && l.S < x1))
+            {
+                vMax = Math.Max(vMax, Math.Abs(v));
+                v -= l.N;
+                m += l.M;
+                vMax = Math.Max(vMax, Math.Abs(v));
+            }
+            var q = (p(x0) + p(x1)) / 2;
+            m += v * dx + q * dx * dx / 2;
+            v += q * dx;
+            vMax = Math.Max(vMax, Math.Abs(v));
+            mPos = Math.Max(mPos, m);
+            mNeg = Math.Min(mNeg, m);
+        }
+
+        return (mPos, mNeg, vMax);
+    }
+
+    /// <summary>
+    /// Viga alavanca da sapata de divisa com a seção dada (bw × h): armadura de cima para Md (tração em cima, 17.2.2),
+    /// estribos pelo modelo I para Vd (17.4.2.2) e a verificação das bielas. Esforços de cálculo da verificação da
+    /// fundação (Md,viga e Vd,viga, ou o aviso VIGA_ALAVANCA). Unidades kN, m; áreas em m² e m²/m.
+    /// </summary>
+    public static (double As, double AswPerS, double VRd2, bool Ok) LeverBeam(double md, double vd, double bw, double h, double cover,
+        ConcreteDesignParameters concrete, double stirrup = 0.005)
+    {
+        var d = h - cover - stirrup - 0.01;
+        var flexure = Beams.RectangularBeamFlexure.Design(bw, h, d, cover + stirrup + 0.01, md, concrete);
+        var shear = Beams.BeamShear.ModelI(bw, d, Math.Abs(vd), concrete);
+        return (flexure.As, shear.AswPerS, shear.VRd2, !flexure.ExceedsMaximum && shear.CrushingOk);
+    }
 }

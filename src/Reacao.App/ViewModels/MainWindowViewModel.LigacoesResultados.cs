@@ -18,6 +18,7 @@ public sealed partial class MainWindowViewModel
         {
             ConnectionChecks = new ConnectionChecksViewModel(_l)
             {
+                Work = this,
                 SelectNode = node =>
                 {
                     Interaction.Tool = ToolMode.Select;
@@ -32,11 +33,11 @@ public sealed partial class MainWindowViewModel
                     Display.NodeColorOverride = checks.NodeColors;
             };
             // Fechar a faixa tira as cores dos nós.
-            Dock.DockableClosed += (_, e) =>
+            WhenClosed(checks, () =>
             {
-                if (e.Dockable == checks)
-                    Display.NodeColorOverride = null;
-            };
+                checks.Abandon();
+                Display.NodeColorOverride = null;
+            });
         }
 
         Dock.ActivateView(Dock.View3D);

@@ -65,7 +65,11 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(MemberWindOp), "vento_barras")]
 [JsonDerivedType(typeof(ProfileOp), "perfil")]
 [JsonDerivedType(typeof(SteelCriterionOp), "criterio_aco")]
+[JsonDerivedType(typeof(CompositeBeamOp), "viga_mista")]
+[JsonDerivedType(typeof(DiaphragmOp), "diafragma")]
 [JsonDerivedType(typeof(AddCombinationOp), "acrescentar_combinacao")]
+[JsonDerivedType(typeof(TowerOp), "gerar_torre")]
+[JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -444,10 +448,11 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
 
 /// <summary>
 /// Altera barras existentes pelo número: seção (designação ou composta), material, tipo de barra, função e rotação do
-/// perfil (graus). Só os campos informados mudam.
+/// perfil (graus) e rótulas nas pontas (ambas, inicio, fim ou nenhuma: flexão solta, torção presa). Só os campos
+/// informados mudam.
 /// </summary>
 public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = null, string? Material = null, string? TipoBarra = null,
-    string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null) : ProposalOperation
+    string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null, string? Rotulas = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -456,8 +461,9 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
         foreach (var id in Barras)
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
-        if (Secao is null && Composta is null && Material is null && TipoBarra is null && Funcao is null && Rotacao is null)
-            throw new ProposalException("Diga o que alterar: secao (ou composta), material, tipoBarra, funcao ou rotacao.");
+        if (Secao is null && Composta is null && Material is null && TipoBarra is null && Funcao is null && Rotacao is null && Rotulas is null)
+            throw new ProposalException("Diga o que alterar: secao (ou composta), material, tipoBarra, funcao, rotacao ou rotulas.");
+        var ends = Ends(Rotulas);
         var section = Secao is null && Composta is null ? null : ResolveSection(d, Secao, Composta);
         var material = Material is null ? null : ResolveMaterial(d, Material);
         var kind = Kind(TipoBarra);
@@ -478,10 +484,31 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
                 changes.Add(new($"barra {id}, função", Name(m.Design?.Role ?? MemberRole.Generic), Name(role.Value)));
             if (roll is not null)
                 changes.Add(new($"barra {id}, rotação do perfil", Degrees(m.RollAngle), Degrees(roll.Value)));
+            if (ends is { } e)
+                changes.Add(new($"barra {id}, pontas", Ends(m.ConnectionAtStart, m.ConnectionAtEnd), Ends(e.Start, e.End)));
         }
 
         return changes;
     }
+
+    private static (EndConnection Start, EndConnection End)? Ends(string? text) => text?.Trim().ToLowerInvariant() switch
+    {
+        null => null,
+        "ambas" or "rotulada" or "rotuladas" => (EndConnection.Pinned, EndConnection.Pinned),
+        "inicio" or "início" => (EndConnection.Pinned, EndConnection.Rigid),
+        "fim" => (EndConnection.Rigid, EndConnection.Pinned),
+        "nenhuma" or "rigida" or "rígida" or "engastada" => (EndConnection.Rigid, EndConnection.Rigid),
+        _ => throw new ProposalException($"Rótulas \"{text}\": use ambas, inicio, fim ou nenhuma."),
+    };
+
+    private static string Ends(EndConnection start, EndConnection end) =>
+        (start == EndConnection.Pinned, end == EndConnection.Pinned) switch
+        {
+            (true, true) => "rotuladas",
+            (true, false) => "rótula no início",
+            (false, true) => "rótula no fim",
+            _ => start == EndConnection.Rigid && end == EndConnection.Rigid ? "rígidas" : "liberações próprias",
+        };
 
     internal override EditCommand ToEdit(ModelDocument d)
     {
@@ -495,6 +522,8 @@ public sealed record AlterMembersOp(IReadOnlyList<int> Barras, string? Secao = n
             RollAngle = Radians(Rotacao),
             Behavior = kind is null ? null : behavior,
             AxialLimit = kind is null ? null : axial,
+            ConnectionAtStart = Ends(Rotulas)?.Start,
+            ConnectionAtEnd = Ends(Rotulas)?.End,
         });
         var role = Role(Funcao);
         return role is null ? props : new EditCommand(props.NameKey, doc => SetRole(ids, role.Value).Apply(props.Apply(doc)));

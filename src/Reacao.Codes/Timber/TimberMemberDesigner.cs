@@ -32,8 +32,62 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         });
     }
 
+    /// <summary>
+    /// Classe da madeira pelo nome do material: o nome inteiro ("D40") ou uma palavra dele ("Eucalipto D40"); nula se
+    /// nenhuma palavra for classe da NBR 7190-1.
+    /// </summary>
+    internal static TimberClass? ClassOf(Material material) =>
+        TimberClasses.Find(material.Name)
+        ?? material.Name.Split([' ', '_', '-', '/', '(', ')', ','], StringSplitOptions.RemoveEmptyEntries).Select(TimberClasses.Find).FirstOrDefault(c => c is not null);
+
     private static MemberCheckResult Refuse(Member m, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, null, [], [new CriteriaIssue(kind, id, message)]);
+
+    /// <summary>
+    /// Área líquida pelas ligações de madeira nas pontas da barra (NBR 7190-1:2022, 6.3.2 e 6.3.3). Pinos: furos de diâmetro
+    /// d (pregos e pinos; pré-furação até d, 7.1.11) ou d + 1 mm (parafusos passantes, 7.1.11) atravessando b, com o maior
+    /// número de pinos que cabe numa seção ao longo de h pelos espaçamentos mínimos da Tabela 14 (a2 e a4,c = 3d; a2 = 4d nos
+    /// parafusos), porque o arranjo não é gravado: a favor da segurança. Entalhe: a barra que recebe o dente perde e·b.
+    /// </summary>
+    private static (double Area, CriteriaIssue Note) NetArea(StructuralModel model, Member m, Solid sec, double gross, bool spaced)
+    {
+        var joints = model.TimberJoints.Where(j => j.Members.Contains(m.Id) && (j.Node == m.Start.Id || j.Node == m.End.Id)).ToList();
+        if (joints.Count == 0)
+            return (gross, new(CriteriaIssueKind.Note, "MADEIRA_AREA_BRUTA", "Sem ligação de madeira gravada nas pontas: tensões na área bruta, sem descontar furos e entalhes.", Nbr7190.Ref("6.3.2")));
+        if (spaced || sec.Circle)
+            return (gross, new(CriteriaIssueKind.Note, "MADEIRA_AREA_LIQUIDA_PENDENTE", "Ligação de madeira na ponta de coluna de peças afastadas ou de seção circular: furos e entalhes não descontados; confira a área líquida.", Nbr7190.Ref("6.3.2")));
+        var loss = 0.0;
+        var parts = new List<string>();
+        foreach (var j in joints)
+        {
+            double? cut = j switch
+            {
+                { Kind: TimberJointKind.Dowel, Fastener: { Type: not TimberFastenerType.Glued, Diameter: > 0 } f, Count: > 0 } => Holes(f, j.Count),
+                { Kind: TimberJointKind.Notch } when j.Members[0] == m.Id => 0,
+                { Kind: TimberJointKind.Notch, Depth: > 0 and var e } => e * sec.B,
+                _ => null,
+            };
+            if (cut is null)
+                return (gross, new(CriteriaIssueKind.Note, "MADEIRA_AREA_LIQUIDA_PENDENTE", $"Ligação de madeira {j.Id} sem os dados do pino ou do entalhe: furos e entalhes não descontados; confira a área líquida.", Nbr7190.Ref("6.3.2")));
+            if (cut > loss)
+                loss = cut.Value;
+            parts.Add($"ligação {j.Id}: {cut.Value * 1e4:0.##} cm²");
+        }
+
+        double Holes(TimberFastener f, int count)
+        {
+            var d = f.Diameter;
+            var d0 = f.Type == TimberFastenerType.Bolt ? d + 0.001 : d;
+            var a2 = f.Type is TimberFastenerType.Bolt or TimberFastenerType.Screw ? 4 * d : 3 * d;
+            var rows = Math.Clamp((int)Math.Floor((sec.H - 2 * 3 * d) / a2 + 1e-9) + 1, 1, count);
+            return rows * d0 * sec.B;
+        }
+
+        var net = gross - loss;
+        if (net <= 0)
+            return (gross, new(CriteriaIssueKind.Note, "MADEIRA_AREA_LIQUIDA_PENDENTE", "Os furos ou o entalhe das ligações tomam a seção inteira: confira a ligação.", Nbr7190.Ref("6.3.2")));
+        return (net, new(CriteriaIssueKind.Note, "MADEIRA_AREA_LIQUIDA", $"Tração e compressão na área líquida: A = {gross * 1e4:0.##} − {loss * 1e4:0.##} = {net * 1e4:0.##} cm² (pior ponta; {string.Join("; ", parts)}). Pinos atravessando b, com o maior número que cabe numa seção pelos espaçamentos mínimos.", Nbr7190.Ref("6.3.2", "Tabela 14")));
+    }
 
     /// <summary>Seção maciça reconhecida pelas propriedades: retângulo b × h (h na direção z local) ou círculo de diâmetro d.</summary>
     private sealed record Solid(bool Circle, double B, double H)
@@ -61,8 +115,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var design = model.EffectiveDesign(m);
         if (design.ExcludeFromDesign)
             return Refuse(m, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
-        if (TimberClasses.Find(m.Material.Name) is not { } timber)
-            return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não é uma classe da NBR 7190-1 (D20 a D60, C14 a C50): sem f_c0,k e f_v0,k.");
+        if (ClassOf(m.Material) is not { } timber)
+            return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não diz a classe da NBR 7190-1 (D20 a D60, C14 a C50), então faltam f_c0,k e f_v0,k. Ponha a classe no nome do material, por exemplo \"Ipê D60\".");
         // Peça composta do modelo (formato 40): a viga vai ao método γ; a coluna de peças afastadas usa a seção das n peças
         // juntas (b = n·b_1, h = h_1, com h na direção z local) e a esbeltez efetiva de 6.8.2 em torno de z.
         var builtUp = model.TimberBuiltUps.FirstOrDefault(b => b.Member == m.Id);
@@ -100,8 +154,10 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var notes = new List<CriteriaIssue>
         {
             new(CriteriaIssueKind.Note, "MADEIRA_KMOD", $"k_mod = {s.Kmod:0.00} (classe de carregamento {(int)criteria.Load + 1} e de umidade {criteria.Moisture}), γ_w = 1,4 nas tensões normais e 1,8 no cisalhamento.", Nbr7190.Ref("5.8.4 e 5.8.5")),
-            new(CriteriaIssueKind.Note, "MADEIRA_AREA_BRUTA", "Tensões na área bruta: furos e entalhes das ligações não descontados.", Nbr7190.Ref("6.3.2")),
         };
+        // Área líquida (6.3.2 e 6.3.3) pelas ligações de madeira gravadas nas pontas; sem ligação no modelo, a bruta, com nota.
+        var (an, netNote) = NetArea(model, m, sec, a, spaced is not null);
+        notes.Add(netNote);
         var checks = new List<MemberCheck>();
         void Add(string title, (string C, SectionForces F) at, CalcStep trail) =>
             checks.Add(new MemberCheck(trail.Id, title, trail.Norm!, at.C, at.F.X, trail.Verdict!.Utilization, trail) { Forces = at.F });
@@ -131,14 +187,14 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var tension = all.MaxBy(t => t.F.N);
         if (tension.F.N > 0)
             Add("Tração", tension, Nbr7190.Stress("nbr7190.tracao", "Tração paralela às fibras", "σ_Nt,d = N_t,d/A ≤ f_t0,d", "6.3.2",
-                tension.F.N / a, s.Ft0d, "σ_Nt,d", "f_t0,d", Sym("N_t,d", tension.F.N, "kN", "força de tração"), Sym("A", a, "m²", "área")));
+                tension.F.N / an, s.Ft0d, "σ_Nt,d", "f_t0,d", Sym("N_t,d", tension.F.N, "kN", "força de tração"), Sym("A", an, "m²", "área líquida")));
 
         var compression = all.MinBy(t => t.F.N);
         var compressed = compression.F.N < 0;
         if (compressed)
         {
             Add("Compressão", compression, Nbr7190.Stress("nbr7190.compressao", "Compressão paralela às fibras", "σ_Nc,d = N_c,d/A ≤ f_c0,d", "6.3.3",
-                -compression.F.N / a, s.Fc0d, "σ_Nc,d", "f_c0,d", Sym("N_c,d", -compression.F.N, "kN", "força de compressão"), Sym("A", a, "m²", "área")));
+                -compression.F.N / an, s.Fc0d, "σ_Nc,d", "f_c0,d", Sym("N_c,d", -compression.F.N, "kN", "força de compressão"), Sym("A", an, "m²", "área líquida")));
             if (!design.SkipBuckling)
             {
                 var lambda = Math.Max(lambdaY, lambdaZ);
@@ -172,7 +228,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             if (moment && t.F.N == 0)
                 Keep(ref bending, Nbr7190.Combined("nbr7190.flexao", "Flexão simples", t.F.My != 0 && t.F.Mz != 0 ? "6.3.5" : "6.3.4", 0, "0", sMy, sMz, s.Fmd, sec.Km), t);
             if (moment && t.F.N > 0)
-                Keep(ref tensionBending, Nbr7190.Combined("nbr7190.flexotracao", "Flexotração", "6.3.6", t.F.N / a / s.Ft0d, "σ_Nt,d/f_t0,d", sMy, sMz, s.Fmd, sec.Km), t);
+                Keep(ref tensionBending, Nbr7190.Combined("nbr7190.flexotracao", "Flexotração", "6.3.6", t.F.N / an / s.Ft0d, "σ_Nt,d/f_t0,d", sMy, sMz, s.Fmd, sec.Km), t);
             if (t.F.N < 0)
             {
                 var sN = -t.F.N / a;

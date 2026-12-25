@@ -43,6 +43,13 @@ public static class ConnectionChecks
             .AsParallel().Select(g => (g.Id, Result: ByFem(model, forces, g))).ToDictionary(x => x.Id, x => x.Result);
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
+            // Barra da ligação sem esforços em nenhuma combinação última (fora do resultado): não verificada, em vez de "atende" com zero.
+            if (Unread(model, forces, c) is { } unread)
+            {
+                results.Add(new(c, null, 0, null, $"Ligação {c.Id}: a barra {unread} não tem esforços nas combinações últimas; calcule de novo."));
+                continue;
+            }
+
             if (fem.TryGetValue(c.Id, out var byFem))
             {
                 results.Add(byFem);
@@ -75,6 +82,7 @@ public static class ConnectionChecks
             if (c is ColumnBaseConnection columnBase)
             {
                 var (check, why) = ColumnBaseDesign.Governing(model, forces, columnBase);
+                NeedsLug(model, forces, columnBase, check?.Result.Trail);
                 WeakMoment(model, forces, c, columnBase.Column, check?.Result.Trail);
                 Uncovered(model, forces, c, columnBase.Column, check?.Result.Trail, axial: true, flat: true);
                 results.Add(new(c, check?.Combination, check?.Shear ?? 0, check?.Result.Trail, why));
@@ -127,6 +135,51 @@ public static class ConnectionChecks
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Cortante acima do atrito em alguma combinação, mesmo que não seja a que governa a base: a trilha diz o dente que a
+    /// leva (<see cref="SpliceBaseSizing.SuggestLug"/>), em vez de só reprovar.
+    /// </summary>
+    private static void NeedsLug(StructuralModel model, IDesignForces forces, ColumnBaseConnection c, CalcStep? trail)
+    {
+        if (trail is null || SpliceBaseSizing.SuggestLug(model, forces, c) is not { } need)
+        {
+            return;
+        }
+
+        string F(FormattableString s) => s.ToString(Portuguese);
+        trail.Add(new CalcStep
+        {
+            Id = "ligacao.base.dente",
+            Title = need.Lug is { } lug
+                ? F($"Dente de cisalhamento necessário: {lug.Depth * 1000:0.#} × {lug.Width * 1000:0.#} × {lug.Thickness * 1000:0.#} mm")
+                    + (need.PlateThickness > c.PlateThickness ? F($", com placa de base de {need.PlateThickness * 1000:0.#} mm") : "")
+                : "Dente de cisalhamento necessário: nenhum da série leva a cortante",
+            Comment = F($"Em {need.Combination}, V_Sd = {need.Shear:F1} kN e o atrito leva {need.Friction:F1} kN (6.7.2.3). ")
+                + (need.Lug is null ? "Aumente a placa e o dente, ou divida a cortante com outras bases." : "Dente em altura × largura × espessura (6.7.2.4), com 25 mm de argamassa."),
+            Value = need.Shear,
+            Unit = "kN",
+            Norm = Nbr8800.Ref("6.7.2.4"),
+            Verdict = new TrailVerdict(false, need.Friction > 0 ? Math.Max(1, need.Shear / need.Friction) : 1),
+        });
+        Parts.Close(trail);
+    }
+
+    private static readonly System.Globalization.CultureInfo Portuguese = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+
+    /// <summary>Barra da ligação sem esforços em nenhuma combinação última; nulo quando todas têm.</summary>
+    internal static int? Unread(StructuralModel model, IDesignForces forces, SteelConnection c)
+    {
+        int[] ids = c switch
+        {
+            SpliceConnection s => [s.MemberA],
+            ColumnBaseConnection b => [b.Column],
+            GenericConnection g => [g.SupportedMember, .. g.OtherMembers ?? []],
+            _ => [c.SupportedMember],
+        };
+        return ids.Where(id => model.Members.Any(m => m.Id == id) && !forces.Combinations.Any(k => k.Ultimate && forces.Stations(id, k.Name).Count > 0))
+            .Select(id => (int?)id).FirstOrDefault();
     }
 
     /// <summary>

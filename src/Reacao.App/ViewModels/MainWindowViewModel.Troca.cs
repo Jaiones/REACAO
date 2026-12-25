@@ -41,14 +41,25 @@ public sealed partial class MainWindowViewModel
             {
                 var r = IfcImporter.Import(text);
                 (model, warnings) = (r.Model, r.Warnings);
+                // Nós no meio das barras (grelha gravada sem dividir as vigas): o usuário decide se divide.
+                if (r.NodesOnMembers > 0 && await Dialogs.AskYesNoAsync(_l["exchange.ifc.split.title"],
+                        _l.Format("exchange.ifc.split.message", r.NodesOnMembers), _l["exchange.ifc.split.yes"], _l["exchange.ifc.split.no"]))
+                {
+                    // shortcut: a divisão olha todo nó contra toda barra; em modelo de dezenas de milhares de barras leva tempo.
+                    var split = Reacao.Core.Meshing.PanelMesher.SplitMembersAtNodes(model, IfcImporter.OnAxis);
+                    warnings = [_l.Format("exchange.ifc.split.done", split.Count, split.Values.Sum(p => p.Count)),
+                        .. warnings.Where(w => !w.Contains("sem dividi-las", StringComparison.Ordinal))];
+                }
             }
             else if (extension == "dxf")
             {
                 // A camada diz a seção pelo catálogo, também o dos perfis do usuário; o material é um só (A572 grau 50), trocado depois na tela.
+                var steel = SteelGrades.A572Grade50;
                 var r = DxfModel.Import(text, name => (ProfileCatalogs.FindAll(name).FirstOrDefault()
                         ?? (ProfileCatalogs.User is { } user && user.TryFind(name, out var own) ? own : null))?.ToCoreSection(),
-                    SteelGrades.A572Grade50.ToCoreMaterial());
-                (model, warnings) = (r.Model, r.Warnings);
+                    steel.ToCoreMaterial());
+                // Primeiro aviso: um f_y maior que o real verificaria contra a segurança sem que o usuário perceba.
+                (model, warnings) = (r.Model, [_l.Format("exchange.dxf.material", steel.Name, Math.Round(steel.Fy / 1000)), .. r.Warnings]);
             }
             else if (extension == RevitPackage.Extension)
             {

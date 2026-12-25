@@ -5,6 +5,7 @@ using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
 
 namespace Reacao.Editor.Assistant;
 
@@ -185,5 +186,262 @@ public sealed record AddCombinationOp(string Nome, IReadOnlyDictionary<string, d
         }
 
         return terms.ToImmutable();
+    }
+}
+
+/// <summary>
+/// Torre treliçada (triangular, quadrada ou de mais lados), reta ou afunilada, pela função do núcleo que a tela também usa
+/// (<see cref="GeneratorEdits.Tower"/>). A diferença resume as barras por grupo, porque uma torre passa de mil barras.
+/// </summary>
+public sealed record TowerOp(int Lados, double LarguraBase, double LarguraTopo, double Altura, int Paineis, string Diagonal,
+    string SecaoMontante, string SecaoDiagonal, string? SecaoHorizontal, string Material, double X = 0, double Y = 0, double Z = 0,
+    string Apoio = "rotula") : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var lines = Lines();
+        var (leg, brace, horizontal, material) = Parts(d);
+        var support = SetSupportOp.Type(Apoio);
+        List<ProposalChange> changes =
+        [
+            new("torre nova", "—", $"{Lados} lados, face de {F(LarguraBase)} m na base e {F(LarguraTopo)} m no topo, {F(Altura)} m de altura em {Paineis} painéis, diagonais {Bracing() switch { TowerBracing.X => "em X", TowerBracing.Single => "simples (zigue-zague)", _ => "em K" }}, base no centro {P(new Vec3(X, Y, Z))} m"),
+            new("montantes", "—", $"{lines.Count(l => l.Role == MemberRole.Column)} barras, {leg.Name}, {Label(material)}, contínuas"),
+            new("diagonais", "—", $"{lines.Count(l => l.Role == MemberRole.Brace)} barras, {brace.Name}, rotuladas"),
+            new("horizontais", "—", $"{lines.Count(l => l.Role == MemberRole.Beam)} barras, {horizontal.Name}, contínuas"),
+        ];
+        if (support != SupportType.None)
+            changes.Add(new("pés das montantes", "—", $"{Lados} apoios, {SetSupportOp.Name(support)}"));
+        return changes;
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (leg, brace, horizontal, material) = Parts(d);
+        return GeneratorEdits.Tower(new Vec3(X, Y, Z), Lados, LarguraBase, LarguraTopo, Altura, Paineis, Bracing(), leg, brace, horizontal,
+            material, SetSupportOp.Type(Apoio));
+    }
+
+    private (Section Leg, Section Brace, Section Horizontal, Material Material) Parts(ModelDocument d)
+    {
+        Finite("Torre", X, Y, Z);
+        var brace = ResolveSection(d, SecaoDiagonal);
+        return (ResolveSection(d, SecaoMontante), brace, string.IsNullOrWhiteSpace(SecaoHorizontal) ? brace : ResolveSection(d, SecaoHorizontal),
+            ResolveMaterial(d, Material));
+    }
+
+    private TowerBracing Bracing() => Plain(Diagonal ?? "") switch
+    {
+        "x" => TowerBracing.X,
+        "simples" or "z" or "zigue-zague" or "ziguezague" => TowerBracing.Single,
+        "k" or "v" => TowerBracing.K,
+        _ => throw new ProposalException($"Diagonal \"{Diagonal}\" desconhecida: use x, simples ou k."),
+    };
+
+    private IReadOnlyList<GeneratorEdits.TrussLine> Lines()
+    {
+        try
+        {
+            return GeneratorEdits.TowerLines(new Vec3(X, Y, Z), Lados, LarguraBase, LarguraTopo, Altura, Paineis, Bracing());
+        }
+        catch (ArgumentException e)
+        {
+            throw new ProposalException(e.Message);
+        }
+    }
+}
+
+/// <summary>
+/// Matriz polar das barras dadas (com os nós, apoios e o que mais a cópia da tela leva): <c>Copias</c> cópias, cada uma
+/// girada mais <c>Angulo</c> graus em torno do eixo que passa por <c>Centro</c> na direção <c>Eixo</c> (vertical, se
+/// omitido), pela mesma edição da tela (<see cref="DrawEdits.PolarArray"/>). Nós que caem sobre nós existentes se fundem.
+/// </summary>
+public sealed record PolarCopyOp(IReadOnlyList<int> Barras, int Copias, double Angulo, double[]? Centro = null, double[]? Eixo = null)
+    : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (center, axis) = Check(d);
+        return
+        [
+            new("cópia polar", "—", $"{Barras.Count} barra(s) {SteelCriterionOp.Ranges(Barras)} em {Copias} cópia(s), de {F(Angulo)}° em {F(Angulo)}° em torno do eixo {P(axis)} por {P(center)} m: até {Barras.Count * Copias} barras novas"),
+        ];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (center, axis) = Check(d);
+        return DrawEdits.PolarArray(new SelectionSet { Members = [.. Barras] }, center, axis, Angulo * Math.PI / 180, Copias);
+    }
+
+    private (Vec3 Center, Vec3 Axis) Check(ModelDocument d)
+    {
+        if (Barras is not { Count: > 0 })
+            throw new ProposalException("Informe as barras a copiar (os números vêm de reacao_listar_barras).");
+        foreach (var id in Barras)
+            if (!d.Members.ContainsKey(id))
+                throw new ProposalException($"Não existe a barra {id}.");
+        if (Copias is < 1 or > 360)
+            throw new ProposalException("Cópias: de 1 a 360.");
+        Finite("Cópia polar", [Angulo, .. Centro ?? [], .. Eixo ?? []]);
+        if (Math.Abs(Angulo) < 1e-9 || Math.Abs(Angulo) > 360)
+            throw new ProposalException("O ângulo entre cópias (graus) não pode ser nulo nem passar de 360.");
+        if (Centro is not (null or { Length: 3 }) || Eixo is not (null or { Length: 3 }))
+            throw new ProposalException("Centro e eixo são [x, y, z].");
+        var axis = Eixo is { } e ? new Vec3(e[0], e[1], e[2]) : new Vec3(0, 0, 1);
+        if (axis.Length < 1e-9)
+            throw new ProposalException("O eixo da cópia polar não pode ser nulo.");
+        if (Math.Abs(Angulo * Copias) > 360 + 1e-6)
+            throw new ProposalException("As cópias dão mais de uma volta: reduza o ângulo ou o número de cópias.");
+        return (Centro is { } c ? new Vec3(c[0], c[1], c[2]) : Vec3.Zero, axis);
+    }
+}
+
+/// <summary>
+/// Viga mista de aço e concreto (NBR 8800:2024, Anexo L), como o gerador de prédio de aço grava: o critério de nome dado
+/// guarda a laje (espessura acima da fôrma, f_ck, tipo e altura da fôrma, conector, escoramento) e cada barra guarda a
+/// distância às vizinhas e os conectores entre o apoio e o meio do vão. O critério é criado se não existir; se existir,
+/// a laje dele é trocada. Quem verifica é a fachada de aço.
+/// </summary>
+/// <param name="Laje">macica, perpendicular (nervuras da fôrma perpendiculares à viga) ou paralela.</param>
+public sealed record CompositeBeamOp(IReadOnlyList<int> Barras, string Criterio, double Espessura, double Fck, double Distancia,
+    int Conectores, string Laje = "perpendicular", double? AlturaForma = null, double DiametroConector = 0.019, double FuConector = 415,
+    bool Escorada = false) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (slab, own) = Options(d);
+        var old = CriterionEdits.Find(d, Criterio);
+        string Text(IReadOnlyDictionary<string, string>? o) => o is null || !o.ContainsKey(Reacao.Codes.Design.CompositeBeamKeys.SlabThickness)
+            ? "sem laje mista"
+            : $"laje {o[Reacao.Codes.Design.CompositeBeamKeys.SlabThickness]} m, fck {o[Reacao.Codes.Design.CompositeBeamKeys.Fck]} MPa, tipo {o[Reacao.Codes.Design.CompositeBeamKeys.SlabKind]}";
+        return
+        [
+            new($"critério {Criterio}", old is null ? "—" : Text(old.Options), Text(slab)),
+            new($"barras {SteelCriterionOp.Ranges(Barras)}", "aço só",
+                $"mistas, {F(Distancia)} m entre vigas, {Conectores} conector(es) do apoio ao meio do vão"),
+        ];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (slab, own) = Options(d);
+        var ids = Barras.Distinct().ToList();
+        return new EditCommand("edit.criterionLink", doc =>
+        {
+            var old = CriterionEdits.Find(doc, Criterio);
+            var criteria = old is null
+                ? doc.DesignCriteria.Add(new DesignCriterion(Criterio, MaterialKind.Steel, new MemberDesign { Role = MemberRole.Beam }) { Options = slab })
+                : doc.DesignCriteria.Replace(old, old with { Options = Merge(old.Options, slab) });
+            doc = CriterionEdits.Link(ids, Criterio).Apply(doc with { DesignCriteria = criteria });
+            var members = doc.Members;
+            foreach (var id in ids)
+            {
+                var m = members[id];
+                members = members.SetItem(id, m.With(criterion: (m.Criterion! with { Options = Merge(m.Criterion!.Options, own) }, m.Design)));
+            }
+
+            return doc with { Members = members };
+        }, ids.Count, Criterio);
+    }
+
+    private static Dictionary<string, string> Merge(IReadOnlyDictionary<string, string>? a, IReadOnlyDictionary<string, string> b)
+    {
+        var r = a is null ? new Dictionary<string, string>() : new Dictionary<string, string>(a);
+        foreach (var (k, v) in b)
+            r[k] = v;
+        return r;
+    }
+
+    private (Dictionary<string, string> Slab, Dictionary<string, string> Own) Options(ModelDocument d)
+    {
+        if (Barras is null || Barras.Count == 0)
+            throw new ProposalException("Informe as barras.");
+        if (string.IsNullOrWhiteSpace(Criterio))
+            throw new ProposalException("Informe o nome do critério da viga mista.");
+        var missing = Barras.Where(id => !d.Members.ContainsKey(id)).ToList();
+        if (missing.Count > 0)
+            throw new ProposalException($"Barras inexistentes: {SteelCriterionOp.Ranges(missing)}.");
+        var notSteel = Barras.Where(id => d.Members[id].Material.Kind != MaterialKind.Steel).ToList();
+        if (notSteel.Count > 0)
+            throw new ProposalException($"Barras {SteelCriterionOp.Ranges(notSteel)} não são de aço.");
+        if (CriterionEdits.Find(d, Criterio) is { } c && c.Material != MaterialKind.Steel)
+            throw new ProposalException($"O critério \"{Criterio}\" não é de aço.");
+        var kind = Laje?.Trim().ToLowerInvariant() switch
+        {
+            "macica" or "maciça" => 1,
+            "perpendicular" => 2,
+            "paralela" => 3,
+            _ => throw new ProposalException($"Laje \"{Laje}\": use macica, perpendicular ou paralela."),
+        };
+        if (kind != 1 && AlturaForma is not > 0)
+            throw new ProposalException("A laje com fôrma de aço precisa da alturaForma (m).");
+        if (!(Espessura > 0 && Espessura < 1))
+            throw new ProposalException($"Espessura {F(Espessura)} m fora do esperado: informe em metros a espessura acima da fôrma.");
+        if (!(Distancia > 0) || Conectores < 1)
+            throw new ProposalException("Distância entre vigas (m) e número de conectores (≥ 1) precisam ser positivos.");
+        if (!(DiametroConector > 0 && DiametroConector < 0.1))
+            throw new ProposalException($"Diâmetro do conector {F(DiametroConector)} m: informe em metros (ex. 0.019).");
+        string S(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var slab = new Dictionary<string, string>
+        {
+            [Reacao.Codes.Design.CompositeBeamKeys.SlabThickness] = S(Espessura),
+            [Reacao.Codes.Design.CompositeBeamKeys.Fck] = S(Fck),
+            [Reacao.Codes.Design.CompositeBeamKeys.SlabKind] = S(kind),
+            [Reacao.Codes.Design.CompositeBeamKeys.FormHeight] = S(kind == 1 ? 0 : AlturaForma!.Value),
+            [Reacao.Codes.Design.CompositeBeamKeys.StudDiameter] = S(DiametroConector),
+            [Reacao.Codes.Design.CompositeBeamKeys.StudFu] = S(FuConector),
+            [Reacao.Codes.Design.CompositeBeamKeys.Shored] = Escorada ? "true" : "false",
+        };
+        var own = new Dictionary<string, string>
+        {
+            [Reacao.Codes.Design.CompositeBeamKeys.BeamSpacing] = S(Distancia),
+            [Reacao.Codes.Design.CompositeBeamKeys.StudCount] = S(Conectores),
+        };
+        try
+        {
+            Reacao.Codes.Design.CompositeBeamCriteria.FromOptions(Merge(slab, own));
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            throw new ProposalException(e.Message);
+        }
+
+        return (slab, own);
+    }
+}
+
+/// <summary>
+/// Diafragma rígido no plano de cada piso (laje que trava os nós no próprio plano), como o gerador de prédio grava: um
+/// por cota, com todos os nós daquela altura; o de mesmo nome ("Piso z") é trocado.
+/// </summary>
+public sealed record DiaphragmOp(IReadOnlyList<double> Cotas) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d) =>
+        [.. Levels(d).Select(l => new ProposalChange(l.Name, d.Diaphragms.Any(x => x.Name == l.Name) ? "diafragma existente" : "—",
+            $"diafragma rígido com {l.Nodes.Count} nós"))];
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var levels = Levels(d);
+        return new EditCommand("edit.rigidDiaphragm", doc => doc with
+        {
+            Diaphragms = doc.Diaphragms.RemoveAll(x => levels.Any(l => l.Name == x.Name)).AddRange(levels),
+        }, levels.Count);
+    }
+
+    private List<RigidDiaphragm> Levels(ModelDocument d)
+    {
+        if (Cotas is null || Cotas.Count == 0)
+            throw new ProposalException("Informe as cotas (m) dos pisos.");
+        var list = new List<RigidDiaphragm>();
+        foreach (var z in Cotas.Distinct())
+        {
+            var nodes = d.Nodes.Values.Where(n => Math.Abs(n.Z - z) < DrawEdits.MergeTolerance).ToList();
+            if (nodes.Count < 2)
+                throw new ProposalException($"Na cota {F(z)} m há {nodes.Count} nó(s): o diafragma precisa de pelo menos dois.");
+            list.Add(new RigidDiaphragm($"Piso {F(z)}", nodes));
+        }
+
+        return list;
     }
 }

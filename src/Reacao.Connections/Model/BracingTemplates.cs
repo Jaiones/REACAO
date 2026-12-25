@@ -44,6 +44,14 @@ public static class BracingTemplates
     /// </remarks>
     internal sealed record GussetPlane(PartPlane Kind, double Nu, double Nv, double Face, double Back = 0, double Su = 0, double Sv = 0);
 
+    /// <summary>Normal ao plano da cartela entre a diagonal e o apoio (o mesmo critério de <see cref="PlaneOf"/>).</summary>
+    internal static Vector3 GussetNormal(StructuralModel model, int node, Member brace, Member support)
+    {
+        var f = ConnectionGeometry.Frame(model, node, new PartPlacement(brace.Id, 0, 0, 0, PartPlane.XY));
+        var d = Direction(support, node);
+        return Math.Abs(Vector3.Dot(d, f.V)) >= Math.Abs(Vector3.Dot(d, f.N)) ? f.N : f.V;
+    }
+
     /// <summary>O plano da cartela entre a diagonal e o apoio; nulo se o apoio for quase paralelo à diagonal (menos de 10°).</summary>
     internal static GussetPlane? PlaneOf(StructuralModel model, int node, Member brace, Member support)
     {

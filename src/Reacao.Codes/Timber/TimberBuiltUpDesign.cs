@@ -108,7 +108,7 @@ internal static class TimberBuiltUpDesign
             if (!result.TryGetValue(first.Id, out var bucket))
                 result[first.Id] = bucket = ([], []);
             void Error(string message) => bucket.Item2.Add(new(CriteriaIssueKind.Error, "MADEIRA_LIGACAO_DADOS", $"Ligação {j.Id} no nó {j.Node}: {message}"));
-            if (TimberClasses.Find(first.Material.Name) is not { } t1 || TimberClasses.Find(second.Material.Name) is not { } t2)
+            if (TimberMemberDesigner.ClassOf(first.Material) is not { } t1 || TimberMemberDesigner.ClassOf(second.Material) is not { } t2)
             {
                 Error("as duas barras precisam de classe de madeira da NBR 7190-1.");
                 continue;

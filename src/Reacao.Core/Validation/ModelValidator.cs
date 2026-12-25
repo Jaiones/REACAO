@@ -552,6 +552,18 @@ public static partial class ModelValidator
 
     private static void ValidateSupport(Support s, bool plane, List<ModelIssue> issues)
     {
+        // Grau fixo é rigidez infinita: a mola no mesmo grau não muda nada e não entra no cálculo. Sem aviso, o usuário
+        // achava que o apoio era elástico.
+        string[] names = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"];
+        var both = Enumerable.Range(0, 6).Where(i => s.Fixes[i] && s.Springs[i] > 0).Select(i => names[i]).ToList();
+        if (both.Count > 0)
+        {
+            issues.Add(Issue(IssueSeverity.Warning, "MOLA_EM_GRAU_FIXO", "MOLA_EM_GRAU_FIXO",
+                $"O apoio do nó {s.Node.Id} tem mola em {string.Join(", ", both)}, que também {(both.Count == 1 ? "está fixo" : "estão fixos")}: " +
+                "o grau fixo vale e a mola não entra no cálculo. Solte o grau para a mola trabalhar.",
+                EntityRef.Node(s.Node.Id), EntityRef.Support(s.Node.Id), ("graus", string.Join(",", both))));
+        }
+
         if (s.Axes is null)
         {
             return;
