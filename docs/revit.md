@@ -56,7 +56,7 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 - O botão "Folha de armação", que cria a folha de cada pilar ou viga selecionado, e a escala menor para pilar alto ou largo.
 - As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
 
-Selecione vigas ou pilares e clique em **Folha de armação**: as peças vão juntas, com quantas couberem em cada folha. Cada peça tem um título só
+Selecione vigas, pilares ou fundações e clique em **Folha de armação**: as peças vão juntas, com quantas couberem em cada folha. Cada peça tem um título só
 (V37), cuja linha pega todo o desenho dela; as vistas levam títulos pequenos. As peças iguais (mesma seção, medidas e barras, com até 5 mm de
 diferença) saem num desenho só, com o título "V37 = V45". As barras são numeradas em sequência na folha (N1, N2...), com o mesmo número nas iguais, e
 a **Relação do aço** e o **Resumo do aço** à direita somam todas as peças da folha, também as iguais que não têm desenho próprio: as barras delas levam
@@ -86,7 +86,8 @@ mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
 
 Sapatas e blocos sobre estacas gravados no Reação vão ao Revit como laje de fundação, com a espessura e o concreto deles, e as
 estacas usam a família de estaca do projeto. A armadura adotada vai junto; as esperas do pilar, só com o modelo calculado. A folha
-traz planta com as malhas anotadas, cortes A-A e B-B com as barras destacadas e tabela de ferros. O exemplo
+segue o arranjo das vigas e dos pilares, com várias fundações, as iguais num desenho só (S1 = S2, sapata; B3, bloco), planta com as malhas anotadas e
+cortes com as barras destacadas. Esse arranjo ainda não foi conferido dentro do Revit. O exemplo
 `docs/exemplos/fundacao-revit.rvtreacao` tem uma sapata e um bloco de duas estacas, com carga só de demonstração.
 A sapata piramidal vai pela família "Sapata distribuída - Cônica", que o add-in carrega da biblioteca em português do Revit, com a
 altura da borda e o topo plano do Reação, e o corte da folha cota as duas alturas. `docs/exemplos/sapata-piramidal-revit.rvtreacao`
@@ -96,7 +97,7 @@ As lajes de concreto na horizontal vão como piso estrutural, com as aberturas e
 como piso de duas camadas, a capa e o que fica embaixo dela. Vão também as malhas e os
 negativos do módulo de concreto: as malhas gravadas ou, com o modelo calculado, as do dimensionamento. As barras iguais de um pavimento
 têm a mesma posição. Com uma laje selecionada, **Folha de armação** cria uma folha só para todas as do nível: uma planta com a armadura
-inferior, outra com a superior e a tabela de ferros, na maior escala que couber (de 1:25 a 1:200). `docs/exemplos/laje-revit.rvtreacao` tem duas lajes, uma com abertura.
+inferior, outra com a superior, as barras numeradas em sequência e a relação e o resumo do aço, na maior escala que couber (de 1:25 a 1:200). `docs/exemplos/laje-revit.rvtreacao` tem duas lajes, uma com abertura.
 
 Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
 desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
