@@ -136,6 +136,37 @@ public sealed class FoundationsModuleTests : IDisposable
 
     // Números de AssociatedFootings (conferidos em AssociatedFootingsTests da frente Concreto); aqui só a ligação da tela.
     [Fact]
+    public async Task Combined_footing_takes_the_second_column_moments_from_the_analysis()
+    {
+        var f = Open();
+        f.Kind = f.Kinds.Single(k => k.Value == FoundationKind.CombinedFooting);
+        (f.Node, f.Node2, f.Span, f.A, f.B, f.Ap, f.Soil, f.N2) = ("1", "4", "5,0", "6,0", "2,0", "0,3", "300", "100");
+
+        // Sem cálculo (linhas digitadas), o pilar 2 entra só com o N2, e a nota diz isso.
+        f.AddLoadCommand.Execute(null);
+        f.Loads[0].N = "100";
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.Contains(_s.L["foundations.note.secondOnlyN"], f.Notes);
+
+        // Vento no topo do pórtico: os dois pés têm momento do mesmo lado, que se soma no solo da associada.
+        var d = _s.Vm.Session.Document;
+        _s.Vm.Session.History.Execute(LoadEdits.AddNodal(d.LoadCases[0].Key, [2], 30, 0, 0));
+        await _s.Vm.RunAnalysisAsync();
+        f.FromModelCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.DoesNotContain(_s.L["foundations.note.secondOnlyN"], f.Notes);
+        var soil = Assert.Single(f.Checks, c => c.Item == "Tensão no solo da sapata associada");
+
+        // A janela dá o mesmo que a verificação da fundação gravada, que lê as reações dos dois nós por combinação.
+        f.SaveCommand.Execute(null);
+        var saved = Reacao.Editor.Results.FoundationChecks.Run(_s.Vm.Session.BuildModel(), _s.Vm.LastResults).Single();
+        var truth = saved.Result.Checks.Single(c => c.Title == "Tensão no solo da sapata associada");
+        Assert.Equal(truth.Utilization.ToString("0.00", _s.L.Culture), soil.Utilization);
+    }
+
+    [Fact]
     public void Edge_and_combined_footings_are_sized_with_the_largest_service_load()
     {
         var f = Open();
@@ -164,6 +195,17 @@ public sealed class FoundationsModuleTests : IDisposable
         Assert.Equal("", f.Error);
         var solo = Assert.Single(f.Checks, x => x.Item == "Tensão no solo da sapata de divisa");
         Assert.True(solo.Ok);
+
+        // Viga alavanca com a seção digitada: armadura de cima e estribos pelos esforços da verificação junto ao pilar
+        // (AssociatedFootings.LeverBeam, frente Concreto); a pendência VIGA_ALAVANCA sai porque a tela respondeu.
+        var lever = Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]);
+        Assert.True(lever.Ok);
+        Assert.StartsWith("As = ", lever.Utilization);
+        Assert.DoesNotContain(f.Notes, n => n.Contains("viga alavanca", StringComparison.OrdinalIgnoreCase) && n.Contains("não", StringComparison.OrdinalIgnoreCase) && !n.Contains("aterro", StringComparison.OrdinalIgnoreCase));
+        (f.LeverBw, f.LeverH) = ("0,08", "0,20"); // seção pequena demais: a biela esmaga ou passa da armadura máxima
+        f.CheckCommand.Execute(null);
+        Assert.False(Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]).Ok);
+        (f.LeverBw, f.LeverH) = ("0,25", "0,60");
         f.Node2 = "";
 
         f.Kind = f.Kinds[3];

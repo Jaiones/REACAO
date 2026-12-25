@@ -50,6 +50,49 @@ public sealed record ConnectionPieces(IReadOnlyList<PartSolid> Plates, IReadOnly
     // Ciano, fora das cores das faixas.
     public static Color SelectedColor { get; } = Color.FromRgb(0x22, 0xE0, 0xF0);
 
+    /// <summary>
+    /// Peça atingida pelo raio do clique (origem e direção em m): a face mais próxima entre chapas, aço e soldas, ou nulo.
+    /// Barras sem perfil (só eixo) não se pegam.
+    /// </summary>
+    public int? PartAt(CoreVector origin, CoreVector direction)
+    {
+        int? best = null;
+        var nearest = double.PositiveInfinity;
+        foreach (var s in Plates.Concat(Steel).Concat(Welds))
+        {
+            foreach (var f in s.Faces.Where(f => f.Length >= 3))
+            {
+                for (var i = 1; i + 1 < f.Length; i++)
+                {
+                    if (Hit(origin, direction, f[0], f[i], f[i + 1]) is { } t && t < nearest)
+                        (nearest, best) = (t, s.Part);
+                }
+            }
+        }
+
+        return best;
+    }
+
+    // Möller–Trumbore: distância ao longo do raio até o triângulo, ou nulo.
+    private static double? Hit(CoreVector o, CoreVector d, CoreVector a, CoreVector b, CoreVector c)
+    {
+        var (e1, e2) = (b - a, c - a);
+        var p = CoreVector.Cross(d, e2);
+        var det = CoreVector.Dot(e1, p);
+        if (Math.Abs(det) < 1e-12)
+            return null;
+        var tv = o - a;
+        var u = CoreVector.Dot(tv, p) / det;
+        if (u < 0 || u > 1)
+            return null;
+        var q = CoreVector.Cross(tv, e1);
+        var v = CoreVector.Dot(d, q) / det;
+        if (v < 0 || u + v > 1)
+            return null;
+        var t = CoreVector.Dot(e2, q) / det;
+        return t > 0 ? t : null;
+    }
+
     /// <summary>A cor da peça: a da seleção, pelo aproveitamento quando houver, senão a do tipo (chapa ou aço).</summary>
     public Color ColorOf(int part, Color fallback) => part == Selected ? SelectedColor
         : Utilization?.TryGetValue(part, out var u) == true ? UtilizationColor(u) : fallback;

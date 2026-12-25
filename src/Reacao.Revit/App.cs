@@ -39,6 +39,10 @@ public static class ReacaoRibbon
         {
             ToolTip = "Cria a folha de armação dos pilares, vigas e fundações selecionados: vistas, seção, detalhes de dobra, faixas de estribo, cotas e tabela de ferros, que acompanham a armadura.",
         });
-        return [send, receive, sheet];
+        var form = (PushButton)panel.AddItem(new PushButtonData("ReacaoFormSheet", "Planta de\nforma", path, typeof(FormSheetCommand).FullName)
+        {
+            ToolTip = "Cria a planta de forma dos pavimentos das peças selecionadas ou, sem seleção, de todos: vigas, pilares e lajes com nome e seção, cotas e as tabelas de vigas e pilares.",
+        });
+        return [send, receive, sheet, form];
     }
 }

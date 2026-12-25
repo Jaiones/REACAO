@@ -85,6 +85,7 @@ public static class ReacaoExchange
             }
 
             Step("Detalhes de dobra do Reação", writer.RestoreDetails);
+            Step("Números das barras nas folhas", () => PieceSheets.RenumberAll(doc, warnings));
             warnings.AddRange(writer.Check());
             warnings.AddRange(RebarWriter.Outside(doc, RebarHost.Of(doc, incoming.Package), outside));
         }
