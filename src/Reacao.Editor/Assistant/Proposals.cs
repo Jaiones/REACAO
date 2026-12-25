@@ -73,6 +73,10 @@ public abstract record ProposalOperation
 
     private protected static string F(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
 
+    /// <summary>Aviso para a diferença quando alguma medida passa de 1 km: o mais comum é o valor ter vindo em mm ou cm.</summary>
+    private protected static string LengthWarning(params double[] meters) =>
+        meters.Any(v => Math.Abs(v) > 1000) ? " (medida acima de 1 km: confira se não veio em mm ou cm)" : "";
+
     private protected static void Finite(string what, params double[] values)
     {
         if (values.Any(v => !double.IsFinite(v)))
@@ -261,7 +265,9 @@ public sealed record AddNodeOp(double X, double Y, double Z) : ProposalOperation
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         Finite("Nó novo", X, Y, Z);
-        return [new($"nó novo ({d.NextNodeId})", "—", $"({F(X)}; {F(Y)}; {F(Z)}) m")];
+        if (d.Nodes.Values.FirstOrDefault(n => Math.Abs(n.X - X) < 1e-6 && Math.Abs(n.Y - Y) < 1e-6 && Math.Abs(n.Z - Z) < 1e-6) is { } same)
+            throw new ProposalException($"Já existe o nó {same.Id} em ({F(X)}; {F(Y)}; {F(Z)}) m: use esse nó.");
+        return [new($"nó novo ({d.NextNodeId})", "—", $"({F(X)}; {F(Y)}; {F(Z)}) m{LengthWarning(X, Y, Z)}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => ModelEdits.AddNode(X, Y, Z);
@@ -375,7 +381,8 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
         Finite("Carga nodal", Fx, Fy, Fz, Mx, My, Mz);
         if (new[] { Fx, Fy, Fz, Mx, My, Mz }.All(v => v == 0))
             throw new ProposalException("Carga nodal com todos os valores nulos.");
-        var value = $"F = ({F(Fx)}; {F(Fy)}; {F(Fz)}) kN, M = ({F(Mx)}; {F(My)}; {F(Mz)}) kN·m";
+        var value = $"F = ({F(Fx)}; {F(Fy)}; {F(Fz)}) kN, M = ({F(Mx)}; {F(My)}; {F(Mz)}) kN·m"
+            + (new[] { Fx, Fy, Fz }.Any(v => Math.Abs(v) > 10_000) ? " (força acima de 10.000 kN: confira se não veio em N ou kgf)" : "");
         return Nos.Distinct().Select(id => new ProposalChange($"caso {c.Name}, nó {id}, carga nodal", "—", value)).ToList();
     }
 
@@ -409,7 +416,7 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var role = Role(Funcao) ?? MemberRole.Generic;
         var roll = Radians(Rotacao) ?? 0;
         var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}");
-        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}")];
+        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{LengthWarning((a - b).Length)}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
@@ -548,7 +555,10 @@ public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<doub
         var beam = ResolveSection(d, SecaoViga, CompostaViga).Name;
         var material = Label(ResolveMaterial(d, Material));
         var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
-        return DescribeFrame(lines, GeneratorEdits.PlaneFrameBase(lines), column, beam, material, support);
+        var changes = DescribeFrame(lines, GeneratorEdits.PlaneFrameBase(lines), column, beam, material, support);
+        return Vaos.Sum() > 1000 || Alturas.Sum() > 1000
+            ? [.. changes, new ProposalChange("observação", "—", "vãos ou alturas somam mais de 1 km: confira se vieram em mm ou cm")]
+            : changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d) =>
@@ -897,6 +907,12 @@ public sealed class Proposal
             catch (ProposalException e)
             {
                 throw new ProposalException($"Operação {i + 1}: {e.Message}");
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException
+                                           or IndexOutOfRangeException)
+            {
+                // O que o núcleo recusa (valor fora do domínio, objeto que não existe) chega ao assistente como recusa, não como falha.
+                throw new ProposalException($"Operação {i + 1} ({operations[i].GetType().Name}) recusada: {e.Message.Split(" (Parameter")[0]}");
             }
         }
 

@@ -26,9 +26,9 @@ public static partial class AssistantReports
         {
             set = Analyze(document);
             messages = Messages(set);
-            forces = set.Model is null ? null : new ResultDesignForces(set);
+            forces = set.Model is null || !set.HasResults ? null : new ResultDesignForces(set);
             notice = forces is null ? "O modelo não foi calculado: só os dados das fundações (veja as mensagens)."
-                : forces.Combinations.Count == 0 ? "Não há combinação calculada: só os dados das fundações."
+                : forces.Combinations.Count == 0 ? NoUltimate(document, set) + " Só os dados das fundações."
                 : "Verificação pela NBR 6118 com as reações de cada combinação; o solo nas de serviço.";
         }
 
@@ -57,6 +57,7 @@ public static partial class AssistantReports
                 Verificacoes = [.. result.Checks.Select(c => new FoundationCheckInfo(c.Title, c.Combination,
                     double.IsFinite(c.Utilization) ? Math.Round(c.Utilization, 3) : null, c.Ok, fundacao is null ? null : c.Trail.ToText()))],
                 Notas = [.. result.Notes.Select(n => n.Message)],
+                Situacao = Situation(result),
             };
         }).ToList();
 
@@ -90,6 +91,9 @@ public sealed record FoundationInfo(int Fundacao, string Tipo, IReadOnlyList<int
 {
     public IReadOnlyList<FoundationCheckInfo>? Verificacoes { get; init; }
     public IReadOnlyList<string>? Notas { get; init; }
+
+    /// <summary>atende, atende com pendência, não atende ou não verificada (sem verificação ou com nota de erro); nula sem cálculo.</summary>
+    public string? Situacao { get; init; }
 }
 
 /// <summary>Armadura editada de uma barra de concreto (formato 26): barras inferiores, superiores, longitudinais do pilar e estribos.</summary>
