@@ -285,7 +285,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Editor de equações de combinação | As equações são as expressões gerais, sem editor. |
 | Grupos de cargas e imperfeições | Não têm tela. |
 | Apoio inclinado: só no plano XZ e símbolo sem girar | As Propriedades do apoio inclinam no plano XZ (5.4d), como `Support.AxesInclinedInPlaneXZ`; outras inclinações só pelo arquivo (aparecem com o campo vazio). O símbolo na vista não acompanha a inclinação. |
-| Molas em direções fixas | São ignoradas. |
+| Molas em direções fixas | Mola num grau também travado é ignorada (vale o travamento); só vem assim de arquivo ou importação, e a conferência (Verificar e Calcular) avisa com os apoios. |
 | Enrijecedor do Z | Entra sempre a 90°. |
 | Perfis do usuário em outra máquina | O modelo abre, mas a barra fica sem o desenho real e o perfil não aparece na escolha até copiar `perfis-usuario.json`. |
 | Excluir perfil do usuário | Não muda os modelos que já o usam. |
@@ -315,7 +315,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Sapata piramidal (formato 43) | Gravada no arquivo, verificada pelo Concreto com a rampa e desenhada com ela no IFC físico e no Revit. A vista 3D do Reação ainda desenha a sapata com a altura H em toda a planta. A janela de Fundações não edita h0 nem a folga do topo: mantém os do arquivo ao mudar as outras medidas e os solta quando a nova altura fica abaixo de h0. O ajuste automático (`FoundationChecks.Resize`) ainda não tem botão na janela. |
 | Fundações na vista 3D | Só desenho, em concreto: a sapata ou o bloco como caixa a × b × h com o topo na cota do nó do pilar e as estacas com 1,5 m fixo (o arquivo não guarda o comprimento). Não respondem ao clique, não aparecem ao isolar elementos e não mostram a viga alavanca da sapata de divisa nem as armaduras. |
 | Divisa e associada na janela de Fundações | O pré-dimensionamento usa a maior carga de serviço do pilar 1 com N2; a verificação do registro (com o nó do outro pilar) usa N2 em todas as combinações de serviço, sem os momentos do segundo pilar. No ELU da associada, a combinação que traciona um dos pilares entra pela soma dos dois. A armadura da sapata e da viga alavanca não é verificada nesta tela; os momentos dos pilares não entram. |
-| Túnel virtual guardado no arquivo | "Gerar casos de vento com estes Cp" usa todas as direções guardadas e refaz o caso pelo modelo atual (panos, Vk(h) e a malha marcada na tela): se os panos mudaram depois da rodada, o Cp guardado fica desatualizado sem aviso. A tela não tem como apagar uma direção guardada. |
+| Túnel virtual guardado no arquivo | "Gerar casos de vento com estes Cp" usa todas as direções guardadas e refaz o caso pelo modelo atual (panos, Vk(h) e a malha marcada na tela): se os panos mudaram depois da rodada, a conferência (Verificar e Calcular) avisa: panos novos sem Cp e caixa dos panos diferente da das faces do túnel (5 cm mais uma célula de superfície). Mudança dentro dessa tolerância, ou que não muda a caixa (um pano interno mexido), passa sem aviso. A tela não tem como apagar uma direção guardada. |
 
 ## Interface — resultados e ambiente (frente Interface B)
 
