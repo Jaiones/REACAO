@@ -11,6 +11,14 @@ public sealed partial class ConcreteMemberDesigner
     /// flexão (My positivo traciona a de baixo) e a comprimida com As', e os estribos (Asw/s de todos os ramos); pilar: a
     /// longitudinal toda. Só entra o que foi gravado.
     /// </summary>
+    /// <summary>
+    /// As da faixa mais comprimida do pilar-parede (15.9.3) levada à lâmina inteira, m²: as barras vão distribuídas iguais
+    /// ao longo dos lados maiores, e o vento ou o sismo trocam a ponta mais comprimida. NaN sem a verificação.
+    /// </summary>
+    internal static double WallSteel(MemberCheck wall, Member m) =>
+        (wall.Trail.Symbols.FirstOrDefault(s => s.Name == "As,faixa/m")?.Value ?? double.NaN) / 1e4
+        * (m.Section.Bounds is { } b ? Math.Max(b.YMax - b.YMin, b.ZMax - b.ZMin) : double.NaN);
+
     private static MemberCheckResult WithAdopted(StructuralModel model, Member m, MemberCheckResult result)
     {
         if (model.Reinforcements.FirstOrDefault(r => r.Member == m.Id) is not { } saved || result.Checks.Count == 0)
@@ -31,6 +39,8 @@ public sealed partial class ConcreteMemberDesigner
         {
             if (c.Id == "FLEXO_COMPRESSAO")
                 Compare(c, Cm2(c, "As"), Area(saved.Longitudinal), "longitudinal do pilar");
+            else if (c.Id == "PILAR_PAREDE")
+                Compare(c, WallSteel(c, m), Area(saved.Longitudinal), "longitudinal do pilar-parede (faixa mais comprimida em toda a lâmina)");
             else if (c.Id == "FLEXAO")
             {
                 var bottom = (c.Forces?.My ?? 0) >= 0;

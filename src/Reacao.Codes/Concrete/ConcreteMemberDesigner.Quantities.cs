@@ -125,14 +125,37 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         var required = check.Trail.Symbols.FirstOrDefault(s => s.Name == "As")?.Value / 1e4 ?? double.NaN;
+        // Pilar-parede: a faixa mais comprimida (15.9.3) pede mais por metro que a seção inteira com 8 barras.
+        if (result.Checks.FirstOrDefault(c => c.Id == "PILAR_PAREDE") is { } wall && WallSteel(wall, m) is var w && double.IsFinite(w))
+            required = Math.Max(required, w);
         if (bars is null)
         {
             if (!double.IsFinite(required))
                 return null;
-            var phi = criteria.BarDiameters.Where(d => d >= 0.010).FirstOrDefault(d => 8 * Math.PI * d * d / 4 >= required - 1e-12);
-            if (phi <= 0)
+            bars = circle ? AutoBars(8) : AutoBars(RectangularCount(b, h, criteria.StirrupDiameter, cover: criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)));
+            if (bars is null)
                 return null;
-            bars = new AdoptedBars(8, phi);
+        }
+
+        // Menor quantidade (8, ou as que o espaçamento máximo de 18.4.2.2 pede: 2·menor lado ≤ 40 cm) com o menor φ ≥ 10 mm
+        // que cobre a As e passa no detalhamento; sem nenhuma que passe, a primeira que cobre a As (o detalhamento acusa).
+        AdoptedBars? AutoBars(int least)
+        {
+            var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+            var stirrup = criteria.StirrupDiameter;
+            AdoptedBars? first = null;
+            for (var count = least; count <= (circle ? least : 64); count += 2)
+                foreach (var phi in criteria.BarDiameters.Where(d => d >= 0.010))
+                {
+                    var candidate = new AdoptedBars(count, phi);
+                    if (candidate.Area < required - 1e-12)
+                        continue;
+                    if (circle || ColumnDetailing.Check(b, h, cover, required, candidate, ColumnDetailing.AutoStirrups(b, h, phi, stirrup), criteria.Aggregate).All(c => c.Ok))
+                        return candidate;
+                    first ??= candidate;
+                }
+
+            return first;
         }
 
         stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter);
@@ -150,6 +173,18 @@ public sealed partial class ConcreteMemberDesigner
         catch (ArgumentException)
         {
             return null;
+        }
+    }
+
+    // Menor quantidade par (≥ 8) de barras no contorno que deixa os eixos a no máximo 2·menor lado e 40 cm (18.4.2.2).
+    private static int RectangularCount(double b, double h, double stirrup, double cover)
+    {
+        var spacing = Reacao.Codes.Concrete.Columns.ColumnDetailing.MaxAxisSpacing(Math.Min(b, h));
+        for (var count = 8; ; count += 2)
+        {
+            var (nw, nh) = ColumnDetailing.Layout(b, h, count);
+            if ((b - 2 * (cover + stirrup)) / (nw - 1) <= spacing + 1e-9 && (h - 2 * (cover + stirrup)) / (nh - 1) <= spacing + 1e-9)
+                return count;
         }
     }
 
