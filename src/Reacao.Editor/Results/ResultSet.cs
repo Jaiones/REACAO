@@ -271,6 +271,12 @@ public static class AnalysisRunner
     {
         foreach (var panel in model.LoadPanels)
         {
+            var heavy = model.LoadCases.Any(c => c.PanelLoads.Any(l => l.Panel == panel.Id)) && panel.Validate().Count == 0
+                ? PanelLoadDistribution.Concentrated(model, panel) : [];
+            if (heavy.Count > 0)
+                yield return new ResultMessage(MessageSeverity.Warning, "PANO_CARGA_CONCENTRADA",
+                    $"Pano {panel.Id}: {heavy.Count} barra(s) recebem bem mais que a faixa delas: {string.Join("; ", heavy.Take(4).Select(h => $"barra {h.Member.Id} com {h.Width:0.##} m de largura de carga para {h.Strip:0.##} m de faixa"))}{(heavy.Count > 4 ? "…" : "")}. Confira se as barras vizinhas estão no plano do pano e se a direção do vão está certa.",
+                    [.. heavy.Select(h => EntityRef.Member(h.Member.Id))]);
             var off = PanelLoadDistribution.OffPlane(model, panel);
             if (off.Count > 0)
                 yield return new ResultMessage(MessageSeverity.Warning, "PANO_FORA_DO_PLANO",

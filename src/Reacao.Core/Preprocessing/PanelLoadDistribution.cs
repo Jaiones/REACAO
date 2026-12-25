@@ -155,6 +155,120 @@ public static class PanelLoadDistribution
         return found;
     }
 
+    /// <summary>
+    /// Barras que recebem do pano bem mais do que a faixa delas: a largura de influência (força por kN/m² dividida pelo
+    /// comprimento, m) passa de <paramref name="factor"/> vezes a faixa geométrica, que é metade da distância até a barra
+    /// paralela vizinha de cada lado, ou a distância até a borda do contorno quando não há vizinha. Só no pano numa
+    /// direção, nas barras atravessadas pela direção do vão. Barras paralelas a até 15 cm do plano contam como
+    /// vizinhas: é o caso em que elas ficaram fora do plano e a carga delas foi para uma só. Devolve a barra, a largura
+    /// que recebeu e a faixa dela (m).
+    /// </summary>
+    public static IReadOnlyList<(Member Member, double Width, double Strip)> Concentrated(StructuralModel model, LoadPanel panel,
+        double factor = 1.5)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(panel);
+        // Só o pano numa direção tem faixa: no de duas direções a repartição por área de influência é outra conta.
+        // Com a lista de barras, quem escolheu para onde vai a carga foi o usuário (o oitão pendurado no banzo da tesoura).
+        if (panel.Distribution != PanelDistribution.OneWay || panel.SpanDirection is not { } spanDirection || panel.Members is not null)
+            return [];
+        var result = Distribute(model, panel, new PanelLoad(panel.Id, 1, LoadDirection.GlobalZ));
+        var outline = panel.Outline;
+        var normal = PlaneGeometry.Normal(outline);
+        var origin = outline[0];
+        var u = (outline[1] - origin - normal * Vector3.Dot(outline[1] - origin, normal)).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double X, double Y) To2D(Node n)
+        {
+            var p = new Vector3(n.X, n.Y, n.Z);
+            return (Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v));
+        }
+
+        var polygon = outline.Select(p => (Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v))).ToArray();
+        var wanted = panel.Members?.ToHashSet();
+        // vizinhas possíveis: as barras que o pano carregaria, no plano ou até 15 cm dele, com o meio dentro ou na borda
+        var near = new List<(Member M, (double X, double Y) A, (double X, double Y) B)>();
+        foreach (var m in model.Members)
+        {
+            if (wanted is not null ? !wanted.Contains(m.Id) : m.Behavior == MemberBehavior.Truss || m.AxialLimit != AxialLimit.None)
+                continue;
+            var off = Math.Max(Math.Abs(Vector3.Dot(new Vector3(m.Start.X, m.Start.Y, m.Start.Z) - origin, normal)),
+                Math.Abs(Vector3.Dot(new Vector3(m.End.X, m.End.Y, m.End.Z) - origin, normal)));
+            var (a, b) = (To2D(m.Start), To2D(m.End));
+            if (off <= 0.15 && Touches(polygon, a, b, 1e-3))
+                near.Add((m, a, b));
+        }
+
+        var found = new List<(Member, double, double)>();
+        foreach (var g in result.Loads.GroupBy(l => l.Member))
+        {
+            var m = g.Key;
+            var width = Math.Abs(g.Sum(l => l.StartValue * ((l.EndPosition ?? m.Length) - l.StartPosition))) / m.Length;
+            var (a, b) = (To2D(m.Start), To2D(m.End));
+            var len = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+            if (len < 1e-9)
+                continue;
+            var d = ((b.X - a.X) / len, (b.Y - a.Y) / len);
+            var n = (-d.Item2, d.Item1);
+            var mid = ((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+            double Along((double X, double Y) p) => (p.X - a.X) * d.Item1 + (p.Y - a.Y) * d.Item2;
+            double Across((double X, double Y) p) => (p.X - mid.Item1) * n.Item1 + (p.Y - mid.Item2) * n.Item2;
+            // só as barras que recebem pelo vão (atravessadas pela direção do vão) têm faixa
+            var span3 = spanDirection - normal * Vector3.Dot(spanDirection, normal);
+            var span = (Vector3.Dot(span3, u), Vector3.Dot(span3, v));
+            var spanLength = Math.Sqrt(span.Item1 * span.Item1 + span.Item2 * span.Item2);
+            if (spanLength < 1e-9 || Math.Abs((span.Item1 * d.Item1 + span.Item2 * d.Item2) / spanLength) > Math.Sin(30 * Math.PI / 180))
+                continue;
+            // sem vizinha de um lado, a faixa vai até a borda inteira (o beiral sem barra é todo dela); com vizinha, metade
+            double plus = Ray(polygon, mid, n), minus = Ray(polygon, mid, (-n.Item1, -n.Item2));
+            bool plusNeighbor = false, minusNeighbor = false;
+            foreach (var (o, oa, ob) in near)
+            {
+                if (o.Id == m.Id)
+                    continue;
+                var ol = Math.Sqrt((ob.X - oa.X) * (ob.X - oa.X) + (ob.Y - oa.Y) * (ob.Y - oa.Y));
+                if (ol < 1e-9 || Math.Abs(((ob.X - oa.X) * d.Item1 + (ob.Y - oa.Y) * d.Item2) / ol) < Math.Cos(10 * Math.PI / 180))
+                    continue;
+                // trechos que se sobrepõem ao longo da barra
+                double t0 = Math.Min(Along(oa), Along(ob)), t1 = Math.Max(Along(oa), Along(ob));
+                if (t1 <= 1e-6 || t0 >= len - 1e-6)
+                    continue;
+                var s = (Across(oa) + Across(ob)) / 2;
+                if (s > 1e-3 && (!plusNeighbor || s < plus))
+                    (plus, plusNeighbor) = (s, true);
+                else if (s < -1e-3 && (!minusNeighbor || -s < minus))
+                    (minus, minusNeighbor) = (-s, true);
+            }
+
+            var strip = (plusNeighbor ? plus / 2 : plus) + (minusNeighbor ? minus / 2 : minus);
+            if (width > factor * strip && width - strip > 0.1)
+                found.Add((m, width, strip));
+        }
+
+        return found.OrderBy(f => f.Item1.Id).ToList();
+    }
+
+    // Distância do ponto à borda do contorno ao longo da direção dada; sem cruzar, zero (barra fora ou na borda).
+    private static double Ray((double X, double Y)[] polygon, (double X, double Y) p, (double X, double Y) dir)
+    {
+        var best = double.PositiveInfinity;
+        for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
+        {
+            var (q, r) = (polygon[j], polygon[i]);
+            var e = (X: r.X - q.X, Y: r.Y - q.Y);
+            var den = dir.X * e.Y - dir.Y * e.X;
+            if (Math.Abs(den) < 1e-12)
+                continue;
+            var w = (X: q.X - p.X, Y: q.Y - p.Y);
+            var t = (w.X * e.Y - w.Y * e.X) / den;
+            var k = (w.X * dir.Y - w.Y * dir.X) / den;
+            if (t > 1e-9 && k >= -1e-9 && k <= 1 + 1e-9)
+                best = Math.Min(best, t);
+        }
+
+        return double.IsInfinity(best) ? 0 : best;
+    }
+
     /// <summary>Quantas células do pano cada barra recebe, trecho a trecho: só geometria, vale para qualquer carga do pano.</summary>
     private sealed record Shares(int Resolution, (int Id, (double X, double Y) A, (double X, double Y) B)[] Bars, double[]?[] Bins, double Unassigned, int CellCount);
 
