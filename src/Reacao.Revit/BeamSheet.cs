@@ -52,6 +52,8 @@ public static class BeamSheet
         along = side.RightDirection;
         var section = Facing("Seção A-A", ScaleFor(Extent(corners, XYZ.BasisZ), 100, 25, 50), ViewDetailLevel.Fine, corners, SectionMargin,
             v => Math.Abs(v.ViewDirection.DotProduct(along)) > 0.99, AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB);
+        var letter = CutLetter(doc, sheet);
+        section.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"SEÇÃO {letter}-{letter}");
         var cut = new ElementId(BuiltInCategory.OST_Sections);
         if (section.CanCategoryBeHidden(cut))
             section.SetCategoryHidden(cut, true);
@@ -125,7 +127,7 @@ public static class BeamSheet
         var (wide, high) = (PaperOf(Extent(corners, section.RightDirection), section), PaperOf(Extent(corners, XYZ.BasisZ), section));
         var across = Left + length + 45 + wide / 2;
         var center = y;
-        Place(doc, sheet, area, section, middle, across, center, "A", wide / 2, -(high / 2 + 12));
+        Place(doc, sheet, area, section, middle, across, center, letter, wide / 2, -(high / 2 + 12));
         Dimension(doc, section, beam, corners, faces, section.RightDirection, -XYZ.BasisZ, 7, style, "largura", warnings);
         Dimension(doc, section, beam, corners, faces, XYZ.BasisZ, -section.RightDirection, 7, style, "altura", warnings);
         var next = high / 2 + 18;

@@ -83,7 +83,17 @@ internal static class RebarSheet
         if (host is FamilyInstance { StructuralType: StructuralType.Beam })
             Do(doc, "Junção com a laje", () => Whole(doc, host, warnings));
         AssemblyInstance? assembly = null;
+        if (host is FamilyInstance { StructuralType: StructuralType.Beam or StructuralType.Column } piece)
+            Do(doc, "Nome da peça", () => PieceName.Set(doc, $"{(piece.StructuralType == StructuralType.Beam ? "V" : "P")}{bar}", [host.Id, .. rebars]));
         Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
+        if (Equal(doc, assembly!) is not null)
+        {
+            // Duas montagens iguais em tudo menos na categoria do nome são tipos diferentes.
+            Do(doc, "Categoria do nome", () => assembly!.NamingCategoryId = new ElementId(BuiltInCategory.OST_Rebar));
+            if (Equal(doc, assembly!) is { } twin)
+                throw new InvalidOperationException($"{the} {bar} é igual à montagem {twin.AssemblyTypeName}, e o Revit daria as vistas de uma à outra.");
+        }
+
         // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.
         Do(doc, "Nome da montagem", () =>
         {
@@ -92,6 +102,14 @@ internal static class RebarSheet
                 Try(warnings, "Nome da montagem", () => assembly!.AssemblyTypeName = $"{char.ToUpperInvariant(the[2])}{the[3..]} {bar}");
         });
         return assembly!.Id;
+    }
+
+    /// <summary>Outra montagem do projeto que o Revit considera igual a esta.</summary>
+    private static AssemblyInstance? Equal(Document doc, AssemblyInstance assembly)
+    {
+        using var others = new FilteredElementCollector(doc);
+        return others.OfClass(typeof(AssemblyInstance)).Cast<AssemblyInstance>().FirstOrDefault(a => a.Id != assembly.Id && a.NamingCategoryId == assembly.NamingCategoryId
+            && AssemblyInstance.CompareAssemblyInstances(a, assembly) is AssemblyDifferenceNone);
     }
 
     /// <summary>
@@ -509,10 +527,6 @@ internal static class RebarSheet
         var target = At(area, x, y);
         var viewport = Viewport.Create(doc, sheet.Id, view.Id, target);
         viewport.LabelLineLength = Paper(24);
-        // Na folha de várias peças o corte de todas é o A, e o Revit não repete número: os espaços o tornam único sem aparecer.
-        var used = sheet.GetAllViewports().Where(p => p != viewport.Id).Select(p => doc.GetElement(p).get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.AsString()).ToHashSet();
-        while (used.Contains(mark))
-            mark += "\u00A0";
         viewport.get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.Set(mark);
         doc.Regenerate();
         Settle();
@@ -525,6 +539,13 @@ internal static class RebarSheet
             using var box = viewport.GetBoxOutline();
             viewport.LabelOffset = new XYZ(target.X - Paper(titleLeft) - box.MinimumPoint.X, target.Y - Paper(titleBelow) - box.MinimumPoint.Y, 0);
         }
+    }
+
+    /// <summary>Primeira letra livre para o corte: o Revit não repete número de detalhe na folha.</summary>
+    internal static string CutLetter(Document doc, ViewSheet sheet)
+    {
+        var used = sheet.GetAllViewports().Select(p => doc.GetElement(p).get_Parameter(BuiltInParameter.VIEWPORT_DETAIL_NUMBER)?.AsString()).ToHashSet();
+        return Enumerable.Range(0, 26 * 27).Select(i => (i < 26 ? "" : $"{(char)('A' + i / 26 - 1)}") + (char)('A' + i % 26)).First(l => !used.Contains(l));
     }
 
     /// <summary>

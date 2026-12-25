@@ -41,7 +41,12 @@ public static class FormSheet
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(level);
         var before = new List<string>();
-        var bars = ModelReader.Bars(doc);
+        var all = ModelReader.Bars(doc);
+        // Forma é do concreto; a estrutura metálica do mesmo nível fica escondida. No projeto sem concreto, a planta é de tudo.
+        var bars = all.Where(b => b.StructuralMaterialType is StructuralMaterialType.Concrete or StructuralMaterialType.PrecastConcrete).ToList();
+        var others = bars.Exists(b => LevelOf(b)?.Id == level.Id) ? all.Except(bars).Select(b => b.Id).ToHashSet() : [];
+        if (others.Count == 0)
+            bars = all;
         // A viga inclinada (escada, rampa) aparece se estiver na altura do pavimento, mas não manda na altura do corte.
         var beams = bars.Where(b => b.StructuralType == StructuralType.Beam && LevelOf(b)?.Id == level.Id && ModelReader.EndsOf(b) is var (a, z) && Math.Abs(a.Z - z.Z) < 0.1 * a.DistanceTo(z)).ToList();
         var floors = SlabSheet.OnLevel(doc, level.Id);
@@ -74,7 +79,7 @@ public static class FormSheet
                 sheet.SheetNumber = number.Length > 0 ? number : PieceSheets.NextNumber(doc, sheet);
                 doc.Regenerate();
                 area = AreaOf(sheet, lines);
-                Draw(doc, sheet, area, part, name, level, beams, columns, floors, warnings);
+                Draw(doc, sheet, area, part, name, level, beams, columns, floors, others, warnings);
             });
 
             var tables = new List<ViewSchedule>();
@@ -84,8 +89,8 @@ public static class FormSheet
                     Try(warnings, "Tabela de vigas", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralFraming, $"Vigas - {level.Name}", BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM, level,
                         BuiltInParameter.STRUCTURAL_BEAM_END0_ELEVATION, warnings)));
                 if (arriving.Count > 0)
-                    Try(warnings, "Tabela de pilares", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralColumns, $"Pilares - {level.Name}", BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, level,
-                        BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, warnings)));
+                    Try(warnings, "Tabela de pilares", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralColumns, $"Pilares - {level.Name}", BuiltInParameter.SCHEDULE_TOP_LEVEL_PARAM, level,
+                        BuiltInParameter.SCHEDULE_TOP_LEVEL_OFFSET_PARAM, warnings)));
             });
             var top = area.Y + area.Height - 6;
             foreach (var table in tables)
@@ -102,7 +107,7 @@ public static class FormSheet
         });
     }
 
-    private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, double part, string name, Level level, List<FamilyInstance> beams, List<FamilyInstance> columns, List<Floor> floors, List<string> warnings)
+    private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, double part, string name, Level level, List<FamilyInstance> beams, List<FamilyInstance> columns, List<Floor> floors, HashSet<ElementId> others, List<string> warnings)
     {
         // Os pilares passam do pavimento: deles só vale o lugar em planta.
         var here = beams.SelectMany(Corners).Concat(floors.SelectMany(SlabSheet.OutlineOf)).ToList();
@@ -123,6 +128,13 @@ public static class FormSheet
         var scale = Math.Max(ScaleFor(width, freeWidth * part, scales), ScaleFor(height, freeHeight * part, scales));
         view.Scale = scale;
         Crop(view, corners, 24);
+        doc.Regenerate();
+        using (var seen = new FilteredElementCollector(doc, view.Id))
+        {
+            if (seen.OfClass(typeof(FamilyInstance)).Where(e => others.Contains(e.Id) && e.CanBeHidden(view)).Select(e => e.Id).ToList() is { Count: > 0 } steel)
+                view.HideElements(steel);
+        }
+
         SlabSheet.Grids(doc, view, corners, warnings, 22);
         doc.Regenerate();
 
@@ -221,7 +233,7 @@ public static class FormSheet
             Add([stops[0].Reference, stops[^1].Reference], 15);
     });
 
-    /// <summary>Tabela do Revit com nome, seção, elevação em relação ao nível e nível das peças do pavimento.</summary>
+    /// <summary>Tabela do Revit com nome, seção e elevação em relação ao nível das peças do pavimento.</summary>
     private static ViewSchedule Table(Document doc, BuiltInCategory category, string name, BuiltInParameter levelParameter, Level level, BuiltInParameter offset, List<string> warnings)
     {
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(category));
@@ -248,10 +260,14 @@ public static class FormSheet
             return field;
         }
 
-        var mark = Column(BuiltInParameter.ALL_MODEL_MARK, "Nome", 15);
-        Column(BuiltInParameter.ELEM_TYPE_PARAM, "Seção", 30);
-        Column(offset, "Elevação (cm)", 20, length: true);
+        var mark = Column(BuiltInParameter.ALL_MODEL_MARK, "Nome", 20);
+        Column(BuiltInParameter.ELEM_TYPE_PARAM, "Seção", 40);
+        Column(offset, "Elevação (cm)", 25, length: true);
         var on = Column(levelParameter, "Nível", 20) ?? throw new InvalidOperationException("sem o nível a tabela mostraria o projeto inteiro");
+        // O nível está no nome da tabela.
+        on.IsHidden = true;
+        // Só o que aparece na planta: a estrutura metálica do nível fica de fora.
+        definition.IsFilteredBySheet = true;
         definition.AddFilter(new ScheduleFilter(on.FieldId, ScheduleFilterType.Equal, level.Id));
         if (mark is not null)
             definition.AddSortGroupField(new ScheduleSortGroupField(mark.FieldId));

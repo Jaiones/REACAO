@@ -75,7 +75,7 @@ public static class ColumnSheet
         // Seção com as cotas em cima e à esquerda; embaixo, o detalhe de dobra de cada estribo e grampo.
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
         var x = Left + 14 + Math.Max(wide, ShapeColumn) / 2;
-        Place(doc, sheet, area, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin + 13);
+        Place(doc, sheet, area, section, Middle(corners), x, up - 30 - high / 2, $"P{bar}", wide / 2, high / 2 + SectionMargin + 13);
         Dimension(doc, section, column, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
         Dimension(doc, section, column, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
         var (next, under) = (x + Math.Max(wide / 2 + SectionMargin, ShapeColumn / 2) + 2, high / 2 + SectionMargin + 10);
@@ -93,7 +93,7 @@ public static class ColumnSheet
         var half = Width(sideH) / 2;
         var center = next + 30 + half;
         var foot = Middle(corners) is var m ? new XYZ(m.X, m.Y, bottom) : XYZ.Zero;
-        var placeH = Place(doc, sheet, area, sideH, foot, center, down, "H", half + 3, 16);
+        var placeH = Place(doc, sheet, area, sideH, foot, center, down, $"H{bar}", half + 3, 16);
         Elevations(doc, sideH, corners, faces, warnings);
         // Fora do concreto e do gancho que passa dele.
         var hooks = longitudinal.SelectMany(r => r.GetTransformedCenterlineCurves(false, false, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0)).SelectMany(c => c.Tessellate())
@@ -113,7 +113,7 @@ public static class ColumnSheet
         next = Math.Max(next, 55 - half);
         half = Width(sideB) / 2;
         center += next + half;
-        var placeB = Place(doc, sheet, area, sideB, foot, center, down, "B", half + 3, 16);
+        var placeB = Place(doc, sheet, area, sideB, foot, center, down, $"B{bar}", half + 3, 16);
         Zones(doc, sideB, corners, transverse.Where(r => !IsTie(r)).ToList(), XYZ.BasisZ, sideB.RightDirection, 8, style, warnings);
         Dimension(doc, sideB, column, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
         // Na vista de montagem só há a montagem: sem recorte ela cresce sozinha com o pilar, e a cota de altura não some.
