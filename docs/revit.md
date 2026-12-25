@@ -100,5 +100,9 @@ da viga cai na faixa que a laje unida a ela recorta: o Revit a acusa, mas ela es
 A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só redesenha a cópia que está na folha quando a tabela ou o
 arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador sem o add-in, reabra o arquivo antes de imprimir.
 
+As ligações padrão lançadas no Revit também voltam: ao enviar, as que ligam barras numeradas vão no pacote, e o Reação põe no nó o
+modelo pronto do mesmo tipo, com as medidas iniciais dele. A API do Revit não abre as de chapas e parafusos: confira-as em Ligações. Ligação que o
+Reação já tem fica como está; tipo sem modelo pronto para as barras fica de fora, com aviso. Falta conferir a volta dentro do Revit.
+
 Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações saem com as
 medidas padrão do Revit: acerte chapas e parafusos pelo memorial.
