@@ -671,6 +671,14 @@ public static class ConnectionGenerator
     }
 
     /// <summary>A viga na direção <paramref name="beam"/> chega à mesa do pilar quando fica no plano da alma (x–z local do perfil em pé).</summary>
+    /// <summary>Face do apoio em que a barra chega no nó: mesa ou alma do pilar, ou alma da viga.</summary>
+    public static SupportFace FaceAt(Member support, Member beam, int node)
+    {
+        ArgumentNullException.ThrowIfNull(support);
+        ArgumentNullException.ThrowIfNull(beam);
+        return Math.Abs(support.End.Z - support.Start.Z) >= 0.9 * support.Length ? Face(support, Direction(beam, node)) : SupportFace.GirderWeb;
+    }
+
     private static SupportFace Face(Member column, (double X, double Y, double Z) beam)
     {
         var r = column.LocalAxes();

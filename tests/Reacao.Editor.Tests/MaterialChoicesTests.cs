@@ -44,6 +44,9 @@ public sealed class MaterialChoicesTests
         Assert.Equal(MaterialKind.Steel, MaterialChoices.Matching(ue, list, list.Single(m => m.Name == "D30"))!.Kind);
         Assert.Null(MaterialChoices.Matching(ue, list, steel)); // o aço escolhido fica
         Assert.Null(MaterialChoices.Matching(new Section("digitada", 0.01, 1e-5, 1e-5, 1e-6), list, steel));
+        var al = ProfileCatalogs.Aluminum.Profiles[0].ToCoreSection();
+        Assert.Equal("6061-T6", MaterialChoices.Matching(al, list, steel)!.Name); // perfil de alumínio troca o aço pela 1ª liga
+        Assert.Equal(MaterialKind.Steel, MaterialChoices.Matching(ue, list, list.Single(m => m.Name == "6063-T5"))!.Kind);
     }
 
     [Fact]

@@ -44,8 +44,9 @@ public class WindNeighborTests
             .Cases.Single().Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
 
     /// <summary>
-    /// Vizinho alto a +Y, s = 10 m: com vento em X, a parede y = 20 (voltada para ele) e as duas águas sobem 1,3 (Cpi = 0);
-    /// a parede y = 0 e os oitões não mudam. Com vento em Y o vão fica atravessado ao vento e nada muda.
+    /// Vizinho alto a +Y, s = 10 m: com vento em X, a parede y = 20 (voltada para ele), a do outro lado (y = 0, a favor da
+    /// segurança pelo túnel virtual, ADR 0120 decisão 22) e as duas águas sobem 1,3 (Cpi = 0); os oitões não mudam. Com
+    /// vento em Y o vão fica atravessado ao vento e nada muda.
     /// </summary>
     [Fact]
     public void ConfrontingWallAndRoofAreAmplified()
@@ -54,7 +55,7 @@ public class WindNeighborTests
         var plain = Loads(0);
         var with = Loads(0, neighbor);
         Assert.Equal(1.3 * plain[2], with[2], 9);
-        Assert.Equal(plain[1], with[1], 9);
+        Assert.Equal(1.3 * plain[1], with[1], 9);
         Assert.Equal(plain[3], with[3], 9);
         Assert.Equal(1.3 * plain[5], with[5], 9);
         Assert.Equal(1.3 * plain[6], with[6], 9);

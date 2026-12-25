@@ -239,6 +239,29 @@ public sealed class FoundationsModuleTests : IDisposable
     }
 
     [Fact]
+    public void Editing_a_sloped_footing_keeps_the_slope_while_it_fits()
+    {
+        var f = Open();
+        f.SaveCommand.Execute(null);
+        var saved = Assert.Single(_s.Vm.Session.Document.Foundations);
+        _s.Vm.Session.History.Execute(FoundationEdits.Set(saved with { EdgeHeight = 0.25, TopMargin = 0.05 }));
+        _s.Vm.Interaction.Selection = SelectionSet.Empty;
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [1] };
+
+        f.A = "2,2";
+        f.SaveCommand.Execute(null);
+        var edited = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal((2.2, (double?)0.25, (double?)0.05), (edited.A, edited.EdgeHeight, edited.TopMargin));
+
+        // h abaixo de h0 não cabe mais: grava com altura constante, sem recusar a edição.
+        f.H = "0,2";
+        f.SaveCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        edited = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal((0.2, (double?)null), (edited.H, edited.EdgeHeight));
+    }
+
+    [Fact]
     public void Saves_foundations_in_the_file_and_reopens_them_by_node()
     {
         var f = Open();

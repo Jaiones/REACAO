@@ -88,6 +88,17 @@ public static class CoreAdapters
         };
     }
 
+    /// <summary>Converte a liga de alumínio para o material do núcleo (E, γ, G, α e ρ), com o tipo <see cref="MaterialKind.Aluminum"/>.</summary>
+    public static Material ToCoreMaterial(this AluminumAlloy alloy)
+    {
+        ArgumentNullException.ThrowIfNull(alloy);
+        return new Material(alloy.Name, alloy.ElasticModulus, alloy.UnitWeight,
+            alloy.ShearModulus, alloy.ThermalExpansion, alloy.UnitWeight / StandardGravity)
+        {
+            Kind = MaterialKind.Aluminum,
+        };
+    }
+
     /// <summary>
     /// Converte o concreto para o material elástico linear do núcleo, com o módulo secante Ecs,
     /// G = Ecs/2,4, α e o peso específico do concreto armado ou simples (ρ = γ/g). O tipo é
