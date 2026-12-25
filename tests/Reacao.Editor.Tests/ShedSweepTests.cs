@@ -1,5 +1,4 @@
 using Reacao.Catalogs;
-using Reacao.Editor.Results;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
