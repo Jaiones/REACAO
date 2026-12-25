@@ -66,7 +66,7 @@ public static class ConnectionOperations
     /// <summary>
     /// Chapa frontal (8.8f, operação composta do fluxo de referência): na ponta da barra I <paramref name="member"/>, a barra
     /// recua a espessura da chapa, a chapa fica perpendicular a ela, do tamanho do perfil mais <paramref name="margin"/> de
-    /// cada lado, e é soldada nas mesas e na alma com o filete mínimo da Tabela 10 da NBR 8800 (6.2.6.2.1) para a parte
+    /// cada lado, e é soldada nas mesas e na alma com o filete mínimo da Tabela 11 da NBR 8800:2024 (6.2.6.2.1) para a parte
     /// mais fina, no mínimo 6 mm. Devolve a ligação com as operações novas no fim (números seguintes); não muda o formato.
     /// </summary>
     /// <param name="thickness">Espessura da chapa (m).</param>
