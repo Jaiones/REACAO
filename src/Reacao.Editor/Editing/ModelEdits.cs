@@ -166,6 +166,8 @@ public static class ModelEdits
         {
             Connections = Keep(d.Connections, ConnectionOk),
             Foundations = Keep(d.Foundations, f => f.Nodes.All(d.Nodes.ContainsKey)),
+            PileGroups = d.PileGroups.All(g => g.Nodes.All(d.Supports.ContainsKey)) ? d.PileGroups
+                : d.PileGroups.Select(g => g with { Nodes = g.Nodes.Where(d.Supports.ContainsKey).ToList() }).Where(g => g.Nodes.Count >= 2).ToImmutableList(),
             Reinforcements = Keep(d.Reinforcements, r => M(r.Member)),
             SlabReinforcements = Keep(d.SlabReinforcements, r => d.Plates.ContainsKey(r.Plate)),
             TimberBuiltUps = Keep(d.TimberBuiltUps, t => M(t.Member)),

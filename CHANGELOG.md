@@ -84,6 +84,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Módulo de Ligações em janela própria (ADR 0100, 0160 a 0165), num fluxo inspirado no CYPE Connect: árvore de operações, esforços automáticos das combinações, geração automática com modelos prontos, dimensionamento automático, emendas, bases de pilar, contraventamentos e tubos; elementos finitos de casca da ligação (linear, elastoplástico, rigidez à rotação, flambagem) e verificação por eles; rigidez das ligações de volta à análise.
 - Módulo de Fundações em janela própria (ADR 0131): sapatas isoladas, de divisa e associadas, blocos sobre estacas, gravados no arquivo (formato 24).
 - Fundações com o peso próprio e o do aterro (formato 38), arrancamento, deslizamento pelo atrito base–solo (formato 42) e ajuste automático da sapata isolada que não atende (antes e depois, sem gravar; ainda sem botão na janela). Sapata piramidal (altura na borda e folga do topo, formato 43) gravada no arquivo e no IFC físico; a verificação e a janela ainda tratam a altura como constante.
+- Radier estaqueado com efeito de grupo (formato 44): cada estaca carregada afunda as vizinhas, e as de canto recebem mais carga. Sem o grupo, o programa agora avisa que as molas são independentes, porque a estaca mais carregada pode sair menor do que é. Conferido com um memorial externo de 16 estacas: a mais carregada a 0,6%, as demais a até 2,5% e o mesmo recalque máximo. Ainda sem campos na tela.
 
 ### Concreto (NBR 6118:2023)
 

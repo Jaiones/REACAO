@@ -80,6 +80,9 @@ public sealed class StructuralModel
     /// <summary>Fundações do módulo Fundações (formato 24, ADR 0248), na ordem de entrada.</summary>
     public IReadOnlyList<Foundation> Foundations { get; set; } = Array.Empty<Foundation>();
 
+    /// <summary>Estacas que trabalham em grupo (formato 44, ADR 0268), na ordem de entrada.</summary>
+    public IReadOnlyList<PileGroup> PileGroups { get; set; } = Array.Empty<PileGroup>();
+
     /// <summary>Armaduras editadas das barras de concreto (formato 26, ADR 0250).</summary>
     public IReadOnlyList<MemberReinforcement> Reinforcements { get; set; } = Array.Empty<MemberReinforcement>();
 

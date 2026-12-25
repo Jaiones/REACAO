@@ -85,6 +85,8 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - IRVINE, H. M. *Cable Structures*. MIT Press, 1981; PEYROT, A. H.; GOULOIS, A. M. Analysis of cable structures. *Computers and Structures*, 1979. Catenária elástica e estimativa inicial (citados de memória; conferido pela equação da catenária resolvida à parte).
 - BAŽANT, Z. P. Prediction of concrete creep effects using age-adjusted effective modulus method. *ACI Journal*, 1972; GHALI, A.; FAVRE, R.; ELBADRY, M. *Concrete Structures: Stresses and Deformations*. Módulo efetivo ajustado (citados de memória).
 - BROMS, B. B. Lateral resistance of piles in cohesive soils. *ASCE*, 1964. Mecanismo de estaca curta (citado de memória; o valor do teste sai da estática).
+- RANDOLPH, M. F.; WROTH, C. P. An analysis of the vertical deformation of pile groups. *Géotechnique*, v. 29, n. 4, 1979. Recalque de uma estaca pela carga da vizinha, ψ = ln(r_m/s)/ln(r_m/r_0).
+- MYLONAKIS, G.; GAZETAS, G. Settlement and additional internal forces of grouped piles in layered soil. *Géotechnique*, v. 48, n. 1, 1998. Fator ξ da estaca vizinha.
 - ZAYAS, V.; LOW, S. A simple pendulum technique for achieving seismic isolation. *Earthquake Spectra*, 1990 (via manual do SAP2000, Exemplo 20).
 - BIGGS, J. M. *Introduction to Structural Dynamics*. Oscilador elastoplástico (citado de memória; o valor do teste sai do balanço de energia).
 - WILSON, E. L. et al. Incompatible displacement models, 1973; SAAD, Y. *Iterative Methods for Sparse Linear Systems*. Hexaedro com modos incompatíveis e gradientes conjugados (citados de memória).

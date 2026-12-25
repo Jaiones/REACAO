@@ -924,6 +924,11 @@ public static class LargeDisplacementAnalysis
             // memberDivisions), com nós internos que só existem na análise: a plasticidade se espalha ao longo da
             // barra, a carga no vão entra nos nós internos, a base elástica fica distribuída e os esforços saem ao
             // longo da barra.
+            if (model.PileGroups.Count > 0)
+            {
+                throw new NotSupportedException("A análise de grandes deslocamentos não aceita estacas em grupo.");
+            }
+
             var pieces = new List<(Member Piece, double Share, int[] Inner)>();
             var nextId = _nodes.Count == 0 ? 1 : _nodes[^1].Id + 1;
             var innerNodes = new HashSet<int>();

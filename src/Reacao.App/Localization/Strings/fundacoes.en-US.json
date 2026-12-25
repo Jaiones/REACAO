@@ -71,6 +71,8 @@
   "foundations.save": "Save to file",
   "foundations.delete": "Delete",
   "foundations.error.node2": "Type another supported node, at another plan position, as the second column node.",
+  "edit.pileGroup": "save pile group {0}",
+  "edit.removePileGroups": "remove {0} pile group(s)",
   "edit.foundation": "save foundation {0}",
   "edit.removeFoundations": "delete {0} foundation(s)",
   "foundations.tab.bars": "Reinforcement",
