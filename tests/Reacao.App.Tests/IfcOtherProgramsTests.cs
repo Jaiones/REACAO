@@ -20,7 +20,9 @@ public class IfcOtherProgramsTests
     private const string Mechanics = Raw + "brunopostle/ifc_structural_mechanics/44701ebc5e0e3f90605c0e656633e1cf70c867fa/examples/";
     private const string Karamba = Raw + "jmirtsch/GeometryGym/1ccea65ebbaed90c20124dd2f24e82b3a3aebc54/Grasshopper/KarambaToIFC/";
 
-    private static async Task<IfcImportResult> Import(string url, string sha256)
+    private static async Task<IfcImportResult> Import(string url, string sha256) => IfcImporter.Import(await Text(url, sha256));
+
+    private static async Task<string> Text(string url, string sha256)
     {
         var cache = Path.Combine(Path.GetTempPath(), "reacao-ifc", sha256 + ".ifc");
         if (!File.Exists(cache))
@@ -40,7 +42,7 @@ public class IfcOtherProgramsTests
 
         var data = await File.ReadAllBytesAsync(cache, TestContext.Current.CancellationToken);
         Assert.Equal(sha256, Convert.ToHexStringLower(SHA256.HashData(data)));
-        return IfcImporter.Import(System.Text.Encoding.UTF8.GetString(data));
+        return System.Text.Encoding.UTF8.GetString(data);
     }
 
     /// <summary>Soma das reações de cada caso, em kN.</summary>
@@ -117,9 +119,54 @@ public class IfcOtherProgramsTests
     public async Task Trelica_do_Karamba()
     {
         var import = await Import(Karamba + "truss.ifc", "31b3764956fd4aefb53d10510a4ef8124cd5c1c34ed54b77300050a9cdff6d6b");
-        Assert.Contains(import.Warnings, w => w.Contains("massa específica", StringComparison.Ordinal));
+        Assert.Contains(import.Warnings, w => w.Contains("massa específica", StringComparison.Ordinal) && w.Contains("multiplicada por 1000", StringComparison.Ordinal));
         Assert.All(import.Model.Members, m => Assert.Equal(MemberBehavior.Truss, m.Behavior));
         Assert.Equal(-100, Reactions(import.Model)["LC[1]"].Y, 1e-6);
+    }
+
+    /// <summary>
+    /// Grelha do IfcOpenShell: as vigas principais passam pelos nós das secundárias sem ser divididas. Dividida (o que a
+    /// tela oferece ao importar), calcula, e o peso próprio inteiro chega aos apoios.
+    /// </summary>
+    [Fact]
+    public async Task Grelha_dividida_nos_nos_calcula()
+    {
+        var import = await Import(AnalysisModels + "grid_of_beams.ifc", "6154f56264a3d136fb66dd9cfa56ec2a4f6cc359d3b525da5409ec23ded49de0");
+        var model = import.Model;
+        var weight = model.Members.Sum(m => m.Section.Area * m.Length * m.Material.UnitWeight);
+        var split = Reacao.Core.Meshing.PanelMesher.SplitMembersAtNodes(model, IfcImporter.OnAxis);
+        Assert.NotEmpty(split);
+        Assert.Equal(weight, model.Members.Sum(m => m.Section.Area * m.Length * m.Material.UnitWeight), weight * 1e-9);
+        Assert.Equal(weight, Reactions(model)["Dead"].Z, weight * 1e-6);
+    }
+
+    /// <summary>Ao importar pela aba Arquivo, a tela pergunta se divide; com sim, as barras chegam divididas.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Importar_a_grelha_pergunta_se_divide(bool split)
+    {
+        var text = await Text(AnalysisModels + "grid_of_beams.ifc", "6154f56264a3d136fb66dd9cfa56ec2a4f6cc359d3b525da5409ec23ded49de0");
+        var dir = Directory.CreateTempSubdirectory("reacao-ifc-grid-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "grelha.ifc");
+            await File.WriteAllTextAsync(path, text, TestContext.Current.CancellationToken);
+            using var shell = new Shell();
+            var dialogs = new FakeDialogs();
+            (shell.Vm.Dialogs, shell.Vm.Files) = (dialogs, dialogs);
+            dialogs.YesNo.Enqueue(split);
+            await shell.Vm.ImportModelAsync("ifc", path);
+
+            Assert.Empty(dialogs.Errors);
+            Assert.Contains("dividi-las", Assert.Single(dialogs.Questions), StringComparison.Ordinal);
+            Assert.Equal(split, shell.Vm.Session.Document.Members.Count > IfcImporter.Import(text).Model.Members.Count);
+            Assert.Equal(split, shell.Vm.Message.Contains("dividida(s)", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     /// <summary>
@@ -132,13 +179,17 @@ public class IfcOtherProgramsTests
     {
         var sap = await Import(Raw + "FouadAmin/BIMgo-GP/9c3424582cfb88facda040302dcc3ec7337c53e6/IFCSamples/NEWSAP_Strsmall.ifc", "c5939f7c6cdf6239f97f1211979b25db6e2b5c87f10828eb32d7fe4df1ff076c");
         Assert.Equal((12, 16, 2), (sap.Model.Nodes.Count, sap.Model.Members.Count, sap.Model.Plates.Count));
-        Assert.Contains(sap.Warnings, w => w.Contains("unidade de força por comprimento", StringComparison.Ordinal));
+        // 10⁵ kN/m: o aviso sugere ×0,001 (a carga de 100 kN/m), sem mudar o valor lido.
+        Assert.Contains(sap.Warnings, w => w.Contains("multiplicada por 0,001", StringComparison.Ordinal) && w.Contains("força por comprimento", StringComparison.Ordinal));
+        Assert.Contains(sap.Model.LoadCases.SelectMany(c => c.UniformLoads), l => Math.Abs(l.Value) > 1e4);
 
         var cantilever = await Import(AnalysisModels + "cantilever_01.ifc", "169946b1bf694085f7f20176173fb5f22f3af625f64db51a9017d985a93cbe68");
         Assert.Single(cantilever.Model.Members);
 
         var grid = await Import(AnalysisModels + "grid_of_beams.ifc", "6154f56264a3d136fb66dd9cfa56ec2a4f6cc359d3b525da5409ec23ded49de0");
         Assert.Contains(grid.Warnings, w => w.Contains("fora do nó", StringComparison.Ordinal));
+        Assert.True(grid.NodesOnMembers > 0);
+        Assert.Contains(grid.Warnings, w => w.Contains("sem dividi-las", StringComparison.Ordinal));
 
         var truss = await Import(Raw + "IfcTruss/IfcTruss/dbf2aad69f7c523a23cff338d419ee7145cc49fa/nbs/00_General/tutorial.ifc", "8353d0af38ab53d8940f6340d5535fd6b8a8d902d2cea509d94dbfe166706209");
         Assert.Equal(3, truss.Model.Members.Count);

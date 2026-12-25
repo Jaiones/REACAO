@@ -38,6 +38,16 @@ internal sealed class FakeDialogs : IDialogs, IFileDialogs
 
     public Task<string?> PickCsvSaveAsync(string suggestedName) => PickSaveAsync(suggestedName);
 
+    /// <summary>Respostas às perguntas de sim ou não, em ordem (sem resposta: não), e as perguntas feitas.</summary>
+    public Queue<bool> YesNo { get; } = new();
+    public List<string> Questions { get; } = [];
+
+    public Task<bool> AskYesNoAsync(string title, string message, string yes, string no)
+    {
+        Questions.Add(message);
+        return Task.FromResult(YesNo.Count > 0 && YesNo.Dequeue());
+    }
+
     public Task<string?> PickExchangeOpenAsync(string extension) => PickOpenAsync();
 
     public Task<string?> PickExchangeSaveAsync(string suggestedName, string extension) => PickSaveAsync(suggestedName);
