@@ -1,11 +1,11 @@
 using Reacao.Catalogs;
-using Reacao.Editor.Results;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
+using Reacao.Editor.Results;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
 using Xunit;
@@ -111,20 +111,45 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
     [Fact]
     public void Galpao_com_mezanino_otimizado_atende() => Optimized(Shed(20, 6, 4, 8, 0.10, 0.50, mezzanineWidth: 7.5, mezzanineHeight: 3.5), 20 * 24 + 7.5 * 24, 40);
 
+    [Theory]
+    [InlineData(25, 6, 5, 8, 0.10, 0.60, 42)]
+    [InlineData(30, 7, 4, 8, 0.15, 0.70, 47)]
+    public void Galpao_trocado_em_2a_ordem_atende_na_P_Delta(double span, double bay, int bays, double eave, double slope, double q, double maxRate) =>
+        // Com os perfis iniciais a P-Delta perde combinações: os primeiros passos são em 1ª ordem e a troca termina na P-Delta.
+        Optimized(Shed(span, bay, bays, eave, slope, q), span * bay * bays, maxRate, secondOrder: true);
+
+    [Fact]
+    public void Tres_naves_calculam_com_o_pilar_do_meio_dividido_nas_longarinas_do_oitao()
+    {
+        // Achado da frente de contraventamentos: sem a divisão, o nó da longarina ficava sobre o pilar (NO_SOBRE_BARRA) e
+        // todas as combinações paravam em mecanismo.
+        var doc = Shed(12, 6, 2, 6, 0.10, 0.50, naves: 3);
+        var set = AnalysisRunner.Run(doc, 0, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(set.Messages, m => m.Text.Contains("NO_SOBRE_BARRA") || m.Severity == MessageSeverity.Error);
+        Assert.Equal(doc.Combinations.Count, set.States.Count(s => s.Kind == ResultKind.Combination));
+    }
+
     [Fact]
     public void Duas_naves_otimizadas_atendem() => Optimized(Shed(15, 6, 4, 6, 0.10, 0.50, naves: 2), 2 * 15 * 24, 30);
 
-    internal void Optimized(ModelDocument doc, double area, double maxRate)
+    [Fact]
+    public void Duas_naves_altas_otimizadas_atendem_com_a_fila_do_meio_travada() =>
+        // 2 × 20 m com 10 m de pé-direito: sem a escora da fila do meio o pilar central ficava com 10 m livres fora do plano.
+        Optimized(Shed(20, 6, 4, 10, 0.10, 0.50, naves: 2), 2 * 20 * 24, 40);
+
+    internal OptimizeResult Optimized(ModelDocument doc, double area, double maxRate, bool secondOrder = false)
     {
-        var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, driftRatio: 300, cancellationToken: TestContext.Current.CancellationToken);
+        var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: secondOrder ? 12 : 8, driftRatio: 300,
+            cancellationToken: TestContext.Current.CancellationToken, secondOrder: secondOrder);
         foreach (var g in r.Groups)
             output.WriteLine($"{g.Name}: {g.Before} -> {g.After}, {g.Utilization:P0} {(g.Ok ? "" : "NÃO ATENDE")}");
-        output.WriteLine($"análises {r.Analyses}, convergiu {r.Converged}, deslocamento {r.Drift:P0} do limite");
+        output.WriteLine($"análises {r.Analyses}, convergiu {r.Converged}, 2ª ordem {r.SecondOrder}, deslocamento {r.Drift:P0} do limite");
         Assert.All(r.Groups, g => Assert.True(g.Ok, g.Name));
+        Assert.Equal(secondOrder, r.SecondOrder);
 
         var after = new DocumentHistory(doc);
         Assert.True(after.Execute(r.Edit));
-        var forces = GroupOptimizer.Analyze(after.Current)!;
+        var forces = GroupOptimizer.Analyze(after.Current, secondOrder)!;
         var model = ModelBridge.ToModel(after.Current);
         var results = GroupOptimizer.Steel(model).Check(model, forces, after.Current.Members.Keys.ToList(), TestContext.Current.CancellationToken);
         var bad = results.Where(x => !(x.Status == CheckStatus.Ok || x.Notes.All(n => n.Id == "SEM_ESFORCOS"))).ToList();
@@ -135,5 +160,6 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         output.WriteLine($"{mass:0} kg, {mass / area:0.0} kg/m², {bad.Count} barras não atendem");
         Assert.Empty(bad);
         Assert.InRange(mass / area, 8, maxRate);
+        return r;
     }
 }

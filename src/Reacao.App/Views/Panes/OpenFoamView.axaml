@@ -38,6 +38,10 @@
         </ItemsControl>
       </Grid>
       <TextBlock Text="{l:Tr openfoam.notReady}" IsVisible="{Binding !IsReady}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding GapWarning}" IsVisible="{Binding GapWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 Foreground="{DynamicResource R.Warn}" FontSize="12.5" TextWrapping="Wrap" />
+      <CheckBox Content="{l:Tr openfoam.closeGaps}" IsChecked="{Binding CloseGaps}" ToolTip.Tip="{l:Tr openfoam.closeGaps.tip}"
+                IsVisible="{Binding GapWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <StackPanel Orientation="Horizontal" Spacing="10">
         <Button Content="{l:Tr openfoam.run}" Command="{Binding RunCommand}" Classes="accent" />
         <Button Content="{l:Tr openfoam.cancel}" Command="{Binding RunCancelCommand}" />

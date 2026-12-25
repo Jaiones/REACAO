@@ -485,7 +485,9 @@ public static class BracingDesign
     /// </summary>
     /// <param name="flange">Espessura da mesa do apoio.</param>
     /// <param name="supportSteel">Aço do apoio.</param>
-    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, ConnectionSteel supportSteel, ConnectionSteel braceSteel, double tension, double compression, int id = 0)
+    /// <param name="thin">Apoio de chapa fina (alma de U formado a frio, até 4,75 mm): esmagamento pela NBR 14762.</param>
+    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, ConnectionSteel supportSteel, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
+        bool thin = false)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -505,10 +507,13 @@ public static class BracingDesign
         var bolt = n / l.Bolts;
         var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
         root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 1, force: bolt).Trail.Titled("Parafuso, corte simples"));
-        Parts.Spacing(root, group, Math.Min(flange, s.Thickness), Prefix);
+        // Na alma fina os furos ficam longe das bordas dela: as distâncias às bordas são as da diagonal.
+        Parts.Spacing(root, group, thin ? s.Thickness : Math.Min(flange, s.Thickness), Prefix);
         var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
         var clear = Math.Min(l.Pitch - std, l.EndDistance - std / 2);
-        root.Add(Nbr8800Connections.Bearing(l.Pitch - std, l.Diameter, flange, mesa, force: bolt).Trail.Titled("Pressão de contato na mesa"));
+        root.Add(thin
+            ? Nbr14762Connections.Bearing(l.Diameter, flange, mesa, bolt).Trail.Titled("Esmagamento da alma do apoio (NBR 14762)")
+            : Nbr8800Connections.Bearing(l.Pitch - std, l.Diameter, flange, mesa, force: bolt).Trail.Titled("Pressão de contato na mesa"));
         root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt).Trail.Titled("Pressão de contato na diagonal"));
         if (s.Shape == BraceShape.Angle)
         {
@@ -520,6 +525,10 @@ public static class BracingDesign
 
         return Parts.Close(root);
     }
+
+    /// <summary>Apoio de U ou Z formado a frio (sem mesa de perfil I) com alma até 4,75 mm.</summary>
+    internal static bool ThinSupport(Member support) =>
+        ConnectionChecks.Dimension(support, "tf") is null && PurlinDesign.Section(support) is { ThinWall: true };
 
     /// <summary>
     /// Resistência da sobreposição excêntrica (chapa da diagonal sobre a cartela) à compressão pelas linhas de
@@ -823,15 +832,21 @@ public static class BracingDesign
     /// <summary>
     /// Parede do tubo (banzo ou pilar) sob a cartela soldada nele (chapa longitudinal de comprimento h₁). Circular: EN
     /// 1993-1-8:2005, tabela 7.5, N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1 com η = h₁/d₀ ≤ 4 e d₀/t₀ ≤ 50, e no plano
-    /// M_ip,Rd = h₁·N_Rd. Retangular: tabela 7.13, N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1, k_m =
+    /// M_ip,Rd = h₁·N_Rd. Retangular: tabela 7.12, N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1, k_m =
     /// 1,3·(1 − n) ≤ 1, b₀ a maior face (a favor da segurança) e b₀/t₀ ≤ 35; o momento vira um binário em duas metades da
     /// cartela, cada uma com N_Rd de h₁/2. Em cada combinação, N_⊥ é a soma com sinal das componentes das diagonais
     /// perpendiculares ao banzo (no nó K elas se descontam) e o momento na face é a soma das componentes ao longo do banzo
     /// vezes meia altura dele (as diagonais se encontram no eixo). Nulo se o apoio não for tubo.
     /// </summary>
-    internal static CalcStep? ChordWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces)
+    /// <param name="tubeAs">O tubo de apoio conferido com esta seção (mesmo aço e esforços): a saída "tubo de parede mais grossa".</param>
+    /// <param name="plate">
+    /// Chapa de reforço soldada na face do tubo retangular, desta espessura (m), sob a cartela: a tabela 7.12 com t_p,
+    /// b_p = b₀ − 2·t₀ e f_yp no lugar de t₀, b₀ e f_y0, como a tabela 7.14 faz no nó reforçado. Ignorada no tubo circular.
+    /// </param>
+    internal static CalcStep? ChordWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces,
+        BraceSection? tubeAs = null, double plate = 0, double plateLength = 0)
     {
-        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || Section(chord) is not { Tube: true } cs
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || (tubeAs ?? Section(chord)) is not { Tube: true } cs
             || braces.Any(b => b.Id == chord.Id)
             || c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == chord.Id) is not { } weld)
         {
@@ -849,6 +864,10 @@ public static class BracingDesign
                 && BracingTemplates.Angle(m, chord, c.Node) <= BracingTemplates.Kink + 1e-9)
             .Max(m => GoverningAxial(forces, m, c.Node).Compression);
         var n = chordCompression / cs.Area / fy0;
+        var reinforced = !circular && plate > 0;
+        var (tf, bf, fyf) = reinforced
+            ? (plate, Math.Max(cs.Width, BracingTemplates.Breadth(cs)) - 2 * t0, ConnectionMaterials.Steel(Steel).Fy)
+            : (t0, Math.Max(cs.Width, BracingTemplates.Breadth(cs)), fy0);
         double Resistance(double length)
         {
             if (circular)
@@ -856,12 +875,26 @@ public static class BracingDesign
                 return 5 * TubeJointDesign.Kp(n) * fy0 * t0 * t0 * (1 + 0.25 * Math.Min(length / cs.Width, 4)) / Nbr8800.GammaA1;
             }
 
-            var b0 = Math.Max(cs.Width, BracingTemplates.Breadth(cs));
-            return Math.Min(1, 1.3 * (1 - n)) * fy0 * t0 * t0 / (1 - t1 / b0) * (2 * length / b0 + 4 * Math.Sqrt(1 - t1 / b0)) / Nbr8800.GammaA1;
+            return Math.Min(1, 1.3 * (1 - n)) * fyf * tf * tf / (1 - t1 / bf) * (2 * length / bf + 4 * Math.Sqrt(1 - t1 / bf)) / Nbr8800.GammaA1;
         }
 
         var nRd = Resistance(h1);
         var mRd = circular ? h1 * nRd : h1 / 2 * Resistance(h1 / 2);
+        // Com reforço, as paredes laterais do tubo cedem antes da face (conferido no OpenSees: acima de 12,5 mm a 7.12 cresce
+        // com t_p² e passa do colapso). Linha das paredes laterais de β = 1 da tabela 7.11 (N) e da 7.14 (M_ip), com o
+        // comprimento da chapa no lugar de h₁ e f_b = χ·f_y0 (curva c) também na tração, a favor da segurança.
+        var (sideN, sideM) = (double.PositiveInfinity, double.PositiveInfinity);
+        if (reinforced)
+        {
+            var lp = Math.Max(plateLength, h1);
+            var h0 = Math.Min(cs.Width, BracingTemplates.Breadth(cs));
+            var lambda = 3.46 * (h0 / t0 - 2) / (Math.PI * Math.Sqrt(ConnectionMaterials.Steel(chord.Material).E / fy0));
+            var phi = 0.5 * (1 + 0.49 * (lambda - 0.2) + lambda * lambda);
+            var fb = Math.Min(1, 1 / (phi + Math.Sqrt(Math.Max(0, phi * phi - lambda * lambda)))) * fy0;
+            (sideN, sideM) = (fb * t0 * (2 * lp + 10 * t0) / Nbr8800.GammaA1, 0.5 * fb * t0 * Math.Pow(lp + 5 * t0, 2) / Nbr8800.GammaA1);
+            (nRd, mRd) = (Math.Min(nRd, sideN), Math.Min(mRd, sideM));
+        }
+
         var (u, nSd, mSd, combination) = (0.0, 0.0, 0.0, "");
         foreach (var k in forces.Combinations.Where(k => k.Ultimate))
         {
@@ -884,22 +917,24 @@ public static class BracingDesign
             }
         }
 
-        var (slender, limit) = circular ? (cs.Width / t0, 50.0) : (Math.Max(cs.Width, BracingTemplates.Breadth(cs)) / t0, 35.0);
+        var (slender, limit) = circular ? (cs.Width / t0, 50.0) : (bf / tf, 35.0);
         u = Math.Max(u, slender > limit ? slender / limit : 0);
         return new CalcStep
         {
             Id = Prefix + ".parede-banzo",
-            Title = $"Parede do tubo sob a cartela (barra {chord.Id})",
+            Title = $"Parede do tubo sob a cartela (barra {chord.Id})" + (reinforced ? $", com chapa de reforço de {plate * 1000:0.#} mm" : ""),
             Formula = (circular ? "N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1; M_ip,Rd = h₁·N_Rd" : "N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1")
                 + "; N_⊥/N_Rd + M/M_Rd ≤ 1",
             Symbols = new[]
             {
-                new TrailSymbol("h₁", h1, "m", "cartela ao longo do banzo"), new TrailSymbol(circular ? "d₀/t₀" : "b₀/t₀", slender, "", $"até {limit:0}"),
+                new TrailSymbol("h₁", h1, "m", "cartela ao longo do banzo"), new TrailSymbol(circular ? "d₀/t₀" : reinforced ? "b_p/t_p" : "b₀/t₀", slender, "", $"até {limit:0}"),
                 new TrailSymbol("N_⊥", nSd, "kN", combination), new TrailSymbol("N_Rd", nRd, "kN", ""),
                 new TrailSymbol("M", mSd, "kN·m", "componentes ao longo do banzo × meia altura"), new TrailSymbol("M_Rd", mRd, "kN·m", circular ? "h₁·N_Rd" : "binário em h₁/2"),
-            },
+            }.Concat(reinforced
+                ? new[] { new TrailSymbol("N_paredes", sideN, "kN", "paredes laterais: f_b·t₀·(2·ℓ_p + 10·t₀)/γ_a1"), new TrailSymbol("M_paredes", sideM, "kN·m", "paredes laterais: 0,5·f_b·t₀·(ℓ_p + 5·t₀)²/γ_a1") }
+                : []).ToArray(),
             Value = u,
-            Norm = new NormReference("EN 1993-1-8", "2005", circular ? "7.4.2" : "7.5.2", circular ? "Tabela 7.5" : "Tabela 7.13"),
+            Norm = new NormReference("EN 1993-1-8", "2005", circular ? "7.4.2" : "7.5.2", circular ? "Tabela 7.5" : reinforced ? "Tabelas 7.11, 7.12 e 7.14" : "Tabela 7.12"),
             Comment = slender > limit ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
             Verdict = new TrailVerdict(u <= 1, u),
         };
@@ -1194,7 +1229,7 @@ public static class BracingDesign
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)
             {
                 var f = TubeBaseDesign.AtSupport(model, forces, tubeBase.Column, c.Node);
-                return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
+                return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f, c.Id), null);
             }
 
             if (BracingTemplates.ReadTubePurlin(model, c) is { } flat && Section(flat.Chord) is null)
@@ -1267,7 +1302,8 @@ public static class BracingDesign
                 var each = purlins.Select(p =>
                 {
                     var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
-                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id);
+                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id,
+                        PurlinTemplates.SeatWidth(model, c.Node, p.Purlin, model.Members.First(m => m.Id == c.SupportingMember)));
                     return (f.Combination, Trail: trail);
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
@@ -1290,7 +1326,7 @@ public static class BracingDesign
             {
                 var (name, tension, compression) = GoverningAxial(forces, direct.Brace, c.Node);
                 return (name.Length > 0 ? name : null, Flag(CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material, direct.Brace.Material,
-                    tension, compression, c.Id), forces, direct.Brace, c.Node), null);
+                    tension, compression, c.Id, ThinSupport(direct.Support)), forces, direct.Brace, c.Node), null);
             }
 
             if (BracingTemplates.ReadAll(model, c) is { Count: > 0 } braces)
@@ -1309,6 +1345,7 @@ public static class BracingDesign
                 var worst = checks.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
                 var unread = AxialOnly(forces, braces.Select(b => b.Brace), c.Node);
                 var wall = ChordWall(model, forces, c, braces.Select(b => b.Brace).ToList());
+                var wallFix = wall is { Verdict.Ok: false } ? TubeJoints.WallProposal(model, forces, c, braces.Select(b => b.Brace).ToList()) : null;
                 // Chapa de nó aparafusada na perna de cantoneira: os parafusos na perna pela resultante das barras.
                 var legBolts = BracingTemplates.LegBoltsOf(c) is { } lb && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legMember
                     ? BracingTemplates.LegLap(model, c.Node, braces[0].Brace, legMember, braces[0].Layout.Gusset) is { } lap
@@ -1318,7 +1355,7 @@ public static class BracingDesign
                     : null;
                 if (checks.Count == 1 && legBolts is null)
                 {
-                    foreach (var extra in new[] { wall, unread }.OfType<CalcStep>())
+                    foreach (var extra in new[] { wall, wallFix, unread }.OfType<CalcStep>())
                     {
                         worst.Trail.Add(extra);
                         Parts.Close(worst.Trail);
@@ -1333,9 +1370,9 @@ public static class BracingDesign
                     (worst.Trail.Title, worst.Trail.Id) = ($"Diagonal {braces[0].Brace.Id}", $"{Prefix}.diagonal{braces[0].Brace.Id}");
                     one.Add(worst.Trail);
                     one.Add(legBolts!);
-                    if (wall is not null)
+                    foreach (var extra in new[] { wall, wallFix }.OfType<CalcStep>())
                     {
-                        one.Add(wall);
+                        one.Add(extra);
                     }
 
                     if (unread is not null)
@@ -1367,9 +1404,9 @@ public static class BracingDesign
                         force: checks.Sum(x => x.Force) / 2).Trail.Titled("Solda da cartela no apoio, todas as diagonais, por cordão"));
                 }
 
-                if (wall is not null)
+                foreach (var extra in new[] { wall, wallFix }.OfType<CalcStep>())
                 {
-                    root.Add(wall);
+                    root.Add(extra);
                 }
 
                 if (unread is not null)

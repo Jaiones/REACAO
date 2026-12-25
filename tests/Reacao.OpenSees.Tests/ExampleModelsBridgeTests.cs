@@ -43,8 +43,9 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
     public async Task Galpao_20x18()
     {
         var shed = Example("galpao-20x18");
-        // 1ª ordem: 10⁻⁵ é a rigidez residual do tirante frouxo no OpenSees; com treliça comum a diferença é 10⁻¹¹.
-        await AssertAgreesAsync(shed, Ultimate(shed).Select(c => (EngineAnalysis)new StaticAnalysis(c)).Append(Modal).ToArray(), tolerance: 2e-5);
+        // 1ª ordem: com os oito tirantes frouxos (ELU 01), só a rigidez residual deles no OpenSees segura o deslocamento em Y, e o
+        // arredondamento vira 0,8 µm (Linux) a 3 µm (Windows) onde o Reação dá zero; com treliça comum a diferença é 10⁻¹¹.
+        await AssertAgreesAsync(shed, Ultimate(shed).Select(c => (EngineAnalysis)new StaticAnalysis(c)).Append(Modal).ToArray(), tolerance: 1e-4);
 
         // Com uma barra por lado, a combinação de gravidade passa da carga crítica dos pilares na 2ª ordem; a ELU 02 não.
         var wind = Ultimate(shed).Single(c => c.Name.StartsWith("ELU 02", StringComparison.Ordinal));

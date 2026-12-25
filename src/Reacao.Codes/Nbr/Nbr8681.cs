@@ -108,7 +108,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             new(OptionKeys.EffectivePsiExceptional, "ψ0 efetivo nas combinações excepcionais", new[] { "psi2", "psi0" }, "psi2", CriteriaLevel.Advanced),
             new(OptionKeys.Imperfections, "Imperfeições globais nas combinações últimas", new[] { "elu", "nao" }, "elu", CriteriaLevel.Advanced),
             new(OptionKeys.FirePsi2Reduction, "Reduzir ψ2 por 0,7 nas combinações excepcionais de incêndio", new[] { "nao", "sim" }, "nao", CriteriaLevel.Advanced),
-            new(OptionKeys.Limit, "Número máximo de combinações geradas", Array.Empty<string>(), "2000", CriteriaLevel.Advanced),
+            new(OptionKeys.Limit, "Número máximo de combinações geradas", Array.Empty<string>(), "20000", CriteriaLevel.Advanced),
         };
         Options = Options.Select(o => o with { Help = OptionHelp(o.Key) }).ToList();
         OverridableCoefficients = BuildOverridable().Select(c => c with { Help = CoefficientHelp(c) }).ToList();
@@ -1007,6 +1007,16 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         {
             var units = new List<ActionUnit>();
             var done = new HashSet<LoadGroup>(ReferenceEqualityComparer.Instance);
+            // Vento fora de grupo (lançado à mão ou importado): direções diferentes não atuam juntas, então os casos soltos
+            // viram uma ação só, um caso de cada vez, como o grupo alternativo que o gerador de vento cria.
+            var looseWind = _model.LoadCases.Where(c => c.Nature == LoadNature.Wind && c.Occurrence == LoadOccurrence.Normal && c.Imperfection is null && _model.GroupOf(c) is null).ToList();
+            if (looseWind.Count > 1)
+            {
+                _resolver.Issues.Add(new(CriteriaIssueKind.Note, "VENTO_ALTERNATIVO",
+                    $"Os {looseWind.Count} casos de vento fora de grupo foram combinados um de cada vez, como direções que não atuam juntas ({string.Join(", ", looseWind.Select(c => c.Name))}). Se alguns deles atuam juntos (por exemplo C_pe e C_pi da mesma direção em casos separados), reúna-os num grupo de cargas \"juntos\".",
+                    _code.Ref(_code._data.Regras.EluNormal.Item)));
+            }
+
             foreach (var c in _model.LoadCases)
             {
                 if (c.Imperfection is not null || c.Nature == LoadNature.Unspecified)
@@ -1014,7 +1024,12 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                     continue;
                 }
 
-                if (_model.GroupOf(c) is not { } group)
+                if (looseWind.Count > 1 && looseWind.Contains(c))
+                {
+                    if (c == looseWind[0])
+                        units.Add(new("Vento", c.Nature, c.Occurrence, looseWind.Select(x => (IReadOnlyList<LoadCase>)new[] { x }).ToList()));
+                }
+                else if (_model.GroupOf(c) is not { } group)
                 {
                     units.Add(new(c.Name, c.Nature, c.Occurrence, new[] { new[] { c } }));
                 }

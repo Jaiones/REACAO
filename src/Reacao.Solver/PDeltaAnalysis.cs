@@ -65,9 +65,32 @@ public static class PDeltaAnalysis
         double tolerance = 1e-9,
         int maxIterations = DefaultMaxIterations,
         LinearStaticAnalysis.FactorCache? factors = null)
+        => Run(model, loadCase, cancellationToken, progress, tolerance, maxIterations, factors, linearTerms: null);
+
+    /// <summary>
+    /// A mesma análise para uma combinação cujos casos já foram resolvidos em 1ª ordem: <paramref name="linearTerms"/>
+    /// (resultado linear de cada caso e o seu coeficiente) dá o esforço normal de partida pela soma, sem montar e resolver
+    /// a 1ª ordem de novo. Vale só para pórtico sem cascas, sólidos e partes de um só sentido; fora disso (ou sem a
+    /// fatoração dos casos ainda viva), resolve a 1ª ordem como a outra sobrecarga. O resultado é o mesmo.
+    /// </summary>
+    public static AnalysisResult Run(
+        StructuralModel model,
+        LoadCase loadCase,
+        CancellationToken cancellationToken,
+        IProgress<AnalysisProgress>? progress,
+        double tolerance,
+        int maxIterations,
+        LinearStaticAnalysis.FactorCache? factors,
+        IReadOnlyList<(AnalysisResult Result, double Factor)>? linearTerms)
     {
         using var scope = AnalysisScope.Enter("P-Delta", cancellationToken, progress);
-        return RunCore(model, loadCase, tolerance, maxIterations, factors);
+        if (!(tolerance > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(tolerance), "A tolerância do P-Delta precisa ser maior que zero.");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxIterations, 1);
+        return Solve(model, loadCase, tolerance, out _, out _, maxIterations, factors, linearTerms);
     }
 
     /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
@@ -93,21 +116,29 @@ public static class PDeltaAnalysis
         out IReadOnlyDictionary<int, double> axialForces,
         out IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> shellMembrane,
         int maxIterations = DefaultMaxIterations,
-        LinearStaticAnalysis.FactorCache? factors = null)
+        LinearStaticAnalysis.FactorCache? factors = null,
+        IReadOnlyList<(AnalysisResult Result, double Factor)>? linearTerms = null)
     {
         // Barras só de tração ou só de compressão: o conjunto de barras desligadas é atualizado junto com o
         // esforço normal, até os dois estabilizarem.
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var inactive = new HashSet<int>();
-        var data = LinearStaticAnalysis.Check(model, loadCase);
+        var data = LinearStaticAnalysis.Check(model, loadCase, factors);
         var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
             || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         // A rigidez muda pouco entre a 1ª ordem e as iterações (só a geométrica): a fatoração anterior (a dos casos
         // lineares, quando vem no cache) resolve a seguinte por refinamento iterativo, e só se fatora de novo quando
         // ele não converge depressa.
         Linear.Cholesky? nearby = null, ordering = null;
-        AnalysisResult result;
-        if (limited.Count == 0 && !oneSided)
+        AnalysisResult? result = null;
+        var summed = limited.Count == 0 && !oneSided && model.Solids.Count == 0
+            ? SummedFirstOrder(model, linearTerms) : null;
+        if (summed is { } sum)
+        {
+            // 1ª ordem linear: o esforço normal da combinação é a soma dos casos, e a fatoração deles é a de partida.
+            nearby = sum.Factor;
+        }
+        else if (limited.Count == 0 && !oneSided)
         {
             var first = new LinearStaticAnalysis.SolveOptions { Case = data, Factors = factors };
             result = LinearStaticAnalysis.RunOnce(model, loadCase, first, out _);
@@ -119,22 +150,23 @@ public static class PDeltaAnalysis
         }
 
         // Barras de um só sentido e base que descola: o estado parte do equilíbrio de 1ª ordem e é atualizado a cada iteração.
-        var contact = result.Active?.FoundationContact;
-        IReadOnlySet<int> lifted = result.Active?.LiftedShells ?? new HashSet<int>();
-        if (result.Active is { } state)
+        var contact = result?.Active?.FoundationContact;
+        IReadOnlySet<int> lifted = result?.Active?.LiftedShells ?? new HashSet<int>();
+        if (result?.Active is { } state)
         {
             inactive = state.Inactive.ToHashSet();
         }
 
-        var axial = AxialForces(model, result);
-        var membrane = ShellMembrane(model, result);
-        var solids = SolidStresses(model, result);
-        var membraneNodes = ShellMembraneNodes(model, result);
+        var axial = summed?.Axial ?? AxialForces(model, result!);
+        var membrane = summed?.Membrane ?? ShellMembrane(model, result!);
+        var solids = result is null ? null : SolidStresses(model, result);
+        var membraneNodes = summed?.MembraneNodes ?? ShellMembraneNodes(model, result!);
         double[]? start = null;
         var shared = factors ?? new LinearStaticAnalysis.FactorCache();
         // Barras só de tração frouxas que a flambagem esticaria (corrente de terça, X): mantidas ligadas (PDELTA_TIRANTES_MANTIDOS).
         var held = new HashSet<int>();
         (MechanismException Error, int Iteration)? lost = null;
+        var turns = new LinearStaticAnalysis.OneSidedTurns();
         for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
             AnalysisScope.Step(iteration - 1, 0);
@@ -155,9 +187,10 @@ public static class PDeltaAnalysis
                 ordering = nearby = options.Nearby;
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
                 nextInactive.ExceptWith(held);
+                nextInactive.ExceptWith(turns.Neutral);
                 if (!nextInactive.SetEquals(inactive))
                 {
-                    inactive = nextInactive;
+                    inactive = turns.Next(inactive, nextInactive);
                     sameSet = false;
                 }
 
@@ -209,9 +242,17 @@ public static class PDeltaAnalysis
                     Math.Abs(kv.Value.Nxy - membrane[kv.Key].Nxy),
                 }))
                 .DefaultIfEmpty(0).Max();
+            // Barras sem esforço normal (só fletidas, estrutura isostática): o que muda de uma iteração para outra é arredondamento,
+            // desprezível diante da cortante e da rigidez da própria barra.
+            bool Settled()
+            {
+                var forces = result.EndForces.Select(e => Math.Max(Math.Abs(e.FyI), Math.Abs(e.FzI))).DefaultIfEmpty(0).Max();
+                return change <= Math.Max(1e-3 * tolerance * forces, 1e-14 * model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area).DefaultIfEmpty(0).Min());
+            }
+
             axial = next;
             membrane = nextMembrane;
-            var converged = sameSet && (change <= tolerance * scale || scale == 0) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon);
+            var converged = sameSet && (change <= tolerance * scale || scale == 0 || Settled()) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon);
             if (converged && refinedWith is not null
                 && !(snapshot.Stiffness.Size >= LargeSystem && Linear.Definiteness.Confirm(snapshot.Stiffness, refinedWith)))
             {
@@ -231,6 +272,7 @@ public static class PDeltaAnalysis
                     $"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.",
                     ("iteracoes", iteration)));
                 LinearStaticAnalysis.AddSlackNotes(model, inactive, notes);
+                turns.AddNotes(limited, snapshot, notes);
                 if (held.Count > 0)
                 {
                     var ids = held.Order().ToList();
@@ -301,6 +343,46 @@ public static class PDeltaAnalysis
             inactive.ExceptWith(slack);
             return true;
         }
+    }
+
+    /// <summary>
+    /// Esforço normal das barras e de membrana das cascas (no centro e nos nós) de 1ª ordem pela soma dos casos
+    /// lineares, e a fatoração comum a eles; nulo quando falta algum
+    /// termo, algum caso não é do mesmo modelo ou não guardou a fatoração, ou as fatorações diferem.
+    /// </summary>
+    private static (Dictionary<int, double> Axial, Dictionary<int, (double Nx, double Ny, double Nxy)> Membrane,
+        Dictionary<int, ShellForces[]> MembraneNodes, Linear.Cholesky Factor)? SummedFirstOrder(
+        StructuralModel model, IReadOnlyList<(AnalysisResult Result, double Factor)>? terms)
+    {
+        if (terms is null || terms.Count == 0)
+        {
+            return null;
+        }
+
+        Linear.Cholesky? factor = null;
+        foreach (var (r, _) in terms)
+        {
+            if (r.Factor is null || !r.Factor.TryGetTarget(out var f) || (factor is not null && !ReferenceEquals(f, factor))
+                || r.Active is not null || !r.IsOf(model))
+            {
+                return null;
+            }
+
+            factor = f;
+        }
+
+        var axial = model.Members.ToDictionary(m => m.Id, m => terms.Sum(t => t.Factor * t.Result.AxialForceAt(m.Id, m.Length / 2)));
+        var membrane = model.Shells.ToDictionary(sh => sh.Id, sh => (
+            terms.Sum(t => t.Factor * t.Result.Shell(sh.Id).Nx),
+            terms.Sum(t => t.Factor * t.Result.Shell(sh.Id).Ny),
+            terms.Sum(t => t.Factor * t.Result.Shell(sh.Id).Nxy)));
+        // Só a membrana entra na rigidez geométrica: o resto dos esforços nos nós fica zerado.
+        var nodes = model.Shells.ToDictionary(sh => sh.Id, sh => terms[0].Result.ShellNodalResults[sh.Id].AtNodes
+            .Select((_, i) => new ShellForces(sh.Id,
+                terms.Sum(t => t.Factor * t.Result.ShellNodalResults[sh.Id].AtNodes[i].Nx),
+                terms.Sum(t => t.Factor * t.Result.ShellNodalResults[sh.Id].AtNodes[i].Ny),
+                terms.Sum(t => t.Factor * t.Result.ShellNodalResults[sh.Id].AtNodes[i].Nxy), 0, 0, 0, 0, 0)).ToArray());
+        return (axial, membrane, nodes, factor!);
     }
 
     /// <summary>Tensões no centro de cada sólido, para a rigidez geométrica; nulo quando o modelo não tem sólidos.</summary>

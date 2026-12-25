@@ -86,7 +86,7 @@ public class ClassicTemplatesTests
         Assert.Contains(checks, x => x.Part == 3);
 
         // Dimensionamento: o filete sobe com o momento até as soldas e os enrijecedores passarem.
-        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -100), new Vector3(0, -150, 0)) };
+        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -150), new Vector3(0, -225, 0)) };
         var sized = ConnectionSizing.SizeByFem(model, ClassicTemplates.WeldLegs.Select(leg => ClassicTemplates.WeldedBeam(model, 1, 1, 1, 2, leg)), loads, 0.06);
         Assert.True(sized.Operations.OfType<WeldOperation>().First().Weld.Leg > 0.006);
         Assert.All(ConnectionFem.Check(model, sized, ConnectionFem.Analyze(model, sized, loads, 0.06)).Where(x => x.Part > 0), x => Assert.True(x.Ok, x.Title));
@@ -340,6 +340,18 @@ public class ClassicTemplatesTests
     }
 
     [Fact]
+    public void Soldas_da_alma_e_da_ponta_da_misula_levam_a_perna_maxima_da_borda()
+    {
+        // NBR 8800, 6.2.6.2: borda de espessura t ≥ 6,3 mm aceita perna até t − 1,5 mm. Chapa de 31,5 mm: alma e mesa
+        // da mísula de 16 mm (metade da chapa, para cima na série), perna de 14 mm (14,5 em mm inteiro), acima dos 12 mm de sempre da chapa.
+        var model = Portal();
+        var c = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2, 0.0315, 0.027);
+        var welds = c.Operations.OfType<WeldOperation>().ToDictionary(w => w.Id);
+        Assert.Equal(0.014, welds[7].Weld.Leg, 9);
+        Assert.Equal(0.014, welds[11].Weld.Leg, 9);
+    }
+
+    [Fact]
     public void Joelho_com_misula_tem_a_chapa_na_mesa_do_pilar_e_a_misula_embaixo_da_viga()
     {
         var model = Portal();
@@ -388,8 +400,8 @@ public class ClassicTemplatesTests
         var model = Portal();
         var c = ClassicTemplates.ApexHaunch(model, 1, 2, 2, 3, thickness: 0.0125);
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), new Vector3(0, -60, 0)) }, 0.025);
-        // Solda chapa–mesas de cada lado (op. 5 na viga 2 e op. 15 na viga 3): elos junto à mesa de cima (z ≈ 7 + 0,225 m).
-        foreach (var op in new[] { 5, 15 })
+        // Solda chapa–mesas de cada lado (op. 5 na viga 2 e op. 16 na viga 3): elos junto à mesa de cima (z ≈ 7 + 0,225 m).
+        foreach (var op in new[] { 5, 16 })
         {
             Assert.Contains(r.WeldLinks, w => w.Operation == op && w.Point.Z > 7.17);
         }

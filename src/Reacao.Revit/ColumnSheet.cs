@@ -27,7 +27,10 @@ public static class ColumnSheet
     /// <returns>O canto da tabela de ferros na folha.</returns>
     private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
     {
-        var corners = Corners(column);
+        var faces = Faces(column);
+        var edges = Corners(column);
+        // Com vigas unidas no topo, as arestas param no fundo delas, mas a face de cima continua lá.
+        List<XYZ> corners = [.. edges, .. faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).Select(f => f.Origin.Z).Distinct().SelectMany(z => edges.Select(p => new XYZ(p.X, p.Y, z)))];
         var (bottom, top) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
         var transverse = rebars.Where(IsTransverse).ToList();
         var longitudinal = rebars.Except(transverse).ToList();
@@ -61,7 +64,6 @@ public static class ColumnSheet
         double Width(View view) => PaperOf(Extent(corners, view.RightDirection), view);
         var up = area.Height - 35 - PaperOf(rise, sideH);
         var down = up - PaperOf(top - bottom, sideH);
-        var faces = Faces(column);
         var style = DimensionStyle(doc, "Reação cm", 0.1);
         var details = DetailType(doc, warnings);
         var tag = TagType(doc, "chamada", warnings);
@@ -70,8 +72,8 @@ public static class ColumnSheet
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
         var x = Left + 14 + wide / 2;
         Place(doc, sheet, area, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin + 13);
-        Dimension(doc, section, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
-        Dimension(doc, section, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
+        Dimension(doc, section, column, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
+        Dimension(doc, section, column, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
         var next = x + wide / 2 + SectionMargin + 2;
         foreach (var shape in transverse.GroupBy(MarkOf).OrderBy(g => IsTie(g.First())).ThenBy(g => g.Key, StringComparer.Ordinal))
         {
@@ -90,7 +92,10 @@ public static class ColumnSheet
         var foot = Middle(corners) is var m ? new XYZ(m.X, m.Y, bottom) : XYZ.Zero;
         var placeH = Place(doc, sheet, area, sideH, foot, center, down, "H", half + 3, 16);
         Elevations(doc, sideH, corners, faces, warnings);
-        next = half + 14;
+        // Fora do concreto e do gancho que passa dele.
+        var hooks = longitudinal.SelectMany(r => r.GetTransformedCenterlineCurves(false, false, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0)).SelectMany(c => c.Tessellate())
+            .Select(p => PaperOf((p - Middle(corners)).DotProduct(sideH.RightDirection), sideH));
+        next = hooks.Append(half).Max() + 14;
         foreach (var group in longitudinal.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             var axis = Axis(group.First());
@@ -101,18 +106,18 @@ public static class ColumnSheet
             next += 16;
         }
 
+        // Os dois títulos ficam na mesma linha: o da H, com o balão, precisa de uns 50 mm.
+        next = Math.Max(next, 55 - half);
         half = Width(sideB) / 2;
         center += next + half;
         var placeB = Place(doc, sheet, area, sideB, foot, center, down, "B", half + 3, 16);
         Zones(doc, sideB, corners, transverse.Where(r => !IsTie(r)).ToList(), XYZ.BasisZ, sideB.RightDirection, 8, style, warnings);
-        Dimension(doc, sideB, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
+        Dimension(doc, sideB, column, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
         // Na vista de montagem só há a montagem: sem recorte ela cresce sozinha com o pilar, e a cota de altura não some.
         (sideH.CropBoxActive, sideB.CropBoxActive) = (false, false);
         doc.Regenerate();
         placeH();
         placeB();
-        if (center + half + 30 > area.Width || up - high - 80 - TableHeight(rebars) < 0)
-            warnings.Add(TooBig);
         return At(area, Left, up - high - 80);
     }
 

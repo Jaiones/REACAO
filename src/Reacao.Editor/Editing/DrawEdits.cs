@@ -56,7 +56,7 @@ public static partial class DrawEdits
         return r == 0 ? 0 : r;
     }
 
-    private static (ModelDocument Doc, Node Node) EnsureNode(ModelDocument d, Vec3 p)
+    internal static (ModelDocument Doc, Node Node) EnsureNode(ModelDocument d, Vec3 p)
     {
         if (NodeAt(d, p) is { } n)
             return (d, n);
@@ -133,8 +133,8 @@ public static partial class DrawEdits
 
         // O que era da barra inteira vale para cada trecho; o que fica num nó passa ao trecho que chega a ele.
         IReadOnlyList<int> All(IReadOnlyList<int> ids) => ids.SelectMany(id => pieces.TryGetValue(id, out var parts) ? parts.Select(x => x.Id) : [id]).ToList();
-        Func<int, int> At(int node) => id => pieces.TryGetValue(id, out var parts)
-            && parts.FirstOrDefault(x => x.Start.Id == node || x.End.Id == node) is { } part ? part.Id : id;
+        Func<int, int> At(int node) => id => pieces.TryGetValue(id, out var parts) && model.FindNode(node) is { } at
+            && parts.FirstOrDefault(x => ModelEdits.Passes(x, at)) is { } part ? part.Id : id;
         IEnumerable<T> Each<T>(T item, int member, Func<int, T> copy) =>
             pieces.TryGetValue(member, out var parts) ? parts.Select(x => x.Id == member ? item : copy(x.Id)) : [item];
         return (d with
@@ -312,7 +312,7 @@ public static partial class DrawEdits
                 nodes = nodes.SetItem(id, new Node(id, Round(n.X + delta.X), Round(n.Y + delta.Y), Round(n.Z + delta.Z)));
             }
 
-            return MergeMovedNodes(d with { Nodes = nodes }, ids);
+            return MergeMovedNodes(SurfacesFollowNodes(d, d with { Nodes = nodes }, selection), ids);
         }, selection.Count);
 
     /// <summary>Copia a seleção uma vez, deslocada pelo vetor.</summary>
@@ -403,6 +403,7 @@ public static partial class DrawEdits
                 TimberBuiltUps = result.TimberBuiltUps.AddRange(d.TimberBuiltUps
                     .Where(t => memberMap.ContainsKey(t.Member)).Select(t => t with { Member = memberMap[t.Member].Id })),
             };
+            result = CopyAttached(d, result, map, memberMap, v => transform(v, k) - transform(Vec3.Zero, k));
             result = CopySurfaces(d, result, selection, k, transform, map, memberMap);
         }
 

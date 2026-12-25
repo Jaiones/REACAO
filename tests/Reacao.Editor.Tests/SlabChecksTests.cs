@@ -63,6 +63,14 @@ public sealed class SlabChecksTests
         Assert.Equal(Math.Max(WoodArmer.SteelPerMeter(row.MdBottomX, H, row.D, concrete), row.AsMinBottom), row.AsBottomX, 9);
         Assert.Equal(SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, H, row.D, concrete), row.AsMinBottom, 9);
 
+        // Malha gravada (formato 34): φ5 c/20 em x por baixo fica abaixo da As e não atende (antes saía "atende" igual).
+        Assert.True(row.MeshOk);
+        m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.005, 0.20) }];
+        var saved = Assert.Single(SlabChecks.Flexure(m, set));
+        Assert.Equal(row.AsBottomX / (Math.PI * 0.005 * 0.005 / 4 / 0.20), saved.MeshUtilization, 9);
+        Assert.False(saved.MeshOk);
+        m.SlabReinforcements = [];
+
         // Para os negativos: um ponto por casca dentro da laje; biapoiada, sem momento negativo (o mínimo parte de zero).
         var moments = SlabChecks.Moments(m, set);
         Assert.Equal(set.Model!.Shells.Count, moments.Count);
@@ -140,13 +148,27 @@ public sealed class SlabChecksTests
         m.AddLoadCase(p);
         m.AddCombination(new LoadCombination("QP", [(g, 1.0), (p, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
 
-        var rows = SlabChecks.Prestressed(m, Run(m));
+        var set = Run(m);
+        var rows = SlabChecks.Prestressed(m, set);
         var transfer = rows.Single(r => r.Combination == "ato");
         Assert.Equal(6 * 0.8 / (H * H), transfer.Check.Top, 0.05 * 6 * 0.8 / (H * H)); // topo tracionado no meio do vão
         var service = rows.Single(r => r.Combination == "QP");
         Assert.Equal(6 * 2.0 / (H * H), service.Check.Bottom, 0.05 * 6 * 2.0 / (H * H));
         Assert.Equal(0.45 * 30_000, service.Check.CompressionLimit, 6); // laje sem viga: lisa, ELS-F só na frequente
         Assert.True(transfer.Ok && service.Ok);
+
+        // Flecha na quase permanente: 1 kN/m² líquido na faixa biapoiada de 4 m, 5qL⁴/(384·E·h³/12) (placa em flexão
+        // cilíndrica: vezes 1 − ν², com bordas livres fica entre as duas), vezes (1 + φ) da Tabela 8.1 com h = 16 cm, 70 % e
+        // 30 dias (17.3.2.1.3); ℓ = menor lado sem pilares, limite ℓ/250.
+        var deflection = Assert.Single(SlabChecks.PrestressedDeflection(m, set));
+        var beam = 5 * 1.0 * Math.Pow(L, 4) / (384 * E * H * H * H / 12);
+        Assert.InRange(deflection.Elastic, 0.9 * beam, 1.05 * beam);
+        var phi = Reacao.Codes.Concrete.ConcreteCreep.Coefficient(30, 70, 16, 30);
+        Assert.Equal(phi, deflection.Creep, 12);
+        Assert.Equal(1, deflection.Stiffness, 12); // sem fissura: rigidez bruta
+        Assert.Equal(deflection.Elastic * (1 + phi), deflection.Deflection, 12);
+        Assert.Equal(B / 250, deflection.Limit, 12);
+        Assert.True(deflection.Uncracked);
     }
 
     [Fact]
@@ -188,6 +210,15 @@ public sealed class SlabChecksTests
         Assert.Equal((0.13, double.PositiveInfinity), (Math.Round(withP.Dp, 9), withP.Span));
         Assert.True(withP.Ok);
         Assert.Equal(plain.AsPerMeter, withP.AsPerMeter, 0.03 * plain.AsPerMeter);
+
+        // Malha gravada por baixo em x menor que a passiva necessária: a faixa não atende (antes, "atende" igual).
+        // φ5 no espaçamento que dá metade da As da faixa.
+        var spacing = Math.PI * 0.005 * 0.005 / 4 * B / (0.5 * plain.Result.As);
+        m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.005, spacing) }];
+        var meshed = SlabChecks.PrestressedUltimate(m, Run(m)).Single(r => r.Combination == "ELU" && r.Direction == 'x' && !r.Top);
+        Assert.Equal(0.5 * plain.Result.As, meshed.AdoptedAs!.Value, 9);
+        Assert.True(meshed.Result.Ok);
+        Assert.False(meshed.Ok);
     }
 
     [Fact]
@@ -264,6 +295,36 @@ public sealed class SlabChecksTests
         var middle = rows.Where(r => r.Strip == "central" && r.Top).ToList();
         Assert.Equal(2, middle.Count);
         Assert.True(column.Md / column.Width > middle.Max(r => r.Md / r.Width));
+    }
+
+    [Fact]
+    public void Prestressed_service_stresses_use_the_mean_of_the_strip_and_not_the_peak_over_the_column()
+    {
+        // Laje lisa 4 × 4 com pilar no centro, malha de 0,25 m e quase permanente = Q: a pior tensão sai de N e M médios
+        // da faixa de pilar (1,5 a 2,5) na fila de cascas que governa, σ = N/h ± 6M/h². O pico da casca junto ao pilar é
+        // maior e cresce ao refinar a malha, por isso não serve de critério.
+        var m = FlatSlab(p => p with
+        {
+            MeshSize = 0.25,
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(4, 2, 0)], [0, 0], 1e-6, "P") { Area = 1e-4, Prestressing = PrestressLevel.Limited }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        m.AddCombination(new LoadCombination("QP", [(m.LoadCases.Single(c => c.Name == "Q"), 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var set = Run(m);
+        var row = SlabChecks.Prestressed(m, set).Single(r => r.Combination == "QP");
+        var qp = set.States.Single(s => s.Name == "QP" && s.Kind == ResultKind.Combination).State!;
+        var shells = set.Model!.Shells.Where(s => s.Id > Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock && s.Id <= 2 * Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock).ToList();
+        double Coordinate(ShellElement e, bool along) => e.Nodes.Average(n => (row.Direction == 'x') == along ? n.X : n.Y);
+        var station = row.Direction == 'x' ? row.X : row.Y;
+        var strip = shells.Where(e => Math.Abs(Coordinate(e, true) - station) < 1e-6 && Coordinate(e, false) is > 1.5 and < 2.5).ToList();
+        Assert.Equal(4, strip.Count); // quatro cascas de 0,25 m na faixa de pilar de 1 m
+        double M(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My;
+        double N(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Nx : qp.Shell(e.Id).Ny;
+        var (mean, axial) = (strip.Average(M), strip.Average(N));
+        Assert.Equal(axial / H - 6 * mean / (H * H), row.Check.Top, 6);
+        Assert.Equal(axial / H + 6 * mean / (H * H), row.Check.Bottom, 6);
+        var peak = shells.Max(e => Math.Abs(row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My));
+        Assert.True(peak > Math.Abs(mean) * 1.05);
     }
 
     [Fact]
@@ -392,11 +453,9 @@ public sealed class SlabChecksTests
         Assert.True(hole.Result.TauSdC1 / hole.Fsd > plain.Result.TauSdC1 / plain.Fsd); // mesmo esforço, perímetro menor
     }
 
-    [Fact]
-    public void One_way_ribbed_slab_gets_each_rib_as_a_tee_beam()
+    // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas.
+    internal static StructuralModel RibbedOneWay()
     {
-        // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas: M ≈ q·s·L²/8 = 10·0,5·36/8 = 22,5 kN·m
-        // por nervura (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), com a parte que a capa em casca leva somada.
         const double L = 6, B = 2;
         var (m, _) = Slab(L, B);
         var system = new SlabSystem(SlabType.Ribbed) { Direction = new Vector3(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
@@ -411,7 +470,17 @@ public sealed class SlabChecksTests
         var post = m.AddNode(100, 0, 0.25, -1); // o cálculo recusa modelo sem barras (ver o teste da laje em uma direção)
         m.AddSupport(new Support(post, [true, true, true, false, false, false]));
         m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        return m;
+    }
 
+    [Fact]
+    public void One_way_ribbed_slab_gets_each_rib_as_a_tee_beam()
+    {
+        // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas: M ≈ q·s·L²/8 = 10·0,5·36/8 = 22,5 kN·m
+        // por nervura (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), com a parte que a capa em casca leva somada.
+        const double L = 6;
+        var m = RibbedOneWay();
+        var system = m.Plates.Single().System!;
         var set = Run(m);
         Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
         var row = Assert.Single(SlabChecks.Ribbed(m, set));

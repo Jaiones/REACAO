@@ -65,11 +65,14 @@ public sealed class GroupOptimizeTests : IDisposable
     {
         _s.Vm.Session.OpenJson(Beams());
         _s.Vm.RunAnalysisNow();
+        var calculated = _s.Vm.LastResults;
         var dialogs = new ApplyAll();
         _s.Vm.Dialogs = dialogs;
 
         Assert.True(_s.Vm.Registry.Run("design.optimizeGroups"));
         await _s.Vm.LastOperation;
+        // A primeira volta usa a análise que já estava na tela, sem calcular de novo.
+        Assert.Same(calculated, dialogs.Seen!.Linear);
 
         var row = Assert.Single(dialogs.Seen!.Rows);
         Assert.Equal(2, row.Count);
@@ -86,6 +89,20 @@ public sealed class GroupOptimizeTests : IDisposable
         Assert.Equal(Reacao.App.ViewModels.ResultsState.Available, _s.Vm.Results);
         _s.Vm.Session.History.Undo();
         Assert.All(_s.Vm.Session.Document.Members.Values, m => Assert.Equal("W 460 x 52,0", m.Section.Name));
+    }
+
+    [Fact]
+    public async Task Proposal_from_the_screen_analysis_is_the_same_as_calculating_again()
+    {
+        _s.Vm.Session.OpenJson(Beams());
+        _s.Vm.RunAnalysisNow();
+        var fresh = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document);
+        await fresh.RunAsync(TestContext.Current.CancellationToken);
+        var reused = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document) { Linear = _s.Vm.LastResults };
+        await reused.RunAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(fresh.Rows.Single().After, reused.Rows.Single().After);
+        Assert.Equal(fresh.Message, reused.Message);
+        Assert.Equal(fresh.Rows.Single().Choice.Utilization, reused.Rows.Single().Choice.Utilization, 9);
     }
 
     [Fact]
@@ -130,5 +147,17 @@ public sealed class GroupOptimizeTests : IDisposable
         var row = optimize.Rows.Single();
         Assert.True(row.Choice.Ok);
         Assert.Equal(linear, row.After);
+    }
+
+    [Fact]
+    public async Task Lost_p_delta_combinations_say_nothing_was_checked_in_second_order()
+    {
+        // Pedido do coordenador (bateria de galpões, 25/12): a troca com P-Delta que perde combinações não pode parecer pronta.
+        _s.Vm.Session.OpenJson(Beams());
+        var optimize = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document, _ => null) { SecondOrder = true };
+        optimize.Cancel();
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        Assert.Contains(_s.L["optgroups.pDeltaLost"], optimize.Message);
+        Assert.DoesNotContain(_s.L["optgroups.firstOrder"], optimize.Message);
     }
 }

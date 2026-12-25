@@ -122,6 +122,13 @@
         <CheckBox IsChecked="{Binding ShedPanels}" FontSize="12" IsVisible="{Binding IsSpace}">
           <TextBlock Text="{l:Tr gen.space.panels}" TextWrapping="Wrap" />
         </CheckBox>
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasSpaceSlabs}">
+          <CheckBox IsChecked="{Binding SpaceSlabs}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.space.slabsOption}" TextWrapping="Wrap" />
+          </CheckBox>
+          <TextBox Classes="field inspector" Text="{Binding SpaceSlabText}" Width="56" FontSize="12" IsEnabled="{Binding SpaceSlabs}" />
+          <TextBlock Text="m" FontSize="12" VerticalAlignment="Center" />
+        </StackPanel>
         </StackPanel>
         </StackPanel>
         <Grid ColumnDefinitions="*,8,*" Margin="0,6,0,0">
@@ -237,6 +244,8 @@
             <TextBlock Grid.Row="4" Grid.Column="2" Text="{l:Tr gen.crane.trolley}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
             <TextBox Grid.Row="5" Grid.Column="2" Classes="field inspector" Text="{Binding CraneTrolleyText}" FontSize="12" />
           </Grid>
+          <TextBlock Text="{l:Tr gen.crane.step}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+          <TextBox Classes="field inspector" Text="{Binding CraneStepText}" FontSize="12" />
           <TextBlock Text="{l:Tr gen.crane.total}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding CraneIsCab}" />
           <TextBox Classes="field inspector" Text="{Binding CraneTotalText}" FontSize="12" IsVisible="{Binding CraneIsCab}" />
           <TextBlock Text="{l:Tr gen.crane.beam}" Classes="mute" FontSize="11.5" />

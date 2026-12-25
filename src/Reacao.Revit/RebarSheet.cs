@@ -31,7 +31,7 @@ internal static class RebarSheet
     internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Build(Document doc, string the, string of, Element? found, int bar, string number, string titleBlock, Drawing draw,
         IEnumerable<ElementId>? with = null, Transform? axes = null)
     {
-        var warnings = new List<string>();
+        var before = new List<string>();
         var host = found ?? throw new InvalidOperationException($"{the} {bar} não está no projeto.");
         var rebars = RebarWriter.Existing(doc, [host.Id]);
         if (rebars.Count == 0)
@@ -39,47 +39,61 @@ internal static class RebarSheet
         if (host.AssemblyInstanceId != ElementId.InvalidElementId)
             throw new InvalidOperationException($"{the} {bar} já está numa montagem. Desfaça a montagem antes de criar a folha.");
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
+        var lines = LinesOf(doc, block, before);
 
-        using var all = new TransactionGroup(doc, $"Folha: {the}");
-        all.Start();
-        AssemblyInstance? assembly = null;
-        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
-        if (axes is not null)
-            Do(doc, "Orientação da montagem", () => assembly!.SetTransform(axes));
-
-        // As vistas só podem ser criadas depois de a montagem existir no modelo.
-        ViewSheet? sheet = null;
-        var tableAt = XYZ.Zero;
-        Do(doc, "Vistas", () =>
+        return SheetArrange.Compose(doc, $"Folha: {the}", before, (part, warnings) =>
         {
-            sheet = AssemblyViewUtils.CreateSheet(doc, assembly!.Id, block.Id);
-            (sheet.SheetNumber, sheet.Name) = (number, $"Armação {of} {bar}");
-            // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.
-            using (var others = new FilteredElementCollector(doc))
+            if (host is FamilyInstance { StructuralType: StructuralType.Beam })
+                Do(doc, "Junção com a laje", () => Whole(doc, host, warnings));
+            AssemblyInstance? assembly = null;
+            Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
+            if (axes is not null)
+                Do(doc, "Orientação da montagem", () => assembly!.SetTransform(axes));
+
+            // As vistas só podem ser criadas depois de a montagem existir no modelo.
+            ViewSheet? sheet = null;
+            var (area, tableAt) = (default(RevitSheetArea), XYZ.Zero);
+            Do(doc, "Vistas", () =>
             {
-                if (others.OfClass(typeof(AssemblyInstance)).Count(a => a.GetTypeId() == assembly.GetTypeId()) == 1)
-                    Try(warnings, "Nome da montagem", () => assembly.AssemblyTypeName = $"{char.ToUpperInvariant(the[2])}{the[3..]} {bar}");
+                sheet = AssemblyViewUtils.CreateSheet(doc, assembly!.Id, block.Id);
+                (sheet.SheetNumber, sheet.Name) = (number, $"Armação {of} {bar}");
+                // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.
+                using (var others = new FilteredElementCollector(doc))
+                {
+                    if (others.OfClass(typeof(AssemblyInstance)).Count(a => a.GetTypeId() == assembly.GetTypeId()) == 1)
+                        Try(warnings, "Nome da montagem", () => assembly.AssemblyTypeName = $"{char.ToUpperInvariant(the[2])}{the[3..]} {bar}");
+                }
+
+                // Sem regenerar, a folha nova ainda não tem contorno.
+                doc.Regenerate();
+                area = AreaOf(sheet, lines);
+                tableAt = draw(sheet, SheetArrange.Part(area, part), assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
+            });
+
+            // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
+            ViewSchedule? table = null;
+            Do(doc, "Tabela de ferros", () => table = Table(doc, assembly!.Id, $"{the[2..]} {bar}", warnings));
+            if (table is not null)
+            {
+                Do(doc, "Tabela na folha", () =>
+                {
+                    table.RefreshData();
+                    ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
+                });
             }
 
-            // Sem regenerar, a folha nova ainda não tem contorno.
-            doc.Regenerate();
-            tableAt = draw(sheet, AreaOf(doc, sheet), assembly.Id, host, rebars.Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
+            return (sheet!, area);
         });
+    }
 
-        // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
-        ViewSchedule? table = null;
-        Do(doc, "Tabela de ferros", () => table = Table(doc, assembly!.Id, $"{the[2..]} {bar}", warnings));
-        if (table is not null)
-        {
-            Do(doc, "Tabela na folha", () =>
-            {
-                table.RefreshData();
-                ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
-            });
-        }
-
-        all.Assimilate();
-        return (sheet!, warnings);
+    /// <summary>
+    /// A laje unida tira o topo da viga, e o corte sairia com o estribo fora do concreto. Invertida a ordem da junção, a viga fica
+    /// inteira e a laje perde o encontro.
+    /// </summary>
+    private static void Whole(Document doc, Element host, List<string> warnings)
+    {
+        foreach (var floor in JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).OfType<Floor>().Where(f => JoinGeometryUtils.IsCuttingElementInJoin(doc, f, host)).ToList())
+            Try(warnings, "Junção com a laje", () => JoinGeometryUtils.SwitchJoinOrder(doc, floor, host));
     }
 
     /// <summary>Vista da montagem com concreto e armadura pintados, recortada em volta dos pontos.</summary>
@@ -120,8 +134,8 @@ internal static class RebarSheet
     internal static void Bend(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, List<string> warnings) => Bend(doc, view, [rebar], type, at, warnings);
 
     /// <summary>
-    /// O mesmo, da primeira barra da posição que o Revit aceitar: ele recusa a que não aparece na vista, como a que o corte deixa para
-    /// trás de quem olha.
+    /// O mesmo, da primeira barra da posição que o Revit aceitar: no corte ele recusa o conjunto que fica inteiro de um
+    /// dos lados do plano, conforme o lado.
     /// </summary>
     /// <returns>A barra aceita e o lugar dela no conjunto, para a etiqueta; a primeira, se nenhuma foi aceita.</returns>
     internal static (Rebar Bar, int Index) Bend(Document doc, View view, IEnumerable<Rebar> mark, RebarBendingDetailType type, XYZ at, List<string> warnings)
@@ -345,26 +359,70 @@ internal static class RebarSheet
         }
     }
 
-    /// <summary>Cota entre as duas faces mais afastadas na direção, a <paramref name="away"/> mm da peça no papel, do lado pedido.</summary>
-    internal static void Dimension(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, XYZ along, XYZ side,
+    /// <summary>
+    /// Cota da peça de ponta a ponta na direção, a <paramref name="away"/> mm dela no papel, do lado pedido. A laje e o pilar unidos
+    /// recortam a viga, e a face de recorte não aceita cota: aí ela se prende aos planos da família. Só fica a que dá a medida dos cantos.
+    /// </summary>
+    internal static void Dimension(Document doc, View view, Element host, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, XYZ along, XYZ side,
         double away, DimensionType style, string name, List<string> warnings)
     {
-        var across = faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).OrderBy(f => f.Origin.DotProduct(along)).ToList();
+        var (low, high) = (corners.Min(p => p.DotProduct(along)), corners.Max(p => p.DotProduct(along)));
+        // A face de recorte não tem referência, mas a aresta dela com uma face da peça pode ter.
+        var edges = Edges(host).Where(e => Math.Abs(e.Direction.DotProduct(along)) < 1e-4).ToList();
+        List<Reference> At(double end) => faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999 && Math.Abs(f.Origin.DotProduct(along) - end) < ModelReader.ToFeet(0.001))
+            .Select(f => f.Reference).Take(1).Concat(edges.Where(e => Math.Abs(e.At.DotProduct(along) - end) < ModelReader.ToFeet(0.001)).Select(e => e.Reference).Take(4)).ToList();
+        List<Reference> Planes(params FamilyInstanceReferenceType[] types) => host is FamilyInstance f ? types.SelectMany(f.GetReferences).ToList() : [];
+        IEnumerable<(Reference From, Reference To)> Pairs(List<Reference> from, List<Reference> to) => from.SelectMany(a => to.Select(b => (a, b)));
+
+        var (start, end) = (At(low), At(high));
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
+        using var line = Line.CreateBound(origin - along, origin + along);
+        var pairs = Pairs(start, end)
+            .Concat(Pairs(Planes(FamilyInstanceReferenceType.Bottom), Planes(FamilyInstanceReferenceType.Top)))
+            .Concat(Pairs(Planes(FamilyInstanceReferenceType.Left), Planes(FamilyInstanceReferenceType.Right)))
+            .Concat(Pairs(Planes(FamilyInstanceReferenceType.Front), Planes(FamilyInstanceReferenceType.Back)))
+            .Concat(Pairs([.. start, .. end], Planes(FamilyInstanceReferenceType.StrongReference, FamilyInstanceReferenceType.WeakReference)));
+        var tried = new HashSet<string>();
+        if (pairs.Any(p => Measures(doc, view, line, p.From, p.To, style, high - low, tried)))
+            return;
+        // As faces mais afastadas que aceitam cota, se dão quase a peça toda: a cota fica, e o aviso diz a diferença.
+        var across = faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).OrderBy(f => f.Origin.DotProduct(along)).ToList();
+        var between = across.Count > 1 ? (across[^1].Origin - across[0].Origin).DotProduct(along) : 0;
+        var whole = Millimeters(high - low);
+        if (between > 0.95 * (high - low) && Measures(doc, view, line, across[0].Reference, across[^1].Reference, style, between, tried))
+            warnings.Add($"Cota de {name} em {view.Name}: ficou a de {Millimeters(between):0} mm, entre as faces planas; a peça inteira tem {whole:0} mm. Confira.");
+        else
+            warnings.Add($"Cota de {name} em {view.Name}: nenhuma referência da peça dá os {whole:0} mm dela. Ponha essa cota à mão. {(tried.Count > 0 ? "O Revit respondeu: " + string.Join("; ", tried.Take(3)) + "." : "Não há face nem plano nas pontas.")}");
+    }
+
+    /// <summary>Cria a cota entre as duas referências, só se ela der a medida pedida.</summary>
+    internal static bool Measures(Document doc, View view, Line line, Reference from, Reference to, DimensionType style, double wanted, HashSet<string>? tried = null)
+    {
+        using var attempt = new SubTransaction(doc);
+        attempt.Start();
         try
         {
-            if (across.Count < 2)
-                throw new InvalidOperationException("a peça não tem as duas faces planas nessa direção");
             var references = new ReferenceArray();
-            references.Append(across[0].Reference);
-            references.Append(across[^1].Reference);
-            using var line = Line.CreateBound(origin - along, origin + along);
-            doc.Create.NewDimension(view, line, references, style);
+            references.Append(from);
+            references.Append(to);
+            var dimension = doc.Create.NewDimension(view, line, references, style);
+            doc.Regenerate();
+            if (dimension.Value is { } value && Math.Abs(value - wanted) < ModelReader.ToFeet(0.001))
+            {
+                attempt.Commit();
+                return true;
+            }
+
+            tried?.Add($"{Millimeters(dimension.Value ?? 0):0} mm");
         }
         catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
         {
-            warnings.Add($"Cota de {name} em {view.Name}: {e.Message}.");
+            // Referência que não se cota nesta direção: tenta a próxima.
+            tried?.Add(e.Message.TrimEnd('.'));
         }
+
+        attempt.RollBack();
+        return false;
     }
 
     /// <summary>Estilo de cota em cm e cinza, copiado do padrão do projeto na primeira vez.</summary>
@@ -425,24 +483,43 @@ internal static class RebarSheet
     }
 
     /// <summary>
+    /// Linhas do carimbo em milímetros da folha, que são as da família: o Revit põe o carimbo na origem. A folha não as entrega, e a
+    /// família só abre fora de transação.
+    /// </summary>
+    internal static List<RevitSheetArea.Edge> LinesOf(Document doc, FamilySymbol block, List<string> warnings)
+    {
+        Document? family = null;
+        try
+        {
+            family = doc.EditFamily(block.Family);
+            // As medidas podem mudar de um tipo para outro, e a família abre no último usado.
+            if (family.FamilyManager.Types.Cast<FamilyType>().FirstOrDefault(t => t.Name == block.Name) is { } type && family.FamilyManager.CurrentType?.Name != type.Name)
+                Do(family, "Tipo", () => family.FamilyManager.CurrentType = type);
+
+            using var collector = new FilteredElementCollector(family);
+            return collector.OfClass(typeof(CurveElement)).Cast<CurveElement>()
+                .Where(c => (c.LineStyle as GraphicsStyle)?.GraphicsStyleCategory.Id != new ElementId(BuiltInCategory.OST_InvisibleLines))
+                .Select(c => c.GeometryCurve.Tessellate()).SelectMany(p => p.Zip(p.Skip(1), (a, b) => new RevitSheetArea.Edge(Millimeters(a.X), Millimeters(a.Y), Millimeters(b.X), Millimeters(b.Y)))).ToList();
+        }
+        catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            warnings.Add($"Carimbo {block.FamilyName}: não deu para ler as linhas dele, e a folha saiu com as margens da ABNT. {e.Message}");
+            return [];
+        }
+        finally
+        {
+            family?.Close(false);
+        }
+    }
+
+    /// <summary>
     /// Campo de desenho da folha, sem a moldura nem os quadros do carimbo. Só vale antes de pôr as vistas: uma que passe do papel
     /// aumenta o contorno que o Revit dá à folha.
     /// </summary>
-    internal static RevitSheetArea AreaOf(Document doc, ViewSheet sheet)
+    internal static RevitSheetArea AreaOf(ViewSheet sheet, List<RevitSheetArea.Edge> lines)
     {
-        static IEnumerable<GeometryObject> Flat(GeometryElement geometry) => geometry.SelectMany(g => g is GeometryInstance i ? Flat(i.GetInstanceGeometry()) : [g]);
-        static RevitSheetArea.Edge Edge(XYZ a, XYZ b) => new(Millimeters(a.X), Millimeters(a.Y), Millimeters(b.X), Millimeters(b.Y));
-        IEnumerable<RevitSheetArea.Edge> Edges(GeometryObject line)
-        {
-            var points = line switch { Curve c => c.Tessellate(), PolyLine p => p.GetCoordinates(), _ => [] };
-            return points.Zip(points.Skip(1), Edge);
-        }
-
-        using var options = new Options { View = sheet };
-        using var collector = new FilteredElementCollector(doc, sheet.Id);
-        var edges = collector.OfCategory(BuiltInCategory.OST_TitleBlocks).WhereElementIsNotElementType().SelectMany(b => b.get_Geometry(options) is { } drawn ? Flat(drawn).SelectMany(Edges).ToList() : []).ToList();
         var outline = sheet.Outline;
-        return RevitSheetArea.Free(new(Millimeters(outline.Min.U), Millimeters(outline.Min.V), Millimeters(outline.Max.U - outline.Min.U), Millimeters(outline.Max.V - outline.Min.V)), edges);
+        return RevitSheetArea.Free(new(Millimeters(outline.Min.U), Millimeters(outline.Min.V), Millimeters(outline.Max.U - outline.Min.U), Millimeters(outline.Max.V - outline.Min.V)), lines);
     }
 
     internal const string TooBig = "O desenho passa do campo livre da folha: use um carimbo maior.";
@@ -454,7 +531,9 @@ internal static class RebarSheet
     internal static XYZ At(RevitSheetArea area, double x, double y) => new(Paper(area.X + x), Paper(area.Y + y), 0);
 
     /// <summary>Sólidos da peça; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
-    internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options)
+    internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options) => Solids(host.get_Geometry(options), Transform.Identity);
+
+    private static List<(Solid Solid, Transform At)> Solids(GeometryElement drawn, Transform placed)
     {
         IEnumerable<(Solid, Transform)> In(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
         {
@@ -462,7 +541,7 @@ internal static class RebarSheet
             Solid s => [(s, at)],
             _ => [],
         });
-        return In(host.get_Geometry(options), Transform.Identity).ToList();
+        return In(drawn, placed).ToList();
     }
 
     /// <summary>
@@ -476,11 +555,31 @@ internal static class RebarSheet
             .Select(f => (s.At.OfVector(f.FaceNormal).Normalize(), s.At.OfPoint(f.Origin), f.Reference))).ToList();
     }
 
+    /// <summary>Arestas retas da peça no modelo que aceitam cota.</summary>
+    private static List<(XYZ Direction, XYZ At, Reference Reference)> Edges(Element host)
+    {
+        using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
+        return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().Where(e => e.Reference is not null && e.AsCurve() is Line)
+            .Select(e => (s.At.OfVector(((Line)e.AsCurve()).Direction).Normalize(), s.At.OfPoint(e.Evaluate(0)), e.Reference))).ToList();
+    }
+
     /// <summary>Pontos das arestas da peça no modelo.</summary>
     internal static List<XYZ> Corners(Element host)
     {
         using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint)).ToList();
+    }
+
+    /// <summary>
+    /// Pontos das arestas da viga com a seção inteira, sem o recorte da laje unida a ela; o comprimento é o que sobra entre os apoios.
+    /// </summary>
+    internal static List<XYZ> WholeCorners(FamilyInstance beam, XYZ along)
+    {
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        var cut = Corners(beam);
+        var (from, to) = (cut.Min(p => p.DotProduct(along)), cut.Max(p => p.DotProduct(along)));
+        return [.. cut, .. Solids(beam.GetOriginalGeometry(options), beam.GetTransform()).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint))
+            .Select(p => p + along * (Math.Clamp(p.DotProduct(along), from, to) - p.DotProduct(along)))];
     }
 
     internal static XYZ Middle(List<XYZ> points) => (new XYZ(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z))

@@ -332,6 +332,33 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void SingleNegativeBarNeverPassesTheStockLength()
+    {
+        // Três vãos de 6 m, 20 × 50, q = 20 kN/m de cálculo: M = −0,1·qL² = −72 kN·m nos apoios internos, reações 0,4qL e
+        // 1,1qL (Martha, Análise de Estruturas, 2. ed., 2017, viga contínua de três vãos iguais). As barras de cima vão de
+        // apoio a apoio em cada vão; juntar dois vãos daria 12,7 m, mais que a barra comercial de 12 m: sobre cada apoio
+        // interno fica o traspasse, e nenhuma barra passa de 12 m.
+        var m = new Reacao.Core.Model.StructuralModel();
+        for (var i = 0; i < 4; i++) m.AddNode(i + 1, 6 * i, 0, 0);
+        Reacao.Core.Model.Member Span(int id) => new(id, m.GetNode(id), m.GetNode(id + 1),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50)),
+            Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30)))
+        { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam } };
+        for (var i = 1; i <= 3; i++) m.AddMember(Span(i));
+        var forces = new SpanForces((id, x) => id switch
+        {
+            1 => (48 - 20 * x, 48 * x - 10 * x * x),
+            2 => (60 - 20 * x, -72 + 60 * x - 10 * x * x),
+            _ => (72 - 20 * x, 48 * (6 - x) - 10 * (6 - x) * (6 - x)),
+        });
+        var top = new[] { 1, 2, 3 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars
+            .Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && Seat(b).Z > 0)).ToList();
+        Assert.All(top, b => Assert.True(b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum() <= ConcreteMemberDesigner.StockLength + 1e-9));
+        foreach (var x in new[] { 6.0, 12.0 })
+            Assert.True(top.Count(b => b.Points.Min(p => p.X) < x - 1e-9 && b.Points.Max(p => p.X) > x + 1e-9) >= 2);
+    }
+
+    [Fact]
     public void ContinuousBeamBarsPassTheInnerSupportAndDeepBeamGetsSkinBars()
     {
         // Duas vigas 20 × 70 alinhadas (0–6 e 6–12 m): no nó do meio as barras que chegam a ele passam sem gancho e

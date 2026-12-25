@@ -46,6 +46,9 @@ public sealed record OpenFoamCase(
     /// </summary>
     public IReadOnlyList<int> FreePanels { get; init; } = [];
 
+    /// <summary>Frestas fechadas só na geometria do túnel (o modelo não muda); vai para as mensagens do resultado.</summary>
+    public string? ClosedGaps { get; init; }
+
     /// <summary>Utilitário que resolve o escoamento: <c>simpleFoam</c> na OpenCFD, <c>foamRun</c> na Foundation.</summary>
     public string Solver => Line == OpenFoamLine.OpenCfd ? "simpleFoam" : "foamRun";
 
@@ -77,7 +80,8 @@ public static class OpenFoamCaseBuilder
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>Gera o caso com os dados de vento gravados no modelo (<see cref="StructuralModel.Wind"/>, formato 15).</summary>
-    public static OpenFoamCase Build(StructuralModel model, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium, int? iterations = null)
+    public static OpenFoamCase Build(StructuralModel model, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium, int? iterations = null,
+        bool closeGaps = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         var w = model.Wind ?? throw new InvalidOperationException("O modelo não tem dados de vento.");
@@ -91,19 +95,29 @@ public static class OpenFoamCaseBuilder
         };
         return Build(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
-            w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, direction, line, level, w.Panels, iterations);
+            w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, direction, line, level, w.Panels, iterations, closeGaps);
     }
 
     public static OpenFoamCase Build(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
         int s3Group, double direction, OpenFoamLine line, MeshLevel level = MeshLevel.Medium, IReadOnlyList<int>? panels = null,
-        int? iterations = null)
+        int? iterations = null, bool closeGaps = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
         var selected = model.LoadPanels.Where(p => panels is null || panels.Contains(p.Id)).OrderBy(p => p.Id).ToList();
         if (selected.Count == 0) throw new ArgumentException("Nenhum pano de carga para o túnel virtual.", nameof(panels));
         var warnings = new List<string>();
+        var gaps = Gaps(selected, closeGaps);
+        string? closed = null;
+        if (gaps.Count > 0 && closeGaps)
+        {
+            selected = gaps.Closed;
+            closed = "Frestas fechadas só na geometria do túnel (o modelo não mudou): " + GapList(gaps.List, "movido") + ".";
+            warnings.Add(closed);
+        }
+        else if (gaps.Count > 0)
+            warnings.Add(GapText(gaps.List));
 
         var all = selected.SelectMany(p => p.Outline).ToList();
         // O chão é o nó mais baixo do modelo, como no gerador: a cobertura isolada fica no alto, não apoiada no chão.
@@ -184,7 +198,131 @@ public static class OpenFoamCaseBuilder
         return new OpenFoamCase(files, line, direction, origin, domain, inlet, outlines.Select(o => o.Id).ToList(), warnings)
         {
             FreePanels = free.Order().ToList(),
+            ClosedGaps = closed,
         };
+    }
+
+    /// <summary>Distância máxima, em metros, entre um vértice e o pano vizinho para contar como fresta (acima disso é afastamento de propósito).</summary>
+    public const double GapLimit = 0.5;
+
+    /// <summary>Fresta: vértice de um pano a mais de 1 mm e até <see cref="GapLimit"/> do pano mais próximo.</summary>
+    public sealed record PanelGap(int Panel, Vector3 Vertex, int Other, Vector3 Closest)
+    {
+        public double Distance => (Closest - Vertex).Length;
+    }
+
+    /// <summary>
+    /// Frestas entre os panos (como água do telhado que não encosta na parede): o túnel vê a edificação aberta por elas.
+    /// Os vértices com fresta próximos entre si formam um grupo e vão todos ao ponto do grupo onde mais panos já se
+    /// encontram (o canto parede–oitão puxa a borda da água, e não o contrário); vértice sozinho vai ao ponto mais
+    /// próximo do pano vizinho. A lista traz o que muda (ou mudaria) e <c>Closed</c> as cópias dos panos fechadas.
+    /// </summary>
+    public static (int Count, IReadOnlyList<PanelGap> List, List<LoadPanel> Closed) Gaps(IReadOnlyList<LoadPanel> panels, bool close)
+    {
+        // Fresta só sai de borda aberta: lado do pano que nenhum outro pano cobre (o lado de cima da parede que a água não
+        // alcança). O canto de um oitão em duas partes fica perto da água, mas os lados dele estão todos cobertos.
+        // Caixa de cada pano, para não medir distância até panos longe (a tela refaz o aviso a cada mudança dos panos).
+        var boxes = panels.ToDictionary(p => p.Id, p => (
+            Min: new Vector3(p.Outline.Min(q => q.X), p.Outline.Min(q => q.Y), p.Outline.Min(q => q.Z)),
+            Max: new Vector3(p.Outline.Max(q => q.X), p.Outline.Max(q => q.Y), p.Outline.Max(q => q.Z))));
+        bool Near(LoadPanel o, Vector3 p, double d)
+        {
+            var (lo, hi) = boxes[o.Id];
+            return p.X >= lo.X - d && p.X <= hi.X + d && p.Y >= lo.Y - d && p.Y <= hi.Y + d && p.Z >= lo.Z - d && p.Z <= hi.Z + d;
+        }
+
+        bool Covered(Vector3 p, int self) => panels.Any(o => o.Id != self && Near(o, p, 1e-3) && (ClosestOn(o.Outline, p) - p).Length <= 1e-3);
+        bool Open(LoadPanel panel, int i)
+        {
+            var o = panel.Outline;
+            Vector3 a = o[(i + o.Count - 1) % o.Count], v = o[i], b = o[(i + 1) % o.Count];
+            return new[] { 0.25, 0.5, 0.75 }.Any(t => !Covered(v + (a - v) * t, panel.Id) || !Covered(v + (b - v) * t, panel.Id));
+        }
+
+        // Vértice de borda aberta e o pano vizinho mais próximo dele.
+        var open = new List<(int K, int I, PanelGap Gap)>();
+        for (var k = 0; k < panels.Count; k++)
+            for (var i = 0; i < panels[k].Outline.Count; i++)
+            {
+                var v = panels[k].Outline[i];
+                if (!Open(panels[k], i)) continue;
+                var near = panels.Where(o => o.Id != panels[k].Id && Near(o, v, GapLimit))
+                    .Select(o => new PanelGap(panels[k].Id, v, o.Id, ClosestOn(o.Outline, v)))
+                    .Where(g => g.Distance is > 1e-3 and <= GapLimit).MinBy(g => g.Distance);
+                if (near is not null) open.Add((k, i, near));
+            }
+
+        // Grupos por proximidade (ligação simples entre os vértices com fresta).
+        var group = Enumerable.Range(0, open.Count).ToArray();
+        int Root(int a) => group[a] == a ? a : group[a] = Root(group[a]);
+        for (var a = 0; a < open.Count; a++)
+            for (var b = a + 1; b < open.Count; b++)
+                if ((open[a].Gap.Vertex - open[b].Gap.Vertex).Length <= GapLimit) group[Root(a)] = Root(b);
+
+        int Meeting(Vector3 p) => panels.Count(o => o.Outline.Any(q => (q - p).Length <= 1e-3));
+        var outlines = panels.Select(p => p.Outline.ToList()).ToList();
+        var gaps = new List<PanelGap>();
+        foreach (var members in Enumerable.Range(0, open.Count).GroupBy(Root))
+        {
+            var list = members.Select(m => open[m]).ToList();
+            var target = list.Count == 1 ? (Vector3?)null : list.Select(m => m.Gap.Vertex).OrderByDescending(Meeting).First();
+            foreach (var (k, i, gap) in list)
+            {
+                var to = target ?? gap.Closest;
+                if ((to - gap.Vertex).Length <= 1e-3) continue;
+                gaps.Add(gap with { Closest = to });
+                outlines[k][i] = to;
+            }
+        }
+
+        var closed = panels.Select((p, k) => close ? p with { Outline = outlines[k] } : p).ToList();
+        return (gaps.Count, gaps, closed);
+    }
+
+    /// <summary>Aviso das frestas antes de rodar, com os panos e a distância.</summary>
+    public static string GapText(IReadOnlyList<PanelGap> gaps) =>
+        $"Frestas entre panos: {GapList(gaps, "a")}. O túnel vê a edificação aberta por elas: os panos da borda viram panos soltos, e um pano mais fino que a malha some dela. " +
+        "Feche no modelo ou marque \"Fechar frestas só no túnel\".";
+
+    private static string GapList(IReadOnlyList<PanelGap> gaps, string verb) => string.Join("; ", gaps
+        .GroupBy(g => (g.Panel, g.Other))
+        .Select(g => $"pano {g.Key.Panel} {verb} {g.Max(x => x.Distance).ToString("0.###", PtBr)} m do pano {g.Key.Other}"));
+
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+
+    // Ponto do polígono (triângulos do recorte de orelhas) mais próximo de p.
+    private static Vector3 ClosestOn(IReadOnlyList<Vector3> outline, Vector3 p)
+    {
+        var best = outline[0];
+        foreach (var (a, b, c) in Triangles(outline))
+        {
+            var q = ClosestOnTriangle(p, outline[a], outline[b], outline[c]);
+            if ((q - p).Length < (best - p).Length) best = q;
+        }
+
+        return best;
+    }
+
+    // Ericson, Real-Time Collision Detection (2005), 5.1.5.
+    private static Vector3 ClosestOnTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+    {
+        Vector3 ab = b - a, ac = c - a, ap = p - a;
+        double d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+        if (d1 <= 0 && d2 <= 0) return a;
+        var bp = p - b;
+        double d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+        if (d3 >= 0 && d4 <= d3) return b;
+        var vc = d1 * d4 - d3 * d2;
+        if (vc <= 0 && d1 >= 0 && d3 <= 0) return a + ab * (d1 / (d1 - d3));
+        var cp = p - c;
+        double d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+        if (d6 >= 0 && d5 <= d6) return c;
+        var vb = d5 * d2 - d1 * d6;
+        if (vb <= 0 && d2 >= 0 && d6 <= 0) return a + ac * (d2 / (d2 - d6));
+        var va = d3 * d6 - d5 * d4;
+        if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return b + (c - b) * ((d4 - d3) / (d4 - d3 + (d5 - d6)));
+        var denom = 1 / (va + vb + vc);
+        return a + ab * (vb * denom) + ac * (vc * denom);
     }
 
     /// <summary>

@@ -746,7 +746,7 @@ proc historico {indice nome massas carga soltos funcao base direcao passo passos
     return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"historico\", \"ok\": true, \"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras], \"avisos\": \[\]}"
 }
 
-# Matriz do sistema depois de um passo linear (ver o script Python). Pede a matriz com -ret (todos os algarismos);
+# Matriz do sistema depois de um passo linear (ver o script Python). Pede a matriz com -ret (10 decimais no OpenSees.exe 3.8);
 # se o OpenSees não tiver a opção, lê o arquivo do -file, que pode vir com menos algarismos.
 proc matriz {transformacao carga soltos {fator 1.0}} {
     global TOLERANCIA MAXIMO_EQUACOES SAIDA PRECISAO_REDUZIDA

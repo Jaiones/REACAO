@@ -247,7 +247,7 @@ public sealed class DynamicWind
             : "2º modo (9.4.3, ξ2 = ξ2*·C2). Combine os efeitos deste caso e do 1º modo pela raiz da soma dos quadrados (9.4.4, DynamicWind.Srss); não some os casos. Transversal: Y = X/3 (9.5).");
         var forces = Discrete(floors.Select((f, i) => new DynamicWindNode(f.Z, areas[i], f.Mass, ca, sign * f.Amplitude)).ToList(), q0, category, xi);
         var load = new LoadCase($"Vento dinâmico {direction:0}°{(mode == 2 ? " (2º modo)" : "")}") { Nature = LoadNature.Wind };
-        load.Description = $"{_code.Designation}:{_code.Edition}, gerado pelo Reação: vento dinâmico na direção do vento a {direction:0}° (9.4, {mode}º modo), f{mode} = {frequency:0.###} Hz, V̄p = {vp:0.##} m/s, ξ = {xi:0.###}, Ca = {ca:0.##}.";
+        load.Description = string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"{_code.Designation}:{_code.Edition}, gerado pelo Reação: vento dinâmico na direção do vento a {direction:0}° (9.4, {mode}º modo), f{mode} = {frequency:0.###} Hz, V̄p = {vp:0.##} m/s, ξ = {xi:0.###}, Ca = {ca:0.##}.");
         for (var i = 0; i < floors.Count; i++)
             foreach (var n in floors[i].Nodes)
             {

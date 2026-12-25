@@ -26,7 +26,7 @@ public static class OpenFoamWindTunnel
             run.Coefficients.Select(c => new WindTunnelPanel(c.Panel, c.Cp, c.StandardDeviation)).ToList())
         {
             Stable = run.Stable,
-            Messages = run.Messages,
+            Messages = foamCase.ClosedGaps is { } closed ? [closed, .. run.Messages] : run.Messages,
             Horizontal = field is null ? null : Plane(field.Horizontal, maxPoints),
             Vertical = field is null ? null : Plane(field.Vertical, maxPoints),
             Building = field is null ? null : new WindTunnelSurface(Thin(field.Building.Points, maxPoints), Thin(field.Building.Cp, maxPoints)),

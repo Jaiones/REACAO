@@ -18,7 +18,7 @@ public static partial class AssistantReports
     /// <see cref="ChecksSummary"/>. Num prédio de mil barras a lista inteira passa de 600 kB, grande demais para a conversa.</param>
     public static ChecksReport Checks(ModelDocument document, string source, int? barra = null, int limite = 40)
     {
-        var result = AnalysisRunner.Run(document, version: 0);
+        var result = Analyze(document);
         if (result.Model is null)
             return new ChecksReport(source, [], Messages(result), "O modelo não foi calculado: veja as mensagens.");
         // Barras do documento: a barra dividida no cálculo é verificada inteira (os esforços são lidos pelo número dela).
@@ -28,7 +28,7 @@ public static partial class AssistantReports
 
         var forces = new ResultDesignForces(result);
         if (!forces.Combinations.Any(c => c.Ultimate))
-            return new ChecksReport(source, [], Messages(result), NoUltimate(document));
+            return new ChecksReport(source, [], Messages(result), NoUltimate(document, result));
 
         var (results, codes) = Design(model, forces, barra is { } one ? [one] : null);
         var members = model.Members.ToDictionary(m => m.Id);
@@ -45,8 +45,18 @@ public static partial class AssistantReports
     /// Por que não há combinação última nos resultados: o modelo não tem (falta gerar) ou tem e elas não calcularam
     /// (mecanismo, barra solta, apoio faltando: as mensagens dizem onde).
     /// </summary>
-    internal static string NoUltimate(ModelDocument document) =>
-        document.Combinations.Any(c => c.Kind is Core.Model.CombinationKind.UltimateNormal or Core.Model.CombinationKind.UltimateSpecial
+    /// <summary>
+    /// Por que não há verificação. Quando a geração da NBR 8681 passou do limite, o cálculo traz a mensagem
+    /// <see cref="CombinationsMissingCode"/> (a mesma regra da tela e do memorial): vale o texto dela, dizendo que nada foi
+    /// verificado, nunca que atende.
+    /// </summary>
+    // shortcut: o código do AnalysisRunner (Interface B, COMBINACOES_NAO_GERADAS) escrito aqui; trocar pela constante quando ela entrar no main.
+    internal const string CombinationsMissingCode = "COMBINACOES_NAO_GERADAS";
+
+    internal static string NoUltimate(ModelDocument document, ResultSet? result = null) =>
+        result?.Messages.FirstOrDefault(m => m.Code == CombinationsMissingCode) is { } missing
+            ? $"Nada foi verificado: {missing.Text}"
+            : document.Combinations.Any(c => c.Kind is Core.Model.CombinationKind.UltimateNormal or Core.Model.CombinationKind.UltimateSpecial
             or Core.Model.CombinationKind.UltimateExceptional || (c.Kind == Core.Model.CombinationKind.User && !c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase)))
             ? "As combinações últimas do modelo não calcularam: veja as mensagens (mecanismo, barra solta ou apoio faltando)."
             : "O modelo não tem combinação última: proponha gerar_combinacoes (NBR 8681, pela natureza dos casos) ou crie as combinações na tela.";
@@ -81,18 +91,21 @@ public static partial class AssistantReports
         return (results, codes);
     }
 
+    /// <summary>Situação de barra ou fundação, com a regra da tela e do memorial: sem verificação ou com nota de erro é "não verificada", nunca "atende".</summary>
+    internal static string Situation(MemberCheckResult r) => r.Status switch
+    {
+        CheckStatus.Ok when r.Pending().Count > 0 => AtendeComPendencia, // PendingChecks
+        CheckStatus.Ok => "atende",
+        CheckStatus.Fails => "não atende",
+        _ => "não verificada",
+    };
+
     private static MemberCheckInfo Row(MemberCheckResult r, string section, bool detailed, string? code) => new(
         r.MemberId,
         section,
         r.Code is { } c ? CodeName(c) : r.Checks.Count > 0 ? code : null,
         r.Checks.Count == 0 ? null : r.Utilization,
-        r.Status switch
-        {
-            CheckStatus.Ok when r.Pending().Count > 0 => AtendeComPendencia, // mesma regra da tela e do memorial (PendingChecks)
-            CheckStatus.Ok => "atende",
-            CheckStatus.Fails => "não atende",
-            _ => "não verificada",
-        },
+        Situation(r),
         r.Governing is { } g ? Check(g, trail: false) : null,
         r.Checks.Count == 0 && r.Notes.Count == 0
             ? ["Sem esforço nas combinações últimas: nada a verificar (por exemplo, barra só de tração desligada na compressão)."]

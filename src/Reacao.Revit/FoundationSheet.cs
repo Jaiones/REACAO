@@ -69,7 +69,7 @@ public static class FoundationSheet
         (double Right, double Foot) Taken(int scale, bool stacked)
         {
             double On(double feet) => Millimeters(feet) / scale;
-            var (bottom, beside) = (On(sizeB) + (cap ? 22 : 14), On(sizeA) + (cap ? 22 : 14) + (Row + 6) * (Marks(cap ? [] : alongB).Count + Marks(starters).Count));
+            var (bottom, beside) = (On(sizeB) + (cap ? 22 : 14), On(sizeA) + (cap ? 28 : 14) + (Row + 6) * (Marks(cap ? [] : alongB).Count + Marks(starters).Count));
             foreach (var mark in Marks(cap ? [] : alongA).Concat(Marks(level)))
                 bottom += (IsTransverse(mark.First()) ? On(Extent(Axis(mark.First()), b)) : 0) + Row;
             var (start, end, line) = (Left + beside + 25, 0.0, area.Height - Top);
@@ -152,8 +152,8 @@ public static class FoundationSheet
         // No bloco, a cota passa das setas dos cortes, no meio dos lados.
         var (halfA, halfB) = (PaperOf(sizeA) / 2, PaperOf(sizeB) / 2);
         var (x, y) = (Left + halfA, area.Height - Top - halfB);
-        Dimension(doc, plan, corners, faces, right, up, cap ? 25 : 9, style, "lado a", warnings);
-        Dimension(doc, plan, corners, faces, up, -right, cap ? 25 : 9, style, "lado b", warnings);
+        Dimension(doc, plan, host, corners, faces, right, up, cap ? 25 : 9, style, "lado a", warnings);
+        Dimension(doc, plan, host, corners, faces, up, -right, cap ? 25 : 9, style, "lado b", warnings);
         var piles = ModelReader.Piles(doc, foundation);
         PileSpacing(doc, plan, corners, piles, right, up, style, warnings);
         PileSpacing(doc, plan, corners, piles, up, -right, style, warnings);
@@ -172,7 +172,7 @@ public static class FoundationSheet
             below += tall / 2 + Row;
         }
 
-        var aside = halfA + (cap ? 22 : 14);
+        var aside = halfA + (cap ? 28 : 14);
         // As esperas ficam ao lado das outras barras em pé, desdobradas na planta.
         foreach (var (mark, along) in Marks(cap ? [] : alongB).Select(m => (m, up)).Concat(Marks(starters).Select(m => (m, -right))))
         {
@@ -184,7 +184,7 @@ public static class FoundationSheet
 
         Place(doc, sheet, area, plan, middle, x, y, "1", halfA, -(halfB + (cap ? 38 : 20)));
         var (next, foot) = (x + aside + 25, y - below);
-        var (planFoot, sectionTop, widest) = (foot, area.Height - Top, 0.0);
+        var (planFoot, sectionTop) = (foot, area.Height - Top);
         var firstSection = next;
 
         // Os cortes à direita da planta, com o topo do concreto na mesma linha.
@@ -206,12 +206,13 @@ public static class FoundationSheet
             }
 
             var sloped = host is FamilyInstance;
-            Dimension(doc, view, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9, style, "altura", warnings);
+            // No Corte B-B, uma faixa de estribos de cada lado: do mesmo lado, as linhas de uma passariam sobre o texto da outra.
+            var rows = Marks(i == 1 ? level : []);
+            Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9 + 13 * (rows.Count / 2), style, "altura", warnings);
             if (sloped)
                 EdgeHeight(doc, view, corners, (FamilyInstance)host, faces, style, warnings);
             var center = next + 20 + half;
             var line = sectionTop - Math.Max(0, over - PaperOf(depth) / 2 - 10) - PaperOf(depth) / 2;
-            widest = Math.Max(widest, center + half + 25);
             next = stacked ? firstSection : center + half + Between;
             if (i == 0)
             {
@@ -220,8 +221,14 @@ public static class FoundationSheet
             }
 
             // A etiqueta do arranque já traz o espaçamento na planta da sapata.
-            foreach (var (mark, k) in Marks(i == 1 ? level : []).Select((m, k) => (m, k)))
-                Zones(doc, view, corners, [.. mark], XYZ.BasisZ, -view.RightDirection, 9 + 13 * k, style, warnings);
+            foreach (var (mark, k) in rows.Select((m, k) => (m, k)))
+            {
+                // A faixa de fora só tem linhas nas pontas; uma por estribo passaria sobre o texto da faixa de dentro.
+                foreach (var set in mark.Where(r => k > 1 && r.CanApplyPresentationMode(view)))
+                    set.SetPresentationMode(view, RebarPresentationMode.FirstLast);
+                Zones(doc, view, corners, [.. mark], XYZ.BasisZ, view.RightDirection * (k % 2 == 0 ? -1 : 1), 9 + 13 * (k / 2), style, warnings);
+            }
+
             var place = Place(doc, sheet, area, view, middle, center, line, i == 0 ? "A" : "B", half, -over);
             if (!cap)
             {
@@ -257,8 +264,6 @@ public static class FoundationSheet
 
         // Com um corte embaixo do outro, a tabela vai logo abaixo da planta, na coluna dela.
         var table = (stacked && Left + Table <= firstSection ? planFoot : foot) - 15;
-        if (widest > area.Width || foot < 0 || table < TableHeight(rebars))
-            warnings.Add(TooBig);
         return At(area, Left, table);
     }
 
@@ -289,32 +294,10 @@ public static class FoundationSheet
         var (side, wanted) = (view.RightDirection, host.Symbol.LookupParameter("h1").AsDouble());
         var bottom = faces.Where(f => f.Normal.Z < -0.9999).OrderBy(f => f.Origin.Z).Select(f => f.Reference).FirstOrDefault();
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(9) * view.Scale);
-        foreach (var plane in bottom is null ? [] : host.GetReferences(FamilyInstanceReferenceType.WeakReference))
-        {
-            // Os planos de pé não se cotam na vertical.
-            using var attempt = new SubTransaction(doc);
-            attempt.Start();
-            try
-            {
-                var references = new ReferenceArray();
-                references.Append(bottom);
-                references.Append(plane);
-                using var line = Line.CreateBound(origin - XYZ.BasisZ, origin + XYZ.BasisZ);
-                var dimension = doc.Create.NewDimension(view, line, references, style);
-                doc.Regenerate();
-                if (dimension.Value is { } value && Math.Abs(value - wanted) < ModelReader.ToFeet(0.0005))
-                {
-                    attempt.Commit();
-                    return;
-                }
-            }
-            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
-            {
-            }
-
-            attempt.RollBack();
-        }
-
+        using var line = Line.CreateBound(origin - XYZ.BasisZ, origin + XYZ.BasisZ);
+        // Os planos de pé não se cotam na vertical.
+        if (bottom is not null && host.GetReferences(FamilyInstanceReferenceType.WeakReference).Any(plane => Measures(doc, view, line, bottom, plane, style, wanted)))
+            return;
         warnings.Add("Cota da altura da borda: a família da sapata não tem plano nessa altura.");
     }
 

@@ -181,4 +181,31 @@ public class MaterialTests
         Assert.DoesNotContain(4.2, ReinforcingSteels.CA50.Diameters);
         Assert.Null(ReinforcingSteels.Find("CA-32"));
     }
+
+    [Theory]
+    // Aluminum Association, Aluminum Standards and Data (2009), Tabela 11.1, perfis extrudados: f_y e f_u em ksi.
+    [InlineData("6061-T6", 35, 38)]
+    [InlineData("6063-T5", 16, 22)]
+    [InlineData("6063-T6", 25, 30)]
+    [InlineData("6005-T5", 35, 38)]
+    [InlineData("6351-T5", 35, 38)]
+    [InlineData("6351-T6", 37, 42)]
+    [InlineData("6082-T6", 38, 45)]
+    public void Ligas_de_aluminio(string name, double fyKsi, double fuKsi)
+    {
+        var a = AluminumAlloys.Find(name)!;
+        Assert.Equal(fyKsi * 6894.757, a.Fy, 6); // kN/m²
+        Assert.Equal(fuKsi * 6894.757, a.Fu, 6);
+        // EN 1999-1-1:2007, 3.2.5: E = 70 000 MPa, G = 27 000 MPa, α = 23·10⁻⁶ /°C, ρ = 2700 kg/m³.
+        Assert.Equal(70e6, a.ElasticModulus);
+        Assert.Equal(27e6, a.ShearModulus);
+        Assert.Equal(23e-6, a.ThermalExpansion);
+        Assert.Equal(2700 * 9.80665 / 1000, a.UnitWeight, 9);
+        var m = a.ToCoreMaterial();
+        Assert.Equal(Reacao.Core.Model.MaterialKind.Aluminum, m.Kind);
+        Assert.Equal(2.7, m.MassDensity, 9); // t/m³ (kN·s²/m⁴)
+    }
+
+    [Fact]
+    public void Liga_pelo_nome_aceita_o_prefixo_Al() => Assert.Same(AluminumAlloys.A6061T6, AluminumAlloys.Find("Al 6061 T6"));
 }

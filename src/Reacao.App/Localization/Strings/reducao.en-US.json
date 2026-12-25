@@ -18,5 +18,6 @@
   "reduction.noColumns": "No vertical columns in the model.",
   "reduction.noCase": "Choose the computed live load case.",
   "reduction.summary": "{0} column lines, case {1}. Floors with the same use count together; non-reducible ones keep αₙ = 1. The reduction does not enter the combinations.",
-  "edit.reductionFloors": "floor uses for load reduction"
+  "edit.reductionFloors": "floor uses for load reduction",
+  "reduction.consultOnly": "For reference only: the reduced axial force does not enter the combinations, the column checks, the foundations or the report. They use the full live load, on the safe side."
 }

@@ -71,23 +71,44 @@ public class ConnectionFemBridgeTests : BridgeTestBase
         // a 10%.
         // Nas duas últimas o desvio é maior: chapas unidas de topo passam às soldas o giro em torno da normal, que é fictício
         // (docs/limitacoes.md). Giros e momentos das soldas só são impressos.
+        // No joelho, um elo ou outro no canto da mísula difere até 7%; a resultante de cada cordão confere a 3%.
         var loose = knee || kind == "base com travessas";
         var options = new ComparisonOptions
         {
             RelativeTolerance = kind == "base com travessas" ? 0.1 : 0.02,
             Tolerances = new Dictionary<ComparedQuantity, double>
             {
-                [ComparedQuantity.EndForce] = knee ? 0.04 : loose ? 0.1 : 0.02,
+                [ComparedQuantity.EndForce] = knee ? 0.08 : loose ? 0.1 : 0.02,
                 [ComparedQuantity.Rotation] = loose ? double.PositiveInfinity : 0.1,
                 [ComparedQuantity.ReactionMoment] = 0.1,
                 [ComparedQuantity.EndMoment] = loose ? double.PositiveInfinity : 0.1,
             },
         };
-        var (report, _, opensees) = await CompareAsync(fem.Mesh, new EngineAnalysis[] { new StaticAnalysis(fem.Mesh.LoadCases[0]) }, options: options);
+        var (report, reacao, opensees) = await CompareAsync(fem.Mesh, new EngineAnalysis[] { new StaticAnalysis(fem.Mesh.LoadCases[0]) }, options: options);
         Assert.True(opensees.Export.Supported, "Exportação bloqueada: " + string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
         Assert.False(report.IsEmpty);
         Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
         Assert.True(report.Agrees, "Fora da tolerância: " + string.Join(" | ", report.LargestDeviations.Take(5).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G6} × {i.Other:G6}")));
+        if (!knee)
+        {
+            return;
+        }
+
+        var links = fem.Mesh.Members.ToDictionary(m => m.Id);
+        var welds = fem.WeldLinks.GroupBy(w => w.Operation).Select(g => (g.Key, A: Resultant(g, reacao), B: Resultant(g, opensees.Results))).ToList();
+        var scale = welds.Max(w => w.A.Length);
+        Assert.All(welds, w =>
+        {
+            Output.WriteLine($"cordão {w.Key}: {w.A.Length:F2} kN, diferença {(w.A - w.B).Length:F3} kN");
+            Assert.True((w.A - w.B).Length < 0.03 * scale, $"Cordão {w.Key}: {w.A} × {w.B}");
+        });
+
+        // Força do cordão nos eixos globais: cada elo tem os seus eixos locais.
+        Vector3 Resultant(IEnumerable<FemWeldLink> weld, EngineResults r) => weld.Aggregate(Vector3.Zero, (sum, w) =>
+        {
+            var (a, f) = (links[w.Member].LocalAxes(), r.Statics[0].EndForces[w.Member]);
+            return sum + new Vector3(a[0, 0], a[0, 1], a[0, 2]) * f.FxI + new Vector3(a[1, 0], a[1, 1], a[1, 2]) * f.FyI + new Vector3(a[2, 0], a[2, 1], a[2, 2]) * f.FzI;
+        });
     }
 
     /// <summary>Flambagem linear da ligação: cascas presas a corpos rígidos (parafusos e pontas das barras).</summary>

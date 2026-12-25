@@ -75,6 +75,8 @@ public sealed partial class MainWindowViewModel
             RememberRecent(path);
             if (CatalogLinkMessage() is { Length: > 0 } links)
                 Message = links;
+            if (Session.RecheckPunching)
+                Message = _l["open.recheckPunching"];
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
@@ -136,6 +138,8 @@ public sealed partial class MainWindowViewModel
             DropAutoSave();
             RefreshTexts();
             RememberRecent(Session.FilePath!);
+            if (Session.LastBackup is { } backup)
+                Message = _l.Format("file.olderBackup", Path.GetFileName(backup));
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)

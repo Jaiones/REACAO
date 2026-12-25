@@ -22,6 +22,15 @@ public class VortexSheddingTests
         Assert.Equal(0.075, V.StrouhalRectangle(1.75), 12);
         Assert.Equal(0.105, V.StrouhalRectangle(3.25), 12);
         Assert.Equal(0.09, V.StrouhalRectangle(12));
+        // Perfis da Tabela 33 (NBR 6123:2023, PDF p. 87): pontos da tabela e interpolação linear entre eles.
+        Assert.Equal(0.11, V.StrouhalSection(StrouhalSection.IWindAlongWeb, 1.5), 12);
+        Assert.Equal(0.125, V.StrouhalSection(StrouhalSection.IWindAlongWeb, 1.75), 12);
+        Assert.Equal(0.14, V.StrouhalSection(StrouhalSection.IWindAlongFlanges, 3), 12);
+        Assert.Equal(0.14, V.StrouhalSection(StrouhalSection.ChannelWindAlongFlanges, 2), 12);
+        Assert.Equal(0.14, V.StrouhalSection(StrouhalSection.TeeWindAlongStem, 0.75), 12);
+        Assert.Equal(0.08, V.StrouhalSection(StrouhalSection.TeeWindAlongStem, 2), 12);
+        Assert.Equal(0.13, V.StrouhalSection(StrouhalSection.EqualAngle, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => V.StrouhalSection(StrouhalSection.IWindAlongWeb, 3));
     }
 
     [Fact]

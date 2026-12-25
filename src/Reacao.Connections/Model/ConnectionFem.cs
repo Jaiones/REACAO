@@ -29,6 +29,9 @@ public sealed record ConnectionFemResult(StructuralModel Mesh, AnalysisResult Re
 
     /// <summary>Maior pressão da placa de base no concreto (kN/m²): força da mola do nó pela área dele; 0 sem concreto.</summary>
     public double ConcretePressure { get; init; }
+
+    /// <summary>As cargas desta análise, já nos nós mestres da malha.</summary>
+    public required LoadCase Load { get; init; }
 }
 
 /// <summary>Trecho de um parafuso entre duas peças (um plano de corte).</summary>
@@ -174,52 +177,74 @@ public static partial class ConnectionFem
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(loads);
+        return AnalyzeEach(model, c, [loads], meshSize, depths, concreteModulus).Single();
+    }
+
+    /// <summary>
+    /// <see cref="Analyze"/> para várias combinações na mesma ligação: a malha é montada uma vez, e as rigidezes das cascas
+    /// e as fatorações servem a todas. Preguiçoso: a malha é a mesma, com o contato da vez, então cada resultado só vale
+    /// até pedir o seguinte.
+    /// </summary>
+    internal static IEnumerable<ConnectionFemResult> AnalyzeEach(StructuralModel model, GenericConnection c, IEnumerable<IReadOnlyList<MemberLoad>> loadSets, double meshSize,
+        double depths = 2, double concreteModulus = DefaultConcreteModulus)
+    {
         if (!(meshSize > 0) || !(depths > 0) || !(concreteModulus > 0))
         {
             throw new ArgumentException("O tamanho dos elementos, o comprimento das barras e o E do concreto precisam ser positivos.");
         }
 
-        c = ConnectionOperations.Prepared(model, c);
-
+        var b = new Builder(model, ConnectionOperations.Prepared(model, c), meshSize, depths, concreteModulus);
+        var mesh = b.Build();
+        var bars = b.Contacts.ToDictionary(id => id, mesh.GetMember);
+        var factors = new LinearStaticAnalysis.FactorCache();
         // Contato por conjunto ativo: as barras de contato que tracionam saem; as retiradas cujos nós se aproximam voltam;
-        // repete até o conjunto parar de mudar.
+        // repete até o conjunto parar de mudar. Cada combinação parte de todas encostadas.
         var off = new HashSet<int>();
-        Builder b;
-        StructuralModel mesh;
-        AnalysisResult result;
-        for (var pass = 0; ; pass++)
+        foreach (var loads in loadSets)
         {
-            b = new Builder(model, c, meshSize, depths, off, concreteModulus);
-            (mesh, var load) = b.Build(loads);
-            result = LinearStaticAnalysis.Run(mesh, load);
-            var r = result;
-            var open = b.Contacts.Where(x => r.MemberEnd(x.Key).FxJ > 1e-9).Select(x => x.Value).ToList();
-            var close = off.Where(k => Closing(r, b.Pairs[k])).ToList();
-            if ((open.Count == 0 && close.Count == 0) || pass == 20)
+            Close(off.ToList());
+            var load = b.Load(loads);
+            AnalysisResult result;
+            for (var pass = 0; ; pass++)
             {
-                break;
+                result = LinearStaticAnalysis.Run(mesh, load, factors);
+                var r = result;
+                var open = bars.Keys.Where(id => !off.Contains(id) && r.MemberEnd(id).FxJ > 1e-9).ToList();
+                var close = off.Where(id => Closing(r, bars[id])).ToList();
+                if ((open.Count == 0 && close.Count == 0) || pass == 20)
+                {
+                    break;
+                }
+
+                open.ForEach(id => mesh.RemoveMember(id));
+                off.UnionWith(open);
+                Close(close);
             }
 
-            off.UnionWith(open);
-            off.ExceptWith(close);
+            var parts = b.ShellPart
+                .GroupBy(p => p.Value)
+                .Select(g =>
+                {
+                    var s = g.Max(p => result.ShellStress(p.Key).MaxVonMises);
+                    var fy = b.Fy(g.Key);
+                    return new FemPart(g.Key, s, fy, s / fy);
+                })
+                .OrderBy(p => p.Part)
+                .ToList();
+            yield return new ConnectionFemResult(mesh, result, b.ShellPart, parts, b.EndNodes)
+            {
+                Load = load,
+                BoltLinks = b.BoltLinks,
+                WeldLinks = b.WeldLinks,
+                ConcretePressure = b.ConcreteAreas.Where(x => !off.Contains(x.Key)).Select(x => Math.Max(-result.MemberEnd(x.Key).FxJ, 0) / x.Value).DefaultIfEmpty(0).Max(),
+            };
         }
 
-        var parts = b.ShellPart
-            .GroupBy(p => p.Value)
-            .Select(g =>
-            {
-                var s = g.Max(p => result.ShellStress(p.Key).MaxVonMises);
-                var fy = b.Fy(g.Key);
-                return new FemPart(g.Key, s, fy, s / fy);
-            })
-            .OrderBy(p => p.Part)
-            .ToList();
-        return new ConnectionFemResult(mesh, result, b.ShellPart, parts, b.EndNodes) 
+        void Close(List<int> contacts)
         {
-            BoltLinks = b.BoltLinks,
-            WeldLinks = b.WeldLinks,
-            ConcretePressure = b.ConcreteAreas.Select(x => Math.Max(-result.MemberEnd(x.Key).FxJ, 0) / x.Value).DefaultIfEmpty(0).Max(),
-        };
+            contacts.ForEach(id => mesh.AddMember(bars[id]));
+            off.ExceptWith(contacts);
+        }
     }
 
     /// <summary>
@@ -296,7 +321,7 @@ public static partial class ConnectionFem
             }
         }
 
-        return new FemBucklingResult(BucklingAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], modes), linear);
+        return new FemBucklingResult(BucklingAnalysis.Run(linear.Mesh, linear.Load, modes), linear);
     }
 
     /// <summary>Limite da deformação plástica equivalente (EN 1993-1-5, anexo C.8, nota 1).</summary>
@@ -309,9 +334,12 @@ public static partial class ConnectionFem
     /// seguem lineares.
     /// </summary>
     public static FemPlasticResult Plastic(StructuralModel model, GenericConnection c, IReadOnlyList<MemberLoad> loads, double meshSize = 0.025, double depths = 2, int steps = 10,
-        double concreteModulus = DefaultConcreteModulus)
+        double concreteModulus = DefaultConcreteModulus) =>
+        PlasticFrom(Analyze(model, c, loads, meshSize, depths, concreteModulus), steps);
+
+    /// <summary>A elastoplástica a partir da análise linear já feita.</summary>
+    internal static FemPlasticResult PlasticFrom(ConnectionFemResult linear, int steps = 10)
     {
-        var linear = Analyze(model, c, loads, meshSize, depths, concreteModulus);
         var fy = linear.Parts.ToDictionary(p => p.Part, p => p.Fy);
         var sections = Sections(linear);
         try
@@ -319,7 +347,12 @@ public static partial class ConnectionFem
             // Até 1/8 do passo: acima da resistência a análise só rasteja (passos de 1/64 com dez iterações cada). E para
             // no primeiro trecho em que alguma peça passa de 5%: daí em diante a resposta é "não atende" de qualquer jeito
             // (a chapa vira mecanismo e só o encruamento E/1000 segura; achado da ponte OpenSees).
-            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], sections, new LayeredShellOptions { Steps = steps, MaxHalvings = 3, StopAtPlasticStrain = PlasticLimit })[^1];
+            // Enquanto nada escoa a resposta é a linear, que já se conhece: os passos até 90% do começo do escoamento vão num só.
+            var yields = linear.Parts.Select(p => p.MaxVonMises / p.Fy).DefaultIfEmpty(0).Max();
+            var elastic = Math.Clamp((int)(0.9 * steps / Math.Max(yields, 1e-9)), 1, steps);
+            var path = Enumerable.Range(elastic, steps - elastic + 1).Select(i => (double)i / steps).ToList();
+            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Load, sections,
+                new LayeredShellOptions { Path = path, Steps = 1, MaxHalvings = 3, StopAtPlasticStrain = PlasticLimit })[^1];
             var parts = linear.ShellPart.GroupBy(p => p.Value).Select(g =>
             {
                 var ep = g.Max(p => last.PlasticStrain.GetValueOrDefault(p.Key));
@@ -351,11 +384,12 @@ public static partial class ConnectionFem
             s => LayeredSection.Uniform(s.Thickness, LayerMaterial.VonMises(SteelE, 0.3, fy[linear.ShellPart[s.Id]], Hardening), 5));
     }
 
-    /// <summary>Os dois nós de um par de contato retirado se aproximam (penetrariam).</summary>
-    private static bool Closing(AnalysisResult r, (Node A, Node B) pair)
+    /// <summary>Os dois nós de uma barra de contato retirada se aproximam (penetrariam).</summary>
+    private static bool Closing(AnalysisResult r, Member contact)
     {
-        var (a, b) = (r.Displacement(pair.A.Id), r.Displacement(pair.B.Id));
-        var d = new Vector3(pair.B.X - pair.A.X, pair.B.Y - pair.A.Y, pair.B.Z - pair.A.Z).Normalized();
+        var (from, to) = (contact.Start, contact.End);
+        var (a, b) = (r.Displacement(from.Id), r.Displacement(to.Id));
+        var d = new Vector3(to.X - from.X, to.Y - from.Y, to.Z - from.Z).Normalized();
         return Vector3.Dot(new Vector3(b.Ux - a.Ux, b.Uy - a.Uy, b.Uz - a.Uz), d) < -1e-12;
     }
 
@@ -378,7 +412,7 @@ public static partial class ConnectionFem
         var o => throw new ArgumentException($"Ligação {c.Id}: a operação {o.Id} não é uma peça de aço."),
     };
 
-    private sealed class Builder(StructuralModel model, GenericConnection c, double size, double depths, ISet<int> off, double concrete)
+    private sealed class Builder(StructuralModel model, GenericConnection c, double size, double depths, double concrete)
     {
         private readonly StructuralModel _mesh = new();
         private readonly Dictionary<int, List<Node>> _partNodes = new();
@@ -402,14 +436,11 @@ public static partial class ConnectionFem
 
         public List<FemWeldLink> WeldLinks { get; } = new();
 
-        /// <summary>Barras de contato: id da barra na malha → número do par de contato (estável entre montagens).</summary>
-        public Dictionary<int, int> Contacts { get; } = new();
+        /// <summary>Barras de contato da malha, que só trabalham à compressão (<see cref="AnalyzeEach"/>).</summary>
+        public List<int> Contacts { get; } = new();
 
         /// <summary>Molas do concreto (barra da malha → área da placa que ela representa).</summary>
         public Dictionary<int, double> ConcreteAreas { get; } = new();
-
-        /// <summary>Nós de cada par de contato, ativo ou não.</summary>
-        public Dictionary<int, (Node A, Node B)> Pairs { get; } = new();
 
         private readonly Dictionary<int, double> _lengths = new();
 
@@ -439,7 +470,7 @@ public static partial class ConnectionFem
             return Catalogs.Materials.SteelGrades.Of(m.Material)?.Fy ?? 250e3;
         }
 
-        public (StructuralModel, LoadCase) Build(IReadOnlyList<MemberLoad> loads)
+        public StructuralModel Build()
         {
             // shortcut: perfil adicional (formato 32) só na vista; malhá-lo como alma e mesas quando uma ligação pronta usar.
             if (c.Operations.OfType<ProfileOperation>().FirstOrDefault() is { } profile)
@@ -488,6 +519,12 @@ public static partial class ConnectionFem
                 Bolt(op, index, point, axis, parts, layout);
             }
 
+            return _mesh;
+        }
+
+        /// <summary>As cargas das barras, levadas aos nós mestres das pontas, num caso novo da malha.</summary>
+        public LoadCase Load(IReadOnlyList<MemberLoad> loads)
+        {
             var load = new LoadCase("ligação");
             foreach (var (id, (master, node)) in _ends)
             {
@@ -504,7 +541,7 @@ public static partial class ConnectionFem
             }
 
             _mesh.AddLoadCase(load);
-            return (_mesh, load);
+            return load;
         }
 
         private int? Continuation() => ConnectionGeometry.Continuation(model, c);
@@ -924,7 +961,6 @@ public static partial class ConnectionFem
         private void Contact()
         {
             var plates = c.Operations.OfType<PlateOperation>().Select(p => p.Id).ToList();
-            var pair = 0;
             foreach (var p in plates)
             {
                 var t = _partShells[p][0].Thickness;
@@ -968,12 +1004,8 @@ public static partial class ConnectionFem
                             }
                         }
 
-                        Pairs[++pair] = (n, target);
-                        if (!off.Contains(pair))
-                        {
-                            Link(n, target, size * t, truss: true);
-                            Contacts[_member] = pair;
-                        }
+                        Link(n, target, size * t, truss: true);
+                        Contacts.Add(_member);
                     }
                 }
             }
@@ -1023,18 +1055,13 @@ public static partial class ConnectionFem
             // Barra longa e de área pequena (mesma rigidez E·A/L): a rigidez geométrica −N/L, que soltaria a placa de lado na
             // flambagem, fica desprezível.
             const double length = 1;
-            var pair = Pairs.Count == 0 ? 0 : Pairs.Keys.Max();
             foreach (var (n, a) in share.OrderBy(x => x.Key.Id))
             {
                 var ground = Add(int.MinValue, P(n) - axis * (plate.Thickness / 2 + length));
                 _mesh.AddSupport(new Support(ground, new[] { true, true, true, true, true, true }));
-                Pairs[++pair] = (n, ground);
-                if (!off.Contains(pair))
-                {
-                    Link(n, ground, stiffness * a / total * length / SteelE, truss: true);
-                    Contacts[_member] = pair;
-                    ConcreteAreas[_member] = a;
-                }
+                Link(n, ground, stiffness * a / total * length / SteelE, truss: true);
+                Contacts.Add(_member);
+                ConcreteAreas[_member] = a;
             }
 
             static Vector3 P(Node n) => new(n.X, n.Y, n.Z);

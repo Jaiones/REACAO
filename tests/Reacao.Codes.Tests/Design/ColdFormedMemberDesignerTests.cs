@@ -568,6 +568,47 @@ public class ColdFormedMemberDesignerTests
         Assert.True(U(topOnly, -2) > U(topOnly, 2));
     }
 
+    /// <summary>
+    /// K·L à torção: com as duas mesas travadas na mesma seção ela não gira, e vale o trecho entre travamentos. Conta com
+    /// Nbr14762.Compression para K_z·L_z = 2 m (duas mesas) e 6 m (uma mesa, ou as duas em posições diferentes).
+    /// </summary>
+    [Fact]
+    public void Torcao_na_compressao_usa_o_trecho_com_as_duas_mesas_travadas()
+    {
+        Assert.Equal(2, BucklingLengths.Torsion(new() { LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } }, 6), 9);
+        Assert.Equal(6, BucklingLengths.Torsion(new() { LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] } } }, 6), 9);
+        Assert.Equal(6, BucklingLengths.Torsion(new() { LateralBuckling = new() { Top = new() { BracePositions = [2.0] }, Bottom = new() { BracePositions = [4.0] } } }, 6), 9);
+        Assert.Equal(6, BucklingLengths.Torsion(new() { LateralBuckling = new() { Top = new() { UnbracedLength = 9 }, Bottom = new() { UnbracedLength = 9 } } }, 6), 9);
+
+        double Rd(FlangeBracing? bottom)
+        {
+            var design = new MemberDesign { BucklingZ = BucklingAxis.WithLength(2), LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = bottom } };
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = design });
+            var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, -10, 0, 0, 0, 0, 0), new(6, -10, 0, 0, 0, 0, 0)])));
+            return 10 / r.Checks.Single(c => c.Id == "nbr14762.compressao").Utilization;
+        }
+
+        // Flexo-torção na mão: N_ex e N_ez com L_x = 6 m e L_z = 2 ou 6 m, N_ey com 2 m.
+        var p = Ue.Properties;
+        double Ne(double lz)
+        {
+            const double e = 200e6, g = 77e6;
+            var x0 = Math.Abs(p.ShearCenterX!.Value - p.CentroidX);
+            var r02 = (p.Ix + p.Iy) / p.Area + x0 * x0;
+            var nx = Math.PI * Math.PI * e * p.Ix / 36;
+            var nz = (Math.PI * Math.PI * e * p.Cw!.Value / (lz * lz) + g * p.J) / r02;
+            var h = 1 - x0 * x0 / r02;
+            return Math.Min(Math.PI * Math.PI * e * p.Iy / 4, (nx + nz) / (2 * h) * (1 - Math.Sqrt(1 - 4 * nx * nz * h / Math.Pow(nx + nz, 2))));
+        }
+
+        var (one, two) = (Rd(null), Rd(new() { BracePositions = [2.0, 4.0] }));
+        Assert.True(Ne(2) > Ne(6));
+        Assert.True(two > one);
+        // λ0 > 1,5 com L_z = 6 m: χ·A_ef com A_ef = A (tensão baixa), N_c,Rd = 0,877·N_e/1,20.
+        Assert.Equal(0.877 * Ne(6) / 1.2, one, 0.02 * one);
+    }
+
     private sealed class PieceForces(double q, double n) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations => [new("ELU", true)];

@@ -31,12 +31,15 @@ public class SteelMemberDesignerNetSectionTests
         public NetSectionData? At(int member, bool atStart) => atStart ? start : end;
     }
 
-    private static MemberCheckResult Check(INetSections? net)
+    private static MemberCheckResult Check(INetSections? net, Dictionary<string, string>? options = null)
     {
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0, 0);
         var b = model.AddNode(2, 6, 0, 0);
-        model.AddMember(new Member(1, a, b, W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Tie } });
+        model.AddMember(new Member(1, a, b, W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) {
+            Design = new MemberDesign { Role = MemberRole.Tie },
+            Criterion = options is null ? null : new CriterionLink("tirante") { Options = options },
+        });
         return Assert.Single(new SteelMemberDesigner(net).Check(model, new Forces()));
     }
 
@@ -49,7 +52,7 @@ public class SteelMemberDesignerNetSectionTests
         var zigzag = new NetChain([tf, tf, tf, tf, tf, tf], [(0.05, 0.06, tf), (0.05, 0.06, tf)]);
         var bolted = new NetSectionData(0.0205, [straight, zigzag], ConnectionLength: 0.20, Eccentricity: 0.05);
 
-        var r = Check(new Holes(bolted, null));
+        var r = Check(new Holes(bolted, new NetSectionData(0, [], Welded: true)));
 
         var dh = 0.0205 + 0.002;
         var an = Math.Min(ag - 4 * dh * tf, ag - 6 * dh * tf + 2 * 0.05 * 0.05 / (4 * 0.06) * tf);
@@ -74,5 +77,84 @@ public class SteelMemberDesignerNetSectionTests
         Assert.Equal(1.0, welded.Ct(1.0));
         Assert.Equal(1.0, welded.NetArea(1.0));
         Assert.Equal(0.4, new NetSectionData(0, [], 0.1, 0.09, 0.4).Ct(1.0), 12); // piso A_c/A_g
+    }
+
+    [Fact]
+    public void Ligacao_fora_do_modelo_informada_no_criterio()
+    {
+        // A_n/A_g = 0,85 e C_t = 0,75 informados: A_e = 0,75·0,85·A_g na 5.2.2 b), sem a pendência.
+        var options = new Dictionary<string, string> { [TensionKeys.NetRatio] = "0.85", [TensionKeys.Ct] = "0.75" };
+        var r = Check(new Holes(null, null), options);
+
+        var ag = W460.Properties.Area;
+        Assert.Equal(500 / Nbr8800Tension.Resistance(ag, 0.85 * ag, 0.75, A572).Resistance, r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TRACAO_SEM_FUROS");
+        Assert.Contains(r.Notes, n => n.Id == "TRACAO_PELO_CRITERIO");
+        Assert.Empty(r.Pending());
+    }
+
+    [Fact]
+    public void Criterio_de_tracao_fora_de_0_a_1_e_recusado()
+    {
+        var r = Check(new Holes(null, null), new Dictionary<string, string> { [TensionKeys.Ct] = "1.2" });
+        Assert.Contains(r.Notes, n => n.Id == "CRITERIO_INVALIDO" && n.Kind == CriteriaIssueKind.Error);
+        Assert.Contains(r.Notes, n => n.Id == "TRACAO_SEM_FUROS");
+    }
+
+    [Fact]
+    public void Ligacao_do_modelo_vence_o_criterio_e_avisa_quando_divergem()
+    {
+        // Mesma ligação do primeiro teste (C_t = 1 − 0,05/0,20 = 0,75); o critério diz C_t = 0,9: vale a ligação, com pendência.
+        var tf = ((Reacao.Catalogs.Sections.ISection)W460.Section).Tf;
+        var bolted = new NetSectionData(0.0205, [new NetChain([tf, tf, tf, tf], [])], ConnectionLength: 0.20, Eccentricity: 0.05);
+        var ag = W460.Properties.Area;
+        var an = ag - 4 * (0.0205 + 0.002) * tf;
+        var expected = Nbr8800Tension.Resistance(ag, an, 0.75, A572, 500).Resistance;
+
+        var welded = new NetSectionData(0, [], Welded: true);
+        var differs = Check(new Holes(bolted, welded), new() { [TensionKeys.Ct] = "0.9" });
+        Assert.Equal(500 / expected, differs.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.Contains(differs.Pending(), n => n.Id == "TRACAO_CRITERIO_DIVERGE");
+
+        var agrees = Check(new Holes(bolted, welded), new() { [TensionKeys.Ct] = "0.75" });
+        Assert.DoesNotContain(agrees.Notes, n => n.Id == "TRACAO_CRITERIO_DIVERGE");
+    }
+
+    [Fact]
+    public void Ponta_sem_ligacao_no_modelo_fica_pendente_ou_usa_o_criterio()
+    {
+        // Ponta inicial soldada (A_n = A_g, C_t = 1), ponta final sem ligação: a final pode ser a pior, então fica a pendência.
+        var welded = new NetSectionData(0, [], Welded: true);
+        var ag = W460.Properties.Area;
+        var open = Check(new Holes(welded, null));
+        Assert.Contains(open.Pending(), n => n.Id == "TRACAO_SEM_FUROS");
+
+        // Com o critério (C_t = 0,8 na ponta sem ligação), vale a pior das duas: A_e = 0,8·A_g, sem pendência.
+        var given = Check(new Holes(welded, null), new() { [TensionKeys.Ct] = "0.8" });
+        Assert.Equal(500 / Nbr8800Tension.Resistance(ag, ag, 0.8, A572).Resistance, given.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.Empty(given.Pending());
+    }
+
+    [Fact]
+    public void Ponta_onde_a_barra_continua_reta_nao_fica_pendente()
+    {
+        // Banzo dividido no nó 2 (barras 1 e 2 alinhadas, mesma seção): só as pontas externas têm ligação soldada. No nó 2
+        // não há furo, então nenhuma das duas barras fica com pendência.
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 3, 0, 0);
+        var c = model.AddNode(3, 6, 0, 0);
+        model.AddMember(new Member(1, a, b, W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Tie } });
+        model.AddMember(new Member(2, b, c, W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Tie } });
+        var welded = new NetSectionData(0, [], Welded: true);
+        var results = new SteelMemberDesigner(new OuterEnds(welded)).Check(model, new Forces());
+
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r => Assert.Empty(r.Pending()));
+    }
+
+    private sealed class OuterEnds(NetSectionData data) : INetSections
+    {
+        public NetSectionData? At(int member, bool atStart) => (member, atStart) is (1, true) or (2, false) ? data : null;
     }
 }

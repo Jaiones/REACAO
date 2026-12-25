@@ -16,5 +16,9 @@
   "review.group.outside": "Fora das verificações",
   "review.group.notChecked": "Barra não verificada",
   "review.group.pending": "Atende com pendência",
-  "review.group.other": "Outra mensagem"
+  "review.group.other": "Outra mensagem",
+  "review.connections": "Ligações {0}",
+  "review.foundations": "Fundações {0}",
+  "review.group.connectionsNotChecked": "Ligação não verificada",
+  "review.group.foundationsNotChecked": "Fundação não verificada"
 }

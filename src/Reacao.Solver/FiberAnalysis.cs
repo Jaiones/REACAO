@@ -696,6 +696,11 @@ public static class FiberFrameAnalysis
 
         var plane = model.Space == ModelSpace.PlaneXZ;
         var (fbPoints, fbWeights) = options.ForceBased ? Lobatto(options.IntegrationPoints) : (Points, Weights);
+        if (model.PileGroups.Count > 0)
+        {
+            throw new NotSupportedException("A análise com fibras não aceita estacas em grupo.");
+        }
+
         if (model.Shells.Count + model.Solids.Count > 0 || model.HasConstraints)
         {
             throw new NotSupportedException("A análise com fibras vale para pórticos (planos ou espaciais), sem cascas, sólidos nem restrições entre nós.");

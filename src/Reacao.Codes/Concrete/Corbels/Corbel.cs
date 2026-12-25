@@ -12,13 +12,32 @@ namespace Reacao.Codes.Concrete.Corbels;
 /// <param name="TieSteel">Armadura do tirante, com a mínima de viga b × h (22.5.1.4.1 e 17.3.5.2).</param>
 /// <param name="Stitching">Armadura de costura: 40 % do tirante em estribos horizontais em 2/3·d (22.5.1.4.3).</param>
 /// <param name="Suspension">Armadura de suspensão para a carga toda (22.5.1.4.4 e 22.5.2.2 c); zero no consolo com carga direta.</param>
-/// <param name="VeryShort">a &lt; 0,5·d: consolo muito curto, em que a norma prefere o modelo atrito-cisalhamento (22.5.1.3).</param>
+/// <param name="VeryShort">a ≤ 0,5·d: consolo muito curto, pelo atrito-cisalhamento da NBR 9062 (7.3.2.2 c, 7.3.4.2 e 7.3.5.4).</param>
+/// <param name="ShearStress">τwd = Fd/(b·d) no plano de ligação do consolo muito curto, kN/m² (0 nos demais).</param>
+/// <param name="ShearLimit">τwu da NBR 9062 (7.3.4.2), kN/m² (infinito fora do consolo muito curto).</param>
 public sealed record CorbelResult(double Tie, double Lever, double TanTheta, double StrutStress, double StrutLimit,
-    double TieSteel, double Stitching, double Suspension, bool VeryShort)
+    double TieSteel, double Stitching, double Suspension, bool VeryShort, double ShearStress = 0, double ShearLimit = double.PositiveInfinity)
 {
     public bool AngleOk => StrutAndTie.StrutAngleOk(TanTheta);
 
-    public bool StrutOk => StrutStress <= StrutLimit;
+    public bool StrutOk => StrutStress <= StrutLimit && ShearStress <= ShearLimit;
+}
+
+/// <summary>Apoio da peça sobre o consolo, para a força horizontal mínima da NBR 9062:2017 (7.3.9).</summary>
+public enum CorbelSupport
+{
+    /// <summary>Junta a seco: Hd = 0,8·Fd.</summary>
+    DryJoint,
+    /// <summary>Elemento assentado com argamassa: 0,5·Fd.</summary>
+    Mortar,
+    /// <summary>Aparelho de apoio de elastômero: 0,16·Fd.</summary>
+    Elastomer,
+    /// <summary>Aparelho revestido de PTFE: 0,08·Fd.</summary>
+    Ptfe,
+    /// <summary>Chapas metálicas não soldadas: 0,25·Fd.</summary>
+    SteelOnSteel,
+    /// <summary>Concreto sobre chapa metálica: 0,4·Fd.</summary>
+    ConcreteOnSteel,
 }
 
 /// <summary>
@@ -27,11 +46,25 @@ public sealed record CorbelResult(double Tie, double Lever, double TanTheta, dou
 /// (x = T/(b·fcd1)); o braço é z = d − x/2 e o tirante sai do equilíbrio de momentos nesse nó,
 /// T·z = Fd·a + Hd·(z + h − d), com a força horizontal Hd no topo. A biela é verificada junto ao aparelho de apoio de
 /// comprimento ℓp, com largura ℓp·sen θ + 2·(h − d)·cos θ, contra fcd3 (nó CCT).
-/// shortcut: consolo muito curto fica no mesmo modelo, marcado; o atrito-cisalhamento entra quando houver a NBR 9062
-/// para conferir.
+/// Com a NBR 9062:2017: Hd mínimo pelo tipo de apoio (7.3.9), tirante com ω = ρ·fyk/fck ≥ 0,04 (7.3.5.2), consolo
+/// muito curto (a/d ≤ 0,5) pelo atrito-cisalhamento, As,tir = 0,8·Fd/(fyd·μ) + Hd/fyd (7.3.5.4) com τwd ≤ τwu
+/// (7.3.4.2), e costura de 7.3.6 (0,4 ou 0,5·Asv/d em 2/3·d, mínimo 0,15 % de b por metro), sem ficar abaixo dos 40 %
+/// do tirante da NBR 6118. fyd ≤ 435 MPa nas armaduras.
+/// shortcut: γn da NBR 9062 (7.3.1.1) já deve estar em Fd e Hd; geometria (a2, h1, φ do tirante) não é conferida.
 /// </summary>
 public static class Corbel
 {
+    /// <summary>Hd mínimo pela vertical Fd na falta de cálculo rigoroso (NBR 9062:2017, 7.3.9).</summary>
+    public static double MinimumHorizontal(double fd, CorbelSupport support) => fd * support switch
+    {
+        CorbelSupport.DryJoint => 0.8,
+        CorbelSupport.Mortar => 0.5,
+        CorbelSupport.Elastomer => 0.16,
+        CorbelSupport.Ptfe => 0.08,
+        CorbelSupport.SteelOnSteel => 0.25,
+        _ => 0.4,
+    };
+
     /// <param name="fd">Carga vertical de cálculo, kN.</param>
     /// <param name="hd">Força horizontal de cálculo no topo, kN (a NBR 9062 dá os mínimos).</param>
     /// <param name="a">Distância da carga à face do apoio, m.</param>
@@ -40,9 +73,13 @@ public static class Corbel
     /// <param name="d">Altura útil do tirante, m.</param>
     /// <param name="bearing">Comprimento do aparelho de apoio na direção de a, m.</param>
     /// <param name="indirect">Carga indireta (pede armadura de suspensão, 22.5.1.4.4).</param>
+    /// <param name="support">Tipo de apoio: Hd passa a ser no mínimo o de 7.3.9 da NBR 9062.</param>
+    /// <param name="friction">μ do atrito-cisalhamento (7.3.5.4): 1,4 monolítico, 1,0 junta rugosa, 0,6 lisa.</param>
     public static CorbelResult Design(double fd, double hd, double a, double b, double h, double d, double bearing,
-        ConcreteDesignParameters concrete, bool indirect = false, double fyk = 500_000)
+        ConcreteDesignParameters concrete, bool indirect = false, double fyk = 500_000, CorbelSupport? support = null, double friction = 1.4)
     {
+        if (support is { } s)
+            hd = Math.Max(hd, MinimumHorizontal(fd, s));
         if (!(fd > 0 && hd >= 0 && a > 0 && b > 0 && h > d && d > 0 && bearing > 0))
             throw new ArgumentException("Exige carga, a, b, d e apoio maiores que zero, h > d e Hd não negativa.");
         if (a > d)
@@ -67,9 +104,17 @@ public static class Corbel
         var theta = Math.Atan(tan);
         var strut = fd / Math.Sin(theta);
         var width = bearing * Math.Sin(theta) + 2 * (h - d) * Math.Cos(theta);
-        var fyd = Nbr6118.Fyd(fyk);
-        var steel = Math.Max(StrutAndTie.TieSteel(tie, fyk), RectangularBeamFlexure.MinimumSteel(b, h, d, concrete, fyd));
-        return new CorbelResult(tie, z, tan, strut / (b * width), fcd3, steel, 0.4 * steel, indirect ? fd / fyd : 0, a < 0.5 * d);
+        var fyd = Math.Min(Nbr6118.Fyd(fyk), 435_000);
+        var veryShort = a <= 0.5 * d;
+        var computed = veryShort ? 0.8 * fd / (fyd * friction) + hd / fyd : StrutAndTie.TieSteel(tie, fyk);
+        var minimum = Math.Max(RectangularBeamFlexure.MinimumSteel(b, h, d, concrete, fyd), 0.04 * concrete.FckMPa * 1000 / fyk * b * d);
+        var steel = Math.Max(computed, minimum);
+        var asv = Math.Max(steel - hd / fyd, 0);
+        var stitching = Math.Max(0.4 * steel, Math.Max((veryShort ? 0.5 : 0.4) * asv / d, 0.0015 * b) * 2 * d / 3);
+        var (tauWd, tauWu) = veryShort
+            ? (fd / (b * d), Math.Min(Math.Min(3000 + 0.9 * steel / (b * d) * fyd, 0.27 * (1 - concrete.FckMPa / 250) * concrete.Fcd), 8000))
+            : (0, double.PositiveInfinity);
+        return new CorbelResult(tie, z, tan, strut / (b * width), fcd3, steel, stitching, indirect ? fd / fyd : 0, veryShort, tauWd, tauWu);
     }
 
     /// <summary>

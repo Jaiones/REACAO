@@ -91,6 +91,9 @@ public sealed record MemorialChapter(string Title, IReadOnlyList<string> Paragra
 {
     /// <summary>Itens de norma citados no capítulo, que vão para as referências.</summary>
     public IReadOnlyList<NormReference> Norms { get; init; } = [];
+
+    /// <summary>Figuras do capítulo em SVG inline, geradas pelo programa (croqui do vento), depois dos parágrafos.</summary>
+    public IReadOnlyList<string> Figures { get; init; } = [];
 }
 
 /// <summary>
@@ -118,6 +121,9 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             : e;
     }
 
+    /// <summary>Capítulos de abertura (resumo dos resultados), antes das pendências.</summary>
+    public IReadOnlyList<MemorialChapter> Opening { get; init; } = [];
+
     /// <summary>Capítulos de fora do Codes (vento, sismo, lajes, punção), depois das ações e antes do quadro.</summary>
     public IReadOnlyList<MemorialChapter> Chapters { get; init; } = [];
 
@@ -134,11 +140,21 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         {
             g.Where(e => e.Status == CheckStatus.NotChecked).Select(e => e.Name).ToList() is { Count: > 0 } n
                 ? $"{g.Key}: {n.Count} não {(n.Count == 1 ? "verificado" : "verificados")} ({string.Join(", ", n)})." : null,
-            g.Where(e => e.Pending).Select(e => e.Name).ToList() is { Count: > 0 } p
-                ? $"{g.Key}: {p.Count} {(p.Count == 1 ? "atende" : "atendem")} com pendência ({string.Join(", ", p)}); a nota de cada um diz o que falta." : null,
+            g.Where(e => e.Pending).ToList() is { Count: > 0 } p ? PendingLine(g.Key, p) : null,
         }).OfType<string>(),
         .. Outside,
     ];
+
+    // Com centenas de elementos a lista de nomes não se lê: conta por motivo (a nota de pendência) e cita os primeiros.
+    private static string PendingLine(string group, IReadOnlyList<ApostilaElement> pending)
+    {
+        var verb = pending.Count == 1 ? "atende" : "atendem";
+        var names = string.Join(", ", pending.Take(10).Select(e => e.Name)) + (pending.Count > 10 ? $" e mais {pending.Count - 10}" : string.Empty);
+        var reasons = pending.SelectMany(e => e.Notes.Where(PendingChecks.IsPending).DistinctBy(n => n.Id).Select(n => (e, n)))
+            .GroupBy(t => t.n.Id).OrderByDescending(r => r.Count())
+            .Select(r => $"{r.Count()} × {r.First().n.Message.TrimEnd('.')}").ToList();
+        return $"{group}: {pending.Count} {verb} com pendência ({names}). Por motivo: {string.Join("; ", reasons)}.";
+    }
 
     /// <summary>
     /// Barra de exemplo da análise (ADR 0019, item 4.3), com os números do motor
@@ -215,6 +231,12 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         var section = 0;
         string Heading(string text) => $"<h2>{++section}. {E(text)}</h2>";
 
+        // Resumo dos resultados, como a primeira página de um memorial assinado.
+        foreach (var chapter in Opening)
+        {
+            Chapter(h, Heading(chapter.Title), chapter);
+        }
+
         // Abertura: o que ainda não foi verificado, antes de tudo (o memorial é assinado).
         if (PendingSummary() is { Count: > 0 } pending)
         {
@@ -234,15 +256,15 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         h.Append("<p>").Append(E(Data.Analysis.Description)).Append("</p>");
         if (m.Materials.Count > 0)
         {
-            Table(h, new MemorialTable("Materiais", ["Material", "E (kN/m²)", "G (kN/m²)", "Peso (kN/m³)", "Barras", "Cascas", "Sólidos"],
-                m.Materials.Select(x => (IReadOnlyList<string>)[x.Name, N(x.ElasticModulus), N(x.ShearModulus), N(x.UnitWeight),
+            Table(h, new MemorialTable("Materiais", ["Material", "E (MPa)", "G (MPa)", "Peso (kN/m³)", "Barras", "Cascas", "Sólidos"],
+                m.Materials.Select(x => (IReadOnlyList<string>)[x.Name, N(x.ElasticModulus / 1e3), N(x.ShearModulus / 1e3), N(x.UnitWeight),
                     x.Members.ToString(PtBr), x.Shells.ToString(PtBr), x.Solids.ToString(PtBr)]).ToList()));
         }
 
         if (m.Sections.Count > 0)
         {
-            Table(h, new MemorialTable("Seções", ["Seção", "A (m²)", "Iy (m⁴)", "Iz (m⁴)", "J (m⁴)", "Barras"],
-                m.Sections.Select(x => (IReadOnlyList<string>)[x.Name, N(x.Area), N(x.InertiaY), N(x.InertiaZ), N(x.TorsionConstant),
+            Table(h, new MemorialTable("Seções", ["Seção", "A (cm²)", "Iy (cm⁴)", "Iz (cm⁴)", "J (cm⁴)", "Barras"],
+                m.Sections.Select(x => (IReadOnlyList<string>)[x.Name, N(x.Area * 1e4), N(x.InertiaY * 1e8), N(x.InertiaZ * 1e8), N(x.TorsionConstant * 1e8),
                     x.Members.ToString(PtBr)]).ToList()));
         }
 
@@ -312,16 +334,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         // Capítulos de fora do Codes: vento, sismo, lajes e punção.
         foreach (var chapter in Chapters)
         {
-            h.Append(Heading(chapter.Title));
-            foreach (var p in chapter.Paragraphs)
-            {
-                h.Append("<p>").Append(E(p)).Append("</p>");
-            }
-
-            foreach (var t in chapter.Tables)
-            {
-                Table(h, t);
-            }
+            Chapter(h, Heading(chapter.Title), chapter);
         }
 
         // Quadro de aproveitamentos, uma tabela por grupo (aço, concreto, madeira, ligações, fundações).
@@ -333,7 +346,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             Table(h, new MemorialTable(groups.Count > 1 ? group.Key : string.Empty,
                 ["Elemento", "Norma", "Verificação que governa", "Combinação", "x (m)", "Aproveitamento", "Situação"],
                 rows.Select(e => e.Governing is { } g
-                    ? (IReadOnlyList<string>)[e.Name, e.Code ?? "—", string.IsNullOrEmpty(g.Reference.Item) ? g.Title : $"{g.Title} ({g.Reference.Item})", g.Combination, N(g.X), g.Utilization.ToString("0.00", PtBr), Status(e)]
+                    ? (IReadOnlyList<string>)[e.Name, e.Code ?? "—", string.IsNullOrEmpty(g.Reference.Item) ? g.Title : $"{g.Title} — {(char.IsDigit(g.Reference.Item[0]) ? "item " : "")}{g.Reference.Item}", g.Combination, N(g.X), g.Utilization.ToString("0.00", PtBr), Status(e)]
                     : [e.Name, e.Code ?? "—", e.Notes.FirstOrDefault()?.Message ?? "—", "—", "—", "—", Status(e)]).ToList())
             {
                 Failing = rows.Select((e, i) => (e, i)).Where(t => t.e.Status == CheckStatus.Fails).Select(t => t.i).ToHashSet(),
@@ -345,12 +358,24 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         if (Level != ApostilaLevel.Summary)
         {
             h.Append(Heading("Verificações"));
+            // A mesma nota em centenas de barras ("esforços como vieram da análise", "fadiga não verificada") se lia mil
+            // vezes: as notas iguais em 3 ou mais elementos saem uma vez aqui, com a contagem; os erros ficam em cada um.
+            var common = Elements.SelectMany(e => e.Notes.Where(n => n.Kind == CriteriaIssueKind.Note).Distinct())
+                .GroupBy(n => n).Where(g => g.Count() >= 3).ToDictionary(g => g.Key, g => g.Count());
+            if (common.Count > 0)
+            {
+                h.Append("<p>Notas que valem para vários elementos (a contagem diz quantos):</p><ul>");
+                foreach (var (n, count) in common.OrderByDescending(kv => kv.Value))
+                    h.Append("<li>").Append(E($"{n.Message}{(n.Reference is null ? string.Empty : $" ({n.Reference})")} — {count} elementos.")).Append("</li>");
+                h.Append("</ul>");
+            }
+
             foreach (var e in Elements)
             {
                 h.Append("<h3>").Append(E(groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name)).Append("</h3>");
                 if (e.Figure is { } figure)
                     h.Append("<figure class=\"fig\">").Append(figure).Append("</figure>");
-                Notes(h, e.Notes);
+                Notes(h, e.Notes.Where(n => !common.ContainsKey(n)).ToList());
                 foreach (var check in Detailed(e))
                 {
                     h.Append("<p><b>").Append(E(check.Title)).Append("</b> — ").Append(E(check.Reference.ToString()))
@@ -425,6 +450,23 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         }
 
         h.Append("</details>");
+    }
+
+    private static void Chapter(StringBuilder h, string heading, MemorialChapter chapter)
+    {
+        h.Append(heading);
+        foreach (var p in chapter.Paragraphs)
+        {
+            h.Append("<p>").Append(E(p)).Append("</p>");
+        }
+
+        foreach (var f in chapter.Figures)
+            h.Append("<figure class=\"fig\">").Append(f).Append("</figure>");
+
+        foreach (var t in chapter.Tables)
+        {
+            Table(h, t);
+        }
     }
 
     /// <summary>Tabela com cabeçalho em <c>thead</c> (repetido em cada página impressa) e números alinhados à direita.</summary>
@@ -514,7 +556,19 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         _ => "não verificado",
     };
 
-    private static string N(double v) => double.IsNaN(v) ? "—" : v.ToString("G5", PtBr);
+    // Até 5 algarismos significativos, com separador de milhar e sem notação científica entre 10⁻⁴ e 10¹⁰ (quem assina lê kN e m).
+    internal static string N(double v)
+    {
+        if (double.IsNaN(v))
+            return "—";
+        var a = Math.Abs(v);
+        if (a == 0)
+            return "0";
+        if (a >= 1e10 || a < 1e-4)
+            return v.ToString("0.####E+0", PtBr);
+        var decimals = Math.Clamp(4 - (int)Math.Floor(Math.Log10(a)), 0, 8);
+        return v.ToString("#,##0." + new string('#', decimals), PtBr);
+    }
 
     // Só os caracteres de marcação: acentos e símbolos (γ, ψ, ²) ficam legíveis no UTF-8.
     private static string E(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");

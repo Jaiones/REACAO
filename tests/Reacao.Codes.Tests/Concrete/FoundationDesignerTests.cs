@@ -54,9 +54,27 @@ public class FoundationDesignerTests
         Assert.Equal(equivalent, strut.Trail.Symbols.Single(s => s.Name == "Nd,eq").Value, 9);
         Assert.Equal(CheckStatus.Ok, r.Status);
 
-        // Tombamento de verdade (e > a/2 com o peso) segue infinito.
-        var over = FoundationDesigner.Footing(1, Footing, [new("ELU", true, 20, Ma: 80)]);
-        Assert.True(double.IsPositiveInfinity(over.Checks.Single(k => k.Id == "BIELA_PILAR").Utilization));
+        Assert.Equal(30 / 74.0, r.Checks.Single(k => k.Id == "TOMBAMENTO").Utilization, 9);
+    }
+
+    // Equilíbrio de corpo rígido (NBR 8681, 5.1.4.2, 0,9·W = 54 kN): e = M/(Nd + 54) contra a/2 = 1 m. Antes, a sapata que
+    // tomba saía como biela infinita, e a combinação com o pilar tracionado não era vista (galpão 10 × 20 m, 25/12).
+    [Fact]
+    public void OverturningIsItsOwnFiniteCheckAndNotAnInfiniteStrut()
+    {
+        var over = FoundationDesigner.Footing(1, Footing, [new("ELS", false, 15), new("ELU 1", true, 20, Ma: 80), new("ELU 2", true, 20, Ma: 30)]);
+        var check = over.Checks.Single(k => k.Id == "TOMBAMENTO");
+        Assert.Equal(80 / 74.0, check.Utilization, 9);
+        Assert.Equal("ELU 1", check.Combination);
+        Assert.Equal("ELU 2", over.Checks.Single(k => k.Id == "BIELA_PILAR").Combination);
+        Assert.All(over.Checks, k => Assert.True(double.IsFinite(k.Utilization)));
+        Assert.Equal(CheckStatus.Fails, over.Status);
+
+        // Pilar puxando 14 kN: sobram 40 kN na base; Mb = 30 + 20·0,6 = 42 kN·m tomba, com o arrancamento folgado (14/54).
+        var pulled = FoundationDesigner.Footing(1, Footing, [new("ELS", false, 15), new("ELU", true, -14, Mb: 30, Hb: 20)]);
+        Assert.Equal(42 / 40.0, pulled.Checks.Single(k => k.Id == "TOMBAMENTO").Utilization, 9);
+        Assert.Equal(14 / 54.0, pulled.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
+        Assert.Equal(CheckStatus.Fails, pulled.Status);
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Reacao.Editor.Scene;
 
 namespace Reacao.Editor.Results;
@@ -24,26 +23,46 @@ public static class ResultsCsv
 
     public static string Write(SceneModel scene, ResultSet set, DisplayUnits? units = null)
     {
+        using var w = new StringWriter(CultureInfo.InvariantCulture);
+        Write(w, scene, set, units);
+        return w.ToString();
+    }
+
+    /// <summary>
+    /// Como <see cref="Write(SceneModel, ResultSet, DisplayUnits?)"/>, direto num arquivo: no galpão com ponte rolante
+    /// (1.296 combinações, 548 barras) o texto passa de 1 GB e não cabe numa string.
+    /// </summary>
+    public static void Write(TextWriter w, SceneModel scene, ResultSet set, DisplayUnits? units = null)
+    {
         // A envoltória sai das combinações e os modos não têm esforços: ficam fora.
         var states = set.States.Where(s => s.Kind is ResultKind.Case or ResultKind.Combination && s.State is not null).ToList();
-        var sb = new StringBuilder();
         foreach (var (table, title, header) in Tables)
         {
-            sb.Append(units is null ? title : $"{title[..title.IndexOf('(')]}({ResultTables.UnitsOf(table, units)}){title[(title.IndexOf(')') + 1)..]}")
-                .Append('\n').Append(header).Append('\n');
+            w.Write(units is null ? title : $"{title[..title.IndexOf('(')]}({ResultTables.UnitsOf(table, units)}){title[(title.IndexOf(')') + 1)..]}");
+            w.Write('\n');
+            w.Write(header);
+            w.Write('\n');
             foreach (var st in states)
                 foreach (var row in ResultTables.Rows(scene, st, table))
                 {
-                    sb.Append(Text(st.Name)).Append(';').Append(row.Id);
+                    w.Write(Text(st.Name));
+                    w.Write(';');
+                    w.Write(row.Id);
                     if (row.X is { } x)
-                        sb.Append(';').Append((units?.Convert(x, Quantity.Length) ?? x).ToString("G10", Decimal));
+                    {
+                        w.Write(';');
+                        w.Write((units?.Convert(x, Quantity.Length) ?? x).ToString("G10", Decimal));
+                    }
+
                     foreach (var v in units is null ? row.Values : ResultTables.Convert(table, row.Values, units))
-                        sb.Append(';').Append(v.ToString("G10", Decimal));
-                    sb.Append('\n');
+                    {
+                        w.Write(';');
+                        w.Write(v.ToString("G10", Decimal));
+                    }
+
+                    w.Write('\n');
                 }
         }
-
-        return sb.ToString();
     }
 
     private static string Text(string t) => t.IndexOfAny([';', '"', '\n']) >= 0 ? '"' + t.Replace("\"", "\"\"") + '"' : t;

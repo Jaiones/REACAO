@@ -1,4 +1,5 @@
 using Reacao.Core.Diagnostics;
+using Reacao.Core.Preprocessing;
 using Reacao.Core.Model;
 using Reacao.Core.Validation;
 using Reacao.Editor.Document;
@@ -211,6 +212,42 @@ public static class AnalysisRunner
         return info.MemoryLoadBytes >= 0.75 * info.TotalAvailableMemoryBytes;
     };
 
+    /// <summary>
+    /// Combinações resolvidas uma a uma (tirantes, base que descola, P-Delta) guardam cada uma os seus deslocamentos e
+    /// esforços: ~110 B por nó, ~420 B por barra e ~820 B por casca do modelo calculado, mais ~50 kB fixos (medido no
+    /// galpão com ponte rolante e no prédio de aço com laje mista, já com as cargas dos casos compartilhadas). Se não
+    /// couberem em 80% da memória livre, devolve a mensagem que impede o cálculo; senão, nulo. Melhor avisar antes do
+    /// que o computador travar no meio do cálculo.
+    /// </summary>
+    internal static ResultMessage? CombinationMemory(StructuralModel model, int combinations, long freeBytes)
+    {
+        var each = 110L * model.Nodes.Count + 420L * model.Members.Count + 820L * model.Shells.Count + 50_000;
+        var need = each * combinations;
+        if (need <= 0.8 * freeBytes)
+            return null;
+        return new ResultMessage(MessageSeverity.Error, MemoryShortCode,
+            $"As {combinations} combinações, resolvidas uma a uma (tirantes, base que descola ou 2ª ordem), precisam de cerca de " +
+            $"{need / 1e9:0.0} GB para guardar os resultados, e há {freeBytes / 1e9:0.0} GB livres. Nada foi calculado. Feche outros " +
+            "programas ou reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas).", []);
+    }
+
+    /// <summary>Código do erro de <see cref="CombinationMemory"/>: combinações que não cabem na memória livre, nada calculado.</summary>
+    public const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
+
+    /// <summary>Memória física livre agora (bytes).</summary>
+    private static long FreeMemory()
+    {
+        // Os números são os da última coleta: sem nenhuma ainda, viriam zerados.
+        var info = GC.GetGCMemoryInfo();
+        if (info.Index == 0)
+        {
+            GC.Collect(0);
+            info = GC.GetGCMemoryInfo();
+        }
+
+        return info.TotalAvailableMemoryBytes <= 0 ? long.MaxValue : Math.Max(0, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes);
+    }
+
     /// <summary>Só a verificação do modelo, sem calcular.</summary>
     public static IReadOnlyList<ResultMessage> Verify(ModelDocument document)
     {
@@ -226,7 +263,29 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
+    }
+
+    /// <summary>
+    /// Barras dentro do contorno de um pano, mas fora do plano dele por poucos centímetros: a carga delas vai toda para as
+    /// que estão no plano (a terça da cumeeira, no galpão refeito pelo assistente, recebia o vento do telhado inteiro).
+    /// </summary>
+    private static IEnumerable<ResultMessage> PanelsOffPlane(StructuralModel model)
+    {
+        foreach (var panel in model.LoadPanels)
+        {
+            var heavy = model.LoadCases.Any(c => c.PanelLoads.Any(l => l.Panel == panel.Id)) && panel.Validate().Count == 0
+                ? PanelLoadDistribution.Concentrated(model, panel) : [];
+            if (heavy.Count > 0)
+                yield return new ResultMessage(MessageSeverity.Warning, "PANO_CARGA_CONCENTRADA",
+                    $"Pano {panel.Id}: {heavy.Count} barra(s) recebem bem mais que a faixa delas: {string.Join("; ", heavy.Take(4).Select(h => $"barra {h.Member.Id} com {h.Width:0.##} m de largura de carga para {h.Strip:0.##} m de faixa"))}{(heavy.Count > 4 ? "…" : "")}. Confira se as barras vizinhas estão no plano do pano e se a direção do vão está certa.",
+                    [.. heavy.Select(h => EntityRef.Member(h.Member.Id))]);
+            var off = PanelLoadDistribution.OffPlane(model, panel);
+            if (off.Count > 0)
+                yield return new ResultMessage(MessageSeverity.Warning, "PANO_FORA_DO_PLANO",
+                    $"Pano {panel.Id}: {off.Count} barra(s) dentro do contorno ficaram fora do plano dele (até {off.Max(o => o.Offset) * 1000:0} mm) e não recebem a carga, que vai para as que estão no plano. Confira a altura dos cantos do pano: barras {string.Join(", ", off.Take(8).Select(o => o.Member.Id))}{(off.Count > 8 ? "…" : "")}.",
+                    [.. off.Select(o => EntityRef.Member(o.Member.Id))]);
+        }
     }
 
     /// <summary>
@@ -261,6 +320,25 @@ public static class AnalysisRunner
     /// </summary>
     public static bool SpreadDeckPointLoads { get; set; } = true;
 
+    /// <summary>Código da mensagem "nenhuma combinação última porque a norma não as gerou" (limite de combinações).</summary>
+    public const string CombinationsMissingCode = "COMBINACOES_NAO_GERADAS";
+
+    /// <summary>
+    /// Sem combinação última no modelo, o motivo quando a geração da NBR 8681 passa do limite (galpão com ponte rolante):
+    /// o cálculo dos casos sai, mas nada é verificado, e a tela e o memorial precisam dizer por quê. Nulo nos outros casos
+    /// (outros erros dos critérios já aparecem na tabela de combinações).
+    /// </summary>
+    internal static string? CombinationsNotGenerated(StructuralModel model)
+    {
+        if (model.Combinations.Any(c => c.Kind is CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional or CombinationKind.User)
+            || !model.LoadCases.Any(c => c.Nature != LoadNature.Unspecified))
+            return null;
+        var rules = Reacao.Codes.Nbr.Nbr8681.Edition2025;
+        var limit = rules.Generate(model, model.Criteria ?? rules.NewCriteria()).Issues.FirstOrDefault(i => i.Kind == Reacao.Codes.CriteriaIssueKind.Error && i.Id == "LIMITE");
+        return limit is null ? null
+            : $"Nada foi verificado (barras, ligações e fundações): o modelo não tem combinação última e as combinações da NBR 8681 não foram geradas. {limit.Message}";
+    }
+
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         StructuralModel model;
@@ -273,7 +351,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -281,6 +359,9 @@ public static class AnalysisRunner
             messages.Add(new ResultMessage(MessageSeverity.Error, "SEM_CASOS", "", []));
             return (model, messages, false);
         }
+
+        if (CombinationsNotGenerated(model) is { } why)
+            messages.Add(new ResultMessage(MessageSeverity.Error, CombinationsMissingCode, why, []));
 
         // Ligações gravadas (8.3): a rigidez S_i de cada uma entra como mola na ponta da barra apoiada, antes do modelo de
         // análise, que leva a mola ao trecho da ponta quando divide a barra.
@@ -393,6 +474,13 @@ public static class AnalysisRunner
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
+        if ((oneWay || secondOrder) && model.Combinations.Count > 0 &&
+            CombinationMemory(model, model.Combinations.Count, FreeMemory()) is { } tooBig)
+        {
+            messages.Add(tooBig);
+            return new ResultSet(version, model, [], messages) { Sway = sway, Plumb = prepared };
+        }
+
         var total = model.LoadCases.Count + model.Combinations.Count;
         var done = 0;
         var gate = new object();
@@ -420,6 +508,14 @@ public static class AnalysisRunner
         // Casos e combinações do mesmo modelo repetem a matriz (toda ela, ou por conjunto de barras desligadas): o
         // primeiro caso fatora e os outros aproveitam.
         var factors = new LinearStaticAnalysis.FactorCache();
+        // Cada resultado traz de novo os avisos da conferência do modelo: aparecem uma vez só, sem o nome do estado (num
+        // galpão com ponte rolante eram milhares de mensagens iguais). Os que a conferência do documento já deu não voltam.
+        var ofModel = factors.Validate(model).Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Diagnostic).DistinctBy(d => (d.Code, d.Message)).ToList();
+        messages.AddRange(ofModel.Where(d => !messages.Any(m => m.Code == d.Code && m.Text == d.Message))
+            .Select(d => new ResultMessage(MessageSeverity.Note, d.Code, d.Message, d.Entities)).ToList());
+        var repeated = ofModel.Select(d => (d.Code, d.Message)).ToHashSet();
+        IEnumerable<ResultMessage> StateMessages(MessageSeverity severity, IEnumerable<Diagnostic> notes, string state) =>
+            notes.Where(d => !repeated.Contains((d.Code, d.Message))).Select(d => FromDiagnostic(severity, d, state));
         var cases = new (AnalysisResult? Result, Exception? Error)[model.LoadCases.Count];
         // Efeito construtivo: casos permanentes pavimento a pavimento, pelos níveis do prédio (os mesmos da estabilidade).
         var levels = model.Analysis.ConstructionSequence ? StoreyBuilder.Levels(model).Levels : [];
@@ -467,7 +563,7 @@ public static class AnalysisRunner
                 states.Add(new ResultState(lc.Name, ResultKind.Case, sequence));
                 messages.Add(new ResultMessage(MessageSeverity.Note, "EFEITO_CONSTRUTIVO",
                     $"O caso \"{lc.Name}\" foi aplicado pavimento a pavimento ({levels.Count} etapas, efeito construtivo).", []));
-                messages.AddRange(sequence.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
+                messages.AddRange(StateMessages(MessageSeverity.Note, sequence.Diagnostics, lc.Name));
             }
             else if (cases[i].Result is { } r)
             {
@@ -475,7 +571,7 @@ public static class AnalysisRunner
                 states.Add(new ResultState(lc.Name, ResultKind.Case, r));
                 if (r.Diagnostics.Any(d => d.Code == "ANALISE_NAO_LINEAR"))
                     nonlinear.Add(lc);
-                messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
+                messages.AddRange(StateMessages(MessageSeverity.Note, r.Diagnostics, lc.Name));
             }
             else
             {
@@ -503,8 +599,12 @@ public static class AnalysisRunner
                     if (secondOrder || single)
                     {
                         var r = secondOrder
-                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors)
+                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors,
+                                c.Terms.All(t => solved.ContainsKey(t.Case)) ? c.Terms.Select(t => (solved[t.Case], t.Factor)).ToList() : null)
                             : CombinationAnalysis.RunAsSingleCase(model, c, factors);
+                        // Sem a cópia majorada das cargas das barras em cada combinação, mil combinações cabem em ~0,3 GB
+                        // em vez de ~3 GB (galpão com ponte rolante e tirantes).
+                        CombinationAnalysis.ShareCaseLoads(r, c);
                         // shortcut: a combinação resolvida como caso único (P-Delta, tirantes) carrega o prédio pronto de uma
                         // vez, sem o efeito construtivo; levar as etapas ao P-Delta pede a rigidez geométrica por etapa.
                         var once = c.Terms.Any(t => staged.ContainsKey(t.Case))
@@ -533,7 +633,7 @@ public static class AnalysisRunner
 
                 combined.Add((c.Name, r.State));
                 states.Add(new ResultState(c.Name, ResultKind.Combination, r.State));
-                messages.AddRange(r.Notes.Select(d => FromDiagnostic(r.Severity, d, c.Name)));
+                messages.AddRange(StateMessages(r.Severity, r.Notes, c.Name));
             }
         }
 

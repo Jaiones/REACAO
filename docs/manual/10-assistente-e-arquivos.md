@@ -6,6 +6,15 @@
 parte ou recuse. Nada entra no modelo sem a sua aprovação, e o assistente nunca produz número de engenharia:
 quem calcula é o solver.
 
+Pelo assistente dá para ir do gerador ao memorial numa conversa: gerar um galpão ou um prédio (de concreto ou de aço
+com laje mista), gerar o vento pelo local da obra (V0 pelas isopletas), lançar cargas nos pisos, trocar os perfis pelo
+mais leve que atende e pedir o memorial. Cada passo chega como proposta; **Comparar antes e depois**, no cartão da
+proposta, mostra os maiores valores calculados pelo solver com e sem ela, sem mudar o modelo. Aprovar
+uma proposta é um passo só do desfazer.
+
+**Análise > Revisar modelo** mostra, sem o assistente, a mesma lista que ele usa: cargas sem destino, nós soltos,
+panos sem vento e verificações que ficaram de fora.
+
 ![Propostas do assistente](imagens/assistente-propostas.png)
 
 ## Importar e exportar

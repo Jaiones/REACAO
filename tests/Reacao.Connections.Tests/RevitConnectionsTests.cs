@@ -32,6 +32,18 @@ public class RevitConnectionsTests
         Assert.True(s.Values["plate.thickness"] > 0 && s.Values["bolt.diameter"] > 0);
     }
 
+    /// <summary>Tubo na cartela: o tipo do Revit é o de tubo encaixado na cartela (capturas do Revit 2026 de 25/12), viga primeiro.</summary>
+    [Fact]
+    public void Diagonal_de_tubo_vira_tubo_na_cartela()
+    {
+        var model = BracingDesignTests.Frame(BracingDesignTests.Profile(ProfileShape.CircularTube, 100, 150, "d"));
+        var c = Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference()).Connections.OfType<GenericConnection>(), x => x.SupportedMember == 3);
+        var s = RevitConnections.Map(model, c);
+        Assert.Equal("Single tube brace gusset", s.RevitType);
+        Assert.Equal(RevitConnections.BarsOf(s.RevitType!), s.Members.Count);
+        Assert.True(RevitConnections.Guids.ContainsKey(s.RevitType!));
+    }
+
     [Fact]
     public void Quatro_diagonais_vao_em_volta_do_no()
     {

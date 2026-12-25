@@ -374,6 +374,8 @@ public static partial class ModelValidator
             }
         }
 
+        PileGroupIssues(model, issues);
+
         // Caso criado depois de gerar as combinações não entra em nenhuma e some da verificação sem aviso (achado da frente IA).
         if (model.Combinations.Count > 0)
         {
@@ -662,16 +664,9 @@ public static partial class ModelValidator
     /// </summary>
     private static IEnumerable<string> NonFinite(object item)
     {
-        foreach (var (name, get) in NumericProperties.GetOrAdd(item.GetType(), NumericPropertiesOf))
+        foreach (var (name, bad) in NumericProperties.GetOrAdd(item.GetType(), NumericPropertiesOf))
         {
-            var bad = get(item) switch
-            {
-                double d => !double.IsFinite(d),
-                Vector3 v => !double.IsFinite(v.X) || !double.IsFinite(v.Y) || !double.IsFinite(v.Z),
-                IEnumerable<double> list => list.Any(x => !double.IsFinite(x)),
-                _ => false,
-            };
-            if (bad)
+            if (bad(item))
             {
                 yield return name;
             }
@@ -679,13 +674,33 @@ public static partial class ModelValidator
     }
 
     // A lista por tipo é guardada: cada resolução confere as cargas, e procurar as propriedades de novo em cada carga
-    // levava um quinto do tempo do cálculo.
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (string Name, Func<object, object?> Get)[]> NumericProperties = new();
+    // levava um quinto do tempo do cálculo. O double é lido por função compilada: por reflexão, cada valor ainda pesava 15%
+    // num galpão com mil combinações.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (string Name, Func<object, bool> Bad)[]> NumericProperties = new();
 
-    private static (string Name, Func<object, object?> Get)[] NumericPropertiesOf(Type type) => type
+    private static (string Name, Func<object, bool> Bad)[] NumericPropertiesOf(Type type) => type
         .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
         .Where(p => p.GetIndexParameters().Length == 0
             && (p.PropertyType == typeof(double) || p.PropertyType == typeof(double?) || p.PropertyType == typeof(Vector3)
                 || p.PropertyType == typeof(Vector3?) || typeof(IEnumerable<double>).IsAssignableFrom(p.PropertyType)))
-        .Select(p => (p.Name, (Func<object, object?>)p.GetValue)).ToArray();
+        .Select(p => (p.Name, BadValue(type, p))).ToArray();
+
+    private static Func<object, bool> BadValue(Type type, System.Reflection.PropertyInfo property)
+    {
+        if (property.PropertyType == typeof(double))
+        {
+            var item = System.Linq.Expressions.Expression.Parameter(typeof(object));
+            var get = System.Linq.Expressions.Expression.Lambda<Func<object, double>>(
+                System.Linq.Expressions.Expression.Property(System.Linq.Expressions.Expression.Convert(item, type), property), item).Compile();
+            return x => !double.IsFinite(get(x));
+        }
+
+        return x => property.GetValue(x) switch
+        {
+            double d => !double.IsFinite(d),
+            Vector3 v => !double.IsFinite(v.X) || !double.IsFinite(v.Y) || !double.IsFinite(v.Z),
+            IEnumerable<double> list => list.Any(d => !double.IsFinite(d)),
+            _ => false,
+        };
+    }
 }

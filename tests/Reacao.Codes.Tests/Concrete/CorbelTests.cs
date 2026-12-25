@@ -27,7 +27,8 @@ public class CorbelTests
         var cos = Math.Cos(Math.Atan(r.TanTheta));
         Assert.Equal(300 / sin / (0.30 * (0.15 * sin + 0.10 * cos)), r.StrutStress, 6);
         Assert.Equal(StrutAndTie.StrutStrength(StrutNode.Cct, C30), r.StrutLimit, 9);
-        Assert.Equal(Math.Max(r.Tie / (500_000 / 1.15), RectangularBeamFlexure.MinimumSteel(0.30, 0.50, 0.45, C30, 500_000 / 1.15)), r.TieSteel, 12);
+        Assert.Equal(Math.Max(r.Tie / (500_000 / 1.15), Math.Max(RectangularBeamFlexure.MinimumSteel(0.30, 0.50, 0.45, C30, 500_000 / 1.15),
+            0.04 * 30 / 500 * 0.30 * 0.45)), r.TieSteel, 12); // ω = ρ·fyk/fck ≥ 0,04 (NBR 9062, 7.3.5.2)
         Assert.Equal(0.4 * r.TieSteel, r.Stitching, 12);
         Assert.Equal(0, r.Suspension);
         Assert.True(r.AngleOk && r.StrutOk && !r.VeryShort);
@@ -52,5 +53,28 @@ public class CorbelTests
         Assert.Equal(200 / (500_000 / 1.15), g.Suspension, 12);
         Assert.True(Corbel.Design(200, 0, 0.10, 0.20, 0.35, 0.30, 0.10, C30).VeryShort);
         Assert.Throws<ArgumentException>(() => Corbel.Design(200, 0, 0.40, 0.20, 0.35, 0.30, 0.10, C30));
+    }
+
+    [Fact]
+    public void Very_short_corbel_uses_shear_friction_and_the_minimum_horizontal_force_of_the_precast_code()
+    {
+        // ABNT NBR 9062:2017. Fd = 200 kN sobre elastômero: Hd ≥ 0,16·Fd = 32 kN (7.3.9 c). a/d = 0,10/0,30 ≤ 0,5:
+        // As,tir = 0,8·200/(434,8·1,4) + 32/434,8 = 2,629 + 0,736 = 3,365 cm² (7.3.5.4, μ = 1,4 monolítico).
+        // τwd = 200/(0,20·0,30) = 3,33 MPa; τwu = 3,0 + 0,9·(3,365/600)·434,8 = 5,19 MPa, limitado a
+        // 0,27·(1 − 30/250)·fcd = 5,09 MPa (7.3.4.2). Costura: 0,5·Asv/d em 2/3·d = 0,876 cm², abaixo dos 40 % do tirante
+        // (1,346 cm²) da NBR 6118, que governam.
+        Assert.Equal(32, Corbel.MinimumHorizontal(200, CorbelSupport.Elastomer), 12);
+        var r = Corbel.Design(200, 0, 0.10, 0.20, 0.35, 0.30, 0.10, C30, support: CorbelSupport.Elastomer);
+        var fyd = 500_000 / 1.15;
+        Assert.True(r.VeryShort);
+        Assert.Equal(0.8 * 200 / (fyd * 1.4) + 32 / fyd, r.TieSteel, 12);
+        Assert.Equal(3.365, r.TieSteel * 1e4, 3);
+        Assert.Equal(3333.3, r.ShearStress, 1);
+        Assert.Equal(0.27 * 0.88 * 30_000 / 1.4, r.ShearLimit, 6);
+        Assert.Equal(0.4 * r.TieSteel, r.Stitching, 12);
+
+        // Junta rugosa (μ = 1,0) pede mais tirante; apoio a seco dá Hd = 0,8·Fd.
+        Assert.True(Corbel.Design(200, 0, 0.10, 0.20, 0.35, 0.30, 0.10, C30, support: CorbelSupport.Elastomer, friction: 1.0).TieSteel > r.TieSteel);
+        Assert.Equal(160, Corbel.MinimumHorizontal(200, CorbelSupport.DryJoint), 12);
     }
 }

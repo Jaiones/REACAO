@@ -9,6 +9,7 @@ using Reacao.Codes.Concrete;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
+using Reacao.App.ViewModels;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -79,14 +80,23 @@ public sealed partial class MemberChecksViewModel : Document
         if (results.Count(r => r.Pending().Count > 0) is > 0 and var p)
             lines.Add(_l.Format("pend.pending", p));
         if (_model is { } model)
-            lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model, slabsChecked: IsConcrete)); // só a tela do concreto verifica as lajes (aba Lajes)
+            // As mesmas linhas do resumo e do memorial: sem os nomes das ferramentas da IA, e as lajes contam como verificadas
+            // (aba Lajes do concreto e memorial), senão a tela do aço mandava o usuário a "reacao_concreto".
+            lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model, slabsChecked: true).Select(Reacao.Editor.Reports.ProjectMemorial.WithoutTools));
         if (set.Messages.Count(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning) is > 0 and var w)
             lines.Add(_l.Format("pend.messages", w));
         Pendencies = lines.Count == 0 ? "" : _l["pend.title"] + " " + string.Join(" ", lines);
     }
 
     /// <summary>Cálculo da última verificação (a comparação de cálculos lê o maior aproveitamento dele).</summary>
-    public ResultSet? Set { get; private set; }
+    public ResultSet? Set
+    {
+        get => _set.TryGetTarget(out var set) ? set : null;
+        private set => _set.SetTarget(value!);
+    }
+
+    // Fraco: o Dock guarda a tela depois de fechada, e o cálculo de um prédio passa de 1 GB.
+    private readonly WeakReference<ResultSet> _set = new(null!);
 
     [ObservableProperty]
     private MemberCheckRow? _selected;
@@ -135,6 +145,11 @@ public sealed partial class MemberChecksViewModel : Document
         SelectedColumn = ColumnRows.FirstOrDefault(c => c.Row == row) ?? SelectedColumn;
     }
 
+    private int _run;
+
+    /// <summary>Tela fechada: a verificação em andamento não preenche nem pinta mais nada.</summary>
+    public void Abandon() => _run++;
+
     /// <summary>
     /// Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado. As barras são as do
     /// documento (<paramref name="document"/>): a barra que o cálculo dividiu em trechos é verificada inteira, com o
@@ -142,6 +157,7 @@ public sealed partial class MemberChecksViewModel : Document
     /// </summary>
     public async Task RunAsync(ResultSet set, StructuralModel document)
     {
+        var run = ++_run; // só a última verificação preenche a tela
         Rows.Clear();
         Pendencies = "";
         ClearConcrete();
@@ -158,13 +174,16 @@ public sealed partial class MemberChecksViewModel : Document
             var forces = new ResultDesignForces(set);
             if (!forces.Combinations.Any(c => c.Ultimate))
             {
-                Message = _l["checks.noCombinations"];
+                Message = set.Messages.FirstOrDefault(m => m.Code == MemoryShortCode) is { } memory ? memory.Text
+                    : _l[set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode) ? "checks.combinationsNotGenerated" : "checks.noCombinations"];
                 Colors = null;
                 return;
             }
 
             // Lajes e punção (só na tela do concreto) saem mesmo sem barras de concreto.
             var (slabs, ribbed, punching, deck, service, prestress) = await Task.Run(() => CheckSlabs(set, model));
+            if (run != _run)
+                return;
             FillSlabs(slabs, ribbed, punching);
             FillDeck(deck);
             FillService(service);
@@ -173,10 +192,15 @@ public sealed partial class MemberChecksViewModel : Document
             if (IsConcrete)
             {
                 var (ultimate, cracking) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set)));
+                if (run != _run)
+                    return;
                 FillPrestressDesign(ultimate, cracking);
                 _slabStatus = [.. _slabStatus, .. PrestressDesignStatus(ultimate, cracking)];
             }
-            _foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
+            var foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
+            if (run != _run)
+                return;
+            _foundations = foundations;
 
             var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
             if (ids.Count == 0)
@@ -187,7 +211,15 @@ public sealed partial class MemberChecksViewModel : Document
                 return;
             }
 
-            var results = await Task.Run(() => (_designer ?? Steel(model)).Check(model, forces, ids));
+            var designer = _designer ?? Steel(model);
+            var results = await Work.RunAsync(_l["progress.stage.members"], (progress, token) =>
+            {
+                var done = 0;
+                return Reacao.Editor.Reports.ProjectMemorial.CheckInChunks(designer, model, forces, ids,
+                    n => progress.Report(new AnalysisProgress(done += n, ids.Count, "")), token);
+            });
+            if (run != _run)
+                return;
             var sections = model.Members.ToDictionary(m => m.Id, m => m.Section.Name);
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
                 Rows.Add(RowOf(r, sections[r.MemberId]));
@@ -200,11 +232,24 @@ public sealed partial class MemberChecksViewModel : Document
                 results.Count(r => r.Status == CheckStatus.NotChecked))
                 + (pending > 0 ? " " + _l.Format("checks.summaryPending", pending) : "") + OtherElements();
         }
+        catch (OperationCanceledException) when (run == _run)
+        {
+            Rows.Clear();
+            Colors = null;
+            Message = _l["checks.cancelled"];
+        }
         finally
         {
-            IsBusy = false;
+            if (run == _run)
+                IsBusy = false;
         }
     }
+
+    // shortcut: o código do Motor em texto; trocar por AnalysisRunner.MemoryShortCode quando o PR #1101 entrar.
+    internal const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
+
+    /// <summary>Quem mostra o andamento e o Cancelar da verificação (a janela principal); sem janela, roda direto.</summary>
+    public ILongWork Work { get; set; } = DirectWork.Instance;
 
     [RelayCommand]
     private void ClearColors() => Colors = null;
