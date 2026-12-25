@@ -88,6 +88,23 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void CombinedFootingKeepsTheCombinationThatPullsOneColumn()
+    {
+        // A mesma sapata com o vento que traciona o pilar 1 (−100 kN) e comprime o 2 (400 kN): N = 420 kN com o peso,
+        // M = 100·1,6 + 400·2,4 = 1120 kN·m, e = 2,667 m, contato 3·(3 − e) = 1 m, σ = 2·420/1 = 840 kPa. Antes essa combinação
+        // era descartada e a sapata saía "atende" só com a gravidade.
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 1.6 };
+        var r = FoundationDesigner.Check(f, n => [new("ELS G", false, n == 1 ? 600 : 400), new("ELS V", false, n == 1 ? -100 : 400),
+            new("ELU V", true, n == 1 ? -300 : 100)], At);
+        var soil = r.Checks.Single(k => k.Id == "SOLO");
+        Assert.Equal("ELS V", soil.Combination);
+        Assert.Equal(840 / 200.0, soil.Utilization, 3);
+        // Arrancamento pela soma dos dois pilares: 200 kN contra 0,9·120.
+        Assert.Equal(200 / 108.0, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
+    }
+
+    [Fact]
     public void RegularPileCapGoesToBlevotAndAnyLayoutToTheGeneralModel()
     {
         var piles = new FoundationPile[] { new(0.6, 0.6), new(-0.6, 0.6), new(-0.6, -0.6), new(0.6, -0.6) };

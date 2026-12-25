@@ -111,7 +111,9 @@ public static partial class FoundationDesigner
         var e = Math.Abs(f.OffsetX * ux + f.OffsetY * uy);
         var soil = f.SoilPressure!.Value;
         var weight = WeightOf(f);
-        var service = loads.Where(l => !l.Ultimate && l.N > 0).ToList();
+        // A associada fica com todas: o pilar 1 tracionado com o 2 comprimido é o caso de maior excentricidade.
+        var combined = f.Kind == FoundationKind.CombinedFooting;
+        var service = loads.Where(l => !l.Ultimate && (combined || l.N > 0)).ToList();
         if (service.Count == 0)
             return new(node, null, Uplift(loads, weight, "a sapata") is { } up ? [up] : [],
                 [new(loads.Any(l => !l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado.")]);
@@ -143,7 +145,7 @@ public static partial class FoundationDesigner
         var loads2 = loadsAt(other);
         var notes = new List<CriteriaIssue>();
         var checks = new List<MemberCheck>();
-        var pairs = service.Select(l => (L1: l, L2: loads2.FirstOrDefault(x => !x.Ultimate && x.Combination == l.Combination))).Where(p => p.L2 is { N: > 0 }).ToList();
+        var pairs = service.Select(l => (L1: l, L2: loads2.FirstOrDefault(x => !x.Ultimate && x.Combination == l.Combination))).Where(p => p.L2 is not null).ToList();
         if (pairs.Count == 0)
             notes.Add(new(CriteriaIssueKind.Error, "SEM_SERVICO", "Sem a mesma combinação de serviço nos dois pilares: o solo não foi verificado."));
         else
@@ -165,7 +167,9 @@ public static partial class FoundationDesigner
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", q?.Max ?? double.NaN, "kPa", "maior tensão"),
                         Sym("σadm", soil, "kPa", "tensão admissível")));
             })));
-        if (Uplift(loads, weight, "a sapata") is { } uplift)
+        // Levanta a sapata a soma dos dois pilares, com o peso dela inteiro.
+        var together = loads.Select(l => loads2.FirstOrDefault(x => x.Ultimate == l.Ultimate && x.Combination == l.Combination) is { } l2 ? l with { N = l.N + l2.N } : l).ToList();
+        if (Uplift(together, weight, "a sapata") is { } uplift)
             checks.Add(uplift);
         return new(node, null, checks, notes);
     }
