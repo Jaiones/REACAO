@@ -375,9 +375,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             + (sw > 0 ? $", com σ_w ≤ T_máx·W_n/(λ·C_w) = {sw / 1000:0.#} MPa do empenamento (limite superior)." : ".");
         return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step, sw > 0
             ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
-                "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov (ADR 0054) com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
+                "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
             : new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SAINT_VENANT",
-                "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram; o resultado é contra a segurança. Use o empenamento por Vlasov (ADR 0054) à parte.", Nbr8800.Ref("5.5.2.3")));
+                "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram; o resultado é contra a segurança. Use o empenamento por Vlasov à parte.", Nbr8800.Ref("5.5.2.3")));
     }
 
     /// <summary>Esforços de barra só de tração, com o N negativo trocado por zero.</summary>
@@ -700,7 +700,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var (at, trail) = all.Select(t => (t, openings(steel, t.F))).MaxBy(x => x.Item2.Value);
             Add("alveolar", "Viga alveolar nas aberturas", Nbr8800.Ref("F.2"), at, trail);
             if (composite.OpeningsNote is { } adopted)
-                notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", adopted + " Seção líquida nos tês (ADR 0053).", Nbr8800.Ref("F.2")));
+                notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", adopted + " Seção líquida nos tês.", Nbr8800.Ref("F.2")));
         }
 
         // Interação nas seções com força axial e momento, ou momentos nos dois eixos; vale o maior valor.
@@ -1345,7 +1345,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         $"Perfil deitado: {bending}, com L_b = {lb.ToString("0.###", CultureInfo.InvariantCulture)} m (maior trecho entre travamentos das duas faces) e C_b = {(design.LateralBuckling?.Cb is { } cb ? cb.ToString("0.###", CultureInfo.InvariantCulture) : "1")}.";
 
     private static CriteriaIssue PieceNote(DesignPiece piece) =>
-        new(CriteriaIssueKind.Note, "PECA", $"Barra da peça \"{piece.Name}\": K·L, L_b padrão e vão da flecha pelo comprimento da peça, L = {piece.Length:0.###} m (ADR 00197).");
+        new(CriteriaIssueKind.Note, "PECA", $"Barra da peça \"{piece.Name}\": K·L, L_b padrão e vão da flecha pelo comprimento da peça, L = {piece.Length.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m.");
 
     private static MemberCheckResult WithPiece(MemberCheckResult result, DesignPiece? piece) =>
         piece is null || result.Code is null ? result : result with { Notes = result.Notes.Prepend(PieceNote(piece)).ToList() };
