@@ -42,6 +42,8 @@ public class Nbr6120CraneTests
         var last = group.Cases.First(c => c.Name.StartsWith("Ponte x = 9 m, trole em A, H+", StringComparison.Ordinal));
         Assert.Contains(last.PointLoads, l => l.Member.Id == 2 && l.Direction == LoadDirection.GlobalZ && Math.Abs(l.Position - 3) < 1e-9 && Math.Abs(l.Value + 75) < 1e-9);
         Assert.Contains(last.PointLoads, l => l.Member.Id == 12 && l.Direction == LoadDirection.GlobalZ && Math.Abs(l.Value + 25) < 1e-9);
+        // A descrição do caso mostra as cargas adotadas a quem assina o memorial.
+        Assert.Equal("Ponte rolante (NBR 6120, Anexo C): 2 rodas por lado, 60 kN por roda no lado do trole e 20 kN no outro, mais o impacto de 25% nas rodas; transversal 8 kN e longitudinal 6 kN por lado.", last.Description);
 
         Assert.Throws<ArgumentException>(() => Nbr6120Crane.AddPositions(m, a, new[] { b[1], b[0] }, crane, 3.0, "X"));
     }

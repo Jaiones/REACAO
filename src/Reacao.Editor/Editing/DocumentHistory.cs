@@ -56,6 +56,9 @@ public sealed class DocumentHistory
         if (!next.LayerAssignments.IsEmpty && LayerEdits.Prune(next) is var pruned && !ReferenceEquals(pruned, next.LayerAssignments))
             next = next with { LayerAssignments = pruned };
 
+        // Registro que aponta para o que foi apagado sai já, como sairia ao salvar.
+        next = ModelEdits.DropDangling(next);
+
         // Grupos de barras: a mudança de uma barra vai para as outras do grupo.
         next = MemberGroupEdits.Sync(Current, next);
 

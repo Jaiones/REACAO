@@ -12,7 +12,9 @@ namespace Reacao.Editor.Results;
 /// <param name="Shares">Força na barra por kN/m² do pano (kN por kN/m², ou seja, a área de influência em m²).</param>
 /// <param name="Unassigned">Área (m²) cuja carga não achou barra.</param>
 /// <param name="Unloaded">Barras a menos de <see cref="PanelShares.Gap"/> do plano, dentro do contorno, sem carga do pano.</param>
-public sealed record PanelShare(int Panel, string? Name, double Area, IReadOnlyDictionary<int, double> Shares, double Unassigned, IReadOnlyList<int> Unloaded);
+/// <param name="OnPlates">Pano sem barra que vai como pressão à laje do mesmo plano (AnalysisModel.PanelsOnPlates).</param>
+public sealed record PanelShare(int Panel, string? Name, double Area, IReadOnlyDictionary<int, double> Shares, double Unassigned, IReadOnlyList<int> Unloaded,
+    bool OnPlates = false);
 
 /// <summary>Carga de um caso: a dos panos lançada e a que chegou às barras, e a soma das cargas do cálculo contra a das reações.</summary>
 /// <param name="Panels">Σ |q|·área dos panos do caso (kN).</param>
@@ -49,7 +51,26 @@ public static class PanelShares
         var result = PanelLoadDistribution.Distribute(model, panel, new PanelLoad(panel.Id, 1, LoadDirection.GlobalZ));
         var shares = result.Loads.GroupBy(l => l.Member.Id)
             .ToDictionary(g => g.Key, g => g.Sum(l => l.StartValue * ((l.EndPosition ?? l.Member.Length) - l.StartPosition)));
+        // Sem barra nenhuma, o cálculo passa o pano às lajes do mesmo plano: não é carga perdida (panos 90 e 91 do prédio de
+        // 8 pavimentos). A parte do pano fora da laje, se houver, o cálculo avisa como carga fora da análise.
+        if (shares.Count == 0 && OverPlate(model, panel))
+            return new PanelShare(panel.Id, panel.Name, area, shares, 0, [], OnPlates: true);
         return new PanelShare(panel.Id, panel.Name, area, shares, Math.Abs(result.Unassigned), Unloaded(model, panel, shares));
+    }
+
+    /// <summary>Alguma laje no plano do pano (até 1 mm, como o cálculo) cobre o centro dele.</summary>
+    private static bool OverPlate(StructuralModel model, LoadPanel panel)
+    {
+        var outline = panel.Outline;
+        var normal = PlaneGeometry.Normal(outline);
+        var origin = outline[0];
+        var u = (outline[1] - origin - normal * Vector3.Dot(outline[1] - origin, normal)).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double X, double Y) To2D(Vector3 p) => (Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v));
+        var center = outline.Aggregate((a, b) => a + b) * (1.0 / outline.Count);
+        return model.Plates.Any(p => Math.Abs(Vector3.Dot(PlaneGeometry.Normal(p.Outline), normal)) > 1 - 1e-6
+            && p.Outline.All(q => Math.Abs(Vector3.Dot(q - origin, normal)) <= 1e-3)
+            && Inside(p.Outline.Select(To2D).ToArray(), To2D(center)));
     }
 
     /// <summary>Barras que o pano deveria carregar (no plano até <see cref="Gap"/>, dentro do contorno) e não carrega.</summary>

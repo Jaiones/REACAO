@@ -36,7 +36,7 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         Assert.All(runways, r => Assert.Equal(6.0, r.Start.Z, 9));
         Assert.All(runways, r => Assert.Equal(0, r.ConnectionAtEnd.My));
         Assert.Equal(new[] { 0.5, 19.5 }, runways.Select(r => r.Start.X).Distinct().Order());
-        Assert.Equal("400", doc.DesignCriteria.Single(c => c.Name == "Galpão · vigas de rolamento").Options!["deflection.horizontalRatio"]);
+        Assert.Equal("500", doc.DesignCriteria.Single(c => c.Name == "Galpão · vigas de rolamento").Options!["deflection.horizontalRatio"]);
         // O pilar se divide no consolo e vira uma peça.
         Assert.Contains(doc.Members.Values, m => m.Design?.Role == MemberRole.Column && m.Start.X == 0 && Math.Abs(m.End.Z - 6.0) < 1e-9);
 
