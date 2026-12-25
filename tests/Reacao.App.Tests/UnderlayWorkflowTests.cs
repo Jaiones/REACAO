@@ -123,6 +123,8 @@ public sealed class UnderlayWorkflowTests : IDisposable
         _s.Vm.Registry.Run("model.underlay");
         var row = _s.Vm.Underlays!.Import(Drawing())!;
         Assert.Single(_s.Vm.Session.Document.Underlays);
+        row.ScaleText = "0.02"; // ponto também vale
+        Assert.Equal(0.02, _s.Vm.Session.Document.Underlays.Single().Scale, 12);
         row.ScaleText = "0,01";
         row.Layers.Single().Visible = false;
         var saved = _s.Vm.Session.Document.Underlays.Single();

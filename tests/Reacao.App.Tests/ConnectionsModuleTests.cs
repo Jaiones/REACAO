@@ -597,6 +597,9 @@ public sealed class ConnectionsModuleTests : IDisposable
         typed.Vz = "x";
         c.CheckForcesCommand.Execute(null);
         Assert.Equal(_s.L.Format("connections.error.forceRow", typed.Combination), c.Error);
+        (typed.Vz, typed.N) = ("10", "12O"); // letra no lugar do zero: a normal não pode virar zero em silêncio
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal(_s.L.Format("connections.error.forceRow", typed.Combination), c.Error);
         c.RemoveForceCommand.Execute(typed);
         c.CheckForcesCommand.Execute(null);
         Assert.Equal("", c.Error);

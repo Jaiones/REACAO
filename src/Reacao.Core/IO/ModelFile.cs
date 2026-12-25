@@ -494,6 +494,8 @@ public static class ModelFile
         // Lista gravada como null (arquivo editado à mão) é recusada com a lista nomeada, em vez de cair mais adiante.
         if (file.Sections is null || file.Nodes is null || file.Members is null || file.Materials is null)
             throw new InvalidDataException("O arquivo está danificado: falta a lista de nós, barras, seções ou materiais.");
+        if (file.Sections.Any(x => x is null) || file.Materials.Any(x => x is null))
+            throw new InvalidDataException("O arquivo está danificado: há seção ou material vazio na lista.");
         foreach (var mat in file.Materials)
         {
             if (mat.Fy is { } fy && !(fy > 0 && double.IsFinite(fy)) || mat.Fu is { } fu && !(fu > 0 && double.IsFinite(fu)))
