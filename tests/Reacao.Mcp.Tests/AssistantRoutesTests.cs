@@ -152,7 +152,7 @@ public sealed class AssistantRoutesTests
     }
 
     /// <summary>
-    /// "Crie um galpão de 15 × 24 m com ponte rolante de 100 kN e dimensione": a ponte vem pelo gerar_galpao com os dados do
+    /// "Crie um galpão de 15 × 18 m com ponte rolante de 100 kN e dimensione": a ponte vem pelo gerar_galpao com os dados do
     /// fabricante que o usuário deu (cargas por roda); impacto, força transversal e longitudinal saem da NBR 6120:2019, os
     /// casos por posição da ponte do gerador e os perfis da troca pelo mais leve. Conferido à mão: o momento da viga de
     /// rolamento biapoiada com duas rodas P a uma distância a no vão L é o da posição mais desfavorável, P·(2L − a)²/(8L)
@@ -163,13 +163,13 @@ public sealed class AssistantRoutesTests
     {
         var s = new DocumentSession();
         Approve(s, """
-            [{"tipo":"gerar_galpao","vao":15,"modulos":[6,6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,
+            [{"tipo":"gerar_galpao","vao":15,"modulos":[6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,
               "secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88",
               "material":"MR250","apoio":"engaste",
-              "ponte":{"altura":5,"secaoViga":"W 410 x 46,1","distanciaRodas":2.5,"cargaMaxRoda":60,"cargaMinRoda":20,"cargaIcada":100,"pesoTrole":15,"passo":2}}]
+              "ponte":{"altura":5,"secaoViga":"W 410 x 46,1","distanciaRodas":2.5,"cargaMaxRoda":60,"cargaMinRoda":20,"cargaIcada":100,"pesoTrole":15,"passo":3}}]
             """);
         var runway = s.Document.Members.Values.Where(m => m.Section.Name == "W 410 x 46,1").ToList();
-        Assert.Equal(2 * 4, runway.Count); // dois caminhos, biapoiados em cada módulo
+        Assert.Equal(2 * 3, runway.Count); // dois caminhos, biapoiados em cada módulo
         var purlins = string.Join(",", s.Document.Members.Values.Where(m => m.Section.Name == "W 150 x 13,0").Select(m => m.Id));
         Approve(s, $$"""
             [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
@@ -198,7 +198,7 @@ public sealed class AssistantRoutesTests
             return Math.Max(Math.Abs(f.My), Math.Abs(f.Mz));
         }));
         TestContext.Current.TestOutputHelper?.WriteLine($"viga de rolamento: solver {solver:0.0} kN·m, à mão {hand:0.0} kN·m ({states.Count} casos da ponte)");
-        Assert.InRange(solver, 0.97 * hand, 1.0 * hand + 1e-6); // o passo de 2 m pode não pegar a posição exata
+        Assert.InRange(solver, 0.90 * hand, 1.0 * hand + 1e-6); // com passo de 3 m (para o CI) as rodas não caem na posição exata
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
             System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
@@ -414,8 +414,13 @@ public sealed class AssistantRoutesTests
              {"tipo":"gerar_combinacoes"}]
             """);
         var kp = s.Document.LoadCases.Single(c => c.Name == "P").Key;
+        double Gp(Reacao.Editor.Document.CombinationEntry c) => c.Terms.Where(t => t.CaseKey == kp).Sum(t => t.Factor);
         foreach (var c in s.Document.Combinations)
-            TestContext.Current.TestOutputHelper?.WriteLine($"{c.Name} ({c.Kind}): P × {c.Terms.Where(t => t.CaseKey == kp).Sum(t => t.Factor)}");
+            TestContext.Current.TestOutputHelper?.WriteLine($"{c.Name} ({c.Kind}): P × {Gp(c)}");
+        // γp da NBR 6118:2023, 11.7.1, Tabela 11.1: 1,2 desfavorável e 0,9 favorável nas últimas; 1,0 em serviço (#973).
+        Assert.All(s.Document.Combinations, c => Assert.Contains(Gp(c), c.Kind == Reacao.Core.Model.CombinationKind.UltimateNormal ? new[] { 1.2, 0.9 } : [1.0]));
+        Assert.Contains(s.Document.Combinations, c => Gp(c) == 1.2);
+        Assert.Contains(s.Document.Combinations, c => Gp(c) == 0.9);
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
         try
@@ -427,8 +432,6 @@ public sealed class AssistantRoutesTests
             foreach (var v in concrete.Protendidas)
                 TestContext.Current.TestOutputHelper?.WriteLine($"{v.Verificacao} {v.Combinacao} {v.Direcao}: {v.Aproveitamento} {v.Atende} {v.Detalhe}");
             Assert.NotEmpty(concrete.Protendidas);
-            // Atende, mas com o γ da protensão ainda errado nas ELU (1,5 e 1,0 em vez de 1,2 e 0,9, NBR 6118, Tabela 11.1;
-            // passado à frente Normas): quando corrigir, fixar os fatores aqui.
             Assert.All(concrete.Protendidas, v => Assert.True(v.Atende, v.Verificacao));
             var memorial = ExportTools.Export("memorial", folder, "laje-protendida", path: path);
             var html = File.ReadAllText(memorial.Gravados.Single());
@@ -482,9 +485,10 @@ public sealed class AssistantRoutesTests
         Assert.True(sizing.Apply(s.History, [0]));
 
         var d = s.Document;
-        // Números fixados (22/12/2026, depois da correção da laje em uma direção): o verificador escolhe estes perfis.
+        // Números fixados (22/12/2026, depois da correção da laje em uma direção e da fase de construção da viga não
+        // escorada, L.5.1.2: o perfil sozinho leva a laje fresca, por isso as vigas sobem): o verificador escolhe estes perfis.
         string Profile(string group) => d.Members.Values.First(m => m.Criterion?.Name == group).Section.Name;
-        Assert.Equal(("HP 200 x 53,0", "W 310 x 28,3", "W 310 x 21,0"), (Profile("Prédio · pilares"), Profile("Prédio · vigas principais"), Profile("Prédio · vigas secundárias")));
+        Assert.Equal(("HP 200 x 53,0", "W 530 x 72,0", "W 360 x 32,9"), (Profile("Prédio · pilares"), Profile("Prédio · vigas principais"), Profile("Prédio · vigas secundárias")));
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
         try

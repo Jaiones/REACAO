@@ -22,7 +22,7 @@ public static class TubePurlinDesign
     private static readonly NormReference En = new("EN 1993-1-8", "2005", "7.4.2", "Tabela 7.5");
 
     /// <summary>Verifica o apoio: banzo d₀ × t₀ de aço <paramref name="chordSteel"/>, maior compressão no banzo e esforços da terça (kN).</summary>
-    public static CalcStep Check(double d0, double t0, double chordArea, string chordSteel, double chordCompression, TubePurlinLayout l,
+    public static CalcStep Check(double d0, double t0, double chordArea, ConnectionSteel chordSteel, double chordCompression, TubePurlinLayout l,
         double reaction, double axial, double lateral, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(l);

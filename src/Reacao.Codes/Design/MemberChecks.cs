@@ -73,6 +73,15 @@ public interface IDesignForces
     (double Z, double Y)? DeflectionLocal(int memberId, string combination) => null;
 
     /// <summary>
+    /// Vão da flecha sobre o comprimento da barra (ou da peça, ou do grupo): 2 no balanço, em que <see cref="Deflection"/> é
+    /// o deslocamento da ponta livre em relação à outra ponta; 1 nos demais.
+    /// </summary>
+    double DeflectionSpanFactor(int memberId) => 1;
+
+    /// <summary>Deslocamento do nó (m, eixos globais) na combinação; nulo quando a fonte não tem deslocamentos.</summary>
+    (double X, double Y, double Z)? NodeDisplacement(int nodeId, string combination) => null;
+
+    /// <summary>
     /// Esforços da barra num caso de carga (não numa combinação) numa posição qualquer (m), para a faixa de variação de
     /// tensões da fadiga; nulo quando a fonte não tem os casos.
     /// </summary>

@@ -175,4 +175,26 @@ public class OpenFoamCaseTests
         Assert.DoesNotContain("pano_6_borda { type", c.Files["system/controlDict"]);
         Assert.Contains(c.Warnings, w => w.StartsWith("Panos soltos", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// Vizinho do arquivo (formato 41) a montante do prisma vira bloco fechado no STL, sem Cp; o que sai do domínio fica de
+    /// fora com aviso.
+    /// </summary>
+    [Fact]
+    public void Neighbor_buildings_become_obstacles_without_cp()
+    {
+        var m = Nbr6123BenchmarkTests.Prism();
+        m.NeighborBuildings = [new NeighborBuilding([new(-26, 0, 0), new(-6, 0, 0), new(-6, 20, 0), new(-26, 20, 0)], 6),
+                               new NeighborBuilding([new(-900, 0, 0), new(-880, 0, 0), new(-880, 20, 0), new(-900, 20, 0)], 6)];
+        var c = OpenFoamCaseBuilder.Build(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, 0, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+        var stl = c.Files["constant/triSurface/edificacao.stl"];
+        Assert.Contains("solid vizinho_1", stl);
+        Assert.DoesNotContain("vizinho_2", stl);
+        Assert.Contains("vizinho_1 { name vizinho_1; }", c.Files["system/snappyHexMeshDict"]);
+        Assert.DoesNotContain("vizinho_1 {", c.Files["system/controlDict"]);
+        Assert.Contains(c.Warnings, w => w == "Edificações vizinhas: 1 bloco(s) no túnel, como obstáculo, sem Cp.");
+        Assert.Contains(c.Warnings, w => w.Contains("1 bloco(s) fora do domínio"));
+        // A base no chão desce uma célula (6/4 = 1,5 m) para não coincidir com a face do chão.
+        Assert.Contains(stl.Split('\n'), l => l.StartsWith("      vertex", StringComparison.Ordinal) && l.EndsWith(" -1.5", StringComparison.Ordinal));
+    }
 }

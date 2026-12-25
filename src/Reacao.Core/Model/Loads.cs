@@ -337,6 +337,20 @@ public sealed class LoadCase
     }
 
     /// <summary>Tira do caso as cargas de placa e de pano (o modelo de análise as troca por cargas nas cascas e barras).</summary>
+    /// <summary>Troca uma carga nodal do caso (modelo de análise); a carga sem componente nenhuma sai.</summary>
+    internal void ReplaceNodalLoad(NodalLoad old, NodalLoad replacement)
+    {
+        var i = _nodalLoads.IndexOf(old);
+        if (replacement is { Fx: 0, Fy: 0, Fz: 0, Mx: 0, My: 0, Mz: 0 })
+        {
+            _nodalLoads.RemoveAt(i);
+        }
+        else
+        {
+            _nodalLoads[i] = replacement;
+        }
+    }
+
     internal void ClearAreaLoads()
     {
         _platePressures.Clear();

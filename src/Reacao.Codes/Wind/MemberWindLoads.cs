@@ -328,12 +328,12 @@ public static class MemberWindLoads
 
     private static ProfileShape? Shape(Section section) => Profile(section)?.Shape;
 
-    // Perfil do catálogo pela referência da seção ou, se ela não tiver (arquivos antigos), pelo nome como designação.
+    // Perfil do catálogo (embutido ou do usuário) pela referência da seção ou, se ela não tiver (arquivos antigos), pelo nome como designação.
     private static CatalogProfile? Profile(Section section)
     {
         if (section.Profile is { } reference)
-            return ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is { } catalog && catalog.TryFind(reference.Designation, out var p) ? p : null;
-        foreach (var c in ProfileCatalogs.All)
+            return ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog) is { } catalog && catalog.TryFind(reference.Designation, out var p) ? p : null;
+        foreach (var c in ProfileCatalogs.WithUser)
             if (c.TryFind(section.Name, out var p)) return p;
         return null;
     }

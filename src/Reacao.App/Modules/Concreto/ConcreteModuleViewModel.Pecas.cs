@@ -59,7 +59,8 @@ public sealed partial class ConcreteModuleViewModel
                 double.IsInfinity(r.MaxPressure) ? "∞" : N(r.MaxPressure, "0"), Verdict(r.MaxPressure <= soil.AllowablePressure),
                 N(r.StemMd), N(r.StemSteel * 1e4), N(r.ToeMd), N(r.ToeSteel * 1e4), N(Math.Abs(r.HeelMd)), N(r.HeelSteel * 1e4),
                 _l[r.HeelMd >= 0 ? "concreteModule.wall.heelTop" : "concreteModule.wall.heelBottom"])
-                + " " + _l["concreteModule.wall.shearNotChecked"];
+                + " " + _l.Format("concreteModule.wall.shear", N(r.StemVd), N(r.StemVRd1), N(r.ToeVd), N(r.ToeVRd1), N(r.HeelVd), N(r.HeelVRd1),
+                    _l[r.ShearOk ? "concreteModule.calc.ok" : "concreteModule.wall.shearFails"]);
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {

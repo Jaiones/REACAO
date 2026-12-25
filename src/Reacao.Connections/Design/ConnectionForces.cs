@@ -1,4 +1,5 @@
 using Reacao.Codes.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 
 namespace Reacao.Connections.Design;
@@ -36,7 +37,8 @@ public static class ConnectionForces
     /// Os esforços nas pontas das barras da ligação (barra apoiada e barra de apoio, a que chegar ao nó), em ordem de
     /// barra e depois de combinação. A barra de apoio que passa pelo nó sem terminar nele (pilar contínuo) vem com as
     /// seções logo antes e logo depois do nó (<see cref="MemberEndForces.After"/>), lidas por
-    /// <see cref="IDesignForces.ForcesAt"/>; uma fonte sem essa leitura deixa a barra de fora.
+    /// <see cref="IDesignForces.ForcesAt"/>; uma fonte sem essa leitura deixa a barra de fora. Na ligação com a fundação
+    /// (base de pilar) os esforços são os de todas as barras do nó (<see cref="AtSupport"/>).
     /// </summary>
     /// <param name="fraction">Para <see cref="ForceFilter.Fraction"/>: de 0 a 1.</param>
     /// <param name="minimum">Valor mínimo (kN ou kN·m), como no filtro do fluxo de referência: um esforço cujo maior valor
@@ -80,16 +82,59 @@ public static class ConnectionForces
                 continue;
             }
 
-            var ends = ultimate
-                .Select(name => (Name: name, Stations: forces.Stations(id, name)))
-                .Where(x => x.Stations.Count > 0)
-                .Select(x => new MemberEndForces(id, x.Name, m.Start.Id == c.Node ? x.Stations[0] : x.Stations[^1]))
-                .ToList();
-            result.AddRange(Filter(ends, filter, fraction, minimum));
+            result.AddRange(Filter(c.SupportingMember == 0 ? AtSupport(model, forces, m, c.Node) : ultimate.Select(name => End(forces, m, c.Node, name)).OfType<MemberEndForces>().ToList(),
+                filter, fraction, minimum));
         }
 
         return result;
     }
+
+    /// <summary>
+    /// O que a base de <paramref name="column"/> passa à fundação, nos eixos locais e sinais da ponta dela: a soma das
+    /// forças e momentos de todas as barras do nó (a diagonal presa no pé do pilar entra), nas combinações últimas. Ficam
+    /// de fora as barras que não são de aço (viga baldrame, que apoia direto no bloco) e as que têm a própria base.
+    /// </summary>
+    public static List<MemberEndForces> AtSupport(StructuralModel model, IDesignForces forces, Member column, int node)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(column);
+        var based = model.Connections.Where(c => c.Node == node && c.SupportingMember == 0).Select(c => c.SupportedMember).ToHashSet();
+        var others = model.Members.Where(m => m.Id != column.Id && (m.Start.Id == node || m.End.Id == node)
+            && m.Material.Kind is MaterialKind.Steel or MaterialKind.Unspecified && !based.Contains(m.Id)).ToList();
+        var r = column.LocalAxes();
+        Vector3 Axis(int i) => new(r[i, 0], r[i, 1], r[i, 2]);
+        var (x, y, z) = (Axis(0), Axis(1), Axis(2));
+        var sign = column.Start.Id == node ? 1 : -1;
+        var result = new List<MemberEndForces>();
+        foreach (var name in forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name))
+        {
+            if (End(forces, column, node, name) is not { } own)
+            {
+                continue;
+            }
+
+            var f = own.Forces;
+            foreach (var e in others.Select(m => End(forces, m, node, name)).OfType<MemberEndForces>())
+            {
+                // Inverso de ConnectionFem.At: (N, −Vy, −Vz) e (T, −My, Mz) no nó inicial, o oposto no final.
+                var load = ConnectionFem.At(model, node, e);
+                var (p, m) = (load.Force * sign, load.Moment * sign);
+                f = f with
+                {
+                    N = f.N + Vector3.Dot(p, x), Vy = f.Vy - Vector3.Dot(p, y), Vz = f.Vz - Vector3.Dot(p, z),
+                    T = f.T + Vector3.Dot(m, x), My = f.My - Vector3.Dot(m, y), Mz = f.Mz + Vector3.Dot(m, z),
+                };
+            }
+
+            result.Add(own with { Forces = f });
+        }
+
+        return result;
+    }
+
+    private static MemberEndForces? End(IDesignForces forces, Member m, int node, string combination) =>
+        forces.Stations(m.Id, combination) is { Count: > 0 } s ? new(m.Id, combination, m.Start.Id == node ? s[0] : s[^1]) : null;
 
     /// <summary>Distância (m) da seção logo depois do nó, na barra contínua.</summary>
     private const double Step = 1e-6;
