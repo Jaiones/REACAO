@@ -196,6 +196,9 @@
           </ScrollViewer>
         </Grid>
       </TabItem>
+      <TabItem Header="{l:Tr foundations.tab.piles}">
+        <m:PileGroupsView DataContext="{Binding PileGroups}" />
+      </TabItem>
     </TabControl>
   </Grid>
 </UserControl>
