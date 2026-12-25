@@ -420,6 +420,14 @@ public static class AnalysisRunner
         // Casos e combinações do mesmo modelo repetem a matriz (toda ela, ou por conjunto de barras desligadas): o
         // primeiro caso fatora e os outros aproveitam.
         var factors = new LinearStaticAnalysis.FactorCache();
+        // Cada resultado traz de novo os avisos da conferência do modelo: aparecem uma vez só, sem o nome do estado (num
+        // galpão com ponte rolante eram milhares de mensagens iguais). Os que a conferência do documento já deu não voltam.
+        var ofModel = factors.Validate(model).Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Diagnostic).DistinctBy(d => (d.Code, d.Message)).ToList();
+        messages.AddRange(ofModel.Where(d => !messages.Any(m => m.Code == d.Code && m.Text == d.Message))
+            .Select(d => new ResultMessage(MessageSeverity.Note, d.Code, d.Message, d.Entities)).ToList());
+        var repeated = ofModel.Select(d => (d.Code, d.Message)).ToHashSet();
+        IEnumerable<ResultMessage> StateMessages(MessageSeverity severity, IEnumerable<Diagnostic> notes, string state) =>
+            notes.Where(d => !repeated.Contains((d.Code, d.Message))).Select(d => FromDiagnostic(severity, d, state));
         var cases = new (AnalysisResult? Result, Exception? Error)[model.LoadCases.Count];
         // Efeito construtivo: casos permanentes pavimento a pavimento, pelos níveis do prédio (os mesmos da estabilidade).
         var levels = model.Analysis.ConstructionSequence ? StoreyBuilder.Levels(model).Levels : [];
@@ -467,7 +475,7 @@ public static class AnalysisRunner
                 states.Add(new ResultState(lc.Name, ResultKind.Case, sequence));
                 messages.Add(new ResultMessage(MessageSeverity.Note, "EFEITO_CONSTRUTIVO",
                     $"O caso \"{lc.Name}\" foi aplicado pavimento a pavimento ({levels.Count} etapas, efeito construtivo).", []));
-                messages.AddRange(sequence.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
+                messages.AddRange(StateMessages(MessageSeverity.Note, sequence.Diagnostics, lc.Name));
             }
             else if (cases[i].Result is { } r)
             {
@@ -475,7 +483,7 @@ public static class AnalysisRunner
                 states.Add(new ResultState(lc.Name, ResultKind.Case, r));
                 if (r.Diagnostics.Any(d => d.Code == "ANALISE_NAO_LINEAR"))
                     nonlinear.Add(lc);
-                messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
+                messages.AddRange(StateMessages(MessageSeverity.Note, r.Diagnostics, lc.Name));
             }
             else
             {
@@ -534,7 +542,7 @@ public static class AnalysisRunner
 
                 combined.Add((c.Name, r.State));
                 states.Add(new ResultState(c.Name, ResultKind.Combination, r.State));
-                messages.AddRange(r.Notes.Select(d => FromDiagnostic(r.Severity, d, c.Name)));
+                messages.AddRange(StateMessages(r.Severity, r.Notes, c.Name));
             }
         }
 

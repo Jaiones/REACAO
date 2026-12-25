@@ -123,7 +123,7 @@ public static class PDeltaAnalysis
         // esforço normal, até os dois estabilizarem.
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var inactive = new HashSet<int>();
-        var data = LinearStaticAnalysis.Check(model, loadCase);
+        var data = LinearStaticAnalysis.Check(model, loadCase, factors);
         var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
             || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         // A rigidez muda pouco entre a 1ª ordem e as iterações (só a geométrica): a fatoração anterior (a dos casos
