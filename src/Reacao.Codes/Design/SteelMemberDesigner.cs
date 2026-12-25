@@ -41,6 +41,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Cargas dos panos levadas às barras, para a massa do piso da vibração; montado só se alguma viga precisar.
         var loaded = new Lazy<Reacao.Core.Preprocessing.AnalysisModel?>(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null);
         var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
+        var net = netSections is null ? null : new ContinuousEnds(model, netSections);
         return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
@@ -51,7 +52,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             MemberCheckResult result;
             try
             {
-                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, netSections);
+                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, net);
             }
             catch (NotSupportedException e)
             {
@@ -1109,8 +1110,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 // Em pé, a altura h do tubo fica no z local e M_y flete em torno do eixo x do perfil; deitado, b e h trocam.
                 var (b, h, ix, iy) = lying ? (t.H, t.B, p.Iy, p.Ix) : (t.B, t.H, p.Ix, p.Iy);
                 var radius = t.R > 0 ? t.R : (double?)null;
-                var major = BoxSection.RectangularTube(b, h, t.T) with { CornerRadius = radius };
-                var minor = BoxSection.RectangularTube(h, b, t.T) with { CornerRadius = radius };
+                var (zx, zy) = lying ? (p.Zy, p.Zx) : (p.Zx, p.Zy);
+                var major = BoxSection.RectangularTube(b, h, t.T) with { CornerRadius = radius, Actual = (p.Area, ix, iy, p.J, zx) };
+                var minor = BoxSection.RectangularTube(h, b, t.T) with { CornerRadius = radius, Actual = (p.Area, iy, ix, p.J, zy) };
                 var compression = new CompressionSection(p.Area, ix, iy, p.J, 0)
                 {
                     Elements = new[]
@@ -1349,11 +1351,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         var givenRatio = Given(TensionKeys.NetRatio);
         var givenCt = Given(TensionKeys.Ct);
-        if (ends.Count == 0 && (givenRatio ?? givenCt) is not null)
+        var given = (givenRatio ?? givenCt) is not null;
+        var pt = CultureInfo.GetCultureInfo("pt-BR");
+        if (ends.Count == 0 && given)
         {
             // Ligação fora do modelo, mas informada no critério: vale o que o usuário deu; o que faltar fica em 1.
             notes.Add(new(CriteriaIssueKind.Note, "TRACAO_PELO_CRITERIO",
-                string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"Tração com A_n/A_g = {givenRatio ?? 1:0.###} e C_t = {givenCt ?? 1:0.###} do critério da barra (ligação fora do modelo)."), Nbr8800.Ref("5.2.5")));
+                string.Create(pt, $"Tração com A_n/A_g = {givenRatio ?? 1:0.###} e C_t = {givenCt ?? 1:0.###} do critério da barra (ligação fora do modelo)."), Nbr8800.Ref("5.2.5")));
             return Nbr8800Tension.Resistance(ag, (givenRatio ?? 1) * ag, givenCt ?? 1, steel, force);
         }
 
@@ -1363,13 +1367,59 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return Nbr8800Tension.Resistance(ag, ag, 1.0, steel, force);
         }
 
-        var (an, ct) = ends.Select(d => (An: d.NetArea(ag), Ct: d.Ct(ag))).MinBy(e => e.An * e.Ct);
+        var known = ends.Select(d => (An: d.NetArea(ag), Ct: d.Ct(ag))).MinBy(e => e.An * e.Ct);
         // A ligação do modelo vence o critério digitado; se os dois divergem, um deles está errado e o usuário precisa saber.
-        if ((givenRatio is { } gr && Math.Abs(gr - an / ag) > 0.02) || (givenCt is { } gc && Math.Abs(gc - ct) > 0.02))
+        // Com uma ponta só no modelo, o critério vale para a outra e não há com o que comparar.
+        if (ends.Count == 2 && ((givenRatio is { } gr && Math.Abs(gr - known.An / ag) > 0.02) || (givenCt is { } gc && Math.Abs(gc - known.Ct) > 0.02)))
             notes.Add(new(CriteriaIssueKind.Note, "TRACAO_CRITERIO_DIVERGE",
-                string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"A ligação do modelo dá A_n/A_g = {an / ag:0.###} e C_t = {ct:0.###}, diferentes do critério da barra (A_n/A_g = {givenRatio?.ToString("0.###", CultureInfo.GetCultureInfo("pt-BR")) ?? "vazio"}, C_t = {givenCt?.ToString("0.###", CultureInfo.GetCultureInfo("pt-BR")) ?? "vazio"}). Vale a ligação; confira qual está certa."),
+                string.Create(pt, $"A ligação do modelo dá A_n/A_g = {known.An / ag:0.###} e C_t = {known.Ct:0.###}, diferentes do critério da barra (A_n/A_g = {givenRatio?.ToString("0.###", pt) ?? "vazio"}, C_t = {givenCt?.ToString("0.###", pt) ?? "vazio"}). Vale a ligação; confira qual está certa."),
                 Nbr8800.Ref("5.2.5")));
+        var (an, ct) = known;
+        if (ends.Count == 1)
+        {
+            // A ponta sem ligação no modelo pode ser a pior (achado da varredura com ligações geradas, 25/12): sem o critério,
+            // fica a pendência; com ele, a pior das duas pontas.
+            if (given && (givenRatio ?? 1) * (givenCt ?? 1) * ag < an * ct)
+                (an, ct) = ((givenRatio ?? 1) * ag, givenCt ?? 1);
+            notes.Add(given
+                ? new(CriteriaIssueKind.Note, "TRACAO_PELO_CRITERIO", string.Create(pt, $"Uma ponta sem ligação no modelo: nela valem A_n/A_g = {givenRatio ?? 1:0.###} e C_t = {givenCt ?? 1:0.###} do critério da barra, e a tração usa a pior das duas pontas."), Nbr8800.Ref("5.2.5"))
+                : new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração pela ligação de uma ponta só: a outra ponta não tem ligação no modelo e ficou com área líquida igual à bruta e C_t = 1.", Nbr8800.Ref("5.2.4")));
+        }
+
         return Nbr8800Tension.Resistance(ag, Math.Max(an, 1e-9), Math.Max(ct, 1e-9), steel, force); // linha que come a seção inteira reprova, sem exceção
+    }
+
+    /// <summary>
+    /// Ponta sem ligação no modelo onde a barra continua reta, com a mesma seção, na barra seguinte (perna de torre, banzo
+    /// dividido nos nós): não há furo ali, então A_n = A_g e C_t = 1 sem pendência. Nas demais pontas sem ligação o resultado
+    /// continua nulo (ponta desconhecida, que pode ser a pior).
+    /// </summary>
+    private sealed class ContinuousEnds(StructuralModel model, INetSections inner) : INetSections, IFlangeBraces
+    {
+        private static readonly NetSectionData Plain = new(0, []);
+
+        public NetSectionData? At(int member, bool atStart)
+        {
+            if (inner.At(member, atStart) is { } data)
+                return data;
+            var m = model.Members.FirstOrDefault(x => x.Id == member);
+            if (m is null)
+                return null;
+            var (node, other) = atStart ? (m.Start, m.End) : (m.End, m.Start);
+            var away = Direction(other, node);
+            return model.Members.Any(x => x.Id != member && x.Section.Name == m.Section.Name
+                && (x.Start.Id == node.Id ? Direction(x.End, node) : x.End.Id == node.Id ? Direction(x.Start, node) : (0.0, 0.0, 0.0)) is var d
+                && away.Item1 * d.Item1 + away.Item2 * d.Item2 + away.Item3 * d.Item3 < -0.999) ? Plain : null;
+        }
+
+        public IReadOnlyList<double> BottomBraces(int member) => inner is IFlangeBraces fb ? fb.BottomBraces(member) : [];
+
+        private static (double, double, double) Direction(Node to, Node from)
+        {
+            var (x, y, z) = (to.X - from.X, to.Y - from.Y, to.Z - from.Z);
+            var l = Math.Sqrt(x * x + y * y + z * z);
+            return l > 0 ? (x / l, y / l, z / l) : (0, 0, 0);
+        }
     }
 
     private static string LyingNote(string bending, double lb, MemberDesign design) =>
