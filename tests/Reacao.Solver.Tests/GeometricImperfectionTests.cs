@@ -46,6 +46,33 @@ public class GeometricImperfectionTests
     }
 
     /// <summary>
+    /// A diagonal que encurta com o desaprumo levava a carga trapezoidal até o comprimento antigo, fora da barra, e o
+    /// cálculo parava (exemplo completo em P-Delta com as ligações geradas). O que é medido na barra acompanha a barra.
+    /// </summary>
+    [Fact]
+    public void Carga_ate_a_ponta_de_uma_barra_que_encurta_continua_na_ponta()
+    {
+        var model = StructuralModel.Plane();
+        var (a, b) = (model.AddPlaneNode(1, 5, 0), model.AddPlaneNode(2, 0, 3));
+        model.AddSupport(Support.Fixed(a));
+        var bar = Frame(1, a, b);
+        model.AddMember(bar);
+        var load = new LoadCase("G");
+        load.Add(new MemberDistributedLoad(bar, LoadDirection.GlobalZ, -1, -2, bar.Length / 2, bar.Length));
+        load.Add(new MemberPointLoad(bar, LoadDirection.GlobalZ, -3, bar.Length));
+        model.AddLoadCase(load);
+
+        var imperfect = GeometricImperfection.Sway(model, 1, 0);
+
+        var shorter = imperfect.GetMember(1).Length;
+        Assert.True(shorter < bar.Length);
+        var moved = imperfect.LoadCases[0];
+        Near(shorter / 2, moved.DistributedLoads[0].StartPosition, absolute: 1e-12);
+        Near(shorter, moved.DistributedLoads[0].EndPosition!.Value, absolute: 1e-12);
+        Near(shorter, moved.PointLoads[0].Position, absolute: 1e-12);
+    }
+
+    /// <summary>
     /// Pilar biapoiado com curvatura inicial na forma do 1º modo de flambagem e amplitude e₀ = L/1000, sob P = 0,5·Pcr:
     /// a flecha adicional no meio é e₀·(P/Pcr)/(1 − P/Pcr) = e₀ (Timoshenko e Gere, Theory of Elastic Stability,
     /// 2ª ed., seção 1.12, barras com curvatura inicial). Com 16 barras e P-Delta, a diferença fica em 0,5%.
