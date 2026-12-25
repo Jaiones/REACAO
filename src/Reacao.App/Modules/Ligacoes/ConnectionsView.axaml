@@ -99,6 +99,7 @@
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <ToggleButton Content="{l:Tr connections.tab.loads}" IsChecked="{Binding ShowLoads}" />
                 <Button Content="{l:Tr connections.check}" Command="{Binding CheckModelCommand}" Classes="accent" ToolTip.Tip="{l:Tr connections.checkModel}" />
+                <Button Content="{l:Tr connections.addLug}" Command="{Binding AddLugCommand}" IsVisible="{Binding CanAddLug}" ToolTip.Tip="{l:Tr connections.addLug.tip}" />
                 <Button Content="{l:Tr connections.fem.stressButton}" Command="{Binding FemStressCommand}" />
                 <Button Content="{l:Tr connections.fem.plasticButton}" Command="{Binding FemPlasticCommand}" />
                 <Button Content="{l:Tr connections.fem.stiffnessButton}" Command="{Binding FemStiffnessCommand}" />

@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <None Include="Historico\*.zip" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Modelos\*.gz" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
