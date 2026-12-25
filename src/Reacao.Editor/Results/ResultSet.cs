@@ -261,6 +261,25 @@ public static class AnalysisRunner
     /// </summary>
     public static bool SpreadDeckPointLoads { get; set; } = true;
 
+    /// <summary>Código da mensagem "nenhuma combinação última porque a norma não as gerou" (limite de combinações).</summary>
+    public const string CombinationsMissingCode = "COMBINACOES_NAO_GERADAS";
+
+    /// <summary>
+    /// Sem combinação última no modelo, o motivo quando a geração da NBR 8681 passa do limite (galpão com ponte rolante):
+    /// o cálculo dos casos sai, mas nada é verificado, e a tela e o memorial precisam dizer por quê. Nulo nos outros casos
+    /// (outros erros dos critérios já aparecem na tabela de combinações).
+    /// </summary>
+    internal static string? CombinationsNotGenerated(StructuralModel model)
+    {
+        if (model.Combinations.Any(c => c.Kind is CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional or CombinationKind.User)
+            || !model.LoadCases.Any(c => c.Nature != LoadNature.Unspecified))
+            return null;
+        var rules = Reacao.Codes.Nbr.Nbr8681.Edition2025;
+        var limit = rules.Generate(model, model.Criteria ?? rules.NewCriteria()).Issues.FirstOrDefault(i => i.Kind == Reacao.Codes.CriteriaIssueKind.Error && i.Id == "LIMITE");
+        return limit is null ? null
+            : $"Nada foi verificado (barras, ligações e fundações): o modelo não tem combinação última e as combinações da NBR 8681 não foram geradas. {limit.Message}";
+    }
+
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         StructuralModel model;
@@ -281,6 +300,9 @@ public static class AnalysisRunner
             messages.Add(new ResultMessage(MessageSeverity.Error, "SEM_CASOS", "", []));
             return (model, messages, false);
         }
+
+        if (CombinationsNotGenerated(model) is { } why)
+            messages.Add(new ResultMessage(MessageSeverity.Error, CombinationsMissingCode, why, []));
 
         // Ligações gravadas (8.3): a rigidez S_i de cada uma entra como mola na ponta da barra apoiada, antes do modelo de
         // análise, que leva a mola ao trecho da ponta quando divide a barra.
