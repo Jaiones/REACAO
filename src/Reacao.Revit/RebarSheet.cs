@@ -43,6 +43,8 @@ internal static class RebarSheet
 
         return SheetArrange.Compose(doc, $"Folha: {the}", before, (part, warnings) =>
         {
+            if (host is FamilyInstance { StructuralType: StructuralType.Beam or StructuralType.Column })
+                Do(doc, "Junção com a laje", () => Whole(doc, host, warnings));
             AssemblyInstance? assembly = null;
             Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
             if (axes is not null)
@@ -82,6 +84,16 @@ internal static class RebarSheet
 
             return (sheet!, area);
         });
+    }
+
+    /// <summary>
+    /// A laje unida tira o topo da viga e do pilar, e o corte sairia com o estribo fora do concreto. Invertida a ordem da junção, a peça fica
+    /// inteira e a laje perde o encontro.
+    /// </summary>
+    private static void Whole(Document doc, Element host, List<string> warnings)
+    {
+        foreach (var floor in JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).OfType<Floor>().Where(f => JoinGeometryUtils.IsCuttingElementInJoin(doc, f, host)).ToList())
+            Try(warnings, "Junção com a laje", () => JoinGeometryUtils.SwitchJoinOrder(doc, floor, host));
     }
 
     /// <summary>Vista da montagem com concreto e armadura pintados, recortada em volta dos pontos.</summary>
@@ -355,8 +367,10 @@ internal static class RebarSheet
         double away, DimensionType style, string name, List<string> warnings)
     {
         var (low, high) = (corners.Min(p => p.DotProduct(along)), corners.Max(p => p.DotProduct(along)));
+        // A face de recorte não tem referência, mas a aresta dela com uma face da peça pode ter.
+        var edges = Edges(host).Where(e => Math.Abs(e.Direction.DotProduct(along)) < 1e-4).ToList();
         List<Reference> At(double end) => faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999 && Math.Abs(f.Origin.DotProduct(along) - end) < ModelReader.ToFeet(0.001))
-            .Select(f => f.Reference).Take(1).ToList();
+            .Select(f => f.Reference).Take(1).Concat(edges.Where(e => Math.Abs(e.At.DotProduct(along) - end) < ModelReader.ToFeet(0.001)).Select(e => e.Reference).Take(4)).ToList();
         List<Reference> Planes(params FamilyInstanceReferenceType[] types) => host is FamilyInstance f ? types.SelectMany(f.GetReferences).ToList() : [];
         IEnumerable<(Reference From, Reference To)> Pairs(List<Reference> from, List<Reference> to) => from.SelectMany(a => to.Select(b => (a, b)));
 
@@ -527,6 +541,14 @@ internal static class RebarSheet
         using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Where(f => f.Reference is not null)
             .Select(f => (s.At.OfVector(f.FaceNormal).Normalize(), s.At.OfPoint(f.Origin), f.Reference))).ToList();
+    }
+
+    /// <summary>Arestas retas da peça no modelo que aceitam cota.</summary>
+    private static List<(XYZ Direction, XYZ At, Reference Reference)> Edges(Element host)
+    {
+        using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
+        return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().Where(e => e.Reference is not null && e.AsCurve() is Line)
+            .Select(e => (s.At.OfVector(((Line)e.AsCurve()).Direction).Normalize(), s.At.OfPoint(e.Evaluate(0)), e.Reference))).ToList();
     }
 
     /// <summary>Pontos das arestas da peça no modelo.</summary>
