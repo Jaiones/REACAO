@@ -22,6 +22,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
 - Sapata com arrancamento e momento: pressão no solo com solução fechada, peso da sapata nas bielas e barras sugeridas mais econômicas; gravar a fundação não esconde os resultados.
+- Sapata isolada ganha a verificação de tombamento no ELU, com aproveitamento finito, inclusive com o pilar tracionado (antes a sapata que tombava saía como biela infinita, e com o pilar tracionado o tombamento não era visto no ELU). Confira de novo as sapatas de galpões leves.
 - Verificação de terças de chapa dobrada em segundos (galpão treliçado: de mais de 4 minutos para 3 s) e lançamento de panos dez vezes mais rápido.
 - Tabela de combinações mostra o nome inteiro dos casos de vento; editar um fator não troca mais o caso.
 - Gerador mantém as escolhas depois de gerar e usa seção de concreto com material de concreto.
