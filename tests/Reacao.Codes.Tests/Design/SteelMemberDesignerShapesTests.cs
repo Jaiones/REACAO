@@ -186,7 +186,7 @@ public class SteelMemberDesignerShapesTests
         // NBR 8800:2024, 5.2.8.1: o limite L/r ≤ 300 não vale para a barra redonda montada com pré-tensão. Barra de 8 m
         // com r = d/4 passa de 300 sem a marca e fica dispensada com ela.
         var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => q.Properties.Area)!;
-        MemberCheckResult Run(bool pretensioned)
+        MemberCheckResult Run(bool pretensioned, double moment = 0)
         {
             var model = new StructuralModel();
             model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 8, 0, 0), profile.ToCoreSection(), SteelGrades.A36.ToCoreMaterial())
@@ -194,13 +194,19 @@ public class SteelMemberDesignerShapesTests
                 Design = new MemberDesign { Pretensioned = pretensioned },
                 AxialLimit = AxialLimit.TensionOnly,
             });
-            return Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 1, 0, 0, 0, 0, 0), new(8, 1, 0, 0, 0, 0, 0)])));
+            return Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 1, 0, 0, 0, 0, 0), new(4, 1, 0, 0, 0, moment, 0), new(8, 1, 0, 0, 0, 0, 0)])));
         }
 
         Assert.True(Run(false).Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization > 1);
         var tight = Run(true);
         Assert.DoesNotContain(tight.Checks, c => c.Id == "nbr8800.esbeltez");
         Assert.Contains(tight.Notes, n => n.Id == "BARRA_PRETENSIONADA");
+
+        // O momento q·L²/8 do peso próprio da análise linear não existe na barra pré-tensionada (ela trabalha como cabo).
+        Assert.Contains(Run(false, 0.01).Checks, c => c.Id == "nbr8800.flexao");
+        var bent = Run(true, 0.01);
+        Assert.DoesNotContain(bent.Checks, c => c.Id is "nbr8800.flexao" or "nbr8800.interacao");
+        Assert.Contains(bent.Notes, n => n.Id == "BARRA_PRETENSIONADA_PESO_PROPRIO");
     }
 }
 

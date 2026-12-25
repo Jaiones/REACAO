@@ -14,6 +14,7 @@ public static partial class AssistantReports
     /// </summary>
     public static ConnectionReport Connections(ModelDocument document, string source, int? ligacao = null)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         if (ligacao is { } wanted && document.Connections.All(c => c.Id != wanted))
             throw new ProposalException($"A ligação {wanted} não existe no modelo.");
         var checks = new Dictionary<int, ConnectionCheckResult>();

@@ -1,0 +1,51 @@
+name: Desempenho diário
+
+# Mede o caminho do usuário (abrir, calcular, verificar, gerar ligações, memorial, P-Delta, fechar) em três modelos e abre
+# um issue quando algum passo passa do teto de tempo ou de memória (tests/Reacao.App.Tests/PerformanceWatchTests.cs).
+# Fica fora do CI dos PRs porque leva alguns minutos e quer a máquina só para ele.
+
+on:
+  schedule:
+    - cron: '43 5 * * *' # todo dia, 02:43 em Belém
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  desempenho:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build tests/Reacao.App.Tests -c Release
+      - run: dotnet build-server shutdown
+      - name: Medir
+        shell: bash # liga o pipefail
+        env:
+          DOTNET_gcServer: '1' # o mesmo coletor do aplicativo
+        run: >
+          dotnet test tests/Reacao.App.Tests --no-build -c Release --filter "FullyQualifiedName~PerformanceWatch"
+          --logger "console;verbosity=detailed" -- xUnit.Explicit=only | tee medida.log
+      - name: Abrir issue se passou do teto
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXECUCAO: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create desempenho --color D93F0B --description "Passo mais lento ou com mais memória que o teto" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          corpo="A medição diária de desempenho falhou no commit ${GITHUB_SHA::8}.
+
+          $(grep -E 'limite [0-9]' medida.log | grep -vF '[xUnit' | sort -u | sed 's/^ */- /' || true)
+
+          Execução, com a tabela inteira: ${EXECUCAO}"
+          aberto=$(gh issue list --repo "$GITHUB_REPOSITORY" --label desempenho --state open --json number --jq '.[0].number')
+          if [ -n "$aberto" ]; then
+            gh issue comment "$aberto" --repo "$GITHUB_REPOSITORY" --body "$corpo"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label desempenho --title "Desempenho: passo acima do teto" --body "$corpo"
+          fi

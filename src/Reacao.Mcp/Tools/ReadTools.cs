@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Reacao.Core.Model;
 using Reacao.Core.IO;
 using Reacao.Editor.Assistant;
+using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
 using Reacao.Editor.Session;
@@ -202,7 +203,10 @@ public sealed class ReadTools
         {
             // O mesmo arquivo, sem mudar, devolve o mesmo documento: assim o cálculo guardado em AssistantReports.Analyze vale.
             if (lastOpen is { } last && last.Key == key)
+            {
+                ProfileScope.Enter(last.Document);
                 return (last.Document, full, full);
+            }
         }
 
         var session = new DocumentSession();
@@ -217,6 +221,8 @@ public sealed class ReadTools
 
         lock (OpenLock)
             lastOpen = (key, session.Document);
+        // Os perfis do usuário deste arquivo valem até o fim do pedido, sem passar para um pedido em paralelo.
+        ProfileScope.Enter(session.Document);
         return (session.Document, full, full);
     }
 

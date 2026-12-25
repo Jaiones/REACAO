@@ -106,4 +106,46 @@ public class TimberModelBuiltUpTests
         Assert.Contains(splice.Pending(), n => n.Id == "MADEIRA_LIGACAO_ESPACAMENTOS"); // "atende com pendência"
         Assert.DoesNotContain(results.Single(x => x.MemberId == 1).Checks, c => c.Id.StartsWith("nbr7190.entalhe", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Furos_e_entalhe_das_ligacoes_saem_da_area()
+    {
+        // O mesmo nó do teste acima. NBR 7190-1:2022, 6.3.2 e 6.3.3: tensões na área líquida. Banzo 6 × 16 cm:
+        // entalhe e·b = 3 × 6 = 18 cm²; 4 parafusos de 12,5 mm (furo d + 1 mm, 7.1.11), a2 = 4d e a4,c = 3d (Tabela 14):
+        // cabem ⌊(16 − 6·1,25)/5⌋ + 1 = 2 numa seção, 2 × 1,35 × 6 = 16,2 cm². Vale a pior ponta.
+        var model = new StructuralModel();
+        var n1 = model.AddNode(1, 0, 0, 0);
+        var n2 = model.AddNode(2, 3, 0, 0);
+        var n3 = model.AddNode(3, 3 * Math.Cos(Math.PI / 6), 0, 3 * Math.Sin(Math.PI / 6));
+        var n4 = model.AddNode(4, -3, 0, 0);
+        var mat = TimberClasses.D30.ToCoreMaterial(1);
+        model.AddMember(new Member(1, n1, n2, Rectangle(0.06, 0.16), mat));
+        model.AddMember(new Member(2, n1, n3, Rectangle(0.06, 0.12), mat));
+        model.AddMember(new Member(3, n4, n1, Rectangle(0.06, 0.16), mat));
+        model.AddMember(new Member(4, n2, n3, Rectangle(0.06, 0.16), mat));
+        model.TimberJoints =
+        [
+            new TimberJoint(1, 1, [2, 1], TimberJointKind.Notch) { Depth = 0.03, Heel = 0.15 },
+            new TimberJoint(2, 1, [3, 1], TimberJointKind.Dowel) { Fastener = new(TimberFastenerType.Bolt, 0.0125, 400_000), Count = 4, ShearPlanes = 2, T1 = 0.06, T2 = 0.06 },
+        ];
+        var forces = new Forces(id => id switch
+        {
+            2 => [new(0, -20, 0, 0, 0, 0, 0), new(3, -20, 0, 0, 0, 0, 0)],
+            _ => [new(0, 10, 0, 0, 0, 0, 0), new(3, 10, 0, 0, 0, 0, 0)],
+        });
+        var results = new TimberMemberDesigner().Check(model, forces);
+        double Tension(int id) => results.Single(x => x.MemberId == id).Checks.Single(c => c.Id == "nbr7190.tracao").Utilization;
+
+        Assert.Equal(10 / (0.0096 - 0.0018) / D30.Ft0d, Tension(1), 9);
+        Assert.Equal(10 / (0.0096 - 2 * 0.0135 * 0.06) / D30.Ft0d, Tension(3), 9);
+        Assert.Equal(20 / 0.0072 / D30.Fc0d, results.Single(x => x.MemberId == 2).Checks.Single(c => c.Id == "nbr7190.compressao").Utilization, 9);
+        Assert.Equal(10 / 0.0096 / D30.Ft0d, Tension(4), 9);
+        Assert.Contains(results.Single(x => x.MemberId == 1).Notes, n => n.Id == "MADEIRA_AREA_LIQUIDA");
+        Assert.Contains(results.Single(x => x.MemberId == 4).Notes, n => n.Id == "MADEIRA_AREA_BRUTA");
+
+        // Pino sem diâmetro não dá para descontar: pendência.
+        model.TimberJoints = [new TimberJoint(2, 1, [3, 1], TimberJointKind.Notch)];
+        var pending = new TimberMemberDesigner().Check(model, forces).Single(x => x.MemberId == 1);
+        Assert.Contains(pending.Pending(), n => n.Id == "MADEIRA_AREA_LIQUIDA_PENDENTE");
+    }
 }

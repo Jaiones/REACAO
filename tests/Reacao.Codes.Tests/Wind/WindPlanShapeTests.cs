@@ -51,6 +51,22 @@ public class WindPlanShapeTests
         Assert.Contains(g.Warnings, w => w.StartsWith("Planta não retangular") && w.Contains("túnel virtual"));
     }
 
+    /// <summary>
+    /// Cobertura plana do U a 90°: o retângulo envolvente dá −0,8 na metade de barlavento (EFI) e −0,4 na de sotavento
+    /// (GHJ), média −0,6 (h/b = 0,3, Tabela 7); o túnel virtual deu −0,82 na cobertura do U. Toda a cobertura leva −0,8.
+    /// </summary>
+    [Fact]
+    public void NonRectangularRoofGetsTheWorstSuction()
+    {
+        var model = Building(U);
+        var g = Run(model);
+        var roof = g.Cases.Single().Case.PanelLoads.Single(l => l.Panel == 100).Value;
+        var rect = Run(Building([(0, 0), (30, 0), (30, 20), (0, 20)])).Cases.Single().Case.PanelLoads.Single(l => l.Panel == 100).Value;
+        Assert.Equal(-0.8 * g.DynamicPressure, -Math.Abs(roof), 6);
+        Assert.True(Math.Abs(roof) > Math.Abs(rect) + 0.1 * g.DynamicPressure, $"{roof} x {rect}");
+        Assert.Contains("planta não retangular", g.Memorial!.ToText());
+    }
+
     [Fact]
     public void RectangleHasNoPlanWarning() =>
         Assert.DoesNotContain(Run(Building([(0, 0), (30, 0), (30, 20), (0, 20)])).Warnings, w => w.StartsWith("Planta não retangular"));
