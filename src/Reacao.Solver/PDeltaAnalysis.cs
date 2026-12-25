@@ -166,6 +166,7 @@ public static class PDeltaAnalysis
         // Barras só de tração frouxas que a flambagem esticaria (corrente de terça, X): mantidas ligadas (PDELTA_TIRANTES_MANTIDOS).
         var held = new HashSet<int>();
         (MechanismException Error, int Iteration)? lost = null;
+        var turns = new LinearStaticAnalysis.OneSidedTurns();
         for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
             AnalysisScope.Step(iteration - 1, 0);
@@ -186,9 +187,10 @@ public static class PDeltaAnalysis
                 ordering = nearby = options.Nearby;
                 var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
                 nextInactive.ExceptWith(held);
+                nextInactive.ExceptWith(turns.Neutral);
                 if (!nextInactive.SetEquals(inactive))
                 {
-                    inactive = nextInactive;
+                    inactive = turns.Next(inactive, nextInactive);
                     sameSet = false;
                 }
 
@@ -240,9 +242,17 @@ public static class PDeltaAnalysis
                     Math.Abs(kv.Value.Nxy - membrane[kv.Key].Nxy),
                 }))
                 .DefaultIfEmpty(0).Max();
+            // Barras sem esforço normal (só fletidas, estrutura isostática): o que muda de uma iteração para outra é arredondamento,
+            // desprezível diante da cortante e da rigidez da própria barra.
+            bool Settled()
+            {
+                var forces = result.EndForces.Select(e => Math.Max(Math.Abs(e.FyI), Math.Abs(e.FzI))).DefaultIfEmpty(0).Max();
+                return change <= Math.Max(1e-3 * tolerance * forces, 1e-14 * model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area).DefaultIfEmpty(0).Min());
+            }
+
             axial = next;
             membrane = nextMembrane;
-            var converged = sameSet && (change <= tolerance * scale || scale == 0) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon);
+            var converged = sameSet && (change <= tolerance * scale || scale == 0 || Settled()) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon);
             if (converged && refinedWith is not null
                 && !(snapshot.Stiffness.Size >= LargeSystem && Linear.Definiteness.Confirm(snapshot.Stiffness, refinedWith)))
             {
@@ -262,6 +272,7 @@ public static class PDeltaAnalysis
                     $"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.",
                     ("iteracoes", iteration)));
                 LinearStaticAnalysis.AddSlackNotes(model, inactive, notes);
+                turns.AddNotes(limited, snapshot, notes);
                 if (held.Count > 0)
                 {
                     var ids = held.Order().ToList();
