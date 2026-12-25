@@ -26,6 +26,30 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void SoilFrictionFromTheFileChecksTheSliding()
+    {
+        // Formato 42: μ gravado na fundação. FS·H ≤ μ·(N + W): H = 50 kN (30, 40), N = 1000, W = 25·2·2·0,6 = 60 kN.
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300, SoilFriction = 0.5 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000, Ha: 30, Hb: 40), new("ELU", true, 1400)];
+        var r = FoundationDesigner.Check(f, _ => loads, At);
+        Assert.Equal(1.5 * 50 / (0.5 * 1060), r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
+    }
+
+    [Fact]
+    public void FillOverTheFootingAddsToTheSoilAndHoldsTheUplift()
+    {
+        // Sapata 2 × 2 × 0,6 com 1 m de aterro (formato 38), pilar 0,4 × 0,4: W = 25·2·2·0,6 + 18·1·(4 − 0,16) = 60 + 69,12
+        // (18 kN/m³ quando só vem a altura, NBR 6120). Solo: (1000 + 129,12)/4/300; arrancamento: 100/(0,9·129,12).
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300, FillHeight = 1 };
+        Assert.Equal(69.12, FoundationDesigner.FillWeight(f), 9);
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 1000), new("ELU", true, -100)], At);
+        Assert.Equal(1129.12 / 4 / 300, r.Checks.Single(k => k.Id == "SOLO").Utilization, 9);
+        Assert.Equal(100 / (0.9 * 129.12), r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
+        Assert.Equal(20 * 1 * 3.84, FoundationDesigner.FillWeight(f with { FillUnitWeight = 20 }), 9);
+    }
+
+    [Fact]
     public void EdgeFootingComparesTheRequiredWidth()
     {
         // Sapata 2,0 (ao longo da viga) × 1,5, pilar 0,3 na divisa: e = 0,85, folga 0; viga até o nó 2, ℓ = 5.
@@ -39,11 +63,12 @@ public class FoundationRecordTests
     [Fact]
     public void CombinedFootingCentredOnTheResultantHasUniformPressure()
     {
-        // Pilares 600 e 400 kN a 4 m: resultante a 1,6 m do pilar 1; sapata 6 × 1 centrada nela, σ = 1000/6.
+        // Pilares 600 e 400 kN a 4 m: resultante a 1,6 m do pilar 1; sapata 6 × 1 × 0,8 centrada nela, com o peso
+        // 25·6·1·0,8 = 120 kN: σ = 1120/6.
         var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
         { SoilPressure = 200, OffsetX = 1.6 };
         var r = FoundationDesigner.Check(f, n => [new("ELS", false, n == 1 ? 600 : 400)], At);
-        Assert.Equal(1000 / 6.0 / 200, r.Checks.Single(k => k.Id == "SOLO").Utilization, 3);
+        Assert.Equal(1120 / 6.0 / 200, r.Checks.Single(k => k.Id == "SOLO").Utilization, 3);
     }
 
     [Fact]
@@ -54,13 +79,14 @@ public class FoundationRecordTests
         { Piles = piles, PileDiameter = 0.4, PileCapacity = 400 };
         IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1200), new("ELU", true, 1680)];
         var r = FoundationDesigner.Check(f, _ => loads, At);
-        var direct = FoundationDesigner.PileCapCheck(1, new PileCapData(4, 0.6 * Math.Sqrt(2), Math.PI / 4, 0.9, 0.4, 0.4, 0.4, 400, 0.05, 30), loads);
+        var direct = FoundationDesigner.PileCapCheck(1, new PileCapData(4, 0.6 * Math.Sqrt(2), Math.PI / 4, 0.9, 0.4, 0.4, 0.4, 400, 0.05, 30) { Weight = 25 * 1.8 * 1.8 * 0.9 }, loads);
         Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Select(k => k.Utilization).Select(u => Math.Round(u, 12)), new ToleranceComparer());
 
-        // Três estacas em L, pilar sobre a do canto deslocado: reações com o pilar fora do centroide.
+        // Três estacas em L, pilar sobre a do canto deslocado: reações com o pilar fora do centroide e o peso do bloco
+        // (25·1,8·1,8·0,9 = 72,9 kN) no centroide das estacas, sem momento.
         var odd = f with { Piles = [new(0.8, 0), new(-0.4, 0), new(-0.4, 1.2)] };
         var g = FoundationDesigner.Check(odd, _ => loads, At);
-        var expected = PileCap.Reactions([(0.8, 0), (-0.4, 0), (-0.4, 1.2)], 1200, -1200 * 0.4, -1200 * 0);
+        var expected = PileCap.Reactions([(0.8, 0), (-0.4, 0), (-0.4, 1.2)], 1200 + 72.9, -1200 * 0.4, -1200 * 0);
         Assert.Equal(expected.Max() / 400, g.Checks.Single(k => k.Id == "ESTACAS").Utilization, 9);
         Assert.Contains(g.Checks, k => k.Id == "BIELA_ESTACA");
     }

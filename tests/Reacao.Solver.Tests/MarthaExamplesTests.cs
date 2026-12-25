@@ -997,4 +997,85 @@ public class MarthaExamplesTests
         Check("8.5", "coluna CG em C", 75, M(r, cg, 0, 5), 1.5);
         Check("8.5", "coluna AC em C", 93, M(r, ac, 0, 5), 1.5);
     }
+
+    /// <summary>
+    /// Seção 10.7 (p. 307 a 312): envoltórias de viga biapoiada com balanços, A–G de 18 m em trechos de 3 m, apoios em
+    /// B (3 m) e F (15 m); carga permanente de 20 kN/m e trem-tipo com eixos de 20 e 10 kN a 3 m e 10 kN/m nos trechos
+    /// desfavoráveis. O livro tabela a permanente, os mínimos e máximos da carga móvel pelas linhas de influência e as
+    /// envoltórias. Sinal de Martha: cortante positivo quando sobe à esquerda da seção; momento positivo tracionando a
+    /// fibra de baixo. As pontas A e G ficam de fora: o livro põe ali o eixo de 20 kN sobre a própria seção (nota da
+    /// tabela). A linha de influência é amostrada a cada 1 cm: o salto do cortante na seção fica espalhado num
+    /// intervalo, e os cortantes saem até 0,2% abaixo do livro (os momentos, sem salto, saem exatos).
+    /// </summary>
+    [Fact]
+    public void S10_7_envoltorias_de_viga_com_balancos()
+    {
+        var (f, bars, permanent) = Martha10_7();
+        Member Right(double x) => bars.Single(m => Math.Abs(m.Start.X - x) < 1e-9);
+        // (rótulo, grandeza, permanente, móvel mín., máx., envoltória mín., máx.) da tabela do livro.
+        var rows = new (string Name, Func<AnalysisResult, double> Q, double G, double Min, double Max, double EnvMin, double EnvMax)[]
+        {
+            ("Q Bdir", r => r.InternalForcesAt(Right(3).Id, 0).Vz, 120, -8.75, 91.25, 111.25, 211.25),
+            ("Q C", r => r.InternalForcesAt(Right(6).Id, 0).Vz, 60, -12.5, 57.5, 47.5, 117.5),
+            ("Q D", r => r.InternalForcesAt(Right(9).Id, 0).Vz, 0, -31.25, 31.25, -31.25, 31.25),
+            ("Q E", r => r.InternalForcesAt(Right(12).Id, 0).Vz, -60, -57.5, 12.5, -117.5, -47.5),
+            ("Q Fesq", r => r.InternalForcesAt(bars.Single(m => Math.Abs(m.End.X - 15) < 1e-9).Id, 0.25).Vz, -120, -91.25, 8.75, -211.25, -111.25),
+            ("M B", r => r.InternalForcesAt(Right(3).Id, 0).My, -90, -105, 0, -195, -90),
+            ("M C", r => r.InternalForcesAt(Right(6).Id, 0).My, 180, -90, 195, 90, 375),
+            ("M D", r => r.InternalForcesAt(Right(9).Id, 0).My, 270, -75, 255, 195, 525),
+            ("M E", r => r.InternalForcesAt(Right(12).Id, 0).My, 180, -90, 195, 90, 375),
+            ("M F", r => r.InternalForcesAt(Right(15).Id, 0).My, -90, -105, 0, -195, -90),
+        };
+        var lines = MovingLoadAnalysis.InfluenceLines(f.Model, bars, 0.01, rows.Select(x => x.Q).ToList());
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var row = rows[i];
+            var g = row.Q(permanent);
+            var (max, min) = lines[i].Extremes(Martha10_7Train, 0.01, row.Name.StartsWith('M'));
+            Martha10_7Check($"{row.Name} permanente", row.G, g);
+            Martha10_7Check($"{row.Name} móvel mínimo", row.Min, min);
+            Martha10_7Check($"{row.Name} móvel máximo", row.Max, max);
+            Martha10_7Check($"{row.Name} envoltória mínima", row.EnvMin, g + min);
+            Martha10_7Check($"{row.Name} envoltória máxima", row.EnvMax, g + max);
+        }
+    }
+
+    /// <summary>
+    /// Seção 10.7, cortantes junto aos apoios do lado do balanço (Besq e Fdir): o livro dá −60 e +60 kN, com o eixo de
+    /// 20 kN na ponta do balanço e o de 10 kN encostado no apoio, do lado do balanço (o limite em que a linha de
+    /// influência ainda vale ∓1). A linha guarda os dois lados do salto na emenda das barras, com a carga um nada para
+    /// dentro de cada barra, e o eixo alcança o salto (antes saía ∓49,95 kN, 17% abaixo).
+    /// </summary>
+    [Fact]
+    public void S10_7_cortante_junto_ao_apoio_do_balanco()
+    {
+        var (f, bars, permanent) = Martha10_7();
+        var besq = bars.Single(m => Math.Abs(m.End.X - 3) < 1e-9);
+        var fdir = bars.Single(m => Math.Abs(m.Start.X - 15) < 1e-9);
+        var lines = MovingLoadAnalysis.InfluenceLines(f.Model, bars, 0.01, new Func<AnalysisResult, double>[]
+        {
+            r => r.InternalForcesAt(besq.Id, besq.Length).Vz,
+            r => r.InternalForcesAt(fdir.Id, 0).Vz,
+        });
+        Martha10_7Check("Q Besq móvel mínimo", -60, lines[0].Extremes(Martha10_7Train, 0.01).Min);
+        Martha10_7Check("Q Fdir móvel máximo", 60, lines[1].Extremes(Martha10_7Train, 0.01).Max);
+    }
+
+    private static readonly Vehicle Martha10_7Train = new("trem-tipo") { Axles = new[] { (0.0, 20.0), (3.0, 10.0) }, UniformLoad = 10 };
+
+    private static (Frame F, List<Member> Bars, AnalysisResult Permanent) Martha10_7()
+    {
+        var f = new Frame(1e5);
+        var bars = Enumerable.Range(0, 72).Select(i => f.Bar(0.25 * i, 0, 0.25 * (i + 1), 0)).ToList();
+        f.Support(3, 0, true, true);
+        f.Support(15, 0, false, true);
+        foreach (var m in bars) f.Uniform(m, -20);
+        return (f, bars, f.Run());
+    }
+
+    private void Martha10_7Check(string quantity, double book, double reacao)
+    {
+        _out.WriteLine($"10.7 | {quantity} | livro {book:G6} | Reação {reacao:G6}");
+        Assert.True(Math.Abs(reacao - book) <= Math.Max(0.002 * Math.Abs(book), 1e-6), $"10.7, {quantity}: livro {book}, obtido {reacao}.");
+    }
 }

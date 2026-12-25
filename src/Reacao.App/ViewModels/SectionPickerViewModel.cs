@@ -236,12 +236,69 @@ public sealed partial class SectionPickerViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(HasConnections));
+        FillSecond(value?.Option);
         _selectedConnection = Connections.FirstOrDefault();
         OnPropertyChanged(nameof(SelectedConnection));
         FillData();
     }
 
     partial void OnSelectedConnectionChanged(ConnectionChoice? value) => FillData();
+
+    /// <summary>
+    /// Segundo perfil da disposição (formato 13): opcional nas duplas de peças diferentes ("o mesmo" primeiro), obrigatório
+    /// no U de capa e nas mesas de madeira. Vazio quando a disposição usa um perfil só.
+    /// </summary>
+    public ObservableCollection<Choice<CatalogProfile?>> SecondChoices { get; } = [];
+
+    [ObservableProperty]
+    private Choice<CatalogProfile?>? _selectedSecond;
+
+    public bool HasSecond => SecondChoices.Count > 0;
+
+    partial void OnSelectedSecondChanged(Choice<CatalogProfile?>? value)
+    {
+        if (!_fillingSecond)
+            Rebuild();
+    }
+
+    private bool _fillingSecond;
+
+    /// <summary>Perfis que podem ser a segunda peça: U para a capa, peça retangular de madeira para as mesas, senão os da mesma família.</summary>
+    private IEnumerable<CatalogProfile> SecondCandidates(CompositeOption o) => o.Arrangement switch
+    {
+        CompositeArrangement.CapChannel => AllSeries.SelectMany(s => s.Series.Family.Profiles)
+            .Where(p => p.Shape is ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel or ProfileShape.ColdFormedLippedChannel),
+        CompositeArrangement.TimberTee or CompositeArrangement.TimberI or CompositeArrangement.TimberBox =>
+            AllSeries.SelectMany(s => s.Series.Family.Profiles).Where(p => p.Shape == ProfileShape.TimberRectangle),
+        _ => AllSeries.FirstOrDefault(s => Selected is { } x && s.Series.Family.Profiles.Contains(x.Profile))?.Series.Family.Profiles ?? [],
+    };
+
+    /// <summary>Primeiro candidato com que a disposição monta (o U de capa precisa ser mais largo que a mesa, por exemplo).</summary>
+    private CatalogProfile? DefaultSecond(CatalogProfile p, CompositeOption o) =>
+        SecondCandidates(o).FirstOrDefault(s => Build(p, o, o.Connections[0], Defaults(p, o), s) is not null);
+
+    private void FillSecond(CompositeOption? o, CatalogProfile? keep = null)
+    {
+        _fillingSecond = true;
+        SecondChoices.Clear();
+        if (o is not null && Selected is { } sel && o.Second != SecondProfile.None)
+        {
+            if (o.Second == SecondProfile.Optional)
+                SecondChoices.Add(new(Label("picker.second.same", "o mesmo perfil"), null));
+            // Na família do perfil (duplas), só os que montam com a 1ª ligação e os dados iniciais: o caixão pede a mesma altura.
+            // Nos de outro catálogo (U de capa, mesas de madeira) a lista é longa: todos, e o que não monta diz o motivo.
+            var candidates = SecondCandidates(o).Distinct();
+            if (o.Second == SecondProfile.Optional)
+                candidates = candidates.Where(s => Build(sel.Profile, o, o.Connections[0], Defaults(sel.Profile, o), s) is not null);
+            foreach (var s in candidates)
+                SecondChoices.Add(new(s.Designation, s));
+            keep ??= o.Second == SecondProfile.Required ? DefaultSecond(sel.Profile, o) : null;
+        }
+
+        SelectedSecond = SecondChoices.FirstOrDefault(c => c.Value == keep) ?? SecondChoices.FirstOrDefault();
+        _fillingSecond = false;
+        OnPropertyChanged(nameof(HasSecond));
+    }
 
     /// <summary>Valores já digitados, para não se perderem ao trocar a ligação.</summary>
     private readonly Dictionary<string, ArrangementDataField> _typed = [];
@@ -309,13 +366,16 @@ public sealed partial class SectionPickerViewModel : ObservableObject
             SelectedArrangement = null;
             return;
         }
-        // O segundo perfil (peças diferentes) ainda não tem escolha na tela: ficam as disposições de um perfil só.
-        // A que não monta com este perfil (a cruz de um I de mesa larga, por exemplo) fica de fora: tile sem desenho confunde.
-        foreach (var o in CompositeSection.OptionsFor(Selected.Profile.Shape).Where(o => o.Second != SecondProfile.Required))
+        // A que não monta com este perfil (a cruz de um I de mesa larga, o U de capa sem U largo bastante) fica de fora:
+        // tile sem desenho confunde. A que pede o segundo perfil é desenhada com o primeiro candidato que monta.
+        foreach (var o in CompositeSection.OptionsFor(Selected.Profile.Shape))
         {
+            var second = o.Second == SecondProfile.Required ? DefaultSecond(Selected.Profile, o) : null;
+            if (o.Second == SecondProfile.Required && second is null)
+                continue;
             var outline = o.Arrangement == CompositeArrangement.Single
                 ? OutlineOf(Selected.Profile)
-                : OutlineOf(Build(Selected.Profile, o, o.Connections[0], Defaults(Selected.Profile, o)));
+                : OutlineOf(Build(Selected.Profile, o, o.Connections[0], Defaults(Selected.Profile, o), second));
             if (outline is not null)
                 Arrangements.Add(new ArrangementTile(o, outline));
         }
@@ -363,7 +423,7 @@ public sealed partial class SectionPickerViewModel : ObservableObject
 
         try
         {
-            Composite = new CompositeSection(Selected.Profile, SelectedArrangement.Option.Arrangement, SelectedConnection.Value, data);
+            Composite = new CompositeSection(Selected.Profile, SelectedArrangement.Option.Arrangement, SelectedConnection.Value, data, SelectedSecond?.Value);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -393,11 +453,11 @@ public sealed partial class SectionPickerViewModel : ObservableObject
         OnPropertyChanged(nameof(CanAccept));
     }
 
-    private static CompositeSection? Build(CatalogProfile p, CompositeOption o, CompositeConnection c, CompositeData d)
+    private static CompositeSection? Build(CatalogProfile p, CompositeOption o, CompositeConnection c, CompositeData d, CatalogProfile? second = null)
     {
         try
         {
-            return new CompositeSection(p, o.Arrangement, c, d);
+            return new CompositeSection(p, o.Arrangement, c, d, second);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -435,6 +495,9 @@ public sealed partial class SectionPickerViewModel : ObservableObject
             nameof(CompositeData.HaunchDepth) => Math.Round(h / 2), // entre a mesa e a altura do perfil
             nameof(CompositeData.OpeningHeight) => Math.Round(h / 2),
             nameof(CompositeData.FinalDepth) => Math.Round(h * 1.5),
+            // Furo com h/2: castelada em hexágono regular (passo √3·h_o, a_0 = h_o/√3); celular com passo 1,25·D.
+            nameof(CompositeData.OpeningPitch) => Math.Round(arrangement == CompositeArrangement.Castellated ? Math.Sqrt(3) * h / 2 : 1.25 * h / 2),
+            nameof(CompositeData.OpeningTopLength) => Math.Round(h / 2 / Math.Sqrt(3)),
             nameof(CompositeData.SlabWidth) => 1000,
             nameof(CompositeData.SlabThickness) => 100,
             nameof(CompositeData.ModularRatio) => 8,
@@ -485,6 +548,8 @@ public sealed partial class SectionPickerViewModel : ObservableObject
             return;
         SelectedArrangement = Arrangements.FirstOrDefault(a => a.Option.Arrangement == c.Arrangement) ?? SelectedArrangement;
         SelectedConnection = Connections.FirstOrDefault(x => x.Value == c.Connection) ?? SelectedConnection;
+        if (c.Second is { } second)
+            SelectedSecond = SecondChoices.FirstOrDefault(x => x.Value == second) ?? SelectedSecond;
         foreach (var f in DataFields)
         {
             var v = typeof(CompositeData).GetProperty(f.Name)!.GetValue(c.Data);
@@ -623,8 +688,10 @@ public sealed partial class SectionPickerViewModel : ObservableObject
         var d = CommandSearchViewModel.Fold(p.Designation.Replace(',', '.'));
         if (d.Contains(q, StringComparison.Ordinal))
             return true;
-        // "w360" acha "W 360 x ...": compara sem espaços.
-        return d.Replace(" ", "").Contains(q.Replace(" ", ""), StringComparison.Ordinal)
-               || (p.Alias is { } a && CommandSearchViewModel.Fold(a).Contains(q, StringComparison.Ordinal));
+        // "w360" acha "W 360 x ...", e "W 310x38,70" ou "W12X26" (designação em polegadas) acham o W 310 x 38,7: compara
+        // pela chave do catálogo (sem espaços, vírgula ou ponto, sem zeros à direita).
+        var k = ProfileCatalog.Key(q);
+        var (designation, alias) = p.SearchKeys;
+        return designation.Contains(k, StringComparison.Ordinal) || (alias?.Contains(k, StringComparison.Ordinal) ?? false);
     }
 }

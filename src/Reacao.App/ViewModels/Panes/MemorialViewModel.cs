@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
@@ -53,6 +54,9 @@ public sealed partial class MemorialViewModel : Document
     /// <summary>Resultados do último cálculo e o modelo do documento (números como o usuário vê).</summary>
     public Func<(ResultSet Set, StructuralModel Document)>? Source { get; init; }
 
+    /// <summary>Monta o memorial (padrão: <see cref="Reacao.Editor.Reports.ProjectMemorial.Build"/>); a janela passa a montagem guardada.</summary>
+    public Func<StructuralModel, ResultSet, ApostilaLevel, int?, ApostilaDocument>? Builder { get; init; }
+
     /// <summary>Pergunta onde gravar o HTML (nulo: cancelado).</summary>
     public Func<string, Task<string?>>? PickPath { get; init; }
 
@@ -75,30 +79,7 @@ public sealed partial class MemorialViewModel : Document
         Message = _l["memorial.running"];
         try
         {
-            return await Task.Run(() =>
-            {
-                var forces = new ResultDesignForces(set);
-                var concrete = model.Members.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).Select(m => m.Id).ToList();
-                var steel = model.Members.Where(m => m.Material.Kind != MaterialKind.Timber && !ConcreteMemberDesigner.IsConcrete(m.Material))
-                    .Select(m => m.Id).ToList();
-                var results = new List<MemberCheckResult>();
-                if (forces.Combinations.Any(c => c.Ultimate))
-                {
-                    if (steel.Count > 0)
-                        results.AddRange(new SteelMemberDesigner().Check(model, forces, steel));
-                    if (concrete.Count > 0)
-                        results.AddRange(new ConcreteMemberDesigner().Check(model, forces, concrete));
-                }
-
-                var doc = ApostilaDocument.Build(model, results.OrderBy(r => r.MemberId), level);
-                if (level != ApostilaLevel.Tutorial)
-                    return doc;
-                var member = chosen ?? results.Where(r => r.Checks.Count > 0).MaxBy(r => r.Utilization)?.MemberId ?? model.Members.FirstOrDefault()?.Id;
-                var caseResult = set.States.FirstOrDefault(s => s.Kind == ResultKind.Case && s.State is AnalysisResult)?.State as AnalysisResult;
-                return member is { } mid && caseResult is not null && set.Model!.Members.Any(m => m.Id == mid)
-                    ? doc with { Analysis = MemberWalkthroughBuilder.Explain(set.Model!, caseResult, mid) }
-                    : doc;
-            });
+            return await Task.Run(() => (Builder ?? Reacao.Editor.Reports.ProjectMemorial.Build)(model, set, level, chosen));
         }
         finally
         {

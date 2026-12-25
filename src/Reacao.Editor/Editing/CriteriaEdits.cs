@@ -25,6 +25,26 @@ public static class CriteriaEdits
         new("edit.setProject", d => d.Project == info ? d : d with { Project = info });
 
     /// <summary>Troca o motor oficial da análise, que é do projeto (formato 5, ADR 0048).</summary>
+    /// <summary>
+    /// Modelo espacial ou pórtico plano XZ. O plano exige todos os nós em Y = 0 e nenhuma casca, laje ou sólido; fora
+    /// disso, recusa com o motivo.
+    /// </summary>
+    public static EditCommand SetSpace(ModelSpace space) =>
+        new("edit.setSpace", d =>
+        {
+            if (d.Space == space)
+                return d;
+            if (space == ModelSpace.PlaneXZ)
+            {
+                if (d.Nodes.Values.Any(n => Math.Abs(n.Y) > 1e-6))
+                    throw new ArgumentException("O pórtico plano fica no plano XZ: todos os nós precisam ter Y = 0.");
+                if (d.Shells.Count + d.Plates.Count + d.Solids.Count > 0)
+                    throw new ArgumentException("Cascas, lajes e sólidos só entram no modelo espacial.");
+            }
+
+            return d with { Space = space };
+        });
+
     public static EditCommand SetEngine(AnalysisEngine engine) =>
         new("edit.setEngine", d => d.Analysis.Engine == engine ? d : d with { Analysis = d.Analysis with { Engine = engine } });
 
@@ -68,6 +88,11 @@ public static class CriteriaEdits
         });
 
     /// <summary>Número de modos da análise modal (1 a 200).</summary>
+    /// <summary>Efeito construtivo: casos permanentes aplicados pavimento a pavimento (<see cref="AnalysisSettings.ConstructionSequence"/>).</summary>
+    public static EditCommand SetConstructionSequence(bool on) =>
+        new("edit.setConstructionSequence", d => d.Analysis.ConstructionSequence == on ? d
+            : d with { Analysis = d.Analysis with { ConstructionSequence = on } });
+
     public static EditCommand SetModalModes(int modes) =>
         new("edit.setModal", d =>
         {

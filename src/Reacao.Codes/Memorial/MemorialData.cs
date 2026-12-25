@@ -11,7 +11,14 @@ public sealed record MemorialSection(string Name, double Area, double InertiaY, 
 /// <summary>Resumo do modelo para o memorial.</summary>
 public sealed record MemorialModel(
     ModelSpace Space, int Nodes, int Members, int Shells, int Solids, int Supports,
-    IReadOnlyList<MemorialMaterial> Materials, IReadOnlyList<MemorialSection> Sections);
+    IReadOnlyList<MemorialMaterial> Materials, IReadOnlyList<MemorialSection> Sections)
+{
+    /// <summary>Lajes e paredes.</summary>
+    public int Plates { get; init; }
+
+    /// <summary>Panos de carga.</summary>
+    public int Panels { get; init; }
+}
 
 /// <summary>Norma citada no memorial.</summary>
 public sealed record MemorialCode(string Id, string Designation, string Edition, string Title, DataStatus Status, string DataSource);
@@ -112,8 +119,17 @@ public static class MemorialBuilder
     {
         ArgumentNullException.ThrowIfNull(model);
         code ??= CodeRegistry.For(model);
-        var rules = code?.Actions;
         var criteria = model.Criteria;
+        var defaults = false;
+        if (criteria is null && code is null && model.Combinations.Any(c => c.IsGenerated))
+        {
+            // Sem critério gravado, o programa gera as combinações pela NBR 8681 com os valores padrão (como a tela faz).
+            code = Nbr.Nbr8681.Edition2025;
+            criteria = Nbr.Nbr8681.Edition2025.NewCriteria();
+            defaults = true;
+        }
+
+        var rules = code?.Actions;
 
         var materials = model.Members.Select(m => m.Material).Concat(model.Shells.Select(s => s.Material)).Concat(model.Solids.Select(s => s.Material))
             .Distinct()
@@ -128,9 +144,12 @@ public static class MemorialBuilder
                 model.Members.Count(x => x.SectionProfile().Any(st => st.Section.Equals(s)))))
             .ToList();
         var summary = new MemorialModel(
-            model.Space, model.Nodes.Count, model.Members.Count, model.Shells.Count, model.Solids.Count, model.Supports.Count, materials, sections);
+            model.Space, model.Nodes.Count, model.Members.Count, model.Shells.Count, model.Solids.Count, model.Supports.Count, materials, sections)
+        { Plates = model.Plates.Count, Panels = model.LoadPanels.Count };
 
         var issues = new List<CriteriaIssue>();
+        if (defaults)
+            issues.Add(new(CriteriaIssueKind.Note, "CRITERIOS_PADRAO", "Critérios padrão da norma de ações: o projeto não alterou nenhuma opção."));
         var generated = Array.Empty<GeneratedCombination>() as IReadOnlyList<GeneratedCombination>;
         IReadOnlyList<CaseCoefficients> perCase = Array.Empty<CaseCoefficients>();
         var options = new List<MemorialOption>();
@@ -204,5 +223,6 @@ public static class MemorialBuilder
         c.NodalLoads.Count + c.UniformLoads.Count + c.DistributedLoads.Count + c.PointLoads.Count + c.PointMoments.Count
         + c.DistributedMoments.Count + c.SupportDisplacements.Count + c.TemperatureLoads.Count + c.Elongations.Count
         + c.ShellPressures.Count + c.ShellTemperatures.Count + c.ShellPointLoads.Count + c.ShellEdgeLoads.Count
-        + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count;
+        + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
+        + c.PlatePressures.Count + c.PanelLoads.Count;
 }

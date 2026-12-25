@@ -1,0 +1,13 @@
+{
+  "cmd.model.opening": "Opening",
+  "tip.model.opening": "Opening in the slab (shaft, stair, hole): click the corners inside the slab and close on the first; the analysis mesh goes around it.",
+  "tool.opening.prompt0": "Opening: click the first corner, inside the slab · Esc exits",
+  "tool.opening.prompt1": "Opening: click the next corner; the first corner (or Enter) closes · Esc removes the last",
+  "tool.opening.done": "Opening made in slab L{0}.",
+  "plate.opening.outside": "The opening must lie entirely inside a slab, in its plane and outside the other openings.",
+  "edit.addOpening": "Add opening to slab",
+  "edit.removeOpening": "Remove opening from slab",
+  "plate.opening": "Opening {0}",
+  "plate.opening.value": "{0} corners · {1} m²",
+  "plate.opening.remove": "Remove"
+}

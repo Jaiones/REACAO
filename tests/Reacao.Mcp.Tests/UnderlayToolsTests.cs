@@ -205,12 +205,48 @@ public sealed class UnderlayToolsTests
         var info = Assert.Single(UnderlayTools.ReadUnderlay(model, ["PILARES", "FUROS", "PAREDE", "EIXOS"]));
 
         var c = info.Contornos!;
-        Assert.Equal(3, c.Count); // os eixos não fecham, e o retângulo da PAREDE encosta numa linha
-        Assert.Equal(new ContourInfo("PILARES", "retangulo", 15, 16, 0.2, 0.2, null), c.Single(x => x.Forma == "retangulo"));
+        Assert.Equal(4, c.Count); // os eixos não fecham; o retângulo da PAREDE encosta numa linha e sai mesmo assim
+        Assert.Equal(new ContourInfo("PILARES", "retangulo", 15, 16, 0.2, 0.2, null), c.Single(x => x.Camada == "PILARES" && x.Forma == "retangulo"));
+        Assert.Equal(new ContourInfo("PAREDE", "retangulo", 25.1, 10.1, 0.2, 0.2, null), c.Single(x => x.Camada == "PAREDE"));
         var circle = c.Single(x => x.Forma == "circulo");
         Assert.Equal((5.0, 16.0, 0.3), (circle.X, circle.Y, circle.Diametro!.Value));
         var l = c.Single(x => x.Camada == "FUROS");
         Assert.Equal(("poligono", 6.1, 11.1, 3.0, 3.0), (l.Forma, l.X, l.Y, l.Largura, l.Altura));
+    }
+
+    [Fact]
+    public void Contornos_que_dividem_um_lado_saem_os_dois()
+    {
+        // Dois pilares 20 × 20 lado a lado com o lado comum (pilar parede desenhado em dois trechos) e um eixo que
+        // termina num canto: saem os dois quadrados, nem o retângulo de fora nem a linha solta. Escala 0,01, origem (5, 10).
+        var (model, _) = Fixture(true,
+            Closed("PP", (0, 0), (20, 0), (20, 20), (0, 20)),
+            Closed("PP", (20, 0), (40, 0), (40, 20), (20, 20)),
+            new Line(new XYZ(40, 20, 0), new XYZ(100, 20, 0)) { Layer = new Layer("PP") });
+
+        var c = Assert.Single(UnderlayTools.ReadUnderlay(model, ["PP"])).Contornos!;
+
+        Assert.Equal([(5.1, 10.1), (5.3, 10.1)], c.Select(x => (x.X, x.Y)).OrderBy(x => x.X));
+        Assert.All(c, x => Assert.Equal("retangulo", x.Forma));
+    }
+
+    [Fact]
+    public void Paredes_que_se_cruzam_fecham_a_sala_e_a_linha_sobre_o_pilar_nao_o_parte()
+    {
+        // Sala 300 × 100 desenhada com quatro linhas soltas que passam dos cantos (sem ponta comum): fecha pelo cruzamento,
+        // centro (150, 50) → (6,5; 10,5) m. Pilar 20 × 20 em (500, 0)–(520, 20) com o eixo da parede passando no meio:
+        // sai inteiro, centro (510, 10) → (10,1; 10,1) m, e não as duas metades. Escala 0,01, origem (5, 10).
+        Line L(double x1, double y1, double x2, double y2) => new(new XYZ(x1, y1, 0), new XYZ(x2, y2, 0)) { Layer = new Layer("PAR") };
+        var (model, _) = Fixture(true,
+            L(-20, 0, 320, 0), L(-20, 100, 320, 100), L(0, -20, 0, 120), L(300, -20, 300, 120),
+            Closed("PAR", (500, 0), (520, 0), (520, 20), (500, 20)),
+            L(480, 10, 540, 10));
+
+        var c = Assert.Single(UnderlayTools.ReadUnderlay(model, ["PAR"])).Contornos!;
+
+        Assert.Equal(2, c.Count);
+        Assert.Contains(new ContourInfo("PAR", "retangulo", 6.5, 10.5, 3, 1, null), c);
+        Assert.Contains(new ContourInfo("PAR", "retangulo", 10.1, 10.1, 0.2, 0.2, null), c);
     }
 
     [Fact]

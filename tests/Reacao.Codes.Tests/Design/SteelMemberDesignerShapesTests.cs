@@ -28,13 +28,13 @@ public class SteelMemberDesignerShapesTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static MemberCheckResult Check(Section section, SectionForces[] stations, double length = 4)
+    private static MemberCheckResult Check(Section section, SectionForces[] stations, double length = 4, AxialLimit limit = AxialLimit.None)
     {
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0, 0);
         var b = model.AddNode(2, length, 0, 0);
         var design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = length }, Bottom = new() { UnbracedLength = length } } };
-        model.AddMember(new Member(1, a, b, section, SteelGrades.A36.ToCoreMaterial()) { Design = design });
+        model.AddMember(new Member(1, a, b, section, SteelGrades.A36.ToCoreMaterial()) { Design = design, AxialLimit = limit });
         return Assert.Single(new SteelMemberDesigner().Check(model, new Forces(stations)));
     }
 
@@ -63,8 +63,10 @@ public class SteelMemberDesignerShapesTests
         var profile = Find("L 50,80 x 4,76");
         var q = profile.Properties;
 
-        var tie = Check(profile.ToCoreSection(), [new(0, 30, 0, 0, 0, 0, 0), new(3, 30, 0, 0, 0, 0, 0)], 3);
+        var tie = Check(profile.ToCoreSection(), [new(0, 30, 0, 0, 0, 0, 0), new(2.5, 30, 0, 0, 0, 0, 0)], 2.5);
         Assert.Equal(30 / (q.Area * 250e3 / 1.10), tie.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        // Esbeltez (5.2.8.1) com o raio de giração mínimo, do eixo principal menor, e não com os eixos paralelos às abas.
+        Assert.Equal(2.5 / q.Rmin, tie.Checks.Single(c => c.Id == "nbr8800.esbeltez").Trail.Value, 9);
         Assert.Equal(CheckStatus.Ok, tie.Status);
 
         var strut = Check(profile.ToCoreSection(), [new(0, -10, 0, 0, 0, 0, 0), new(2, -10, 0, 0, 0, 0, 0)], 2);
@@ -79,6 +81,51 @@ public class SteelMemberDesignerShapesTests
         Assert.Contains(bent.Checks, c => c.Id.StartsWith("aisc360.flexao", StringComparison.Ordinal));
     }
 
+    private sealed class Tower(bool space) : INetSections
+    {
+        public NetSectionData? At(int member, bool atStart) => new(0.0175, [new NetChain([0.00476], [])], 0.05, 0.014) { SpaceTruss = space && atStart };
+    }
+
+    [Fact]
+    public void Cantoneira_de_torre_pela_trelica_espacial_e_perna_pelos_eixos_principais()
+    {
+        var profile = Find("L 50,80 x 4,76");
+        var q = profile.Properties;
+        var a = (Reacao.Catalogs.Sections.AngleSection)profile.Section;
+        var angle = new BuiltUpSections.Angle(q.Area, q.Ix, q.Iy, q.CentroidX, q.CentroidY, q.J, a.A, a.B, a.T, q.Rmin);
+        SectionForces[] push = [new(0, -10, 0, 0, 0, 0, 0), new(2, -10, 0, 0, 0, 0, 0)];
+        MemberCheckResult Run(bool space, MemberRole role)
+        {
+            var model = new StructuralModel();
+            var n1 = model.AddNode(1, 0, 0, 0);
+            var n2 = model.AddNode(2, 2, 0, 0);
+            model.AddMember(new Member(1, n1, n2, profile.ToCoreSection(), SteelGrades.A36.ToCoreMaterial()) { Design = new MemberDesign { Role = role } });
+            return Assert.Single(new SteelMemberDesigner(new Tower(space)).Check(model, new Forces(push)));
+        }
+
+        // Diagonal de torre (nó com barras em dois planos numa ponta): comprimento equivalente de 5.3.5.4.3.
+        var brace = Run(true, MemberRole.Brace);
+        Assert.Equal(10 / Nbr8800Compression.SingleAngle(angle, 2, A36, spaceTruss: true).Resistance, brace.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
+        Assert.Contains(brace.Checks.Single(c => c.Id == "nbr8800.compressao").Trail.All(), t => t.Norm?.Item == "5.3.5.4.3");
+        // Treliça plana: 5.3.5.4.2, como antes.
+        var plane = Run(false, MemberRole.Brace);
+        Assert.Contains(plane.Checks.Single(c => c.Id == "nbr8800.compressao").Trail.All(), t => t.Norm?.Item == "5.3.5.4.2");
+
+        // Perna: carregada pelas duas abas, sem o comprimento equivalente; flexão e flexo-torção nos eixos principais.
+        var leg = Run(true, MemberRole.Column);
+        var principal = Nbr8800Compression.AnglePrincipal(angle).Section;
+        var expected = Nbr8800Compression.Resistance(principal with
+        {
+            Elements = [new PlateElement("aba vertical", a.A, a.T, PlateGroup.AL3), new PlateElement("aba horizontal", a.B, a.T, PlateGroup.AL3)],
+        }, new UnbracedLengths(2, 2, 2), A36).Resistance;
+        Assert.Equal(10 / expected, leg.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
+        Assert.DoesNotContain(leg.Checks.Single(c => c.Id == "nbr8800.compressao").Trail.All(), t => t.Norm?.Item?.StartsWith("5.3.5.4", StringComparison.Ordinal) == true);
+        Assert.Contains(leg.Notes, n => n.Id == "CANTONEIRA_PERNA");
+        // Não passa da flambagem elástica pelo eixo principal menor (Euler, π²·E·A·r_min²/L², raio do catálogo).
+        var nLeg = 10 / leg.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization;
+        Assert.True(nLeg < Math.PI * Math.PI * 200e6 * q.Area * q.Rmin * q.Rmin / 4 / 1.10 * 1.05);
+    }
+
     [Fact]
     public void Secao_sem_referencia_ao_catalogo_acha_o_perfil_pelo_nome_e_pela_area()
     {
@@ -91,4 +138,69 @@ public class SteelMemberDesignerShapesTests
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.flexao.x");
         Assert.Equal("SECAO_SEM_CATALOGO", Check(section with { Name = "Perfil inventado" }, [new(0, 0, 0, 0, 0, 2, 0)]).Notes.Single().Id);
     }
+
+    /// <summary>
+    /// Barra redonda de linha de corrente, só tração (NBR 8800:2024): escoamento A_g·f_y/1,10 (5.2.2), parte rosqueada
+    /// min(0,75·A_b·f_u/1,35; A_b·f_y/1,10) (6.3.3.1) e L/r com r = d/4 (5.2.8.1). Contas à mão com d da área do catálogo.
+    /// </summary>
+    [Fact]
+    public void Barra_redonda_de_corrente_so_tracao()
+    {
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => q.Properties.Area)!;
+        var area = profile.Properties.Area;
+        var d = Math.Sqrt(4 * area / Math.PI);
+        var r = Check(profile.ToCoreSection(), [new(0, 3, 0, 0, 0, 0, 0), new(1.5, 3, 0, 0, 0, 0, 0)], 1.5);
+
+        Assert.Equal(3 / (area * 250e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
+        Assert.Equal(3 / Math.Min(0.75 * area * 400e3 / 1.35, area * 250e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.tracao.rosca").Utilization, 9);
+        Assert.Equal(1.5 / (d / 4) / 300, r.Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization, 9);
+
+        var pushed = Check(profile.ToCoreSection(), [new(0, -1, 0, 0, 0, 0, 0)], 1.5);
+        Assert.Contains(pushed.Notes, n => n.Id == "BARRA_REDONDA_SO_TRACAO");
+    }
+
+    /// <summary>
+    /// Corrente gerada (só de tração) com o peso próprio no vão: a compressão do par frouxo vira zero e o momento entra na
+    /// interação 5.5.1.2 com M_Rd da seção circular cheia, Z = d³/6 (D.2.5). N/N_Rd &lt; 0,2: N/(2·N_Rd) + M/M_Rd.
+    /// </summary>
+    [Fact]
+    public void Corrente_so_de_tracao_com_peso_proprio_soma_a_flexao()
+    {
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => q.Properties.Area)!;
+        var area = profile.Properties.Area;
+        var d = Math.Sqrt(4 * area / Math.PI);
+        var r = Check(profile.ToCoreSection(), [new(0, -0.2, 0.01, 0, 0, 0, 0), new(0.75, 1, 0, 0, 0, 0.002, 0), new(1.5, 1, -0.01, 0, 0, 0, 0)], 1.5, AxialLimit.TensionOnly);
+
+        Assert.DoesNotContain(r.Notes, n => n.Id == "BARRA_REDONDA_SO_TRACAO");
+        var nrd = area * 250e3 / 1.10;
+        var mrd = Math.Min(d * d * d / 6, 1.5 * Math.PI * d * d * d / 32) * 250e3 / 1.10;
+        Assert.Equal(1 / (2 * nrd) + 0.002 / mrd, r.Checks.Single(c => c.Id == "nbr8800.interacao").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "BARRA_REDONDA_PESO_PROPRIO");
+
+        var plain = Check(profile.ToCoreSection(), [new(0.75, 1, 0, 0, 0, 0.002, 0)], 1.5);
+        Assert.Contains(plain.Notes, n => n.Id == "BARRA_REDONDA_SO_TRACAO");
+    }
+    [Fact]
+    public void Barra_redonda_pre_tensionada_fica_fora_do_limite_de_300_com_a_condicao_na_nota()
+    {
+        // NBR 8800:2024, 5.2.8.1: o limite L/r ≤ 300 não vale para a barra redonda montada com pré-tensão. Barra de 8 m
+        // com r = d/4 passa de 300 sem a marca e fica dispensada com ela.
+        var profile = ProfileCatalogs.All.SelectMany(c => c.Families).First(f => f.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => q.Properties.Area)!;
+        MemberCheckResult Run(bool pretensioned)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 8, 0, 0), profile.ToCoreSection(), SteelGrades.A36.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Pretensioned = pretensioned },
+                AxialLimit = AxialLimit.TensionOnly,
+            });
+            return Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 1, 0, 0, 0, 0, 0), new(8, 1, 0, 0, 0, 0, 0)])));
+        }
+
+        Assert.True(Run(false).Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization > 1);
+        var tight = Run(true);
+        Assert.DoesNotContain(tight.Checks, c => c.Id == "nbr8800.esbeltez");
+        Assert.Contains(tight.Notes, n => n.Id == "BARRA_PRETENSIONADA");
+    }
 }
+

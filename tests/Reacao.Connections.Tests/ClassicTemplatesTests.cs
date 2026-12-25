@@ -15,14 +15,14 @@ public class ClassicTemplatesTests
     private const double H = 0.45, Tf = 0.0095;
 
     /// <summary>Viga no topo do pilar: o pilar termina no nó 1.</summary>
-    internal static StructuralModel Top()
+    internal static StructuralModel Top(Section? beam = null)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
         Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
         var top = model.AddNode(1, 0, 0, 3);
         model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), top, Profile("CS 300 x 62"), steel));
-        model.AddMember(new Member(2, top, model.AddNode(2, 6, 0, 3), Profile("VS 450 x 51"), steel));
+        model.AddMember(new Member(2, top, model.AddNode(2, 6, 0, 3), beam ?? Profile("VS 450 x 51"), steel));
         return model;
     }
 
@@ -125,6 +125,10 @@ public class ClassicTemplatesTests
         Assert.True(t > 0.016 || d > 0.020);
         var failing = ConnectionFem.Check(model, big, ConnectionFem.Analyze(model, big, loads, 0.06)).Where(x => x.Part > 0 && !x.Ok).Select(x => $"{x.Part} {x.Title}: {x.Utilization:0.00}").ToList();
         Assert.True(failing.Count == 0, string.Join("; ", failing));
+
+        // Degraus em paralelo (de 3 em 3 depois do primeiro) dão o mesmo degrau da subida um a um.
+        var ladder = ConnectionSizing.PlateRungs.Take(7).Select(r => Make(r.Thickness, r.Diameter)).ToList();
+        Assert.Equal(ConnectionSizing.Rung(model, ladder, loads, 0.06), ConnectionSizing.Rung(model, ladder, loads, 0.06, width: 3));
     }
 
     [Fact]
@@ -159,7 +163,7 @@ public class ClassicTemplatesTests
         var n1 = model.AddNode(1, 0, 0, 3);
         model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, column, steel));
         model.AddMember(new Member(7, n1, model.AddNode(11, 0, 0, 6), column, steel));
-        model.AddMember(new Member(2, n1, model.AddNode(2, 4, 0, 3), beam, steel));
+        model.AddMember(new Member(2, n1, model.AddNode(2, 4, 0, 3), beam, steel) { ConnectionAtStart = EndConnection.Pinned });
         Assert.DoesNotContain(ConnectionLibrary.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange), o => o.Fits);
 
         var c = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections));
@@ -229,9 +233,11 @@ public class ClassicTemplatesTests
         model.AddMember(new Member(1, model.AddNode(2, 0, 0, 3), n1, section, steel));
         model.AddMember(new Member(2, n1, model.AddNode(3, 6, 0, 3), section, steel));
 
-        var c = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), splices: true).Connections));
+        // Contínua no cálculo: emenda rígida mesmo com a escolha articulada (as liberações decidem).
+        Assert.IsType<SpliceConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), splices: true).Connections));
+        model.ReplaceMember(model.GetMember(2).WithConnections(EndConnection.Pinned, EndConnection.Rigid));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true), splices: true).Connections));
         Assert.Equal(2, c.Operations.OfType<PlateOperation>().Count());
-        Assert.IsType<SpliceConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true), splices: true).Connections));
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -60), Vector3.Zero) }, 0.05);
         var checks = ConnectionFem.Check(model, c, r);
@@ -312,6 +318,28 @@ public class ClassicTemplatesTests
     }
 
     [Fact]
+    public void Trecho_da_viga_vai_uma_altura_alem_da_ponta_da_misula()
+    {
+        // Com o trecho acabando na ponta da mísula (2·d), a carga entra em cima das soldas dela e elas saem quase o triplo
+        // (242 contra 85 kN/m; achado da ponte OpenSees). Passando uma altura além, 2 ou 3 alturas dão as mesmas soldas.
+        var model = Portal();
+        var c = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2);
+        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -50), new Vector3(0, 30, 0)) };
+        IReadOnlyDictionary<int, double> Welds(double depths)
+        {
+            var r = ConnectionFem.Analyze(model, c, loads, 0.05, depths);
+            var ids = c.Operations.OfType<WeldOperation>().Select(w => w.Id).ToHashSet();
+            return ConnectionFem.Check(model, c, r).Where(x => ids.Contains(x.Part)).GroupBy(x => x.Part).ToDictionary(g => g.Key, g => g.Max(x => x.Utilization));
+        }
+
+        var (two, three) = (Welds(2), Welds(3));
+        Assert.NotEmpty(two);
+        // Só as soldas que trabalham: com a alma e a mesa da mísula mais grossas (22/12), as delas ficam abaixo de 6% e a
+        // razão entre números tão pequenos não diz nada.
+        Assert.All(two.Where(w => three[w.Key] > 0.1), w => Assert.InRange(w.Value / three[w.Key], 0.9, 1.1));
+    }
+
+    [Fact]
     public void Joelho_com_misula_tem_a_chapa_na_mesa_do_pilar_e_a_misula_embaixo_da_viga()
     {
         var model = Portal();
@@ -326,11 +354,13 @@ public class ClassicTemplatesTests
         // cima, a 30 mm dela) e ganha o enrijecedor na mesa da mísula.
         Assert.Equal(Span(end, p => p.Z).Max, Span(ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -1), p => p.Z).Max, 1e-6);
         Assert.Equal(2, c.Operations.OfType<StiffenerOperation>().Count());
+        // Parafusos acima e abaixo da mesa de baixo da viga, que continua dentro da mísula (a arruela não bate na solda).
+        Assert.Equal(2, c.Operations.OfType<BoltOperation>().Count());
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -60), new Vector3(0, 150, 0)) }, 0.06);
         Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
-        var bolts = c.Operations.OfType<BoltOperation>().Single();
-        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+        var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
         Assert.NotEmpty(ConnectionGeometry.Welds(model, c));
     }
 
@@ -346,8 +376,23 @@ public class ClassicTemplatesTests
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), new Vector3(0, -60, 0)) }, 0.06);
         Assert.All(c.Operations.OfType<PlateOperation>(), p => Assert.Contains(r.Parts, x => x.Part == p.Id));
-        var bolts = c.Operations.OfType<BoltOperation>().Single();
-        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+        var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
+    }
+
+    [Fact]
+    public void Cumeeira_de_chapa_fina_solda_a_mesa_de_cima_na_malha()
+    {
+        // Achado da ponte OpenSees (22/12): chapa de 12,5 mm e viga a 10%, malha de 25 mm. A fileira de nós da mesa de cima
+        // mais perto da chapa ficava a 15,7 mm do plano médio dela, além da tolerância de 13,5 mm, e a mesa ficava sem solda.
+        var model = Portal();
+        var c = ClassicTemplates.ApexHaunch(model, 1, 2, 2, 3, thickness: 0.0125);
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), new Vector3(0, -60, 0)) }, 0.025);
+        // Solda chapa–mesas de cada lado (op. 5 na viga 2 e op. 15 na viga 3): elos junto à mesa de cima (z ≈ 7 + 0,225 m).
+        foreach (var op in new[] { 5, 15 })
+        {
+            Assert.Contains(r.WeldLinks, w => w.Operation == op && w.Point.Z > 7.17);
+        }
     }
 
     [Fact]
@@ -360,8 +405,80 @@ public class ClassicTemplatesTests
         Assert.Equal(3, made.Connections.Count);
         Assert.Contains(made.Connections, c => c.Node == 2 && c is GenericConnection g && g.Operations.OfType<PlateOperation>().Count(p => p.At.Plane == PartPlane.YZ) == 2);
         Assert.All(made.Connections.Where(c => c.Node != 2), c => Assert.Contains(((GenericConnection)c).Operations, o => o is PlateOperation { At.Plane: PartPlane.XZ }));
-        // Articulada: sem cumeeira.
-        Assert.DoesNotContain(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections, c => c.Node == 2);
+        // As pontas contínuas decidem: a escolha articulada dá o mesmo pórtico rígido.
+        Assert.Equal(made.Connections.Select(c => c.GetType()), ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections.Select(c => c.GetType()));
+        // Vigas rotuladas nos joelhos e na cumeeira: articuladas, sem cumeeira, mesmo com a escolha rígida.
+        model.ReplaceMember(model.GetMember(2).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        model.ReplaceMember(model.GetMember(3).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        var pinned = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections;
+        Assert.Equal(2, pinned.Count);
+        Assert.DoesNotContain(pinned, c => c.Node == 2);
+        Assert.Empty(ConnectionGenerator.Mismatches(model, pinned));
+    }
+
+    [Fact]
+    public void Pilar_continuo_com_viga_rigida_nas_duas_mesas_tem_um_jogo_de_enrijecedores_so()
+    {
+        // Antes as duas chapas estendidas punham os mesmos enrijecedores no pilar e eles se cruzavam (10,8 mm).
+        var model = Top();
+        var column = model.GetMember(1);
+        var beam = model.GetMember(2);
+        model.AddMember(new Member(4, model.GetNode(1), model.AddNode(5, 0, 0, 6), column.Section, column.Material));
+        model.AddMember(new Member(3, model.AddNode(4, -6, 0, 3), model.GetNode(1), beam.Section, beam.Material));
+        model.Connections = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections;
+        Assert.Equal(2, model.Connections.Count);
+        Assert.All(model.Connections, c => Assert.Equal(nameof(ClassicTemplates.ExtendedEndPlate), ((GenericConnection)c).Template));
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.NotEmpty(((GenericConnection)model.Connections[0]).Operations.OfType<StiffenerOperation>());
+        Assert.Empty(((GenericConnection)model.Connections[1]).Operations.OfType<StiffenerOperation>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Topo_do_pilar_com_viga_nas_duas_mesas_tem_uma_chapa_de_topo_so(bool continuous)
+    {
+        // Pilar de cobertura com viga dos dois lados: as duas ligações prolongam o pilar, a chapa de topo é só da primeira.
+        var model = Top();
+        var beam = model.GetMember(2);
+        var other = new Member(3, model.AddNode(4, -6, 0, 3), model.GetNode(1), beam.Section, beam.Material);
+        model.AddMember(continuous ? other : other.WithConnections(EndConnection.Rigid, EndConnection.Pinned));
+        if (!continuous)
+        {
+            model.ReplaceMember(beam.WithConnections(EndConnection.Pinned, EndConnection.Rigid));
+        }
+
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections;
+        Assert.Equal(2, made.Count);
+        var all = made.Select(c => c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c)).ToList();
+        Assert.All(all, g => Assert.Contains(g.Operations, o => o is ExtendOperation { Member: 1 }));
+        Assert.Single(all.SelectMany(g => g.Operations.OfType<StiffenerOperation>().Where(st => st.Member == 1 && Math.Abs(st.Position - st.Thickness / 2) < 1e-9)));
+    }
+
+    [Fact]
+    public void Ligacoes_que_contradizem_as_pontas_das_barras_sao_listadas()
+    {
+        var model = Portal();
+        model.AddMember(new Member(4, model.AddNode(5, 20, 0, 0), model.GetNode(4), model.GetMember(1).Section, model.GetMember(1).Material));
+
+        // Pórtico contínuo gerado (o gerador segue as pontas): nada contradiz.
+        Assert.Empty(ConnectionGenerator.Mismatches(model, ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections));
+
+        // Ligações geradas com as vigas rotuladas e depois as vigas voltam a ser contínuas: as dos joelhos ficam
+        // articuladas e a cumeeira sem ligação.
+        var hinged = Portal();
+        hinged.AddMember(new Member(4, hinged.AddNode(5, 20, 0, 0), hinged.GetNode(4), hinged.GetMember(1).Section, hinged.GetMember(1).Material));
+        hinged.ReplaceMember(hinged.GetMember(2).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        hinged.ReplaceMember(hinged.GetMember(3).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        var pinned = ConnectionGenerator.Mismatches(model, ConnectionGenerator.GeneratePreferred(hinged, new ConnectionPreference()).Connections);
+        Assert.Equal(new[] { (1, 2), (4, 3) }, pinned.Where(x => x.Kind == ConnectionMismatchKind.PinnedOnContinuousEnd).Select(x => (x.Node, x.Member)).Order());
+        Assert.Equal(new[] { 2, 3 }, pinned.Where(x => x.Kind == ConnectionMismatchKind.ContinuousWithoutConnection && x.Node == 2).Select(x => x.Member).Order());
+
+        // Viga liberada no joelho com ligação rígida.
+        var released = new Member(2, model.GetNode(1), model.GetNode(2), model.GetMember(2).Section, model.GetMember(2).Material) { ConnectionAtStart = EndConnection.Pinned };
+        model.ReplaceMember(released);
+        var knee = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2);
+        Assert.Equal(ConnectionMismatchKind.RigidOnReleasedEnd, Assert.Single(ConnectionGenerator.Mismatches(model, [knee]), x => x.Connection == 1).Kind);
     }
 
     [Fact]
@@ -378,8 +495,8 @@ public class ClassicTemplatesTests
         Assert.True(Span(end, p => p.X).Max - Span(end, p => p.X).Min <= 0.300 - 2 * 0.016 - 0.010 + 1e-9);
 
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(4, new Vector3(0, 0, -40), new Vector3(-80, 0, 0)) }, 0.06);
-        var bolts = c.Operations.OfType<BoltOperation>().Single();
-        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+        var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
     }
 
     /// <summary>Viga quebrada: VS 450 × 51 reta até x = 5 m e depois subindo a 20%.</summary>
@@ -425,6 +542,8 @@ public class ClassicTemplatesTests
     }
 
     /// <summary>Viga principal VS 450 × 51 no eixo y; duas VS 300 × 23 chegando pelos dois lados da alma (eixo x).</summary>
+    internal static StructuralModel TwoSidesModel() => TwoSides();
+
     private static StructuralModel TwoSides()
     {
         var model = new StructuralModel();
@@ -504,6 +623,9 @@ public class ClassicTemplatesTests
         // As metades começam nas faces da alma da principal (t_w/2 = 3,15 mm) e saem uma para cada lado; as da alma do mesmo lado em y.
         Assert.Equal(plates.Count / 2, plates.Count(p => Math.Abs(Span(p, q => q.X).Min - 0.00315) < 1e-9));
         Assert.Equal(plates.Count / 2, plates.Count(p => Math.Abs(Span(p, q => q.X).Max + 0.00315) < 1e-9));
+        // Rasgos na alma da principal: um para a chapa da alma e, na rígida, um em cada mesa.
+        Assert.Equal(moment ? 3 : 1, c.Operations.OfType<HoleOperation>().Count(h => h.Part == -1 && h.Width > 0 && h.Height > 0));
+        Assert.Equal(moment ? nameof(ClassicTemplates.MomentBeamToBeam) : nameof(ClassicTemplates.ThroughPlate), c.Template);
         var webs = plates.Take(1).Concat(plates.Skip(moment ? 3 : 1).Take(1)).ToList();
         Assert.Equal(Span(webs[0], q => q.Y).Min, Span(webs[1], q => q.Y).Min, 1e-9);
         Assert.Equal(Span(webs[0], q => q.Y).Max, Span(webs[1], q => q.Y).Max, 1e-9);
@@ -512,5 +634,122 @@ public class ClassicTemplatesTests
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), moment ? new Vector3(0, 30, 0) : Vector3.Zero) }, 0.05);
         var checks = ConnectionFem.Check(model, c, r);
         Assert.All(c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-3)), b => Assert.Contains(checks, x => x.Part == b.Id && x.Utilization > 0.01));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void Cantoneira_dobrada_liga_viga_obliqua_a_30_graus_na_alma(int side)
+    {
+        var model = TwoSides();
+        // Viga VS 300 × 23 chegando pelo lado −x da alma, a 30° da normal em planta.
+        model.AddMember(new Member(5, model.AddNode(6, -5 * Math.Cos(Math.PI / 6), side * 5 * Math.Sin(Math.PI / 6), 3), model.GetNode(1),
+            model.GetMember(3).Section, model.GetMember(3).Material));
+        var c = ClassicTemplates.SkewedClipAngle(model, 1, 1, 1, 5);
+        Assert.Equal(nameof(ClassicTemplates.SkewedClipAngle), c.Template);
+        var plates = c.Operations.OfType<PlateOperation>().Select(p => ConnectionGeometry.Plates(model, c).Single(x => x.Part == p.Id)).ToList();
+        // A aba no apoio fica encostada na face −x da alma (t_w/2 = 3,15 mm), e a viga cortada não entra na alma.
+        Assert.Equal(-0.00315, Span(plates[1], q => q.X).Max, 6);
+        Assert.True(Span(ConnectionGeometry.Members(model, c).Single(x => x.Part == -5), q => q.X).Max < -0.00315);
+        // As abas se encontram no canto: a distância entre as duas chapas é zero (até a espessura).
+        var gap = plates[0].Faces.SelectMany(f => f).Min(p => plates[1].Faces.SelectMany(f => f).Min(q => (p - q).Length));
+        Assert.True(gap < 0.009);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(5, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        var checks = ConnectionFem.Check(model, c, r);
+        Assert.All(c.Operations.OfType<BoltOperation>(), b => Assert.Contains(checks, x => x.Part == b.Id && x.Utilization > 0.01));
+    }
+
+    [Fact]
+    public void Banzo_de_escada_na_alma_tem_chapa_vertical_e_recorte_na_mesa()
+    {
+        var model = TwoSides();
+        // Banzo VS 300 × 23 subindo a 35° pelo lado −x da alma da VS 450 × 51.
+        var rise = Math.Tan(35 * Math.PI / 180);
+        model.AddMember(new Member(5, model.AddNode(6, -3, 0, 3 + 3 * rise), model.GetNode(1), model.GetMember(3).Section, model.GetMember(3).Material));
+        var c = ClassicTemplates.StairEndPlate(model, 1, 1, 1, 5);
+        Assert.Equal(nameof(ClassicTemplates.StairEndPlate), c.Template);
+        var plate = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 1);
+        var t = c.Operations.OfType<PlateOperation>().Single().Thickness;
+        // Chapa vertical encostada na face −x da alma (t_w/2 = 3,15 mm), com a altura do banzo cortado na vertical.
+        Assert.Equal((-0.00315 - t, -0.00315), (Math.Round(Span(plate, q => q.X).Min, 6), Math.Round(Span(plate, q => q.X).Max, 6)));
+        Assert.True(Span(plate, q => q.Z).Max - Span(plate, q => q.Z).Min > 0.3 * 0.75 / Math.Cos(35 * Math.PI / 180));
+        // O banzo sobe se afastando da viga: a face de cima passa pela mesa de cima dentro de b_f/2 e é recortada; a de
+        // baixo fica acima da mesa de baixo.
+        Assert.Equal(new[] { true }, c.Operations.OfType<CopeOperation>().Where(o => o.Member == 5).Select(o => o.Top));
+
+        // O gerador põe a mesma ligação no banzo (e nada a mais, porque as vigas horizontais não têm apoio).
+        var made = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections, x => x.SupportedMember == 5));
+        Assert.Equal(nameof(ClassicTemplates.StairEndPlate), made.Template);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(5, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        var bolts = c.Operations.OfType<BoltOperation>().Select(b => b.Id).ToHashSet();
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => bolts.Contains(x.Part) && x.Utilization > 0.01);
+    }
+
+    [Fact]
+    public void Banzo_de_escada_na_alma_por_cantoneira_tem_aba_em_paralelogramo()
+    {
+        var model = TwoSides();
+        // Banzo VS 300 × 23 subindo a 35° pelo lado −x da alma da VS 450 × 51 (mesmo caso da chapa de extremidade).
+        var rise = Math.Tan(35 * Math.PI / 180);
+        model.AddMember(new Member(5, model.AddNode(6, -3, 0, 3 + 3 * rise), model.GetNode(1), model.GetMember(3).Section, model.GetMember(3).Material));
+        var c = ClassicTemplates.StairClipAngle(model, 1, 1, 1, 5);
+        Assert.Equal(nameof(ClassicTemplates.StairClipAngle), c.Template);
+        var t = c.Operations.OfType<PlateOperation>().First().Thickness;
+        var plates = ConnectionGeometry.Plates(model, c);
+        // Aba na viga encostada na face −x da alma (t_w/2 = 3,15 mm).
+        var onGirder = plates.Single(p => p.Part == 3);
+        Assert.Equal(-0.00315 - t, Span(onGirder, q => q.X).Min, 1e-9);
+        Assert.Equal(-0.00315, Span(onGirder, q => q.X).Max, 1e-9);
+        // Aba no banzo: começa na face de fora da aba da viga, espessura t em y, e sobe com o banzo (paralelogramo).
+        var onStringer = plates.Single(p => p.Part == 2);
+        var (x0, x1) = Span(onStringer, q => q.X);
+        Assert.Equal(-0.00315 - t, x1, 1e-9);
+        Assert.Equal(t, Span(onStringer, q => q.Y).Max - Span(onStringer, q => q.Y).Min, 1e-9);
+        double Top(double x) => onStringer.Faces.SelectMany(f => f).Where(q => Math.Abs(q.X - x) < 1e-9).Max(q => q.Z);
+        Assert.Equal((x1 - x0) * rise, Top(x0) - Top(x1), 1e-9);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(5, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        var checks = ConnectionFem.Check(model, c, r);
+        foreach (var bolts in c.Operations.OfType<BoltOperation>())
+        {
+            Assert.Contains(checks, x => x.Part == bolts.Id && x.Utilization > 0.01);
+        }
+    }
+
+    [Fact]
+    public void Chapa_de_plataforma_ajustada_entre_as_mesas_sai_alem_da_ponta()
+    {
+        var model = TwoSides();
+        var c = ClassicTemplates.PlatformPlate(model, 1, 1, 1, 3);
+        Assert.Equal(nameof(ClassicTemplates.PlatformPlate), c.Template);
+        var plate = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 2);
+        // VS 450 × 51: d = 450, t_f = 9,5, b_f = 200, t_w = 6,3 mm. Entre as mesas (±215,5 mm) junto da alma, do lado −x
+        // até além da ponta da mesa (100 mm + folga + 2 distâncias de borda).
+        Assert.Equal(3.2155, Span(plate, q => q.Z).Max, 1e-9);
+        Assert.Equal(-0.00315, Span(plate, q => q.X).Max, 1e-9);
+        var bolts = c.Operations.OfType<BoltOperation>().Single();
+        Assert.Equal(-(0.100 + ClassicTemplates.Gap + 2 * bolts.Layout.EndDistance), Span(plate, q => q.X).Min, 1e-9);
+        // A viga secundária é cortada além da mesa, sem recorte.
+        Assert.Equal(0.100 + ClassicTemplates.Gap, c.Operations.OfType<CutOperation>().Single().Distance, 1e-9);
+
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -30), Vector3.Zero) }, 0.04);
+        Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == bolts.Id && x.Utilization > 0.01);
+    }
+
+    /// <summary>
+    /// W 200 x 26,6 (d = 207, t_f = 8,4 mm): entre as mesas cabem 190,2 mm, e as quatro linhas deixavam duas a 10 mm uma da
+    /// outra. A viga baixa fica com três linhas, todas a pelo menos 75 mm (2,7·d_b com parafuso de 27 mm, NBR 8800, 6.3.9).
+    /// </summary>
+    [Fact]
+    public void Chapa_estendida_em_viga_baixa_nao_encavala_as_linhas()
+    {
+        var w200 = new Section("W 200 x 26,6", 0.00342, 2.611e-5, 3.3e-6, 7.65e-8) { Profile = new CatalogReference(ProfileCatalogs.Gerdau.Name, "W 200 x 26,6") };
+        var model = Top(w200);
+        var c = ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange);
+        var rows = c.Operations.OfType<BoltOperation>().Select(b => b.At.Z).Order().ToList();
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows.Zip(rows.Skip(1), (a, b) => b - a), gap => Assert.True(gap >= 0.075));
     }
 }

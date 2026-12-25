@@ -30,7 +30,11 @@ public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start,
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
 /// <summary>Carga nodal do caso mostrado: força resultante em kN (eixos globais).</summary>
-public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Source = null);
+public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Source = null)
+{
+    /// <summary>Momento nodal: <see cref="Force"/> é o vetor do momento (regra da mão direita), desenhado com seta dupla.</summary>
+    public bool IsMoment { get; init; }
+}
 
 /// <summary>
 /// Carga distribuída numa barra do caso mostrado, entre os pontos <see cref="A"/> e <see cref="B"/> do eixo, com
@@ -39,6 +43,12 @@ public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Sou
 public sealed record SceneMemberLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direction, double StartValue, double EndValue, object? Source = null);
 
 /// <summary>Força concentrada numa barra do caso mostrado: ponto de aplicação e força (kN, eixos globais).</summary>
+/// <summary>
+/// Ação imposta sem seta (temperatura, alongamento, recalque): um valor com símbolo e unidade fixos (°C, °C/m, mm, rad),
+/// escrito no meio da barra ou no nó; <paramref name="Row"/> empilha os valores no mesmo ponto.
+/// </summary>
+public sealed record SceneImposed(Vec3 At, string Symbol, double Value, string Unit, int Row, int? MemberId, int? NodeId);
+
 public sealed record ScenePointLoad(int MemberId, Vec3 At, Vec3 Force, object? Source = null);
 
 /// <summary>
@@ -54,7 +64,11 @@ public sealed record ScenePanelBeamLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direc
 public sealed record ScenePanel(int Id, IReadOnlyList<Vec3> Corners, double Load, Vec3? Span = null, IReadOnlyList<Vec3>? Forces = null);
 
 /// <summary>Laje (placa do formato 7) como um objeto só: contorno, espessura (m) e a carga dela no caso mostrado (kN/m²).</summary>
-public sealed record ScenePlate(int Id, IReadOnlyList<Vec3> Corners, double Thickness, double Load);
+public sealed record ScenePlate(int Id, IReadOnlyList<Vec3> Corners, double Thickness, double Load)
+{
+    /// <summary>Aberturas da laje, pelos cantos.</summary>
+    public IReadOnlyList<IReadOnlyList<Vec3>> Openings { get; init; } = [];
+}
 
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
 public sealed record SceneShell(int Id, IReadOnlyList<Vec3> Corners);
@@ -137,6 +151,8 @@ public sealed class SceneModel
     /// <summary>Forças concentradas em barras do caso mostrado.</summary>
     public IReadOnlyList<ScenePointLoad> PointLoads { get; private init; } = [];
 
+    public IReadOnlyList<SceneImposed> Imposed { get; private init; } = [];
+
     /// <summary>Caixa envolvente dos nós e barras (vazia sem nada).</summary>
     public Bounds3 Bounds { get; }
 
@@ -162,6 +178,7 @@ public sealed class SceneModel
             Panels = H("panels") ? [] : Panels,
             PanelBeamLoads = noMembers ? [] : PanelBeamLoads,
             PointLoads = noMembers ? [] : PointLoads,
+            Imposed = noMembers ? Imposed.Where(i => i.MemberId is null).ToList() : Imposed,
             SolidFaces = H("solids") ? [] : SolidFaces,
             FoundationFaces = FoundationFaces,
         };
@@ -188,6 +205,7 @@ public sealed class SceneModel
             Panels = Panels.Where(x => panel(x.Id)).ToList(),
             PanelBeamLoads = PanelBeamLoads.Where(l => memberIds.Contains(l.MemberId)).ToList(),
             PointLoads = PointLoads.Where(l => memberIds.Contains(l.MemberId)).ToList(),
+            Imposed = Imposed.Where(i => i.MemberId is { } m ? memberIds.Contains(m) : kept.Contains(i.NodeId!.Value)).ToList(),
         };
     }
 
@@ -256,6 +274,7 @@ public sealed class SceneModel
         var nodal = new List<SceneNodalLoad>();
         var distributed = new List<SceneMemberLoad>();
         var points = new List<ScenePointLoad>();
+        var imposed = new List<SceneImposed>();
         if (loadCaseKey is { } key && document.LoadCases.FirstOrDefault(c => c.Key == key) is { } lc)
         {
             var byId = members.ToDictionary(m => m.Id);
@@ -267,6 +286,9 @@ public sealed class SceneModel
                         var f = new Vec3(l.Fx, l.Fy, l.Fz);
                         if (f.Length > 0)
                             nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), f, load));
+                        var moment = new Vec3(l.Mx, l.My, l.Mz);
+                        if (moment.Length > 0)
+                            nodal.Add(new SceneNodalLoad(n.Id, new Vec3(n.X, n.Y, n.Z), moment, load) { IsMoment = true });
                         break;
                     case MemberUniformLoad l when byId.TryGetValue(l.Member.Id, out var m):
                         distributed.Add(new SceneMemberLoad(m.Id, m.Start, m.End, DirectionOf(m, l.Direction), l.Value, l.Value, load));
@@ -283,15 +305,38 @@ public sealed class SceneModel
                         var at = m.Start + (m.End - m.Start).Normalized() * Math.Clamp(l.Position, 0, len);
                         points.Add(new ScenePointLoad(m.Id, at, DirectionOf(m, l.Direction) * l.Value, load));
                         break;
+                    case MemberTemperatureLoad l when byId.TryGetValue(l.Member.Id, out var m):
+                        var mid = (m.Start + m.End) * 0.5;
+                        Imposed(mid, m.Id, null, ("ΔT", l.Uniform, "°C"), ("ΔT₂", l.UniformAtEnd is { } e && e != l.Uniform ? e : 0, "°C"),
+                            ("∇Ty", l.GradientY, "°C/m"), ("∇Tz", l.GradientZ, "°C/m"));
+                        break;
+                    case MemberElongation l when byId.TryGetValue(l.Member.Id, out var m):
+                        Imposed((m.Start + m.End) * 0.5, m.Id, null, ("Δℓ", l.Value * 1000, "mm"));
+                        break;
+                    case SupportDisplacement l when document.Nodes.TryGetValue(l.Node.Id, out var n) && !Hidden(LayerTarget.Node, n.Id):
+                        Imposed(new Vec3(n.X, n.Y, n.Z), null, n.Id, ("δx", l.Ux * 1000, "mm"), ("δy", l.Uy * 1000, "mm"), ("δz", l.Uz * 1000, "mm"),
+                            ("θx", l.Rx, "rad"), ("θy", l.Ry, "rad"), ("θz", l.Rz, "rad"));
+                        break;
                 }
             }
+        }
+
+        // Mesmo ponto (barra com temperatura e alongamento, ou várias cargas no caso): as linhas continuam a contagem.
+        void Imposed(Vec3 at, int? member, int? node, params (string Symbol, double Value, string Unit)[] parts)
+        {
+            var row = imposed.Count(i => i.MemberId == member && i.NodeId == node);
+            foreach (var (symbol, value, unit) in parts.Where(x => x.Value != 0))
+                imposed.Add(new SceneImposed(at, symbol, value, unit, row++, member, node));
         }
 
         return new SceneModel(nodes, members, supports, shells, nodal, distributed) {
             Plates = document.Plates.Values.Select(p => new ScenePlate(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(), p.Thickness,
                 loadCaseKey is { } lk ? document.LoadCases.FirstOrDefault(c => c.Key == lk)?.Loads.OfType<Reacao.Core.Model.PlatePressure>()
-                    .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)).ToList(),
-            GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points,
+                    .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)
+            {
+                Openings = (p.Openings ?? []).Select(o => (IReadOnlyList<Vec3>)o.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList()).ToList(),
+            }).ToList(),
+            GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points, Imposed = imposed,
             SolidFaces = SolidFacesOf(document),
             FoundationFaces = FoundationFacesOf(document),
             PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),

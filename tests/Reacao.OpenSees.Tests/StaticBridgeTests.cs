@@ -327,14 +327,14 @@ public class StaticBridgeTests : BridgeTestBase
 
     /// <summary>
     /// 2ª ordem: pilar em balanço com P = 0,5·Pcr e força lateral (docs/estudo-opensees.md; Timoshenko e Gere, Theory
-    /// of Elastic Stability, 2ª ed., cap. 1: δ = H·(tg kL − kL)/(P·k) = 0,071506 m). Com um elemento, a transformação
-    /// PDelta do OpenSees (só P-Δ) erra −14,5% e o Reação (P-δ incluído) −0,35%: a comparação acusa o desvio e o explica
-    /// pelo catálogo. Com o pilar dividido em 8, os dois ficam a 0,3% um do outro.
+    /// of Elastic Stability, 2ª ed., cap. 1: δ = H·(tg kL − kL)/(P·k) = 0,071506 m). Os dois
+    /// motores têm o P-δ dentro da barra: com um elemento erram os dois −0,35% (a transformação PDelta sozinha, só com o
+    /// P-Δ da corda, errava −14,5%).
     /// </summary>
     [Theory]
-    [InlineData(1, 0.061145, 0.071259)]
-    [InlineData(8, 0.071279, 0.071506)]
-    public async Task Segunda_ordem_pilar_em_balanco(int elements, double openSeesTop, double reacaoTop)
+    [InlineData(1, 0.071259)]
+    [InlineData(8, 0.071506)]
+    public async Task Segunda_ordem_pilar_em_balanco(int elements, double expected)
     {
         const double length = 6.0, ei = 2.0e4, lateral = 10.0;
         var critical = Math.PI * Math.PI * ei / (4 * length * length);
@@ -354,13 +354,9 @@ public class StaticBridgeTests : BridgeTestBase
         var a = reacao.Statics[0].Displacements[top].Ux;
         var b = opensees.Results.Statics[0].Displacements[top].Ux;
         Output.WriteLine($"{elements} elemento(s): Reação {a:F6} m, OpenSees {b:F6} m, exata 0,071506 m");
-        Assert.Equal(reacaoTop, a, 5);
-        Assert.Equal(openSeesTop, b, 5);
-        Assert.Contains(FormulationCatalog.SecondOrder, report.Explanations);
-        Assert.False(report.Agrees);
-        Assert.Contains(report.Diagnostics, d => d.Code == BridgeDiagnostics.OutOfTolerance);
-        var worst = report.Summaries.Single(s => s.Quantity == ComparedQuantity.Translation).MaxRelativeDifference;
-        Assert.InRange(worst, elements == 1 ? 0.10 : 0.002, elements == 1 ? 0.20 : 0.005);
+        Assert.Equal(expected, a, 5);
+        Assert.Equal(expected, b, 5);
+        Assert.True(report.Agrees);
     }
 
     /// <summary>

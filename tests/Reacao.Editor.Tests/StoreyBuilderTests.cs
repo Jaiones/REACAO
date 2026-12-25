@@ -59,10 +59,12 @@ public sealed class StoreyBuilderTests
         Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
         Assert.Equal(300, input.Drifts[0].FrameAxialLoad, 6); // pórtico sem diagonal: R_s com todos os pilares
 
-        var u1 = (result.Displacement(3).Ux + result.Displacement(4).Ux) / 2;
-        var u2 = (result.Displacement(5).Ux + result.Displacement(6).Ux) / 2;
+        // Sem laje nem diafragma: γz e B2 pelo pórtico, com a média dos topos dele (aqui o pórtico é a estrutura toda).
+        double Ux(int node) => result.Displacement(node).Ux;
+        var u1 = (Ux(3) + Ux(4)) / 2;
+        var u2 = (Ux(5) + Ux(6)) / 2;
         Assert.Equal(u1, input.Storeys[0].Displacement, 12);
-        Assert.Equal(u2 - u1, input.Drifts[1].Drift, 12);
+        Assert.Equal((Ux(5) - Ux(3) + Ux(6) - Ux(4)) / 2, input.Drifts[1].Drift, 12);
 
         // γz da NBR 6118 (15.5.3) com os mesmos números, à mão.
         var expected = 1 / (1 - (200 * u1 + 100 * u2) / (10 * 3 + 5 * 6.0));
@@ -78,6 +80,79 @@ public sealed class StoreyBuilderTests
         Assert.Equal(0, input.Drifts[0].FrameAxialLoad);
         Assert.Equal(100, input.Drifts[1].FrameAxialLoad, 6);
         Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
+    }
+
+    /// <summary>
+    /// Galpão de duas tesouras (pilares de 6 m, cumeeira a 7,5 m) com vigas de beiral no topo dos pilares e terças nas
+    /// cotas intermediárias das tesouras: só o beiral é pavimento. Com níveis escolhidos, valem os níveis que têm nós.
+    /// </summary>
+    [Fact]
+    public void Purlins_are_not_storeys_and_chosen_levels_win()
+    {
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var section = new Section("s", 0.01, 2e-4, 2e-4, 1e-6);
+        var id = 1;
+        var nodes = new Dictionary<(double, double, double), Node>();
+        Node N(double x, double y, double z) => nodes.TryGetValue((x, y, z), out var n) ? n : nodes[(x, y, z)] = m.AddNode(nodes.Count + 1, x, y, z);
+        void Bar(Node a, Node b) => m.AddMember(new Member(id++, a, b, section, steel));
+        foreach (var y in new[] { 0.0, 6.0 })
+        {
+            Bar(N(0, y, 0), N(0, y, 6));
+            Bar(N(10, y, 0), N(10, y, 6));
+            Bar(N(0, y, 6), N(5, y, 7.5));
+            Bar(N(5, y, 7.5), N(10, y, 6));
+            m.AddSupport(Support.Fixed(N(0, y, 0)));
+            m.AddSupport(Support.Fixed(N(10, y, 0)));
+        }
+
+        Bar(N(0, 0, 6), N(0, 6, 6));
+        Bar(N(10, 0, 6), N(10, 6, 6));
+        Bar(N(5, 0, 7.5), N(5, 6, 7.5));
+
+        Assert.Equal([6.0], StoreyBuilder.Levels(m).Levels);
+        m.AddLevel(new Level("Térreo", 0));
+        m.AddLevel(new Level("Cumeeira", 7.5));
+        m.AddLevel(new Level("Sem nós", 9));
+        Assert.Equal([7.5], StoreyBuilder.Levels(m).Levels);
+    }
+
+    /// <summary>
+    /// Galpão com tesoura treliçada ligada ao pilar em dois pontos (banzo inferior a 5 m, superior a 5,5 m) e montantes com
+    /// vigas longitudinais: um pavimento só, no topo do pilar. Um pilar que nasce numa viga continua valendo.
+    /// </summary>
+    [Fact]
+    public void Truss_chords_and_posts_are_one_storey()
+    {
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var section = new Section("s", 0.01, 2e-4, 2e-4, 1e-6);
+        var id = 1;
+        var nodes = new Dictionary<(double, double, double), Node>();
+        Node N(double x, double y, double z) => nodes.TryGetValue((x, y, z), out var n) ? n : nodes[(x, y, z)] = m.AddNode(nodes.Count + 1, x, y, z);
+        void Bar(Node a, Node b) => m.AddMember(new Member(id++, a, b, section, steel));
+        foreach (var y in new[] { 0.0, 5.0 })
+        {
+            foreach (var x in new[] { 0.0, 10.0 })
+            {
+                Bar(N(x, y, 0), N(x, y, 5));
+                Bar(N(x, y, 5), N(x, y, 5.5));
+                Bar(N(x, y, 5), N(5, y, 5));
+                Bar(N(x, y, 5.5), N(5, y, 6));
+                m.AddSupport(Support.Fixed(N(x, y, 0)));
+            }
+
+            Bar(N(5, y, 5), N(5, y, 6));
+        }
+
+        foreach (var (x, z) in new[] { (0.0, 5.0), (0.0, 5.5), (5.0, 6.0), (10.0, 5.0), (10.0, 5.5) })
+            Bar(N(x, 0, z), N(x, 5, z));
+
+        Assert.Equal([5.5], StoreyBuilder.Levels(m).Levels);
+
+        Bar(N(5, 0, 5), N(5, 0, 8));
+        Bar(N(5, 0, 8), N(8, 0, 8));
+        Assert.Equal([5.5, 8.0], StoreyBuilder.Levels(m).Levels);
     }
 
     /// <summary>
@@ -108,11 +183,99 @@ public sealed class StoreyBuilderTests
         var result = CombinationAnalysis.Run(m, m.AddCombination("ELU", (lc, 1.0)));
 
         var input = StoreyBuilder.Build(m, result, axis)!;
-        Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
-        Assert.Equal(15, input.Drifts[0].StoreyShear, 6);
-        Assert.Equal(100, input.Drifts[1].AxialLoad, 6);
-        Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
+        if (axis == 1)
+        {
+            // Em Y cada pilar é um pórtico (x = 0 e x = 6): o 1º andar sai em dois B2 cujas somas são as do corte; no 2º o
+            // pórtico de x = 6 quase não leva cortante (o vento de cima está no outro) e fica de fora.
+            Assert.Equal(3, input.Drifts.Count);
+            Assert.Equal(300, input.Drifts[0].AxialLoad + input.Drifts[1].AxialLoad, 6);
+            Assert.Equal(15, input.Drifts[0].StoreyShear + input.Drifts[1].StoreyShear, 6);
+        }
+        else
+        {
+            Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
+            Assert.Equal(15, input.Drifts[0].StoreyShear, 6);
+            Assert.Equal(100, input.Drifts[1].AxialLoad, 6);
+            Assert.Equal(5, input.Drifts[1].StoreyShear, 6);
+        }
+
         Assert.Equal(200, input.Storeys[0].VerticalLoad, 6);
         Assert.Equal(10, input.Storeys[0].HorizontalForce, 6);
+    }
+
+    /// <summary>
+    /// Cobertura sem diafragma: dois pilares em balanço (h = 6 m, EI e 2·EI) ligados no topo por uma escora rotulada
+    /// na direção Y, vento H só no primeiro, em X. A escora não acopla os topos em X: u₁ = H·h³/(3·EI) e u₂ = 0 (viga em
+    /// balanço, Timoshenko e Gere, Mecânica dos Sólidos, vol. 1). O andar do B2 e o pavimento do γz são os do pórtico
+    /// carregado (a média do galpão, u₁/2, daria B2 e γz contra a segurança).
+    /// </summary>
+    [Fact]
+    public void Roof_without_diaphragm_uses_the_most_flexible_frame()
+    {
+        const double h = 6, H = 10, P = 50;
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var weak = new Section("pilar", 0.01, 2e-4, 2e-4, 1e-6);
+        var strong = new Section("pilar forte", 0.01, 4e-4, 4e-4, 1e-6);
+        var a = m.AddNode(1, 0, 0, 0);
+        var b = m.AddNode(2, 0, 6, 0);
+        var ta = m.AddNode(3, 0, 0, h);
+        var tb = m.AddNode(4, 0, 6, h);
+        m.AddMember(new Member(1, a, ta, weak, steel));
+        m.AddMember(new Member(2, b, tb, strong, steel));
+        // Escora sem rigidez à torção (que, na direção Y, acoplaria os giros dos topos).
+        var strut = new Section("escora", 0.01, 2e-4, 2e-4, 1e-12);
+        m.AddMember(new Member(3, ta, tb, strut, steel) { ConnectionAtStart = EndConnection.Pinned, ConnectionAtEnd = EndConnection.Pinned });
+        m.AddSupport(Support.Fixed(a));
+        m.AddSupport(Support.Fixed(b));
+        var lc = new LoadCase("V").Add(new NodalLoad(ta, Fx: H, Fz: -P)).Add(new NodalLoad(tb, Fz: -P));
+        m.AddLoadCase(lc);
+        var c = m.AddCombination("ELU", (lc, 1.0));
+        var input = StoreyBuilder.Build(m, CombinationAnalysis.Run(m, c), 0)!;
+
+        var u = H * h * h * h / (3 * 200e6 * 2e-4);
+        Assert.Equal(u, input.Drifts.Single().Drift, 1e-3 * u);
+        Assert.Equal(u, input.Storeys.Single().Displacement, 1e-3 * u);
+        Assert.Equal(u, input.TopDisplacement, 1e-3 * u);
+        Assert.Equal(H, input.HorizontalForce, 1e-9);
+    }
+
+    /// <summary>
+    /// Dois pórticos iguais sem diafragma (pilares em balanço de 6 m em y = 0 e y = 6, escora rotulada entre os topos),
+    /// a mesma força H em X em cada um, um com o triplo da carga vertical. Cada topo anda u = H·h³/(3·EI) (Timoshenko e
+    /// Gere, Mecânica dos Sólidos, vol. 1) e o B2 de cada pórtico é 1/(1 − (u/h)·(N/H)) (ABNT NBR 8800, anexo C, C.2.3,
+    /// R_s = 0,85 com só pórtico rígido); o γz do pórtico pesado é 1/(1 − 3P·u/(H·h)) (ABNT NBR 6118, 15.5.3). Com as
+    /// somas do galpão (4P e 2H) os dois sairiam os de 2P/H, contra a segurança.
+    /// </summary>
+    [Fact]
+    public void Heavier_frame_governs_the_B2_without_diaphragm()
+    {
+        const double h = 6, H = 10, P = 400, ei = 200e6 * 2e-4;
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var column = new Section("pilar", 0.01, 2e-4, 2e-4, 1e-6);
+        var a = m.AddNode(1, 0, 0, 0);
+        var b = m.AddNode(2, 0, 6, 0);
+        var ta = m.AddNode(3, 0, 0, h);
+        var tb = m.AddNode(4, 0, 6, h);
+        m.AddMember(new Member(1, a, ta, column, steel));
+        m.AddMember(new Member(2, b, tb, column, steel));
+        var strut = new Section("escora", 0.01, 2e-4, 2e-4, 1e-12);
+        m.AddMember(new Member(3, ta, tb, strut, steel) { ConnectionAtStart = EndConnection.Pinned, ConnectionAtEnd = EndConnection.Pinned });
+        m.AddSupport(Support.Fixed(a));
+        m.AddSupport(Support.Fixed(b));
+        var lc = new LoadCase("V").Add(new NodalLoad(ta, Fx: H, Fz: -3 * P)).Add(new NodalLoad(tb, Fx: H, Fz: -P));
+        m.AddLoadCase(lc);
+        var input = StoreyBuilder.Build(m, CombinationAnalysis.Run(m, m.AddCombination("ELU", (lc, 1.0))), 0)!;
+
+        var u = H * h * h * h / (3 * ei);
+        Assert.Equal(2, input.Drifts.Count);
+        Assert.All(input.Drifts, d => Assert.Equal(u, d.Drift, 1e-3 * u));
+        Assert.Equal(3 * P, input.Drifts.Max(d => d.AxialLoad), 1e-6);
+        var b2 = 1 / (1 - u / h * 3 * P / H / 0.85);
+        Assert.Equal(b2, GlobalStability.Sway(input.Drifts).B2.Max(), 1e-3 * b2);
+        var gz = 1 / (1 - 3 * P * u / (H * h));
+        Assert.Equal(gz, GlobalStability.GammaZ(input.Storeys).GammaZ, 1e-3 * gz);
+        Assert.Equal(u, input.TopDisplacement, 1e-3 * u);
     }
 }

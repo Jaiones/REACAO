@@ -8,6 +8,22 @@ de cascas e se liga às barras. Em Propriedades escolha a espessura, o material 
 ![Laje como objeto](imagens/laje-objeto.png)
 ![Laje com a malha](imagens/laje-malha.png)
 
+Com a laje selecionada, o painel Propriedades define o **tipo** (maciça, nervurada, treliçada, vigota, vigota protendida, alveolar, steel deck
+ou protendida), a cubeta ou o produto do catálogo, a altura total, a capa e a direção (X, Y ou duas direções). Com várias
+lajes selecionadas, a mudança vale para todas num único passo do desfazer.
+
+## Abertura
+
+**Modelo > Superfícies > Abertura** vaza a laje (shaft, escada, furo de passagem):
+
+1. Clique os cantos da abertura, todos dentro da laje e no plano dela.
+2. Feche no primeiro canto ou com Enter. A abertura aparece vazada, com o X do desenho de formas.
+
+A malha do cálculo contorna a abertura. Para tirar, selecione a laje e clique em **Tirar** ao lado da abertura,
+em Propriedades.
+
+![Laje com abertura](imagens/laje-abertura.png)
+
 ## Parede
 
 **Modelo > Superfícies > Parede**: clique a linha de base em planta; a parede sobe na altura indicada na ferramenta,

@@ -2,6 +2,7 @@
   "results.none": "No results",
   "results.available": "Results: available",
   "results.outdated": "Results: outdated",
+  "results.pane.outdated": "outdated",
   "tables.title": "Tables",
   "tables.tab.nodes": "Nodes",
   "tables.tab.members": "Members",

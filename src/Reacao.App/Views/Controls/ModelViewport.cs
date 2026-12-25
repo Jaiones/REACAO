@@ -152,6 +152,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
         DrawResults(ctx, f);
         DrawNodes(ctx, f, hover, selection);
+        DrawNodeColors(ctx, f);
         DrawJoints(ctx, f);
         DrawSupports(ctx, f);
         DrawPanels(ctx, f);
@@ -160,6 +161,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawLevels(ctx, f, text: true);
         DrawSectionMarks(ctx, f); // por cima das barras, como anotação
         DrawOutline(ctx);
+        DrawMeasure(ctx);
+        DrawFlagged(ctx);
         DrawSnap(ctx);
         DrawBand(ctx);
         DrawCheckOverlay(ctx, hover);
@@ -229,6 +232,21 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         }
     }
 
+    /// <summary>Ligações verificadas: nó pintado pelo aproveitamento (verde atende, vermelho não, cinza sem verificar).</summary>
+    private void DrawNodeColors(DrawingContext ctx, Frame f)
+    {
+        if (_vm!.Display.NodeColorOverride is not { Count: > 0 } colors)
+            return;
+        foreach (var n in f.Nodes)
+        {
+            if (!n.InRange || !colors.TryGetValue(n.Id, out var c))
+                continue;
+            ctx.DrawEllipse(FaceBrush(Color.FromUInt32(c)), _nodeColorPen, new Point(n.P.X, n.P.Y), 7, 7);
+        }
+    }
+
+    private static readonly Pen _nodeColorPen = new(Brushes.White, 1.5);
+
     /// <summary>Legenda da escala de cores: barra vertical com o deslocamento de zero ao máximo, na unidade da tela.</summary>
     private void DrawColorLegend(DrawingContext ctx, double max)
     {
@@ -251,11 +269,19 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         else
         {
             var unit = Reacao.Editor.Results.ShellMaps.Unit(map.Quantity);
-            DrawLegend(ctx, unit == "" ? map.Quantity.ToString() : map.Quantity + " (" + unit + ")", map.Min, map.Max, v => v.ToString("0.##", l.Culture));
+            var signed = Reacao.Editor.Results.ShellMaps.Signed(map.Quantity);
+            DrawLegend(ctx, unit == "" ? map.Quantity.ToString() : (signed ? l["stress.map." + map.Quantity] : map.Quantity.ToString()) + " (" + unit + ")",
+                map.Min, map.Max, v => v.ToString("0.##", l.Culture), signed);
+            if (signed) // tensão elástica, não a verificação da norma
+            {
+                var note = new FormattedText(l["stress.mapNote"], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10, Brush("R.Text2", Colors.Gray));
+                note.MaxTextWidth = 150;
+                ctx.DrawText(note, new Point(Bounds.Width - 160, 150 + 150 + 20));
+            }
         }
     }
 
-    private void DrawLegend(DrawingContext ctx, string titleText, double min, double max, Func<double, string> format)
+    private void DrawLegend(DrawingContext ctx, string titleText, double min, double max, Func<double, string> format, bool diverging = false)
     {
         var l = Localizer.Instance;
         var text = Brush("R.Text", Colors.White);
@@ -271,7 +297,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         for (var i = 0; i < steps; i++)
         {
             var t = 1 - (i + 0.5) / steps;
-            ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of(t))),
+            ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(diverging ? Reacao.Editor.Scene.ColorScale.Diverging(2 * t - 1) : Reacao.Editor.Scene.ColorScale.Of(t))),
                 new Rect(x, y + h * i / steps, w, h / steps + 0.6));
         }
 
@@ -295,17 +321,26 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             return;
         var l = Localizer.Instance;
         var white = Brushes.White;
+        if (_vm.Display.StressLegend is { } smax)
+        {
+            DrawStressLegend(ctx, smax);
+            DrawHoverNote(ctx, hover, notes);
+            return;
+        }
+
         var bands = MemberChecksViewModel.Bands;
         const double cell = 110, bh = 18;
-        var x0 = Math.Max(8, (Bounds.Width - cell * (bands.Length + 1)) / 2);
+        var x0 = Math.Max(8, (Bounds.Width - cell * (bands.Length + 2)) / 2);
         var y0 = 14.0; // em cima: embaixo fica a barra de resultados da vista
         var title = new FormattedText(l["checks.legend"], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, Brush("R.Text", Colors.White));
         ctx.DrawText(title, new Point(x0 - title.Width - 8, y0 + (bh - title.Height) / 2));
-        string[] labels = [l["checks.legend.ok"], l["checks.legend.fails"], l["checks.legend.unchecked"]];
+        (string Text, uint Color)[] legend = [(l["checks.legend.ok"], bands[0]), (l["checks.legend.pending"], MemberChecksViewModel.Pending),
+            (l["checks.legend.fails"], bands[1]), (l["checks.legend.unchecked"], MemberChecksViewModel.Unchecked)];
+        string[] labels = [.. legend.Select(x => x.Text)];
         var x = x0;
         for (var i = 0; i < labels.Length; i++)
         {
-            var color = i < bands.Length ? bands[i] : MemberChecksViewModel.Unchecked;
+            var color = legend[i].Color;
             var ft = new FormattedText(labels[i], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 9.5, white);
             var rect = new Rect(x, y0, Math.Max(cell, ft.Width + 10), bh);
             ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(color)), rect);
@@ -313,13 +348,48 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             x = rect.Right;
         }
 
+        DrawHoverNote(ctx, hover, notes);
+    }
+
+    private void DrawHoverNote(DrawingContext ctx, PickHit? hover, IReadOnlyDictionary<int, string> notes)
+    {
         if (hover is not { Kind: PickKind.Member } h || !notes.TryGetValue(h.Id, out var note) || _pointer is not { } at)
             return;
+        var l = Localizer.Instance;
         var text = new FormattedText(note, l.Culture, FlowDirection.LeftToRight,
-            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 12, white);
+            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 12, Brushes.White);
         var box = new Rect(Math.Min(at.X + 14, Bounds.Width - text.Width - 16), at.Y + 18, text.Width + 12, text.Height + 8);
         ctx.DrawRectangle(new SolidColorBrush(Color.FromArgb(230, 20, 22, 28)), null, new RoundedRect(box, 4));
         ctx.DrawText(text, new Point(box.X + 6, box.Y + 4));
+    }
+
+    /// <summary>
+    /// Legenda da tensão normal nas barras: escala simétrica em torno de zero (azul compressão, vermelho tração), com o
+    /// aviso de que é tensão elástica e não a verificação da norma.
+    /// </summary>
+    private void DrawStressLegend(DrawingContext ctx, double max)
+    {
+        var l = Localizer.Instance;
+        const double w = 280, bh = 14, y0 = 14;
+        var x0 = Math.Max(8, (Bounds.Width - w) / 2);
+        const int steps = 40;
+        for (var i = 0; i < steps; i++)
+        {
+            var t = -1 + 2.0 * (i + 0.5) / steps;
+            ctx.FillRectangle(new SolidColorBrush(Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Diverging(t))), new Rect(x0 + w * i / steps, y0, w / steps + 0.5, bh));
+        }
+
+        var fg = Brush("R.Text", Colors.White);
+        var mpa = max / 1000;
+        string N(double v) => v.ToString("0.#", l.Culture);
+        foreach (var (frac, label) in new[] { (0.0, "−" + N(mpa)), (0.5, "0"), (1.0, "+" + N(mpa)) })
+        {
+            var ft = new FormattedText(label, l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10, fg);
+            ctx.DrawText(ft, new Point(x0 + w * frac - ft.Width / 2, y0 + bh + 2));
+        }
+
+        var title = new FormattedText(l["stress.legend"], l.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, fg);
+        ctx.DrawText(title, new Point(x0 + (w - title.Width) / 2, y0 + bh + 16));
     }
 
     /// <summary>Marcador da sonda na deformada: bolinha no ponto e o |u| ao lado.</summary>
@@ -616,28 +686,32 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var neg = Res("R.DiagramNeg", Color.FromArgb(90, 229, 56, 59));
         var posBrush = new SolidColorBrush(pos);
         var negBrush = new SolidColorBrush(neg);
-        foreach (var d in f.DiagramFills)
-            ctx.DrawGeometry(d.Positive ? posBrush : negBrush, null, Poly(d.Points.Select(P).ToArray()));
-        var outline = new Pen(Brush("R.DiagramLine", Colors.SteelBlue), 1.2) { LineJoin = PenLineJoin.Round };
-        foreach (var line in f.DiagramLines)
-            for (var i = 0; i + 1 < line.Length; i++)
-                ctx.DrawLine(outline, P(line[i]), P(line[i + 1]));
+        // Um desenho por cor, e não um por trecho: com milhares de barras, um DrawLine por trecho travava a janela.
+        ctx.DrawGeometry(posBrush, null, Figures(f.DiagramFills.Where(d => d.Positive).Select(d => d.Points), closed: true));
+        ctx.DrawGeometry(negBrush, null, Figures(f.DiagramFills.Where(d => !d.Positive).Select(d => d.Points), closed: true));
+        Strokes(ctx, f.DiagramLines, Res("R.DiagramLine", Colors.SteelBlue), 1.2);
 
         var colored = _vm!.Results is { ColorScale: true } && f.DeformedMax > 0;
         if (colored)
         {
-            // Escala de cores: cada trecho com a cor do |u| médio das pontas (azul zero, vermelho o máximo).
+            // Escala de cores: cada trecho com a cor do |u| médio das pontas (azul zero, vermelho o máximo), em 64 faixas
+            // desenhadas uma vez cada.
+            const int steps = 64;
+            var bands = new List<Vec2[]>[steps + 1];
             foreach (var t in f.DeformedTraces)
             {
                 for (var i = 0; i + 1 < t.Points.Length; i++)
                 {
-                    var frac = (t.Magnitudes[i] + t.Magnitudes[i + 1]) / 2 / f.DeformedMax;
-                    var pen = new Pen(new SolidColorBrush(Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of(frac))), 3)
-                    {
-                        LineCap = PenLineCap.Round,
-                    };
-                    ctx.DrawLine(pen, P(t.Points[i]), P(t.Points[i + 1]));
+                    var frac = Math.Clamp((t.Magnitudes[i] + t.Magnitudes[i + 1]) / 2 / f.DeformedMax, 0, 1);
+                    (bands[(int)Math.Round(frac * steps)] ??= []).Add([t.Points[i], t.Points[i + 1]]);
                 }
+            }
+
+            for (var k = 0; k <= steps; k++)
+            {
+                if (bands[k] is not { } segments)
+                    continue;
+                Strokes(ctx, segments, Color.FromUInt32(Reacao.Editor.Scene.ColorScale.Of((double)k / steps)), 3);
             }
 
             if (f.Map is null)
@@ -645,10 +719,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         }
         else
         {
-            var deformed = new Pen(Brush("R.Deformed", Colors.Orange), 2) { LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            foreach (var line in f.DeformedLines)
-                for (var i = 0; i + 1 < line.Length; i++)
-                    ctx.DrawLine(deformed, P(line[i]), P(line[i + 1]));
+            Strokes(ctx, f.DeformedLines, Res("R.Deformed", Colors.Orange), 2);
         }
 
         DrawDeformedProbe(ctx, f);
@@ -704,13 +775,23 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         foreach (var e in shapes ? f.PlateMesh : [])
             ctx.DrawGeometry(null, meshPen, Poly(e.Select(P).ToList()));
         var l = Localizer.Instance;
-        foreach (var (points, id, load, t) in f.Plates)
+        foreach (var (points, id, load, t, openings) in f.Plates)
         {
             var pts = points.Select(P).ToList();
             var selected = _vm!.Interaction.Selection.Plates.Contains(id);
             var hovered = IsHover(_vm.Hover, PickKind.Plate, id);
             if (shapes)
-                ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, Poly(pts));
+            {
+                // Abertura vazada (par-ímpar) e marcada com o X do desenho de formas.
+                var holes = openings.Where(o => o.Length >= 3).Select(o => o.Select(P).ToList()).ToList();
+                var shape = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = [Poly(pts), .. holes.Select(Poly)] };
+                ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, shape);
+                foreach (var h in holes.Where(h => h.Count == 4))
+                {
+                    ctx.DrawLine(edge, h[0], h[2]);
+                    ctx.DrawLine(edge, h[1], h[3]);
+                }
+            }
             var c = new Point(pts.Average(p => p.X), pts.Average(p => p.Y));
             var thickness = (t * 100).ToString("0.#", l.Culture) + " cm";
             var text = load == 0 ? $"L{id} · {thickness}" : $"L{id} · {thickness} · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";
@@ -802,14 +883,27 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var n = new Vector(-u.Y, u.X);
             var size = arrow.IsNodal ? 8 : 5.5;
             ctx.DrawGeometry(picked ? selectedBrush : brush, null, Poly([head, head - u * size + n * (size * 0.45), head - u * size - n * (size * 0.45)]));
+            if (arrow.IsMoment) // seta dupla: vetor do momento pela regra da mão direita
+            {
+                var second = head - u * size * 0.9;
+                ctx.DrawGeometry(picked ? selectedBrush : brush, null, Poly([second, second - u * size + n * (size * 0.45), second - u * size - n * (size * 0.45)]));
+            }
         }
 
         var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
         var l = Localizer.Instance;
         foreach (var label in f.LoadLabels)
         {
+            if (label.Imposed is var (symbol, unit))
+            {
+                var t = new FormattedText($"{symbol} = {label.Value.ToString("+0.###;−0.###", l.Culture)} {unit}", l.Culture,
+                    FlowDirection.LeftToRight, face, 10.5, brush);
+                ctx.DrawText(t, P(label.P) - new Vector(t.Width / 2, t.Height + 2 - label.Row * (t.Height + 1)));
+                continue;
+            }
+
             var text = new FormattedText(_vm!.Display.Units.Format(label.Value,
-                    label.IsNodal ? Reacao.Editor.Scene.Quantity.Force : Reacao.Editor.Scene.Quantity.ForcePerLength, l.Culture), l.Culture,
+                    label.IsMoment ? Reacao.Editor.Scene.Quantity.Moment : label.IsNodal ? Reacao.Editor.Scene.Quantity.Force : Reacao.Editor.Scene.Quantity.ForcePerLength, l.Culture), l.Culture,
                 FlowDirection.LeftToRight, face, 10.5, brush);
             ctx.DrawText(text, P(label.P) - new Vector(text.Width / 2, text.Height + 2));
         }
@@ -846,6 +940,53 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             ctx.DrawEllipse(new SolidColorBrush(color), null, p, 3.5, 3.5);
         if (screen.Count >= 3)
             ctx.DrawEllipse(null, pen, screen[0], 7, 7); // clique aqui para fechar
+    }
+
+    /// <summary>Cota da última medida: linha com traços nas pontas e o comprimento no meio.</summary>
+    /// <summary>Elementos da mensagem escolhida: barras com traço grosso e nós com anel, laranja no aviso e vermelho no erro.</summary>
+    private void DrawFlagged(DrawingContext ctx)
+    {
+        if (_vm!.Interaction.Flagged is not { } f)
+            return;
+        var color = f.IsError ? Res("R.Danger", Colors.Red) : Res("R.Warn", Colors.Orange);
+        var pen = new Pen(new SolidColorBrush(color, 0.6), 10) { LineCap = PenLineCap.Round }; // largo: a seleção azul fica no meio
+        var (w, h) = (Bounds.Width, Bounds.Height);
+        foreach (var (a, b) in f.Segments)
+        {
+            var (pa, pb) = (_vm.Camera.Project(a, w, h), _vm.Camera.Project(b, w, h));
+            if (pa.Visible && pb.Visible)
+                ctx.DrawLine(pen, P(pa.Screen), P(pb.Screen));
+        }
+
+        var ring = new Pen(new SolidColorBrush(color), 2.2);
+        foreach (var p in f.Points)
+        {
+            var pp = _vm.Camera.Project(p, w, h);
+            if (pp.Visible)
+                ctx.DrawEllipse(null, ring, P(pp.Screen), 9, 9);
+        }
+    }
+
+    private void DrawMeasure(DrawingContext ctx)
+    {
+        if (_vm!.Interaction.Measured is not var (a, b))
+            return;
+        var (pa, pb) = (_vm.Camera.Project(a, Bounds.Width, Bounds.Height), _vm.Camera.Project(b, Bounds.Width, Bounds.Height));
+        if (!pa.Visible || !pb.Visible)
+            return;
+        var brush = new SolidColorBrush(Res("R.Warn", Colors.Orange));
+        var pen = new Pen(brush, 1.4) { LineCap = PenLineCap.Round };
+        var (s, e) = (P(pa.Screen), P(pb.Screen));
+        ctx.DrawLine(pen, s, e);
+        var d = e - s;
+        var len = Math.Sqrt(d.X * d.X + d.Y * d.Y);
+        var n = len < 1 ? new Vector(0, -1) : new Vector(-d.Y, d.X) / len;
+        foreach (var p in new[] { s, e })
+            ctx.DrawLine(pen, p - n * 6, p + n * 6);
+        var l = Localizer.Instance;
+        var text = new FormattedText((b - a).Length.ToString("0.000", l.Culture) + " m", l.Culture, FlowDirection.LeftToRight,
+            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 11, brush);
+        ctx.DrawText(text, (s + e) / 2 + n * 4 - new Vector(text.Width / 2, text.Height));
     }
 
     private void DrawSnap(DrawingContext ctx)
@@ -1208,6 +1349,43 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         for (var i = 1; i < pts.Count; i++)
             c.LineTo(pts[i]);
         c.EndFigure(true);
+        return g;
+    }
+
+    /// <summary>Polilinhas de uma cor num desenho só (<see cref="StrokeBatch"/>).</summary>
+    private void Strokes(DrawingContext ctx, IEnumerable<Vec2[]> lines, Color color, double thickness)
+    {
+        var segments = new List<float>();
+        foreach (var line in lines)
+        {
+            for (var i = 0; i + 1 < line.Length; i++)
+            {
+                segments.Add((float)line[i].X);
+                segments.Add((float)line[i].Y);
+                segments.Add((float)line[i + 1].X);
+                segments.Add((float)line[i + 1].Y);
+            }
+        }
+
+        if (segments.Count > 0)
+            ctx.Custom(new StrokeBatch(new Rect(Bounds.Size), color.ToUInt32(), thickness, segments.ToArray()));
+    }
+
+    /// <summary>Várias polilinhas (ou polígonos, com <paramref name="closed"/>) numa geometria só, para um desenho só.</summary>
+    private static StreamGeometry Figures(IEnumerable<Vec2[]> lines, bool closed)
+    {
+        var g = new StreamGeometry();
+        using var c = g.Open();
+        foreach (var line in lines)
+        {
+            if (line.Length < 2)
+                continue;
+            c.BeginFigure(P(line[0]), closed);
+            for (var i = 1; i < line.Length; i++)
+                c.LineTo(P(line[i]));
+            c.EndFigure(closed);
+        }
+
         return g;
     }
 

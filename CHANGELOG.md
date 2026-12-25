@@ -11,7 +11,35 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 ### Aço e estabilidade (v0.4)
 
 - Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
+- Correções achadas ao comparar um galpão treliçado com um memorial externo: esbeltez da barra tracionada por eixo e com os travamentos, C_b da terça em peça, L_b informado no perfil deitado, dois U formando I ou caixão verificados, torção até 10% da resistência desprezada, treliça da cobertura lida como um pavimento só e barra só tração que não vira mais mecanismo no P-Delta.
+- Ligações: base e emenda com momento no eixo fraco vão aos elementos finitos em vez de reprovar sem conta, diagonal dobrada fina parafusada segue a NBR 14762, chapa estendida em viga baixa sem linhas de parafusos encavaladas e aproveitamento da base sem o 100% falso dos casos C3 e T3.
+- Deslocamento do topo do pilar de aço contra H/300 (H/400 e h/500 com dois ou mais pavimentos) na verificação e no memorial, com o n no critério; viga em balanço verificada pela flecha da ponta livre, com vão de duas vezes o balanço (antes dava flecha quase zero).
+- Base de pilar I: a força das diagonais presas no mesmo apoio entra na placa, nos chumbadores e na cortante (antes a verificação lia só a força do pilar, contra a segurança). Confira de novo as bases dos pilares contraventados.
+- Correções achadas ao comparar uma torre de tubos com um memorial externo: placa de base de pilar tubular verificada à flexão e na solda quando há arrancamento (antes só os chumbadores eram conferidos), placa de base gerada também quando há diagonais no apoio, com a reação do nó inteiro, ligações verificadas com o aço cadastrado pelo usuário, ASTM A500 no catálogo e vento de seção circular no tubo cadastrado pelo usuário. Confira de novo as bases de tubo com arrancamento.
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
+- Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
+- Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
+- Sapata com arrancamento e momento: pressão no solo com solução fechada, peso da sapata nas bielas e barras sugeridas mais econômicas; gravar a fundação não esconde os resultados.
+- Verificação de terças de chapa dobrada em segundos (galpão treliçado: de mais de 4 minutos para 3 s) e lançamento de panos dez vezes mais rápido.
+- Tabela de combinações mostra o nome inteiro dos casos de vento; editar um fator não troca mais o caso.
+- Gerador mantém as escolhas depois de gerar e usa seção de concreto com material de concreto.
+- Flambagem de modelos grandes com fatores muito próximos em segundos (o exemplo completo passou de 49 s para 2 s).
+- Janela de Ligações: verifica também as ligações genéricas depois da análise, e gerar as ligações do modelo inteiro não para mais a tela.
+- Diagonais que cruzam longarinas e correntes entre terças não geram mais avisos falsos na verificação do modelo.
+- Prédios com lajes calculam muito mais rápido: no de 8 pavimentos o P-Delta passou de 177 s para 22 s, a flambagem de 34 s para 6 s e a modal de 17 s para 7 s.
+- Prédio de concreto com lajes: análise até três vezes mais rápida, e a punção do pilar interno com várias lajes em volta sai como pilar interno (antes, como quatro cantos).
+- Verificações, tabelas e memorial não usam mais o cálculo antigo depois de uma edição: a tela aberta diz "desatualizado" e o memorial pede para calcular de novo.
+- Avisos novos: carga de pano que ficou fora do cálculo e lajes sobrepostas.
+- Laje de steel deck (MF-50 e MF-75) entra no cálculo com o peso e a rigidez da chapa com o concreto; antes era calculada como maciça e ficava sem verificação.
+- Exportar IFC leva o vento e as outras cargas lançadas em panos, repartidas nas barras; antes os casos voltavam vazios.
+- P-Delta com muitas combinações gasta bem menos memória: o prédio de concreto de 8 pavimentos com 112 combinações calcula em menos de 2 minutos, com pico de 5,8 GB (antes, mais de 15 minutos).
+- P-Delta com contraventamentos que só trabalham à tração mais de duas vezes mais rápido (prédio de aço de 5 pavimentos, 96 combinações: de 5 min para 2 min 20 s).
+- Verificação das barras muito mais rápida em modelos com muitas combinações (galpão com ponte rolante, 1.296 combinações: de 19 minutos para 17 segundos).
+- Corrigido: em telhado inclinado, terças cujos nós ficavam centésimos de milímetro fora do plano do pano não recebiam a carga da telha nem do vento, e as vizinhas recebiam o triplo. Recalcule os galpões com carga em pano.
+- Corrigido: os casos de ponte rolante do gerador entram nas combinações com ψ0 = 1,0 (NBR 8681:2025, Tabela 6), não mais com 0,8.
+- Corrigido: na laje protendida, o cabo na divisa entre a faixa de pilar e a central conta metade em cada uma; faixas simétricas agora saem iguais.
+- Mais rápido: análise modal de galpões com muitas peças iguais (330 s para 5 s num galpão de 3 naves) e P-Delta de prédios com laje (cerca de 30 % menos tempo), sem mudar os números.
+- Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16).
 - Troca de perfil pela família do catálogo, com nova análise e verificação.
 - Apostila do cálculo em três níveis e memorial na tela (ADR 0019).
@@ -23,9 +51,14 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Paredes como objeto (formato 17), tipos de laje (formatos 19 e 21), cascas em camadas com plasticidade.
 - Seleção, edição, snaps, apoio inclinado, tabelas e CSV, cor por caso, vista 3D em OpenGL, cartão de progresso com Cancelar, início pela aba Arquivo, exemplo completo do galpão.
 
+### Revit (v1.0)
+
+- Troca do modelo com o Revit 2026 pelo pacote `.rvtreacao` (ADR 0180): pilares, vigas, contraventamentos, perfis (métricos ou em polegadas), materiais, níveis, eixos, apoios e a armadura calculada de pilares e vigas; importar, atualizar o modelo aberto sem perder cargas, e exportar. O add-in cria no projeto os tipos de perfil que faltam nas famílias de concreto e nas do template. Add-in em `src/Reacao.Revit` ([docs/revit.md](docs/revit.md)), testado no Revit 2026 com um modelo de 1.014 barras; a armadura ainda não foi testada lá.
+
 ### Instaladores (v1.0)
 
-- Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
+- Ícone próprio do programa e do arquivo `.reacao`.
+- Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro e o `.reacao` ligado ao programa pelo duplo clique, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
 
 ### Formatos e interoperabilidade (v0.6)
 
@@ -40,6 +73,11 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 ### Concreto (NBR 6118:2023)
 
 - Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
+
+### Desempenho
+
+- Análise linear cerca de 3 vezes e P-Delta cerca de 5 vezes mais rápidos no exemplo completo; modal, flambagem e verificação de pilares de concreto aceleradas em prédio com lajes; Verificar modelo, edição e tabelas de resultado sem travar a tela em modelo de mais de mil barras.
+- Corrigido: com a imperfeição geométrica (desaprumo) ligada, a verificação do aço usava Cb = 1 na ponta da barra e dava aproveitamento maior que o certo, ou parava com erro quando a barra era dividida no cálculo; a redução de cargas da NBR 6120 não encontrava os pilares.
 
 ### Ponte OpenFOAM
 

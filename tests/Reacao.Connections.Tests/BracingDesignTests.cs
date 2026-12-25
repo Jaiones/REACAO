@@ -18,6 +18,26 @@ public class BracingDesignTests
     /// f_y = 265 MPa, e₁ = 53,5 mm, e₂ = 50 mm, 8 parafusos M24 8.8 (F_t,Rd = 203 kN), γ_M0 = 1,0. O livro dá f₃ = 6,19,
     /// chapa 1030 kN e chapa com parafusos 1061 kN.
     /// </summary>
+    /// <summary>
+    /// Cartela comprimida soldada numa borda, na largura de Whitmore, com K = 1,2 (elemento comprimido, NBR 8800:2024
+    /// 6.5.4 com 5.3): conferida com o colapso no OpenSees da ponte do Reação (cascas J2, grandes deslocamentos, desvio
+    /// inicial livre/200, f_y/1,1), em quatro cartelas de diagonal tubular (espessura, comprimento livre, largura de
+    /// Whitmore, colapso): 8 mm, 140, 270 mm, 348 kN; 8 mm, 177, 390 mm, 462 kN; 8 mm, 213, 520 mm, 495 kN;
+    /// 12,5 mm, 213, 290 mm, 673 kN. Com o A36 da cartela fica de 6% abaixo a 7% acima; com K = 0,65 passava até 56% acima.
+    /// </summary>
+    [Theory]
+    [InlineData(0.008, 0.140, 0.270, 348)]
+    [InlineData(0.008, 0.177, 0.390, 462)]
+    [InlineData(0.008, 0.213, 0.520, 495)]
+    [InlineData(0.0125, 0.213, 0.290, 673)]
+    public void Cartela_comprimida_com_K_1_2_confere_com_o_OpenSees(double t, double free, double width, double collapse)
+    {
+        var steel = ConnectionMaterials.Steel(BracingDesign.Steel);
+        var rd = Nbr8800Connections.ElementCompression(width * t, BracingDesign.WhitmoreK * free, t / Math.Sqrt(12), steel).Resistance;
+        Assert.InRange(rd / collapse, 0.90, 1.07);
+        Assert.True(Nbr8800Connections.ElementCompression(width * t, 0.65 * free, t / Math.Sqrt(12), steel).Resistance / collapse > 1.08);
+    }
+
     [Fact]
     public void Emenda_de_tubo_confere_com_o_exemplo_5_do_P358()
     {
@@ -85,7 +105,7 @@ public class BracingDesignTests
         Assert.True(heavy.Bolts * heavy.Diameter * heavy.Diameter > light.Bolts * light.Diameter * light.Diameter);
     }
 
-    private static Section Profile(ProfileShape shape, double min, double max, string key)
+    internal static Section Profile(ProfileShape shape, double min, double max, string key)
     {
         var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
             .Where(x => x.p.Shape == shape && x.p.Dimensions.TryGetValue(key, out var v) && v >= min && v <= max && x.p.Dimensions.GetValueOrDefault("t", 10) >= 4).OrderBy(x => x.p.Dimensions[key]).First();
@@ -104,6 +124,31 @@ public class BracingDesignTests
         var diagonal = new Member(3, model.AddNode(4, 6, 0, 0), top, brace, steel) { Design = design };
         model.AddMember(diagonal);
         return model;
+    }
+
+    private sealed class Bent(double n, double m) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            memberId == 3 ? [new SectionForces(0, n, 0, 0, 0, 0, m), new SectionForces(1, n, 0, 0, 0, 0, m)] : [new SectionForces(0, 0, 0, 0, 0, 0, 0), new SectionForces(1, 0, 0, 0, 0, 0, 0)];
+    }
+
+    /// <summary>
+    /// A cartela só lê a força normal da diagonal. Diagonal I sem rótula, com 150 kN e 6 kN·m na ponta (acima de
+    /// 0,02 m·150 = 3 kN·m): a verificação reprova com "Esforços não verificados" em vez de atender calada; com 2 kN·m, atende.
+    /// </summary>
+    [Theory]
+    [InlineData(6.0, false)]
+    [InlineData(2.0, true)]
+    public void Momento_na_ponta_da_diagonal_nao_passa_calado(double moment, bool ok)
+    {
+        var w = new Section("W 150 x 13,0", 0.00166, 1e-6, 1e-6, 1e-8) { Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == "W 150 x 13,0")).Name, "W 150 x 13,0") };
+        var model = Frame(w, new MemberDesign { Role = MemberRole.Brace });
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150)).Connections;
+        var result = Assert.Single(ConnectionChecks.Run(model, new Bent(150, moment)));
+        Assert.Equal(ok, result.Trail!.Verdict!.Ok);
+        Assert.Equal(!ok, result.Trail.All().Any(x => x.Id == "ligacao.nao-verificado"));
     }
 
     private sealed class Axial(double n) : IDesignForces
@@ -169,6 +214,56 @@ public class BracingDesignTests
         var result = Assert.Single(ConnectionChecks.Run(model, new Axial(150)));
         Assert.True(result.Trail!.Verdict!.Ok, string.Join("\n", result.Trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
         Assert.Contains(result.Trail.All(), x => x.Title == "Pressão de contato na alma");
+    }
+
+    /// <summary>
+    /// Diagonal I no pé do pilar (nó com apoio): a cartela e as chapas de emenda param no nível do nó, sobre a placa de base,
+    /// que é de outra ligação (no prédio de aço gerado, as chapas de emenda desciam 56 mm e colidiam com a placa).
+    /// </summary>
+    [Fact]
+    public void Diagonal_I_no_pe_do_pilar_fica_acima_da_placa_de_base()
+    {
+        var w = new Section("W 150 x 13,0", 0.00166, 1e-6, 1e-6, 1e-8) { Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == "W 150 x 13,0")).Name, "W 150 x 13,0") };
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var foot = model.AddNode(1, 0, 0, 0);
+        model.AddSupport(new Support(foot, new[] { true, true, true, false, false, false }));
+        model.AddMember(new Member(1, foot, model.AddNode(2, 0, 0, 4), new Section("CS 300 x 62", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") }, steel)
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, model.AddNode(3, 6, 0, 4), foot, w, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+
+        var c = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(150)).Connections.OfType<GenericConnection>().Single(x => x.Node == 1);
+        Assert.Equal(nameof(BracingTemplates.Gusset), c.Template);
+        var plates = ConnectionGeometry.Plates(model, c);
+        Assert.Equal(3, plates.Count);
+        Assert.All(plates, p => Assert.True(p.Faces.SelectMany(f => f).Min(q => q.Z) >= -1e-6, $"peça {p.Part} abaixo do nó"));
+    }
+
+    /// <summary>
+    /// A cartela no pé do pilar é cortada no nível do nó, e a solda no pilar fica só com o trecho de cima. Diagonal de
+    /// tubo deitada (10 m por 3,2 m, como no prédio de 8 pavimentos da varredura): com 450 kN, o filete dimensionado com a
+    /// cartela inteira ficava a 1,15 depois do corte. A geração aumenta a perna e, se preciso, a cartela, até a solda passar
+    /// (NBR 8800:2024, 6.2.5) na ligação já cortada.
+    /// </summary>
+    [Theory]
+    [InlineData(200.0)]
+    [InlineData(450.0)]
+    public void Solda_da_cartela_no_pe_do_pilar_e_dimensionada_depois_do_corte(double F)
+    {
+        var tube = ProfileCatalogs.FindAll("Tubo Ø 114,30 x 4,75").First().ToCoreSection();
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var foot = model.AddNode(1, 0, 0, 0);
+        model.AddSupport(new Support(foot, new[] { true, true, true, false, false, false }));
+        model.AddMember(new Member(1, foot, model.AddNode(2, 0, 0, 3.2), new Section("CS 300 x 62", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") }, steel)
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, model.AddNode(3, 10, 0, 3.2), foot, tube, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+
+        var c = BracingTemplates.Generate(model, new ConnectionPreference(), new Axial(F)).Connections.OfType<GenericConnection>().Single(x => x.Node == 1);
+        var trail = BracingDesign.Governing(model, new Axial(F), c)!.Value.Trail!;
+        var weld = trail.All().Where(x => x.Title.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(weld);
+        Assert.All(weld, x => Assert.True(x.Verdict!.Ok, $"{x.Title}: {x.Verdict.Utilization:0.00} {string.Join(",", x.Symbols?.Select(y => y.Name + "=" + y.Value) ?? [])}"));
     }
 
     public static TheoryData<ProfileShape, double, double, string, bool> Shapes => new()
@@ -319,6 +414,108 @@ public class BracingDesignTests
     }
 
     /// <summary>
+    /// Contravento de cobertura no beiral: a viga termina no nó, encostada no pilar (CS 300, d = b_f = 300 mm). Na faixa
+    /// do pilar a cartela só começa depois da face dele e da maior chapa de extremidade: 150 + 31,5 + 15 = 196,5 mm do nó, com
+    /// pelo menos 100 mm de solda; a ponta da diagonal passa desse ponto.
+    /// </summary>
+    [Fact]
+    public void Contravento_no_beiral_fica_alem_da_face_do_pilar()
+    {
+        var model = Frame(Profile(ProfileShape.Angle, 60, 80, "b"));
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var top = model.Nodes.First(n => n.Id == 1);
+        model.AddMember(new Member(5, top, model.AddNode(6, 6, 6, 4), model.Members.First(m => m.Id == 3).Section, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.RemoveMember(3);
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), new Axial(40)); // soldada: sem a ligação direta na mesa
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        Assert.Equal(2, c.SupportingMember);
+        // Na faixa do pilar (|y| ≤ b_f/2 = 150 mm) a cartela fica toda além da face e da chapa de extremidade.
+        var outline = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 2).Faces[0];
+        var inside = outline.Where(v => v.Y <= 0.15).Select(v => v.X).ToList();
+        for (var i = 0; i < outline.Length; i++)
+        {
+            var (p, q) = (outline[i], outline[(i + 1) % outline.Length]);
+            if ((p.Y - 0.15) * (q.Y - 0.15) < 0)
+            {
+                inside.Add(p.X + (0.15 - p.Y) / (q.Y - p.Y) * (q.X - p.X));
+            }
+        }
+
+        Assert.True(inside.Min() >= 0.15 + BracingTemplates.EndPlateAllowance + BracingTemplates.Gap - 1e-6, $"x mín {inside.Min()}");
+        var weld = c.Operations.OfType<WeldOperation>().Single(w => w.Name == "Solda da cartela no apoio").Weld.Length;
+        Assert.True(weld >= 0.1 - 1e-9, $"solda {weld}");
+        var read = BracingTemplates.Read(model, c)!;
+        Assert.True(read.Geometry.Start * 0.7 > 0.15, $"início {read.Geometry.Start}"); // diagonal a 45° em planta: cos 45° ≈ 0,7
+        model.Connections = made.Connections;
+        Assert.Null(Assert.Single(ConnectionChecks.Run(model, new Axial(40))).Problem);
+    }
+
+    /// <summary>Pé de pilar com diagonal de parede: ganha a placa de base e a cartela da diagonal, que para no nível da placa.</summary>
+    [Fact]
+    public void Pe_de_pilar_com_diagonal_ganha_base_e_cartela()
+    {
+        var angle = Profile(ProfileShape.Angle, 60, 80, "b");
+        var model = Frame(angle);
+        var foot = model.Nodes.First(n => n.Id == 2);
+        model.AddMember(new Member(4, foot, model.AddNode(5, 6, 0, 1.2), angle, SteelGrades.MR250.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddSupport(Support.Fixed(foot));
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference());
+        Assert.Single(made.Connections.OfType<ColumnBaseConnection>(), b => b.Node == 2 && b.SupportedMember == 1);
+        Assert.Single(made.Connections.OfType<GenericConnection>(), g => g.Node == 2 && g.SupportedMember == 4);
+    }
+
+    /// <summary>
+    /// Escora de beiral em tubo (papel de viga) no topo do pilar, num nó com diagonal: vai para uma cartela no pilar (a
+    /// viga termina na face dele e a escora é perpendicular a ela), sem cruzar outra peça, e a verificação passa.
+    /// </summary>
+    [Fact]
+    public void Escora_de_beiral_em_tubo_vai_para_cartela_no_pilar()
+    {
+        var model = Frame(Profile(ProfileShape.Angle, 60, 80, "b"), new MemberDesign { Role = MemberRole.Brace });
+        var tube = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == "Tubo 100 x 100 x 4,75").ToCoreSection();
+        model.AddMember(new Member(4, model.Nodes.First(n => n.Id == 1), model.AddNode(5, 0, 6, 4), tube, SteelGrades.MR250.ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Beam } });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), new Axial(30));
+        var strut = Assert.Single(made.Connections.OfType<GenericConnection>(), c => c.SupportedMember == 4 || (c.OtherMembers ?? []).Contains(4));
+        Assert.Equal(1, strut.SupportingMember);
+        model.Connections = made.Connections;
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.All(ConnectionChecks.Run(model, new Axial(30)), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
+    }
+
+    /// <summary>
+    /// Contravento de cobertura: duas cantoneiras no plano horizontal chegando do mesmo lado de uma viga I (em V). A cartela
+    /// passa entre as mesas e é soldada na face da alma (t_w/2 do eixo), não na ponta das mesas, e a solda tem o
+    /// comprimento dos cantos das duas cartelas na face, mesmo com a segunda diagonal projetada no plano da primeira.
+    /// </summary>
+    [Fact]
+    public void Contravento_de_cobertura_solda_a_cartela_na_alma_da_viga()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var beam = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var angle = Profile(ProfileShape.Angle, 60, 80, "b");
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, beam, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), beam, steel));
+        // Plano da cobertura levemente torto (1 cm em 6 m), como numa água com caimento.
+        model.AddMember(new Member(3, model.AddNode(4, 0, 6, 4.01), mid, angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, model.AddNode(5, 6, 6, 4), mid, angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(Welded: false), new Axial(40));
+        var c = Assert.IsType<GenericConnection>(Assert.Single(made.Connections));
+        var tw = ConnectionChecks.Dimension(model.Members.First(m => m.Id == 1), "tw")!.Value;
+        var plate = ConnectionGeometry.Plates(model, c).Single(p => p.Part == 2).Faces.SelectMany(f => f).ToList();
+        Assert.Equal(tw / 2, plate.Min(v => v.Y), 3);
+        Assert.True(c.Operations.OfType<WeldOperation>().Single(w => w.Name == "Solda da cartela no apoio").Weld.Length > 0.1);
+        model.Connections = made.Connections;
+        var result = Assert.Single(ConnectionChecks.Run(model, new Axial(40)));
+        Assert.Null(result.Problem);
+    }
+
+    /// <summary>
     /// Diagonal pouco inclinada (marcada) no pé do pilar apoiado: a cartela no pilar para no nível do nó, onde fica a placa de base, e a solda no
     /// pilar só conta o trecho que sobra (a leitura usa o comprimento da operação).
     /// </summary>
@@ -444,5 +641,29 @@ public class BracingDesignTests
         var result = Assert.Single(ConnectionChecks.Run(model, new Axial(150)));
         Assert.True(result.Trail!.Verdict!.Ok);
         Assert.Contains(result.Trail.All(), s => s.Title == "Chapa de topo e parafusos (efeito de alavanca)");
+    }
+
+    /// <summary>
+    /// U 140 x 50 x 2,25 dobrado (f_u = 400 MPa) com 2 parafusos de 16 mm a cada 50 mm e 35 mm até a ponta: a parede segue a
+    /// NBR 14762:2010, conta à mão. Esmagamento (10.3.5): α_e = 0,183·2,25 + 1,53 = 1,9418 e 1,9418·16·2,25·400/1,55 =
+    /// 18,04 kN; rasgamento (10.3.4): 2,25·35·400/1,45 = 21,72 kN. A borda máxima de 12·t = 27 mm (NBR 8800, 6.3.12)
+    /// reprovava qualquer furação; agora vale só para a cartela (galpão conferido com memorial externo).
+    /// </summary>
+    [Fact]
+    public void Diagonal_dobrada_fina_parafusada_segue_a_NBR_14762()
+    {
+        var l = new BraceLayout(2, 0.016, 0.05, 0.035, 0.008, 0, 0, 0.006);
+        var u = new BraceSection(BraceShape.Channel, 5.23e-4, 0.140, 0.00225, 0.0113, 0.050, ColdFormed: true);
+        var trail = BracingDesign.Check(u, l, Simple, "MR 250", 25, 5);
+        Assert.Equal(18.04, trail.All().Single(x => x.Title == "Esmagamento da parede da diagonal").Value, 2);
+        Assert.Equal(21.72, trail.All().Single(x => x.Title.StartsWith("Rasgamento da diagonal", StringComparison.Ordinal)).Value, 2);
+        Assert.True(trail.Verdict!.Ok, string.Join("; ", trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
+
+        // 40 kN: 20 kN por parafuso passam do esmagamento.
+        Assert.False(BracingDesign.Check(u, l, Simple, "MR 250", 40, 0).Verdict!.Ok);
+
+        // A mesma parede laminada continua na NBR 8800, com a borda máxima.
+        Assert.Contains(BracingDesign.Check(u with { ColdFormed = false }, l, Simple, "MR 250", 25, 5).All(),
+            x => x.Title == "Distância máxima à borda" && x.Verdict is { Ok: false });
     }
 }

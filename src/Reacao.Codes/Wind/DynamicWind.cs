@@ -1,4 +1,5 @@
 using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
 
 namespace Reacao.Codes.Wind;
 
@@ -10,6 +11,10 @@ public sealed record DynamicBuildingType(string Id, string Description, double? 
 /// unidade cancela), coeficiente de arrasto Ca e amplitude x da forma modal na direção do vento.
 /// </summary>
 public sealed record DynamicWindNode(double Z, double Area, double Mass, double Ca, double Amplitude);
+
+/// <summary>Caso de vento dinâmico (9.4) e, por cota de massa: altura, área de influência, força média e flutuante (kN).</summary>
+public sealed record DynamicWindCase(LoadCase Case, double Xi, double ReferencePressure,
+    IReadOnlyList<(double Z, double Area, double Mean, double Fluctuating)> Levels, IReadOnlyList<string> Warnings);
 
 /// <summary>Forças do vento dinâmico por coordenada (kN): média, flutuante (amplitude máxima) e total.</summary>
 public sealed record DynamicWindForces(IReadOnlyList<double> Mean, IReadOnlyList<double> Fluctuating, IReadOnlyList<double> Total, double ReferencePressure)
@@ -184,7 +189,101 @@ public sealed class DynamicWind
         return AlongKnots(hs, height);
     }
 
+    /// <summary>
+    /// Caso de vento dinâmico na direção do vento pelo 1º ou pelo 2º modo (9.4.1 a 9.4.3, <paramref name="mode"/>; no
+    /// 2º, ξ2 = ξ2*·C2 pela frequência dele) a partir da análise modal: cada cota
+    /// com massa é uma coordenada do modelo discreto (Figura 19), com a soma das massas dos nós dela, a amplitude
+    /// média ponderada pela massa e a área de influência largura × metade dos vãos até as cotas vizinhas (o chão
+    /// embaixo). ℓ1 = ΣA/h entra no ξ (Figuras 20 a 24); fora das curvas de ℓ1/h &gt; 0 usa ℓ1/h = 0, a favor da
+    /// segurança. A força de cada cota (média + flutuante) vai para os nós dela na proporção da massa, no sentido do
+    /// vento. <paramref name="direction"/> em graus, múltiplo de 90; <paramref name="amplitude"/> é o deslocamento do
+    /// modo na direção do vento por nó (o sinal é ajustado para o topo andar com o vento); <paramref name="ca"/> é o
+    /// coeficiente de arrasto (Figuras 4 e 5); <paramref name="width"/> é a largura ℓ1 da face batida (padrão: a
+    /// extensão dos nós na direção perpendicular ao vento). Unidades: m, t, Hz, kN.
+    /// </summary>
+    public DynamicWindCase AlongWindCase(
+        StructuralModel model, double direction, IReadOnlyDictionary<int, double> masses, IReadOnlyDictionary<int, double> amplitude,
+        double frequency, double v0, double s1, double s3, TerrainCategory category, double zeta, double ca, double? width = null, int mode = 1)
+    {
+        if (mode is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(mode), "O modelo discreto da 9.4 trata o 1º e o 2º modo de flexão.");
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(masses);
+        ArgumentNullException.ThrowIfNull(amplitude);
+        if (Math.Abs(Math.IEEERemainder(direction, 90)) > 1e-9) throw new ArgumentException("Só direções múltiplas de 90°.", nameof(direction));
+        if (!(ca > 0)) throw new ArgumentOutOfRangeException(nameof(ca), "O coeficiente de arrasto deve ser positivo.");
+        var rad = direction * Math.PI / 180;
+        var (wx, wy) = (Math.Round(Math.Cos(rad)), Math.Round(Math.Sin(rad)));
+        var all = model.Nodes.ToList();
+        var z0 = all.Min(n => n.Z);
+        var b = width ?? (wx != 0 ? all.Max(n => n.Y) - all.Min(n => n.Y) : all.Max(n => n.X) - all.Min(n => n.X));
+        if (!(b > 0)) throw new ArgumentOutOfRangeException(nameof(width), "A largura da face batida deve ser positiva.");
+        var floors = all.Where(n => masses.GetValueOrDefault(n.Id) > 0 && n.Z - z0 > 1e-6)
+            .GroupBy(n => Math.Round(n.Z - z0, 3)).OrderBy(g => g.Key)
+            .Select(g => (Z: g.Key, Nodes: g.ToList(), Mass: g.Sum(n => masses[n.Id]),
+                Amplitude: g.Sum(n => masses[n.Id] * amplitude.GetValueOrDefault(n.Id)) / g.Sum(n => masses[n.Id])))
+            .ToList();
+        if (floors.Count == 0) throw new ArgumentException("Nenhum nó com massa acima da base.", nameof(masses));
+        var sign = floors[^1].Amplitude < 0 ? -1 : 1;
+        var h = floors[^1].Z;
+        var areas = floors.Select((f, i) => b * ((i + 1 < floors.Count ? floors[i + 1].Z : f.Z) - (i > 0 ? floors[i - 1].Z : 0)) / 2).ToList();
+        var warnings = new List<string>();
+        var vp = DesignSpeed(v0, s1, s3);
+        var q0 = ReferencePressure(vp);
+        if (mode == 1 && !IsRequired(h, frequency)) warnings.Add($"T1 = {1 / frequency:0.##} s ≤ {_d.Limites.PeriodoSemEfeito:0.#} s: pela 9.1 o vento estático basta.");
+        var reduced = ReducedSpeed(vp, frequency);
+        var l1h = areas.Sum() / h / h;
+        double xi;
+        try { xi = DynamicFactor(category, zeta, h, reduced, l1h); }
+        catch (ArgumentOutOfRangeException) when (l1h > 0)
+        {
+            xi = DynamicFactor(category, zeta, h, reduced);
+            warnings.Add($"ξ com ℓ1/h = 0 (a favor da segurança): ℓ1/h = {l1h:0.##} fica fora das curvas lidas.");
+        }
+        // 2º modo (9.4.3): ξ2 = ξ2*·C2, com ξ2* das Figuras 20 a 24 pela frequência do 2º modo e C2 da Figura 25.
+        if (mode == 2) xi *= SecondModeCorrection(h, reduced);
+        if (floors.Count < 10) warnings.Add($"Modelo discreto com {floors.Count} cotas de massa; a 9.4.1 indica cerca de 10 para boa precisão.");
+        warnings.Add(mode == 1
+            ? "1º modo (9.4.3). Com o 2º modo (mode: 2), combine os efeitos dos dois casos pela raiz da soma dos quadrados (9.4.4, DynamicWind.Srss). Transversal: Y = X/3 (9.5)."
+            : "2º modo (9.4.3, ξ2 = ξ2*·C2). Combine os efeitos deste caso e do 1º modo pela raiz da soma dos quadrados (9.4.4, DynamicWind.Srss); não some os casos. Transversal: Y = X/3 (9.5).");
+        var forces = Discrete(floors.Select((f, i) => new DynamicWindNode(f.Z, areas[i], f.Mass, ca, sign * f.Amplitude)).ToList(), q0, category, xi);
+        var load = new LoadCase($"Vento dinâmico {direction:0}°{(mode == 2 ? " (2º modo)" : "")}") { Nature = LoadNature.Wind };
+        load.Description = $"{_code.Designation}:{_code.Edition}, gerado pelo Reação: vento dinâmico na direção do vento a {direction:0}° (9.4, {mode}º modo), f{mode} = {frequency:0.###} Hz, V̄p = {vp:0.##} m/s, ξ = {xi:0.###}, Ca = {ca:0.##}.";
+        for (var i = 0; i < floors.Count; i++)
+            foreach (var n in floors[i].Nodes)
+            {
+                var f = forces.Total[i] * masses[n.Id] / floors[i].Mass;
+                load.Add(new NodalLoad(n, Fx: f * wx, Fy: f * wy));
+            }
+        return new DynamicWindCase(load, xi, q0, floors.Select((f, i) => (f.Z, areas[i], forces.Mean[i], forces.Fluctuating[i])).ToList(), warnings);
+    }
+
     /// <summary>Combinação dos modos pela raiz quadrada da soma dos quadrados (9.4.4), termo a termo.</summary>
     public static IReadOnlyList<double> Srss(IReadOnlyList<double> mode1, IReadOnlyList<double> mode2) =>
         mode1.Zip(mode2, (a, b) => Math.Sqrt(a * a + b * b)).ToList();
+
+    /// <summary>S3 do conforto humano (9.6.2): período de recorrência de 1 ano.</summary>
+    public const double ComfortS3 = 0.54;
+
+    /// <summary>
+    /// Amplitude máxima de aceleração no modo j a uma altura (9.6.1): a = 4π²·f²·u, com u (m) a amplitude máxima de
+    /// deslocamento ali pela parcela flutuante X̂ calculada com S3 = <see cref="ComfortS3"/>. Resultado em m/s².
+    /// </summary>
+    public static double ComfortAcceleration(double frequency, double displacement)
+    {
+        if (!(frequency > 0)) throw new ArgumentOutOfRangeException(nameof(frequency), "A frequência deve ser positiva.");
+        return 4 * Math.PI * Math.PI * frequency * frequency * Math.Abs(displacement);
+    }
+
+    /// <summary>
+    /// Aceleração-limite do conforto humano (9.6.2, Figura 26, de 0,06 a 1,00 Hz): 0,01·k0·f^−0,445 m/s², k0 = 6,12 em
+    /// escritórios e comércio, 4,08 em residências. Com <paramref name="monitored"/> (edifício acima de 200 m com
+    /// monitoração conhecida dos usuários, 9.6.3 e), 1,15 vez esse valor. Uso misto: confira cada destinação no andar
+    /// de maior aceleração (9.6.3 a).
+    /// </summary>
+    public static double ComfortLimit(double frequency, bool residential, bool monitored = false)
+    {
+        if (!(frequency >= 0.06 && frequency <= 1.0))
+            throw new ArgumentOutOfRangeException(nameof(frequency), "A expressão da 9.6.2 vale de 0,06 Hz a 1,00 Hz; fora disso, leia a Figura 26.");
+        return 0.01 * (residential ? 4.08 : 6.12) * Math.Pow(frequency, -0.445) * (monitored ? 1.15 : 1);
+    }
 }

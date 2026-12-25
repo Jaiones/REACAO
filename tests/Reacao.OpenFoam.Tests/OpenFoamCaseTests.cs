@@ -152,4 +152,49 @@ public class OpenFoamCaseTests
         Assert.All(up, a => Assert.True(a > 0));
         Assert.Equal(600, up.Sum(), 9);
     }
+
+    /// <summary>
+    /// Pano solto: a casca fechada (prisma, L, telhado múltiplo com shed) não tem nenhum; platibanda e marquise têm ar
+    /// dos dois lados e viram chapa na malha, com frente e verso lidos à parte e as bordas fora do Cp.
+    /// </summary>
+    [Fact]
+    public void Panels_with_air_on_both_sides_become_plates()
+    {
+        Assert.Empty(OpenFoamCaseBuilder.FreePanels(Nbr6123BenchmarkTests.Prism().LoadPanels.ToList()));
+        Assert.Empty(OpenFoamCaseBuilder.FreePanels(Nbr6123BenchmarkTests.LPlan().LoadPanels.ToList()));
+        Assert.Empty(OpenFoamCaseBuilder.FreePanels(Nbr6123BenchmarkTests.MultiSpan(true).LoadPanels.ToList()));
+        var parapet = Nbr6123BenchmarkTests.WithParapetOrCanopy(true);
+        Assert.Equal([6, 7, 8, 9], OpenFoamCaseBuilder.FreePanels(parapet.LoadPanels.ToList()).Order());
+        Assert.Equal([6], OpenFoamCaseBuilder.FreePanels(Nbr6123BenchmarkTests.WithParapetOrCanopy(false).LoadPanels.ToList()));
+
+        var c = OpenFoamCaseBuilder.Build(parapet, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, 0, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+        Assert.Equal([6, 7, 8, 9], c.FreePanels);
+        Assert.Contains("solid pano_6_verso", c.Files["constant/triSurface/edificacao.stl"]);
+        Assert.Contains("pano_6_borda { name pano_6_borda; }", c.Files["system/snappyHexMeshDict"]);
+        Assert.Contains("pano_6_verso { type surfaceFieldValue;", c.Files["system/controlDict"]);
+        Assert.DoesNotContain("pano_6_borda { type", c.Files["system/controlDict"]);
+        Assert.Contains(c.Warnings, w => w.StartsWith("Panos soltos", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Vizinho do arquivo (formato 41) a montante do prisma vira bloco fechado no STL, sem Cp; o que sai do domínio fica de
+    /// fora com aviso.
+    /// </summary>
+    [Fact]
+    public void Neighbor_buildings_become_obstacles_without_cp()
+    {
+        var m = Nbr6123BenchmarkTests.Prism();
+        m.NeighborBuildings = [new NeighborBuilding([new(-26, 0, 0), new(-6, 0, 0), new(-6, 20, 0), new(-26, 20, 0)], 6),
+                               new NeighborBuilding([new(-900, 0, 0), new(-880, 0, 0), new(-880, 20, 0), new(-900, 20, 0)], 6)];
+        var c = OpenFoamCaseBuilder.Build(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, 0, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+        var stl = c.Files["constant/triSurface/edificacao.stl"];
+        Assert.Contains("solid vizinho_1", stl);
+        Assert.DoesNotContain("vizinho_2", stl);
+        Assert.Contains("vizinho_1 { name vizinho_1; }", c.Files["system/snappyHexMeshDict"]);
+        Assert.DoesNotContain("vizinho_1 {", c.Files["system/controlDict"]);
+        Assert.Contains(c.Warnings, w => w == "Edificações vizinhas: 1 bloco(s) no túnel, como obstáculo, sem Cp.");
+        Assert.Contains(c.Warnings, w => w.Contains("1 bloco(s) fora do domínio"));
+        // A base no chão desce uma célula (6/4 = 1,5 m) para não coincidir com a face do chão.
+        Assert.Contains(stl.Split('\n'), l => l.StartsWith("      vertex", StringComparison.Ordinal) && l.EndsWith(" -1.5", StringComparison.Ordinal));
+    }
 }

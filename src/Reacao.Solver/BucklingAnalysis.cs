@@ -73,7 +73,8 @@ public static class BucklingAnalysis
 
         // Com barras de um só sentido ou base que descola, a flambagem é calculada em torno do estado de equilíbrio
         // do caso: barras frouxas fora, contato com a base como ficou.
-        var linear = LinearStaticAnalysis.Run(model, loadCase);
+        var factors = new LinearStaticAnalysis.FactorCache();
+        var linear = LinearStaticAnalysis.Run(model, loadCase, factors);
         var state = linear.Active;
         var axial = PDeltaAnalysis.AxialForces(model, linear);
         LinearStaticAnalysis.RunOnce(
@@ -88,6 +89,7 @@ public static class BucklingAnalysis
                 HalvePairs = true,
                 FoundationContact = state?.FoundationContact,
                 LiftedShells = state?.LiftedShells ?? new HashSet<int>(),
+                Factors = factors,
             },
             out var snapshot);
 
@@ -107,11 +109,33 @@ public static class BucklingAnalysis
             return Result(loadCase.Name, result, notes);
         }
 
-        var chol = Cholesky.TryFactor(snapshot.Stiffness, out _)
+        var chol = factors.Find(snapshot.Stiffness) ?? Cholesky.TryFactor(snapshot.Stiffness, out _)
             ?? throw new InvalidOperationException("A matriz de rigidez não é positiva definida.").With("RIGIDEZ_NAO_POSITIVA");
-        (double[] Values, double[][] Vectors)? subspace = n >= GeneralizedEigen.SubspaceFrom
-            ? GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, modes)
-            : null;
+        // Os subespaços acham os μ de maior módulo; com tração forte (sucção do vento) os negativos podem encher o
+        // subespaço e deixar de fora os fatores positivos. Sem positivos bastantes, o subespaço cresce (×4, até 3
+        // vezes) e, se ainda faltar, a solução completa decide.
+        (double[] Values, double[][] Vectors)? subspace = null;
+        if (n >= GeneralizedEigen.SubspaceFrom)
+        {
+            for (var (ask, tries) = (modes, 0); tries < 4 && ask <= n; (ask, tries) = (ask * 4, tries + 1))
+            {
+                subspace = GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, ask);
+                // Muitos fatores quase iguais (barras repetidas) travam o subespaço pequeno: um mais largo converge em
+                // segundos, contra a solução completa, que leva perto de um minuto com 2.000 incógnitas.
+                subspace ??= GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, ask, width: Math.Min(n, 8 * (ask + 8)));
+                if (subspace is not { } s || s.Values.Take(modes).Count(v => v > 1e-12 * s.Values.Max(Math.Abs)) >= modes)
+                {
+                    break;
+                }
+
+                // Grande demais para a solução completa: fica com o que os subespaços acharam.
+                if (n <= GeneralizedEigen.DenseFallbackLimit)
+                {
+                    subspace = null;
+                }
+            }
+        }
+
         double[] values;
         double[][] vectors;
         if (subspace is { } found)

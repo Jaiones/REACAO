@@ -1,15 +1,20 @@
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
+using Reacao.Editor.Results;
+using Reacao.Editor.Scene;
+using Reacao.App.Services;
 using Reacao.Interop.Dxf;
 using Reacao.Interop.Ifc;
+using Reacao.Interop.Revit;
 
 namespace Reacao.App.ViewModels;
 
-// Importar e exportar o modelo em IFC (ADR 0150), DXF (ADR 0152), ambos do Reacao.Interop, e CSV (ModelCsv, roteiro 6.3).
+// Importar e exportar o modelo em IFC (ADR 0150), DXF (ADR 0152) e pacote do Revit (ADR 0180), todos do Reacao.Interop, e CSV (ModelCsv, roteiro 6.3).
 public sealed partial class MainWindowViewModel
 {
     public void ImportModel(string extension) => Track(ImportModelAsync(extension));
@@ -44,6 +49,11 @@ public sealed partial class MainWindowViewModel
                     SteelGrades.A572Grade50.ToCoreMaterial());
                 (model, warnings) = (r.Model, r.Warnings);
             }
+            else if (extension == RevitPackage.Extension)
+            {
+                var r = RevitExchange.Import(RevitPackage.FromJson(text));
+                (model, warnings) = (r.Model, r.Warnings);
+            }
             else
             {
                 var r = ModelCsv.Read(text);
@@ -65,13 +75,45 @@ public sealed partial class MainWindowViewModel
         ExampleName = Path.GetFileNameWithoutExtension(path);
         RefreshTexts();
         Message = _l.Format("exchange.imported", model.Nodes.Count, model.Members.Count, warnings.Count) +
-            (warnings.Count > 0 ? " " + string.Join(" ", warnings.Take(3)) : "");
+            (warnings.Count > 0 ? " " + string.Join(" ", warnings.Take(3)) : "") +
+            (CatalogLinkMessage() is { Length: > 0 } links ? " " + links : "");
     }
+
+    public void UpdateFromRevit() => Track(UpdateFromRevitAsync());
+
+    /// <summary>Atualiza o modelo aberto pelo pacote do Revit, num passo do desfazer; cargas e critérios ficam (ADR 0180).</summary>
+    public async Task UpdateFromRevitAsync(string? path = null)
+    {
+        path ??= await Files.PickExchangeOpenAsync(RevitPackage.Extension);
+        if (path is null)
+            return;
+        RevitUpdate update;
+        try
+        {
+            update = RevitEdits.Update(Session.Document, RevitPackage.FromJson(await File.ReadAllTextAsync(path)));
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or ArgumentException or FormatException)
+        {
+            await Dialogs.ShowErrorAsync(_l["exchange.import.error"], e.Message);
+            return;
+        }
+
+        Session.History.Execute(RevitEdits.Command(update));
+        Message = string.Join(" ", new[] { _l.Format("exchange.updated", update.Added, update.Changed, update.Unchanged, update.Warnings.Count) }
+            .Concat(update.NotInRevit.Count > 0 ? [_l.Format("exchange.updated.missing", string.Join(", ", update.NotInRevit.Take(20)))] : [])
+            .Concat(update.Warnings.Take(3)));
+    }
+
+    /// <summary>Chave do IFC físico (peças com volume, para compatibilizar); grava um .ifc separado do analítico.</summary>
+    public const string PhysicalIfc = "ifc-fisico";
 
     /// <summary>Grava o modelo aberto; os avisos (o que o formato não leva) vão para a barra de mensagens.</summary>
     public async Task ExportModelAsync(string extension, string? path = null)
     {
-        path ??= await Files.PickExchangeSaveAsync(Session.FileName ?? ExampleName ?? _l["title.untitled"], extension);
+        var physical = extension == PhysicalIfc;
+        var name = Session.FileName ?? ExampleName ?? _l["title.untitled"];
+        path ??= await Files.PickExchangeSaveAsync(physical ? Path.GetFileNameWithoutExtension(name) + "-fisico" : name, physical ? "ifc" : extension);
         if (path is null)
             return;
         try
@@ -84,13 +126,27 @@ public sealed partial class MainWindowViewModel
                 var r = IfcExporter.Export(model, Session.FileName ?? ExampleName ?? "Reação");
                 (text, warnings) = (r.Text, r.Warnings);
             }
+            else if (physical)
+            {
+                var (connections, skipped) = PhysicalConnections.Of(model);
+                var r = IfcPhysicalExporter.Export(model,
+                    s => CatalogOutlineSource.Instance.Find(s)?.Loops.Select(l => new SectionLoop(l.Points, l.IsHole)).ToList(),
+                    Session.FileName ?? ExampleName ?? "Reação", connections);
+                (text, warnings) = (r.Text, skipped > 0 ? [.. r.Warnings, _l.Format("exchange.physical.skipped", skipped)] : r.Warnings);
+            }
             else if (extension == "dxf")
             {
-                text = DxfModel.Export(model);
+                (text, warnings) = (DxfModel.Export(model), Lost(_l["exchange.dxf.lost"], ExchangeLosses.Warning(model, ExchangeParts.None)));
+            }
+            else if (extension == RevitPackage.Extension)
+            {
+                var set = CurrentResults();
+                var package = RevitRebars.AddTo(RevitJoints.AddTo(RevitExchange.Export(model).Package, model), model, set.HasResults ? new ResultDesignForces(set) : null, set);
+                (text, warnings) = (package.ToJson(), package.Warnings);
             }
             else
             {
-                text = ModelCsv.Write(model);
+                (text, warnings) = (ModelCsv.Write(model), Lost(_l["exchange.csv.lost"], ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates | ExchangeParts.LoadPanels | ExchangeParts.Shells)));
             }
 
             await File.WriteAllTextAsync(path, text);
@@ -102,4 +158,6 @@ public sealed partial class MainWindowViewModel
             await Dialogs.ShowErrorAsync(_l["exchange.export.error"], e.Message);
         }
     }
+
+    private static IReadOnlyList<string> Lost(string fields, string? parts) => parts is null ? [fields] : [parts, fields];
 }

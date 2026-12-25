@@ -14,7 +14,7 @@ public static class SpliceBaseSizing
     private static readonly double[] BoltDiameters = { 0.016, 0.020, 0.022, 0.024, 0.027 };
     private static readonly double[] PlateThicknesses = { 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025, 0.0315, 0.0375 };
     private static readonly double[] AnchorDiameters = { 0.019, 0.022, 0.025, 0.032 };
-    private static readonly double[] BasePlates = { 0.025, 0.0315, 0.0375, 0.045, 0.050 };
+    private static readonly double[] BasePlates = { 0.025, 0.0315, 0.0375, 0.045, 0.050, 0.0635, 0.075 };
 
     /// <summary>
     /// Emenda: para cada diâmetro (mesa e alma juntos, furos a 3·d), mais colunas na alma (até 2), mais linhas na alma
@@ -27,8 +27,45 @@ public static class SpliceBaseSizing
     /// Base tipo 1: 4, 6 e 8 chumbadores (mesma largura da placa), para cada número os diâmetros e para cada diâmetro
     /// as espessuras da placa.
     /// </summary>
-    public static ColumnBaseConnection Size(StructuralModel model, IDesignForces forces, ColumnBaseConnection c) =>
-        First(BaseLadder(c), x => Passes(model, forces, x));
+    /// Quando só a cortante não passa (atrito insuficiente, 6.7.2.3), a mesma placa ganha um dente de cisalhamento
+    /// (6.7.2.4), em vez de subir a escada inteira à toa.
+    public static ColumnBaseConnection Size(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
+        var bf = model.Members.FirstOrDefault(m => m.Id == c.Column) is { } column ? ConnectionChecks.Dimension(column, "bf") : null;
+        ColumnBaseConnection last = c;
+        foreach (var x in BaseLadder(c))
+        {
+            var check = Check(model, forces, x);
+            if (check is { Result.Ok: true })
+            {
+                return x;
+            }
+
+            // Os dentes só entram quando a cortante passa do atrito; o mais raso que passar (dente fundo pede chapa grossa).
+            if (c.ShearLug is null && bf is { } w && check is { } k && k.Shear > k.Result.ShearResistance
+                && Lugs(w).Select(l => WithLug(x, l)).FirstOrDefault(y => Passes(model, forces, y)) is { } lugged)
+            {
+                return lugged;
+            }
+
+            last = x;
+        }
+
+        return last;
+    }
+
+    /// <summary>Dentes da largura da mesa do pilar, do menor ao maior: altura e espessura.</summary>
+    private static IEnumerable<ShearLug> Lugs(double width) =>
+        from depth in new[] { 0.10, 0.15, 0.20 }
+        from t in new[] { 0.016, 0.019, 0.025 }
+        select new ShearLug(depth, width, t);
+
+    private static ColumnBaseConnection WithLug(ColumnBaseConnection c, ShearLug lug) =>
+        new(c.Id, c.Node, c.Column, c.Type, c.Anchors, c.AnchorDiameter, c.A1, c.A2, c.PlateThickness, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+        {
+            AnchorArm = c.AnchorArm,
+            ShearLug = lug,
+        };
 
     private static T First<T>(IEnumerable<T> ladder, Func<T, bool> ok)
     {
@@ -44,6 +81,18 @@ public static class SpliceBaseSizing
         }
 
         return last;
+    }
+
+    private static ColumnBaseCheck? Check(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
+        try
+        {
+            return ColumnBaseDesign.Governing(model, forces, c).Check;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     private static bool Passes(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
@@ -97,19 +146,24 @@ public static class SpliceBaseSizing
 
     private static IEnumerable<ColumnBaseConnection> BaseLadder(ColumnBaseConnection c)
     {
-        var width = (0.5 * c.Anchors - 1) * c.A2 + 2 * c.A1;
-        foreach (var n in new[] { 4, 6, 8 }.Where(x => c.Type == 1 ? x >= c.Anchors : x == 4))
+        // Placa maior em planta (a_1 maior: ℓ_x = d + 4·a_1 e ℓ_y cresce junto) só depois de esgotar chumbadores e
+        // espessuras: é o que resolve o contato no concreto (6.7.1.5-d), que nenhum dos outros degraus muda.
+        foreach (var a1 in new[] { 0.0, 0.025, 0.05, 0.075, 0.10 }.Select(x => c.A1 + x))
         {
-            var a2 = c.Type == 1 ? (width - 2 * c.A1) / (0.5 * n - 1) : c.A2;
-            foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9))
+            var width = (0.5 * c.Anchors - 1) * c.A2 + 2 * a1;
+            foreach (var n in new[] { 4, 6, 8 }.Where(x => c.Type == 1 ? x >= c.Anchors : x == 4))
             {
-                foreach (var t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness))
+                var a2 = c.Type == 1 ? (width - 2 * a1) / (0.5 * n - 1) : c.A2;
+                foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9))
                 {
-                    yield return new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, n, d, c.A1, a2, t, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+                    foreach (var t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness))
                     {
-                        AnchorArm = c.AnchorArm,
-                        ShearLug = c.ShearLug,
-                    };
+                        yield return new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, n, d, a1, a2, t, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+                        {
+                            AnchorArm = c.AnchorArm is { } arm ? arm + (a1 - c.A1) : null,
+                            ShearLug = c.ShearLug,
+                        };
+                    }
                 }
             }
         }

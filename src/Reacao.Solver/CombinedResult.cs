@@ -12,15 +12,21 @@ public sealed class CombinedResult : IResultState
     private readonly IReadOnlyList<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive)> _parts;
     private readonly IReadOnlySet<int> _inactive;
 
+    // Grupo de cada incremento (nulo = um grupo só): numa combinação de casos montados em etapas, cada caso é uma
+    // sequência própria, e a regra "desde a última vez que entrou" vale dentro de cada uma.
+    private readonly IReadOnlyList<int>? _groups;
+
     internal CombinedResult(
         string name,
         IReadOnlyList<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive)> parts,
         IReadOnlySet<int> inactive,
-        IReadOnlyList<Diagnostic> diagnostics)
+        IReadOnlyList<Diagnostic> diagnostics,
+        IReadOnlyList<int>? groups = null)
     {
         Name = name;
         _parts = parts;
         _inactive = inactive;
+        _groups = groups;
         Diagnostics = diagnostics;
         Notes = diagnostics.Select(d => d.Message).ToArray();
     }
@@ -37,7 +43,10 @@ public sealed class CombinedResult : IResultState
     public IReadOnlySet<int> InactiveMembers => _inactive;
 
     /// <summary>Deslocamento de um ponto do eixo da barra (ver <see cref="AnalysisResult.DeflectionAt"/>).</summary>
-    public MemberPointDisplacement DeflectionAt(int memberId, double x)
+    public MemberPointDisplacement DeflectionAt(int memberId, double x) => DeflectionsAlong(memberId, [x])[0];
+
+    /// <summary>Deslocamentos em vários pontos da barra de uma vez (ver <see cref="AnalysisResult.DeflectionsAlong"/>).</summary>
+    public IReadOnlyList<MemberPointDisplacement> DeflectionsAlong(int memberId, IReadOnlyList<double> xs)
     {
         var m = _parts[0].Result.Model.GetMember(memberId);
         double xy = 0, xz = 0, strain = 0;
@@ -49,8 +58,9 @@ public sealed class CombinedResult : IResultState
             strain += factor * result.FreeStrainVariation(memberId);
         }
 
-        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
-            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: strain);
+        return MemberDeflection.Along(m, xs, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
+            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: strain,
+            polynomialForces: _parts.All(p => p.Result.SecondOrder?.ContainsKey(memberId) != true));
     }
 
     public NodeDisplacement Displacement(int nodeId)
@@ -150,7 +160,14 @@ public sealed class CombinedResult : IResultState
         return v;
     }
 
-    /// <summary>Incrementos em que a barra esteve ativa sem interrupção até o estado atual.</summary>
+    /// <summary>O mesmo estado com outro nome e outras observações.</summary>
+    internal CombinedResult With(string name, IReadOnlyList<Diagnostic> diagnostics) => new(name, _parts, _inactive, diagnostics, _groups);
+
+    /// <summary>Incrementos (com os fatores) e o grupo de cada um, para montar combinações destes estados.</summary>
+    internal IEnumerable<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive, int Group)> Parts =>
+        _parts.Select((p, i) => (p.Result, p.Factor, p.Inactive, _groups?[i] ?? 0));
+
+    /// <summary>Incrementos em que a barra esteve ativa sem interrupção até o estado atual (em cada grupo).</summary>
     private IEnumerable<(AnalysisResult Result, double Factor, IReadOnlySet<int> Inactive)> Since(int memberId)
     {
         if (_inactive.Contains(memberId))
@@ -158,13 +175,20 @@ public sealed class CombinedResult : IResultState
             return Array.Empty<(AnalysisResult, double, IReadOnlySet<int>)>();
         }
 
-        var start = _parts.Count;
-        while (start > 0 && !_parts[start - 1].Inactive.Contains(memberId))
+        var keep = new bool[_parts.Count];
+        var active = true;
+        for (var i = _parts.Count - 1; i >= 0; i--)
         {
-            start--;
+            if (i < _parts.Count - 1 && _groups is not null && _groups[i] != _groups[i + 1])
+            {
+                active = true;
+            }
+
+            active &= !_parts[i].Inactive.Contains(memberId);
+            keep[i] = active;
         }
 
-        return _parts.Skip(start);
+        return _parts.Where((_, i) => keep[i]);
     }
 
     private static void Add(double[] v, double factor, params double[] values)

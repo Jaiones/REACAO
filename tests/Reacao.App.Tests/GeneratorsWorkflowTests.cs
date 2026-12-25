@@ -46,6 +46,162 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Equal(before.Nodes.Count, _s.Vm.Session.Document.Nodes.Count);
     }
 
+    // Prédio pela tela (GeneratorEdits.SpaceFrame): o usuário novo monta o pórtico espacial sem desenhar pórtico a pórtico.
+    [Fact]
+    public void Building_is_generated_from_an_empty_project_as_one_undo_step()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "space");
+        Assert.True(g.IsSpace);
+        (g.SpansText, g.SpansYText, g.HeightsText) = ("3x6", "2x5", "3x3");
+
+        // 4 × 3 = 12 pilares por pavimento em 3 pavimentos; vigas: 3·3 em X e 4·2 em Y por pavimento.
+        Assert.Equal("3 vão(s) em X × 2 em Y × 3 pavimento(s): 87 barras, 12 pilares por pavimento.", g.Summary);
+        Assert.Equal(4 * 3 + 3 * 3, g.Lines.Count); // esboço: o pórtico do primeiro eixo
+        Assert.True(g.Generate());
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(87, d.Members.Count);
+        Assert.Equal(12, d.Supports.Count);
+        Assert.Equal(3 * 2 * 3 + 2 * (3 + 2) * 3, d.LoadPanels.Count); // pisos e cobertura por vão, fachadas por vão e pavimento
+
+        // Sem vento gravado (V0 vazio não abre de novo); a tela do vento põe só o envelope: os 2 pisos internos ficam fora.
+        Assert.Null(d.Wind);
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        _s.Vm.Wind!.V0 = "30";
+        _s.Vm.Wind.GenerateCommand.Execute(null);
+        Assert.Equal(d.LoadPanels.Count - 3 * 2 * 2, _s.Vm.Session.Document.Wind!.Panels!.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
+        g.SpansYText = "2x";
+        Assert.False(g.CanGenerate);
+        Assert.StartsWith("Vãos ao longo de Y (m): ", g.Summary, StringComparison.Ordinal);
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Empty(_s.Vm.Session.Document.Members);
+        Assert.Empty(_s.Vm.Session.Document.LoadPanels);
+    }
+
+    // Galpão pela tela (ADR 0094, GeneratorEdits.Shed): usuário novo monta o galpão sem desenhar barra a barra.
+    [Fact]
+    public void Shed_is_generated_from_an_empty_project_as_one_undo_step()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.True(g.IsShed);
+        Assert.StartsWith("U", g.PurlinSection!.Name, StringComparison.Ordinal);
+        Assert.StartsWith("L", g.BraceSection!.Name, StringComparison.Ordinal);
+
+        // 20 m de vão, 5 módulos de 6 m, pilar 6 m, cumeeira 7,5 m, 4 trechos por água: as mesmas linhas do Editor.
+        var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4);
+        Assert.Equal($"6 pórtico(s): {lines.Count} barras, {lines.Count(l => l.Role == MemberRole.Purlin)} terças e {lines.Count(l => l.Role == MemberRole.Tie)} tirantes.", g.Summary);
+        Assert.Equal(2 + 8, g.Lines.Count); // esboço: pilares e as duas águas do primeiro pórtico
+        Assert.True(g.Generate());
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(lines.Count, d.Members.Count);
+        Assert.Equal(12, d.Supports.Count);
+        Assert.True(g.ShedPanels);
+        Assert.Equal(6, d.LoadPanels.Count); // duas paredes laterais, dois oitões e as duas águas: o vento já tem onde agir
+        Assert.Contains(d.Members.Values, m => m.Section.Name == g.PurlinSection.Name);
+
+        g.ShedRidgeText = "5";
+        Assert.False(g.CanGenerate);
+        Assert.Contains("cumeeira", g.Summary);
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Empty(_s.Vm.Session.Document.Members);
+        Assert.Empty(_s.Vm.Session.Document.LoadPanels);
+    }
+
+    // Linhas de corrente (pedido da frente Catálogo, GeneratorEdits.Shed com sagRods): campo vazio ou 0 = sem correntes.
+    [Fact]
+    public void Shed_with_sag_rods_and_girts_asks_for_their_sections_and_generates_them()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.False(g.HasSagRods);
+
+        g.ShedSagRodsText = "x";
+        Assert.False(g.CanGenerate);
+        g.ShedSagRodsText = "1";
+        Assert.True(g.HasSagRods);
+        Assert.NotNull(g.SagRodSection);
+        var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1);
+        var rods = lines.Count(l => l.SagRod);
+        Assert.True(rods > 0);
+        Assert.EndsWith($"Mais {rods} barras de corrente (só tração).", g.Summary, StringComparison.Ordinal);
+
+        Assert.True(g.Generate());
+        Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
+        // Longarinas: 3 trechos por parede dão duas linhas (1/3 e 2/3 da altura), com a seção da terça por padrão.
+        g.ShedGirtsText = "3";
+        Assert.True(g.HasGirts);
+        Assert.Equal(g.PurlinSection, g.GirtSection);
+        lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3);
+        Assert.Contains($"Mais {lines.Count(l => l.Girt)} longarinas de fechamento.", g.Summary, StringComparison.Ordinal);
+        Assert.True(g.Generate());
+        Assert.Equal(lines.Count, _s.Vm.Session.Document.Members.Count);
+        _s.Vm.Registry.Run("edit.undo");
+
+        // Pilaretes nos oitões, com a seção do pilar por padrão; terças biapoiadas já vêm marcadas.
+        Assert.True(g.ShedSimplePurlins);
+        g.ShedGableEnds = true;
+        Assert.Equal(g.ColumnSection, g.GablePostSection);
+        lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3, gableEnds: true);
+        Assert.Contains($"Mais {lines.Count(l => l.Post)} pilaretes nos oitões.", g.Summary, StringComparison.Ordinal);
+        g.ShedGablePostsText = "3"; // ímpar: o pilarete do meio cairia sob a cumeeira
+        Assert.False(g.CanGenerate);
+        g.ShedGablePostsText = "0";
+        Assert.True(g.Generate());
+        // Mesmo resultado do Editor (as longarinas do oitão se dividem nos pilaretes ao unir os nós).
+        var expected = GeneratorEdits.Shed(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, g.ColumnSection!, g.BeamSection!, g.PurlinSection!,
+            g.BraceSection!, g.Material!, SupportType.Fixed, true, 1, g.SagRodSection, 3, g.GirtSection, true, g.GablePostSection, true)
+            .Apply(Reacao.Editor.Document.ModelDocument.Empty());
+        Assert.Equal(expected.Members.Count, _s.Vm.Session.Document.Members.Count);
+    }
+
+    // Teste de usuário novo (22/12): a treliça só existia pelo assistente; agora está na galeria, com tesoura triangular.
+    [Fact]
+    public void Truss_is_generated_from_the_gallery_as_a_triangular_roof_truss()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "truss");
+        Assert.True(g.IsTruss);
+        Assert.False(g.HasColumns);
+
+        // Howe de 12 m em 6 painéis, apoio 0 e 2 m no meio: as mesmas linhas do Editor.
+        var lines = GeneratorEdits.TrussLines(new(0, 0, 0), TrussPattern.Howe, 12, 6, 0, 2);
+        Assert.Equal(lines.Count, g.Lines.Count);
+        Assert.StartsWith($"{lines.Count} barras e ", g.Summary, StringComparison.Ordinal);
+
+        // Madeira troca os perfis de aço pelas seções retangulares usuais.
+        g.Material = g.Materials.First(m => m.Kind == MaterialKind.Timber);
+        Assert.Equal("Mad 6x16", g.BeamSection!.Name);
+        Assert.Equal("Mad 6x12", g.BraceSection!.Name);
+
+        g.TrussPanelsText = "5";
+        Assert.False(g.CanGenerate);
+        Assert.Contains("par", g.Summary);
+        g.TrussPanelsText = "6";
+
+        Assert.True(g.Generate());
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(lines.Count, d.Members.Count);
+        Assert.Equal(2, d.Supports.Count);
+        Assert.Contains(d.Members.Values, m => m.Section.Name == g.BraceSection!.Name);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Empty(_s.Vm.Session.Document.Members);
+    }
+
     [Fact]
     public async Task Invalid_input_blocks_generate_and_says_why()
     {

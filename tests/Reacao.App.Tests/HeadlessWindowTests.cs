@@ -533,6 +533,24 @@ public class HeadlessWindowTests
         Assert.DoesNotContain("ATENÇÃO", vm.Tools.Message);
         Capture(w, "laje-objeto");
 
+        // Abertura pela ferramenta: cantos dentro da laje, fecha no primeiro; o inspetor da laje lista e tira.
+        vm.Registry.Run("model.opening");
+        double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        Reacao.Editor.Scene.Vec3[] hole = [new(cx - 2, cy - 1.5, z), new(cx + 2, cy - 1.5, z), new(cx + 2, cy + 1.5, z), new(cx - 2, cy + 1.5, z)];
+        foreach (var p in hole)
+            vm.Tools.Point(p, plane);
+        Assert.True(vm.Tools.Point(hole[0], plane));
+        var slab = vm.Session.Document.Plates.Values.Single();
+        Assert.Single(slab.Openings!);
+        Assert.Contains("Abertura feita", vm.Tools.Message);
+        vm.Registry.Run("select.clear");
+        vm.Interaction.Selection = SelectionSet.Of(plates: [slab.Id]);
+        Dispatch();
+        Assert.Contains("Abertura 1", Texts(w));
+        Capture(w, "laje-abertura");
+        vm.Interaction.Selection = SelectionSet.Empty;
+        Dispatch();
+
         // "Malha" na barra de status mostra os elementos que o cálculo vai gerar.
         vm.StatusBar.Toggles.Single(t => t.Key == "status.plateMesh").IsOn = true;
         Dispatch();
@@ -872,6 +890,94 @@ public class HeadlessWindowTests
         vm.Registry.Run("view.zoomFit");
         Dispatch();
         Capture(w, "gerador-portico-3d");
+    }
+
+    [AvaloniaFact]
+    public void Shed_generator_renders_the_frame_sketch_and_the_3d_shed()
+    {
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Dispatch();
+        Assert.Contains("Altura da cumeeira (m)", Texts(w));
+        Capture(w, "gerador-galpao");
+        Assert.True(g.Generate());
+        vm.Dock.ActivateView(vm.Dock.View3D);
+        vm.ActiveView = vm.Dock.View3D;
+        vm.Registry.Run("view.zoomFit");
+        Dispatch();
+        Capture(w, "gerador-galpao-3d");
+    }
+
+    [AvaloniaFact]
+    public void Generator_keeps_the_choices_after_generating_and_follows_the_concrete()
+    {
+        var (_, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "space");
+        Dispatch();
+        g.Material = g.Materials.First(m => m.Name == "C30");
+        Dispatch();
+        // Concreto não fica com o perfil W do padrão.
+        Assert.Equal(("Ret 20x40", "Ret 20x50"), (g.ColumnSection!.Name, g.BeamSection!.Name));
+        var (purlin, brace) = (g.PurlinSection!.Name, g.BraceSection!.Name);
+
+        Assert.True(g.Generate());
+        Dispatch(); // a lista da ferramenta Barra foi refeita: as caixas perdiam a escolha e "Gerar" travava
+        Assert.Equal(("C30", "Ret 20x40", "Ret 20x50", purlin, brace),
+            (g.Material?.Name, g.ColumnSection?.Name, g.BeamSection?.Name, g.PurlinSection?.Name, g.BraceSection?.Name));
+        g.OriginX = "50";
+        Assert.True(g.Generate());
+
+        g.Material = g.Materials.First(m => m.Name == "ASTM A36");
+        Assert.StartsWith("W", g.BeamSection!.Name, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void Building_generator_renders_the_sketch_and_the_3d_building_with_panels()
+    {
+        // Manual, capítulo 11 (primeiro projeto): o prédio pelo gerador, com os panos de carga.
+        var (w, vm, _) = Open(new UserSettings());
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "space");
+        (g.SpansText, g.SpansYText, g.HeightsText) = ("3x6", "2x5", "3x3");
+        Dispatch();
+        Assert.Contains("Vãos ao longo de Y (m)", Texts(w));
+        Capture(w, "gerador-predio");
+        Assert.True(g.Generate());
+        Assert.NotEmpty(vm.Session.Document.LoadPanels);
+        vm.Dock.ActivateView(vm.Dock.View3D);
+        vm.ActiveView = vm.Dock.View3D;
+        vm.Registry.Run("view.zoomFit");
+        Dispatch();
+        Capture(w, "gerador-predio-3d");
+    }
+
+    [AvaloniaFact]
+    public void Clicking_a_message_frames_and_marks_its_elements_in_the_3d_view()
+    {
+        // Pedido do Motor (22/12): achar no 3D o nó ou a barra de um aviso; clicar na mensagem enquadra e marca.
+        var (w, vm, _) = Open(new UserSettings());
+        _ = vm.OpenExampleAsync();
+        vm.Dock.ActivateView(vm.Dock.View3D);
+        vm.ActiveView = vm.Dock.View3D;
+        vm.Registry.Run("view.zoomFit");
+        Dispatch();
+        var member = vm.Session.Document.Members.Keys.First();
+        var row = new Reacao.App.ViewModels.Panes.MessageRow(Reacao.Editor.Results.MessageSeverity.Warning, "aviso", "",
+            [new Reacao.Core.Diagnostics.EntityRef(Reacao.Core.Diagnostics.EntityKind.Member, member)]);
+        var before = vm.Dock.View3D.Camera.ViewHeight;
+        vm.ShowMessageEntities(row);
+        Dispatch();
+        Assert.False(Assert.IsType<FlaggedElements>(vm.Interaction.Flagged).IsError);
+        Assert.True(vm.Dock.View3D.Camera.ViewHeight < before); // aproximou da barra
+        Capture(w, "mensagem-marcada");
     }
 
     [AvaloniaFact]

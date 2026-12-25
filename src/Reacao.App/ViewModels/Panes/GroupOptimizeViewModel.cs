@@ -1,0 +1,159 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Reacao.App.Localization;
+using Reacao.Editor.Catalog;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>Um grupo da proposta: marcado entra na troca.</summary>
+public sealed partial class GroupOptimizeRow(GroupChoice choice) : ObservableObject
+{
+    public GroupChoice Choice { get; } = choice;
+
+    [ObservableProperty]
+    private bool _include = choice.Ok && choice.Before != choice.After;
+
+    public bool CanInclude => Choice.Ok && Choice.Before != Choice.After;
+
+    public string Name => Choice.Name;
+
+    public int Count => Choice.Members.Count;
+
+    public string Before => Choice.Before;
+
+    public string After => Choice.After;
+
+    public string MassBefore => Choice.MassBefore.ToString("N0", Localizer.Instance.Culture);
+
+    public string MassAfter => Choice.MassAfter.ToString("N0", Localizer.Instance.Culture);
+
+    public string Percent => Choice.Ok ? Choice.Utilization.ToString("P0", Localizer.Instance.Culture) : "—";
+
+    public string Status => !Choice.Ok ? Localizer.Instance["optgroups.status.none"]
+        : Choice.Before == Choice.After ? Localizer.Instance["optgroups.status.same"]
+        : Localizer.Instance["optgroups.status.lighter"];
+}
+
+/// <summary>
+/// Janela "Trocar pelo mais leve" por grupo de barras (Catálogo, GroupOptimizer): calcula e verifica de novo até os perfis
+/// pararem de mudar, fora da tela, com progresso e cancelamento; o usuário marca os grupos e aplica num passo de desfazer.
+/// </summary>
+public sealed partial class GroupOptimizeViewModel : ObservableObject
+{
+    private readonly Localizer _l;
+    private readonly ModelDocument _document;
+    private readonly Func<ModelDocument, Reacao.Codes.Design.IDesignForces?>? _analyze;
+    private CancellationTokenSource? _run;
+
+    public GroupOptimizeViewModel(Localizer l, ModelDocument document, Func<ModelDocument, Reacao.Codes.Design.IDesignForces?>? analyze = null)
+    {
+        _l = l;
+        _document = document;
+        _analyze = analyze;
+        HasUserGroups = document.MemberGroups.Count > 0;
+    }
+
+    public ObservableCollection<GroupOptimizeRow> Rows { get; } = [];
+
+    /// <summary>O modelo tem grupos de barras do usuário (formato 29): dá para escolher por eles em vez do tipo da barra.</summary>
+    public bool HasUserGroups { get; }
+
+    [ObservableProperty]
+    private bool _byUserGroups;
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    private string _message = "";
+
+    [ObservableProperty]
+    private string _totals = "";
+
+    public IReadOnlyList<OptimizeGroup> Groups => ByUserGroups ? GroupOptimizer.ByUserGroups(_document) : GroupOptimizer.ByRole(_document);
+
+    partial void OnByUserGroupsChanged(bool value) => _ = RunAsync();
+
+    /// <summary>Limita o deslocamento do topo dos pilares a H/n nas combinações de serviço (pedido do Catálogo: 300 marcado).</summary>
+    [ObservableProperty]
+    private bool _limitDrift = true;
+
+    [ObservableProperty]
+    private string _driftText = "300";
+
+    /// <summary>n de H/n; nulo sem limite ou com texto que não é número maior que 1.</summary>
+    public double? DriftRatio => LimitDrift && double.TryParse(DriftText.Replace(',', '.'), System.Globalization.NumberStyles.Float,
+        System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 1 ? n : null;
+
+    partial void OnLimitDriftChanged(bool value) => _ = RunAsync();
+
+    /// <summary>Cada análise da troca pela P-Delta: o perfil leve é escolhido com os efeitos de 2ª ordem. Mais lento.</summary>
+    [ObservableProperty]
+    private bool _secondOrder;
+
+    partial void OnSecondOrderChanged(bool value) => _ = RunAsync();
+
+    partial void OnDriftTextChanged(string value)
+    {
+        if (DriftRatio is not null)
+            _ = RunAsync();
+    }
+
+    /// <summary>Monta a proposta; uma nova chamada cancela a anterior.</summary>
+    public async Task RunAsync(CancellationToken cancellationToken = default)
+    {
+        if (_run is not null)
+            await _run.CancelAsync();
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _run = run;
+        Rows.Clear();
+        Totals = "";
+        var groups = Groups;
+        var ratio = DriftRatio;
+        if (groups.Count == 0)
+        {
+            Message = _l["optgroups.none"];
+            return;
+        }
+
+        IsBusy = true;
+        Message = _l.Format("optgroups.progress", 1);
+        var progress = new Progress<string>(n => { if (!run.IsCancellationRequested) Message = _l.Format("optgroups.progress", n); });
+        try
+        {
+            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, _analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio, secondOrder: SecondOrder), run.Token);
+            foreach (var g in result.Groups)
+                Rows.Add(new GroupOptimizeRow(g));
+            Totals = _l.Format("optgroups.totals", result.MassBefore.ToString("N0", _l.Culture), result.MassAfter.ToString("N0", _l.Culture),
+                result.MassBefore > 0 ? (1 - result.MassAfter / result.MassBefore).ToString("P0", _l.Culture) : "—");
+            Message = (result.Converged ? _l.Format("optgroups.done", result.Analyses) : _l.Format("optgroups.notConverged", result.Analyses))
+                + (result.Skipped.Count > 0 ? " " + _l.Format("optgroups.skipped", string.Join(", ", result.Skipped)) : "")
+                + (result.Drift is { } drift && ratio is { } n
+                    ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))
+                    : "")
+                // shortcut: a troca da tela roda em 1ª ordem (a P-Delta do galpão gerado perde combinações), ligar secondOrder quando o Motor resolver.
+                + " " + _l["optgroups.firstOrder"];
+        }
+        catch (OperationCanceledException)
+        {
+            if (_run == run)
+                Message = _l["optgroups.cancelled"];
+        }
+        finally
+        {
+            if (_run == run)
+            {
+                IsBusy = false;
+                _run = null;
+            }
+        }
+    }
+
+    public void Cancel() => _run?.Cancel();
+
+    /// <summary>Troca dos grupos marcados num passo de desfazer; nulo sem grupo marcado.</summary>
+    public EditCommand? Accept() =>
+        Rows.Where(r => r.Include && r.CanInclude).Select(r => r.Choice).ToList() is { Count: > 0 } chosen ? GroupOptimizer.Accept(chosen) : null;
+}

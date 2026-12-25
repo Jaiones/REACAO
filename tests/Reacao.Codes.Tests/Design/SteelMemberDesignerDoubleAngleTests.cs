@@ -60,6 +60,38 @@ public class SteelMemberDesignerDoubleAngleTests
         return Assert.Single(new SteelMemberDesigner().Check(model, new Forces(stations)));
     }
 
+    /// <summary>
+    /// Torção pequena no banzo de treliça (terça girando com o vento): a dupla cantoneira com presilhas não perde a
+    /// verificação. τ = T·t/J de Saint-Venant com J da seção composta (soma das duas cantoneiras), σ = |N|/A, pela soma
+    /// de 5.5.2.3 (Timoshenko e Goodier, Teoria da Elasticidade, 3. ed., cap. 10). Achado da frente Testes.
+    /// </summary>
+    [Fact]
+    public void Torcao_pequena_na_dupla_cantoneira_e_verificada_por_Saint_Venant()
+    {
+        var shape = new CompositeSection(L.Profile, CompositeArrangement.DoubleTee, CompositeConnection.BattenPlates, new CompositeData { Separation = Gap * 1e3, BattenSpacing = 1000 });
+        var section = shape.ToCoreSection() with
+        {
+            Profile = new CatalogReference(L.Catalog.Name, L.Profile.Designation)
+            {
+                Arrangement = "DoubleTee", Connection = "BattenPlates", Data = new Dictionary<string, double> { ["Separation"] = Gap * 1e3, ["BattenSpacing"] = 1000 },
+            },
+        };
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 2, 0, 0), section, SteelGrades.A36.ToCoreMaterial())
+        {
+            Design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 2 }, Bottom = new() { UnbracedLength = 2 } } },
+        });
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 40, 0, 0, 0.033, 0, 0), new(2, 40, 0, 0, 0.033, 0, 0)])));
+
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO_NAO_VERIFICADA");
+        var tau = 0.033 * ((AngleSection)L.Profile.Section).T / section.TorsionConstant;
+        var expected = Nbr8800Torsion.Stresses(40 / section.Area, tau, A36);
+        var torsion = r.Checks.Single(c => c.Id == "nbr8800.torcao");
+        Assert.Equal(expected.Verdict!.Utilization, torsion.Utilization, 9);
+        Assert.True(torsion.Utilization < 1);
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_SAINT_VENANT");
+    }
+
     [Fact]
     public void Soldada_continua_comprime_como_uma_peca()
     {
@@ -79,6 +111,17 @@ public class SteelMemberDesignerDoubleAngleTests
         Assert.Equal(50 / expected, r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
     }
 
+    // Sem o espaçamento, o aviso diz o que falta, não que a disposição não é verificada.
+    [Theory]
+    [InlineData(CompositeConnection.BattenPlates, "presilhas")]
+    [InlineData(CompositeConnection.IntermittentWeld, "soldas")]
+    public void Sem_o_espacamento_o_aviso_diz_o_que_falta(CompositeConnection connection, string missing)
+    {
+        var r = Check(connection, [new(0, -50, 0, 0, 0, 0, 0)]);
+        var note = Assert.Single(r.Notes, n => n.Id == "COMPOSTA_SEM_ESPACAMENTO");
+        Assert.Contains(missing, note.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Momento_positivo_comprime_a_ponta_das_abas_verticais()
     {
@@ -91,6 +134,34 @@ public class SteelMemberDesignerDoubleAngleTests
         var flexure = r.Checks.Single(c => c.Id == "nbr8800.flexao.x");
         Assert.Equal(0.5 / Nbr8800FlexureShapes.DoubleAngle(Angle, Gap, A36, 2, stemTipCompressed: true).Resistance, flexure.Utilization, 9);
         Assert.Equal(1 / Nbr8800Shear.DoubleAngle(Angle, A36).Resistance, r.Checks.Single(c => c.Id == "nbr8800.cortante.abas").Utilization, 9);
+    }
+
+    [Fact]
+    public void Banzo_de_trelica_com_M_z_e_V_y_verifica_o_eixo_de_simetria()
+    {
+        // Caso da thread de testes: banzo comprimido com um M_z pequeno do modelo; antes era recusado (T_EIXO_DA_ALMA).
+        var r = Check(CompositeConnection.Welded, [new(0, -100, 0.2, 0, 0, 0, 0.1), new(2, -100, 0.2, 0, 0, 0, -0.1)]);
+
+        Assert.DoesNotContain(r.Notes, n => n.Id == "T_EIXO_DA_ALMA");
+        var minor = Nbr8800FlexureShapes.DoubleAngleMinorAxis(Angle, Gap, A36, 2);
+        Assert.Equal(0.1 / minor.Resistance, r.Checks.Single(c => c.Id == "nbr8800.flexao.y").Utilization, 9);
+        Assert.Equal(0.2 / Nbr8800Shear.DoubleAngleFlange(Angle, A36).Resistance, r.Checks.Single(c => c.Id == "nbr8800.cortante.mesa").Utilization, 9);
+        Assert.Contains(r.Checks, c => c.Id == "nbr8800.interacao");
+    }
+
+    [Fact]
+    public void Eixo_de_simetria_pela_mesa_do_I_com_Z_das_duas_cantoneiras()
+    {
+        // Solução fechada: abas compactas (b/t ≤ 0,38·√(E/f_y) = 10,7) e eixo de simetria mais rígido que x: sem FLT
+        // curta, M_Rd = min(Z·f_y; 1,5·W·f_y)/γ_a1 com Z = 2·A·(a/2 + x̄) e W = I_y/(b + a/2).
+        var a = new BuiltUpSections.Angle(Area: 9.4e-4, Ix: 4.5e-7, Iy: 4.5e-7, Xc: 0.0179, Yc: 0.0179, J: 1.9e-8, VerticalLeg: 0.0635, HorizontalLeg: 0.0635, Thickness: 0.00794, MinRadius: 0.0125);
+        var section = BuiltUpSections.DoubleAngleT(a, Gap);
+        var z = 2 * a.Area * (Gap / 2 + a.Xc);
+        var w = section.Iy / (a.HorizontalLeg + Gap / 2);
+        var r = Nbr8800FlexureShapes.DoubleAngleMinorAxis(a, Gap, A36, 0.01);
+
+        Assert.True(section.Iy > section.Ix);
+        Assert.Equal(Math.Min(z, 1.5 * w) * 250e3 / 1.10, r.Resistance, 6);
     }
 
     [Fact]

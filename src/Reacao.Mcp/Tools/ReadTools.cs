@@ -63,11 +63,13 @@ public sealed class ReadTools
     }
 
     [McpServerTool(Name = "reacao_resultados", ReadOnly = true, Idempotent = true)]
-    [Description("Resultados do cálculo do modelo, feito pelo solver. Sem estado: a lista de casos, combinações e envoltória com o maior deslocamento de cada um. Com o nome de um estado: deslocamentos e reações de cada nó; para \"Envoltória\", o máximo e o mínimo de cada deslocamento.")]
+    [Description("Resultados do cálculo do modelo, feito pelo solver. Sem estado: a lista de casos, combinações e envoltória com o maior deslocamento de cada um. Com o nome de um estado: os nós apoiados com as reações e a soma delas, e os nós de maior deslocamento até o limite; para \"Envoltória\", o máximo e o mínimo de cada deslocamento dos nós que mais se deslocam.")]
     public static ResultsReport Results(
         [Description(PathHelp)] string? path = null,
-        [Description("Nome de um caso ou combinação, ou \"Envoltória\"; vazio para o resumo de todos")] string? state = null)
+        [Description("Nome de um caso ou combinação, ou \"Envoltória\"; vazio para o resumo de todos")] string? state = null,
+        [Description("Quantos nós listar além dos apoiados, dos que mais se deslocam (40)")] int limite = 40)
     {
+        limite = Math.Max(0, limite);
         var (document, source) = Open(path);
         var result = AnalysisRunner.Run(document, version: 0);
         var model = result.Model;
@@ -87,19 +89,24 @@ public sealed class ReadTools
         if (selected.IsEnvelope)
         {
             var envelope = selected.Envelope!;
-            var envNodes = model.Nodes.OrderBy(n => n.Id).Select(n =>
+            var envAll = model.Nodes.Select(n =>
             {
                 var (max, min) = envelope.Displacement(n.Id);
                 return new EnvelopeNodeResult(n.Id, max.Ux, min.Ux, max.Uy, min.Uy, max.Uz, min.Uz);
             }).ToList();
-            return new ResultsReport(source, engine.Name, engine.Version, [], Messages(result), DisplayName(selected), null, envNodes);
+            static double Size(EnvelopeNodeResult e) => new[] { e.UxMax, e.UxMin, e.UyMax, e.UyMin, e.UzMax, e.UzMin }.Max(Math.Abs);
+            var envNodes = envAll.OrderByDescending(Size).Take(Math.Max(1, limite)).OrderBy(e => e.No).ToList();
+            return new ResultsReport(source, engine.Name, engine.Version, [], Messages(result), DisplayName(selected), null, envNodes)
+            {
+                Omitidos = envAll.Count - envNodes.Count,
+            };
         }
 
         if (selected.State is null)
             throw new McpException($"O estado \"{DisplayName(selected)}\" não tem resultado: confira as mensagens da verificação.");
         // Reação só existe nos nós apoiados (como na tela); nos demais ela vem nula.
         var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
-        var nodes = model.Nodes.OrderBy(n => n.Id).Select(n =>
+        var all = model.Nodes.Select(n =>
         {
             var u = selected.State.Displacement(n.Id);
             if (!supported.Contains(n.Id))
@@ -107,7 +114,16 @@ public sealed class ReadTools
             var r = selected.State.Reaction(n.Id);
             return new NodeResult(n.Id, u.Ux, u.Uy, u.Uz, r.Fx, r.Fy, r.Fz);
         }).ToList();
-        return new ResultsReport(source, engine.Name, engine.Version, [], Messages(result), DisplayName(selected), nodes);
+        // Num prédio de mil barras a lista de todos os nós passa de 60 kB: os apoiados (com a soma das reações) e os que
+        // mais se deslocam.
+        var moving = all.Where(n => n.Fz is null).OrderByDescending(n => Math.Sqrt(n.Ux * n.Ux + n.Uy * n.Uy + n.Uz * n.Uz)).Take(limite);
+        var nodes = all.Where(n => n.Fz is not null).Concat(moving).OrderBy(n => n.No).ToList();
+        var reactions = all.Where(n => n.Fz is not null).ToList();
+        return new ResultsReport(source, engine.Name, engine.Version, [], Messages(result), DisplayName(selected), nodes)
+        {
+            Omitidos = all.Count - nodes.Count,
+            SomaReacoes = [reactions.Sum(n => n.Fx!.Value), reactions.Sum(n => n.Fy!.Value), reactions.Sum(n => n.Fz!.Value)],
+        };
     }
 
     // ---- apoio ----
@@ -157,22 +173,9 @@ public sealed class ReadTools
     }
 
     /// <summary>Nome do estado para mostrar: a envoltória não tem nome no núcleo, então recebe "Envoltória".</summary>
-    internal static string DisplayName(ResultState state) => state.IsEnvelope ? "Envoltória" : state.Name;
+    internal static string DisplayName(ResultState state) => AssistantReports.StateName(state);
 
-    internal static double MaxDisplacement(ResultState state, StructuralModel? model)
-    {
-        if (model is null)
-            return 0;
-        if (state.IsEnvelope)
-            return model.Nodes.Select(n => state.Envelope!.Displacement(n.Id).Max)
-                .Select(u => Math.Sqrt(u.Ux * u.Ux + u.Uy * u.Uy + u.Uz * u.Uz))
-                .DefaultIfEmpty(0).Max();
-        if (state.State is null)
-            return 0;
-        return model.Nodes.Select(n => state.State.Displacement(n.Id))
-            .Select(u => Math.Sqrt(u.Ux * u.Ux + u.Uy * u.Uy + u.Uz * u.Uz))
-            .DefaultIfEmpty(0).Max();
-    }
+    internal static double MaxDisplacement(ResultState state, StructuralModel? model) => AssistantReports.MaxDisplacement(state, model);
 
     internal static List<MessageInfo> Messages(ResultSet result) => AssistantReports.Messages(result);
 
@@ -219,4 +222,11 @@ public sealed record EnvelopeNodeResult(int No, double UxMax, double UxMin, doub
 /// <summary>Relatório de resultados: motor, mensagens e o resumo ou o detalhe de um estado.</summary>
 public sealed record ResultsReport(string Arquivo, string Motor, string Versao, IReadOnlyList<StateSummary> Estados,
     IReadOnlyList<MessageInfo> Mensagens, string? Estado = null, IReadOnlyList<NodeResult>? Nos = null,
-    IReadOnlyList<EnvelopeNodeResult>? Envoltoria = null);
+    IReadOnlyList<EnvelopeNodeResult>? Envoltoria = null)
+{
+    /// <summary>Nós que ficaram fora da lista pelo limite.</summary>
+    public int? Omitidos { get; init; }
+
+    /// <summary>Soma das reações de apoio (kN) em X, Y e Z: o equilíbrio com as cargas do estado.</summary>
+    public IReadOnlyList<double>? SomaReacoes { get; init; }
+}

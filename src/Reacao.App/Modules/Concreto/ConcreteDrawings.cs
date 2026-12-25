@@ -13,14 +13,14 @@ public sealed class ConcreteSectionView : Control
 {
     public static readonly StyledProperty<ConcreteBeamDetail?> DetailProperty = AvaloniaProperty.Register<ConcreteSectionView, ConcreteBeamDetail?>(nameof(Detail));
 
-    public static readonly StyledProperty<(double B, double H, double Cover, int Count, double Diameter)?> ColumnProperty =
-        AvaloniaProperty.Register<ConcreteSectionView, (double B, double H, double Cover, int Count, double Diameter)?>(nameof(Column));
+    public static readonly StyledProperty<(double B, double H, double Cover, int Count, double Diameter, bool Circle)?> ColumnProperty =
+        AvaloniaProperty.Register<ConcreteSectionView, (double B, double H, double Cover, int Count, double Diameter, bool Circle)?>(nameof(Column));
 
     static ConcreteSectionView() => AffectsRender<ConcreteSectionView>(DetailProperty, ColumnProperty);
 
     public ConcreteBeamDetail? Detail { get => GetValue(DetailProperty); set => SetValue(DetailProperty, value); }
 
-    public (double B, double H, double Cover, int Count, double Diameter)? Column { get => GetValue(ColumnProperty); set => SetValue(ColumnProperty, value); }
+    public (double B, double H, double Cover, int Count, double Diameter, bool Circle)? Column { get => GetValue(ColumnProperty); set => SetValue(ColumnProperty, value); }
 
     public override void Render(DrawingContext context)
     {
@@ -32,10 +32,22 @@ public sealed class ConcreteSectionView : Control
         var origin = new Point((Bounds.Width - b * scale) / 2, (Bounds.Height - h * scale) / 2);
         Point P(double y, double z) => new(origin.X + y * scale, origin.Y + (h - z) * scale);
         var concrete = new Pen(Brushes.Gray, 1.5);
-        context.DrawRectangle(new SolidColorBrush(Color.FromArgb(40, 160, 160, 160)), concrete, new Rect(P(0, h), P(b, 0)));
+        var fill = new SolidColorBrush(Color.FromArgb(40, 160, 160, 160));
         var s = cover + stirrup / 2;
-        context.DrawRectangle(null, new Pen(Brushes.SteelBlue, Math.Max(1, stirrup * scale)), new Rect(P(s, h - s), P(b - s, s)));
+        var stirrupPen = new Pen(Brushes.SteelBlue, Math.Max(1, stirrup * scale));
         var bar = Brushes.IndianRed;
+        if (Column is { Circle: true } circle)
+        {
+            context.DrawEllipse(fill, concrete, P(b / 2, b / 2), b / 2 * scale, b / 2 * scale);
+            context.DrawEllipse(null, stirrupPen, P(b / 2, b / 2), (b / 2 - s) * scale, (b / 2 - s) * scale);
+            foreach (var (y, z) in Reacao.Codes.Concrete.Detailing.ColumnDetailing.CircularPositions(b, cover, stirrup, circle.Diameter, circle.Count))
+                context.DrawEllipse(bar, null, P(y, z), Math.Max(2, circle.Diameter / 2 * scale), Math.Max(2, circle.Diameter / 2 * scale));
+            Text(context, $"Ø {b * 100:0.#}", new Point(origin.X + b * scale / 2 - 14, origin.Y + h * scale + 4), Brushes.Gray);
+            return;
+        }
+
+        context.DrawRectangle(fill, concrete, new Rect(P(0, h), P(b, 0)));
+        context.DrawRectangle(null, stirrupPen, new Rect(P(s, h - s), P(b - s, s)));
         void Row(int count, double diameter, double z)
         {
             var free = b - 2 * (cover + stirrup) - diameter;
@@ -73,16 +85,66 @@ public sealed class ConcreteSectionView : Control
 }
 
 /// <summary>
-/// Elevação da viga em escala horizontal: contorno, posições das barras com os pontos de corte e os ganchos, e a
-/// envoltória de momentos (positivo para baixo, como se desenha no Brasil) para conferir a cobertura.
+/// Elevação da viga no padrão de detalhamento usual (como o Eberick): barras de cima desenhadas acima da viga e as de baixo
+/// abaixo, cada uma com a chamada "quantidade posição φ C=comprimento" e o trecho reto em cm; viga com os apoios, cota do
+/// vão e b × h; faixa de estribos cotada ("n Nk c/s"); estribo desdobrado com as medidas internas; e a envoltória de
+/// momentos (positivo para baixo) para conferir a cobertura.
 /// </summary>
 public sealed class ConcreteElevationView : Control
 {
     public static readonly StyledProperty<ConcreteBeamDetail?> DetailProperty = AvaloniaProperty.Register<ConcreteElevationView, ConcreteBeamDetail?>(nameof(Detail));
 
-    static ConcreteElevationView() => AffectsRender<ConcreteElevationView>(DetailProperty);
+    static ConcreteElevationView()
+    {
+        AffectsRender<ConcreteElevationView>(DetailProperty, BandsProperty, LayersProperty);
+        AffectsMeasure<ConcreteElevationView>(DetailProperty);
+    }
 
     public ConcreteBeamDetail? Detail { get => GetValue(DetailProperty); set => SetValue(DetailProperty, value); }
+
+    public static readonly StyledProperty<IReadOnlyList<(double From, double To, double Spacing)>?> BandsProperty =
+        AvaloniaProperty.Register<ConcreteElevationView, IReadOnlyList<(double From, double To, double Spacing)>?>(nameof(Bands));
+
+    /// <summary>Faixas de estribo (ConcreteMemberDesigner.StirrupBands); nulas = o espaçamento do detalhamento na viga toda.</summary>
+    public IReadOnlyList<(double From, double To, double Spacing)>? Bands { get => GetValue(BandsProperty); set => SetValue(BandsProperty, value); }
+
+    /// <summary>Trechos cotados da faixa de estribos ("4 N5 c/13"), com a contagem ⌊(fim − início)/s⌋ ≥ 1 de cada faixa.</summary>
+    public static IReadOnlyList<(double From, double To, string Text)> Zones(ConcreteBeamDetail d, IReadOnlyList<(double From, double To, double Spacing)>? bands)
+    {
+        var mark = $"N{d.Result.Bars.Count + 1}";
+        if (bands is not { Count: > 1 })
+            return [(0, d.Envelope[^1].X, Stirrups(d).Zone)];
+        return [.. bands.Select(b => (b.From, b.To, FormattableString.Invariant(
+            $"{Math.Max(1, (int)Math.Floor((b.To - b.From) / b.Spacing + 1e-9))} {mark} c/{b.Spacing * 100:0.#}")))];
+    }
+
+    private const double Row = 30, BeamHeight = 36, Envelope = 110, StirrupWidth = 110;
+
+    public static readonly StyledProperty<IReadOnlyDictionary<string, IReadOnlyList<int>>?> LayersProperty =
+        AvaloniaProperty.Register<ConcreteElevationView, IReadOnlyDictionary<string, IReadOnlyList<int>>?>(nameof(Layers));
+
+    /// <summary>Camadas de cada posição (1 junto à face); nulas = chamada sem camada.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<int>>? Layers { get => GetValue(LayersProperty); set => SetValue(LayersProperty, value); }
+
+    /// <summary>Chamada da barra: "2 N1 φ16.0 C=721 (1c)" (comprimento desenvolvido em cm; camada quando conhecida).</summary>
+    public static string Callout(Reacao.Codes.Concrete.Detailing.DetailedBar b, IReadOnlyDictionary<string, IReadOnlyList<int>>? layers = null) =>
+        FormattableString.Invariant($"{b.Quantity} {b.Mark} φ{b.Diameter * 1000:0.0} C={Math.Round(b.Length * 100):0}")
+        + (layers?.GetValueOrDefault(b.Mark) is { Count: > 0 } l ? $" ({string.Join("/", l.Select(x => x + "c"))})" : "");
+
+    /// <summary>Faixa de estribos ("32 N3 c/16") e chamada do estribo desdobrado ("32 N3 φ5.0 C=127").</summary>
+    public static (string Zone, string Callout) Stirrups(ConcreteBeamDetail d)
+    {
+        var mark = $"N{d.Result.Bars.Count + 1}";
+        var s = d.Stirrups;
+        return (FormattableString.Invariant($"{d.Result.StirrupCount} {mark} c/{s.Spacing * 100:0.#}"),
+            FormattableString.Invariant($"{d.Result.StirrupCount} {mark} φ{s.Diameter * 1000:0.0} C={Math.Round(d.Result.StirrupLength * 100):0}"));
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var bars = Detail?.Result.Bars.Count ?? 0;
+        return new Size(0, 20 + bars * Row + BeamHeight + 70 + Envelope);
+    }
 
     public override void Render(DrawingContext context)
     {
@@ -91,38 +153,83 @@ public sealed class ConcreteElevationView : Control
         var length = d.Envelope[^1].X;
         if (!(length > 0))
             return;
-        var (left, width) = (30.0, Bounds.Width - 60);
+        var (left, width) = (24.0, Bounds.Width - 48 - StirrupWidth);
+        if (width < 100)
+            return;
         double X(double x) => left + x / length * width;
-        var beamTop = 20.0;
-        var beamHeight = Math.Min(60, Bounds.Height * 0.3);
-        context.DrawRectangle(null, new Pen(Brushes.Gray, 1.2), new Rect(X(0), beamTop, width, beamHeight));
-
-        // Barras: de cima para baixo na ordem da lista, as de cima acima e as de baixo abaixo.
+        var pen = new Pen(Brushes.IndianRed, 1.8);
+        var line = new Pen(Brushes.Gray, 0.8);
+        var gray = Brushes.Gray;
+        var red = Brushes.IndianRed;
+        const double hook = 8;
         var bars = d.Result.Bars;
-        var bottom = bars.Where(b => b.Bottom).ToList();
         var top = bars.Where(b => !b.Bottom).ToList();
-        var pen = new Pen(Brushes.IndianRed, 2);
-        var hook = 8.0;
-        void Draw(Reacao.Codes.Concrete.Detailing.DetailedBar b, double y, bool down)
+        var bottom = bars.Where(b => b.Bottom).ToList();
+
+        // Barra desenhada fora da viga: chamada acima, trecho reto (cm) abaixo, ganchos para o lado da viga.
+        void Bar(Reacao.Codes.Concrete.Detailing.DetailedBar b, double y, bool hooksDown)
         {
-            context.DrawLine(pen, new Point(X(b.Start), y), new Point(X(b.End), y));
-            var dy = down ? -hook : hook;
-            if (b.HookStart) context.DrawLine(pen, new Point(X(b.Start), y), new Point(X(b.Start), y + dy));
-            if (b.HookEnd) context.DrawLine(pen, new Point(X(b.End), y), new Point(X(b.End), y + dy));
-            ConcreteSectionView.Text(context, $"{b.Mark}", new Point(X((b.Start + b.End) / 2) - 8, y + (down ? 2 : -16)), Brushes.IndianRed, 11);
+            var (x0, x1) = (X(b.Start), X(b.End));
+            context.DrawLine(pen, new Point(x0, y), new Point(x1, y));
+            var dy = hooksDown ? hook : -hook;
+            if (b.HookStart) context.DrawLine(pen, new Point(x0, y), new Point(x0, y + dy));
+            if (b.HookEnd) context.DrawLine(pen, new Point(x1, y), new Point(x1, y + dy));
+            var mid = (x0 + x1) / 2;
+            ConcreteSectionView.Text(context, Callout(b, Layers), new Point(mid - 50, y - 16), red, 11);
+            ConcreteSectionView.Text(context, FormattableString.Invariant($"{Math.Round((b.End - b.Start) * 100):0}"),
+                new Point(mid - 10, y + (hooksDown ? 1 : 1)), gray, 10);
         }
 
-        for (var i = 0; i < top.Count; i++)
-            Draw(top[i], beamTop + 6 + i * 6, down: false);
-        for (var i = 0; i < bottom.Count; i++)
-            Draw(bottom[i], beamTop + beamHeight - 6 - i * 10, down: true);
+        var y = 20.0;
+        for (var i = top.Count - 1; i >= 0; i--, y += Row)
+            Bar(top[i], y + 12, hooksDown: true);
 
-        // Envoltória de momentos abaixo da viga (kN·m em escala própria).
-        var baseY = beamTop + beamHeight + 20 + (Bounds.Height - beamTop - beamHeight - 30) / 2;
+        // Viga, apoios nas pontas e as barras dentro dela.
+        var beamTop = y + 4;
+        context.DrawRectangle(new SolidColorBrush(Color.FromArgb(40, 160, 160, 160)), new Pen(Brushes.Gray, 1.2),
+            new Rect(X(0), beamTop, width, BeamHeight));
+        foreach (var x in new[] { 0.0, length })
+            context.DrawLine(new Pen(Brushes.Gray, 3), new Point(X(x), beamTop + BeamHeight), new Point(X(x), beamTop + BeamHeight + 8));
+        var inside = new Pen(Brushes.IndianRed, 1.2);
+        for (var i = 0; i < top.Count; i++)
+            context.DrawLine(inside, new Point(X(top[i].Start), beamTop + 4 + i * 3), new Point(X(top[i].End), beamTop + 4 + i * 3));
+        for (var i = 0; i < bottom.Count; i++)
+            context.DrawLine(inside, new Point(X(bottom[i].Start), beamTop + BeamHeight - 4 - i * 3), new Point(X(bottom[i].End), beamTop + BeamHeight - 4 - i * 3));
+
+        // Cota do vão com b × h e a faixa de estribos cotada.
+        void Dimension(double yd, string text, double from, double to)
+        {
+            context.DrawLine(line, new Point(X(from), yd), new Point(X(to), yd));
+            context.DrawLine(line, new Point(X(from), yd - 4), new Point(X(from), yd + 4));
+            context.DrawLine(line, new Point(X(to), yd - 4), new Point(X(to), yd + 4));
+            ConcreteSectionView.Text(context, text, new Point(X((from + to) / 2) - 26, yd - 15), gray, 11);
+        }
+
+        y = beamTop + BeamHeight + 26;
+        Dimension(y, FormattableString.Invariant($"{length * 100:0} · {d.Width * 100:0} × {d.Height * 100:0}"), 0, length);
+        y += 24;
+        var callout = Stirrups(d).Callout;
+        foreach (var (from, to, text) in Zones(d, Bands))
+            Dimension(y, text, from, to);
+        y += 14;
+
+        for (var i = 0; i < bottom.Count; i++, y += Row)
+            Bar(bottom[i], y + 16, hooksDown: false);
+
+        // Estribo desdobrado: medidas internas (cm) e a chamada.
+        var inner = (B: d.Width - 2 * d.Cover, H: d.Height - 2 * d.Cover);
+        var k = Math.Min(60 / inner.H, 50 / inner.B);
+        var sx = Bounds.Width - StirrupWidth + 20;
+        context.DrawRectangle(null, new Pen(Brushes.SteelBlue, 1.6), new Rect(sx, beamTop - 20, inner.B * k, inner.H * k));
+        ConcreteSectionView.Text(context, FormattableString.Invariant($"{inner.H * 100:0}"), new Point(sx + inner.B * k + 4, beamTop - 20 + inner.H * k / 2 - 7), gray, 10);
+        ConcreteSectionView.Text(context, FormattableString.Invariant($"{inner.B * 100:0}"), new Point(sx + inner.B * k / 2 - 6, beamTop - 18 + inner.H * k), gray, 10);
+        ConcreteSectionView.Text(context, callout, new Point(sx - 14, beamTop - 2 + inner.H * k + 12), Brushes.SteelBlue, 10);
+
+        // Envoltória de momentos abaixo de tudo (kN·m em escala própria).
+        var baseY = y + 8 + Envelope / 2;
         var mMax = Math.Max(d.Envelope.Max(p => Math.Max(p.MPositive, -p.MNegative)), 1e-9);
-        var mScale = (Bounds.Height - baseY - 8) / mMax;
-        var axis = new Pen(Brushes.Gray, 0.8);
-        context.DrawLine(axis, new Point(X(0), baseY), new Point(X(length), baseY));
+        var mScale = (Envelope / 2 - 6) / mMax;
+        context.DrawLine(line, new Point(X(0), baseY), new Point(X(length), baseY));
         var positive = new Pen(Brushes.SteelBlue, 1.6);
         var negative = new Pen(Brushes.DarkOrange, 1.6);
         for (var i = 1; i < d.Envelope.Count; i++)

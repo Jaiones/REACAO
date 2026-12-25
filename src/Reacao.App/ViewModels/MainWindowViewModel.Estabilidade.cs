@@ -31,6 +31,8 @@ public sealed partial class MainWindowViewModel
         if (GlobalStability?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(GlobalStability))
             GlobalStability = new GlobalStabilityViewModel(_l, Imperfection) { ImperfectionChanged = i => Imperfection = i };
         Dock.AddDocument(GlobalStability);
-        await GlobalStability.ShowAsync(ResultsView.Set);
+        var set = ResultsView.Set;
+        ShowsResultsOf(GlobalStability, set);
+        await GlobalStability.ShowAsync(set);
     }
 }

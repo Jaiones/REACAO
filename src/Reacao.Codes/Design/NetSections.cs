@@ -19,6 +19,7 @@ public sealed record NetChain(IReadOnlyList<double> HoleThicknesses, IReadOnlyLi
 /// <param name="ConnectedArea">A_c dos elementos ligados (m²), piso do C_t em 5.2.5-c.</param>
 /// <param name="Welded">Ligação soldada (sem furos na seção).</param>
 /// <param name="Drilled">Furos broqueados (sem os 2,0 mm de 5.2.4.1-a).</param>
+/// <param name="Tube">Perfil tubular ligado por chapa no rasgo: C_t pela 5.2.5-d (e_c do tubo e ℓ_c do rasgo).</param>
 public sealed record NetSectionData(
     double HoleDimension,
     IReadOnlyList<NetChain> Chains,
@@ -26,8 +27,15 @@ public sealed record NetSectionData(
     double? Eccentricity = null,
     double? ConnectedArea = null,
     bool Welded = false,
-    bool Drilled = false)
+    bool Drilled = false,
+    bool Tube = false)
 {
+    /// <summary>
+    /// Nó de treliça espacial (torre): as barras do nó não ficam num plano só. A cantoneira simples comprimida usa o
+    /// comprimento equivalente de 5.3.5.4.3 em vez do de 5.3.5.4.2.
+    /// </summary>
+    public bool SpaceTruss { get; init; }
+
     /// <summary>A_n (5.2.4.1): A_g menos os furos da linha mais s²/(4g)·t de cada diagonal, na pior linha; até A_g.</summary>
     public double NetArea(double grossArea)
     {
@@ -38,11 +46,25 @@ public sealed record NetSectionData(
         return Math.Min(grossArea, net);
     }
 
-    /// <summary>C_t (5.2.5): 1 com todos os elementos ligados; senão 1 − e_c/ℓ_c, não menor que A_c/A_g, até 1.</summary>
+    /// <summary>
+    /// C_t (5.2.5): 1 com todos os elementos ligados; no tubo, a expressão de 5.2.5-d; senão 1 − e_c/ℓ_c, não menor que
+    /// A_c/A_g, até 1.
+    /// </summary>
     public double Ct(double grossArea) =>
         Eccentricity is not { } ec || ConnectionLength is not { } lc || lc <= 0
             ? 1.0
+            : Tube ? Nbr8800Tension.CtTube(ec, lc)
             : Math.Clamp(Math.Max(1 - ec / lc, (ConnectedArea ?? 0) / grossArea), 0, 1);
+}
+
+/// <summary>
+/// Travamentos da mesa inferior dados pelas ligações (mão-francesa da terça na tesoura), para a flambagem lateral com
+/// torção: entram como posições de travamento da mesa inferior na peça.
+/// </summary>
+public interface IFlangeBraces
+{
+    /// <summary>Posições x locais (m) da barra em que a mesa inferior é travada (pontas com mão-francesa).</summary>
+    IReadOnlyList<double> BottomBraces(int member);
 }
 
 /// <summary>Fonte dos furos nas pontas das barras (frente Ligações); nulo = ponta sem ligação conhecida.</summary>

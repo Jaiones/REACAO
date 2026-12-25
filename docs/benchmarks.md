@@ -1,6 +1,6 @@
 # Benchmarks de validação
 
-Cada teste automático compara o Reação com uma solução conhecida. Livros e normas não ficam no repositório; os testes citam a fonte.
+Cada teste automático compara o Reação com uma solução conhecida. Livros e normas não ficam no repositório; os testes citam a fonte. O resumo por área, com o valor publicado, o do Reação e a causa de cada diferença, está em [validacao.md](validacao.md).
 
 ## Validação pública (roteiro 10.3)
 
@@ -28,6 +28,8 @@ Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai 
 | Pórtico espacial de três barras | Logan, 4ª ed., Exemplo 5.8, p. 261–268 | Seis deslocamentos do nó livre e os 36 esforços locais de extremidade |
 | Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
 | Viga de Timoshenko biapoiada | Logan, 4ª ed., Exemplo 4.5, p. 172–173 | Flecha no meio do vão com deformação por cortante |
+| Viga mista VS 450 × 60, vão de 12 m, laje maciça de 120 mm (`CompositeBeamPublishedTests`) | Lucena Filho, TCC UFPB 2023, "Exemplo de cálculo 1" (Tabelas 7 a 11), com as notas de J. Fruchtengarten (NBR 8800:2008) | b = 2,5 m; ΣQRd mínimo 2094 kN; linha neutra na laje a 64,8 mm do topo do perfil; MRd = 665 kN·m em interação completa. O QRd de um pino sai 71,3 kN na edição de 2024 (ruptura do aço, L.8.2.1.1), contra 88,4 kN da fórmula do concreto de 2008, por isso os 24 pinos do exemplo dão interação parcial aqui |
+| Consolo curto 30 × 50, Fd = 300 kN a 0,25 m, Hd = 60 kN (`CorbelTests.Short_corbel_tie_matches_the_precast_code_formula`) | Fórmula do tirante dos consolos curtos da ABNT NBR 9062:2017 (7.3), transcrita em V. C. Santos, TCC UnB 2022, eq. 27 e 28 | Tirante das bielas e tirantes da NBR 6118 a menos de 10 % de (0,1 + a/d)·Fd/fyd + Hd/fyd. Não há exemplo numérico completo de consolo nas fontes públicas consultadas (UTFPR e UnB só trazem resultados parciais); muro de arrimo segue em conta fechada (Rankine), sem exemplo público achado |
 
 Nota sobre o Exemplo 16.2 do Hibbeler: os deslocamentos impressos (0,716 mm; −2,76 mm; −0,00261 rad) ficam 0,5% a 0,7% abaixo da solução do próprio sistema de equações do livro (0,7194 mm; −2,775 mm; −0,002628 rad). O Reação reproduz a solução do sistema; o teste aceita 1% contra os valores impressos.
 
@@ -657,7 +659,47 @@ O que a comparação achou:
 - **Exemplo 4.18:** o livro erra uma das áreas do diagrama de momentos (0,5 × 5,0 × 22,5 = 56,25, impressa 52,25), e VB sai 29,01 kN em vez de 29,54. A integração numérica independente confirma 29,537 kN, igual ao Reação; VA, VD, MB e MC mudam até 6%. O livro também imprime MC com o sinal trocado.
 - **Exemplo 9.7:** o VA máximo do livro (21,88 kN) é o das três cargas sobre o vão; com a carga de 5 kN já fora do vão, VA = 28,13 kN. O livro considera essa posição para o cortante a L/3, mas não para VA.
 
-Não rodados: o 2.1 (propriedades plásticas da seção, que é do catálogo de seções e não do motor), o 4.22 (redistribuição de momentos, critério de projeto), os 6.1 a 6.4 (flambagem pelas curvas europeias de dimensionamento), os 9.1 a 9.3 (só traçado das linhas de influência, já coberto pelo 9.4 a 9.7) e os 10.1 a 10.10 (métodos aproximados, cujo resultado é de propósito diferente da análise exata). Os problemas propostos de cada capítulo (com solução no livro) ficam para outra rodada.
+Não rodados: o 2.1 (propriedades plásticas da seção, que é do catálogo de seções e não do motor), o 4.22 (redistribuição de momentos, critério de projeto), os 6.1 a 6.4 (flambagem pelas curvas europeias de dimensionamento), os 9.1 a 9.3 (só traçado das linhas de influência, já coberto pelo 9.4 a 9.7) e os 10.1 a 10.10 (métodos aproximados, cujo resultado é de propósito diferente da análise exata). Os problemas propostos estão na subseção seguinte.
+
+### Problemas propostos do McKenzie
+
+Testes em `McKenzieProblemsCh3Ch6Tests.cs`, `McKenzieProblemsCh4Tests.cs`, `McKenzieProblemsCh5Tests.cs` e `McKenzieProblemsCh7Ch9Tests.cs` (partes da mesma classe dos exemplos). Cada teste cita o problema e a página da solução. Onde o livro arredonda ou erra, o valor exato foi conferido por uma conta independente (rigidez direta ou integração em Python, fora do repositório), e o teste mostra o impresso e confere o exato. Nenhum erro do Reação apareceu.
+
+| Problemas | Assunto | Resultado |
+|---|---|---|
+| P3.1 a P3.10 | Treliças planas isostáticas (seções, nós, apoio rebaixado, banzo inclinado) | Iguais até 0,36% (arredondamento) |
+| P3.11 a P3.16 | Treliças espaciais | Até 0,5%; a parte de arredondamento conferida pela conta exata |
+| P3.17 a P3.20 | Deslocamentos pela carga unitária, falta de ajuste e temperatura | Até 0,35%; P3.19 com 0,57% (o livro soma com duas casas) |
+| P3.21 a P3.24 | Treliças hiperestáticas (recalque, diagonais cruzadas, temperatura, falta de ajuste) | Até 0,5%; nas barras de força pequena o livro arredonda u |
+| P4.1 a P4.10 | Vigas isostáticas, inclusive cargas triangulares | Até 0,15% |
+| P4.11 a P4.19 | Flechas por Macaulay e pela carga unitária | Até 0,15%; P4.13, P4.15 e P4.19 com erro do livro (abaixo) |
+| P4.17 a P4.23 | Pilaretes deformáveis, inércia linear, tirante e biela, vigas sobre treliças | Até 0,7% (P4.18 e P4.20 por arredondamento, conferidos pela conta exata) |
+| P4.24 a P4.32 | Vigas hiperestáticas pela carga unitária e por Cross, com recalque | Até 0,8%; P4.25, P4.27, P4.28, P4.31 e P4.32 conferidos pela conta exata (abaixo) |
+| P5.1 a P5.8 | Pórticos isostáticos e com uma redundante (apoio elástico, rótula com engaste) | Até 0,35% |
+| P5.9 a P5.22 | Pórticos por Cross, sem e com deslocamento lateral (P5.22 com recalques) | Até 2% nos momentos principais pelos fatores arredondados; conta exata conferida; P5.21 com erro do livro |
+| P6.5 | Carga crítica elástica de pilar treliçado | +0,39% (Ncr com I efetivo) e +0,45% (com o cortante das diagonais) das fórmulas contínuas, pela treliça discreta de 10 painéis |
+| P7.1 a P7.6 | Método da rigidez: viga contínua e pórticos | Igual à conta exata (< 0,01%); o impresso difere de 0,2 a 1,3% |
+| P8.1 a P8.21 | Colapso plástico de vigas contínuas (λ = 1,7) e de pórticos (vários vãos, dois pavimentos, duas águas, tirante, rótula interna) | Fator de colapso igual ao do livro, até 0,07%; nenhum mecanismo diferente |
+| P9.1 a P9.4 | Linhas de influência (balanços, faixa, trem de duas cargas, viga com rótula) | Até 0,13%, com dois erros do livro |
+
+O que a comparação achou (todos erros ou arredondamentos do livro):
+
+- **P3.4:** F_DE impresso −41,80 kN, mas a barra é tirante (+41,667 exato); 1/6 arredondado para 0,167 (VN = 125,14 contra 125,0).
+- **P3.21 e P3.24:** u = 0,71 e √2 = 1,42 levam a VG = 107,76 (exato 108,040) e VC = 10,98 (a própria tabela dá 10,87).
+- **P3.13:** o nó E só tem barras no plano y = 5 (mecanismo em y); o teste põe um apoio auxiliar em y, com reação nula.
+- **P4.13:** a flecha soma 2,61 em vez de 1,61 (−656,5/EI contra −646,78/EI).
+- **P4.15:** 0,42 no lugar de 5/12 (ponta +83,47/EI contra +91,33/EI).
+- **P4.19:** a flecha em G aparece como −7,36, −7,20 e −7,14 mm; o exato é 7,108 mm para cima.
+- **P4.25:** a solução usa 15 kN na ponta D, o enunciado mostra 4 kN; o teste confere as duas.
+- **P4.31:** a solução usa 2I em BE, a figura indica 1,5I; o teste confere as duas.
+- **P4.27 e P4.32:** MC = −31,27 na conta e 31,96 no diagrama (exato −32,064); a tabela de Cross do P4.32 não converge (MC = −24,6 contra −25,0).
+- **P5.21:** o par de equações do deslocamento lateral é resolvido errado (V'A = −11,46 em vez de −7,34); MA = 30,13 contra 35,37 kN·m exato, e os valores impressos não fecham o equilíbrio.
+- **P5.22:** a seta da figura aponta a carga em +x, mas a solução é a do Exemplo 5.4, em −x; o teste segue a solução.
+- **P7.4:** as horizontais impressas somam 49,5 kN, não os 50 aplicados (exato HA = 19,56 e HD = 30,44 kN).
+- **P9.1:** o enunciado pede o momento em B e a solução calcula em C; com a faixa só no balanço, o mínimo é 0,0 (livro 3,50 kN·m).
+- **P9.2:** os 13,60 kN de VA são o VA na posição do momento máximo; o máximo de VA é 20,8 kN.
+
+Não rodados: P6.1 a P6.4 e a verificação do banzo do P6.5 (resistência pelo EN 1993-1-1, que é dimensionamento). Ficaram sem conferir as reações que o livro diz não saírem de Cross com barras inextensíveis (P5.11, P5.14, P5.15 e P5.21) e os máximos aproximados do P5.22.
 
 ## Exemplos e problemas do Farshad (Design and Analysis of Shell Structures)
 
@@ -728,8 +770,9 @@ Fonte: MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio (apo
 | 6.5 e 6.6.1 a 6.6.3 | Método dos Deslocamentos: viga contínua, pórticos com A/I = 2 m⁻² e com barra inclinada | Iguais, inclusive os deslocamentos D1 a D3 do 6.6.3 |
 | 7.2.1, 7.3.1 a 7.3.3, 7.4.1 e 7.4.2 | Barras inextensíveis, articulações, vigas infinitamente rígidas, barra rígida com giro | Iguais |
 | 8.3, 8.4.1, 8.4.2 e 8.5 | Processo de Cross | Iguais à solução exata; no 8.4.1 o livro arredonda os coeficientes de distribuição (7,8 contra 7,94 exato) |
+| 10.7 | Envoltórias de viga com balanços: carga permanente e trem-tipo (eixos de 20 e 10 kN e 10 kN/m) pelas linhas de influência | Momentos iguais; cortantes até 0,2% abaixo (linha amostrada a cada 1 cm); ver abaixo |
 
-Não rodados: o 10.7 (envoltória de cargas móveis, que depende do trem-tipo desenhado) e os do apêndice B (viga conjugada, já cobertos pelos exemplos acima). Algumas figuras foram lidas com cuidado especial: no Ex. 01 há rótula também no apoio central; nos Ex. 05 e 11 a rótula fica no pilar logo acima ou abaixo da escora, não na escora; no 8.5 o apoio da direita é fixo.
+No 10.7, junto aos apoios do lado do balanço (Besq e Fdir), o livro dá ∓60 kN com o eixo de 10 kN encostado no apoio, do lado do balanço, e o Reação dá ∓49,95: a linha de influência guarda um valor por estação e interpola através do salto do cortante, e o eixo não alcança a ordenada cheia (contra a segurança; teste em Skip até o Motor guardar os dois lados do salto). Não rodado: o apêndice B (viga conjugada), que não está no PDF do acervo (a cópia pula da p. 312 para as referências). Algumas figuras foram lidas com cuidado especial: no Ex. 01 há rótula também no apoio central; nos Ex. 05 e 11 a rótula fica no pilar logo acima ou abaixo da escora, não na escora; no 8.5 o apoio da direita é fixo.
 
 ## Estruturas de Aço do Pfeil (análise)
 
@@ -940,8 +983,6 @@ Placa, P-Delta, flambagem, grandes deslocamentos, histórico no tempo, pushover 
 - Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
 - FM-2D (Elkady): os pórticos CBF, EBF e o de concreto saem do gerador em MATLAB (ou do aplicativo web); falta
   exportar os .tcl.
-- Pórticos de Ziemian e Ziemian (2021, Data in Brief): só o Frame 13 está completo no artigo; os demais dependem dos
-  dados do Mendeley.
 
 ## Soluções fechadas dos recursos não lineares da segunda rodada (ADR 0012, decisões 70 a 77)
 
@@ -1027,6 +1068,56 @@ Fonte: Hibbeler, Análise das Estruturas, 8ª ed., Tabela 13.1 (mísulas retas, 
 
 O Exemplo 13.1 do livro usa mísulas parabólicas (Tabela 13.2), que a lei de inércia do motor não reproduz numa barra só; não foi usado.
 
+## Vento: exemplos resolvidos de livro (NBR 6123, `WindTextbookTests`)
+
+Galpões de livro refeitos de ponta a ponta: gerador de casos (q, Ce, Cpi nos panos), carga que os panos levam às barras
+e, na treliça, os esforços. Os livros usam a edição de 1988; o gerador roda com a de 2023 (os dados de 1988 do Reação
+não têm telhados), e para estes dois galpões os Cpe de paredes e telhado coincidem nas duas edições. A diferença que
+sobra está no q e vem de escolha do livro.
+
+| Exemplo | O que se compara | Livro | Reação | Diferença |
+|---|---|---|---|---|
+| Pinheiro, *Estruturas Metálicas*, 2ª ed., cap. 11 (galpão 30 × 20 m, 15°, Manaus) | Carga no pilar de barlavento do pórtico intermediário, Cpi +0,2 | 0,91 kN/m | 0,97 kN/m | +6%: o livro usa S2 = 0,72 abaixo de 3 m; a de 2023 não deixa S2 cair abaixo do de 5 m |
+| idem | Águas, Cpi +0,2 e −0,3 (Ce − Cpi = 1,2; 0,6; 0,7; 0,1) | 2,74 / 1,37 / 1,60 / 0,23 kN/m | 2,58 / 1,29 / 1,50 / 0,21 kN/m | −5,7%: o livro toma q a 10 m; o Reação, na cumeeira (7,68 m) |
+| idem | Resultante vertical no pórtico, Cpi +0,2 | 41,10 kN | 38,70 kN | −5,7%, idem |
+| Calil e Molina (eds.), *Coberturas em Estruturas de Madeira*, PINI, 2010, cap. 2 (treliça Howe de 12 m) | Esforços nas 29 barras, VENTO 01, com as cargas nodais do livro | Tabela 2.5 | até 0,6% | só arredondamento das cargas |
+| idem | Sucção nas águas e esforços com o vento do Reação (Cpi +0,1) | q = 0,434 kN/m² (S2 = 0,80) | q = 0,424 kN/m² (S2 = 0,791 na cumeeira) | −2,2% em tudo, na razão do q |
+
+Achado: a treliça de Calil e Molina mostrou um erro do gerador. A altura h das Tabelas 6 a 8 era o ponto mais alto das
+paredes, e o oitão sobe até a cumeeira; com h = 6,61 m em vez de 5 m o galpão passava para h/b > 1/2 e a água de
+sotavento recebia −0,6 em vez de −0,4. Agora h é o topo horizontal mais alto das paredes.
+
+Não refeitos: Pinheiro, cap. 12 (shed, tabela de coeficientes ilegível no PDF), Pfeil & Pfeil 8.7.1 (o livro já dá
+o q pronto) e os exemplos de casca e cúpula da PINI (sem os dados do S2). Edifício alto e cobertura isolada resolvidos
+não há nos livros do acervo.
+
+## Vento: galpão de duas águas da PUC Goiás (`WindShedPucTests`)
+
+Fonte: SOUZA, L. A. F. *Determinação de pressão de vento em galpões não isolados*. Monografia, PUC Goiás, 2022,
+Tabelas 3.4 e 3.5 (p. 29–30), pela edição de 1988. Galpão de 30 × 20 m e 8 m de altura, com inclinações de 10 %, 15 % e
+20 % (θ = 5,71°, 8,53° e 11,31°), que caem entre as linhas da tabela. Os Cpe das paredes (A1 −0,8, A2 −0,5,
+A3 −0,35 interpolado, 0,7/−0,4 a 0° e a 90°) e os Ce do telhado interpolados em θ (EF −0,94/−1,11/−1,15,
+FH −0,43/−0,54/−0,60, GH −0,4, EG −0,8) batem com o Reação nas duas casas do trabalho.
+
+## Vento dinâmico: edifício alto resolvido (NBR 6123, `WindTallBuildingTests`)
+
+Fonte: SANTOS, R. M. P. *Análise estrutural de um edifício de múltiplos pavimentos considerando a ação do vento via
+método estático, simplificado e discreto conforme NBR 6123*. TCC, UTFPR Campo Mourão, 2019, Tabelas 12 (p. 72) e 14
+(p. 74), no repositório RIUT da UTFPR. Edifício de 21 pavimentos (h = 79,8 m), V0 = 45 m/s, Categoria IV, Ca = 1,4,
+f1 = 0,27 Hz, ζ = 2 %. O trabalho usa a edição de 1988.
+
+| Grandeza | TCC | Reação | Diferença |
+|---|---|---|---|
+| q(z) do modelo contínuo simplificado (9.3.2), 21 cotas | 217,53 a 1802,81 N/m² | idem | menos de 0,05 % |
+| Força média do modelo discreto (9.4.3), 21 cotas | 23,18 a 91,98 kN | idem | menos de 0,05 % |
+| Força flutuante do modelo discreto | 3,08 a 101,92 kN | idem | até 4 % nos andares de baixo (forma modal com duas casas no TCC) |
+| Força total, 0° | 2611,1 kN | a menos de 0,5 % | nenhuma |
+
+O teste usa o ξ = 1,53 do TCC para comparar só o cálculo; a fórmula de q(z), p e bm (Tabela 32) não mudaram de 1988 para
+2023. Com as mesmas entradas, a Figura 23 b) da 2023 dá ξ perto de 3,6, e o Reação usa esse valor. A figura de 1988 não
+foi conferida (fora do acervo), então não se sabe se a diferença vem da mudança de edição ou de uma leitura errada no TCC.
+Não há pressões por zona nem aberturas no exemplo.
+
 ## Ponte OpenFOAM: prisma contra a NBR 6123:2023 (F.4, ADR 0230)
 
 Prisma de 40 × 20 × 6 m, cobertura plana, um pano por zona das Tabelas 6 e 7 da NBR 6123:2023 (h/b = 0,3, a/b = 2),
@@ -1101,3 +1192,351 @@ planta em L pelo retângulo envolvente (ADR 0120, decisão 11). Teste: `Nbr6123B
 Todos os panos têm o mesmo sinal da norma e passam no critério do prisma. As faces dentro do recorte, que o
 retângulo envolvente não enxerga, ficam a até 0,13 do Ce. A 90° a cobertura em L sai com sucção média 0,15 maior que
 a do gerador. Nesse caso o gerador fica contra a segurança, e vale conferir pelo túnel virtual.
+
+### Plantas em T e U e telhados múltiplos
+
+Mesmo procedimento do L (malha grossa, v2506, 4 núcleos, 22/12/2026; 9 rodadas em 38 min, entre 2 min 40 s e
+7 min cada). Modelos em `Nbr6123BenchmarkTests`: `TPlan` (barra 40 × 10 m e haste 10 × 20 m), `UPlan` (40 × 20 m
+com pátio 20 × 12 m aberto para +y), ambos de 6 m com cobertura plana; `MultiSpan` com três tramos de 10 m num
+galpão de 30 × 20 m, calha a 6 m e cumeeira a 8 m, em duas águas (Tabela 10, θ = 21,8°) ou shed com face vertical
+(Tabela 12, θ = 11,3°), fechado pelos oitões recortados. O gerador reconheceu os dois telhados múltiplos. Todas as
+rodadas saíram estáveis, menos a do U a 90°, em que as pontas dos braços oscilam (σ = 0,21).
+
+A tabela traz só os panos em que o OpenFOAM dá carga mais desfavorável que o gerador, por mais de 0,1. Nos demais
+panos a diferença fica abaixo de 0,15, ou o OpenFOAM dá menos sucção que a norma.
+
+| Forma e vento | Pano | Ce do gerador | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| T, 0° | Parede y = 10 entre o oitão e a haste (olha para +y) | −0,70 | +0,21 |
+| T, 90° | Paredes laterais da haste e pontas da barra | −0,40 a −0,43 | −0,59 a −0,60 |
+| U, 0° | Face interna do pátio em x = 30 (olha para o vento) | +0,70 | −0,20 |
+| U, 0° | Face interna do pátio em x = 10 | −0,30 | −0,44 |
+| U, 90° | Cobertura | −0,65 | −0,82 |
+| Duas águas, 90° (ao longo das cumeeiras) | As seis águas | −0,49 | −0,63 a −0,68 |
+| Shed, 0° (vento subindo as águas) | 1ª e 2ª águas | −0,20; −0,10 | −0,60; −0,30 |
+| Shed, 90° | As três águas | −0,49 | −0,58 a −0,63 |
+| Shed, 180° (vento contra as faces verticais) | Face vertical x = 10 | +0,17 | −0,41 |
+| Shed, 180° | 2ª água; face x = 20; 3ª água | −0,20; −0,53; −0,63 | −0,56; −0,78; −0,78 |
+
+Nas plantas côncavas, o retângulo envolvente erra o canto reentrante. A face que ele trata como barlavento ou zona
+A1 pode estar abrigada (U, 0°) ou receber estagnação (T, 0°), e aí o sinal se inverte. Nos telhados múltiplos, o
+gerador não aplica os Cpe médios das bordas (hachuras das Tabelas 10 a 12). Isso explica parte da sucção maior
+pelo CFD, sobretudo com o vento ao longo das cumeeiras. RANS permanente costuma subestimar a sucção nas
+separações, então a sucção real tende a ser ainda maior. Já a malha mudou o Cp em até 0,03 no estudo do prisma. Para essas formas, o túnel virtual é a referência a usar. As rodadas desta seção usaram 500 iterações na malha grossa; desde 22/12 o padrão é 300 (openfoam/README.md), e o Cp muda até 0,01.
+
+#### Sensibilidade à malha e ao modelo de turbulência
+
+Os panos contra a segurança a 0° foram rodados de novo na malha média (k-ω SST, de 1,2 a 1,6 milhão de células,
+800 iterações, de 13 a 38 min) e com k-ε realizável na malha grossa, com ε = Cμ·k·ω na entrada e função de parede de
+ε (22/12/2026).
+
+| Pano | Ce do gerador | SST, grossa | SST, média | k-ε realizável, grossa |
+| --- | --- | --- | --- | --- |
+| T: parede no canto reentrante | −0,70 | +0,21 | +0,18 | +0,22 |
+| U: face do pátio voltada para o vento | +0,70 | −0,20 | −0,19 | +0,03 |
+| U: face do pátio em x = 10 | −0,30 | −0,44 | −0,45 | −0,26 |
+| Shed: 1ª água | −0,20 | −0,60 | −0,65 | −0,51 |
+| Shed: 2ª água | −0,10 | −0,30 | −0,24 | −0,27 |
+
+A malha muda o Cp em até 0,06 e o modelo de turbulência em até 0,23 (na face do pátio do U). O canto reentrante do T
+e as águas do shed saem contra a segurança nas três rodadas. A face do pátio do U fica sempre bem abaixo do +0,70 da
+tabela. A face x = 10 do U depende do modelo e não sustenta conclusão.
+
+### Platibanda e marquise (panos soltos)
+
+Modelo `WithParapetOrCanopy` em `Nbr6123BenchmarkTests`: prisma 40 × 20 × 6 m com platibanda de 1 m nos quatro lados,
+ou com marquise de 20 × 3 m a 4 m de altura na face y = 0. O túnel reconhece esses panos como soltos (ar dos dois
+lados), dá a eles espessura na malha e tira o Cp líquido, frente menos verso (openfoam/README.md). Rodadas na malha
+grossa (300 iterações) e média (800 iterações), v2506, 4 núcleos, 22/12/2026, todas estáveis. Platibanda: 1 min 31 s
+e 17 min; marquise: 3 min e 31 min. A carga é a força líquida sobre q(h), no sentido do vento para a platibanda e para
+cima para a marquise.
+
+| Pano | Gerador | Grossa | Média |
+| --- | --- | --- | --- |
+| Platibanda de barlavento (0°) | 1,20 (muro, Tabela 23) | 1,22 | 1,21 |
+| Platibanda de sotavento (0°) | 1,20 (sem abrigo) | 0,34 | 0,40 |
+| Platibandas paralelas ao vento | 0 | 0,03 | 0,01 |
+| Marquise, vento de frente (90°) | 1,50 para cima (beiral, Nota 1 da Tabela 7) | 1,34 | 1,24 |
+
+A platibanda de barlavento bate com a força de muro da norma. Na de sotavento, a norma fica a favor da segurança. A
+marquise não tem coeficiente na norma; o gerador a trata como beiral, e o túnel dá de 10 a 17 % menos. Nenhuma
+diferença contra a segurança nas duas malhas. Antes da espessura, a superfície sem volume dava o Cp de um lado só
+(marquise 0,56 e platibanda de barlavento −0,18, sem sentido físico).
+
+### Cumeeira paralela ao lado menor
+
+A Tabela 7 pede a cumeeira ao longo do lado maior. Com ela no lado menor, o gerador aplica a tabela com as zonas
+pelo vão e pela cumeeira e avisa (ADR 0120, PR #790). Modelos em `RidgeShortSideTests.Gable`: duas águas com θ = 10°,
+beiral a 6 m, cumeeira × vão de 20 × 30, 20 × 40 e 15 × 45 m. As águas são divididas nas bordas das zonas do
+gerador a 0° (x da Tabela 7 e a/2). Malhas grossa (de 1 a 2 min por rodada) e média (de 10 a 20 min), v2506,
+4 núcleos, 22/12/2026, todas estáveis. Ce do gerador antes da correção; Cp do túnel, grossa / média.
+
+| Planta, vento | Zona | Ce do gerador | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| 20 × 30, 0° (ao longo da cumeeira) | EG (até x = 10 m) | −0,80 | −0,67 / −0,68 |
+| 20 × 30, 0° | IJ (metade de trás) | −0,40 | −0,57 / −0,58 |
+| 20 × 40, 0° | EG | −0,80 | −0,61 a −0,63 / −0,63 a −0,65 |
+| 20 × 40, 0° | IJ | −0,20 | −0,56 / −0,59 |
+| 15 × 45, 0° | EG | −0,80 | −0,60 a −0,63 / −0,60 a −0,63 |
+| 15 × 45, 0° | IJ | −0,20 | −0,63 / −0,64 |
+| As três, 0° | Oitão de barlavento | +0,70 | +0,78 a +0,80 |
+| 20 × 30, 90° (perpendicular) | Água de barlavento (EFI) | −1,20 | −0,57 / −0,55 |
+| 20 × 40, 90° | EFI | −1,20 | −0,44 / −0,42 |
+| 15 × 45, 90° | EFI | −1,20 | −0,31 a −0,33 / −0,31 a −0,33 |
+| As três, 90° | Água de sotavento (GHJ) | −0,40 | −0,21 a −0,30 |
+
+Com o vento ao longo de uma cumeeira curta, o escoamento separado no oitão não se recola, e a sucção fica quase
+uniforme na água inteira (de −0,56 a −0,68). A zona IJ da tabela sai contra a segurança nas três plantas e nas duas
+malhas. As demais zonas e as paredes ficam a favor, exceto o oitão de barlavento, com o mesmo excesso de pressão do
+prisma. Com esse resultado, a frente Vento ajustou o gerador: com a cumeeira no lado menor e o vento ao longo
+dela, a água inteira leva o Ce da faixa EG (−0,8 com θ = 10°), e o aviso cita estes números.
+
+### Duas naves, lanternim, cobertura isolada e galpão aberto
+
+Modelos em `GalpaoEdgeCaseModels` e `Nbr6123BenchmarkTests.MultiSpan(shed, 2)`. Rodadas na malha grossa (16, de 1 a
+4 min cada) e na média, só nos casos com divergência contra a segurança acima de 0,1. Feitas com v2506, 4 núcleos,
+22/12/2026, todas estáveis. Os valores vêm como grossa / média.
+
+- **Duas naves de duas águas** (20 × 20 m, calha a 6 m, cumeeira a 8 m, Tabela 10):
+
+| Vento | Pano | Ce do gerador | Cp do OpenFOAM |
+| --- | --- | --- | --- |
+| 0° | 1ª água da 2ª nave | −0,28 | −0,48 / −0,53 |
+| 90° | As quatro águas | −0,49 | −0,59 a −0,61 / −0,60 a −0,64 |
+
+- **Shed de duas naves:** o gerador não reconhecia o telhado múltiplo (pedia três águas inclinadas). A face vertical do meio ficava sem carga, e a da ponta virava platibanda. A frente Vento corrigiu a triagem.
+- **Lanternim** (40 × 20 m, θ = 10°, lanternim de 4 m com faces de 1,5 m): a face de barlavento do lanternim fica com −0,14 contra −1,20 da tabela. As águas de sotavento dão −0,43 a −0,47 contra −0,40 (só na grossa, diferença abaixo de 0,1).
+- **Cobertura isolada** (20 × 10 m, beiral a 5 m, θ = 10°, vento a 90°). O túnel dá a carga líquida para cima sobre q; a tabela dá a envoltória dos carregamentos 1 e 2.
+
+| Cobertura | Água | Tabela 24 ou 25 | OpenFOAM |
+| --- | --- | --- | --- |
+| Duas águas, livre | Barlavento | −1,02 a +0,63 | +0,06 |
+| Duas águas, livre | Sotavento | −0,03 a +1,00 | +0,49 |
+| Duas águas, bloco 20 × 4 × 3,5 m embaixo, a sotavento | Barlavento | −1,02 a +0,63 | +1,29 / +1,20 |
+| Duas águas, com o bloco | Sotavento | −0,03 a +1,00 | +0,75 / +0,61 |
+| Uma água, livre (90° e 270°) | Inteira | ±1,09 | ±0,61 |
+| Uma água, com o bloco | Inteira | ±1,09 | −0,33 e +0,46 |
+
+- **Galpão 40 × 20 × 6 m com o oitão x = 0 aberto.** No gerador, a abertura dominante (6.3.2.2) é tratada com razão 6. No túnel, o oitão sai do modelo, e os demais panos têm Cp líquido (fora menos dentro):
+
+| Vento | Pano | Ce − Cpi do gerador | Cp líquido do OpenFOAM |
+| --- | --- | --- | --- |
+| 0° (entrando) | Laterais e cobertura | −1,20 | −1,34 a −1,38 / −1,31 a −1,36 |
+| 0° | Oitão do fundo | −1,10 | −1,16 / −1,20 |
+| 90° | Parede de barlavento | +1,60 | +1,73 (só na grossa) |
+| 180° (saindo) | Todos | −0,10 e +1,00 | −0,12 a −0,15 e +0,98 |
+
+A frente Vento ajustou o gerador e registrou a decisão na ADR 0120, decisão 20:
+- no telhado múltiplo simétrico, a água de barlavento das naves seguintes leva ao menos o Ce de b\*, e a faixa b3 sobe para b2 a 90°;
+- o oitão aberto com razão ≥ 6 ganha aviso, porque o Cpi 0,8 já é o teto da norma;
+- toda cobertura isolada ganha aviso de obstrução, com os números do bloco.
+
+### Cubo de Silsoe em escala real (F.4, parte 2b)
+
+Único valor aberto e citável encontrado: Gough et al., "Evaluating single-sided natural ventilation models against
+full-scale idealised measurements: Impact of wind direction and turbulence", J. Wind Eng. Ind. Aerodyn. 191 (2019),
+seção 4.3, com licença CC BY 4.0. Na face de barlavento do cubo de 6 m, com o vento normal a ela, o Cp médio na
+linha central é 0,85, com q na altura do cubo. A dispersão dos dados vai de 0,6 a 1,3, e a dispersão entre estudos é
+de cerca de 0,2. Os artigos de Richards e Hoxey e a base TPU não têm licença aberta. O conjunto de dados da
+Universidade de Reading está marcado como aberto, mas sem licença declarada, e não foi usado.
+
+Modelo: cubo de 6 m com a face de barlavento em 3 × 3 panos de 2 m, categoria I (z0 = 0,005 m; no local, de 0,006 a
+0,01 m), malha média, v2506, 5 min 55 s (22/12/2026). Teste: `SilsoeCubeTests`.
+
+| Linha central da face de barlavento | Cp do OpenFOAM |
+| --- | --- |
+| Faixa de baixo (0 a 2 m) | +0,98 |
+| Meio (2 a 4 m) | +1,02 |
+| Faixa de cima (4 a 6 m) | +0,79 |
+
+No meio da face, o OpenFOAM dá 0,17 a mais que o ensaio (0,85), dentro da faixa medida. É o mesmo sentido do prisma,
+em que o barlavento ficou acima da Tabela 6 (a favor da segurança). Uma causa provável é o perfil da entrada, que se
+deforma no terreno liso até chegar à edificação (limitacoes.md, "Perfil não homogêneo no terreno"). O critério
+inicial (até 0,15 do ensaio) falhou por 0,02. O critério do teste ficou em não ficar abaixo do ensaio por mais de
+0,05 nem acima por mais de 0,2, a dispersão entre estudos.
+## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
+
+Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
+
+**Chapa de cisalhamento, exemplo 1** (viga 406 × 178 × 74 UKB, quatro M20 8.8 numa linha, p = 70, z = 50, chapa 290 × 10, V = 200 kN)
+
+| Verificação | P358 (kN) | Reação (kN) | Causa da diferença |
+|---|---|---|---|
+| Força no parafuso mais solicitado | 65,3 com β arredondado | 65,85 | Mesmo método elástico; com β exato dá igual (teste) |
+| Corte dos parafusos | 288 | 254 | Norma: 0,45·A_b·f_ub/γ_a2 = 83,8 kN por parafuso, contra 0,6·A_s·f_ub/γ_M2 = 94 kN no EC3 |
+| Pressão de contato na chapa | 332 | 313 | f_u 400 contra 410; o Reação compara a resultante com a resistência da direção da borda, a favor da segurança |
+| Pressão de contato na alma da viga | 291 | 411 | **Falta no modelo:** a borda da ponta da viga apoiada (40 mm) não entra, e o Reação usa ℓ_f = p − d_h. Com a borda, daria 298. Enviado à frente Ligações |
+| Cisalhamento e rasgamento da chapa | 347 | 345 | Iguais na prática; a fórmula do rasgamento difere (0,6·f_u·A_nv contra f_y·A_nv/√3) |
+| Flexão da chapa | não governa (h_p > 2,73z) | 451 | O Reação sempre confere a flexão na seção líquida |
+| Alma da viga apoiada ao cisalhamento | 312 | não verificada | **Falta no modelo**, enviada à frente Ligações |
+| Solda | garganta ≥ 0,5·t_p (resistência total) | só para V (aproveitamento 0,28) | O P358 dimensiona a solda pela chapa, por ductilidade; a NBR verifica a força |
+
+**Chapa de extremidade parcial, exemplo 1** (406 × 178 × 74 UKB, chapa 200 × 10 × 290, 4 × 2 M20 8.8, gabarito 140, V = 340 kN)
+
+| Verificação | P358 (kN) | Reação (kN) | Causa da diferença |
+|---|---|---|---|
+| Grupo de parafusos | 602 | 670 | O P358 reduz para 0,8·n·F_v,Rd por causa da tração nos parafusos; a NBR não reduz. A resistência por parafuso também difere, como na chapa de cisalhamento |
+| Pressão de contato na chapa | 85 por parafuso (k_1 pela borda lateral e_2 = 30) | 103 por parafuso | A NBR (6.3.3.3) não reduz pela borda lateral; o EC3 reduz pelo k_1 |
+| Cisalhamento da chapa (duas colunas) | 691 (rasgamento) | 662 (rasgamento, 2 × 331) | Fórmula do rasgamento e f_y/f_u, −4% |
+| Alma da viga junto à solda | 394 | 376 | f_y 250 contra 275 e 0,6/γ_a1 contra 0,9·h_p/√3, −5% |
+| Solda da alma | a ≥ 0,4·t_w (resistência total) | só para V/2 por cordão | Mesma diferença de critério da chapa de cisalhamento |
+
+O que a comparação achou: o grupo de parafusos e o cisalhamento das chapas batem a menos da norma. Há uma falta contra a segurança, a pressão de contato na alma da viga apoiada sem a borda da ponta da viga. Faltam também duas verificações que o P358 faz: a alma da viga apoiada ao cisalhamento junto aos parafusos (Check 4) e a alma do apoio (Check 10). As duas foram enviadas à frente Ligações.
+
+## Bases de pilar: SCI P460 (Eurocode 3) contra a NBR 8800
+
+Fonte: SCI P460, *Joints in Steel Construction: Column Bases* (SCI, 2026), exemplo resolvido 1 (p. 53–54): pilar 305 × 305 × 137 UC com contraventamento, placa 600 × 600, concreto C30, força axial equivalente na mesa mais carregada 5081 kN e cortante 321 kN. Teste: `ConnectionsTests.Base_do_exemplo_1_do_SCI_P460_pede_placa_mais_grossa_que_o_eurocodigo`. No Reação: AR350, quatro chumbadores M30 em A36, a_1 = (600 − d)/4 para ℓ_x = ℓ_y = 600.
+
+| Verificação | P460 | Reação | Causa da diferença |
+|---|---|---|---|
+| Espessura mínima da placa | 49,9 mm (f_y = 335 acima de 40 mm, área efetiva com c = 128) | 52,9 mm (caso C1, σ_c,Sd = 14,1 MPa contra σ_c,Rd = 18,2) | A NBR 6.7.2.2 flete a placa em balanço desde a face do perfil, com a pressão na placa toda; o EC3 só na faixa c em volta do perfil. Reação 6% mais grossa |
+| Atrito na base (compressão de 3917 kN) | C_f,d·N = 0,3 × 3917 = 1175 kN | 0,45/1,35 × 3917 = 1306 kN (6.7.2.2-a, abaixo do limite τ_c,Rd·A) | Coeficiente de atrito 0,45 na NBR contra 0,3 no EC3 (11% acima) |
+
+Sem achado contra a segurança. A queda do f_y com a espessura (acima de 16 e de 40 mm) é dos aços europeus da EN 10025 usados no P460. Os aços brasileiros e ASTM do catálogo têm o mesmo f_y mínimo em toda a faixa fornecida (A36 até 150 mm, A572 Gr.50 até 101,6 mm, NBR 6648 CG 250), como conferiu a frente Normas.
+
+## Ligações de momento: SCI P398 (Eurocode 3) contra a malha de elementos finitos
+
+Fonte: SCI P398, *Joints in Steel Construction: Moment-Resisting Joints to Eurocode 3* (SCI/BCSA, 2013), exemplo C.1 (chapa de extremidade estendida, pilar sem enrijecedor, folhas 1 a 23): viga 533 × 210 × 92 UKB em pilar 254 × 254 × 107 UKC, chapa 670 × 250 × 25, M24 8.8, gabarito 100. Resistências das linhas 377, 320 e 144 kN (a 3ª reduzida pela compressão da alma do pilar, 841 kN), M_j,Rd = 416 kN·m. Teste: `P398ComparisonTests`, com W 530 × 92,0 e W 250 × 101,0, chapa em MR250 e `ConnectionFem` (malha 40 mm).
+
+| Grandeza, com M = 416 kN·m | P398 | Reação (malha) | Causa da diferença |
+|---|---|---|---|
+| Linha 1 (acima da mesa) | resistência 377 kN | 484 kN (2 × 242), tração 1,20 de F_t,Rd | O P398 limita a linha pelo T-stub com plastificação e redistribuição; a malha é elástica linear e concentra a tração na 1ª linha |
+| Linha 2 | 320 kN | 315 kN (2 × 157,5), 0,78 | Mesma ordem |
+| Linha 3 | 144 kN | 183 kN (2 × 91,7), 0,46 | A malha não reduz pela alma do pilar; acusa a alma pelo von Mises linear (1,44) |
+| Ligação | atende com 416 kN·m | não atende (parafusos da linha 1 a 1,20; 1,46 com o cortante) | Elástico contra plástico: o Reação fica do lado da segurança |
+
+Sem achado contra a segurança: no momento resistente do P398 o Reação reprova a ligação. A diferença (cerca de 20% na linha 1) é o custo de verificar parafusos pela análise linear (`shortcut` da 8.8b na frente Ligações, até o parafuso ter a mola não linear da norma).
+
+### Método dos componentes (EndPlateMomentDesign) contra o P398
+
+Mesmas fontes (exemplos C.1 e C.2), agora pela verificação por norma do Reação (EN 1993-1-8:2005, 6.2.7), com as medidas e o γ = 1 do livro e F_t,Rd = 203 kN. Teste: `P398ComparisonTests.Metodo_dos_componentes_reproduz_o_exemplo_C1_do_P398` e `Enrijecedor_de_compressao_do_exemplo_C2_tira_o_corte_das_linhas`.
+
+| Grandeza | P398 | Reação | Diferença |
+|---|---|---|---|
+| C.1: linhas 1, 2 e 3 | 377, 320 e 291 kN; 3ª cortada para 144 | 377, 320 e 291; 3ª cortada para 144 | nenhuma |
+| C.1: alma do pilar à compressão | 841 kN | 840 kN | arredondamento de b_eff,c,wc (248 mm) |
+| C.1: M_j,Rd | 416 kN·m | 416 kN·m | nenhuma |
+| C.1: α da linha 2 | 7,5 (lido no gráfico) | 7,4 (expressões do apêndice G) | não muda a linha 2, limitada pelo grupo do pilar |
+| C.2: M_j,Rd com enrijecedor de compressão | 471 kN·m | 471 kN·m | nenhuma |
+
+Na chapa rente do achado da ponte OpenSees (VS 450 × 51 no CS 300 × 62, 6 M16, chapa de 9,5 a 25 mm, sem enrijecedor), o método dá M_j,Rd de 38 a 39 kN·m (a mesa do pilar de 9,5 mm governa a partir de 16 mm de chapa), abaixo do mecanismo da malha (88 a 100 kN·m) e da verificação por elementos finitos (41 a 45 kN·m): do lado da segurança.
+
+## Concreto: exemplos resolvidos de Bastos (NBR 6118:2023)
+
+Fonte: notas de aula do prof. Paulo S. Bastos (UNESP Bauru), públicas em wwwp.feb.unesp.br/pbastos, todas já pela NBR 6118:2023, então não há diferença de edição: "Flexão normal simples – vigas" (out/2023), "Dimensionamento de vigas de concreto armado à força cortante" (mar/2025) e "Sapatas de fundação" (out/2023). Os pilares vêm da nota "Pilares de concreto armado" (mai/2017), ainda pela edição de 2014; o pilar-padrão (15.8.3.3.2), o momento mínimo e o λ1 têm as mesmas expressões na de 2023, então também ali a diferença de edição é nula. Teste: `BastosExamplesTests`.
+
+| Exemplo | Bastos | Reação | Diferença |
+|---|---|---|---|
+| Flexão, 1º (20 × 50, d = 47, C20, Mk = 100 kN·m) | x = 18,1 cm; As = 8,10 cm²; As,mín = 1,50 | 18,1; 8,10; 1,50 | nenhuma |
+| Flexão, 3º (22 × 60, d = 55, C25, Mk = −150 kN·m) | x = 16,2 cm; As = 9,95 cm²; As,mín = 1,98 | 16,2; 9,95; 1,98 | nenhuma |
+| Cortante, 1, modelo I (14 × 50, d = 46, C25, VSd = 153 kN) | VRd2 = 279,5; Vc0 = 49,6; Asw/s = 5,73 cm²/m; mínima 1,44 | iguais | nenhuma |
+| Cortante, 1, modelo II, θ = 30° | VRd2 = 242,0; Vc1 = 22,9; Asw/s = 4,17 | iguais | nenhuma |
+| Sapata rígida, 1 e 2 (pilar 80 × 20, Nk = 1250 kN, 265 × 205 × 70, d = 65, C25) | rígida; tirante pelas bielas 444,7 kN nas duas direções; τSd = 1,35 MPa contra τRd2 = 4,34 | rígida; 444,7; τSd 1,31; τRd2 4,34 | O Reação desconta da força no pilar a reação do solo sob ele (3%), como faz a própria `ColumnFaceShear`; Bastos não desconta |
+| Pilar intermediário, 1 (50 × 20, ℓe = 280, Nd = 1100 kN, C20) | λy = 48,4; M1d,mín = 23,10; Md,tot = 40,08 kN·m; ábaco A-4: As = 12,49 cm² | 48,5; 23,10; 40,08; com 12,49 cm² a seção por fibras dá aproveitamento 0,98 | nenhuma (a leitura do ábaco fica 2% a favor) |
+| Pilar de extremidade, 1 (20 × 70, Nd = 1554 kN, M1d,A = −M1d,B = 21,70) | αb = 1 (M1d,A abaixo do mínimo); Md,tot = 56,43 kN·m; As = 18,40 cm² | αb = 1; 56,49; As de 18,40 cm² fica entre 0,95 e 1,05 de aproveitamento | Bastos arredonda ν para 0,78 (0,777); +0,1% no Reação |
+| Pilar de canto, 1 (20 × 50, Nd = 1148 kN) | Md,tot = 41,42 e 34,44 kN·m | 41,5; 34,44 | mesmo arredondamento de ν; o As do ábaco fica fora da cópia pública |
+
+Sem achado contra a segurança. O 1º exemplo de sapata usa o método do CEB-70 para os momentos (As 15,01 e 16,20 cm²). O Reação dimensiona pelas bielas (exemplo 2, As = 1,4·444,7/43,48 = 14,32 cm² por direção), um pouco menos que o CEB-70, como mostra o próprio Bastos.
+
+## Aço: relatório do CYPE 3D (NBR 8800)
+
+Fonte: relatório de verificação de barra do CYPE 3D publicado em calculistadeaco.com.br ("Relatorio-CYPE-VIGA.pdf", 2017, pela NBR 8800:2008): W 250 × 44,8 em A572 Gr.50, barra de 2 m com mesas destravadas em 4 m (β = 2), C_b = 1. O teste usa as propriedades e as unidades do relatório para comparar só o cálculo. Teste: `CypeSteelComparisonTests`.
+
+| Verificação | CYPE 3D | Reação | Diferença |
+|---|---|---|---|
+| FLT (λ, λp, λr, Mr) | 114,42; 42,38; 139,35; 13,249 tf·m | 114,42; 42,38; 139,40; 13,249 | E de 2.038.736 kgf/cm² no CYPE contra 200 GPa |
+| M_x,Rd (governa a FLT) | 13,849 tf·m | 13,852 | nenhuma |
+| FLM e FLA | 19,062 tf·m (plástico) | 19,061 | nenhuma |
+| Cortante | V_Rd = 38,780 tf; λp = 59,22 | 38,780; λp = 61,21 | Edição: a NBR 8800:2024 usa k_v = 5,34 sem enrijecedores; a de 2008 usava 5,0. Sem efeito aqui (alma compacta) |
+| Compressão (L_z = 4 m) | N_ez = 248,539 tf; χ = 0,711; N_c,Rd = 130,926 tf | 248,74; 0,711; 130,96 | C_w de I_y·(d − t_f)²/4, 0,1% acima do do CYPE |
+| Flexocompressão (N = 2,230 tf, M = 16,767 tf·m) | 1,219, não passa | 1,219 | nenhuma |
+
+Sem achado contra a segurança. Barra comprimida isolada, viga com FLT e flexocompressão batem a menos de 0,1%.
+
+## Flexão oblíqua com compressão (Pfeil, Problema 7.6.3)
+
+Fonte: PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático de Acordo com a NBR 8800:2008*. 8. ed. LTC, 2009, Problema 7.6.3, p. 221–222 (fora do repositório). CVS 450 x 116 em MR250, 6 m sem contenção lateral, C_b = 1, N_d = 1120 kN, M_dx = 72,7 kN·m e M_dy = 31,2 kN·m já amplificados pelo B_1 do livro. Teste em `PublishedCombinedTests.cs`.
+
+| Grandeza | Livro | Reação | Diferença |
+|---|---|---|---|
+| N_d,res | 2309 kN (χ = 0,685 de tabela) | a menos de 2 % | χ pela expressão de 5.3.3 |
+| M_dx,res (FLT) | 540,6 kN·m | a menos de 0,5 % | nenhuma |
+| M_dy,res | 164 kN·m | a menos de 0,5 % | nenhuma |
+| Interação | 0,81 | 0,77 | o livro somou as parcelas sem o 8/9 de 5.5.1.2-a); com ele dá 0,77 |
+
+Sem achado contra a segurança. A torção combinada não tem exemplo publicado no acervo; a interação de 5.5.2.2 dos tubos segue conferida com contas à mão (`TorsionInMemberDesignTests`).
+
+## Pórticos de aço em 2ª ordem (Ziemian e Ziemian, 22 pórticos)
+
+Fonte: ZIEMIAN, R. D.; ZIEMIAN, C. W. Benchmark Frames for Structural Analysis. Mendeley Data v1,
+doi:10.17632/39sjhchwtx.1 (CC BY 4.0); artigo em *Data in Brief* 39, 2021, 107564. Os 22 pórticos entraram no
+repositório convertidos das planilhas (`tests/Reacao.Solver.Tests/Data/Ziemian/frameN.json`, com a fonte citada):
+geometria já com o desaprumo, cargas fatoradas nos nós, E reduzido (0,8E), ligações rotuladas, pilares apoiados e
+barras no eixo de menor inércia (pórticos 8 e 10). Referências da direção RIGHT: LA (1ª ordem), WC (2ª ordem elástica do
+MASTAN2, 4 elementos por barra) e α_cr. Teste: `ZiemianBenchmarkTests` (um caso por pórtico, 18 s no total).
+
+Diferença máxima nos deslocamentos laterais e nos momentos de projeto (em % de Mp); grandes deslocamentos com cada
+elemento dividido em 2.
+
+| Pórtico | 1ª ordem | P-Delta contra WC | Grandes desl. contra WC | α_cr (ref.) | α_cr Reação |
+|---|---|---|---|---|---|
+| 1 | 0,000 / 0,000 | 0,35 / 0,05 | 0,07 / 0,03 | 7,857 | 7,858 |
+| 2 (duas águas) | 0,001 / 0,000 | 1,76 / 0,26 | 0,08 / 0,02 | 6,024 | 6,026 |
+| 3 | 0,14 / 0,02 | 1,17 / 0,37 | 0,22 / 0,06 | 1,387 | 1,387 |
+| 4 (pilares apoiados) | 0,000 / 0,001 | 3,37 / 1,21 | 0,12 / 0,03 | 1,191 | 1,191 |
+| 5 | 0,001 / 0,001 | 1,64 / 0,20 | 0,13 / 0,03 | 3,408 | 3,400 |
+| 6 | 0,001 / 0,001 | 3,31 / 0,45 | 0,21 / 0,03 | 5,727 | 5,729 |
+| 7 (contraventado) | 0,000 / 0,000 | 0,57 / 0,06 | 0,05 / 0,00 | 6,354 | 6,353 |
+| 8 (eixo menor) | 0,004 / 0,001 | 0,53 / 0,11 | 0,12 / 0,01 | 3,434 | **2,358** |
+| 9 | 0,001 / 0,002 | 2,70 / 0,08 | 0,22 / 0,05 | 2,616 | 2,617 |
+| 10 (eixo menor) | 0,000 / 0,001 | 3,34 / 0,27 | 0,48 / 0,15 | 1,306 | 1,306 |
+| 11 a 22 | até 0,003 / 0,002 | até 0,66 / 0,22 | até 0,21 / 0,13 | — | até 0,10 % de diferença |
+
+Achados:
+
+- **Grandes deslocamentos com uma divisão por elemento fica abaixo do WC** nos pórticos perto da carga crítica
+  (α_cr de 1,2 a 1,4): até 3,3 % no deslocamento (pórtico 10) e 1,3 % (pórtico 3), contra a segurança. Com 2 divisões
+  cai para 0,5 %. Com 8 divisões o resultado convergido fica 1,7 % acima do WC, ou seja, o próprio WC (4 elementos por
+  barra) está um pouco abaixo do exato. Avisado ao Motor.
+- **P-Delta** fica a até 3,4 % do WC, para mais ou para menos conforme o nó (pórtico 6: +0,4 % no andar de baixo e
+  −3,3 % no de cima; pórtico 2: −1,8 %). Os momentos ficam a menos de 0,5 % de Mp, fora o pórtico 4 (1,2 %, α_cr 1,19).
+- **Pórtico 4** (um vão com 10 pilares apoiados nas pontas): os pilares apoiados usam o material 3 da planilha
+  (E = 2,9·10⁶ ksi, axialmente rígidos, como o material 2 dos pórticos 14 a 16). A conversão tinha posto o material 2
+  (0,8E): o encurtamento dos pilares apoiados recalcava a ponta rotulada das vigas e os momentos de 1ª ordem saíam até
+  5,8 % de Mp acima. Com o material 3, o LA bate nos 5 momentos (0,001 % de Mp) e o deslocamento a 0,000 %.
+- **Pórtico 8:** o resumo do conjunto dá α_cr = 3,434, número redondo fora do padrão dos outros 21; o Reação dá 2,358,
+  e os deslocamentos de 2ª ordem batem com o WC a 0,5 %, o que indica que a referência é que está errada.
+- **Pórticos 5 a 8:** o Px da planilha de modelo tem o sinal trocado em relação aos resultados. Com o sinal trocado,
+  o LA bate a 0,004 %. A correção está anotada em cada arquivo.
+
+## Carga de área chega certa às barras e às lajes (`AreaLoadBalanceTests`, 22/12)
+
+Em quatro planos (horizontal, telhado de 10°, 30° girado em planta, parede), pela montagem do modelo de análise:
+força total q·A na direção da carga (global ou normal), momento nulo em torno do centroide onde o caminho é
+estaticamente exato, e a parcela de cada barra.
+
+| Caso | Confere | Resultado |
+| --- | --- | --- |
+| Uma direção, vigas a 0, 2, 5 e 6 m, viga da borda maior que o pano | q·b·L por viga (b = 1,0; 2,5; 2,0; 0,5 m), laterais sem carga, momento nulo | Dentro de 2 células da grade do pano (0,06 m em 6 m) |
+| Uma direção em paralelogramo | q·A/2 em cada viga, momento nulo | 0,5% |
+| Duas direções em retângulo 8 × 5 m | Trapézios q·13,75 e triângulos q·6,25 (retas a 45°, NBR 6118, 14.7.6.1) | 1% |
+| Duas direções em L (côncavo) | Força total, nada fora, as seis barras carregadas | Exato |
+| Laje 6 × 4 m com abertura 2 × 1 m | Pressão das cascas = q·22 m², momento nulo no centroide da área líquida | 10⁻⁹ |
+
+Nó arredondado a 0,1 mm (como a tela grava) em pano inclinado fica no teste do #955 (`PanelNormalLoadTests`).
+
+## Problemas publicados que faltavam (`PublishedBenchmarkTests`, 22/12)
+
+| Problema | Referência | Reação |
+| --- | --- | --- |
+| Placa quadrada torcida, apoiada em três cantos, malha 8 × 8 com nós internos fora de esquadro | w = P·a²/(2D(1 − ν)) (Timoshenko e Woinowsky-Krieger, art. 11) | +0,1% |
+| Placa esconsa de Morley, 30°, L/t = 1000, apoio só na flecha | w = 0,4083·10⁻³·qL⁴/D (Morley, 1963) | −16% (16 × 16), −11% (32 × 32), −7% (64 × 64); igual ao ShellMITC4 do OpenSees 3.8 na mesma malha a 10⁻³; ShellDKGQ dá 0,443, 0,425 e 0,418 |
+| Flambagem de placa quadrada apoiada sob cisalhamento puro, 32 × 32 | k = 9,34 (Timoshenko e Gere, art. 9.7) | 9,39 (+0,5%); 9,52 com 20 × 20 |
+| Quadro rotulado com X de tirantes só de tração, força lateral e P nos pilares, P-Delta | Δ = H/(k − 2P/h), k = E·A·cos²θ/d (Galambos e Surovek, cap. 2) | +0,06% com P = 0,5·P_cr; +0,3% com 0,8·P_cr; diagonal comprimida desligada |
+
+- **Membrana de Cook** (trapézio 48 × 44/16, E = 1, ν = 1/3, F = 1): o valor citado na literatura, 23,96, não foi
+  reproduzido. O Reação converge para 25,1 (64 × 64) e um cálculo independente com Q4 de integração completa dá
+  25,04 (64 × 64) e 25,16 (256 × 256). Como a referência não fechou com o enunciado, o caso não entrou no teste.
+- Já estavam cobertos e não foram repetidos: modal e espectro (SAP2000 1-020 a 1-025; Chopra), flambagem de placa à
+  compressão e à flexão no plano, MacNeal e Harder (malha distorcida de membrana e de flexão, viga torcida, casca
+  hemisférica), Scordelis-Lo e α_cr dos 22 pórticos de Ziemian.

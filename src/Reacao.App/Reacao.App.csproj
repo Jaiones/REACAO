@@ -3,9 +3,12 @@
   <!-- Aplicativo desktop do Reação (ADR 0001, ADR 0020) -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- O cálculo em paralelo aloca muito: com o coletor de servidor ele leva cerca de 2/3 do tempo, com a mesma memória. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
     <AssemblyName>Reacao</AssemblyName>
     <RootNamespace>Reacao.App</RootNamespace>
     <Version>0.2.0</Version>
+    <ApplicationIcon>Assets\Icones\programa.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
@@ -38,6 +41,7 @@
     <EmbeddedResource Include="Localization\Strings\*.json" WithCulture="false" />
     <EmbeddedResource Include="Examples\*.reacao" />
     <EmbeddedResource Include="Assets\Mapas\*.json" />
+    <AvaloniaResource Include="Assets\Icones\programa.ico" />
   </ItemGroup>
 
   <ItemGroup>

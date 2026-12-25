@@ -44,6 +44,24 @@ public sealed record StripSection(IReadOnlyList<StripNode> Nodes, IReadOnlyList<
         return (this with { Stresses = Nodes.Select(n => (n.Z - zc) / top).ToArray() }, i / top);
     }
 
+    /// <summary>
+    /// A mesma seção sob flexão em relação ao eixo vertical que passa pelo centroide, com tensão 1 de compressão na fibra
+    /// extrema do lado de X maior (<paramref name="rightCompressed"/>) ou menor. Devolve também W_c dessa fibra.
+    /// </summary>
+    public (StripSection Section, double Wc) BendingAboutZ(bool rightCompressed)
+    {
+        var a = Area;
+        var xc = Strips.Sum(s => Width(s) * s.Thickness * (Nodes[s.I].X + Nodes[s.J].X) / 2) / a;
+        var i = Strips.Sum(s =>
+        {
+            var (x1, x2) = (Nodes[s.I].X - xc, Nodes[s.J].X - xc);
+            return Width(s) * s.Thickness * (x1 * x1 + x1 * x2 + x2 * x2) / 3;
+        });
+        var edge = rightCompressed ? Nodes.Max(n => n.X) - xc : xc - Nodes.Min(n => n.X);
+        var sign = rightCompressed ? 1.0 : -1.0;
+        return (this with { Stresses = Nodes.Select(n => sign * (n.X - xc) / edge).ToArray() }, i / edge);
+    }
+
     internal double Width(Strip s) => Math.Sqrt(Math.Pow(Nodes[s.J].X - Nodes[s.I].X, 2) + Math.Pow(Nodes[s.J].Z - Nodes[s.I].Z, 2));
 
     /// <summary>
@@ -66,6 +84,69 @@ public sealed record StripSection(IReadOnlyList<StripNode> Nodes, IReadOnlyList<
         Line(0, web, 0, 0, perWeb, false);
         Line(0, 0, flange, 0, perFlange, false);
         if (hasLip) Line(flange, 0, flange, lip, perLip, false);
+        var strips = Enumerable.Range(0, points.Count - 1).Select(i => new Strip(i, i + 1, t)).ToArray();
+        return new StripSection(points, strips);
+    }
+
+    /// <summary>
+    /// Z pela linha média: alma <paramref name="web"/> no eixo X = 0, mesa de baixo para +X e mesa de cima para −X,
+    /// enrijecedores de comprimento <paramref name="bottomLip"/> e <paramref name="topLip"/> (zero = Z simples) dobrados
+    /// de <paramref name="lipAngleDegrees"/> em relação à mesa, como no catálogo.
+    /// </summary>
+    public static StripSection LippedZ(double web, double topFlange, double bottomFlange, double topLip, double bottomLip, double lipAngleDegrees, double t,
+        int perWeb = 8, int perFlange = 4, int perLip = 2)
+    {
+        var a = lipAngleDegrees * Math.PI / 180;
+        double cos = Math.Cos(a), sin = Math.Sin(a);
+        var corners = new List<(double X, double Z, int N)>();
+        if (bottomLip > 0) corners.Add((bottomFlange + bottomLip * cos, bottomLip * sin, 0));
+        corners.Add((bottomFlange, 0, perLip));
+        corners.Add((0, 0, perFlange));
+        corners.Add((0, web, perWeb));
+        corners.Add((-topFlange, web, perFlange));
+        if (topLip > 0) corners.Add((-topFlange - topLip * cos, web - topLip * sin, perLip));
+        var points = new List<StripNode> { new(corners[0].X, corners[0].Z) };
+        for (var c = 1; c < corners.Count; c++)
+        {
+            var (x0, z0, _) = corners[c - 1];
+            var (x1, z1, n) = corners[c];
+            for (var i = 1; i <= n; i++)
+                points.Add(new StripNode(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n));
+        }
+
+        var strips = Enumerable.Range(0, points.Count - 1).Select(i => new Strip(i, i + 1, t)).ToArray();
+        return new StripSection(points, strips);
+    }
+
+    /// <summary>
+    /// Cartola pela linha média: mesa <paramref name="flange"/> entre as almas, no alto, almas <paramref name="web"/> e
+    /// abas <paramref name="lip"/> para fora, embaixo, como no catálogo. Com <paramref name="upsideDown"/> a seção é
+    /// espelhada na vertical, para pôr as abas no alto (fibra comprimida de <see cref="StripSection.BendingAboutX"/>).
+    /// </summary>
+    public static StripSection Hat(double web, double flange, double lip, double t, bool upsideDown = false, int perWeb = 8, int perFlange = 6, int perLip = 3)
+    {
+        var corners = new List<(double X, double Z, int N)>
+        {
+            (-flange / 2 - lip, 0, 0), (-flange / 2, 0, perLip), (-flange / 2, web, perWeb),
+            (flange / 2, web, perFlange), (flange / 2, 0, perWeb), (flange / 2 + lip, 0, perLip),
+        };
+        var points = new List<StripNode>();
+        for (var c = 0; c < corners.Count; c++)
+        {
+            var (x1, z1, n) = corners[c];
+            if (c == 0)
+            {
+                points.Add(new StripNode(x1, z1));
+                continue;
+            }
+
+            var (x0, z0, _) = corners[c - 1];
+            for (var i = 1; i <= n; i++)
+                points.Add(new StripNode(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n));
+        }
+
+        if (upsideDown)
+            points = points.Select(q => q with { Z = web - q.Z }).ToList();
         var strips = Enumerable.Range(0, points.Count - 1).Select(i => new Strip(i, i + 1, t)).ToArray();
         return new StripSection(points, strips);
     }
@@ -344,7 +425,7 @@ public static class FiniteStrip
         return r;
     }
 
-    // K·d = λ·Kg·d: Cholesky de K, C = L⁻¹·Kg·L⁻ᵀ, Jacobi; λ = 1/μ_max.
+    // K·d = λ·Kg·d: Cholesky de K, C = L⁻¹·Kg·L⁻ᵀ; λ = 1/μ_max.
     private static double SmallestPositive(double[,] k, double[,] kg)
     {
         var n = k.GetLength(0);
@@ -363,74 +444,119 @@ public static class FiniteStrip
             }
         }
 
-        // Y = L⁻¹·Kg (substituição direta por colunas); C = L⁻¹·Yᵀ.
-        var y = new double[n, n];
-        for (var col = 0; col < n; col++)
-            for (var i = 0; i < n; i++)
-            {
-                var v = kg[i, col];
-                for (var p = 0; p < i; p++) v -= l[i, p] * y[p, col];
-                y[i, col] = v / l[i, i];
-            }
-
-        var cm = new double[n, n];
-        for (var col = 0; col < n; col++)
-            for (var i = 0; i < n; i++)
-            {
-                var v = y[col, i];
-                for (var p = 0; p < i; p++) v -= l[i, p] * cm[p, col];
-                cm[i, col] = v / l[i, i];
-            }
-
-        var mu = JacobiEigenvalues(cm).Max();
+        var mu = LargestEigenvalue(l, kg);
         if (mu <= 0) throw new InvalidOperationException("Sem flambagem sob compressão.");
         return 1 / mu;
     }
 
-    private static double[] JacobiEigenvalues(double[,] input)
+    /// <summary>
+    /// Maior autovalor de C = L⁻¹·Kg·L⁻ᵀ por Lanczos com reortogonalização completa, sem montar C: cada passo é uma
+    /// substituição em Lᵀ, um produto por Kg e uma substituição em L (n² cada). Montar C e diagonalizar por Jacobi custava
+    /// ~1,5 s por perfil dobrado na troca de perfil. Os valores de Ritz da tridiagonal saem por bisseção (sequência de
+    /// Sturm); para quando o maior deles estabiliza ou o subespaço se esgota.
+    /// </summary>
+    private static double LargestEigenvalue(double[,] l, double[,] kg)
     {
-        var n = input.GetLength(0);
-        var a = (double[,])input.Clone();
-        for (var i = 0; i < n; i++)
-            for (var j = i + 1; j < n; j++)
-                a[i, j] = a[j, i] = (a[i, j] + a[j, i]) / 2;
-        for (var sweep = 0; sweep < 100; sweep++)
+        var n = l.GetLength(0);
+        double[] Apply(double[] v)
         {
-            double off = 0, diag = 0;
-            for (var i = 0; i < n; i++)
+            var w = new double[n];
+            for (var i = n - 1; i >= 0; i--)
             {
-                diag += a[i, i] * a[i, i];
-                for (var j = i + 1; j < n; j++) off += a[i, j] * a[i, j];
+                var x = v[i];
+                for (var p = i + 1; p < n; p++) x -= l[p, i] * w[p];
+                w[i] = x / l[i, i];
             }
 
-            if (off <= 1e-24 * diag) break;
-            for (var p = 0; p < n - 1; p++)
-                for (var q = p + 1; q < n; q++)
-                {
-                    if (Math.Abs(a[p, q]) < 1e-300) continue;
-                    var theta = (a[q, q] - a[p, p]) / (2 * a[p, q]);
-                    var tt = Math.Sign(theta) / (Math.Abs(theta) + Math.Sqrt(theta * theta + 1));
-                    if (theta == 0) tt = 1;
-                    var c = 1 / Math.Sqrt(tt * tt + 1);
-                    var s = tt * c;
-                    for (var r = 0; r < n; r++)
-                    {
-                        var arp = a[r, p];
-                        var arq = a[r, q];
-                        a[r, p] = c * arp - s * arq;
-                        a[r, q] = s * arp + c * arq;
-                    }
+            var z = new double[n];
+            for (var i = 0; i < n; i++)
+            {
+                var x = 0.0;
+                for (var j = 0; j < n; j++) x += kg[i, j] * w[j];
+                z[i] = x;
+            }
 
-                    for (var r = 0; r < n; r++)
-                    {
-                        var apr = a[p, r];
-                        var aqr = a[q, r];
-                        a[p, r] = c * apr - s * aqr;
-                        a[q, r] = s * apr + c * aqr;
-                    }
-                }
+            for (var i = 0; i < n; i++)
+            {
+                var x = z[i];
+                for (var p = 0; p < i; p++) x -= l[i, p] * z[p];
+                z[i] = x / l[i, i];
+            }
+
+            return z;
         }
 
-        return Enumerable.Range(0, n).Select(i => a[i, i]).ToArray();
+        // Vetor inicial sem simetria, para não ser ortogonal ao modo procurado.
+        var q = Enumerable.Range(0, n).Select(i => 1 + 0.5 * Math.Sin(1.7 * i + 0.3)).ToArray();
+        var norm0 = Math.Sqrt(q.Sum(x => x * x));
+        for (var i = 0; i < n; i++) q[i] /= norm0;
+        var basis = new List<double[]>();
+        var alpha = new List<double>();
+        var beta = new List<double>();
+        double previous = double.NaN;
+        var stable = 0;
+        for (var step = 0; step < n; step++)
+        {
+            basis.Add(q);
+            var r = Apply(q);
+            var a = 0.0;
+            for (var i = 0; i < n; i++) a += r[i] * q[i];
+            alpha.Add(a);
+            // Reortogonalização completa (duas passadas): estável mesmo com autovalores próximos.
+            for (var pass = 0; pass < 2; pass++)
+                foreach (var v in basis)
+                {
+                    var c = 0.0;
+                    for (var i = 0; i < n; i++) c += r[i] * v[i];
+                    for (var i = 0; i < n; i++) r[i] -= c * v[i];
+                }
+
+            var largest = LargestTridiagonal(alpha, beta);
+            stable = Math.Abs(largest - previous) <= 1e-13 * Math.Abs(largest) ? stable + 1 : 0;
+            previous = largest;
+            var b = Math.Sqrt(r.Sum(x => x * x));
+            if (stable >= 3 || b <= 1e-14 * Math.Abs(largest))
+                return largest;
+            beta.Add(b);
+            q = r.Select(x => x / b).ToArray();
+        }
+
+        return previous;
+    }
+
+    /// <summary>Maior autovalor da tridiagonal simétrica (diagonal <paramref name="d"/>, fora dela <paramref name="e"/>) por bisseção.</summary>
+    private static double LargestTridiagonal(IReadOnlyList<double> d, IReadOnlyList<double> e)
+    {
+        var m = d.Count;
+        double lo = double.MaxValue, hi = double.MinValue;
+        for (var i = 0; i < m; i++)
+        {
+            var radius = (i > 0 ? Math.Abs(e[i - 1]) : 0) + (i < m - 1 ? Math.Abs(e[i]) : 0);
+            lo = Math.Min(lo, d[i] - radius);
+            hi = Math.Max(hi, d[i] + radius);
+        }
+
+        // Quantos autovalores abaixo de x (sequência de Sturm).
+        int Below(double x)
+        {
+            var count = 0;
+            var u = 1.0;
+            for (var i = 0; i < m; i++)
+            {
+                u = d[i] - x - (i > 0 ? e[i - 1] * e[i - 1] / u : 0);
+                if (u == 0) u = 1e-300;
+                if (u < 0) count++;
+            }
+
+            return count;
+        }
+
+        for (var it = 0; it < 200 && hi - lo > 1e-15 * Math.Max(Math.Abs(hi), Math.Abs(lo)); it++)
+        {
+            var mid = (lo + hi) / 2;
+            if (Below(mid) == m) hi = mid; else lo = mid;
+        }
+
+        return (lo + hi) / 2;
     }
 }

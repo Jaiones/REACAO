@@ -1,0 +1,241 @@
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Concrete;
+
+/// <summary>Momentos fletores de cálculo da laje num ponto (centro de uma casca), kN·m/m, nos eixos da placa: o mínimo
+/// (mais negativo) da envoltória das combinações últimas.</summary>
+public sealed record SlabMoment(Vector3 Point, double Mx, double My);
+
+public sealed partial class ConcreteMemberDesigner
+{
+    /// <summary>Fração do maior vão menor (lx) das duas lajes que o negativo avança de cada lado do apoio (prática de projeto).</summary>
+    public const double NegativeReach = 0.25;
+
+    /// <summary>Fração de lx que o negativo de borda sem continuidade avança para dentro da laje (prática de projeto).</summary>
+    public const double EdgeReach = 0.20;
+
+    /// <summary>
+    /// Barras da laje para o Revit, nos eixos locais da placa (x = <see cref="Plate.LocalAxisX"/> projetado no plano, ou
+    /// o X global projetado; z = normal do contorno), como conjuntos.
+    /// <list type="bullet">
+    /// <item>Inferiores no retângulo que envolve o contorno, 4 cm além dele (eixo dos apoios, 20.1), x por baixo da y.</item>
+    /// <item>Negativos sobre os apoios (superior x nas bordas paralelas a y, superior y nas paralelas a x): na borda
+    /// comum com outra laje no mesmo plano, avançam <see cref="NegativeReach"/> do maior lx das duas para cada lado
+    /// (só a laje de menor número os gera); na borda sem continuidade, <see cref="EdgeReach"/>·lx para dentro, com
+    /// gancho de 90° para baixo no apoio.</item>
+    /// <item>Aberturas (pelo retângulo de cada uma): as barras que passam por ela são cortadas a um cobrimento da borda,
+    /// e a área cortada volta como reforço no contorno (13.2.5): metade de cada lado, barras paralelas encostadas na
+    /// abertura, com ℓb (9.4.2.4) além de cada canto.</item>
+    /// </list>
+    /// Com <paramref name="moments"/>, cada negativo vai além do ponto em que o momento negativo zera, deslocado de
+    /// a_ℓ = 1,5d (19.4.1 e 18.3.2.3.1) e mais ℓb,nec mínimo (9.4.2.5), com as regras práticas acima como mínimo.
+    /// Cada marca tem um só φ e um só comprimento: conjuntos diferentes da mesma posição saem como "N1-2", "N1-3"...
+    /// shortcut: contorno e aberturas pelos retângulos envolventes; o ponto de momento nulo sai dos centros das cascas
+    /// (interpolação entre a última negativa e a primeira positiva), não de cada faixa.
+    /// </summary>
+    public static MemberRebars? SlabRebars(StructuralModel model, int plateId, (double BottomX, double BottomY, double TopX, double TopY)? required = null,
+        IReadOnlyList<SlabMoment>? moments = null)
+    {
+        if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material))
+            return null;
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        try
+        {
+            // Como a verificação das lajes: o primeiro critério de concreto (as configurações do módulo gravam em todos).
+            if (model.DesignCriteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete)?.Options is { } o)
+                cover = ConcreteCriteria.FromOptions(o).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        }
+        catch (FormatException)
+        {
+        }
+
+        var frame = Frame(plate);
+        var (origin, ex, ey, ez) = frame;
+        Vector3 G(double x, double y, double z) => origin + ex * x + ey * y + ez * z;
+        var rect = Rect(frame, plate.Outline);
+        var lx = Math.Min(rect.X1 - rect.X0, rect.Y1 - rect.Y0);
+        var openings = (plate.Openings ?? []).Select(o => Rect(frame, o)).ToList();
+        var h = plate.Thickness;
+        var (bx, by, tx, ty) = SlabLayers(model, plateId, required);
+        var lb = Fck(plate.Material) is { } fck ? new ConcreteDesignParameters(fck) : null;
+        var list = new List<RebarPlacement>();
+
+        // Malha numa direção: barra k em across = a0 + k·s, de "from" a "to"; cortada nas aberturas e agrupada em
+        // conjuntos de barras seguidas com os mesmos trechos.
+        void Mesh(string mark, SlabLayer? layer, bool alongX, double z, double extension)
+        {
+            if (layer is null) return;
+            var (from, to, a0, a1) = alongX ? (rect.X0 - extension, rect.X1 + extension, rect.Y0, rect.Y1) : (rect.Y0 - extension, rect.Y1 + extension, rect.X0, rect.X1);
+            var count = (int)Math.Floor((a1 - a0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
+            var cut = new int[openings.Count];
+            var groups = new List<(int First, int Count, List<(double From, double To)> Pieces)>();
+            for (var k = 0; k < count; k++)
+            {
+                var a = a0 + cover + k * layer.Spacing;
+                var pieces = new List<(double From, double To)> { (from, to) };
+                foreach (var (o, n) in openings.Select((o, n) => (o, n)))
+                {
+                    var (oa0, oa1, of0, of1) = alongX ? (o.Y0, o.Y1, o.X0, o.X1) : (o.X0, o.X1, o.Y0, o.Y1);
+                    if (a < oa0 - 1e-9 || a > oa1 + 1e-9) continue;
+                    cut[n]++;
+                    pieces = [.. pieces.SelectMany(p => new[] { (p.From, Math.Min(p.To, of0 - cover)), (Math.Max(p.From, of1 + cover), p.To) })
+                        .Where(p => p.Item2 - p.Item1 > 2 * cover)];
+                }
+
+                if (groups.Count > 0 && groups[^1].First + groups[^1].Count == k && groups[^1].Pieces.SequenceEqual(pieces))
+                    groups[^1] = (groups[^1].First, groups[^1].Count + 1, groups[^1].Pieces);
+                else
+                    groups.Add((k, 1, pieces));
+            }
+
+            foreach (var (first, n, pieces) in groups)
+            {
+                var a = a0 + cover + first * layer.Spacing;
+                foreach (var (f, t) in pieces)
+                    list.Add(Bar(mark, layer.Diameter, alongX, f, t, a, z, n, layer.Spacing));
+            }
+
+            // Reforço no contorno da abertura: a área cortada, metade de cada lado, encostada na abertura.
+            foreach (var (o, n) in openings.Select((o, n) => (o, n)).Where(x => cut[x.n] > 0))
+            {
+                var (oa0, oa1, of0, of1) = alongX ? (o.Y0, o.Y1, o.X0, o.X1) : (o.X0, o.X1, o.Y0, o.Y1);
+                var phi = layer.Diameter;
+                var perSide = (int)Math.Ceiling(cut[n] / 2.0);
+                var anchor = lb is null ? 40 * phi : Anchorage.Basic(phi, lb);
+                var (f, t) = (Math.Max(from, of0 - anchor), Math.Min(to, of1 + anchor));
+                var gap = Math.Max(0.02, phi) + phi;
+                list.Add(Bar(mark + "R", phi, alongX, f, t, oa0 - cover - (perSide - 1) * gap, z, perSide, gap));
+                list.Add(Bar(mark + "R", phi, alongX, f, t, oa1 + cover, z, perSide, gap));
+            }
+        }
+
+        RebarPlacement Bar(string mark, double phi, bool alongX, double from, double to, double across, double z, int count, double spacing)
+        {
+            IReadOnlyList<Vector3> points = alongX ? [G(from, across, z), G(to, across, z)] : [G(across, from, z), G(across, to, z)];
+            return new RebarPlacement(mark, RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi), count, spacing,
+                alongX ? ey : ex);
+        }
+
+        var bottom = -h / 2 + cover;
+        Mesh("N1", bx, true, bottom + (bx?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension);
+        Mesh("N2", by, false, bottom + (bx?.Diameter ?? 0) + (by?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension);
+
+        // Negativos por borda do contorno.
+        var top = h / 2 - cover;
+        var center = (X: (rect.X0 + rect.X1) / 2, Y: (rect.Y0 + rect.Y1) / 2);
+        var outline = plate.Outline.Select(p => Local(frame, p)).ToList();
+        var samples = (moments ?? []).Where(m => Math.Abs(Vector3.Dot(m.Point - origin, ez)) < Math.Max(h, 1e-3))
+            .Select(m => (P: Local(frame, m.Point), m.Mx, m.My)).ToList();
+
+        // Distância da borda até onde o negativo precisa ir pelo diagrama, para o lado "side" (+1 ou −1); 0 sem momento negativo.
+        double Diagram(bool parallelToY, double line, double s0, double s1, double side, double phi)
+        {
+            var pts = samples.Select(x => (T: side * ((parallelToY ? x.P.X : x.P.Y) - line), S: parallelToY ? x.P.Y : x.P.X, M: parallelToY ? x.Mx : x.My))
+                .Where(x => x.T > 0 && x.S >= s0 - 1e-9 && x.S <= s1 + 1e-9)
+                .GroupBy(x => Math.Round(x.T, 3)).Select(g => (T: g.Key, M: g.Min(x => x.M))).OrderBy(x => x.T).ToList(); // faixa que governa
+            // Só a zona negativa que começa no apoio: do ponto mais perto da borda até o primeiro momento ≥ 0.
+            var run = pts.TakeWhile(x => x.M < 0).ToList();
+            if (run.Count == 0) return 0;
+            var last = run[^1];
+            var next = pts.Skip(run.Count).FirstOrDefault();
+            var zero = next.T > 0 ? last.T + (next.T - last.T) * -last.M / (next.M - last.M) : last.T;
+            var d = h - cover - phi / 2;
+            var anchor = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, 0, 1);
+            return zero + 1.5 * d + anchor;
+        }
+
+        var others = model.Plates.Where(p => p.Id != plate.Id && p.Kind == PlateKind.Slab && IsConcrete(p.Material)
+            && p.Outline.All(q => Math.Abs(Vector3.Dot(q - origin, ez)) < 1e-3)).ToList();
+        for (var e = 0; e < outline.Count; e++)
+        {
+            var (p, q) = (outline[e], outline[(e + 1) % outline.Count]);
+            var parallelToY = Math.Abs(q.Y - p.Y) > Math.Abs(q.X - p.X);
+            var layer = parallelToY ? tx : ty;
+            if (layer is null) continue;
+            var phi = layer.Diameter;
+            var z = parallelToY ? top - phi / 2 : top - (tx?.Diameter ?? 0) - phi / 2;
+            // Posição da borda (x da borda paralela a y, ou y) e trecho ao longo dela.
+            var (line, s0, s1) = parallelToY ? ((p.X + q.X) / 2, Math.Min(p.Y, q.Y), Math.Max(p.Y, q.Y)) : ((p.Y + q.Y) / 2, Math.Min(p.X, q.X), Math.Max(p.X, q.X));
+            var inward = (parallelToY ? center.X : center.Y) > line ? 1.0 : -1.0;
+
+            // Laje vizinha com borda colinear que se sobrepõe a esta.
+            var neighbor = others.Select(o => (Plate: o, Overlap: Overlap(frame, o, parallelToY, line, s0, s1))).FirstOrDefault(x => x.Overlap is not null);
+            if (neighbor.Plate is { } other)
+            {
+                if (other.Id < plate.Id) continue; // a de menor número gera o negativo comum
+                var (o0, o1) = neighbor.Overlap!.Value;
+                var otherRect = Rect(Frame(plate), other.Outline);
+                var reach = NegativeReach * Math.Max(lx, Math.Min(otherRect.X1 - otherRect.X0, otherRect.Y1 - otherRect.Y0));
+                var n = (int)Math.Floor((o1 - o0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
+                list.Add(Bar("N3", phi, parallelToY, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi)),
+                    line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi)), o0 + cover, z, n, layer.Spacing));
+            }
+            else
+            {
+                // Sem continuidade: do apoio (4 cm além do eixo) para dentro, com gancho para baixo no apoio.
+                var n = (int)Math.Floor((s1 - s0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
+                var outer = line - inward * SlabDetailing.SupportExtension;
+                var inner = line + inward * Math.Max(EdgeReach * lx, Diagram(parallelToY, line, s0, s1, inward, phi));
+                var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), s0 + cover, z, n, layer.Spacing);
+                var leg = h - 2 * cover - phi;
+                var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];
+                var free = inward > 0 ? bar.Points[1] : bar.Points[0];
+                list.Add(bar with { Points = [hookAt - ez * leg, hookAt, free] });
+            }
+        }
+
+        return new MemberRebars(plateId, cover, Distinct(list));
+    }
+
+    // Uma marca = um φ e um comprimento (a folha do Revit ajusta o vergalhão pela marca): o primeiro conjunto de cada
+    // marca a mantém e os de outro φ ou comprimento (ao cm) viram "N1-2", "N1-3"..., na ordem em que saem.
+    private static List<RebarPlacement> Distinct(List<RebarPlacement> bars)
+    {
+        var seen = new Dictionary<string, List<(double Phi, double Length)>>();
+        return [.. bars.Select(b =>
+        {
+            var key = (b.Diameter, Math.Round(b.Points.Zip(b.Points.Skip(1), (u, v) => (v - u).Length).Sum(), 2));
+            var kinds = seen.TryGetValue(b.Mark, out var l) ? l : seen[b.Mark] = [];
+            var k = kinds.IndexOf(key);
+            if (k < 0) { kinds.Add(key); k = kinds.Count - 1; }
+            return k == 0 ? b : b with { Mark = $"{b.Mark}-{k + 1}" };
+        })];
+    }
+
+    private static (Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) Frame(Plate plate)
+    {
+        var ez = PlaneGeometry.Normal(plate.Outline);
+        var guess = plate.LocalAxisX ?? new Vector3(1, 0, 0);
+        var ex = guess - ez * Vector3.Dot(guess, ez);
+        if (ex.Length < 1e-6) ex = Vector3.Cross(new Vector3(0, 1, 0), ez);
+        ex = ex.Normalized();
+        return (plate.Outline[0], ex, Vector3.Cross(ez, ex), ez);
+    }
+
+    private static (double X, double Y) Local((Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) f, Vector3 p) =>
+        (Vector3.Dot(p - f.Origin, f.Ex), Vector3.Dot(p - f.Origin, f.Ey));
+
+    private static (double X0, double X1, double Y0, double Y1) Rect((Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) f, IReadOnlyList<Vector3> polygon)
+    {
+        var pts = polygon.Select(p => Local(f, p)).ToList();
+        return (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y));
+    }
+
+    // Trecho em comum (ao longo da borda) de uma borda da outra laje sobre a mesma linha; nulo se não há.
+    private static (double, double)? Overlap((Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) f, Plate other, bool parallelToY,
+        double line, double s0, double s1)
+    {
+        var pts = other.Outline.Select(p => Local(f, p)).ToList();
+        for (var i = 0; i < pts.Count; i++)
+        {
+            var (p, q) = (pts[i], pts[(i + 1) % pts.Count]);
+            var (lp, lq, a, b) = parallelToY ? (p.X, q.X, p.Y, q.Y) : (p.Y, q.Y, p.X, q.X);
+            if (Math.Abs(lp - line) > 1e-3 || Math.Abs(lq - line) > 1e-3) continue;
+            var (o0, o1) = (Math.Max(s0, Math.Min(a, b)), Math.Min(s1, Math.Max(a, b)));
+            if (o1 - o0 > 0.01) return (o0, o1);
+        }
+
+        return null;
+    }
+}

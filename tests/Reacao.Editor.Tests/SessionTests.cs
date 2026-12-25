@@ -92,6 +92,41 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public void Failed_save_keeps_the_previous_file_and_leaves_no_temporary()
+    {
+        var target = Path.Combine(_dir, "pasta.reacao");
+        Directory.CreateDirectory(target); // o destino é uma pasta: a troca falha depois de gravar o temporário
+        var s = new DocumentSession();
+        s.Open(FrameFile());
+        Assert.ThrowsAny<IOException>(() => s.Save(target));
+        Assert.True(Directory.Exists(target));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp", SearchOption.AllDirectories));
+        Assert.Equal("portico", s.FileName);
+
+        var original = Path.Combine(_dir, "portico.reacao");
+        var before = File.ReadAllText(original);
+        DocumentSession.WriteSafely(original, before + " ");
+        Assert.Equal(before + " ", File.ReadAllText(original));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void Save_refuses_a_model_the_file_could_not_reopen_and_keeps_the_previous_file()
+    {
+        var path = FrameFile();
+        var before = File.ReadAllText(path);
+        var s = new DocumentSession();
+        s.Open(path);
+        // Vizinho com dois pontos: o modelo aceita, a leitura do arquivo recusa.
+        s.History.Execute(new EditCommand("teste", d => d with { NeighborBuildings = [new Reacao.Core.Model.NeighborBuilding([new(0, 0, 0), new(1, 0, 0)], 5)] }));
+
+        var e = Assert.Throws<InvalidDataException>(() => s.Save());
+        Assert.Contains("não foi salvo", e.Message);
+        Assert.Equal(before, File.ReadAllText(path));
+        Assert.True(s.IsDirty);
+    }
+
+    [Fact]
     public void Example_from_text_opens_untitled_and_clean()
     {
         var s = new DocumentSession();

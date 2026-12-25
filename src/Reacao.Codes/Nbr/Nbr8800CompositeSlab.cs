@@ -46,6 +46,52 @@ public sealed record DeckSection(double Height, double Thickness, double Area, d
     }
 }
 
+/// <summary>
+/// Rigidez e peso da laje mista para o cálculo, por metro de largura (ADR 0132). A inércia, homogeneizada em concreto, é a
+/// média da seção não fissurada com a fissurada (EN 1994-1-1:2004, 9.8.2(5)); o peso é o da chapa com o concreto das
+/// nervuras, sem a capa, que o cálculo leva como casca.
+/// </summary>
+/// <param name="Inertia">m⁴/m, no módulo do concreto.</param>
+/// <param name="WeightWithoutTopping">kN/m².</param>
+public sealed record DeckSlabStiffness(double Inertia, double WeightWithoutTopping)
+{
+    private const double SteelE = 200e6, SteelWeight = 77;
+
+    /// <param name="nominalThickness">Espessura da chapa (mm), uma das do catálogo.</param>
+    /// <param name="topping">Concreto acima da chapa, t_c (m).</param>
+    /// <param name="concreteE">Módulo do concreto da laje (kN/m²).</param>
+    /// <param name="concreteWeight">Peso específico do concreto (kN/m³).</param>
+    /// <returns>Nulo quando o catálogo não traz a geometria da nervura.</returns>
+    public static DeckSlabStiffness? Of(CatalogDeck deck, double nominalThickness, double topping, double concreteE, double concreteWeight)
+    {
+        if (deck.Pitch is not { } p || deck.TopWidth is not { } top || deck.RibBaseWidth is not { } baseW || !(topping > 0 && concreteE > 0))
+            return null;
+        var section = DeckSection.FromCatalog(deck, nominalThickness);
+        var (hf, tc) = (section.Height, topping);
+        // Concreto da nervura por metro: trapézio de base (p − larguraInferior) e topo (p − larguraSuperior).
+        var (b1, b2) = ((p - baseW) / p, (p - top) / p);
+        var rib = (b1 + b2) / 2 * hf;
+        var ribAxis = tc + hf * (2 * b1 + b2) / (3 * (b1 + b2)); // da face superior da laje
+        var ribInertia = hf * hf * hf * (b1 * b1 + 4 * b1 * b2 + b2 * b2) / (36 * (b1 + b2));
+
+        var n = SteelE / concreteE;
+        var steel = n * section.Area;
+        var steelInertia = n * (deck.Properties?.FirstOrDefault(x => Math.Abs(x.DesignThickness / 1000 - section.Thickness) < 1e-9)?.Inertia ?? 0) * 1e-12;
+        var d = tc + hf - section.Centroid;
+        double About(double x) => tc * tc * tc / 12 + tc * Math.Pow(x - tc / 2, 2) + steel * Math.Pow(d - x, 2) + steelInertia;
+
+        var whole = (tc * tc / 2 + rib * ribAxis + steel * d) / (tc + rib + steel);
+        var uncracked = About(whole) + ribInertia + rib * Math.Pow(ribAxis - whole, 2);
+
+        // Fissurada: só o concreto comprimido, x²/2 = n·A·(d − x); com x abaixo da capa, só a capa (o da nervura fica de fora).
+        var axis = -steel + Math.Sqrt(steel * steel + 2 * steel * d);
+        var cracked = axis <= tc
+            ? axis * axis * axis / 3 + steel * Math.Pow(d - axis, 2) + steelInertia
+            : About((steel * d + tc * tc / 2) / (tc + steel));
+        return new DeckSlabStiffness((uncracked + cracked) / 2, rib * concreteWeight + section.Area * SteelWeight);
+    }
+}
+
 /// <summary>Resultado de uma verificação da laje mista, por metro de largura (kN, kN·m).</summary>
 public sealed record CompositeSlabResult(double Resistance, CalcStep Trail);
 
@@ -61,6 +107,30 @@ public static class Nbr8800CompositeSlab
 
     /// <summary>Flecha máxima da fôrma sob peso próprio e concreto fresco: o menor entre L_F/180 e 20 mm (N.2.2).</summary>
     public static double InitialDeflectionLimit(double span) => Math.Min(span / 180, 0.020);
+
+    /// <summary>
+    /// Largura efetiva da laje mista sob carga concentrada ou de linha paralela às nervuras (m). O Anexo N não a traz e
+    /// remete à EN 1994-1-1, de onde vem a regra (9.4.3): b_m = b_p + 2·(h_c + h_f); na flexão, b_m + 2·L_p·(1 − L_p/L)
+    /// no vão biapoiado e b_m + 1,33·L_p·(1 − L_p/L) no contínuo; na cortante, b_m + L_p·(1 − L_p/L); sempre até a
+    /// largura da laje. Vale com armadura transversal de pelo menos 0,2 % do concreto acima das nervuras.
+    /// </summary>
+    /// <param name="loadWidth">b_p, largura da carga perpendicular às nervuras.</param>
+    /// <param name="topping">h_c, concreto acima da fôrma.</param>
+    /// <param name="finish">h_f, revestimento sobre a laje.</param>
+    /// <param name="position">L_p, distância do centro da carga ao apoio mais próximo.</param>
+    /// <param name="span">L, vão da laje.</param>
+    /// <param name="slabWidth">Largura da laje, que limita o resultado.</param>
+    /// <param name="continuous">Vão contínuo (na flexão).</param>
+    /// <param name="forShear">Largura para a cortante em vez da flexão.</param>
+    public static double LoadWidth(double loadWidth, double topping, double finish, double position, double span, double slabWidth, bool continuous = false, bool forShear = false)
+    {
+        Nbr8800.Positive(topping, span, slabWidth);
+        if (loadWidth < 0 || finish < 0 || position < 0 || position > span / 2 + 1e-12)
+            throw new ArgumentOutOfRangeException(nameof(position), "b_p e h_f não negativos; L_p entre 0 e L/2 (distância ao apoio mais próximo).");
+        var bm = loadWidth + 2 * (topping + finish);
+        var spread = position * (1 - position / span);
+        return Math.Min(bm + (forShear ? 1.0 : continuous ? 1.33 : 2.0) * spread, slabWidth);
+    }
 
     /// <summary>Vão de cisalhamento L_s para carga uniforme: L_F/4 (N.3.1.2.2-a).</summary>
     public static double UniformShearSpan(double span) => span / 4;

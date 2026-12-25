@@ -1,6 +1,8 @@
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 
 namespace Reacao.Connections.Design;
@@ -27,9 +29,33 @@ public static class ConnectionChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
+        // Sem combinação última com resultado (análise não rodou ou parou num mecanismo), nada é verificado: cada
+        // ligação sai com o problema, em vez de "atende" com esforço zero.
+        if (!forces.Combinations.Any(c => c.Ultimate))
+        {
+            return model.Connections.OrderBy(c => c.Id)
+                .Select(c => new ConnectionCheckResult(c, null, 0, null, "Sem combinação última com resultados: rode a análise e corrija os erros dela antes de verificar as ligações.")).ToList();
+        }
+
         var results = new List<ConnectionCheckResult>();
+        // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
+        var fem = model.Connections.OfType<GenericConnection>().Where(g => g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null)
+            .AsParallel().Select(g => (g.Id, Result: ByFem(model, forces, g))).ToDictionary(x => x.Id, x => x.Result);
         foreach (var c in model.Connections.OrderBy(c => c.Id))
         {
+            if (fem.TryGetValue(c.Id, out var byFem))
+            {
+                results.Add(byFem);
+                continue;
+            }
+
+            // Viga de rolamento no consolo: pela reação da viga, em forma fechada (a malha não tem a viga acima do consolo).
+            if (c is GenericConnection seat && RunwaySeatDesign.Governing(model, forces, seat) is { } bySeat)
+            {
+                results.Add(new(c, bySeat.Combination, 0, bySeat.Trail, null));
+                continue;
+            }
+
             // Contraventamento com cartela e emenda de tubo (ADR 0165): pela força axial da diagonal.
             if (c is GenericConnection generic && BracingDesign.Governing(model, forces, generic) is { } brace)
             {
@@ -40,6 +66,8 @@ public static class ConnectionChecks
             if (c is SpliceConnection splice)
             {
                 var (combination, spliceTrail, why) = SpliceDesign.Governing(model, forces, splice);
+                WeakMoment(model, forces, c, splice.MemberA, spliceTrail);
+                Uncovered(model, forces, c, splice.MemberA, spliceTrail, axial: true, flat: false);
                 results.Add(new(c, combination, 0, spliceTrail, why));
                 continue;
             }
@@ -47,6 +75,8 @@ public static class ConnectionChecks
             if (c is ColumnBaseConnection columnBase)
             {
                 var (check, why) = ColumnBaseDesign.Governing(model, forces, columnBase);
+                WeakMoment(model, forces, c, columnBase.Column, check?.Result.Trail);
+                Uncovered(model, forces, c, columnBase.Column, check?.Result.Trail, axial: true, flat: true);
                 results.Add(new(c, check?.Combination, check?.Shear ?? 0, check?.Result.Trail, why));
                 continue;
             }
@@ -60,10 +90,116 @@ public static class ConnectionChecks
 
             var governing = GoverningShear(model, forces, c, beam);
             var (trail, problem) = Check(model, c, governing.V);
+            if (trail is not null && StrongMoment(forces, c, beam) is { } moment)
+            {
+                trail.Add(moment);
+                Parts.Close(trail);
+            }
+
+            Uncovered(model, forces, c, beam.Id, trail, axial: false, flat: false, weak: true);
+
             results.Add(new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem));
         }
 
+        // Peças de ligações diferentes no mesmo nó que se cruzam: a ligação não monta, mesmo passando nas contas.
+        foreach (var x in ConnectionInterference.Find(model))
+        {
+            foreach (var (own, part, other, otherPart) in new[] { (x.ConnectionA, x.PartA, x.ConnectionB, x.PartB), (x.ConnectionB, x.PartB, x.ConnectionA, x.PartA) })
+            {
+                if (results.FirstOrDefault(r => r.Connection.Id == own)?.Trail is not { } t)
+                {
+                    continue;
+                }
+
+                t.Add(new CalcStep
+                {
+                    Id = $"interferencia.{other}.{part}.{otherPart}",
+                    Title = "Interferência",
+                    Comment = $"A peça {part} cruza a peça {otherPart} da ligação {other} ({x.Depth * 1000:F0} mm): a ligação não monta.",
+                    Value = x.Depth,
+                    Unit = "m",
+                    Verdict = new TrailVerdict(false, 1),
+                });
+                t.Verdict = new TrailVerdict(false, Math.Max(1, t.Verdict?.Utilization ?? 0));
+            }
+        }
+
         return results;
+    }
+
+    /// <summary>
+    /// Enrijecedores (e chapa de topo) do pilar que o gerador deixou só na primeira ligação do nó
+    /// (ConnectionGenerator.SharedCaps): existem na obra, então entram na malha das outras ligações do mesmo pilar.
+    /// Sem isso a segunda viga no topo do pilar via a mesa solta e os parafusos reprovavam pela alavanca.
+    /// </summary>
+    internal static GenericConnection SharedStiffeners(StructuralModel model, GenericConnection g)
+    {
+        double Extended(GenericConnection c) => c.Operations.OfType<ExtendOperation>().Where(e => e.Member == c.SupportingMember).Sum(e => e.Distance);
+        var own = g.Operations.OfType<StiffenerOperation>().Where(o => o.Member == g.SupportingMember).ToList();
+        var next = g.Operations.Max(o => o.Id) + 1;
+        var borrowed = new List<ConnectionOperation>();
+        foreach (var other in model.Connections.Where(c => c.Id != g.Id && c.Node == g.Node && c.SupportingMember == g.SupportingMember && c.Face == SupportFace.ColumnFlange)
+                     .Select(c => c as GenericConnection ?? (c is EndPlateConnection ? Model.ConnectionTemplates.ToGeneric(model, c) : null)).OfType<GenericConnection>())
+        {
+            foreach (var st in other.Operations.OfType<StiffenerOperation>().Where(o => o.Member == g.SupportingMember))
+            {
+                // Posição medida da ponta (prolongada) da barra: passa para o prolongamento desta ligação.
+                var at = st.Position - Extended(other) + Extended(g);
+                if (at > 0 && !own.Any(o => Math.Abs(o.Position - at) < (o.Thickness + st.Thickness) / 2))
+                {
+                    var copy = st with { Id = next++, Position = at };
+                    own.Add(copy);
+                    borrowed.Add(copy);
+                }
+            }
+        }
+
+        return borrowed.Count == 0 ? g : new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face,
+            [.. g.Operations, .. borrowed], g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template };
+    }
+
+    /// <summary>
+    /// Ligação genérica sem trilha própria: elementos finitos (<see cref="ConnectionFem.Check"/>) na combinação de maior
+    /// momento na ponta da barra apoiada (de maior cortante nas articuladas), malha de 50 mm como no gerador.
+    /// </summary>
+    private static ConnectionCheckResult ByFem(StructuralModel model, IDesignForces forces, GenericConnection g)
+    {
+        var byShear = g.Template is not { } t || !ConnectionGenerator.RigidTemplates.Contains(t);
+        try
+        {
+            // Rígidas: as combinações de maior momento, maior cortante e maior normal (sem repetir); articuladas: a de maior cortante.
+            IReadOnlyList<(string? Combination, IReadOnlyList<MemberLoad> Loads)> sets = byShear
+                ? ConnectionSizing.GoverningLoads(model, forces, g, byShear) is { } one ? [(null, one)] : []
+                : [.. ConnectionSizing.GoverningLoadSets(model, forces, g).Select(x => ((string?)x.Combination, x.Loads))];
+            if (sets.Count == 0)
+            {
+                return new(g, null, 0, null, $"Ligação {g.Id}: sem combinação última na barra apoiada.");
+            }
+
+            var root = new CalcStep { Id = "ligacao.mef", Title = $"Ligação {g.Id}: elementos finitos{(g.Template is { } name ? $" ({name})" : "")}" };
+            var i = 0;
+            foreach (var (combination, loads) in sets)
+            {
+                var withCaps = SharedStiffeners(model, g);
+                foreach (var x in ConnectionFem.Check(model, withCaps, ConnectionFem.Analyze(model, withCaps, loads, 0.05)))
+                {
+                    var title = sets.Count > 1 ? $"{x.Title} ({combination})" : x.Title;
+                    root.Add(new CalcStep { Id = $"ligacao.mef.{i++}", Title = title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+                }
+            }
+
+            // Chapa estendida, joelho e cumeeira: também pela norma (método dos componentes), na combinação que governa.
+            if (EndPlateMomentDesign.Governing(model, forces, g) is { } norm)
+            {
+                root.Add(norm);
+            }
+
+            return new(g, null, 0, Parts.Close(root), null);
+        }
+        catch (ArgumentException e)
+        {
+            return new(g, null, 0, null, $"Ligação {g.Id}: {e.Message}");
+        }
     }
 
     /// <summary>Combinação última de maior cortante na alma, na ponta da barra apoiada que fica no nó da ligação.</summary>
@@ -79,6 +215,193 @@ public static class ConnectionChecks
             })
             .DefaultIfEmpty((Name: "", V: 0))
             .MaxBy(x => x.V);
+    }
+
+    /// <summary>
+    /// Esforços que a verificação de registro não lê (força normal, cortante no plano das mesas, torção): acima de
+    /// 0,5 kN (kN·m) e de 5% da força que ela lê (0,1 m dela na torção), a trilha ganha um passo que reprova, em vez de
+    /// "atende" calado. <paramref name="axial"/> e <paramref name="flat"/> dizem se a verificação já lê N e a cortante
+    /// no plano das mesas; <paramref name="weak"/> inclui o momento no eixo fraco (a emenda e a base têm passo próprio).
+    /// </summary>
+    private static void Uncovered(StructuralModel model, IDesignForces forces, SteelConnection c, int memberId, CalcStep? trail, bool axial, bool flat, bool weak = false)
+    {
+        var member = model.Members.FirstOrDefault(m => m.Id == memberId);
+        if (trail is null || member is null)
+        {
+            return;
+        }
+
+        var lying = member.Section.AxisOnLocalY == SectionAxis.Y;
+        var found = new Dictionary<string, (double Value, string Unit, string Combination)>();
+        foreach (var e in ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == memberId))
+        {
+            var f = e.Forces;
+            var (web, other) = (Math.Abs(lying ? f.Vy : f.Vz), Math.Abs(lying ? f.Vz : f.Vy));
+            var reference = Math.Max(web, Math.Max(axial ? Math.Abs(f.N) : 0, flat ? other : 0));
+            var candidates = new List<(string Name, double Value, string Unit, bool Relevant)>();
+            if (!axial)
+            {
+                candidates.Add(("força normal N", Math.Abs(f.N), "kN", Math.Abs(f.N) > 0.5 && Math.Abs(f.N) > 0.05 * reference));
+            }
+
+            if (!flat)
+            {
+                candidates.Add(("cortante no plano das mesas", other, "kN", other > 0.5 && other > 0.05 * reference));
+            }
+
+            candidates.Add(("torção T", Math.Abs(f.T), "kN·m", Math.Abs(f.T) > 0.5 && Math.Abs(f.T) > 0.1 * reference));
+            if (weak)
+            {
+                var m = Math.Abs(lying ? f.My : f.Mz);
+                candidates.Add(("momento no eixo fraco", m, "kN·m", m > 0.5 && m > 0.1 * reference));
+            }
+            foreach (var x in candidates.Where(x => x.Relevant && (!found.TryGetValue(x.Name, out var y) || x.Value > y.Value)))
+            {
+                found[x.Name] = (x.Value, x.Unit, e.Combination);
+            }
+        }
+
+        if (found.Count == 0)
+        {
+            return;
+        }
+
+        trail.Add(new CalcStep
+        {
+            Id = "ligacao.nao-verificado",
+            Title = "Esforços não verificados",
+            Comment = $"A barra {memberId} leva "
+                + string.Join("; ", found.Select(x => $"{x.Key} = {x.Value.Value:F1} {x.Value.Unit} ({x.Value.Combination})"))
+                + ", que esta verificação não confere. Verifique pelos elementos finitos (como genérica) ou elimine o esforço no modelo.",
+            Value = found.Values.Max(x => x.Value),
+            Verdict = new TrailVerdict(false, 1),
+        });
+        Parts.Close(trail);
+    }
+
+    /// <summary>
+    /// Emenda e base de registro só leem o momento do eixo forte; com momento do eixo fraco acima de 0,5 kN·m e de 5% do
+    /// forte na mesma combinação, a trilha ganha a verificação da ligação pelos elementos finitos com todos os esforços,
+    /// nas combinações de maior momento fraco, maior tração e maior compressão entre essas (e, na base, o contato no
+    /// concreto, NBR 8800, 6.6.5); sem malha, um passo que reprova, em vez de "atende" calado. Fica fora do dimensionamento automático, que segue pelo eixo forte.
+    /// </summary>
+    private static void WeakMoment(StructuralModel model, IDesignForces forces, SteelConnection c, int memberId, CalcStep? trail)
+    {
+        var member = model.Members.FirstOrDefault(m => m.Id == memberId);
+        if (trail is null || member is null)
+        {
+            return;
+        }
+
+        var lying = member.Section.AxisOnLocalY == SectionAxis.Y;
+        var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
+        var weak = ends.Where(e => e.Member == memberId)
+            .Select(e => (e.Combination, Weak: Math.Abs(lying ? e.Forces.My : e.Forces.Mz), Strong: Math.Abs(lying ? e.Forces.Mz : e.Forces.My), e.Forces.N))
+            .Where(x => x.Weak > 0.5 && x.Weak > 0.05 * x.Strong)
+            .ToList();
+        if (weak.Count == 0)
+        {
+            return;
+        }
+
+        var worst = weak.MaxBy(x => x.Weak);
+        var governing = new[] { worst.Combination, weak.MaxBy(x => x.N).Combination, weak.MinBy(x => x.N).Combination }.Distinct();
+        if (WeakByFem(model, c, ends, governing) is { } fem)
+        {
+            fem.Value = worst.Weak;
+            fem.Comment = $"A barra {memberId} leva M = {worst.Weak:F1} kN·m no eixo fraco ({worst.Combination}); a conta fechada só lê o eixo forte.";
+            trail.Add(fem);
+            Parts.Close(trail);
+            return;
+        }
+
+        trail.Add(new CalcStep
+        {
+            Id = "ligacao.momento-eixo-fraco",
+            Title = "Momento no eixo fraco",
+            Comment = $"A barra {memberId} leva M = {worst.Weak:F1} kN·m no eixo fraco ({worst.Combination}), e esta verificação só confere o eixo forte. "
+                + "Verifique pelos elementos finitos (como genérica) ou elimine o momento no modelo.",
+            Value = worst.Weak,
+            Unit = "kN·m",
+            Verdict = new TrailVerdict(false, 1),
+        });
+        Parts.Close(trail);
+    }
+
+    /// <summary>A emenda ou a base como genérica nos elementos finitos, um passo por combinação; nulo se a malha não monta.</summary>
+    private static CalcStep? WeakByFem(StructuralModel model, SteelConnection c, IReadOnlyList<MemberEndForces> ends, IEnumerable<string> combinations)
+    {
+        const string id = "ligacao.momento-eixo-fraco";
+        var root = new CalcStep { Id = id, Title = "Momento no eixo fraco, pelos elementos finitos", Unit = "kN·m" };
+        try
+        {
+            var g = ConnectionTemplates.ToGeneric(model, c);
+            foreach (var combination in combinations)
+            {
+                var step = new CalcStep { Id = $"{id}.{combination}", Title = combination };
+                var fem = ConnectionFem.Analyze(model, g, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == combination)), 0.05);
+                foreach (var (x, i) in ConnectionFem.Check(model, g, fem).Select((x, i) => (x, i)))
+                {
+                    step.Add(new CalcStep { Id = $"{step.Id}.{i}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+                }
+
+                if (c is ColumnBaseConnection b)
+                {
+                    var rd = Nbr8800ColumnBase.BearingStrength(b.Fck, b.ConcreteAreaRatio);
+                    step.Add(new CalcStep
+                    {
+                        Id = $"{step.Id}.concreto",
+                        Title = "Contato no concreto (maior pressão sob a placa)",
+                        Value = fem.ConcretePressure,
+                        Unit = "kN/m²",
+                        Norm = Nbr8800.Ref("6.6.5"),
+                        Verdict = new TrailVerdict(fem.ConcretePressure <= rd, fem.ConcretePressure / rd),
+                    });
+                }
+
+                root.Add(Parts.Close(step));
+            }
+
+            return Parts.Close(root);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Articulada de registro (cantoneira dupla, chapa de cisalhamento, chapa de extremidade) com momento de eixo forte
+    /// na ponta: a verificação só lê a cortante, então reprova quando o momento da combinação última passa de 0,5 kN·m
+    /// e de 0,1 m·V (excentricidade que a verificação já despreza). A chapa de extremidade rente vira mecanismo a cerca
+    /// de 30% do M_p da viga (ponte OpenSees, 22/12), então momento de ponta contínua não pode passar calado.
+    /// </summary>
+    internal static CalcStep? StrongMoment(IDesignForces forces, SteelConnection c, Member beam)
+    {
+        var lying = beam.Section.AxisOnLocalY == SectionAxis.Y;
+        var worst = forces.Combinations.Where(x => x.Ultimate)
+            .Select(x => forces.Stations(beam.Id, x.Name))
+            .Where(s => s.Count > 0)
+            .Select(s => beam.Start.Id == c.Node ? s[0] : s[^1])
+            .Select(f => (M: Math.Abs(lying ? f.Mz : f.My), V: Math.Abs(lying ? f.Vy : f.Vz)))
+            .Where(x => x.M > 0.5 && x.M > 0.1 * x.V)
+            .DefaultIfEmpty()
+            .MaxBy(x => x.M);
+        if (worst.M == 0)
+        {
+            return null;
+        }
+
+        return new CalcStep
+        {
+            Id = "ligacao.momento-na-articulada",
+            Title = "Momento na ligação articulada",
+            Comment = $"A ponta da barra {beam.Id} leva M_Sd = {worst.M:F1} kN·m no eixo forte, e esta ligação só resiste à cortante. "
+                + "Libere a ponta (rótula) ou use uma ligação rígida (chapa estendida, soldada, joelho).",
+            Value = worst.M,
+            Unit = "kN·m",
+            Verdict = new TrailVerdict(false, 1),
+        };
     }
 
     /// <summary>Verifica a ligação para a cortante dada (kN). Devolve a trilha, ou o motivo de não verificar.</summary>
@@ -112,9 +435,10 @@ public static class ConnectionChecks
         {
             return c switch
             {
-                DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
-                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material.Name, shear), null),
-                EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material.Name, ts, support.Material.Name, shear), null),
+                DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear), null),
+                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material, shear, Dimension(beam, "d") ?? 0, ts, support.Material), null),
+                EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
+                GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),
             };
         }
@@ -128,7 +452,7 @@ public static class ConnectionChecks
     internal static double? Dimension(Member m, string name)
     {
         if (m.Section.Profile is not { } reference
-            || ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
+            || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
             || !catalog.TryFind(reference.Designation, out var profile)
             || profile.Shape is not (ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI)
             || !profile.Dimensions.TryGetValue(name, out var mm))

@@ -37,6 +37,15 @@ public sealed record OpenFoamCase(
     /// <summary>Nome do patch do pano no caso.</summary>
     public static string PatchName(int panel) => $"pano_{panel}";
 
+    /// <summary>Patch do verso de um pano solto (a face oposta à normal do contorno).</summary>
+    public static string BackName(int panel) => $"pano_{panel}_verso";
+
+    /// <summary>
+    /// Panos soltos (platibanda, marquise, parede de edificação aberta): ar dos dois lados. Na malha ganham espessura
+    /// e o Cp é o líquido, frente menos verso, sem Cpi.
+    /// </summary>
+    public IReadOnlyList<int> FreePanels { get; init; } = [];
+
     /// <summary>Utilitário que resolve o escoamento: <c>simpleFoam</c> na OpenCFD, <c>foamRun</c> na Foundation.</summary>
     public string Solver => Line == OpenFoamLine.OpenCfd ? "simpleFoam" : "foamRun";
 
@@ -97,7 +106,9 @@ public static class OpenFoamCaseBuilder
         var warnings = new List<string>();
 
         var all = selected.SelectMany(p => p.Outline).ToList();
-        var origin = new Vector3((all.Min(p => p.X) + all.Max(p => p.X)) / 2, (all.Min(p => p.Y) + all.Max(p => p.Y)) / 2, all.Min(p => p.Z));
+        // O chão é o nó mais baixo do modelo, como no gerador: a cobertura isolada fica no alto, não apoiada no chão.
+        var ground = model.Nodes.Select(n => n.Z).Append(all.Min(p => p.Z)).Min();
+        var origin = new Vector3((all.Min(p => p.X) + all.Max(p => p.X)) / 2, (all.Min(p => p.Y) + all.Max(p => p.Y)) / 2, ground);
         var rad = direction * Math.PI / 180;
         var (cos, sin) = (Math.Cos(rad), Math.Sin(rad));
         // Gira o modelo de −direção em torno da origem: o vento do 5.1c, que sopra para (cos, sin), passa a soprar em +x.
@@ -108,12 +119,20 @@ public static class OpenFoamCaseBuilder
         }
 
         var outlines = selected.Select(p => (p.Id, Points: p.Outline.Select(ToCase).ToList())).ToList();
+        var free = FreePanels(selected);
         var pts = outlines.SelectMany(o => o.Points).ToList();
         var (bx0, bx1, by0, by1, h) = (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y), pts.Max(p => p.Z));
         if (h <= 1e-6 || by1 - by0 <= 1e-6) throw new ArgumentException("Os panos não formam um volume.", nameof(panels));
         if (outlines.Any(o => o.Points.Count < 3)) throw new ArgumentException("Pano com menos de três vértices.", nameof(panels));
 
         var domain = Domain(bx0, bx1, by0, by1, h, level);
+        // Pano solto vira chapa de duas células de refino de espessura, para a malha enxergar os dois lados.
+        var thickness = 2 * domain.CellSize / (1 << domain.SurfaceLevel);
+        var solids = outlines.SelectMany(o => free.Contains(o.Id) ? Plate(o.Id, o.Points, thickness) : [(OpenFoamCase.PatchName(o.Id), o.Points)]).ToList();
+        solids.AddRange(Neighbors(model, ToCase, domain, warnings));
+        if (free.Count > 0)
+            warnings.Add($"Panos soltos (ar dos dois lados: platibanda, marquise ou edificação aberta): {string.Join(", ", free)}. " +
+                         $"Na malha ganham {thickness:0.##} m de espessura, e o Cp é o líquido, frente menos verso, sem Cpi.");
         var cells = (double)domain.Nx * domain.Ny * domain.Nz;
         if (cells > 5e6) warnings.Add($"Malha de fundo com {cells:0} células: confira a memória da máquina.");
 
@@ -126,10 +145,11 @@ public static class OpenFoamCaseBuilder
 
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            ["constant/triSurface/edificacao.stl"] = Stl(outlines),
+            ["constant/triSurface/edificacao.stl"] = Stl(solids),
             ["system/blockMeshDict"] = BlockMesh(domain),
-            ["system/snappyHexMeshDict"] = SnappyHexMesh(domain, outlines.Select(o => o.Id), bx0, bx1, by0, by1, line),
-            ["system/controlDict"] = ControlDict(line, iterations ?? level switch { MeshLevel.Coarse => 500, MeshLevel.Medium => 800, _ => 1200 }, outlines.Select(o => o.Id), h),
+            ["system/snappyHexMeshDict"] = SnappyHexMesh(domain, solids.Select(o => o.Name), bx0, bx1, by0, by1, line),
+            ["system/controlDict"] = ControlDict(line, iterations ?? level switch { MeshLevel.Coarse => 300, MeshLevel.Medium => 800, _ => 1200 },
+                solids.Select(o => o.Name).Where(n => n.StartsWith("pano_", StringComparison.Ordinal) && !n.EndsWith("_borda", StringComparison.Ordinal)), h),
             // O número de partes é trocado pelo de núcleos na hora de rodar (OpenFoamRunner).
             ["system/decomposeParDict"] = Header("dictionary", "decomposeParDict", "system") + "numberOfSubdomains 1;\nmethod scotch;\n",
             ["system/fvSchemes"] = FvSchemes(),
@@ -161,7 +181,80 @@ public static class OpenFoamCaseBuilder
         };
         foreach (var (name, text) in Physics(line)) files[name] = text;
 
-        return new OpenFoamCase(files, line, direction, origin, domain, inlet, outlines.Select(o => o.Id).ToList(), warnings);
+        return new OpenFoamCase(files, line, direction, origin, domain, inlet, outlines.Select(o => o.Id).ToList(), warnings)
+        {
+            FreePanels = free.Order().ToList(),
+        };
+    }
+
+    /// <summary>
+    /// Panos com ar dos dois lados. De um ponto logo à frente e de outro logo atrás do pano saem raios para o lado de
+    /// cada um, na horizontal ou subindo: o lado está fora quando algum raio escapa sem cruzar outro pano (a casca não
+    /// tem piso, por isso nenhum raio desce). Pano da casca fechada tem um lado preso dentro; platibanda e marquise têm
+    /// os dois lados fora.
+    /// </summary>
+    internal static HashSet<int> FreePanels(IReadOnlyList<LoadPanel> panels)
+    {
+        var tris = panels.Select(p => (p.Id, Triangles: Triangles(p.Outline).Select(t => (p.Outline[t.A], p.Outline[t.B], p.Outline[t.C])).ToList())).ToList();
+        var size = panels.SelectMany(p => p.Outline).Select(v => Math.Max(Math.Abs(v.X), Math.Max(Math.Abs(v.Y), Math.Abs(v.Z)))).Max() + 1;
+        // Direções de 0° a 85° de elevação, a cada 15° de azimute (com um desvio para não cair em arestas).
+        var rays = (from e in new[] { 0.0, 20, 40, 60, 85 }
+                    from a in Enumerable.Range(0, 24)
+                    let az = (15 * a + 3.7) * Math.PI / 180
+                    let el = e * Math.PI / 180
+                    select new Vector3(Math.Cos(el) * Math.Cos(az), Math.Cos(el) * Math.Sin(az), Math.Sin(el))).ToList();
+        var free = new HashSet<int>();
+        foreach (var panel in panels)
+        {
+            var p = panel.Outline;
+            var normal = Vector3.Zero;
+            for (int i = 0, j = p.Count - 1; i < p.Count; j = i++) normal += Vector3.Cross(p[j], p[i]);
+            if (normal.Length < 1e-12) continue;
+            normal *= 1 / normal.Length;
+            var (a, b, c) = Triangles(p) is [var t, ..] ? (p[t.A], p[t.B], p[t.C]) : (p[0], p[1], p[2]);
+            var centre = (a + b + c) * (1.0 / 3);
+            var others = tris.Where(o => o.Id != panel.Id).SelectMany(o => o.Triangles).ToList();
+            bool Outside(Vector3 side) => rays.Where(r => Vector3.Dot(r, side) >= -1e-9)
+                .Any(r => !others.Any(t => Crosses(centre + side * (1e-4 * size), r, t, 3 * size)));
+            if (Outside(normal) && Outside(normal * -1)) free.Add(panel.Id);
+        }
+
+        return free;
+    }
+
+    // Möller e Trumbore (1997): o raio from + s·dir, 0 < s < reach, cruza o triângulo.
+    private static bool Crosses(Vector3 from, Vector3 dir, (Vector3 A, Vector3 B, Vector3 C) t, double reach)
+    {
+        var (e1, e2) = (t.B - t.A, t.C - t.A);
+        var pv = Vector3.Cross(dir, e2);
+        var det = Vector3.Dot(e1, pv);
+        if (Math.Abs(det) < 1e-12) return false;
+        var tv = from - t.A;
+        var uu = Vector3.Dot(tv, pv) / det;
+        if (uu < 0 || uu > 1) return false;
+        var qv = Vector3.Cross(tv, e1);
+        var vv = Vector3.Dot(dir, qv) / det;
+        if (vv < 0 || uu + vv > 1) return false;
+        var s = Vector3.Dot(e2, qv) / det;
+        return s > 0 && s < reach;
+    }
+
+    // Chapa do pano solto: frente (patch do pano) deslocada de e/2 ao longo da normal do contorno, verso deslocado de
+    // e/2 ao contrário e com o contorno invertido, e as bordas num patch à parte, que não entra no Cp.
+    private static IEnumerable<(string Name, List<Vector3> Points)> Plate(int id, List<Vector3> p, double thickness)
+    {
+        var normal = Vector3.Zero;
+        for (int i = 0, j = p.Count - 1; i < p.Count; j = i++) normal += Vector3.Cross(p[j], p[i]);
+        var half = normal * (thickness / 2 / normal.Length);
+        var front = p.Select(v => v + half).ToList();
+        var back = p.Select(v => v - half).ToList();
+        yield return (OpenFoamCase.PatchName(id), front);
+        yield return (OpenFoamCase.BackName(id), Enumerable.Reverse(back).ToList());
+        for (var i = 0; i < p.Count; i++)
+        {
+            var k = (i + 1) % p.Count;
+            yield return ($"pano_{id}_borda", [back[i], back[k], front[k], front[i]]);
+        }
     }
 
     /// <summary>
@@ -182,14 +275,54 @@ public static class OpenFoamCaseBuilder
             width * h / ((y1 - y0) * zTop));
     }
 
+    /// <summary>
+    /// Edificações vizinhas do arquivo (formato 41) como blocos fechados no STL, patch <c>vizinho_N</c>, sem Cp. A base no
+    /// nível do chão desce uma célula abaixo dele, para não coincidir com a face do chão; o bloco que sai do domínio fica de
+    /// fora, com aviso.
+    /// </summary>
+    private static IEnumerable<(string Name, List<Vector3> Points)> Neighbors(
+        StructuralModel model, Func<Vector3, Vector3> toCase, CaseDomain d, List<string> warnings)
+    {
+        var list = new List<(string, List<Vector3>)>();
+        var (inside, outside) = (0, 0);
+        foreach (var (nb, k) in model.NeighborBuildings.Select((nb, k) => (nb, k + 1)))
+        {
+            var foot = nb.Footprint.Select(toCase).ToList();
+            var top = foot.Select(p => new Vector3(p.X, p.Y, p.Z + nb.Height)).ToList();
+            if (foot.Any(p => p.X <= d.XMin || p.X >= d.XMax || p.Y <= d.YMin || p.Y >= d.YMax) || top[0].Z >= d.ZTop)
+            {
+                outside++;
+                continue;
+            }
+
+            var z0 = foot[0].Z <= 1e-6 ? -d.CellSize : foot[0].Z;
+            var bottom = foot.Select(p => new Vector3(p.X, p.Y, z0)).ToList();
+            var name = $"vizinho_{k}";
+            for (var i = 0; i < foot.Count; i++)
+            {
+                var j = (i + 1) % foot.Count;
+                list.Add((name, [bottom[i], bottom[j], top[j], top[i]]));
+            }
+
+            list.Add((name, top));
+            list.Add((name, Enumerable.Reverse(bottom).ToList()));
+            inside++;
+        }
+
+        if (inside > 0) warnings.Add($"Edificações vizinhas: {inside} bloco(s) no túnel, como obstáculo, sem Cp.");
+        if (outside > 0) warnings.Add($"Edificações vizinhas: {outside} bloco(s) fora do domínio do túnel ficaram de fora.");
+        return list;
+    }
+
     // Um sólido por pano, triangulado por recorte de orelhas: serve também ao pano côncavo (cobertura em L, T ou U).
-    private static string Stl(IEnumerable<(int Id, List<Vector3> Points)> outlines)
+    private static string Stl(IEnumerable<(string Name, List<Vector3> Points)> outlines)
     {
         var sb = new StringBuilder();
-        foreach (var (id, p) in outlines)
+        foreach (var group in outlines.GroupBy(o => o.Name))
         {
-            var name = OpenFoamCase.PatchName(id);
+            var name = group.Key;
             sb.Append("solid ").Append(name).Append('\n');
+            foreach (var (_, p) in group)
             foreach (var (a, b, c) in Triangles(p))
             {
                 var n = Vector3.Cross(p[b] - p[a], p[c] - p[a]);
@@ -280,9 +413,9 @@ public static class OpenFoamCaseBuilder
 
         """;
 
-    private static string SnappyHexMesh(CaseDomain d, IEnumerable<int> panels, double bx0, double bx1, double by0, double by1, OpenFoamLine line)
+    private static string SnappyHexMesh(CaseDomain d, IEnumerable<string> patches, double bx0, double bx1, double by0, double by1, OpenFoamLine line)
     {
-        var regions = string.Join("\n", panels.Select(id => $"                {OpenFoamCase.PatchName(id)} {{ name {OpenFoamCase.PatchName(id)}; }}"));
+        var regions = string.Join("\n", patches.Distinct().Select(n => $"                {n} {{ name {n}; }}"));
         var h = d.BuildingHeight;
         // Ponto do fluido a montante, longe da edificação e fora de faces de célula.
         var inside = $"({F(d.XMin + 0.5 * (bx0 - d.XMin) + 0.0123 * d.CellSize)} {F(d.YMin + 0.0137 * d.CellSize + d.CellSize)} {F(0.5 * h + 0.0119 * d.CellSize)})";
@@ -395,15 +528,15 @@ public static class OpenFoamCaseBuilder
     }
 
     // Pressão média de cada pano a cada iteração (postProcessing/pano_<n>/0/surfaceFieldValue.dat), lida pela F.3.
-    private static string ControlDict(OpenFoamLine line, int end, IEnumerable<int> panels, double h)
+    private static string ControlDict(OpenFoamLine line, int end, IEnumerable<string> patches, double h)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(end, 10);
         var application = line == OpenFoamLine.OpenCfd ? "application simpleFoam;" : "application foamRun;\n\nsolver incompressibleFluid;";
         var select = line == OpenFoamLine.OpenCfd
             ? "libs (fieldFunctionObjects); regionType patch; name"
             : "libs (\"libfieldFunctionObjects.so\"); select patch; patch";
-        var functions = string.Join("\n", panels.Select(id =>
-            $"    {OpenFoamCase.PatchName(id)} {{ type surfaceFieldValue; {select} {OpenFoamCase.PatchName(id)}; operation areaAverage; fields (p); writeFields false; writeControl timeStep; writeInterval 1; log false; }}"));
+        var functions = string.Join("\n", patches.Distinct().Select(n =>
+            $"    {n} {{ type surfaceFieldValue; {select} {n}; operation areaAverage; fields (p); writeFields false; writeControl timeStep; writeInterval 1; log false; }}"));
         // Campos para a janela do vento (OpenFoamFlowField): U num plano horizontal a meia altura e num vertical na
         // linha do vento, e p nas faces da edificação, no último passo.
         var (cut, plane) = line == OpenFoamLine.OpenCfd ? ("cuttingPlane", "") : ("cutPlane", " planeType pointAndNormal;");
@@ -496,7 +629,7 @@ public static class OpenFoamCaseBuilder
 
         SIMPLE
         {
-            nNonOrthogonalCorrectors 1;
+            nNonOrthogonalCorrectors 0;
             consistent yes;
             residualControl
             {
@@ -565,7 +698,9 @@ public static class OpenFoamCaseBuilder
             sb.Append($"    {patches[i]}\n    {{\n        {patches[i + 1]}\n    }}\n");
         }
 
-        sb.Append("    \"(top|lateralMin|lateralMax)\"\n    {\n        type symmetryPlane;\n    }\n}\n");
+        sb.Append("    \"(top|lateralMin|lateralMax)\"\n    {\n        type symmetryPlane;\n    }\n");
+        // Fronteiras entre processadores, quando o 0/ original vai para cada processor depois da malha em paralelo.
+        sb.Append("    \"proc.*\"\n    {\n        type processor;\n        value $internalField;\n    }\n}\n");
         return sb.ToString();
     }
 

@@ -1,0 +1,174 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Codes.Design;
+using Reacao.Codes.Timber;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests.Timber;
+
+/// <summary>
+/// Barras de madeira pela ABNT NBR 7190-1:2022. Cálculos à mão com as expressões dos itens citados (k_mod 5.8.4,
+/// γ_w 5.8.5, compressão 6.3.3, esbeltez 6.5.3 e 6.5.4, estabilidade 6.5.5, flexão 6.3.4, cisalhamento 6.4.2,
+/// estabilidade lateral 6.5.6) e β_M conferido com a Tabela 8 da norma.
+/// </summary>
+public class TimberMemberDesignerTests
+{
+    private sealed class Forces(SectionForces[] stations) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
+    }
+
+    private static Section Rectangle(double b, double h) => new($"{b}x{h}", b * h, b * h * h * h / 12, h * b * b * b / 12, 0.0);
+
+    private static MemberCheckResult Check(TimberClass timber, Section section, double length, params SectionForces[] stations)
+    {
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, length, 0, 0), section, timber.ToCoreMaterial(timber.E0Mean / 16)));
+        return Assert.Single(new TimberMemberDesigner().Check(model, new Forces(stations)));
+    }
+
+    [Theory]
+    [InlineData(1, 6.0)]
+    [InlineData(2, 8.8)]
+    [InlineData(3, 12.3)]
+    [InlineData(4, 15.9)]
+    [InlineData(10, 37.6)]
+    [InlineData(20, 74.0)]
+    public void Beta_M_reproduz_a_Tabela_8(double ratio, double table) =>
+        Assert.Equal(table, Nbr7190.BetaM(ratio, 1), 0);
+
+    [Fact]
+    public void Resistencias_de_calculo_das_classes()
+    {
+        // D30, longa duração, umidade 1: k_mod = 0,70; f_c0,d = 0,7·30/1,4 = 15 MPa; f_v0,d = 0,7·5/1,8; E_0,05 = 0,7·12 000.
+        var d = Nbr7190.Strengths(TimberClasses.D30, TimberLoadClass.Long, 1, TimberProduct.Solid);
+        Assert.Equal(15_000, d.Fc0d, 6);
+        Assert.Equal(15_000, d.Ft0d, 6);
+        Assert.Equal(15_000, d.Fmd, 6);
+        Assert.Equal(0.7 * 5_000 / 1.8, d.Fvd, 6);
+        Assert.Equal(8_400_000, d.E005, 6);
+
+        // C24 (Tabela 3), média duração, umidade 2: k_mod = 0,8·0,9 = 0,72; f_t0,d = 0,72·14/1,4; f_m,d = 0,72·24/1,4.
+        var c = Nbr7190.Strengths(TimberClasses.C24, TimberLoadClass.Medium, 2, TimberProduct.Glued);
+        Assert.Equal(0.72, c.Kmod, 12);
+        Assert.Equal(0.72 * 14_000 / 1.4, c.Ft0d, 6);
+        Assert.Equal(0.72 * 24_000 / 1.4, c.Fmd, 6);
+        Assert.Equal(7_400_000, c.E005, 6);
+        Assert.Equal(0.1, c.BetaC);
+    }
+
+    [Fact]
+    public void Pilar_de_D30_comprimido_com_estabilidade()
+    {
+        // 15 × 15 cm, L = 3 m, N_d = 100 kN. λ = 3/(0,15/√12) = 69,28; λ_rel = (λ/π)·√(30/8 400) = 1,318;
+        // k = 0,5·[1 + 0,2·(λ_rel − 0,3) + λ_rel²]; k_c = 1/(k + √(k² − λ_rel²)) = 0,471.
+        var r = Check(TimberClasses.D30, Rectangle(0.15, 0.15), 3, new(0, -100, 0, 0, 0, 0, 0), new(3, -100, 0, 0, 0, 0, 0));
+        var lambdaRel = 3 / (0.15 / Math.Sqrt(12)) / Math.PI * Math.Sqrt(30.0 / 8_400);
+        var k = 0.5 * (1 + 0.2 * (lambdaRel - 0.3) + lambdaRel * lambdaRel);
+        var kc = 1 / (k + Math.Sqrt(k * k - lambdaRel * lambdaRel));
+        Assert.Equal(1.318, lambdaRel, 3);
+        Assert.Equal(0.471, kc, 3);
+        var sigma = 100 / 0.0225;
+        Assert.Equal(sigma / 15_000, r.Checks.Single(c => c.Id == "nbr7190.compressao").Utilization, 9);
+        Assert.Equal(sigma / (kc * 15_000), r.Checks.Single(c => c.Id == "nbr7190.estabilidade").Utilization, 9);
+        Assert.Equal(69.28, r.Checks.Single(c => c.Id == "nbr7190.esbeltez").Trail.Value, 2);
+    }
+
+    [Fact]
+    public void Viga_de_C24_flexao_cisalhamento_e_estabilidade_lateral()
+    {
+        // 6 × 16 cm, L = 4 m sem travamentos, M_d = 2,5 kN·m e V_d = 5 kN; k_mod = 0,70.
+        var r = Check(TimberClasses.C24, Rectangle(0.06, 0.16), 4,
+            new(0, 0, 0, 5, 0, 0, 0), new(2, 0, 0, 0, 0, 2.5, 0), new(4, 0, 0, -5, 0, 0, 0));
+        var fmd = 0.7 * 24_000 / 1.4;
+        var sigma = 2.5 / (0.06 * 0.16 * 0.16 / 6);
+        Assert.Equal(sigma / fmd, r.Checks.Single(c => c.Id == "nbr7190.flexao").Utilization, 9);
+        Assert.Equal(1.5 * 5 / 0.0096 / (0.7 * 4_000 / 1.8), r.Checks.Single(c => c.Id == "nbr7190.cisalhamento").Utilization, 9);
+        // L_1/b = 66,7 > E_0,ef/(β_M·f_m,d): σ_c,d ≤ E_0,ef/((L_1/b)·β_M), com E_0,ef = 0,7·11 000 MPa.
+        var limit = 0.7 * 11_000_000 / (4 / 0.06 * Nbr7190.BetaM(0.16, 0.06));
+        Assert.True(limit < fmd);
+        Assert.Equal(sigma / limit, r.Checks.Single(c => c.Id == "nbr7190.estabilidade.lateral").Utilization, 9);
+    }
+
+    [Fact]
+    public void Classe_desconhecida_e_secao_nao_macica_voltam_sem_verificar()
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 3, 0, 0);
+        model.AddMember(new Member(1, a, b, Rectangle(0.1, 0.2), new Material("Ipê", 1e7, 10, 6e5) { Kind = MaterialKind.Timber }));
+        model.AddMember(new Member(2, a, b, new Section("I", 0.01, 1e-4, 1e-5, 1e-7), TimberClasses.D40.ToCoreMaterial(9e5)));
+        var r = new TimberMemberDesigner().Check(model, new Forces([new(0, -10, 0, 0, 0, 0, 0)]));
+
+        Assert.Contains(r[0].Notes, n => n.Id == "MADEIRA_SEM_CLASSE");
+        Assert.Contains(r[1].Notes, n => n.Id == "SECAO_NAO_MACICA");
+    }
+
+    [Fact]
+    public void Criterio_le_as_classes_e_recusa_valor_invalido()
+    {
+        var c = TimberCriteria.FromOptions(new Dictionary<string, string> { [TimberCriteriaKeys.LoadClass] = "4", [TimberCriteriaKeys.MoistureClass] = "3", [TimberCriteriaKeys.Glued] = "true" });
+        Assert.Equal(new TimberCriteria(TimberLoadClass.Short, 3, TimberProduct.Glued), c);
+        Assert.Throws<FormatException>(() => TimberCriteria.FromOptions(new Dictionary<string, string> { [TimberCriteriaKeys.MoistureClass] = "5" }));
+    }
+
+    private sealed class ServiceForces(SectionForces[] stations, double deflection) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("QP", false)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
+
+        public double? Deflection(int memberId, string combination) => combination == "QP" ? deflection : null;
+    }
+
+    /// <summary>
+    /// Flecha final com fluência (NBR 7190-1:2022, 8.1 e Tabela 20): viga biapoiada D30 6 × 16 cm, 4 m, carga de serviço
+    /// 1 kN/m. δ_inst = 5qL⁴/(384·E_0,med·I) (solução fechada, Martha, Análise de Estruturas, 2. ed., 2017, cap. 3);
+    /// δ_fin = δ_inst·(1 + 0,6) na classe de umidade 1, contra L/300.
+    /// </summary>
+    [Fact]
+    public void Flecha_final_soma_a_fluencia_da_Tabela_20()
+    {
+        var section = Rectangle(0.06, 0.16);
+        var e = TimberClasses.D30.E0Mean;
+        var delta = 5 * 1.0 * Math.Pow(4, 4) / (384 * e * section.InertiaY);
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), section, TimberClasses.D30.ToCoreMaterial(e / 16))
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 300) } },
+        });
+
+        var r = Assert.Single(new TimberMemberDesigner().Check(model, new ServiceForces([new(0, 0, 0, 0, 0, 0, 0), new(2, 0, 0, 0, 0, 2, 0), new(4, 0, 0, 0, 0, 0, 0)], delta)));
+
+        var check = r.Checks.Single(c => c.Id == "nbr7190.flecha.final");
+        Assert.Equal(delta * 1.6 / (4.0 / 300), check.Utilization, 9);
+        Assert.Equal(0.8, Nbr7190.Creep(2));
+        Assert.Equal(2.0, Nbr7190.Creep(4));
+    }
+
+    /// <summary>
+    /// Compressão normal às fibras no apoio (NBR 7190-1:2022, 6.3.3 e 6.2.4): D30, longa duração, umidade 1 (f_c0,d = 15 MPa),
+    /// viga 6 × 16 cm com reação de 5 kN na ponta. Força a menos de 7,5 cm da extremidade: α_n = 1, f_c90,d = 3,75 MPa.
+    /// Com a' = 10 cm, σ = 5/(0,06·0,10) = 833 kPa; sem a', a nota dá a' mínimo = 5/(0,06·3 750) = 2,2 cm.
+    /// </summary>
+    [Fact]
+    public void Compressao_normal_as_fibras_no_apoio()
+    {
+        var section = Rectangle(0.06, 0.16);
+        SectionForces[] stations = [new(0, 0, 0, 5, 0, 0, 0), new(2, 0, 0, 0, 0, 5, 0), new(4, 0, 0, -5, 0, 0, 0)];
+        MemberCheckResult Run(string? bearing)
+        {
+            var model = new StructuralModel();
+            var link = new CriterionLink("Madeira") { Options = bearing is null ? null : new Dictionary<string, string> { [TimberCriteriaKeys.BearingLength] = bearing } };
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), section, TimberClasses.D30.ToCoreMaterial(TimberClasses.D30.E0Mean / 16)) { Criterion = link });
+            return Assert.Single(new TimberMemberDesigner().Check(model, new Forces(stations)));
+        }
+
+        var r = Run("0.10");
+        Assert.Equal(5 / (0.06 * 0.10) / 3_750, r.Checks.Single(c => c.Id == "nbr7190.compressao.normal").Utilization, 9);
+        var note = Run(null).Notes.Single(n => n.Id == "MADEIRA_APOIO_MINIMO");
+        Assert.Contains("2,2 cm", note.Message.Replace('.', ','));
+    }
+}

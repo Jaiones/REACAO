@@ -48,6 +48,10 @@ public sealed record ColumnBaseResult(string Case, double MinPlateThickness, dou
 /// </summary>
 public static class Nbr8800ColumnBase
 {
+    /// <summary>σ_c,Rd do concreto sob a placa (6.6.5): 0,85·f_ck/γ_c·√(A_2/A_1) ≤ 1,7·f_ck/γ_c.</summary>
+    public static double BearingStrength(double fck, double areaRatio) =>
+        Math.Min(0.85 * fck / Nbr8800.GammaC * Math.Sqrt(areaRatio), 1.7 * fck / Nbr8800.GammaC);
+
     /// <summary>Coeficiente de atrito entre a placa e a argamassa de assentamento (6.7.2.2-a).</summary>
     public const double Friction = 0.45;
 
@@ -73,7 +77,7 @@ public static class Nbr8800ColumnBase
         double lx = b.Lx, ly = b.Ly, d = b.Depth, bf = b.FlangeWidth;
         var fyd = b.Plate.Fy / Nbr8800.GammaA1;
         var fubd = b.Anchor.Fu / Nbr8800.GammaA2;
-        var sigmaRd = Math.Min(0.85 * b.Fck / Nbr8800.GammaC * Math.Sqrt(b.ConcreteAreaRatio), 1.7 * b.Fck / Nbr8800.GammaC);
+        var sigmaRd = BearingStrength(b.Fck, b.ConcreteAreaRatio);
         var tauRd = Math.Min(0.2 * b.Fck / Nbr8800.GammaC, 4e3);
         var m = (lx - 0.95 * d) / 2;
         var n = (ly - 0.80 * bf) / 2;
@@ -219,7 +223,10 @@ public static class Nbr8800ColumnBase
             Norm = Nbr8800.Ref("6.7.2.2"),
             Verdict = Nbr8800.Verdict(tmin, b.PlateThickness),
         });
-        root.Verdict = new TrailVerdict(ok, Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter));
+        // O aproveitamento traz também o contato no concreto, para a base reprovada por σ_c não aparecer abaixo de 1; em C3
+        // e T3 o método impõe σ_c = σ_c,Rd na faixa comprimida, e isso não é aproveitamento.
+        var contact = kase is "C1" or "C2" ? sigma / sigmaRd : 0;
+        root.Verdict = new TrailVerdict(ok, Math.Max(Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter), contact));
         root.Comment = notes.Count == 0 ? "Condições de 6.7.1.5 atendidas." : string.Join(" ", notes);
         return new ColumnBaseResult(kase, tmin, dbmin, ft, sigma, vrd, ok, root);
     }
@@ -274,7 +281,7 @@ public static class Nbr8800ColumnBase
     {
         ArgumentNullException.ThrowIfNull(b);
         Nbr8800.Positive(washerThickness, anchorShearResistance);
-        var sigmaRd = Math.Min(0.85 * b.Fck / Nbr8800.GammaC * Math.Sqrt(b.ConcreteAreaRatio), 1.7 * b.Fck / Nbr8800.GammaC);
+        var sigmaRd = BearingStrength(b.Fck, b.ConcreteAreaRatio);
         var alpha = 1.45 * (b.PlateThickness + 0.5 * washerThickness) / b.AnchorDiameter * (b.Anchor.Fu * Nbr8800.GammaA1) / (b.Plate.Fy * Nbr8800.GammaA2);
         var t = 0.533 * Math.Max(anchorTension, 0);
         var a2 = 1 + alpha * alpha;

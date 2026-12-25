@@ -13,6 +13,8 @@
         <ResourceInclude Source="avares://Reacao/Themes/Colors.axaml" />
         <ResourceInclude Source="avares://Reacao/Themes/Icons.axaml" />
       </ResourceDictionary.MergedDictionaries>
+      <!-- O tema reserva 32 px da seta de ordenação em todo cabeçalho de tabela, mesmo sem seta, e corta o título. -->
+      <x:Double x:Key="DataGridSortIconMinWidth">0</x:Double>
     </ResourceDictionary>
   </Application.Resources>
 
@@ -67,6 +69,9 @@
     <DataTemplate DataType="panes:EnginesViewModel">
       <views:EnginesView />
     </DataTemplate>
+    <DataTemplate DataType="panes:ModelReviewViewModel">
+      <views:ModelReviewView />
+    </DataTemplate>
     <DataTemplate DataType="panes:GlobalStabilityViewModel">
       <views:GlobalStabilityView />
     </DataTemplate>
@@ -79,8 +84,17 @@
     <DataTemplate DataType="panes:MemorialViewModel">
       <views:MemorialView />
     </DataTemplate>
+    <DataTemplate DataType="panes:ProjectSummaryViewModel">
+      <views:ProjectSummaryView />
+    </DataTemplate>
+    <DataTemplate DataType="panes:QuantitiesViewModel">
+      <views:QuantitiesView />
+    </DataTemplate>
     <DataTemplate DataType="panes:SeismicViewModel">
       <views:SeismicView />
+    </DataTemplate>
+    <DataTemplate DataType="panes:DynamicWindViewModel">
+      <views:DynamicWindView />
     </DataTemplate>
     <DataTemplate DataType="panes:WindViewModel">
       <views:WindView />

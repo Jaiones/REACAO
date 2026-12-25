@@ -66,6 +66,11 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
     ops.integrator('LoadControl', 1.0)
     ops.analysis('Static')
     retorno = ops.analyze(1)
+    if retorno != 0 and segunda_ordem:
+        # O Newton pode alternar entre dois estados das barras de um só sentido, e na casca a tangente do OpenSees não
+        # tem a rigidez geométrica (convergência lenta). O KrylovNewton recomeça do estado sem carga.
+        ops.algorithm('KrylovNewton')
+        retorno = ops.analyze(1)
     if retorno != 0:
         raise RuntimeError('analyze devolveu %d (sistema singular ou sem convergência)' % retorno)
     nos, reacoes, barras = _coleta(indice)
@@ -73,8 +78,15 @@ def _estatica(indice, nome, segunda_ordem, carga, soltos):
             'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
 
 
-def _coleta(indice):
-    # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação.
+def _engaste(indice, barra, fator):
+    engaste = ENGASTAMENTO.get(indice, {}).get(str(barra))
+    return engaste if engaste is None or fator is None else [fator * v for v in engaste]
+
+
+def _coleta(indice, fator=None):
+    # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação. fator: no histórico no
+    # tempo, o valor da função da carga no instante, que multiplica as forças de engastamento; nele nenhuma barra fica
+    # frouxa (análise linear).
     ops.reactions()
     nos = {str(n): _vetor6(ops.nodeDisp(t)) for n, (t, ndf) in NOS.items()}
     if not all(_finito(v) for v in nos.values()):
@@ -105,8 +117,9 @@ def _coleta(indice):
     for b, (t, tipo, eixos, inicio, fim) in BARRAS.items():
         if tipo == 'trelica':
             resposta = ops.eleResponse(t, 'axialForce')
-            if resposta:
-                axial = float(resposta[0])
+            if resposta or eixos is None:
+                # O cabo não tem essa resposta; o normal dele sai no _grandes.
+                axial = float(resposta[0]) if resposta else 0.0
                 barras[str(b)] = [-axial, 0.0, 0.0, 0.0, 0.0, 0.0, axial, 0.0, 0.0, 0.0, 0.0, 0.0]
             else:
                 # Na 2ª ordem a barra de um só sentido é dispBeamColumn: forças das pontas com a cortante do P-Δ, como
@@ -115,9 +128,9 @@ def _coleta(indice):
                 barras[str(b)] = (_ponta(g[0:3], [0.0, 0.0, 0.0], eixos, [0.0, 0.0, 0.0])[0:3] + [0.0, 0.0, 0.0]
                                   + _ponta(g[6:9], [0.0, 0.0, 0.0], eixos, [0.0, 0.0, 0.0])[0:3] + [0.0, 0.0, 0.0])
                 axial = barras[str(b)][6]
-            engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
+            engaste = _engaste(indice, b, fator)
             # Barra frouxa (esforço nulo): como no Reação, a carga dela foi aos nós e a barra fica sem esforço.
-            if engaste is not None and axial != 0.0:
+            if engaste is not None and (fator is not None or axial != 0.0):
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
         else:
             # Barra em cadeia (seção variável ou base elástica): início do primeiro elemento e fim do último. Na base
@@ -129,7 +142,7 @@ def _coleta(indice):
                 g = [a + b for a, b in zip(g[0:6], [float(v) for v in ops.eleResponse(m1, 'force')][6:12])] + g[6:12]
                 h = h[0:6] + [a + b for a, b in zip(h[6:12], [float(v) for v in ops.eleResponse(m2, 'force')][6:12])]
             barras[str(b)] = _ponta(g[0:3], g[3:6], eixos, inicio) + _ponta(h[6:9], h[9:12], eixos, fim)
-            engaste = ENGASTAMENTO.get(indice, {}).get(str(b))
+            engaste = _engaste(indice, b, fator)
             if engaste is not None:
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
     return nos, reacoes, barras
@@ -185,7 +198,7 @@ def _grandes(indice, nome, passos, carga, soltos):
     ops.timeSeries('Linear', 1)
     ops.pattern('Plain', 1, 1)
     carga()
-    ops.constraints(RESTRICOES)
+    ops.constraints(RESTRICOES_PASSOS)
     ops.numberer('RCM')
     ops.system('UmfPack')
     ops.test('NormDispIncr', TOLERANCIA, 50)
@@ -201,7 +214,13 @@ def _grandes(indice, nome, passos, carga, soltos):
     barras = {}
     for b, (t, tipo, eixos, inicio, fim) in BARRAS.items():
         if tipo == 'trelica':
-            normal = float(ops.eleResponse(t, 'axialForce')[0])
+            resposta = ops.eleResponse(t, 'axialForce')
+            if resposta:
+                normal = float(resposta[0])
+            else:
+                # Cabo (CatenaryCable): força da ponta mais tracionada, como no Reação.
+                g = [float(v) for v in ops.eleResponse(t, 'globalForce')]
+                normal = max(math.hypot(*g[0:3]), math.hypot(*g[3:6]))
         else:
             normal = float(ops.eleResponse(t[0] if isinstance(t, tuple) else t, 'basicForce')[0])
         barras[str(b)] = [-normal, 0.0, 0.0, 0.0, 0.0, 0.0, normal, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -224,7 +243,7 @@ def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo
             ops.timeSeries('Path', 1, '-time', *funcao[0], '-values', *funcao[1])
         ops.pattern('Plain', 1, 1)
         carga()
-    ops.constraints('Transformation')
+    ops.constraints(RESTRICOES_PASSOS)
     ops.numberer('RCM')
     ops.system('UmfPack')
     ops.rayleigh(alfa, 0.0, beta, 0.0)
@@ -237,7 +256,7 @@ def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo
         retorno = ops.analyze(1, passo)
         if retorno != 0:
             raise RuntimeError('analyze devolveu %d no passo %d' % (retorno, k + 1))
-        atual = _coleta(indice)
+        atual = _coleta(indice, 0.0 if carga is None else ops.getLoadFactor(1))
         if not all(_finito(v) for v in atual[0].values()):
             raise RuntimeError('deslocamento não finito no passo %d' % (k + 1))
         if picos is None:
@@ -277,16 +296,89 @@ def _matriz(transformacao, carga, soltos, fator=1.0):
     return n, a
 
 
+def _equacoes(no):
+    # Equações de cada grau do nó, com o coeficiente; o nó de corpo rígido usa as do mestre: u = um + giro x braço.
+    if no not in MESTRES:
+        return [[(int(e), 1.0)] if e >= 0 else [] for e in ops.nodeDOFs(no)]
+    mestre, x, y, z = MESTRES[no]
+    m = [int(e) for e in ops.nodeDOFs(mestre)]
+    graus = [[(0, 1.0), (4, z), (5, -y)], [(1, 1.0), (5, x), (3, -z)], [(2, 1.0), (3, y), (4, -x)], [(3, 1.0)], [(4, 1.0)], [(5, 1.0)]]
+    return [[(m[g], c) for g, c in lista if m[g] >= 0 and c != 0.0] for lista in graus]
+
+
+def _geometrica_cascas(n):
+    # Rigidez geométrica das cascas, em matriz cheia n x n. A tangente do ASDShellQ4 -corotational (3.8) não a traz, mas a
+    # força interna traz: ela sai por diferença central da força interna, com cada casca solta em nós próprios e todos os
+    # graus impostos. O estado é só o de membrana da 1ª ordem (sem flexão nem rotação de corpo rígido), nos dois sinais:
+    # a parte ímpar é a Kg linear nos esforços. Lê o modelo com a carga vezes 1, que fica montado depois do _matriz.
+    kg = [0.0] * (n * n)
+    if not CASCAS:
+        return kg
+    equacoes, estado = [], []
+    for nos, _, _, z, w, r in CASCAS:
+        u = [[ops.nodeDisp(no, g) for g in range(1, 7)] for no in nos]
+        giro = sum(w[i][k] * u[i][k] for i in range(4) for k in range(3))
+        base = []
+        for i in range(4):
+            fora = sum(u[i][k] * z[k] for k in range(3))
+            torce = sum(u[i][3 + k] * z[k] for k in range(3)) - giro
+            base += [u[i][k] - fora * z[k] - giro * r[i][k] for k in range(3)] + [torce * z[k] for k in range(3)]
+        estado.append(base)
+        equacoes.append([lista for no in nos for lista in _equacoes(no)])
+    ops.wipe()
+    ops.model('basic', '-ndm', 3, '-ndf', 6)
+    for e, (_, pontos, secao, _, _, _) in enumerate(CASCAS):
+        for i, p in enumerate(pontos):
+            ops.node(4 * e + i + 1, *p)
+        ops.section('ElasticMembranePlateSection', e + 1, *secao)
+        ops.element('ASDShellQ4', e + 1, 4 * e + 1, 4 * e + 2, 4 * e + 3, 4 * e + 4, e + 1, '-corotational')
+    # O OpenSees não resolve um sistema sem graus livres: uma mola solta dá a única equação.
+    a, b, ultimo = 4 * len(CASCAS) + 1, 4 * len(CASCAS) + 2, len(CASCAS) + 1
+    ops.node(a, 0.0, 0.0, 0.0)
+    ops.node(b, 0.0, 0.0, 0.0)
+    ops.fix(a, 1, 1, 1, 1, 1, 1)
+    ops.fix(b, 0, 1, 1, 1, 1, 1)
+    ops.uniaxialMaterial('Elastic', 1, 1.0)
+    ops.element('zeroLength', ultimo, a, b, '-mat', 1, '-dir', 1)
+    ops.timeSeries('Constant', 1)
+    ops.constraints('Transformation')
+    ops.numberer('Plain')
+    ops.system('BandGeneral')
+    ops.algorithm('Linear')
+    ops.integrator('LoadControl', 0.0)
+    ops.analysis('Static')
+    passo = 1e-5
+    for j in range(24):
+        for sinal, h in ((1, passo), (1, -passo), (-1, passo), (-1, -passo)):
+            ops.pattern('Plain', 1, 1)
+            for e, base in enumerate(estado):
+                for g in range(24):
+                    ops.sp(4 * e + g // 6 + 1, g % 6 + 1, sinal * base[g] + (h if g == j else 0.0))
+            if ops.analyze(1) != 0:
+                raise RuntimeError('rigidez geométrica das cascas: analyze falhou')
+            ops.reactions()
+            peso = sinal / (4 * h)
+            for e, eq in enumerate(equacoes):
+                if eq[j]:
+                    for i in range(4):
+                        for g, f in enumerate(ops.nodeReaction(4 * e + i + 1)):
+                            for linha, a1 in eq[6 * i + g]:
+                                for coluna, a2 in eq[j]:
+                                    kg[linha * n + coluna] += a1 * a2 * peso * f
+            ops.remove('loadPattern', 1)
+    return kg
+
+
 def _flambagem(indice, nome, modos, carga, soltos):
     # Rigidez do mesmo modelo ('PDeltaNL': transformação P-Delta e, nas barras contínuas, elemento com P-δ) com a carga
     # vezes 0, +1 e −1. A parte ímpar, (T(+1) − T(−1))/2, é a rigidez geométrica dos esforços normais da 1ª ordem; os
     # termos dos deslocamentos antes da flambagem, pares na carga, se cancelam, como na flambagem linear do Reação.
     n, k = _matriz('PDeltaNL', carga, soltos, 0.0)
-    m, mais = _matriz('PDeltaNL', carga, soltos, 1.0)
     p, menos = _matriz('PDeltaNL', carga, soltos, -1.0)
+    m, mais = _matriz('PDeltaNL', carga, soltos, 1.0)
     if m != n or p != n:
         raise RuntimeError('as matrizes têm tamanhos diferentes (%d, %d e %d)' % (n, m, p))
-    t = [a + (b - c) / 2 for a, b, c in zip(k, mais, menos)]
+    t = [a + (b - c) / 2 + d for a, b, c, d in zip(k, mais, menos, _geometrica_cascas(n))]
     rigidez = [[i, j, k[i * n + j]] for i in range(n) for j in range(n) if k[i * n + j] != 0.0]
     geometrica = [[i, j, t[i * n + j] - k[i * n + j]] for i in range(n) for j in range(n) if t[i * n + j] != k[i * n + j]]
     if not _finito([v for _, _, v in rigidez]) or not _finito([v for _, _, v in geometrica]):
@@ -420,8 +512,16 @@ proc tabela_json {tabela} {
     return "{[join $r ,]}"
 }
 
-# Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação.
-proc coleta {indice} {
+# Forças de engastamento da barra, vezes o fator da carga no histórico no tempo (vazio = estática).
+proc engaste {indice barra fator} {
+    global ENGASTAMENTO
+    set r {}
+    foreach v [dict get $ENGASTAMENTO $indice $barra] { lappend r [expr {$fator eq "" ? $v : $fator * $v}] }
+    return $r
+}
+
+# Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação (ver o script Python).
+proc coleta {indice {fator ""}} {
     global NOS APOIOS BARRAS ENGASTAMENTO
     reactions
     set nos {}
@@ -459,8 +559,9 @@ proc coleta {indice} {
         lassign $info t tipo eixos inicio fim
         if {$tipo eq "trelica"} {
             set resposta [eleResponse $t axialForce]
-            if {[llength $resposta] > 0} {
-                set axial [lindex $resposta 0]
+            if {[llength $resposta] > 0 || [llength $eixos] == 0} {
+                # O cabo não tem essa resposta; o normal dele sai no grandes.
+                set axial [expr {[llength $resposta] > 0 ? [lindex $resposta 0] : 0.0}]
                 set v [list [expr {-$axial}] 0.0 0.0 0.0 0.0 0.0 $axial 0.0 0.0 0.0 0.0 0.0]
             } else {
                 # Na 2ª ordem a barra de um só sentido é dispBeamColumn: forças das pontas com a cortante do P-Δ.
@@ -468,8 +569,8 @@ proc coleta {indice} {
                 set v [concat [lrange [ponta [lrange $g 0 2] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0} [lrange [ponta [lrange $g 6 8] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0}]
                 set axial [lindex $v 6]
             }
-            if {$axial != 0.0 && [dict exists $ENGASTAMENTO $indice $b]} {
-                set e [dict get $ENGASTAMENTO $indice $b]
+            if {($fator ne "" || $axial != 0.0) && [dict exists $ENGASTAMENTO $indice $b]} {
+                set e [engaste $indice $b $fator]
                 set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
             }
         } else {
@@ -484,7 +585,7 @@ proc coleta {indice} {
             }
             set v [concat [ponta [lrange $g 0 2] [lrange $g 3 5] $eixos $inicio] [ponta [lrange $h 6 8] [lrange $h 9 11] $eixos $fim]]
             if {[dict exists $ENGASTAMENTO $indice $b]} {
-                set e [dict get $ENGASTAMENTO $indice $b]
+                set e [engaste $indice $b $fator]
                 set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
             }
         }
@@ -506,6 +607,11 @@ proc estatica {indice nome segunda_ordem carga soltos} {
     integrator LoadControl 1.0
     analysis Static
     set retorno [analyze 1]
+    if {$retorno != 0 && $segunda_ordem} {
+        # Ver o script Python: barras de um só sentido alternando de estado, ou casca com convergência lenta.
+        algorithm KrylovNewton
+        set retorno [analyze 1]
+    }
     if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou sem convergência)" }
     lassign [coleta $indice] nos reacoes barras
     return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"estatica\", \"segunda_ordem\": [expr {$segunda_ordem ? "true" : "false"}], \"ok\": true, \"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras], \"avisos\": \[\]}"
@@ -561,11 +667,11 @@ proc espectro {indice nome modos massas periodos aceleracoes escala direcao} {
 
 # Grandes deslocamentos: Newton com a carga em passos iguais (ver o script Python).
 proc grandes {indice nome passos carga soltos} {
-    global BARRAS TOLERANCIA RESTRICOES
+    global BARRAS TOLERANCIA RESTRICOES_PASSOS
     modelo Corotational -1 $soltos
     timeSeries Linear 1
     pattern Plain 1 1 [list $carga]
-    constraints $RESTRICOES
+    constraints $RESTRICOES_PASSOS
     numberer RCM
     system UmfPack
     test NormDispIncr $TOLERANCIA 50
@@ -580,6 +686,11 @@ proc grandes {indice nome passos carga soltos} {
         lassign $info t tipo
         if {$tipo eq "trelica"} {
             set normal [lindex [eleResponse $t axialForce] 0]
+            if {$normal eq ""} {
+                # Cabo (CatenaryCable): força da ponta mais tracionada, como no Reação.
+                lassign [eleResponse $t globalForce] x1 y1 z1 x2 y2 z2
+                set normal [expr {max(sqrt($x1*$x1 + $y1*$y1 + $z1*$z1), sqrt($x2*$x2 + $y2*$y2 + $z2*$z2))}]
+            }
         } else {
             set normal [lindex [eleResponse [lindex $t 0] basicForce] 0]
         }
@@ -590,7 +701,7 @@ proc grandes {indice nome passos carga soltos} {
 
 # Newmark com Rayleigh, guardando os picos (ver o script Python). carga, funcao e base vazias = não há.
 proc historico {indice nome massas carga soltos funcao base direcao passo passos alfa beta} {
-    global TOLERANCIA
+    global TOLERANCIA RESTRICOES_PASSOS
     modelo Linear $indice $soltos
     $massas
     if {[llength $base] > 0} {
@@ -605,7 +716,7 @@ proc historico {indice nome massas carga soltos funcao base direcao passo passos
         }
         pattern Plain 1 1 [list $carga]
     }
-    constraints Transformation
+    constraints $RESTRICOES_PASSOS
     numberer RCM
     system UmfPack
     rayleigh $alfa 0.0 $beta 0.0
@@ -618,7 +729,7 @@ proc historico {indice nome massas carga soltos funcao base direcao passo passos
         set retorno [analyze 1 $passo]
         if {$retorno != 0} { error "analyze devolveu $retorno no passo $k" }
         set novos {}
-        foreach antes $picos atual [coleta $indice] {
+        foreach antes $picos atual [coleta $indice [expr {$carga eq "" ? 0.0 : [getLoadFactor 1]}]] {
             dict for {n v} $atual {
                 set maiores {}
                 foreach x $v y [expr {[dict exists $antes $n] ? [dict get $antes $n] : {}}] {
@@ -666,24 +777,145 @@ proc matriz {transformacao carga soltos {fator 1.0}} {
     return [list $n $a]
 }
 
+# Equações e coeficientes de cada grau do nó (ver _equacoes no script Python).
+proc equacoes_no {no} {
+    global MESTRES
+    if {![dict exists $MESTRES $no]} {
+        set lista {}
+        foreach e [nodeDOFs $no] { lappend lista [expr {$e >= 0 ? [list [int_de $e] 1.0] : {}}] }
+        return $lista
+    }
+    lassign [dict get $MESTRES $no] mestre x y z
+    set m {}
+    foreach e [nodeDOFs $mestre] { lappend m [int_de $e] }
+    set lista {}
+    foreach graus [list [list 0 1.0 4 $z 5 [expr {-$y}]] [list 1 1.0 5 $x 3 [expr {-$z}]] [list 2 1.0 3 $y 4 [expr {-$x}]] {3 1.0} {4 1.0} {5 1.0}] {
+        set linha {}
+        foreach {g c} $graus { if {[lindex $m $g] >= 0 && $c != 0.0} { lappend linha [lindex $m $g] $c } }
+        lappend lista $linha
+    }
+    return $lista
+}
+
+proc int_de {e} { return [expr {int($e)}] }
+
+# Rigidez geométrica das cascas por diferença central da força interna (ver _geometrica_cascas no script Python).
+# Devolve um dicionário posição (linha·n + coluna) -> valor.
+proc geometrica_cascas {n} {
+    global CASCAS
+    set kg [dict create]
+    if {[llength $CASCAS] == 0} { return $kg }
+    set equacoes {}
+    set estado {}
+    foreach casca $CASCAS {
+        lassign $casca nos pontos secao z w r
+        set u {}
+        set eq {}
+        foreach no $nos {
+            set d {}
+            for {set g 1} {$g <= 6} {incr g} { lappend d [nodeDisp $no $g] }
+            lappend u $d
+            lappend eq {*}[equacoes_no $no]
+        }
+        set giro 0.0
+        foreach d $u v $w { foreach k {0 1 2} { set giro [expr {$giro + [lindex $v $k] * [lindex $d $k]}] } }
+        set base {}
+        foreach d $u v $r {
+            set fora 0.0
+            set torce [expr {-$giro}]
+            foreach k {0 1 2} {
+                set fora [expr {$fora + [lindex $d $k] * [lindex $z $k]}]
+                set torce [expr {$torce + [lindex $d [expr {3 + $k}]] * [lindex $z $k]}]
+            }
+            foreach k {0 1 2} { lappend base [expr {[lindex $d $k] - $fora * [lindex $z $k] - $giro * [lindex $v $k]}] }
+            foreach k {0 1 2} { lappend base [expr {$torce * [lindex $z $k]}] }
+        }
+        lappend estado $base
+        lappend equacoes $eq
+    }
+    wipe
+    model basic -ndm 3 -ndf 6
+    set e 0
+    foreach casca $CASCAS {
+        lassign $casca nos pontos secao
+        set i 0
+        foreach p $pontos { incr i; node [expr {4 * $e + $i}] {*}$p }
+        set a [expr {4 * $e}]
+        incr e
+        section ElasticMembranePlateSection $e {*}$secao
+        element ASDShellQ4 $e [expr {$a + 1}] [expr {$a + 2}] [expr {$a + 3}] [expr {$a + 4}] $e -corotational
+    }
+    # O OpenSees não resolve um sistema sem graus livres: uma mola solta dá a única equação.
+    set a [expr {4 * $e + 1}]
+    set b [expr {4 * $e + 2}]
+    node $a 0.0 0.0 0.0
+    node $b 0.0 0.0 0.0
+    fix $a 1 1 1 1 1 1
+    fix $b 0 1 1 1 1 1
+    uniaxialMaterial Elastic 1 1.0
+    element zeroLength [expr {$e + 1}] $a $b -mat 1 -dir 1
+    timeSeries Constant 1
+    constraints Transformation
+    numberer Plain
+    system BandGeneral
+    algorithm Linear
+    integrator LoadControl 0.0
+    analysis Static
+    for {set j 0} {$j < 24} {incr j} {
+        foreach {sinal h} {1 1e-5 1 -1e-5 -1 1e-5 -1 -1e-5} {
+            set impostos {}
+            set e 0
+            foreach base $estado {
+                for {set g 0} {$g < 24} {incr g} {
+                    append impostos "sp [expr {4 * $e + $g / 6 + 1}] [expr {$g % 6 + 1}] [expr {$sinal * [lindex $base $g] + ($g == $j ? $h : 0.0)}]\n"
+                }
+                incr e
+            }
+            pattern Plain 1 1 $impostos
+            if {[analyze 1] != 0} { error "rigidez geométrica das cascas: analyze falhou" }
+            reactions
+            set peso [expr {$sinal / (4 * $h)}]
+            set e 0
+            foreach eq $equacoes {
+                if {[llength [lindex $eq $j]] > 0} {
+                    for {set g 0} {$g < 24} {incr g} {
+                        if {[llength [lindex $eq $g]] == 0} { continue }
+                        set f [expr {$peso * [nodeReaction [expr {4 * $e + $g / 6 + 1}] [expr {$g % 6 + 1}]]}]
+                        foreach {linha a1} [lindex $eq $g] { foreach {coluna a2} [lindex $eq $j] {
+                            set posicao [expr {$linha * $n + $coluna}]
+                            set valor [expr {$a1 * $a2 * $f}]
+                            if {[dict exists $kg $posicao]} { set valor [expr {$valor + [dict get $kg $posicao]}] }
+                            dict set kg $posicao $valor
+                        } }
+                    }
+                }
+                incr e
+            }
+            remove loadPattern 1
+        }
+    }
+    return $kg
+}
+
 proc flambagem {indice nome modos carga soltos} {
     global PRECISAO_REDUZIDA
     set PRECISAO_REDUZIDA 0
     lassign [matriz PDeltaNL $carga $soltos 0.0] n k
     if {$PRECISAO_REDUZIDA} {
         # Sem printA -ret a matriz vem do arquivo, com poucos algarismos: a diferença K + Kg − K só se salva com o mesmo
-        # elemento nas duas matrizes. Volta à Kg só da corda (elasticBeamColumn, transformações Linear e PDelta).
+        # elemento nas duas matrizes. Volta à Kg só da corda (PDeltaCorda: elasticBeamColumn com a transformação PDelta).
         lassign [matriz Linear $carga $soltos] n k
-        lassign [matriz PDelta $carga $soltos] m t
+        lassign [matriz PDeltaCorda $carga $soltos] m t
     } else {
         # Parte ímpar na carga: (T(+1) − T(−1))/2, sem os termos dos deslocamentos antes da flambagem (ver o Python).
-        lassign [matriz PDeltaNL $carga $soltos 1.0] m mais
         lassign [matriz PDeltaNL $carga $soltos -1.0] p menos
+        lassign [matriz PDeltaNL $carga $soltos 1.0] m mais
         if {$p != $n} { error "as matrizes têm tamanhos diferentes ($n e $p)" }
         set t {}
         foreach a $k b $mais c $menos { lappend t [expr {$a + ($b - $c) / 2.0}] }
     }
     if {$m != $n} { error "as duas matrizes têm tamanhos diferentes ($n e $m)" }
+    dict for {posicao valor} [geometrica_cascas $n] { lset t $posicao [expr {[lindex $t $posicao] + $valor}] }
     set rigidez {}
     set geometrica {}
     set p 0

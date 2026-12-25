@@ -1,0 +1,166 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Sections;
+using Reacao.Codes.Concrete;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Results;
+using Reacao.Interop.Revit;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+// Armadura do pilar calculada no Reação e levada ao pacote do Revit (ADR 0180, 10.1e). É também o pilar de exemplo do
+// detalhamento: dois lances de 3 m, 30 × 30 cm, C30, com esforços só de demonstração.
+public class RevitRebarsTests
+{
+    internal static StructuralModel Column()
+    {
+        var model = new StructuralModel();
+        var nodes = Enumerable.Range(0, 3).Select(i => model.AddNode(i + 1, 0, 0, 3 * i)).ToList();
+        var (section, material) = (new RectangleSection(0.30, 0.30).ToCoreSection(), Concrete.FromFck(30).ToCoreMaterial());
+        for (var i = 0; i < 2; i++)
+            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], section, material) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var load = new LoadCase("G", includeSelfWeight: true);
+        load.Add(new NodalLoad(nodes[1], Fz: -300));
+        load.Add(new NodalLoad(nodes[2], Fx: 5, Fz: -300, My: 20));
+        model.AddLoadCase(load);
+        model.AddCombination(new LoadCombination("ELU 1", [(load, 1.4)]));
+        return model;
+    }
+
+    [Fact]
+    public void Column_rebars_go_to_the_package_in_metres_and_radians()
+    {
+        var document = ModelBridge.FromModel(Column());
+        var model = ModelBridge.ToModel(document);
+        var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
+        var package = RevitPackage.FromJson(RevitRebars.AddTo(RevitExchange.Export(model).Package, model, new ResultDesignForces(set)).ToJson());
+
+        Assert.Equal([1, 2], package.Rebars.Select(r => r.Bar).Distinct());
+        var stirrups = package.Rebars.Where(r => r.Stirrup).ToList();
+        Assert.All(stirrups, s => Assert.Equal((3 * Math.PI / 4, 1.0), (s.HookAngle, s.Direction.Z)));
+        // O lance de baixo sobe acima do nó 2 (espera); o de cima termina no topo. Grampos (18.2.4) são abertos com ganchos.
+        Assert.True(package.Rebars.Where(r => r is { Bar: 1, Stirrup: false, HookAngle: 0 }).All(r => r.Points[^1].Z > 3.2));
+        Assert.All(package.Rebars.Where(r => r is { Bar: 2, Stirrup: false, HookAngle: 0 }), r => Assert.Equal(6, r.Points[^1].Z, 9));
+    }
+
+    [Fact]
+    public void Without_results_the_package_says_why_it_has_no_rebars()
+    {
+        var model = Column();
+        var package = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null);
+
+        Assert.Empty(package.Rebars);
+        Assert.Contains(package.Warnings, w => w.Contains("calcule o modelo"));
+    }
+
+    [Fact]
+    public void Equal_beam_bars_side_by_side_become_one_set()
+    {
+        // Três ø16 em y = 0, 5 e 10 cm, com os cantos primeiro, e uma na segunda camada: um conjunto de 3 a cada 5 cm e a outra solta.
+        static RebarPlacement Bar(string mark, double y, double z) =>
+            new(mark, RebarKind.Longitudinal, 0.016, [new(0, y, z + 0.2), new(0, y, z), new(5, y, z)], 0, 0, 0.08);
+        var sets = RevitRebars.Together([Bar("N1", 0, 0), Bar("N1", 0.10, 0), Bar("N1", 0.05, 0), Bar("N1", 0, 0.04) with { Layer = 2 }, Bar("N2", 0.05, 0.04)]);
+
+        Assert.Equal([("N1", 3), ("N1", 1), ("N2", 1)], sets.Select(b => (b.Mark, b.Count)));
+        Assert.Equal((0.05, 1.0), (Math.Round(sets[0].Spacing, 9), Math.Round(sets[0].Direction.Y, 9)));
+    }
+
+    [Fact]
+    public void Foundation_goes_with_its_outline_and_rebars_apart_from_the_bars()
+    {
+        // Sapata 1 e barra 1 no mesmo pacote: 2,0 × 1,5 × 0,5 m girada de 90°, com o centro 0,3 m ao lado do pilar em Y.
+        var source = Column();
+        source.Foundations =
+        [
+            new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.3, 0.3)], 2.0, 1.5, 0.5, 0.05, 25_000)
+            {
+                Rotation = Math.PI / 2, OffsetY = 0.3, SoilPressure = 300, Bars = [new FoundationBars("a", 0.0125, 8), new FoundationBars("b", 0.010, 10)],
+            },
+        ];
+        var document = ModelBridge.FromModel(source);
+        var model = ModelBridge.ToModel(document);
+        var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
+        var package = RevitPackage.FromJson(RevitRebars.AddTo(RevitExchange.Export(model).Package, model, new ResultDesignForces(set)).ToJson());
+
+        var slab = Assert.Single(package.Slabs);
+        Assert.Equal((1, true, 0.5, "C25"), (slab.Number, slab.Foundation, slab.Thickness, slab.Material));
+        Assert.Contains(package.Materials, m => m.Name == "C25" && m.Fck == 25);
+        // A direção a (2,0 m) aponta para +Y: o primeiro lado vai de (0,75; −0,7) a (0,75; 1,3), na face de cima.
+        Assert.Equal([(0.75, -0.7, 0.0), (0.75, 1.3, 0.0), (-0.75, 1.3, 0.0), (-0.75, -0.7, 0.0)],
+            slab.Outline.Select(p => (Math.Round(p.X, 9), Math.Round(p.Y, 9), Math.Round(p.Z, 9))));
+        Assert.Equal([("F1.1", 8), ("F1.2", 10), ("F1.E", 1), ("F1.T", 3)], slab.Rebars.Select(r => (r.Mark, r.Count)).Distinct());
+        // Barras "a" dentro do contorno, com o cobrimento de 5 cm.
+        Assert.All(slab.Rebars[0].Points, p => Assert.InRange(p.Y, -0.65, 1.25));
+        Assert.Equal([1, 2], package.Rebars.Select(r => r.Bar).Distinct());
+
+        // Sem calcular, as malhas vão e as esperas não.
+        var raw = Assert.Single(RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).Slabs);
+        Assert.Equal(["F1.1", "F1.2"], raw.Rebars.Select(r => r.Mark));
+    }
+
+    [Fact]
+    public void Pile_cap_goes_with_the_pile_tops_under_it()
+    {
+        var model = new StructuralModel();
+        model.AddNode(1, 1, 2, 0);
+        model.Foundations = [new Foundation(7, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], 3.0, 1.0, 0.8, 0.05, 25_000)
+        {
+            Piles = [new FoundationPile(-1, 0), new FoundationPile(1, 0)], PileDiameter = 0.40, PileCapacity = 800,
+        }];
+        var package = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null);
+
+        var slab = Assert.Single(package.Slabs);
+        Assert.Equal([new RevitPoint(0, 2, -0.8), new RevitPoint(2, 2, -0.8)], slab.Piles);
+        Assert.Contains(package.Warnings, w => w.Contains("sem armadura adotada") && w.Contains('7'));
+        Assert.Throws<InvalidDataException>(() => RevitPackage.FromJson((package with { Slabs = [slab, slab] }).ToJson()));
+    }
+
+    [Fact]
+    public void Slabs_of_a_floor_share_the_marks_of_equal_bars()
+    {
+        // Duas lajes de 4 × 3 m lado a lado, a segunda com abertura, no plano médio z = 3; e uma parede, que não vai.
+        var concrete = Concrete.FromFck(25).ToCoreMaterial();
+        static Vector3[] Box(double x, double y, double lx, double ly) => [new(x, y, 3), new(x + lx, y, 3), new(x + lx, y + ly, 3), new(x, y + ly, 3)];
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, Box(0, 0, 4, 3), 0.12, concrete, 0.5));
+        model.SetPlate(new Plate(2, Box(4, 0, 4, 3), 0.12, concrete, 0.5) { Openings = [Box(5, 1, 1, 1)] });
+        model.SetPlate(new Plate(3, [new(0, 0, 0), new(4, 0, 0), new(4, 0, 3), new(0, 0, 3)], 0.15, concrete, 0.5) { Kind = PlateKind.Wall });
+        SlabBars mesh = new(0.008, 0.15);
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = mesh, BottomY = mesh }, new SlabReinforcement(2) { BottomX = mesh, BottomY = mesh }];
+
+        var package = RevitPackage.FromJson(RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).ToJson());
+        Assert.Equal([1, 2], package.Slabs.Select(s => s.Number));
+        Assert.All(package.Slabs, s => Assert.Equal((false, 0.12, 3.06), (s.Foundation, s.Thickness, Math.Round(s.Outline[0].Z, 9))));
+        Assert.Equal(4, Assert.Single(package.Slabs[1].Openings).Count);
+        Assert.Contains(package.Warnings, w => w.Contains("1 placas"));
+
+        // N1 = 4,08 m em x e N2 = 3,08 m em y, iguais nas duas lajes; as cortadas na abertura e os reforços ganham outras posições.
+        string[] MarksOf(int slab) => package.Slabs[slab].Rebars.Select(r => r.Mark).Distinct().ToArray();
+        Assert.Equal(["N1", "N2"], MarksOf(0));
+        Assert.True(MarksOf(1).Length > 3 && MarksOf(1).Contains("N1") && MarksOf(1).Contains("N2"));
+        Assert.All(package.Slabs.SelectMany(s => s.Rebars).GroupBy(r => r.Mark),
+            g => Assert.Single(g.Select(r => Math.Round(r.Points[0].DistanceTo(r.Points[^1]), 2)).Distinct()));
+    }
+
+    [Fact]
+    public void Sloped_footing_takes_the_plateau_around_the_column()
+    {
+        // 2,0 × 1,6 m girada de 90°, h0 = 30 e h1 = 60 cm; o pilar 20 × 40 fica 0,2 m antes do centro em X global, com folga de 5 cm.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.20, 0.40)], 2.0, 1.6, 0.6, 0.05, 25_000)
+        {
+            Rotation = Math.PI / 2, OffsetX = 0.2, SoilPressure = 300, EdgeHeight = 0.30, TopMargin = 0.05,
+        }];
+        Assert.Empty(model.Foundations[0].Validate());
+        var slab = Assert.Single(RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()).Slabs);
+
+        Assert.Equal((0.6, 0.3), (slab.Thickness, slab.EdgeThickness));
+        // O lado ap = 0,20 (+ folgas = 0,30) corre em Y global; o topo fica em volta do pilar, na origem.
+        Assert.Equal([(0.25, -0.15, 0.0), (0.25, 0.15, 0.0), (-0.25, 0.15, 0.0), (-0.25, -0.15, 0.0)],
+            slab.Plateau.Select(p => (Math.Round(p.X, 9), Math.Round(p.Y, 9), Math.Round(p.Z, 9))));
+    }
+}

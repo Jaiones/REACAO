@@ -8,9 +8,16 @@ on:
 permissions:
   contents: read
 
+# Push novo no mesmo PR cancela a execução anterior, que ninguém mais vai usar. No main a que está rodando termina e,
+# das que esperam, fica só a do commit mais novo.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -18,7 +25,16 @@ jobs:
           global-json-file: global.json
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
-      - run: dotnet test --no-build -c Release --verbosity normal
+      # Add-in do Revit (ADR 0180): fora da solução; aqui só compila contra as referências da API.
+      - run: dotnet build src/Reacao.Revit -c Release
+      # Nenhum teste passa de 2 min hoje. O que segurar 5 min sozinho derruba a execução com o nome dele, em vez de
+      # prender a fila, e o que passar de 2 min vira aviso no PR.
+      - name: Testes
+        shell: bash # liga o pipefail
+        run: dotnet test --no-build -c Release --verbosity normal --blame-hang-timeout 5m --blame-hang-dump-type none | tee test.log
+      - name: Testes lentos
+        if: always()
+        run: sed -nE 's/^ *(Passed|Failed) (.*\[([2-9]|[1-9][0-9]+) m( .*)?\]).*$/::warning title=Teste com mais de 2 min::\2/p' test.log
       # Validação pública (roteiro 10.3): falha se algum caso de referência sair da tolerância.
       - run: dotnet run --project tests/Reacao.Benchmarks --no-build -c Release -- --sem-opensees
 
@@ -26,6 +42,7 @@ jobs:
   # REACAO_EXIGIR_PYTHON faz o teste falhar, e não ser pulado, se o Python não estiver no caminho.
   python-client-windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       REACAO_EXIGIR_PYTHON: "1"
     steps:

@@ -1,0 +1,388 @@
+using Reacao.Codes.Seismic;
+using Reacao.Core.Meshing;
+using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
+using Reacao.OpenSees;
+using Reacao.Solver;
+using Xunit;
+
+namespace Reacao.OpenSees.Tests;
+
+/// <summary>
+/// Lajes, paredes e radiers como o programa os calcula (placa do modelo → malha de cascas do <see cref="AnalysisModel"/>)
+/// dentro de uma estrutura com pilares e vigas, contra o OpenSees.
+/// </summary>
+[Trait("Category", OpenSeesAvailability.Category)]
+public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output)
+{
+    private static readonly Material Concrete = new("concreto", 28e6, 25, 28e6 / 2.4, 0, 2.5);
+    private static readonly Section Column = new("pilar", 0.16, 2.13e-3, 2.13e-3, 3.6e-3, 0.133, 0.133);
+    private static readonly Section Beam = new("viga", 0.10, 2.08e-3, 3.33e-4, 1.0e-3, 0.083, 0.083);
+    private static readonly ModalRequest Modal = new(6, new ModalOptions { Mass = MassFormulation.Lumped });
+
+    private static Vector3[] Box(double x0, double y0, double x1, double y1, double z) => new Vector3[] { new(x0, y0, z), new(x1, y0, z), new(x1, y1, z), new(x0, y1, z) };
+
+    /// <summary>Pavimento de 8 × 6 m sobre quatro pilares de 3 m e vigas de borda, com a laje dada, sobrecarga e vento.</summary>
+    private static (StructuralModel Model, LoadCase Load) Floor(Func<Plate, Plate> slab)
+    {
+        var model = new StructuralModel();
+        var top = Box(0, 0, 8, 6, 3).Select((p, i) => model.AddNode(i + 1, p.X, p.Y, p.Z)).ToArray();
+        for (var i = 0; i < 4; i++)
+        {
+            var foot = model.AddNode(i + 5, top[i].X, top[i].Y, 0);
+            model.AddMember(new Member(i + 1, foot, top[i], Column, Concrete));
+            model.AddSupport(Support.Fixed(foot));
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(i + 5, top[i], top[(i + 1) % 4], Beam, Concrete));
+        }
+
+        model.SetPlate(slab(new Plate(1, Box(0, 0, 8, 6, 3), 0.12, Concrete, 0.5)));
+        model.AddLoadCase(new LoadCase("q", includeSelfWeight: true).Add(new PlatePressure(1, -5, ShellLoadDirection.GlobalZ)).Add(new NodalLoad(top[0], Fx: 30, Fy: 12)));
+        var columns = model.AddLoadCase(new LoadCase("pilares"));
+        foreach (var n in top)
+        {
+            columns.Add(new NodalLoad(n, Fx: 10, Fy: 5, Fz: -2000));
+        }
+
+        var analysis = AnalysisModel.Build(model).Model;
+        return (analysis, analysis.LoadCases[0]);
+    }
+
+    [Theory]
+    [InlineData("maciça")]
+    [InlineData("nervurada nas duas direções")]
+    [InlineData("nervurada numa direção")]
+    [InlineData("alveolar")]
+    [InlineData("fator de rigidez")]
+    [InlineData("capitel e região maciça")]
+    [InlineData("abertura")]
+    [InlineData("rebaixo")]
+    public async Task Laje(string kind)
+    {
+        var ribs = new SlabSystem(SlabType.Ribbed) { RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
+        var (model, load) = Floor(p => kind switch
+        {
+            "nervurada nas duas direções" => p with { Thickness = 0.30, System = ribs with { TwoWay = true } },
+            "nervurada numa direção" => p with { Thickness = 0.30, System = ribs with { Direction = new Vector3(0, 1, 0) } },
+            "alveolar" => p with { Thickness = 0.20, System = new SlabSystem(SlabType.HollowCore) { Product = "painel", Direction = new Vector3(0, 1, 0), InertiaPerMeter = 5e-4, SelfWeight = 2.8, StripWidth = 1.0 } },
+            "fator de rigidez" => p with { StiffnessFactor = 0.3 },
+            "capitel e região maciça" => p with { Regions = new[] { new SlabRegion(SlabRegionKind.Solid, Box(0, 0, 2, 2, 3)) { Thickness = 0.2 }, new SlabRegion(SlabRegionKind.Drop, Box(3, 2, 5, 4, 3)) { Thickness = 0.25 } } },
+            "abertura" => p with { Openings = new[] { Box(2, 2, 4, 5, 3) } },
+            "rebaixo" => p with { Regions = new[] { new SlabRegion(SlabRegionKind.Recess, Box(3, 2, 5, 4, 3)) { Offset = -0.10 } } },
+            _ => p,
+        });
+        // 1ª ordem e modal: só a diferença da casca (catálogo, "casca"), que aqui fica na rotação em torno da normal.
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, 1e-3);
+        await AssertAgreesAsync(model, new[] { Modal }, 1e-4);
+
+        // 2ª ordem com os pilares carregados. Com a carga na laje, o OpenSees acrescenta a membrana da laje fletida
+        // (flecha não desprezível diante da espessura), que o P-Delta do Reação não tem (docs/limitacoes.md).
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(model.LoadCases[1], SecondOrder: true) }, 1e-3);
+        if (kind == "nervurada nas duas direções")
+        {
+            await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(model.LoadCases[1], 3) }, 1e-2);
+        }
+    }
+
+    /// <summary>
+    /// Pórtico de dois andares com uma parede de 4 m com porta e lajes, sob o espectro da NBR 15421 (zona 4, terreno D) nas duas
+    /// direções, além da estática com vento e da 2ª ordem.
+    /// </summary>
+    [Fact]
+    public async Task Parede_com_porta_e_sismo()
+    {
+        var model = new StructuralModel();
+        var node = new Node[2, 2, 3];
+        for (var k = 0; k < 3; k++)
+        {
+            for (var j = 0; j < 2; j++)
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    var n = node[i, j, k] = model.AddNode(4 * k + 2 * j + i + 1, 4 * i, 5 * j, 3 * k);
+                    if (k == 0)
+                    {
+                        model.AddSupport(Support.Fixed(n));
+                        continue;
+                    }
+
+                    model.AddMember(new Member(model.Members.Count + 1, node[i, j, k - 1], n, Column, Concrete));
+                    if (i == 1)
+                    {
+                        model.AddMember(new Member(model.Members.Count + 1, node[0, j, k], n, Beam, Concrete));
+                    }
+
+                    if (j == 1)
+                    {
+                        model.AddMember(new Member(model.Members.Count + 1, node[i, 0, k], n, Beam, Concrete));
+                    }
+                }
+            }
+        }
+
+        // Parede no eixo y = 0, da base à cobertura, com a porta no térreo.
+        model.SetPlate(new Plate(1, new Vector3[] { new(0, 0, 0), new(4, 0, 0), new(4, 0, 6), new(0, 0, 6) }, 0.15, Concrete, 0.5)
+        {
+            Kind = PlateKind.Wall,
+            Openings = new[] { new Vector3[] { new(1.5, 0, 0.5), new(2.5, 0, 0.5), new(2.5, 0, 2.5), new(1.5, 0, 2.5) } },
+        });
+        model.SetPlate(new Plate(2, Box(0, 0, 4, 5, 3), 0.12, Concrete, 0.5));
+        model.SetPlate(new Plate(3, Box(0, 0, 4, 5, 6), 0.12, Concrete, 0.5));
+        model.AddLoadCase(new LoadCase("vento", includeSelfWeight: true)
+            .Add(new NodalLoad(node[0, 0, 2], Fx: 80, Fz: -600)).Add(new NodalLoad(node[0, 1, 2], Fx: 30, Fy: 40, Fz: -600)).Add(new NodalLoad(node[1, 1, 1], Fy: 20)));
+        var analysis = AnalysisModel.Build(model).Model;
+        // Base da parede engastada em toda a largura.
+        foreach (var n in analysis.Nodes.Where(n => Math.Abs(n.Z) < 1e-9 && Math.Abs(n.Y) < 1e-9 && analysis.Supports.All(s => s.Node.Id != n.Id)).ToArray())
+        {
+            analysis.AddSupport(Support.Fixed(n));
+        }
+
+        var spectrum = TabulatedSpectrum.From(new Nbr15421Spectrum(0.15, SiteClass.D));
+        var points = new ResponseSpectrum(spectrum.Periods, spectrum.Accelerations, spectrum.Scale);
+        foreach (var a in new EngineAnalysis[] { new StaticAnalysis(analysis.LoadCases[0]), new StaticAnalysis(analysis.LoadCases[0], SecondOrder: true), new SpectrumRequest(12, points, GroundDirection.X, Options: Modal.Options), new SpectrumRequest(12, points, GroundDirection.Y, Options: Modal.Options) })
+        {
+            await AssertAgreesExceptDrillingAsync(analysis, a, 2e-3);
+        }
+    }
+
+    /// <summary>
+    /// Compara com a tolerância dada; a rotação dos nós só entra a 3%, porque a rotação em torno da normal da casca é
+    /// fictícia e cada elemento a trata de um jeito (catálogo, "casca").
+    /// </summary>
+    private async Task AssertAgreesExceptDrillingAsync(StructuralModel model, EngineAnalysis analysis, double tolerance)
+    {
+        var (report, _, opensees) = await CompareAsync(model, new[] { analysis }, tolerance);
+        Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+        Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
+        Assert.NotEmpty(report.Summaries);
+        Assert.All(report.Summaries, s => Assert.True(s.MaxRelativeDifference < (s.Quantity == ComparedQuantity.Rotation ? 0.03 : tolerance), $"{s.Analysis} {s.Quantity} {s.MaxRelativeDifference:E2}"));
+    }
+
+    /// <summary>
+    /// Pavimento sobre radier de 9 × 7 m em base de Winkler, com baldrame também na base elástica (barra com deformação
+    /// por cortante): a estrutura e a fundação no mesmo modelo.
+    /// </summary>
+    [Fact]
+    public async Task Radier_e_baldrame_com_a_estrutura()
+    {
+        var model = new StructuralModel();
+        var foot = Box(0, 0, 8, 6, 0).Select((p, i) => model.AddNode(i + 1, p.X, p.Y, p.Z)).ToArray();
+        var top = Box(0, 0, 8, 6, 3).Select((p, i) => model.AddNode(i + 5, p.X, p.Y, p.Z)).ToArray();
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(i + 1, foot[i], top[i], Column, Concrete));
+            model.AddMember(new Member(i + 5, top[i], top[(i + 1) % 4], Beam, Concrete));
+        }
+
+        var soil = new Node[] { model.AddNode(9, 14, 0, 0), model.AddNode(10, 14, 0, 3) };
+        model.AddMember(new Member(9, foot[1], soil[0], Beam, Concrete) { Foundation = new ElasticFoundation(Ky: 6000, Kz: 12000) });
+        model.AddMember(new Member(10, soil[0], soil[1], Column, Concrete));
+        model.AddMember(new Member(11, top[1], soil[1], Beam, Concrete));
+        var raft = Box(-0.5, -0.5, 8.5, 6.5, 0);
+        PanelMesher.Quadrilateral(model, raft[0], raft[1], raft[2], raft[3], 18, 14, new PanelProperties(0.3, Concrete) { FoundationModulus = 20000 });
+        var load = model.AddLoadCase(new LoadCase("q", includeSelfWeight: true)
+            .Add(new NodalLoad(top[0], Fx: 30, Fy: 12, Fz: -400)).Add(new NodalLoad(top[2], Fz: -600)).Add(new NodalLoad(soil[1], Fz: -200)));
+        model.AddSupport(new Support(foot[0], new[] { true, true, false, false, false, false }));
+        model.AddSupport(new Support(foot[1], new[] { false, true, false, false, false, false }));
+        await AssertAgreesExceptDrillingAsync(model, new StaticAnalysis(load), 1e-3);
+        await AssertAgreesExceptDrillingAsync(model, new StaticAnalysis(load, SecondOrder: true), 3e-3);
+        await AssertAgreesExceptDrillingAsync(model, Modal, 1e-3);
+    }
+
+    /// <summary>
+    /// Laje de contorno torto, toda em triângulos, com pressão, peso próprio e força concentrada. O triângulo do Reação e o
+    /// ASDShellT3 não são iguais elemento a elemento (a membrana do Reação é de deformação constante): a diferença cai com a malha.
+    /// </summary>
+    [Fact]
+    public async Task Laje_de_contorno_torto_em_triangulos()
+    {
+        async Task<Dictionary<ComparedQuantity, double>> Differences(double size)
+        {
+            var model = new StructuralModel();
+            PanelMesher.Polygon(model, new Vector3[] { new(0, 0, 0), new(6, 0, 0), new(7, 4, 0), new(3, 6, 0), new(0, 4, 0) }, size, new PanelProperties(0.15, Concrete));
+            Assert.All(model.Shells, s => Assert.True(s.IsTriangle));
+            foreach (var n in model.Nodes.Where(n => n.X < 1e-9 || n.Y < 1e-9))
+            {
+                model.AddSupport(Support.Pinned(n));
+            }
+
+            model.AddSupport(new Support(model.Nodes.MaxBy(n => n.X)!, new[] { false, false, true, false, false, false }));
+            var load = new LoadCase("q", includeSelfWeight: true);
+            foreach (var s in model.Shells)
+            {
+                load.Add(new ShellPressure(s, -5));
+            }
+
+            var near = model.Shells.MinBy(s => (s.LocalAxes().Center - new Vector3(3, 3, 0)).Length)!;
+            load.Add(new ShellPointLoad(near, near.LocalAxes().Center, new Vector3(10, 0, -50)));
+            model.AddLoadCase(load);
+            var (report, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), Modal });
+            Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+            return report.Summaries.ToDictionary(s => s.Quantity, s => s.MaxRelativeDifference);
+        }
+
+        var (coarse, fine) = (await Differences(0.5), await Differences(0.25));
+        Assert.All(new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.Period }, q =>
+        {
+            Assert.True(fine[q] < 0.012, $"{q}: {fine[q]:E2}");
+            Assert.True(fine[q] < 0.6 * coarse[q], $"{q}: {coarse[q]:E2} → {fine[q]:E2}");
+        });
+    }
+
+    /// <summary>Pilar-parede de 3 m com o topo num corpo rígido e a carga no nó mestre, 0,30 m acima e fora do eixo.</summary>
+    internal static (StructuralModel Model, LoadCase Load) RigidHead(int levels = 8, int across = 2)
+    {
+        var model = new StructuralModel();
+        var node = new Node[levels + 1, across + 1];
+        for (var k = 0; k <= levels; k++)
+        {
+            for (var i = 0; i <= across; i++)
+            {
+                node[k, i] = model.AddNode((across + 1) * k + i + 1, 0.6 / across * i, 0, 3.0 / levels * k);
+            }
+        }
+
+        for (var k = 0; k < levels; k++)
+        {
+            for (var i = 0; i < across; i++)
+            {
+                model.AddShell(new ShellElement(across * k + i + 1, node[k, i], node[k, i + 1], node[k + 1, i + 1], node[k + 1, i], 0.03, Concrete));
+            }
+        }
+
+        for (var i = 0; i <= across; i++)
+        {
+            model.AddSupport(Support.Fixed(node[0, i]));
+        }
+
+        var head = model.AddNode(1000, 0.35, 0.05, 3.3);
+        model.AddRigidBody("topo", Enumerable.Range(0, across + 1).Select(i => node[levels, i]).Prepend(head).ToArray());
+        return (model, model.AddLoadCase(new LoadCase("P").Add(new NodalLoad(head, Fx: 5, Fz: -100))));
+    }
+
+    [Fact]
+    public async Task Flambagem_de_casca_presa_a_corpo_rigido()
+    {
+        var (model, load) = RigidHead(30, 6);
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, 5e-3);
+    }
+
+    /// <summary>
+    /// Pós-tração da laje (formato 35): as cargas equivalentes do Reação contra o cabo de verdade no OpenSees, uma barra sem flexão por
+    /// trecho, presa por braço rígido aos nós da laje e encurtada até a força do trecho. O cabo quase não tem rigidez, para a
+    /// força não cair com a deformação da laje. Laje hiperestática (pilares e vigas), com três cabos: dois se cruzam e um
+    /// faz curva em planta. A força do trecho sai daqui pela fórmula de atrito P0·exp(−μ·α − k·s) (NBR 6118:2023, 9.6.3.3.2.2)
+    /// e pela conta à mão da cravação (9.6.3.3.2.3): no cabo x o recuo chega à outra ponta, no y para no caminho, e o curvo
+    /// tem macaco nas duas pontas.
+    /// </summary>
+    [Fact]
+    public async Task Cabos_de_pos_tracao_na_laje()
+    {
+        const double friction = 0.19, wobble = 0.0019, shortening = 0.02;
+        SlabTendon Tendon(string name, double force, params (double X, double Y, double E)[] points) =>
+            new(name, points.Select(p => new Vector3(p.X, p.Y, 3)).ToList(), points.Select(p => p.E).ToList(), force, "q")
+            {
+                Friction = friction, Wobble = wobble, ElasticShortening = shortening,
+            };
+        var tendons = new[]
+        {
+            Tendon("x", 600, Enumerable.Range(0, 17).Select(i => (i * 0.5, 2.0, -0.04 * i * (16 - i) / 64)).ToArray()) with { AnchorSlip = 0.006, Area = 5.6e-4 },
+            Tendon("y", 400, Enumerable.Range(0, 13).Select(i => (4.0, i * 0.5, 0.01 - 0.03 * i * (12 - i) / 36)).ToArray()) with { AnchorSlip = 0.0005, Area = 2.8e-4 },
+            Tendon("curvo", 500, (0, 3, 0), (2, 3.5, -0.03), (4, 4, -0.04), (6, 3.5, -0.03), (8, 3, 0)) with { BothEnds = true },
+        };
+        var (equivalent, load) = Floor(p => p with { Tendons = tendons });
+        var (bare, bareLoad) = Floor(p => p);
+        var (model, tendonLoad) = Floor(p => p with { Tendons = tendons.Select(x => x with { LoadCase = "pilares" }).ToArray() }); // mesma malha, cabos fora do caso q
+
+        var wire = new Material("cabo", 1, 0, 1);
+        var section = new Section("cabo", 1, 1e-6, 1e-6, 1e-6);
+        var (nextNode, nextMember) = (model.Nodes.Max(n => n.Id), model.Members.Max(m => m.Id));
+        var arms = new Dictionary<Node, List<Node>>();
+        foreach (var tendon in tendons)
+        {
+            var points = tendon.Path.Select((p, i) => p + new Vector3(0, 0, tendon.Eccentricities[i])).ToList();
+            var ends = points.Select((p, i) =>
+            {
+                var slab = model.Nodes.MinBy(n => (new Vector3(n.X, n.Y, n.Z) - tendon.Path[i]).Length)!;
+                if (tendon.Eccentricities[i] == 0)
+                {
+                    return slab;
+                }
+
+                var end = model.AddNode(++nextNode, p.X, p.Y, p.Z);
+                (arms.TryGetValue(slab, out var list) ? list : arms[slab] = new List<Node>()).Add(end);
+                return end;
+            }).ToList();
+            // Atrito de cada ancoragem ativa, no meio do trecho.
+            var spans = points.Zip(points.Skip(1), (a, b) => b - a).ToList();
+            var total = spans.Sum(d => d.Length);
+            double Bend(int i) => Math.Atan2(Vector3.Cross(spans[i - 1], spans[i]).Length, Vector3.Dot(spans[i - 1], spans[i]));
+            double Middle(int i) => spans.Take(i).Sum(d => d.Length) + spans[i].Length / 2;
+            double Friction(double angle, double s) => tendon.JackingForce * Math.Exp(-friction * angle - wobble * s);
+            var forces = spans.Select((_, i) =>
+            {
+                var first = Friction(Enumerable.Range(1, i).Sum(Bend), Middle(i));
+                return tendon.BothEnds ? Math.Max(first, Friction(Enumerable.Range(i + 1, spans.Count - 1 - i).Sum(Bend), total - Middle(i))) : first;
+            }).ToArray();
+            if (tendon.AnchorSlip > 0)
+            {
+                // Parábola: desvio constante por metro, P(s) = P0·e^(−c·s). O recuo w sai de Ep·Ap·δ = 2·∫₀ʷ (P(s) − P(w))·ds;
+                // se passa da outra ponta, a sobra se reparte por igual.
+                var c = friction * Bend(1) / spans[1].Length + wobble;
+                double P(double s) => tendon.JackingForce * Math.Exp(-c * s);
+                double Area(double w) => 2 * ((tendon.JackingForce - P(w)) / c - w * P(w));
+                var slip = tendon.Ep * tendon.Area!.Value * tendon.AnchorSlip;
+                var (w, over) = (total, 0.0);
+                if (Area(total) < slip)
+                {
+                    over = (slip - Area(total)) / total;
+                }
+                else
+                {
+                    for (var (lo, hi) = (0.0, total); hi - lo > 1e-9;)
+                    {
+                        w = (lo + hi) / 2;
+                        if (Area(w) < slip) lo = w; else hi = w;
+                    }
+                }
+
+                Output.WriteLine($"cabo {tendon.Name}: recuo da cravação {w:F2} m de {total:F2} m, sobra {over:F2} kN; ancoragem {forces[0]:F1} → {2 * P(w) - P(Middle(0)) - over:F1} kN");
+                forces = forces.Select((f, i) => Middle(i) < w ? 2 * P(w) - P(Middle(i)) - over : f).ToArray();
+            }
+
+            for (var i = 0; i < spans.Count; i++)
+            {
+                var member = model.AddMember(new Member(++nextMember, ends[i], ends[i + 1], section, wire));
+                tendonLoad.Add(new MemberElongation(member, -forces[i] * (1 - shortening) * spans[i].Length)); // EA = 1
+            }
+        }
+
+        foreach (var (slab, ends) in arms)
+        {
+            model.AddRigidBody($"cabo {slab.Id}", ends.Prepend(slab).ToArray());
+        }
+
+        var (_, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(tendonLoad) }, 1e-6);
+        Assert.True(opensees.Export.Supported, "Exportação bloqueada: " + string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+        var cable = opensees.Results.Statics.Single().Displacements;
+        var expected = LinearStaticAnalysis.Run(equivalent, load);
+        var without = LinearStaticAnalysis.Run(bare, bareLoad);
+
+        // O caso tem peso próprio e sobrecarga: a protensão precisa mudar a flecha para o teste valer.
+        var scale = equivalent.Nodes.Max(n => Math.Abs(expected.Displacement(n.Id).Uz));
+        var middle = equivalent.Nodes.MinBy(n => Math.Abs(n.X - 4) + Math.Abs(n.Y - 3) + Math.Abs(n.Z - 3))!;
+        var middleBare = bare.Nodes.MinBy(n => Math.Abs(n.X - 4) + Math.Abs(n.Y - 3) + Math.Abs(n.Z - 3))!;
+        Output.WriteLine($"meio da laje: {without.Displacement(middleBare.Id).Uz * 1000:F3} mm sem cabos, {expected.Displacement(middle.Id).Uz * 1000:F3} mm com cabos, OpenSees {cable[middle.Id].Uz * 1000:F3} mm");
+        Assert.True(Math.Abs(without.Displacement(middleBare.Id).Uz - expected.Displacement(middle.Id).Uz) > 0.1 * Math.Abs(without.Displacement(middleBare.Id).Uz));
+        var worst = equivalent.Nodes.Max(n =>
+        {
+            var (a, b) = (expected.Displacement(n.Id), cable[n.Id]);
+            return Math.Max(Math.Abs(a.Ux - b.Ux), Math.Max(Math.Abs(a.Uy - b.Uy), Math.Abs(a.Uz - b.Uz))) / scale;
+        });
+        Output.WriteLine($"maior diferença: {worst:E2}");
+        Assert.True(worst < 1e-3, $"diferença {worst:E2}");
+    }
+}

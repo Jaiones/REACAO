@@ -8,6 +8,8 @@ O instalador leva o programa, o servidor do assistente (`Reacao.Mcp`) e o .NET d
 | macOS 14 ou mais novo, Apple Silicon | `Reacao-<versão>-osx-arm64.dmg` | arrastar para Aplicativos |
 | macOS 14 ou mais novo, Intel | `Reacao-<versão>-osx-x64.dmg` | arrastar para Aplicativos |
 
+O instalador liga o `.reacao` ao programa: o duplo clique no arquivo abre o Reação.
+
 ## Baixar do GitHub
 
 O workflow **Instaladores** gera os três, instala e abre o programa em cada sistema. Ele roda nos PRs que mexem nos instaladores e à mão, em **Actions > Instaladores > Run workflow**. Os arquivos ficam em **Artifacts**, no fim da página da execução. Nada disso cria tag nem release.
@@ -22,6 +24,10 @@ bash scripts/instaladores/gerar.sh win-x64
 - **macOS:** troque por `osx-arm64` ou `osx-x64`; só roda num Mac.
 
 O arquivo sai em `saida/instaladores/`. A versão vem do `<Version>` do `Reacao.App.csproj`.
+
+## Ícones
+
+Ficam em `src/Reacao.App/Assets/Icones`: `programa` (o R do logotipo) e `arquivo` (o `.reacao`), cada um com o desenho em `.svg` e as versões `.ico` (Windows) e `.icns` (macOS). Para trocar, substitua os arquivos com os mesmos nomes; o `.ico` leva os tamanhos de 16 a 256 px e o `.icns`, até 1024 px.
 
 ## Aviso ao abrir
 

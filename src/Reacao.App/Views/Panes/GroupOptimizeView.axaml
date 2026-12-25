@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.GroupOptimizeView"
+             x:DataType="p:GroupOptimizeViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <!-- Proposta da troca pelo mais leve por grupo: marcar os grupos e aplicar (um passo de desfazer). -->
+  <DockPanel Margin="12">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+      <CheckBox Content="{l:Tr optgroups.drift}" IsChecked="{Binding LimitDrift}" IsEnabled="{Binding !IsBusy}" />
+      <TextBox Text="{Binding DriftText}" Width="60" IsEnabled="{Binding LimitDrift}" />
+      <CheckBox Content="{l:Tr optgroups.secondOrder}" IsChecked="{Binding SecondOrder}" IsEnabled="{Binding !IsBusy}" Margin="12,0,0,0"
+                ToolTip.Tip="{l:Tr optgroups.secondOrder.tip}" />
+    </StackPanel>
+    <CheckBox DockPanel.Dock="Top" Content="{l:Tr optgroups.byUserGroups}" IsChecked="{Binding ByUserGroups}"
+              IsVisible="{Binding HasUserGroups}" IsEnabled="{Binding !IsBusy}" Margin="0,0,0,8" />
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,10,0,0">
+      <Button x:Name="OkButton" Classes="accent" Content="{l:Tr optgroups.apply}" IsEnabled="{Binding !IsBusy}" />
+      <Button x:Name="StopButton" Content="{l:Tr optgroups.stop}" IsVisible="{Binding IsBusy}" />
+      <Button x:Name="CancelButton" Content="{l:Tr optgroups.close}" />
+    </StackPanel>
+    <ProgressBar DockPanel.Dock="Bottom" IsIndeterminate="True" IsVisible="{Binding IsBusy}" Margin="0,8,0,0" />
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" />
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Totals}" FontWeight="SemiBold" FontSize="12" Margin="0,8,0,0" />
+    <DataGrid ItemsSource="{Binding Rows}" x:CompileBindings="False" AutoGenerateColumns="False" CanUserReorderColumns="False"
+              GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+      <DataGrid.Columns>
+        <DataGridTemplateColumn Header="" Width="32">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <CheckBox IsChecked="{Binding Include}" IsEnabled="{Binding CanInclude}" HorizontalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTextColumn Header="{l:Tr optgroups.col.group}" Binding="{Binding Name}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr optgroups.col.count}" Binding="{Binding Count}" Width="60" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr optgroups.col.before}" Binding="{Binding Before}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr optgroups.col.after}" Binding="{Binding After}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr optgroups.col.massBefore}" Binding="{Binding MassBefore}" Width="90" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr optgroups.col.massAfter}" Binding="{Binding MassAfter}" Width="90" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr optgroups.col.utilization}" Binding="{Binding Percent}" Width="90" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr optgroups.col.status}" Binding="{Binding Status}" Width="120" IsReadOnly="True" />
+      </DataGrid.Columns>
+    </DataGrid>
+  </DockPanel>
+</UserControl>

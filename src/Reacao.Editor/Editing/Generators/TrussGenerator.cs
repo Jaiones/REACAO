@@ -28,7 +28,7 @@ public static partial class GeneratorEdits
     /// Linhas de uma treliça plana (roteiro 5.2c) no plano vertical que passa pela origem, ao longo de X (ou de Y): vão
     /// <paramref name="span"/> em <paramref name="panels"/> painéis iguais (número par), banzo inferior reto e superior
     /// com altura <paramref name="endHeight"/> nos apoios e <paramref name="midHeight"/> no meio. Alturas iguais dão
-    /// banzos paralelos; a do meio maior dá o banzo curvo; a dos apoios nula dá a treliça triangular. Medidas em m.
+    /// banzos paralelos; a do meio maior dá o banzo curvo (parábola); a dos apoios nula dá a treliça triangular, em duas águas retas. Medidas em m.
     /// </summary>
     public static IReadOnlyList<TrussLine> TrussLines(Vec3 origin, TrussPattern pattern, double span, int panels, double endHeight,
         double midHeight, bool alongY = false)
@@ -47,6 +47,9 @@ public static partial class GeneratorEdits
         Vec3 Top(int i)
         {
             var t = (double)i / n;
+            // Triangular (apoio nulo): duas águas retas; a parábola seria o funicular das cargas nos nós e zeraria as diagonais.
+            if (endHeight <= DrawEdits.MergeTolerance)
+                return At(span * t, midHeight * (1 - Math.Abs(2 * t - 1)));
             return At(span * t, endHeight + (midHeight - endHeight) * 4 * t * (1 - t));
         }
 
@@ -91,6 +94,7 @@ public static partial class GeneratorEdits
     /// <summary>
     /// Treliça plana: barras de <see cref="TrussLines"/>, todas rotuladas (treliça), com a seção de banzo e a de diagonal e
     /// montante. Apoio fixo (rótula) no primeiro nó da base e rótula móvel ao longo do vão no último: a treliça biapoiada.
+    /// O banzo inferior vira um grupo de flecha com L/250, para a flecha da treliça inteira.
     /// </summary>
     public static EditCommand Truss(Vec3 origin, TrussPattern pattern, double span, int panels, double endHeight, double midHeight,
         bool alongY, Section chord, Section web, Material material)
@@ -98,9 +102,21 @@ public static partial class GeneratorEdits
         var lines = TrussLines(origin, pattern, span, panels, endHeight, midHeight, alongY);
         return new EditCommand("edit.generateTruss", d =>
         {
+            var before = d.Members.Keys.ToHashSet();
             foreach (var l in lines)
                 d = DrawEdits.AddMember(l.Start, l.End, l.Role == MemberRole.Beam ? chord : web, material, MemberKind.Truss, l.Role).Apply(d);
             var (first, last) = TrussSupports(origin, span, alongY);
+            // Flecha da treliça inteira: grupo de flecha no banzo inferior, de apoio a apoio, com L/250 (ABNT NBR 8800:2024,
+            // Tabela B.1, vigas de cobertura); sem ele cada barra mede a flecha só entre os próprios nós.
+            var bottom = d.Members.Values.Where(m => !before.Contains(m.Id) && m.Design?.Role == MemberRole.Beam && Math.Abs(m.Start.Z - origin.Z) < DrawEdits.MergeTolerance
+                    && Math.Abs(m.End.Z - origin.Z) < DrawEdits.MergeTolerance)
+                .OrderBy(m => alongY ? Math.Min(m.Start.Y, m.End.Y) : Math.Min(m.Start.X, m.End.X)).Select(m => m.Id).ToList();
+            if (bottom.Count > 1 && d.DeflectionGroups.All(g => !g.Members.Intersect(bottom).Any()))
+                d = d with
+                {
+                    DeflectionGroups = d.DeflectionGroups.Add(new DeflectionGroup($"Treliça {d.DeflectionGroups.Count + 1}", bottom,
+                        new DeflectionLimits { Total = new DeflectionLimit(250) })),
+                };
             d = DrawEdits.SetSupports([DrawEdits.NodeAt(d, first)!.Id], SupportType.Pinned).Apply(d);
             return DrawEdits.SetSupports([DrawEdits.NodeAt(d, last)!.Id], alongY ? SupportType.RollerY : SupportType.RollerX).Apply(d);
         }, lines.Count);

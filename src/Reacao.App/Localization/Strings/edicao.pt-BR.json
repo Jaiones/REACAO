@@ -352,12 +352,13 @@
   "edit.addSupportDisplacements": "deslocamento prescrito em {0} nó(s)",
   "tool.plate.prompt0": "Placa: clique no primeiro canto do contorno ou digite as coordenadas · Esc sai",
   "tool.plate.prompt1": "Placa: clique no próximo canto; no primeiro canto (ou em Fechar e gerar) fecha · Esc tira o último",
-  "tool.shellload.prompt": "Carga em placa: clique nos nós ou arraste uma janela sobre a placa · Esc sai",
+  "tool.shellload.prompt": "Carga em placa: clique na laje (vale para a laje inteira) ou nos nós; ou arraste uma janela sobre a placa · Esc sai",
   "tool.plate.corner": "{0} canto(s) no contorno.",
   "tool.plate.done": "Placa gerada: {0} elemento(s), {1} nó(s) novo(s), {2} barra(s) dividida(s) nos nós da malha.",
   "tool.plate.notSplit": "Placa gerada: {0} elemento(s), {1} nó(s) novo(s), {2} barra(s) dividida(s). As barras {3} têm seção variável ou empenamento restringido e não foram divididas: a placa só se liga a elas nas pontas.",
   "tool.shellLoad.done": "Pressão em {0} elemento(s) de placa.",
-  "tool.shellLoad.none": "Nenhum elemento de placa com todos os nós na escolha. Arraste a janela cobrindo a placa.",
+  "tool.shellLoad.none": "Nenhuma laje nem elemento de placa na escolha. Clique na laje ou arraste a janela cobrindo os nós da placa.",
+  "tool.shellLoad.plates": "Pressão em {0} laje(s) inteira(s).",
   "plate.note": "Clique os cantos do contorno, num plano qualquer. A laje fica como um objeto só (como no CYPE): a malha de elementos finitos é gerada no cálculo, com o tamanho pedido, e as barras sob a laje são divididas nos nós dela. Ligue \"Malha\" na barra de status para ver a malha.",
   "plate.thickness": "Espessura (m)",
   "plate.meshSize": "Malha até (m)",
@@ -558,6 +559,8 @@
   "composite.data.BottomPlateThickness": "Espessura da chapa de baixo",
   "composite.data.CutHeight": "Altura do meio perfil",
   "composite.data.HaunchDepth": "Altura da mísula",
+  "composite.data.OpeningPitch": "Passo das aberturas (centro a centro)",
+  "composite.data.OpeningTopLength": "Trecho reto do furo (a₀)",
   "composite.data.OpeningHeight": "Altura (ou diâmetro) do furo",
   "composite.data.FinalDepth": "Altura final da viga",
   "composite.data.SlabWidth": "Largura efetiva da laje",
@@ -571,5 +574,7 @@
   "composite.data.WeldLength": "Solda: comprimento do trecho",
   "composite.data.WeldSpacing": "Solda: espaçamento dos trechos",
   "composite.data.WeldLeg": "Solda: perna do filete",
-  "composite.data.SwapLegs": "Encostar a outra aba"
+  "composite.data.SwapLegs": "Encostar a outra aba",
+  "picker.second": "Segundo perfil",
+  "picker.second.same": "o mesmo perfil"
 }

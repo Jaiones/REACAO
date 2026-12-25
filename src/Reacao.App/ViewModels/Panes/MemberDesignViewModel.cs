@@ -333,6 +333,7 @@ public sealed partial class MemberDesignViewModel : Document
         var roles = designs.Select(x => x.Role).Distinct().ToList();
         _initialRole = roles.Count == 1 ? roles[0] : null;
         Role = Roles.FirstOrDefault(r => r.Value == _initialRole);
+        RefreshOptions();
 
         var consider = Flag(x => !x.ExcludeFromDesign, "design.consider");
         var checkOnly = Flag(x => x.CheckOnly, "design.checkOnly");

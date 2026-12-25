@@ -22,7 +22,7 @@ public static partial class ConnectionFem
         var checks = new List<PartCheck>();
         if (plastic is { Converged: false })
         {
-            checks.Add(new PartCheck(0, "Análise elastoplástica: não chegou à carga (mecanismo)", double.PositiveInfinity, false));
+            checks.Add(new PartCheck(0, "Análise elastoplástica: não convergiu antes da carga (mecanismo ou dificuldade numérica; inconclusiva)", double.PositiveInfinity, false));
         }
 
         checks.AddRange(plastic is { Converged: true }
@@ -108,7 +108,7 @@ public static partial class ConnectionFem
     private static SteelGrade MemberSteel(Member m)
     {
         // shortcut: aço da barra pelo nome do material; sem catálogo, MR250, até a barra guardar o aço.
-        var g = Catalogs.Materials.SteelGrades.Find(m.Material.Name) ?? Catalogs.Materials.SteelGrades.MR250;
+        var g = Catalogs.Materials.SteelGrades.Of(m.Material) ?? Catalogs.Materials.SteelGrades.MR250;
         return new SteelGrade(g.Fy, g.Fu, g.ElasticModulus, g.ShearModulus);
     }
 }

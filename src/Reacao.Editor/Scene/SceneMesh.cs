@@ -78,7 +78,7 @@ public sealed class SceneMesh
         {
             if (!face.Corners.All(InRange))
                 continue;
-            b.Begin(FaceKind.Shell, face.ShellId, color: ColorScale.Of(map!.Fraction(face.Value)));
+            b.Begin(FaceKind.Shell, face.ShellId, color: map!.Color(face.Value));
             b.Polygon(face.Corners);
             b.End();
         }

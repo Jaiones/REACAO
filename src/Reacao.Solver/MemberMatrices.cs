@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Reacao.Core.Model;
 using Reacao.Core.Validation;
 
@@ -809,37 +810,42 @@ internal static class MemberMatrices
     /// <summary>Bᵀ·K·B.</summary>
     public static double[,] ToGlobal(double[,] b, double[,] k)
     {
+        // As duas matrizes têm muitos zeros (b é quase diagonal por blocos): só os termos não nulos entram.
         var tmp = new double[Size, Size];
         for (var i = 0; i < Size; i++)
         {
-            for (var j = 0; j < Size; j++)
+            for (var p = 0; p < Size; p++)
             {
-                var s = 0.0;
-                for (var p = 0; p < Size; p++)
-                {
-                    s += k[i, p] * b[p, j];
-                }
-
-                tmp[i, j] = s;
+                AddScaled(tmp, i, k[i, p], b, p);
             }
         }
 
         var g = new double[Size, Size];
-        for (var i = 0; i < Size; i++)
+        for (var p = 0; p < Size; p++)
         {
-            for (var j = 0; j < Size; j++)
+            for (var i = 0; i < Size; i++)
             {
-                var s = 0.0;
-                for (var p = 0; p < Size; p++)
-                {
-                    s += b[p, i] * tmp[p, j];
-                }
-
-                g[i, j] = s;
+                AddScaled(g, i, b[p, i], tmp, p);
             }
         }
 
         return g;
+    }
+
+    /// <summary>Linha i do destino += fator · linha p da origem.</summary>
+    private static void AddScaled(double[,] target, int i, double factor, double[,] source, int p)
+    {
+        if (factor == 0)
+        {
+            return;
+        }
+
+        var from = MemoryMarshal.CreateReadOnlySpan(ref source[p, 0], Size);
+        var to = MemoryMarshal.CreateSpan(ref target[i, 0], Size);
+        for (var j = 0; j < Size; j++)
+        {
+            to[j] += factor * from[j];
+        }
     }
 
     public static double[] Multiply(double[,] a, double[] x)

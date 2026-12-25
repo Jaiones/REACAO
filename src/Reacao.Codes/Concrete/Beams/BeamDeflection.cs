@@ -16,7 +16,7 @@ public sealed record EquivalentStiffness(double EI, double Mr, double Ic, double
 /// Flecha de viga retangular de concreto armado pela ABNT NBR 6118:2023: momento de fissuração (17.3.1, α = 1,5 e
 /// fct,m), rigidez equivalente de Branson com estádio II em αe = Es/Ecs (17.3.2.1.1) e fator da flecha diferida αf
 /// (17.3.2.1.2). Unidades kN e m; Es = 210 GPa.
-/// shortcut: só seção retangular e barras nervuradas; T e I e a ponderação da Figura 17.3 entram com a fachada.
+/// T e L pelo <see cref="TeeStiffness"/> (α = 1,2). shortcut: barras nervuradas; seção I fica de fora.
 /// </summary>
 public static class BeamDeflection
 {
@@ -45,6 +45,53 @@ public static class BeamDeflection
             return new EquivalentStiffness(ecs * ic, mr, ic, iII, x) { Uncracked = true };
         var r3 = Math.Pow(mr / ma, 3);
         return new EquivalentStiffness(Math.Min(ecs * (r3 * ic + (1 - r3) * iII), ecs * ic), mr, ic, iII, x);
+    }
+
+    /// <summary>
+    /// Rigidez equivalente de viga T ou L (17.3.1 com α = 1,2 e 17.3.2.1.1): Ic e o centro de gravidade da seção bruta com a
+    /// mesa bf × hf no topo; com a mesa comprimida (momento positivo) o estádio II usa a mesa e, se x passa de hf, a alma
+    /// também; com a mesa tracionada (apoio) a parte comprimida é a alma, um retângulo bw. yt vai do centro de gravidade à
+    /// borda tracionada.
+    /// </summary>
+    public static EquivalentStiffness TeeStiffness(double bf, double hf, double bw, double h, double d, double As, double ma,
+        ConcreteDesignParameters concrete, double ecs, bool flangeCompressed)
+    {
+        if (!(bf >= bw && hf > 0 && hf < h && bw > 0 && d > 0 && d < h && As > 0 && ecs > 0))
+            throw new ArgumentException("Exige bf ≥ bw > 0, 0 < hf < h, As e Ecs maiores que zero e d < h.");
+        var (aFlange, aWeb) = (bf * hf, bw * (h - hf));
+        var ycg = (aFlange * hf / 2 + aWeb * (hf + (h - hf) / 2)) / (aFlange + aWeb);
+        var ic = bf * Math.Pow(hf, 3) / 12 + aFlange * Math.Pow(ycg - hf / 2, 2) + bw * Math.Pow(h - hf, 3) / 12 + aWeb * Math.Pow(hf + (h - hf) / 2 - ycg, 2);
+        var mr = 1.2 * concrete.Fctm * ic / (flangeCompressed ? h - ycg : ycg);
+
+        var aeAs = Es / ecs * As;
+        double x, iII;
+        var width = flangeCompressed ? bf : bw;
+        x = (-aeAs + Math.Sqrt(aeAs * aeAs + 2 * width * aeAs * d)) / width;
+        iII = width * x * x * x / 3 + aeAs * (d - x) * (d - x);
+        if (flangeCompressed && x > hf)
+        {
+            // bw·x²/2 + (bf − bw)·hf·(x − hf/2) = αe·As·(d − x)
+            var (qa, qb, qc) = (bw / 2, (bf - bw) * hf + aeAs, -((bf - bw) * hf * hf / 2 + aeAs * d));
+            x = (-qb + Math.Sqrt(qb * qb - 4 * qa * qc)) / (2 * qa);
+            iII = bw * x * x * x / 3 + (bf - bw) * Math.Pow(hf, 3) / 12 + (bf - bw) * hf * Math.Pow(x - hf / 2, 2) + aeAs * (d - x) * (d - x);
+        }
+
+        ma = Math.Abs(ma);
+        if (ma <= mr)
+            return new EquivalentStiffness(ecs * ic, mr, ic, iII, x) { Uncracked = true };
+        var r3 = Math.Pow(mr / ma, 3);
+        return new EquivalentStiffness(Math.Min(ecs * (r3 * ic + (1 - r3) * iII), ecs * ic), mr, ic, iII, x);
+    }
+
+    /// <summary>
+    /// Rigidez equivalente ponderada de um vão de viga contínua (17.3.2.1.1, Figura 17.3): trechos de momento negativo
+    /// junto aos apoios com comprimentos a1 e a2 (≈ 0,15·ℓ cada) e o de momento positivo no resto, cada um com a sua
+    /// armadura e o seu Ma. Um apoio sem momento negativo entra com a = 0.
+    /// </summary>
+    public static double WeightedStiffness(double length, double eiLeft, double a1, double eiSpan, double eiRight, double a2)
+    {
+        if (!(length > 0 && a1 >= 0 && a2 >= 0 && a1 + a2 < length)) throw new ArgumentException("Exige ℓ > 0 e 0 ≤ a1 + a2 < ℓ.");
+        return (eiLeft * a1 + eiSpan * (length - a1 - a2) + eiRight * a2) / length;
     }
 
     /// <summary>ξ(t) da flecha diferida: 0,68·0,996^t·t^0,32 até 70 meses e 2 acima (17.3.2.1.2), t em meses.</summary>

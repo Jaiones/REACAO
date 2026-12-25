@@ -6,8 +6,29 @@ namespace Reacao.Editor.Editing;
 
 public static partial class GeneratorEdits
 {
-    /// <summary>Uma barra do galpão: pontas e função (pilar, viga, terça ou tirante do contraventamento).</summary>
-    public readonly record struct ShedLine(Vec3 Start, Vec3 End, MemberRole Role);
+    /// <summary>
+    /// Uma barra do galpão: pontas e função (pilar, viga, terça ou tirante do contraventamento). Com linhas de corrente,
+    /// a terça de um módulo se divide nas correntes: <see cref="Piece"/> numera a terça inteira (as partes viram uma peça)
+    /// e <see cref="SagRod"/> marca as correntes. <see cref="Girt"/> marca as longarinas de fechamento lateral (função de
+    /// terça, deitadas na parede); com longarinas, o pilar se divide nelas e também vira uma peça. <see cref="Post"/> marca
+    /// os pilaretes de oitão (função de pilar, girados para o vento no oitão).
+    /// </summary>
+    public readonly record struct ShedLine(Vec3 Start, Vec3 End, MemberRole Role, int Piece = -1, bool SagRod = false, bool Girt = false,
+        bool Post = false, bool Mezzanine = false, bool SlottedEnd = false, bool Crane = false);
+
+/// <summary>
+/// Ponte rolante do galpão: em cada nave, um caminho de rolamento junto a cada fila de pilares, na altura
+/// <paramref name="Height"/> (eixo da viga, a partir da base), afastado <paramref name="Offset"/> do eixo do pilar para
+/// dentro da nave, num consolo engastado no pilar. A viga de rolamento é biapoiada em cada módulo. As cargas da ponte
+/// vão em casos por posição, a cada <paramref name="Step"/>, num grupo alternativo (NBR 6120:2019, Anexo C).
+/// </summary>
+/// <param name="Beam">Seção da viga de rolamento.</param>
+/// <param name="Wheels">Rodas e forças da ponte (<see cref="Reacao.Codes.Nbr.CraneWheels"/>).</param>
+/// <param name="Bracket">Seção do consolo; nulo usa a do pilar.</param>
+/// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela B.1: 600 para
+/// pontes de capacidade nominal abaixo de 200 kN, 800 de 200 kN para cima).</param>
+public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.CraneWheels Wheels, double Offset = 0.5, double Step = 1.0,
+    Section? Bracket = null, double DeflectionRatio = 600);
 
     /// <summary>
     /// Linhas de um galpão de duas águas (roteiro 5.2b). Pórticos transversais ao longo de X, com vão
@@ -15,10 +36,102 @@ public static partial class GeneratorEdits
     /// <paramref name="eave"/> e cumeeira no meio do vão em <paramref name="ridge"/>. Cada água se divide em
     /// <paramref name="purlinSpaces"/> trechos iguais, com uma terça em cada divisão (beiral e cumeeira incluídos), e as
     /// vigas do pórtico se dividem nas terças. Contraventamento em X na cobertura e nas duas paredes laterais dos módulos
-    /// das pontas. Medidas em m.
+    /// das pontas. Medidas em m. Com <paramref name="sagRods"/> linhas de corrente por módulo, igualmente espaçadas,
+    /// cada terça se divide nas correntes e as correntes ligam as terças vizinhas de beiral a beiral. Com
+    /// <paramref name="girtSpaces"/> trechos por parede lateral, há uma longarina em cada divisão da altura do pilar (a de
+    /// cima é a terça do beiral), dividida nas correntes como as terças, com correntes verticais da primeira longarina
+    /// até o beiral. Com <paramref name="gableEnds"/>, os oitões ganham <paramref name="gablePosts"/> pilaretes igualmente
+    /// espaçados, da base à viga do pórtico da ponta (que se divide no topo de cada um), e longarinas nas mesmas alturas das
+    /// laterais, de pilar a pilarete, sem correntes. O número de pilaretes é par, para nenhum cair sob a cumeeira (a junta
+    /// das vigas fica livre); 0 escolhe o menor par com vão entre pilaretes até o maior módulo. Com <paramref name="naves"/>
+    /// maior que 1, as naves iguais ficam lado a lado em X e dividem a fila de pilares do meio, sem parede (sem longarinas,
+    /// correntes de parede nem X de parede) e com a terça do beiral uma só. Com <paramref name="mezzanineWidth"/> maior que
+    /// zero, a 1ª nave ganha um mezanino junto da parede esquerda, em toda a extensão, na altura
+    /// <paramref name="mezzanineHeight"/>: uma viga principal por pórtico (do pilar, que se divide ali, a um pilar novo do
+    /// mezanino), vigas secundárias ao longo de Y a cada 2,5 m no máximo e X na fila dos pilares do mezanino nos módulos
+    /// das pontas (marcadas com <see cref="ShedLine.Mezzanine"/>).
     /// </summary>
-    public static IReadOnlyList<ShedLine> ShedLines(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces)
+    public static IReadOnlyList<ShedLine> ShedLines(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
+        int sagRods = 0, int girtSpaces = 0, bool gableEnds = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
+        double craneHeight = 0, double craneOffset = 0.5)
     {
+        if (naves < 1)
+            throw new ArgumentException("O galpão precisa de pelo menos uma nave.");
+        var mezzanine = mezzanineWidth > 0;
+        if (mezzanine && (!(mezzanineWidth < span - DrawEdits.MergeTolerance) || !(mezzanineHeight > DrawEdits.MergeTolerance) || !(mezzanineHeight < eave - DrawEdits.MergeTolerance)))
+            throw new ArgumentException("O mezanino precisa de largura menor que o vão e altura entre a base e o topo dos pilares.");
+        var crane = craneHeight > 0;
+        if (crane && (!(craneHeight < eave - DrawEdits.MergeTolerance) || !(craneOffset > DrawEdits.MergeTolerance) || !(craneOffset < span / 2)))
+            throw new ArgumentException("A viga de rolamento precisa ficar abaixo do topo dos pilares, com o consolo entre o pilar e o meio do vão.");
+        var lines = new List<ShedLine>();
+        var seen = new HashSet<(long, long, long, long, long, long)>();
+        static long R(double v) => (long)Math.Round(v * 1e6);
+        var pieces = 0;
+        for (var k = 0; k < naves; k++)
+        {
+            var nave = ShedNave(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts,
+                leftWall: k == 0, rightWall: k == naves - 1, mezzanineHeight: k == 0 && mezzanine ? mezzanineHeight : 0, craneHeight: craneHeight);
+            foreach (var l in nave)
+            {
+                // Fila de pilares e terça do beiral comuns a duas naves entram uma vez.
+                if (seen.Add((R(l.Start.X), R(l.Start.Y), R(l.Start.Z), R(l.End.X), R(l.End.Y), R(l.End.Z))))
+                    lines.Add(l.Piece >= 0 ? l with { Piece = l.Piece + pieces } : l);
+            }
+
+            pieces += nave.Where(l => l.Piece >= 0).Select(l => l.Piece + 1).DefaultIfEmpty(0).Max();
+        }
+
+        if (crane)
+        {
+            // Em cada pórtico, um consolo de cada pilar da nave para dentro; a viga de rolamento liga os consolos ao longo de Y.
+            var frames = Cumulative(bays).ToList();
+            for (var k = 0; k < naves; k++)
+                foreach (var (x, e) in new[] { (span * k, craneOffset), (span * (k + 1), -craneOffset) })
+                {
+                    Vec3 At(double y, double dx) => origin + new Vec3(x + dx, y, craneHeight);
+                    foreach (var y in frames)
+                        lines.Add(new(At(y, 0), At(y, e), MemberRole.Beam, Crane: true));
+                    for (var i = 0; i + 1 < frames.Count; i++)
+                        lines.Add(new(At(frames[i], e), At(frames[i + 1], e), MemberRole.Beam, Crane: true));
+                }
+        }
+
+        if (mezzanine)
+        {
+            var (w, h) = (mezzanineWidth, mezzanineHeight);
+            var frames = Cumulative(bays).Select(y => origin + new Vec3(0, y, h)).ToList();
+            var spaces = (int)Math.Ceiling(w / 2.5 - 1e-9);
+            var xs = Enumerable.Range(0, spaces + 1).Select(i => w * i / spaces).ToList();
+            foreach (var f in frames)
+            {
+                lines.Add(new(f + new Vec3(w, 0, -h), f + new Vec3(w, 0, 0), MemberRole.Column, Mezzanine: true));
+                for (var i = 0; i < spaces; i++)
+                    lines.Add(new(f + new Vec3(xs[i], 0, 0), f + new Vec3(xs[i + 1], 0, 0), MemberRole.Beam, spaces > 1 ? pieces : -1, Mezzanine: true));
+                pieces++;
+            }
+
+            for (var k = 0; k + 1 < frames.Count; k++)
+                foreach (var x in xs)
+                    lines.Add(new(frames[k] + new Vec3(x, 0, 0), frames[k + 1] + new Vec3(x, 0, 0), MemberRole.Beam, Mezzanine: true));
+            foreach (var k in new[] { 0, bays.Count - 1 }.Distinct())
+            {
+                lines.Add(new(frames[k] + new Vec3(w, 0, -h), frames[k + 1] + new Vec3(w, 0, 0), MemberRole.Tie, Mezzanine: true));
+                lines.Add(new(frames[k] + new Vec3(w, 0, 0), frames[k + 1] + new Vec3(w, 0, -h), MemberRole.Tie, Mezzanine: true));
+            }
+        }
+
+        return lines;
+    }
+
+    private static List<ShedLine> ShedNave(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
+        int sagRods, int girtSpaces, bool gableEnds, int gablePosts, bool leftWall, bool rightWall, double mezzanineHeight, double craneHeight)
+    {
+        if (gableEnds && (gablePosts < 0 || gablePosts % 2 == 1))
+            throw new ArgumentException("O número de pilaretes do oitão precisa ser par: com número ímpar, um pilarete cai sob a cumeeira e interfere na junta das vigas.");
+        if (sagRods < 0)
+            throw new ArgumentException("O número de linhas de corrente não pode ser negativo.");
+        if (girtSpaces < 0)
+            throw new ArgumentException("O número de trechos entre longarinas não pode ser negativo.");
         if (bays is null || bays.Count == 0)
             throw new ArgumentException("O galpão precisa de pelo menos um módulo.");
         if (bays.Append(span).Append(eave).Any(v => !double.IsFinite(v) || v <= DrawEdits.MergeTolerance))
@@ -43,17 +156,76 @@ public static partial class GeneratorEdits
 
         var roofs = frames.Select(Roof).ToList();
         var lines = new List<ShedLine>();
+        var piece = 0;
+        // Alturas das longarinas, sem a base e sem o beiral (lá já há a terça).
+        var girts = Enumerable.Range(1, Math.Max(0, girtSpaces - 1)).Select(i => eave * i / girtSpaces).ToList();
         for (var k = 0; k < frames.Count; k++)
         {
             foreach (var right in new[] { false, true })
-                lines.Add(new(Base(frames[k], right), Top(frames[k], right), MemberRole.Column));
+            {
+                var wall = right ? rightWall : leftWall;
+                // O pilar da esquerda se divide também na viga do mezanino; os dois, no consolo da ponte rolante.
+                var heights = (wall ? girts : []).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
+                    .Distinct().Order().Prepend(0.0).Append(eave).ToList();
+                for (var h = 0; h + 1 < heights.Count; h++)
+                    lines.Add(new(Base(frames[k], right) + new Vec3(0, 0, heights[h]), Base(frames[k], right) + new Vec3(0, 0, heights[h + 1]),
+                        MemberRole.Column, heights.Count > 2 ? piece : -1));
+                piece++;
+            }
             for (var i = 0; i < 2 * n; i++)
                 lines.Add(new(roofs[k][i], roofs[k][i + 1], MemberRole.Beam));
         }
 
+        if (gableEnds)
+            foreach (var k in new[] { 0, frames.Count - 1 })
+            {
+                var posts = gablePosts > 0 ? gablePosts : 2 * (int)Math.Ceiling((span / bays.Max() - 1) / 2);
+                var stations = new List<double> { 0 };
+                for (var i = 1; i <= posts; i++)
+                {
+                    var x = span * i / (posts + 1);
+                    var foot = frames[k] + new Vec3(x, 0, 0);
+                    var top = foot + new Vec3(0, 0, eave + (ridge - eave) * (1 - Math.Abs(x - span / 2) / (span / 2)));
+                    var heights = girts.Select(z => foot + new Vec3(0, 0, z)).Prepend(foot).Append(top).ToList();
+                    for (var h = 0; h + 1 < heights.Count; h++)
+                        lines.Add(new(heights[h], heights[h + 1], MemberRole.Column, girts.Count > 0 ? piece : -1, Post: true));
+                    piece++;
+                    stations.Add(x);
+                }
+
+                stations.Add(span);
+                foreach (var z in girts)
+                    for (var s = 0; s + 1 < stations.Count; s++)
+                        // A longarina do oitão chega ao pilar da direita em furo oblongo: não amarra a abertura do pórtico da ponta.
+                        lines.Add(new(frames[k] + new Vec3(stations[s], 0, z), frames[k] + new Vec3(stations[s + 1], 0, z), MemberRole.Purlin, Girt: true,
+                            SlottedEnd: s + 2 == stations.Count));
+            }
+
         for (var k = 0; k < bays.Count; k++)
-            for (var i = 0; i <= 2 * n; i++)
-                lines.Add(new(roofs[k][i], roofs[k + 1][i], MemberRole.Purlin));
+        {
+            Vec3 At(int i, int j) => roofs[k][i] + (roofs[k + 1][i] - roofs[k][i]) * ((double)j / (sagRods + 1));
+            for (var i = 0; i <= 2 * n; i++, piece++)
+                for (var j = 0; j <= sagRods; j++)
+                    lines.Add(new(At(i, j), At(i, j + 1), MemberRole.Purlin, sagRods > 0 ? piece : -1));
+            for (var j = 1; j <= sagRods; j++)
+                for (var i = 0; i < 2 * n; i++)
+                    lines.Add(new(At(i, j), At(i + 1, j), MemberRole.Tie, SagRod: true));
+
+            foreach (var right in new[] { false, true }.Where(r => r ? rightWall : leftWall))
+            {
+                Vec3 Wall(double z, int j) => Base(frames[k], right) + (frames[k + 1] - frames[k]) * ((double)j / (sagRods + 1)) + new Vec3(0, 0, z);
+                foreach (var z in girts)
+                {
+                    for (var j = 0; j <= sagRods; j++)
+                        lines.Add(new(Wall(z, j), Wall(z, j + 1), MemberRole.Purlin, sagRods > 0 ? piece : -1, Girt: true));
+                    piece++;
+                }
+
+                for (var j = 1; j <= sagRods && girts.Count > 0; j++)
+                    for (var g = 0; g < girts.Count; g++)
+                        lines.Add(new(Wall(girts[g], j), Wall(g + 1 < girts.Count ? girts[g + 1] : eave, j), MemberRole.Tie, SagRod: true));
+            }
+        }
 
         foreach (var k in new[] { 0, bays.Count - 1 }.Distinct())
         {
@@ -63,7 +235,7 @@ public static partial class GeneratorEdits
                 lines.Add(new(roofs[k][i + 1], roofs[k + 1][i], MemberRole.Tie));
             }
 
-            foreach (var right in new[] { false, true })
+            foreach (var right in new[] { false, true }.Where(r => r ? rightWall : leftWall))
             {
                 lines.Add(new(Base(frames[k], right), Top(frames[k + 1], right), MemberRole.Tie));
                 lines.Add(new(Top(frames[k], right), Base(frames[k + 1], right), MemberRole.Tie));
@@ -74,33 +246,288 @@ public static partial class GeneratorEdits
     }
 
     /// <summary>Pontos da base do galpão (os pés dos pilares), onde vão os apoios.</summary>
-    public static IReadOnlyList<Vec3> ShedBase(IReadOnlyList<ShedLine> lines) =>
-        lines.Where(l => l.Role == MemberRole.Column).Select(l => l.Start).ToList();
+    public static IReadOnlyList<Vec3> ShedBase(IReadOnlyList<ShedLine> lines)
+    {
+        var columns = lines.Where(l => l.Role == MemberRole.Column).ToList();
+        var bottom = columns.Count == 0 ? 0 : columns.Min(l => l.Start.Z);
+        return columns.Where(l => Math.Abs(l.Start.Z - bottom) <= DrawEdits.MergeTolerance).Select(l => l.Start).ToList();
+    }
+
+    /// <summary>
+    /// Panos de carga do galpão, para o vento e as cargas de cobertura: as duas paredes laterais, as duas de oitão (com a
+    /// ponta da cumeeira) e as duas águas, no contorno externo dos pórticos das pontas.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<Vec3>> ShedPanels(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge)
+    {
+        var length = bays.Sum();
+        Vec3 P(double x, double y, double z) => origin + new Vec3(x, y, z);
+        var half = span / 2;
+        return
+        [
+            [P(0, 0, 0), P(0, length, 0), P(0, length, eave), P(0, 0, eave)],
+            [P(span, 0, 0), P(span, 0, eave), P(span, length, eave), P(span, length, 0)],
+            [P(0, 0, 0), P(0, 0, eave), P(half, 0, ridge), P(span, 0, eave), P(span, 0, 0)],
+            [P(0, length, 0), P(span, length, 0), P(span, length, eave), P(half, length, ridge), P(0, length, eave)],
+            [P(0, 0, eave), P(0, length, eave), P(half, length, ridge), P(half, 0, ridge)],
+            [P(half, 0, ridge), P(half, length, ridge), P(span, length, eave), P(span, 0, eave)],
+        ];
+    }
 
     /// <summary>
     /// Galpão: barras de <see cref="ShedLines"/> com a seção de cada função; os tirantes do contraventamento só trabalham
-    /// à tração, como os do <see cref="BracingEdits.AddX"/>. O apoio escolhido vai nos pés dos pilares.
+    /// à tração, como os do <see cref="BracingEdits.AddX"/>. O apoio escolhido vai nos pés dos pilares; com
+    /// <paramref name="loadPanels"/>, também os panos de <see cref="ShedPanels"/>.
     /// </summary>
+    /// <remarks>
+    /// Com linhas de corrente (<paramref name="sagRods"/>), as partes de cada terça viram uma peça (ADR 00197): K·L no
+    /// eixo forte e flecha pela terça inteira, e a mesa superior travada nas correntes, o que dá o K·L do eixo fraco e o
+    /// L_b (decisão de 22/12, <c>BucklingLengths.WeakAxis</c>). As correntes só trabalham à tração, com a seção
+    /// <paramref name="sagRod"/> (sem ela, a do contraventamento). As longarinas (<paramref name="girtSpaces"/>) usam a
+    /// seção <paramref name="girt"/> (sem ela, a da terça) deitada (giro de 90°, eixo forte para o vento na parede) e,
+    /// com correntes, viram peças como as terças; os pilares divididos nas longarinas viram uma peça cada. Os pilaretes de
+    /// oitão (<paramref name="gableEnds"/>) usam <paramref name="gablePost"/> (sem ela, a do pilar), girados 90° para
+    /// o vento no oitão, com o topo em furo oblongo vertical (sem força axial nem momento para a viga). Os pilares e pilaretes divididos nas longarinas ficam travados nelas (K·L do eixo fraco).
+    /// Com <paramref name="steelSheeting"/> (telha de aço parafusada), terças e longarinas ganham o critério "Galpão · terças e
+    /// longarinas", que leva a mesa livre na sucção ao Anexo F da ABNT NBR 14762:2010.
+    /// Com <paramref name="simplySupportedPurlins"/>, terças e longarinas ficam biapoiadas em cada módulo (momentos
+    /// liberados nas pontas, como na ligação parafusada comum), sem momento negativo sobre os pórticos.
+    /// </remarks>
     public static EditCommand Shed(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
-        Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport)
+        Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false,
+        int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null,
+        bool simplySupportedPurlins = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
+        Section? mezzanineBeam = null, Section? mezzanineColumn = null, bool steelSheeting = false, ShedCrane? crane = null)
     {
-        var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces);
+        var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts, naves, mezzanineWidth, mezzanineHeight,
+            crane?.Height ?? 0, crane?.Offset ?? 0.5);
+        static bool Round(Section s) => Catalog.ProfileFamilies.Of(s)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
         return new EditCommand("edit.generateShed", d =>
         {
+            var pieces = new Dictionary<int, List<int>>();
+            var (mezzanineColumns, mezzanineBeams) = (new List<int>(), new List<int>());
+            var (brackets, runways) = (new List<int>(), new List<int>());
+            var diagonals = new List<int>();
             foreach (var l in lines)
             {
+                var bracket = l.Crane && Math.Abs(l.Start.Y - l.End.Y) < 1e-9;
                 var section = l.Role switch
                 {
+                    _ when bracket => crane!.Bracket ?? column,
+                    _ when l.Crane => crane!.Beam,
+                    MemberRole.Column when l.Mezzanine => mezzanineColumn ?? column,
+                    MemberRole.Beam when l.Mezzanine => mezzanineBeam ?? rafter,
+                    MemberRole.Column when l.Post => gablePost ?? column,
                     MemberRole.Column => column,
                     MemberRole.Beam => rafter,
+                    MemberRole.Purlin when l.Girt => girt ?? purlin,
                     MemberRole.Purlin => purlin,
+                    _ when l.SagRod => sagRod ?? brace,
                     _ => brace,
                 };
-                d = DrawEdits.AddMember(l.Start, l.End, section, material, MemberKinds.ForRole(l.Role), l.Role).Apply(d);
+                var id = d.NextMemberId;
+                // O topo do pilarete cai no meio da viga do pórtico da ponta: ela se divide ali.
+                d = DrawEdits.AddMember(l.Start, l.End, section, material, MemberKinds.ForRole(l.Role), l.Role, nodeAtCrossings: l.Post).Apply(d);
+                // Corrente e X de barra redonda são montados apertados: fora do limite de esbeltez 300 (NBR 8800, 5.2.8.1).
+                if (l.Role == MemberRole.Tie && Round(section) && d.Members.TryGetValue(id, out var tie))
+                    d = d with { Members = d.Members.SetItem(id, tie.With(design: (tie.Design ?? new MemberDesign { Role = MemberRole.Tie }) with { Pretensioned = true })) };
+                if ((l.Girt || l.Post) && d.Members.TryGetValue(id, out var added))
+                    d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: Math.PI / 2)) };
+                // Topo do pilarete com furo oblongo vertical, o detalhe usual: só leva à viga a reação horizontal do vento,
+                // sem escorar a viga da ponta (que senão desce menos que os pórticos internos e comprime as terças).
+                if (l.SlottedEnd && d.Members.TryGetValue(id, out var slotted))
+                    d = d with { Members = d.Members.SetItem(id, slotted.WithConnections(slotted.ConnectionAtStart, slotted.ConnectionAtEnd with { Fx = 0 })) };
+                if (l.Post && !lines.Any(o => o.Post && o.Start == l.End) && d.Members.TryGetValue(id, out var postTop))
+                    d = d with { Members = d.Members.SetItem(id, postTop.WithConnections(postTop.ConnectionAtStart, new EndConnection(Fx: 0, My: 0, Mz: 0))) };
+                if (l.Piece >= 0 && d.Members.ContainsKey(id))
+                    (pieces.TryGetValue(l.Piece, out var list) ? list : pieces[l.Piece] = []).Add(id);
+                if (l.Role == MemberRole.Tie && !l.SagRod && d.Members.ContainsKey(id))
+                    diagonals.Add(id);
+                if (l.Crane && d.Members.ContainsKey(id))
+                    (bracket ? brackets : runways).Add(id);
+                if (l.Mezzanine && l.Role != MemberRole.Tie && d.Members.TryGetValue(id, out var floor))
+                    (floor.Design?.Role == MemberRole.Column ? mezzanineColumns : mezzanineBeams).Add(id);
             }
 
+            if (simplySupportedPurlins)
+            {
+                // Pontas de cada terça ou longarina no pórtico: a primeira e a última parte da peça, ou a barra inteira.
+                var spans = pieces.Values.Concat(d.Members.Values
+                    .Where(m => m.Design?.Role == MemberRole.Purlin && !pieces.Values.Any(p => p.Contains(m.Id))).Select(m => new List<int> { m.Id }))
+                    .Where(p => d.Members[p[0]].Design?.Role == MemberRole.Purlin);
+                var members = d.Members;
+                foreach (var span in spans)
+                {
+                    var (first, last) = (members[span[0]], members[span[^1]]);
+                    // Torção solta numa ponta: a terça biapoiada não leva torção ao pórtico (a NBR 14762 não a verifica).
+                    members = members.SetItem(first.Id, first.WithConnections(new EndConnection(Mx: 0, My: 0, Mz: 0), first.ConnectionAtEnd));
+                    last = members[last.Id];
+                    members = members.SetItem(last.Id, last.WithConnections(last.ConnectionAtStart, last.ConnectionAtEnd with { My = 0, Mz = 0 }));
+                }
+
+                d = d with { Members = members };
+            }
+
+            foreach (var ids in pieces.Values.Where(p => p.Count > 1))
+            {
+                // Travamentos da mesa superior nas correntes (ou nas longarinas, no pilar), em metros a partir do início da peça.
+                var parts = ids.Select(id => d.Members[id]).ToList();
+                var cuts = parts.Take(parts.Count - 1).Select((_, j) => parts.Take(j + 1).Sum(m => m.Length)).ToList();
+                var members = d.Members;
+                foreach (var m in parts)
+                    members = members.SetItem(m.Id, m.With(design: (m.Design ?? new MemberDesign { Role = MemberRole.Purlin }) with
+                    {
+                        LateralBuckling = new LateralBuckling { Top = new FlangeBracing { BracePositions = cuts } },
+                    }));
+                d = d with { Members = members };
+                d = PieceEdits.Create(PieceEdits.NextName(d), ids).Apply(d);
+            }
+
+            // Flechas limites da ABNT NBR 8800:2024, Tabela B.1: L/180 nas terças e travessas de fechamento, L/250 nas vigas de
+            // cobertura. Sem elas a troca pelo mais leve só olha a resistência.
+            var limited = d.Members;
+            foreach (var m in d.Members.Values.Where(m => m.Design is { Role: MemberRole.Purlin or MemberRole.Beam, Deflection: null }))
+                limited = limited.SetItem(m.Id, m.With(design: m.Design! with
+                {
+                    Deflection = new DeflectionLimits { Total = new DeflectionLimit(m.Design.Role == MemberRole.Beam ? 250 : 180) },
+                }));
+            d = d with { Members = limited };
+
+            if (steelSheeting)
+            {
+                // Telha de aço parafusada na mesa externa: na sucção, a mesa livre comprimida vai pelo Anexo F da ABNT NBR
+                // 14762:2010 em vez da FLT com L_b da terça inteira (critério com a chave coldFormed.panelOnTensionFlange).
+                const string name = "Galpão · terças e longarinas";
+                if (d.DesignCriteria.All(x => !string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    d = d with
+                    {
+                        DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(name, material.Kind, new MemberDesign
+                        {
+                            Role = MemberRole.Purlin, Deflection = new DeflectionLimits { Total = new DeflectionLimit(180) },
+                        }) { Options = new Dictionary<string, string> { ["coldFormed.panelOnTensionFlange"] = "true" } }),
+                    };
+                var linked = d.Members;
+                foreach (var m in d.Members.Values.Where(m => m.Design?.Role == MemberRole.Purlin && m.Criterion is null))
+                    linked = linked.SetItem(m.Id, m.With(criterion: (new CriterionLink(name)
+                    {
+                        Own = m.Design?.LateralBuckling?.Top?.BracePositions is { Count: > 0 } ? ["lateralBuckling.top"] : null,
+                    }, m.Design)));
+                d = d with { Members = linked };
+            }
+
+            if (mezzanineBeams.Count > 0)
+            {
+                // Vigas do mezanino biapoiadas (a principal, nas pontas da peça) e critérios próprios: flecha L/350 de viga de
+                // piso (Tabela B.1) e a troca pelo mais leve separa o mezanino dos pórticos.
+                var members = d.Members;
+                var chained = pieces.Values.Where(p => p.All(mezzanineBeams.Contains)).ToList();
+                foreach (var span in chained.Concat(mezzanineBeams.Where(id => !chained.Any(p => p.Contains(id))).Select(id => new List<int> { id })))
+                {
+                    // A principal chega ao pilar do mezanino rotulada só no plano dela: o eixo fraco segura o giro do pilar
+                    // em torno da vertical, que senão fica sem rigidez (pilar de base rotulada e todas as vigas rotuladas).
+                    var main = chained.Contains(span) || Math.Abs(members[span[0]].Start.Y - members[span[^1]].End.Y) < 1e-9;
+                    members = members.SetItem(span[0], members[span[0]].WithConnections(EndConnection.Pinned, members[span[0]].ConnectionAtEnd));
+                    members = members.SetItem(span[^1], members[span[^1]].WithConnections(members[span[^1]].ConnectionAtStart,
+                        main ? new EndConnection(My: 0) : EndConnection.Pinned));
+                }
+
+                var floorBeam = new MemberDesign { Role = MemberRole.Beam, Deflection = new DeflectionLimits { Total = new DeflectionLimit(350) } };
+                var mains = mezzanineBeams.Where(id => Math.Abs(members[id].Start.Y - members[id].End.Y) < 1e-9).ToList();
+                var criteria = new[]
+                {
+                    (Name: "Mezanino · vigas principais", Ids: mains, Design: floorBeam),
+                    (Name: "Mezanino · vigas secundárias", Ids: mezzanineBeams.Except(mains).ToList(), Design: floorBeam),
+                    (Name: "Mezanino · pilares", Ids: mezzanineColumns, Design: new MemberDesign { Role = MemberRole.Column }),
+                };
+                foreach (var c in criteria.Where(c => d.DesignCriteria.All(x => !string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase))))
+                    d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design)) };
+                foreach (var c in criteria)
+                    foreach (var id in c.Ids)
+                        // A viga principal travada nas secundárias guarda os travamentos como ajuste próprio.
+                        members = members.SetItem(id, members[id].With(criterion: (new CriterionLink(c.Name)
+                        {
+                            Own = members[id].Design?.LateralBuckling?.Top?.BracePositions is { Count: > 0 } ? ["lateralBuckling.top"] : null,
+                        }, members[id].Design)));
+                d = d with { Members = members };
+            }
+
+            // Cada X (duas linhas seguidas) vira par de contraventamento: quando as duas diagonais afrouxam (o pilar encurta com a
+            // gravidade), o X trabalha com metade da rigidez em cada uma, como o real (ADR 00191), em vez de soltar a P-Delta.
+            for (var i = 0; i + 1 < diagonals.Count; i += 2)
+                if (BracingEdits.IsValidPair(d, diagonals[i], diagonals[i + 1]))
+                    d = BracingEdits.Pair(diagonals[i], diagonals[i + 1]).Apply(d);
+
+            if (crane is not null)
+                d = CraneRunways(d, crane, material, brackets, runways);
+
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
-            return DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
+            d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
+            if (loadPanels)
+                for (var k = 0; k < naves; k++)
+                    foreach (var (outline, i) in ShedPanels(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge).Select((o, i) => (o, i)))
+                        if (!(i == 0 && k > 0) && !(i == 1 && k < naves - 1)) // sem pano de parede entre naves
+                            d = PanelEdits.Add(outline, PanelDistribution.TwoWay, null, null, 0).Apply(d);
+            return d;
         }, lines.Count);
+    }
+
+    // Viga de rolamento biapoiada em cada módulo, consolo engastado no pilar, critérios próprios e as posições da ponte.
+    private static ModelDocument CraneRunways(ModelDocument d, ShedCrane crane, Material material, List<int> brackets, List<int> runways)
+    {
+        var members = d.Members;
+        foreach (var id in runways)
+            // Torção solta numa ponta, como na terça biapoiada: a viga não leva torção ao consolo.
+            members = members.SetItem(id, members[id].WithConnections(new EndConnection(Mx: 0, My: 0, Mz: 0), EndConnection.Pinned));
+        var criteria = new[]
+        {
+            (Name: "Galpão · vigas de rolamento", Ids: runways,
+                Design: new MemberDesign { Role = MemberRole.Beam, Deflection = new DeflectionLimits { Total = new DeflectionLimit(crane.DeflectionRatio) } }),
+            // Consolo em balanço: função genérica, sem flecha de viga e fora do pórtico na troca pelo mais leve.
+            (Name: "Galpão · consolos", Ids: brackets, Design: new MemberDesign { Role = MemberRole.Generic }),
+        };
+        // Flecha horizontal da viga de rolamento L/400 (ABNT NBR 8800:2024, Tabela B.1), separada da vertical.
+        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = "400" };
+        foreach (var c in criteria.Where(c => d.DesignCriteria.All(x => !string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase))))
+            d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design) { Options = c.Ids == runways ? options : null }) };
+        foreach (var c in criteria)
+            foreach (var id in c.Ids)
+                members = members.SetItem(id, members[id].With(design: c.Design, criterion: (new CriterionLink(c.Name), c.Design)));
+        d = d with { Members = members };
+
+        // Um caminho por fila de pilares, em ordem de X; cada nave tem o par vizinho (esquerdo e direito).
+        var paths = runways.GroupBy(id => Math.Round(d.Members[id].Start.X, 6)).OrderBy(g => g.Key)
+            .Select(g => g.OrderBy(id => d.Members[id].Start.Y).ToList()).ToList();
+        var model = ModelBridge.ToModel(d);
+        var before = model.LoadCases.Count;
+        var groups = new List<(string Name, int From)>();
+        for (var k = 0; k + 1 < paths.Count; k += 2)
+        {
+            var name = paths.Count > 2 ? $"Ponte {k / 2 + 1}" : "Ponte";
+            groups.Add((name, model.LoadCases.Count));
+            Reacao.Codes.Nbr.Nbr6120Crane.AddPositions(model, paths[k].Select(model.GetMember).ToList(), paths[k + 1].Select(model.GetMember).ToList(),
+                crane.Wheels, crane.Step, name);
+        }
+
+        var keys = new List<int>();
+        foreach (var lc in model.LoadCases.Skip(before))
+        {
+            keys.Add(d.NextLoadCaseKey);
+            d = d with
+            {
+                LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, lc.Name, false, 1.0, ModelBridge.LoadsOf(lc))
+                {
+                    Nature = lc.Nature,
+                    PsiClass = Reacao.Codes.Nbr.Nbr8681.CraneRunwayPsi, // NBR 8681:2025, Tabela 6: ψ₀ = 1,0, acima dos 0,8 adotados sem classe
+                }),
+                NextLoadCaseKey = d.NextLoadCaseKey + 1,
+            };
+        }
+
+        for (var g = 0; g < groups.Count; g++)
+        {
+            var (from, to) = (groups[g].From - before, (g + 1 < groups.Count ? groups[g + 1].From : model.LoadCases.Count) - before);
+            d = d with { LoadGroups = d.LoadGroups.Add(new LoadGroupEntry(groups[g].Name, LoadGroupRelation.Alternative, [.. keys[from..to]])) };
+        }
+
+        return d;
     }
 }

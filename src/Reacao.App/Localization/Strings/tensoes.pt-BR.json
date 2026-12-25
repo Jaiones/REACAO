@@ -1,0 +1,17 @@
+{
+  "cmd.results.stresses": "Tensões",
+  "tip.results.stresses": "Pinta as barras pela tensão normal elástica (N/A e flexão nos pontos reais da seção, eixos principais nos perfis assimétricos) do estado escolhido: azul compressão, vermelho tração. Não é a verificação da norma. Clique de novo para voltar.",
+  "stress.legend": "Tensão normal elástica (MPa) — não é a verificação da norma",
+  "stress.hover": "Barra {0}: tração {1} MPa, compressão {2} MPa",
+  "stress.shown": "Tensões normais de \"{0}\": maior |σ| = {1} MPa. Tensão elástica, sem flambagem nem resistência.",
+  "stress.none": "Sem tensões a mostrar: escolha um caso ou combinação (a envoltória e os modos não têm esforços) com barras de seção conhecida.",
+  "results.map.SxTop": "Mapa: σx face +z",
+  "stress.map.SxTop": "σx face +z",
+  "results.map.SxBottom": "Mapa: σx face −z",
+  "stress.map.SxBottom": "σx face −z",
+  "results.map.SyTop": "Mapa: σy face +z",
+  "stress.map.SyTop": "σy face +z",
+  "results.map.SyBottom": "Mapa: σy face −z",
+  "stress.map.SyBottom": "σy face −z",
+  "stress.mapNote": "Tensão normal elástica (tração +), não é a verificação da norma"
+}

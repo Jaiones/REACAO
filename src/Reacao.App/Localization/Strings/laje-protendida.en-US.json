@@ -1,0 +1,13 @@
+{
+  "slabPrestressDesign.title": "Prestressed slabs: ultimate bending (17.2.2 and 17.2.4.1) and crack width with partial prestress (SLS-W, 17.3.3.2), at the governing station of each strip and face",
+  "slabPrestressDesign.col.check": "Check",
+  "slabPrestressDesign.col.where": "Strip and station",
+  "slabPrestressDesign.col.value": "Result",
+  "slabPrestressDesign.ultimate": "ULS bending",
+  "slabPrestressDesign.cracking": "SLS-W cracks",
+  "slabPrestressDesign.where": "{0} = {1} m, strip {2}, {3} face",
+  "slabPrestressDesign.top": "top",
+  "slabPrestressDesign.bottom": "bottom",
+  "slabPrestressDesign.ultimateValue": "Md = {0} kN·m, As = {1} cm²/m, x/d = {2}",
+  "slabPrestressDesign.crackingValue": "wk = {0} mm (limit {1} mm), σs = {2} MPa"
+}

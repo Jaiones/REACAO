@@ -34,7 +34,11 @@ public enum CheckStatus
 /// N positivo = tração; My positivo traciona a face −z local; Mz positivo traciona a face −y local.
 /// </summary>
 /// <param name="X">Posição ao longo da barra a partir do nó inicial (m).</param>
-public sealed record SectionForces(double X, double N, double Vy, double Vz, double T, double My, double Mz);
+public sealed record SectionForces(double X, double N, double Vy, double Vz, double T, double My, double Mz)
+{
+    /// <summary>Todos os esforços nulos (por exemplo, tirante desligado na compressão).</summary>
+    public bool IsZero => N == 0 && Vy == 0 && Vz == 0 && T == 0 && My == 0 && Mz == 0;
+}
 
 /// <summary>Combinação de que vêm os esforços.</summary>
 /// <param name="Name">Nome da combinação, como no modelo.</param>
@@ -61,6 +65,27 @@ public interface IDesignForces
     /// grupo de flecha); nula quando a fonte não tem deslocamentos.
     /// </summary>
     double? Deflection(int memberId, string combination) => null;
+
+    /// <summary>
+    /// A mesma flecha de <see cref="Deflection"/> separada nos eixos locais da barra: a maior componente em z (vertical
+    /// na viga em pé) e a maior em y (horizontal); nula quando a fonte não separa.
+    /// </summary>
+    (double Z, double Y)? DeflectionLocal(int memberId, string combination) => null;
+
+    /// <summary>
+    /// Vão da flecha sobre o comprimento da barra (ou da peça, ou do grupo): 2 no balanço, em que <see cref="Deflection"/> é
+    /// o deslocamento da ponta livre em relação à outra ponta; 1 nos demais.
+    /// </summary>
+    double DeflectionSpanFactor(int memberId) => 1;
+
+    /// <summary>Deslocamento do nó (m, eixos globais) na combinação; nulo quando a fonte não tem deslocamentos.</summary>
+    (double X, double Y, double Z)? NodeDisplacement(int nodeId, string combination) => null;
+
+    /// <summary>
+    /// Esforços da barra num caso de carga (não numa combinação) numa posição qualquer (m), para a faixa de variação de
+    /// tensões da fadiga; nulo quando a fonte não tem os casos.
+    /// </summary>
+    SectionForces? CaseForcesAt(int memberId, string loadCase, double x) => null;
 
     /// <summary>
     /// Esforços da barra na combinação numa posição qualquer (m, a partir do nó inicial), para os pontos a um quarto,
@@ -134,4 +159,26 @@ public interface IMemberDesigner
         IDesignForces forces,
         IReadOnlyCollection<int>? memberIds = null,
         CancellationToken cancellationToken = default);
+}
+
+/// <summary>Percurso comum das fachadas: as barras não dependem umas das outras e são verificadas em paralelo.</summary>
+internal static class MemberChecksRunner
+{
+    /// <summary>Verifica as barras pedidas (todas quando <paramref name="memberIds"/> é nulo), na ordem do número.</summary>
+    public static IReadOnlyList<MemberCheckResult> Each(
+        StructuralModel model, IReadOnlyCollection<int>? memberIds, CancellationToken cancellationToken, Func<Member, MemberCheckResult> check)
+    {
+        var wanted = memberIds?.ToHashSet();
+        try
+        {
+            return model.Members.Where(m => wanted is null || wanted.Contains(m.Id)).OrderBy(m => m.Id).ToList()
+                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(check).ToList();
+        }
+        catch (AggregateException e)
+        {
+            // A falha sai como sairia do cálculo barra a barra.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+            throw;
+        }
+    }
 }

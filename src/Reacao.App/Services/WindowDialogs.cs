@@ -95,14 +95,14 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             (l["dialog.save.yes"], true, () => choice = SaveChoice.Save),
             (l["dialog.save.no"], false, () => choice = SaveChoice.Discard),
             (l["dialog.cancel"], false, () => choice = SaveChoice.Cancel));
-        await dialog.ShowDialog(owner);
+        await Escapable(dialog).ShowDialog(owner);
         return choice;
     }
 
     public async Task ShowErrorAsync(string title, string message)
     {
         var dialog = Build(title, message, (l["dialog.ok"], true, () => { }));
-        await dialog.ShowDialog(owner);
+        await Escapable(dialog).ShowDialog(owner);
     }
 
     public async Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null)
@@ -133,7 +133,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             window.Close();
         };
         view.Cancelled += (_, _) => window.Close();
-        await window.ShowDialog(owner);
+        await Escapable(window).ShowDialog(owner);
         return ok ? vm.Result : null;
     }
 
@@ -158,8 +158,76 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             window.Close();
         };
         view.Cancelled += (_, _) => window.Close();
-        await window.ShowDialog(owner);
+        await Escapable(window).ShowDialog(owner);
         return chosen;
+    }
+
+    public async Task<bool> ConfirmGroupOptimizationAsync(ViewModels.Panes.GroupOptimizeViewModel optimize)
+    {
+        var ok = false;
+        var view = new Views.Panes.GroupOptimizeView { DataContext = optimize };
+        var window = new Window
+        {
+            Title = Localization.Localizer.Instance["optgroups.title"],
+            Width = 860,
+            Height = 520,
+            MinWidth = 560,
+            MinHeight = 320,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = view,
+        };
+        view.Accepted += (_, _) =>
+        {
+            ok = true;
+            window.Close();
+        };
+        view.Cancelled += (_, _) => window.Close();
+        await Escapable(window).ShowDialog(owner);
+        return ok;
+    }
+
+    public async Task ShowRunComparisonAsync(string title, IReadOnlyList<ViewModels.RunComparisonRow> rows)
+    {
+        var l = Localizer.Instance;
+        var grid = new DataGrid
+        {
+            ItemsSource = rows,
+            AutoGenerateColumns = false,
+            IsReadOnly = true,
+            GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
+            FontSize = 12,
+            Margin = new Thickness(12),
+        };
+        foreach (var (header, path) in new[] { ("runs.col.quantity", "Quantity"), ("runs.col.before", "Before"), ("runs.col.after", "After"), ("runs.col.change", "Change") })
+            grid.Columns.Add(new DataGridTextColumn { Header = l[header], Binding = new Avalonia.Data.Binding(path), Width = DataGridLength.Auto });
+        var window = new Window
+        {
+            Title = title,
+            Width = 640,
+            Height = 220,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = grid,
+        };
+        await Escapable(window).ShowDialog(owner);
+    }
+
+    /// <summary>
+    /// Esc fecha o diálogo como Cancelar (qualidade de vida do João, 20/12: Esc sai de qualquer comando). A troca de
+    /// perfil e a troca pelo mais leve não tinham botão de cancelar com Esc.
+    /// </summary>
+    public static Window Escapable(Window window)
+    {
+        window.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Escape && !e.Handled)
+            {
+                e.Handled = true;
+                window.Close();
+            }
+        };
+        return window;
     }
 
     private static Window Build(string title, string message, params (string Text, bool Primary, Action OnClick)[] buttons)

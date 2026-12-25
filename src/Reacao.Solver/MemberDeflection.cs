@@ -22,15 +22,25 @@ internal static class MemberDeflection
 
     public static MemberPointDisplacement At(
         Member member, double x, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32,
-        double freeCurvatureXY = 0, double freeCurvatureXZ = 0, IEnumerable<double>? breaks = null, double freeStrainVariation = 0)
+        double freeCurvatureXY = 0, double freeCurvatureXZ = 0, IEnumerable<double>? breaks = null, double freeStrainVariation = 0, bool polynomialForces = false) =>
+        Along(member, [x], start, end, forces, pieces, freeCurvatureXY, freeCurvatureXZ, breaks, freeStrainVariation, polynomialForces)[0];
+
+    /// <summary>
+    /// Os mesmos deslocamentos de <see cref="At"/> em vários pontos da barra, numa varredura só (a deformada na tela e a flecha
+    /// da verificação pedem 21 pontos por barra). <paramref name="polynomialForces"/>: os esforços são polinômios entre as
+    /// quebras, sem o N·δ do vão da 2ª ordem.
+    /// </summary>
+    public static MemberPointDisplacement[] Along(
+        Member member, IReadOnlyList<double> xs, NodeDisplacement start, NodeDisplacement end, Func<double, InternalForces> forces, int pieces = 32,
+        double freeCurvatureXY = 0, double freeCurvatureXZ = 0, IEnumerable<double>? breaks = null, double freeStrainVariation = 0, bool polynomialForces = false)
     {
         start = Shifted(start, member.OffsetAtStart);
         end = Shifted(end, member.OffsetAtEnd);
 
         var length = member.Length;
-        if (x < 0 || x > length * (1 + 1e-12))
+        if (xs.Any(x => x < 0 || x > length * (1 + 1e-12)))
         {
-            throw new ArgumentOutOfRangeException(nameof(x), "O ponto precisa estar dentro da barra.");
+            throw new ArgumentOutOfRangeException("x", "O ponto precisa estar dentro da barra.");
         }
 
         var axes = member.LocalAxes();
@@ -46,61 +56,81 @@ internal static class MemberDeflection
         var stiffness = MemberMatrices.Stiffness(member);
         var truss = member.Behavior == MemberBehavior.Truss;
 
-        // [∫ N/EA, ∫∫ curvatura em z + ∫ distorção em z, idem em y] de 0 a s.
-        double[] Integrals(double s)
+        // Numa varredura só, de 0 a L, acumula ∫N/EA − distorções e os momentos de ordem 0 e 1 das curvaturas. Pela fórmula
+        // de Cauchy, ∫₀ˢ∫₀^τ κ = ∫₀ˢ (s − t)·κ(t) dt = s·∫₀ˢκ dt − ∫₀ˢt·κ dt, e a integral até cada ponto sai do acumulado.
+        // A varredura para em cada carga concentrada ou ponta de carga parcial: os esforços têm salto ou quina ali, e a
+        // quadratura de Gauss só é exata em trechos lisos.
+        var kinks = (breaks ?? []).Concat(stiffness.Breaks).Where(c => c > 0 && c < length).Append(0).Append(length).Distinct().Order().ToArray();
+        // Barra prismática com esforços polinomiais (até o 3º grau): 4 pontos de Gauss são exatos até o 7º, e um pedaço por trecho basta.
+        // Nas outras, os pedaços se repartem pelo comprimento: cada um fica com o tamanho que teria na barra inteira.
+        var divisions = polynomialForces && stiffness.IsPrismatic ? 1 : pieces;
+        var stops = new SortedSet<double>(xs) { length };
+        var integrals = new Dictionary<double, double[]>();
+        var (axial, shearZ, shearY, k0Z, k1Z, k0Y, k1Y) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        void Store(double s) => integrals[s] = [axial, s * k0Z - k1Z - shearZ, s * k0Y - k1Y - shearY];
+        void Sweep(double from, double to, int count)
         {
-            var sum = new double[3];
-            if (s <= 0)
+            var h = (to - from) / count;
+            for (var p = 0; p < count; p++)
             {
-                return sum;
-            }
-
-            // A integração para em cada carga concentrada ou ponta de carga parcial: os esforços têm salto ou quina
-            // ali, e a quadratura de Gauss só é exata em trechos lisos.
-            var cuts = (breaks ?? []).Concat(stiffness.Breaks).Where(c => c > 0 && c < s).Append(0).Append(s).Distinct().Order().ToArray();
-            for (var c = 0; c + 1 < cuts.Length; c++)
-            {
-                var h = (cuts[c + 1] - cuts[c]) / pieces;
-                for (var p = 0; p < pieces; p++)
+                for (var g = 0; g < 4; g++)
                 {
-                    for (var g = 0; g < 4; g++)
+                    var t = from + h * (p + 0.5 * (1 + GaussPoints[g]));
+                    var weight = 0.5 * h * GaussWeights[g];
+                    var f = forces(t);
+                    var r = stiffness.At(t);
+                    axial += weight * f.N / r[0];
+                    if (truss)
                     {
-                        var t = cuts[c] + h * (p + 0.5 * (1 + GaussPoints[g]));
-                        var weight = 0.5 * h * GaussWeights[g];
-                        var f = forces(t);
-                        var r = stiffness.At(t);
-                        sum[0] += weight * f.N / r[0];
-                        if (truss)
-                        {
-                            continue;
-                        }
-
-                        // Fórmula de Cauchy: ∫₀ˢ∫₀^τ κ = ∫₀ˢ (s − t)·κ(t) dt.
-                        sum[1] += weight * ((s - t) * f.My / r[1] - (r[5] > 0 ? f.Vz / r[5] : 0));
-                        sum[2] += weight * ((s - t) * f.Mz / r[2] - (r[4] > 0 ? f.Vy / r[4] : 0));
+                        continue;
                     }
+
+                    var (curvatureZ, curvatureY) = (weight * f.My / r[1], weight * f.Mz / r[2]);
+                    k0Z += curvatureZ;
+                    k1Z += t * curvatureZ;
+                    k0Y += curvatureY;
+                    k1Y += t * curvatureY;
+                    shearZ += r[5] > 0 ? weight * f.Vz / r[5] : 0;
+                    shearY += r[4] > 0 ? weight * f.Vy / r[4] : 0;
                 }
             }
-
-            return sum;
         }
 
-        var atX = Integrals(x);
-        var atEnd = Integrals(length);
-        var ratio = x / length;
-        // Deformação livre que varia linearmente no eixo, Δε·(x/L − 1/2): integrada e ajustada aos nós dá
-        // Δε·x·(x − L)/(2L) (a parte média já está no deslocamento dos nós).
-        var u = a[0] + atX[0] + ratio * (b[0] - a[0] - atEnd[0]) + freeStrainVariation * x * (x - length) / (2 * length);
-        // Curvatura livre κ (gradiente de temperatura), constante na barra: soma-se a M/EI. A integral dupla dá
-        // κ·x²/2 e o ajuste linear aos nós tira κ·L·x/2; sobra −κ·x·(L − x)/2.
-        var free = -x * (length - x) / 2;
-        var w = a[2] + atX[1] + ratio * (b[2] - a[2] - atEnd[1]) + freeCurvatureXZ * free;
-        var v = a[1] + atX[2] + ratio * (b[1] - a[1] - atEnd[2]) + freeCurvatureXY * free;
-        return new MemberPointDisplacement(
-            member.Id, x,
-            axes[0, 0] * u + axes[1, 0] * v + axes[2, 0] * w,
-            axes[0, 1] * u + axes[1, 1] * v + axes[2, 1] * w,
-            axes[0, 2] * u + axes[1, 2] * v + axes[2, 2] * w);
+        Store(0);
+        for (var c = 0; c + 1 < kinks.Length; c++)
+        {
+            var (from, next) = (kinks[c], kinks[c + 1]);
+            foreach (var to in stops.Where(s => s > from && s < next).Append(next))
+            {
+                Sweep(from, to, Math.Max(1, (int)Math.Ceiling(divisions * (to - from) / length - 1e-9)));
+                Store(to);
+                from = to;
+            }
+        }
+
+        var atEnd = integrals[length];
+        var points = new MemberPointDisplacement[xs.Count];
+        for (var i = 0; i < xs.Count; i++)
+        {
+            var x = xs[i];
+            var atX = integrals[Math.Min(x, length)];
+            var ratio = x / length;
+            // Deformação livre que varia linearmente no eixo, Δε·(x/L − 1/2): integrada e ajustada aos nós dá
+            // Δε·x·(x − L)/(2L) (a parte média já está no deslocamento dos nós).
+            var u = a[0] + atX[0] + ratio * (b[0] - a[0] - atEnd[0]) + freeStrainVariation * x * (x - length) / (2 * length);
+            // Curvatura livre κ (gradiente de temperatura), constante na barra: soma-se a M/EI. A integral dupla dá
+            // κ·x²/2 e o ajuste linear aos nós tira κ·L·x/2; sobra −κ·x·(L − x)/2.
+            var free = -x * (length - x) / 2;
+            var w = a[2] + atX[1] + ratio * (b[2] - a[2] - atEnd[1]) + freeCurvatureXZ * free;
+            var v = a[1] + atX[2] + ratio * (b[1] - a[1] - atEnd[2]) + freeCurvatureXY * free;
+            points[i] = new MemberPointDisplacement(
+                member.Id, x,
+                axes[0, 0] * u + axes[1, 0] * v + axes[2, 0] * w,
+                axes[0, 1] * u + axes[1, 1] * v + axes[2, 1] * w,
+                axes[0, 2] * u + axes[1, 2] * v + axes[2, 2] * w);
+        }
+
+        return points;
     }
 
     /// <summary>Translação da ponta do trecho rígido r preso ao nó: u + θ × r.</summary>

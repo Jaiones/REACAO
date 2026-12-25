@@ -36,10 +36,12 @@ public sealed class DocumentSession
     public bool IsDirty => History.Version != _savedVersion;
 
     /// <summary>Projeto novo, vazio.</summary>
-    public void New(ModelSpace space = ModelSpace.Space)
+    public void New(ModelSpace space = ModelSpace.Space, Func<ModelDocument, ModelDocument>? start = null)
     {
         FilePath = null;
-        History.Reset(ModelDocument.Empty(space));
+        Profiles.SetFromFile([]);
+        var empty = ModelDocument.Empty(space);
+        History.Reset(start is null ? empty : start(empty));
         _savedVersion = History.Version;
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -50,30 +52,85 @@ public sealed class DocumentSession
     /// <summary>Abre um modelo a partir do texto JSON (exemplos embutidos). Fica como projeto não salvo.</summary>
     public void OpenJson(string json) => Load(Read(json), null);
 
-    // O arquivo é lido e gravado só pelo núcleo (ModelFile, formato 4 com os dados gerais do projeto, ADR 0047).
-    private static ModelDocument Read(string json) => ModelBridge.FromModel(ModelFile.FromJson(json));
+    /// <summary>Abre uma cópia recuperada: sem arquivo e já com alterações, para que fechar sem salvar pergunte antes.</summary>
+    public void OpenRecovered(string json)
+    {
+        Load(Read(json), null);
+        _savedVersion = -1;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 
-    private static string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(document));
+    /// <summary>Seções de aço ligadas ao catálogo na última abertura (e as que ficaram sem par), para avisar o usuário.</summary>
+    public Catalog.CatalogLinkReport LastCatalogLinks { get; private set; } = Catalog.CatalogLinkReport.None;
+
+    // O arquivo é lido e gravado só pelo núcleo (ModelFile, formato 4 com os dados gerais do projeto, ADR 0047). Seções
+    // sem referência ao catálogo (arquivos antigos, importados) são ligadas aqui; a referência entra no próximo Salvar.
+    private ModelDocument Read(string json)
+    {
+        var model = ModelFile.FromJson(json);
+        // Perfis do usuário que vieram no arquivo: registrados antes de ligar as seções ao catálogo.
+        Profiles.SetFromFile(model.ProfileDefinitions.Select(Catalog.UserProfiles.FromDefinition).ToList());
+        var (document, report) = Catalog.CatalogLinks.Link(ModelBridge.FromModel(model));
+        LastCatalogLinks = report;
+        return document;
+    }
+
+    private string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(Catalog.UserProfiles.WithDefinitions(document, Profiles)));
+
+    /// <summary>Cadastro de perfis do usuário que a sessão usa para gravar e abrir os perfis do arquivo.</summary>
+    public Catalog.UserProfileRegistry Profiles { get; init; } = Catalog.UserProfileRegistry.Shared;
 
     /// <summary>Salva no arquivo atual ou no caminho informado (Salvar como).</summary>
     public void Save(string? path = null)
     {
         var target = path ?? FilePath ?? throw new InvalidOperationException("Projeto sem arquivo: use Salvar como.");
         var json = Write(Document);
+        try
+        {
+            ModelFile.FromJson(json); // o que a leitura recusa não substitui o arquivo bom (caso do vento com V0 = 0, #833)
+        }
+        catch (InvalidDataException e)
+        {
+            throw new InvalidDataException($"O projeto não foi salvo porque o arquivo não abriria de volta: {e.Message} O arquivo anterior ficou como estava.", e);
+        }
 
-        // Grava num arquivo temporário e troca no fim, para não deixar o projeto pela metade se algo falhar.
-        var dir = Path.GetDirectoryName(Path.GetFullPath(target))!;
-        var temp = Path.Combine(dir, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
-        File.WriteAllText(temp, json);
-        File.Move(temp, target, overwrite: true);
+        WriteSafely(target, json);
 
         FilePath = target;
         _savedVersion = History.Version;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// Grava <paramref name="text"/> em <paramref name="target"/> sem deixar o arquivo pela metade: escreve num temporário
+    /// na mesma pasta, força a ida ao disco e só então troca. Se algo falhar, o arquivo anterior fica como estava e o
+    /// temporário é apagado.
+    /// </summary>
+    public static void WriteSafely(string target, string text)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(target))!;
+        var temp = Path.Combine(dir, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(text);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temp, target, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
     /// <summary>Modelo do núcleo para calcular ou validar.</summary>
-    public StructuralModel BuildModel() => ModelBridge.ToModel(Document);
+    public StructuralModel BuildModel() => ModelBridge.ToModel(Catalog.UserProfiles.WithDefinitions(Document, Profiles));
 
     private void Load(ModelDocument document, string? path)
     {

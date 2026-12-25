@@ -34,6 +34,15 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// <summary>Regiões dentro da laje: maciça, capitel ou ábaco e rebaixo (formato 19). Só na laje.</summary>
     public IReadOnlyList<SlabRegion>? Regions { get; init; }
 
+    /// <summary>
+    /// Fator da rigidez à flexão da casca (D), para a não linearidade física simplificada da NBR 6118 15.7.3 (formato 33,
+    /// ADR 0257): entre 0 e 1, padrão 1. A rigidez de membrana não muda.
+    /// </summary>
+    public double StiffnessFactor { get; init; } = 1;
+
+    /// <summary>Cabos de pós-tração (formato 35, ADR 0259), só na laje; nulo = nenhum.</summary>
+    public IReadOnlyList<SlabTendon>? Tendons { get; init; }
+
     /// <summary>Confere a geometria e os valores; devolve os problemas (vazio quando a placa está certa).</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -41,6 +50,11 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
         if (Thickness <= 0)
         {
             errors.Add($"Placa {Id}: a espessura precisa ser maior que zero.");
+        }
+
+        if (!(StiffnessFactor > 0 && StiffnessFactor <= 1))
+        {
+            errors.Add($"Placa {Id}: o fator de rigidez à flexão vai de 0 (exclusive) a 1.");
         }
 
         if (MeshSize <= 0)
@@ -58,6 +72,11 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
         if (Kind != PlateKind.Slab && (System is not null || Regions is { Count: > 0 }))
         {
             errors.Add($"Placa {Id}: tipo de laje e regiões só valem na laje.");
+        }
+
+        if (Kind != PlateKind.Slab && Tendons is { Count: > 0 })
+        {
+            errors.Add($"Placa {Id}: cabo de protensão só vale na laje.");
         }
 
         if (geometry.Count == 0)
@@ -80,6 +99,38 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
                 yield return e;
             if (system.Direction is { } d && d.Length > 0 && Math.Abs(Vector3.Dot(d.Normalized(), normal)) > 1e-3)
                 yield return $"Laje {Id}: a direção principal precisa estar no plano da laje.";
+        }
+
+        // Ponto dentro do contorno (borda inclusive), no plano projetado tirando o eixo mais perto da normal.
+        bool Inside(Vector3 p)
+        {
+            var drop = Math.Abs(normal.X) >= Math.Abs(normal.Y) && Math.Abs(normal.X) >= Math.Abs(normal.Z) ? 0 : Math.Abs(normal.Y) >= Math.Abs(normal.Z) ? 1 : 2;
+            (double U, double V) Flat(Vector3 q) => drop switch { 0 => (q.Y, q.Z), 1 => (q.X, q.Z), _ => (q.X, q.Y) };
+            var (u, v) = Flat(p);
+            var inside = false;
+            var tol = 1e-6 * Math.Max(size, 1);
+            for (int i = 0, j = Outline.Count - 1; i < Outline.Count; j = i++)
+            {
+                var (ui, vi) = Flat(Outline[i]);
+                var (uj, vj) = Flat(Outline[j]);
+                var (du, dv) = (uj - ui, vj - vi);
+                var len2 = du * du + dv * dv;
+                var t = len2 == 0 ? 0 : Math.Clamp(((u - ui) * du + (v - vi) * dv) / len2, 0, 1);
+                if (Math.Abs(u - (ui + t * du)) + Math.Abs(v - (vi + t * dv)) <= tol)
+                    return true;
+                if ((vi > v) != (vj > v) && u < (uj - ui) * (v - vi) / (vj - vi) + ui)
+                    inside = !inside;
+            }
+
+            return inside;
+        }
+
+        foreach (var tendon in Tendons ?? Array.Empty<SlabTendon>())
+        {
+            foreach (var e in tendon.Validate($"Laje {Id}"))
+                yield return e;
+            if (tendon.Path.Any(p => !InPlane(p) || !Inside(p)))
+                yield return $"Laje {Id}, cabo \"{tendon.Name}\": os pontos do traçado precisam estar no plano e dentro do contorno da laje.";
         }
 
         // shortcut: não confere se a região cabe dentro do contorno da laje; conferir quando a tela desenhar regiões.

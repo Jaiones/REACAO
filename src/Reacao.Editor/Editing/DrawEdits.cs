@@ -109,9 +109,17 @@ public static partial class DrawEdits
             return d;
         foreach (var p in points)
             d = EnsureNode(d, p).Doc;
+        return SplitAtNodes(d, MergeTolerance).Doc;
+    }
 
+    /// <summary>
+    /// Divide as barras de pórtico nos nós que caem sobre elas: cargas repartidas, camada herdada e os trechos dentro da
+    /// peça a que a barra pertencia. Devolve também os trechos de cada barra dividida.
+    /// </summary>
+    internal static (ModelDocument Doc, IReadOnlyDictionary<int, IReadOnlyList<Member>> Parts) SplitAtNodes(ModelDocument d, double tolerance)
+    {
         var model = ModelBridge.ToModel(d);
-        var pieces = PanelMesher.SplitMembersAtNodes(model, MergeTolerance);
+        var pieces = PanelMesher.SplitMembersAtNodes(model, tolerance);
         var layers = d.LayerAssignments.ToBuilder();
         foreach (var (id, parts) in pieces)
         {
@@ -120,13 +128,29 @@ public static partial class DrawEdits
                     layers[(LayerTarget.Member, part.Id)] = layer;
         }
 
-        return d with
+        if (pieces.Count == 0)
+            return (d, pieces);
+
+        // O que era da barra inteira vale para cada trecho; o que fica num nó passa ao trecho que chega a ele.
+        IReadOnlyList<int> All(IReadOnlyList<int> ids) => ids.SelectMany(id => pieces.TryGetValue(id, out var parts) ? parts.Select(x => x.Id) : [id]).ToList();
+        Func<int, int> At(int node) => id => pieces.TryGetValue(id, out var parts)
+            && parts.FirstOrDefault(x => x.Start.Id == node || x.End.Id == node) is { } part ? part.Id : id;
+        IEnumerable<T> Each<T>(T item, int member, Func<int, T> copy) =>
+            pieces.TryGetValue(member, out var parts) ? parts.Select(x => x.Id == member ? item : copy(x.Id)) : [item];
+        return (d with
         {
+            Pieces = d.Pieces.Select(p => p with { Members = All(p.Members) }).ToImmutableList(),
+            MemberGroups = d.MemberGroups.Select(g => g with { Members = All(g.Members) }).ToImmutableList(),
+            DeflectionGroups = d.DeflectionGroups.Select(g => g with { Members = All(g.Members) }).ToImmutableList(),
+            Reinforcements = d.Reinforcements.SelectMany(r => Each(r, r.Member, id => r with { Member = id })).ToImmutableList(),
+            TimberBuiltUps = d.TimberBuiltUps.SelectMany(t => Each(t, t.Member, id => t with { Member = id })).ToImmutableList(),
+            Connections = d.Connections.Select(c => c.WithMembers(At(c.Node))).ToImmutableList(),
+            TimberJoints = d.TimberJoints.Select(j => j with { Members = j.Members.Select(At(j.Node)).ToList() }).ToImmutableList(),
             Nodes = model.Nodes.ToImmutableSortedDictionary(n => n.Id, n => n),
             Members = model.Members.ToImmutableSortedDictionary(m => m.Id, m => m),
-            LoadCases = pieces.Count == 0 ? d.LoadCases : d.LoadCases.Select((c, i) => c with { Loads = ModelBridge.LoadsOf(model.LoadCases[i]) }).ToImmutableList(),
+            LoadCases = d.LoadCases.Select((c, i) => c with { Loads = ModelBridge.LoadsOf(model.LoadCases[i]) }).ToImmutableList(),
             LayerAssignments = layers.ToImmutable(),
-        };
+        }, pieces);
     }
 
     /// <summary>
@@ -362,6 +386,22 @@ public static partial class DrawEdits
                     var extra = original.Loads.Select(l => Retarget(l, map, memberMap, selection)).Where(l => l is not null).Cast<object>().ToList();
                     return extra.Count == 0 ? c : c with { Loads = c.Loads.AddRange(extra) };
                 }).ToImmutableList(),
+            };
+            // A barra copiada leva a camada, a armadura e a peça composta de madeira (o que é dela, fora do registro da barra).
+            var layers = result.LayerAssignments.ToBuilder();
+            foreach (var (from, to) in memberMap)
+            {
+                if (d.LayerAssignments.TryGetValue((LayerTarget.Member, from), out var layer))
+                    layers[(LayerTarget.Member, to.Id)] = layer;
+            }
+
+            result = result with
+            {
+                LayerAssignments = layers.ToImmutable(),
+                Reinforcements = result.Reinforcements.AddRange(d.Reinforcements
+                    .Where(r => memberMap.ContainsKey(r.Member)).Select(r => r with { Member = memberMap[r.Member].Id })),
+                TimberBuiltUps = result.TimberBuiltUps.AddRange(d.TimberBuiltUps
+                    .Where(t => memberMap.ContainsKey(t.Member)).Select(t => t with { Member = memberMap[t.Member].Id })),
             };
             result = CopySurfaces(d, result, selection, k, transform, map, memberMap);
         }

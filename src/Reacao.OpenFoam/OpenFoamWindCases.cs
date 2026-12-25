@@ -68,6 +68,13 @@ public static class OpenFoamWindCases
                 foreach (var panel in panels)
                 {
                     var normal = PlaneGeometry.Normal(panel.Outline);
+                    // Pano solto: Cp líquido (frente, do lado da normal do contorno, menos verso), positivo contra a normal; sem Cpi.
+                    if (d.Case.FreePanels.Contains(panel.Id))
+                    {
+                        load.Add(new PanelLoad(panel.Id, -q * cp[panel.Id], LoadDirection.LocalZ));
+                        continue;
+                    }
+
                     var outward = Outward(panel, normal, center);
                     // Mesma convenção do 5.1c: q·(Cp − Cpi) positivo empurra para dentro, contra a normal externa.
                     load.Add(new PanelLoad(panel.Id, -q * (cp[panel.Id] - c) * Math.Sign(Vector3.Dot(normal, outward)), LoadDirection.LocalZ));
@@ -91,7 +98,9 @@ public static class OpenFoamWindCases
             var g = WindCaseGenerator.Generate(model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
                 w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, [0.0, 1.0], [d.Case.Direction], d.Case.Panels);
             var at1 = g.Cases[1].Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
-            return g.Cases[0].Case.PanelLoads.ToDictionary(l => l.Panel, l => -l.Value / (at1[l.Panel] - l.Value));
+            // Pano sem Cpi na norma (platibanda: força de muro) não tem Ce por essa conta e fica de fora.
+            return g.Cases[0].Case.PanelLoads.Where(l => Math.Abs(at1[l.Panel] - l.Value) > 1e-12)
+                .ToDictionary(l => l.Panel, l => -l.Value / (at1[l.Panel] - l.Value));
         }
         catch (ArgumentException)
         {

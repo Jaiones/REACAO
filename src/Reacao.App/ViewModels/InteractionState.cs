@@ -63,6 +63,9 @@ public enum ToolMode
 
     /// <summary>Dois pontos da linha de base em planta: parede vertical com a altura da ferramenta (7.1d); segue encadeada.</summary>
     Wall,
+
+    /// <summary>Cantos da abertura; fecha no primeiro ponto (ou Enter) e vaza a laje que a contém.</summary>
+    Opening,
 }
 
 /// <summary>
@@ -73,6 +76,15 @@ public sealed partial class InteractionState : ObservableObject
 {
     [ObservableProperty]
     private SelectionSet _selection = SelectionSet.Empty;
+
+    /// <summary>
+    /// Elementos da mensagem escolhida no painel Mensagens, marcados por cima do desenho (laranja no aviso, vermelho no
+    /// erro); some quando a seleção muda.
+    /// </summary>
+    [ObservableProperty]
+    private FlaggedElements? _flagged;
+
+    partial void OnSelectionChanged(SelectionSet value) => Flagged = null;
 
     [ObservableProperty]
     private ElementKinds _filter = ElementKinds.All;
@@ -117,6 +129,10 @@ public sealed partial class InteractionState : ObservableObject
 
     /// <summary>A ferramenta ativa pede pontos (com snap); as outras pedem elementos.</summary>
     public bool IsPointTool => ToolRunner.IsPointTool(Tool);
+
+    /// <summary>Última medida da ferramenta Medir, desenhada como cota até trocar de ferramenta.</summary>
+    [ObservableProperty]
+    private (Vec3 A, Vec3 B)? _measured;
 
     /// <summary>Cantos já clicados do contorno da placa (prévia na vista).</summary>
     [ObservableProperty]
@@ -164,8 +180,10 @@ public sealed partial class InteractionState : ObservableObject
             LastPoint = null;
             Prompt = ""; // o aviso da ferramenta anterior não fica na tela
         }
-        if (value is not (ToolMode.Plate or ToolMode.LoadPanel))
+        if (value is not (ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening))
             Outline = [];
+        if (value != ToolMode.Measure)
+            Measured = null;
         OnPropertyChanged(nameof(IsPointTool));
         OnPropertyChanged(nameof(ActiveKinds));
     }
@@ -192,3 +210,6 @@ public enum SelectionModifier
     Add,
     Toggle,
 }
+
+/// <summary>Nós (pontos) e barras (segmentos) de uma mensagem, com a gravidade dela.</summary>
+public sealed record FlaggedElements(IReadOnlyList<Vec3> Points, IReadOnlyList<(Vec3 A, Vec3 B)> Segments, bool IsError);

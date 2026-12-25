@@ -631,12 +631,19 @@ public sealed class AnalysisResult : IResultState
     /// inicial: os deslocamentos dos nós mais a integração das curvaturas, do alongamento e das distorções ao longo
     /// da barra (linha elástica, com as cargas aplicadas no vão).
     /// </summary>
-    public MemberPointDisplacement DeflectionAt(int memberId, double x)
+    public MemberPointDisplacement DeflectionAt(int memberId, double x) => DeflectionsAlong(memberId, [x])[0];
+
+    /// <summary>
+    /// <see cref="DeflectionAt"/> em vários pontos da barra de uma vez (mais rápido que ponto a ponto: a integral até a ponta
+    /// é feita uma vez).
+    /// </summary>
+    public IReadOnlyList<MemberPointDisplacement> DeflectionsAlong(int memberId, IReadOnlyList<double> xs)
     {
         var m = _model.GetMember(memberId);
         var (xy, xz) = FreeCurvature(memberId);
-        return MemberDeflection.At(m, x, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
-            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId));
+        return MemberDeflection.Along(m, xs, Displacement(m.Start.Id), Displacement(m.End.Id), t => InternalForcesAt(memberId, t),
+            freeCurvatureXY: xy, freeCurvatureXZ: xz, breaks: LoadBreakpoints(memberId), freeStrainVariation: FreeStrainVariation(memberId),
+            polynomialForces: SecondOrder?.ContainsKey(memberId) != true);
     }
 
     /// <summary>Curvaturas livres da barra (gradiente de temperatura) nos planos x–y e x–z.</summary>
@@ -721,6 +728,9 @@ public sealed class AnalysisResult : IResultState
 
         return new InternalForces(x, -fx, fy, fz, -mx, my, -mz);
     }
+
+    /// <summary>Só o esforço normal de <see cref="InternalForcesAt"/>: não depende da linha elástica do vão, que custa caro.</summary>
+    internal double AxialForceAt(int memberId, double x) => -FirstOrder(memberId, x).Fx;
 
     /// <summary>Esforços de 1ª ordem na seção (eixos locais, convenção interna antes da troca de sinais).</summary>
     private (double Fx, double Fy, double Fz, double Mx, double My, double Mz) FirstOrder(int memberId, double x)

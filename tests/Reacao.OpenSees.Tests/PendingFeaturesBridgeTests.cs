@@ -1,3 +1,4 @@
+using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.OpenSees;
 using Reacao.Solver;
@@ -241,8 +242,8 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
 
     /// <summary>
     /// Pilar em balanço (Euler: Pcr = π²·E·I/(4·L²); Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 2).
-    /// Na matriz com carga a ponte usa o dispBeamColumnNL, que tem o P-δ dentro da barra com as funções de forma cúbicas:
-    /// a rigidez geométrica consistente, a mesma do Reação. Com 1 elemento os dois erram +0,75%; com 8, 2·10⁻⁶. Antes
+    /// Na matriz com carga a ponte usa o ElasticTimoshenkoBeam com -geomNonlinear, que tem o P-δ dentro da barra: a
+    /// rigidez geométrica consistente, a mesma do Reação. Com 1 elemento os dois erram +0,75%; com 8, 2·10⁻⁶. Antes
     /// (Kg só da corda, transformação P-Delta) o OpenSees errava +21,6% com 1 elemento.
     /// </summary>
     [Theory]
@@ -272,9 +273,8 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
     }
 
     /// <summary>
-    /// Pórtico espacial com barras inclinadas e giro de seção, uma barra por lado. O 1º modo coincide; nos outros sobra o
-    /// termo de acoplamento axial-flexão do elemento não linear (∝ E·A·v′ dos deslocamentos antes da flambagem), que a
-    /// flambagem linear do Reação não tem: diferença de alguns por cento com uma barra por lado, explicada pelo catálogo.
+    /// Pórtico espacial com barras inclinadas e giro de seção, uma barra por lado: os três fatores coincidem, mesmo com
+    /// as barras fletidas antes da flambagem.
     /// </summary>
     [Fact]
     public async Task Flambagem_de_portico_espacial()
@@ -293,12 +293,156 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
         var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, tolerance: 1e-8);
         Assert.True(opensees.Export.Supported);
         Assert.Contains(FormulationCatalog.Buckling, report.Explanations);
-        Assert.Equal(reacao.Bucklings[0].Factors[0], opensees.Results.Bucklings[0].Factors[0], reacao.Bucklings[0].Factors[0] * 1e-6);
-        Assert.All(report.Summaries, s => Assert.InRange(s.MaxRelativeDifference, 0, 0.1));
+        Assert.Equal(3, reacao.Bucklings[0].Factors.Count);
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));
+    }
+
+    /// <summary>
+    /// Pilar em balanço com cortante, H e P no topo, em 2ª ordem. Solução fechada da viga-coluna de Euler-Bernoulli
+    /// u = H·(tan(kL) − kL)/(P·k), k² = P/EI (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 1); com a área
+    /// de cisalhamento muito grande os dois motores a dão. Com cortante de verdade, os dois passam da 1ª ordem e
+    /// coincidem: o OpenSees ficava na 1ª ordem, sem aviso.
+    /// </summary>
+    [Theory]
+    [InlineData(1e6)]
+    [InlineData(0.004)]
+    public async Task Segunda_ordem_com_area_de_cisalhamento(double shearArea)
+    {
+        const double length = 4, h = 10, p = 1000, inertia = 1e-4;
+        var model = new StructuralModel();
+        var steel = new Material("aço", 2e8, 0, 7.7e7);
+        var nodes = Enumerable.Range(0, 5).Select(i => model.AddNode(i + 1, 0, 0, length * i / 4)).ToArray();
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], new Section("pilar", 0.01, inertia, inertia, 2e-4, shearArea, shearArea), steel));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var load = model.AddLoadCase(new LoadCase("H e P").Add(new NodalLoad(nodes[4], Fx: h, Fz: -p)));
+        var (report, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), new StaticAnalysis(load, SecondOrder: true) }, tolerance: 2e-3);
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));
+        var first = opensees.Results.Statics[0].Displacements[5].Ux;
+        var second = opensees.Results.Statics[1].Displacements[5].Ux;
+        Assert.InRange(second / first, 1.2, 2);
+        if (shearArea > 1)
+        {
+            var k = Math.Sqrt(p / (steel.ElasticModulus * inertia));
+            var exact = h * (Math.Tan(k * length) - k * length) / (p * k);
+            Assert.Equal(exact, reacao.Statics[1].Displacements[5].Ux, exact * 1e-4);
+            Assert.Equal(exact, second, exact * 1e-4);
+        }
+    }
+
+    /// <summary>
+    /// Galpão de exemplo com as diagonais como treliça comum: os fatores de flambagem de uma combinação de gravidade e de
+    /// uma de vento coincidem. Antes a ponte dava fatores espúrios nas barras fletidas (0,438 antes do primeiro, 0,720).
+    /// </summary>
+    [Fact]
+    public async Task Flambagem_do_galpao_de_exemplo()
+    {
+        var shed = ModelFile.FromJson(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Modelos", "galpao-20x18.reacao")).Replace("\"TensionOnly\"", "\"None\"").Replace("\"bracingPairs\"", "\"semPares\""));
+        var analyses = shed.Combinations.Where(c => c.Name.StartsWith("ELU 01", StringComparison.Ordinal) || c.Name.StartsWith("ELU 03", StringComparison.Ordinal))
+            .Select(c => (EngineAnalysis)new BucklingRequest(LoadCase.FromCombination(c), 6)).ToArray();
+        var (report, _, _) = await CompareAsync(shed, analyses, tolerance: 1e-6);
+        Assert.Equal(2, report.Summaries.Count);
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Analysis} {s.MaxRelativeDifference:E2}")));
+    }
+
+    /// <summary>
+    /// Trecho rígido nas pontas com carga concentrada: a ElasticTimoshenkoBeam ignora o -jntOffset sem aviso (as rotações
+    /// saíam até 30% erradas), então o trecho vai por nó e rigidLink. Com a mola de rotação (formulado em forças), as
+    /// forças de engastamento levam ao nó o momento r × F.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, 1e-9)]
+    [InlineData(true, false, 1e-3)]
+    [InlineData(false, true, 5e-3)]
+    public async Task Trecho_rigido_em_1a_e_2a_ordem(bool shear, bool spring, double secondOrder)
+    {
+        var model = new StructuralModel();
+        var steel = new Material("aço", 2e8, 78.5, 7.7e7);
+        var section = shear ? new Section("s", 0.01, 1e-4, 6e-5, 2e-4, 0.004, 0.005) : new Section("s", 0.01, 1e-4, 6e-5, 2e-4);
+        Node a = model.AddNode(1, 0, 0, 0), b = model.AddNode(2, 0, 0, 4), c = model.AddNode(3, 6, 1, 4), d = model.AddNode(4, 6, 1, 0);
+        model.AddMember(new Member(1, a, b, section, steel));
+        var top = model.AddMember(new Member(2, b, c, section, steel)
+        {
+            OffsetAtStart = new Vector3(0.3, 0, -0.25), OffsetAtEnd = new Vector3(-0.3, 0, -0.25),
+            ConnectionAtStart = spring ? new EndConnection(My: 5000) : EndConnection.Rigid,
+        });
+        model.AddMember(new Member(3, d, c, section, steel) { OffsetAtEnd = new Vector3(0, 0, -0.4) });
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.Fixed(d));
+        var load = model.AddLoadCase(new LoadCase("q", includeSelfWeight: true)
+            .Add(new MemberUniformLoad(top, LoadDirection.GlobalZ, -30))
+            .Add(new MemberPointLoad(top, LoadDirection.GlobalZ, -20, 1.5))
+            .Add(new NodalLoad(b, Fx: 10, Fy: 4, Fz: -300)));
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) });
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }, secondOrder);
+        if (!shear && !spring)
+        {
+            await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, 1e-8);
+        }
     }
 
     // ----------------------------------------------------------------------------------------------------------------
     // Cascas e sólidos
+
+    /// <summary>
+    /// Parede em balanço de 1,5 × 3 m, e = 0,12 m, com 400 kN de compressão no topo e forças laterais nas duas direções
+    /// (<paramref name="n"/> cascas na largura, o dobro na altura).
+    /// </summary>
+    internal static (StructuralModel Model, LoadCase Load) Wall(int n)
+    {
+        var model = new StructuralModel();
+        var concrete = new Material("concreto", 28e6, 0, 28e6 / 2.4);
+        var grid = new Node[n + 1, 2 * n + 1];
+        for (var j = 0; j <= 2 * n; j++)
+        {
+            for (var i = 0; i <= n; i++)
+            {
+                grid[i, j] = model.AddNode(j * (n + 1) + i + 1, 1.5 * i / n, 0, 1.5 * j / n);
+            }
+        }
+
+        for (var j = 0; j < 2 * n; j++)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                model.AddShell(new ShellElement(j * n + i + 1, grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1], 0.12, concrete));
+            }
+        }
+
+        var load = model.AddLoadCase(new LoadCase("P + H"));
+        for (var i = 0; i <= n; i++)
+        {
+            model.AddSupport(Support.Fixed(grid[i, 0]));
+            var share = (i == 0 || i == n ? 0.5 : 1.0) / n;
+            load.Add(new NodalLoad(grid[i, 2 * n], Fx: 5 * share, Fy: 2 * share, Fz: -400 * share));
+        }
+
+        return (model, load);
+    }
+
+    /// <summary>
+    /// Casca comprimida: 2ª ordem e flambagem. O primeiro fator fica entre o do pilar em balanço, π²·E·I/(4·L²·P), e o da
+    /// faixa de placa, com E/(1 − ν²) (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., caps. 2 e 9), e os dois
+    /// motores coincidem. A tangente do ASDShellQ4 -corotational (3.8) não tem a rigidez geométrica: ela sai da força interna.
+    /// </summary>
+    [Fact]
+    public async Task Parede_comprimida_em_segunda_ordem_e_flambagem()
+    {
+        var (model, load) = Wall(8);
+        var (second, _, _) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }, tolerance: 3e-3);
+        Assert.True(second.Agrees);
+
+        var (_, reacao, opensees) = await CompareAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 2) });
+        var column = Math.PI * Math.PI * 28e6 * 1.5 * Math.Pow(0.12, 3) / 12 / (4 * 9 * 400);
+        var own = reacao.Bucklings[0].Factors;
+        var other = opensees.Results.Bucklings[0].Factors;
+        Assert.InRange(other[0], column, column / (1 - 0.04));
+        Assert.Equal(1, other[0] / own[0], 5e-4);
+        Assert.Equal(1, other[1] / own[1], 5e-3);
+    }
 
     /// <summary>
     /// Chapa dobrada em L (dois painéis de 2 × 2 quadriláteros, um deles inclinado e com malha irregular) engastada numa
@@ -387,6 +531,87 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
         return (model, load);
     }
 
+    /// <summary>A chapa dobrada com forças concentradas dentro dos elementos e cargas uniforme e linear nos lados.</summary>
+    internal static (StructuralModel Model, LoadCase Load) PlateWithPointAndEdgeLoads()
+    {
+        var (model, _) = FoldedPlate();
+        var shells = model.Shells.OrderBy(s => s.Id).ToArray();
+        var load = new LoadCase("concentradas e de borda")
+            .Add(new ShellPointLoad(shells[1], new Vector3(1.6, 0.3, 0), new Vector3(4, -2, -15)))
+            .Add(new ShellPointLoad(shells[7], new Vector3(2.8, 1.7, 1.6), new Vector3(3, 6, -5)))
+            .Add(new ShellEdgeLoad(shells[3], 1, new Vector3(2, 0, -10)))
+            .Add(new ShellEdgeLoad(shells[5], 2, new Vector3(0, 0, -3)) { ForceAtEnd = new Vector3(0, 5, -9) });
+        model.AddLoadCase(load);
+        return (model, load);
+    }
+
+    /// <summary>Radier em malha distorcida sobre base elástica (com dois módulos e aba inclinada), com um pilar carregado.</summary>
+    internal static (StructuralModel Model, LoadCase Load) RaftOnSoil()
+    {
+        var model = new StructuralModel();
+        var grid = new Node[4, 5];
+        for (var j = 0; j < 4; j++)
+        {
+            for (var i = 0; i < 5; i++)
+            {
+                var inner = i is 1 or 2 && j is 1 or 2;
+                grid[j, i] = model.AddNode(5 * j + i + 1, i + (inner ? 0.15 * j : 0), j - (inner ? 0.1 * i : 0), i == 4 ? 0.5 : 0);
+            }
+        }
+
+        var shells = new List<ShellElement>();
+        for (var j = 0; j < 3; j++)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                shells.Add(model.AddShell(new ShellElement(shells.Count + 1, grid[j, i], grid[j, i + 1], grid[j + 1, i + 1], grid[j + 1, i], 0.3, Concrete) { FoundationModulus = i == 0 ? 20000 : 8000 }));
+            }
+        }
+
+        // O que a base não segura (translações no plano e giro na vertical) e um recalque impedido, para conferir a reação de apoio num nó com base.
+        model.AddSupport(new Support(grid[0, 0], new[] { true, true, false, false, false, false }));
+        model.AddSupport(new Support(grid[3, 0], new[] { true, false, true, false, false, false }));
+        var top = model.AddNode(100, 2.3, 1.8, 3);
+        model.AddMember(new Member(1, grid[2, 2], top, new Section("pilar", 0.09, 6.75e-4, 6.75e-4, 1.14e-3), Concrete));
+        var load = new LoadCase("radier", includeSelfWeight: true)
+            .Add(new NodalLoad(top, Fx: 20, Fz: -300))
+            .Add(new ShellPressure(shells[5], -10));
+        model.AddLoadCase(load);
+        return (model, load);
+    }
+
+    /// <summary>Balanço de quadriláteros empenados (paraboloide hiperbólico) com pressão e força concentrada.</summary>
+    internal static (StructuralModel Model, LoadCase Load) WarpedPlate()
+    {
+        var model = new StructuralModel();
+        var grid = new Node[3, 4];
+        for (var j = 0; j < 3; j++)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                grid[j, i] = model.AddNode(4 * j + i + 1, i, j, 0.15 * i * j);
+            }
+        }
+
+        var shells = new List<ShellElement>();
+        for (var j = 0; j < 2; j++)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                shells.Add(model.AddShell(new ShellElement(shells.Count + 1, grid[j, i], grid[j, i + 1], grid[j + 1, i + 1], grid[j + 1, i], 0.12, Concrete)));
+            }
+
+            model.AddSupport(Support.Fixed(grid[j, 0]));
+        }
+
+        model.AddSupport(Support.Fixed(grid[2, 0]));
+        var load = new LoadCase("empenada")
+            .Add(new ShellPressure(shells[1], -8))
+            .Add(new ShellPointLoad(shells[5], new Vector3(2.4, 1.3, 0.15 * 2.4 * 1.3), new Vector3(10, 5, -6)));
+        model.AddLoadCase(load);
+        return (model, load);
+    }
+
     /// <summary>
     /// Cascas: o quadrilátero do Reação (membrana QM6, flexão MITC4, rotação em torno da normal de Hughes–Brezzi) e o
     /// ASDShellQ4 do OpenSees não são o mesmo elemento. Em malha distorcida, deslocamentos, rotações e períodos diferem
@@ -396,20 +621,48 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
     [Theory]
     [InlineData("placa plana", 1e-3, 1e-3)]
     [InlineData("chapa dobrada", 1e-3, 3e-2)]
+    [InlineData("concentradas e de borda", 1e-3, 3e-2)]
+    [InlineData("empenada", 3e-2, 3e-2)]
+    [InlineData("radier", 1e-2, 3e-2)]
     public async Task Cascas_diferenca_pequena_e_explicada(string caso, double field, double reactions)
     {
-        var (model, load) = caso == "placa plana" ? FlatPlate() : FoldedPlate();
+        var (model, load) = caso switch { "placa plana" => FlatPlate(), "chapa dobrada" => FoldedPlate(), "empenada" => WarpedPlate(), "radier" => RaftOnSoil(), _ => PlateWithPointAndEdgeLoads() };
         var masses = new ModalOptions { Mass = MassFormulation.Lumped };
         var (report, _, opensees) = await CompareAsync(model, new EngineAnalysis[] { new StaticAnalysis(load), new ModalRequest(3, masses) }, tolerance: 1e-9);
         Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
         Assert.Contains("ASDShellQ4", opensees.Export.Script);
         Assert.Contains(FormulationCatalog.Shell, report.Explanations);
-        Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.NotCompared);
+        Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.NotCompared or BridgeDiagnostics.ProcessMessages);
         foreach (var s in report.Summaries)
         {
             var isReaction = s.Quantity is ComparedQuantity.ReactionForce or ComparedQuantity.ReactionMoment;
             Assert.InRange(s.MaxRelativeDifference, 0, isReaction ? reactions : field);
         }
+    }
+
+    /// <summary>
+    /// Placa livre sobre base de Winkler com pressão uniforme: recalque igual a q/k em todos os nós, sem flexão
+    /// (Timoshenko e Woinowsky-Krieger, 2ª ed., cap. 8), também com os elementos distorcidos.
+    /// </summary>
+    [Fact]
+    public async Task Placa_livre_sobre_base_elastica_recalca_q_sobre_k()
+    {
+        var model = new StructuralModel();
+        var n = new[] { (0.0, 0.0), (1.3, 0.0), (3.0, 0.0), (0.0, 2.0), (1.8, 2.0), (3.0, 2.0) }.Select((p, i) => model.AddNode(i + 1, p.Item1, p.Item2, 0)).ToArray();
+        var shells = new[] { new[] { 0, 1, 4, 3 }, new[] { 1, 2, 5, 4 } }.Select((q, i) => model.AddShell(new ShellElement(i + 1, n[q[0]], n[q[1]], n[q[2]], n[q[3]], 0.2, Concrete) { FoundationModulus = 5000 })).ToArray();
+        model.AddSupport(new Support(n[0], new[] { true, true, false, false, false, false }));
+        model.AddSupport(new Support(n[3], new[] { true, false, false, false, false, false }));
+        var load = new LoadCase("q").Add(new ShellPressure(shells[0], -20)).Add(new ShellPressure(shells[1], -20));
+        model.AddLoadCase(load);
+        var run = await OpenSeesBridge.RunAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, OpenSeesAvailability.Require(), cancellationToken: Token);
+        Assert.All(n, node => Assert.Equal(-20.0 / 5000, run.Results.Statics[0].Displacements[node.Id].Uz, 1e-12));
+
+        var lifted = new StructuralModel();
+        var c = new[] { (0, 0), (1, 0), (1, 1), (0, 1) }.Select((p, i) => lifted.AddNode(i + 1, p.Item1, p.Item2, 0)).ToArray();
+        lifted.AddShell(new ShellElement(1, c[0], c[1], c[2], c[3], 0.2, Concrete) { FoundationModulus = 5000, FoundationContact = FoundationContact.BelowOnly });
+        lifted.AddSupport(Support.Fixed(c[0]));
+        var blocked = OpenSeesExporter.Export(lifted, new EngineAnalysis[] { new StaticAnalysis(new LoadCase("q", includeSelfWeight: true)) });
+        Assert.Contains(blocked.Blocking, d => (string?)d["recurso"] == "casca sobre base elástica de um só sentido");
     }
 
     /// <summary>

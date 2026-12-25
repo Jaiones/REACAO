@@ -1,0 +1,116 @@
+using Reacao.Catalogs.Quantities;
+using Reacao.Codes;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Design;
+using Reacao.Codes.Memorial;
+using Reacao.Codes.Stability;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+using Reacao.Editor.Results;
+
+namespace Reacao.Editor.Reports;
+
+// Capítulos de estabilidade global (γz e B2, por pórtico no galpão sem diafragma) e de quantitativos com as taxas de aço.
+public static partial class ProjectMemorial
+{
+    /// <summary>
+    /// γz (NBR 6118, 15.5.3) e B2 (NBR 8800, Anexo C) de cada combinação última nas direções X e Y, com os pavimentos do
+    /// <see cref="StoreyBuilder"/> (o mesmo da aba Estabilidade global; sem pavimento rígido, o pórtico que governa).
+    /// </summary>
+    internal static MemorialChapter? Stability(ResultSet set, IDesignForces forces)
+    {
+        if (set.Model is not { } model)
+            return null;
+        var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
+        var rows = new List<IReadOnlyList<string>>();
+        var failing = new HashSet<int>();
+        // Os pavimentos de cada combinação e direção saem em paralelo (uma por vez levava ~4 s no prédio de 8 pavimentos).
+        var built = forces.Combinations.Where(c => c.Ultimate && states.ContainsKey(c.Name))
+            .SelectMany(c => new[] { 0, 1 }.Select(axis => (c, axis))).AsParallel().AsOrdered()
+            .Select(p => (p.c, p.axis, Input: StoreyBuilder.Build(model, states[p.c.Name], p.axis))).ToList();
+        foreach (var group in built.GroupBy(b => b.c))
+        {
+            var c = group.Key;
+            foreach (var (_, axis, built1) in group)
+            {
+                if (built1 is not { } input)
+                    continue;
+                string gz = "—", gzClass = "—", b2 = "—", sway = "—";
+                var notes = new List<string>();
+                try
+                {
+                    var r = GlobalStability.GammaZ(input.Storeys);
+                    (gz, gzClass) = (N(r.GammaZ, "0.000"), r.Class switch
+                    {
+                        GammaZClass.FixedNodes => "nós fixos",
+                        GammaZClass.Approximate => "nós móveis (0,95·γz)",
+                        _ => "nós móveis (2ª ordem)",
+                    });
+                }
+                catch (ArgumentException e)
+                {
+                    notes.Add("γz: " + e.Message);
+                }
+
+                try
+                {
+                    var r = GlobalStability.Sway(input.Drifts, set.Sway is not null);
+                    (b2, sway) = (N(r.B2.Max(), "0.000"), r.Class switch
+                    {
+                        SwayClass.Small => "pequena",
+                        SwayClass.Medium => "média",
+                        _ => "grande",
+                    });
+                    if (r.Class == SwayClass.Large)
+                        failing.Add(rows.Count);
+                }
+                catch (ArgumentException e)
+                {
+                    notes.Add("B2: " + e.Message);
+                }
+
+                rows.Add([c.Name, axis == 0 ? "X" : "Y", gz, gzClass, b2, sway, string.Join(" ", notes)]);
+            }
+        }
+
+        if (rows.Count == 0)
+            return null;
+        return new MemorialChapter("Estabilidade global",
+            [
+                "γz pela NBR 6118 e B2 pela NBR 8800 em cada combinação última, com os pavimentos cortados nos nós de cada cota (os mesmos valores da aba Estabilidade global). Sem pavimento rígido, cada pórtico tem o seu γz e o seu B2, e vale o pior.",
+                set.Sway is not null ? "As imperfeições iniciais (h/333) entraram no cálculo." : "Sem as imperfeições iniciais no cálculo.",
+            ],
+            [new MemorialTable("γz e B2 por combinação", ["Combinação", "Direção", "γz", "Classificação (NBR 6118)", "B2", "Deslocabilidade (NBR 8800)", "Observação"], rows) { Failing = failing }])
+        {
+            Norms = [new NormReference("ABNT NBR 6118", "2023", "15.5.3"), new NormReference("ABNT NBR 8800", "2024", "Anexo C")],
+        };
+    }
+
+    /// <summary>
+    /// Quantitativos e taxas: aço das barras e das ligações por área em planta (kg/m²) e, no concreto, volume, fôrma e
+    /// aço das armaduras por volume (kg/m³), com as barras do detalhamento (<see cref="ConcreteMemberDesigner.Quantities"/>).
+    /// </summary>
+    internal static MemorialChapter? Rates(StructuralModel document, IDesignForces? forces)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        var steel = Quantities.SteelMass(document.Members) + ConnectionQuantities.Of(document).SteelMass;
+        var plan = Quantities.PlanArea(document.Members);
+        if (steel > 0)
+        {
+            rows.Add(["Aço das barras e das ligações", N(steel, "0") + " kg", plan > 0 ? N(plan, "0.#") + " m² em planta" : "—",
+                plan > 0 ? N(steel / plan, "0.0") + " kg/m²" : "—"]);
+        }
+
+        if (forces is not null && document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material)))
+        {
+            var q = ConcreteMemberDesigner.Quantities(document, forces);
+            rows.Add(["Concreto", N(q.Volume, "0.##") + " m³", N(q.Formwork, "0.#") + " m² de fôrma", "—"]);
+            if (q.SteelMass > 0) // sem peça detalhada não há taxa
+                rows.Add(["Armadura do concreto", N(q.SteelMass, "0") + " kg", N(q.Volume, "0.##") + " m³", N(q.Rate, "0") + " kg/m³"]);
+        }
+
+        return rows.Count == 0 ? null : new MemorialChapter("Quantitativos e taxas",
+            ["Massas pelos perfis e pelas peças das ligações; a área em planta é o contorno das barras (num prédio em L conta o canto vazio). A armadura do concreto é a do detalhamento automático (ou a adotada na tela), das peças com barras."],
+            [new MemorialTable("Taxas", ["Item", "Quantidade", "Base", "Taxa"], rows)]);
+    }
+}

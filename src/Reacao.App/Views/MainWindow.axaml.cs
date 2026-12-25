@@ -44,6 +44,7 @@ public partial class MainWindow : Window
         _autoSaveTimer = vm.AutoSaveMinutes > 0
             ? new Avalonia.Threading.DispatcherTimer(TimeSpan.FromMinutes(vm.AutoSaveMinutes), Avalonia.Threading.DispatcherPriority.Background, (_, _) => vm.AutoSave())
             : null;
+        vm.AnnounceRecoverableCopies();
         var dialogs = new WindowDialogs(this, Localizer.Instance);
         vm.Dialogs = dialogs;
         vm.Files = dialogs;
@@ -131,10 +132,15 @@ public partial class MainWindow : Window
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         if (_closeConfirmed || Vm is not { IsDirty: true } vm)
+        {
+            Vm?.DropAutoSave(); // fechou sem perder nada: a cópia não precisa ser recuperada
             return;
+        }
+
         e.Cancel = true;
         if (await vm.ConfirmDiscardAsync())
         {
+            vm.DropAutoSave();
             _closeConfirmed = true;
             Close();
         }

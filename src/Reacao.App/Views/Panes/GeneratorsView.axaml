@@ -12,11 +12,17 @@
     <!-- Galeria de geradores: o pórtico plano agora, os outros com a versão prevista -->
     <StackPanel Spacing="6">
       <TextBlock Text="{l:Tr gen.title}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
-      <ItemsControl ItemsSource="{Binding Kinds}">
-        <ItemsControl.ItemTemplate>
+      <ListBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Background="Transparent">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem" x:DataType="p:GeneratorKind">
+            <Setter Property="IsEnabled" Value="{Binding IsReady}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+          </Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate>
           <DataTemplate x:DataType="p:GeneratorKind">
-            <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="10,8" Margin="0,0,0,6" BorderBrush="{DynamicResource R.Accent}"
-                    BorderThickness="{Binding IsReady, Converter={x:Static v:GeneratorsView.Border}}"
+            <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="10,8"
                     Opacity="{Binding IsReady, Converter={x:Static v:GeneratorsView.Dim}}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBlock Text="{Binding Label}" FontSize="12.5" />
@@ -25,27 +31,106 @@
               </StackPanel>
             </Border>
           </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+        </ListBox.ItemTemplate>
+      </ListBox>
     </StackPanel>
 
     <!-- Medidas do pórtico -->
     <ScrollViewer Grid.Column="1" Margin="16,0">
       <StackPanel Spacing="6">
-        <TextBlock Text="{l:Tr gen.kind.frame}" FontSize="14" FontWeight="SemiBold" />
-        <TextBlock Text="{l:Tr gen.frame.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+        <TextBlock Text="{Binding Kind.Label}" FontSize="14" FontWeight="SemiBold" />
+        <StackPanel Spacing="6" IsVisible="{Binding IsShed}">
+          <TextBlock Text="{l:Tr gen.shed.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+          <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+            <TextBlock Text="{l:Tr gen.shed.span}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="1" Classes="field inspector" Text="{Binding ShedSpanText}" FontSize="12" />
+            <TextBlock Grid.Column="2" Text="{l:Tr gen.shed.bays}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="1" Grid.Column="2" Classes="field inspector" Text="{Binding ShedBaysText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Text="{l:Tr gen.shed.eave}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="3" Classes="field inspector" Text="{Binding ShedEaveText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Text="{l:Tr gen.shed.ridge}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="3" Grid.Column="2" Classes="field inspector" Text="{Binding ShedRidgeText}" FontSize="12" />
+            <TextBlock Grid.Row="4" Grid.ColumnSpan="3" Text="{l:Tr gen.shed.purlins}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="5" Classes="field inspector" Text="{Binding ShedPurlinsText}" FontSize="12" />
+            <TextBlock Grid.Row="6" Grid.ColumnSpan="3" Text="{l:Tr gen.shed.sagRods}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="7" Classes="field inspector" Text="{Binding ShedSagRodsText}" FontSize="12" />
+            <TextBlock Grid.Row="8" Grid.ColumnSpan="3" Text="{l:Tr gen.shed.girts}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="9" Classes="field inspector" Text="{Binding ShedGirtsText}" FontSize="12" />
+            <TextBlock Grid.Row="10" Grid.ColumnSpan="3" Text="{l:Tr gen.shed.naves}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="11" Classes="field inspector" Text="{Binding ShedNavesText}" FontSize="12" />
+            <TextBlock Grid.Row="12" Text="{l:Tr gen.shed.mezzanineWidth}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="13" Classes="field inspector" Text="{Binding ShedMezzanineWidthText}" FontSize="12" />
+            <TextBlock Grid.Row="12" Grid.Column="2" Text="{l:Tr gen.shed.mezzanineHeight}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="13" Grid.Column="2" Classes="field inspector" Text="{Binding ShedMezzanineHeightText}" FontSize="12" />
+          </Grid>
+          <CheckBox IsChecked="{Binding ShedPanels}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.shed.panels}" TextWrapping="Wrap" />
+          </CheckBox>
+          <CheckBox IsChecked="{Binding ShedSteelSheeting}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.shed.steelSheeting}" TextWrapping="Wrap" />
+          </CheckBox>
+          <CheckBox IsChecked="{Binding ShedSimplePurlins}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.shed.simplePurlins}" TextWrapping="Wrap" />
+          </CheckBox>
+          <CheckBox IsChecked="{Binding ShedGableEnds}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.shed.gableEnds}" TextWrapping="Wrap" />
+          </CheckBox>
+        </StackPanel>
+        <StackPanel Spacing="6" IsVisible="{Binding IsTruss}">
+          <TextBlock Text="{l:Tr gen.truss.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+          <TextBlock Text="{l:Tr gen.truss.pattern}" Classes="mute" FontSize="11.5" />
+          <ComboBox ItemsSource="{Binding Patterns}" SelectedItem="{Binding Pattern}" HorizontalAlignment="Stretch" FontSize="12"
+                    DisplayMemberBinding="{Binding Label}" />
+          <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+            <TextBlock Text="{l:Tr gen.truss.span}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="1" Classes="field inspector" Text="{Binding TrussSpanText}" FontSize="12" />
+            <TextBlock Grid.Column="2" Text="{l:Tr gen.truss.panels}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="1" Grid.Column="2" Classes="field inspector" Text="{Binding TrussPanelsText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Text="{l:Tr gen.truss.end}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="3" Classes="field inspector" Text="{Binding TrussEndText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Text="{l:Tr gen.truss.mid}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="3" Grid.Column="2" Classes="field inspector" Text="{Binding TrussMidText}" FontSize="12" />
+          </Grid>
+        </StackPanel>
+        <StackPanel Spacing="6" IsVisible="{Binding !IsShed}">
+        <StackPanel Spacing="6" IsVisible="{Binding !IsTruss}">
+        <TextBlock Text="{l:Tr gen.frame.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" IsVisible="{Binding IsFrame}" />
+        <TextBlock Text="{l:Tr gen.space.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" IsVisible="{Binding IsSpace}" />
         <TextBlock Text="{l:Tr gen.spans}" Classes="mute" FontSize="11.5" />
         <TextBox Classes="field inspector" Text="{Binding SpansText}" FontSize="12" />
+        <TextBlock Text="{l:Tr gen.spansY}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsSpace}" />
+        <TextBox Classes="field inspector" Text="{Binding SpansYText}" FontSize="12" IsVisible="{Binding IsSpace}" />
         <TextBlock Text="{l:Tr gen.heights}" Classes="mute" FontSize="11.5" />
         <TextBox Classes="field inspector" Text="{Binding HeightsText}" FontSize="12" />
         <TextBlock Text="{l:Tr gen.repeat.tip}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+        <CheckBox IsChecked="{Binding SteelDeck}" FontSize="12" IsVisible="{Binding IsSpace}">
+          <TextBlock Text="{l:Tr gen.steel}" TextWrapping="Wrap" />
+        </CheckBox>
+        <StackPanel Spacing="4" IsVisible="{Binding IsSteel}">
+          <TextBlock Text="{l:Tr gen.steel.help}" Classes="mute" FontSize="11" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,70" RowDefinitions="Auto,Auto,Auto,Auto">
+            <TextBlock Text="{l:Tr gen.steel.secondaries}" FontSize="12" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding SteelSecondariesText}" FontSize="12" />
+            <TextBlock Grid.Row="1" Text="{l:Tr gen.steel.form}" FontSize="12" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" Classes="field inspector" Text="{Binding DeckFormText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Text="{l:Tr gen.steel.top}" FontSize="12" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="1" Classes="field inspector" Text="{Binding DeckTopText}" FontSize="12" />
+            <TextBlock Grid.Row="3" Text="{l:Tr gen.steel.fck}" FontSize="12" VerticalAlignment="Center" />
+            <TextBox Grid.Row="3" Grid.Column="1" Classes="field inspector" Text="{Binding DeckFckText}" FontSize="12" />
+          </Grid>
+        </StackPanel>
+        <CheckBox IsChecked="{Binding ShedPanels}" FontSize="12" IsVisible="{Binding IsSpace}">
+          <TextBlock Text="{l:Tr gen.space.panels}" TextWrapping="Wrap" />
+        </CheckBox>
+        </StackPanel>
+        </StackPanel>
         <Grid ColumnDefinitions="*,8,*" Margin="0,6,0,0">
-          <StackPanel Spacing="4">
+          <StackPanel Spacing="4" IsVisible="{Binding HasDirection}">
             <TextBlock Text="{l:Tr gen.direction}" Classes="mute" FontSize="11.5" />
             <ComboBox ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction}" HorizontalAlignment="Stretch" FontSize="12"
                       DisplayMemberBinding="{Binding Label}" />
           </StackPanel>
-          <StackPanel Grid.Column="2" Spacing="4">
+          <StackPanel Grid.Column="2" Spacing="4" IsVisible="{Binding HasColumns}">
             <TextBlock Text="{l:Tr gen.support}" Classes="mute" FontSize="11.5" />
             <ComboBox ItemsSource="{Binding Supports}" SelectedItem="{Binding Support}" HorizontalAlignment="Stretch" FontSize="12"
                       DisplayMemberBinding="{Binding Label}" />
@@ -57,8 +142,8 @@
           <TextBox Grid.Column="2" Classes="field inspector" Text="{Binding OriginY}" FontSize="12" ToolTip.Tip="y (m)" />
           <TextBox Grid.Column="4" Classes="field inspector" Text="{Binding OriginZ}" FontSize="12" ToolTip.Tip="z (m)" />
         </Grid>
-        <TextBlock Text="{l:Tr gen.column}" Classes="mute" FontSize="11.5" Margin="0,6,0,0" />
-        <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{l:Tr gen.column}" Classes="mute" FontSize="11.5" Margin="0,6,0,0" IsVisible="{Binding HasColumns}" />
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasColumns}">
           <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding ColumnSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
@@ -66,7 +151,9 @@
           </ComboBox>
           <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickColumnSectionCommand}" Margin="4,0,0,0" FontSize="12" />
         </Grid>
-        <TextBlock Text="{l:Tr gen.beam}" Classes="mute" FontSize="11.5" />
+        <TextBlock Text="{l:Tr gen.beam}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsFrameOrSpace}" />
+        <TextBlock Text="{l:Tr gen.truss.chord}" Classes="mute" FontSize="11.5" Margin="0,6,0,0" IsVisible="{Binding IsTruss}" />
+        <TextBlock Text="{l:Tr gen.shed.rafter}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsShed}" />
         <Grid ColumnDefinitions="*,Auto">
           <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding BeamSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
             <ComboBox.ItemTemplate>
@@ -75,6 +162,94 @@
           </ComboBox>
           <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickBeamSectionCommand}" Margin="4,0,0,0" FontSize="12" />
         </Grid>
+        <TextBlock Text="{l:Tr gen.shed.purlin}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsShed}" />
+        <TextBlock Text="{l:Tr gen.steel.secondary}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsSteel}" />
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasPurlin}">
+          <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding PurlinSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickPurlinSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+        </Grid>
+        <TextBlock Text="{l:Tr gen.shed.brace}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsShed}" />
+        <TextBlock Text="{l:Tr gen.steel.brace}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsSteel}" />
+        <TextBlock Text="{l:Tr gen.truss.web}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsTruss}" />
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasBrace}">
+          <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding BraceSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickBraceSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+        </Grid>
+        <StackPanel Spacing="6" IsVisible="{Binding IsShed}">
+          <TextBlock Text="{l:Tr gen.shed.sagRod}" Classes="mute" FontSize="11.5" IsVisible="{Binding HasSagRods}" />
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasSagRods}">
+            <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding SagRodSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickSagRodSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+          </Grid>
+          <TextBlock Text="{l:Tr gen.shed.girt}" Classes="mute" FontSize="11.5" IsVisible="{Binding HasGirts}" />
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasGirts}">
+            <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding GirtSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickGirtSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+          </Grid>
+          <TextBlock Text="{l:Tr gen.shed.gablePosts}" Classes="mute" FontSize="11.5" IsVisible="{Binding ShedGableEnds}" />
+          <TextBox Classes="field inspector" Text="{Binding ShedGablePostsText}" FontSize="12" IsVisible="{Binding ShedGableEnds}" />
+          <TextBlock Text="{l:Tr gen.shed.gablePost}" Classes="mute" FontSize="11.5" IsVisible="{Binding ShedGableEnds}" />
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShedGableEnds}">
+            <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding GablePostSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickGablePostSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+          </Grid>
+        </StackPanel>
+        <StackPanel Spacing="6" IsVisible="{Binding IsShed}">
+          <CheckBox IsChecked="{Binding ShedCrane}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.crane.enable}" TextWrapping="Wrap" />
+          </CheckBox>
+          <StackPanel Spacing="6" IsVisible="{Binding ShedCrane}">
+          <TextBlock Text="{l:Tr gen.crane.intro}" Classes="text2" FontSize="11.5" TextWrapping="Wrap" />
+          <TextBlock Text="{l:Tr gen.crane.operation}" Classes="mute" FontSize="11.5" />
+          <ComboBox ItemsSource="{Binding CraneOperations}" SelectedItem="{Binding CraneMode}" HorizontalAlignment="Stretch" FontSize="12"
+                    DisplayMemberBinding="{Binding Label}" />
+          <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="{l:Tr gen.crane.height}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="1" Grid.Column="0" Classes="field inspector" Text="{Binding CraneHeightText}" FontSize="12" />
+            <TextBlock Grid.Row="0" Grid.Column="2" Text="{l:Tr gen.crane.wheelSpacing}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="1" Grid.Column="2" Classes="field inspector" Text="{Binding CraneWheelSpacingText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="{l:Tr gen.crane.maxWheel}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="3" Grid.Column="0" Classes="field inspector" Text="{Binding CraneMaxWheelText}" FontSize="12" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Text="{l:Tr gen.crane.minWheel}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="3" Grid.Column="2" Classes="field inspector" Text="{Binding CraneMinWheelText}" FontSize="12" />
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="{l:Tr gen.crane.lifted}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="5" Grid.Column="0" Classes="field inspector" Text="{Binding CraneLiftedText}" FontSize="12" />
+            <TextBlock Grid.Row="4" Grid.Column="2" Text="{l:Tr gen.crane.trolley}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Grid.Row="5" Grid.Column="2" Classes="field inspector" Text="{Binding CraneTrolleyText}" FontSize="12" />
+          </Grid>
+          <TextBlock Text="{l:Tr gen.crane.total}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding CraneIsCab}" />
+          <TextBox Classes="field inspector" Text="{Binding CraneTotalText}" FontSize="12" IsVisible="{Binding CraneIsCab}" />
+          <TextBlock Text="{l:Tr gen.crane.beam}" Classes="mute" FontSize="11.5" />
+          <Grid ColumnDefinitions="*,Auto">
+            <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding CraneSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickCraneSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+          </Grid>
+          </StackPanel>
+        </StackPanel>
         <TextBlock Text="{l:Tr gen.material}" Classes="mute" FontSize="11.5" />
         <ComboBox ItemsSource="{Binding Materials}" SelectedItem="{Binding Material}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
           <ComboBox.ItemTemplate>

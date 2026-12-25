@@ -15,6 +15,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Reacao.Core\Reacao.Core.csproj" />
+    <!-- Perfil e material pelo nome na troca com o Revit (ADR 0180). -->
+    <ProjectReference Include="..\Reacao.Catalogs\Reacao.Catalogs.csproj" />
   </ItemGroup>
 
   <ItemGroup>

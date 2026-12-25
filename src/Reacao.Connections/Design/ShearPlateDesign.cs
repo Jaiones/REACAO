@@ -15,6 +15,12 @@ public static class ShearPlateDesign
 {
     private const string Prefix = "ligacao.chapa-cisalhamento";
 
+    /// <summary>Garganta mínima sobre a espessura da chapa (SCI P358, Check 8): 0,5 até f_y 275 MPa, 0,6 acima.</summary>
+    private static double ThroatRatio(ConnectionPlate p) => ConnectionMaterials.Steel(p.Steel).Fy > 300e3 ? 0.6 : 0.5;
+
+    /// <summary>Menor perna de solda (m, em milímetros inteiros) cuja garganta 0,7·s atende <see cref="ThroatRatio"/>.</summary>
+    internal static double MinLeg(ConnectionPlate p) => Math.Ceiling(ThroatRatio(p) * p.Thickness / 0.7 * 1000 - 1e-6) / 1000;
+
     /// <summary>
     /// Verifica a ligação para a reação de cálculo <paramref name="shear"/> (kN). Devolve a trilha: um passo por
     /// verificação, com o veredito; o passo raiz traz o maior aproveitamento.
@@ -23,7 +29,12 @@ public static class ShearPlateDesign
     /// <param name="beamWeb">Espessura da alma da viga apoiada (m).</param>
     /// <param name="beamSteel">Aço da viga (nome do catálogo).</param>
     /// <param name="shear">V_Sd (kN).</param>
-    public static CalcStep Check(ShearPlateConnection c, double beamWeb, string beamSteel, double shear)
+    /// <param name="beamDepth">Altura da viga apoiada (m); zero pula o cisalhamento da alma dela.</param>
+    /// <param name="supportThickness">Espessura da alma (ou mesa) do apoio onde a chapa é soldada (m); zero pula as
+    /// verificações do apoio.</param>
+    /// <param name="supportSteel">Aço do apoio.</param>
+    public static CalcStep Check(ShearPlateConnection c, double beamWeb, ConnectionSteel beamSteel, double shear, double beamDepth = 0,
+        double supportThickness = 0, ConnectionSteel? supportSteel = null)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(shear >= 0))
@@ -62,12 +73,57 @@ public static class ShearPlateDesign
             .Titled("Parafuso, corte simples"));
         Parts.Spacing(root, b, p.Thickness, Prefix);
         root.Add(Parts.Bearing(b, p.Thickness, plate, force, "Pressão de contato na chapa", edge: true));
-        root.Add(Parts.Bearing(b, beamWeb, ConnectionMaterials.Steel(beamSteel), force, "Pressão de contato na alma da viga", edge: false));
+        // O momento do grupo empurra o parafuso para a ponta da viga, que fica na folga além da face do apoio (SCI P358,
+        // Check 2, apoio da alma da viga na horizontal).
+        var beamEnd = p.Width - b.EndDistance - (b.Columns - 1) * b.Gauge - ConnectionTemplates.Gap;
+        var beamSteelGrade = ConnectionMaterials.Steel(beamSteel);
+        root.Add(Parts.Bearing(b, beamWeb, beamSteelGrade, force, "Pressão de contato na alma da viga", edge: false, end: beamEnd));
         Parts.Element(root, p.Height, p.Thickness, b, plate, shear, e, "chapa", Prefix);
+        if (beamDepth > 0)
+        {
+            // Alma da viga sem recorte na linha dos parafusos: bruta d·t_w e líquida sem os furos (SCI P358, Check 4).
+            var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(b.Diameter, HoleKind.Standard).Width);
+            root.Add(Nbr8800Connections.ElementShear(beamDepth * beamWeb, (beamDepth - b.Rows * hole) * beamWeb, beamSteelGrade, shear).Trail
+                .Titled("Cisalhamento da alma da viga"));
+        }
 
         var w = c.Weld;
         root.Add(Nbr8800Connections.FilletWeld(w.Leg, w.Length, w.ElectrodeStrength, force: shear / 2).Trail
             .Titled("Solda da chapa no apoio, por cordão"));
+        // Ductilidade: a solda não pode ser a peça mais fraca (SCI P358, Check 8: a ≥ 0,5·t_p até f_y 275 MPa, 0,6·t_p acima).
+        var ratio = ThroatRatio(p);
+        root.Add(new CalcStep
+        {
+            Id = Prefix + ".garganta",
+            Title = "Garganta da solda pela espessura da chapa",
+            Formula = $"a = 0,7·s ≥ {ratio.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))}·t_p",
+            Symbols = new[] { new TrailSymbol("t_p", p.Thickness, "m", "espessura da chapa"), new TrailSymbol("s", w.Leg, "m", "perna da solda") },
+            Value = 0.7 * w.Leg,
+            Unit = "m",
+            Books = new[] { new BookReference("sci-p358", "chapa de cisalhamento, Check 8") },
+            Verdict = new TrailVerdict(0.7 * w.Leg >= ratio * p.Thickness - 1e-9, ratio * p.Thickness / (0.7 * w.Leg)),
+        });
+
+        if (supportThickness > 0 && c.Face != SupportFace.ColumnFlange)
+        {
+            // Alma do apoio: cisalhamento local nos dois lados da chapa e punção (SCI P358, Check 10, uma viga apoiada).
+            var support = ConnectionMaterials.Steel(supportSteel ?? beamSteel);
+            var area = p.Height * supportThickness;
+            root.Add(Nbr8800Connections.ElementShear(area, area, support, shear / 2).Trail.Titled("Cisalhamento local da alma do apoio"));
+            var punching = supportThickness * support.Fu / (plate.Fy * Nbr8800.GammaA2);
+            root.Add(new CalcStep
+            {
+                Id = Prefix + ".puncao",
+                Title = "Punção da alma do apoio pela chapa",
+                Formula = "t_p ≤ t_2·f_u2/(f_yp·γ_a2)",
+                Symbols = new[] { new TrailSymbol("t_2", supportThickness, "m", "alma do apoio"), new TrailSymbol("t_p", p.Thickness, "m", "chapa") },
+                Value = p.Thickness,
+                Unit = "m",
+                Books = new[] { new BookReference("sci-p358", "chapa de cisalhamento, Check 10") },
+                Verdict = new TrailVerdict(p.Thickness <= punching + 1e-9, p.Thickness / punching),
+            });
+        }
+
         return Parts.Close(root);
     }
 }

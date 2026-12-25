@@ -424,6 +424,9 @@ public sealed partial class CriteriaViewModel : Document
         AnalysisFields.Add(new ChoiceField(L["engines.mode.title"],
             Enum.GetValues<AnalysisEngine>().Select(e => new Choice<object>(L["engines.mode." + e.ToString().ToLowerInvariant()], e)),
             _document.Analysis.Engine, v => Run(CriteriaEdits.SetEngine((AnalysisEngine)v))));
+        AnalysisFields.Add(new ChoiceField(L["analysis.space"],
+            [new Choice<object>(L["analysis.space.space"], ModelSpace.Space), new Choice<object>(L["analysis.space.planeXZ"], ModelSpace.PlaneXZ)],
+            _document.Space, v => Run(CriteriaEdits.SetSpace((ModelSpace)v))));
 
         // P-Delta das combinações (formato 7; máximo de iterações no formato 13).
         var pd = _document.Analysis.PDelta;
@@ -456,6 +459,12 @@ public sealed partial class CriteriaViewModel : Document
                 Run(edit(n));
                 return null;
             });
+        // Efeito construtivo (Motor, AnalysisSettings.ConstructionSequence): permanentes pavimento a pavimento.
+        AnalysisFields.Add(new HeaderField(L["analysis.construction"]));
+        AnalysisFields.Add(new ChoiceField(L["analysis.construction.enabled"],
+            [new Choice<object>(L["analysis.pdelta.on"], true), new Choice<object>(L["analysis.pdelta.off"], false)],
+            _document.Analysis.ConstructionSequence, v => Run(CriteriaEdits.SetConstructionSequence((bool)v))));
+        AnalysisFields.Add(new ReadOnlyField(L["analysis.construction.help.label"], L["analysis.construction.help"]));
         AnalysisFields.Add(new HeaderField(L["analysis.modal"]));
         AnalysisFields.Add(Count(L["analysis.modal.modes"], _document.Analysis.Modal.Modes, 200, CriteriaEdits.SetModalModes));
         AnalysisFields.Add(new HeaderField(L["analysis.buckling"]));

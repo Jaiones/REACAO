@@ -1,0 +1,13 @@
+{
+  "cmd.file.importRevit": "Import from Revit",
+  "cmd.file.exportRevit": "Export to Revit",
+  "tip.file.importRevit": "Opens the package written by the Revit add-in (members, sections, levels, grids and supports) as a new, unsaved project.",
+  "tip.file.exportRevit": "Writes the package the add-in reads to create and update the members in Revit (loads, plates and connections are not included).",
+  "exchange.import.rvtreacao": "Import from Revit",
+  "exchange.export.rvtreacao": "Export to Revit",
+  "cmd.file.updateRevit": "Update from Revit",
+  "tip.file.updateRevit": "Brings what changed in Revit into the open model: positions, sections, materials, rotation and new members. Loads and criteria stay, and no member is deleted.",
+  "edit.revitUpdate": "Update from Revit",
+  "exchange.updated": "Updated from Revit: {0} new, {1} changed and {2} unchanged member(s), {3} warning(s).",
+  "exchange.updated.missing": "Only in Reação or deleted in Revit, kept: {0}."
+}

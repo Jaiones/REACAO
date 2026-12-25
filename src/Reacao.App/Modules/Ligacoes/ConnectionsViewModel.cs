@@ -31,7 +31,10 @@ public sealed record ConnectionVerificationRow(int Part, string Piece, string Ut
 public sealed record FemPartRow(string Piece, string Stress, string Value, bool Ok);
 
 /// <summary>Um modelo pronto da biblioteca para a ligação escolhida (8.7c), na ordem da compatibilidade.</summary>
-public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection, string Kind = "shearPlate");
+public sealed record LibraryRow(string Label, string Status, bool Fits, SteelConnection? Connection, string Kind = "shearPlate", bool IsHeader = false)
+{
+    public bool IsItem => !IsHeader;
+}
 
 /// <summary>Esforços na ponta de uma barra da ligação numa combinação (kN e kN·m, eixos locais da barra).</summary>
 public sealed partial class ConnectionForceRow(int member, string combination, string n, string vy, string vz, string t, string my, string mz) : ObservableObject
@@ -119,6 +122,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     [ObservableProperty]
     private string _status = "";
+
+    /// <summary>Depois de Gerar: ligações que contradizem as pontas das barras no cálculo (ConnectionGenerator.Mismatches).</summary>
+    [ObservableProperty]
+    private string _warning = "";
 
     /// <summary>Operações da ligação genérica equivalente (chapas, parafusos, soldas, cortes), na ordem.</summary>
     public ObservableCollection<OperationRow> Operations { get; } = [];
@@ -406,8 +413,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Fields.Clear();
         Library.Clear();
-        foreach (var row in LibraryOf(c))
-            Library.Add(row);
+        // Agrupada por classe (viga–pilar, viga–viga, emendas…), com o título de cada uma (João, 22/12).
+        foreach (var group in LibraryOf(c).GroupBy(r => ConnectionSketch.ClassOf(r.Kind)).OrderBy(g => Array.IndexOf(ConnectionSketch.Groups, g.Key)))
+        {
+            Library.Add(new LibraryRow(_l["connections.class." + group.Key], "", false, null, "", IsHeader: true));
+            foreach (var row in group)
+                Library.Add(row);
+        }
         Pieces = PiecesOf(c);
         LoadOperations(c);
         LoadMemberModels(c);
@@ -628,9 +640,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 _ => false,
             })
                 off.Add(o.Id);
-        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !off.Contains(o.Id))])
+        return new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, [.. g.Operations.Where(o => !off.Contains(o.Id))], g.OtherMembers)
         {
             MemberModels = g.MemberModels,
+            Template = g.Template,
         };
     }
 
@@ -654,7 +667,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
-        if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops) { MemberModels = g.MemberModels })))
+        // Nada mudou: a ligação fica como estava (a clássica não vira genérica).
+        if (ops.SequenceEqual(g.Operations))
+            return;
+
+        if (Execute(() => ConnectionEdits.Replace(new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops, g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template })))
         {
             Status = c is GenericConnection ? "" : _l["connections.op.toGeneric"];
             Load(Current);
@@ -1016,10 +1033,28 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>
     /// Gera as ligações que faltam em todos os nós do modelo (<see cref="ConnectionGenerator.Generate"/>), do tipo
-    /// escolhido, num passo do desfazer, e numera os grupos de ligações iguais.
+    /// escolhido, num passo do desfazer, e numera os grupos de ligações iguais. Fora do fio da tela: o dimensionamento
+    /// das rígidas pelos elementos finitos leva segundos num galpão inteiro.
     /// </summary>
     [RelayCommand]
-    private void Generate() => GenerateAt(null);
+    private async Task GenerateAsync()
+    {
+        (Error, Warning, Status) = ("", "", _l["connections.generate.running"]);
+        var start = _document;
+        var make = Maker(null);
+        try
+        {
+            var made = await Task.Run(make);
+            if (ReferenceEquals(start, _document))
+                Finish(made, "connections.generate.none");
+            else
+                (Error, Status) = (_l["connections.generate.changed"], "");
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            (Error, Status) = (e.Message, "");
+        }
+    }
 
     /// <summary>Geração soldada (senão parafusada), como pede a tela de gerar ligações (João, 21/12).</summary>
     [ObservableProperty]
@@ -1029,27 +1064,33 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [ObservableProperty]
     private bool _generateRigid;
 
-    private void GenerateAt(IReadOnlySet<int>? nodes)
+    private void GenerateAt(IReadOnlySet<int> nodes)
     {
-        Error = "";
-        // Com o último cálculo, cada ligação sai dimensionada pela cortante da combinação última que governa.
-        var set = _results();
-        Reacao.Codes.Design.IDesignForces? forces = set.Model is null ? null : new ResultDesignForces(set);
-        GeneratedConnections made;
+        (Error, Warning) = ("", "");
         try
         {
-            made = ConnectionGenerator.GeneratePreferred(ModelBridge.ToModel(_document), new ConnectionPreference(GenerateWelded, GenerateRigid), forces,
-                nodes: nodes);
+            Finish(Maker(nodes)(), "connections.generate.noneAt");
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
             Error = e.Message;
-            return;
         }
+    }
 
+    /// <summary>A geração com o documento, as opções e o resultado de agora, para rodar em qualquer fio.</summary>
+    private Func<GeneratedConnections> Maker(IReadOnlySet<int>? nodes)
+    {
+        // Com o último cálculo, cada ligação sai dimensionada pela cortante da combinação última que governa.
+        var (document, set, preference) = (_document, _results(), new ConnectionPreference(GenerateWelded, GenerateRigid));
+        return () => ConnectionGenerator.GeneratePreferred(ModelBridge.ToModel(document), preference,
+            set.Model is null ? null : new ResultDesignForces(set), nodes: nodes);
+    }
+
+    private void Finish(GeneratedConnections made, string none)
+    {
         if (made.Connections.Count == 0)
         {
-            Status = _l[nodes is null ? "connections.generate.none" : "connections.generate.noneAt"];
+            Status = _l[none];
             return;
         }
 
@@ -1058,7 +1099,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             foreach (var id in made.Groups[g])
                 _groups[id] = g + 1;
         if (Execute(() => ConnectionEdits.AddAll(made.Connections)))
+        {
             Status = _l.Format("connections.generate.done", made.Connections.Count, made.Groups.Count);
+            Warning = MismatchText(ModelBridge.ToModel(_document));
+        }
+    }
+
+    /// <summary>
+    /// Aviso das ligações que não batem com o modelo de cálculo: articulada em ponta contínua, rígida em ponta liberada e
+    /// ponta contínua sem ligação. Uma linha por tipo, com os nós; vazio quando tudo bate.
+    /// </summary>
+    private string MismatchText(Reacao.Core.Model.StructuralModel model)
+    {
+        var lines = ConnectionGenerator.Mismatches(model, model.Connections)
+            .GroupBy(m => m.Kind)
+            .OrderBy(g => g.Key)
+            .Select(g => _l.Format("connections.mismatch." + g.Key, g.Count(),
+                string.Join(", ", g.Select(m => m.Node).Distinct().Order().Take(12)) + (g.Select(m => m.Node).Distinct().Count() > 12 ? "…" : "")));
+        var text = string.Join("\n", lines);
+        return text.Length == 0 ? "" : _l["connections.mismatch.title"] + "\n" + text;
     }
 
     /// <summary>Troca a ligação escolhida pelo modelo pronto da linha (com os valores iniciais dele).</summary>
@@ -1120,8 +1179,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [RelayCommand]
     private void Apply()
     {
-        if (Current is { } c)
-            Execute(() => ConnectionEdits.Replace(Build(c, c.SupportingMember, c.SupportedMember, c.Face, typed: true)));
+        if (Current is not { } c)
+            return;
+        // Campos como abertos: nada a gravar (a tela arredonda a 0,01 mm e reescreveria a ligação).
+        var shown = c is GenericConnection ? null : ConnectionForm.Flatten(c, _l.Culture).ToDictionary(x => x.Key, x => x.Value);
+        if (shown is not null && Fields.All(f => shown.TryGetValue(f.Key, out var t) && t == f.Text))
+            return;
+        Execute(() => ConnectionEdits.Replace(Build(c, c.SupportingMember, c.SupportedMember, c.Face, typed: true)));
     }
 
     [RelayCommand]

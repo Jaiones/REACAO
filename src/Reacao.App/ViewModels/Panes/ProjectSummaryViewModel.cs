@@ -1,0 +1,137 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Mvvm.Controls;
+using Reacao.App.Localization;
+using Reacao.Codes.Design;
+using Reacao.Codes.Memorial;
+using Reacao.Core.Model;
+using Reacao.Editor.Results;
+
+namespace Reacao.App.ViewModels.Panes;
+
+/// <summary>Um grupo do resumo: quantos elementos atendem, atendem com pendência, não atendem e não foram verificados.</summary>
+public sealed record SummaryGroupRow(string Group, int Ok, int Pending, int Fails, int NotChecked);
+
+/// <summary>Um elemento que pede atenção (não atende, com pendência ou não verificado), com a barra ou o nó do modelo.</summary>
+public sealed record SummaryItemRow(string Status, string Name, string Governing, string Group, int? Member, int? Node);
+
+/// <summary>
+/// Resumo do projeto numa tela só, com as mesmas contas do memorial (<see cref="Reacao.Editor.Reports.ProjectMemorial"/>):
+/// por grupo o que passa e o que não passa, a lista do que pede atenção (clicar leva ao elemento no 3D), as pendências do
+/// projeto e as taxas de aço e de concreto.
+/// </summary>
+public sealed partial class ProjectSummaryViewModel : Document
+{
+    private readonly Localizer _l;
+
+    public ProjectSummaryViewModel(Localizer l)
+    {
+        _l = l;
+        Id = "ProjectSummary";
+        CanClose = true;
+        CanFloat = true;
+        Title = l["summary.title"];
+        l.LanguageChanged += (_, _) => Title = _l["summary.title"];
+    }
+
+    public ObservableCollection<SummaryGroupRow> Groups { get; } = [];
+
+    public ObservableCollection<SummaryItemRow> Items { get; } = [];
+
+    public ObservableCollection<string> Pendencies { get; } = [];
+
+    public ObservableCollection<string> Rates { get; } = [];
+
+    [ObservableProperty]
+    private SummaryItemRow? _selected;
+
+    [ObservableProperty]
+    private string _message = "";
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    /// <summary>Resultados do último cálculo e o modelo do documento.</summary>
+    public Func<(ResultSet Set, StructuralModel Document)>? Source { get; init; }
+
+    /// <summary>Monta o memorial (padrão: <see cref="Reacao.Editor.Reports.ProjectMemorial.Build"/>); a janela passa a montagem guardada.</summary>
+    public Func<StructuralModel, ResultSet, ApostilaLevel, int?, ApostilaDocument>? Builder { get; init; }
+
+    /// <summary>Leva o 3D até a barra.</summary>
+    public Action<int>? SelectMember { get; init; }
+
+    /// <summary>Leva o 3D até o nó (ligação, fundação).</summary>
+    public Action<int>? SelectNode { get; init; }
+
+    partial void OnSelectedChanged(SummaryItemRow? value)
+    {
+        if (value?.Member is { } m)
+            SelectMember?.Invoke(m);
+        else if (value?.Node is { } n)
+            SelectNode?.Invoke(n);
+    }
+
+    private int _run;
+
+    [RelayCommand]
+    public async Task RefreshAsync()
+    {
+        var run = ++_run; // só a última atualização preenche a tela
+        if (Source?.Invoke() is not { Set.Model: not null } source)
+        {
+            Groups.Clear();
+            Items.Clear();
+            Pendencies.Clear();
+            Rates.Clear();
+            Message = _l["memorial.noResults"];
+            return;
+        }
+
+        IsBusy = true;
+        Message = _l["memorial.running"];
+        ApostilaDocument doc;
+        try
+        {
+            var (set, model) = source;
+            doc = await Task.Run(() => (Builder ?? Reacao.Editor.Reports.ProjectMemorial.Build)(model, set, ApostilaLevel.Summary, null));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        if (run != _run)
+            return;
+        Groups.Clear();
+        Items.Clear();
+        Pendencies.Clear();
+        Rates.Clear();
+        var c = _l.Culture;
+        foreach (var g in doc.Elements.GroupBy(e => e.Group))
+        {
+            Groups.Add(new SummaryGroupRow(g.Key, g.Count(e => e.Status == CheckStatus.Ok && !e.Pending), g.Count(e => e.Pending),
+                g.Count(e => e.Status == CheckStatus.Fails), g.Count(e => e.Status == CheckStatus.NotChecked)));
+        }
+
+        // Primeiro o que não atende (do maior aproveitamento), depois as pendências e os não verificados.
+        foreach (var e in doc.Elements.Where(e => e.Status != CheckStatus.Ok || e.Pending)
+                     .OrderBy(e => e.Status == CheckStatus.Fails ? 0 : e.Pending ? 1 : 2).ThenByDescending(e => e.Governing?.Utilization ?? 0))
+        {
+            var status = e.Status == CheckStatus.Fails ? _l["summary.fails"] : e.Pending ? _l["summary.pending"] : _l["summary.notChecked"];
+            var governing = e.Governing is { } gov ? $"{gov.Utilization.ToString("P0", c)} — {gov.Title}"
+                : e.Notes.FirstOrDefault()?.Message ?? "";
+            Items.Add(new SummaryItemRow(status, e.Name, governing, e.Group, e.Member, e.Node));
+        }
+
+        foreach (var line in doc.Outside)
+            Pendencies.Add(line);
+        foreach (var t in doc.Chapters.Where(ch => ch.Title == "Quantitativos e taxas").SelectMany(ch => ch.Tables))
+            foreach (var r in t.Rows)
+                Rates.Add(r[3] == "—" ? $"{r[0]}: {r[1]} ({r[2]})" : $"{r[0]}: {r[3]} ({r[1]} / {r[2]})");
+
+        var all = doc.Elements.Count;
+        var fails = doc.Elements.Count(e => e.Status == CheckStatus.Fails);
+        Message = _l.Format("summary.message", all, fails, Items.Count - fails, Pendencies.Count);
+    }
+}

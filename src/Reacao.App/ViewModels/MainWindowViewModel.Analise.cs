@@ -15,6 +15,7 @@ using Reacao.App.ViewModels.Panes;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Session;
+using Reacao.Editor.Scene;
 
 namespace Reacao.App.ViewModels;
 
@@ -59,7 +60,8 @@ public sealed partial class MainWindowViewModel
         Ribbon.RefreshState();
         _analysisCancel = new CancellationTokenSource();
         var doc = Session.Document;
-        var version = Session.History.Version;
+        // A versão do cálculo que segue valendo: Append só junta resultados da mesma versão.
+        var version = LastResults.HasResults && ResultsAreCurrent ? LastResults.Version : Session.History.Version;
         StartProgress(_l["status.analysis.mode." + kind]);
         try
         {
@@ -101,6 +103,7 @@ public sealed partial class MainWindowViewModel
         IsRunning = true;
         Ribbon.RefreshState();
         _analysisCancel = new CancellationTokenSource();
+        var combined = GenerateMissingCombinations();
         var doc = Session.Document;
         var version = Session.History.Version;
         // Sem contexto de interface (testes), o aviso de progresso chega numa thread qualquer e podia sobrescrever o resumo
@@ -131,6 +134,10 @@ public sealed partial class MainWindowViewModel
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
+                if (!set.HasResults && ModelScan.IsPlanarIn3D(doc))
+                    Message += " " + _l["scan.planarIn3d"];
+                if (combined > 0 && set.HasResults)
+                    Message += " " + _l.Format("analysis.combinationsGenerated", combined);
                 return;
             }
 
@@ -168,6 +175,23 @@ public sealed partial class MainWindowViewModel
             _analysisCancel = null;
             Ribbon.RefreshState();
         }
+    }
+
+    /// <summary>
+    /// Teste de usuário novo (22/12): quem calcula sem nenhuma combinação não consegue verificar as barras ("calcule com
+    /// pelo menos uma combinação última"). Sem combinação alguma e com casos de natureza definida, Calcular gera as da
+    /// NBR 8681 antes, num passo do desfazer. Devolve quantas gerou.
+    /// </summary>
+    private int GenerateMissingCombinations()
+    {
+        var d = Session.Document;
+        if (d.Combinations.Count > 0 || !d.LoadCases.Any(c => c.Nature != Reacao.Core.Model.LoadNature.Unspecified))
+            return 0;
+        var (entries, _, failed) = Reacao.Editor.Editing.CombinationEdits.Nbr8681(d);
+        if (failed || entries.Count == 0)
+            return 0;
+        Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.ReplaceGenerated(entries));
+        return entries.Count;
     }
 
     /// <summary>Última comparação dos motores (documento criado na primeira comparação).</summary>
@@ -217,9 +241,12 @@ public sealed partial class MainWindowViewModel
 
     private void ApplyResults(Reacao.Editor.Results.ResultSet set, Reacao.Editor.Document.ModelDocument doc)
     {
+        RememberRun(set, doc);
         LastResults = set;
+        _resultsDocument = doc;
         Dock.Messages!.Show(set.Messages);
         ResultsView.SetResults(set, doc);
+        RefreshResultTables(); // o estado escolhido pode ser igual ao de antes, e aí ninguém avisa as tabelas
         if (set.HasResults && ResultsView.Quantity?.Value == Reacao.Editor.Results.DiagramQuantity.None && !ResultsView.ShowDeformed)
             ResultsView.ShowDeformed = true;
         UpdateResultsState();
@@ -242,22 +269,52 @@ public sealed partial class MainWindowViewModel
         Message = errors + warnings == 0 ? _l.Format("verify.scan.ok", ok) : _l.Format("verify.scan.issues", ok, errors, warnings);
     }
 
-    /// <summary>Resultados valem se foram calculados para a versão atual do documento.</summary>
+    /// <summary>Documento do último cálculo.</summary>
+    private Reacao.Editor.Document.ModelDocument? _resultsDocument;
+
+    private bool ResultsAreCurrent => LastResults.Version == Session.History.Version
+        || (_resultsDocument is { } calculated && AnalysisInput(calculated) == AnalysisInput(Session.Document));
+
+    /// <summary>
+    /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, dados do projeto,
+    /// usos dos pisos da redução de cargas e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
+    /// </summary>
+    private static Reacao.Editor.Document.ModelDocument AnalysisInput(Reacao.Editor.Document.ModelDocument d)
+    {
+        var empty = Reacao.Editor.Document.ModelDocument.Empty();
+        return d with
+        {
+            Foundations = empty.Foundations,
+            Reinforcements = empty.Reinforcements,
+            SlabReinforcements = empty.SlabReinforcements,
+            Views = empty.Views,
+            Underlays = empty.Underlays,
+            Layers = empty.Layers,
+            LayerAssignments = empty.LayerAssignments,
+            Project = empty.Project,
+            AssistantLog = empty.AssistantLog,
+            LoadReductionFloors = empty.LoadReductionFloors,
+        };
+    }
+
+    /// <summary>Resultados valem se nada do que o cálculo lê mudou desde então.</summary>
     private void UpdateResultsState()
     {
         if (!LastResults.HasResults)
         {
             Results = ResultsState.None;
             ResultsView.Hide();
+            MarkOutdatedPanes();
             return;
         }
 
-        var current = LastResults.Version == Session.History.Version;
+        var current = ResultsAreCurrent;
         Results = current ? ResultsState.Available : ResultsState.Outdated;
         if (current && !ResultsView.IsActive)
             ResultsView.IsActive = true;
         else if (!current)
             ResultsView.Hide();
+        MarkOutdatedPanes();
     }
 
     public void ToggleDeformed() => ResultsView.ShowDeformed = !ResultsView.ShowDeformed;
@@ -284,6 +341,24 @@ public sealed partial class MainWindowViewModel
     }
 
     public bool HasResults => ResultsView.IsActive;
+
+    /// <summary>
+    /// Mensagem escolhida no painel: seleciona os elementos, marca-os em laranja (aviso) ou vermelho (erro) e enquadra a
+    /// vista neles, para achar o nó ou a barra com problema num modelo grande.
+    /// </summary>
+    public void ShowMessageEntities(MessageRow row)
+    {
+        SelectEntities(row.Entities);
+        var d = Session.Document;
+        static Vec3 At(Reacao.Core.Model.Node n) => new(n.X, n.Y, n.Z);
+        var points = Interaction.Selection.Nodes.Where(d.Nodes.ContainsKey).Select(n => At(d.Nodes[n])).ToList();
+        var segments = Interaction.Selection.Members.Where(d.Members.ContainsKey)
+            .Select(m => (At(d.Members[m].Start), At(d.Members[m].End))).ToList();
+        if (points.Count + segments.Count == 0)
+            return;
+        Interaction.Flagged = new FlaggedElements(points, segments, row.Severity == Reacao.Editor.Results.MessageSeverity.Error);
+        ActiveView?.FitTo(points.Concat(segments.SelectMany(s => new[] { s.Item1, s.Item2 })).ToList());
+    }
 
     /// <summary>Seleciona os elementos citados por uma mensagem.</summary>
     public void SelectEntities(IReadOnlyList<Reacao.Core.Diagnostics.EntityRef> entities)

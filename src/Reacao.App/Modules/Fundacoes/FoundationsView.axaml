@@ -52,6 +52,12 @@
               <TextBlock Grid.Column="6" Text="{l:Tr foundations.col.ultimate}" Classes="text2" FontSize="12" />
             </Grid>
             <ItemsControl ItemsSource="{Binding Loads}">
+              <!-- Só as linhas à vista: um modelo com vento traz centenas de combinações. -->
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:FootingLoadRow">
                   <Grid ColumnDefinitions="130,78,78,78,78,78,60,32" Margin="0,2">
@@ -74,7 +80,7 @@
       </TabItem>
       <TabItem Header="{l:Tr foundations.tab.section}">
         <ScrollViewer>
-          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
+          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
           <TextBlock Grid.Row="0" Text="{l:Tr foundations.a}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding A}" IsVisible="{Binding IsCentered}" />
           <TextBlock Grid.Row="1" Text="{l:Tr foundations.pair.length}" VerticalAlignment="Center" IsVisible="{Binding IsPair}" />
@@ -109,6 +115,12 @@
           <TextBox Grid.Row="15" Grid.Column="1" Text="{Binding Soil}" IsVisible="{Binding UsesSoil}" />
           <TextBlock Grid.Row="16" Text="{l:Tr foundations.pileCapacity}" VerticalAlignment="Center" IsVisible="{Binding IsPileCap}" />
           <TextBox Grid.Row="16" Grid.Column="1" Text="{Binding PileCapacity}" IsVisible="{Binding IsPileCap}" />
+          <TextBlock Grid.Row="17" Text="{l:Tr foundations.fillHeight}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="17" Grid.Column="1" Text="{Binding FillHeight}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="18" Text="{l:Tr foundations.fillWeight}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="18" Grid.Column="1" Text="{Binding FillUnitWeight}" Watermark="18" />
+          <TextBlock Grid.Row="19" Text="{l:Tr foundations.soilFriction}" VerticalAlignment="Center" IsVisible="{Binding UsesSoil}" ToolTip.Tip="{l:Tr foundations.soilFriction.hint}" />
+          <TextBox Grid.Row="19" Grid.Column="1" Text="{Binding SoilFriction}" IsVisible="{Binding UsesSoil}" Watermark="{l:Tr foundations.optional}" />
           </Grid>
         </ScrollViewer>
       </TabItem>

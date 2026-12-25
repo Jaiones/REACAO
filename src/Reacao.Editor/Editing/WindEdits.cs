@@ -10,6 +10,21 @@ namespace Reacao.Editor.Editing;
 /// </summary>
 public static class WindEdits
 {
+    /// <summary>
+    /// Panos do envelope para o vento: todos menos os pisos internos (panos horizontais abaixo do mais alto). Nulo
+    /// quando não há piso interno (vale para todos, como antes). Pedido do teste de usuário novo: o prédio gerado tem
+    /// panos de piso, que o gerador de vento tomaria por cobertura.
+    /// </summary>
+    public static IReadOnlyList<int>? EnvelopePanels(ModelDocument d)
+    {
+        const double tol = 1e-6;
+        if (d.LoadPanels.Count == 0)
+            return null;
+        var top = d.LoadPanels.Values.SelectMany(p => p.Outline).Max(v => v.Z);
+        bool Interior(LoadPanel p) => p.Outline.All(v => Math.Abs(v.Z - p.Outline[0].Z) < tol) && p.Outline[0].Z < top - tol;
+        return d.LoadPanels.Values.Any(Interior) ? d.LoadPanels.Values.Where(p => !Interior(p)).Select(p => p.Id).Order().ToList() : null;
+    }
+
     /// <summary>Troca os dados de vento do projeto (nulo = sem vento). Os casos já gerados ficam.</summary>
     public static EditCommand Set(WindSettings? wind) =>
         new("edit.setWind", d => Equals(d.Wind, wind) ? d : d with { Wind = wind });
@@ -65,6 +80,60 @@ public static class WindEdits
 
             foreach (var stale in d.LoadCases.Where(c => c.WindOrigin is not null && !used.Contains(c.Key)).Select(c => c.Key).ToList())
                 d = PropertyEdits.DeleteLoadCase(stale).Apply(d);
-            return d;
+            return AlternativeGroup(d);
         }, generated.Count);
+
+    /// <summary>Nome do grupo alternativo dos casos de vento nas barras (Seção 8).</summary>
+    public const string MemberGroupName = "Vento nas barras";
+
+    /// <summary>
+    /// Casos de vento direto nas barras (Seção 8, <c>MemberWindLoads</c>): entram como casos do usuário de natureza
+    /// vento (sem origem, para a geração sobre os panos não os apagar); caso com o mesmo nome é refeito no lugar. Ficam
+    /// num grupo alternativo próprio: uma direção de cada vez.
+    /// </summary>
+    public static EditCommand AddMemberCases(IReadOnlyList<LoadCase> cases) =>
+        new("edit.memberWind", d =>
+        {
+            var keys = new List<int>();
+            foreach (var lc in cases)
+            {
+                var i = d.LoadCases.FindIndex(c => c.Name == lc.Name && c.WindOrigin is null);
+                if (i >= 0)
+                {
+                    keys.Add(d.LoadCases[i].Key);
+                    d = d with { LoadCases = d.LoadCases.SetItem(i, d.LoadCases[i] with { Nature = LoadNature.Wind, Loads = ModelBridge.LoadsOf(lc) }) };
+                    continue;
+                }
+
+                keys.Add(d.NextLoadCaseKey);
+                d = d with
+                {
+                    LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, lc.Name, false, 1, ModelBridge.LoadsOf(lc))
+                        { Nature = LoadNature.Wind, Description = lc.Description }),
+                    NextLoadCaseKey = d.NextLoadCaseKey + 1,
+                };
+            }
+
+            var old = d.LoadGroups.FirstOrDefault(g => g.Name == MemberGroupName);
+            var all = (old?.CaseKeys ?? []).Concat(keys).Where(k => d.LoadCases.Any(c => c.Key == k)).Distinct().ToImmutableArray();
+            var groups = d.LoadGroups.Where(g => g.Name != MemberGroupName).ToImmutableList();
+            return d with { LoadGroups = all.Length > 1 ? groups.Add(new LoadGroupEntry(MemberGroupName, LoadGroupRelation.Alternative, all)) : groups };
+        }, cases.Count);
+
+    /// <summary>Nome do grupo que junta os casos de vento gerados.</summary>
+    public const string GroupName = "Vento";
+
+    /// <summary>
+    /// Os casos de vento gerados se excluem (uma direção e um C_pi de cada vez): sem o grupo alternativo, a NBR 8681 os
+    /// combina como ações independentes e passa de milhares de combinações. O grupo é refeito a cada geração; se o
+    /// usuário já pôs algum caso de vento num grupo dele, fica como está.
+    /// </summary>
+    private static ModelDocument AlternativeGroup(ModelDocument d)
+    {
+        var groups = d.LoadGroups.Where(g => g.Name != GroupName).ToImmutableList();
+        var wind = d.LoadCases.Where(c => c.WindOrigin is not null).Select(c => c.Key).ToImmutableArray();
+        if (wind.Length > 1 && !groups.Any(g => g.CaseKeys.Any(wind.Contains)))
+            groups = groups.Add(new LoadGroupEntry(GroupName, LoadGroupRelation.Alternative, wind));
+        return d with { LoadGroups = groups };
+    }
 }

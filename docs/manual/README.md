@@ -18,6 +18,7 @@ As imagens são capturas do próprio programa, geradas pelos testes da interface
 8. [Calcular e ver resultados](08-resultados.md): verificar, calcular, diagramas, tabelas e dimensionamento.
 9. [Módulos auxiliares](09-modulos.md): Ligações, Fundações, Concreto e túnel virtual.
 10. [Assistente, arquivos e memorial](10-assistente-e-arquivos.md).
+11. [Primeiro projeto, passo a passo](11-primeiro-projeto.md): galpão e prédio pelos geradores, pórtico à mão, do vento ao memorial.
 
 ## Convenções do manual
 

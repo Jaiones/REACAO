@@ -47,11 +47,12 @@ public sealed record ResultState(string Name, ResultKind Kind, IResultState? Sta
     /// <summary>Barra do modelo de análise e posição nela (m) para a posição <paramref name="x"/> (m) da barra do documento.</summary>
     public (int Member, double X) Locate(int memberId, double x)
     {
+        // Com imperfeição geométrica a barra calculada é um pouco mais curta ou mais longa que a do documento.
+        double Within(int id, double at) => State?.MemberLength(id) is { } length ? Math.Min(at, length) : at;
         if (!Pieces.TryGetValue(memberId, out var spans))
-            // Com imperfeição geométrica a barra calculada é um pouco mais curta ou mais longa que a do documento.
-            return (memberId, State?.MemberLength(memberId) is { } length ? Math.Min(x, length) : x);
+            return (memberId, Within(memberId, x));
         var span = spans.FirstOrDefault(p => x <= p.To + 1e-9) ?? spans[^1];
-        return (span.Member, Math.Clamp(x - span.From, 0, span.To - span.From));
+        return (span.Member, Within(span.Member, Math.Clamp(x - span.From, 0, span.To - span.From)));
     }
 
     /// <summary>Mudanças de carregamento (m) na barra do documento, juntando as dos trechos e as divisas entre eles.</summary>
@@ -106,6 +107,9 @@ public sealed class ResultSet
     /// <summary>Direção do desaprumo h/333 com que se calculou (imperfeição geométrica inicial); nula sem ela.</summary>
     public SwayImperfection? Sway { get; init; }
 
+    /// <summary>Modelo no prumo, com os comprimentos do documento; é o próprio <see cref="Model"/> sem imperfeição.</summary>
+    public StructuralModel? Plumb { get => field ?? Model; init; }
+
     public static ResultSet Empty { get; } = new(-1, null, [], []);
 
     public long Version { get; }
@@ -131,7 +135,7 @@ public sealed class ResultSet
             return other;
         var kinds = other.States.Select(s => s.Kind).ToHashSet();
         return new ResultSet(Version, Model, States.Where(s => !kinds.Contains(s.Kind)).Concat(other.States).ToList(),
-            Messages.Concat(other.Messages).ToList(), Engine);
+            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb };
     }
 }
 
@@ -185,6 +189,28 @@ public static class AnalysisRunner
     public static IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>>? PiecesOf(StructuralModel model) =>
         Pieces.TryGetValue(model, out var p) ? p : null;
 
+    // As nervuras e faixas de cada laje (AnalysisModel.PlateRibs) do modelo calculado: as verificações das lajes refaziam o
+    // modelo de análise inteiro só para achá-las (~9 s no prédio de aço com laje mista).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, IReadOnlyList<int>>> Ribs = new();
+
+    /// <summary>Nervuras de cada laje no modelo calculado pelo <see cref="Prepare"/>; nulo se o modelo não veio dele.</summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<int>>? RibsOf(StructuralModel model) =>
+        Ribs.TryGetValue(model, out var r) ? r : null;
+
+    /// <summary>
+    /// Memória da máquina acima de 3/4 da disponível (conferida depois de uma coleta): o cálculo não começa outro
+    /// caso ou combinação enquanto houver um rodando. Trocável nos testes.
+    /// </summary>
+    internal static Func<bool> MemoryTight { get; set; } = () =>
+    {
+        var info = GC.GetGCMemoryInfo();
+        if (info.MemoryLoadBytes < 0.75 * info.TotalAvailableMemoryBytes)
+            return false;
+        GC.Collect();
+        info = GC.GetGCMemoryInfo();
+        return info.MemoryLoadBytes >= 0.75 * info.TotalAvailableMemoryBytes;
+    };
+
     /// <summary>Só a verificação do modelo, sem calcular.</summary>
     public static IReadOnlyList<ResultMessage> Verify(ModelDocument document)
     {
@@ -199,8 +225,24 @@ public static class AnalysisRunner
         }
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
-        var issues = ModelValidator.Validate(model).Concat(model.LoadCases.SelectMany(lc => ModelValidator.ValidateLoadCase(model, lc))).ToList();
-        return issues.Count == 0 ? [] : issues.Select(ToMessage).ToList();
+        var issues = ModelValidator.Validate(model); // já confere os casos de carga
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PlateOverlap.Check(model)).ToList();
+    }
+
+    /// <summary>
+    /// Panos escolhidos para o vento que nenhum caso gerado carrega (telhado fora das tabelas da norma, por exemplo): o
+    /// aviso do gerador só aparece na hora de gerar, e sem ele a sucção que falta passa despercebida no resultado.
+    /// </summary>
+    private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
+    {
+        var cases = model.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        if (cases.Count == 0)
+            return [];
+        var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
+        var chosen = model.Wind?.Panels?.ToHashSet();
+        var bare = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+        return bare.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "PANO_SEM_VENTO",
+            $"Pano(s) sem vento em todos os casos gerados: {string.Join(", ", bare)}. Veja o motivo em Cargas > Vento, ao gerar de novo, e lance a pressão que falta.", [])];
     }
 
     /// <summary>
@@ -212,6 +254,12 @@ public static class AnalysisRunner
     /// lançou nas pontas. Vale para todos os motores e análises.
     /// </summary>
     public static bool UseConnectionStiffness { get; set; } = true;
+
+    /// <summary>
+    /// Carga concentrada no steel deck com capa repartida pelas faixas na largura efetiva (EN 1994-1-1 9.4.3, pelo Anexo N
+    /// da NBR 8800). Desligada, a carga fica no nó da capa.
+    /// </summary>
+    public static bool SpreadDeckPointLoads { get; set; } = true;
 
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
@@ -225,7 +273,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
-        var messages = ModelValidator.Validate(model).Select(ToMessage).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -245,6 +293,28 @@ public static class AnalysisRunner
             messages.AddRange(springs.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "LIGACAO_RIGIDEZ", n, [])));
         }
 
+        // Viga mista (critério composite.*): a rigidez à flexão no eixo forte é a da seção mista, I_ef, e não a do perfil;
+        // sem isso a laje do modelo, mais rígida, leva a carga das secundárias para as vigas dos pilares.
+        var composite = model.Members.Select(m => (Member: m, Factor: Reacao.Codes.Design.SteelMemberDesigner.CompositeBendingFactor(model, m)))
+            .Where(x => x.Factor is not null).ToList();
+        if (composite.Count > 0)
+        {
+            var copy = Reacao.Core.IO.ModelFile.FromJson(Reacao.Core.IO.ModelFile.ToJson(model), out _);
+            copy.Connections = model.Connections;
+            foreach (var p in model.LoadPanels)
+                copy.SetLoadPanel(p);
+            foreach (var (m, factor) in composite)
+            {
+                var own = copy.Members.First(x => x.Id == m.Id);
+                var k = own.Modifiers ?? new StiffnessModifiers();
+                copy.ReplaceMember(own.WithModifiers(k with { BendingY = k.BendingY * factor!.Value }));
+            }
+
+            model = copy;
+            messages.Add(new ResultMessage(MessageSeverity.Note, "VIGA_MISTA_RIGIDEZ",
+                $"Vigas mistas com a inércia efetiva da seção mista na análise (NBR 8800:2024, L.5.2.2.1): {string.Join(", ", composite.Select(x => x.Member.Id).Order())}.", []));
+        }
+
         // Formato 7: panos de carga, disposição considerada no cálculo e placas-objeto viram entrada do solver no
         // modelo de análise do núcleo (ADR 0050); o modelo do usuário não muda (ADR 0031).
         if (Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model))
@@ -252,7 +322,9 @@ public static class AnalysisRunner
             Reacao.Core.Preprocessing.AnalysisModel analysis;
             try
             {
-                analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(model);
+                analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(model, deckLoadWidth: SpreadDeckPointLoads
+                    ? (topping, position, span, width) => Reacao.Codes.Nbr.Nbr8800CompositeSlab.LoadWidth(0, topping, 0, position, span, width)
+                    : null);
             }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException)
             {
@@ -260,7 +332,9 @@ public static class AnalysisRunner
                 return (model, messages, false);
             }
 
+            Ribs.AddOrUpdate(analysis.Model, analysis.PlateRibs);
             messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
+            messages.AddRange(analysis.LostLoads.Select(n => new ResultMessage(MessageSeverity.Warning, "CARGA_FORA_DO_CALCULO", n, [])));
             if (analysis.MemberPieces.Count > 0)
             {
                 // Os resultados das barras divididas são lidos pelos trechos (ResultState.Locate): a tela continua
@@ -290,7 +364,16 @@ public static class AnalysisRunner
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
         bool secondOrder = false)
     {
+        // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
+        // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
+        // pórtico vão em 2 trechos; o documento não muda.
+        var divided = secondOrder && document.Analysis.MemberDivisions < SecondOrderDivisions;
+        if (divided)
+            document = document with { Analysis = document.Analysis with { MemberDivisions = SecondOrderDivisions } };
         var (prepared, messages, canRun) = Prepare(document);
+        if (divided)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "SEGUNDA_ORDEM_DIVISOES",
+                $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -301,6 +384,8 @@ public static class AnalysisRunner
             model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sway.X, sway.Y, sway.Ratio);
             if (PiecesOf(prepared!) is { } pieces)
                 Pieces.AddOrUpdate(model, pieces);
+            if (RibsOf(prepared!) is { } ribs)
+                Ribs.AddOrUpdate(model, ribs);
         }
 
         var states = new List<ResultState>();
@@ -310,81 +395,153 @@ public static class AnalysisRunner
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
         var total = model.LoadCases.Count + model.Combinations.Count;
         var done = 0;
-        foreach (var lc in model.LoadCases)
+        var gate = new object();
+        // Casos e combinações são independentes entre si: resolvidos em paralelo e juntados na ordem do modelo. Cada
+        // um guarda a própria fatoração enquanto roda: com a memória apertada, o próximo espera um terminar (lotes).
+        var batch = new MemoryGate(MemoryTight);
+        void ForEach(int from, int to, Func<int, string> name, Action<int> solve) =>
+            Parallel.For(from, to, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
+            {
+                batch.Enter();
+                try
+                {
+                    lock (gate)
+                        progress?.Report(new AnalysisProgress(done, total, name(i)));
+                    solve(i);
+                    lock (gate)
+                        done++;
+                }
+                finally
+                {
+                    batch.Exit();
+                }
+            });
+
+        // Casos e combinações do mesmo modelo repetem a matriz (toda ela, ou por conjunto de barras desligadas): o
+        // primeiro caso fatora e os outros aproveitam.
+        var factors = new LinearStaticAnalysis.FactorCache();
+        var cases = new (AnalysisResult? Result, Exception? Error)[model.LoadCases.Count];
+        // Efeito construtivo: casos permanentes pavimento a pavimento, pelos níveis do prédio (os mesmos da estabilidade).
+        var levels = model.Analysis.ConstructionSequence ? StoreyBuilder.Levels(model).Levels : [];
+        var sequenced = new CombinedResult?[model.LoadCases.Count];
+        var unsequenced = new string?[model.LoadCases.Count];
+        void SolveCase(int i)
         {
-            cancel.ThrowIfCancellationRequested();
-            progress?.Report(new AnalysisProgress(done, total, lc.Name));
             try
             {
-                var r = LinearStaticAnalysis.Run(model, lc);
+                if (levels.Count >= 2 && model.LoadCases[i].Nature == LoadNature.Permanent)
+                {
+                    try
+                    {
+                        sequenced[i] = ConstructionSequence.Run(model, model.LoadCases[i], levels);
+                        return;
+                    }
+                    catch (NotSupportedException e)
+                    {
+                        unsequenced[i] = e.Message;
+                    }
+                }
+
+                cases[i] = (LinearStaticAnalysis.Run(model, model.LoadCases[i], factors), null);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                cases[i] = (null, e);
+            }
+        }
+
+        ForEach(0, 1, i => model.LoadCases[i].Name, SolveCase);
+        ForEach(1, cases.Length, i => model.LoadCases[i].Name, SolveCase);
+
+        var solved = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+        var staged = new Dictionary<LoadCase, CombinedResult>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < cases.Length; i++)
+        {
+            var lc = model.LoadCases[i];
+            if (unsequenced[i] is { } why)
+                messages.Add(new ResultMessage(MessageSeverity.Note, "EFEITO_CONSTRUTIVO_IGNORADO",
+                    $"O caso \"{lc.Name}\" foi calculado com a carga de uma vez: {why}", []));
+            if (sequenced[i] is { } sequence)
+            {
+                staged[lc] = sequence;
+                states.Add(new ResultState(lc.Name, ResultKind.Case, sequence));
+                messages.Add(new ResultMessage(MessageSeverity.Note, "EFEITO_CONSTRUTIVO",
+                    $"O caso \"{lc.Name}\" foi aplicado pavimento a pavimento ({levels.Count} etapas, efeito construtivo).", []));
+                messages.AddRange(sequence.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
+            }
+            else if (cases[i].Result is { } r)
+            {
+                solved[lc] = r;
                 states.Add(new ResultState(lc.Name, ResultKind.Case, r));
                 if (r.Diagnostics.Any(d => d.Code == "ANALISE_NAO_LINEAR"))
                     nonlinear.Add(lc);
                 messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, lc.Name)));
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            else
             {
-                var m = FromException(e, lc.Name);
+                var m = FromException(cases[i].Error!, lc.Name);
                 messages.Add(oneWay && model.Combinations.Count > 0
                     ? m with { Severity = MessageSeverity.Note, Code = "CASO_ISOLADO_SEM_SOLUCAO", Text = m.Text + " " + OneWayCaseNote }
                     : m);
             }
-
-            done++;
         }
 
         // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos); com barra de um só
         // sentido cada combinação é resolvida sozinha.
         var combined = new List<(string Name, IResultState State)>();
-        AnalysisResult? previousSingle = null; // barras desligadas da combinação anterior, ponto de partida da próxima
         if (states.Count == model.LoadCases.Count || oneWay)
         {
-            foreach (var c in model.Combinations)
+            var results = new (IResultState? State, IReadOnlyList<Diagnostic> Notes, MessageSeverity Severity, Exception? Error)[model.Combinations.Count];
+            ForEach(0, results.Length, i => model.Combinations[i].Name, i =>
             {
-                cancel.ThrowIfCancellationRequested();
-                progress?.Report(new AnalysisProgress(done, total, c.Name));
+                var c = model.Combinations[i];
                 try
                 {
-                    if (secondOrder)
-                    {
-                        var r = PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations);
-                        combined.Add((c.Name, r));
-                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
-                        messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")
-                            .Select(d => FromDiagnostic(MessageSeverity.Note, d, c.Name)));
-                    }
                     // Barra só de tração (ou base que descola) não se soma: a combinação vira um caso único com as ações
                     // majoradas, como no CYPE 3D com tirantes (lote C de 05/12, ADR 0037).
-                    else if (oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case)))
+                    var single = oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case));
+                    if (secondOrder || single)
                     {
-                        var r = CombinationAnalysis.RunAsSingleCase(model, c, previousSingle);
-                        previousSingle = r;
-                        combined.Add((c.Name, r));
-                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
-                        messages.AddRange(r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR")
-                            .Select(d => FromDiagnostic(MessageSeverity.Note, d, c.Name)));
+                        var r = secondOrder
+                            ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors)
+                            : CombinationAnalysis.RunAsSingleCase(model, c, factors);
+                        // shortcut: a combinação resolvida como caso único (P-Delta, tirantes) carrega o prédio pronto de uma
+                        // vez, sem o efeito construtivo; levar as etapas ao P-Delta pede a rigidez geométrica por etapa.
+                        var once = c.Terms.Any(t => staged.ContainsKey(t.Case))
+                            ? [Diagnostic.Create("EFEITO_CONSTRUTIVO_SO_LINEAR", $"A combinação \"{c.Name}\" foi resolvida como caso único e não tem o efeito construtivo.")]
+                            : Array.Empty<Diagnostic>();
+                        results[i] = (r, r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR").Concat(once).ToList(), MessageSeverity.Note, null);
+                        return;
                     }
-                    else
-                    {
-                        var r = CombinationAnalysis.Run(model, c);
-                        combined.Add((c.Name, r));
-                        states.Add(new ResultState(c.Name, ResultKind.Combination, r));
-                        messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Warning, d, c.Name)));
-                    }
+
+                    var sum = CombinationAnalysis.Run(model, [c], solved, staged)[0];
+                    results[i] = (sum, sum.Diagnostics, MessageSeverity.Warning, null);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    messages.Add(FromException(e, c.Name));
+                    results[i] = (null, [], MessageSeverity.Error, e);
+                }
+            });
+
+            foreach (var (c, r) in model.Combinations.Zip(results))
+            {
+                if (r.State is null)
+                {
+                    messages.Add(FromException(r.Error!, c.Name));
+                    continue;
                 }
 
-                done++;
+                combined.Add((c.Name, r.State));
+                states.Add(new ResultState(c.Name, ResultKind.Combination, r.State));
+                messages.AddRange(r.Notes.Select(d => FromDiagnostic(r.Severity, d, c.Name)));
             }
         }
 
+        factors.Clear();
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages) { Sway = sway };
+        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared };
     }
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>
@@ -442,7 +599,16 @@ public static class AnalysisRunner
     /// </summary>
     public static ResultSet RunBuckling(ModelDocument document, long version, CancellationToken cancel = default)
     {
+        // Com uma barra por lado a flambagem não vê o modo dentro da barra (biapoiada dá 12·EI/L², 22% acima de Euler, e o
+        // modo local de uma barra do pórtico pode nem aparecer). Só nesta análise, as barras de pórtico vão em 4 trechos
+        // (0,05% em Euler); o documento não muda.
+        var divided = document.Analysis.MemberDivisions < BucklingDivisions;
+        if (divided)
+            document = document with { Analysis = document.Analysis with { MemberDivisions = BucklingDivisions } };
         var (prepared, messages, canRun) = Prepare(document);
+        if (divided)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "FLAMBAGEM_DIVISOES",
+                $"Flambagem: cada barra de pórtico foi dividida em {BucklingDivisions} trechos só nesta análise, para pegar a flambagem dentro da barra. Barras de treliça e tirantes não flambam sozinhos no modelo.", []));
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -467,12 +633,18 @@ public static class AnalysisRunner
         }
     }
 
+    /// <summary>Trechos mínimos de cada barra de pórtico na flambagem.</summary>
+    public const int BucklingDivisions = 4;
+
+    /// <summary>Trechos mínimos de cada barra de pórtico nas combinações em 2ª ordem (P-Delta).</summary>
+    public const int SecondOrderDivisions = 2;
+
     private static ResultMessage ToMessage(ModelIssue i) => new(
         i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,
         i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
-        new(severity, d.Code, $"{state}: {d.Message}", d.Entities);
+        new(d.Code is "MAL_CONDICIONADO" or "PDELTA_TIRANTES_MANTIDOS" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);
 
     private const string SeismicNote =
         "espectro de resposta com os modos calculados (CQC nos modos; direções somadas pela regra do caso). Valores são máximos prováveis, sem sinal.";
@@ -484,5 +656,32 @@ public static class AnalysisRunner
     {
         var d = e.GetDiagnostic();
         return new ResultMessage(MessageSeverity.Error, d.Code, $"{state}: {d.Message}", d.Entities);
+    }
+}
+
+/// <summary>Deixa entrar um trabalho de cada vez enquanto <paramref name="tight"/> disser que a memória está apertada.</summary>
+internal sealed class MemoryGate(Func<bool> tight)
+{
+    private int _running;
+
+    public int Running => Volatile.Read(ref _running);
+
+    public void Enter()
+    {
+        lock (this)
+        {
+            while (_running > 0 && tight())
+                Monitor.Wait(this, 1000);
+            _running++;
+        }
+    }
+
+    public void Exit()
+    {
+        lock (this)
+        {
+            _running--;
+            Monitor.PulseAll(this);
+        }
     }
 }

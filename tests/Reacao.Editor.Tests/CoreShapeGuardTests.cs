@@ -36,7 +36,7 @@ public class CoreShapeGuardTests
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
         // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,Nodes,Pieces,Plates,Project,Reinforcements,RigidBodies,SeismicCases,Shells,Solids,Space,Supports,Underlays,Views,Wind,WindTunnel",
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SeismicCases,Shells,SlabReinforcements,Solids,Space,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -54,7 +54,7 @@ public class CoreShapeGuardTests
     {
         // Formato 6 (ADR 0049): material e camada são registros e passam inteiros; a descrição do caso e as camadas
         // passam pela ponte campo a campo.
-        Assert.Equal("ElasticModulus,Kind,MassDensity,Name,ShearModulus,ThermalExpansion,UnitWeight", Shape(typeof(Material)));
+        Assert.Equal("ElasticModulus,Fu,Fy,Kind,MassDensity,Name,ShearModulus,ThermalExpansion,UnitWeight", Shape(typeof(Material)));
         Assert.Equal("Color,Name,Visible", Shape(typeof(Layer)));
     }
 
@@ -75,8 +75,8 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Format_5_analysis_settings_have_known_properties() =>
-        // Formato 5 (ADR 0048): motor oficial; registro imutável, passa inteiro pela ponte.
-        Assert.Equal("Buckling,Engine,Imperfection,IsDefault,MemberDivisions,Modal,PDelta", Shape(typeof(AnalysisSettings)));
+        // Formato 5 (ADR 0048): motor oficial; registro imutável, passa inteiro pela ponte. ConstructionSequence no formato 39.
+        Assert.Equal("Buckling,ConstructionSequence,Engine,Imperfection,IsDefault,MemberDivisions,Modal,PDelta", Shape(typeof(AnalysisSettings)));
 
     [Fact]
     public void Format_8_assistant_log_has_known_properties()
@@ -93,7 +93,7 @@ public class CoreShapeGuardTests
         // volta; as referências a casos das configurações de análise vão pela chave (AnalysisCaseKeys).
         Assert.Equal("BucklingY,BucklingZ,CheckOnly,Deflection,ExcludeFromDesign,IsDefault,LateralBuckling,Pretensioned,Role,SkipBuckling", Shape(typeof(MemberDesign)));
         Assert.Equal("AffectsAnalysis,GlobalOffsetAtEnd,GlobalOffsetAtStart,IsNeutral,LocalOffsetAtEnd,LocalOffsetAtStart,Point", Shape(typeof(SectionPlacement)));
-        Assert.Equal("Id,Kind,LocalAxisX,Material,MeshSize,Name,Openings,Outline,Regions,System,Thickness", Shape(typeof(Plate)));
+        Assert.Equal("Id,Kind,LocalAxisX,Material,MeshSize,Name,Openings,Outline,Regions,StiffnessFactor,System,Tendons,Thickness", Shape(typeof(Plate)));
         Assert.Equal("Distribution,Id,Members,Name,Outline,SpanDirection", Shape(typeof(LoadPanel)));
         Assert.Equal("Limits,Members,Name", Shape(typeof(DeflectionGroup)));
         Assert.Equal("Gravity,Mass,MassFromLoads,MaterialMass,Modes,RotaryInertia,StiffnessCase", Shape(typeof(ModalSettings)));

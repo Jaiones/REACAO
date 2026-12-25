@@ -54,11 +54,14 @@ else
   rm -rf "$imagem"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   mv "$programa/licencas" "$app/Contents/Resources/licencas"
+  cp src/Reacao.App/Assets/Icones/*.icns "$app/Contents/Resources/"
   mv "$programa"/* "$app/Contents/MacOS/"
   sed "s/@VERSAO@/$versao/g" scripts/instaladores/Info.plist > "$app/Contents/Info.plist"
   # Assinatura local (ad hoc): o Apple Silicon não abre programa sem assinatura. Não substitui a da Apple.
   codesign --force --deep --sign - "$app"
   ln -s /Applications "$imagem/Applications"
-  hdiutil create -volname "Reação $versao" -srcfolder "$imagem" -format UDZO -ov "$saida/Reacao-$versao-$rid.dmg"
+  # Tamanho com folga: o que o hdiutil estima sozinho às vezes não cabe ("No space left on device"). A folga some na compressão.
+  tamanho=$(( $(du -sm "$imagem" | cut -f1) + 100 ))
+  hdiutil create -volname "Reação $versao" -srcfolder "$imagem" -size "${tamanho}m" -format UDZO -ov "$saida/Reacao-$versao-$rid.dmg"
 fi
 ls -l "$saida"

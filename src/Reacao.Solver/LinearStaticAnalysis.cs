@@ -19,6 +19,9 @@ public static class LinearStaticAnalysis
     private const int DofPerNode = 6;
     private static readonly string[] DofNames = { "Ux", "Uy", "Uz", "Rx", "Ry", "Rz" };
 
+    /// <summary>Pivô abaixo desta fração da diagonal (dez algarismos perdidos dos ~16 do double) gera o aviso MAL_CONDICIONADO.</summary>
+    internal const double IllConditioned = 1e-10;
+
     // Graus de liberdade impedidos em todos os nós de um modelo plano XZ: Uy, Rx, Rz.
     private static readonly int[] OutOfPlaneDofs = { 1, 3, 5 };
 
@@ -49,17 +52,23 @@ public static class LinearStaticAnalysis
     public static AnalysisResult Run(StructuralModel model, LoadCase loadCase) => Run(model, loadCase, factors: null);
 
     /// <param name="factors">
-    /// Fatorações de uma análise anterior do mesmo modelo (a combinação anterior), reaproveitadas quando a matriz
+    /// Fatorações das outras análises do mesmo modelo (outros casos e combinações), reaproveitadas quando a matriz
     /// reduzida se repete, como com o mesmo conjunto de barras desligadas; nulo = começa um conjunto novo.
     /// </param>
-    internal static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors)
+    public static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors) => Run(model, loadCase, factors, out _);
+
+    /// <summary>A mesma análise, com a última fatoração usada, de onde a 2ª ordem parte.</summary>
+    internal static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors, out Cholesky? nearby)
     {
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
             || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         if (limited.Count == 0 && !oneSided)
         {
-            return RunOnce(model, loadCase, new SolveOptions(), out _);
+            var once = new SolveOptions { Factors = factors };
+            var single = RunOnce(model, loadCase, once, out _);
+            nearby = once.Nearby;
+            return single;
         }
 
         // Barras só de tração ou só de compressão e base elástica que descola: análise não linear por tentativas.
@@ -72,17 +81,19 @@ public static class LinearStaticAnalysis
         // Fatoração reaproveitada quando a matriz reduzida se repete (a mesma de outra tentativa ou da combinação
         // anterior): conferida termo a termo, então só vale quando é a mesma.
         factors ??= new FactorCache();
+        var data = Check(model, loadCase);
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
             solves++;
             SolveOptions Options(bool slack) =>
-                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors };
+                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors, Case = data };
             AnalysisResult result;
             Snapshot snapshot;
             MechanismException? mechanism = null;
+            SolveOptions used;
             try
             {
-                result = RunOnce(model, loadCase, Options(false), out snapshot);
+                result = RunOnce(model, loadCase, used = Options(false), out snapshot);
             }
             catch (MechanismException e) when (limited.Any(m => inactive.Contains(m.Id)))
             {
@@ -90,7 +101,7 @@ public static class LinearStaticAnalysis
                 // vertical), a resposta é deslocamento nulo nela: resolve de novo com as barras frouxas guardando uma
                 // rigidez residual. Se a carga passar por elas, é mecanismo de verdade (conferido na convergência).
                 mechanism = e;
-                result = RunOnce(model, loadCase, Options(true), out snapshot);
+                result = RunOnce(model, loadCase, used = Options(true), out snapshot);
                 solves++;
             }
 
@@ -128,6 +139,7 @@ public static class LinearStaticAnalysis
                             .Append(("total", model.Shells.Count(sh => sh.FoundationModulus > 0))).ToArray()));
                 }
 
+                nearby = used.Nearby;
                 return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells, solves) { Factors = factors });
             }
 
@@ -197,26 +209,43 @@ public static class LinearStaticAnalysis
     /// Fatorações das últimas matrizes reduzidas (uma por conjunto de barras desligadas, até <see cref="Capacity"/>),
     /// para reaproveitar quando a matriz se repete; a matriz é conferida termo a termo.
     /// </summary>
-    internal sealed class FactorCache
+    public sealed class FactorCache
     {
-        private const int Capacity = 8;
+        private const int Capacity = 32;
+
+        /// <summary>Coeficientes guardados ao todo (400 MB): num modelo grande ficam poucas fatorações.</summary>
+        private const long MaxStored = 50_000_000;
+
         private readonly LinkedList<(SparseMatrix Matrix, long Print, Cholesky Factor)> _entries = new();
 
         /// <summary>Quantas vezes uma fatoração foi reaproveitada.</summary>
-        public int Hits { get; private set; }
+        internal int Hits { get; private set; }
 
         /// <summary>Procura pela impressão da matriz (uma passada) e confere termo a termo só a que bate.</summary>
-        public Cholesky? Find(SparseMatrix matrix)
+        internal Cholesky? Find(SparseMatrix matrix)
         {
             var print = matrix.Fingerprint();
-            for (var node = _entries.First; node is not null; node = node.Next)
+            (SparseMatrix Matrix, long Print, Cholesky Factor)[] candidates;
+            lock (_entries)
             {
-                if (node.Value.Print == print && node.Value.Matrix.SameAs(matrix))
+                candidates = _entries.Where(e => e.Print == print).ToArray();
+            }
+
+            foreach (var entry in candidates)
+            {
+                if (entry.Matrix.SameAs(matrix))
                 {
-                    _entries.Remove(node);
-                    _entries.AddFirst(node);
-                    Hits++;
-                    return node.Value.Factor;
+                    lock (_entries)
+                    {
+                        if (_entries.Remove(entry))
+                        {
+                            _entries.AddFirst(entry);
+                        }
+
+                        Hits++;
+                    }
+
+                    return entry.Factor;
                 }
             }
 
@@ -224,15 +253,65 @@ public static class LinearStaticAnalysis
         }
 
         /// <summary>Quantas fatorações foram feitas e guardadas.</summary>
-        public int Factored { get; private set; }
+        internal int Factored { get; private set; }
 
-        public void Keep(SparseMatrix matrix, Cholesky factor)
+        internal void Keep(SparseMatrix matrix, Cholesky factor)
         {
-            Factored++;
-            _entries.AddFirst((matrix, matrix.Fingerprint(), factor));
-            if (_entries.Count > Capacity)
+            var print = matrix.Fingerprint();
+            lock (_entries)
             {
-                _entries.RemoveLast();
+                Factored++;
+                _entries.AddFirst((matrix, print, factor));
+                while (_entries.Count > 1 && (_entries.Count > Capacity || _entries.Sum(e => e.Factor.Stored) > MaxStored))
+                {
+                    _entries.RemoveLast();
+                }
+            }
+        }
+
+        private readonly object _shellGate = new();
+        private (StructuralModel Model, SparseMatrix Stiffness)? _shells;
+
+        /// <summary>Rigidez elástica de todas as cascas do modelo já montada; quem soma alguma coisa a ela copia antes.</summary>
+        internal SparseMatrix ShellStiffness(StructuralModel model, IReadOnlyDictionary<int, int> index, int size)
+        {
+            lock (_shellGate)
+            {
+                if (_shells is { } kept && ReferenceEquals(kept.Model, model))
+                {
+                    return kept.Stiffness;
+                }
+
+                var k = new SparseMatrix(size);
+                foreach (var shell in model.Shells)
+                {
+                    var map = ShellMap(shell, index);
+                    var ke = ShellCache.Of(shell).Global;
+                    for (var i = 0; i < map.Length; i++)
+                    {
+                        for (var j = 0; j < map.Length; j++)
+                        {
+                            k.Add(map[i], map[j], ke[i, j]);
+                        }
+                    }
+                }
+
+                _shells = (model, k);
+                return k;
+            }
+        }
+
+        /// <summary>Solta as fatorações: os resultados que passaram por elas continuam valendo.</summary>
+        public void Clear()
+        {
+            lock (_entries)
+            {
+                _entries.Clear();
+            }
+
+            lock (_shellGate)
+            {
+                _shells = null;
             }
         }
     }
@@ -292,9 +371,91 @@ public static class LinearStaticAnalysis
         public double[,] Global { get; }
     }
 
+    /// <summary>
+    /// Matrizes da casca que não dependem das cargas nem do estado da análise, guardadas por elemento, como as da barra
+    /// (<see cref="MemberCache"/>).
+    /// </summary>
+    private sealed class ShellCache(ShellElement shell)
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShellElement, ShellCache> Table = new();
+        private readonly IShellMatrices _matrices = shell.IsTriangle ? new TriangleShellMatrices(shell) : new ShellMatrices(shell);
+        private double[,]? _global;
+
+        public static ShellCache Of(ShellElement shell) => Table.GetValue(shell, s => new ShellCache(s));
+
+        /// <summary>Com temperatura ou retração as matrizes guardam a deformação imposta: só aí cada resolução usa uma cópia.</summary>
+        public IShellMatrices Matrices(bool imposedStrain) => imposedStrain ? _matrices.Copy() : _matrices;
+
+        /// <summary>Rigidez nos eixos globais; quem muda clona.</summary>
+        public double[,] Global => _global ??= _matrices.GlobalStiffness();
+    }
+
     /// <summary>Opções de uma resolução do sistema.</summary>
+    /// <summary>
+    /// Resolve K·x = f com a fatoração de uma matriz vizinha P (refinamento iterativo: x += P⁻¹·(f − K·x)). Serve
+    /// quando K − P é pequena diante de K, como entre as iterações do P-Delta (só a rigidez geométrica muda). Nulo
+    /// quando não converge depressa (K longe de P, ou perto da flambagem): aí quem chama fatora K.
+    /// </summary>
+    private static double[]? Refine(SparseMatrix k, Cholesky nearby, double[] f, double[]? start)
+    {
+        var x = start is null ? nearby.Solve(f) : (double[])start.Clone();
+        var previous = double.PositiveInfinity;
+        for (var iteration = 0; iteration < 40; iteration++)
+        {
+            var kx = k.Multiply(x);
+            var r = new double[f.Length];
+            for (var i = 0; i < r.Length; i++)
+            {
+                r[i] = f[i] - kx[i];
+            }
+
+            var dx = nearby.Solve(r);
+            double size = 0, step = 0;
+            for (var i = 0; i < x.Length; i++)
+            {
+                x[i] += dx[i];
+                size = Math.Max(size, Math.Abs(x[i]));
+                step = Math.Max(step, Math.Abs(dx[i]));
+            }
+
+            if (step <= 1e-13 * size)
+            {
+                return x;
+            }
+
+            if (step > 0.5 * previous || double.IsNaN(step))
+            {
+                // Parou de cair: no piso do arredondamento (resíduo f − K·x em dupla precisão) a solução já é tão boa
+                // quanto a da fatoração direta; acima dele, converge devagar demais ou diverge.
+                return step <= 1e-10 * size ? x : null;
+            }
+
+            previous = step;
+        }
+
+        return null;
+    }
+
     internal sealed class SolveOptions
     {
+        /// <summary>
+        /// Fatoração de uma matriz vizinha (a da iteração anterior do P-Delta): quando cabe, o sistema é resolvido por
+        /// refinamento iterativo com ela, sem fatorar de novo; a fatoração feita (ou reaproveitada) volta aqui.
+        /// </summary>
+        public Cholesky? Nearby { get; set; }
+
+        /// <summary>
+        /// Solução de partida do refinamento com <see cref="Nearby"/> (a da iteração anterior); a solução desta
+        /// resolução volta aqui.
+        /// </summary>
+        public double[]? Start { get; set; }
+
+        /// <summary>Fatoração de matriz parecida que só empresta a ordem de eliminação (o sistema é sempre fatorado).</summary>
+        public Cholesky? Ordering { get; init; }
+
+        /// <summary>O que não muda entre as tentativas do mesmo modelo e caso (<see cref="Check"/>); nulo = prepara de novo.</summary>
+        public CaseData? Case { get; init; }
+
         /// <summary>Barras sem rigidez nesta resolução (só de tração ou só de compressão, desligadas).</summary>
         public IReadOnlySet<int> Inactive { get; init; } = new HashSet<int>();
 
@@ -309,6 +470,15 @@ public static class LinearStaticAnalysis
 
         /// <summary>Fatoração da última matriz reduzida, para reaproveitar quando a próxima for igual; nulo = não guarda.</summary>
         public FactorCache? Factors { get; init; }
+
+        /// <summary>Guarda a rigidez montada das cascas entre as iterações do P-Delta e entre combinações do mesmo modelo.</summary>
+        public FactorCache? Shared { get; init; }
+
+        /// <summary>
+        /// Cascas fora da estrutura (construção em etapas): um nó que só toca barras e cascas desligadas fica parado.
+        /// A rigidez e o peso delas saem por <see cref="ShellScale"/> (zero) e <see cref="ShellsWithoutSelfWeight"/>.
+        /// </summary>
+        public IReadOnlySet<int>? InactiveShells { get; init; }
 
         /// <summary>Cascas e sólidos fora da estrutura (construção em etapas): não recebem o peso próprio.</summary>
         public IReadOnlySet<int>? ShellsWithoutSelfWeight { get; init; }
@@ -493,15 +663,53 @@ public static class LinearStaticAnalysis
         }
     }
 
+    /// <summary>
+    /// O que não muda entre as tentativas de uma análise (barras que afrouxam, iterações do P-Delta): os avisos da
+    /// conferência, as cargas das barras em eixos locais e o engastamento perfeito da barra inteira.
+    /// </summary>
+    internal sealed record CaseData(IReadOnlyList<ModelIssue> Issues, Dictionary<int, LocalLoadSet> MemberLoads)
+    {
+        private readonly Dictionary<int, double[]> _fixedEnd = new();
+
+        /// <summary>Cargas nodais equivalentes de cada casca sem temperatura nem deformação imposta (só leitura).</summary>
+        public Dictionary<int, double[]> ShellLoads { get; } = new();
+
+        public double[] FixedEnd(Member m, MemberCache cache)
+        {
+            if (!_fixedEnd.TryGetValue(m.Id, out var f))
+            {
+                _fixedEnd[m.Id] = f = MemberMatrices.FixedEndForces(cache.Stiffness, cache.Local, MemberLoads[m.Id]);
+            }
+
+            return (double[])f.Clone();
+        }
+    }
+
+    /// <summary>Graus de liberdade da estrutura em cada grau da casca.</summary>
+    private static int[] ShellMap(ShellElement shell, IReadOnlyDictionary<int, int> index)
+    {
+        var map = new int[DofPerNode * shell.Nodes.Count];
+        for (var i = 0; i < map.Length; i++)
+        {
+            map[i] = DofPerNode * index[shell.Nodes[i / DofPerNode].Id] + i % DofPerNode;
+        }
+
+        return map;
+    }
+
+    /// <summary>Confere o modelo e o caso: com erro, lança; sem erro, devolve o que as tentativas da análise aproveitam.</summary>
+    internal static CaseData Check(StructuralModel model, LoadCase loadCase)
+    {
+        var issues = model.Validate().Concat(ModelValidator.ValidateLoadCase(model, loadCase)).ToList();
+        var errors = issues.Where(i => i.Severity == IssueSeverity.Error).ToList();
+        return errors.Count > 0 ? throw new InvalidModelException(errors) : new CaseData(issues, BuildLocalLoads(model, loadCase));
+    }
+
     internal static AnalysisResult RunOnce(
         StructuralModel model, LoadCase loadCase, SolveOptions options, out Snapshot snapshot)
     {
-        var issues = model.Validate().Concat(ModelValidator.ValidateLoadCase(model, loadCase));
-        var errors = issues.Where(i => i.Severity == IssueSeverity.Error).ToList();
-        if (errors.Count > 0)
-        {
-            throw new InvalidModelException(errors);
-        }
+        var caseData = options.Case ?? Check(model, loadCase);
+        var issues = caseData.Issues;
 
         // Par de contraventamento com as duas barras no sentido proibido: ficam ativas com metade da rigidez axial.
         var halved = options.HalvePairs ? HalvedPairs(model, options.Inactive) : new HashSet<int>();
@@ -516,7 +724,10 @@ public static class LinearStaticAnalysis
         }
 
         var nDof = DofPerNode * nodes.Count;
-        var k = new SparseMatrix(nDof);
+        // A rigidez elástica das cascas é a mesma em todos os casos, combinações e iterações: é montada uma vez e copiada.
+        var shared = options.Shared ?? options.Factors;
+        var keepShells = shared is not null && options.ShellScale is null && model.Shells.Count > 0 && model.Shells.All(x => x.FoundationModulus <= 0);
+        var k = keepShells ? shared!.ShellStiffness(model, index, nDof).Clone() : new SparseMatrix(nDof);
         var f = new double[nDof];
         var wantsExtra = options.Mass is not null
             || (options.SeparateGeometric && (options.AxialForces is not null || options.ShellMembrane is not null || options.SolidStresses is not null));
@@ -528,7 +739,7 @@ public static class LinearStaticAnalysis
         var geometric = new Dictionary<int, double[,]>();
 
         // Cargas locais por barra (inclui peso próprio)
-        var memberLoads = BuildLocalLoads(model, loadCase);
+        var memberLoads = caseData.MemberLoads;
         foreach (var tl in loadCase.TemperatureLoads.Where(t => t.Member.Material.ThermalExpansion <= 0))
         {
             notes.Add(Diagnostic.Create(
@@ -577,9 +788,9 @@ public static class LinearStaticAnalysis
                 }
 
                 kl = half ? (double[,])cache.Local.Clone() : cache.Local;
-                fef = loads is not null
-                    ? MemberMatrices.FixedEndForces(stiffness, kl, loads)
-                    : new double[MemberMatrices.Size];
+                fef = loads is null ? new double[MemberMatrices.Size]
+                    : slackOneWay || half ? MemberMatrices.FixedEndForces(stiffness, kl, loads)
+                    : caseData.FixedEnd(m, cache);
                 for (var i = 0; i < MemberMatrices.Size && half; i++)
                 {
                     for (var j = 0; j < MemberMatrices.Size; j++)
@@ -597,15 +808,26 @@ public static class LinearStaticAnalysis
             if (options.AxialForces is not null && options.AxialForces.TryGetValue(m.Id, out var axial) && axial != 0
                 && !inactive)
             {
+                // Na flambagem, a base elástica fica com a cúbica da barra inteira: a condensação estática da rigidez
+                // geométrica (Tᵀ·Kg·T) daria fator acima do exato (contra a segurança); a cúbica dá abaixo, e a tela
+                // divide as barras em 4 trechos (−0,5% no caso de Timoshenko e Gere, art. 2.10).
                 var kgeo = MemberMatrices.GeometricStiffness(stiffness.L, axial);
                 if (options.SeparateGeometric)
                 {
                     extraLocal = kgeo;
                 }
+                else if (foundation is not null)
+                {
+                    // Base elástica: a rigidez geométrica entra trecho a trecho, antes da condensação.
+                    kLinear = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced).K;
+                    bool[]? contact = null;
+                    options.FoundationContact?.TryGetValue(m.Id, out contact);
+                    (kl, fef, foundation) = FoundationElement.Build(m, stiffness, loads, contact, axial);
+                }
                 else
                 {
                     // Efeito de 2ª ordem (P-Delta): soma a rigidez geométrica antes de aplicar as ligações.
-                    kLinear = MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced).K;
+                    kLinear = ReferenceEquals(kl, cache.Local) && replaced is null ? cache.Connected : MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced).K;
                     kl = (double[,])kl.Clone();
                     for (var i = 0; i < MemberMatrices.Size; i++)
                     {
@@ -699,7 +921,7 @@ public static class LinearStaticAnalysis
                 f[map[i]] -= feg[i];
                 for (var j = 0; j < MemberMatrices.Size; j++)
                 {
-                    k[map[i], map[j]] += kg[i, j];
+                    k.Add(map[i], map[j], kg[i, j]);
                 }
             }
 
@@ -749,12 +971,17 @@ public static class LinearStaticAnalysis
         var shellPointLoads = loadCase.ShellPointLoads.ToLookup(x => x.Shell);
         foreach (var shell in model.Shells)
         {
-            IShellMatrices matrices = shell.IsTriangle ? new TriangleShellMatrices(shell) : new ShellMatrices(shell);
+            var shellCache = ShellCache.Of(shell);
+            var freeStrain = options.ShellFreeStrain?.GetValueOrDefault(shell.Id) ?? 0.0;
+            var imposedStrain = freeStrain != 0 || shellTemperatures[shell].Any();
+            var matrices = shellCache.Matrices(imposedStrain);
             var size = matrices.Size;
             var count = shell.Nodes.Count;
-            var ke = matrices.GlobalStiffness();
+            // A rigidez guardada só é copiada quando muda (fator de rigidez, base elástica); a geométrica vai direto para K.
+            var ke = shellCache.Global;
             if (options.ShellScale is not null && options.ShellScale.TryGetValue(shell.Id, out var shellScale))
             {
+                ke = (double[,])ke.Clone();
                 for (var i = 0; i < size; i++)
                 {
                     for (var j = 0; j < size; j++)
@@ -764,22 +991,11 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            var map = new int[size];
-            for (var i = 0; i < count; i++)
-            {
-                for (var c = 0; c < DofPerNode; c++)
-                {
-                    map[DofPerNode * i + c] = DofPerNode * index[shell.Nodes[i].Id] + c;
-                }
-            }
+            var map = ShellMap(shell, index);
 
             // Base elástica sob a casca: rigidez na direção normal, k_global = n·nᵀ·k_w entre os nós.
             var elastic = ke;
             var foundationMatrix = matrices.FoundationStiffness();
-            if (foundationMatrix is not null || options.ShellMembrane is not null)
-            {
-                elastic = (double[,])ke.Clone();
-            }
 
             if (foundationMatrix is not null && shell.FoundationContact != FoundationContact.Both)
             {
@@ -793,6 +1009,7 @@ public static class LinearStaticAnalysis
             if (foundationMatrix is not null)
             {
                 var normal = matrices.Normal;
+                ke = (double[,])ke.Clone();
                 for (var i = 0; i < count; i++)
                 {
                     for (var j = 0; j < count; j++)
@@ -829,7 +1046,7 @@ public static class LinearStaticAnalysis
                             }
                             else
                             {
-                                ke[DofPerNode * i + c, DofPerNode * j + c] += g[i, j];
+                                k.Add(map[DofPerNode * i + c], map[DofPerNode * j + c], g[i, j]);
                             }
                         }
                     }
@@ -866,116 +1083,129 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            var fe = new double[size];
-            void AddLoad(double[] direction, double value)
+            // Sem temperatura nem deformação imposta, as cargas da casca são as mesmas em todas as resoluções do caso.
+            var reusable = !imposedStrain && options.ShellsWithoutSelfWeight is null;
+            double[] fe;
+            if (reusable && caseData.ShellLoads.TryGetValue(shell.Id, out var kept))
             {
-                var part = matrices.UniformLoad(direction, value);
-                for (var i = 0; i < size; i++)
-                {
-                    fe[i] += part[i];
-                }
+                fe = kept;
             }
-
-            if (loadCase.IncludeSelfWeight && shell.Material.UnitWeight > 0 && options.ShellsWithoutSelfWeight?.Contains(shell.Id) != true)
+            else
             {
-                AddLoad(new[] { 0.0, 0.0, -1.0 }, loadCase.SelfWeightFactor * shell.Material.UnitWeight * shell.Thickness);
-            }
-
-            double temperatureMean = 0, temperatureGradient = 0;
-            foreach (var temperature in shellTemperatures[shell])
-            {
-                if (!matrices.HasThermalExpansion)
+                fe = new double[size];
+                void AddLoad(double[] direction, double value)
                 {
-                    notes.Add(Diagnostic.Create(
-                        "TEMPERATURA_SEM_EFEITO_CASCA",
-                        $"A carga de temperatura na casca {shell.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.",
-                        EntityRef.Shell(shell.Id)));
-                    continue;
-                }
-
-                temperatureMean += temperature.Uniform;
-                temperatureGradient += temperature.Gradient;
-            }
-
-            var freeStrain = options.ShellFreeStrain?.GetValueOrDefault(shell.Id) ?? 0.0;
-            if (temperatureMean != 0 || temperatureGradient != 0 || freeStrain != 0)
-            {
-                matrices.SetFreeStrain(freeStrain);
-                var thermal = matrices.ThermalLoad(temperatureMean, temperatureGradient);
-                // Com fator de rigidez (módulo efetivo da fluência), a força da deformação imposta segue o fator.
-                var thermalScale = options.ShellScale is not null && options.ShellScale.TryGetValue(shell.Id, out var ts) ? ts : 1.0;
-                for (var i = 0; i < size; i++)
-                {
-                    fe[i] += thermalScale * thermal[i];
-                }
-            }
-
-            foreach (var pressure in shellPressures[shell])
-            {
-                var direction = pressure.Direction switch
-                {
-                    ShellLoadDirection.GlobalX => new[] { 1.0, 0.0, 0.0 },
-                    ShellLoadDirection.GlobalY => new[] { 0.0, 1.0, 0.0 },
-                    ShellLoadDirection.GlobalZ => new[] { 0.0, 0.0, 1.0 },
-                    _ => matrices.Normal,
-                };
-                if (pressure.NodeValues is { } values)
-                {
-                    if (values.Count != count)
-                    {
-                        throw new ArgumentException(
-                            $"A carga variável na casca {shell.Id} precisa de um valor por nó ({count}), mas tem {values.Count}.");
-                    }
-
-                    var part = matrices.VaryingLoad(direction, values);
+                    var part = matrices.UniformLoad(direction, value);
                     for (var i = 0; i < size; i++)
                     {
                         fe[i] += part[i];
                     }
                 }
-                else
+
+                if (loadCase.IncludeSelfWeight && shell.Material.UnitWeight > 0 && options.ShellsWithoutSelfWeight?.Contains(shell.Id) != true)
                 {
-                    AddLoad(direction, pressure.Value);
+                    AddLoad(new[] { 0.0, 0.0, -1.0 }, loadCase.SelfWeightFactor * shell.Material.UnitWeight * shell.Thickness);
                 }
-            }
 
-            foreach (var edgeLoad in shellEdgeLoads[shell])
-            {
-                // Carga linear no lado: (2·q1 + q2)·L/6 no primeiro nó e (q1 + 2·q2)·L/6 no segundo.
-                var ia = edgeLoad.Edge;
-                var ib = (edgeLoad.Edge + 1) % count;
-                var na = shell.Nodes[ia];
-                var nb = shell.Nodes[ib];
-                var side = Math.Sqrt(Math.Pow(nb.X - na.X, 2) + Math.Pow(nb.Y - na.Y, 2) + Math.Pow(nb.Z - na.Z, 2));
-                var q1 = edgeLoad.Force;
-                var q2 = edgeLoad.ForceAtEnd ?? q1;
-                var fa = (q1 * 2 + q2) * (side / 6);
-                var fb = (q1 + q2 * 2) * (side / 6);
-                fe[DofPerNode * ia] += fa.X;
-                fe[DofPerNode * ia + 1] += fa.Y;
-                fe[DofPerNode * ia + 2] += fa.Z;
-                fe[DofPerNode * ib] += fb.X;
-                fe[DofPerNode * ib + 1] += fb.Y;
-                fe[DofPerNode * ib + 2] += fb.Z;
-            }
-
-            foreach (var point in shellPointLoads[shell])
-            {
-                var part = matrices.PointLoad(
-                    new[] { point.Point.X, point.Point.Y, point.Point.Z }, new[] { point.Force.X, point.Force.Y, point.Force.Z })
-                    ?? throw new ArgumentException($"A força concentrada na casca {shell.Id} está fora do elemento.");
-                for (var i = 0; i < size; i++)
+                double temperatureMean = 0, temperatureGradient = 0;
+                foreach (var temperature in shellTemperatures[shell])
                 {
-                    fe[i] += part[i];
+                    if (!matrices.HasThermalExpansion)
+                    {
+                        notes.Add(Diagnostic.Create(
+                            "TEMPERATURA_SEM_EFEITO_CASCA",
+                            $"A carga de temperatura na casca {shell.Id} não tem efeito: o material não tem coeficiente de dilatação térmica.",
+                            EntityRef.Shell(shell.Id)));
+                        continue;
+                    }
+
+                    temperatureMean += temperature.Uniform;
+                    temperatureGradient += temperature.Gradient;
+                }
+
+                if (temperatureMean != 0 || temperatureGradient != 0 || freeStrain != 0)
+                {
+                    matrices.SetFreeStrain(freeStrain);
+                    var thermal = matrices.ThermalLoad(temperatureMean, temperatureGradient);
+                    // Com fator de rigidez (módulo efetivo da fluência), a força da deformação imposta segue o fator.
+                    var thermalScale = options.ShellScale is not null && options.ShellScale.TryGetValue(shell.Id, out var ts) ? ts : 1.0;
+                    for (var i = 0; i < size; i++)
+                    {
+                        fe[i] += thermalScale * thermal[i];
+                    }
+                }
+
+                foreach (var pressure in shellPressures[shell])
+                {
+                    var direction = pressure.Direction switch
+                    {
+                        ShellLoadDirection.GlobalX => new[] { 1.0, 0.0, 0.0 },
+                        ShellLoadDirection.GlobalY => new[] { 0.0, 1.0, 0.0 },
+                        ShellLoadDirection.GlobalZ => new[] { 0.0, 0.0, 1.0 },
+                        _ => matrices.Normal,
+                    };
+                    if (pressure.NodeValues is { } values)
+                    {
+                        if (values.Count != count)
+                        {
+                            throw new ArgumentException(
+                                $"A carga variável na casca {shell.Id} precisa de um valor por nó ({count}), mas tem {values.Count}.");
+                        }
+
+                        var part = matrices.VaryingLoad(direction, values);
+                        for (var i = 0; i < size; i++)
+                        {
+                            fe[i] += part[i];
+                        }
+                    }
+                    else
+                    {
+                        AddLoad(direction, pressure.Value);
+                    }
+                }
+
+                foreach (var edgeLoad in shellEdgeLoads[shell])
+                {
+                    // Carga linear no lado: (2·q1 + q2)·L/6 no primeiro nó e (q1 + 2·q2)·L/6 no segundo.
+                    var ia = edgeLoad.Edge;
+                    var ib = (edgeLoad.Edge + 1) % count;
+                    var na = shell.Nodes[ia];
+                    var nb = shell.Nodes[ib];
+                    var side = Math.Sqrt(Math.Pow(nb.X - na.X, 2) + Math.Pow(nb.Y - na.Y, 2) + Math.Pow(nb.Z - na.Z, 2));
+                    var q1 = edgeLoad.Force;
+                    var q2 = edgeLoad.ForceAtEnd ?? q1;
+                    var fa = (q1 * 2 + q2) * (side / 6);
+                    var fb = (q1 + q2 * 2) * (side / 6);
+                    fe[DofPerNode * ia] += fa.X;
+                    fe[DofPerNode * ia + 1] += fa.Y;
+                    fe[DofPerNode * ia + 2] += fa.Z;
+                    fe[DofPerNode * ib] += fb.X;
+                    fe[DofPerNode * ib + 1] += fb.Y;
+                    fe[DofPerNode * ib + 2] += fb.Z;
+                }
+
+                foreach (var point in shellPointLoads[shell])
+                {
+                    var part = matrices.PointLoad(
+                        new[] { point.Point.X, point.Point.Y, point.Point.Z }, new[] { point.Force.X, point.Force.Y, point.Force.Z })
+                        ?? throw new ArgumentException($"A força concentrada na casca {shell.Id} está fora do elemento.");
+                    for (var i = 0; i < size; i++)
+                    {
+                        fe[i] += part[i];
+                    }
+                }
+                if (reusable)
+                {
+                    caseData.ShellLoads[shell.Id] = fe;
                 }
             }
 
             for (var i = 0; i < size; i++)
             {
                 f[map[i]] += fe[i];
-                for (var j = 0; j < size; j++)
+                for (var j = 0; j < size && !keepShells; j++)
                 {
-                    k[map[i], map[j]] += ke[i, j];
+                    k.Add(map[i], map[j], ke[i, j]);
                 }
             }
 
@@ -1133,7 +1363,7 @@ public static class LinearStaticAnalysis
                 f[map[i]] += fe[i] + thermalNodal[i];
                 for (var j = 0; j < size; j++)
                 {
-                    k[map[i], map[j]] += ke[i, j];
+                    k.Add(map[i], map[j], ke[i, j]);
                 }
             }
 
@@ -1201,9 +1431,9 @@ public static class LinearStaticAnalysis
             }
         }
 
-        if (off.Count > 0)
+        if (off.Count > 0 || options.InactiveShells is { Count: > 0 })
         {
-            // Nó só com barras desligadas (ainda não construído ou já removido): fica parado até entrar na estrutura.
+            // Nó só com barras e cascas desligadas (ainda não construído ou já removido): fica parado até entrar na estrutura.
             var alive = new HashSet<int>();
             var attached = new HashSet<int>();
             foreach (var m in model.Members)
@@ -1215,6 +1445,24 @@ public static class LinearStaticAnalysis
                     alive.Add(m.Start.Id);
                     alive.Add(m.End.Id);
                 }
+            }
+
+            foreach (var shell in model.Shells)
+            {
+                var on = options.InactiveShells?.Contains(shell.Id) != true;
+                foreach (var n in shell.Nodes)
+                {
+                    attached.Add(n.Id);
+                    if (on)
+                    {
+                        alive.Add(n.Id);
+                    }
+                }
+            }
+
+            foreach (var n in model.Solids.SelectMany(solid => solid.Nodes))
+            {
+                alive.Add(n.Id);
             }
 
             foreach (var node in nodes.Where(x => attached.Contains(x.Id) && !alive.Contains(x.Id)))
@@ -1361,11 +1609,13 @@ public static class LinearStaticAnalysis
             }
 
             ff[i] = fi;
-            foreach (var (column, value) in k.Row(free[i]))
+            var row = k.Row(free[i]);
+            kff.Row(i).Reserve(row.Count);
+            foreach (var (column, value) in row)
             {
-                if (position[column] >= 0)
+                if (position[column] >= 0 && value != 0.0)
                 {
-                    kff[i, position[column]] = value;
+                    kff.Append(i, position[column], value);
                 }
             }
 
@@ -1424,19 +1674,42 @@ public static class LinearStaticAnalysis
                 else
                 {
                     var chol = options.Factors?.Find(kq);
-                    if (chol is null)
+                    var refined = chol is null && options.Nearby is { } nearby && nearby.Size == kq.Size
+                        ? Refine(kq, nearby, fq, options.Start?.Length == kq.Size ? options.Start : null)
+                        : null;
+                    if (refined is not null)
                     {
-                        chol = Cholesky.TryFactor(kq, out var failed);
+                        uq = refined;
+                    }
+                    else
+                    {
                         if (chol is null)
                         {
-                            var dof = independent[failed];
-                            throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                            chol = Cholesky.TryFactor(kq, out var failed, like: options.Nearby ?? options.Ordering);
+                            if (chol is null)
+                            {
+                                var dof = independent[failed];
+                                throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                            }
+
+                            options.Factors?.Keep(kq, chol);
                         }
 
-                        options.Factors?.Keep(kq, chol);
+                        options.Nearby = chol;
+                        uq = chol.Solve(fq);
                     }
 
-                    uq = chol.Solve(fq);
+                    options.Start = uq;
+                    if ((refined is null ? chol! : options.Nearby!).WorstPivot is { Ratio: < IllConditioned, Index: >= 0 } worst)
+                    {
+                        var dof = independent[worst.Index];
+                        var (node, name, digits) = (nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], -Math.Log10(Math.Max(worst.Ratio, 1e-300)));
+                        notes.Add(Diagnostic.Create(
+                            "MAL_CONDICIONADO",
+                            $"O nó {node} em {name} perde {digits:0} algarismos na solução: quase mecanismo (apoio, rótula ou ligação faltando) " +
+                            "ou rigidezes muito desproporcionais ligadas a ele. Os resultados perto dele podem não valer.",
+                            EntityRef.Node(node), ("grau", name), ("algarismos", Math.Round(digits))));
+                    }
                 }
             }
 
@@ -1782,32 +2055,7 @@ public static class LinearStaticAnalysis
             ShellResults = shellForces,
             SolidResults = solidData.ToDictionary(kv => kv.Key, kv => ScaleSolid(
                 kv.Value.Matrices.Stress(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key)), kv.Key)),
-            SolidNodeForce = id =>
-            {
-                var (matrices, map) = solidData[id];
-                var ke = matrices.Stiffness();
-                var factor = options.SolidScale is not null && options.SolidScale.TryGetValue(id, out var sc) ? sc : 1.0;
-                var force = new double[map.Length];
-                for (var i = 0; i < map.Length; i++)
-                {
-                    for (var j = 0; j < map.Length; j++)
-                    {
-                        force[i] += factor * ke[i, j] * u[map[j]];
-                    }
-                }
-
-                // Deformação imposta (temperatura, retração): a força nodal do elemento é K·(u − u_livre).
-                if (solidThermal.TryGetValue(id, out var imposedStrain) && imposedStrain != 0)
-                {
-                    var thermal = matrices.ThermalLoad(imposedStrain);
-                    for (var i = 0; i < map.Length; i++)
-                    {
-                        force[i] -= factor * thermal[i];
-                    }
-                }
-
-                return force;
-            },
+            SolidNodeForce = solidData.Count == 0 ? null : SolidNodeForces(solidData, solidThermal, options.SolidScale, u),
             SolidNodalResults = solidData.ToDictionary(kv => kv.Key, kv => kv.Value.Matrices
                 .StressAtNodes(kv.Value.Map.Select(d => u[d]).ToArray(), solidThermal.GetValueOrDefault(kv.Key))
                 .Select(st => ScaleSolid(st, kv.Key)).ToArray()),
@@ -1815,6 +2063,40 @@ public static class LinearStaticAnalysis
             ShellNodalResults = shellNodal,
         };
     }
+
+    /// <summary>
+    /// Força nodal de cada sólido, sob demanda. Fica fora de <see cref="RunOnce"/> porque a função capturada lá segura todas
+    /// as variáveis do cálculo (matrizes, rigidez de cada casca) enquanto o resultado existir: 110 MB por combinação num
+    /// prédio de 8 pavimentos.
+    /// </summary>
+    private static Func<int, double[]> SolidNodeForces(
+        Dictionary<int, (SolidMatrices Matrices, int[] Map)> solidData, Dictionary<int, double> solidThermal, IReadOnlyDictionary<int, double>? scale, double[] u) =>
+        id =>
+        {
+            var (matrices, map) = solidData[id];
+            var ke = matrices.Stiffness();
+            var factor = scale is not null && scale.TryGetValue(id, out var sc) ? sc : 1.0;
+            var force = new double[map.Length];
+            for (var i = 0; i < map.Length; i++)
+            {
+                for (var j = 0; j < map.Length; j++)
+                {
+                    force[i] += factor * ke[i, j] * u[map[j]];
+                }
+            }
+
+            // Deformação imposta (temperatura, retração): a força nodal do elemento é K·(u − u_livre).
+            if (solidThermal.TryGetValue(id, out var imposedStrain) && imposedStrain != 0)
+            {
+                var thermal = matrices.ThermalLoad(imposedStrain);
+                for (var i = 0; i < map.Length; i++)
+                {
+                    force[i] -= factor * thermal[i];
+                }
+            }
+
+            return force;
+        };
 
     /// <summary>
     /// Monta a transformação dos diafragmas rígidos. Devolve nulo quando não há diafragma; nesse caso as incógnitas
@@ -1951,7 +2233,7 @@ public static class LinearStaticAnalysis
                 {
                     foreach (var (column, cj) in transform[j])
                     {
-                        result[row, column] += ci * value * cj;
+                        result.Add(row, column, ci * value * cj);
                     }
                 }
             }
@@ -2046,9 +2328,9 @@ public static class LinearStaticAnalysis
         {
             foreach (var (column, value) in full.Row(free[i]))
             {
-                if (position[column] >= 0)
+                if (position[column] >= 0 && value != 0.0)
                 {
-                    reduced[i, position[column]] = value;
+                    reduced.Append(i, position[column], value);
                 }
             }
         }
@@ -2174,7 +2456,7 @@ public static class LinearStaticAnalysis
             var o = a + 3 * block;
 
             // Só as colunas com coeficientes nessas três linhas (a matriz é simétrica: são as mesmas linhas).
-            var columns = k.Row(o).Keys.Concat(k.Row(o + 1).Keys).Concat(k.Row(o + 2).Keys).Distinct().ToList();
+            var columns = k.Row(o).Concat(k.Row(o + 1)).Concat(k.Row(o + 2)).Select(c => c.Key).Distinct().ToList();
             foreach (var j in columns)
             {
                 for (var i = 0; i < 3; i++)

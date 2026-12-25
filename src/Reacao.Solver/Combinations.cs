@@ -49,15 +49,27 @@ public static class CombinationAnalysis
     public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, AnalysisResult? previous) =>
         LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination), previous?.Active?.Factors);
 
+    /// <summary>
+    /// Como o anterior, com as fatorações guardadas em <paramref name="factors"/>, que pode ser o mesmo para todos os
+    /// casos e combinações do modelo, também em paralelo.
+    /// </summary>
+    public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, LinearStaticAnalysis.FactorCache factors) =>
+        LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination), factors);
+
     /// <summary>Combinação resolvida em 2ª ordem (P-Delta) como um caso único com as ações já majoradas.</summary>
     public static AnalysisResult RunSecondOrder(
         StructuralModel model, LoadCombination combination, double tolerance = 1e-9, int maxIterations = PDeltaAnalysis.DefaultMaxIterations) =>
         PDeltaAnalysis.Run(model, LoadCase.FromCombination(combination), tolerance, maxIterations);
 
-    /// <summary>Várias combinações, resolvendo cada caso de carga uma só vez.</summary>
-    public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<LoadCombination> combinations)
+    /// <summary>
+    /// Várias combinações, resolvendo cada caso de carga uma só vez. Os casos já calculados neste mesmo modelo podem vir
+    /// em <paramref name="cases"/>; só os que faltam são resolvidos. Os casos montados em etapas (efeito construtivo,
+    /// <see cref="ConstructionSequence"/>) vêm em <paramref name="staged"/> e entram com os seus incrementos.
+    /// </summary>
+    public static IReadOnlyList<CombinedResult> Run(StructuralModel model, IReadOnlyList<LoadCombination> combinations,
+        IReadOnlyDictionary<LoadCase, AnalysisResult>? cases = null, IReadOnlyDictionary<LoadCase, CombinedResult>? staged = null)
     {
-        var solved = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+        var solved = new Dictionary<LoadCase, AnalysisResult>(cases ?? new Dictionary<LoadCase, AnalysisResult>(), ReferenceEqualityComparer.Instance);
         var none = new HashSet<int>();
         var results = new List<CombinedResult>();
         foreach (var combination in combinations)
@@ -68,9 +80,24 @@ public static class CombinationAnalysis
             }
 
             var parts = new List<(AnalysisResult, double, IReadOnlySet<int>)>();
+            var groups = new List<int>();
+            var term = 0;
             var notes = new List<Diagnostic>();
             foreach (var (loadCase, factor) in combination.Terms)
             {
+                // Caso montado em etapas (efeito construtivo): entram os incrementos dele, como sequência própria.
+                if (staged is not null && staged.TryGetValue(loadCase, out var sequence))
+                {
+                    foreach (var (r, f, off, _) in sequence.Parts)
+                    {
+                        parts.Add((r, factor * f, off));
+                        groups.Add(term);
+                    }
+
+                    term++;
+                    continue;
+                }
+
                 if (!solved.TryGetValue(loadCase, out var result))
                 {
                     solved[loadCase] = result = LinearStaticAnalysis.Run(model, loadCase);
@@ -86,9 +113,10 @@ public static class CombinationAnalysis
                 }
 
                 parts.Add((result, factor, none));
+                groups.Add(term++);
             }
 
-            results.Add(new CombinedResult(combination.Name, parts, none, notes));
+            results.Add(new CombinedResult(combination.Name, parts, none, notes, groups));
         }
 
         return results;

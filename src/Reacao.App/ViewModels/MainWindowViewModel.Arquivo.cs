@@ -1,6 +1,8 @@
 using System.Globalization;
 using Reacao.OpenSees;
 using Reacao.Editor.Results;
+using Reacao.Editor.Document;
+using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -15,6 +17,7 @@ using Reacao.App.ViewModels.Panes;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Session;
+using Reacao.Core.IO;
 
 namespace Reacao.App.ViewModels;
 
@@ -39,8 +42,19 @@ public sealed partial class MainWindowViewModel
             return;
         ExampleName = null;
         _refitViews = true;
-        Session.New();
+        Session.New(start: StartingCases);
         Ribbon.IsLocked = false;
+    }
+
+    /// <summary>
+    /// Como no CYPE 3D, o projeto novo já vem com peso próprio (permanente, com o peso das barras) e sobrecarga de uso
+    /// (variável): dá para lançar cargas e gerar combinações sem montar os casos antes.
+    /// </summary>
+    private ModelDocument StartingCases(ModelDocument d)
+    {
+        d = PropertyEdits.AddLoadCase(_l["newProject.case.dead"], LoadNature.Permanent).Apply(d);
+        d = PropertyEdits.AddLoadCase(_l["newProject.case.live"], LoadNature.Variable).Apply(d);
+        return d with { LoadCases = d.LoadCases.SetItem(0, d.LoadCases[0] with { IncludeSelfWeight = true }) };
     }
 
     /// <summary>Abre um arquivo; sem caminho, pergunta qual.</summary>
@@ -59,12 +73,28 @@ public sealed partial class MainWindowViewModel
             Ribbon.IsLocked = false;
             RefreshTexts();
             RememberRecent(path);
+            if (CatalogLinkMessage() is { Length: > 0 } links)
+                Message = links;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             ForgetRecent(path);
-            await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], e.Message);
+            // Arquivo danificado com cópia automática do mesmo projeto: aponta para ela em vez de deixar o usuário sem saída.
+            var copy = Path.Combine(AutoSaveFolder, Path.GetFileNameWithoutExtension(path) + ModelFile.Extension);
+            var text = e is InvalidDataException && File.Exists(copy) ? e.Message + "\n\n" + _l.Format("environment.damagedCopy", copy) : e.Message;
+            await Dialogs.ShowErrorAsync(_l["dialog.openError.title"], text);
         }
+    }
+
+    /// <summary>O que a abertura ligou ao catálogo e o que ficou sem par; vazio quando todas as seções já apontavam para ele.</summary>
+    private string CatalogLinkMessage()
+    {
+        var r = Session.LastCatalogLinks;
+        return string.Join(" ", new[]
+        {
+            r.Linked.Count > 0 ? _l.Format("catalogLink.linked", string.Join(", ", r.Linked.Take(20))) : "",
+            r.Unmatched.Count > 0 ? _l.Format("catalogLink.unmatched", string.Join(", ", r.Unmatched.Take(20))) : "",
+        }.Where(t => t.Length > 0));
     }
 
     /// <summary>Exemplo do comando Abrir exemplo: o galpão com mezanino, com as funções do programa em uso.</summary>
@@ -82,6 +112,8 @@ public sealed partial class MainWindowViewModel
         _refitViews = true;
         Session.OpenJson(Examples.Read(file));
         Ribbon.IsLocked = false;
+        if (CatalogLinkMessage() is { Length: > 0 } links)
+            Message = links;
     }
 
     /// <summary>Salva; devolve falso se o usuário cancelou ou se a gravação falhou.</summary>
@@ -97,8 +129,11 @@ public sealed partial class MainWindowViewModel
 
         try
         {
+            var copy = AutoSavePath; // a cópia do nome antigo (projeto sem nome ou recuperado) não serve mais depois de salvar
             Session.Save(path);
+            DropAutoSave(copy);
             ExampleName = null;
+            DropAutoSave();
             RefreshTexts();
             RememberRecent(Session.FilePath!);
             return true;

@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -26,8 +27,11 @@ public sealed partial class MemberChecksViewModel : Document
     public static readonly uint[] Bands = [0xFF2E9E3E, 0xFFD64545];
     public const uint Unchecked = 0xFF8A8F98;
 
+    /// <summary>Atende com pendência (<see cref="PendingChecks"/>): laranja, entre o verde e o vermelho.</summary>
+    public const uint Pending = 0xFFE08A1E;
+
     private readonly Localizer _l;
-    private readonly IMemberDesigner _designer;
+    private readonly IMemberDesigner? _designer;
     private readonly Func<Member, bool> _include;
 
     /// <summary>
@@ -38,7 +42,7 @@ public sealed partial class MemberChecksViewModel : Document
         string titleKey = "checks.title", string id = "MemberChecks")
     {
         _l = l;
-        _designer = designer ?? new SteelMemberDesigner();
+        _designer = designer;
         // A tabela padrão é a do aço (NBR 8800/14762): concreto e madeira ficam com as normas deles.
         _include = include ?? (m => m.Material.Kind != MaterialKind.Timber && !ConcreteMemberDesigner.IsConcrete(m.Material));
         Id = id;
@@ -48,6 +52,9 @@ public sealed partial class MemberChecksViewModel : Document
         l.LanguageChanged += (_, _) => Title = _l[titleKey];
     }
 
+    /// <summary>Aço (NBR 8800) com os furos das ligações do modelo na área líquida da tração.</summary>
+    internal static SteelMemberDesigner Steel(StructuralModel model) => new(new ConnectionNetSections(model));
+
     /// <summary>Tela do concreto (NBR 6118): só as barras de concreto.</summary>
     public static MemberChecksViewModel Concrete(Localizer l) =>
         new(l, new ConcreteMemberDesigner(), m => ConcreteMemberDesigner.IsConcrete(m.Material), "checks.title.concrete", "ConcreteChecks")
@@ -56,6 +63,30 @@ public sealed partial class MemberChecksViewModel : Document
         };
 
     public ObservableCollection<MemberCheckRow> Rows { get; } = [];
+
+    /// <summary>
+    /// O que ainda não foi verificado (elementos não verificados ou com pendência, avisos do cálculo), em cima da lista; vazio
+    /// quando não há.
+    /// </summary>
+    [ObservableProperty]
+    private string _pendencies = "";
+
+    private void FillPendencies(IReadOnlyCollection<MemberCheckResult> results, ResultSet set)
+    {
+        var lines = new List<string>();
+        if (results.Count(r => r.Status == CheckStatus.NotChecked) is > 0 and var n)
+            lines.Add(_l.Format("pend.notChecked", n));
+        if (results.Count(r => r.Pending().Count > 0) is > 0 and var p)
+            lines.Add(_l.Format("pend.pending", p));
+        if (_model is { } model)
+            lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model, slabsChecked: IsConcrete)); // só a tela do concreto verifica as lajes (aba Lajes)
+        if (set.Messages.Count(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning) is > 0 and var w)
+            lines.Add(_l.Format("pend.messages", w));
+        Pendencies = lines.Count == 0 ? "" : _l["pend.title"] + " " + string.Join(" ", lines);
+    }
+
+    /// <summary>Cálculo da última verificação (a comparação de cálculos lê o maior aproveitamento dele).</summary>
+    public ResultSet? Set { get; private set; }
 
     [ObservableProperty]
     private MemberCheckRow? _selected;
@@ -112,8 +143,10 @@ public sealed partial class MemberChecksViewModel : Document
     public async Task RunAsync(ResultSet set, StructuralModel document)
     {
         Rows.Clear();
+        Pendencies = "";
         ClearConcrete();
         Trail = "";
+        Set = set;
         if (set.Model is null)
             return;
         var model = document;
@@ -131,25 +164,41 @@ public sealed partial class MemberChecksViewModel : Document
             }
 
             // Lajes e punção (só na tela do concreto) saem mesmo sem barras de concreto.
-            var (slabs, ribbed, punching) = await Task.Run(() => CheckSlabs(set, model));
+            var (slabs, ribbed, punching, deck, service, prestress) = await Task.Run(() => CheckSlabs(set, model));
             FillSlabs(slabs, ribbed, punching);
+            FillDeck(deck);
+            FillService(service);
+            FillPrestress(prestress);
+            _slabStatus = SlabStatus(slabs, ribbed, punching, deck, service, prestress);
+            if (IsConcrete)
+            {
+                var (ultimate, cracking) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set)));
+                FillPrestressDesign(ultimate, cracking);
+                _slabStatus = [.. _slabStatus, .. PrestressDesignStatus(ultimate, cracking)];
+            }
+            _foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
 
             var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
             if (ids.Count == 0)
             {
-                Message = _l["checks.noMembers"];
+                FillConcrete(model); // as fundações aparecem no status mesmo sem barras de concreto
+                Message = _l["checks.noMembers"] + OtherElements();
                 Colors = null;
                 return;
             }
 
-            var results = await Task.Run(() => _designer.Check(model, forces, ids));
+            var results = await Task.Run(() => (_designer ?? Steel(model)).Check(model, forces, ids));
+            var sections = model.Members.ToDictionary(m => m.Id, m => m.Section.Name);
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
-                Rows.Add(RowOf(r, model.Members.First(m => m.Id == r.MemberId).Section.Name));
+                Rows.Add(RowOf(r, sections[r.MemberId]));
             FillConcrete(model);
             HoverNotes = Rows.ToDictionary(r => r.Member, HoverOf);
+            FillPendencies(results, set);
             Colors = results.ToDictionary(r => r.MemberId, r => ColorOf(r));
-            Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok), results.Count(r => r.Status == CheckStatus.Fails),
-                results.Count(r => r.Status == CheckStatus.NotChecked));
+            var pending = results.Count(r => r.Pending().Count > 0);
+            Message = _l.Format("checks.summary", results.Count(r => r.Status == CheckStatus.Ok) - pending, results.Count(r => r.Status == CheckStatus.Fails),
+                results.Count(r => r.Status == CheckStatus.NotChecked))
+                + (pending > 0 ? " " + _l.Format("checks.summaryPending", pending) : "") + OtherElements();
         }
         finally
         {
@@ -164,6 +213,7 @@ public sealed partial class MemberChecksViewModel : Document
     {
         CheckStatus.NotChecked => Unchecked,
         CheckStatus.Fails => Bands[^1],
+        _ when r.Pending().Count > 0 => Pending,
         _ => BandOf(r.Utilization),
     };
 
@@ -183,8 +233,11 @@ public sealed partial class MemberChecksViewModel : Document
         r.Status == CheckStatus.NotChecked ? null : Math.Round(r.Utilization, 3),
         r.Governing?.Title ?? r.Notes.FirstOrDefault()?.Message ?? "",
         r.Governing?.Combination ?? "",
-        _l["checks.status." + r.Status],
+        StatusOf(r),
         r);
+
+    /// <summary>"atende", "atende com pendência", "não atende" ou "não verificada".</summary>
+    public string StatusOf(MemberCheckResult r) => r.Pending().Count > 0 ? _l["checks.status.Pending"] : _l["checks.status." + r.Status];
 
     private string TrailOf(MemberCheckResult r)
     {

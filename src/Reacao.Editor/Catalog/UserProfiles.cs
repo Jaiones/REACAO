@@ -2,7 +2,10 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Collections.Immutable;
 using Reacao.Catalogs.Profiles;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
 
 namespace Reacao.Editor.Catalog;
 
@@ -243,6 +246,34 @@ public static class UserProfiles
     private static bool IsOptional(string key, string name) =>
         Shapes.First(s => s.Key == key).Dimensions.Any(d => d.Name == name && d.Optional);
 
+    /// <summary>Registro do arquivo (formato 37): mesma chave de formato, cotas em mm e material pela chave do catálogo.</summary>
+    public static ProfileDefinition ToDefinition(UserProfile p) =>
+        new(p.Designation, p.ShapeKey, new Dictionary<string, double>(p.Dimensions), MaterialKey(p.Material), ClassOf(p));
+
+    /// <summary>Perfil do usuário a partir do registro do arquivo.</summary>
+    public static UserProfile FromDefinition(ProfileDefinition d) =>
+        new(d.Designation, d.Shape, new Dictionary<string, double>(d.Dimensions), d.Material switch
+        {
+            "aluminio" => ProfileMaterial.Aluminium,
+            "madeira" => ProfileMaterial.Timber,
+            "concreto" => ProfileMaterial.Concrete,
+            _ => ProfileMaterial.Steel,
+        }, d.TimberClass);
+
+    /// <summary>
+    /// Documento com a lista de perfis do usuário que alguma seção usa (perfil simples ou base de composta), para ir no
+    /// arquivo e abrir em outro computador. A lista anterior do documento é trocada.
+    /// </summary>
+    public static ModelDocument WithDefinitions(ModelDocument document, UserProfileRegistry registry)
+    {
+        var used = document.Members.Values.Select(m => m.Section).Concat(document.Members.Values.Select(m => m.SectionAtEnd).OfType<Section>())
+            .Select(s => s.Profile).OfType<CatalogReference>()
+            // O segundo perfil da composta vem só pela designação: vai junto se for um perfil do usuário.
+            .SelectMany(r => new[] { r.Catalog == CatalogName ? r.Designation : null, r.Second }).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var list = registry.All.Where(p => used.Contains(p.Designation)).Select(ToDefinition).ToImmutableList();
+        return document.ProfileDefinitions.SequenceEqual(list) ? document : document with { ProfileDefinitions = list };
+    }
+
     /// <summary>Chave do material no campo <c>material</c> do catálogo.</summary>
     public static string MaterialKey(ProfileMaterial m) => m switch
     {
@@ -286,7 +317,15 @@ public sealed class UserProfileRegistry
     /// <summary>Registro usado pelo programa.</summary>
     public static UserProfileRegistry Shared { get; } = new();
 
+    /// <summary>Cadastro deste computador (o que a tela de perfis do usuário edita e grava nas preferências).</summary>
     public IReadOnlyList<UserProfile> Profiles { get; private set; } = [];
+
+    /// <summary>Perfis que vieram no arquivo aberto (formato 37); valem sobre os do computador de mesmo nome.</summary>
+    public IReadOnlyList<UserProfile> FromFile { get; private set; } = [];
+
+    /// <summary>Os do arquivo e os do computador que o arquivo não traz.</summary>
+    public IReadOnlyList<UserProfile> All => FromFile.Count == 0 ? Profiles
+        : [.. FromFile, .. Profiles.Where(p => FromFile.All(f => !string.Equals(f.Designation, p.Designation, StringComparison.OrdinalIgnoreCase)))];
 
     /// <summary>Muda a cada troca da lista (o desenho em perfil real usa para limpar o cache).</summary>
     public int Version { get; private set; }
@@ -294,7 +333,7 @@ public sealed class UserProfileRegistry
     public event EventHandler? Changed;
 
     /// <summary>Catálogo do usuário; nulo sem perfis.</summary>
-    public ProfileCatalog? Catalog => Profiles.Count == 0 ? null : _catalog ??= UserProfiles.ToCatalog(Profiles);
+    public ProfileCatalog? Catalog => All.Count == 0 ? null : _catalog ??= UserProfiles.ToCatalog(All);
 
     /// <summary>Biblioteca com os catálogos embutidos e, se houver, o do usuário.</summary>
     public ProfileLibrary Library => _library ??= Catalog is { } c ? new ProfileLibrary(ProfileCatalogs.All.Append(c)) : ProfileLibrary.Embedded;
@@ -302,8 +341,25 @@ public sealed class UserProfileRegistry
     public void Set(IReadOnlyList<UserProfile> profiles)
     {
         Profiles = profiles;
+        Refresh();
+    }
+
+    /// <summary>Perfis do arquivo aberto (lista vazia ao abrir um arquivo sem eles ou num projeto novo).</summary>
+    public void SetFromFile(IReadOnlyList<UserProfile> profiles)
+    {
+        if (profiles.Count == 0 && FromFile.Count == 0)
+            return;
+        FromFile = profiles;
+        Refresh();
+    }
+
+    private void Refresh()
+    {
         _catalog = null;
         _library = null;
+        // A verificação, a troca de perfil e as ligações acham o perfil gravado na seção pelos catálogos de Reacao.Catalogs.
+        if (ReferenceEquals(this, Shared))
+            ProfileCatalogs.User = Catalog;
         Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }

@@ -337,6 +337,20 @@ public sealed class LoadCase
     }
 
     /// <summary>Tira do caso as cargas de placa e de pano (o modelo de análise as troca por cargas nas cascas e barras).</summary>
+    /// <summary>Troca uma carga nodal do caso (modelo de análise); a carga sem componente nenhuma sai.</summary>
+    internal void ReplaceNodalLoad(NodalLoad old, NodalLoad replacement)
+    {
+        var i = _nodalLoads.IndexOf(old);
+        if (replacement is { Fx: 0, Fy: 0, Fz: 0, Mx: 0, My: 0, Mz: 0 })
+        {
+            _nodalLoads.RemoveAt(i);
+        }
+        else
+        {
+            _nodalLoads[i] = replacement;
+        }
+    }
+
     internal void ClearAreaLoads()
     {
         _platePressures.Clear();
@@ -375,55 +389,48 @@ public sealed class LoadCase
             }
         }
 
-        foreach (var l in _uniformLoads.Where(l => l.Member == old).ToList())
+        // De uma vez por lista: retirar carga por carga percorria a lista inteira em cada uma (com vento em panos são
+        // dezenas de milhares de trechos por caso, e a divisão das vigas de um prédio levava 10 s).
+        void Swap<T>(List<T> loads, Func<T, Member> member, Func<T, IEnumerable<T>> parts)
         {
-            _uniformLoads.Remove(l);
-            _uniformLoads.AddRange(pieces.Select(p => l with { Member = p.Piece }));
-        }
-
-        foreach (var l in _distributedLoads.Where(l => l.Member == old).ToList())
-        {
-            _distributedLoads.Remove(l);
-            _distributedLoads.AddRange(Clip(l.StartPosition, l.EndPosition ?? length, l.StartValue, l.EndValue)
-                .Select(c => l with { Member = c.Piece, StartPosition = c.A, EndPosition = c.B, StartValue = c.Va, EndValue = c.Vb }));
-        }
-
-        foreach (var l in _distributedMoments.Where(l => l.Member == old).ToList())
-        {
-            _distributedMoments.Remove(l);
-            _distributedMoments.AddRange(Clip(l.StartPosition, l.EndPosition ?? length, l.StartValue, l.EndValue)
-                .Select(c => l with { Member = c.Piece, StartPosition = c.A, EndPosition = c.B, StartValue = c.Va, EndValue = c.Vb }));
-        }
-
-        foreach (var l in _pointLoads.Where(l => l.Member == old).ToList())
-        {
-            var p = At(Fraction(l.Position));
-            _pointLoads[_pointLoads.IndexOf(l)] = l with { Member = p.Piece, Position = Math.Clamp(Local(p, Fraction(l.Position)), 0, p.Piece.Length) };
-        }
-
-        foreach (var l in _pointMoments.Where(l => l.Member == old).ToList())
-        {
-            var p = At(Fraction(l.Position));
-            _pointMoments[_pointMoments.IndexOf(l)] = l with { Member = p.Piece, Position = Math.Clamp(Local(p, Fraction(l.Position)), 0, p.Piece.Length) };
-        }
-
-        foreach (var l in _temperatureLoads.Where(l => l.Member == old).ToList())
-        {
-            _temperatureLoads.Remove(l);
-            var end = l.UniformAtEnd ?? l.Uniform;
-            _temperatureLoads.AddRange(pieces.Select(p => l with
+            var mine = loads.Where(l => member(l) == old).ToList();
+            if (mine.Count > 0)
             {
-                Member = p.Piece,
-                Uniform = Lerp(l.Uniform, end, p.T0),
-                UniformAtEnd = l.UniformAtEnd is null ? null : Lerp(l.Uniform, end, p.T1),
-            }));
+                loads.RemoveAll(l => member(l) == old);
+                loads.AddRange(mine.SelectMany(parts));
+            }
         }
 
-        foreach (var l in _elongations.Where(l => l.Member == old).ToList())
+        Swap(_uniformLoads, l => l.Member, l => pieces.Select(p => l with { Member = p.Piece }));
+        Swap(_distributedLoads, l => l.Member, l => Clip(l.StartPosition, l.EndPosition ?? length, l.StartValue, l.EndValue)
+            .Select(c => l with { Member = c.Piece, StartPosition = c.A, EndPosition = c.B, StartValue = c.Va, EndValue = c.Vb }));
+        Swap(_distributedMoments, l => l.Member, l => Clip(l.StartPosition, l.EndPosition ?? length, l.StartValue, l.EndValue)
+            .Select(c => l with { Member = c.Piece, StartPosition = c.A, EndPosition = c.B, StartValue = c.Va, EndValue = c.Vb }));
+        for (var i = 0; i < _pointLoads.Count; i++)
         {
-            _elongations.Remove(l);
-            _elongations.AddRange(pieces.Select(p => l with { Member = p.Piece, Value = l.Value * (p.T1 - p.T0) }));
+            if (_pointLoads[i] is var l && l.Member == old)
+            {
+                var p = At(Fraction(l.Position));
+                _pointLoads[i] = l with { Member = p.Piece, Position = Math.Clamp(Local(p, Fraction(l.Position)), 0, p.Piece.Length) };
+            }
         }
+
+        for (var i = 0; i < _pointMoments.Count; i++)
+        {
+            if (_pointMoments[i] is var l && l.Member == old)
+            {
+                var p = At(Fraction(l.Position));
+                _pointMoments[i] = l with { Member = p.Piece, Position = Math.Clamp(Local(p, Fraction(l.Position)), 0, p.Piece.Length) };
+            }
+        }
+
+        Swap(_temperatureLoads, l => l.Member, l => pieces.Select(p => l with
+        {
+            Member = p.Piece,
+            Uniform = Lerp(l.Uniform, l.UniformAtEnd ?? l.Uniform, p.T0),
+            UniformAtEnd = l.UniformAtEnd is null ? null : Lerp(l.Uniform, l.UniformAtEnd.Value, p.T1),
+        }));
+        Swap(_elongations, l => l.Member, l => pieces.Select(p => l with { Member = p.Piece, Value = l.Value * (p.T1 - p.T0) }));
     }
 
     public LoadCase Add(SolidPressure pressure)

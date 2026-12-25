@@ -238,6 +238,8 @@ public class ConnectionsTests
         Assert.Equal(69.01851, c3.AnchorTension, 4);
         Assert.Equal(0.031522154, c3.MinPlateThickness, 8);
         Assert.Equal(0.019885848, c3.MinAnchorDiameter, 8);
+        // σ_c = σ_c,Rd é hipótese do caso, não aproveitamento: com pouca carga a base não aparece a 100%.
+        Assert.True(Nbr8800ColumnBase.Check(b, 5, 2).Trail.Verdict!.Utilization < 0.95);
         Assert.Equal(146.0123, c3.ShearResistance, 3);
         Assert.False(c3.Ok);
 
@@ -340,5 +342,26 @@ public class ConnectionsTests
         Assert.Equal(1 / (2.7 * 0.001 * 0.0055 * 400e3 / 1.55) + 0.71 * 0.5 / (1.5 * 0.001 * 0.014 * 400e3 / 1.55), i.Value, 12);
         Assert.True(i.Verdict!.Ok);
         Assert.Throws<ArgumentException>(() => Nbr14762Connections.ScrewInteraction(1, 0.5, 0.0055, 0.002, 400e3, 0.006, 0.014));
+    }
+
+    /// <summary>
+    /// SCI P460 (Joints in Steel Construction: Column Bases, 2026), exemplo resolvido 1 (p. 53–54): pilar 305 × 305 × 137
+    /// UC (d = 320,5, b_f = 309,2, t_w = 13,8 mm), placa 600 × 600 mm, concreto C30, força axial equivalente 5081 kN.
+    /// Pelo Eurocódigo a placa precisa de 49,9 mm (f_y = 335 MPa acima de 40 mm, área efetiva com c = 128 mm). A NBR 8800
+    /// 6.7.2.2 (caso C1) pede mais (52,9 mm com AR350): o Reação não fica do lado contra a segurança. Comparação em
+    /// docs/benchmarks.md ("Bases de pilar: SCI P460").
+    /// </summary>
+    [Fact]
+    public void Base_do_exemplo_1_do_SCI_P460_pede_placa_mais_grossa_que_o_eurocodigo()
+    {
+        const double d = 0.3205, a1 = (0.6 - d) / 4;
+        var b = new ColumnBase(d, 0.3092, 0.0138, 1, 4, 0.030, a1, 0.6 - 2 * a1, d / 2 + a1, 0.050,
+            new SteelGrade(350e3, 450e3), A36, 30e3);
+        Assert.Equal((0.6, 0.6), (Math.Round(b.Lx, 9), Math.Round(b.Ly, 9)));
+
+        var r = Nbr8800ColumnBase.Check(b, 5081, 0, 321);
+
+        Assert.Equal("C1", r.Case);
+        Assert.InRange(r.MinPlateThickness, 0.0499, 0.0499 * 1.10);
     }
 }

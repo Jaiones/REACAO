@@ -117,12 +117,13 @@ public static class Nbr8800
         var l = length ?? member.Length;
         if (!compression.Value)
         {
-            var r = minRadius ?? Math.Min(ry, rz);
-            return new SlendernessCheck(member.Id, false, l / r, TensionLimit, design.Pretensioned, Ref("5.2.8.1"));
+            var (ty, tz) = Design.BucklingLengths.Unbraced(design, l);
+            var slender = minRadius is { } r ? Math.Max(ty, tz) / r : Math.Max(ty / ry, tz / rz);
+            return new SlendernessCheck(member.Id, false, slender, TensionLimit, design.Pretensioned, Ref("5.2.8.1"));
         }
 
         var ly = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(l);
-        var lz = (design.BucklingZ ?? new BucklingAxis()).EffectiveLength(l);
+        var lz = Design.BucklingLengths.WeakAxis(design, l);
         var ratio = minRadius is { } rmin ? Math.Max(ly, lz) / rmin : Math.Max(ly / ry, lz / rz);
         return new SlendernessCheck(member.Id, true, ratio, CompressionLimit, false, Ref("5.3.7.1"));
     }

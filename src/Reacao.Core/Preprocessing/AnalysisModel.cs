@@ -1,4 +1,5 @@
 using Reacao.Core.IO;
+using Reacao.Core.Loading;
 using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 
@@ -17,11 +18,14 @@ public sealed record MemberPiece(int MemberId, double Start, double End);
 /// barras de pórtico que recebem nós da malha são divididas nesses nós, com as cargas repartidas;</item>
 /// <item>com <see cref="AnalysisSettings.MemberDivisions"/> maior que 1, cada barra de pórtico prismática é dividida
 /// em partes iguais (<see cref="PanelMesher.SubdivideMembers"/>), para o P-Delta, a flambagem e a modal pegarem a
-/// curvatura dentro da barra; os trechos ficam em <see cref="MemberPieces"/>.</item>
+/// curvatura dentro da barra (o trecho que a malha da placa já deixou desse tamanho fica como está); os trechos ficam em <see cref="MemberPieces"/>.</item>
 /// </list>
 /// Sem placas, panos, disposição considerada nem divisões, a cópia é igual ao modelo. Os casos e as combinações estão na mesma
 /// ordem do modelo do usuário.
 /// </summary>
+/// <summary>Largura efetiva (m) de uma carga concentrada no steel deck: capa, distância ao apoio mais próximo, vão e largura da laje.</summary>
+public delegate double DeckLoadWidth(double topping, double position, double span, double slabWidth);
+
 public sealed class AnalysisModel
 {
     private AnalysisModel(
@@ -29,13 +33,15 @@ public sealed class AnalysisModel
         IReadOnlyDictionary<int, IReadOnlyList<int>> plateShells,
         IReadOnlyDictionary<int, IReadOnlyList<MemberPiece>> memberPieces,
         IReadOnlyDictionary<int, IReadOnlyList<int>> plateRibs,
-        IReadOnlyList<string> notes)
+        IReadOnlyList<string> notes,
+        IReadOnlyList<string> lostLoads)
     {
         Model = model;
         PlateShells = plateShells;
         PlateRibs = plateRibs;
         MemberPieces = memberPieces;
         Notes = notes;
+        LostLoads = lostLoads;
     }
 
     /// <summary>Modelo pronto para o solver.</summary>
@@ -59,6 +65,9 @@ public sealed class AnalysisModel
     /// <summary>Observações para o usuário (carga de pano sem barra, barra que não pôde ser dividida…).</summary>
     public IReadOnlyList<string> Notes { get; }
 
+    /// <summary>Carga de pano que não entrou no cálculo: a estrutura foi verificada com menos carga do que o modelo diz.</summary>
+    public IReadOnlyList<string> LostLoads { get; }
+
     /// <summary>Verdadeiro quando o modelo tem algo que só o modelo de análise leva ao solver.</summary>
     public static bool IsNeeded(StructuralModel model) =>
         model.Plates.Count > 0 || model.LoadPanels.Count > 0
@@ -70,13 +79,25 @@ public sealed class AnalysisModel
     /// <param name="model">Modelo do usuário (não é alterado).</param>
     /// <param name="panelResolution">Divisões da grade dos panos de carga.</param>
     /// <param name="tolerance">Distância para nós coincidentes e barras no plano (m).</param>
-    public static AnalysisModel Build(StructuralModel model, int panelResolution = PanelLoadDistribution.DefaultResolution, double tolerance = 1e-6)
+    /// <param name="deckLoadWidth">
+    /// Largura efetiva da carga concentrada no steel deck com capa (quem calcula é a norma): sem ela, a carga do nó fica na
+    /// capa e chega às faixas vizinhas por acaso.
+    /// </param>
+    public static AnalysisModel Build(StructuralModel model, int panelResolution = PanelLoadDistribution.DefaultResolution, double tolerance = 1e-6,
+        DeckLoadWidth? deckLoadWidth = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
-        var notes = new List<string>();
+        copy.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
+        foreach (var p in model.LoadPanels)
+        {
+            copy.SetLoadPanel(p); // os mesmos panos: a repartição de cada um fica guardada pelo objeto
+        }
 
-        DistributePanels(copy, panelResolution, tolerance, notes);
+        var notes = new List<string>();
+        var lost = new List<string>();
+
+        var orphans = DistributePanels(copy, panelResolution, tolerance, lost);
         ApplyPlacements(copy);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
@@ -84,8 +105,15 @@ public sealed class AnalysisModel
         if (copy.Plates.Count > 0)
         {
             MeshPlates(copy, plateShells, plateRibs, tolerance, notes);
+            if (deckLoadWidth is not null)
+            {
+                SpreadDeckPointLoads(copy, plateRibs, deckLoadWidth, tolerance, notes);
+            }
+
             SplitMembers(copy, pieces, tolerance, notes);
         }
+
+        PanelsOnPlates(copy, orphans, plateShells, Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance), lost);
 
         Subdivide(copy, copy.Analysis.MemberDivisions, pieces, tolerance);
 
@@ -94,32 +122,120 @@ public sealed class AnalysisModel
             c.ClearAreaLoads();
         }
 
-        return new AnalysisModel(copy, plateShells, pieces, plateRibs, notes);
+        return new AnalysisModel(copy, plateShells, pieces, plateRibs, notes, lost);
     }
 
-    private static void DistributePanels(StructuralModel model, int resolution, double tolerance, List<string> notes)
+    /// <summary>
+    /// Reparte as cargas dos panos pelas barras; devolve as que não acharam barra nenhuma, para irem à laje do mesmo
+    /// plano (<see cref="PanelsOnPlates"/>).
+    /// </summary>
+    private static List<(LoadCase Case, LoadPanel Panel, PanelLoad Load)> DistributePanels(StructuralModel model, int resolution, double tolerance, List<string> lost)
     {
+        var orphans = new List<(LoadCase, LoadPanel, PanelLoad)>();
+        // Um núcleo por pano (as cargas dele em todos os casos usam a mesma grade); as cargas entram na ordem dos casos.
+        Dictionary<object, PanelDistributionResult> results;
+        try
+        {
+            results = Compute();
+        }
+        catch (AggregateException e) when (e.InnerException is { } inner)
+        {
+            // Quem chama trata o erro do pano (contorno, direção do vão), não o do paralelo.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+            throw;
+        }
+
+        Dictionary<object, PanelDistributionResult> Compute() => model.LoadCases.SelectMany(c => c.PanelLoads).GroupBy(l => l.Panel)
+            .Where(g => model.FindLoadPanel(g.Key) is not null)
+            .AsParallel()
+            .SelectMany(g => g.Select(l => (Load: l, Result: PanelLoadDistribution.Distribute(model, model.FindLoadPanel(g.Key)!, l, resolution, tolerance))).ToList())
+            .ToDictionary(x => (object)x.Load, x => x.Result, ReferenceEqualityComparer.Instance);
         foreach (var c in model.LoadCases)
         {
             foreach (var load in c.PanelLoads)
             {
                 if (model.FindLoadPanel(load.Panel) is not { } panel)
                 {
-                    notes.Add($"Caso \"{c.Name}\": o pano {load.Panel} não existe; a carga foi ignorada.");
+                    lost.Add($"Caso \"{c.Name}\": o pano {load.Panel} não existe; a carga foi ignorada.");
                     continue;
                 }
 
-                var result = PanelLoadDistribution.Distribute(model, panel, load, resolution, tolerance);
+                var result = results[load];
                 foreach (var l in result.Loads)
                 {
                     c.Add(l);
                 }
 
                 var total = Math.Abs(load.Value) * PlaneGeometry.Area(panel.Outline);
-                if (Math.Abs(result.Unassigned) > 1e-9 * Math.Max(1, total))
+                if (result.Loads.Count == 0 && total > 0)
                 {
-                    notes.Add($"Caso \"{c.Name}\", pano {panel.Id}: {Math.Abs(result.Unassigned):0.###} kN não acharam barra e ficaram fora da análise.");
+                    orphans.Add((c, panel, load));
                 }
+                else if (Math.Abs(result.Unassigned) > 1e-9 * Math.Max(1, total))
+                {
+                    lost.Add($"Caso \"{c.Name}\", pano {panel.Id}: {Math.Abs(result.Unassigned):0.###} kN não acharam barra e ficaram fora da análise.");
+                }
+            }
+        }
+
+        return orphans;
+    }
+
+    /// <summary>
+    /// Pano sem barra nenhuma (telhado liso, laje sem vigas internas): a carga vai como pressão para os elementos das
+    /// lajes do mesmo plano cujo centro cai dentro do pano. O que não acha laje continua avisado como carga fora do cálculo.
+    /// </summary>
+    private static void PanelsOnPlates(
+        StructuralModel model, List<(LoadCase Case, LoadPanel Panel, PanelLoad Load)> orphans, Dictionary<int, IReadOnlyList<int>> plateShells,
+        double tolerance, List<string> lost)
+    {
+        var shells = model.Shells.ToDictionary(sh => sh.Id);
+        var cache = new Dictionary<LoadPanel, List<(ShellElement Shell, double Sign)>>(ReferenceEqualityComparer.Instance);
+        foreach (var (c, panel, load) in orphans)
+        {
+            if (!cache.TryGetValue(panel, out var under))
+            {
+                var normal = PlaneGeometry.Normal(panel.Outline);
+                var origin = panel.Outline[0];
+                var u = (panel.Outline[1] - origin).Normalized();
+                var v = Vector3.Cross(normal, u);
+                (double, double) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, v));
+                var polygon = panel.Outline.Select(To2D).ToArray();
+                under = [];
+                foreach (var id in plateShells.Values.SelectMany(ids => ids))
+                {
+                    var shell = shells[id];
+                    var points = shell.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).ToList();
+                    var center = points.Aggregate((a, b) => a + b) * (1.0 / points.Count);
+                    var own = PlaneGeometry.Normal(points);
+                    if (Math.Abs(Vector3.Dot(own, normal)) > 1 - 1e-6 && points.All(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance)
+                        && PanelLoadDistribution.Inside(polygon, To2D(center)))
+                    {
+                        under.Add((shell, Math.Sign(Vector3.Dot(own, normal))));
+                    }
+                }
+
+                cache[panel] = under;
+            }
+
+            var area = PlaneGeometry.Area(panel.Outline);
+            var covered = under.Sum(x => x.Shell.Area);
+            foreach (var (shell, sign) in under)
+            {
+                // Normal do pano → normal do elemento (pode ser a oposta); direção global passa como está.
+                c.Add(load.Direction switch
+                {
+                    LoadDirection.GlobalX => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalX),
+                    LoadDirection.GlobalY => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalY),
+                    LoadDirection.GlobalZ => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalZ),
+                    _ => new ShellPressure(shell, sign * load.Value),
+                });
+            }
+
+            var missing = Math.Abs(load.Value) * Math.Max(0, area - covered);
+            if (missing > 1e-6 * Math.Abs(load.Value) * area)
+            {
+                lost.Add($"Caso \"{c.Name}\", pano {panel.Id}: {missing:0.###} kN não acharam barra nem laje e ficaram fora da análise.");
             }
         }
     }
@@ -154,10 +270,16 @@ public sealed class AnalysisModel
             if (ribs is not null)
             {
                 plateRibs[plate.Id] = ribs;
-                if (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck)
+                // Sem capa, faixas soltas; com capa, a capa vira casca e segue o caminho das nervuras.
+                if (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck && !(plate.System.Topping > 0))
                 {
                     StripLoads(model, plate, ribs, notes);
                     plateShells[plate.Id] = Array.Empty<int>();
+                    if (plate.Tendons is { Count: > 0 })
+                    {
+                        notes.Add($"Placa {plate.Id}: a laje por faixas sem capa não leva os cabos de protensão; as cargas deles ficaram fora do cálculo.");
+                    }
+
                     continue;
                 }
             }
@@ -168,10 +290,22 @@ public sealed class AnalysisModel
             var through = model.Nodes
                 .Select(n => new Vector3(n.X, n.Y, n.Z))
                 .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
+                .Concat(RegionCorners(plate, tolerance))
                 .ToList();
             var lastNode = model.Nodes.Count == 0 ? 0 : model.Nodes.Max(n => n.Id);
             var (membrane, bending) = ribs is not null ? (plate.System!.Topping!.Value, (double?)null) : SlabThickness(plate, notes);
-            var properties = new PanelProperties(membrane, plate.Material) { BendingThickness = bending, MaterialDirection = plate.LocalAxisX };
+            bending = Reduced(plate, bending ?? membrane) ?? bending;
+            if (ribs is not null && plate.StiffnessFactor < 1)
+            {
+                notes.Add($"Placa {plate.Id}: o fator de rigidez {plate.StiffnessFactor:0.##} vale só na capa; as nervuras ficam com a rigidez inteira.");
+            }
+            // Alveolar e steel deck: a capa fica com 1/1000 da flexão e da cortante, só para não soltar os nós; a cortante
+            // inteira prendia o giro da viga ao lado da viga-mestra e tirava dela 1/4 da carga (ADR 00199).
+            var properties = new PanelProperties(membrane, plate.Material)
+            {
+                BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
+                Modifiers = ribs is not null && plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck ? new ShellModifiers(Bending: 0.001, Shear: 0.001) : null,
+            };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
                 ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
@@ -210,6 +344,8 @@ public sealed class AnalysisModel
             {
                 SupportWallBase(model, plate, tolerance, notes);
             }
+
+            TendonLoads(model, plate, normal, tolerance, notes);
 
             foreach (var c in model.LoadCases)
             {
@@ -264,6 +400,7 @@ public sealed class AnalysisModel
         var inPlate = model.Nodes
             .Select(n => new Vector3(n.X, n.Y, n.Z))
             .Where(p => Math.Abs(Vector3.Dot(p - o[0], normal)) <= tolerance && Enumerable.Range(0, 4).All(i => Inward(i, To2D(p)) >= -tolerance))
+            .Concat(RegionCorners(plate, tolerance))
             .ToList();
         var rectangle = Enumerable.Range(0, 4).All(i =>
             Math.Abs(Vector3.Dot(o[(i + 1) % 4] - o[i], o[(i + 2) % 4] - o[(i + 1) % 4])) <= tolerance * (o[(i + 1) % 4] - o[i]).Length);
@@ -313,6 +450,7 @@ public sealed class AnalysisModel
             .Select(n => new Vector3(n.X, n.Y, n.Z))
             .Where(p => Math.Abs(Vector3.Dot(p - o[0], normal)) <= tolerance
                 && (InsidePlate(plate, p, tolerance) || OnSides(o, p, tolerance) || openings.Any(h => OnSides(h, p, tolerance))))
+            .Concat(RegionCorners(plate, tolerance))
             .ToList();
         return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance).Shells;
     }
@@ -394,6 +532,13 @@ public sealed class AnalysisModel
         }
     }
 
+    /// <summary>
+    /// Espessura de flexão com o fator de rigidez da placa (formato 33, NBR 6118 15.7.3): D ∝ t³, então t·∛f; nulo
+    /// (a própria espessura) quando o fator é 1.
+    /// </summary>
+    private static double? Reduced(Plate plate, double bending) =>
+        plate.StiffnessFactor < 1 ? bending * Math.Cbrt(plate.StiffnessFactor) : null;
+
     /// <summary>Primeiro número das barras e nós das nervuras de cada placa, dentro da faixa dela.</summary>
     private const int RibBlock = PlateShellBlock / 2;
 
@@ -431,14 +576,19 @@ public sealed class AnalysisModel
         if (strips)
         {
             // Faixa (40 cm no CYPECAD): retângulo com a inércia da faixa e a área que dá o peso do catálogo.
-            spacing = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
+            spacing = sys.StripWidthIn(plate.Outline);
+            // A faixa leva a inércia inteira: a capa em casca fica só com a membrana (ADR 00199).
             var inertia = sys.InertiaPerMeter!.Value * spacing;
+
             var height = Math.Cbrt(12 * inertia / spacing);
             var area = plate.Material.UnitWeight > 0 ? sys.SelfWeight!.Value * spacing / plate.Material.UnitWeight : spacing * height;
             var (ra, rb) = (Math.Max(spacing, height), Math.Min(spacing, height));
             var j = ra * rb * rb * rb * (1.0 / 3 - 0.21 * rb / ra * (1 - Math.Pow(rb / ra, 4) / 12));
             section = new Section($"faixa {spacing:0.##} m", area, inertia, height * spacing * spacing * spacing / 12, j, spacing * height * 5 / 6, spacing * height * 5 / 6);
-            ends = EndConnection.Pinned; // biapoiada por padrão (ADR 0132)
+            // Biapoiada (ADR 0132). Com capa, também sem torção nas pontas: o GJ da faixa prendia o giro da viga em que
+            // se apoia e, com a cortante da capa, passava carga de uma faixa às vizinhas (ADR 00199). Sem capa, a torção
+            // fica, senão nada segura o giro da faixa em torno do próprio eixo.
+            ends = sys.Topping > 0 ? new EndConnection(Mx: 0, My: 0, Mz: 0) : EndConnection.Pinned;
         }
         else
         {
@@ -474,6 +624,12 @@ public sealed class AnalysisModel
 
 
         var origin = plate.Outline[0];
+        var beams = strips
+            ? model.Members.Where(m => m.Behavior == MemberBehavior.Frame)
+                .Select(m => (A: new Vector3(m.Start.X, m.Start.Y, m.Start.Z), B: new Vector3(m.End.X, m.End.Y, m.End.Z)))
+                .Where(b => Math.Abs(Vector3.Dot(b.A - origin, normal)) <= tolerance && Math.Abs(Vector3.Dot(b.B - origin, normal)) <= tolerance)
+                .ToList()
+            : [];
         var ids = new List<int>();
         var nextNode = plate.Id * PlateShellBlock + RibBlock;
         var nextMember = model.Members.Any(m => m.Id >= nextNode) ? model.Members.Max(m => m.Id) + 1 : nextNode;
@@ -516,27 +672,134 @@ public sealed class AnalysisModel
                         return model.Nodes.FirstOrDefault(n => (new Vector3(n.X, n.Y, n.Z) - p).Length <= tolerance) ?? model.AddNode(nextNode++, p.X, p.Y, p.Z);
                     }
 
-                    var rib = model.AddMember(new Member(nextMember++, At(u0), At(u1), section, plate.Material) { ConnectionAtStart = ends, ConnectionAtEnd = ends });
-                    ids.Add(rib.Id);
+                    // Faixas biapoiadas de viga a viga (ADR 00199): cortadas onde cruzam uma barra no plano da laje.
+                    var stops = new List<double> { u0 };
+                    if (strips)
+                    {
+                        stops.AddRange(beams.Select(b => (Ua: U(b.A), Va: V(b.A), Ub: U(b.B), Vb: V(b.B)))
+                            .Where(b => Math.Abs(b.Va - b.Vb) > tolerance && Math.Min(b.Va, b.Vb) - tolerance <= c && c <= Math.Max(b.Va, b.Vb) + tolerance)
+                            .Select(b => b.Ua + (b.Ub - b.Ua) * (c - b.Va) / (b.Vb - b.Va))
+                            .Where(u => u > u0 + tolerance && u < u1 - tolerance)
+                            .Order());
+                    }
+
+                    stops.Add(u1);
+                    for (var q = 0; q + 1 < stops.Count; q++)
+                    {
+                        if (stops[q + 1] - stops[q] > tolerance)
+                        {
+                            var rib = model.AddMember(new Member(nextMember++, At(stops[q]), At(stops[q + 1]), section, plate.Material) { ConnectionAtStart = ends, ConnectionAtEnd = ends });
+                            ids.Add(rib.Id);
+                        }
+                    }
                 }
             }
         }
 
         notes.Add(strips
-            ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m{(sys.Topping > 0 ? $", capa de {sys.Topping:0.###} m só como peso" : "")}."
+            ? sys.Topping > 0
+                ? $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m, de viga a viga, e capa de {sys.Topping:0.###} m em casca só para o plano (diafragma); a flexão fica toda nas faixas."
+                : $"Placa {plate.Id}: laje {name} como {ids.Count} faixas biapoiadas de {spacing:0.##} m, de viga a viga, sem capa."
             : $"Placa {plate.Id}: laje {name} como grelha de {ids.Count} nervuras T (entre-eixo {spacing:0.###} m) e capa de {sys.Topping:0.###} m em casca.");
         return ids;
     }
 
     /// <summary>
-    /// Cargas das faixas do alveolar e do steel deck, que não têm casca: a pressão da placa vira carga uniforme em cada
-    /// faixa, vezes a largura que ela leva (até o meio das vizinhas; a primeira e a última, até o contorno), e a capa entra como peso
-    /// nos casos com peso próprio.
+    /// Steel deck horizontal com capa: a força vertical de um nó dentro da laje vai para as faixas que cruzam a largura
+    /// efetiva b_em centrada no nó, cada uma pela parte da largura que leva, como carga concentrada no ponto do nó. O vão e
+    /// a distância ao apoio são os da faixa que passa sob o nó (biapoiada de viga a viga, ADR 00199). O alveolar fica
+    /// com a carga onde está (sem regra de largura combinada). Nó sobre barra do plano ou com apoio fica como está.
+    /// </summary>
+    private static void SpreadDeckPointLoads(
+        StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateRibs, DeckLoadWidth width, double tolerance, List<string> notes)
+    {
+        foreach (var plate in model.Plates.Where(p => IsDeck(p) && plateRibs.ContainsKey(p.Id)))
+        {
+            var sys = plate.System!;
+            var normal = PlaneGeometry.Normal(plate.Outline);
+            if (Math.Abs(normal.Z) < 1 - 1e-9)
+            {
+                continue;
+            }
+
+            var origin = plate.Outline[0];
+            var direction = sys.Direction ?? (plate.Outline[1] - plate.Outline[0]);
+            var along = (direction - normal * Vector3.Dot(direction, normal)).Normalized();
+            var across = Vector3.Cross(normal, along);
+            static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+            double U(Vector3 p) => Vector3.Dot(p - origin, along);
+            double V(Vector3 p) => Vector3.Dot(p - origin, across);
+            var (vMin, vMax) = (plate.Outline.Min(V), plate.Outline.Max(V));
+            var spacing = sys.StripWidthIn(plate.Outline);
+            var strips = plateRibs[plate.Id].Select(id => model.FindMember(id)!)
+                .Select(m => (Member: m, C: V(P(m.Start)), U0: U(P(m.Start)), U1: U(P(m.End)))).ToList();
+            var ribIds = plateRibs[plate.Id].ToHashSet();
+            var onBeam = model.Members.Where(m => m.Behavior == MemberBehavior.Frame && !ribIds.Contains(m.Id)).ToList();
+            bool OnMember(Vector3 p) => onBeam.Any(m =>
+            {
+                var (a, b) = (P(m.Start), P(m.End));
+                var t = Math.Clamp(Vector3.Dot(p - a, b - a) / Vector3.Dot(b - a, b - a), 0, 1);
+                return (a + (b - a) * t - p).Length <= tolerance;
+            });
+
+            var moved = 0;
+            foreach (var c in model.LoadCases)
+            {
+                foreach (var load in c.NodalLoads.Where(l => l.Fz != 0).ToList())
+                {
+                    var p = P(load.Node);
+                    if (Math.Abs(Vector3.Dot(p - origin, normal)) > tolerance || !InsidePlate(plate, p, tolerance)
+                        || model.Supports.Any(s => s.Node.Id == load.Node.Id) || OnMember(p))
+                    {
+                        continue;
+                    }
+
+                    var (u, v) = (U(p), V(p));
+                    bool Under((Member Member, double C, double U0, double U1) s) => u > s.U0 + tolerance && u < s.U1 - tolerance;
+                    var own = strips.Where(Under).OrderBy(s => Math.Abs(s.C - v)).FirstOrDefault();
+                    if (own.Member is null)
+                    {
+                        continue;
+                    }
+
+                    var span = own.U1 - own.U0;
+                    var b = width(sys.Topping!.Value, Math.Min(u - own.U0, own.U1 - u), span, vMax - vMin);
+                    var (lo, hi) = (v - b / 2, v + b / 2);
+                    var shares = strips.Where(Under)
+                        .Select(s => (Strip: s, Width: Math.Min(hi, Math.Min(s.C + spacing / 2, vMax)) - Math.Max(lo, Math.Max(s.C - spacing / 2, vMin))))
+                        .Where(x => x.Width > tolerance).ToList();
+                    if (shares.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var total = shares.Sum(x => x.Width);
+                    foreach (var (s, w) in shares)
+                    {
+                        c.Add(new MemberPointLoad(s.Member, LoadDirection.GlobalZ, load.Fz * w / total, u - s.U0));
+                    }
+
+                    c.ReplaceNodalLoad(load, load with { Fz = 0 });
+                    moved++;
+                }
+            }
+
+            if (moved > 0)
+            {
+                notes.Add($"Placa {plate.Id}: {moved} carga(s) concentrada(s) repartida(s) pelas faixas na largura efetiva da norma (vale com armadura transversal de pelo menos 0,2% da capa).");
+            }
+        }
+
+        static bool IsDeck(Plate p) => p.System is { Type: SlabType.SteelDeck, Topping: > 0 };
+    }
+
+    /// <summary>
+    /// Cargas das faixas do alveolar e do steel deck sem capa, que não têm casca: a pressão da placa vira carga uniforme
+    /// em cada faixa, vezes a largura que ela leva (até o meio das vizinhas; a primeira e a última, até o contorno).
     /// </summary>
     private static void StripLoads(StructuralModel model, Plate plate, IReadOnlyList<int> strips, List<string> notes)
     {
         var sys = plate.System!;
-        var w = sys.StripWidth ?? SlabSystem.DefaultStripWidth;
         var normal = PlaneGeometry.Normal(plate.Outline);
         var direction = sys.Direction ?? (plate.Outline[1] - plate.Outline[0]);
         var across = Vector3.Cross(normal, (direction - normal * Vector3.Dot(direction, normal)).Normalized());
@@ -578,27 +841,29 @@ public sealed class AnalysisModel
                     c.Add(new MemberUniformLoad(model.GetMember(id), dir, sign * load.Value * width[id]));
                 }
             }
-
-            if (c.IncludeSelfWeight && sys.Topping is > 0 && plate.Material.UnitWeight > 0)
-            {
-                foreach (var id in strips)
-                {
-                    c.Add(new MemberUniformLoad(model.GetMember(id), LoadDirection.GlobalZ, -plate.Material.UnitWeight * sys.Topping.Value * width[id] * c.SelfWeightFactor));
-                }
-            }
         }
     }
 
     /// <summary>
     /// Regiões da laje (ADR 0132): o elemento cujo centro cai numa região maciça ou num capitel fica com a espessura
-    /// dela, cheia na flexão. A região segue a malha (pelo centro do elemento). O rebaixo ainda não desloca o plano.
+    /// dela, cheia na flexão; o do rebaixo é deslocado na normal (<see cref="Recess"/>). A malha passa pelos cantos das
+    /// regiões, e a região é tomada pelo centro do elemento.
     /// </summary>
     private static IReadOnlyList<ShellElement> SlabRegions(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells, List<string> notes)
     {
         var regions = plate.Regions ?? Array.Empty<SlabRegion>();
-        if (regions.Any(r => r.Kind == SlabRegionKind.Recess))
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var origin = plate.Outline[0];
+        var u = (plate.Outline[1] - origin).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double, double) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, v));
+        (double, double) Center(ShellElement shell) =>
+            To2D(shell.Nodes.Aggregate(Vector3.Zero, (a, n) => a + new Vector3(n.X, n.Y, n.Z)) * (1.0 / shell.Nodes.Count));
+
+        var recesses = regions.Where(r => r.Kind == SlabRegionKind.Recess && r.Offset is not null).Select(r => (Region: r, Polygon: r.Outline.Select(To2D).ToArray())).ToList();
+        if (recesses.Count > 0)
         {
-            notes.Add($"Placa {plate.Id}: o rebaixo ainda não desloca o plano da laje na análise.");
+            shells = Recess(model, plate, shells, recesses, Center, normal, notes);
         }
 
         var thick = regions.Where(r => r.Kind != SlabRegionKind.Recess && r.Thickness is not null).ToList();
@@ -607,18 +872,12 @@ public sealed class AnalysisModel
             return shells;
         }
 
-        var normal = PlaneGeometry.Normal(plate.Outline);
-        var origin = plate.Outline[0];
-        var u = (plate.Outline[1] - origin).Normalized();
-        var v = Vector3.Cross(normal, u);
-        (double, double) To2D(Vector3 q) => (Vector3.Dot(q - origin, u), Vector3.Dot(q - origin, v));
         var polygons = thick.Select(r => (Region: r, Polygon: r.Outline.Select(To2D).ToArray())).ToList();
         var result = new List<ShellElement>(shells.Count);
         var changed = 0;
         foreach (var shell in shells)
         {
-            var c = shell.Nodes.Aggregate(Vector3.Zero, (a, n) => a + new Vector3(n.X, n.Y, n.Z)) * (1.0 / shell.Nodes.Count);
-            var center = To2D(c);
+            var center = Center(shell);
             // Capitel ganha da região maciça quando as duas cobrem o elemento.
             var hit = polygons.Where(p => PanelLoadDistribution.Inside(p.Polygon, center))
                 .OrderByDescending(p => p.Region.Kind == SlabRegionKind.Drop).Select(p => p.Region).FirstOrDefault();
@@ -629,12 +888,123 @@ public sealed class AnalysisModel
             }
 
             model.RemoveShell(shell.Id);
-            result.Add(model.AddShell(shell.WithThickness(hit.Thickness!.Value, null)));
+            result.Add(model.AddShell(shell.WithThickness(hit.Thickness!.Value, Reduced(plate, hit.Thickness!.Value))));
             changed++;
         }
 
         notes.Add($"Placa {plate.Id}: {changed} elementos da malha nas regiões maciças e capitéis, com a espessura da região.");
         return result;
+    }
+
+    /// <summary>
+    /// Rebaixo: os elementos com centro na região passam para nós novos, deslocados do rebaixo na normal da placa. O nó
+    /// original que segue em uso (elemento de fora, barra, apoio, restrição) fica ligado ao novo por corpo rígido, o
+    /// degrau da laje; o que só servia ao rebaixo sai do modelo.
+    /// </summary>
+    private static IReadOnlyList<ShellElement> Recess(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells,
+        IReadOnlyList<(SlabRegion Region, (double, double)[] Polygon)> recesses, Func<ShellElement, (double, double)> center, Vector3 normal, List<string> notes)
+    {
+        var result = new List<ShellElement>(shells.Count);
+        var moved = new Dictionary<int, Node>();
+        var nextId = model.Nodes.Max(n => n.Id);
+        var count = 0;
+        var inside = shells.Select(sh => (Shell: sh, Hit: recesses.FirstOrDefault(r => PanelLoadDistribution.Inside(r.Polygon, center(sh))).Region)).ToList();
+        foreach (var (shell, hit) in inside)
+        {
+            if (hit is null)
+            {
+                result.Add(shell);
+                continue;
+            }
+
+            var offset = normal * hit.Offset!.Value;
+            var nodes = shell.Nodes.Select(n => moved.TryGetValue(n.Id, out var m) ? m : moved[n.Id] = model.AddNode(++nextId, n.X + offset.X, n.Y + offset.Y, n.Z + offset.Z)).ToList();
+            model.RemoveShell(shell.Id);
+            result.Add(model.AddShell(shell.WithId(shell.Id, nodes)));
+            count++;
+        }
+
+        var mine = result.Select(sh => sh.Id).ToHashSet();
+        var outside = inside.Where(p => p.Hit is null).SelectMany(p => p.Shell.Nodes).Select(n => n.Id)
+            .Concat(model.Shells.Where(sh => !mine.Contains(sh.Id)).SelectMany(sh => sh.Nodes).Select(n => n.Id))
+            .Concat(model.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }))
+            .Concat(model.Supports.Select(sp => sp.Node.Id))
+            .Concat(model.RigidBodies.SelectMany(b => b.Nodes).Concat(model.Diaphragms.SelectMany(d => d.Nodes)).Concat(model.EqualConstraints.SelectMany(e => e.Nodes)).Select(n => n.Id))
+            .Concat(model.LoadCases.SelectMany(c => c.NodalLoads).Select(l => l.Node.Id))
+            .ToHashSet();
+        var steps = 0;
+        foreach (var (id, node) in moved)
+        {
+            if (outside.Contains(id))
+            {
+                model.AddRigidBody($"rebaixo da placa {plate.Id}, nó {id}", model.GetNode(id), node);
+                steps++;
+            }
+            else
+            {
+                model.RemoveNode(id);
+            }
+        }
+
+        notes.Add($"Placa {plate.Id}: {count} elementos no rebaixo, deslocados na normal; {steps} nós ligados ao plano da laje por corpo rígido no degrau.");
+        return result;
+    }
+
+    /// <summary>
+    /// Cantos das regiões da laje dentro dela: a malha passa por eles (linhas da grade nos quadriláteros, nós nos
+    /// triângulos), e a região de lados alinhados à grade fica com o contorno exato na malha.
+    /// </summary>
+    private static IEnumerable<Vector3> RegionCorners(Plate plate, double tolerance) =>
+        (plate.Regions ?? Array.Empty<SlabRegion>()).SelectMany(r => r.Outline)
+            .Concat((plate.Tendons ?? Array.Empty<SlabTendon>()).SelectMany(t => t.Path)) // o cabo só quebra nos pontos do traçado
+            .Where(p => InsidePlate(plate, p, tolerance));
+
+    /// <summary>
+    /// Pós-tração da laje (formato 35, ADR 0259): cargas equivalentes de cada cabo nos nós da malha sobre os pontos do
+    /// traçado, com a força depois das perdas imediatas (atrito, cravação e encurtamento elástico). As perdas
+    /// progressivas ficam com o Concreto.
+    /// </summary>
+    private static void TendonLoads(StructuralModel model, Plate plate, Vector3 normal, double tolerance, List<string> notes)
+    {
+        foreach (var tendon in plate.Tendons ?? Array.Empty<SlabTendon>())
+        {
+            var what = $"Placa {plate.Id}, cabo \"{tendon.Name}\"";
+            var errors = tendon.Validate($"Placa {plate.Id}").ToList();
+            var loadCase = model.LoadCases.FirstOrDefault(c => c.Name == tendon.LoadCase);
+            if (errors.Count > 0 || loadCase is null)
+            {
+                notes.Add(errors.Count > 0
+                    ? $"{string.Join(" ", errors)} O cabo ficou fora do cálculo."
+                    : $"{what}: o caso \"{tendon.LoadCase}\" não existe; o cabo ficou fora do cálculo.");
+                continue;
+            }
+
+            var path = tendon.Path
+                .Select(p => model.Nodes.MinBy(n => (new Vector3(n.X, n.Y, n.Z) - p).Length))
+                .ToList();
+            if (path.Select((n, i) => n is null || (new Vector3(n.X, n.Y, n.Z) - tendon.Path[i]).Length > Math.Max(tolerance, 1e-6)).Any(x => x))
+            {
+                notes.Add($"{what}: a malha não passou pelos pontos do traçado (fora da laje, em abertura ou no rebaixo); o cabo ficou fora do cálculo.");
+                continue;
+            }
+
+            var slip = tendon.AnchorSlip;
+            if (slip > 0 && tendon.Area is null)
+            {
+                notes.Add($"{what}: sem a área do cabo, a cravação da ancoragem ficou fora do cálculo.");
+                slip = 0;
+            }
+
+            ShellTendonLoads.AddTo(loadCase, new ShellTendon(path!, normal, tendon.Eccentricities, tendon.JackingForce)
+            {
+                CurvatureFriction = tendon.Friction,
+                Wobble = tendon.Wobble,
+                OtherLosses = tendon.ElasticShortening,
+                AnchorSlip = slip,
+                AxialRigidity = (tendon.Area ?? 0) * tendon.Ep,
+                BothEnds = tendon.BothEnds,
+            });
+        }
     }
 
     private static bool InsidePlate(Plate plate, Vector3 p, double tolerance)
@@ -772,7 +1142,9 @@ public sealed class AnalysisModel
         static Vector3 At(Node n) => new(n.X, n.Y, n.Z);
         var geometry = model.Members.ToDictionary(m => m.Id, m => (Start: At(m.Start), Length: (At(m.End) - At(m.Start)).Length));
 
-        foreach (var (id, parts) in PanelMesher.SubdivideMembers(model, divisions, tolerance))
+        // O trecho que a malha da laje já deixou no tamanho pedido fica como está: dividi-lo só aumenta o sistema.
+        bool Fine(int id) => owner[id].T1 - owner[id].T0 <= 1.0 / divisions + 1e-9;
+        foreach (var (id, parts) in PanelMesher.SubdivideMembers(model, divisions, tolerance, Fine))
         {
             var (original, t0, t1) = owner[id];
             var (a, length) = geometry[id];

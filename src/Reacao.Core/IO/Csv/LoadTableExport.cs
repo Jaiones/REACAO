@@ -14,8 +14,9 @@ public static partial class LoadTableCsv
     /// <summary>
     /// Escreve as cargas dos casos na tabela que <see cref="Import"/> lê de volta (roteiro 6.3): ponto e vírgula, decimal
     /// com vírgula. Carga nodal e recalque com várias componentes viram uma linha por componente não nula; temperatura de
-    /// barra, uma linha por parte (uniforme e gradientes). As cargas que a tabela não tem (força e borda de casca, sólidos,
-    /// placas e panos) ficam fora e são contadas em <paramref name="skipped"/>. Caso sem carga não aparece.
+    /// barra, uma linha por parte (uniforme e gradientes). As cargas que a tabela não tem (força e borda de casca e sólidos) ficam fora e são contadas em <paramref name="skipped"/>. O peso próprio do caso vira uma linha
+    /// <c>peso-proprio</c> (valor = fator) e o caso que ficaria sem linha nenhuma, uma linha <c>caso</c>, para que a
+    /// volta traga todos os casos.
     /// </summary>
     public static string Export(IEnumerable<LoadCase> cases, out int skipped)
     {
@@ -25,6 +26,11 @@ public static partial class LoadTableCsv
         foreach (var c in cases)
         {
             var nature = NatureText(c.Nature);
+            var start = sb.Length;
+            void Mark(string type, double value) =>
+                sb.Append(Text(c.Name)).Append(';').Append(nature).Append(';').Append(type).Append(";;;").Append(N(value)).Append(";;;;\n");
+            if (c.IncludeSelfWeight)
+                Mark("peso-proprio", c.SelfWeightFactor);
             void Row(string type, int target, string direction, double value, double? value2 = null, double? position = null,
                 double? position2 = null, bool projected = false) =>
                 sb.Append(Text(c.Name)).Append(';').Append(nature).Append(';').Append(type).Append(';').Append(target).Append(';')
@@ -86,8 +92,21 @@ public static partial class LoadTableCsv
                     Row("temperatura-casca", l.Shell.Id, "G", l.Gradient);
             }
 
+            foreach (var l in c.PlatePressures)
+                Row("pressao-placa", l.Plate, l.Direction switch
+                {
+                    ShellLoadDirection.GlobalX => "X",
+                    ShellLoadDirection.GlobalY => "Y",
+                    ShellLoadDirection.GlobalZ => "Z",
+                    _ => "LZ",
+                }, l.Value);
+            foreach (var l in c.PanelLoads)
+                Row("pano", l.Panel, Direction(l.Direction), l.Value);
+
             skipped += c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count
-                + c.SolidPressures.Count + c.PlatePressures.Count + c.PanelLoads.Count;
+                + c.SolidPressures.Count;
+            if (sb.Length == start)
+                Mark("caso", 0);
         }
 
         return sb.ToString();

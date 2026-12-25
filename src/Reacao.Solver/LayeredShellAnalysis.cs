@@ -15,6 +15,12 @@ public abstract record LayerMaterial
     /// </summary>
     internal abstract (double[] Stress, double[,] Tangent) Update(double[] strain, double[] committed, double[] trial);
 
+    /// <summary>
+    /// O material aceita também as distorções transversais da camada ([εx, εy, γxy, γxz, γyz]) e devolve 5 tensões e
+    /// a tangente 5×5. As camadas que não aceitam ficam com o cortante transversal elástico do modelo linear.
+    /// </summary>
+    internal virtual bool TransverseShear => false;
+
     /// <summary>Deformação plástica equivalente acumulada guardada no estado (zero nos materiais sem plasticidade).</summary>
     internal virtual double PlasticStrain(double[] state) => 0;
 
@@ -100,37 +106,66 @@ public abstract record LayerMaterial
         }
     }
 
-    /// <summary>Estado: deformação plástica [εx, εy, γxy] e a deformação plástica equivalente acumulada.</summary>
+    /// <summary>
+    /// Estado: deformação plástica [εx, εy, γxy], a deformação plástica equivalente acumulada e as distorções plásticas
+    /// transversais [γxz, γyz]. Com 5 deformações (cortante transversal da camada, σz = 0 como no PlateFiber do
+    /// OpenSees) o critério é o J2 completo, σ̄² = σx² − σx·σy + σy² + 3·(τxy² + τxz² + τyz²); com 3, o estado plano.
+    /// </summary>
     private sealed record VonMisesLayer(double Modulus, double Poisson, double YieldStress, double Hardening) : LayerMaterial
     {
-        internal override int StateSize => 4;
+        internal override int StateSize => 6;
 
         internal override double PlasticStrain(double[] state) => state[3];
 
+        internal override bool TransverseShear => true;
+
         internal override (double[], double[,]) Update(double[] strain, double[] committed, double[] trial)
         {
+            var m = strain.Length;
             var c = Modulus / (1 - Poisson * Poisson);
             var g = Modulus / (2 * (1 + Poisson));
-            double[] e = { strain[0] - committed[0], strain[1] - committed[1], strain[2] - committed[2] };
-            double sx = c * (e[0] + Poisson * e[1]), sy = c * (e[1] + Poisson * e[0]), sxy = g * e[2];
-            double[,] elastic = { { c, c * Poisson, 0 }, { c * Poisson, c, 0 }, { 0, 0, g } };
-            committed.CopyTo(trial, 0);
-            double Mises(double a, double b, double t) => Math.Sqrt(a * a - a * b + b * b + 3 * t * t);
-            var yieldNow = YieldStress + Hardening * committed[3];
-            if (Mises(sx, sy, sxy) <= yieldNow * (1 + 1e-12))
+            // Componentes de cortante: γxy e, com 5 deformações, γxz e γyz (plásticas nos índices 2, 4 e 5 do estado).
+            var shearSlots = m == 5 ? new[] { (2, 2), (3, 4), (4, 5) } : new[] { (2, 2) };
+            double[] e = { strain[0] - committed[0], strain[1] - committed[1] };
+            double sx = c * (e[0] + Poisson * e[1]), sy = c * (e[1] + Poisson * e[0]);
+            var tau = shearSlots.Select(sl => g * (strain[sl.Item1] - committed[sl.Item2])).ToArray();
+            var elastic = new double[m, m];
+            elastic[0, 0] = elastic[1, 1] = c;
+            elastic[0, 1] = elastic[1, 0] = c * Poisson;
+            foreach (var (i, _) in shearSlots)
             {
-                return (new[] { sx, sy, sxy }, elastic);
+                elastic[i, i] = g;
             }
 
-            // Componentes desacopladas: p = (σx + σy)/2, q = (σx − σy)/2 e τ, com fatores de retorno próprios.
+            committed.CopyTo(trial, 0);
+            double Mises(double a, double b, IEnumerable<double> t) => Math.Sqrt(a * a - a * b + b * b + 3 * t.Sum(x => x * x));
+            double[] Pack(double a, double b, double[] t)
+            {
+                var r = new double[m];
+                r[0] = a;
+                r[1] = b;
+                for (var k = 0; k < shearSlots.Length; k++)
+                {
+                    r[shearSlots[k].Item1] = t[k];
+                }
+
+                return r;
+            }
+
+            var yieldNow = YieldStress + Hardening * committed[3];
+            if (Mises(sx, sy, tau) <= yieldNow * (1 + 1e-12))
+            {
+                return (Pack(sx, sy, tau), elastic);
+            }
+
+            // Componentes desacopladas: p = (σx + σy)/2, q = (σx − σy)/2 e os τ, com fatores de retorno próprios.
             double p = (sx + sy) / 2, q = (sx - sy) / 2;
             double a1 = Modulus / (3 * (1 - Poisson)), a2 = 2 * g;
             double Yield(double gamma)
             {
                 var pp = p / (1 + a1 * gamma);
                 var qq = q / (1 + a2 * gamma);
-                var tt = sxy / (1 + a2 * gamma);
-                var mises = Mises(pp + qq, pp - qq, tt);
+                var mises = Mises(pp + qq, pp - qq, tau.Select(t => t / (1 + a2 * gamma)));
                 // Encruamento: Δε̄p = (2/3)·Δγ·σ̄ (Simo e Taylor, com P acima).
                 return mises - yieldNow - Hardening * 2.0 / 3 * gamma * mises;
             }
@@ -164,44 +199,55 @@ public abstract record LayerMaterial
             var gm = (lo + hi) / 2;
             var p1 = p / (1 + a1 * gm);
             var q1 = q / (1 + a2 * gm);
-            double[] stress = { p1 + q1, p1 - q1, sxy / (1 + a2 * gm) };
-            // Fluxo Δεp = Δγ·P·σ, com P = (1/3)·[2 −1 0; −1 2 0; 0 0 6] (cisalhamento de engenharia).
-            double[] flow = { (2 * stress[0] - stress[1]) / 3, (2 * stress[1] - stress[0]) / 3, 2 * stress[2] };
-            for (var i = 0; i < 3; i++)
+            var tau1 = tau.Select(t => t / (1 + a2 * gm)).ToArray();
+            var stress = Pack(p1 + q1, p1 - q1, tau1);
+            // Fluxo Δεp = Δγ·P·σ, com P = (1/3)·[2 −1; −1 2] no plano e 2 em cada cortante (de engenharia).
+            var flow = new double[m];
+            flow[0] = (2 * stress[0] - stress[1]) / 3;
+            flow[1] = (2 * stress[1] - stress[0]) / 3;
+            foreach (var (i, _) in shearSlots)
             {
-                trial[i] = committed[i] + gm * flow[i];
+                flow[i] = 2 * stress[i];
+            }
+
+            trial[0] = committed[0] + gm * flow[0];
+            trial[1] = committed[1] + gm * flow[1];
+            foreach (var (i, slot) in shearSlots)
+            {
+                trial[slot] = committed[slot] + gm * flow[i];
             }
 
             // Acréscimo equivalente √(2/3·Δεp:Δεp) = (2/3)·Δγ·σ̄, com Δεz = −(Δεx + Δεy) (fluxo sem variação de volume).
-            var equivalent = Mises(stress[0], stress[1], stress[2]);
+            var equivalent = Mises(stress[0], stress[1], tau1);
             trial[3] = committed[3] + 2.0 / 3 * gm * equivalent;
 
             // Tangente consistente: Ξ = (C⁻¹ + Δγ·P)⁻¹ e D = Ξ − (Ξ·n)(Ξ·n)ᵀ/(nᵀ·Ξ·n + β), com n = P·σ e, com o
             // encruamento, β = (4/9)·σ̄²·H/(1 − (2/3)·H·Δγ) (linearização da consistência com κ = fy + H·ε̄p).
-            double[,] compliance =
+            double c00 = 1 / Modulus + 2 * gm / 3, c01 = -Poisson / Modulus - gm / 3;
+            var det = c00 * c00 - c01 * c01;
+            var xi = new double[m, m];
+            xi[0, 0] = xi[1, 1] = c00 / det;
+            xi[0, 1] = xi[1, 0] = -c01 / det;
+            foreach (var (i, _) in shearSlots)
             {
-                { 1 / Modulus + 2 * gm / 3, -Poisson / Modulus - gm / 3, 0 },
-                { -Poisson / Modulus - gm / 3, 1 / Modulus + 2 * gm / 3, 0 },
-                { 0, 0, 1 / g + 2 * gm },
-            };
-            var det = compliance[0, 0] * compliance[1, 1] - compliance[0, 1] * compliance[1, 0];
-            double[,] xi =
-            {
-                { compliance[1, 1] / det, -compliance[0, 1] / det, 0 },
-                { -compliance[1, 0] / det, compliance[0, 0] / det, 0 },
-                { 0, 0, 1 / compliance[2, 2] },
-            };
-            var xn = new double[3];
-            for (var i = 0; i < 3; i++)
-            {
-                xn[i] = xi[i, 0] * flow[0] + xi[i, 1] * flow[1] + xi[i, 2] * flow[2];
+                xi[i, i] = 1 / (1 / g + 2 * gm);
             }
 
-            var denominator = flow[0] * xn[0] + flow[1] * xn[1] + flow[2] * xn[2]
-                + 4.0 / 9 * equivalent * equivalent * Hardening / (1 - 2.0 / 3 * Hardening * gm);
-            for (var i = 0; i < 3; i++)
+            var xn = new double[m];
+            var denominator = 4.0 / 9 * equivalent * equivalent * Hardening / (1 - 2.0 / 3 * Hardening * gm);
+            for (var i = 0; i < m; i++)
             {
-                for (var j = 0; j < 3; j++)
+                for (var j = 0; j < m; j++)
+                {
+                    xn[i] += xi[i, j] * flow[j];
+                }
+
+                denominator += flow[i] * xn[i];
+            }
+
+            for (var i = 0; i < m; i++)
+            {
+                for (var j = 0; j < m; j++)
                 {
                     xi[i, j] -= xn[i] * xn[j] / denominator;
                 }
@@ -374,6 +420,15 @@ public sealed record LayeredShellOptions
     public int MaxIterations { get; init; } = 60;
 
     /// <summary>
+    /// Quantas vezes um passo que não converge pode ser dividido ao meio (padrão 6, até 1/64 do passo). Menos divisões
+    /// declaram a não convergência mais cedo, para quem só precisa saber se a carga é alcançada.
+    /// </summary>
+    public int MaxHalvings { get; init; } = 6;
+
+    /// <summary>Encerra no primeiro trecho convergido em que a maior deformação plástica passa deste valor (padrão: sem limite).</summary>
+    public double StopAtPlasticStrain { get; init; } = double.PositiveInfinity;
+
+    /// <summary>
     /// Pivô nulo da tangente relativo à própria linha (padrão: ao maior coeficiente da matriz). Use em malhas com elos
     /// ou molas muito rígidos ao lado de cascas que plastificam, sobretudo com o controle de deslocamento: o teste pela
     /// matriz declara colapso quando a flexão da casca plastificada fica abaixo de 10⁻¹¹ do elo. Com controle de carga,
@@ -519,6 +574,8 @@ public static class LayeredShellAnalysis
         var lambda = 0.0;
         var origin = 0.0;
         var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
+        // Verdadeiro quando o último TryStep refez a tangente em toda iteração (já foi um Newton completo).
+        var everyIterationRefreshed = false;
         // Um passo até o alvo (fator de carga ou deslocamento de controle) por Newton; falso se não convergir.
         bool TryStep(double target, bool modified)
         {
@@ -530,6 +587,9 @@ public static class LayeredShellAnalysis
             SkylineLdl? lu = null;
             double[]? byLoad = null;
             var previous = double.MaxValue;
+            var best = double.MaxValue;
+            var stalled = 0;
+            everyIterationRefreshed = true;
             for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
             {
                 AnalysisScope.Check();
@@ -549,7 +609,17 @@ public static class LayeredShellAnalysis
                 }
 
                 var norm = residual.Max(Math.Abs);
+                // Newton que não melhora o melhor resíduo em 8 iterações seguidas diverge ou oscila: desiste já e deixa o
+                // passo ser dividido, em vez de gastar as 60 iterações (cada uma com uma fatoração) em cada nível.
+                stalled = norm < best ? 0 : stalled + 1;
+                best = Math.Min(best, norm);
+                if (stalled >= 8)
+                {
+                    return false;
+                }
+
                 var refresh = !modified || lu is null || norm > 0.3 * previous;
+                everyIterationRefreshed &= refresh;
                 previous = norm;
                 double[] delta;
                 try
@@ -605,7 +675,8 @@ public static class LayeredShellAnalysis
             return false;
         }
 
-        // Passo que não converge é dividido ao meio (até 2⁶ partes), voltando ao estado do início dele.
+        // Passo que não converge é dividido ao meio (até 2^MaxHalvings partes), voltando ao estado do início dele.
+        var stopped = false;
         void Advance(double from, double to, int depth, int step)
         {
             var savedQ = (double[])q.Clone();
@@ -618,7 +689,7 @@ public static class LayeredShellAnalysis
             // O Newton modificado pode se perder num patamar plástico: antes de dividir o passo, ele é refeito com a
             // tangente nova em toda iteração.
             var converged = TryStep(to, modified: true);
-            if (!converged)
+            if (!converged && !everyIterationRefreshed)
             {
                 savedQ.CopyTo(q, 0);
                 lambda = control < 0 ? to : savedLambda;
@@ -628,10 +699,11 @@ public static class LayeredShellAnalysis
             if (converged)
             {
                 part.Commit();
+                stopped = part.PlasticStrains.Values.DefaultIfEmpty(0).Max() > options.StopAtPlasticStrain;
                 return;
             }
 
-            if (depth >= 6)
+            if (depth >= options.MaxHalvings)
             {
                 throw new InvalidOperationException(
                     $"A análise de cascas em camadas não convergiu no passo {step} de {options.Steps} (fator de carga {lambda:G4}).").With("CAMADAS_NAO_CONVERGIU", ("passo", step), ("passos", options.Steps), ("fator", lambda));
@@ -641,7 +713,10 @@ public static class LayeredShellAnalysis
             lambda = savedLambda;
             var middle = (from + to) / 2;
             Advance(from, middle, depth + 1, step);
-            Advance(middle, to, depth + 1, step);
+            if (!stopped)
+            {
+                Advance(middle, to, depth + 1, step);
+            }
         }
 
         foreach (var destination in path)
@@ -681,6 +756,10 @@ public static class LayeredShellAnalysis
                     PlasticStrain = part.PlasticStrains,
                     VonMises = part.VonMises,
                 });
+                if (stopped)
+                {
+                    return results;
+                }
             }
 
             origin = destination;

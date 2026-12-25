@@ -71,7 +71,11 @@ public sealed partial class ProfileCatalog
 
     public override string ToString() => Name;
 
-    internal static string Key(string? designation)
+    /// <summary>
+    /// Chave de comparação de designações: maiúsculas, sem espaços, "×" como "X", vírgula como ponto e sem zeros à direita
+    /// ("W 310x38,70" e "W310X38.7" dão a mesma chave). Serve para achar o perfil por nomes escritos de outro jeito.
+    /// </summary>
+    public static string Key(string? designation)
     {
         var s = (designation ?? "").ToUpperInvariant();
         s = s.Replace("(H)", "").Replace("*", "").Replace("Ø", "").Replace("×", "X").Replace("\"", "").Replace("”", "");
@@ -295,6 +299,18 @@ public static class ProfileCatalogs
     public static ProfileCatalog Aluminum => AluminumLazy.Value;
 
     /// <summary>Todos os catálogos embutidos.</summary>
+    /// <summary>
+    /// Catálogo dos perfis que o usuário cadastrou (o Editor o põe aqui ao carregar o cadastro); nulo sem perfis. Fica
+    /// fora de <see cref="All"/>, que são só os catálogos embutidos.
+    /// </summary>
+    public static ProfileCatalog? User { get; set; }
+
+    /// <summary>
+    /// Os catálogos embutidos e o do usuário: para achar o perfil de uma referência gravada na seção (verificação, troca
+    /// de perfil, ligações), que pode ser de um perfil cadastrado pelo usuário.
+    /// </summary>
+    public static IEnumerable<ProfileCatalog> WithUser => User is { } u ? All.Append(u) : All;
+
     public static IReadOnlyList<ProfileCatalog> All => new[]
     {
         Gerdau, ArcelorMittalRolled, ArcelorMittalBars, ArcelorMittalTubesAndColdFormed, ArcelorMittalSpiralTubes, Isoeste, Meincol, AcoCearense, GerdauBarsAndShapes, Nbr6355, Nbr15980, Nbr5884, Nbr15279, Nbr7590, CypeComplement, European, AiscAngles, Aluminum, Comiaco,

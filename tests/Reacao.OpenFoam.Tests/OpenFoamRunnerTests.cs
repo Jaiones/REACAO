@@ -201,4 +201,60 @@ public class OpenFoamRunnerTests
         Assert.Equal((OpenFoamLine.OpenCfd, "v2606", "Ubuntu", OpenFoamHost.Wsl), (found[0].Line, found[0].Version, found[0].Distro, found[0].Host));
         Assert.Equal(("/opt/openfoam12/etc/bashrc", OpenFoamLine.Foundation), (found[1].Bashrc, found[1].Line));
     }
+
+    /// <summary>
+    /// A falha traz o motivo do log (a pasta é apagada no fim da rodada): o bloco FOAM FATAL ERROR, ou as últimas linhas,
+    /// e a dica de divergência quando o solver morre por exceção de ponto flutuante.
+    /// </summary>
+    [Fact]
+    public void Failure_carries_the_reason_from_the_log()
+    {
+        var dir = Directory.CreateTempSubdirectory("reacao-of-falha-").FullName;
+        try
+        {
+            var log = Path.Combine(dir, "log.snappyHexMesh");
+            File.WriteAllText(log, """
+                Create time
+
+                --> FOAM FATAL ERROR: (openfoam-2506)
+                Cannot open file "constant/triSurface/edificacao.stl"
+
+                    From Foam::triSurface::read
+                    in file triSurface.C at line 400.
+
+                FOAM exiting
+
+                """);
+            var message = OpenFoamRunner.Failure("snappyHexMesh", 1, log);
+            Assert.StartsWith("snappyHexMesh falhou (código 1).", message);
+            Assert.Contains("Cannot open file", message);
+            Assert.DoesNotContain("Create time", message);
+            Assert.Contains("não aceitou a geometria", message);
+
+            var solver = Path.Combine(dir, "log.simpleFoam");
+            File.WriteAllText(solver, "Time = 12\n#0  Foam::error::printStack(Foam::Ostream&)\n#1  Foam::sigFpe::sigHandler(int)\nFloating point exception (core dumped)\n");
+            Assert.Contains("divergiu", OpenFoamRunner.Failure("simpleFoam", 136, solver));
+            Assert.Contains("O log não foi gravado.", OpenFoamRunner.Failure("blockMesh", 1, Path.Combine(dir, "nada")));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>
+    /// Com vários núcleos o caso é dividido antes do snappyHexMesh, que roda em paralelo; cada processor recebe o 0/
+    /// original, cujos campos valem para os panos pelo grupo "wall" e para as fronteiras entre processadores.
+    /// </summary>
+    [Fact]
+    public void Mesh_runs_in_parallel_after_the_case_is_split()
+    {
+        var steps = OpenFoamRunner.Steps("simpleFoam");
+        Assert.Equal(["blockMesh", "decomposePar", "snappyHexMesh", "checkMesh", "simpleFoam"], steps.Select(s => s.Log));
+        Assert.Contains("cp -r 0", steps[1].Command);
+        Assert.Contains("mpirun -np \"$n\" snappyHexMesh -overwrite -parallel", steps[2].Command);
+        var c = OpenFoamCaseBuilder.Build(Nbr6123BenchmarkTests.Prism(), Reacao.Codes.Nbr.Nbr6123.Edition2023, 30, 1,
+            Reacao.Codes.Nbr.TerrainCategory.III, null, 3, 0, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+        Assert.All(new[] { "0/U", "0/p", "0/k", "0/omega", "0/nut" }, f => Assert.Contains("\"proc.*\"", c.Files[f]));
+    }
 }

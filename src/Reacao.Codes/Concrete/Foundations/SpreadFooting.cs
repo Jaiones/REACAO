@@ -44,78 +44,106 @@ public static class SpreadFooting
 
     /// <summary>
     /// Flexão oblíqua com descolamento: pressão plana σ = σ0 + gx·x + gy·y só onde é positiva, com resultante N no ponto
-    /// (ea, eb) = (Ma/N, Mb/N) a partir do centro. Resolvido por Newton numa malha de <paramref name="cells"/> × cells
-    /// (minimiza a energia convexa ∫½·max(0, σ)² − p·(N, N·ea, N·eb)). Devolve a maior pressão, num canto, e a fração
-    /// da base em contato; null se a resultante cai fora da base. Os momentos de <see cref="SoilPressure"/>: Ma no plano
-    /// de a.
+    /// (ea, eb) = (Ma/N, Mb/N) a partir do centro. Na base de lados 1 só ea/a e eb/b contam. Contato em triângulo ou
+    /// de borda a borda tem solução fechada; com um canto só descolado, Newton com as integrais exatas no polígono (minimiza
+    /// a energia convexa ∫½·max(0, σ)² − p·(1, ea/a, eb/b)). Devolve a maior pressão, num canto, e a fração da base em
+    /// contato; null se a resultante cai fora da base. Os momentos de <see cref="SoilPressure"/>: Ma no plano de a.
     /// </summary>
-    public static (double Max, double ContactRatio)? SoilPressureBiaxial(double n, double ma, double mb, double a, double b,
-        int cells = 200)
+    public static (double Max, double ContactRatio)? SoilPressureBiaxial(double n, double ma, double mb, double a, double b)
     {
-        if (!(n > 0 && a > 0 && b > 0 && cells >= 10)) throw new ArgumentException("Exige N, a e b maiores que zero.");
-        var (ea, eb) = (Math.Abs(ma) / n, Math.Abs(mb) / n);
-        if (ea >= a / 2 || eb >= b / 2) return null;
-        var (dx, dy) = (a / cells, b / cells);
-        var dA = dx * dy;
-        var target = new[] { n, n * ea, n * eb };
-        // Partida: a solução linear da sapata toda em contato.
-        var p = new[] { n / (a * b), 12 * n * ea / (b * a * a * a), 12 * n * eb / (a * b * b * b) };
-
-        double Energy(double[] q)
+        if (!(n > 0 && a > 0 && b > 0)) throw new ArgumentException("Exige N, a e b maiores que zero.");
+        var (ex, ey) = (Math.Abs(ma) / n / a, Math.Abs(mb) / n / b);
+        if (ex >= 0.5 || ey >= 0.5) return null;
+        if (SoilPressure(n, ma, mb, a, b) is { } whole) return (whole.Max, 1); // toda a base em contato: solução fechada
+        // Contato num triângulo no canto: pirâmide de catetos 4·(1/2 − ex) e 4·(1/2 − ey), com N no centroide dela.
+        var (legX, legY) = (4 * (0.5 - ex), 4 * (0.5 - ey));
+        if (legX <= 1 && legY <= 1) return (n / (a * b) * 6 / (legX * legY), legX * legY / 2);
+        if ((Strip(ex, ey) ?? Strip(ey, ex)) is { } strip) return (n / (a * b) * strip.Max, strip.Contact);
+        // Só um canto descolado: mais de meia base em contato, partida da solução linear.
+        double[] target = [1, ex, ey];
+        double[] p = [1, 12 * ex, 12 * ey];
+        var (h, contact) = ContactMoments(p);
+        for (var iteration = 0; ; iteration++)
         {
-            var e = 0.0;
-            for (var i = 0; i < cells; i++)
-            for (var j = 0; j < cells; j++)
-            {
-                var sigma = q[0] + q[1] * (-a / 2 + (i + 0.5) * dx) + q[2] * (-b / 2 + (j + 0.5) * dy);
-                if (sigma > 0) e += 0.5 * sigma * sigma * dA;
-            }
-
-            return e - q[0] * target[0] - q[1] * target[1] - q[2] * target[2];
-        }
-
-        for (var iteration = 0; iteration < 100; iteration++)
-        {
-            var g = new double[3];
-            var h = new double[3, 3];
-            var contact = 0;
-            for (var i = 0; i < cells; i++)
-            for (var j = 0; j < cells; j++)
-            {
-                double[] v = [1, -a / 2 + (i + 0.5) * dx, -b / 2 + (j + 0.5) * dy];
-                var sigma = p[0] + p[1] * v[1] + p[2] * v[2];
-                if (sigma <= 0) continue;
-                contact++;
-                for (var r = 0; r < 3; r++)
-                {
-                    g[r] += sigma * v[r] * dA;
-                    for (var c = 0; c < 3; c++) h[r, c] += v[r] * v[c] * dA;
-                }
-            }
-
-            for (var r = 0; r < 3; r++) g[r] -= target[r];
-            // Resíduo relativo: força e momentos equilibrados a 1e-8 (a malha discreta não desce muito além disso).
-            var residual = Math.Max(Math.Abs(g[0]) / n, Math.Max(Math.Abs(g[1]) / (n * a), Math.Abs(g[2]) / (n * b)));
-            var result = (p[0] + p[1] * a / 2 + p[2] * b / 2, (double)contact / (cells * cells));
-            if (residual < 1e-8)
+            var hp = Times(h, p);
+            double[] g = [hp[0] - target[0], hp[1] - target[1], hp[2] - target[2]];
+            var residual = g.Max(Math.Abs);
+            var result = (n / (a * b) * (p[0] + p[1] / 2 + p[2] / 2), contact);
+            if (residual < 1e-10)
                 return result;
 
             var step = Solve3(h, g);
-            var e0 = Energy(p);
+            var energy = 0.5 * Dot(p, hp) - Dot(p, target);
             var moved = false;
-            for (var t = 1.0; t > 1e-6 && !moved; t /= 2)
+            for (var t = 1.0; t > 1e-9 && !moved; t /= 2)
             {
                 double[] trial = [p[0] - t * step[0], p[1] - t * step[1], p[2] - t * step[2]];
-                if (Energy(trial) < e0) { p = trial; moved = true; }
+                var (ht, ct) = ContactMoments(trial);
+                var after = Times(ht, trial);
+                // Perto do mínimo a energia já não distingue os pontos; o equilíbrio ainda.
+                if (0.5 * Dot(trial, after) - Dot(trial, target) < energy || (t == 1 && residual < 1e-3
+                    && Math.Max(Math.Abs(after[0] - target[0]), Math.Max(Math.Abs(after[1] - target[1]), Math.Abs(after[2] - target[2]))) < residual / 2))
+                    (p, h, contact, moved) = (trial, ht, ct, true);
             }
 
-            // Sem descida possível, o ponto é o mínimo na precisão da malha: aceita se o equilíbrio fecha a 0,1 %.
-            if (!moved)
-                return residual < 1e-3 ? result : throw new InvalidOperationException("A pressão no solo não convergiu.");
+            // Sem descida possível, o ponto é o mínimo na precisão da máquina.
+            if (!moved || iteration == 200)
+                return residual < 1e-6 ? result : throw new InvalidOperationException("A pressão no solo não convergiu.");
+        }
+    }
+
+    /// <summary>
+    /// Contato de uma borda à outra em y: em cada faixa a pressão é um triângulo de largura w = α·(1 + r·y) a partir da
+    /// borda x = 1/2. Com N = 1, as integrais de w², w²·y e w³ dão r pela excentricidade ey e α por ex. Nula quando a linha
+    /// neutra corta outra borda.
+    /// </summary>
+    private static (double Max, double Contact)? Strip(double ex, double ey)
+    {
+        if (ey > 0.25) return null;
+        var r = 12 * ey / (1 + Math.Sqrt(1 - 12 * ey * ey)); // menor raiz de ey·r² − 2·r + 12·ey = 0; r ≤ 2
+        var alpha = 3 * (0.5 - ex) * (1 + r * r / 12) / (1 + r * r / 4);
+        var widest = alpha * (1 + r / 2);
+        return widest <= 1 ? (2 * widest / (alpha * alpha * (1 + r * r / 12)), alpha) : null;
+    }
+
+    /// <summary>
+    /// ∫ v·vᵀ na parte da base de lados 1 com σ = p·v positiva, v = (1, x, y), e a área dela: o quadrado cortado pela
+    /// linha neutra, em leque de triângulos (num triângulo, ∫f·g = A/12·(Σfᵢgᵢ + Σfᵢ·Σgᵢ), exato para funções lineares).
+    /// </summary>
+    private static (double[,] H, double Area) ContactMoments(double[] p)
+    {
+        (double X, double Y)[] corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
+        double Sigma((double X, double Y) c) => p[0] + p[1] * c.X + p[2] * c.Y;
+        var inside = new List<double[]>();
+        for (var i = 0; i < 4; i++)
+        {
+            var (c, d) = (corners[i], corners[(i + 1) % 4]);
+            var (sc, sd) = (Sigma(c), Sigma(d));
+            if (sc > 0)
+                inside.Add([1, c.X, c.Y]);
+            if (sc > 0 != sd > 0)
+                inside.Add([1, c.X + sc / (sc - sd) * (d.X - c.X), c.Y + sc / (sc - sd) * (d.Y - c.Y)]);
         }
 
-        throw new InvalidOperationException("A pressão no solo não convergiu.");
+        var h = new double[3, 3];
+        var area = 0.0;
+        for (var k = 1; k < inside.Count - 1; k++)
+        {
+            var (u, v, w) = (inside[0], inside[k], inside[k + 1]);
+            var triangle = Math.Abs((v[1] - u[1]) * (w[2] - u[2]) - (w[1] - u[1]) * (v[2] - u[2])) / 2;
+            area += triangle;
+            for (var r = 0; r < 3; r++)
+                for (var c = 0; c < 3; c++)
+                    h[r, c] += triangle / 12 * (u[r] * u[c] + v[r] * v[c] + w[r] * w[c] + (u[r] + v[r] + w[r]) * (u[c] + v[c] + w[c]));
+        }
+
+        return (h, area);
     }
+
+    private static double Dot(double[] u, double[] v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+
+    private static double[] Times(double[,] m, double[] v) =>
+        [m[0, 0] * v[0] + m[0, 1] * v[1] + m[0, 2] * v[2], m[1, 0] * v[0] + m[1, 1] * v[1] + m[1, 2] * v[2], m[2, 0] * v[0] + m[2, 1] * v[1] + m[2, 2] * v[2]];
 
     private static double[] Solve3(double[,] m, double[] r)
     {

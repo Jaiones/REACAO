@@ -1,0 +1,104 @@
+# Add-in do Revit
+
+Leva pilares, vigas, contraventamentos, níveis, eixos e apoios do Revit 2026 para o Reação e traz as barras de volta. As
+decisões estão na [ADR 0180](adr/0180-integracao-com-o-revit.md) e o que falta, em [limitações](limitacoes.md).
+
+## Instalar
+
+1. Compile com `dotnet build src/Reacao.Revit -c Release` (ou use o zip pronto).
+2. Em `%AppData%\Autodesk\Revit\Addins\2026`, ponha o `Reacao.addin` e, numa pasta `Reacao` ao lado dele, a
+   `Reacao.Revit.dll`. No zip baixado da internet, antes de extrair, marque Desbloquear nas propriedades do arquivo.
+3. Abra o Revit. Ele pergunta se carrega o add-in, que não é assinado. O painel Reação fica na aba Suplementos.
+
+## Dentro de outro add-in
+
+Quem já tem um add-in do Revit 2026, como o SardoAddin, não precisa do `Reacao.addin`:
+
+1. Referencie `src/Reacao.Revit/Reacao.Revit.csproj` (ou a `Reacao.Revit.dll`) no projeto dele, em .NET 8, e entregue a
+   DLL na mesma pasta.
+2. No `OnStartup`, chame `Reacao.Revit.ReacaoRibbon.AddTo(painel)` com o painel onde os botões devem aparecer.
+3. Remova o `Reacao.addin` avulso, se estiver instalado, para os botões não aparecerem duas vezes.
+
+Antes de entregar esse add-in a terceiros, veja a parte de licença da ADR 0180.
+
+## Usar
+
+1. No Revit, **Enviar ao Reação** grava um pacote `.rvtreacao`. As barras ganham um número, guardado no elemento.
+2. No Reação, **Arquivo > Importar do Revit** abre o pacote como projeto novo. A viga que passa por vários pilares é
+   dividida nos nós e vira uma peça.
+   Com o modelo já aberto no Reação, use **Arquivo > Atualizar pelo Revit**: posições, perfis, materiais, giro e barras
+   novas vêm do Revit; cargas e critérios ficam. É um passo só do desfazer.
+3. Depois de mudar perfis ou posições, **Arquivo > Exportar para o Revit** grava outro pacote.
+4. No Revit, **Receber do Reação** mostra quantas barras serão criadas e atualizadas e só aplica com a sua confirmação.
+   Nada é apagado, e Ctrl+Z desfaz tudo de uma vez.
+
+O perfil precisa ter a família carregada no Revit. O nome casa sem diferenciar espaço, vírgula e ponto: "W 310 x 38,7" e
+"W310X38.7" são o mesmo perfil. Falta só o tipo? O add-in o cria, duplicando outro da mesma família, e avisa antes de aplicar:
+
+- Concreto retangular ou circular: qualquer família de concreto da mesma forma com os parâmetros `b` e `h` (só `b` na de
+  pilar quadrado e na redonda). O tipo novo se chama "300 x 450 mm".
+- Perfis formados a frio U, C, Z enrijecido, U duplo em caixão e cantoneira de abas iguais: as famílias do template do
+  Supermercado Dubairro ("Perfil Tipo U - Simples", "Cantoneira - Simples" e as outras), com raios e centroide do catálogo.
+
+Perfis W, tubos e barras redondas precisam do tipo carregado, porque as famílias deles não têm cotas editáveis.
+
+## Conferir no Revit
+
+A troca de barras e a armação do pilar como Rebar foram testadas no Revit 2026 em 22/12/2026. O exemplo
+`docs/exemplos/pilar-revit.rvtreacao` é um pilar de 30 × 30 cm em dois lances de 3 m, com esforços só de demonstração, e
+precisa de uma família de pilar de concreto quadrado ou retangular. Estes pontos ainda não foram conferidos dentro dele:
+
+`docs/exemplos/ligacoes-revit.rvtreacao` traz oito ligações de aço para conferir a criação das ligações nativas.
+
+- O giro da seção de pilares e de vigas com rotação da seção transversal.
+- Os apoios e liberações do modelo analítico.
+- A criação dos tipos de perfil que faltam.
+- O botão "Folha de armação", que cria a folha de cada pilar ou viga selecionado, e a escala menor para pilar alto ou largo.
+- As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
+
+A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
+em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, tabela de ferros, cotas em cm e
+cotas de nível. Conferido no Revit 2026 em cópias de teste: mudando a bitola, a quantidade, o espaçamento ou a altura do
+pilar, vistas, detalhes de dobra, faixas, etiquetas, cotas e tabela acompanham sem gerar a folha de novo, inclusive pelo Editar montagem e ao desfazer.
+Falta conferir vergalhão acrescentado depois da folha e pilares iguais na mesma montagem. As chamadas usam a família de etiqueta "Reação Vergalhão", que o
+add-in carrega do arquivo `Reação Vergalhão.rfa` ao lado da `Reacao.Revit.dll`; sem ela, saem com a etiqueta padrão do projeto.
+A família não vai no repositório, porque foi feita a partir da biblioteca do Revit.
+
+A folha da viga segue a mesma regra, no arranjo escolhido pelo João: elevação do vão em 1:50 com as barras de cima destacadas
+acima e as de baixo abaixo, faixas de estribo cotadas, seção em 1:25 com o estribo embaixo e tabela de ferros. As barras iguais e
+igualmente espaçadas vão ao Revit como um conjunto, e a etiqueta mostra a quantidade dele e a camada
+("2 N3 ø25.0 C=744 (1c)"; a camada vai nos Comentários do vergalhão). Uma folha por vão, só para viga reta e
+horizontal; os pilares de apoio não aparecem, porque a vista mostra só a montagem. O exemplo `docs/exemplos/viga-revit.rvtreacao`
+é uma viga de 20 × 50 cm com dois vãos de 6 m, com carga só de demonstração. Conferido no Revit 2026 em cópias de teste: as barras ficam a menos de 1 mm do pacote, e
+mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
+
+Sapatas e blocos sobre estacas gravados no Reação vão ao Revit como laje de fundação, com a espessura e o concreto deles, e as
+estacas usam a família de estaca do projeto. A armadura adotada vai junto; as esperas do pilar, só com o modelo calculado. A folha
+traz planta com as malhas anotadas, cortes A-A e B-B com as barras destacadas e tabela de ferros. O exemplo
+`docs/exemplos/fundacao-revit.rvtreacao` tem uma sapata e um bloco de duas estacas, com carga só de demonstração.
+A sapata piramidal vai pela família "Sapata distribuída - Cônica", que o add-in carrega da biblioteca em português do Revit, com a
+altura da borda e o topo plano do Reação, e o corte da folha cota as duas alturas. `docs/exemplos/sapata-piramidal-revit.rvtreacao`
+tem uma, e `sapata-piramidal-mudada-revit.rvtreacao` é a mesma com outras medidas, para ver a atualização.
+
+As lajes maciças de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2..., e com as malhas e os
+negativos do módulo de concreto: as malhas gravadas ou, com o modelo calculado, as do dimensionamento. As barras iguais de um pavimento
+têm a mesma posição. Com uma laje selecionada, **Folha de armação** cria uma folha só para todas as do nível: uma planta com a armadura
+inferior, outra com a superior e a tabela de ferros, na maior escala que couber (de 1:25 a 1:200). `docs/exemplos/laje-revit.rvtreacao` tem duas lajes, uma com abertura.
+
+Para mudar a armadura depois da folha: selecione a peça, **Editar montagem**, mude os vergalhões e clique em **Concluir**. Fora
+desse modo o Revit deixa as propriedades das barras da montagem só para leitura.
+
+As folhas ocupam só o campo livre do carimbo: o add-in lê as linhas dele e usa o maior retângulo vazio, sem a moldura e sem os quadros.
+Na folha do bloco, os cortes ficam lado a lado ou, se faltar largura, um embaixo do outro, na maior escala que couber (de 1:25 a 1:100).
+Se nem assim couber, sai o aviso para usar um carimbo maior.
+
+Ao receber um pacote numa peça já armada, a barra apagada passa o detalhe de dobra e a etiqueta para a nova da mesma marca. Se a marca
+deixou de existir, o resto entra normalmente e o aviso diz a peça e a marca. O vergalhão que o Revit acusa fora do hospedeiro é
+conferido no fim do recebimento: o aviso só sai, com a peça e a marca, se ele terminou mesmo fora. A barra de cima
+da viga cai na faixa que a laje unida a ela recorta: o Revit a acusa, mas ela está no concreto, e o aviso não sai.
+
+A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só redesenha a cópia que está na folha quando a tabela ou o
+arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador sem o add-in, reabra o arquivo antes de imprimir.
+
+Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações saem com as
+medidas padrão do Revit: acerte chapas e parafusos pelo memorial.

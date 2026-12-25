@@ -1,0 +1,167 @@
+using Reacao.Codes.Design;
+using Reacao.Codes.Nbr;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+
+namespace Reacao.Connections.Design;
+
+/// <summary>
+/// Furos das ligações gravadas no modelo para a área líquida efetiva da tração (NBR 8800:2024, 5.2.3 a 5.2.5): lê a
+/// ligação na ponta da barra (modelos prontos pela genérica) e devolve uma linha de ruptura reta por seção com furos,
+/// ℓ_c entre o primeiro e o último parafuso e, quando só a alma ou só as mesas do perfil I são ligadas, e_c do meio
+/// perfil (U ou T) e A_c. Furo padrão (Tab. 14), porque o modelo não grava furo alargado nem alongado.
+/// </summary>
+public sealed class ConnectionNetSections(StructuralModel model) : INetSections, IFlangeBraces
+{
+    /// <inheritdoc/>
+    public IReadOnlyList<double> BottomBraces(int member) =>
+        model.Members.FirstOrDefault(x => x.Id == member) is not { } m ? []
+            : model.Connections.OfType<GenericConnection>()
+                .Where(c => c.Template == nameof(PurlinTemplates.FlyBrace) && c.SupportingMember == member && (c.Node == m.Start.Id || c.Node == m.End.Id))
+                .Select(c => c.Node == m.Start.Id ? 0.0 : m.Length).Distinct().ToList();
+
+    /// <inheritdoc/>
+    public NetSectionData? At(int member, bool atStart)
+    {
+        var m = model.Members.FirstOrDefault(x => x.Id == member);
+        if (m is null)
+        {
+            return null;
+        }
+
+        var node = atStart ? m.Start.Id : m.End.Id;
+        // Perna de cantoneira de torre: os parafusos das chapas de nó furam a aba da perna; a pior seção leva um furo de
+        // cada face (a favor da segurança, como se ficassem na mesma altura). A perna segue pelo nó, então C_t = 1.
+        var legBolts = model.Connections.OfType<GenericConnection>().Where(x => x.Node == node && x.SupportingMember == member)
+            .Select(BracingTemplates.LegBoltsOf).OfType<BoltOperation>().ToList();
+        if (legBolts.Count > 0 && BracingDesign.Section(m) is { Shape: BraceShape.Angle } leg)
+        {
+            return new NetSectionData(legBolts.Max(b => Nbr8800Connections.Hole(b.Layout.Diameter, HoleKind.Standard).Width),
+                [new NetChain(legBolts.Select(_ => leg.Thickness).ToList(), [])]);
+        }
+
+        var c = model.Connections.FirstOrDefault(x => x.Node == node && Carries(x, member));
+        if (c is GenericConnection bc && Brace(bc, member) is { } brace)
+        {
+            return brace;
+        }
+
+        if (c is null || ConnectionChecks.Dimension(m, "d") is not { } d || ConnectionChecks.Dimension(m, "bf") is not { } bf
+            || ConnectionChecks.Dimension(m, "tf") is not { } tf || ConnectionChecks.Dimension(m, "tw") is not { } tw)
+        {
+            return null;
+        }
+
+        GenericConnection g;
+        try
+        {
+            g = ConnectionOperations.Prepared(model, c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c));
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        // Normal da alma e das mesas no espaço (perfil deitado: alma no z local).
+        var axes = ConnectionGeometry.Frame(model, node, new PartPlacement(member, 0, 0, 0, PartPlane.XY));
+        var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
+        var (webNormal, flangeNormal) = lying ? (axes.N, axes.V) : (axes.V, axes.N);
+        var holes = new List<(double Along, double T, bool Web, double Diameter)>();
+        foreach (var b in g.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-member)))
+        {
+            var f = ConnectionGeometry.Frame(model, node, b.At);
+            var web = Math.Abs(Vector3.Dot(f.N, webNormal)) > 0.9;
+            if (!web && Math.Abs(Vector3.Dot(f.N, flangeNormal)) <= 0.9)
+            {
+                continue;
+            }
+
+            var l = b.Layout;
+            for (var i = 0; i < l.Rows; i++)
+            {
+                for (var j = 0; j < l.Columns; j++)
+                {
+                    var p = f.Origin + f.U * ((j - (l.Columns - 1) / 2.0) * l.Gauge) + f.V * ((i - (l.Rows - 1) / 2.0) * l.Pitch);
+                    holes.Add((Vector3.Dot(p, axes.U), web ? tw : tf, web, l.Diameter));
+                }
+            }
+        }
+
+        var welded = g.Operations.OfType<WeldOperation>().Any(w => w.Part == -member || (w.TargetIsMember && w.Target == member));
+        if (holes.Count == 0)
+        {
+            return welded ? new NetSectionData(0, [], Welded: true) : null;
+        }
+
+        var chains = holes.GroupBy(h => Math.Round(h.Along, 4)).Select(s => new NetChain(s.Select(h => h.T).ToList(), [])).ToList();
+        var span = holes.Max(h => h.Along) - holes.Min(h => h.Along);
+        var (webOnly, flangesOnly) = (holes.All(h => h.Web), holes.All(h => !h.Web));
+        var hw = d - 2 * tf;
+        // e_c do meio perfil ao plano da ligação: U (corte pela alma) ou T (corte a meia altura, plano na face da mesa).
+        double? ec = webOnly ? (bf * tf * bf / 4 + tw / 2 * hw * tw / 4) / (bf * tf + tw / 2 * hw)
+            : flangesOnly ? (bf * tf * tf / 2 + tw * hw / 2 * (tf + hw / 4)) / (bf * tf + tw * hw / 2)
+            : null;
+        double? connected = webOnly ? tw * hw : flangesOnly ? 2 * bf * tf : null;
+        return new NetSectionData(holes.Max(h => Nbr8800Connections.Hole(h.Diameter, HoleKind.Standard).Width), chains,
+            span > 1e-9 ? span : null, ec, connected);
+    }
+
+    /// <summary>
+    /// Diagonal de cantoneira, U ou barra chata na cartela (modelos prontos de contraventamento): um furo por seção na
+    /// linha de parafusos ao longo da diagonal, ℓ_c do primeiro ao último parafuso (ou o cordão, se soldada) e e_c da
+    /// seção lida, com a aba ligada como A_c (5.2.5-c). O perfil I emendado segue pelo caminho do I.
+    /// Tubo: o rasgo da chapa (ou da cartela) tira 2·t·(t_chapa + 2 mm) por chapa e o C_t é o de 5.2.5-d com ℓ_c do rasgo,
+    /// como na verificação da cartela.
+    /// shortcut: a barra chata soldada fica com C_t = 1 em vez do C_t de chapa (5.2.5-e); levar para cá quando
+    /// NetSectionData aceitar esse caso.
+    /// </summary>
+    private NetSectionData? Brace(GenericConnection c, int member)
+    {
+        var read = c.Template is null ? null : BracingTemplates.ReadAll(model, c).FirstOrDefault(r => r.Brace.Id == member);
+        if (read is not { Section: var s, Layout: var l } || s.Shape == BraceShape.ISection)
+        {
+            return null;
+        }
+
+        if (s.Tube)
+        {
+            // Mesmo rasgo de BracingDesign.Check: furo "broqueado" com a folga de 2 mm já somada, um corte em cada parede.
+            var tabbed = !l.Welded;
+            var tabs = tabbed && l.Sandwich ? 2 : 1;
+            var slot = (tabbed ? l.Tab : l.Gusset) + 0.002;
+            return new NetSectionData(slot, [new NetChain(Enumerable.Repeat(s.Thickness, 2 * tabs).ToList(), [])], l.WeldLength, s.Eccentricity,
+                Drilled: true, Tube: true);
+        }
+
+        double? ec = s.Shape == BraceShape.Flat ? null : s.Eccentricity;
+        // Torre: as barras do nó em mais de um plano (as duas faces da perna de cantoneira).
+        var here = model.Members.Where(x => x.Start.Id == c.Node || x.End.Id == c.Node).ToList();
+        var space = here.Count > 2 && !BracingTemplates.Coplanar(here, c.Node);
+        if (l.Welded)
+        {
+            return new NetSectionData(0, [], l.WeldLength, ec, s.Width * s.Thickness, Welded: true) { SpaceTruss = space };
+        }
+
+        var chains = Enumerable.Repeat(new NetChain([s.Thickness], []), l.Bolts).ToList();
+        return new NetSectionData(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width, chains,
+            l.Bolts > 1 ? (l.Bolts - 1) * l.Pitch : null, ec, s.Width * s.Thickness) { SpaceTruss = space };
+    }
+
+    /// <summary>A barra leva a força pela ligação: a apoiada, as adicionais e, na emenda (barras alinhadas), a que apoia.</summary>
+    private bool Carries(SteelConnection c, int member)
+    {
+        if (member == c.SupportedMember || (c as GenericConnection)?.OtherMembers?.Contains(member) == true || c is SpliceConnection && member == c.SupportingMember)
+        {
+            return true;
+        }
+
+        if (member != c.SupportingMember || model.Members.FirstOrDefault(x => x.Id == c.SupportedMember) is not { } other)
+        {
+            return false;
+        }
+
+        static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+        Vector3 Away(Member x) => (x.Start.Id == c.Node ? P(x.End) - P(x.Start) : P(x.Start) - P(x.End)).Normalized();
+        return Vector3.Dot(Away(model.Members.First(x => x.Id == member)), Away(other)) < -0.99;
+    }
+}

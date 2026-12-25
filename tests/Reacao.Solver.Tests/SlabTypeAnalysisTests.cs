@@ -81,6 +81,103 @@ public class SlabTypeAnalysisTests
         Assert.Contains(built.Notes, n => n.Contains("64 elementos"));
     }
 
+    /// <summary>
+    /// Região maciça de 3,1 × 3,1 m fora da grade de 0,5 m: a malha passa pelos cantos dela e os elementos com a
+    /// espessura da região somam exatamente a área dela (geometria, sem fonte).
+    /// </summary>
+    [Fact]
+    public void Malha_segue_o_contorno_da_regiao()
+    {
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, Square, 0.12, Concrete, 0.5)
+        {
+            Regions = new[] { new SlabRegion(SlabRegionKind.Solid, new[] { new Vector3(2.2, 2.2, 0), new Vector3(5.3, 2.2, 0), new Vector3(5.3, 5.3, 0), new Vector3(2.2, 5.3, 0) }) { Thickness = 0.18 } },
+        });
+
+        var shells = AnalysisModel.Build(model).Model.Shells;
+        static double Area(ShellElement s)
+        {
+            var p = s.Nodes;
+            var a = 0.0;
+            for (var i = 0; i < p.Count; i++)
+                a += p[i].X * p[(i + 1) % p.Count].Y - p[(i + 1) % p.Count].X * p[i].Y;
+            return Math.Abs(a) / 2;
+        }
+
+        Assert.Equal(3.1 * 3.1, shells.Where(s => s.Thickness == 0.18).Sum(Area), 9);
+        Assert.Equal(64, shells.Sum(Area), 9);
+    }
+
+    /// <summary>
+    /// Rebaixo de 2 × 2 m e 0,10 m no meio de uma maciça de 0,12 m de 8 × 8 m, simplesmente apoiada, malha de 0,5 m: os
+    /// 16 elementos descem 0,10 m, os 16 nós do contorno do rebaixo ficam ligados ao plano por corpo rígido e os 9
+    /// internos só existem embaixo. As reações somam a carga (equilíbrio). Com degrau quase nulo a flecha no centro volta à
+    /// da laje plana, w = 0,00406·q·a⁴/D (Timoshenko e Woinowsky-Krieger, 2ª ed., art. 30, tabela 8), em 1%; com o
+    /// degrau de 0,10 m a laje fica mais rígida (binário de membrana no degrau), entre 70% e 95% da plana.
+    /// </summary>
+    [Fact]
+    public void Rebaixo_desloca_o_plano_e_liga_o_degrau()
+    {
+        var model = new StructuralModel();
+        var box = new[] { new Vector3(3, 3, 0), new Vector3(5, 3, 0), new Vector3(5, 5, 0), new Vector3(3, 5, 0) };
+        model.SetPlate(new Plate(1, Square, 0.12, Concrete, 0.5) { Regions = new[] { new SlabRegion(SlabRegionKind.Recess, box) { Offset = -0.10 } } });
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+
+        var built = AnalysisModel.Build(model);
+        var analysis = built.Model;
+        Assert.Equal(16, analysis.Shells.Count(sh => sh.Nodes.All(n => Math.Abs(n.Z + 0.10) < 1e-12)));
+        Assert.Equal(16, analysis.RigidBodies.Count);
+        Assert.Equal(16 + 9, analysis.Nodes.Count(n => Math.Abs(n.Z + 0.10) < 1e-12));
+        Assert.Contains(built.Notes, n => n.Contains("rebaixo") && n.Contains("corpo rígido"));
+
+        SimplySupport(analysis);
+        var r = LinearStaticAnalysis.Run(analysis, analysis.LoadCases[0]);
+        Near(Q * A * A, analysis.Supports.Sum(sp => r.Reaction(sp.Node.Id).Fz), relative: 1e-9);
+        double Centre(StructuralModel m, AnalysisResult res) => -res.Displacement(m.Nodes.Single(n => Math.Abs(n.X - A / 2) < 1e-9 && Math.Abs(n.Y - A / 2) < 1e-9).Id).Uz;
+        var flat = 0.00406 * Q * Math.Pow(A, 4) / (Ev * 0.12 * 0.12 * 0.12 / (12 * (1 - Nu * Nu)));
+
+        // Degrau quase nulo: volta à laje plana (os elos não mudam a flexão).
+        var thin = new StructuralModel();
+        thin.SetPlate(new Plate(1, Square, 0.12, Concrete, 0.5) { Regions = new[] { new SlabRegion(SlabRegionKind.Recess, box) { Offset = -0.0001 } } });
+        thin.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+        var thinModel = AnalysisModel.Build(thin).Model;
+        SimplySupport(thinModel);
+        Near(flat, Centre(thinModel, LinearStaticAnalysis.Run(thinModel, thinModel.LoadCases[0])), relative: 0.01);
+
+        // Degrau de 0,10 m: o anel em volta e o miolo rebaixado trabalham como binário de membrana, e a laje enrijece.
+        var w = Centre(analysis, r);
+        Assert.InRange(w, 0.7 * flat, 0.95 * flat);
+    }
+
+    /// <summary>
+    /// Fator de rigidez da placa (formato 33, NBR 6118 15.7.3): D = f·E·t³/12(1−ν²), então a flecha da laje apoiada é a
+    /// de Timoshenko e Woinowsky-Krieger (2ª ed., art. 30, tabela 8) dividida por f, também numa região maciça.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fator_de_rigidez_divide_a_flecha(bool region)
+    {
+        double Deflection(double factor)
+        {
+            var model = new StructuralModel();
+            model.SetPlate(new Plate(1, Square, region ? 0.10 : 0.12, Concrete, 0.5)
+            {
+                StiffnessFactor = factor,
+                Regions = region ? new[] { new SlabRegion(SlabRegionKind.Solid, Square) { Thickness = 0.12 } } : null,
+            });
+            model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+            var analysis = AnalysisModel.Build(model).Model;
+            SimplySupport(analysis);
+            var r = LinearStaticAnalysis.Run(analysis, analysis.LoadCases[0]);
+            return -r.Displacement(analysis.Nodes.Single(n => Math.Abs(n.X - A / 2) < 1e-9 && Math.Abs(n.Y - A / 2) < 1e-9).Id).Uz;
+        }
+
+        var flat = 0.00406 * Q * Math.Pow(A, 4) / (Ev * 0.12 * 0.12 * 0.12 / (12 * (1 - Nu * Nu)));
+        Near(flat, Deflection(1), relative: 0.01);
+        Near(flat / 0.4, Deflection(0.4), relative: 0.01);
+    }
+
     /// <summary>Tipo ainda sem modelo próprio (vigota) e rebaixo: calcula como maciça e avisa nas notas.</summary>
     [Fact]
     public void Tipo_unidirecional_e_rebaixo_ainda_avisam()
@@ -95,7 +192,7 @@ public class SlabTypeAnalysisTests
         var built = AnalysisModel.Build(model);
         Assert.All(built.Model.Shells, s => Assert.Equal(0.12, s.Thickness));
         Assert.Contains(built.Notes, n => n.Contains("PrecastJoist") && n.Contains("maciça") && n.Contains("entre-eixo"));
-        Assert.Contains(built.Notes, n => n.Contains("rebaixo"));
+        Assert.Contains(built.Notes, n => n.Contains("rebaixo") && n.Contains("deslocados"));
     }
 }
 
@@ -202,7 +299,7 @@ public class StripSlabTests
     private const double L = 6, Ev = 30e6, Gamma = 25, Q = 5, Im = 8e-4, Weight = 2.8, Topping = 0.05;
     private static readonly Material Concrete = new("concreto", Ev, Gamma, Ev / 2.4);
 
-    private static (StructuralModel Model, AnalysisModel Built) Build(double width, ShellLoadDirection direction = ShellLoadDirection.GlobalZ)
+    private static (StructuralModel Model, AnalysisModel Built) Build(double width, ShellLoadDirection direction = ShellLoadDirection.GlobalZ, double? topping = null)
     {
         var model = new StructuralModel();
         var outline = new[] { new Vector3(0, 0, 0), new Vector3(L, 0, 0), new Vector3(L, width, 0), new Vector3(0, width, 0) };
@@ -210,13 +307,13 @@ public class StripSlabTests
         {
             System = new SlabSystem(SlabType.HollowCore)
             {
-                Direction = new Vector3(1, 0, 0), Product = "LP 20", InertiaPerMeter = Im, SelfWeight = Weight, Topping = Topping,
+                Direction = new Vector3(1, 0, 0), Product = "LP 20", InertiaPerMeter = Im, SelfWeight = Weight, Topping = topping,
             },
         });
         model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, direction));
         model.AddLoadCase(new LoadCase("G", includeSelfWeight: true));
         var built = AnalysisModel.Build(model);
-        foreach (var n in built.Model.Nodes)
+        foreach (var n in built.Model.Nodes.Where(n => n.X < 1e-9 || n.X > L - 1e-9).ToList())
             built.Model.AddSupport(new Support(n, new[] { n.X < 1e-9, true, true, true, false, false }));
         return (model, built);
     }
@@ -225,7 +322,7 @@ public class StripSlabTests
     /// Alveolar de 6 m de vão por 2,4 m, em faixas de 0,40 m: seis faixas biapoiadas, sem casca. A flecha no meio é a da
     /// viga biapoiada com a inércia por metro, w = 5·q·L⁴/(384·E·I) (Hibbeler, Resistência dos Materiais, 7ª ed.,
     /// apêndice C), mais a parcela de cortante q·L²/(8·G·A_s), com A_s = 5/6 da faixa retangular equivalente (Timoshenko
-    /// e Gere, Mecânica dos Sólidos, vol. 1, seção 9.11); o peso é o do catálogo mais a capa (2,8 + 25·0,05 kN/m²) e a soma das reações fecha com q·área.
+    /// e Gere, Mecânica dos Sólidos, vol. 1, seção 9.11); sem capa, o peso é o do catálogo e a soma das reações fecha com q·área.
     /// </summary>
     [Fact]
     public void Alveolar_vira_faixas_biapoiadas_com_inercia_e_peso_do_catalogo()
@@ -247,16 +344,134 @@ public class StripSlabTests
         Near(5 * Q * Math.Pow(L, 4) / (384 * Ev * Im) + shear, -(mid.Uz - ends), relative: 1e-6);
 
         var g = LinearStaticAnalysis.Run(a, a.LoadCases[1]);
-        Near((Weight + Gamma * Topping) * L * 2.4, a.Nodes.Sum(n => g.Reaction(n.Id).Fz), relative: 1e-9);
+        Near(Weight * L * 2.4, a.Nodes.Sum(n => g.Reaction(n.Id).Fz), relative: 1e-9);
     }
 
-    /// <summary>Largura que não é múltipla da faixa (2,2 m): cinco faixas, a última leva até o contorno, e a carga fecha.</summary>
+    /// <summary>
+    /// Laje de 2,5 m de largura, que não é múltipla de 0,40 m: seis faixas de 2,5/6 m, e a soma das reações do peso próprio
+    /// fecha com o peso do catálogo na área inteira (equilíbrio; antes as faixas somavam 2,4 m).
+    /// </summary>
+    [Fact]
+    public void Faixas_somam_a_largura_inteira_da_laje()
+    {
+        var (_, built) = Build(2.5);
+        Assert.Equal(6, built.PlateRibs[1].Count);
+        var g = LinearStaticAnalysis.Run(built.Model, built.Model.LoadCases[1]);
+        Near(Weight * L * 2.5, built.Model.Nodes.Sum(n => g.Reaction(n.Id).Fz), relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Com capa de 0,05 m, a capa vira casca só de membrana (1/1000 da flexão e da cortante) e as faixas levam a inércia
+    /// inteira (ADR 00199): o peso soma catálogo e capa (2,8 + 25·0,05 kN/m²), e a carga num ponto de uma faixa fica nas
+    /// pontas dela, como na laje biapoiada em uma direção. A largura efetiva da carga concentrada fica com o projetista.
+    /// </summary>
+    [Fact]
+    public void Capa_em_casca_fica_so_com_a_membrana()
+    {
+        var (_, built) = Build(2.4, topping: Topping);
+        var a = built.Model;
+        Assert.NotEmpty(a.Shells);
+        Assert.All(a.Shells, sh => Assert.Equal(Topping, sh.Thickness));
+        Assert.All(a.Shells, sh => Assert.Equal(new ShellModifiers(Bending: 0.001, Shear: 0.001), sh.Modifiers));
+        Assert.All(built.PlateRibs[1], id => Assert.Equal(Im * 0.4, a.GetMember(id).Section.InertiaY, 12));
+        Assert.Contains(built.Notes, n => n.Contains("capa de 0,05 m em casca") || n.Contains("capa de 0.05 m em casca"));
+        var g = LinearStaticAnalysis.Run(a, a.LoadCases[1]);
+        Near((Weight + Gamma * Topping) * L * 2.4, a.Supports.Sum(sp => g.Reaction(sp.Node.Id).Fz), relative: 1e-9);
+
+        // 10 kN no meio da faixa da borda (y = 0,2): quase tudo nas pontas dela.
+        var point = a.Nodes.Single(n => Math.Abs(n.X - L / 2) < 1e-9 && Math.Abs(n.Y - 0.2) < 1e-9);
+        var p = LinearStaticAnalysis.Run(a, new LoadCase("P").Add(new NodalLoad(point, Fz: -10)));
+        var own = a.Supports.Where(sp => Math.Abs(sp.Node.Y - 0.2) < 1e-9).Sum(sp => p.Reaction(sp.Node.Id).Fz);
+        Near(10, a.Supports.Sum(sp => p.Reaction(sp.Node.Id).Fz), relative: 1e-9);
+        Assert.InRange(own, 9.5, 10.5);
+    }
+
+    /// <summary>
+    /// Steel deck de 6 m × 2,4 m com capa de 0,05 m e 10 kN num nó a 1 m do apoio, sobre a faixa do meio (y = 1,0). A
+    /// largura efetiva é a da EN 1994-1-1, 9.4.3 (fórmula 9.2, vão biapoiado): b_em = 2·h_c + 2·L_p·(1 − L_p/L) =
+    /// 0,1 + 2·1·(5/6) = 1,7667 m, centrada no nó. Cada faixa leva P vezes a parte da largura dela dentro de b_em: as três
+    /// do meio, 0,40/1,7667; as de y = 0,2 e 1,8, 0,2833/1,7667; a de y = 2,2, nada. Sem a largura, a carga fica no nó.
+    /// </summary>
+    [Fact]
+    public void Carga_concentrada_no_steel_deck_vai_pela_largura_efetiva()
+    {
+        StructuralModel Deck()
+        {
+            var model = new StructuralModel();
+            var outline = new[] { new Vector3(0, 0, 0), new Vector3(L, 0, 0), new Vector3(L, 2.4, 0), new Vector3(0, 2.4, 0) };
+            var node = model.AddNode(1, 1.0, 1.0, 0);
+            model.SetPlate(new Plate(1, outline, 0.2, Concrete, 0.4)
+            {
+                System = new SlabSystem(SlabType.SteelDeck) { Direction = new Vector3(1, 0, 0), Product = "MF-75", InertiaPerMeter = Im, SelfWeight = Weight, Topping = Topping },
+            });
+            model.AddLoadCase(new LoadCase("P")).Add(new NodalLoad(node, Fz: -10));
+            return model;
+        }
+
+        double? seen = null;
+        var built = AnalysisModel.Build(Deck(), deckLoadWidth: (hc, lp, span, width) =>
+        {
+            Assert.Equal((Topping, 1.0, L, 2.4), (hc, lp, span, width));
+            return (seen = 2 * hc + 2 * lp * (1 - lp / span)).Value;
+        });
+        Near(0.1 + 2 * (5.0 / 6), seen!.Value, relative: 1e-12);
+        var a = built.Model;
+        Assert.Empty(a.LoadCases[0].NodalLoads);
+        Assert.Contains(built.Notes, n => n.Contains("largura efetiva"));
+        foreach (var n in a.Nodes.Where(n => n.X < 1e-9 || n.X > L - 1e-9).ToList())
+            a.AddSupport(new Support(n, new[] { n.X < 1e-9, true, true, true, false, false }));
+        var r = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
+        double Line(double y) => a.Supports.Where(sp => Math.Abs(sp.Node.Y - y) < 1e-9).Sum(sp => r.Reaction(sp.Node.Id).Fz);
+        var b = 0.1 + 2 * (5.0 / 6);
+        Near(10, a.Supports.Sum(sp => r.Reaction(sp.Node.Id).Fz), relative: 1e-9);
+        foreach (var y in new[] { 0.6, 1.0, 1.4 })
+            Near(10 * 0.4 / b, Line(y), relative: 0.02);
+        foreach (var y in new[] { 0.2, 1.8 })
+            Near(10 * (b / 2 - 0.6) / b, Line(y), relative: 0.02);
+        Assert.InRange(Line(2.2), -0.05, 0.05);
+
+        // Sem a largura (ou num alveolar), a carga continua no nó da capa.
+        Assert.Single(AnalysisModel.Build(Deck()).Model.LoadCases[0].NodalLoads);
+    }
+
+    /// <summary>
+    /// Alveolar com capa em dois vãos de 6 m, com viga de aço flexível no meio (x = 6): as faixas são biapoiadas de viga a
+    /// viga (ADR 00199), então a viga leva a área de influência, q·L·b, como na laje biapoiada (Martha, Análise de
+    /// Estruturas, 2. ed., 2017, cap. 3: reação q·L/2 em cada apoio). Com faixas e capa contínuas sobre a viga, ela
+    /// cedia e mandava carga para os apoios de fora (a viga mista do prédio de aço recebia 3/4 da área de influência).
+    /// </summary>
+    [Fact]
+    public void Faixas_biapoiadas_de_viga_a_viga_dao_a_area_de_influencia()
+    {
+        var model = new StructuralModel();
+        var outline = new[] { new Vector3(0, 0, 0), new Vector3(2 * L, 0, 0), new Vector3(2 * L, 2.4, 0), new Vector3(0, 2.4, 0) };
+        var a1 = model.AddNode(1, L, 0, 0);
+        var a2 = model.AddNode(2, L, 2.4, 0);
+        // Perfil leve: com faixas contínuas, a viga cederia e descarregaria nos apoios de fora.
+        model.AddMember(new Member(1, a1, a2, new Section("perfil", 1e-3, 2e-6, 2e-6, 1e-8), new Material("aço", 2e8, 0, 7.7e7)));
+        model.SetPlate(new Plate(1, outline, 0.2, Concrete, 0.4)
+        {
+            System = new SlabSystem(SlabType.HollowCore) { Direction = new Vector3(1, 0, 0), Product = "LP 20", InertiaPerMeter = Im, SelfWeight = Weight, Topping = Topping },
+        });
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+        var built = AnalysisModel.Build(model);
+        var a = built.Model;
+        Assert.Equal(12, built.PlateRibs[1].Count); // 6 faixas cortadas na viga
+        Assert.Contains(built.Notes, n => n.Contains("de viga a viga"));
+        foreach (var n in a.Nodes.Where(n => n.X < 1e-9 || n.X > 2 * L - 1e-9 || (Math.Abs(n.X - L) < 1e-9 && (n.Y < 1e-9 || n.Y > 2.4 - 1e-9))))
+            a.AddSupport(new Support(n, new[] { n.X < 1e-9, n.X < 1e-9 && n.Y < 1e-9, true, false, false, n.X < 1e-9 && n.Y < 1e-9 }));
+        var r = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
+        var beam = a.Supports.Where(sp => Math.Abs(sp.Node.X - L) < 1e-9).Sum(sp => r.Reaction(sp.Node.Id).Fz);
+        Near(Q * L * 2.4, beam, relative: 0.03);
+    }
+
+    /// <summary>Largura que não é múltipla da faixa (2,2 m): seis faixas de 2,2/6 m até o contorno, e a carga fecha.</summary>
     [Fact]
     public void Ultima_faixa_leva_ate_o_contorno()
     {
         var (_, built) = Build(2.2, ShellLoadDirection.LocalZ);
         var a = built.Model;
-        Assert.Equal(5, built.PlateRibs[1].Count);
+        Assert.Equal(6, built.PlateRibs[1].Count);
         var q = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
         Near(Q * L * 2.2, Math.Abs(a.Nodes.Sum(n => q.Reaction(n.Id).Fz)), relative: 1e-9);
     }

@@ -31,7 +31,7 @@ public static class PurlinTemplates
 
         var a = model.Members.FirstOrDefault(m => m.Id == support) ?? throw new ArgumentException($"Barra {support} fora do modelo.");
         var first = model.Members.FirstOrDefault(m => m.Id == purlins[0]) ?? throw new ArgumentException($"Barra {purlins[0]} fora do modelo.");
-        var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça formada a frio de catálogo.");
+        var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça de catálogo (formada a frio ou U laminado).");
         var (plane, up, top) = WebPlane(model, node, first, a);
         var (w, h) = (l.Width / 2, l.Height(s));
         double V(double height) => up * (top + height);
@@ -54,6 +54,12 @@ public static class PurlinTemplates
             var (pp, pu, _) = WebPlane(model, node, p, a);
             var u = PurlinLayout.Gap + l.EndDistance;
             ops.Add(new CutOperation(ops.Count + 1, p.Id, PurlinLayout.Gap) { Name = $"Corte da terça {p.Id}" });
+            if (l.Welded)
+            {
+                ops.Add(new WeldOperation(ops.Count + 1, 1, p.Id, true, new FilletWeld(s.Thickness, PurlinLayout.WebWeld(s), BracingDesign.Fw)) { Name = $"Solda da terça {p.Id} na chapa" });
+                continue;
+            }
+
             ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Bolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
                 Place(p.Id, pp, u, pu * (top + PurlinLayout.BoltHeight(s)), -s.Eccentricity), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
         }
@@ -63,6 +69,177 @@ public static class PurlinTemplates
             MemberModels = purlins.Select(p => new ConnectionMemberModel(p, ForceComponents.N | ForceComponents.Vy | ForceComponents.Vz)).ToList(),
             Template = nameof(Cleat),
         };
+    }
+
+    /// <summary>
+    /// Linha de corrente: as barras redondas <paramref name="rods"/> passam por um furo na alma da terça
+    /// <paramref name="purlin"/> (diâmetro da barra + 1,5 mm, no eixo do nó) e fecham com porca e arruela. O mesmo vale
+    /// para o X de barra redonda da cobertura na alma da viga I (arruela biselada do lado em que a barra chega inclinada). As outras
+    /// partes da terça contínua no nó vão em <paramref name="others"/>.
+    /// </summary>
+    // shortcut: porcas e arruelas não viram peça (o formato não tem porca); o furo é só dado e a vista não o recorta.
+    public static GenericConnection SagRod(StructuralModel model, int id, int node, int purlin, IReadOnlyList<int> rods, IReadOnlyList<int>? others = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(rods);
+        if (rods.Count == 0)
+        {
+            throw new ArgumentException("A linha de corrente precisa de ao menos uma barra.");
+        }
+
+        var d = rods.Select(r => model.Members.FirstOrDefault(m => m.Id == r) is { } m ? SagRodDesign.Diameter(m) : null).Max()
+            ?? throw new ArgumentException("As correntes precisam ser barras redondas de catálogo.");
+        var ops = new ConnectionOperation[] { new HoleOperation(1, -purlin, 0, 0, d + 0.0015) { Name = "Furo da corrente" } };
+        return new GenericConnection(id, node, purlin, rods[0], SupportFace.ColumnWeb, ops, [.. rods.Skip(1), .. others ?? []])
+        {
+            MemberModels = rods.Select(r => new ConnectionMemberModel(r, ForceComponents.N)).ToList(),
+            Template = nameof(SagRod),
+        };
+    }
+
+    /// <summary>
+    /// Mão-francesa (<see cref="FlyBraceDesign"/>): em cada terça <paramref name="purlins"/> que apoia na tesoura
+    /// <paramref name="rafter"/> (viga I), uma cantoneira a 45° no plano da alma da terça, aparafusada nela à altura do eixo
+    /// e, embaixo, numa chapa soldada na alma e na mesa inferior da tesoura, do lado da terça.
+    /// </summary>
+    // shortcut: a cantoneira fica no plano do eixo da terça (a vista a cruza com a alma); afastar pela espessura da alma
+    // quando a terça for desenhada na face de cima da tesoura.
+    public static GenericConnection FlyBrace(StructuralModel model, int id, int node, int rafter, IReadOnlyList<int> purlins, FlyBraceLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(purlins);
+        ArgumentNullException.ThrowIfNull(l);
+        var r = model.Members.FirstOrDefault(m => m.Id == rafter) ?? throw new ArgumentException($"Barra {rafter} fora do modelo.");
+        var (inner, outer, low, reach) = FlyGeometry(r).Geometry ?? throw new ArgumentException("A mão-francesa precisa de tesoura em perfil I de catálogo.");
+        var ops = new List<ConnectionOperation>();
+        var axes = r.LocalAxes();
+        var ry = new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]);
+        foreach (var p in purlins)
+        {
+            var purlin = model.Members.First(m => m.Id == p);
+            var side = Vector3.Dot(BracingTemplates.Away(purlin, node), ry) >= 0 ? 1.0 : -1.0;
+            var at = (inner + outer) / 2;
+            var plate = ops.Count + 1;
+            ops.Add(new PlateOperation(plate, [(side * inner, low), (side * outer, low), (side * outer, low + 0.08), (side * inner, low + 0.08)],
+                FlyBraceLayout.Fin, BracingDesign.Steel, new PartPlacement(rafter, -FlyBraceLayout.Fin / 2, 0, 0, PartPlane.YZ)) { Name = "Chapa da mão-francesa" });
+            ops.Add(new WeldOperation(ops.Count + 1, plate, rafter, true, new FilletWeld(0.005, outer - inner + 0.08, BracingDesign.Fw)) { Name = "Solda da chapa na tesoura" });
+            var angle = ops.Count + 1;
+            ops.Add(new ProfileOperation(angle, l.Angle, BracingDesign.Steel, reach * Math.Sqrt(2), new PartPlacement(p, at + reach, 0, 0, PartPlane.XZ, -0.75 * Math.PI)) { Name = "Mão-francesa" });
+            var group = new BoltGroup(l.Bolt, BracingDesign.Grade, 1, 1, 0, 0, l.Edge, l.Edge);
+            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at + reach, 0, 0, PartPlane.XZ), [angle, -p]) { Name = "Parafuso na terça" });
+            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at, 0, low + 0.04, PartPlane.XZ), [angle, plate]) { Name = "Parafuso na chapa" });
+        }
+
+        return new GenericConnection(id, node, rafter, purlins[0], SupportFace.ColumnWeb, ops, purlins.Skip(1).ToList()) { Template = nameof(FlyBrace) };
+    }
+
+    /// <summary>
+    /// Medidas da mão-francesa na tesoura <paramref name="rafter"/> (m): faixa lateral da chapa (t_w/2 a b_f/2), face de
+    /// cima da mesa inferior (−(d/2 − t_f)) e projeção horizontal a da cantoneira a 45° (até 40 mm acima dela); e h_o = d − t_f.
+    /// </summary>
+    internal static ((double Inner, double Outer, double Low, double Reach)? Geometry, double H0) FlyGeometry(Member rafter)
+    {
+        if (ConnectionChecks.Dimension(rafter, "d") is not { } d || ConnectionChecks.Dimension(rafter, "bf") is not { } bf
+            || ConnectionChecks.Dimension(rafter, "tw") is not { } tw || ConnectionChecks.Dimension(rafter, "tf") is not { } tf)
+        {
+            return (null, 0);
+        }
+
+        var h = d / 2 - tf;
+        return ((tw / 2, bf / 2, -h, h - 0.04), d - tf);
+    }
+
+    /// <summary>Tesoura, terças, cantoneira e medidas de uma <see cref="FlyBrace"/>; nulo para outra ligação.</summary>
+    public static (Member Rafter, IReadOnlyList<Member> Purlins, FlyBraceLayout Layout, double Length, double Reach, double H0)? ReadFlyBrace(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (c.Template != nameof(FlyBrace) || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } rafter
+            || FlyGeometry(rafter) is not ({ }, var h0)
+            || c.Operations.OfType<ProfileOperation>().FirstOrDefault() is not { } angle || c.Operations.OfType<BoltOperation>().FirstOrDefault() is not { } bolt)
+        {
+            return null;
+        }
+
+        var purlins = new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(i => model.Members.FirstOrDefault(m => m.Id == i)).OfType<Member>().ToList();
+        return (rafter, purlins, new FlyBraceLayout(angle.Profile, bolt.Layout.Diameter), angle.Length, angle.Length / Math.Sqrt(2), h0);
+    }
+
+    /// <summary>
+    /// A barra atravessada (terça, ou viga I no X de barra redonda da cobertura), a espessura da alma dela e as barras
+    /// redondas de uma <see cref="SagRod"/>; nulo para outra ligação.
+    /// </summary>
+    public static (Member Purlin, double Web, IReadOnlyList<Member> Rods, double Diameter)? ReadSagRod(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (c.Template != nameof(SagRod) || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } purlin
+            || (PurlinDesign.Section(purlin)?.Thickness ?? ConnectionChecks.Dimension(purlin, "tw")) is not { } s)
+        {
+            return null;
+        }
+
+        var rods = new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(i => model.Members.FirstOrDefault(m => m.Id == i))
+            .Where(m => m is not null && SagRodDesign.Diameter(m) is not null).Select(m => m!).ToList();
+        return rods.Count == 0 ? null : (purlin, s, rods, rods.Max(r => SagRodDesign.Diameter(r)!.Value));
+    }
+
+    /// <summary>
+    /// A chapa de apoio de <see cref="Cleat"/> ou <see cref="Lap"/> que cruza uma chapa de outra ligação do nó (a chapa de
+    /// topo do pilar no beiral, mais alta que a mesa da tesoura): a base sobe até a face de cima dessa chapa, onde é soldada.
+    /// Os parafusos ficam onde estão; se não sobra a distância à borda abaixo deles, a chapa e os parafusos sobem juntos o
+    /// que falta.
+    /// </summary>
+    // shortcut: a verificação segue com o braço da altura cheia (BoltHeight) e a solda no apoio, a favor da segurança; ler a base subida quando a chapa curta pesar.
+    public static GenericConnection Clear(StructuralModel model, GenericConnection c, IEnumerable<SteelConnection> others)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(others);
+        var weld = c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == c.SupportingMember);
+        var plate = c.Operations.OfType<PlateOperation>().FirstOrDefault(p => p.Id == weld?.Part);
+        if (c.Template is not (nameof(Cleat) or nameof(Lap)) || plate is null)
+        {
+            return c;
+        }
+
+        var f = ConnectionGeometry.Frame(model, c.Node, plate.At);
+        double V(Vector3 p) => Vector3.Dot(p - f.Origin, f.V);
+        var vs = plate.Outline.Select(q => q.V).Distinct().ToList();
+        var (bottom, top) = (vs.MinBy(Math.Abs), vs.MaxBy(Math.Abs));
+        var up = Math.Sign(top - bottom);
+        var mine = ConnectionGeometry.Plates(model, c).First(p => p.Part == plate.Id).Faces;
+        var points = mine.SelectMany(x => x).ToList();
+        var need = others.Where(o => o.Node == c.Node && o.Id != c.Id).SelectMany(o => ConnectionInterference.Plates(model, o))
+            .SelectMany(p => ConnectionInterference.Bodies(p.Faces))
+            .Where(b => ConnectionInterference.Penetration(mine, points, b, [.. b.SelectMany(x => x)]) is not null)
+            .Select(b => b.SelectMany(x => x).Max(p => up * V(p)))
+            .DefaultIfEmpty(up * bottom).Max();
+        if (need <= up * bottom)
+        {
+            return c;
+        }
+
+        // O parafuso mais baixo (grupo centrado na altura dele) precisa da distância à borda acima da base nova.
+        var lowest = c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(plate.Id))
+            .Select(b => Math.Abs(b.At.Plane == PartPlane.XY ? b.At.Y : b.At.Z) - (b.Layout.Rows - 1) * b.Layout.Pitch / 2 - b.Layout.EndDistance)
+            .DefaultIfEmpty(up * (top + bottom) / 2).Min();
+        // Sem a distância à borda (topo de pilar do joelho, chapa de extremidade da cumeeira): a chapa e os parafusos sobem
+        // juntos, a terça apoiada em cima da outra chapa.
+        // shortcut: a verificação segue com o braço BoltHeight, sem a subida (alguns centímetros); somar a subida ao braço da cortante lateral se pesar.
+        var lift = Math.Max(0, need - lowest);
+        var raised = plate with { Outline = [.. plate.Outline.Select(q => q.V == bottom ? (q.U, up * need) : q.V == top ? (q.U, top + up * lift) : q)] };
+        ConnectionOperation Lift(ConnectionOperation o) => o switch
+        {
+            _ when o.Id == plate.Id => raised,
+            BoltOperation b when lift > 0 && b.Parts.Contains(plate.Id) => b with
+            {
+                At = b.At.Plane == PartPlane.XY ? b.At with { Y = b.At.Y + Math.Sign(b.At.Y) * lift } : b.At with { Z = b.At.Z + Math.Sign(b.At.Z) * lift },
+            },
+            _ => o,
+        };
+        return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face,
+            [.. c.Operations.Select(Lift)], c.OtherMembers) { MemberModels = c.MemberModels, Template = c.Template };
     }
 
     /// <summary>
@@ -127,7 +304,7 @@ public static class PurlinTemplates
         ArgumentNullException.ThrowIfNull(l);
         var ma = model.Members.FirstOrDefault(m => m.Id == a) ?? throw new ArgumentException($"Barra {a} fora do modelo.");
         var mb = model.Members.FirstOrDefault(m => m.Id == b) ?? throw new ArgumentException($"Barra {b} fora do modelo.");
-        var s = PurlinDesign.Section(ma) ?? throw new ArgumentException($"A barra {a} não é terça formada a frio de catálogo.");
+        var s = PurlinDesign.Section(ma) ?? throw new ArgumentException($"A barra {a} não é terça de catálogo (formada a frio ou U laminado).");
         if (Vector3.Dot(Direction(ma, node), Direction(mb, node)) > -0.99)
         {
             throw new ArgumentException($"As terças {a} e {b} não estão em linha.");
@@ -198,9 +375,18 @@ public static class PurlinTemplates
         {
             var p = model.Members.FirstOrDefault(m => m.Id == id);
             var bolts = ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Contains(cleat.Id) && b.Parts.Contains(-id));
-            if (p is null || p.Design?.Role != MemberRole.Purlin || PurlinDesign.Section(p) is not { } s || bolts is null || bolts.Layout.Columns != 1)
+            var onPurlin = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == id && w.Part == cleat.Id);
+            if (p is null || p.Design?.Role != MemberRole.Purlin || PurlinDesign.Section(p) is not { } s || (bolts is null && onPurlin is null) || bolts?.Layout.Columns > 1)
             {
                 return [];
+            }
+
+            if (bolts is null)
+            {
+                // Soldada: a largura da chapa devolve a distância além da ponta (b = 2·(folga + 2·e)).
+                var e = Math.Round((cleat.Outline.Max(q => q.U) - PurlinLayout.Gap) / 2, 6);
+                reads.Add(new PurlinRead(p, s, new PurlinLayout(0, 0, 0, e, cleat.Thickness, weld.Weld.Leg)));
+                continue;
             }
 
             var g = bolts.Layout;
@@ -221,7 +407,9 @@ public static class PurlinTemplates
         var here = model.Members.Where(m => m.Start.Id == node || m.End.Id == node).OrderBy(m => m.Id).ToList();
         var purlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null && !existing.Contains((node, m.Id))).ToList();
         // No beiral (pilar e tesoura no nó) a terça se apoia na tesoura: a barra mais deitada primeiro.
-        var support = here.Where(m => m.Design?.Role != MemberRole.Purlin && ConnectionChecks.Dimension(m, "d") is not null)
+        // Apoio: perfil I, ou banzo de treliça em cantoneira (simples ou 2L) ou tubo, com a chapa na face de cima.
+        var support = here.Where(m => m.Design?.Role != MemberRole.Purlin
+                && (ConnectionChecks.Dimension(m, "d") is not null || (m.Section.Bounds is not null && BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle } or { Tube: true })))
             // Longarina (terça de fechamento lateral): sem barra deitada, apoia no pilar.
             .Where(m => purlins.Count > 0 && Math.Abs(Vector3.Dot(Direction(m, node), Direction(purlins[0], node))) < 0.5)
             .OrderBy(m => Math.Abs(Direction(m, node).Z)).FirstOrDefault();
@@ -263,9 +451,17 @@ public static class PurlinTemplates
         }
 
         var web = lying ? y : z;
-        if (web.Z < 0)
+        var flip = web.Z < 0;
+        if (flip)
         {
             web *= -1;
+        }
+
+        // Banzo em cantoneira ou tubo: da linha do eixo à face de cima, pelo retângulo envolvente da seção.
+        if (ConnectionChecks.Dimension(support, "d") is null && support.Section.Bounds is { } b)
+        {
+            var (lo, hi) = lying ? (b.YMin, b.YMax) : (b.ZMin, b.ZMax);
+            d = flip ? -lo : hi;
         }
 
         return (plane, Vector3.Dot(f.V, web) >= 0 ? 1 : -1, d);

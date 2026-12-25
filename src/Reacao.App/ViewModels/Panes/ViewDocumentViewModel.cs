@@ -59,6 +59,14 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private IReadOnlyDictionary<int, string>? _memberHoverNotes;
 
+    /// <summary>Cor de cada nó com ligação pelo aproveitamento da verificação (aba Ligações); nula sem marcas.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, uint>? _nodeColorOverride;
+
+    /// <summary>Barras pintadas pela tensão normal elástica: o maior |σ| da escala (kN/m²); nulo sem a vista das tensões.</summary>
+    [ObservableProperty]
+    private double? _stressLegend;
+
     /// <summary>Máscaras DWG ligadas (barra de status) e os segmentos delas no modelo.</summary>
     [ObservableProperty]
     private bool _showUnderlay = true;
@@ -525,6 +533,20 @@ public sealed partial class ViewDocumentViewModel : Document
     private (double, double, Vec3, double, double, double, Projection) _frameKey;
 
     /// <summary>Enquadra o modelo (agora, se o tamanho já é conhecido; senão no próximo quadro).</summary>
+    /// <summary>
+    /// Enquadra os pontos dados (os elementos de uma mensagem), com folga; uma caixa mínima de 2 m para um nó só não
+    /// virar zoom infinito. Antes de a vista ter tamanho, não faz nada.
+    /// </summary>
+    public void FitTo(IReadOnlyList<Vec3> points)
+    {
+        if (points.Count == 0 || Viewport.Width <= 0 || Viewport.Height <= 0)
+            return;
+        var b = points.Aggregate(Bounds3.Empty, (box, p) => box.Include(p));
+        var pad = new Vec3(1, 1, 1);
+        Camera.Fit(new Bounds3(b.Min - pad, b.Max + pad), Viewport.Width, Viewport.Height, 0.25);
+        Invalidate();
+    }
+
     public void FitAll()
     {
         if (Viewport.Width > 0 && Viewport.Height > 0)
@@ -753,14 +775,23 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (e.PropertyName == nameof(InteractionState.Tool))
             SnapPreview = null;
-        if (e.PropertyName == nameof(InteractionState.Typed))
+        if (e.PropertyName is nameof(InteractionState.Typed) or nameof(InteractionState.Measured) or nameof(InteractionState.Flagged))
             Redraw();
         if (e.PropertyName is nameof(InteractionState.LastPoint) or nameof(InteractionState.Tool))
             OnPropertyChanged(nameof(ShowDynamicInput));
         if (e.PropertyName == nameof(InteractionState.Prompt))
             ToolPrompt = Interaction.Prompt;
 
-        if (e.PropertyName is nameof(InteractionState.Selection) or nameof(InteractionState.Tool) or nameof(InteractionState.Filter) or nameof(InteractionState.Outline))
+        // A seleção só muda o quadro quando há diagramas (eles seguem as barras escolhidas); sem resultado, o desenho
+        // pinta a seleção por cima do quadro, e refazê-lo levava centenas de ms num modelo de milhares de barras.
+        if (e.PropertyName == nameof(InteractionState.Selection))
+        {
+            if (Results?.Overlay is not null)
+                Invalidate();
+            else
+                Redraw();
+        }
+        if (e.PropertyName is nameof(InteractionState.Tool) or nameof(InteractionState.Filter) or nameof(InteractionState.Outline))
             Invalidate();
     }
 
@@ -827,7 +858,17 @@ public sealed partial class ViewDocumentViewModel : Document
         if (h.Kind == PickKind.Node && _document.Nodes.TryGetValue(h.Id, out var n))
             return _l.Format("hover.node", h.Id, FormatPoint(new Vec3(n.X, n.Y, n.Z)));
         if (h.Kind == PickKind.Member && _scene.Members.FirstOrDefault(m => m.Id == h.Id) is { } m)
-            return _l.Format("hover.member", h.Id, m.SectionName, ((m.End - m.Start).Length).ToString("0.00", _l.Culture));
+        {
+            var text = _l.Format("hover.member", h.Id, m.SectionName, ((m.End - m.Start).Length).ToString("0.00", _l.Culture));
+            // Quanto a barra recebe dos panos no caso ativo: a mesma repartição que a vista desenha (pontos no meio de 25 trechos).
+            var panels = _scene.PanelBeamLoads.Where(p => p.MemberId == h.Id).ToList();
+            if (panels.Count == 0)
+                return text;
+            var length = (m.End - m.Start).Length;
+            var total = panels.Aggregate(Vec3.Zero, (sum, p) => sum + p.Direction * (p.Values.Sum() * length / p.Values.Count));
+            return _l.Format("hover.member.panel", text, total.Length.ToString("0.##", _l.Culture));
+        }
+
         return "";
     }
 

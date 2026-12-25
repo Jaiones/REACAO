@@ -133,6 +133,7 @@ public static class ResultSampler
             }
         }
 
+        WarmElasticLines(scene, state);
         foreach (var m in scene.Members)
         {
             if (Displacements(state, m.Id, (m.End - m.Start).Length) is not { } us)
@@ -191,22 +192,57 @@ public static class ResultSampler
         System.Collections.Concurrent.ConcurrentDictionary<(int, double), Vec3[]?>> ElasticLines = new();
 
     /// <summary>Deslocamentos reais (m) nos <see cref="DeformedSamples"/> + 1 pontos da barra; nulo sem resultado.</summary>
-    private static Vec3[]? Displacements(ResultState state, int memberId, double length) =>
-        ElasticLines.GetOrCreateValue(state.State!).GetOrAdd((memberId, length), _ =>
-        {
-            var us = new Vec3[DeformedSamples + 1];
-            try
-            {
-                for (var i = 0; i <= DeformedSamples; i++)
-                    us[i] = DeflectionAt(state, memberId, length * i / DeformedSamples) ?? Vec3.Zero;
-            }
-            catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
-            {
-                return null;
-            }
+    internal static Vec3[]? Displacements(ResultState state, int memberId, double length) =>
+        ElasticLines.GetOrCreateValue(state.State!).GetOrAdd((memberId, length), _ => ElasticLine(state, memberId, length));
 
-            return us;
-        });
+    /// <summary>O mesmo de <see cref="Displacements"/>, sem guardar (a verificação passa por milhares de combinações uma vez só).</summary>
+    internal static Vec3[]? ElasticLine(ResultState state, int memberId, double length)
+    {
+        if (state.State is null)
+            return null;
+        var us = new Vec3[DeformedSamples + 1];
+        try
+        {
+            // Os pontos de cada trecho calculado de uma vez (a integral até a ponta do trecho sai uma vez só).
+            var located = Enumerable.Range(0, DeformedSamples + 1).Select(i => state.Locate(memberId, length * i / DeformedSamples)).ToArray();
+            foreach (var group in located.Select((p, i) => (p.Member, p.X, I: i)).GroupBy(p => p.Member))
+            {
+                var xs = group.Select(p => p.X).ToArray();
+                IReadOnlyList<MemberPointDisplacement>? along = state.State switch
+                {
+                    AnalysisResult r => r.DeflectionsAlong(group.Key, xs),
+                    CombinedResult r => r.DeflectionsAlong(group.Key, xs),
+                    _ => null,
+                };
+                var k = 0;
+                foreach (var p in group)
+                {
+                    us[p.I] = along is not null ? Of(along[k]) : DeflectionAt(state.State!, p.Member, p.X) ?? Vec3.Zero;
+                    k++;
+                }
+            }
+        }
+        catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+
+        return us;
+    }
+
+    /// <summary>
+    /// Calcula de uma vez, em paralelo, as linhas elásticas que faltam do estado: barra a barra, a primeira vista de um caso
+    /// num modelo com milhares de barras travava a janela por segundos. As contas só leem o resultado.
+    /// </summary>
+    private static void WarmElasticLines(SceneModel scene, ResultState state)
+    {
+        if (state.State is not { } s)
+            return;
+        var cache = ElasticLines.GetOrCreateValue(s);
+        var missing = scene.Members.Where(m => !cache.ContainsKey((m.Id, (m.End - m.Start).Length))).ToList();
+        if (missing.Count > 1)
+            Parallel.ForEach(missing, m => Displacements(state, m.Id, (m.End - m.Start).Length));
+    }
 
     /// <summary>Monta o desenho do estado: deformada (fator dado; zero = sem deformada), diagrama e reações.</summary>
     public static ResultOverlay Build(SceneModel scene, ResultState state, double deformedScale, DiagramQuantity quantity, bool reactions,
@@ -215,6 +251,7 @@ public static class ResultSampler
         var deformed = new List<DeformedLine>();
         if (deformedScale != 0 && state.State is { } s)
         {
+            WarmElasticLines(scene, state);
             foreach (var m in scene.Members)
             {
                 // 21 pontos por barra: a cor muda ao longo da barra sem degraus visíveis.

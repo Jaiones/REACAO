@@ -115,6 +115,13 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private Material? _material;
 
+    // Perfil de madeira ou de concreto não fica com o aço da barra anterior (e vice-versa).
+    partial void OnSectionChanged(Section? value)
+    {
+        if (value is not null && Reacao.Editor.Catalog.MaterialChoices.Matching(value, Materials, Material) is { } m)
+            Material = m;
+    }
+
     /// <summary>Barra encadeada: o fim de uma é o começo da próxima.</summary>
     [ObservableProperty]
     private bool _chain = true;
@@ -605,6 +612,9 @@ public sealed partial class ToolOptions : ObservableObject
         Section = known;
     }
 
+    /// <summary>As listas foram refeitas: quem mostra as mesmas listas repõe as suas escolhas.</summary>
+    public event Action? Refreshed;
+
     /// <summary>Atualiza as listas pelo documento e pelo idioma, mantendo as escolhas quando possível.</summary>
     public void Refresh(ModelDocument document, Localizer l)
     {
@@ -633,14 +643,9 @@ public sealed partial class ToolOptions : ObservableObject
 
         var keepMaterial = Material?.Name;
         Materials.Clear();
-        foreach (var m in document.MaterialsInUse.OrderBy(m => m.Name, StringComparer.Ordinal))
+        // Em uso, todos os aços, os concretos usuais e as madeiras da NBR 7190-1.
+        foreach (var m in Reacao.Editor.Catalog.MaterialChoices.For(document))
             Materials.Add(m);
-        // Todos os aços do catálogo, não só os dois mais comuns (tela de 06/12).
-        foreach (var g in new[] { SteelGrades.A572Grade50, SteelGrades.A36 }.Concat(SteelGrades.All))
-        {
-            if (Materials.All(m => m.Name != g.Name))
-                Materials.Add(g.ToCoreMaterial());
-        }
 
         Material = Materials.FirstOrDefault(m => m.Name == keepMaterial) ?? Materials.First();
 
@@ -671,7 +676,7 @@ public sealed partial class ToolOptions : ObservableObject
             SupportTiles.Add(new LoadTile(l["support." + t.ToString().ToLowerInvariant()], t) { IsSelected = !CustomSupport && t == support });
         SupportTiles.Add(new LoadTile(l["support.custom"], "custom") { IsSelected = CustomSupport });
         BuildTiles(l);
-
+        Refreshed?.Invoke();
     }
 
     private static string? MostUsed(ModelDocument d) =>
@@ -730,12 +735,14 @@ public sealed partial class ToolRunner : ObservableObject
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
     public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.UnderlayMeasure or ToolMode.UnderlayMove or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
     public static ElementKinds PickKinds(ToolMode t) => t switch
     {
-        ToolMode.Support or ToolMode.NodalLoad or ToolMode.ShellLoad => ElementKinds.Nodes,
+        ToolMode.Support or ToolMode.NodalLoad => ElementKinds.Nodes,
+        // Laje (placa) só vira cascas no cálculo: a carga vai na laje inteira; cascas soltas pelos nós.
+        ToolMode.ShellLoad => ElementKinds.Nodes | ElementKinds.Plates,
         ToolMode.MemberLoad => ElementKinds.Members,
         _ => ElementKinds.All,
     };
@@ -763,7 +770,7 @@ public sealed partial class ToolRunner : ObservableObject
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening)
             _i.Selection = SelectionSet.Empty;
         _outline.Clear();
         _i.Outline = [];
@@ -788,12 +795,9 @@ public sealed partial class ToolRunner : ObservableObject
             return;
         }
 
-        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel && _outline.Count >= 3)
+        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening && _outline.Count >= 3)
         {
-            if (_i.Tool == ToolMode.Plate)
-                FinishPlate();
-            else
-                FinishPanel();
+            FinishOutline();
             return;
         }
 
@@ -803,7 +807,7 @@ public sealed partial class ToolRunner : ObservableObject
     /// <summary>Esc: volta uma etapa; na primeira, sai da ferramenta.</summary>
     public void Escape()
     {
-        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel && _outline.Count > 0)
+        if (_i.Tool is ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening && _outline.Count > 0)
         {
             // Esc tira o último canto; sem cantos, sai.
             _outline.RemoveAt(_outline.Count - 1);
@@ -836,10 +840,10 @@ public sealed partial class ToolRunner : ObservableObject
             case ToolMode.Node:
                 return PlaceNode(p);
 
-            case ToolMode.Plate or ToolMode.LoadPanel:
-                // Clique no primeiro canto (com três ou mais) fecha o contorno e gera a placa ou o pano.
+            case ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening:
+                // Clique no primeiro canto (com três ou mais) fecha o contorno e gera a placa, o pano ou a abertura.
                 if (_outline.Count >= 3 && (p - _outline[0]).Length < 1e-3)
-                    return _i.Tool == ToolMode.Plate ? FinishPlate() : FinishPanel();
+                    return FinishOutline();
                 if (_outline.Count > 0 && (p - _outline[^1]).Length < 1e-3)
                     return false;
                 _outline.Add(p);
@@ -978,6 +982,7 @@ public sealed partial class ToolRunner : ObservableObject
                 var d = p - _first!.Value;
                 var c = _l.Culture;
                 Message = _l.Format("tool.measure.result", Length(d), d.X.ToString("0.000", c), d.Y.ToString("0.000", c), d.Z.ToString("0.000", c));
+                _i.Measured = (_first.Value, p);
                 Step = 0;
                 _first = null;
                 _i.LastPoint = null;
@@ -1009,8 +1014,21 @@ public sealed partial class ToolRunner : ObservableObject
                 break;
             case ToolMode.ShellLoad when _activeCase() is { } key:
                 var shells = PlateEdits.ShellsWithin(_session.Document, picked.Nodes.ToHashSet());
-                _session.History.Execute(PlateEdits.AddPressure(key, shells, Options.SurfaceLoad,
-                    Options.SurfaceNormal ? Core.Model.ShellLoadDirection.LocalZ : Core.Model.ShellLoadDirection.GlobalZ));
+                var direction = Options.SurfaceNormal ? Core.Model.ShellLoadDirection.LocalZ : Core.Model.ShellLoadDirection.GlobalZ;
+                if (picked.Plates.Count > 0)
+                {
+                    var edit = PlateEdits.AddPressure(key, shells, Options.SurfaceLoad, direction);
+                    var plates = picked.Plates.ToList();
+                    _session.History.Execute(edit with
+                    {
+                        Apply = d => plates.Aggregate(shells.Count > 0 ? edit.Apply(d) : d,
+                            (doc, p) => PlateEdits.AddPlatePressure(p, key, Options.SurfaceLoad, direction).Apply(doc)),
+                    });
+                    Message = _l.Format("tool.shellLoad.plates", plates.Count);
+                    break;
+                }
+
+                _session.History.Execute(PlateEdits.AddPressure(key, shells, Options.SurfaceLoad, direction));
                 Message = shells.Count == 0 ? _l["tool.shellLoad.none"] : _l.Format("tool.shellLoad.done", shells.Count);
                 break;
             case ToolMode.NodalLoad when _activeCase() is { } key && Options.Prescribed:
@@ -1071,6 +1089,33 @@ public sealed partial class ToolRunner : ObservableObject
         if (report is { } r)
             Message = r.Connected ? _l.Format("tool.plate.object", r.Shells) : _l.Format("tool.plate.objectLoose", r.Shells);
 
+        _outline.Clear();
+        _i.Outline = [];
+        _i.LastPoint = null;
+        Step = 0;
+        RefreshPrompt();
+        return true;
+    }
+
+    private bool FinishOutline() => _i.Tool switch
+    {
+        ToolMode.Plate => FinishPlate(),
+        ToolMode.LoadPanel => FinishPanel(),
+        _ => FinishOpening(),
+    };
+
+    /// <summary>Fecha a abertura e vaza a laje que a contém (uma edição, com desfazer).</summary>
+    public bool FinishOpening()
+    {
+        var (plate, problem) = PlateEdits.OpeningTarget(_session.Document, [.. _outline]);
+        if (plate is not { } id)
+        {
+            Message = _l[problem!];
+            return false;
+        }
+
+        _session.History.Execute(PlateEdits.AddOpening([.. _outline]));
+        Message = _l.Format("tool.opening.done", id);
         _outline.Clear();
         _i.Outline = [];
         _i.LastPoint = null;

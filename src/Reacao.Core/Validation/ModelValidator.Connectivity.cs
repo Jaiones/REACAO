@@ -1,0 +1,162 @@
+using Reacao.Core.Diagnostics;
+using Reacao.Core.Model;
+
+namespace Reacao.Core.Validation;
+
+public static partial class ModelValidator
+{
+    /// <summary>Elementos listados no diagnóstico de uma parte sem apoio (o resto fica no texto como contagem).</summary>
+    private const int ListedEntities = 20;
+
+    private static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+
+    /// <summary>
+    /// Ligação entre as partes do modelo: nó sobre o meio de uma barra que não passa por ele (barra desenhada por cima
+    /// de outra ou pilar que morre na viga sem dividi-la) e partes que não chegam a nenhum apoio (sobram soltas e o
+    /// solver só acusaria o primeiro nó do mecanismo).
+    /// </summary>
+    private static void ValidateConnectivity(StructuralModel model, HashSet<int> connected, List<ModelIssue> issues)
+    {
+        NodesOnMembers(model, connected, issues);
+        UnsupportedParts(model, issues);
+    }
+
+    private static void NodesOnMembers(StructuralModel model, HashSet<int> connected, List<ModelIssue> issues)
+    {
+        // Tirante (treliça só de tração) cruza longarinas e terças sem se ligar a elas; dividido no nó, viraria mecanismo.
+        var members = model.Members.Where(m => (P(m.End) - P(m.Start)).Length > GeometricTolerance
+            && !(m.Behavior == MemberBehavior.Truss && m.AxialLimit == AxialLimit.TensionOnly)).ToList();
+        if (members.Count == 0)
+        {
+            return;
+        }
+
+        // Grade de nós com célula do tamanho da barra mediana: cada barra só olha as células da sua caixa.
+        var lengths = members.Select(m => (P(m.End) - P(m.Start)).Length).OrderBy(x => x).ToList();
+        var cell = Math.Max(lengths[lengths.Count / 2], 1e-3);
+        (long, long, long) Key(Vector3 p) => ((long)Math.Floor(p.X / cell), (long)Math.Floor(p.Y / cell), (long)Math.Floor(p.Z / cell));
+        var grid = model.Nodes.Where(n => connected.Contains(n.Id)).GroupBy(n => Key(P(n))).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var m in members)
+        {
+            var (a, b) = (P(m.Start), P(m.End));
+            var ab = b - a;
+            var length = ab.Length;
+            var tolerance = 1e-6 * length + GeometricTolerance;
+            var (lo, hi) = (Key(new Vector3(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z))),
+                Key(new Vector3(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z))));
+            if ((hi.Item1 - lo.Item1 + 1) * (hi.Item2 - lo.Item2 + 1) * (hi.Item3 - lo.Item3 + 1) > 100_000)
+            {
+                continue; // shortcut: barra enorme diante da malha não é conferida; trocar a grade por árvore se aparecer caso real.
+            }
+
+            for (var i = lo.Item1; i <= hi.Item1; i++)
+            for (var j = lo.Item2; j <= hi.Item2; j++)
+            for (var k = lo.Item3; k <= hi.Item3; k++)
+            {
+                foreach (var n in grid.GetValueOrDefault((i, j, k)) ?? [])
+                {
+                    if (n.Id == m.Start.Id || n.Id == m.End.Id)
+                    {
+                        continue;
+                    }
+
+                    var t = Vector3.Dot(P(n) - a, ab) / (length * length);
+                    if (t * length > tolerance && (1 - t) * length > tolerance && (a + ab * t - P(n)).Length <= tolerance)
+                    {
+                        issues.Add(Issue(IssueSeverity.Warning, "BARRAS_SOBREPOSTAS", "NO_SOBRE_BARRA",
+                            $"O nó {n.Id} está sobre a barra {m.Id}, mas a barra não passa por ele: os dois não se ligam no cálculo. Divida a barra no nó se eles devem trabalhar juntos.",
+                            EntityRef.Node(n.Id), EntityRef.Member(m.Id)));
+                    }
+                }
+            }
+        }
+    }
+
+    private static void UnsupportedParts(StructuralModel model, List<ModelIssue> issues)
+    {
+        if (model.Supports.Count == 0)
+        {
+            return; // SEM_APOIOS já acusa
+        }
+
+        var parent = new Dictionary<int, int>();
+        int Find(int x)
+        {
+            while (parent.TryGetValue(x, out var p) && p != x)
+            {
+                parent[x] = parent.GetValueOrDefault(p, p);
+                x = p;
+            }
+
+            return x;
+        }
+
+        void Join(IEnumerable<Node> nodes)
+        {
+            int? first = null;
+            foreach (var n in nodes)
+            {
+                parent.TryAdd(n.Id, n.Id);
+                if (first is null)
+                {
+                    first = Find(n.Id);
+                    continue;
+                }
+
+                var r = Find(n.Id);
+                if (r != first)
+                {
+                    parent[r] = first.Value;
+                }
+            }
+        }
+
+        foreach (var m in model.Members) Join([m.Start, m.End]);
+        foreach (var s in model.Shells) Join(s.Nodes);
+        foreach (var s in model.Solids) Join(s.Nodes);
+        foreach (var c in model.EqualConstraints) Join(c.Nodes);
+        foreach (var c in model.RigidBodies) Join(c.Nodes);
+        foreach (var d in model.Diaphragms) Join(d.Nodes);
+
+        // A malha das placas só existe no cálculo e liga os nós que caem nela: aqui, os nós no plano e dentro da caixa
+        // do contorno (pode juntar demais, o que só cala o aviso; nunca acusa à toa).
+        foreach (var plate in model.Plates)
+        {
+            var normal = PlaneGeometry.Normal(plate.Outline);
+            var origin = plate.Outline[0];
+            const double t = 1e-6;
+            var (min, max) = (plate.Outline.Aggregate((p, q) => new Vector3(Math.Min(p.X, q.X), Math.Min(p.Y, q.Y), Math.Min(p.Z, q.Z))),
+                plate.Outline.Aggregate((p, q) => new Vector3(Math.Max(p.X, q.X), Math.Max(p.Y, q.Y), Math.Max(p.Z, q.Z))));
+            var inside = model.Nodes.Where(n => Math.Abs(Vector3.Dot(P(n) - origin, normal)) <= t
+                && n.X >= min.X - t && n.X <= max.X + t && n.Y >= min.Y - t && n.Y <= max.Y + t && n.Z >= min.Z - t && n.Z <= max.Z + t).ToList();
+            Join(inside);
+        }
+
+        var groundedRoots = new HashSet<int>();
+        foreach (var s in model.Supports.Where(s => s.Fixes.Any(f => f) || s.Springs.Any(k => k > 0)))
+        {
+            parent.TryAdd(s.Node.Id, s.Node.Id);
+            groundedRoots.Add(Find(s.Node.Id));
+        }
+
+        foreach (var m in model.Members.Where(m => m.Foundation is not null)) groundedRoots.Add(Find(m.Start.Id));
+        foreach (var s in model.Shells.Where(s => s.FoundationModulus > 0)) groundedRoots.Add(Find(s.Nodes[0].Id));
+        foreach (var plate in model.Plates.Where(p => p.Kind == PlateKind.Wall))
+        {
+            // A parede se apoia sozinha na base (SupportWallBase), quando há apoio nas pontas: conta como apoiada.
+            var normal = PlaneGeometry.Normal(plate.Outline);
+            var n = model.Nodes.FirstOrDefault(n => Math.Abs(Vector3.Dot(P(n) - plate.Outline[0], normal)) <= 1e-6 && parent.ContainsKey(n.Id));
+            if (n is not null) groundedRoots.Add(Find(n.Id));
+        }
+
+        var loose = model.Members.GroupBy(m => Find(m.Start.Id)).Where(g => !groundedRoots.Contains(g.Key));
+        foreach (var part in loose)
+        {
+            var ids = part.Select(m => m.Id).OrderBy(x => x).ToList();
+            var shown = string.Join(", ", ids.Take(ListedEntities)) + (ids.Count > ListedEntities ? $" e mais {ids.Count - ListedEntities}" : "");
+            issues.Add(Issue(IssueSeverity.Warning, "PARTE_SEM_APOIO", "PARTE_SEM_APOIO",
+                $"{(ids.Count == 1 ? "A barra" : "As barras")} {shown} não {(ids.Count == 1 ? "chega" : "chegam")} a nenhum apoio: essa parte fica solta e o cálculo vai acusar mecanismo. Ligue-a ao resto da estrutura ou apoie-a.",
+                [.. ids.Take(ListedEntities).Select(id => (DiagnosticPart)EntityRef.Member(id)), ("barras", ids.Count)]));
+        }
+    }
+}

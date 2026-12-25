@@ -111,11 +111,10 @@ public class ExporterTests
         Assert.Equal(features.Length, (int)export.Blocking[0]["quantidade"]!);
         foreach (var expected in new[]
                  {
-                     "flambagem com cascas ou sólidos (caso \"misto\")",
                      "barra de seção variável em 2ª ordem ou flambagem",
-                     "base elástica fora da estática de 1ª ordem",
+                     "base elástica em barra com grandes deslocamentos, histórico no tempo ou massa consistente",
                      "barra de pórtico só de tração ou só de compressão",
-                     "barra de um só sentido em análise modal ou de flambagem",
+                     "barra de um só sentido em análise de flambagem",
                      "liberação ou mola de força normal ou cortante com análise modal",
                      "momento, temperatura ou variação de comprimento na barra fora da estática de 1ª ordem (caso \"misto\")",
                      "inércia de rotação da seção na massa (viga de Rayleigh)",
@@ -133,11 +132,11 @@ public class ExporterTests
 
     /// <summary>
     /// Limites do OpenSeesPy 3.8 achados na validação: carga concentrada em barra de Timoshenko (ignorada) e em barra
-    /// com ligação semirrígida (integração por pontos de Gauss). Na 1ª ordem passam pelas forças de engastamento; na 2ª
-    /// ordem bloqueiam. A carga concentrada ou parcial em barra com rótula vai com nó duplicado.
+    /// com ligação semirrígida (integração por pontos de Gauss). Passam pelas forças de engastamento, na 1ª e na 2ª
+    /// ordem. A carga concentrada ou parcial em barra com rótula vai com nó duplicado.
     /// </summary>
     [Fact]
-    public void Limites_do_OpenSees_achados_na_validacao_bloqueiam()
+    public void Limites_do_OpenSees_achados_na_validacao_nao_bloqueiam()
     {
         string[] Features(Func<Node, Node, Member> create, Func<Member, LoadCase> loads, bool secondOrder = false)
         {
@@ -161,12 +160,12 @@ public class ExporterTests
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Point));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Partial));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtEnd = EndConnection.Pinned }, Uniform));
-        // Timoshenko e semirrígida: na 1ª ordem a carga vai pelas forças de engastamento; na 2ª ordem bloqueia.
+        // Timoshenko e semirrígida: a carga vai pelas forças de engastamento.
         Assert.Empty(Features((a, b) => new Member(1, a, b, shear, Steel), Point));
-        Assert.Equal(new[] { "carga concentrada em barra com deformação por cortante, em 2ª ordem ou flambagem (caso \"c\")" }, Features((a, b) => new Member(1, a, b, shear, Steel), Point, secondOrder: true));
+        Assert.Empty(Features((a, b) => new Member(1, a, b, shear, Steel), Point, secondOrder: true));
         Assert.Empty(Features((a, b) => new Member(1, a, b, shear, Steel), Uniform));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtStart = new EndConnection(My: 5000) }, Point));
-        Assert.Equal(new[] { "carga concentrada em barra com ligação semirrígida, em 2ª ordem ou flambagem (caso \"c\")" }, Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtStart = new EndConnection(My: 5000) }, Point, secondOrder: true));
+        Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtStart = new EndConnection(My: 5000) }, Point, secondOrder: true));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel) { ConnectionAtStart = new EndConnection(My: 5000) }, Uniform));
         Assert.Empty(Features((a, b) => new Member(1, a, b, plain, Steel), Partial));
     }
@@ -224,9 +223,38 @@ public class ExporterTests
     }
 
     /// <summary>
+    /// Cargas concentrada e de lado na casca, com solução fechada: num retângulo 2 × 1 m a força se divide pelas funções
+    /// bilineares, e a carga linear no lado de comprimento L dá (2·q1 + q2)·L/6 e (q1 + 2·q2)·L/6 (Cook, Malkus e Plesha,
+    /// 3ª ed., forças nodais consistentes). Ponto fora do elemento bloqueia.
+    /// </summary>
+    [Fact]
+    public void Carga_concentrada_e_de_lado_na_casca()
+    {
+        var model = new StructuralModel();
+        var nodes = new[] { model.AddNode(1, 0, 0, 0), model.AddNode(2, 2, 0, 0), model.AddNode(3, 2, 1, 0), model.AddNode(4, 0, 1, 0) };
+        var shell = model.AddShell(new ShellElement(1, nodes[0], nodes[1], nodes[2], nodes[3], 0.1, PendingFeaturesBridgeTests.Concrete));
+        model.AddSupport(Support.Fixed(nodes[0]));
+        model.AddSupport(Support.Fixed(nodes[3]));
+        string Script(LoadCase c) => OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(c) }).Script!;
+
+        var point = Script(new LoadCase("P").Add(new ShellPointLoad(shell, new Vector3(0.5, 0.25, 0), new Vector3(0, 0, -16))));
+        Assert.Contains("ops.load(1, 0.0, 0.0, -9.0,", point);
+        Assert.Contains("ops.load(2, 0.0, 0.0, -3.0,", point);
+        Assert.Contains("ops.load(3, 0.0, 0.0, -1.0,", point);
+        Assert.Contains("ops.load(4, 0.0, 0.0, -3.0,", point);
+
+        var edge = Script(new LoadCase("q").Add(new ShellEdgeLoad(shell, 0, new Vector3(0, 0, -3)) { ForceAtEnd = new Vector3(0, 0, -9) }));
+        Assert.Contains("ops.load(1, 0.0, 0.0, -5.0,", edge);
+        Assert.Contains("ops.load(2, 0.0, 0.0, -7.0,", edge);
+
+        var outside = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(new LoadCase("fora").Add(new ShellPointLoad(shell, new Vector3(2.1, 0.5, 0), new Vector3(0, 0, -1)))) });
+        Assert.Contains("força concentrada fora da casca (caso \"fora\")", Blocked(outside));
+    }
+
+    /// <summary>
     /// Tirantes em 2ª ordem (issue #101): o galpão com diagonais só de tração exporta; o peso do tirante vai aos nós e
-    /// as forças de engastamento vão para a tabela que o script soma às pontas. Escora em 2ª ordem e tirante na modal
-    /// continuam bloqueados.
+    /// as forças de engastamento vão para a tabela que o script soma às pontas. A flambagem com
+    /// tirantes continua bloqueada.
     /// </summary>
     [Fact]
     public void Tirantes_em_2a_ordem()
@@ -241,8 +269,8 @@ public class ExporterTests
         var tcl = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new StaticAnalysis(elu02, SecondOrder: true) }, ScriptLanguage.Tcl);
         Assert.Contains("set ENGASTAMENTO [dict create 0 {40 {", tcl.Script);
 
-        var modal = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new ModalRequest(2) });
-        Assert.Contains(modal.Blocking, d => (string?)d["recurso"] == "barra de um só sentido em análise modal ou de flambagem");
+        var buckling = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new BucklingRequest(elu02) });
+        Assert.Contains(buckling.Blocking, d => (string?)d["recurso"] == "barra de um só sentido em análise de flambagem");
 
         var (braced, load) = PendingFeaturesBridgeTests.Braced();
         var struts = OpenSeesExporter.Export(braced, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) });

@@ -69,8 +69,13 @@ public static class ModelBridge
             SeismicCases = model.SeismicCases.ToImmutableList(),
             Connections = model.Connections.ToImmutableList(),
             WindTunnel = model.WindTunnel.ToImmutableList(),
+            NeighborBuildings = model.NeighborBuildings.ToImmutableList(),
             Foundations = model.Foundations.ToImmutableList(),
             Reinforcements = model.Reinforcements.ToImmutableList(),
+            SlabReinforcements = model.SlabReinforcements.ToImmutableList(),
+            TimberBuiltUps = model.TimberBuiltUps.ToImmutableList(),
+            TimberJoints = model.TimberJoints.ToImmutableList(),
+            ProfileDefinitions = model.ProfileDefinitions.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
             Analysis = model.Analysis with
             {
@@ -212,8 +217,13 @@ public static class ModelBridge
         model.SeismicCases = doc.SeismicCases;
         model.Connections = doc.Connections;
         model.WindTunnel = doc.WindTunnel;
+        model.NeighborBuildings = doc.NeighborBuildings;
         model.Foundations = doc.Foundations;
         model.Reinforcements = doc.Reinforcements;
+        model.SlabReinforcements = doc.SlabReinforcements;
+        model.TimberBuiltUps = doc.TimberBuiltUps;
+        model.TimberJoints = doc.TimberJoints;
+        model.ProfileDefinitions = doc.ProfileDefinitions;
         model.LoadReductionFloors = doc.LoadReductionFloors;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with

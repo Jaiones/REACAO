@@ -40,6 +40,27 @@ public sealed class OtherAnalysesTests
         Assert.All(lost, name => Assert.Contains(second.Messages, m => m.Severity == MessageSeverity.Error && m.Text.StartsWith(name)));
     }
 
+    /// <summary>Com a memória apertada, o próximo caso ou combinação só entra quando o que está rodando sai.</summary>
+    [Fact]
+    public async Task With_tight_memory_the_next_job_waits_for_the_running_one()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var gate = new MemoryGate(() => true);
+        gate.Enter();
+        var second = Task.Run(gate.Enter, token);
+        await Task.Delay(300, token);
+        Assert.False(second.IsCompleted);
+        gate.Exit();
+        await second.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal(1, gate.Running);
+
+        // Com memória sobrando, entram juntos.
+        var free = new MemoryGate(() => false);
+        free.Enter();
+        await Task.Run(free.Enter, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal(2, free.Running);
+    }
+
     [Fact]
     public void Modal_gives_one_state_per_mode_with_frequency_and_a_drawn_shape()
     {
@@ -104,6 +125,70 @@ public sealed class OtherAnalysesTests
         Assert.Equal(2, set.States.Count);
         Assert.All(set.States, s => Assert.True(s.Mode!.Value > 0));
         Assert.True(set.States[0].Mode!.Value <= set.States[1].Mode!.Value);
+    }
+
+    /// <summary>
+    /// Pilar biapoiado de 4 m numa barra só (W 200 × 15, I = 0,9·10⁻⁶ m⁴ no eixo fraco), 10 kN no topo. Euler:
+    /// P_cr = π²EI/L² = 111,0 kN, fator 11,10 (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art. 2.1). Uma
+    /// barra por lado daria 12·EI/L² (+22%); a flambagem divide sozinha em 4 trechos, avisa, e o documento não muda.
+    /// </summary>
+    [Fact]
+    public void Buckling_divides_the_members_by_itself()
+    {
+        var m = new StructuralModel();
+        var bottom = m.AddNode(1, 0, 0, 0);
+        var top = m.AddNode(2, 0, 0, 4);
+        m.AddMember(new Member(1, bottom, top, SampleModels.Wsmall, SampleModels.Steel));
+        m.AddSupport(new Support(bottom, [true, true, true, false, false, true]));
+        m.AddSupport(new Support(top, [true, true, false, false, false, false]));
+        m.AddLoadCase(new LoadCase("N")).Add(new NodalLoad(top, Fz: -10));
+        var d = ModelBridge.FromModel(m);
+
+        var set = AnalysisRunner.RunBuckling(d, 1, TestContext.Current.CancellationToken);
+        Assert.False(set.HasErrors, string.Join("; ", set.Messages.Select(x => x.Text)));
+        var euler = Math.PI * Math.PI * 200e6 * 0.9e-6 / 16 / 10;
+        Assert.Equal(euler, set.States[0].Mode!.Value, euler * 1e-3); // 4 trechos: +0,05%
+        Assert.Contains(set.Messages, x => x.Code == "FLAMBAGEM_DIVISOES");
+        Assert.Equal(1, d.Analysis.MemberDivisions);
+    }
+
+    /// <summary>
+    /// Pilar em balanço de 4 m numa barra só (I = 0,9·10⁻⁶ m⁴), com P = 0,8·P_cr e H = 1 kN no topo. Deslocamento exato
+    /// do topo: δ = H·(tan kL − kL)/(P·k), k = √(P/EI) (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art.
+    /// 1.11). Na 2ª ordem a barra vai sozinha em 2 trechos, que ficam a menos de 1%; o documento não muda.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0, 0.0)]
+    [InlineData(0.0, 1.0)]
+    public void Second_order_divides_the_members_by_itself(double hx, double hy)
+    {
+        var m = new StructuralModel();
+        var bottom = m.AddNode(1, 0, 0, 0);
+        var top = m.AddNode(2, 0, 0, 4);
+        m.AddMember(new Member(1, bottom, top, SampleModels.Wsmall, SampleModels.Steel));
+        m.AddSupport(Support.Fixed(bottom));
+        var ei = 200e6 * 0.9e-6;
+        var p = 0.8 * Math.PI * Math.PI * ei / (4 * 16);
+        var c = m.AddLoadCase(new LoadCase("N"));
+        c.Add(new NodalLoad(top, Fx: hx, Fy: hy, Fz: -p));
+        m.AddCombination("ELU", (c, 1.0));
+        var d = ModelBridge.FromModel(m);
+
+        var set = AnalysisRunner.Run(d, 1, TestContext.Current.CancellationToken, secondOrder: true);
+        Assert.False(set.HasErrors, string.Join("; ", set.Messages.Select(x => x.Text)));
+        Assert.Contains(set.Messages, x => x.Code == "SEGUNDA_ORDEM_DIVISOES");
+        Assert.Equal(1, d.Analysis.MemberDivisions);
+        var r = Assert.IsType<AnalysisResult>(set.States.Single(s => s.Kind == ResultKind.Combination).State);
+        var u = r.Displacement(2);
+        var moved = Math.Max(Math.Abs(u.Ux), Math.Abs(u.Uy));
+        var k = Math.Sqrt(p / ei);
+        var exact = (Math.Tan(k * 4) - k * 4) / (p * k);
+        // Só o eixo fraco chega perto da crítica; no forte, a 2ª ordem quase não amplifica.
+        Assert.True(moved < exact * 1.01, $"{moved} > {exact}");
+        if (moved > exact / 2)
+            Assert.Equal(exact, moved, exact * 0.01);
+        else
+            Assert.True(hx == 1.0, "o eixo fraco é Y"); // registra qual direção foi conferida
     }
 }
 

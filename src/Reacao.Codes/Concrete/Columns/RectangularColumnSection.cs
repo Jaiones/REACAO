@@ -4,7 +4,7 @@ namespace Reacao.Codes.Concrete.Columns;
 public sealed record ReinforcingBar(double X, double Y, double Area);
 
 /// <summary>
-/// Seção retangular de concreto armado no ELU sob flexão composta normal e oblíqua pela ABNT NBR 6118:2023 (17.2.2):
+/// Seção retangular (ou circular, por <see cref="Circular"/>) de concreto armado no ELU sob flexão composta normal e oblíqua pela ABNT NBR 6118:2023 (17.2.2):
 /// seções planas, concreto no diagrama parábola-retângulo (8.2.10.1) integrado por fibras, aço elastoplástico com
 /// Es = 210 GPa e fyd (8.3.6), deformações-limite pelos domínios (εcu no concreto, 10 ‰ na barra mais tracionada e εc2 no
 /// ponto a (1 − εc2/εcu)·h da borda no domínio 5). Eixos: X na largura b, Y na altura h, origem no centro.
@@ -19,28 +19,50 @@ public sealed class RectangularColumnSection
     private readonly IReadOnlyList<ReinforcingBar> _bars;
     private readonly ConcreteDesignParameters _concrete;
     private readonly double _b, _h, _fyd;
+    private readonly bool _circle;
 
     /// <param name="fibers">Divisões da seção em cada direção para integrar o concreto.</param>
     public RectangularColumnSection(double b, double h, IReadOnlyList<ReinforcingBar> bars, ConcreteDesignParameters concrete,
         double fyk = 500_000, DesignSituation situation = DesignSituation.Normal, int fibers = 40)
+        : this(b, h, false, bars, concrete, fyk, situation, fibers)
+    {
+    }
+
+    private RectangularColumnSection(double b, double h, bool circle, IReadOnlyList<ReinforcingBar> bars, ConcreteDesignParameters concrete,
+        double fyk, DesignSituation situation, int fibers)
     {
         if (!(b > 0 && h > 0)) throw new ArgumentException("Exige b e h maiores que zero.");
-        if (bars.Count == 0 || bars.Any(r => !(r.Area > 0 && Math.Abs(r.X) < b / 2 && Math.Abs(r.Y) < h / 2)))
+        bool Inside(ReinforcingBar r) => circle ? Math.Sqrt(r.X * r.X + r.Y * r.Y) < b / 2 : Math.Abs(r.X) < b / 2 && Math.Abs(r.Y) < h / 2;
+        if (bars.Count == 0 || bars.Any(r => !(r.Area > 0 && Inside(r))))
             throw new ArgumentException("Exige ao menos uma barra, com área positiva e dentro da seção.", nameof(bars));
-        (_b, _h, _bars, _concrete) = (b, h, bars, concrete);
+        (_b, _h, _circle, _bars, _concrete) = (b, h, circle, bars, concrete);
         _fyd = Nbr6118.Fyd(fyk, situation);
         var (dx, dy) = (b / fibers, h / fibers);
-        _fibers = new (double, double, double)[fibers * fibers];
+        var list = new List<(double, double, double)>(fibers * fibers);
         for (var i = 0; i < fibers; i++)
             for (var j = 0; j < fibers; j++)
-                _fibers[i * fibers + j] = (-b / 2 + (i + 0.5) * dx, -h / 2 + (j + 0.5) * dy, dx * dy);
+            {
+                var (x, y) = (-b / 2 + (i + 0.5) * dx, -h / 2 + (j + 0.5) * dy);
+                if (!circle || x * x + y * y <= b * b / 4)
+                    list.Add((x, y, dx * dy));
+            }
+
+        // Círculo: as fibras quadradas dentro do contorno, reescaladas para a área exata πD²/4.
+        var scale = circle ? Math.PI * b * b / 4 / list.Sum(f => f.Item3) : 1;
+        _fibers = list.Select(f => (f.Item1, f.Item2, f.Item3 * scale)).ToArray();
     }
+
+    /// <summary>Seção circular de diâmetro <paramref name="diameter"/>, com as mesmas hipóteses da retangular.</summary>
+    public static RectangularColumnSection Circular(double diameter, IReadOnlyList<ReinforcingBar> bars, ConcreteDesignParameters concrete,
+        double fyk = 500_000, DesignSituation situation = DesignSituation.Normal, int fibers = 60) =>
+        new(diameter, diameter, true, bars, concrete, fyk, situation, fibers);
 
     /// <summary>Esforços resistentes com a face comprimida na direção θ (rad, a partir de +X) e linha neutra a x da borda.</summary>
     public (double N, double Mx, double My) Resultant(double theta, double x)
     {
         var (ux, uy) = (Math.Cos(theta), Math.Sin(theta));
-        var half = Math.Abs(ux) * _b / 2 + Math.Abs(uy) * _h / 2;  // t da quina mais comprimida; a oposta é −half
+        // t do ponto mais comprimido (quina, ou a borda no círculo); o oposto é −half.
+        var half = _circle ? _b / 2 : Math.Abs(ux) * _b / 2 + Math.Abs(uy) * _h / 2;
         var depth = 2 * half;
         var d = half - _bars.Min(r => r.X * ux + r.Y * uy);
         var (ecu, ec2) = (_concrete.EpsCu, _concrete.EpsC2);
@@ -52,7 +74,9 @@ public sealed class RectangularColumnSection
         double n = 0, mx = 0, my = 0;
         foreach (var (fx, fy, a) in _fibers)
         {
-            var f = _concrete.Stress(Math.Min(k * (fx * ux + fy * uy - t0), ecu)) * a;
+            var strain = k * (fx * ux + fy * uy - t0);
+            if (strain <= 0) continue;
+            var f = _concrete.Stress(Math.Min(strain, ecu)) * a;
             (n, mx, my) = (n + f, mx + f * fy, my + f * fx);
         }
 
@@ -131,6 +155,9 @@ public sealed class RectangularColumnSection
     /// <summary>Altura da seção, em Y, m.</summary>
     public double Height => _h;
 
+    /// <summary>Raio de giração na direção da flexão: h/√12 no retângulo, D/4 no círculo.</summary>
+    public double Gyration => _circle ? _b / 4 : _h / Math.Sqrt(12);
+
     /// <summary>Compressão centrada máxima (encurtamento uniforme εc2).</summary>
     public double MaxCompression => Resultant(Math.PI / 2, 1e4 * _h).N;
 
@@ -143,16 +170,24 @@ public sealed class RectangularColumnSection
     /// </summary>
     public (double Mx, double My)? Resistance(double nd, double theta)
     {
-        var (lo, hi) = (1e-6 * _h, 1e4 * (_b + _h));
-        if (nd > Resultant(theta, hi).N || nd < Resultant(theta, lo).N) return null;
-        // 40 passos em escala log sobre 10 ordens de grandeza: erro relativo em x da ordem de 1e-11.
-        for (var i = 0; i < 40; i++)
+        // u = ln x: x varre 10 ordens de grandeza e N cresce com ele.
+        var (lo, hi) = (Math.Log(1e-6 * _h), Math.Log(1e4 * (_b + _h)));
+        var (below, above) = (Resultant(theta, Math.Exp(lo)).N - nd, Resultant(theta, Math.Exp(hi)).N - nd);
+        if (above < 0 || below > 0) return null;
+        // Falsa posição, com bissecção sempre que ela não corta o intervalo pela metade em dois passos: uns 15 passos
+        // em vez dos 40 da bissecção para o mesmo erro relativo em x, da ordem de 1e-11.
+        var (previous, older) = (hi - lo, hi - lo);
+        while (hi - lo > 1e-11)
         {
-            var mid = Math.Sqrt(lo * hi);  // bissecção geométrica: x varre várias ordens de grandeza
-            if (Resultant(theta, mid).N < nd) lo = mid; else hi = mid;
+            var mid = (lo + hi) / 2;
+            if (hi - lo <= older / 2)
+                mid = Math.Clamp(lo - below * (hi - lo) / (above - below), lo + 0.01 * (hi - lo), hi - 0.01 * (hi - lo));
+            (older, previous) = (previous, hi - lo);
+            var error = Resultant(theta, Math.Exp(mid)).N - nd;
+            if (error < 0) (lo, below) = (mid, error); else (hi, above) = (mid, error);
         }
 
-        var (_, mx, my) = Resultant(theta, Math.Sqrt(lo * hi));
+        var (_, mx, my) = Resultant(theta, Math.Exp((lo + hi) / 2));
         return (mx, my);
     }
 
@@ -166,9 +201,9 @@ public sealed class RectangularColumnSection
         var m = Math.Sqrt(mxd * mxd + myd * myd);
         if (m < 1e-9)
             return nd >= 0 ? nd / MaxCompression : nd / MaxTension;
-        var found = new (double Mx, double My)?[directions];
-        Parallel.For(0, directions, i => found[i] = Resistance(nd, 2 * Math.PI * i / directions));
-        var points = found.OfType<(double Mx, double My)>().ToList();
+        if (EdgeAcross(nd, mxd / m, myd / m, directions) is { } edge)
+            return m / edge;
+        var points = Enumerable.Range(0, directions).Select(i => Resistance(nd, 2 * Math.PI * i / directions)).OfType<(double Mx, double My)>().ToList();
         if (points.Count < 3) return double.PositiveInfinity;
 
         // Raio da origem na direção da solicitação cortando a envoltória (convexa).
@@ -186,5 +221,27 @@ public sealed class RectangularColumnSection
         }
 
         return reach > 0 ? m / reach : double.PositiveInfinity;
+    }
+
+    // Momento resistente na direção (ex, ey), só com os vértices em volta dela: o ponto da envoltória com a face
+    // comprimida em θ anda no mesmo sentido de θ e fica a menos de 90° dele, então a aresta sai por bissecção (umas 8
+    // direções em vez de 72). Nulo quando os vértices não cercam a direção (perto da capacidade axial): vale a varredura.
+    private double? EdgeAcross(double nd, double ex, double ey, int directions)
+    {
+        (double Mx, double My)? At(int i) => Resistance(nd, 2 * Math.PI * i / directions);
+        double Side((double Mx, double My) p) => ey * p.Mx - ex * p.My;  // < 0 antes da direção, > 0 depois
+        var middle = Math.Atan2(ex, ey) * directions / (2 * Math.PI);
+        var (lo, hi) = ((int)Math.Ceiling(middle - directions / 4.0), (int)Math.Floor(middle + directions / 4.0));
+        if (At(lo) is not { } p || At(hi) is not { } q || Side(p) >= 0 || Side(q) < 0) return null;
+        while (hi - lo > 1)
+        {
+            var mid = (lo + hi) / 2;
+            if (At(mid) is not { } r) return null;
+            if (Side(r) < 0) (lo, p) = (mid, r); else (hi, q) = (mid, r);
+        }
+
+        var t = Side(q) / (Side(q) - Side(p));
+        var reach = ex * (t * p.Mx + (1 - t) * q.Mx) + ey * (t * p.My + (1 - t) * q.My);
+        return reach > 0 ? reach : null;
     }
 }

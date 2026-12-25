@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.App.ViewModels;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
@@ -59,13 +60,13 @@ public sealed partial class FootingBarRow(string position, string diameter, stri
     /// <summary>As necessária (cm²) da última verificação; nula se ela não deu para esta posição.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(RequiredText), nameof(Ok))] private double? _required;
 
-    public string RequiredText => Required is { } r && double.IsFinite(r) ? r.ToString("0.00", CultureInfo.CurrentCulture) : "—";
+    public string RequiredText => Required is { } r && double.IsFinite(r) ? r.ToString("0.00", Localizer.Instance.Culture) : "—";
 
     /// <summary>As adotada, cm²: n·π·φ²/4.</summary>
     public double? Area => FoundationsViewModel.ParseNumber(Diameter) is { } d && int.TryParse(Count.Trim(), out var n) && n > 0 && d > 0
         ? n * Math.PI * d * d / 4 / 100 : null;
 
-    public string Adopted => Area?.ToString("0.00", CultureInfo.CurrentCulture) ?? "—";
+    public string Adopted => Area?.ToString("0.00", Localizer.Instance.Culture) ?? "—";
 
     public bool Ok => Required is not { } r || !double.IsFinite(r) || Area >= r - 1e-9;
 }
@@ -136,6 +137,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [ObservableProperty] private string _cover = "0,05";
     [ObservableProperty] private string _fck = "25";
     [ObservableProperty] private string _soil = "300";
+
+    /// <summary>Aterro sobre a fundação (formato 38) e atrito base–solo μ (formato 42); vazio = não informado.</summary>
+    [ObservableProperty] private string _fillHeight = "";
+    [ObservableProperty] private string _fillUnitWeight = "";
+    [ObservableProperty] private string _soilFriction = "";
     [ObservableProperty] private string _piles = "4";
     [ObservableProperty] private string _spacing = "1,2";
     [ObservableProperty] private string _pileDiameter = "0,4";
@@ -185,10 +191,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
             var width = row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
             try
             {
-                var bars = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0);
+                var mesh = row.Position is "a" or "b";
+                var bars = mesh ? MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
+                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0);
                 row.Diameter = Num(bars.Diameter * 1000);
                 row.Count = bars.Count.ToString(CultureInfo.InvariantCulture);
-                row.Spacing = row.Position is "a" or "b" && bars.Count > 1 ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
+                row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
             }
             catch (ArgumentException e)
             {
@@ -196,6 +204,15 @@ public sealed partial class FoundationsViewModel : ObservableObject
             }
         }
     }
+
+    /// <summary>
+    /// Malha da base da sapata: a menor área que cobre a necessária com as barras entre 10 cm (prática, para concretar) e
+    /// 20 cm (NBR 6118:2023, 20.1, como nas lajes). Nula quando nenhuma bitola serve.
+    /// </summary>
+    private static ChosenBars? MeshBars(double area, double free) => BarChoice.Standard
+        .Select(phi => new ChosenBars(Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling(free / 0.20 - 1e-9) + 1), phi, 1))
+        .Where(c => free / (c.Count - 1) >= 0.10 - 1e-9)
+        .OrderBy(c => c.Area).FirstOrDefault();
 
     /// <summary>As necessária por posição, a maior dos símbolos As das trilhas (cm²): "a", "b" ou "tirante".</summary>
     private void ShowRequired(MemberCheckResult result)
@@ -222,10 +239,42 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [ObservableProperty]
     private Choice<Foundation>? _selectedSaved;
 
+    // A fundação que os campos já mostram, para gravar e reler o documento não apagarem o que está digitado.
+    private Foundation? _own;
+    private bool _rebuilding;
+    private int? _selectedNode;
+
+    // De onde vieram as reações da aba Cargas; nulo quando as linhas são só digitadas.
+    private (string Node, ResultSet Results)? _loadsFrom;
+
     partial void OnSelectedSavedChanged(Choice<Foundation>? value)
     {
-        if (value is not null)
+        if (value is not null && !_rebuilding && !Equals(value.Value, _own))
             Show(value.Value);
+    }
+
+    /// <summary>As reações são de um nó só: em outro nó elas não valem, nem a verificação feita com elas.</summary>
+    partial void OnNodeChanged(string value)
+    {
+        ClearChecks();
+        if (_loadsFrom is { } from && from.Node != value.Trim())
+        {
+            Loads.Clear();
+            _loadsFrom = null;
+        }
+    }
+
+    partial void OnKindChanged(Choice<FoundationKind> value)
+    {
+        ClearChecks();
+        Bars.Clear(); // as posições mudam com o tipo (a e b na sapata, tirante no bloco)
+    }
+
+    private void ClearChecks()
+    {
+        Summary = "";
+        Checks.Clear();
+        Notes.Clear();
     }
 
     /// <summary>
@@ -235,27 +284,38 @@ public sealed partial class FoundationsViewModel : ObservableObject
     public void Refresh(ModelDocument d, SelectionSet selection)
     {
         _document = d;
-        var keep = SelectedSaved?.Value.Id;
-        Saved.Clear();
-        foreach (var f in d.Foundations.OrderBy(f => f.Id))
-            Saved.Add(new(_l.Format("foundations.saved.item", f.Id, KindName(f.Kind), string.Join(", ", f.Columns.Select(c => c.Node))), f));
-        if (selection.Nodes.Count == 1 && d.Supports.ContainsKey(selection.Nodes.First()))
+        var saved = d.Foundations.OrderBy(f => f.Id).ToList();
+        if (!saved.SequenceEqual(Saved.Select(s => s.Value)))
         {
-            var node = selection.Nodes.First();
-            if (Saved.FirstOrDefault(s => s.Value.Columns.Any(c => c.Node == node)) is { } saved)
-            {
-                SelectedSaved = saved;
-                return;
-            }
+            // Esvaziar a lista tira a escolha da caixa; os campos só mudam se a fundação escolhida mudou de fato.
+            var keep = SelectedSaved?.Value;
+            _rebuilding = true;
+            Saved.Clear();
+            foreach (var f in saved)
+                Saved.Add(new(_l.Format("foundations.saved.item", f.Id, KindName(f.Kind), string.Join(", ", f.Columns.Select(c => c.Node))), f));
+            SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == keep?.Id);
+            _rebuilding = false;
+            if (SelectedSaved is { } now && !Equals(now.Value, keep) && !Equals(now.Value, _own))
+                Show(now.Value);
+        }
 
-            SelectedSaved = null;
-            if (Node != node.ToString(CultureInfo.InvariantCulture))
-                Bars.Clear();
-            Node = node.ToString(CultureInfo.InvariantCulture);
+        // Só uma seleção nova leva a janela a outro nó: editar o modelo não troca o que está na tela.
+        int? node = selection.Nodes.Count == 1 && d.Supports.ContainsKey(selection.Nodes.First()) ? selection.Nodes.First() : null;
+        var moved = node != _selectedNode;
+        _selectedNode = node;
+        if (node is not { } n || !moved)
+            return;
+        if (Saved.FirstOrDefault(s => s.Value.Columns.Any(c => c.Node == n)) is { } there)
+        {
+            SelectedSaved = there;
             return;
         }
 
-        SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == keep);
+        SelectedSaved = null;
+        var text = n.ToString(CultureInfo.InvariantCulture);
+        if (Node != text)
+            Bars.Clear();
+        Node = text;
     }
 
     private string KindName(FoundationKind k) => Kinds.First(c => c.Value == k).Label;
@@ -275,6 +335,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
         Fck = Num(f.Fck / 1000);
         if (f.SoilPressure is { } soil)
             Soil = Num(soil);
+        FillHeight = f.FillHeight is { } fh ? Num(fh) : "";
+        FillUnitWeight = f.FillUnitWeight is { } fw ? Num(fw) : "";
+        SoilFriction = f.SoilFriction is { } mu ? Num(mu) : "";
         if (f.Piles is { Count: > 0 } piles)
         {
             Piles = piles.Count.ToString(CultureInfo.InvariantCulture);
@@ -319,17 +382,20 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         f = f with { Bars = bars.Count > 0 ? bars : null };
+        _own = f;
         try
         {
             _run(FoundationEdits.Set(f));
+            SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == f.Id);
         }
         catch (ArgumentException e)
         {
             Error = e.Message;
-            return;
         }
-
-        SelectedSaved = Saved.FirstOrDefault(s => s.Value.Id == f.Id);
+        finally
+        {
+            _own = null;
+        }
     }
 
     [RelayCommand]
@@ -367,7 +433,23 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         var id = SelectedSaved?.Value.Id ?? FoundationEdits.NextId(_document);
         var column = new FoundationColumn(node, v[3], v[4]);
-        var f = new Foundation(id, Kind.Value, [column], v[0], v[1], v[2], v[5], v[6] * 1000);
+        double? Optional(string s, out bool bad)
+        {
+            bad = s.Trim().Length > 0 && Parse(s) is null;
+            return bad ? null : Parse(s);
+        }
+
+        var (fill, fillWeight, mu) = (Optional(FillHeight, out var b1), Optional(FillUnitWeight, out var b2), Optional(SoilFriction, out var b3));
+        if (b1 || b2 || b3 || fill is < 0 || fillWeight is <= 0 || (UsesSoil && mu is not null and not (> 0 and <= 1)))
+        {
+            Error = _l["foundations.error.number"];
+            return null;
+        }
+
+        var f = new Foundation(id, Kind.Value, [column], v[0], v[1], v[2], v[5], v[6] * 1000)
+        {
+            FillHeight = fill is > 0 ? fill : null, FillUnitWeight = fill is > 0 ? fillWeight : null, SoilFriction = UsesSoil ? mu : null,
+        };
         if (IsPileCap)
         {
             if (!(int.TryParse(Piles.Trim(), out var count) && count >= 1 && Read(Spacing, PileDiameter, PileCapacity) is { } p))
@@ -386,7 +468,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         f = f with { SoilPressure = v[7] };
         if (!IsPair)
-            return f;
+        {
+            // A janela ainda não edita a rampa (formato 43): a da sapata escolhida fica enquanto couber nas medidas novas.
+            var sloped = SelectedSaved?.Value is { EdgeHeight: not null } old ? f with { EdgeHeight = old.EdgeHeight, TopMargin = old.TopMargin } : f;
+            return sloped.Validate().Count == 0 ? sloped : f;
+        }
 
         // Divisa e associada: o eixo a vai do pilar 1 ao 2 em planta; o centro sai do pilar 1 ao longo dele.
         if (!(int.TryParse(Node2.Trim(), out var node2) && node2 != node && _document.Supports.ContainsKey(node2)
@@ -447,6 +533,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         Loads.Clear();
+        ClearChecks();
+        _loadsFrom = (Node.Trim(), set);
         foreach (var c in forces.Combinations)
         {
             if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
@@ -482,9 +570,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     private void Check()
     {
         Error = "";
-        Summary = "";
-        Checks.Clear();
-        Notes.Clear();
+        ClearChecks();
         if (Loads.Count == 0)
         {
             Error = _l["foundations.error.noLoads"];
@@ -502,6 +588,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
             loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
         }
+
+        if (_loadsFrom is { } from && !ReferenceEquals(from.Results, _results()))
+            Notes.Add(_l["foundations.note.oldResults"]);
 
         // Divisa e associada: o pré-dimensionamento vem antes e já preenche a largura b que vai ao registro.
         if (IsPair && !CheckPair(loads))
@@ -599,7 +688,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         return true;
     }
 
-    private string Text(double v) => v.ToString("0.0", _l.Culture);
+    private string Text(double v) => (Math.Round(v, 1) + 0.0).ToString("0.0", _l.Culture);
 
     private static double? Parse(string s) =>
         double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;

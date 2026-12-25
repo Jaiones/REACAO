@@ -32,5 +32,12 @@
   "slab.type.Lattice": "lattice",
   "slab.type.PrecastJoist": "precast joist",
   "slab.punching.Capital": "drop panel",
-  "slab.punching.Openings": "openings"
+  "slab.punching.Openings": "openings",
+  "concrete.status.other": "Slabs, punching and foundations: {0} to review (Element status tab).",
+  "slab.status.punching": "Punching: the strut at the column face fails",
+  "slab.status.punchingSteel": "Punching: needs reinforcement",
+  "slab.status.flexure": "Rib bending fails.",
+  "slab.status.shear": "Rib shear fails.",
+  "slab.status.deflection": "Deflection above the limit.",
+  "slab.status.crack": "Crack width above the limit."
 }

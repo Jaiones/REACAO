@@ -41,9 +41,17 @@ public static class Nbr8800Shear
     public static ShearResult Tee(TeeSection s, SteelGrade steel, double? shear = null) =>
         Limited(s.D / s.Tw, () => Generic(s.D / s.Tw, 1.2, s.D * s.Tw, steel, "5.4.3.3", "V_pl = 0,60 · d·t_w · f_y", shear));
 
+    /// <summary>Seção T na direção da mesa (5.4.3.5, como uma mesa do I): k_v = 1,2, h = b_f/2, A_w = b_f·t_f.</summary>
+    public static ShearResult TeeFlange(TeeSection s, SteelGrade steel, double? shear = null) =>
+        Generic(s.Bf / 2 / s.Tf, 1.2, s.Bf * s.Tf, steel, "5.4.3.5", "V_pl = 0,60 · b_f·t_f · f_y", shear);
+
     /// <summary>Duas cantoneiras em T (5.4.3.4): k_v = 1,2, h = b (aba perpendicular ao eixo de flexão), A_w = 2·b·t.</summary>
     public static ShearResult DoubleAngle(BuiltUpSections.Angle a, SteelGrade steel, double? shear = null) =>
         Limited(a.VerticalLeg / a.Thickness, () => Generic(a.VerticalLeg / a.Thickness, 1.2, 2 * a.VerticalLeg * a.Thickness, steel, "5.4.3.4", "V_pl = 0,60 · 2·b·t · f_y", shear));
+
+    /// <summary>Duas cantoneiras em T na direção das abas horizontais (5.4.3.5, como as mesas do I): k_v = 1,2, h = b, A_w = 2·b·t.</summary>
+    public static ShearResult DoubleAngleFlange(BuiltUpSections.Angle a, SteelGrade steel, double? shear = null) =>
+        Generic(a.HorizontalLeg / a.Thickness, 1.2, 2 * a.HorizontalLeg * a.Thickness, steel, "5.4.3.5", "V_pl = 0,60 · 2·b·t · f_y", shear);
 
     /// <summary>
     /// I, H e U em relação ao eixo perpendicular às mesas (5.4.3.5): k_v = 1,2, h = b_f/2 no I e no H e b_f no U,

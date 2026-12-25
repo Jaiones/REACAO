@@ -13,7 +13,9 @@ public sealed class LoadReductionTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private static string Building()
+    private static string Building() => ModelFile.ToJson(Tower(true));
+
+    private static StructuralModel Tower(bool loaded)
     {
         var m = new StructuralModel();
         var steel = new Material("aço", 200e6, 0, 77e6);
@@ -26,8 +28,9 @@ public sealed class LoadReductionTests : IDisposable
         var q = new LoadCase("Q");
         for (var k = 1; k <= 6; k++)
             q.Add(new NodalLoad(m.GetNode(k + 1), Fz: -100));
-        m.AddLoadCase(q);
-        return ModelFile.ToJson(m);
+        if (loaded)
+            m.AddLoadCase(q);
+        return m;
     }
 
     [Fact]
@@ -48,5 +51,39 @@ public sealed class LoadReductionTests : IDisposable
         foreach (var f in r.Floors)
             f.Reducible = false;
         Assert.Equal(-600, r.Rows[^1].Reduced, 6);
+
+        // Os usos ficam gravados no projeto sem invalidar o cálculo e voltam ao reabrir a tela.
+        r.Floors[1].Use = "escritórios";
+        var saved = _s.Vm.Session.Document.LoadReductionFloors;
+        Assert.Equal(6, saved.Count);
+        Assert.Equal(("escritórios", false), (saved[1].Use, saved[1].Reducible));
+        Assert.True(_s.Vm.HasResults);
+        _s.Vm.Dock.CloseDockable(r);
+        Assert.True(_s.Vm.Registry.Run("results.loadReduction"));
+        Assert.Equal("escritórios", _s.Vm.LoadReduction!.Floors[1].Use);
+        Assert.All(_s.Vm.LoadReduction.Floors, f => Assert.False(f.Reducible));
+    }
+
+    // Com a imperfeição h/333 o modelo calculado tem os pilares fora do prumo: a tela dizia "Nenhum pilar vertical".
+    // E o caso proposto é o variável, mesmo com o permanente antes dele.
+    [Fact]
+    public void Columns_are_found_with_the_sway_imperfection_and_the_variable_case_comes_first()
+    {
+        var m = Tower(false);
+        var g = new LoadCase("G") { Nature = LoadNature.Permanent };
+        g.Add(new NodalLoad(m.GetNode(7), Fz: -10));
+        m.AddLoadCase(g);
+        var q = new LoadCase("Q") { Nature = LoadNature.Variable };
+        for (var k = 1; k <= 6; k++)
+            q.Add(new NodalLoad(m.GetNode(k + 1), Fz: -100));
+        m.AddLoadCase(q);
+        m.Analysis = new AnalysisSettings { Imperfection = new SwayImperfection(1, 0) };
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
+        _s.Vm.RunAnalysisNow();
+        Assert.True(_s.Vm.Registry.Run("results.loadReduction"));
+        var r = _s.Vm.LoadReduction!;
+        Assert.Equal("Q", r.SelectedCase);
+        Assert.Equal(6, r.Rows.Count);
+        Assert.Equal(-600, r.Rows[^1].Axial, 0.1); // decomposta na barra inclinada: cos(1/333) ≈ 1
     }
 }

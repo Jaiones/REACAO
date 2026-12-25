@@ -54,6 +54,37 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
     /// <summary>Tensão admissível do solo (kN/m², serviço). Obrigatória nas sapatas.</summary>
     public double? SoilPressure { get; init; }
 
+    /// <summary>Altura do aterro sobre a fundação, a partir do topo da sapata ou do bloco (m; formato 38, ADR 0262). Nula = sem aterro.</summary>
+    public double? FillHeight { get; init; }
+
+    /// <summary>Peso específico do solo do aterro (kN/m³); nulo com altura informada = o padrão de quem calcula (18).</summary>
+    public double? FillUnitWeight { get; init; }
+
+    /// <summary>Coeficiente de atrito base–solo μ = tg δ (formato 42, ADR 0266); nulo = não informado.</summary>
+    public double? SoilFriction { get; init; }
+
+    /// <summary>
+    /// Altura h0 na borda da sapata piramidal (m; formato 43, ADR 0267); <see cref="H"/> é a altura h1 junto ao pilar.
+    /// Nula = altura constante. Só na sapata isolada, com cobrimento &lt; h0 ≤ H e o topo (pilar mais <see cref="TopMargin"/>) dentro da base.
+    /// </summary>
+    public double? EdgeHeight { get; init; }
+
+    /// <summary>Folga em planta entre a face do pilar e o início da rampa (m, sapata piramidal); nula = o padrão de quem calcula ou desenha.</summary>
+    public double? TopMargin { get; init; }
+
+    /// <summary>Sapata piramidal: altura na borda menor que a junto ao pilar.</summary>
+    public bool IsSloped => EdgeHeight is { } h0 && h0 < H;
+
+    // O topo é o retângulo do pilar mais a folga nos quatro lados, nos eixos a e b; o deslocamento é em X e Y.
+    private bool TopFits()
+    {
+        var (c, margin) = (Columns[0], TopMargin ?? 0);
+        var (cos, sin) = (Math.Cos(Rotation), Math.Sin(Rotation));
+        var (oa, ob) = (OffsetX * cos + OffsetY * sin, -OffsetX * sin + OffsetY * cos);
+        const double tol = 1e-9;
+        return Math.Abs(oa) + c.Ap / 2 + margin <= A / 2 + tol && Math.Abs(ob) + c.Bp / 2 + margin <= B / 2 + tol;
+    }
+
     /// <summary>Nó do pilar interno que recebe a viga alavanca (sapata de divisa).</summary>
     public int? LeverNode { get; init; }
 
@@ -93,6 +124,16 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
         Positive(Fck, "o f_ck");
         if (Cover >= H) errors.Add($"{what}: o cobrimento precisa ser menor que a altura.");
         if (!double.IsFinite(Rotation) || !double.IsFinite(OffsetX) || !double.IsFinite(OffsetY)) errors.Add($"{what}: posição inválida.");
+        if (FillHeight is { } fh && !(fh >= 0 && double.IsFinite(fh)) || FillUnitWeight is { } fw && !(fw > 0 && double.IsFinite(fw)))
+            errors.Add($"{what}: a altura do aterro não pode ser negativa e o peso específico do aterro precisa ser maior que zero.");
+        if (SoilFriction is { } mu && !(mu > 0 && mu <= 1))
+            errors.Add($"{what}: o coeficiente de atrito base–solo vai de 0 (exclusive) a 1.");
+        if (EdgeHeight is { } h0 && (Kind != FoundationKind.Footing || !(h0 > Cover && h0 <= H)))
+            errors.Add($"{what}: a altura na borda (h0) é só da sapata isolada e fica entre o cobrimento e a altura junto ao pilar.");
+        if (TopMargin is { } margin && (EdgeHeight is null || !(margin >= 0 && double.IsFinite(margin))))
+            errors.Add($"{what}: a folga do topo é da sapata piramidal (com altura na borda) e não pode ser negativa.");
+        if (EdgeHeight is not null && Kind == FoundationKind.Footing && Columns.Count == 1 && !TopFits())
+            errors.Add($"{what}: o topo da sapata piramidal (pilar mais a folga) não cabe na base.");
         if (Columns.Count != (Kind == FoundationKind.CombinedFooting ? 2 : 1))
             errors.Add($"{what}: {(Kind == FoundationKind.CombinedFooting ? "a sapata associada tem dois pilares" : "um pilar só")}.");
         if (Columns.Select(c => c.Node).Distinct().Count() != Columns.Count) errors.Add($"{what}: pilar repetido.");

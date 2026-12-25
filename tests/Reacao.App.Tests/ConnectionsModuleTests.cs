@@ -511,7 +511,8 @@ public sealed class ConnectionsModuleTests : IDisposable
         // Esforços editáveis (8.7a): a tabela verifica cada linha da barra apoiada e a maior governa.
         c.CheckForcesCommand.Execute(null);
         Assert.Equal("", c.Error);
-        var worst = verdicts.Max(s => s.Verdict!.Utilization);
+        // A tabela verifica cada linha pela cortante; os passos do que a articulada não lê (momento, N...) são só do Run.
+        var worst = verdicts.Where(s => s.Id is not ("ligacao.momento-na-articulada" or "ligacao.nao-verificado") && s != direct.Trail).Max(s => s.Verdict!.Utilization);
         Assert.Contains(worst.ToString("0.00", _s.L.Culture), c.ModelCheckHeader);
         Assert.All(c.EndForces.Where(r => r.Member != model2.Connections[0].SupportedMember), r => Assert.Equal("—", r.Utilization));
 
@@ -535,7 +536,7 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     // 8.4, parte 2b-3: gerar as ligações do modelo (8.7b) e escolher o modelo pronto pela biblioteca (8.7c).
     [Fact]
-    public void Generates_all_connections_in_one_step_and_picks_templates_from_the_library()
+    public async Task Generates_all_connections_in_one_step_and_picks_templates_from_the_library()
     {
         var model = ModelFile.FromJson(Frame());
         var n4 = model.AddNode(4, 6, 0, 0);
@@ -562,18 +563,25 @@ public sealed class ConnectionsModuleTests : IDisposable
         // Rígida: chapa de extremidade estendida na mesa do pilar (GeneratePreferred, João 21/12, ADR 0164 item 2);
         // depois volta à articulada parafusada.
         c.GenerateRigid = true;
-        c.GenerateCommand.Execute(null);
+        await c.GenerateCommand.ExecuteAsync(null);
         Assert.All(_s.Vm.Session.Document.Connections, x => Assert.Contains(Assert.IsType<GenericConnection>(x).Operations, o => o is PlateOperation));
         _s.Vm.Session.History.Undo();
         c.GenerateRigid = false;
 
         var expected = ConnectionGenerator.GeneratePreferred(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), new ConnectionPreference());
-        c.GenerateCommand.Execute(null);
-        Assert.Equal(expected.Connections, _s.Vm.Session.Document.Connections);
+        await c.GenerateCommand.ExecuteAsync(null);
+        // A viga é contínua nos pilares: sai rígida mesmo com a escolha articulada (ADR 0166).
+        static string Shape(SteelConnection x) => $"{x.Node}:{x.SupportedMember}:{(x as GenericConnection)?.Template}";
+        Assert.Equal(expected.Connections.Select(Shape), _s.Vm.Session.Document.Connections.Select(Shape));
+        Assert.All(_s.Vm.Session.Document.Connections, x => Assert.Equal("ExtendedEndPlate", ((GenericConnection)x).Template));
         Assert.Equal(2, _s.Vm.Session.Document.Connections.Count); // a viga nos dois pilares
         Assert.Equal(_s.L.Format("connections.generate.done", 2, expected.Groups.Count), c.Status);
+        // O gerador seguiu as pontas da viga (ADR 0166): nada contradiz e Gerar não avisa.
+        var after = Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
+        Assert.Empty(ConnectionGenerator.Mismatches(after, after.Connections));
+        Assert.Equal("", c.Warning);
         Assert.All(c.Rows, r => Assert.Contains(_s.L.Format("connections.row.group", 1).Trim(), r.Label));
-        c.GenerateCommand.Execute(null);
+        await c.GenerateCommand.ExecuteAsync(null);
         Assert.Equal(_s.L["connections.generate.none"], c.Status);
         _s.Vm.Session.History.Undo(); // um passo só
         Assert.Empty(_s.Vm.Session.Document.Connections);
@@ -582,15 +590,19 @@ public sealed class ConnectionsModuleTests : IDisposable
         var first = _s.Vm.Session.Document.Connections[0];
         var options = ConnectionLibrary.Options(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), first.Id, first.Node,
             first.SupportingMember, first.SupportedMember, first.Face);
-        Assert.Equal(options.Select(o => o.Fits), c.Library.Take(options.Count).Select(r => r.Fits));
+        // Lista agrupada por classe: título "Viga–pilar" e depois os modelos.
+        Assert.True(c.Library[0].IsHeader);
+        Assert.Equal(_s.L["connections.class.beamColumn"], c.Library[0].Label);
+        var items = c.Library.Where(r => r.IsItem).ToList();
+        Assert.Equal(options.Select(o => o.Fits), items.Take(options.Count).Select(r => r.Fits));
         // Depois deles, os modelos prontos clássicos (#560), com o nome e o desenho de cada tipo.
         var classic = ClassicTemplates.Options(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), first.Id, first.Node,
             first.SupportingMember, first.SupportedMember, first.Face);
-        Assert.Equal(classic.Select(o => o.Kind.ToString()), c.Library.Skip(options.Count).Select(r => r.Kind));
+        Assert.Equal(classic.Select(o => o.Kind.ToString()), items.Skip(options.Count).Select(r => r.Kind));
         Assert.All(c.Library, r => Assert.DoesNotContain("connections.", r.Label)); // todo tipo tem nome de tela
 
         // Genérica com o modelo pronto de origem (formato 32): nome e desenho dele na lista de ligações.
-        var gen = (GenericConnection)c.Library.Skip(options.Count).First().Connection!;
+        var gen = (GenericConnection)items.Skip(options.Count).First().Connection!;
         _s.Vm.Session.History.Execute(ConnectionEdits.Replace(gen with { Template = "ApexHaunch" }));
         var tagged = Assert.Single(c.Rows, r => r.Id == gen.Id);
         Assert.Equal("ApexHaunch", tagged.Kind);
@@ -598,7 +610,7 @@ public sealed class ConnectionsModuleTests : IDisposable
         _s.Vm.Session.History.Undo();
 
         // Genérica: modelo de cálculo por barra (esforços e distância da carga), gravado com Aplicar.
-        c.UseTemplateCommand.Execute(c.Library.Skip(options.Count).First());
+        c.UseTemplateCommand.Execute(items.Skip(options.Count).First());
         var supported = _s.Vm.Session.Document.Connections[0].SupportedMember;
         var row = Assert.Single(c.MemberModels, r => r.Member == supported);
         Assert.Equal(ForceComponents.All, row.Forces);
@@ -694,7 +706,7 @@ public class ConnectionsWindowTests
     internal static readonly string[] Templates =
     [
         "ApexHaunch", "MitredJoint", "DoubleSidedEndPlate", "DoubleSidedClipAngles", "ShearSplice", "EndPlateSplice", "BaseWithTraverses",
-        "CornerBase", "CutBase", "Brace", "Gusset", "Crossing", "Direct", "TubeSplice", "BoxSplice", "TubeBase", "Cleat", "Lap", "Splice",
+        "CornerBase", "CutBase", "Brace", "Gusset", "Crossing", "Direct", "TubeSplice", "BoxSplice", "TubeBase", "Cleat", "Lap", "Splice", "ThroughPlate", "MomentBeamToBeam", "WeldedShearPlate",
     ];
 
     // Desenho esquemático de cada tipo na lista (João, 21/12): cada um pinta alguma coisa, e a folha vai para o João.
@@ -702,27 +714,41 @@ public class ConnectionsWindowTests
     public void Draws_a_sketch_for_each_connection_kind()
     {
         var vm = new ConnectionsViewModel(new Localizer("pt-BR"), _ => { });
-        var list = new WrapPanel { Orientation = Avalonia.Layout.Orientation.Vertical, Margin = new Thickness(16), MaxHeight = 1600 };
-        Avalonia.Controls.Documents.TextElement.SetForeground(list, Avalonia.Media.Brushes.Black);
-        list.Children.Add(new TextBlock { Text = "Ligações clássicas", FontSize = 16, FontWeight = Avalonia.Media.FontWeight.SemiBold });
+        var l = new Localizer("pt-BR");
+        // Folha por classe (João, 22/12): uma coluna por classe, título e os desenhos dela.
+        var sheet = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Margin = new Thickness(16), Spacing = 18 };
+        Avalonia.Controls.Documents.TextElement.SetForeground(sheet, Avalonia.Media.Brushes.Black);
         var kinds = vm.NewKinds.Select(k => (k.Value, k.Label))
-            .Concat(Enum.GetValues<Reacao.Connections.Model.ClassicKind>().Select(k => (k.ToString(), new Localizer("pt-BR")["connections.classic." + k])))
-            .Concat(Templates.Select(k => (k, new Localizer("pt-BR")["connections.template." + k])));
-        foreach (var k in kinds)
+            .Concat(Enum.GetValues<Reacao.Connections.Model.ClassicKind>().Select(k => (k.ToString(), l["connections.classic." + k])))
+            .Concat(Templates.Select(k => (k, l["connections.template." + k])))
+            .ToList();
+        Assert.All(kinds, k => Assert.Contains(ConnectionSketch.ClassOf(k.Item1), ConnectionSketch.Groups));
+        var column = new StackPanel { Spacing = 6 };
+        foreach (var cls in ConnectionSketch.Groups)
         {
-            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 14 };
-            row.Children.Add(new Border
+            if (column.Children.Count > 10)
             {
-                BorderBrush = Avalonia.Media.Brushes.LightGray, BorderThickness = new Thickness(1),
-                Child = new ConnectionSketch { Kind = k.Item1, Width = 120, Height = 94 },
-            });
-            row.Children.Add(new TextBlock { Text = k.Item2, FontSize = 14, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
-            row.Margin = new Thickness(0, 0, 24, 8);
-            row.Width = 420;
-            list.Children.Add(row);
+                sheet.Children.Add(column);
+                column = new StackPanel { Spacing = 6 };
+            }
+
+            column.Children.Add(new TextBlock { Text = l["connections.class." + cls], FontSize = 16, FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 2) });
+            foreach (var k in kinds.Where(k => ConnectionSketch.ClassOf(k.Item1) == cls))
+            {
+                var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 12, Width = 330 };
+                row.Children.Add(new Border
+                {
+                    BorderBrush = Avalonia.Media.Brushes.LightGray, BorderThickness = new Thickness(1), Background = Avalonia.Media.Brushes.White,
+                    Child = new ConnectionSketch { Kind = k.Item1, Width = 112, Height = 88 },
+                });
+                row.Children.Add(new TextBlock { Text = k.Item2, FontSize = 13.5, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Width = 200, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+                column.Children.Add(row);
+            }
         }
 
-        var window = new Window { Content = list, Width = 1380, Height = 1640, Background = Avalonia.Media.Brushes.White };
+        sheet.Children.Add(column);
+        var list = sheet;
+        var window = new Window { Content = list, Width = 1420, Height = 1300, Background = Avalonia.Media.Brushes.White };
         window.Show();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var frame = window.CaptureRenderedFrame();

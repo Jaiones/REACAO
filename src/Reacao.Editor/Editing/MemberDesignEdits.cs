@@ -55,6 +55,9 @@ public static class MemberDesignEdits
                     continue;
                 var newDesign = design.IsDefault ? null : design;
                 var newPlacement = placement.IsNeutral && !placement.AffectsAnalysis ? null : placement;
+                // Nada mudou no que vale para a barra: o registro dela fica como estava (não grava o do critério nela).
+                if (Equals(design, CriterionEdits.Effective(d, m)) && Equals(newPlacement, m.Placement))
+                    continue;
                 // Barra ligada a critério (formato 14, ADR 0058): o que ficou diferente do critério passa a ser ajuste dela.
                 var link = m.Criterion;
                 if (link is not null && d.DesignCriteria.FirstOrDefault(c => string.Equals(c.Name, link.Name, StringComparison.OrdinalIgnoreCase)) is { } criterion)

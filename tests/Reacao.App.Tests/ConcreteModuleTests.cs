@@ -21,7 +21,7 @@ public sealed class ConcreteModuleTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private static string Model()
+    internal static string Model()
     {
         var c30 = Concrete.FromFck(30).ToCoreMaterial();
         var m = new StructuralModel();
@@ -117,6 +117,10 @@ public sealed class ConcreteModuleTests : IDisposable
         var row = Assert.Single(vm.QuantityRows);
         Assert.Equal("0.188", row.Volume.Replace(',', '.'));
         Assert.Contains(vm.Quantities, q => q.Diameter == "φ 12.5" || q.Diameter == "φ 12,5");
+        // Taxa dos pilares (ConcreteQuantities.Rates): uma linha, com aviso só fora da faixa usual.
+        var rate = Assert.Single(vm.Rates);
+        Assert.StartsWith("Pilares: ", rate.Text, StringComparison.Ordinal);
+        Assert.Equal(rate.Unusual, rate.Text.Contains("confira", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -146,13 +150,18 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.True(lower.Lap >= Math.Max(15 * lower.Bars.Diameter, 0.2));
         Assert.Equal(0, upper.Lap);
         var quantities = Reacao.Codes.Concrete.ConcreteMemberDesigner.Quantities(model, forces, TestContext.Current.CancellationToken);
-        Assert.Equal(3 + lower.Lap, quantities.Members[0].Marks[0].Length, 9);
+        // Barra do Revit: 3 m mais a espera, com a dobra 1:6 de um φ no topo (√37·φ − 6φ ≈ 0,08φ a mais).
+        var phi = lower.Bars.Diameter;
+        Assert.Equal(3 + lower.Lap + (Math.Sqrt(37) - 6) * phi, quantities.Members[0].Marks[0].Length, 3);
     }
 
     [Fact]
     public void Settings_are_written_to_concrete_criteria()
     {
-        _s.Vm.Session.OpenJson(Model());
+        var withSlab = ModelFile.FromJson(Model());
+        Vector3 V(double x, double y) => new(x, y, 0);
+        withSlab.SetPlate(new Plate(1, [V(0, 0), V(6, 0), V(6, 4), V(0, 4)], 0.12, Concrete.FromFck(30).ToCoreMaterial(), 0.5));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(withSlab));
         _s.Vm.OpenConcreteSettings();
         var vm = _s.Vm.ConcreteModule!;
         Assert.Equal(1, vm.TabIndex);
@@ -171,10 +180,12 @@ public sealed class ConcreteModuleTests : IDisposable
         // P-Delta e 15.7.3 sobrevivem à recarga da tela entre as edições; viga com EI × 0,4.
         Assert.True(doc.Analysis.PDelta.Enabled);
         Assert.Equal(StiffnessModifiers.Bending(0.4), doc.Members[1].Modifiers);
+        Assert.Equal(0.3, doc.Plates[1].StiffnessFactor);
         Assert.True(vm.PhysicalNonlinearity);
 
         vm.PhysicalNonlinearity = false;
         vm.ApplySettingsCommand.Execute(null);
         Assert.Null(_s.Vm.Session.Document.Members[1].Modifiers);
+        Assert.Equal(1, _s.Vm.Session.Document.Plates[1].StiffnessFactor);
     }
 }

@@ -149,6 +149,55 @@ public class DrawEditsTests
     }
 
     [Fact]
+    public void Nodal_moment_is_drawn_as_a_double_arrow_leaving_the_node()
+    {
+        // Mx = −3 kN·m no nó 2: o vetor do momento aponta para −X, à esquerda na vista de frente.
+        var m = SampleModels.Frame();
+        var lc = new LoadCase("momento");
+        lc.Add(new NodalLoad(m.GetNode(2), Mx: -3));
+        m.AddLoadCase(lc);
+        var doc = ModelBridge.FromModel(m);
+        var s = SceneModel.Build(doc, loadCaseKey: doc.LoadCases[^1].Key);
+        var moment = s.NodalLoads.Single();
+        Assert.True(moment.IsMoment);
+        Assert.Equal(new Vec3(-3, 0, 0), moment.Force);
+
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(s.Bounds, 800, 600);
+        var frame = FrameBuilder.Build(s, cam, 800, 600, new DisplayOptions { ShowLoads = true });
+        var arrow = frame.Arrows.Single();
+        Assert.True(arrow.IsMoment);
+        Assert.True(arrow.Head.X < arrow.Tail.X);
+        Assert.Contains(frame.LoadLabels, l => l.IsMoment && l.Value == 3);
+    }
+
+    [Fact]
+    public void Temperature_elongation_and_settlement_are_written_on_the_view()
+    {
+        var m = SampleModels.Frame();
+        var lc = new LoadCase("impostas");
+        lc.Add(new MemberTemperatureLoad(m.GetMember(2), 20, GradientZ: 10));
+        lc.Add(new MemberElongation(m.GetMember(2), -0.005));
+        lc.Add(new SupportDisplacement(m.GetNode(1), Uz: -0.01));
+        m.AddLoadCase(lc);
+        var doc = ModelBridge.FromModel(m);
+        var s = SceneModel.Build(doc, loadCaseKey: doc.LoadCases[^1].Key);
+        Assert.Equal(new[] { "Δℓ", "ΔT", "δz", "∇Tz" }.Order(StringComparer.Ordinal), s.Imposed.Select(i => i.Symbol).Order(StringComparer.Ordinal));
+        Assert.Equal([0, 1, 2], s.Imposed.Where(i => i.MemberId == 2).Select(i => i.Row).Order());
+        Assert.Equal(-5, s.Imposed.Single(i => i.Symbol == "Δℓ").Value, 9);
+        Assert.Equal(-10, s.Imposed.Single(i => i.NodeId == 1).Value, 9);
+
+        var cam = new Camera();
+        cam.SetOrientation(ViewOrientation.Front);
+        cam.Fit(s.Bounds, 800, 600);
+        var frame = FrameBuilder.Build(s, cam, 800, 600, new DisplayOptions { ShowLoads = true });
+        Assert.Equal(4, frame.LoadLabels.Count(l => l.Imposed is not null));
+        Assert.Contains(frame.LoadLabels, l => l.Imposed == ("δz", "mm") && l.IsNodal);
+        Assert.Empty(FrameBuilder.Build(s, cam, 800, 600, new DisplayOptions { ShowLoads = false }).LoadLabels);
+    }
+
+    [Fact]
     public void Distributed_load_that_changes_sign_draws_arrows_on_both_sides()
     {
         // Carga em Z de −10 kN/m no início a +10 kN/m no fim: para baixo numa ponta e para cima na outra.

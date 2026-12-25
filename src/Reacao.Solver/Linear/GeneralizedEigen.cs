@@ -102,12 +102,13 @@ internal static class GeneralizedEigen
     /// Devolve nulo se sobrarem menos direções que os pares pedidos ou se não convergir em <paramref name="maxIterations"/> iterações; nesse caso
     /// use a solução completa. Convergência: variação relativa dos autovalores pedidos abaixo de 10⁻¹⁰ e resíduo
     /// ‖K⁻¹·B·φ − μ·φ‖/‖μ·φ‖ de cada par pedido abaixo de <see cref="ResidualTolerance"/> (Bathe, seção 11.6.4); os
-    /// valores e os vetores devolvidos são sempre da mesma iteração.
+    /// valores e os vetores devolvidos são sempre da mesma iteração. <paramref name="width"/> alarga o subespaço sem pedir
+    /// mais pares: a convergência depende da distância até o primeiro autovalor de fora dele.
     /// </summary>
-    public static (double[] Values, double[][] Vectors)? SolveLargest(Cholesky stiffness, SparseMatrix b, double sign, int count, int maxIterations = 200)
+    public static (double[] Values, double[][] Vectors)? SolveLargest(Cholesky stiffness, SparseMatrix b, double sign, int count, int maxIterations = 200, int width = 0)
     {
         var n = b.Size;
-        var q = Math.Min(n, Math.Max(2 * count, count + 8));
+        var q = Math.Min(n, Math.Max(width, Math.Max(2 * count, count + 8)));
         var random = new Random(12345);
         var x = new double[q][];
         for (var j = 0; j < q; j++)
@@ -136,25 +137,24 @@ internal static class GeneralizedEigen
             return result;
         }
 
-        static double Dot(double[] u, double[] v)
+        static double[][] Each(double[][] vectors, Func<double[], double[]> f)
         {
-            var s = 0.0;
-            for (var i = 0; i < u.Length; i++)
-            {
-                s += u[i] * v[i];
-            }
-
-            return s;
+            var result = new double[vectors.Length][];
+            Parallel.For(0, vectors.Length, j => result[j] = f(vectors[j]));
+            return result;
         }
+
+        static double Dot(double[] u, double[] v) => Cholesky.Dot(u, v);
 
         double[]? previous = null;
         for (var iteration = 0; iteration < maxIterations; iteration++)
         {
             // Iterações até convergir: o total não é conhecido.
             AnalysisScope.Step(iteration, 0);
-            var bx = x.Select(Times).ToArray();
-            var y = bx.Select(stiffness.Solve).ToArray();
-            var by = y.Select(Times).ToArray();
+            // Cada vetor do subespaço é independente dos outros: resolvidos em paralelo.
+            var bx = Each(x, Times);
+            var y = Each(bx, stiffness.Solve);
+            var by = Each(y, Times);
             var kr = new double[q, q];
             var br = new double[q, q];
             for (var i = 0; i < q; i++)
@@ -236,9 +236,10 @@ internal static class GeneralizedEigen
         double[] Residuals(double[] values, double[][] vectors, int pairs)
         {
             var result = new double[Math.Min(pairs, values.Length)];
+            var images = Each(vectors[..result.Length], v => stiffness.Solve(Times(v)));
             for (var j = 0; j < result.Length; j++)
             {
-                var w = stiffness.Solve(Times(vectors[j]));
+                var w = images[j];
                 double r = 0, size = 0;
                 for (var i = 0; i < n; i++)
                 {

@@ -7,6 +7,7 @@
     <Setter Property="FontSize" Value="13" />
     <Setter Property="Foreground" Value="{DynamicResource R.Text}" />
     <Setter Property="Background" Value="{DynamicResource R.Bg0}" />
+    <Setter Property="Icon" Value="avares://Reacao/Assets/Icones/programa.ico" />
   </Style>
 
   <!-- Ícones: traço único em grade de 24 px -->
@@ -152,6 +153,20 @@
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="LetterSpacing" Value="0.8" />
     <Setter Property="Foreground" Value="{DynamicResource R.Mute}" />
+  </Style>
+
+  <!-- O tema do DataGrid fixa 15 px nas células e ignora o FontSize da tabela: textos cortados nas colunas estreitas. -->
+  <Style Selector="DataGridCell">
+    <Setter Property="FontSize" Value="{Binding $parent[DataGrid].FontSize}" />
+  </Style>
+  <Style Selector="DataGridColumnHeader">
+    <Setter Property="Padding" Value="8,0,0,0" />
+  </Style>
+
+  <!-- Abas dentro dos painéis: o padrão do tema (28 px) ocupa meia faixa de baixo. -->
+  <Style Selector="TabItem">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="32" />
   </Style>
 
   <!-- Campo de texto do Reação -->

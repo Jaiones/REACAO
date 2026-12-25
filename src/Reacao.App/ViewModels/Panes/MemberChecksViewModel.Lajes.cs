@@ -15,6 +15,18 @@ public sealed record RibbedRow(string Slab, string Type, string Ribs, string MdP
 public sealed record PunchingCheckRow(int Member, string Slab, string Position, string Fsd, string TauC, string TauC1, string Asw,
     double Utilization, string Combination, string Status);
 
+/// <summary>Steel deck: a faixa que governa (Anexo N da NBR 8800), já formatada.</summary>
+public sealed record DeckRow(string Slab, string Sheet, string Strips, string Span, string Governing, string Combination, string Utilization, string Status);
+
+/// <summary>Laje maciça em serviço: flecha e fissuras já formatadas (mm).</summary>
+public sealed record SlabServiceCheckRow(string Slab, string Deflection, string Factors, string Wk, string Status);
+
+/// <summary>Laje protendida: tensões da pior seção de uma situação (MPa), já formatadas.</summary>
+public sealed record PrestressCheckRow(string Slab, string Situation, string Combination, string Stresses, string Limits, string Utilization, string Status);
+
+/// <summary>ELU ou ELS-W de uma faixa de laje protendida, na estação que governa.</summary>
+public sealed record PrestressDesignRow(string Slab, string Check, string Where, string Combination, string Value, string Status);
+
 // Abas Lajes e Punção da tela do concreto (pendência da Interface B): as contas vêm de SlabChecks (Reacao.Editor).
 public sealed partial class MemberChecksViewModel
 {
@@ -27,9 +39,170 @@ public sealed partial class MemberChecksViewModel
     /// <summary>A tabela das nervuradas só aparece quando o modelo tem alguma.</summary>
     public bool HasRibbed => RibbedRows.Count > 0;
 
-    private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching) CheckSlabs(
+    /// <summary>Lajes de steel deck; a grade só aparece quando o modelo tem alguma.</summary>
+    public ObservableCollection<DeckRow> DeckRows { get; } = [];
+
+    public bool HasDeck => DeckRows.Count > 0;
+
+    /// <summary>Flecha e fissuração das lajes maciças (SlabChecks.Serviceability).</summary>
+    public ObservableCollection<SlabServiceCheckRow> ServiceRows { get; } = [];
+
+    public bool HasService => ServiceRows.Count > 0;
+
+    /// <summary>Tensões das lajes protendidas (SlabChecks.Prestressed).</summary>
+    public ObservableCollection<PrestressCheckRow> PrestressRows { get; } = [];
+
+    public bool HasPrestress => PrestressRows.Count > 0;
+
+    /// <summary>ELU de flexão e ELS-W das faixas das lajes protendidas (SlabChecks.PrestressedUltimate e PrestressedCracking).</summary>
+    public ObservableCollection<PrestressDesignRow> PrestressDesignRows { get; } = [];
+
+    public bool HasPrestressDesign => PrestressDesignRows.Count > 0;
+
+    private void FillPrestressDesign(IReadOnlyList<PrestressedUltimateRow> ultimate, IReadOnlyList<PrestressedCrackRow> cracking)
+    {
+        PrestressDesignRows.Clear();
+        var c = _l.Culture;
+        string N(double v, string f = "0.##") => v.ToString(f, c);
+        string Where(char direction, double station, string strip, double from, double to, bool top) =>
+            _l.Format("slabPrestressDesign.where", direction, N(station), to > from ? $"{strip} ({N(from)}–{N(to)} m)" : strip,
+                _l[top ? "slabPrestressDesign.top" : "slabPrestressDesign.bottom"]);
+        foreach (var r in PrestressDesignSummary.Ultimate(ultimate))
+        {
+            PrestressDesignRows.Add(new PrestressDesignRow(r.Name, _l["slabPrestressDesign.ultimate"], Where(r.Direction, r.Station, r.Strip, r.From, r.To, r.Top),
+                r.Combination, _l.Format("slabPrestressDesign.ultimateValue", N(r.Md), N(r.AsPerMeter * 1e4), N(r.Result.XOverD)),
+                r.Result.Error ?? _l["checks.status.Ok"]));
+        }
+
+        foreach (var r in PrestressDesignSummary.Cracking(cracking))
+        {
+            PrestressDesignRows.Add(new PrestressDesignRow(r.Name, _l["slabPrestressDesign.cracking"], Where(r.Direction, r.Station, r.Strip, r.From, r.To, r.Top),
+                r.Combination, _l.Format("slabPrestressDesign.crackingValue", N(r.Wk * 1000), N(r.WkLimit * 1000, "0.0"), N(r.SteelStress / 1000, "0")),
+                _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        }
+
+        OnPropertyChanged(nameof(HasPrestressDesign));
+    }
+
+    /// <summary>Linhas do Status para as faixas protendidas que não atendem.</summary>
+    private IEnumerable<ElementStatusRow> PrestressDesignStatus(IReadOnlyList<PrestressedUltimateRow> ultimate, IReadOnlyList<PrestressedCrackRow> cracking)
+    {
+        foreach (var g in ultimate.Where(r => !r.Ok).GroupBy(r => r.Plate))
+        {
+            var r = g.First();
+            yield return new ElementStatusRow(string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind.Fails"], "LAJE_PROTENDIDA_ELU", r.Result.Error!, null);
+        }
+
+        foreach (var g in cracking.Where(r => !r.Ok).GroupBy(r => r.Plate))
+        {
+            var r = g.MaxBy(x => x.Wk)!;
+            yield return new ElementStatusRow(string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind.Fails"], "LAJE_PROTENDIDA_ELS_W",
+                _l.Format("slabPrestressDesign.crackingValue", (r.Wk * 1000).ToString("0.##", _l.Culture), (r.WkLimit * 1000).ToString("0.0", _l.Culture),
+                    (r.SteelStress / 1000).ToString("0", _l.Culture)), null);
+        }
+    }
+
+    private void FillPrestress(IReadOnlyList<PrestressedSlabRow> rows)
+    {
+        PrestressRows.Clear();
+        var c = _l.Culture;
+        string Mpa(double kn) => (kn / 1000).ToString("0.00", c);
+        foreach (var r in rows)
+            PrestressRows.Add(new PrestressCheckRow(r.Name, $"{r.Check.Situation} ({r.Check.Item})", r.Combination,
+                $"{Mpa(r.Check.Top)} / {Mpa(r.Check.Bottom)}", $"{Mpa(r.Check.CompressionLimit)} / {Mpa(r.Check.TensionLimit)}",
+                r.Check.Utilization.ToString("0.00", c), _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        OnPropertyChanged(nameof(HasPrestress));
+    }
+
+    private void FillService(IReadOnlyList<SlabServiceRow> rows)
+    {
+        ServiceRows.Clear();
+        var c = _l.Culture;
+        string Mm(double m, string f = "0.0") => (m * 1000).ToString(f, c);
+        foreach (var r in rows)
+        {
+            var name = string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name;
+            ServiceRows.Add(r.Error is { } e
+                ? new SlabServiceCheckRow(name, "", "", "", e)
+                : new SlabServiceCheckRow(name, $"{Mm(r.Deflection)} / {Mm(r.DeflectionLimit)}",
+                    $"{r.StiffnessFactor.ToString("0.00", c)} · {r.CreepFactor.ToString("0.00", c)}", $"{Mm(r.Wk, "0.00")} / {Mm(r.WkLimit)}",
+                    _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        }
+
+        OnPropertyChanged(nameof(HasService));
+    }
+
+    private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck, IReadOnlyList<SlabServiceRow> Service, IReadOnlyList<PrestressedSlabRow> Prestress) CheckSlabs(
         ResultSet set, StructuralModel model) =>
-        IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set)) : ([], [], []);
+        IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set), SlabChecks.SteelDeck(model, set), SlabChecks.Serviceability(model, set),
+            SlabChecks.Prestressed(model, set)) : ([], [], [], [], [], []);
+
+    /// <summary>O que falta ou não atende nas lajes e na punção do último cálculo, para o Status dos elementos.</summary>
+    private IReadOnlyList<ElementStatusRow> _slabStatus = [];
+
+    private List<ElementStatusRow> SlabStatus(IReadOnlyList<SlabFlexureRow> slabs, IReadOnlyList<RibbedSlabRow> ribbed, IReadOnlyList<PunchingRow> punching,
+        IReadOnlyList<DeckSlabRow> deck, IReadOnlyList<SlabServiceRow> service, IReadOnlyList<PrestressedSlabRow> prestress)
+    {
+        var rows = new List<ElementStatusRow>();
+        var c = _l.Culture;
+        void Add(int plate, string name, string kind, string code, string message) =>
+            rows.Add(new ElementStatusRow(string.IsNullOrEmpty(name) ? $"L{plate}" : name, _l["concrete.status.kind." + kind], code, message, null));
+        string Fails(string title, double utilization, string combination) =>
+            _l.Format("concrete.status.fails", title, double.IsFinite(utilization) ? utilization.ToString("0.00", c) : "∞", combination);
+
+        foreach (var s in slabs.Where(s => !s.Ok))
+            Add(s.Plate, s.Name, "Error", "LAJE_FLEXAO", s.Error!);
+        foreach (var r in ribbed.Where(r => !r.Ok))
+        {
+            Add(r.Plate, r.Name, r.Error is null ? "Fails" : "Error", "LAJE_NERVURA",
+                r.Error ?? _l[!r.GeometryOk ? "slab.ribbed.geometry" : !r.FlexureOk ? "slab.status.flexure" : "slab.status.shear"]);
+        }
+
+        foreach (var p in punching.Where(p => !p.Ok || p.Result.NeedsReinforcement))
+        {
+            rows.Add(new ElementStatusRow(p.Column.ToString(c), _l["concrete.status.kind." + (p.Ok ? "Deviation" : "Fails")], "PUNCAO",
+                Fails(_l[p.Ok ? "slab.status.punchingSteel" : "slab.status.punching"], p.Utilization, p.Combination), null));
+        }
+
+        foreach (var x in deck)
+        {
+            if (x.Error is { } e)
+                Add(x.Plate, x.Name, "Error", "LAJE_MISTA", e);
+            else if (x.Result!.Governing is { Ok: false } g)
+                Add(x.Plate, x.Name, "Fails", "LAJE_MISTA", Fails(g.Title, g.Utilization, g.Combination));
+        }
+
+        foreach (var s in service.Where(s => !s.Ok))
+        {
+            if (s.Error is { } e)
+                Add(s.Plate, s.Name, "Note", "LAJE_SERVICO", e);
+            else
+                Add(s.Plate, s.Name, "Fails", "LAJE_SERVICO", _l[s.Deflection > s.DeflectionLimit ? "slab.status.deflection" : "slab.status.crack"]);
+        }
+
+        foreach (var g in prestress.Where(r => !r.Ok).GroupBy(r => r.Plate))
+        {
+            var worst = g.MaxBy(r => r.Check.Utilization)!;
+            Add(worst.Plate, worst.Name, "Fails", "LAJE_PROTENDIDA", Fails(worst.Check.Situation, worst.Check.Utilization, worst.Combination));
+        }
+
+        return rows;
+    }
+
+    private void FillDeck(IReadOnlyList<DeckSlabRow> deck)
+    {
+        DeckRows.Clear();
+        var c = _l.Culture;
+        foreach (var d in deck)
+        {
+            var g = d.Result?.Governing;
+            var status = d.Error ?? StatusOf(d.Result!);
+            DeckRows.Add(new DeckRow(d.Name, d.Product, d.Strips.ToString(c), d.Error is null ? d.Span.ToString("0.##", c) : "",
+                g?.Title ?? "", g?.Combination ?? "", g is null ? "" : g.Utilization.ToString("0.00", c), status));
+        }
+
+        OnPropertyChanged(nameof(HasDeck));
+    }
 
     private void FillSlabs(IReadOnlyList<SlabFlexureRow> slabs, IReadOnlyList<RibbedSlabRow> ribbed, IReadOnlyList<PunchingRow> punching)
     {

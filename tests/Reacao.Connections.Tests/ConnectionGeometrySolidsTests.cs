@@ -93,10 +93,10 @@ public class ConnectionGeometrySolidsTests
         var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
         var weld = Assert.Single(ConnectionGeometry.Welds(model, c));
         Assert.Equal(c.Operations.OfType<WeldOperation>().Single().Id, weld.Part);
-        // Borda da chapa na face da mesa (x = 150 mm), filete de 6 mm para fora da mesa, dos dois lados da chapa.
+        // Borda da chapa na face da mesa (x = 150 mm), filete de 7 mm para fora da mesa (garganta ≥ 0,5·t_p da chapa de 9,5 mm), dos dois lados da chapa.
         var x = Span(weld, p => p.X);
         Assert.Equal(0.15, x.Min, 1e-9);
-        Assert.Equal(0.156, x.Max, 1e-9);
+        Assert.Equal(0.157, x.Max, 1e-9);
     }
 
     [Fact]
@@ -110,11 +110,46 @@ public class ConnectionGeometrySolidsTests
         var c = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
         var plate = ConnectionGeometry.Plates(model, c).Single();
         var weld = Assert.Single(ConnectionGeometry.Welds(model, c));
-        // O cordão cobre a borda inteira e dá a volta nas pontas (perna de 6 mm acima e abaixo).
-        Assert.Equal(Span(plate, p => p.Z).Min - 0.006, Span(weld, p => p.Z).Min, 1e-9);
-        Assert.Equal(Span(plate, p => p.Z).Max + 0.006, Span(weld, p => p.Z).Max, 1e-9);
+        // O cordão cobre a borda inteira e dá a volta nas pontas (perna de 7 mm acima e abaixo).
+        Assert.Equal(Span(plate, p => p.Z).Min - 0.007, Span(weld, p => p.Z).Min, 1e-9);
+        Assert.Equal(Span(plate, p => p.Z).Max + 0.007, Span(weld, p => p.Z).Max, 1e-9);
         var column3d = ConnectionGeometry.Members(model, c, 0.6).Single(p => p.Part == -1);
         Assert.Equal(3.6, Span(column3d, p => p.Z).Max, 1e-9);
         Assert.Equal(2.4, Span(column3d, p => p.Z).Min, 1e-9);
+    }
+
+    [Fact]
+    public void Cantoneira_e_tubo_saem_pelo_contorno_do_catalogo_cortados_como_o_perfil_I()
+    {
+        Section Of(ProfileShape shape)
+        {
+            var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p))).First(x => x.p.Shape == shape && x.p.Properties.Contour is not null);
+            return new Section(p.Designation, 0.002, 1e-6, 1e-6, 1e-8) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        }
+
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var node = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 0), node, new Section("CS 300 x 62", 0.008, 1e-4, 1e-5, 1e-7)
+            { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") }, steel));
+        model.AddMember(new Member(2, node, model.AddNode(3, 4, 0, 3), Of(ProfileShape.Angle), steel));
+        model.AddMember(new Member(3, node, model.AddNode(4, -4, 0, 3), Of(ProfileShape.CircularTube), steel));
+        var c = new GenericConnection(1, 1, 1, 2, SupportFace.ColumnFlange, new ConnectionOperation[] { new CutOperation(1, 2, 0.2), new CutOperation(2, 3, 0.25) }, new[] { 3 });
+        var solids = ConnectionGeometry.Members(model, c).ToDictionary(s => s.Part);
+
+        // Os pontos começam no corte (medido ao longo da barra a partir do nó).
+        double Start(int member)
+        {
+            var m = model.Members.First(x => x.Id == member);
+            var dir = new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, m.End.Z - m.Start.Z).Normalized();
+            return solids[-member].Faces.SelectMany(f => f).Min(q => Vector3.Dot(q - new Vector3(0, 0, 3), dir));
+        }
+
+        Assert.Equal(0.2, Start(2), 6);
+        Assert.Equal(0.25, Start(3), 6);
+        // Tubo oco: na seção do corte há pontos no raio externo e no interno.
+        var radii = solids[-3].Faces.SelectMany(f => f).Where(q => Math.Abs(Vector3.Dot(q - new Vector3(0, 0, 3), new Vector3(-1, 0, 0)) - 0.25) < 1e-6)
+            .Select(q => Math.Sqrt(q.Y * q.Y + (q.Z - 3) * (q.Z - 3))).ToList();
+        Assert.True(radii.Min() < 0.95 * radii.Max());
     }
 }

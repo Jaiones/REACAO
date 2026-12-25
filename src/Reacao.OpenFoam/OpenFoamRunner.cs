@@ -48,16 +48,22 @@ public static class OpenFoamRunner
     public const int Batches = 5;
 
     // Etapas de uma direção: utilitário (nome do log), comando e fração da direção ao fim da etapa. O solver pesa mais.
-    // O decomposePar e o mpirun só entram com mais de um núcleo ($n, contado no script).
-    private static (string Log, string Command, double End)[] Steps(string solver) =>
-    [
-        ("blockMesh", "blockMesh", 0.02),
-        ("snappyHexMesh", "snappyHexMesh -overwrite", 0.15),
-        ("checkMesh", "checkMesh", 0.17),
-        ("decomposePar", "if [ \"$n\" -gt 1 ]; then sed -i \"s/^numberOfSubdomains .*/numberOfSubdomains $n;/\" system/decomposeParDict && " +
-                         "decomposePar -force && for d in processor*; do cp -r constant/boundaryData \"$d\"/constant/; done; else echo serial; fi", 0.18),
-        (solver, $"if [ \"$n\" -gt 1 ]; then mpirun -np \"$n\" {solver} -parallel; else {solver}; fi", 1.0),
-    ];
+    // Com mais de um núcleo ($n, contado no script), o caso é dividido logo depois do blockMesh e a malha refinada
+    // também roda em paralelo. Cada processor recebe o 0/ original (com o grupo "wall"), que serve aos panos que o snappy
+    // cria; o 0/ que o decomposePar escreve lista só os patches do blockMesh.
+    internal static (string Log, string Command, double End)[] Steps(string solver)
+    {
+        static string Parallel(string tool) => $"if [ \"$n\" -gt 1 ]; then mpirun -np \"$n\" {tool} -parallel; else {tool}; fi";
+        return
+        [
+            ("blockMesh", "blockMesh", 0.02),
+            ("decomposePar", "if [ \"$n\" -gt 1 ]; then sed -i \"s/^numberOfSubdomains .*/numberOfSubdomains $n;/\" system/decomposeParDict && " +
+                             "decomposePar -force && for d in processor*; do cp -r constant/boundaryData \"$d\"/constant/; rm -rf \"$d\"/0; cp -r 0 \"$d\"/; done; else echo serial; fi", 0.03),
+            ("snappyHexMesh", Parallel("snappyHexMesh -overwrite"), 0.15),
+            ("checkMesh", Parallel("checkMesh"), 0.17),
+            (solver, Parallel(solver), 1.0),
+        ];
+    }
 
     /// <summary>
     /// Grava o caso em <paramref name="directory"/>, roda e lê os Cp. O solver roda em paralelo nos núcleos físicos da
@@ -100,12 +106,37 @@ public static class OpenFoamRunner
             }
 
             if (code != 0)
-                throw new InvalidOperationException($"{utility} falhou (código {code}). Veja {Path.Combine(directory, "log." + utility)}.");
+                throw new InvalidOperationException(Failure(utility, code, Path.Combine(directory, "log." + utility)));
             begin = end;
         }
 
         progress?.Report(new OpenFoamProgress(foamCase.Solver, 1, foamCase.Solver));
         return Read(foamCase, directory);
+    }
+
+    /// <summary>
+    /// Mensagem de falha com o trecho do log que diz o motivo, porque a pasta do caso costuma ser apagada no fim da rodada:
+    /// o bloco <c>FOAM FATAL ERROR</c> (até 8 linhas) ou, sem ele, as últimas 5 linhas, e uma dica para os casos conhecidos.
+    /// </summary>
+    internal static string Failure(string utility, int code, string logPath)
+    {
+        var lines = File.Exists(logPath)
+            ? File.ReadAllLines(logPath).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.All(c => c is '-' or '='))
+                .ToList()
+            : [];
+        var fatal = lines.FindIndex(l => l.Contains("FOAM FATAL", StringComparison.Ordinal));
+        var excerpt = fatal >= 0 ? lines.Skip(fatal).Take(8) : lines.TakeLast(5);
+        var text = string.Join(Environment.NewLine, excerpt);
+        var hint = text.Contains("Floating point exception", StringComparison.Ordinal) || text.Contains("sigFpe", StringComparison.Ordinal)
+            ? "O cálculo divergiu. Confira panos muito pequenos, sobrepostos ou com vértices repetidos, ou tente a malha grossa."
+            : utility == "snappyHexMesh"
+                ? "A malha não aceitou a geometria. Confira se os panos fecham a edificação sem frestas e sem panos sobrepostos."
+                : utility == "decomposePar" || text.Contains("mpirun", StringComparison.Ordinal)
+                    ? "A divisão em núcleos falhou. Confira se o OpenMPI da instalação do OpenFOAM está instalado."
+                    : "";
+        return $"{utility} falhou (código {code})."
+            + (text.Length > 0 ? Environment.NewLine + text : " O log não foi gravado.")
+            + (hint.Length > 0 ? Environment.NewLine + hint : "");
     }
 
     /// <summary>Iterações pedidas no <c>controlDict</c> do caso (o passo de tempo é 1).</summary>
@@ -183,9 +214,17 @@ public static class OpenFoamRunner
         var stable = true;
         foreach (var panel in foamCase.Panels)
         {
-            var file = Path.Combine(directory, "postProcessing", OpenFoamCase.PatchName(panel), "0", "surfaceFieldValue.dat");
-            if (!File.Exists(file)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", file);
-            var series = ParseSeries(File.ReadLines(file)).Select(p => p / q).ToList();
+            List<double> Series(string patch)
+            {
+                var file = Path.Combine(directory, "postProcessing", patch, "0", "surfaceFieldValue.dat");
+                if (!File.Exists(file)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", file);
+                return ParseSeries(File.ReadLines(file)).Select(p => p / q).ToList();
+            }
+
+            var series = Series(OpenFoamCase.PatchName(panel));
+            // Pano solto: Cp líquido, frente menos verso, iteração a iteração.
+            if (foamCase.FreePanels.Contains(panel))
+                series = series.Zip(Series(OpenFoamCase.BackName(panel)), (f, b) => f - b).ToList();
             if (series.Count < 10) throw new InvalidOperationException($"Poucas iterações gravadas para o pano {panel} ({series.Count}).");
             var window = series.Skip(series.Count - Math.Max(10, (int)(series.Count * AveragingWindow))).ToList();
             var mean = window.Average();

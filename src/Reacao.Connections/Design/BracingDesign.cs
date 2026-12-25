@@ -1,4 +1,5 @@
 using Reacao.Catalogs.Profiles;
+using Reacao.Codes;
 using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
@@ -27,6 +28,9 @@ public enum BraceShape
 
     /// <summary>Perfil I (só barra marcada como contraventamento ou tirante), com a alma no plano da cartela e chapas de emenda dos dois lados.</summary>
     ISection,
+
+    /// <summary>Duas cantoneiras costas com costas (2L em T), com a cartela entre elas: ligação centrada, parafusos em corte duplo.</summary>
+    DoubleAngle,
 }
 
 /// <summary>A seção da diagonal como a ligação a vê (m, m²).</summary>
@@ -37,8 +41,12 @@ public enum BraceShape
 /// <param name="Eccentricity">e_c de 5.2.5: do plano da ligação ao centroide.</param>
 /// <param name="Depth">Outra dimensão (aba de fora, mesa do U, lado do tubo perpendicular à cartela, mesa do I).</param>
 /// <param name="Flange">Espessura da mesa, no perfil I; 0 nos outros.</param>
-public sealed record BraceSection(BraceShape Shape, double Area, double Width, double Thickness, double Eccentricity, double Depth, double Flange = 0)
+/// <param name="ColdFormed">Formado a frio (cantoneira ou U dobrados).</param>
+public sealed record BraceSection(BraceShape Shape, double Area, double Width, double Thickness, double Eccentricity, double Depth, double Flange = 0, bool ColdFormed = false)
 {
+    /// <summary>Parede ligada pela NBR 14762 (formado a frio até 4,75 mm, 10.3.1); senão pela NBR 8800.</summary>
+    public bool ThinWall => ColdFormed && Thickness <= 0.00475 + 1e-12;
+
     /// <summary>Tubo: entra na cartela por um rasgo.</summary>
     public bool Tube => Shape is BraceShape.CircularTube or BraceShape.RectangularTube;
 }
@@ -111,8 +119,8 @@ public sealed record BoxSpliceLayout(int Rows, double Diameter, double Pitch, do
 /// <item>diagonal à tração (5.2) com C_t de 5.2.5;</item>
 /// <item>parafusos ao corte (6.3.3.2), pressão de contato (6.3.3.3), espaçamentos (6.3.9 a 6.3.12) e colapso por rasgamento da aba (6.5.6);</item>
 /// <item>cartela à tração na largura de Whitmore (6.5.3) e à compressão: com sobreposição excêntrica, pelas linhas de
-/// plastificação do SCI P358 item 8.5; concêntrica (tubo com rasgo), como elemento comprimido (6.5.4) com K = 0,65 no
-/// comprimento livre (Thornton, como em Tamboli cap. 2);</item>
+/// plastificação do SCI P358 item 8.5; concêntrica (tubo com rasgo), como elemento comprimido (6.5.4) com K = 1,2 no
+/// comprimento livre (<see cref="WhitmoreK"/>);</item>
 /// <item>filetes (6.2.5) da diagonal ou da chapa no rasgo e da cartela no apoio, este pela resultante (SCI P358 item 8.4).</item>
 /// </list>
 /// Fica de fora a verificação local da barra de apoio sob a cartela e o momento da excentricidade no apoio (P358 8.4).
@@ -121,15 +129,33 @@ public static class BracingDesign
 {
     private const string Prefix = "ligacao.contraventamento";
     internal const string Grade = "ASTM F3125 A325", Steel = "ASTM A36";
+
+    /// <summary>
+    /// K da cartela comprimida na largura de Whitmore. A cartela é soldada numa borda só e a ponta desloca de lado junto
+    /// com a diagonal (modo com deslocamento lateral), então K = 1,2, o mesmo k_amp do SCI P358 8.5 (<see cref="LapBuckling"/>),
+    /// e não o 0,65 de Thornton, que vale para a cartela presa nas duas bordas. Conferido no OpenSees (cascas J2, grandes
+    /// deslocamentos, desvio inicial livre/200): de 6% abaixo a 7% acima do colapso (A36); com 0,65 ficava até 56% acima.
+    /// </summary>
+    public const double WhitmoreK = 1.2;
     internal const double Fw = 485e3;
     private static readonly double Tan30 = Math.Tan(Math.PI / 6);
+
+    /// <summary>
+    /// Contorno da barra para assentar numa chapa: <see cref="Section"/>, ou o perfil I de catálogo em qualquer papel (o
+    /// pilar sob a chapa de topo); nulo se nenhum.
+    /// </summary>
+    public static BraceSection? Footprint(Member m) =>
+        Section(m) ?? (ConnectionChecks.Dimension(m, "d") is { } d && ConnectionChecks.Dimension(m, "bf") is { } bf
+            && ConnectionChecks.Dimension(m, "tw") is { } tw && ConnectionChecks.Dimension(m, "tf") is { } tf
+                ? new BraceSection(BraceShape.ISection, m.Section.Area, d, tw, 0, bf, tf)
+                : null);
 
     /// <summary>A seção da diagonal pelo perfil de catálogo; nula fora das formas aceitas.</summary>
     public static BraceSection? Section(Member m)
     {
         ArgumentNullException.ThrowIfNull(m);
         if (m.Section.Profile is not { } reference
-            || ProfileCatalogs.All.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
+            || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
             || !catalog.TryFind(reference.Designation, out var p))
         {
             return null;
@@ -137,6 +163,13 @@ public static class BracingDesign
 
         double D(string n) => p.Dimensions.TryGetValue(n, out var v) ? v / 1000 : double.NaN;
         var area = m.Section.Area;
+        // Perfil composto: só as duas cantoneiras costas com costas; as outras disposições ficam sem ligação com cartela.
+        var twin = reference.Arrangement == nameof(CompositeArrangement.DoubleTee);
+        if (reference.Arrangement is not null && !(twin && p.Shape is ProfileShape.Angle or ProfileShape.ColdFormedAngle))
+        {
+            return null;
+        }
+
         switch (p.Shape)
         {
             case ProfileShape.Angle or ProfileShape.ColdFormedAngle:
@@ -144,9 +177,10 @@ public static class BracingDesign
                 var (b, t) = (D("b"), D("t"));
                 var a = double.IsNaN(D("a")) ? b : D("a");
                 var (leg, outer) = (Math.Max(a, b), Math.Min(a, b));
-                // Distância do dorso da aba ligada ao centroide: aba ligada (leg·t) e aba de fora ((outer − t)·t).
+                // Distância do dorso da aba ligada ao centroide: aba ligada (leg·t) e aba de fora ((outer − t)·t). Na 2L é a
+                // mesma de cada cantoneira (5.2.5 trata cada metade com o seu plano de ligação).
                 var ec = (leg * t * t / 2 + (outer - t) * t * (t + (outer - t) / 2)) / (t * (leg + outer - t));
-                return new(BraceShape.Angle, area, leg, t, ec, outer);
+                return new(twin ? BraceShape.DoubleAngle : BraceShape.Angle, area, leg, t, ec, outer, ColdFormed: p.Shape == ProfileShape.ColdFormedAngle);
             }
 
             case ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel:
@@ -155,7 +189,7 @@ public static class BracingDesign
                 var (d, bf) = (cold ? D("bw") : D("d"), D("bf"));
                 var (tw, tf) = cold ? (D("t"), D("t")) : (D("tw"), D("tf"));
                 var ec = (d * tw * tw / 2 + 2 * (bf - tw) * tf * (tw + (bf - tw) / 2)) / (d * tw + 2 * (bf - tw) * tf);
-                return new(BraceShape.Channel, area, d, tw, ec, bf);
+                return new(BraceShape.Channel, area, d, tw, ec, bf, ColdFormed: cold);
             }
 
             case ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI when m.Design?.Role is MemberRole.Brace or MemberRole.Tie:
@@ -187,7 +221,7 @@ public static class BracingDesign
     /// Verifica a ligação da diagonal na cartela para a tração e a compressão de cálculo (kN, valores positivos).
     /// Devolve a trilha; o passo raiz traz o veredito e o maior aproveitamento.
     /// </summary>
-    public static CalcStep Check(BraceSection s, BraceLayout l, BraceGeometry g, string braceSteel, double tension, double compression, int id = 0)
+    public static CalcStep Check(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -212,21 +246,26 @@ public static class BracingDesign
         var n = Math.Max(tension, compression);
         var tabbed = s.Tube && !l.Welded;
         var sandwich = tabbed && l.Sandwich;
-        var tabs = sandwich ? 2 : 1;
+        // 2L: a cartela fica entre as duas cantoneiras, como entre as duas chapas do sanduíche.
+        var twin = s.Shape == BraceShape.DoubleAngle;
+        var tabs = sandwich || twin ? 2 : 1;
+        var legs = twin ? 2 : 1;
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: diagonal na cartela" };
 
         // Diagonal à tração (5.2): área líquida no rasgo do tubo ou na linha de furos; C_t de 5.2.5.
         var hole = l.Welded ? 0 : Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width);
         var slot = (tabbed ? l.Tab : l.Gusset) + 0.002;
-        var net = s.Tube ? s.Area - 2 * tabs * s.Thickness * slot : s.Area - hole * s.Thickness;
+        var net = s.Tube ? s.Area - 2 * tabs * s.Thickness * slot : s.Area - legs * hole * s.Thickness;
         var lc = l.Welded || s.Tube ? l.WeldLength : (l.Bolts - 1) * l.Pitch;
         var ct = s.Shape switch
         {
             BraceShape.Flat => l.Welded ? Nbr8800Tension.CtPlate(lc, s.Width, s.Thickness) : 1,
             BraceShape.CircularTube or BraceShape.RectangularTube => Nbr8800Tension.CtTube(s.Eccentricity, lc),
-            _ => Nbr8800Tension.CtOpenSection(s.Eccentricity, lc, s.Width * s.Thickness, s.Area),
+            _ => Nbr8800Tension.CtOpenSection(s.Eccentricity, lc, legs * s.Width * s.Thickness, s.Area),
         };
-        root.Add(Nbr8800Tension.Resistance(s.Area, Math.Min(net, s.Area), Math.Min(ct, 1), steel, tension).Trail.Titled("Diagonal à tração"));
+        var thin = s.ThinWall && !l.Welded;
+        root.Add((thin ? ThinTension(s, l, legs, steel, tension) : Nbr8800Tension.Resistance(s.Area, Math.Min(net, s.Area), Math.Min(ct, 1), steel, tension).Trail)
+            .Titled("Diagonal à tração"));
 
         if (!l.Welded)
         {
@@ -236,22 +275,30 @@ public static class BracingDesign
             // shortcut: a distância lateral do furo à borda não é conferida (a cartela é mais larga); conferir quando a furação tiver duas linhas.
             var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
             root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, tabs, force: bolt).Trail
-                .Titled(sandwich ? "Parafuso, corte duplo" : "Parafuso, corte simples"));
-            Parts.Spacing(root, group, Math.Min(l.Gusset, tabbed ? l.Tab : s.Thickness), Prefix);
+                .Titled(tabs == 2 ? "Parafuso, corte duplo" : "Parafuso, corte simples"));
+            // A borda máxima de 12·t é da chapa laminada (NBR 8800, 6.3.12); a parede formada a frio segue a NBR 14762 (10.3).
+            Parts.Spacing(root, group, thin ? l.Gusset : Math.Min(l.Gusset, tabbed ? l.Tab : s.Thickness), Prefix);
             var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
             var clear = Math.Min(l.Pitch - std, l.EndDistance - std / 2);
             root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, l.Gusset, plate, force: bolt).Trail.Titled("Pressão de contato na cartela"));
-            root.Add(tabbed
-                ? Nbr8800Connections.Bearing(clear, l.Diameter, l.Tab, plate, force: bolt / tabs).Trail.Titled(sandwich ? "Pressão de contato em cada chapa do tubo" : "Pressão de contato na chapa do tubo")
-                : Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt).Trail.Titled("Pressão de contato na diagonal"));
-
-            if (s.Shape == BraceShape.Angle)
+            if (thin)
             {
-                // Rasgamento da aba: corte ao longo da linha de furos e tração da linha até a ponta da aba (furo no meio da aba).
+                root.Add(Nbr14762Connections.Bearing(l.Diameter, s.Thickness, steel, bolt / legs).Trail.Titled("Esmagamento da parede da diagonal"));
+                root.Add(Nbr14762Connections.TearOut(s.Thickness, Math.Min(l.EndDistance, l.Pitch - std / 2), steel, bolt / legs).Trail
+                    .Titled("Rasgamento da diagonal entre furos ou até a ponta"));
+            }
+            else root.Add(tabbed
+                ? Nbr8800Connections.Bearing(clear, l.Diameter, l.Tab, plate, force: bolt / tabs).Trail.Titled(sandwich ? "Pressão de contato em cada chapa do tubo" : "Pressão de contato na chapa do tubo")
+                : Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt / legs).Trail.Titled(twin ? "Pressão de contato em cada cantoneira" : "Pressão de contato na diagonal"));
+
+            if (s.Shape is BraceShape.Angle or BraceShape.DoubleAngle)
+            {
+                // Rasgamento da aba: corte ao longo da linha de furos e tração da linha até a ponta da aba (furo no meio da
+                // aba); na 2L, cada cantoneira com metade da força.
                 var gv = (l.EndDistance + (l.Bolts - 1) * l.Pitch) * s.Thickness;
                 var nv = gv - (l.Bolts - 0.5) * hole * s.Thickness;
                 var nt = (s.Width / 2 - hole / 2) * s.Thickness;
-                root.Add(Nbr8800Connections.BlockShear(gv, nv, nt, steel, force: tension).Trail.Titled("Colapso por rasgamento da aba"));
+                root.Add(Nbr8800Connections.BlockShear(gv, nv, nt, steel, force: tension / legs).Trail.Titled(twin ? "Colapso por rasgamento de cada aba" : "Colapso por rasgamento da aba"));
             }
 
             if (tabbed)
@@ -267,10 +314,10 @@ public static class BracingDesign
 
         // Cartela à compressão.
         // Soldada ou entre duas chapas, a força passa centrada: flambagem da cartela livre na largura de Whitmore.
-        if (s.Tube && (l.Welded || sandwich))
+        if ((s.Tube && (l.Welded || sandwich)) || twin)
         {
-            root.Add(Nbr8800Connections.ElementCompression(whitmore, 0.65 * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
-                .Titled("Cartela à compressão (Whitmore, K = 0,65)"));
+            root.Add(Nbr8800Connections.ElementCompression(whitmore, WhitmoreK * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
+                .Titled("Cartela à compressão (Whitmore, K = 1,2)"));
         }
         else
         {
@@ -281,7 +328,7 @@ public static class BracingDesign
         // Soldas.
         if (l.Welded || tabbed)
         {
-            var cords = s.Tube ? 4 * tabs : 2;
+            var cords = s.Tube ? 4 * tabs : 2 * legs;
             var what = tabbed ? $"Solda da{(sandwich ? "s chapas" : " chapa")} no rasgo do tubo, por cordão" : s.Tube ? "Solda do tubo na cartela, por cordão" : "Solda da diagonal na cartela, por cordão";
             root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(l.WeldLength, l.WeldLeg), Fw, force: n / cords).Trail.Titled(what));
             if (s.Tube)
@@ -305,10 +352,10 @@ public static class BracingDesign
     /// cartela), com uma linha de parafusos em corte duplo na cartela e outra na alma ("Bracing I splice" do Revit).
     /// Verificações pela NBR 8800: I à tração com C_t da alma ligada (5.2.5-c), parafusos em corte duplo (6.3.3.2),
     /// espaçamentos, pressão de contato na cartela, na alma e em cada chapa (6.3.3.3), chapas à tração e à compressão
-    /// entre as duas linhas de parafusos (6.5), cartela na largura de Whitmore à tração e à compressão (K = 0,65) e solda
+    /// entre as duas linhas de parafusos (6.5), cartela na largura de Whitmore à tração e à compressão (K = 1,2) e solda
     /// da cartela no apoio.
     /// </summary>
-    public static CalcStep CheckISplice(BraceSection s, BraceLayout l, BraceGeometry g, string braceSteel, double tension, double compression, int id = 0)
+    public static CalcStep CheckISplice(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -344,8 +391,8 @@ public static class BracingDesign
 
         var whitmore = g.Whitmore * l.Gusset;
         root.Add(Nbr8800Connections.ElementTension(whitmore, whitmore - hole * l.Gusset, plate, force: tension).Trail.Titled("Cartela à tração (largura de Whitmore)"));
-        root.Add(Nbr8800Connections.ElementCompression(whitmore, 0.65 * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
-            .Titled("Cartela à compressão (Whitmore, K = 0,65)"));
+        root.Add(Nbr8800Connections.ElementCompression(whitmore, WhitmoreK * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
+            .Titled("Cartela à compressão (Whitmore, K = 1,2)"));
         if (l.SupportWeldLeg > 0)
         {
             root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2).Trail
@@ -353,6 +400,79 @@ public static class BracingDesign
         }
 
         return Parts.Close(root);
+    }
+
+    /// <summary>
+    /// Parafusos da chapa de nó na aba da perna de cantoneira (torre): uma linha ao longo da perna, no meio da parte
+    /// livre da aba, em corte simples, pela resultante das barras na chapa. Pressão de contato na chapa e na aba.
+    /// </summary>
+    /// <param name="resultant">Maior resultante, no plano da chapa, das forças das barras (kN).</param>
+    public static CalcStep CheckLegBolts(BoltGroup g, double gusset, double leg, ConnectionSteel legSteel, double resultant)
+    {
+        ArgumentNullException.ThrowIfNull(g);
+        var root = new CalcStep { Id = $"{Prefix}.perna", Title = "Chapa de nó aparafusada na aba da perna" };
+        var n = g.Rows * g.Columns;
+        var bolt = resultant / n;
+        root.Add(Nbr8800Connections.BoltShear(g.Diameter, ConnectionMaterials.Bolt(Grade), true, 1, force: bolt).Trail.Titled("Parafuso da chapa na perna, corte simples (resultante)"));
+        Parts.Spacing(root, g, Math.Min(gusset, leg), Prefix);
+        var std = Nbr8800Connections.Hole(g.Diameter, HoleKind.Standard).Width;
+        // Linha única: o espaçamento entre colunas é o gabarito do grupo.
+        var clear = n > 1 ? Math.Min(g.Gauge - std, g.EndDistance - std / 2) : g.EndDistance - std / 2;
+        root.Add(Nbr8800Connections.Bearing(clear, g.Diameter, gusset, ConnectionMaterials.Steel(Steel), force: bolt).Trail.Titled("Pressão de contato na chapa de nó"));
+        root.Add(Nbr8800Connections.Bearing(clear, g.Diameter, leg, ConnectionMaterials.Steel(legSteel), force: bolt).Trail.Titled("Pressão de contato na aba da perna"));
+        return Parts.Close(root);
+    }
+
+    /// <summary>
+    /// Parafusos da chapa de nó na perna: d de 16 a 25 mm que caiba na parte livre da aba (meia largura livre ≥ 1,5·d),
+    /// de 2 a 8 em linha, passo 3·d e distância à ponta 2·d (ao 5 mm de cima); o primeiro que passa.
+    /// </summary>
+    public static BoltGroup SizeLegBolts(double gusset, double leg, double free, ConnectionSteel legSteel, double resultant)
+    {
+        BoltGroup? last = null;
+        foreach (var d in new[] { 0.016, 0.019, 0.022, 0.025 }.Where(d => free / 2 >= 1.5 * d - 1e-9))
+        {
+            var (pitch, end) = (Math.Ceiling(3 * d / 0.005 - 1e-9) * 0.005, Math.Ceiling(2 * d / 0.005 - 1e-9) * 0.005);
+            for (var n = 2; n <= 8; n++)
+            {
+                last = new BoltGroup(d, Grade, 1, n, 0, pitch, end, end);
+                if (CheckLegBolts(last, gusset, leg, legSteel, resultant).Verdict!.Ok)
+                {
+                    return last;
+                }
+            }
+        }
+
+        return last ?? new BoltGroup(0.016, Grade, 1, 2, 0, 0.05, 0.035, 0.035);
+    }
+
+    /// <summary>
+    /// Maior resultante, no plano da chapa, das forças das barras de <paramref name="bars"/> (direção saindo do
+    /// nó) e as forças máximas (tração ou compressão) em qualquer combinação de sinais: envoltória a favor da segurança.
+    /// </summary>
+    public static double Resultant(IReadOnlyList<(Vector3 Direction, double Force)> bars)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        var best = 0.0;
+        for (var mask = 0; mask < 1 << bars.Count; mask++)
+        {
+            var sum = Vector3.Zero;
+            for (var i = 0; i < bars.Count; i++)
+            {
+                sum += bars[i].Direction * (((mask >> i) & 1) == 1 ? bars[i].Force : -bars[i].Force);
+            }
+
+            best = Math.Max(best, sum.Length);
+        }
+
+        return best;
+    }
+
+    /// <summary>Tração na parede formada a frio parafusada (NBR 14762, 9.6.2), com uma linha de furos e C_t = 1 − 1,2·x/L.</summary>
+    private static CalcStep ThinTension(BraceSection s, BraceLayout l, int legs, Codes.Nbr.SteelGrade steel, double tension)
+    {
+        var net = Nbr14762Members.NetArea(s.Area, legs, Nbr14762Connections.Hole(l.Diameter, HoleKind.Standard).Width, s.Thickness);
+        return Nbr14762Members.Tension(s.Area, s.Area, net, Nbr14762Members.CtProfile(s.Eccentricity, (l.Bolts - 1) * l.Pitch), steel, tension);
     }
 
     /// <summary>Altura das chapas de emenda do I: a alma livre entre as mesas, menos 10 mm de cada lado (raio e solda).</summary>
@@ -365,7 +485,7 @@ public static class BracingDesign
     /// </summary>
     /// <param name="flange">Espessura da mesa do apoio.</param>
     /// <param name="supportSteel">Aço do apoio.</param>
-    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, string supportSteel, string braceSteel, double tension, double compression, int id = 0)
+    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, ConnectionSteel supportSteel, ConnectionSteel braceSteel, double tension, double compression, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -488,7 +608,7 @@ public static class BracingDesign
     /// da NBR 8800: chapa (γ_a1), parafusos à tração (6.3.3.1), tubo à tração (5.2, C_t = 1 com solda em todo o contorno)
     /// e filete em volta do tubo (6.2.5). A compressão passa por contato entre as chapas.
     /// </summary>
-    public static CalcStep CheckSplice(double d, double t, double area, string tubeSteel, TubeSpliceLayout l, double tension, int id = 0)
+    public static CalcStep CheckSplice(double d, double t, double area, ConnectionSteel tubeSteel, TubeSpliceLayout l, double tension, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(l);
         if (l.Bolts < 4 || !(tension >= 0))
@@ -558,7 +678,7 @@ public static class BracingDesign
     /// da NBR 8800: chapa e parafusos (f_y/γ_a1), parafusos à tração (6.3.3.1), tubo à tração (5.2, C_t = 1) e filete nas
     /// duas faces de altura h junto aos parafusos (6.2.5; o P358 conta só esse trecho). A compressão passa por contato.
     /// </summary>
-    public static CalcStep CheckBoxSplice(double h, double b, double t, double area, string tubeSteel, BoxSpliceLayout l, double tension, int id = 0)
+    public static CalcStep CheckBoxSplice(double h, double b, double t, double area, ConnectionSteel tubeSteel, BoxSpliceLayout l, double tension, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(l);
         if (l.Rows < 2 || !(tension >= 0))
@@ -621,7 +741,7 @@ public static class BracingDesign
     }
 
     /// <summary>O primeiro degrau de <see cref="BoxSpliceLadder"/> que passa; senão, o de menor aproveitamento.</summary>
-    public static BoxSpliceLayout SizeBoxSplice(double h, double b, double t, double area, string tubeSteel, double tension)
+    public static BoxSpliceLayout SizeBoxSplice(double h, double b, double t, double area, ConnectionSteel tubeSteel, double tension)
     {
         BoxSpliceLayout? best = null;
         var lowest = double.MaxValue;
@@ -640,6 +760,193 @@ public static class BracingDesign
         }
 
         return best!;
+    }
+
+    /// <summary>Junta à trilha o passo de <see cref="AxialOnly"/>, quando houver.</summary>
+    private static CalcStep Flag(CalcStep trail, IDesignForces forces, Member m, int node)
+    {
+        if (AxialOnly(forces, [m], node) is { } unread)
+        {
+            trail.Add(unread);
+            Parts.Close(trail);
+        }
+
+        return trail;
+    }
+
+    /// <summary>
+    /// Verificação do nó soldado de tubo (<see cref="BracingTemplates.TubeJoint"/>): circular pela <see cref="TubeJointDesign"/>,
+    /// retangular pela <see cref="RhsJointDesign"/>. Com <paramref name="chordAs"/>, o banzo é conferido com essa seção (mesmo
+    /// aço e mesmos esforços): é o que a saída "banzo mais espesso" e a troca pelo mais leve usam.
+    /// </summary>
+    internal static (string? Combination, CalcStep Trail) TubeJointTrail(StructuralModel model, IDesignForces forces, GenericConnection c, Member chord,
+        IReadOnlyList<(Member Brace, double WeldLeg)> braces, BraceSection? chordAs)
+    {
+        var cs = chordAs ?? Section(chord)!;
+        // Emenda de topo do banzo no nó: a ponta emendada pela resistência da seção bruta.
+        CalcStep Spliced(CalcStep trail)
+        {
+            if (BracingTemplates.SplicedChord(model, c) is { } tail)
+            {
+                var f = GoverningAxial(forces, tail, c.Node);
+                trail.Add(TubeJointDesign.ButtSplice(cs.Area, tail.Material, Math.Max(f.Tension, f.Compression), tail.Id));
+                return Parts.Close(trail);
+            }
+
+            return trail;
+        }
+
+        // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo).
+        var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == chord.Section.Name
+                && BracingTemplates.Angle(m, chord, c.Node) <= BracingTemplates.Kink + 1e-9)
+            .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+        var webs = braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
+        var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
+        if (cs.Shape == BraceShape.RectangularTube)
+        {
+            var rhs = webs.Select(x => Section(x.Brace.Brace)! is var ws
+                ? new RhsBrace(x.Brace.Brace.Id, ws.Width, BracingTemplates.Breadth(ws), ws.Thickness, ws.Shape == BraceShape.CircularTube,
+                    BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), BracingTemplates.Cos(x.Brace.Brace, chord, c.Node),
+                    x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+                : null).ToList();
+            return (name.Length > 0 ? name : null, Spliced(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
+                rhs!, braces[0].Brace.Material, c.Id)));
+        }
+
+        var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
+            BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+            { Lean = BracingTemplates.Cos(x.Brace.Brace, chord, c.Node) }).ToList();
+        return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
+            braces[0].Brace.Material, c.Id)));
+    }
+
+    /// <summary>
+    /// Parede do tubo (banzo ou pilar) sob a cartela soldada nele (chapa longitudinal de comprimento h₁). Circular: EN
+    /// 1993-1-8:2005, tabela 7.5, N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1 com η = h₁/d₀ ≤ 4 e d₀/t₀ ≤ 50, e no plano
+    /// M_ip,Rd = h₁·N_Rd. Retangular: tabela 7.13, N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1, k_m =
+    /// 1,3·(1 − n) ≤ 1, b₀ a maior face (a favor da segurança) e b₀/t₀ ≤ 35; o momento vira um binário em duas metades da
+    /// cartela, cada uma com N_Rd de h₁/2. Em cada combinação, N_⊥ é a soma com sinal das componentes das diagonais
+    /// perpendiculares ao banzo (no nó K elas se descontam) e o momento na face é a soma das componentes ao longo do banzo
+    /// vezes meia altura dele (as diagonais se encontram no eixo). Nulo se o apoio não for tubo.
+    /// </summary>
+    internal static CalcStep? ChordWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces)
+    {
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || Section(chord) is not { Tube: true } cs
+            || braces.Any(b => b.Id == chord.Id)
+            || c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == chord.Id) is not { } weld)
+        {
+            return null;
+        }
+
+        var axis = BracingTemplates.Away(chord, c.Node);
+        var along = braces.Select(b => Vector3.Dot(BracingTemplates.Away(b, c.Node), axis)).ToList();
+        var across = along.Select(x => Math.Sqrt(Math.Max(0, 1 - x * x))).ToList();
+        var circular = cs.Shape == BraceShape.CircularTube;
+        var lever = (circular ? cs.Width : BracingTemplates.Breadth(cs)) / 2;
+        var fy0 = ConnectionMaterials.Steel(chord.Material).Fy;
+        var (h1, t1, t0) = (weld.Weld.Length, c.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Id == weld.Part)?.Thickness ?? 0, cs.Thickness);
+        var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == chord.Section.Name
+                && BracingTemplates.Angle(m, chord, c.Node) <= BracingTemplates.Kink + 1e-9)
+            .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+        var n = chordCompression / cs.Area / fy0;
+        double Resistance(double length)
+        {
+            if (circular)
+            {
+                return 5 * TubeJointDesign.Kp(n) * fy0 * t0 * t0 * (1 + 0.25 * Math.Min(length / cs.Width, 4)) / Nbr8800.GammaA1;
+            }
+
+            var b0 = Math.Max(cs.Width, BracingTemplates.Breadth(cs));
+            return Math.Min(1, 1.3 * (1 - n)) * fy0 * t0 * t0 / (1 - t1 / b0) * (2 * length / b0 + 4 * Math.Sqrt(1 - t1 / b0)) / Nbr8800.GammaA1;
+        }
+
+        var nRd = Resistance(h1);
+        var mRd = circular ? h1 * nRd : h1 / 2 * Resistance(h1 / 2);
+        var (u, nSd, mSd, combination) = (0.0, 0.0, 0.0, "");
+        foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+        {
+            var (normal, moment) = (0.0, 0.0);
+            for (var i = 0; i < braces.Count; i++)
+            {
+                if (forces.Stations(braces[i].Id, k.Name) is { Count: > 0 } s)
+                {
+                    var f = (braces[i].Start.Id == c.Node ? s[0] : s[^1]).N;
+                    normal += f * across[i];
+                    moment += f * along[i] * lever;
+                }
+            }
+
+            // shortcut: N e M somados linearmente (a favor da segurança); a tabela não dá a interação.
+            var x = Math.Abs(normal) / nRd + Math.Abs(moment) / mRd;
+            if (x > u)
+            {
+                (u, nSd, mSd, combination) = (x, Math.Abs(normal), Math.Abs(moment), k.Name);
+            }
+        }
+
+        var (slender, limit) = circular ? (cs.Width / t0, 50.0) : (Math.Max(cs.Width, BracingTemplates.Breadth(cs)) / t0, 35.0);
+        u = Math.Max(u, slender > limit ? slender / limit : 0);
+        return new CalcStep
+        {
+            Id = Prefix + ".parede-banzo",
+            Title = $"Parede do tubo sob a cartela (barra {chord.Id})",
+            Formula = (circular ? "N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1; M_ip,Rd = h₁·N_Rd" : "N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1")
+                + "; N_⊥/N_Rd + M/M_Rd ≤ 1",
+            Symbols = new[]
+            {
+                new TrailSymbol("h₁", h1, "m", "cartela ao longo do banzo"), new TrailSymbol(circular ? "d₀/t₀" : "b₀/t₀", slender, "", $"até {limit:0}"),
+                new TrailSymbol("N_⊥", nSd, "kN", combination), new TrailSymbol("N_Rd", nRd, "kN", ""),
+                new TrailSymbol("M", mSd, "kN·m", "componentes ao longo do banzo × meia altura"), new TrailSymbol("M_Rd", mRd, "kN·m", circular ? "h₁·N_Rd" : "binário em h₁/2"),
+            },
+            Value = u,
+            Norm = new NormReference("EN 1993-1-8", "2005", circular ? "7.4.2" : "7.5.2", circular ? "Tabela 7.5" : "Tabela 7.13"),
+            Comment = slender > limit ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
+            Verdict = new TrailVerdict(u <= 1, u),
+        };
+    }
+
+    /// <summary>
+    /// A cartela, a emenda e o cruzamento só leem a força normal da diagonal. Na ponta, em alguma combinação última, cortante
+    /// acima de 0,2·N_ref (a resultante nos parafusos cresceria mais de 2%), momento acima de 0,5 kN·m e de 0,02 m·N_ref, ou
+    /// torção acima de 0,5 kN·m dão um passo que reprova, em vez de "atende" calado (diagonal sem rótula no modelo, ou barra
+    /// que trabalha à flexão). N_ref é a maior normal da barra no nó, e não menos que 25 kN: a menor ligação da escada
+    /// (dois parafusos de 16 mm) resiste a bem mais, então o peso próprio de uma diagonal pouco carregada não reprova.
+    /// </summary>
+    internal static CalcStep? AxialOnly(IDesignForces forces, IEnumerable<Member> braces, int node)
+    {
+        var found = new Dictionary<string, (double Value, string Unit, string Combination, int Member)>();
+        foreach (var m in braces)
+        {
+            var ends = forces.Combinations.Where(k => k.Ultimate).Select(k => (k.Name, S: forces.Stations(m.Id, k.Name))).Where(x => x.S.Count > 0)
+                .Select(x => (x.Name, F: m.Start.Id == node ? x.S[0] : x.S[^1])).ToList();
+            var n = Math.Max(25, ends.Select(x => Math.Abs(x.F.N)).DefaultIfEmpty().Max());
+            foreach (var (combination, f) in ends)
+            {
+                var (v, mo, t) = (Math.Max(Math.Abs(f.Vy), Math.Abs(f.Vz)), Math.Max(Math.Abs(f.My), Math.Abs(f.Mz)), Math.Abs(f.T));
+                foreach (var (name, value, unit, relevant) in new[]
+                {
+                    ("cortante", v, "kN", v > 0.2 * n),
+                    ("momento fletor", mo, "kN·m", mo > 0.5 && mo > 0.02 * n),
+                    ("torção", t, "kN·m", t > 0.5),
+                })
+                {
+                    if (relevant && (!found.TryGetValue(name, out var y) || value > y.Value))
+                    {
+                        found[name] = (value, unit, combination, m.Id);
+                    }
+                }
+            }
+        }
+
+        return found.Count == 0 ? null : new CalcStep
+        {
+            Id = "ligacao.nao-verificado",
+            Title = "Esforços não verificados",
+            Comment = string.Join("; ", found.Select(x => $"{x.Key} = {x.Value.Value:F1} {x.Value.Unit} na barra {x.Value.Member} ({x.Value.Combination})"))
+                + ": a ligação da diagonal só confere a força normal. Solte as pontas da diagonal no modelo ou verifique como genérica pelos elementos finitos.",
+            Value = found.Values.Max(x => x.Value),
+            Verdict = new TrailVerdict(false, 1),
+        };
     }
 
     /// <summary>Maior tração e maior compressão (kN, positivas) na ponta da barra no nó, nas combinações últimas, e a combinação de maior |N|.</summary>
@@ -672,7 +979,7 @@ public static class BracingDesign
     /// e cartela de 8 a 19 mm (no tubo, também o rasgo de 1,3·D a 1,3·D + 100 mm); soldada, cartela de 8 a 19 mm, cordões de 100 a 400 mm e pernas de 5 a 8 mm (até a perna
     /// máxima da borda). Fica o primeiro degrau que passa; se nenhum passar, o de menor aproveitamento.
     /// </summary>
-    public static BraceLayout Size(BraceSection s, Func<BraceLayout, BraceGeometry> geometry, string braceSteel, double tension, double compression, bool welded)
+    public static BraceLayout Size(BraceSection s, Func<BraceLayout, BraceGeometry> geometry, ConnectionSteel braceSteel, double tension, double compression, bool welded)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(geometry);
@@ -786,7 +1093,7 @@ public static class BracingDesign
     private static double SupportLeg(double t) => Math.Max(0.006, Math.Ceiling(0.7 * t * 1000 - 1e-6) / 1000);
 
     /// <summary>Escada da emenda de tubo: 4 a 12 parafusos de 16 a 25 mm e chapa de 12,5 a 25 mm.</summary>
-    public static TubeSpliceLayout SizeSplice(double d, double t, double area, string tubeSteel, double tension)
+    public static TubeSpliceLayout SizeSplice(double d, double t, double area, ConnectionSteel tubeSteel, double tension)
     {
         TubeSpliceLayout? best = null;
         var lowest = double.MaxValue;
@@ -838,24 +1145,92 @@ public static class BracingDesign
         ArgumentNullException.ThrowIfNull(c);
         try
         {
+            if (PurlinTemplates.ReadSagRod(model, c) is { } sag)
+            {
+                var axial = sag.Rods.Select(r => GoverningAxial(forces, r, c.Node)).ToList();
+                return (axial.MaxBy(x => x.Tension).Combination is { Length: > 0 } name ? name : null,
+                    SagRodDesign.Check(sag.Diameter, sag.Rods[0].Material, sag.Web, sag.Purlin.Material,
+                        axial.Select(x => x.Tension).ToList(), c.Id, beam: PurlinDesign.Section(sag.Purlin) is null), null);
+            }
+
+            if (PurlinTemplates.ReadFlyBrace(model, c) is { } fly)
+            {
+                var (name, moment) = FlyBraceDesign.Hogging(forces, fly.Rafter, c.Node);
+                return (name.Length > 0 ? name : null, FlyBraceDesign.Check(fly.Layout, fly.Length, fly.Reach, fly.H0, moment, fly.Rafter.Length,
+                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Thickness ?? ConnectionChecks.Dimension(p, "tw") ?? 0.002).Min(), fly.Purlins[0].Material, c.Id,
+                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min()), null);
+            }
+
             if (BracingTemplates.ReadSplice(model, c) is { } splice)
             {
                 var (name, tension, _) = GoverningAxial(forces, splice.Tube, c.Node);
-                return (name.Length > 0 ? name : null, CheckSplice(splice.Section.Width, splice.Section.Thickness, splice.Section.Area, splice.Tube.Material.Name,
-                    splice.Layout, tension, c.Id), null);
+                return (name.Length > 0 ? name : null, Flag(CheckSplice(splice.Section.Width, splice.Section.Thickness, splice.Section.Area, splice.Tube.Material,
+                    splice.Layout, tension, c.Id), forces, splice.Tube, c.Node), null);
             }
 
             if (BracingTemplates.ReadBoxSplice(model, c) is { } box)
             {
                 var (name, tension, _) = GoverningAxial(forces, box.Tube, c.Node);
-                return (name.Length > 0 ? name : null, CheckBoxSplice(box.Section.Width, box.Section.Depth, box.Section.Thickness, box.Section.Area,
-                    box.Tube.Material.Name, box.Layout, tension, c.Id), null);
+                return (name.Length > 0 ? name : null, Flag(CheckBoxSplice(box.Section.Width, box.Section.Depth, box.Section.Thickness, box.Section.Area,
+                    box.Tube.Material, box.Layout, tension, c.Id), forces, box.Tube, c.Node), null);
+            }
+
+            if (BracingTemplates.ReadRailPost(model, c) is { } rail)
+            {
+                var f = RailingDesign.Governing(forces, rail.Post, c.Node);
+                var side = c.Template == nameof(BracingTemplates.RailPostSide);
+                var plate = side ? BracingTemplates.Channel(rail.Beam)!.Value.Web : ConnectionChecks.Dimension(rail.Beam, "tf")!.Value;
+                return (f.Combination.Length > 0 ? f.Combination : null, RailingDesign.Check(rail.Section, rail.Layout, plate,
+                    rail.Beam.Material, f.Tension, f.Shear, f.Moment, c.Id, web: side), null);
+            }
+
+            if (BracingTemplates.ReadStairBase(model, c) is { } stairBase)
+            {
+                var f = TubeBaseDesign.Governing(forces, stairBase.Stringer, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null,
+                    StairBaseDesign.Check(stairBase.Depth, stairBase.Width, stairBase.Slope, stairBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)
             {
-                var f = TubeBaseDesign.Governing(forces, tubeBase.Column, c.Node);
+                var f = TubeBaseDesign.AtSupport(model, forces, tubeBase.Column, c.Node);
                 return (f.Combination.Length > 0 ? f.Combination : null, TubeBaseDesign.Check(tubeBase.Section, tubeBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
+            }
+
+            if (BracingTemplates.ReadTubePurlin(model, c) is { } flat && Section(flat.Chord) is null)
+            {
+                var f = flat.Purlins.Select(p => PurlinDesign.Governing(forces, p, c.Node)).ToList();
+                return (f.OrderByDescending(x => x.VWeb).First().Combination is { Length: > 0 } name ? name : null,
+                    TubePurlinDesign.CheckOnFlange(flat.Layout, f.Sum(x => x.VWeb), f.Max(x => x.N), f.Sum(x => x.VLat), c.Id), null);
+            }
+
+            if (BracingTemplates.ReadTubePurlin(model, c) is { } tp)
+            {
+                var cs = Section(tp.Chord)!;
+                var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == tp.Chord.Section.Name
+                        && BracingTemplates.Angle(m, tp.Chord, c.Node) < 0.01)
+                    .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+                var f = tp.Purlins.Select(p => PurlinDesign.Governing(forces, p, c.Node)).ToList();
+                return (f.OrderByDescending(x => x.VWeb).First().Combination is { Length: > 0 } name ? name : null,
+                    TubePurlinDesign.Check(cs.Width, cs.Thickness, cs.Area, tp.Chord.Material, chordCompression, tp.Layout,
+                        f.Sum(x => x.VWeb), f.Max(x => x.N), f.Sum(x => x.VLat), c.Id), null);
+            }
+
+            if (BracingTemplates.ReadTubeCap(model, c) is { } cap)
+            {
+                var f = TubeBaseDesign.Governing(forces, cap.Post, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null, TubeCapDesign.Check(Footprint(cap.Column)!, Section(cap.Post)!, cap.Layout, f.Tension, f.Shear, c.Id), null);
+            }
+
+            if (BracingTemplates.ReadTubeJoint(model, c) is { } joint)
+            {
+                var (name, trail) = TubeJointTrail(model, forces, c, joint.Chord, joint.Braces, null);
+                if (!trail.Verdict!.Ok)
+                {
+                    trail.Add(TubeJoints.Proposal(TubeJoints.Attempt(model, forces, c, trail.Verdict.Utilization)));
+                }
+
+                return (name, trail, null);
             }
 
             if (PurlinTemplates.ReadLap(model, c) is { } lp)
@@ -867,7 +1242,7 @@ public static class BracingDesign
                 }
 
                 // shortcut: envoltória dos máximos de cada esforço nas duas pontas (a favor da segurança); por combinação se pesar.
-                var trail = PurlinDesign.CheckLap(lp.Section, lp.Cleat, lp.Lap, lp.EndBolts, lp.A.Material.Name, all.Max(x => Math.Abs(x.N)), all.Max(x => Math.Abs(x.VWeb)),
+                var trail = PurlinDesign.CheckLap(lp.Section, lp.Cleat, lp.Lap, lp.EndBolts, lp.A.Material, all.Max(x => Math.Abs(x.N)), all.Max(x => Math.Abs(x.VWeb)),
                     all.Max(x => Math.Abs(x.VLat)), all.Max(x => Math.Abs(x.M)), c.Id);
                 return (all.MaxBy(x => Math.Abs(x.M)).Combination, trail, null);
             }
@@ -875,10 +1250,15 @@ public static class BracingDesign
             if (PurlinTemplates.ReadSplice(model, c) is { } ps)
             {
                 // Pior combinação pelo aproveitamento; as duas pontas no nó entram (a segunda confere o mesmo grupo).
-                var worst = new[] { ps.A, ps.B }.SelectMany(m => PurlinDesign.SpliceForces(forces, m, c.Node))
-                    .Select(f => (f.Combination, Trail: PurlinDesign.CheckSplice(ps.Section, ps.Layout, ps.A.Material.Name, f.N, f.VWeb, f.M, f.VLat, c.Id)))
-                    .MaxBy(x => x.Trail.Verdict!.Utilization);
-                return worst.Trail is null ? (null, null, $"Ligação {c.Id}: sem esforços nas terças.") : (worst.Combination, worst.Trail, null);
+                var checks = new[] { ps.A, ps.B }.SelectMany(m => PurlinDesign.SpliceForces(forces, m, c.Node))
+                    .Select(f => (f.Combination, Trail: PurlinDesign.CheckSplice(ps.Section, ps.Layout, ps.A.Material, f.N, f.VWeb, f.M, f.VLat, c.Id))).ToList();
+                if (checks.Count == 0)
+                {
+                    return (null, null, $"Ligação {c.Id}: sem esforços nas terças.");
+                }
+
+                var worst = checks.MaxBy(x => x.Trail.Verdict!.Utilization);
+                return (worst.Combination, worst.Trail, null);
             }
 
             if (PurlinTemplates.Read(model, c) is { Count: > 0 } purlins)
@@ -887,7 +1267,7 @@ public static class BracingDesign
                 var each = purlins.Select(p =>
                 {
                     var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
-                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material.Name, f.N, f.VWeb, f.VLat, c.Id);
+                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id);
                     return (f.Combination, Trail: trail);
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
@@ -909,8 +1289,8 @@ public static class BracingDesign
             if (BracingTemplates.ReadDirect(model, c) is { } direct)
             {
                 var (name, tension, compression) = GoverningAxial(forces, direct.Brace, c.Node);
-                return (name.Length > 0 ? name : null, CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material.Name, direct.Brace.Material.Name,
-                    tension, compression, c.Id), null);
+                return (name.Length > 0 ? name : null, Flag(CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material, direct.Brace.Material,
+                    tension, compression, c.Id), forces, direct.Brace, c.Node), null);
             }
 
             if (BracingTemplates.ReadAll(model, c) is { Count: > 0 } braces)
@@ -919,12 +1299,51 @@ public static class BracingDesign
                 {
                     var (name, tension, compression) = GoverningAxial(forces, brace.Brace, c.Node);
                     return (Name: name, Force: Math.Max(tension, compression),
-                        Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material.Name, tension, compression, c.Id));
+                        Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material, tension, compression, c.Id));
                 }).ToList();
+                if (braces.All(b => !forces.Combinations.Any(k => k.Ultimate && forces.Stations(b.Brace.Id, k.Name).Count > 0)))
+                {
+                    return (null, null, $"Ligação {c.Id}: sem esforços nas diagonais.");
+                }
+
                 var worst = checks.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
+                var unread = AxialOnly(forces, braces.Select(b => b.Brace), c.Node);
+                var wall = ChordWall(model, forces, c, braces.Select(b => b.Brace).ToList());
+                // Chapa de nó aparafusada na perna de cantoneira: os parafusos na perna pela resultante das barras.
+                var legBolts = BracingTemplates.LegBoltsOf(c) is { } lb && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legMember
+                    ? BracingTemplates.LegLap(model, c.Node, braces[0].Brace, legMember, braces[0].Layout.Gusset) is { } lap
+                        ? CheckLegBolts(lb.Layout, braces[0].Layout.Gusset, lap.Thickness, legMember.Material,
+                            Resultant(braces.Zip(checks).Select(z => (BracingTemplates.Away(z.First.Brace, c.Node), z.Second.Force)).ToList()))
+                        : null
+                    : null;
+                if (checks.Count == 1 && legBolts is null)
+                {
+                    foreach (var extra in new[] { wall, unread }.OfType<CalcStep>())
+                    {
+                        worst.Trail.Add(extra);
+                        Parts.Close(worst.Trail);
+                    }
+
+                    return (worst.Name.Length > 0 ? worst.Name : null, worst.Trail, null);
+                }
+
                 if (checks.Count == 1)
                 {
-                    return (worst.Name.Length > 0 ? worst.Name : null, worst.Trail, null);
+                    var one = new CalcStep { Id = Prefix, Title = $"Ligação {c.Id}: chapa de nó na perna" };
+                    (worst.Trail.Title, worst.Trail.Id) = ($"Diagonal {braces[0].Brace.Id}", $"{Prefix}.diagonal{braces[0].Brace.Id}");
+                    one.Add(worst.Trail);
+                    one.Add(legBolts!);
+                    if (wall is not null)
+                    {
+                        one.Add(wall);
+                    }
+
+                    if (unread is not null)
+                    {
+                        one.Add(unread);
+                    }
+
+                    return (worst.Name.Length > 0 ? worst.Name : null, Parts.Close(one), null);
                 }
 
                 // Várias diagonais: cada uma como se só ela chegasse à cartela, mais a solda comum com a soma das forças.
@@ -936,11 +1355,26 @@ public static class BracingDesign
                     root.Add(x.Trail);
                 }
 
+                if (legBolts is not null)
+                {
+                    root.Add(legBolts);
+                }
+
                 var weld = c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == c.SupportingMember);
                 if (weld is not null && braces.All(b => b.Brace.Id != c.SupportingMember))
                 {
                     root.Add(Nbr8800Connections.FilletWeld(weld.Weld.Leg, Nbr8800Connections.FilletEffectiveLength(weld.Weld.Length, weld.Weld.Leg), Fw,
                         force: checks.Sum(x => x.Force) / 2).Trail.Titled("Solda da cartela no apoio, todas as diagonais, por cordão"));
+                }
+
+                if (wall is not null)
+                {
+                    root.Add(wall);
+                }
+
+                if (unread is not null)
+                {
+                    root.Add(unread);
                 }
 
                 return (worst.Name.Length > 0 ? worst.Name : null, Parts.Close(root), null);

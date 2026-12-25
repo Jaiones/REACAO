@@ -69,6 +69,78 @@ public class AnalysisParametersTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Barra biarticulada de 10 m sobre base elástica (E·I = 2·10⁴ kN·m², k = 5000 kN/m²) comprimida por 10 000 kN:
+    /// P_cr = (π²EI/L²)·(m² + kL⁴/(m²π⁴EI)), mínimo com m = 2 meias-ondas, fator 2,056 (Timoshenko e Gere, Theory
+    /// of Elastic Stability, 2ª ed., art. 2.10; OpenSees 2,0565, pela frente da ponte). Na flambagem, uma barra só fica
+    /// abaixo (a favor da segurança) e quatro barras, como a tela faz, ficam em 1%. Na 2ª ordem a rigidez geométrica
+    /// entra trecho a trecho no superelemento, e uma barra só dá a mesma rotação na ponta que oito (antes, 76% de
+    /// diferença).
+    /// </summary>
+    [Fact]
+    public void Barra_comprimida_sobre_base_elastica()
+    {
+        const double length = 10, ei = 2e4, k = 5000, p = 10000;
+        (StructuralModel Model, Node End) Beam(int pieces)
+        {
+            var model = StructuralModel.Plane();
+            var material = new Material("base", 2e7);
+            var section = Section.Plane("barra", 1, ei / 2e7);
+            var nodes = Enumerable.Range(0, pieces + 1).Select(i => model.AddPlaneNode(i + 1, length * i / pieces, 0)).ToArray();
+            for (var i = 0; i < pieces; i++)
+                model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], section, material) { Foundation = new ElasticFoundation(Kz: k) });
+            model.AddSupport(Support.Pinned(nodes[0]));
+            model.AddSupport(new Support(nodes[^1], new[] { false, true, true, true, false, true }));
+            return (model, nodes[^1]);
+        }
+
+        var exact = Math.PI * Math.PI * ei / (length * length) * (4 + k * Math.Pow(length, 4) / (4 * Math.Pow(Math.PI, 4) * ei)) / p;
+        double Factor(int pieces)
+        {
+            var (model, end) = Beam(pieces);
+            return BucklingAnalysis.Run(model, new LoadCase("P").Add(new NodalLoad(end, Fx: -p))).Modes[0].Factor;
+        }
+
+        Assert.InRange(Factor(1), 0.5 * exact, exact); // uma barra: a favor da segurança
+        Near(exact, Factor(4), relative: 0.01);
+
+        double Rotation(int pieces)
+        {
+            var (model, tip) = Beam(pieces);
+            var load = new LoadCase("P").Add(new NodalLoad(tip, Fx: -exact * p / 2));
+            foreach (var m in model.Members)
+                load.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, -20));
+            return PDeltaAnalysis.Run(model, load).Displacement(tip.Id).Ry;
+        }
+
+        Near(Rotation(8), Rotation(1), relative: 0.02);
+    }
+
+    /// <summary>
+    /// Flambagem com tração forte ao lado (sucção do vento no galpão, achado da conferência com o OpenSees): um tirante
+    /// de 10 m em 220 barras, tracionado com 100 vezes a sua carga de Euler, dá centenas de μ negativos de módulo maior
+    /// que o do pilar comprimido. Os subespaços enchiam com eles e saía "sem fator positivo"; agora crescem e caem na
+    /// solução completa, e o fator é o de Euler do pilar (Timoshenko e Gere, 2ª ed., art. 2.1), em 0,1% com 8 trechos.
+    /// </summary>
+    [Fact]
+    public void Tracao_forte_nao_esconde_o_fator_positivo()
+    {
+        var (model, _, top) = Column();
+        PanelMesher.SubdivideMembers(model, 8);
+        const int pieces = 220;
+        var ties = Enumerable.Range(0, pieces + 1).Select(i => model.AddPlaneNode(1000 + i, 1 + 10.0 * i / pieces, 0)).ToArray();
+        for (var i = 0; i < pieces; i++)
+            model.AddMember(Frame(1000 + i, ties[i], ties[i + 1]));
+        model.AddSupport(Support.Pinned(ties[0]));
+        model.AddSupport(new Support(ties[^1], new[] { false, true, true, true, false, true }));
+        var tension = 100 * Math.PI * Math.PI * E * I / 100;
+        var load = new LoadCase("P").Add(new NodalLoad(top, Fz: -1)).Add(new NodalLoad(ties[^1], Fx: tension));
+
+        var result = BucklingAnalysis.Run(model, load);
+        Assert.NotEmpty(result.Modes);
+        Near(Euler, result.Modes[0].Factor, relative: 1e-3);
+    }
+
+    /// <summary>
     /// Pilar de Euler biarticulado, P_cr = π²·E·I/L² (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., cap. 2,
     /// art. 2.1). Com uma barra, a rigidez geométrica cúbica dá 12·E·I/L² (21,6% acima); dividido em 2, 4 e 8, o
     /// erro cai para menos de 1%, 0,1% e 0,01%.
@@ -123,7 +195,7 @@ public class AnalysisParametersTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>A divisão pula treliças e cortes onde já há nó, e recusa menos de uma divisão.</summary>
+    /// <summary>A divisão pula treliças, barras de um só sentido e cortes onde já há nó, e recusa menos de uma divisão.</summary>
     [Fact]
     public void Divisao_respeita_o_que_nao_pode_ser_dividido()
     {
@@ -131,6 +203,7 @@ public class AnalysisParametersTests(ITestOutputHelper output)
         var loose = model.AddPlaneNode(3, 0, L / 2);
         var far = model.AddPlaneNode(4, 3, L);
         model.AddMember(Truss(2, top, far));
+        model.AddMember(new Member(3, top, model.AddPlaneNode(5, 3, 0), model.GetMember(1).Section, model.GetMember(1).Material) { AxialLimit = AxialLimit.TensionOnly }); // desligada, os nós do meio ficariam soltos
         var pieces = PanelMesher.SubdivideMembers(model, 4);
         Assert.Equal(new[] { 1 }, pieces.Keys);
         Assert.Equal(3, pieces[1].Count);                                   // cortes em 1 m e 3 m; o de 2 m já tinha nó

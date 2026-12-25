@@ -69,8 +69,9 @@ public sealed class DesignToolsTests
         Assert.Equal("ELU", row.Governa!.Combinacao);
         Assert.Null(row.Verificacoes);
 
-        // O sinal do cortante não muda o módulo verificado; confere-se com os dois sinais.
-        foreach (var sign in new[] { 1.0, -1.0 })
+        // V = resultante à esquerda da seção (docs/convencoes.md): no apoio de baixo, V(0) > 0. O sinal importa nas forças
+        // localizadas do apoio (5.7): com V(0) < 0 a viga puxaria o apoio e a mesa ficaria tracionada.
+        foreach (var sign in new[] { 1.0 })
         {
             var direct = Assert.Single(new SteelMemberDesigner().Check(Beam(), new ClosedForm(sign), cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(direct.Utilization, row.Aproveitamento!.Value, 6);
@@ -102,5 +103,32 @@ public sealed class DesignToolsTests
         var report = DesignTools.Checks(Save(m));
         Assert.Empty(report.Barras);
         Assert.NotNull(report.Aviso);
+    }
+
+    [Fact]
+    public void Madeira_vem_pela_NBR_7190_com_o_mesmo_resultado_da_norma()
+    {
+        // Viga de madeira D30, 8 × 20 cm, 3 m: a linha é a do TimberMemberDesigner (ADR 0202) com os esforços do solver.
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 3, 0, 0);
+        var section = new Section("8x20", 0.016, 0.08 * Math.Pow(0.2, 3) / 12, 0.2 * Math.Pow(0.08, 3) / 12, 1e-5);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(2), section, TimberClasses.D30.ToCoreMaterial(TimberClasses.D30.E0Mean / 16)));
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, false, false]));
+        m.AddSupport(new Support(m.GetNode(2), [false, true, true, true, false, false]));
+        var load = new LoadCase("Q");
+        load.Add(new MemberUniformLoad(m.GetMember(1), LoadDirection.GlobalZ, -2));
+        m.AddLoadCase(load);
+        m.AddCombination("ELU", (load, 1.4));
+        var path = Save(m);
+
+        var row = Assert.Single(DesignTools.Checks(path).Barras);
+
+        var model = ModelFile.Load(path);
+        var direct = Assert.Single(new Reacao.Codes.Timber.TimberMemberDesigner().Check(model,
+            new Reacao.Editor.Results.ResultDesignForces(Reacao.Editor.Results.AnalysisRunner.Run(Reacao.Editor.Document.ModelBridge.FromModel(model), version: 0, TestContext.Current.CancellationToken)),
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("NBR 7190", row.Norma);
+        Assert.Equal(direct.Utilization, row.Aproveitamento!.Value, 9);
     }
 }

@@ -20,7 +20,7 @@ public sealed class UnderlayTools
     [McpServerTool(Name = "reacao_ler_mascara", ReadOnly = true, Idempotent = true)]
     [Description("Lê a máscara DWG/DXF do modelo (a planta de fundo). Sem camadas: só o resumo de cada máscara e de cada camada (quantas linhas e textos). " +
         "Com camadas (\"*\" para todas): as linhas e os textos dessas camadas, em metros do modelo (x, y; a cota z é a da máscara), opcionalmente só dentro de uma região. " +
-        "Também devolve os contornos fechados isolados (pilares, furos) com forma, centro e medidas, para lançar pilar no centro sem deduzir. " +
+        "Também devolve os contornos fechados (pilares, furos, mesmo encostados em outras linhas da camada, e salas de paredes que se cruzam; os menores primeiro) com forma, centro e medidas, para lançar pilar no centro sem deduzir. " +
         "Use os pontos em acrescentar_barra, definir_apoio etc.; a proposta continua passando pela aprovação na tela. Diga ao usuário de qual camada vieram os pontos.")]
     public static IReadOnlyList<UnderlayInfo> ReadUnderlay(
         [Description(ReadTools.PathHelp)] string? path = null,
@@ -88,6 +88,7 @@ public sealed class UnderlayTools
             .ToList();
 
         var contours = Contours(u.Drawing.Segments.Where(s => Wanted(s.Layer)))
+            .OrderBy(c => c.Width * c.Height) // pilares e furos antes das salas e dos vãos entre eixos, se o limite cortar
             .Select(c => (c, At: u.World(c.Center)))
             .Where(x => InRegion(x.At))
             .Select(x => new ContourInfo(x.c.Layer, x.c.Shape, R(x.At.X), R(x.At.Y), R(x.c.Width * u.Scale), R(x.c.Height * u.Scale),
@@ -108,54 +109,159 @@ public sealed class UnderlayTools
     internal readonly record struct Contour(string Layer, string Shape, Vec2 Center, double Width, double Height, double? Diameter);
 
     /// <summary>
-    /// Laços fechados isolados de cada camada (pilar, furo, círculo): linhas unidas pelas pontas coincidentes, em que cada
-    /// ponto toca exatamente duas linhas. Laço que encosta em outras linhas (cruzamento, parede contínua) fica de fora.
-    /// Centro pelo centroide de área (fórmula do polígono), não pela média dos vértices.
+    /// Contornos fechados de cada camada (pilar, furo, círculo): as faces internas do desenho, com as linhas unidas pelas
+    /// pontas coincidentes, depois de cortar as linhas onde se cruzam ou onde uma termina no meio da outra. Cada face é percorrida virando sempre para a próxima linha no sentido horário em cada ponto
+    /// (faces de um grafo plano), então o contorno que encosta numa parede ou num eixo da mesma camada também sai; a
+    /// linha solta que só encosta fica fora. Centro pelo centroide de área (fórmula do polígono).
     /// </summary>
     internal static IEnumerable<Contour> Contours(IEnumerable<DwgLine> segments)
     {
         foreach (var layer in segments.GroupBy(s => s.Layer))
         {
-            // Pontas iguais vêm da mesma entidade (polilinha, círculo), com os mesmos números: arredondar só tira o ruído.
-            static (double, double) Key(Vec2 p) => (Math.Round(p.X, 6), Math.Round(p.Y, 6));
-            var points = new Dictionary<(double, double), Vec2>();
-            var next = new Dictionary<(double, double), List<(double, double)>>();
-            foreach (var s in layer)
-            {
-                var (a, b) = (Key(s.A), Key(s.B));
-                if (a == b)
-                    continue;
-                points[a] = s.A;
-                points[b] = s.B;
-                (next.TryGetValue(a, out var la) ? la : next[a] = []).Add(b);
-                (next.TryGetValue(b, out var lb) ? lb : next[b] = []).Add(a);
-            }
+            var lines = layer.ToList();
+            var whole = Faces(lines.Select(l => (l.A, l.B))).ToList();
+            // Faces das linhas cortadas nos cruzamentos só entram fora das faces inteiras: a linha da parede que atravessa
+            // o pilar não parte o pilar em dois, e as salas de paredes que se cruzam passam a fechar.
+            var cut = Faces(Split(lines)).Where(f => !whole.Any(w => Inside(InnerPoint(f), w)));
+            foreach (var loop in whole.Concat(cut))
+                if (Describe(layer.Key, loop) is { } c)
+                    yield return c;
+        }
+    }
 
-            var seen = new HashSet<(double, double)>();
-            foreach (var start in next.Keys)
+    /// <summary>Faces internas simples do grafo plano das linhas, anti-horárias.</summary>
+    private static IEnumerable<List<Vec2>> Faces(IEnumerable<(Vec2 A, Vec2 B)> segments)
+    {
+        // Pontas iguais vêm da mesma entidade (polilinha, círculo), com os mesmos números: arredondar só tira o ruído.
+        static (double, double) Key(Vec2 p) => (Math.Round(p.X, 6), Math.Round(p.Y, 6));
+        var points = new Dictionary<(double, double), Vec2>();
+        var next = new Dictionary<(double, double), List<(double, double)>>();
+        foreach (var s in segments)
+        {
+            var (a, b) = (Key(s.A), Key(s.B));
+            if (a == b || (next.TryGetValue(a, out var known) && known.Contains(b)))
+                continue;
+            points[a] = s.A;
+            points[b] = s.B;
+            (next.TryGetValue(a, out var la) ? la : next[a] = []).Add(b);
+            (next.TryGetValue(b, out var lb) ? lb : next[b] = []).Add(a);
+        }
+
+        double Angle((double, double) from, (double, double) to) => Math.Atan2(to.Item2 - from.Item2, to.Item1 - from.Item1);
+        foreach (var (k, list) in next)
+            list.Sort((x, y) => Angle(k, x).CompareTo(Angle(k, y)));
+
+        var used = new HashSet<((double, double), (double, double))>();
+        foreach (var (start, list) in next)
+        {
+            foreach (var first in list)
             {
-                if (!seen.Add(start) || next[start].Count != 2)
+                if (!used.Add((start, first)))
                     continue;
-                var loop = new List<Vec2> { points[start] };
-                var (prev, at) = (start, next[start][0]);
-                var closed = false;
-                while (next[at].Count == 2 && seen.Add(at))
+                var face = new List<(double, double)> { start };
+                var (prev, at) = (start, first);
+                while (at != start && face.Count <= next.Count)
                 {
-                    loop.Add(points[at]);
-                    var to = next[at][0] == prev ? next[at][1] : next[at][0];
-                    (prev, at) = (at, to);
-                    if (at == start)
-                    {
-                        closed = true;
+                    face.Add(at);
+                    // Próxima linha: a primeira no sentido horário a partir da que chegou (anterior na ordem por ângulo).
+                    var around = next[at];
+                    var to = around[(around.IndexOf(prev) - 1 + around.Count) % around.Count];
+                    if (!used.Add((at, to)))
                         break;
-                    }
+                    (prev, at) = (at, to);
                 }
 
-                if (closed && loop.Count >= 3 && Describe(layer.Key, loop) is { } c)
-                    yield return c;
+                // Face interna fechada e simples: anti-horária (a externa sai horária) e sem passar duas vezes no mesmo ponto.
+                if (at != start || face.Count < 3 || face.Distinct().Count() != face.Count)
+                    continue;
+                var loop = face.Select(f => points[f]).ToList();
+                if (SignedArea(loop) > 0)
+                    yield return loop;
             }
         }
     }
+
+    // Ponto dentro da face (o centroide de uma face em L cai fora): centro do triângulo de um canto convexo que fique dentro.
+    private static Vec2 InnerPoint(List<Vec2> v)
+    {
+        for (var i = 0; i < v.Count; i++)
+        {
+            var (a, b, c) = (v[(i + v.Count - 1) % v.Count], v[i], v[(i + 1) % v.Count]);
+            var p = new Vec2((a.X + b.X + c.X) / 3, (a.Y + b.Y + c.Y) / 3);
+            if (Inside(p, v))
+                return p;
+        }
+
+        return v[0];
+    }
+
+    // Ponto no polígono pelo número de cruzamentos de um raio em +X.
+    private static bool Inside(Vec2 p, List<Vec2> v)
+    {
+        var inside = false;
+        for (int i = 0, j = v.Count - 1; i < v.Count; j = i++)
+            if ((v[i].Y > p.Y) != (v[j].Y > p.Y) && p.X < (v[j].X - v[i].X) * (p.Y - v[i].Y) / (v[j].Y - v[i].Y) + v[i].X)
+                inside = !inside;
+        return inside;
+    }
+
+
+
+    /// <summary>
+    /// Corta cada linha nos pontos onde cruza outra da mesma camada ou onde outra termina no seu meio (encontro em T), para
+    /// que paredes que se cruzam e o pilar desenhado sobre a linha da parede fechem faces. No T, o corte usa a ponta da
+    /// outra linha, para as chaves baterem. Linhas paralelas e sobrepostas não são cortadas.
+    /// </summary>
+    private static IEnumerable<(Vec2 A, Vec2 B)> Split(IReadOnlyList<DwgLine> lines)
+    {
+        static double Cross(Vec2 a, Vec2 b) => a.X * b.Y - a.Y * b.X;
+        const double Eps = 1e-9;
+        var cuts = lines.Select(_ => new List<(double T, Vec2 P)>()).ToArray();
+        // Varredura em X: só testa pares cujos intervalos em X se sobrepõem.
+        var order = Enumerable.Range(0, lines.Count).OrderBy(i => Math.Min(lines[i].A.X, lines[i].B.X)).ToArray();
+        for (var oi = 0; oi < order.Length; oi++)
+        {
+            var i = order[oi];
+            var (p, r) = (lines[i].A, lines[i].B - lines[i].A);
+            var maxX = Math.Max(lines[i].A.X, lines[i].B.X);
+            for (var oj = oi + 1; oj < order.Length; oj++)
+            {
+                var j = order[oj];
+                if (Math.Min(lines[j].A.X, lines[j].B.X) > maxX + Eps)
+                    break;
+                var (q, d) = (lines[j].A, lines[j].B - lines[j].A);
+                var den = Cross(r, d);
+                if (Math.Abs(den) <= Eps * Math.Sqrt(Vec2.Dot(r, r) * Vec2.Dot(d, d)))
+                    continue;
+                var t = Cross(q - p, d) / den;
+                var u = Cross(q - p, r) / den;
+                if (t < -Eps || t > 1 + Eps || u < -Eps || u > 1 + Eps)
+                    continue;
+                bool Inside(double v) => v > Eps && v < 1 - Eps;
+                Vec2 At(double v, DwgLine l, Vec2 x) => v <= Eps ? l.A : v >= 1 - Eps ? l.B : x;
+                var x = p + r * t;
+                if (Inside(t))
+                    cuts[i].Add((t, At(u, lines[j], x)));
+                if (Inside(u))
+                    cuts[j].Add((u, At(t, lines[i], x)));
+            }
+        }
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var from = lines[i].A;
+            foreach (var (_, at) in cuts[i].OrderBy(c => c.T))
+            {
+                yield return (from, at);
+                from = at;
+            }
+
+            yield return (from, lines[i].B);
+        }
+    }
+
+    private static double SignedArea(List<Vec2> v) =>
+        Enumerable.Range(0, v.Count).Sum(i => v[i].X * v[(i + 1) % v.Count].Y - v[(i + 1) % v.Count].X * v[i].Y) / 2;
 
     private static Contour? Describe(string layer, List<Vec2> v)
     {
@@ -195,7 +301,7 @@ public sealed record UnderlayInfo(int Mascara, string Arquivo, double Escala, do
     IReadOnlyList<ContourInfo>? Contornos = null);
 
 /// <summary>
-/// Contorno fechado isolado (pilar, furo): forma (retangulo, circulo, poligono), centro em m do modelo, largura e altura
+/// Contorno fechado (pilar, furo): forma (retangulo, circulo, poligono), centro em m do modelo, largura e altura
 /// em X e Y (m) e, no círculo, o diâmetro (m). Medidas da planta pela escala da máscara: geometria, não cálculo.
 /// </summary>
 public sealed record ContourInfo(string Camada, string Forma, double X, double Y, double Largura, double Altura, double? Diametro);

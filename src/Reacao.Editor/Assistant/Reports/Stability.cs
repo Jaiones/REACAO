@@ -32,9 +32,20 @@ public static partial class AssistantReports
         }
 
         var imperfectionText = result.Sway is { } i ? $"desaprumo h/{i.Ratio:0.###} na direção ({i.X:0.###}; {i.Y:0.###})" : null;
-        var warning = rows.Count > 0 ? null
+        // O que a NBR 8800 (4.10.7) pede dos esforços e a análise não faz sozinha.
+        var pending = string.Join(" ", new[]
+        {
+            withImperfection ? null : "Sem imperfeição inicial: para os esforços últimos do aço, escolha o desaprumo h/333 (NBR 8800, 4.10.7).",
+            rows.Any(r => r.Deslocabilidade is "média deslocabilidade" or "grande deslocabilidade")
+                ? "Há combinação acima de pequena deslocabilidade: use os esforços da 2ª ordem com EI e EA reduzidos a 80% (modificadores de rigidez das barras); a redução não é automática." : null,
+        }.OfType<string>());
+        var warning = rows.Count > 0 ? (pending.Length > 0 ? pending : null)
             : StoreyBuilder.Levels(model).Levels.Count == 0 ? "O modelo não tem pavimentos (barras ou cascas horizontais acima da base)."
             : "Nenhuma combinação última tem força horizontal nos pavimentos.";
+        // A trilha só na linha que governa cada direção (maior γz ou B2): numa por combinação, a resposta passava de 80 kB.
+        var governing = rows.GroupBy(r => r.Direcao)
+            .Select(g => g.MaxBy(r => Math.Max(r.GammaZ ?? 0, r.B2 ?? 0))!).ToHashSet();
+        rows = [.. rows.Select(r => governing.Contains(r) ? r : r with { Trilha = null })];
         return new StabilityReport(source, rows, Messages(result), imperfectionText, warning);
     }
 
@@ -57,7 +68,7 @@ public static partial class AssistantReports
         }
         catch (ArgumentException e)
         {
-            notes.Add("γz: " + e.Message);
+            notes.Add("γz: " + e.Message.Split(" (Parameter")[0]);
         }
 
         try
@@ -69,7 +80,7 @@ public static partial class AssistantReports
         }
         catch (ArgumentException e)
         {
-            notes.Add("α: " + e.Message);
+            notes.Add("α: " + e.Message.Split(" (Parameter")[0]);
         }
 
         try
@@ -85,7 +96,7 @@ public static partial class AssistantReports
         }
         catch (ArgumentException e)
         {
-            notes.Add("B2: " + e.Message);
+            notes.Add("B2: " + e.Message.Split(" (Parameter")[0]);
         }
 
         return new StabilityInfo(combination, direction, input.Storeys.Count, gz, gzClass, alpha, alphaLimit, b2, sway, notes,
@@ -100,7 +111,7 @@ public sealed record StabilityReport(string Arquivo, IReadOnlyList<StabilityInfo
 
 /// <summary>
 /// Uma combinação última numa direção: número de pavimentos, γz e classificação, α e limite, B2 máximo e
-/// deslocabilidade (nulos quando não calculados, com o motivo nas notas) e a trilha.
+/// deslocabilidade (nulos quando não calculados, com o motivo nas notas) e a trilha, só na linha que governa a direção.
 /// </summary>
 public sealed record StabilityInfo(string Combinacao, string Direcao, int Pavimentos, double? GammaZ, string? ClasseGammaZ, double? Alfa,
-    double? LimiteAlfa, double? B2, string? Deslocabilidade, IReadOnlyList<string> Notas, string Trilha);
+    double? LimiteAlfa, double? B2, string? Deslocabilidade, IReadOnlyList<string> Notas, string? Trilha);

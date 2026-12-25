@@ -1,3 +1,4 @@
+using Reacao.Codes.Trail;
 using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
 using Reacao.Connections.Model;
@@ -15,8 +16,8 @@ public sealed record ColumnBaseCheck(string Combination, double Axial, double Mo
 
 /// <summary>
 /// Base de pilar montada (roteiro 8.2c, ADR 0161) sobre <see cref="Nbr8800ColumnBase"/>: as cotas do perfil I de
-/// catálogo do pilar e os dados da ligação formam a base da NBR 8800 (6.7), e os esforços vêm das combinações na ponta
-/// do pilar que fica no nó.
+/// catálogo do pilar e os dados da ligação formam a base da NBR 8800 (6.7), e os esforços são os de todas as barras
+/// do nó, em cada combinação (a diagonal presa no pé entra).
 /// </summary>
 public static class ColumnBaseDesign
 {
@@ -50,7 +51,7 @@ public static class ColumnBaseDesign
 
     /// <summary>
     /// Verifica a base em todas as combinações últimas e devolve a de maior aproveitamento (as que não atendem vêm
-    /// antes). N da barra (tração positiva) vira N_Sd de compressão positiva; o momento é o do eixo de maior inércia.
+    /// antes). N (tração positiva) vira N_Sd de compressão positiva; o momento é o do eixo de maior inércia.
     /// </summary>
     public static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
@@ -61,19 +62,53 @@ public static class ColumnBaseDesign
         }
 
         var lying = model.Members.First(m => m.Id == c.Column).Section.AxisOnLocalY == SectionAxis.Y;
-        var checks = ConnectionForces.At(model, forces, c, ForceFilter.All)
-            .Select(e =>
-            {
-                var f = e.Forces;
-                var (n, m, v) = (-f.N, Math.Abs(lying ? f.Mz : f.My), Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz));
-                return new ColumnBaseCheck(e.Combination, n, m, v, Nbr8800ColumnBase.Check(b, n, m, v));
-            })
-            .ToList();
+        List<ColumnBaseCheck> checks;
+        try
+        {
+            checks = ConnectionForces.At(model, forces, c, ForceFilter.All)
+                .Select(e =>
+                {
+                    var f = e.Forces;
+                    var (n, m, v) = (-f.N, Math.Abs(lying ? f.Mz : f.My), Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz));
+                    return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, v, Nbr8800ColumnBase.Check(b, n, m, v)));
+                })
+                .ToList();
+        }
+        catch (ArgumentException e)
+        {
+            // Combinação que a 6.7 não cobre (sem força axial): a base fica não verificada, sem derrubar as outras ligações.
+            return (null, $"Ligação {c.Id}: {e.Message}");
+        }
+
         if (checks.Count == 0)
         {
             return (null, $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}.");
         }
 
         return (checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).First(), null);
+    }
+
+    /// <summary>Espessura da argamassa sob a placa, e_n de 6.7.2.4 (m).</summary>
+    // shortcut: 25 mm fixos porque o modelo não grava a argamassa; ler da ligação quando o formato tiver o campo.
+    public const double Grout = 0.025;
+
+    /// <summary>
+    /// Com dente de cisalhamento, a cortante que o atrito não leva (6.7.2.3) vai para o dente (6.7.2.4): a base passa se só a
+    /// cortante falhava, o dente resiste a V_Sd e a espessura dele não fica abaixo de t_pv,min.
+    /// </summary>
+    private static ColumnBaseResult WithLug(ColumnBaseConnection c, ColumnBase b, double n, double m, double v, ColumnBaseResult r)
+    {
+        if (r.Ok || c.ShearLug is not { } lug || v <= r.ShearResistance || !Nbr8800ColumnBase.Check(b, n, m, 0).Ok)
+        {
+            return r;
+        }
+
+        var (shear, tmin, _) = Nbr8800ColumnBase.ShearLug(lug.Depth, lug.Width, Grout, c.Fck, ConnectionMaterials.Steel(c.PlateSteel), v, c.PlateThickness);
+        var ok = shear.Trail.Verdict!.Ok && tmin <= lug.Thickness && tmin <= c.PlateThickness;
+        r.Trail.Add(shear.Trail);
+        r.Trail.Verdict = new TrailVerdict(ok, Math.Max(r.Trail.Verdict?.Utilization ?? 0, Math.Max(shear.Trail.Verdict.Utilization, tmin / lug.Thickness)));
+        r.Trail.Comment = ok ? "Cortante no dente de cisalhamento (6.7.2.4); demais condições de 6.7.1.5 atendidas."
+            : $"Dente de cisalhamento insuficiente (6.7.2.4): V_Rd = {shear.Resistance:F1} kN, t_pv,min = {tmin * 1000:F1} mm.";
+        return r with { Ok = ok };
     }
 }

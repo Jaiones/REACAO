@@ -142,6 +142,58 @@ public static class Nbr14762Members
     }
 
     /// <summary>
+    /// Momento de flambagem lateral com torção elástico da seção monossimétrica fletida em torno do eixo perpendicular ao
+    /// de simetria (9.8.2.2 e Anexo E, E.2): M_e = C_s·N_ex·[j + C_s·√(j² + r0²·N_ez/N_ex)]/C_m, com K·L = L. Aqui o eixo de
+    /// simetria é o y de <paramref name="s"/> (<see cref="SectionSymmetry.MonoY"/>), então N_ex do anexo usa s.Iy.
+    /// </summary>
+    /// <param name="j">Parâmetro j de E.2.1 (m).</param>
+    /// <param name="compressionOnShearCenterSide">C_s = +1 quando o momento comprime o lado do centro de torção.</param>
+    /// <param name="cm">C_m = 0,6 − 0,4·M1/M2; 1,0 (o maior valor) fica a favor da segurança.</param>
+    public static double MonosymmetricLateralMoment(CompressionSection s, double ly, double lz, SteelGrade steel, double j, bool compressionOnShearCenterSide, double cm = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        var nex = Euler(steel.E, s.Iy, ly);
+        var nez = Torsional(s, steel, lz);
+        var cs = compressionOnShearCenterSide ? 1.0 : -1.0;
+        return cs * nex * (j + cs * Math.Sqrt(j * j + s.R0 * s.R0 * nez / nex)) / cm;
+    }
+
+    /// <summary>
+    /// Parâmetro j do U simples (c_m = 0) e do U enrijecido (Anexo E, E.2.1 com β_w, β_f e β_ℓ de E.2.1.1 e E.2.1.2 a e b),
+    /// pela linha média: a_m alma, b_m mesa, c_m enrijecedor, t espessura e I_y a inércia em torno do eixo perpendicular ao
+    /// de simetria (o eixo paralelo à alma).
+    /// </summary>
+    public static double ChannelJ(double am, double bm, double cm, double t, double iy)
+    {
+        Nbr8800.Positive(am, bm, t, iy);
+        var xm = bm * (bm + 2 * cm) / (am + 2 * bm + 2 * cm);
+        var x0 = bm * (3 * am * am * bm + cm * (6 * am * am - 8 * cm * cm))
+            / (am * am * am + 6 * am * am * bm + cm * (8 * cm * cm - 12 * am * cm + 6 * am * am)) + xm;
+        var d = bm - xm;
+        var betaW = -(t * xm * am * am * am / 12 + t * Math.Pow(xm, 3) * am);
+        var betaF = t / 2 * (Math.Pow(d, 4) - Math.Pow(xm, 4)) + t * am * am / 4 * (d * d - xm * xm);
+        var betaL = cm == 0 ? 0 : 2 * cm * t * Math.Pow(d, 3) + 2.0 / 3 * t * d * (Math.Pow(am / 2, 3) - Math.Pow(am / 2 - cm, 3));
+        return (betaW + betaF + betaL) / (2 * iy) + x0;
+    }
+
+    /// <summary>
+    /// Parâmetro j da cartola (Anexo E, E.2.1 com β_w, β_f e β_ℓ de E.2.1.1 e E.2.1.2 c), pela linha média: a_m mesa entre
+    /// as almas, b_m alma, c_m aba, t espessura e I_y a inércia em torno do eixo perpendicular ao de simetria.
+    /// </summary>
+    public static double HatJ(double am, double bm, double cm, double t, double iy)
+    {
+        Nbr8800.Positive(am, bm, t, iy);
+        var xm = bm * (bm + 2 * cm) / (am + 2 * bm + 2 * cm);
+        var x0 = bm * (3 * am * am * bm + cm * (6 * am * am - 8 * cm * cm))
+            / (am * am * am + 6 * am * am * bm + cm * (8 * cm * cm + 12 * am * cm + 6 * am * am)) + xm;
+        var d = bm - xm;
+        var betaW = -(t * xm * am * am * am / 12 + t * Math.Pow(xm, 3) * am);
+        var betaF = t / 2 * (Math.Pow(d, 4) - Math.Pow(xm, 4)) + t * am * am / 4 * (d * d - xm * xm);
+        var betaL = 2 * cm * t * Math.Pow(d, 3) + 2.0 / 3 * t * d * (Math.Pow(am / 2 + cm, 3) - Math.Pow(am / 2, 3));
+        return (betaW + betaF + betaL) / (2 * iy) + x0;
+    }
+
+    /// <summary>
     /// Momento fletor resistente de cálculo (9.8.2) pelo MSE: início de escoamento da seção efetiva, FLT com χ_FLT e, se
     /// houver M_dist, a distorcional. γ = 1,10.
     /// </summary>
@@ -245,12 +297,13 @@ public static class Nbr14762Members
     }
 
     /// <summary>Força cortante resistente de cálculo de uma alma (9.8.3), k_v = 5 sem enrijecedores (ou a/h &gt; 3).</summary>
-    public static CalcStep Shear(double webFlat, double thickness, SteelGrade steel, double? stiffenerSpacing = null, double? shear = null)
+    /// <param name="bucklingCoefficient">k_v imposto (mesa com borda livre, por exemplo); nulo = o de 9.8.3.</param>
+    public static CalcStep Shear(double webFlat, double thickness, SteelGrade steel, double? stiffenerSpacing = null, double? shear = null, double? bucklingCoefficient = null)
     {
         Nbr8800.Positive(webFlat, thickness);
         var h = webFlat;
         var t = thickness;
-        var kv = stiffenerSpacing is { } a && a / h <= 3 ? 5 + 5 / Math.Pow(a / h, 2) : 5.0;
+        var kv = bucklingCoefficient ?? (stiffenerSpacing is { } a && a / h <= 3 ? 5 + 5 / Math.Pow(a / h, 2) : 5.0);
         var root = Math.Sqrt(steel.E * kv / steel.Fy);
         var ratio = h / t;
         var nominal = ratio <= 1.08 * root ? 0.6 * steel.Fy * h * t
@@ -267,6 +320,67 @@ public static class Nbr14762Members
             Unit = "kN",
             Norm = Nbr14762.Ref("9.8.3"),
             Verdict = shear is { } v ? Nbr8800.Verdict(v, vrd) : null,
+        };
+    }
+
+    /// <summary>Perfil do Anexo D para os coeficientes de F_Rd.</summary>
+    public enum CripplingSection
+    {
+        /// <summary>U simples (Tabela D.2, sem enrijecedor de borda).</summary>
+        Channel,
+
+        /// <summary>U enrijecido (Tabela D.2, com enrijecedor de borda).</summary>
+        LippedChannel,
+
+        /// <summary>Z simples (Tabela D.3, sem enrijecedor de borda).</summary>
+        Zee,
+
+        /// <summary>Z enrijecido (Tabela D.3, com enrijecedor de borda).</summary>
+        LippedZee,
+
+        /// <summary>Cartola (Tabela D.4), duas almas.</summary>
+        Hat,
+    }
+
+    /// <summary>
+    /// Força concentrada resistente de uma alma sem enrijecedor transversal (Anexo D), no caso de apoio de extremidade
+    /// com uma mesa carregada e mesa não conectada ao apoio (o menor C das tabelas para U e Z enrijecidos):
+    /// F_Rd = C·t²·f_y·sen θ·(1 − C_r·√(r_i/t))·(1 + C_c·√(c/t))·(1 − C_h·√(h/t))/γ, γ = 1,35, com θ = 90°. Fora dos
+    /// limites de r_i/t, h/t, c/t e c/h da tabela lança <see cref="ArgumentOutOfRangeException"/>.
+    /// </summary>
+    /// <param name="webFlat">h, parte plana da alma (m).</param>
+    /// <param name="bearing">c, comprimento de apoio (m); vale no mínimo 20 mm.</param>
+    /// <param name="force">F_Sd por alma (kN), para a conclusão.</param>
+    public static CalcStep WebCrippling(CripplingSection section, double webFlat, double thickness, double innerRadius, double bearing, SteelGrade steel, double? force = null)
+    {
+        Nbr8800.Positive(webFlat, thickness);
+        var (c, cr, cc, ch, riMax, table) = section switch
+        {
+            CripplingSection.LippedChannel => (4.3, 0.14, 0.35, 0.02, 5.0, "D.2"),
+            CripplingSection.Channel => (4.6, 0.40, 0.60, 0.03, 2.0, "D.2"),
+            CripplingSection.LippedZee => (5.7, 0.09, 0.02, 0.001, 5.0, "D.3"),
+            CripplingSection.Zee => (4.6, 0.40, 0.60, 0.03, 2.0, "D.3"),
+            _ => (4.0, 0.25, 0.68, 0.04, 4.0, "D.4"),
+        };
+        var t = thickness;
+        var cl = Math.Max(bearing, 0.020);
+        var (rt, ht, ct) = (innerRadius / t, webFlat / t, cl / t);
+        if (rt > riMax + 1e-9 || ht > 200 + 1e-9 || ct > (section == CripplingSection.Hat ? 200 : 210) + 1e-9 || cl / webFlat > 2 + 1e-9)
+            throw new ArgumentOutOfRangeException(nameof(bearing), $"Fora dos limites da Tabela {table} (r_i/t = {rt:0.##}, h/t = {ht:0.#}, c/t = {ct:0.#}, c/h = {cl / webFlat:0.##}).");
+        var frd = c * t * t * steel.Fy * (1 - cr * Math.Sqrt(rt)) * (1 + cc * Math.Sqrt(ct)) * (1 - ch * Math.Sqrt(ht)) / 1.35;
+        return new CalcStep
+        {
+            Id = "nbr14762.enrugamento",
+            Title = "Força concentrada no apoio (alma sem enrijecedor)",
+            Formula = "F_Rd = C·t²·f_y·sen θ·(1 − C_r·√(r_i/t))·(1 + C_c·√(c/t))·(1 − C_h·√(h/t))/1,35",
+            Symbols = [S("C", c, "", "coeficiente"), S("C_r", cr, "", "raio de dobramento"), S("C_c", cc, "", "comprimento de apoio"), S("C_h", ch, "", "esbeltez da alma"),
+                S("c", cl, "m", "comprimento de apoio (mínimo 20 mm)"), S("h/t", ht, "", "esbeltez da alma"), S("r_i/t", rt, "", "raio interno sobre a espessura"),
+                S("θ", 90, "°", "alma perpendicular ao apoio")],
+            Value = frd,
+            Unit = "kN",
+            Norm = Nbr14762.Ref("Anexo D", "Tabela " + table),
+            Comment = "Apoio de extremidade, uma mesa carregada, mesa não conectada ao apoio (a favor da segurança quando a mesa é parafusada).",
+            Verdict = force is { } f ? Nbr8800.Verdict(f, frd) : null,
         };
     }
 

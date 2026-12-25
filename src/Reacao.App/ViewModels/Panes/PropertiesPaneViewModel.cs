@@ -192,6 +192,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.MemberLoad => "cmd.loads.member",
         ToolMode.Plate => "cmd.model.slab",
         ToolMode.Wall => "cmd.model.wall",
+        ToolMode.Opening => "cmd.model.opening",
         ToolMode.ShellLoad => "cmd.loads.surface",
         ToolMode.LoadPanel => "cmd.loads.panel",
         ToolMode.ViewSection => "cmd.view.new.section",
@@ -280,6 +281,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddLayerField();
         if (!_selection.Nodes.IsEmpty)
             AddNodeFields();
+        if (_selection.Nodes.Count == 1)
+            AddTimberJointFields(_selection.Nodes.Min);
         if (!_selection.Members.IsEmpty)
             AddMemberFields();
         if (!_selection.Panels.IsEmpty)
@@ -465,6 +468,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         var common = Common(plates, p => p.Material.Name);
         Fields.Add(new ChoiceField(_l["plate.material"], materials.Select(m => new Choice<object>(m.Name, m.Name)),
             common, v => Run(PlateEdits.SetPlates(ids, material: materials.First(m => m.Name == (string)v))), Many));
+        AddSlabSystemFields(ids, plates);
         if (ids.Count != 1)
             return;
 
@@ -479,7 +483,22 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
 
         AddPlateCorners(id);
+        AddPlateOpenings(id);
         AddPlateLoads(id);
+    }
+
+    /// <summary>Aberturas da laje: cantos e área, com o botão que tira a abertura.</summary>
+    private void AddPlateOpenings(int id)
+    {
+        var openings = _document.Plates[id].Openings ?? [];
+        for (var i = 0; i < openings.Count; i++)
+        {
+            var index = i;
+            var area = Reacao.Core.Model.PlaneGeometry.Area(openings[i]);
+            Fields.Add(new ActionField(_l.Format("plate.opening", i + 1),
+                _l.Format("plate.opening.value", openings[i].Count, area.ToString("0.##", _l.Culture)), _l["plate.opening.remove"],
+                () => Run(PlateEdits.RemoveOpening(id, index))));
+        }
     }
 
     /// <summary>Cantos do contorno (7.1d): "x; y; z" na unidade de comprimento de exibição, um campo por canto.</summary>
@@ -701,6 +720,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
         else if (ids.ToList() is [var pa, var pb] && BracingEdits.IsValidPair(_document, pa, pb, ignoreOtherPairs: false))
             Fields.Add(new ActionField(_l["properties.bracingPair"], _l["properties.bracingPair.none"],
                 _l["properties.bracingPair.add"], () => Run(BracingEdits.Pair(pa, pb))));
+        if (members.Count == 1)
+            AddTimberBuiltUpFields(members[0]);
     }
 
     /// <summary>Mísulas por cota (4.6c), só quando todas as barras são de concreto com altura h do catálogo.</summary>
@@ -739,22 +760,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
         Fields.Add(Field("properties.haunch.endDepth", h => h.End.Depth, "cm", 10, v => HaunchEdits.Set(ids, endDepth: v)));
     }
 
-    /// <summary>Materiais oferecidos: os em uso e os aços e concretos usuais do catálogo.</summary>
-    public static IReadOnlyList<Material> MaterialChoices(ModelDocument document)
-    {
-        var list = document.MaterialsInUse.ToList();
-        void Add(Material m)
-        {
-            if (list.All(x => x.Name != m.Name))
-                list.Add(m);
-        }
-
-        foreach (var g in new[] { SteelGrades.A572Grade50, SteelGrades.A36, SteelGrades.MR250, SteelGrades.AR350 })
-            Add(g.ToCoreMaterial());
-        foreach (var fck in new[] { 25.0, 30, 35, 40 })
-            Add(Concrete.FromFck(fck).ToCoreMaterial());
-        return list;
-    }
+    /// <summary>Materiais oferecidos para as barras (<see cref="Reacao.Editor.Catalog.MaterialChoices"/>).</summary>
+    public static IReadOnlyList<Material> MaterialChoices(ModelDocument document) => Reacao.Editor.Catalog.MaterialChoices.For(document);
 
     private void Refresh()
     {

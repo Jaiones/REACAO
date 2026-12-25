@@ -27,12 +27,16 @@ public sealed class OpenFoamScreenTests : IDisposable
 
         public bool AllStable { get; init; }
 
+        public double? FailAt { get; set; }
+
         public Task<OpenFoamInstallation?> LocateAsync(string? configured, CancellationToken cancellationToken = default) =>
             Task.FromResult<OpenFoamInstallation?>(new OpenFoamInstallation("/opt/of/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native));
 
         public Task<OpenFoamRun> RunAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory,
             CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null)
         {
+            if (foamCase.Direction == FailAt)
+                throw new InvalidOperationException("simpleFoam falhou (código 136).");
             Ran.Add(foamCase.Direction);
             EndTimes.Add(OpenFoamRunner.EndTime(foamCase));
             // Resíduo do solver como o runner informa: duas iterações, para o gráfico.
@@ -73,6 +77,29 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.Equal("/opt/of", _s.Store.Load().OpenFoamPath); // caminho é da máquina, vai para as preferências
     }
 
+    // Rodada interrompida no meio: a direção já gravada sai da seleção e "Rodar" continua com as que faltam.
+    [Fact]
+    public async Task A_failed_round_keeps_what_was_saved_and_continues_with_the_rest()
+    {
+        var bridge = new FakeBridge { FailAt = 90 };
+        _s.Vm.OpenFoamBridge = bridge;
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Contains("código 136", f.Error);
+        Assert.Contains("1 de 2", f.Status);
+        Assert.Equal([false, true], f.Directions.Select(d => d.IsChecked));
+        Assert.Equal([0.0], _s.Vm.Session.Document.WindTunnel!.Select(t => t.Direction));
+
+        bridge.FailAt = null;
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Equal("", f.Error);
+        Assert.Equal([0.0, 90.0], bridge.Ran);
+        Assert.Equal([0.0, 90.0], _s.Vm.Session.Document.WindTunnel!.Select(t => t.Direction).Order());
+    }
+
     // Ideias do manual do RWIND (João, 20/12): mais iterações quando o Cp ainda varia e o gráfico do resíduo.
     [Fact]
     public async Task Chosen_iterations_reach_the_case_and_residuals_reach_the_chart()
@@ -86,7 +113,9 @@ public sealed class OpenFoamScreenTests : IDisposable
         f.Iterations = f.IterationChoices.Single(c => c.Value == 2000);
         await f.RunCommand.ExecuteAsync(null);
         Assert.Equal([2000, 2000], bridge.EndTimes);
-        await Task.Delay(100, TestContext.Current.CancellationToken); // Progress<T> entrega no contexto da tela
+        // Progress<T> entrega depois, no contexto da tela ou numa linha do pool: espera chegar, sem prazo apertado.
+        for (var i = 0; i < 100 && !f.HasResiduals; i++)
+            await Task.Delay(50, TestContext.Current.CancellationToken);
         Assert.True(f.HasResiduals);
         // Resíduo 0,01 a 2/5 da altura (escala log de 1 a 1e-5); iteração 1000 de 2000 no meio da largura.
         Assert.Equal(new Avalonia.Point(240, 48), Reacao.App.ViewModels.Panes.OpenFoamViewModel.ResidualPoint(1000, 0.01, 2000));
@@ -138,6 +167,8 @@ public sealed class OpenFoamScreenTests : IDisposable
         var wind = _s.Vm.Session.Document.LoadCases.Where(c => c.WindOrigin is not null).ToList();
         Assert.Equal(2, wind.Count); // 0° e 90°, um Cpi
         Assert.All(wind, c => Assert.Contains("OpenFOAM", c.Description));
+        // Como no vento da norma (#716): as combinações da NBR 8681 são refeitas com os casos do túnel.
+        Assert.Contains(_s.Vm.Session.Document.Combinations, k => k.Terms.Any(t => wind.Any(w => w.Key == t.CaseKey)));
         Assert.Contains(f.Messages.Split(Environment.NewLine), m => m.StartsWith("OPENFOAM", StringComparison.Ordinal));
         _s.Vm.Session.History.Undo();
         Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.WindOrigin is not null);

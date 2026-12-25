@@ -20,10 +20,10 @@ public static partial class OpenSeesExporter
                 switch (_analyses[i])
                 {
                     case StaticAnalysis s:
-                        loads[i] = LoadBody(s.LoadCase);
+                        loads[i] = LoadBody(s.LoadCase, geometric: s.SecondOrder);
                         break;
                     case BucklingRequest b:
-                        loads[i] = LoadBody(b.LoadCase);
+                        loads[i] = LoadBody(b.LoadCase, geometric: true);
                         break;
                     case LargeDisplacementRequest ld:
                         loads[i] = LoadBody(ld.LoadCase, nodalOnly: true);
@@ -43,6 +43,28 @@ public static partial class OpenSeesExporter
             }
 
             return language == ScriptLanguage.Tcl ? WriteTcl(model, loads, masses) : WritePython(model, loads, masses);
+        }
+
+        /// <summary>
+        /// Algum nó mestre está preso em parte dos graus que os dependentes usam? Com restrições por transformação, o
+        /// OpenSees 3.8 devolve errado o deslocamento desse mestre a partir do segundo passo (medido: coluna em
+        /// balanço, 129 mm em dois passos contra 86 mm). Com todos os graus livres ou todos presos, acerta.
+        /// </summary>
+        private static bool PartlyFixedMaster(List<Stmt> model)
+        {
+            var masks = model.OfType<FixStmt>().ToDictionary(f => f.Tag, f => f.Mask);
+            int Int(Arg a) => int.Parse(a.Tcl, CultureInfo.InvariantCulture);
+            return model.OfType<Cmd>().Any(c =>
+            {
+                var (master, dofs) = c.Name switch
+                {
+                    "rigidLink" => (Int(c.Args[1]), Enumerable.Range(1, 6)),
+                    "rigidDiaphragm" => (Int(c.Args[1]), new[] { 1, 2, 6 }),
+                    "equalDOF" => (Int(c.Args[0]), c.Args.Skip(2).Select(Int)),
+                    _ => (0, Enumerable.Empty<int>()),
+                };
+                return masks.TryGetValue(master, out var mask) && dofs.Select(d => mask[d - 1]).Distinct().Count() > 1;
+            });
         }
 
         private string Header(string comment) =>
@@ -112,9 +134,23 @@ public static partial class OpenSeesExporter
             Line($"MASSA = {{{string.Join(", ", MassTable().Select(x => $"{x.Index}: ({Py(x.Material)}, {Py(x.Consistent)})"))}}}");
             Line("# Forças de engastamento das cargas levadas aos nós (eixos locais), somadas às pontas das barras no resultado.");
             Line($"ENGASTAMENTO = {{{string.Join(", ", FixedEndTable().Select(x => $"{x.Index}: {{{string.Join(", ", x.Members.Select(b => $"'{b.Member}': [{string.Join(", ", b.Forces.Select(F))}]"))}}}"))}}}");
+            Line("# Cascas da flambagem: (nós, coordenadas, seção, normal z, w, r), com rotação no plano = soma de w·u e giro do nó r.");
+            Line("CASCAS = [");
+            foreach (var s in BucklingShellTable())
+            {
+                string V(double[] v) => $"({string.Join(", ", v.Select(F))})";
+                string M(double[][] m) => $"({string.Join(", ", m.Select(V))})";
+                Line($"    (({string.Join(", ", s.Nodes)}), {M(s.Points)}, {V(s.Section)}, {V(s.Z)}, {M(s.W)}, {M(s.R)}),");
+            }
+
+            Line("]");
+            Line("# Nós das cascas da flambagem presos a corpo rígido: nó -> (mestre, posição a partir do mestre).");
+            Line($"MESTRES = {{{string.Join(", ", RigidShellTable().Select(r => $"{r.Slave}: ({r.Master}, {string.Join(", ", r.Arm.Select(F))})"))}}}");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "RESTRICOES = 'Lagrange'" : "RESTRICOES = 'Transformation'");
+            Line("# Análises de vários passos: a transformação acumula errado o nó mestre com apoio parcial.");
+            Line(PartlyFixedMaster(model) || _lagrange ? "RESTRICOES_PASSOS = 'Lagrange'" : "RESTRICOES_PASSOS = 'Transformation'");
             Line();
             w.Append(PythonRuntime);
             Line();
@@ -184,7 +220,8 @@ public static partial class OpenSeesExporter
             Line("]");
             Line();
             Line("_executa()");
-            return w.ToString();
+            // O texto fixo vem com as quebras do arquivo-fonte, que no Windows podem ser CRLF.
+            return w.Replace("\r\n", "\n").ToString();
         }
 
         private static string RenderPython(Stmt s) => s switch
@@ -241,9 +278,23 @@ public static partial class OpenSeesExporter
             Line($"set MASSA [dict create {string.Join(" ", MassTable().Select(x => $"{x.Index} {{{(x.Material ? 1 : 0)} {(x.Consistent ? 1 : 0)}}}"))}]");
             Line("# Forças de engastamento das cargas levadas aos nós (eixos locais), somadas às pontas das barras no resultado.");
             Line($"set ENGASTAMENTO [dict create {string.Join(" ", FixedEndTable().Select(x => $"{x.Index} {{{string.Join(" ", x.Members.Select(b => $"{b.Member} {{{string.Join(" ", b.Forces.Select(F))}}}"))}}}"))}]");
+            Line("# Cascas da flambagem: {nós, coordenadas, {E nu t}, normal z, w, r}, com rotação no plano = soma de w·u e giro do nó r.");
+            Line("set CASCAS {");
+            foreach (var s in BucklingShellTable())
+            {
+                string V(double[] v) => $"{{{string.Join(" ", v.Select(F))}}}";
+                string M(double[][] m) => $"{{{string.Join(" ", m.Select(V))}}}";
+                Line($"    {{{{{string.Join(" ", s.Nodes)}}} {M(s.Points)} {V(s.Section)} {V(s.Z)} {M(s.W)} {M(s.R)}}}");
+            }
+
+            Line("}");
+            Line("# Nós das cascas da flambagem presos a corpo rígido: nó -> {mestre, posição a partir do mestre}.");
+            Line($"set MESTRES [dict create {string.Join(" ", RigidShellTable().Select(r => $"{r.Slave} {{{r.Master} {string.Join(" ", r.Arm.Select(F))}}}"))}]");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "set RESTRICOES Lagrange" : "set RESTRICOES Transformation");
+            Line("# Análises de vários passos: a transformação acumula errado o nó mestre com apoio parcial.");
+            Line(PartlyFixedMaster(model) || _lagrange ? "set RESTRICOES_PASSOS Lagrange" : "set RESTRICOES_PASSOS Transformation");
             Line();
             w.Append(TclRuntime);
             Line();
@@ -308,7 +359,8 @@ public static partial class OpenSeesExporter
 
             Line();
             Line("executa");
-            return w.ToString();
+            // O texto fixo vem com as quebras do arquivo-fonte, que no Windows podem ser CRLF.
+            return w.Replace("\r\n", "\n").ToString();
         }
 
         private static string RenderTcl(Stmt s) => s switch

@@ -47,10 +47,14 @@ public class ColumnDetailingTests
     [Fact]
     public void Schedule_counts_bars_and_closed_ties()
     {
-        // 3 m de lance, 8 φ 16 e φ 5 c/ 19: floor(3/0,19) + 1 = 16 estribos de 2·(13,5 + 33,5) + 2·5 = 104 cm.
+        // 3 m de lance, 8 φ 16 e φ 5 c/ 19: ⌊3/0,19⌋ = 15 estribos (o primeiro a s/2 do pé, nenhum no nó de cima) de
+        // 2·(13,5 + 33,5) + 2·5 = 104 cm. A barra do meio da face de 40 fica a (0,40 − 2·0,035 − 0,016)/2 = 15,7 cm do
+        // canto, mais que 20φt = 10 cm (18.2.4): um grampo de 13,5 + 10 cm em cada estribo; a da face de 20 (5,7 cm) não.
         var marks = ColumnDetailing.Schedule(3, 0.20, 0.40, 0.03, new AdoptedBars(8, 0.016), new AdoptedStirrups(0.005, 0.19));
         Assert.Equal(new BarMark("N1", 0.016, 8, 3), marks[0]);
-        Assert.Equal(16, marks[1].Quantity);
+        Assert.Equal(15, marks[1].Quantity);
         Assert.Equal(1.04, marks[1].Length, 9);
+        Assert.Equal(15, marks[2].Quantity);
+        Assert.Equal(0.235, marks[2].Length, 9);
     }
 }

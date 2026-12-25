@@ -62,17 +62,242 @@ public sealed class SlabChecksTests
         var concrete = new ConcreteDesignParameters(30);
         Assert.Equal(Math.Max(WoodArmer.SteelPerMeter(row.MdBottomX, H, row.D, concrete), row.AsMinBottom), row.AsBottomX, 9);
         Assert.Equal(SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, H, row.D, concrete), row.AsMinBottom, 9);
+
+        // Para os negativos: um ponto por casca dentro da laje; biapoiada, sem momento negativo (o mínimo parte de zero).
+        var moments = SlabChecks.Moments(m, set);
+        Assert.Equal(set.Model!.Shells.Count, moments.Count);
+        Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx <= 0 && x.Mx > -1.0));
+    }
+
+    [Fact]
+    public void Service_deflection_and_cracks_of_a_one_way_slab()
+    {
+        // Laje biapoiada de 4 m com as bordas y = 0 e y = B livres: a maior flecha é a da borda livre, que flete como viga
+        // (sem a restrição de Poisson da flexão cilíndrica), 5·q·L⁴/(384·E·I) com I = h³/12 por metro (Timoshenko e
+        // Woinowsky-Krieger, 2. ed., 1959, cap. 1; no meio seria D = E·h³/(12(1 − ν²)), 4 % menor). A correção por Branson, a fluência e wk são as funções já conferidas de
+        // BeamDeflection e BeamCracking com a malha adotada; limite ℓ/250 (Tabela 13.3) e 0,3 mm na CAA II (Tabela 13.4).
+        const double L = 4, B = 4;
+        var (m, q) = Slab(L, B);
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            foreach (var x in new[] { 0.0, L })
+            {
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [x == 0, true, true, false, false, false]));
+            }
+        }
+
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        m.AddCombination(new LoadCombination("QP", [(q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+
+        var set = Run(m);
+        var row = Assert.Single(SlabChecks.Serviceability(m, set));
+        Assert.Null(row.Error);
+        var beam = 5 * 0.4 * Q * Math.Pow(L, 4) / (384 * E * H * H * H / 12);
+        Assert.Equal(beam, row.ElasticDeflection, 0.03 * beam);
+        Assert.InRange(row.MaQuasiPermanent, 0.95 * 0.4 * Q * L * L / 8, 1.02 * 0.4 * Q * L * L / 8);
+        Assert.True(row.StiffnessFactor >= 1);
+        Assert.Equal(row.ElasticDeflection * row.StiffnessFactor * (1 + row.CreepFactor), row.Deflection, 12);
+        Assert.Equal((L / 250, 0.0003), (row.DeflectionLimit, row.WkLimit));
+        Assert.True(row.Wk >= 0 && row.Wk < 0.001);
+    }
+
+    [Fact]
+    public void Prestressed_slab_stresses_at_transfer_and_in_service()
+    {
+        // Faixa biapoiada de 4 m, h = 0,16: G = peso próprio (25·0,16 = 4 kN/m²), P = carga equivalente dos cabos (4 kN/m²
+        // para cima, aqui dada à mão; o cabo do registro só marca o caso, com força desprezível). Ato: 1,1·P + G = 0,4 kN/m²
+        // para cima, M = −0,4·16/8 = −0,8 kN·m/m. Quase permanente G + P com 25 % de perdas progressivas: 4 − 3 = 1 kN/m²
+        // para baixo, M = 2 kN·m/m. σ = ±6M/h² (NBR 6118:2023, 17.2.4.3.2 e 17.2.4.4).
+        const double L = 4, B = 2;
+        var (m, _) = Slab(L, B);
+        m.SetPlate(m.Plates.Single() with
+        {
+            Tendons = [new SlabTendon("C1", [new(0, 1, 0), new(L, 1, 0)], [0, 0], 1e-6, "P")
+                { LongTermLosses = 0.25, Prestressing = PrestressLevel.Limited, TransferAge = 7 }],
+        });
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            foreach (var x in new[] { 0.0, L })
+            {
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [x == 0, true, true, false, false, false]));
+            }
+        }
+
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        var g = new LoadCase("G", includeSelfWeight: true);
+        var p = new LoadCase("P");
+        p.Add(new PlatePressure(1, 4));
+        m.AddLoadCase(g);
+        m.AddLoadCase(p);
+        m.AddCombination(new LoadCombination("QP", [(g, 1.0), (p, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+
+        var rows = SlabChecks.Prestressed(m, Run(m));
+        var transfer = rows.Single(r => r.Combination == "ato");
+        Assert.Equal(6 * 0.8 / (H * H), transfer.Check.Top, 0.05 * 6 * 0.8 / (H * H)); // topo tracionado no meio do vão
+        var service = rows.Single(r => r.Combination == "QP");
+        Assert.Equal(6 * 2.0 / (H * H), service.Check.Bottom, 0.05 * 6 * 2.0 / (H * H));
+        Assert.Equal(0.45 * 30_000, service.Check.CompressionLimit, 6); // laje sem viga: lisa, ELS-F só na frequente
+        Assert.True(transfer.Ok && service.Ok);
+    }
+
+    [Fact]
+    public void Prestressed_slab_at_ultimate_moves_the_isostatic_moment_to_the_tendons()
+    {
+        // Faixa biapoiada de 4 × 2 m, q = 10 kN/m²: no meio M = q·x·(L − x)/2 por metro na largura de 2 m. Dois cabos retos
+        // de 150 kN e 1,4 cm² a 5 cm abaixo do plano médio (dp = 0,13): Miso = Σ P·e = −15 kN·m. Com o caso dos cabos na
+        // combinação com γp = 1,2, o isostático sai do momento e, na viga isostática, não há hiperestático: Md volta a M, e
+        // os cabos entram como força resistente (NBR 6118:2023, 17.2.2).
+        const double L = 4, B = 2, P = 150, Ap = 1.4e-4;
+        var (m, q) = Slab(L, B);
+        m.SetPlate(m.Plates.Single() with
+        {
+            Tendons = [.. new[] { 0.5, 1.5 }.Select(y => new SlabTendon($"C{y}", [new(0, y, 0), new(L, y, 0)], [-0.05, -0.05], P, "P") { Area = Ap })],
+        });
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            foreach (var x in new[] { 0.0, L })
+                m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [x == 0, true, true, false, false, false]));
+        }
+
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        var p = new LoadCase("P");
+        m.AddLoadCase(p);
+        m.AddCombination(new LoadCombination("ELU2", [(q, 1.0), (p, 1.2)]) { Kind = CombinationKind.UltimateNormal });
+        var rows = SlabChecks.PrestressedUltimate(m, Run(m));
+        var plain = rows.Single(r => r.Combination == "ELU" && r.Direction == 'x' && !r.Top);
+        var withP = rows.Single(r => r.Combination == "ELU2" && r.Direction == 'x' && !r.Top);
+        Assert.Equal(B, plain.Width, 9);
+        Assert.Equal(Q * plain.Station * (L - plain.Station) / 2 * B, plain.Md, 0.03 * Q * L * L / 8 * B);
+        Assert.Equal(-2 * P * 0.05, withP.Miso, 9);
+        Assert.Equal(plain.Md, withP.Md, 0.03 * 1.2 * 2 * P * 0.05);
+        Assert.Equal(2 * Ap, withP.Ap, 12);
+        var sigmaPd = PrestressedSlabFlexure.SigmaPd(false, P / Ap, PrestressedSlabFlexure.UnbondedIncrease(30, 2 * Ap, B, 0.13, double.PositiveInfinity), 0.9 * 1_900_000);
+        Assert.Equal(sigmaPd, withP.Result.SigmaPd, 6);
+        Assert.Equal((0.13, double.PositiveInfinity), (Math.Round(withP.Dp, 9), withP.Span));
+        Assert.True(withP.Ok);
+        Assert.Equal(plain.AsPerMeter, withP.AsPerMeter, 0.03 * plain.AsPerMeter);
+    }
+
+    [Fact]
+    public void Partial_prestress_checks_crack_width_with_the_tendon_force()
+    {
+        // Faixa biapoiada 4 × 2 sobre viga (não é lisa), protensão parcial: ELS-W na frequente (Tabela 13.4, wk ≤ 0,2 mm). Dois
+        // cabos retos de 150 kN a 5 cm abaixo do meio: N ≈ −300 kN e M = q·x·(L − x)/2·B − 15 kN·m na faixa; σs no estádio II
+        // com N (17.3.3.2). Sem os cabos (força desprezível) a mesma passiva fica mais tracionada.
+        StructuralModel Build(double force)
+        {
+            const double L = 4, B = 2;
+            var (m, q) = Slab(L, B);
+            m.SetPlate(m.Plates.Single() with
+            {
+                Tendons = [.. new[] { 0.5, 1.5 }.Select(y => new SlabTendon($"C{y}", [new(0, y, 0), new(L, y, 0)], [-0.05, -0.05], force, "P") { Area = 1.4e-4 })],
+            });
+            var id = 1;
+            for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+            {
+                foreach (var x in new[] { 0.0, L })
+                    m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [x == 0, true, true, false, false, false]));
+            }
+
+            m.AddMember(new Member(100, m.GetNode(1), m.GetNode(3), new Section("viga", 1e-4, 1e-10, 1e-10, 1e-10), C30)
+                { Design = new MemberDesign { Role = MemberRole.Beam } });
+            var p = new LoadCase("P");
+            m.AddLoadCase(p);
+            m.AddCombination(new LoadCombination("FREQ", [(q, 1.0), (p, 1.0)]) { Kind = CombinationKind.ServiceFrequent });
+            return m;
+        }
+
+        var model = Build(150);
+        var row = SlabChecks.PrestressedCracking(model, Run(model)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
+        Assert.Equal(-300, row.N, 0.03 * 300);
+        Assert.Equal(Q * row.Station * (4 - row.Station) / 2 * 2 - 15, row.M, 0.03 * Q * 16 / 8 * 2);
+        Assert.Equal(0.2e-3, row.WkLimit);
+        Assert.True(row.SteelStress > 0 && row.Wk > 0);
+        var bare = Build(1e-6);
+        var plain = SlabChecks.PrestressedCracking(bare, Run(bare)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
+        Assert.True(plain.SteelStress / plain.As > row.SteelStress / row.As);
+
+        // Malha adotada (formato 34): φ 12,5 c/ 10 por baixo em x passa a ser a armadura da conta, π·0,0125²/4/0,10 por metro.
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.0125, 0.10) }];
+        var adopted = SlabChecks.PrestressedCracking(model, Run(model)).Where(r => r.Direction == 'x' && !r.Top).MaxBy(r => r.M)!;
+        Assert.Equal(Math.PI * 0.0125 * 0.0125 / 4 / 0.10 * 2, adopted.As, 9);
+        Assert.Equal((0.0125, (double?)0.10), (adopted.Diameter, adopted.Spacing));
+        Assert.Equal((0.010, (double?)null), (row.Diameter, row.Spacing));
+    }
+
+    [Fact]
+    public void Column_and_middle_strips_follow_figure_14_9()
+    {
+        // Filas de pilares em 2 e 8 numa laje de 0 a 10: ℓ/4 = 1,5 entre elas; na borda até 2 m, limitado a 1,5 (NBR 6118:2023,
+        // 14.7.8, Figura 14.9). Sobra faixa central na borda, no meio e na outra borda.
+        Assert.Equal([(0, 0.5, "central"), (0.5, 3.5, "pilar"), (3.5, 6.5, "central"), (6.5, 9.5, "pilar"), (9.5, 10, "central")],
+            SlabChecks.Strips([2, 8, 8.001], 0, 10));
+        Assert.Equal([(0, 10, "laje")], SlabChecks.Strips([], 0, 10));
+    }
+
+    [Fact]
+    public void Prestressed_flat_slab_is_designed_in_column_and_middle_strips()
+    {
+        // Laje lisa 4 × 4 com pilar no centro e um cabo pela fila do pilar: em x, faixa de pilar 1,5 a 2,5 (ℓ/4 de cada lado)
+        // com o cabo, e duas centrais sem ele; o momento negativo sobre o pilar concentra-se na faixa do pilar.
+        var m = FlatSlab(p => p with
+        {
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(4, 2, 0)], [0, 0], 1, "P") { Area = 1e-4 }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        var rows = SlabChecks.PrestressedUltimate(m, Run(m)).Where(r => r.Direction == 'x' && r.Combination == "ELU").ToList();
+        var column = rows.Single(r => r.Strip == "pilar" && r.Top);
+        Assert.Equal((1.5, 2.5), (column.From, column.To));
+        Assert.Equal(1.0, column.Width, 9);
+        var middle = rows.Where(r => r.Strip == "central" && r.Top).ToList();
+        Assert.Equal(2, middle.Count);
+        Assert.True(column.Md / column.Width > middle.Max(r => r.Md / r.Width));
+    }
+
+    [Fact]
+    public void Long_term_losses_also_reduce_the_hyperstatic_moment_of_strips_without_tendons()
+    {
+        // Pela faixa central não passa cabo: todo o momento do caso P nela é hiperestático e cai com as perdas progressivas.
+        // Com perdas de 40 %, Md anda 40 % do caminho entre o valor sem perdas e o da laje sem cabo.
+        double Middle(double force, double losses)
+        {
+            var m = FlatSlab(p => p with
+            {
+                Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(1, 2, 0), new(2, 2, 0), new(3, 2, 0), new(4, 2, 0)], [0, -0.05, 0.05, -0.05, 0], force, "P")
+                    { Friction = 0, Wobble = 0, Area = 1e-4, LongTermLosses = losses }],
+            });
+            m.AddCombination("ELU P", (m.LoadCases.Single(c => c.Name == "Q"), 1.0), (m.AddLoadCase(new LoadCase("P")), 1.0));
+            var rows = SlabChecks.PrestressedUltimate(m, Run(m)).Where(r => r.Direction == 'x' && r.Combination == "ELU P" && r.Strip == "central" && r.Top).ToList();
+            Assert.Single(rows.Select(r => r.Station > 2 ? 4 - r.Station : r.Station).Distinct());
+            return rows[0].Md;
+        }
+
+        var (bare, full) = (Middle(1e-6, 0), Middle(100, 0));
+        Assert.True(Math.Abs(bare - full) > 0.02 * bare);
+        Assert.Equal(full + 0.4 * (bare - full), Middle(100, 0.4), 6);
     }
 
     // Laje lisa 4 × 4 m apoiada nos cantos, com um pilar 30 × 30 de 3 m no centro.
-    private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null)
+    private static StructuralModel FlatSlab(Func<Plate, Plate>? change = null, int corners = 4)
     {
         const double L = 4;
         var (m, _) = Slab(L, L);
         if (change is not null)
             m.SetPlate(change(m.Plates.Single()));
         var id = 1;
-        foreach (var (x, y) in new[] { (0.0, 0.0), (L, 0.0), (L, L), (0.0, L) })
+        foreach (var (x, y) in new[] { (0.0, 0.0), (L, 0.0), (L, L), (0.0, L) }.Take(corners))
             m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [true, true, true, false, false, false]));
         var top = m.AddNode(10, L / 2, L / 2, 0);
         var bottom = m.AddNode(11, L / 2, L / 2, -3);
@@ -103,6 +328,51 @@ public sealed class SlabChecksTests
         Assert.Equal(Math.Max(row.Result.TauSdC / row.Result.TauRd2, row.Result.TauSdC1 / row.Result.TauRd1), row.Utilization, 9);
     }
 
+    // A mesma laje lisa em quadrados de 2 × 2 m que se encontram no pilar: contorno crítico de pilar interno, uma linha só,
+    // e quase a mesma força da laje inteira (a malha muda um pouco). Sem um dos quadrados sobra 270° de laje: borda.
+    [Theory]
+    [InlineData(4, PunchingPosition.Interior)]
+    [InlineData(3, PunchingPosition.Edge)]
+    [InlineData(2, PunchingPosition.Edge)]
+    [InlineData(1, PunchingPosition.Corner)]
+    public void Plates_that_meet_at_the_column_are_one_slab(int plates, PunchingPosition expected)
+    {
+        var whole = FlatSlab();
+        var m = FlatSlab(p => p with { Outline = [new(0, 0, 0), new(2, 0, 0), new(2, 2, 0), new(0, 2, 0)] }, corners: plates);
+        foreach (var (id, x, y) in new[] { (2, 2.0, 0.0), (3, 2.0, 2.0), (4, 0.0, 2.0) }.Take(plates - 1))
+        {
+            m.SetPlate(m.Plates.First() with { Id = id, Name = $"L{id}", Outline = [new(x, y, 0), new(x + 2, y, 0), new(x + 2, y + 2, 0), new(x, y + 2, 0)] });
+            m.LoadCases[0].Add(new PlatePressure(id, -Q));
+        }
+
+        var row = Assert.Single(SlabChecks.PunchingChecks(m, Run(m)));
+        Assert.Equal(expected, row.Position);
+        if (plates == 4)
+        {
+            var one = Assert.Single(SlabChecks.PunchingChecks(whole, Run(whole)));
+            Assert.InRange(row.Fsd / one.Fsd, 0.95, 1.05);
+            Assert.InRange(row.Utilization / one.Utilization, 0.9, 1.1);
+        }
+    }
+
+    [Fact]
+    public void Draped_tendon_over_the_column_relieves_the_punching_force()
+    {
+        // Cabo em x pelo pilar (y = 2), ±5 cm a cada metro: inclinação 0,1/1 nos trechos que cruzam C' (2d da face, d ≈ 0,12).
+        // Sem atrito, 1000·(1 − 0,10)·(1 − 0,15) = 765 kN (perda 23,5 % < 35 %: Pk,inf = Pm, 9.6.1.3); duas travessias:
+        // 2·765·sen(atan 0,1) = 152,2 kN tirados de FSd (NBR 6118:2023, 19.5.5).
+        var m = FlatSlab(p => p with
+        {
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(1, 2, 0), new(2, 2, 0), new(3, 2, 0), new(4, 2, 0)], [0, -0.05, 0.05, -0.05, 0], 1000, "P")
+                { ElasticShortening = 0.10, LongTermLosses = 0.15 }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        var row = Assert.Single(SlabChecks.PunchingChecks(m, Run(m)));
+        Assert.Equal(2 * 765 * Math.Sin(Math.Atan(0.1)), row.TendonLift, 6);
+        var plain = Assert.Single(SlabChecks.PunchingChecks(FlatSlab(), Run(FlatSlab())));
+        Assert.True(row.Utilization < plain.Utilization);
+    }
+
     [Fact]
     public void Drop_panel_and_nearby_opening_change_the_punching_check()
     {
@@ -126,7 +396,7 @@ public sealed class SlabChecksTests
     public void One_way_ribbed_slab_gets_each_rib_as_a_tee_beam()
     {
         // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas: M ≈ q·s·L²/8 = 10·0,5·36/8 = 22,5 kN·m
-        // por nervura (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), parte pequena fica na flexão da capa.
+        // por nervura (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), com a parte que a capa em casca leva somada.
         const double L = 6, B = 2;
         var (m, _) = Slab(L, B);
         var system = new SlabSystem(SlabType.Ribbed) { Direction = new Vector3(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
@@ -147,13 +417,25 @@ public sealed class SlabChecksTests
         var row = Assert.Single(SlabChecks.Ribbed(m, set));
         Assert.Null(row.Error);
         Assert.Equal(4, row.Ribs);
-        Assert.InRange(row.MdPositive, 0.8 * 22.5, 1.02 * 22.5);
+        Assert.InRange(row.MdPositive, 0.97 * 22.5, 1.03 * 22.5);
         var concrete = new ConcreteDesignParameters(30);
         Assert.Equal(SlabTypeDesign.RibFlexure(system, row.D, row.MdPositive, concrete).As, row.AsPositive, 12);
-        // A cortante é a da barra da nervura; parte da carga chega ao apoio pela capa em casca, então fica abaixo de q·s·L/2.
-        Assert.InRange(row.Vd, 0.3 * 10 * 0.5 * L / 2, 1.02 * 10 * 0.5 * L / 2);
+        // Cortante da barra da nervura com o fator da capa; parte da carga ainda chega ao apoio pela capa em casca fora
+        // da proporção das inércias, então fica abaixo de q·s·L/2 = 15 kN.
+        Assert.InRange(row.Vd, 0.3 * 10 * 0.5 * L / 2, 1.03 * 10 * 0.5 * L / 2);
         Assert.Equal(SlabTypeDesign.RibShear(system, row.D, row.Vd, row.AsPositive, concrete).Utilization, row.ShearUtilization, 12);
         Assert.True(row.GeometryOk);
         Assert.Empty(SlabChecks.Flexure(m, set)); // a nervurada não entra na aba das maciças
+    }
+
+    [Fact]
+    public void Unbonded_increase_uses_the_span_between_the_column_lines_around_the_station()
+    {
+        // 17.2.2 c: ℓ é o vão de cada estação; fora das linhas (balanço) fica ∞, o acréscimo menor.
+        double[] lines = [0, 6, 14];
+        Assert.Equal(6, SlabChecks.SpanAt(lines, 2.5), 12);
+        Assert.Equal(8, SlabChecks.SpanAt(lines, 10), 12);
+        Assert.True(double.IsPositiveInfinity(SlabChecks.SpanAt(lines, 15)));
+        Assert.True(double.IsPositiveInfinity(SlabChecks.SpanAt([], 1)));
     }
 }
