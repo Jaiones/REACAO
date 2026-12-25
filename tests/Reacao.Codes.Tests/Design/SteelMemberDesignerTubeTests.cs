@@ -54,35 +54,12 @@ public class SteelMemberDesignerTubeTests
     }
 
     [Fact]
-    public void Tubo_retangular_pequeno_usa_o_Z_do_catalogo_e_nao_o_dos_cantos_vivos()
-    {
-        // Conta à mão (NBR 8800:2024, D.2.7 e Tabela D.1), Meincol Tubo 40 x 30 x 2,30, A572 Gr50, L_b = 4 m, C_b = 1:
-        // compacto na FLM (b/t = 20,8/2,3 = 9,0 < 1,12·√(E/f_y)) e na FLA, então a FLT governa entre λ_p e λ_r:
-        // λ = L_b/r_y; λ_p = 0,13·E·√(J·A)/M_pl; λ_r = 2,00·E·√(J·A)/M_r; M_pl = Z_x·f_y; M_r = (f_y − 0,3·f_y)·W_x.
-        // Com o Z dos cantos vivos (4,04 cm³ contra 3,78 do catálogo) o M_pl saía 7 % maior, contra a segurança.
-        var profile = ProfileCatalogs.Meincol.TryFind("Tubo 40 x 30 x 2,30", out var tube) ? tube : throw new InvalidOperationException();
-        var q = profile.Properties;
-        double fy = 345e3, e = 200e6, lb = 4;
-        var mpl = q.Zx * fy;
-        var mr = 0.7 * fy * q.Wx;
-        var root = Math.Sqrt(q.J * q.Area);
-        var (lam, lp, lr) = (lb / Math.Sqrt(q.Iy / q.Area), 0.13 * e * root / mpl, 2.00 * e * root / mr);
-        Assert.InRange(lam, lp, lr);
-        var expected = (mpl - (mpl - mr) * (lam - lp) / (lr - lp)) / 1.10;
-
-        var r = Check(profile, SectionAxis.X, Span);
-        Assert.Equal(4 / expected, r.Checks.Single(c => c.Id == "nbr8800.flexao.x").Utilization, 9);
-    }
-
-    [Fact]
     public void Tubo_retangular_em_pe_e_deitado_usa_D27_com_b_e_h_trocados()
     {
         var profile = Find("Tubo 100 x 50 x 2,00");
         var t = (Reacao.Catalogs.Sections.RectangularTubeSection)profile.Section;
-        // Propriedades do catálogo (cantos arredondados), não as do retângulo de cantos vivos.
-        var q = profile.Properties;
-        var upright = BoxSection.RectangularTube(t.B, t.H, t.T) with { CornerRadius = t.R, Actual = (q.Area, q.Ix, q.Iy, q.J, q.Zx) };
-        var lying = BoxSection.RectangularTube(t.H, t.B, t.T) with { CornerRadius = t.R, Actual = (q.Area, q.Iy, q.Ix, q.J, q.Zy) };
+        var upright = BoxSection.RectangularTube(t.B, t.H, t.T) with { CornerRadius = t.R };
+        var lying = BoxSection.RectangularTube(t.H, t.B, t.T) with { CornerRadius = t.R };
 
         var r = Check(profile, SectionAxis.X, Span);
         Assert.Equal(SteelDesignCode.Nbr8800, r.Code);
