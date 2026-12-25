@@ -159,7 +159,7 @@ public static partial class ProjectMemorial
             .Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning && m.Code != AnalysisRunner.CombinationsMissingCode && m.Code != memoryShort)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
         data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
-        var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
+        var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside, Project = document.Project };
         var conclusion = incomplete ?? (ultimate || document.Members.Count == 0 ? null : "Nada foi verificado: o cálculo não tem combinação última (ELU). Gere as combinações e calcule de novo.");
         doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion, chapters, loadsOutside)] };
         if (level != ApostilaLevel.Tutorial)
@@ -317,6 +317,7 @@ public static partial class ProjectMemorial
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
+            Figure = FoundationFigure.Svg(r.Foundation, id => model.Nodes.FirstOrDefault(n => n.Id == id) is { } n ? (n.X, n.Y) : null),
         }).Concat(SlabChecks.PileGroups(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
             Name = $"Grupo de estacas {r.Group.Id} ({r.Piles.Count} estacas de {N(r.Group.Diameter)} m)",

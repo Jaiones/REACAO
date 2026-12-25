@@ -96,9 +96,11 @@ public static class Nbr8800ColumnBase
 
         var notes = new List<string>();
         var ok = true;
+        var narrow = 0.0;
         if (ly < bf + 0.025)
         {
             ok = false;
+            narrow = (bf + 0.025) / ly;
             notes.Add("ℓ_y menor que b_f + 25 mm (6.7.2.1).");
         }
 
@@ -243,10 +245,10 @@ public static class Nbr8800ColumnBase
             });
         }
 
-        // O aproveitamento traz também o contato no concreto, para a base reprovada por σ_c não aparecer abaixo de 1; em C3
+        // O aproveitamento traz também o contato no concreto e a largura mínima, para a base reprovada por eles não aparecer abaixo de 1; em C3
         // e T3 o método impõe σ_c = σ_c,Rd na faixa comprimida, e isso não é aproveitamento.
         var contact = kase is "C1" or "C2" ? sigma / sigmaRd : 0;
-        root.Verdict = new TrailVerdict(ok, Math.Max(Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter), Math.Max(contact, slip)));
+        root.Verdict = new TrailVerdict(ok, Math.Max(Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter), Math.Max(Math.Max(contact, slip), narrow)));
         root.Comment = notes.Count == 0 ? "Condições de 6.7.1.5 atendidas." : string.Join(" ", notes);
         return new ColumnBaseResult(kase, tmin, dbmin, ft, sigma, vrd, ok, root);
     }

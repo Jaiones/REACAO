@@ -29,7 +29,7 @@ public static class RhsJointDesign
     public const string WarningId = Prefix + ".aviso";
 
     /// <summary>k_n = 1,3 − 0,4·n/β ≤ 1 com o banzo comprimido (n &gt; 0); 1 tracionado.</summary>
-    public static double Kn(double n, double beta) => n > 0 ? Math.Min(1, 1.3 - 0.4 * n / beta) : 1;
+    public static double Kn(double n, double beta) => n > 0 ? Math.Clamp(1.3 - 0.4 * n / beta, TubeJointDesign.MinimumChordFactor, 1) : 1;
 
     /// <summary>Afastamento entre os pés de duas diagonais vizinhas, com os eixos cruzando o eixo do banzo.</summary>
     public static double Gap(double h0, RhsBrace a, RhsBrace b)
