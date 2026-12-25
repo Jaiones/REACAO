@@ -47,6 +47,20 @@ public static class OpenFoamRunner
     /// <summary>Lotes da janela nas médias por lotes.</summary>
     public const int Batches = 5;
 
+    /// <summary>
+    /// Parada antecipada do solver: a partir de <see cref="MinimumIterations"/>, o solver para quando, em todos os panos,
+    /// o Cp já é estável (<see cref="StabilityTolerance"/>) e a média da janela mudou no máximo <see cref="StopTolerance"/>
+    /// desde <see cref="StopLag"/> das iterações atrás. No galpão de exemplo (malha grossa, 4 direções) a parada veio entre
+    /// as iterações 135 e 145 de 300, com o Cp a até 0,011 da rodada inteira (docs/benchmarks.md).
+    /// </summary>
+    public const int MinimumIterations = 100;
+
+    /// <summary>Mudança máxima da média do Cp para a parada antecipada.</summary>
+    public const double StopTolerance = 0.01;
+
+    /// <summary>Fração das iterações em que a média do Cp é comparada na parada antecipada.</summary>
+    public const double StopLag = 0.25;
+
     // Etapas de uma direção: utilitário (nome do log), comando e fração da direção ao fim da etapa. O solver pesa mais.
     // Com mais de um núcleo ($n, contado no script), o caso é dividido logo depois do blockMesh e a malha refinada
     // também roda em paralelo. Cada processor recebe o 0/ original (com o grupo "wall"), que serve aos panos que o snappy
@@ -71,11 +85,12 @@ public static class OpenFoamRunner
     /// </summary>
     public static async Task<OpenFoamRun> RunAsync(
         OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null)
+        CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null, bool stopWhenStable = true)
     {
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(foamCase);
         foamCase.WriteTo(directory);
+        File.Delete(Path.Combine(directory, StopFile));
         var work = WorkDirectory(installation, directory);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout ?? DefaultTimeout);
@@ -91,6 +106,9 @@ public static class OpenFoamRunner
             var iterations = utility == foamCase.Solver && progress is not null
                 ? WatchIterations(Path.Combine(directory, "log." + utility), EndTime(foamCase), utility, begin, end, progress, watch.Token)
                 : Task.CompletedTask;
+            var stability = utility == foamCase.Solver && stopWhenStable
+                ? WatchStability(foamCase, directory, work, watch.Token)
+                : Task.CompletedTask;
             try
             {
                 code = await RunProcessAsync(file, args, limit.Token).ConfigureAwait(false);
@@ -103,6 +121,7 @@ public static class OpenFoamRunner
             {
                 await watch.CancelAsync().ConfigureAwait(false);
                 await iterations.ConfigureAwait(false);
+                await stability.ConfigureAwait(false);
             }
 
             if (code != 0)
@@ -212,19 +231,9 @@ public static class OpenFoamRunner
         var list = new List<PanelPressureCoefficient>();
         var messages = new List<string>();
         var stable = true;
-        foreach (var panel in foamCase.Panels)
+        var all = Series(foamCase, directory);
+        foreach (var (panel, series) in foamCase.Panels.Zip(all))
         {
-            List<double> Series(string patch)
-            {
-                var file = Path.Combine(directory, "postProcessing", patch, "0", "surfaceFieldValue.dat");
-                if (!File.Exists(file)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", file);
-                return ParseSeries(File.ReadLines(file)).Select(p => p / q).ToList();
-            }
-
-            var series = Series(OpenFoamCase.PatchName(panel));
-            // Pano solto: Cp líquido, frente menos verso, iteração a iteração.
-            if (foamCase.FreePanels.Contains(panel))
-                series = series.Zip(Series(OpenFoamCase.BackName(panel)), (f, b) => f - b).ToList();
             if (series.Count < 10) throw new InvalidOperationException($"Poucas iterações gravadas para o pano {panel} ({series.Count}).");
             var window = series.Skip(series.Count - Math.Max(10, (int)(series.Count * AveragingWindow))).ToList();
             var mean = window.Average();
@@ -239,9 +248,105 @@ public static class OpenFoamRunner
             list.Add(new PanelPressureCoefficient(panel, foamCase.Direction, mean, sd));
         }
 
+        var count = all.Count > 0 ? all.Min(s => s.Count) : 0;
+        if (count < EndTime(foamCase))
+            messages.Add($"O solver parou na iteração {count} de {EndTime(foamCase)}: o Cp de todos os panos já estava estável e a média " +
+                         $"mudou no máximo {StopTolerance:0.###} nas últimas {count - (int)(count * (1 - StopLag))} iterações.");
         messages.Add($"Cp pela média das últimas {AveragingWindow:P0} das iterações, com ½·Vk(h)² = {q:0.##} m²/s² (Vk(h) = {foamCase.Inlet.ReferenceSpeed:0.###} m/s).");
         return new OpenFoamRun(list, stable, messages);
     }
+
+    /// <summary>Série do Cp de cada pano, na ordem de <see cref="OpenFoamCase.Panels"/>; pano solto dá o Cp líquido.</summary>
+    internal static List<List<double>> Series(OpenFoamCase foamCase, string directory)
+    {
+        var q = 0.5 * foamCase.Inlet.ReferenceSpeed * foamCase.Inlet.ReferenceSpeed;
+        List<double> Of(string patch)
+        {
+            var file = Path.Combine(directory, "postProcessing", patch, "0", "surfaceFieldValue.dat");
+            if (!File.Exists(file)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", file);
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            var lines = new List<string>();
+            while (reader.ReadLine() is { } l) lines.Add(l);
+            return ParseSeries(lines).Select(p => p / q).ToList();
+        }
+
+        return foamCase.Panels.Select(panel =>
+        {
+            var series = Of(OpenFoamCase.PatchName(panel));
+            // Pano solto: Cp líquido, frente menos verso, iteração a iteração.
+            return foamCase.FreePanels.Contains(panel)
+                ? series.Zip(Of(OpenFoamCase.BackName(panel)), (f, b) => f - b).ToList()
+                : series;
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Se o solver já pode parar (<see cref="MinimumIterations"/>, <see cref="StopTolerance"/>, <see cref="StopLag"/>):
+    /// as séries são cortadas no tamanho da menor, porque os panos são gravados um a um.
+    /// </summary>
+    internal static bool CanStop(IReadOnlyList<IReadOnlyList<double>> series)
+    {
+        if (series.Count == 0) return false;
+        var n = series.Min(s => s.Count);
+        if (n < MinimumIterations) return false;
+        var earlier = (int)(n * (1 - StopLag));
+        return series.All(s =>
+        {
+            var now = Window(s.Take(n).ToList());
+            return StandardError(now) <= StabilityTolerance && Math.Abs(now.Average() - Window(s.Take(earlier).ToList()).Average()) <= StopTolerance;
+        });
+    }
+
+    private static List<double> Window(List<double> series) => series.Skip(series.Count - Math.Max(10, (int)(series.Count * AveragingWindow))).ToList();
+
+    // O Cp é conferido a cada 5 s; quando pode parar, o solver recebe "stopAt writeNow" (o controlDict é relido a cada
+    // passo) e grava o passo atual, com os campos da janela do vento.
+    private static async Task WatchStability(OpenFoamCase foamCase, string directory, string? work, CancellationToken token)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+                List<List<double>> series;
+                try
+                {
+                    series = Series(foamCase, directory);
+                }
+                catch (Exception e) when (e is IOException or FormatException)
+                {
+                    continue; // ainda não gravado, ou a última linha pela metade
+                }
+
+                if (!CanStop(series)) continue;
+                RequestStop(directory, work);
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>Pede ao solver que grave o passo atual e pare: na pasta do caso, direto no controlDict; na pasta de trabalho, pelo arquivo <see cref="StopFile"/>, que o script confere.</summary>
+    internal static void RequestStop(string directory, string? work)
+    {
+        if (work is not null)
+        {
+            File.WriteAllText(Path.Combine(directory, StopFile), "");
+            return;
+        }
+
+        var path = Path.Combine(directory, "system", "controlDict");
+        File.WriteAllText(path, StopNow(File.ReadAllText(path)));
+    }
+
+    internal static string StopNow(string controlDict) =>
+        Regex.Replace(controlDict, @"^stopAt\s+\w+;", "stopAt writeNow;", RegexOptions.Multiline);
+
+    /// <summary>Arquivo que pede a parada do solver quando o caso roda numa pasta de trabalho.</summary>
+    internal const string StopFile = "parar";
 
     // Médias por lotes: o desvio das médias de lotes seguidos, sobre √lotes, ou metade da diferença entre o primeiro e o
     // último lote, o que for maior. Sobra do fim fica no último lote.
@@ -300,7 +405,11 @@ public static class OpenFoamRunner
                       (first ? $"rm -rf {w} && mkdir -p {w} && cp -a \"$src\"/. {w}/ || exit 1; " : "") +
                       $"cd {w} || exit 1; {step} > {log} 2>&1 & pid=$!; " +
                       // O log volta à pasta do caso a cada 5 s, para a tela acompanhar a etapa.
-                      $"while kill -0 $pid 2>/dev/null; do sleep 5; cp -f {log} \"$src\"/ 2>/dev/null; done; wait $pid; rc=$?; cp -f log.* \"$src\"/; " +
+                      // O postProcessing também volta, para a parada antecipada, que responde com o arquivo "parar".
+                      $"while kill -0 $pid 2>/dev/null; do sleep 5; cp -f {log} \"$src\"/ 2>/dev/null; " +
+                      "if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/ 2>/dev/null; fi; " +
+                      $"if [ -f \"$src\"/{StopFile} ]; then sed -i 's/^stopAt .*/stopAt writeNow;/' system/controlDict; rm -f \"$src\"/{StopFile}; fi; " +
+                      "done; wait $pid; rc=$?; cp -f log.* \"$src\"/; " +
                       "if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/; fi; " +
                       (last ? $"cd /; rm -rf {w}; " : "") + "exit $rc";
         }

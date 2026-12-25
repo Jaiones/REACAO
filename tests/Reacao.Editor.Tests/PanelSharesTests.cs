@@ -68,4 +68,41 @@ public sealed class PanelSharesTests
         Assert.Contains(doc.Outside, l => l.StartsWith("Pano 1 (cobertura): 1 barra(s)", StringComparison.Ordinal) && l.Contains("(2)", StringComparison.Ordinal));
         Assert.Contains(doc.Chapters, ch => ch.Title == "Cargas e reações");
     }
+
+    // Pano sem barra nenhuma no plano (no prédio de teste, duas águas da cobertura a 1 m das vigas): a carga some do cálculo,
+    // as reações ainda batem com o que entrou, e só a carga lançada contra a que chegou às barras mostra a perda.
+    [Fact]
+    public void Panel_without_members_is_reported_and_its_load_counts_as_lost()
+    {
+        var m = Roof(0);
+        m.SetLoadPanel(new LoadPanel(2, [new Vector3(0, 0, 1), new Vector3(6, 0, 1), new Vector3(6, 4, 1), new Vector3(0, 4, 1)]));
+        m.LoadCases.Single(c => c.Name == "Q").Add(new PanelLoad(2, -0.5));
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        var c = Assert.Single(PanelShares.Cases(m, set, PanelShares.Of(m)), x => x.Case == "Q");
+        Assert.Equal(24, c.Panels, 6);
+        Assert.Equal(12, c.ToMembers, 6);
+        Assert.True(c.PanelsLost);
+        Assert.False(c.Unbalanced);
+
+        var doc = ProjectMemorial.Build(m, set, ApostilaLevel.Technical);
+        Assert.Contains(doc.Outside, l => l.StartsWith("Pano 2: nenhuma barra recebe", StringComparison.Ordinal));
+        Assert.Contains(doc.Outside, l => l.StartsWith("Caso \"Q\": 12 kN da carga dos panos (24 kN)", StringComparison.Ordinal));
+    }
+
+    // Pano sem barra no plano de uma laje: o cálculo passa a carga à laje (AnalysisModel.PanelsOnPlates), não é perda. Antes, os
+    // panos 90 e 91 da cobertura do prédio de 8 pavimentos saíam como carga perdida (alarme falso achado pela thread dos bugs).
+    [Fact]
+    public void Panel_over_a_slab_without_members_goes_to_the_slab()
+    {
+        var m = Roof(0);
+        var concrete = new Material("C30", 2.6e7, 25, 1.1e7) { Kind = MaterialKind.CastInPlaceConcrete };
+        Vector3[] top = [new Vector3(0, 0, 1), new Vector3(6, 0, 1), new Vector3(6, 4, 1), new Vector3(0, 4, 1)];
+        m.SetPlate(new Plate(1, top, 0.1, concrete, 1) { Kind = PlateKind.Slab });
+        m.SetLoadPanel(new LoadPanel(2, top));
+        m.LoadCases.Single(c => c.Name == "Q").Add(new PanelLoad(2, -0.5));
+        var share = Assert.Single(PanelShares.Of(m), s => s.Panel == 2);
+        Assert.True(share.OnPlates);
+        Assert.Equal(0, share.Unassigned);
+        Assert.Empty(share.Unloaded);
+    }
 }

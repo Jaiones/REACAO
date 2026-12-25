@@ -28,20 +28,30 @@ public class SteelMemberDesignerTubeTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static MemberCheckResult Check(CatalogProfile profile, SectionAxis? axis, SectionForces[] stations)
+    private static MemberCheckResult Check(CatalogProfile profile, SectionAxis? axis, SectionForces[] stations, Reacao.Catalogs.Materials.SteelGrade? grade = null)
     {
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0, 0);
         var b = model.AddNode(2, 4, 0, 0);
         var section = profile.ToCoreSection() with { AxisOnLocalY = axis };
         var design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 4 }, Bottom = new() { UnbracedLength = 4 } } };
-        model.AddMember(new Member(1, a, b, section, SteelGrades.A572Grade50.ToCoreMaterial()) { Design = design });
+        model.AddMember(new Member(1, a, b, section, (grade ?? SteelGrades.A572Grade50).ToCoreMaterial()) { Design = design });
         return Assert.Single(new SteelMemberDesigner().Check(model, new Forces(stations)));
     }
 
     // q = 2 kN/m em L = 4 m: M = 4 kN·m no meio, V = 4 kN nas pontas; N = −10 kN de compressão.
     private static readonly SectionForces[] Span =
         [new(0, -10, 0, 4, 0, 0, 0), new(2, -10, 0, 0, 0, 4, 0), new(4, -10, 0, -4, 0, 0, 0)];
+
+    /// <summary>A500 com os mínimos da A500/A500M-23 (Tabela 2) avisa para conferir o certificado; outro aço não.</summary>
+    [Fact]
+    public void Tubo_em_A500_avisa_a_edicao_dos_minimos()
+    {
+        var profile = Find("Tubo 100 x 50 x 2,00");
+        var note = Assert.Single(Check(profile, SectionAxis.X, Span, SteelGrades.A500GradeBShaped).Notes, n => n.Id == "ACO_A500_EDICAO_2023");
+        Assert.Contains("315 MPa", note.Message);
+        Assert.DoesNotContain(Check(profile, SectionAxis.X, Span).Notes, n => n.Id == "ACO_A500_EDICAO_2023");
+    }
 
     [Fact]
     public void Tubo_retangular_em_pe_e_deitado_usa_D27_com_b_e_h_trocados()

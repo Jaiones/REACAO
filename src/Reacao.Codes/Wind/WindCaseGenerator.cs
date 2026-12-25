@@ -283,7 +283,7 @@ public static class WindCaseGenerator
         var lanterns = multi is null ? aboveRoof.Except(parapets).ToList() : [];
         walls = walls.Except(parapets).Except(lanterns).ToList();
         if (lanterns.Count > 0)
-            warnings.Add($"Lanternim: {lanterns.Count} face(s) vertical(is) acima da cobertura, dentro da planta, com o Ce da zona do telhado onde estão; o Cpe médio −2,0 da cobertura do lanternim (Nota 2 da Tabela 7) é só para telhas e fixações e não entra.");
+            warnings.Add($"Lanternim: {lanterns.Count} face(s) vertical(is) acima da cobertura, dentro da planta, com o Ce da zona do telhado onde estão; o Cpe médio −2,0 da cobertura do lanternim (Nota 2 da Tabela 7) é só para telhas e fixações e não entra. No túnel virtual (lanternim de 4 m com faces de 1,5 m, malha média), a 90° a água de sotavento do lanternim deu −0,54 contra −0,40 do GHJ; confira pelo túnel virtual OpenFOAM.");
         if (parapets.Count > 0)
             warnings.Add($"Platibanda: {parapets.Count} pano(s) acima da cobertura recebem a força de muro (7.1, Tabela 23) com q no topo, sem Cpi, no sentido do vento; a de sotavento também (sem abrigo, a favor da segurança) e a paralela ao vento não recebe. Os Cpe médios junto à platibanda não entram.");
         bool RidgeAlong(bool alongX) => roofs.All(r => Math.Abs(Horizontal(Up(r.Normal), alongX).Along) < 0.05);
@@ -310,7 +310,7 @@ public static class WindCaseGenerator
         else if (roofs.Count > 0 && ridgeOk)
             roofCe = code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
 
-        // Vizinhança (6.4.4): fv nas paredes confrontantes (faces paralelas ao vento, voltadas para o vizinho) e na
+        // Vizinhança (6.4.4): fv nas paredes confrontantes (faces paralelas ao vento, voltadas para o vizinho, e a do outro lado) e na
         // cobertura, até a altura do topo do vizinho, quando o vento corre paralelo ao vão entre as duas.
         var near = new List<(Vector3 Side, double Height, double Wall, double Roof)>();
         foreach (var n in neighbors ?? [])
@@ -321,7 +321,7 @@ public static class WindCaseGenerator
             var fw = code.NeighborFactor(false, n.Gap, a, b).Value;
             var fr = code.NeighborFactor(true, n.Gap, a, b).Value;
             near.Add((side, n.Height, fw, fr));
-            warnings.Add($"Vizinho a {(side.X > 0 ? "+X" : side.X < 0 ? "−X" : side.Y > 0 ? "+Y" : "−Y")}, s = {n.Gap:0.##} m, topo a {n.Height:0.##} m: fv = {fw:0.###} nas paredes confrontantes e {fr:0.###} na cobertura (6.4.4, valores indicativos para duas edificações altas).");
+            warnings.Add($"Vizinho a {(side.X > 0 ? "+X" : side.X < 0 ? "−X" : side.Y > 0 ? "+Y" : "−Y")}, s = {n.Gap:0.##} m, topo a {n.Height:0.##} m: fv = {fw:0.###} nas paredes confrontantes (e, a favor da segurança, na parede do outro lado) e {fr:0.###} na cobertura (6.4.4, valores indicativos para duas edificações altas).");
         }
         double Fv(bool wall, Vector3 outward, Vector3 wind, Vector3 point)
         {
@@ -330,7 +330,9 @@ public static class WindCaseGenerator
             {
                 if (Math.Abs(Vector3.Dot(side, wind)) > 0.5 || point.Z - z0 > h + Tolerance) continue;
                 if (!wall) f = Math.Max(f, fr);
-                else if (Vector3.Dot(outward, side) > 0.5) f = Math.Max(f, fw);
+                // Também na parede do outro lado: no túnel virtual (prisma com vizinho a s = 6 m), o vizinho acelerou o
+                // escoamento dos dois lados (A1 −0,93 a −0,96 contra −0,80 sem fv; ADR 0120, decisão 22).
+                else if (Math.Abs(Vector3.Dot(outward, side)) > 0.5) f = Math.Max(f, fw);
             }
             return f;
         }
