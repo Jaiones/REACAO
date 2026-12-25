@@ -86,7 +86,14 @@ public sealed partial class MemberChecksViewModel : Document
     }
 
     /// <summary>Cálculo da última verificação (a comparação de cálculos lê o maior aproveitamento dele).</summary>
-    public ResultSet? Set { get; private set; }
+    public ResultSet? Set
+    {
+        get => _set.TryGetTarget(out var set) ? set : null;
+        private set => _set.SetTarget(value!);
+    }
+
+    // Fraco: o Dock guarda a tela depois de fechada, e o cálculo de um prédio passa de 1 GB.
+    private readonly WeakReference<ResultSet> _set = new(null!);
 
     [ObservableProperty]
     private MemberCheckRow? _selected;
@@ -135,6 +142,11 @@ public sealed partial class MemberChecksViewModel : Document
         SelectedColumn = ColumnRows.FirstOrDefault(c => c.Row == row) ?? SelectedColumn;
     }
 
+    private int _run;
+
+    /// <summary>Tela fechada: a verificação em andamento não preenche nem pinta mais nada.</summary>
+    public void Abandon() => _run++;
+
     /// <summary>
     /// Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado. As barras são as do
     /// documento (<paramref name="document"/>): a barra que o cálculo dividiu em trechos é verificada inteira, com o
@@ -142,6 +154,7 @@ public sealed partial class MemberChecksViewModel : Document
     /// </summary>
     public async Task RunAsync(ResultSet set, StructuralModel document)
     {
+        var run = ++_run; // só a última verificação preenche a tela
         Rows.Clear();
         Pendencies = "";
         ClearConcrete();
@@ -165,6 +178,8 @@ public sealed partial class MemberChecksViewModel : Document
 
             // Lajes e punção (só na tela do concreto) saem mesmo sem barras de concreto.
             var (slabs, ribbed, punching, deck, service, prestress) = await Task.Run(() => CheckSlabs(set, model));
+            if (run != _run)
+                return;
             FillSlabs(slabs, ribbed, punching);
             FillDeck(deck);
             FillService(service);
@@ -173,10 +188,15 @@ public sealed partial class MemberChecksViewModel : Document
             if (IsConcrete)
             {
                 var (ultimate, cracking) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set)));
+                if (run != _run)
+                    return;
                 FillPrestressDesign(ultimate, cracking);
                 _slabStatus = [.. _slabStatus, .. PrestressDesignStatus(ultimate, cracking)];
             }
-            _foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
+            var foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
+            if (run != _run)
+                return;
+            _foundations = foundations;
 
             var ids = model.Members.Where(_include).Select(m => m.Id).ToList();
             if (ids.Count == 0)
@@ -188,6 +208,8 @@ public sealed partial class MemberChecksViewModel : Document
             }
 
             var results = await Task.Run(() => (_designer ?? Steel(model)).Check(model, forces, ids));
+            if (run != _run)
+                return;
             var sections = model.Members.ToDictionary(m => m.Id, m => m.Section.Name);
             foreach (var r in results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization))
                 Rows.Add(RowOf(r, sections[r.MemberId]));
@@ -202,7 +224,8 @@ public sealed partial class MemberChecksViewModel : Document
         }
         finally
         {
-            IsBusy = false;
+            if (run == _run)
+                IsBusy = false;
         }
     }
 

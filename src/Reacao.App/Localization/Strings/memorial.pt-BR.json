@@ -10,6 +10,7 @@
   "memorial.example.hint": "Número da barra explicada na análise; vazio usa a de maior aproveitamento.",
   "memorial.generate": "Gerar e abrir",
   "memorial.noResults": "Calcule o modelo antes de gerar o memorial.",
+  "memorial.changed": "O modelo mudou enquanto o memorial era montado; nada foi gravado. Gere de novo.",
   "memorial.running": "Verificando as barras e montando o documento…",
   "memorial.saved": "Memorial gravado em {0} ({1} barra(s)).",
   "memorial.fileName.Summary": "memorial-resumo",

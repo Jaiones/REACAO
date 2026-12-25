@@ -51,7 +51,7 @@ public sealed partial class MemorialViewModel : Document
     [ObservableProperty]
     private bool _isBusy;
 
-    /// <summary>Resultados do último cálculo e o modelo do documento (números como o usuário vê).</summary>
+    /// <summary>Resultados do último cálculo e o modelo do documento (números como o usuário vê): os mesmos objetos enquanto nada mudar.</summary>
     public Func<(ResultSet Set, StructuralModel Document)>? Source { get; init; }
 
     /// <summary>Monta o memorial (padrão: <see cref="Reacao.Editor.Reports.ProjectMemorial.Build"/>); a janela passa a montagem guardada.</summary>
@@ -87,12 +87,25 @@ public sealed partial class MemorialViewModel : Document
         }
     }
 
+    private bool _abandoned;
+
+    /// <summary>Tela fechada: o memorial que ainda está sendo montado não pergunta onde gravar.</summary>
+    public void Abandon() => _abandoned = true;
+
     [RelayCommand]
     private async Task Generate()
     {
+        var before = Source?.Invoke();
         var doc = await BuildAsync();
-        if (doc is null || PickPath is null)
+        if (doc is null || PickPath is null || _abandoned)
             return;
+        var now = Source?.Invoke();
+        if (!ReferenceEquals(before?.Set, now?.Set) || !ReferenceEquals(before?.Document, now?.Document))
+        {
+            Message = _l["memorial.changed"];
+            return;
+        }
+
         var path = await PickPath(_l["memorial.fileName." + doc.Level]);
         if (path is null)
         {

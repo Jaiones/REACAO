@@ -72,6 +72,7 @@ public sealed partial class MainWindowViewModel
             var set = await Task.Run(() => kind == Reacao.Editor.Results.ResultKind.Mode
                 ? Reacao.Editor.Results.AnalysisRunner.RunModal(doc, version, token)
                 : Reacao.Editor.Results.AnalysisRunner.RunBuckling(doc, version, token), token);
+            token.ThrowIfCancellationRequested();
             var merged = set.HasResults ? LastResults.Append(set) : set;
             ApplyResults(merged, doc);
             var first = merged.States.ToList().FindIndex(s => s.Kind == kind);
@@ -134,6 +135,7 @@ public sealed partial class MainWindowViewModel
             {
                 var pDelta = secondOrder || doc.Analysis.PDelta.Enabled;
                 var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress, pDelta), token);
+                token.ThrowIfCancellationRequested(); // cancelado (ou outro projeto aberto) com a conta já no fim
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
@@ -162,11 +164,13 @@ public sealed partial class MainWindowViewModel
             if (mode == Reacao.Core.Model.AnalysisEngine.OpenSees)
             {
                 var set = await Task.Run(() => EngineRunner.RunOpenSeesAsync(doc, version, run, _l.Language, token), token);
+                token.ThrowIfCancellationRequested();
                 ApplyResults(set, doc);
             }
             else
             {
                 var comparison = await Task.Run(() => EngineRunner.CompareAsync(doc, version, run, _l.Language, cancellationToken: token), token);
+                token.ThrowIfCancellationRequested();
                 ApplyComparison(comparison, doc);
             }
         }
