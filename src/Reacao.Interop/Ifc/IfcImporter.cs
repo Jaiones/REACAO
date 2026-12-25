@@ -234,9 +234,14 @@ public static class IfcImporter
                 AxialLimit = limit,
                 ConnectionAtStart = Connection(start),
                 ConnectionAtEnd = Connection(end),
-                Design = IfcNames.FromJson<MemberDesign>(Text(c.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values)), IfcNames.MemberSet, IfcNames.Design)),
+                Design = IfcNames.FromJson<MemberDesign>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Design)),
+                WebOpenings = IfcNames.FromJson<List<MemberWebOpening>>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.WebOpenings)) is { } holes
+                    && holes.All(o => o is not null && o.Problem(double.PositiveInfinity, null) is null) ? holes : [],
             });
         }
+
+        static IEnumerable<(string?, IEnumerable<IfcProperty>)> OwnSets(IfcStructuralCurveMember c) =>
+            c.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values));
 
         // Nós ligados à barra que caem no meio dela: a barra não passa por eles no cálculo enquanto não for dividida.
         var onMembers = new HashSet<Node>();

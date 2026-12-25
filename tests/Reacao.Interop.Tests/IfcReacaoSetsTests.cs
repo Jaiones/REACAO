@@ -41,6 +41,29 @@ public sealed class IfcReacaoSetsTests
     }
 
     /// <summary>
+    /// Furos na alma (formato 47): o IFC analítico leva em Pset_ReacaoMember e volta igual; o físico corta a alma com
+    /// IfcOpeningElement (redondo e retangular de canto arredondado).
+    /// </summary>
+    [Fact]
+    public void Web_openings_come_back_and_cut_the_physical_beam()
+    {
+        var model = new StructuralModel();
+        var (a, b) = (model.AddNode(1, 0, 0, 3), model.AddNode(2, 6, 0, 3));
+        var section = new Section("V 20x40", 0.08, 1.07e-3, 2.7e-4, 7e-4) { Bounds = new SectionBounds(-0.1, 0.1, -0.2, 0.2) };
+        MemberWebOpening[] holes = [new(1.5, 0, 0.1, 0.1, WebOpeningShape.Circle),
+            new(4, -0.02, 0.3, 0.12, WebOpeningShape.Rectangle, 0.016, new WebOpeningReinforcement(0.05, 0.008, 0.075, false))];
+        model.AddMember(new Member(1, a, b, section, Concrete) { WebOpenings = holes });
+
+        Assert.Equal(holes, IfcImporter.Import(IfcExporter.Export(model).Text).Model.FindMember(1)!.WebOpenings);
+
+        var physical = IfcPhysicalExporter.Export(model, _ => null).Text;
+        Assert.Equal(2, physical.Split("IFCOPENINGELEMENT(").Length - 1);
+        Assert.Equal(2, physical.Split("IFCRELVOIDSELEMENT(").Length - 1);
+        Assert.Contains("IFCCIRCLEPROFILEDEF(", physical);
+        Assert.Contains("IFCROUNDEDRECTANGLEPROFILEDEF(", physical);
+    }
+
+    /// <summary>
     /// Pano sem barra embaixo (parede de vento sobre placa): a carga vai como pressão na placa que fica dentro dele, como
     /// no cálculo, e não se perde no arquivo.
     /// </summary>
