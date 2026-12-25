@@ -806,7 +806,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
-| Compostas fora da troca por grupo | Prática | Grupos de perfis compostos (dupla cantoneira, duplo U, I com chapas) e grupos que misturam famílias ficam de fora e são listados; a troca de uma barra já cobre a composta. |
+| Compostas na troca por grupo | Prática | A troca muda o perfil-base da composta (U de capa, dupla cantoneira, duplo U, I com chapas...) e mantém disposição, ligação, dados e segundo perfil; o perfil-base com que a composta não se monta (U de capa mais estreito que a mesa, por exemplo) é pulado. O segundo perfil não muda. Grupos que misturam famílias ou compostas diferentes ficam de fora e são listados. |
 | Busca dentro da família | Prática | O perfil vem da família do catálogo do atual (W fica W, U fica U). Trocar de família, por exemplo de cantoneira para barra redonda, fica com o usuário. |
 | Tempo no modelo grande | Prática | Cada grupo testa a família do mais leve ao mais pesado, em lotes paralelos, a cada cálculo; o galpão com mezanino (77 barras) leva cerca de 50 s, a maior parte na família das cantoneiras. |
 ## Catálogo: lista de material (22/12/2026)
