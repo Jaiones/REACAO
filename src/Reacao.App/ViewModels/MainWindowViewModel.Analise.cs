@@ -30,6 +30,9 @@ public sealed partial class MainWindowViewModel
     /// <summary>Resultados do último cálculo.</summary>
     public Reacao.Editor.Results.ResultSet LastResults { get; private set; } = Reacao.Editor.Results.ResultSet.Empty;
 
+    // Documento cujo LastResults é a análise linear do Reação: a troca pelo mais leve começa dela, sem calcular de novo.
+    private Reacao.Editor.Document.ModelDocument? _linearOf;
+
     /// <summary>Cálculo em andamento.</summary>
     [ObservableProperty]
     private bool _isRunning;
@@ -134,6 +137,7 @@ public sealed partial class MainWindowViewModel
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
+                _linearOf = pDelta ? null : doc;
                 if (!set.HasResults && ModelScan.IsPlanarIn3D(doc))
                     Message += " " + _l["scan.planarIn3d"];
                 if (combined > 0 && set.HasResults)
@@ -235,6 +239,7 @@ public sealed partial class MainWindowViewModel
     {
         var doc = Session.Document;
         ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version), doc);
+        _linearOf = doc;
     }
 
     public void CancelAnalysis() => _analysisCancel?.Cancel();

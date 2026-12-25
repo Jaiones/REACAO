@@ -35,6 +35,7 @@ public sealed class ShedFromScratchTests : IDisposable
         g.ShedGableEnds = true;
         Assert.True(g.Generate(), g.Summary);
         Assert.EndsWith(_s.L["gen.shed.roofLive"], g.Message, StringComparison.Ordinal);
+        Assert.StartsWith(_s.L.Format("gen.shed.done", vm.Session.Document.Members.Count), g.Message, StringComparison.Ordinal);
 
         // Sobrecarga de 0,25 kN/m² só nos dois panos da cobertura (os oitões e as paredes ficam sem ela).
         var d = vm.Session.Document;
