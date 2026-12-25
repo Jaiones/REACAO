@@ -97,6 +97,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         // Cobrimento + estribo de 5 mm + meia barra de 20 mm até o eixo da armadura.
         var edge = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        // Viga que passa por dentro das barras da que a cruza nos nós perde esse φ de altura útil (CrossOffsets).
+        if (design.Role != MemberRole.Column && CrossOffsets(model, m, forces) is var (crossBottom, crossTop))
+            edge += Math.Max(crossBottom, crossTop);
         var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
