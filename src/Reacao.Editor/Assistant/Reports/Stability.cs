@@ -13,9 +13,11 @@ namespace Reacao.Editor.Assistant;
 /// </summary>
 public static partial class AssistantReports
 {
-    public static StabilityReport Stability(ModelDocument document, string source)
+    /// <param name="limite">Quantas linhas listar, das mais críticas (maior γz ou B2) para as menos: o galpão com ponte rolante
+    /// tem 1.296 combinações, e a lista inteira passava de 370 kB.</param>
+    public static StabilityReport Stability(ModelDocument document, string source, int limite = 40)
     {
-        var result = AnalysisRunner.Run(document, version: 0);
+        var result = Analyze(document);
         if (result.Model is not { } model)
             return new StabilityReport(source, [], Messages(result), null, "O modelo não foi calculado: veja as mensagens.");
 
@@ -45,8 +47,10 @@ public static partial class AssistantReports
         // A trilha só na linha que governa cada direção (maior γz ou B2): numa por combinação, a resposta passava de 80 kB.
         var governing = rows.GroupBy(r => r.Direcao)
             .Select(g => g.MaxBy(r => Math.Max(r.GammaZ ?? 0, r.B2 ?? 0))!).ToHashSet();
-        rows = [.. rows.Select(r => governing.Contains(r) ? r : r with { Trilha = null })];
-        return new StabilityReport(source, rows, Messages(result), imperfectionText, warning);
+        var total = rows.Count;
+        rows = [.. rows.Select(r => governing.Contains(r) ? r : r with { Trilha = null })
+            .OrderByDescending(r => Math.Max(r.GammaZ ?? 0, r.B2 ?? 0)).Take(Math.Max(limite, 1))];
+        return new StabilityReport(source, rows, Messages(result), imperfectionText, warning, total);
     }
 
     private static StabilityInfo Row(string combination, string direction, StoreyInput input, bool withImperfection)
@@ -107,7 +111,7 @@ public static partial class AssistantReports
 
 /// <summary>Estabilidade global: arquivo, uma linha por combinação e direção, mensagens do cálculo, imperfeição usada e aviso.</summary>
 public sealed record StabilityReport(string Arquivo, IReadOnlyList<StabilityInfo> Linhas, IReadOnlyList<MessageInfo> Mensagens,
-    string? Imperfeicao = null, string? Aviso = null);
+    string? Imperfeicao = null, string? Aviso = null, int Total = 0);
 
 /// <summary>
 /// Uma combinação última numa direção: número de pavimentos, γz e classificação, α e limite, B2 máximo e

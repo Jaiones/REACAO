@@ -78,8 +78,7 @@ public sealed partial class FoundationsViewModel
         foreach (var node in _document.Supports.Keys.Where(n => !taken.Contains(n)).Order())
         {
             var column = _document.Members.Values.FirstOrDefault(m => m.Start.Id == node || m.End.Id == node);
-            var (ap, bp) = column?.Section.Bounds is { } s
-                ? (Math.Max(s.YMax - s.YMin, s.ZMax - s.ZMin), Math.Min(s.YMax - s.YMin, s.ZMax - s.ZMin)) : (0.2, 0.2);
+            var (ap, bp) = column is not null && PropertyEdits.ColumnSides(column.Section) is { } sides ? sides : (0.2, 0.2);
             var (a, b) = (Math.Round(Math.Max(ap + 0.4, 0.6), 2), Math.Round(Math.Max(bp + 0.4, 0.6), 2));
             FoundationBars Mesh(string position, double width) => new(position, 0.0125, (int)Math.Floor((width - 2 * cover) / 0.15) + 1, 0.15);
             made.Add(new Foundation(id++, FoundationKind.Footing, [new(node, ap, bp)], a, b, 0.4, cover, fck * 1000)

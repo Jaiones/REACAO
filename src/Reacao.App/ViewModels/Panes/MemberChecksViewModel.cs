@@ -158,7 +158,7 @@ public sealed partial class MemberChecksViewModel : Document
             var forces = new ResultDesignForces(set);
             if (!forces.Combinations.Any(c => c.Ultimate))
             {
-                Message = _l["checks.noCombinations"];
+                Message = _l[set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode) ? "checks.combinationsNotGenerated" : "checks.noCombinations"];
                 Colors = null;
                 return;
             }

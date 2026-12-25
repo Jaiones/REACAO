@@ -46,6 +46,13 @@ public class SpliceDesignTests
         var bolt = Step(trail!, "Parafuso da mesa, corte simples");
         Assert.Equal(flange / 6 / bolt.Value, bolt.Verdict!.Utilization, 1e-9);
 
+        // Mesa da barra na seção dos furos (NBR 8800, 5.2.2 e 5.2.3): 2 furos de 19 + 1,5 + 2 mm na largura de 200 mm;
+        // min(A_g·f_y/1,10, A_n·f_u/1,35) em MR250.
+        var net = (0.2 - 2 * 0.0225) * 0.0095;
+        var own = Step(trail!, "Tração na mesa da barra, seção dos furos");
+        Assert.Equal(Math.Min(af * 250e3 / 1.10, net * 400e3 / 1.35), own.Value, 1e-6);
+        Assert.Equal(flange / own.Value, own.Verdict!.Utilization, 1e-9);
+
         // Alma: M_w = 100 − M_f + 50·0,04; 3 parafusos a 70 mm, Σr² = 2·0,07².
         var mw = 100 - mf + 50 * 0.04;
         var expected = Math.Sqrt(Math.Pow(mw * 0.07 / (2 * 0.07 * 0.07), 2) + Math.Pow(50.0 / 3, 2));

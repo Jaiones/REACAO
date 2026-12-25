@@ -72,6 +72,7 @@ internal static class MinimumDegree
         var outside = new int[n];   // |Le \ Lp| de cada elemento, válido quando stamp[e] == p
         var stamp = new int[n];
         var remaining = n;
+        var alike = new Dictionary<long, List<int>>();
         while (queue.TryDequeue(out var p, out var key))
         {
             if (eliminated[p] || weight[p] == 0 || key.Degree != degree[p])
@@ -132,7 +133,7 @@ internal static class MinimumDegree
                 }
             }
 
-            var alike = new Dictionary<long, List<int>>();
+            alike.Clear();
             foreach (var i in front)
             {
                 // Elemento contido na fronteira nova não acrescenta nada: é absorvido.

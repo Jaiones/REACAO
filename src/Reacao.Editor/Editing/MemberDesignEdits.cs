@@ -34,7 +34,9 @@ public static class MemberDesignEdits
         {
             if (!d.Members.TryGetValue(id, out var m))
                 continue;
-            errors.AddRange(design.Validate(m.Length).Select(e => $"Barra {id}: {e}"));
+            // Na peça, os travamentos são medidos ao longo dela, como a verificação os lê (ADR 00197).
+            var length = d.Pieces.FirstOrDefault(p => p.Members.Contains(id))?.Members.Sum(x => d.Members.TryGetValue(x, out var part) ? part.Length : 0) ?? m.Length;
+            errors.AddRange(design.Validate(length).Select(e => $"Barra {id}: {e}"));
             if (placement.Point != InsertionPoint.Centroid && BoundsOf(m.Section) is null)
                 errors.Add($"Barra {id}: a seção {m.Section.Name} não tem as dimensões externas; use o centroide ou deslocamentos.");
         }

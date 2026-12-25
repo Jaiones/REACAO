@@ -204,8 +204,12 @@ public sealed class AssistantRoutesTests
             System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.True(sizing.Apply(s.History, [0]));
-        // Perfis ainda não fixados: a troca termina com "os grupos ainda mudavam" e a viga de rolamento em W 610 x 125,0 com
-        // aproveitamento 0,89, enquanto reacao_verificacoes dá 0,61 para o mesmo perfil (passado à frente Catálogo).
+        // Com a flecha horizontal da viga de rolamento escalada por I_z (Catálogo, #997), a troca converge: sem "os grupos
+        // ainda mudavam", e o aproveitamento da troca é o mesmo da verificação.
+        Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "observação");
+        Assert.Contains(sizing.Changes[0], c => c.Alvo.Contains("vigas de rolamento", StringComparison.Ordinal) && c.Depois.StartsWith("W 530 x 72,0", StringComparison.Ordinal));
+        Assert.Contains(sizing.Changes[0], c => c.Alvo.StartsWith("grupo Column", StringComparison.Ordinal) && c.Depois.StartsWith("W 360 x 58,0", StringComparison.Ordinal));
+        var runwayIds = s.Document.Members.Values.Where(m => m.Section.Name == "W 530 x 72,0").Select(m => m.Id).ToHashSet();
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
         try
@@ -213,7 +217,90 @@ public sealed class AssistantRoutesTests
             var checks = DesignTools.Checks(path, limite: 1000);
             Assert.Null(checks.Aviso);
             Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            var runwayMax = checks.Barras.Where(b => runwayIds.Contains(b.No)).Max(b => b.Aproveitamento!.Value);
+            Assert.InRange(runwayMax, 0.90, 1.0); // a troca deu 0,94
+            // Centenas de combinações da ponte: a estabilidade lista só as 40 mais críticas, a que governa primeiro.
+            var stability = StabilityTools.Stability(path);
+            Assert.True(stability.Total > 40, $"{stability.Total} linhas");
+            Assert.Equal(40, stability.Linhas.Count);
+            Assert.NotNull(stability.Linhas[0].Trilha);
             var memorial = ExportTools.Export("memorial", folder, "galpao-ponte", path: path, nivel: "resumo");
+            Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    /// <summary>
+    /// "Crie um galpão de 3 naves de 15 m × 24 m e dimensione": as naves pelo gerar_galpao (pilar do meio dividido nas
+    /// longarinas do oitão, Catálogo #974). Conferências: equilíbrio (soma das reações em Q = 0,5 kN/m × comprimento das
+    /// terças) e simetria (os dois pilares internos de um pórtico levam a mesma força normal em Q); depois a troca, as
+    /// verificações sem reprovação e o memorial.
+    /// </summary>
+    [Fact]
+    public void Galpao_de_tres_naves_dimensionado_ate_o_memorial()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_galpao","vao":15,"naves":3,"modulos":[6,6,6],"alturaPilar":7,"alturaCumeeira":8.5,"tercas":3,
+              "secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88",
+              "material":"MR250","apoio":"engaste"}]
+            """);
+        var purlinMembers = s.Document.Members.Values.Where(m => m.Section.Name == "W 150 x 13,0").ToList();
+        var purlins = string.Join(",", purlinMembers.Select(m => m.Id));
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+             {"tipo":"acrescentar_carga_barra","caso":"G","barras":[{{purlins}}],"valor":-0.3},
+             {"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{purlins}}],"valor":-0.5},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var xs = s.Document.Nodes.Values.Select(n => Math.Round(n.X, 3)).Distinct().ToList();
+        Assert.Equal(45, xs.Max(), 1e-3); // 3 × 15 m
+        var path = Save(s);
+        var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
+        try
+        {
+            var q = ReadTools.Results(path, "Q");
+            Assert.Equal(0.5 * purlinMembers.Sum(m => m.Length), q.SomaReacoes![2], 1e-6);
+            // Pilares internos (x = 15 e 30 m) do pórtico do meio (y = 6 m): mesma força normal pela simetria.
+            var d = s.Document;
+            var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 0, TestContext.Current.CancellationToken);
+            var state = set.States.Single(x => x.Name == "Q");
+            double Axial(double x)
+            {
+                var col = d.Members.Values.First(m => Math.Abs(m.Start.X - x) < 1e-3 && Math.Abs(m.End.X - x) < 1e-3
+                    && Math.Abs(m.Start.Y - 6) < 1e-3 && Math.Abs(m.End.Y - 6) < 1e-3 && Math.Min(m.Start.Z, m.End.Z) < 1e-3);
+                var (piece, at) = state.Locate(col.Id, 0);
+                return state.State!.InternalForcesAt(piece, at).N;
+            }
+
+            var (left, right) = (Axial(15), Axial(30));
+            TestContext.Current.TestOutputHelper?.WriteLine($"pilares internos em Q: {left:0.00} e {right:0.00} kN");
+            Assert.True(left < 0, "pilar interno comprimido");
+            Assert.Equal(left, right, 1e-3 * Math.Abs(left));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "observação");
+        Assert.True(sizing.Apply(s.History, [0]));
+        path = Save(s);
+        try
+        {
+            var checks = DesignTools.Checks(path, limite: 1000);
+            Assert.Null(checks.Aviso);
+            Assert.Equal(0, checks.Resumo!.NaoAtendem);
+            Assert.Empty(DesignTools.Review(path).NosSoltos);
+            var memorial = ExportTools.Export("memorial", folder, "galpao-3-naves", path: path, nivel: "resumo");
             Assert.Contains("NBR 8800", File.ReadAllText(memorial.Gravados.Single()), StringComparison.Ordinal);
         }
         finally
@@ -359,6 +446,8 @@ public sealed class AssistantRoutesTests
         var sizing = Reacao.Editor.Assistant.Proposal.Create(d, "e2e", "dimensione",
             System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
+        // A troca olha os nós soldados (Catálogo, #1026): nenhum nó que atendia deixa de atender.
+        Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "ligações que deixam de atender");
         Assert.True(sizing.Apply(s.History, [0]));
         Approve(s, """[{"tipo":"gerar_ligacoes","soldada":true,"rigida":false}]""");
         var path = Save(s);

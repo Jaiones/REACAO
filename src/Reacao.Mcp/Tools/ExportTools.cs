@@ -4,6 +4,8 @@ using ModelContextProtocol.Server;
 using Reacao.Core.IO;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
+using Reacao.Editor.Results;
+using Reacao.Editor.Scene;
 using Reacao.Interop.Dxf;
 using Reacao.Interop.Ifc;
 
@@ -44,14 +46,14 @@ public sealed class ExportTools
             throw new McpException($"Nome \"{nome}\" inválido: use só o nome do arquivo, sem pasta.");
 
         var model = ModelBridge.ToModel(document);
-        var files = new List<(string Path, string Text)>();
+        var files = new List<(string Path, Action<TextWriter> Write)>();
         var warnings = new List<string>();
         string Target(string suffix) => Path.Combine(Path.GetFullPath(pasta), name + suffix);
         switch (format)
         {
             case "ifc":
                 var ifc = IfcExporter.Export(model, name);
-                files.Add((Target(".ifc"), ifc.Text));
+                files.Add((Target(".ifc"), w => w.Write(ifc.Text)));
                 warnings.AddRange(ifc.Warnings);
                 break;
             case "memorial":
@@ -64,33 +66,36 @@ public sealed class ExportTools
                 };
                 var html = AssistantReports.Memorial(document, level)
                     ?? throw new McpException("O modelo não calcula: veja reacao_mensagens_verificacao antes do memorial.");
-                files.Add((Target(".html"), html));
+                files.Add((Target(".html"), w => w.Write(html)));
                 break;
             case "dxf":
-                files.Add((Target(".dxf"), DxfModel.Export(model)));
+                var dxf = DxfModel.Export(model);
+                files.Add((Target(".dxf"), w => w.Write(dxf)));
                 break;
             default:
-                var csv = AssistantReports.Csv(document, source, resultados);
-                files.Add((Target(".csv"), csv.Modelo));
+                var csv = AssistantReports.Csv(document, source);
+                files.Add((Target(".csv"), w => w.Write(csv.Modelo)));
                 if (resultados)
                 {
-                    if (csv.Resultados is null)
+                    var set = AssistantReports.Analyze(document);
+                    if (!set.HasResults)
                         warnings.Add("O cálculo não rodou: os resultados não foram gravados (veja as mensagens da verificação).");
-                    else
-                        files.Add((Target("-resultados.csv"), csv.Resultados));
+                    else // direto no arquivo: num modelo grande o texto não cabe numa string
+                        files.Add((Target("-resultados.csv"), w => ResultsCsv.Write(w, SceneModel.Build(document), set)));
                 }
 
                 break;
         }
 
-        if (!substituir && files.FirstOrDefault(f => File.Exists(f.Path)) is { Path: { } existing })
+        if (!substituir && files.Select(f => f.Path).FirstOrDefault(File.Exists) is { } existing)
             throw new McpException($"Já existe {existing}: peça ao usuário outro nome ou a confirmação para substituir.");
-        foreach (var (target, text) in files)
+        foreach (var (target, write) in files)
         {
             try
             {
                 // CSV com BOM, como a exportação da tela, para o Excel ler os acentos.
-                File.WriteAllText(target, text, format is "csv" or "memorial" ? new System.Text.UTF8Encoding(true) : new System.Text.UTF8Encoding(false));
+                using var writer = new StreamWriter(target, false, format is "csv" or "memorial" ? new System.Text.UTF8Encoding(true) : new System.Text.UTF8Encoding(false));
+                write(writer);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

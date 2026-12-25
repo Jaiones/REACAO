@@ -90,6 +90,15 @@ public sealed class AnalysisResult : IResultState
     /// <summary>Estado das partes de um só sentido no equilíbrio deste caso (nulo na análise linear comum).</summary>
     internal ActiveState? Active { get; init; }
 
+    /// <summary>
+    /// Fatoração que resolveu este caso linear, para a 2ª ordem das combinações partir dela; fraca, para o resultado
+    /// guardado na tela não segurar a memória da fatoração depois do cálculo.
+    /// </summary>
+    internal WeakReference<Linear.Cholesky>? Factor { get; set; }
+
+    /// <summary>Se este resultado é do modelo dado (o mesmo objeto).</summary>
+    internal bool IsOf(StructuralModel model) => ReferenceEquals(_model, model);
+
     internal IReadOnlyDictionary<int, SolidStress> SolidResults { get; init; } = new Dictionary<int, SolidStress>();
 
     /// <summary>Tensões no centro de um sólido (eixos globais).</summary>

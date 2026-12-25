@@ -24,7 +24,7 @@ public static partial class AssistantReports
         ResultDesignForces? forces = null;
         if (!document.Foundations.IsEmpty)
         {
-            set = AnalysisRunner.Run(document, version: 0);
+            set = Analyze(document);
             messages = Messages(set);
             forces = set.Model is null ? null : new ResultDesignForces(set);
             notice = forces is null ? "O modelo não foi calculado: só os dados das fundações (veja as mensagens)."

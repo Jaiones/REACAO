@@ -207,9 +207,13 @@ public static class MemberWindLoads
     /// largura projetada, sem força lateral, com aviso. A Tabela 26
     /// vale para vento perpendicular à barra; com o vento a α do eixo, usa-se a componente normal (fator sen²α, como nos
     /// cabos da 8.2). K da Tabela 28 por ℓ/c; o padrão de dois extremos obstruídos dá K = 1 (a favor da segurança).
+    /// <paramref name="extraWidth"/> soma à largura exposta de cada barra (por número, em m) o que a seção não tem
+    /// (cordão de luzes, cabos presos, revestimento): no tubo entra no diâmetro, inclusive no Re e no ℓ/d; na barra de
+    /// faces planas multiplica a força por (c + e)/c. Só o vento vê o acréscimo; rigidez e peso continuam os da seção.
     /// </summary>
     public static MemberWindCase IsolatedBars(
-        string name, IEnumerable<Member> members, Nbr6123 code, Func<double, double> pressure, double direction, int obstructedEnds = 2)
+        string name, IEnumerable<Member> members, Nbr6123 code, Func<double, double> pressure, double direction, int obstructedEnds = 2,
+        IReadOnlyDictionary<int, double>? extraWidth = null)
     {
         ArgumentNullException.ThrowIfNull(code);
         ArgumentNullException.ThrowIfNull(pressure);
@@ -237,11 +241,13 @@ public static class MemberWindLoads
             var q = pressure(z) * sin * sin;
             var (wy, wz) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
             var shape = Shape(m.Section);
+            var extra = extraWidth?.GetValueOrDefault(m.Id) ?? 0;
+            if (!(extra >= 0)) throw new ArgumentOutOfRangeException(nameof(extraWidth), $"Barra {m.Id}: acréscimo de largura negativo.");
             Vector3 force;
             double c;
             if (shape is ProfileShape.CircularTube or ProfileShape.RoundBar)
             {
-                c = wy;
+                c = wy + extra;
                 var vk = Math.Sqrt(pressure(z) / code.DynamicPressure(1)) * sin;
                 var k = bars.Reduction(bars.CircularRegime(vk, c), m.Length / c, obstructedEnds);
                 force = normal * (1 / sin) * (bars.CircularBar(vk, c) * q * k * c);
@@ -250,6 +256,8 @@ public static class MemberWindLoads
             {
                 var n = normal * (1 / sin);
                 (force, c) = FlatFaced(bars, m, b, ly, lz, n, Shape(m.Section), warnings);
+                force *= (c + extra) / c;
+                c += extra;
                 force *= q * bars.Reduction(BarSection.FlatFaces, m.Length / c, obstructedEnds);
             }
             if (Math.Abs(force.X) > Tolerance) load.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, force.X));

@@ -1,0 +1,200 @@
+using Reacao.Codes.Design;
+using Reacao.Codes.Memorial;
+using Reacao.Core.Model;
+using Reacao.Editor.Results;
+
+namespace Reacao.Editor.Reports;
+
+// Resumo dos resultados na abertura e reações de apoio por apoio: o que os memoriais assinados por outros programas trazem
+// na primeira página e o nosso deixava espalhado no quadro (comparação com os memoriais do galpão 10 x 20 m e da árvore).
+public static partial class ProjectMemorial
+{
+    /// <summary>Maior e menor reação de cálculo (ELU) de cada apoio, por componente, com a combinação.</summary>
+    internal sealed record SupportEnvelope(Support Support, double[] Max, string[] MaxCase, double[] Min, string[] MinCase);
+
+    internal static IReadOnlyList<SupportEnvelope> SupportEnvelopes(StructuralModel document, ResultSet set, IReadOnlySet<string> ultimate)
+    {
+        var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null && ultimate.Contains(s.Name)).ToList();
+        var list = new List<SupportEnvelope>();
+        foreach (var support in document.Supports.OrderBy(s => s.Node.Id))
+        {
+            var e = new SupportEnvelope(support, [.. Enumerable.Repeat(double.NegativeInfinity, 6)], new string[6], [.. Enumerable.Repeat(double.PositiveInfinity, 6)], new string[6]);
+            foreach (var s in states)
+            {
+                if (SupportReactionValues(s.State!, support.Node.Id) is { } r)
+                    Fill(e, r, s.Name);
+            }
+
+            if (e.MaxCase[0] is not null)
+                list.Add(e);
+        }
+
+        return list;
+
+        static double[]? SupportReactionValues(Reacao.Solver.IResultState state, int node)
+        {
+            try
+            {
+                var r = state.Reaction(node);
+                return [r.Fx, r.Fy, r.Fz, r.Mx, r.My, r.Mz];
+            }
+            catch (KeyNotFoundException)
+            {
+                return null;
+            }
+        }
+
+        static void Fill(SupportEnvelope e, double[] r, string name)
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                if (r[i] > e.Max[i])
+                    (e.Max[i], e.MaxCase[i]) = (r[i], name);
+                if (r[i] < e.Min[i])
+                    (e.Min[i], e.MinCase[i]) = (r[i], name);
+            }
+        }
+    }
+
+    /// <summary>Tabela "Reações de apoio (ELU)": por apoio, máximo e mínimo de cada componente presa, com a combinação.</summary>
+    internal static MemorialTable? SupportTable(IReadOnlyList<SupportEnvelope> envelopes)
+    {
+        if (envelopes.Count == 0)
+            return null;
+        var rows = envelopes.Select(e =>
+        {
+            var n = e.Support.Node;
+            var cells = new List<string> { n.Id.ToString(PtBr), $"{N(n.X)}; {N(n.Y)}; {N(n.Z)}", Restraint(e.Support) };
+            for (var i = 0; i < 6; i++)
+                cells.Add(e.Support.Fixes[i] || e.Support.Springs.ElementAtOrDefault(i) > 0
+                    ? $"{R(e.Max[i])} ({e.MaxCase[i]}) / {R(e.Min[i])} ({e.MinCase[i]})"
+                    : "livre");
+            return (IReadOnlyList<string>)cells;
+        }).ToList();
+        return new MemorialTable("Reações de apoio (ELU): máximo / mínimo, com a combinação",
+            ["Apoio (nó)", "x; y; z (m)", "Vínculo", "Fx (kN)", "Fy (kN)", "Fz (kN)", "Mx (kN·m)", "My (kN·m)", "Mz (kN·m)"], rows);
+    }
+
+    // Sem "-0,00" nas componentes nulas.
+    private static string R(double v) => N(Math.Abs(v) < 0.005 ? 0 : v, "0.00");
+
+    private static string Restraint(Support s)
+    {
+        bool T(int i) => s.Fixes[i];
+        return (T(0) && T(1) && T(2), T(3) && T(4) && T(5)) switch
+        {
+            (true, true) => "engaste",
+            (true, false) when !T(3) && !T(4) && !T(5) => "rótula",
+            _ => string.Join(" ", Enumerable.Range(0, 6).Where(T).Select(i => new[] { "ux", "uy", "uz", "rx", "ry", "rz" }[i])) + " presos",
+        };
+    }
+
+    /// <summary>
+    /// "Resumo dos resultados": a estrutura em números, o maior e o médio aproveitamento de cada grupo, as faixas de
+    /// aproveitamento, o mais solicitado de cada perfil, o pior de cada verificação de serviço, as reações extremas e a
+    /// conclusão. Nada é calculado de novo: sai dos elementos já verificados e das reações das combinações últimas.
+    /// </summary>
+    internal static MemorialChapter Summary(StructuralModel document, IReadOnlyList<ApostilaElement> elements, IReadOnlySet<string> ultimate,
+        IReadOnlyList<SupportEnvelope> supports, int pendingLines, string? incomplete = null)
+    {
+        var text = new List<string>();
+        var tables = new List<MemorialTable>();
+        if (document.Nodes.Count > 0)
+        {
+            double Span(Func<Node, double> f) => document.Nodes.Max(f) - document.Nodes.Min(f);
+            text.Add($"Estrutura com {document.Nodes.Count} nós e {document.Members.Count} barras; extensão de {N(Span(n => n.X))} m em x, {N(Span(n => n.Y))} m em y e {N(Span(n => n.Z))} m em z.");
+        }
+
+        var checkedOnes = elements.Where(e => e.Governing is not null).ToList();
+        foreach (var g in elements.GroupBy(e => e.Group))
+        {
+            var done = g.Where(e => e.Governing is not null).ToList();
+            if (done.Count == 0)
+            {
+                text.Add($"{g.Key}: {g.Count()} sem verificação (ver as pendências).");
+                continue;
+            }
+
+            var worst = done.MaxBy(e => e.Governing!.Utilization)!;
+            var fails = g.Count(e => e.Status == CheckStatus.Fails);
+            var pending = g.Count(e => e.Pending);
+            var codes = string.Join(" e ", done.Select(e => e.Code).OfType<string>().Distinct());
+            text.Add($"{g.Key}: {done.Count} elemento(s) verificado(s){(codes.Length > 0 ? $" pela {codes}" : string.Empty)}; aproveitamento máximo {U(worst.Governing!.Utilization)} " +
+                $"({worst.Name}, {CheckName(worst.Governing!)}, {worst.Governing!.Combination}) e médio {U(done.Average(e => e.Governing!.Utilization))}; " +
+                (fails == 0 ? "todos atendem" : $"{fails} não atendem") +
+                (pending > 0 ? $", {pending} com pendência" : string.Empty) +
+                (g.Count() > done.Count ? $", {g.Count() - done.Count} não verificados" : string.Empty) + ".");
+        }
+
+        if (checkedOnes.Count > 0)
+        {
+            (string Label, double Hi)[] bands = [("até 25 %", 0.25), ("25 a 50 %", 0.5), ("50 a 75 %", 0.75), ("75 a 90 %", 0.9), ("90 a 100 %", 1.0), ("acima de 100 %", double.PositiveInfinity)];
+            var groups = checkedOnes.GroupBy(e => e.Group).ToList();
+            tables.Add(new MemorialTable("Elementos por faixa de aproveitamento", ["Faixa", .. groups.Select(g => g.Key)],
+                bands.Select((b, i) => (IReadOnlyList<string>)[b.Label, .. groups.Select(g => g.Count(e =>
+                    e.Governing!.Utilization <= b.Hi && (i == 0 || e.Governing!.Utilization > bands[i - 1].Hi)).ToString(PtBr))]).ToList())
+            {
+                Failing = new HashSet<int> { bands.Length - 1 },
+            });
+
+            // O mais solicitado de cada perfil (barras) e de cada grupo sem perfil (ligações, fundações, lajes).
+            var section = document.Members.ToDictionary(m => m.Id, m => m.Section.Name);
+            var byKind = checkedOnes.GroupBy(e => e.Member is { } id && section.TryGetValue(id, out var s) ? $"{e.Group}: {s}" : e.Group)
+                .Select(g => (Key: g.Key, Count: g.Count(), Worst: g.MaxBy(e => e.Governing!.Utilization)!))
+                .OrderByDescending(t => t.Worst.Governing!.Utilization).ToList();
+            tables.Add(new MemorialTable("O mais solicitado de cada perfil", ["Perfil ou grupo", "Elementos", "Mais solicitado", "Verificação que governa", "Combinação", "Aproveitamento"],
+                byKind.Select(t => (IReadOnlyList<string>)[t.Key, t.Count.ToString(PtBr), t.Worst.Member is { } id ? $"Barra {id}" : t.Worst.Name, CheckName(t.Worst.Governing!), t.Worst.Governing!.Combination,
+                    U(t.Worst.Governing!.Utilization)]).ToList())
+            {
+                Failing = byKind.Select((t, i) => (t, i)).Where(x => x.t.Worst.Governing!.Utilization > 1).Select(x => x.i).ToHashSet(),
+            });
+
+            // Serviço: as verificações feitas numa combinação que não é última (flechas, deslocamentos, fissuras).
+            var service = checkedOnes.SelectMany(e => e.Checks.Where(c => !ultimate.Contains(c.Combination) && c.Combination.Length > 0).Select(c => (e, c)))
+                .GroupBy(t => t.c.Title).Select(g => g.MaxBy(t => t.c.Utilization)).OrderByDescending(t => t.c.Utilization).ToList();
+            if (service.Count > 0)
+            {
+                tables.Add(new MemorialTable("Serviço: o pior de cada verificação", ["Verificação", "Elemento", "Combinação", "Aproveitamento"],
+                    service.Select(t => (IReadOnlyList<string>)[CheckName(t.c), t.e.Name, t.c.Combination, U(t.c.Utilization)]).ToList())
+                {
+                    Failing = service.Select((t, i) => (t, i)).Where(x => x.t.c.Utilization > 1).Select(x => x.i).ToHashSet(),
+                });
+            }
+        }
+
+        if (supports.Count > 0)
+        {
+            var push = supports.MaxBy(s => s.Max[2])!;
+            var pull = supports.MinBy(s => s.Min[2])!;
+            text.Add($"Maior compressão na fundação: Fz = {R(push.Max[2])} kN no apoio do nó {push.Support.Node.Id} ({push.MaxCase[2]})" +
+                (pull.Min[2] < 0 ? $"; arrancamento de {R(-pull.Min[2])} kN no nó {pull.Support.Node.Id} ({pull.MinCase[2]}), que a fundação e os chumbadores precisam resistir." : "; nenhum apoio é arrancado."));
+        }
+
+        var anyFail = elements.Any(e => e.Status == CheckStatus.Fails);
+        var notChecked = elements.Count(e => e.Status == CheckStatus.NotChecked);
+        text.Add("Conclusão: " + (incomplete is not null ? (incomplete.StartsWith("Nada foi verificado", StringComparison.Ordinal) ? incomplete : "a verificação não está completa. " + incomplete)
+            : checkedOnes.Count == 0 ? "nenhum elemento foi verificado."
+            : anyFail ? "há elementos que não atendem (em vermelho no quadro de aproveitamentos); o projeto precisa ser revisto."
+            : notChecked > 0 ? $"os elementos verificados atendem; {notChecked} elemento(s) ficaram sem verificação."
+            : "todos os elementos verificados atendem.") +
+            (pendingLines > 0 ? " Os itens das pendências do projeto, no capítulo seguinte, precisam ser resolvidos ou justificados antes da assinatura." : string.Empty));
+        return new MemorialChapter("Resumo dos resultados", text, tables);
+    }
+
+    private static string U(double u) => N(u, "0.00");
+
+    private static string CheckName(MemberCheck c) => string.IsNullOrEmpty(c.Reference.Item) ? c.Title : $"{c.Title} ({c.Reference.Item})";
+
+    /// <summary>Tabela "Perfis utilizados": barras, comprimento e massa de cada perfil, com a parte de cada um no total.</summary>
+    internal static MemorialTable? Profiles(StructuralModel document)
+    {
+        var lines = Reacao.Catalogs.Quantities.Quantities.Of(document.Members).Where(l => l.ConcreteVolume == 0).OrderByDescending(l => l.Mass).ToList();
+        if (lines.Count == 0)
+            return null;
+        var total = lines.Sum(l => l.Mass);
+        var rows = lines.Select(l => (IReadOnlyList<string>)[l.Section, l.Material, l.Count.ToString(PtBr), N(l.Length, "0.0"), N(l.Mass, "#,##0"),
+            total > 0 ? N(100 * l.Mass / total, "0.0") : "—"]).ToList();
+        rows.Add(["Total das barras", "", lines.Sum(l => l.Count).ToString(PtBr), N(lines.Sum(l => l.Length), "0.0"), N(total, "#,##0"), "100"]);
+        return new MemorialTable("Perfis utilizados (sem as ligações)", ["Perfil", "Material", "Barras", "Comprimento (m)", "Massa (kg)", "% do total"], rows);
+    }
+}

@@ -18,9 +18,9 @@ namespace Reacao.Mcp.Tests;
 /// </summary>
 public sealed class DesignToolsTests
 {
-    private const double L = 6, Q = 20;
+    internal const double L = 6, Q = 20;
 
-    private static StructuralModel Beam(double q = Q, string combination = "ELU")
+    internal static StructuralModel Beam(double q = Q, string combination = "ELU")
     {
         var profile = ProfileCatalogs.Gerdau.TryFind("W 460 x 52,0", out var p) ? p : throw new InvalidOperationException();
         var m = new StructuralModel();
@@ -39,7 +39,7 @@ public sealed class DesignToolsTests
         return m;
     }
 
-    private static string Save(StructuralModel m)
+    internal static string Save(StructuralModel m)
     {
         var dir = Path.Combine(Path.GetTempPath(), "reacao-mcp-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);

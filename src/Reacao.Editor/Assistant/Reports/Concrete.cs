@@ -13,7 +13,7 @@ public static partial class AssistantReports
     /// </summary>
     public static ConcreteReport Concrete(ModelDocument document, string source)
     {
-        var set = AnalysisRunner.Run(document, version: 0);
+        var set = Analyze(document);
         if (set.Model is null)
             return new ConcreteReport(source, [], null, [], [], Messages(set), "O modelo não foi calculado: veja as mensagens.");
         var model = ModelBridge.ToModel(document);

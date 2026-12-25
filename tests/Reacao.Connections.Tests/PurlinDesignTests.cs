@@ -41,6 +41,90 @@ public class PurlinDesignTests
         Assert.True(PurlinDesign.Check(Ue, sized, "ASTM A36", 6, 8, 5).Verdict!.Ok);
     }
 
+    /// <summary>
+    /// Cantoneira parafusada na mesa ("Single purlin angle" do Revit), conta fechada. Chapa de 6,3 mm, aba deitada de 75 mm,
+    /// dois parafusos A307 de 12 mm: g = (0,075 − 0,0063)/2 = 0,03435 m, m = g − 0,8·t = 0,02931 m, n = mín(g; 1,25·m) =
+    /// 0,03435 m. V_lat = 1 kN a b_w/2 = 0,075 m e V_alma = 8 kN: F = 0,075/0,03435 + 8 = 10,183 kN. F_t,Rd do parafuso pela
+    /// NBR 8800:2024, 6.3.3.1: 0,75·π·0,012²/4·415 MPa/1,35 = 26,08 kN (ΣF_t,Rd = 52,15). T equivalente da cantoneira de
+    /// mesa, EN 1993-1-8:2005, 6.2.6.6 e Tabela 6.2: ℓ_eff = 0,5·0,12 = 0,06 m, M_pl = 0,25·0,06·0,0063²·250 MPa/1,10 =
+    /// 0,13531 kN·m; modo 1 = 4·M_pl/m = 18,47 kN, modo 2 = (2·M_pl + n·ΣF_t,Rd)/(m + n) = 32,39 kN, modo 3 = 52,15 kN.
+    /// </summary>
+    [Fact]
+    public void Cantoneira_parafusada_na_mesa_em_conta_fechada()
+    {
+        var l = new PurlinLayout(2, 0.012, 0.040, 0.025, 0.0063, 0, PurlinSeat.Angle, 0.075);
+        var trail = PurlinDesign.Check(Ue, l, "ASTM A36", 6, 8, 1);
+        var f = trail.All().Single(s => s.Id.EndsWith(".aba.tracao", StringComparison.Ordinal));
+        Assert.Equal(10.183, f.Value, 3);
+        var stub = trail.All().Single(s => s.Title == "Aba da cantoneira à flexão (T equivalente)");
+        Assert.Equal(18.47, stub.Value, 2);
+        Assert.Equal(32.39, stub.Symbols!.Single(x => x.Name == "F_2").Value, 2);
+        Assert.Equal(52.15, stub.Symbols!.Single(x => x.Name == "F_3").Value, 2);
+        Assert.Equal(10.183 / 18.47, stub.Verdict!.Utilization, 3);
+        Assert.DoesNotContain(trail.All(), s => s.Title.Contains("Solda da chapa", StringComparison.Ordinal));
+        Assert.True(trail.Verdict!.Ok);
+
+        // Lateral grande: a escada da cantoneira engrossa a chapa (ou troca o parafuso) até passar.
+        Assert.False(PurlinDesign.Check(Ue, l, "ASTM A36", 6, 8, 5).Verdict!.Ok);
+        var sized = PurlinDesign.Size(Ue, "ASTM A36", 6, 8, 5, seat: PurlinSeat.Angle);
+        Assert.Equal(PurlinSeat.Angle, sized.Seat);
+        Assert.True(PurlinDesign.Check(Ue, sized, "ASTM A36", 6, 8, 5).Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Duas terças em linha na cantoneira ou na chapa dobrada parafusada na mesa: a leitura devolve o apoio, a verificação
+    /// pelo modelo passa, os parafusos da mesa caem na aba deitada e o Revit recebe "Double purlin splice ... connection".
+    /// </summary>
+    [Theory]
+    [InlineData(PurlinSeat.Angle, "Double purlin splice angle connection")]
+    [InlineData(PurlinSeat.Folded, "Double purlin splice folded plate connection")]
+    public void Cantoneira_ou_chapa_dobrada_na_mesa_le_verifica_e_vai_ao_revit(PurlinSeat seat, string revit)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var rafter = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        var (catalog, p) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p)))
+            .First(x => x.p.Shape == ProfileShape.ColdFormedLippedChannel && x.p.Dimensions.GetValueOrDefault("bw") >= 150 && x.p.Dimensions["t"] <= 3);
+        var purlin = new Section(p.Designation, 0.0006, 1e-6, 1e-7, 1e-9) { Profile = new CatalogReference(catalog.Name, p.Designation) };
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, rafter, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), rafter, steel));
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(3, model.AddNode(4, 3, -5, 4), mid, purlin, steel) { Design = role });
+        model.AddMember(new Member(4, mid, model.AddNode(5, 3, 5, 4), purlin, steel) { Design = role });
+
+        var f = PurlinDesign.Governing(new Shear(4, 6, 0.5), model.GetMember(3), 2);
+        var l = PurlinDesign.Size(PurlinDesign.Section(model.GetMember(3))!, steel, f.N, f.VWeb, f.VLat, seat: seat);
+        var c = PurlinTemplates.Cleat(model, 1, 2, 1, new[] { 3, 4 }, l);
+        var reads = PurlinTemplates.Read(model, c);
+        Assert.Equal(2, reads.Count);
+        Assert.All(reads, r => Assert.Equal(l with { WeldLeg = 0 }, r.Layout));
+        Assert.Empty(c.Operations.OfType<WeldOperation>());
+        Assert.Equal(revit, RevitConnections.Map(model, c).RevitType);
+        Assert.Equal(3, RevitConnections.BarsOf(revit));
+
+        // A aba deitada encosta na mesa (VS 450: d/2 = 0,225 m acima do eixo) e os parafusos da mesa caem nela.
+        var plates = ConnectionGeometry.Plates(model, c).ToList();
+        var lying = plates.Single(x => x.Part == 2).Faces.SelectMany(f => f).ToList();
+        Assert.Equal(4 + 0.225, lying.Min(x => x.Z), 3);
+        Assert.Equal(4 + 0.225 + l.Cleat, lying.Max(x => x.Z), 3);
+        var standing = plates.Single(x => x.Part == 1).Faces.SelectMany(f => f).ToList();
+        Assert.Equal(lying.Max(x => x.Z), standing.Min(x => x.Z), 3);
+        var seatBolts = c.Operations.OfType<BoltOperation>().Single(b => b.Parts.Contains(-1));
+        foreach (var bolt in ConnectionGeometry.Bolts(model, c).Where(b => b.Part == seatBolts.Id))
+        {
+            var v = bolt.Faces.SelectMany(f => f).ToList();
+            var center = new Vector3(v.Average(x => x.X), v.Average(x => x.Y), v.Average(x => x.Z));
+            Assert.InRange(center.X, lying.Min(x => x.X) - 0.005, lying.Max(x => x.X) + 0.005);
+            Assert.InRange(center.Y, lying.Min(x => x.Y) - 0.005, lying.Max(x => x.Y) + 0.005);
+        }
+
+        model.Connections = new[] { c };
+        var trail = Assert.Single(ConnectionChecks.Run(model, new Shear(4, 6, 0.5))).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        Assert.Contains(trail.All(), s => s.Title == "Parafuso da mesa à tração");
+    }
+
     /// <summary>Duas terças em linha num nó da tesoura dividem a chapa; a verificação pelo modelo passa e gerar de novo não repete.</summary>
     [Fact]
     public void Gera_chapa_de_apoio_para_duas_terças_em_linha()
