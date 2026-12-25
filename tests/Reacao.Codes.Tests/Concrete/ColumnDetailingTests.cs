@@ -57,4 +57,23 @@ public class ColumnDetailingTests
         Assert.Equal(15, marks[2].Quantity);
         Assert.Equal(0.235, marks[2].Length, 9);
     }
+
+    [Fact]
+    public void Wall_column_gets_horizontal_steel_of_a_quarter_of_the_long_face()
+    {
+        // 18.5: pilar-parede 120 × 20 (6 > 5) com 12φ20: 5 barras em cada face de 1,20 m → 5·3,1416/1,20 = 13,09 cm²/m;
+        // horizontal ≥ 25 % = 3,27 cm²/m por face. φ5 c/20 dá 0,98, φ8 c/20 dá 2,51 e φ10 c/20 dá 3,93: sobe para φ10.
+        var bars = new AdoptedBars(12, 0.020);
+        Assert.Equal(3.27, ColumnDetailing.WallHorizontalSteel(1.20, 0.20, bars)!.Value * 1e4, 2);
+        var auto = ColumnDetailing.AutoStirrups(1.20, 0.20, 0.020, 0.005, 12);
+        Assert.Equal(new AdoptedStirrups(0.010, 0.20), auto);
+
+        var check = ColumnDetailing.Check(1.20, 0.20, 0.03, 0, bars, new AdoptedStirrups(0.005, 0.20), 0.019).Single(c => c.Id == "ARMADURA_HORIZONTAL_PAREDE");
+        Assert.False(check.Ok);
+        Assert.Contains(ColumnDetailing.Check(1.20, 0.20, 0.03, 0, bars, auto, 0.019), c => c.Id == "ARMADURA_HORIZONTAL_PAREDE" && c.Ok);
+
+        // Pilar comum (40 ≤ 5 × 20): sem a verificação e com o estribo de sempre.
+        Assert.Null(ColumnDetailing.WallHorizontalSteel(0.20, 0.40, new AdoptedBars(8, 0.0125)));
+        Assert.Equal(ColumnDetailing.AutoStirrups(0.20, 0.40, 0.0125, 0.005), ColumnDetailing.AutoStirrups(0.20, 0.40, 0.0125, 0.005, 8));
+    }
 }
