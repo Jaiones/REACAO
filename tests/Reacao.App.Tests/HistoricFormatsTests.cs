@@ -31,7 +31,7 @@ public sealed class HistoricFormatsTests
     [Fact]
     public void Every_old_format_opens_saves_and_analyzes_with_the_same_result()
     {
-        using var zip = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "Historico", "exemplos-formatos-1-44.zip"));
+        using var zip = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "Historico", "exemplos-formatos-1-45.zip"));
         var formats = new SortedSet<int>();
         var fails = new List<string>();
         foreach (var entry in zip.Entries)
@@ -52,6 +52,6 @@ public sealed class HistoricFormatsTests
                 fails.Add($"{entry.Name}: resultado diferente depois de gravar");
         }
         Assert.Empty(fails);
-        Assert.Equal(Enumerable.Range(1, 44), formats);
+        Assert.Equal(Enumerable.Range(1, 45), formats);
     }
 }
