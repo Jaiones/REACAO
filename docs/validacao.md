@@ -96,11 +96,62 @@ envoltória mínima de 11.3.3.4.3.
 | τRd2 (19.5.3.1) | 0,27 · (1 − 25/250) · 25/1,4 = 4339 kPa | 4339 |
 | Tirante (22.6.3) | T = Nd · (a − ap) / (8·d) = 700 · 1,30 / 3,12 = 291,7 kN → As = 6,71 cm² por direção | 6,71 |
 
+### Pórtico de 2 pavimentos com contas fechadas
+
+Teste: `tests/Reacao.Editor.Tests/HandCheckedFrameTests.cs`. As mesmas peças, agora ligadas: 4 pilares 30 × 30 de 3 m
+engastados em sapatas 120 × 120 × 40, vigas 20 × 50, uma laje de 5 × 4 m em cada pavimento armada na direção de 4 m,
+C30, g + q = 10 kN/m², γf = 1,4. Os momentos e os deslocamentos são conferidos pelo método dos deslocamentos clássico
+(Sussekind, v. 3, cap. 1; Martha, 2. ed., cap. 5), que despreza a deformação axial e a de cortante: daí as tolerâncias
+de 1 % nas vigas e de 3 % nos pilares.
+
+#### A carga descendo da laje à sapata
+
+| Nível | Conta | Reação |
+| --- | --- | --- |
+| Laje → viga (14.7.6.1) | 14 kN/m² · 4/2 = 28 kN/m em cada viga de 5 m | 28 kN/m |
+| Viga → pilar | 28 · 5/2 = 70 kN em cada ponta | 70 |
+| Pilar do 2º andar | 70 kN | 70 |
+| Pilar do 1º andar | 70 + 70 = 140 kN | 140 |
+| Sapata (serviço) | 140/1,4 = 100 kN | 100 |
+
+#### Momentos nos nós (carga vertical, sem deslocabilidade)
+
+kv = 2EIv/L, kp = 2EIp/h, F = qL²/12 = 58,3 kN·m. Nó do 1º pavimento: (kv + 4kp)·θ1 + kp·θ2 = F; nó do 2º:
+kp·θ1 + (kv + 2kp)·θ2 = F.
+
+| Grandeza | À mão | Reação |
+| --- | --- | --- |
+| Viga do 1º pavimento, apoio / vão | 44,03 / 43,47 kN·m | 43,99 / 43,51 |
+| Viga do 2º pavimento, apoio / vão | 34,00 / 53,50 | 33,83 / 53,67 |
+| Pilar do 1º andar, topo / base | 15,45 / 7,72 | 15,64 / 7,89 |
+| Pilar do 2º andar, base / topo | 28,59 / 34,00 | 28,35 / 33,83 |
+| Equilíbrio do nó: 15,64 + 28,35 | 43,99 | 43,99 |
+
+A viga do 1º pavimento tem 12,9 kN de tração (o pilar de baixo empurra o nó para fora). O programa a dimensiona à
+flexo-tração: Ms = Md − Nd·(d − h/2), As = As(Ms) + Nd/fyd = 2,447 cm², contra 2,292 cm² sem a tração. Com x/d = 0,071
+a NBR deixaria reduzir o momento do apoio até δ = 0,75 (14.6.4.3); o Reação dimensiona sem redistribuir, a favor da
+segurança. Pilares: λ = 34,6 < 35 (sem 2ª ordem local), Md,tot = MA no plano do pórtico e M1d,mín = Nd·(0,015 + 0,03h)
+fora dele. Sapata com momento: Mbase = M + V·h, σmáx = (N + W)/A + 6·Mbase/a³ = 106,8 kPa e Nd,eq = σmáx,d·A − 0,9·W
+= 195,2 kN para a punção e o tirante.
+
+#### Segunda ordem global (γz)
+
+Vento de 10 kN em cada nó de uma face, nos dois pavimentos. Incógnitas θ1, θ2, Δ1/h, Δ2/h, com o equilíbrio dos dois
+nós e dos cortantes dos dois andares. Cada pórtico, sem laje rígida, leva 140 kN e 14 kN por pavimento.
+
+| Grandeza | À mão | Reação |
+| --- | --- | --- |
+| Deslocamento do 1º pavimento | 2,356 mm | 2,367 |
+| Deslocamento do 2º pavimento | 4,109 mm | 4,146 |
+| γz = 1/(1 − ΣP·u / ΣH·z) (15.5.3) | 1,0072 | 1,0073 |
+
+A diferença dos deslocamentos (0,5 % e 0,9 %) é a deformação axial dos pilares, que a conta à mão despreza.
+
 #### O que esta validação não cobre
 
-Pórtico com continuidade entre vigas e pilares (os esforços aqui são isostáticos), segunda ordem, flecha e fissuração,
-laje sobre vigas flexíveis (ver `ConcreteBuildingTests`) e fundações com momento. Esses itens têm testes próprios com
-fontes citadas; um prédio resolvido em livro ainda é o próximo passo da validação.
+Flecha e fissuração, laje como placa sobre vigas flexíveis (ver `ConcreteBuildingTests`) e pórtico com γz acima de 1,1
+(majoração 0,95·γz). Esses itens têm testes próprios com fontes citadas; um prédio resolvido em livro ainda é o
+próximo passo da validação.
 
 ## Aço (NBR 8800)
 
