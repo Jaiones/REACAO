@@ -135,6 +135,37 @@ public sealed class FoundationsModuleTests : IDisposable
 
     // Números de AssociatedFootings (conferidos em AssociatedFootingsTests da frente Concreto); aqui só a ligação da tela.
     [Fact]
+    public async Task Combined_footing_takes_the_second_column_moments_from_the_analysis()
+    {
+        var f = Open();
+        f.Kind = f.Kinds.Single(k => k.Value == FoundationKind.CombinedFooting);
+        (f.Node, f.Node2, f.Span, f.A, f.B, f.Ap, f.Soil, f.N2) = ("1", "4", "5,0", "6,0", "2,0", "0,3", "300", "100");
+
+        // Sem cálculo (linhas digitadas), o pilar 2 entra só com o N2, e a nota diz isso.
+        f.AddLoadCommand.Execute(null);
+        f.Loads[0].N = "100";
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.Contains(_s.L["foundations.note.secondOnlyN"], f.Notes);
+
+        // Vento no topo do pórtico: os dois pés têm momento do mesmo lado, que se soma no solo da associada.
+        var d = _s.Vm.Session.Document;
+        _s.Vm.Session.History.Execute(LoadEdits.AddNodal(d.LoadCases[0].Key, [2], 30, 0, 0));
+        await _s.Vm.RunAnalysisAsync();
+        f.FromModelCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.DoesNotContain(_s.L["foundations.note.secondOnlyN"], f.Notes);
+        var soil = Assert.Single(f.Checks, c => c.Item == "Tensão no solo da sapata associada");
+
+        // A janela dá o mesmo que a verificação da fundação gravada, que lê as reações dos dois nós por combinação.
+        f.SaveCommand.Execute(null);
+        var saved = Reacao.Editor.Results.FoundationChecks.Run(_s.Vm.Session.BuildModel(), _s.Vm.LastResults).Single();
+        var truth = saved.Result.Checks.Single(c => c.Title == "Tensão no solo da sapata associada");
+        Assert.Equal(truth.Utilization.ToString("0.00", _s.L.Culture), soil.Utilization);
+    }
+
+    [Fact]
     public void Edge_and_combined_footings_are_sized_with_the_largest_service_load()
     {
         var f = Open();
