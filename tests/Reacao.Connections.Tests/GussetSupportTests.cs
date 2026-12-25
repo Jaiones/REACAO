@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
@@ -44,5 +45,27 @@ public class GussetSupportTests
         var axis = BracingTemplates.Away(support, c.Node);
         var across = (dir - axis * Vector3.Dot(dir, axis)).Length;
         Assert.Equal(100 * across / yielding.Value, yielding.Verdict!.Utilization, 6);
+    }
+
+    /// <summary>
+    /// Parafusos em linha com cortante e momento no plano da cartela, conta fechada pelo método elástico: 3 parafusos a
+    /// 60 mm, o primeiro a 100 mm da ponta (centro a e = 0,16 m), N = 60 kN, V = 5 kN e M = 2 kN·m na ponta.
+    /// M_c = 2 + 5·0,16 = 2,8 kN·m; Σr² = 2·0,06² = 0,0072 m²; transversal 5/3 + 2,8·0,06/0,0072 = 25,0 kN;
+    /// F = √(20² + 25²) = 32,0 kN no parafuso mais solicitado.
+    /// </summary>
+    [Fact]
+    public void Parafusos_levam_cortante_e_momento_no_plano_da_cartela()
+    {
+        var angle = new Member(1, new Node(1, 0, 0, 0), new Node(2, 1, 0, 0), BracingDesignTests.Profile(ProfileShape.Angle, 60, 80, "b"),
+            Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial());
+        var s = BracingDesign.Section(angle)!;
+        var l = new BraceLayout(3, 0.016, 0.06, 0.035, 0.0095, 0, 0, 0.006);
+        var g = new BraceGeometry(0.065, 0.1, 0.255, 0.255, 0.2, 0.15, 0.3, 0.05);
+        var trail = BracingDesign.Check(s, l, g, angle.Material, 60, 0, 1, shear: 5, moment: 2);
+        var f = trail.All().Single(x => x.Id.EndsWith(".parafuso-resultante", StringComparison.Ordinal));
+        var across = 5.0 / 3 + (2 + 5 * 0.16) * 0.06 / (2 * 0.06 * 0.06);
+        Assert.Equal(Math.Sqrt(20 * 20 + across * across), f.Value, 6);
+        var shear = trail.All().Single(x => x.Title == "Parafuso, corte simples");
+        Assert.Equal(f.Value / shear.Value, shear.Verdict!.Utilization, 6);
     }
 }
