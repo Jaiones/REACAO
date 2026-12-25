@@ -81,16 +81,16 @@ public static partial class AssistantReports
         var checks = new List<ElementCheck>
         {
             new("Inclinação da biela, tg θ entre 0,57 e 2 (22.3.1)", R(r.TanTheta), r.AngleOk),
-            new("Biela junto ao apoio contra fcd3 do nó CCT (22.3.2), aproveitamento", R(r.StrutStress / r.StrutLimit), r.StrutOk),
+            new("Biela junto ao apoio contra fcd3 do nó CCT (22.3.2), aproveitamento", R(r.StrutStress / r.StrutLimit), r.StrutStress <= r.StrutLimit),
         };
+        if (r.VeryShort)
+            checks.Add(new("Consolo muito curto: τwd contra τwu (NBR 9062, 7.3.4.2), aproveitamento", R(r.ShearStress / r.ShearLimit), r.ShearStress <= r.ShearLimit));
         var outside = new List<string> { "ancoragem do tirante (22.5.1.4.1 e 22.5.2.4.3)", "aparelho de apoio" };
         if (hd == 0)
-            outside.Insert(0, "Hd = 0: a força horizontal mínima no topo (NBR 9062) não foi considerada; informe hd");
-        if (r.VeryShort)
-            outside.Insert(0, "a < 0,5·d: consolo muito curto, que a norma prefere pelo atrito-cisalhamento (22.5.1.3), não calculado");
+            outside.Insert(0, "Hd = 0: a força horizontal mínima no topo (NBR 9062, 7.3.9: 0,16·Fd no elastômero a 0,8·Fd na junta a seco) não foi considerada; informe hd");
         return Element(name, checks,
             [new("Força no tirante", R(r.Tie), "kN"), new("Braço z", R(r.Lever), "m"), new("As do tirante", Cm2(r.TieSteel), "cm²"),
-             new("Costura (22.5.1.4.3)", Cm2(r.Stitching), "cm²"), new("Suspensão (22.5.1.4.4)", Cm2(r.Suspension), "cm²")],
+             new("Costura (22.5.1.4.3 e NBR 9062, 7.3.6)", Cm2(r.Stitching), "cm²"), new("Suspensão (22.5.1.4.4)", Cm2(r.Suspension), "cm²")],
             outside);
     }
 

@@ -25,7 +25,7 @@
   "openfoam.results": "Cp médio por pano",
   "openfoam.col.panel": "Pano",
   "openfoam.col.direction": "Direção",
-  "openfoam.unstable": "Cp ainda variando nesta direção",
+  "openfoam.unstable": "não convergiu: a média do Cp ainda variava no fim",
   "openfoam.error.notFound": "OpenFOAM não encontrado. Informe a pasta da instalação ou o etc/bashrc dela (no Windows, use o WSL).",
   "openfoam.error.notReady": "Faltam panos de carga ou os dados de vento do projeto.",
   "openfoam.error.directions": "Marque ao menos uma direção.",

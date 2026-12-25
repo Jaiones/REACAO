@@ -183,7 +183,7 @@ public static class ConnectionSizing
             var batch = Enumerable.Range(start, Math.Min(step, ladder.Count - start)).AsParallel().AsOrdered()
                 .Select(i => (Norm: norm?.Invoke(ladder[i]) ?? 0, Index: i))
                 .Select(x => (x.Norm, Fem: x.Norm > 1 ? null
-                    : new[] { loads }.Concat(also ?? []).SelectMany(l => ConnectionFem.Check(model, ladder[x.Index], ConnectionFem.Analyze(model, ladder[x.Index], l, meshSize))).Where(p => p.Part > 0).ToList()))
+                    : ConnectionFem.AnalyzeEach(model, ladder[x.Index], [loads, .. also ?? []], meshSize).SelectMany(fem => ConnectionFem.Check(model, ladder[x.Index], fem)).Where(p => p.Part > 0).ToList()))
                 .ToList();
             for (var k = 0; k < batch.Count; k++)
             {

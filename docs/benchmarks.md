@@ -1394,6 +1394,30 @@ Os testes estão em `EarlyStopTests`, com as histórias do Cp gravadas em `tests
 No cubo de Silsoe, a média do Cp nas faces laterais, na cobertura e a sotavento ainda anda até 0,1 em trechos de 50
 iterações, até a iteração 800. Por isso a parada não disparou, e o resultado contra o ensaio é o mesmo da rodada inteira.
 
+### Galpão IBLab 10 × 20 m com fechamento lateral (25/12/2026)
+
+Modelo da thread de comparação de memoriais (`galpao-10x20-paredes.reacao`, guardado nos arquivos do projeto), com
+V0 = 30 m/s, categoria III e classe A, rodado na v2506 com 4 núcleos. No arquivo, as águas começam a 0,25 m das paredes
+laterais. O túnel viu a edificação aberta nos beirais e tratou as paredes como panos soltos, e a 0° e 180° o OpenFOAM
+caiu ("No matching patches"). Os valores abaixo são de uma cópia com as águas encostadas nas paredes. Desde então, a
+falha diz na tela que a causa provável é uma fresta entre panos.
+
+| Vento | Pano | Ce do gerador | Cp do OpenFOAM (grossa / média) |
+| --- | --- | --- | --- |
+| 0° | Parede de barlavento | +0,70 | +0,86 / +0,87 |
+| 0° | Parede de sotavento | −0,60 | −0,44 / −0,44 |
+| 0° | Água de barlavento | −0,93 | −0,67 / −0,69 |
+| 0° | Água de sotavento | −0,60 | −0,58 / −0,59 |
+| 0° | Oitão e fachadas | −0,70 | −0,61 a −0,67 |
+| 90° | Fachada de barlavento | +0,70 | +0,85 / +0,86 |
+| 90° | Oitão de barlavento | +0,70 | +0,56 / +0,56 |
+| 90° | Paredes laterais | −0,425 | −0,42 / −0,41 |
+| 90° | Fachada de fundo | −0,30 | −0,15 / −0,18 |
+| 90° | Águas | −0,47 | −0,40 / −0,40 |
+
+O telhado e as paredes de sotavento ficam do lado da segurança. As paredes de barlavento passam a tabela por +0,15 a
++0,17 nas duas malhas, como no prisma (seção acima).
+
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 
 Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
