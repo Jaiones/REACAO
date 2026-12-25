@@ -66,7 +66,9 @@ public sealed class FrameSketch : Control
         // Elevação: abscissa ao longo do pórtico a partir da primeira linha.
         var alongY = m.SketchAlongY;
         var first = m.Lines[0].Start;
-        double A(Vec v) => alongY ? v.Y - first.Y : v.X - first.X;
+        // Torre: o primeiro canto não fica à esquerda; a abscissa parte do canto de menor X.
+        var left = m.IsTower ? m.Lines.Min(l => Math.Min(l.Start.X, l.End.X)) : first.X;
+        double A(Vec v) => alongY ? v.Y - first.Y : v.X - left;
         foreach (var l in m.Lines)
             ctx.DrawLine(l.IsColumn ? col : beam, P(A(new(l.Start.X, l.Start.Y)), l.Start.Z - first.Z), P(A(new(l.End.X, l.End.Y)), l.End.Z - first.Z));
 
