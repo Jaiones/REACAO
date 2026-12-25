@@ -404,6 +404,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         private static SectionForces Clip(SectionForces f) => f.N < 0 ? f with { N = 0 } : f;
     }
 
+    /// <summary>Limite de esbeltez do critério (5.2.8.3 e 5.3.7.2); vazio, inválido ou não positivo = o recomendado pela norma.</summary>
+    private static double? SlendernessLimit(IReadOnlyDictionary<string, string> options, string key) =>
+        options.TryGetValue(key, out var t) && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
+
     private static MemberCheckResult Refuse(Member m, SteelDesignCode? code, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, code, Array.Empty<MemberCheck>(), new[] { new CriteriaIssue(kind, id, message) });
 
@@ -436,9 +440,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (m.Section.Profile?.Arrangement is not null && composite is null)
             return Refuse(m, SteelDesignCode.Nbr8800, "SECAO_PENDENTE", $"Perfil \"{profile.Designation}\" composto: a fachada verifica a dupla cantoneira em T, dois U em I ou em caixão soldado, dois I em caixão ou em cruz, I com chapas laterais, I com platabandas e alveolares, laminados e de peças iguais, por enquanto.");
         if (composite is null && profile.Shape == ProfileShape.RoundBar && m.Section.Profile?.Arrangement is null)
-            return WithPiece(RoundBar(m, profile, steel, design, forces, combinations, length), piece);
+            return WithPiece(RoundBar(m, profile, steel, design, forces, combinations, length, options), piece);
         if (composite is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
-            return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net), piece);
+            return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net, options), piece);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
         var lyingLb = BucklingLengths.Lying(design, length);
         Capacities cap;
@@ -511,14 +515,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
         // Na viga mista a mesa presa à laje pelos conectores impede a flambagem em torno do eixo fraco (L.1): só o eixo forte conta.
         var slenderDesign = mixed is not null ? design with { BucklingZ = BucklingAxis.WithLength(0) } : design;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, design: slenderDesign, length: length) is { Exempt: false } sl)
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, null, slenderDesign, length, SlendernessLimit(options, SlendernessKeys.Tension), SlendernessLimit(options, SlendernessKeys.Compression)) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
                 Id = "nbr8800.esbeltez",
                 Title = sl.Compression ? "Esbeltez da barra comprimida" : "Esbeltez da barra tracionada",
                 Formula = "L/r ≤ (L/r)_lim",
-                Symbols = [new("L/r", sl.Ratio, "", "maior índice de esbeltez da barra"), new("(L/r)_lim", sl.Limit, "", "limite da norma")],
+                Symbols = [new("L/r", sl.Ratio, "", "maior índice de esbeltez da barra"), new("(L/r)_lim", sl.Limit, "", sl.Reference.Item is "5.2.8.3" or "5.3.7.2" ? "limite adotado pelo responsável técnico" : "limite recomendado pela norma")],
                 Value = sl.Ratio,
                 Norm = sl.Reference,
                 Verdict = new TrailVerdict(sl.Ratio <= sl.Limit, sl.Ratio / sl.Limit),
@@ -1359,7 +1363,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// (6.3.3.1: 0,75·A_b·f_u/γ_a2, limitada a A_b·f_y/γ_a1). Compressão, momento ou cortante voltam como erro: a barra
     /// redonda esbelta não é verificada à compressão pela fachada.
     /// </summary>
-    private static MemberCheckResult RoundBar(Member m, CatalogProfile profile, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    private static MemberCheckResult RoundBar(Member m, CatalogProfile profile, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, double length, IReadOnlyDictionary<string, string> options)
     {
         if (combinations.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
@@ -1379,7 +1383,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         void Add(string id, string title, (string C, SectionForces F) at, CalcStep trail) =>
             checks.Add(new MemberCheck(id, title, trail.Norm!, at.C, at.F.X, trail.Verdict?.Utilization ?? 0.0, trail) { Forces = at.F });
         var tension = all.MaxBy(t => t.F.N);
-        var slender = Nbr8800.Slenderness(m, false, d / 4, design, length);
+        var slender = Nbr8800.Slenderness(m, false, d / 4, design, length, SlendernessLimit(options, SlendernessKeys.Tension));
         if (slender is { Exempt: true })
             pretension = new(CriteriaIssueKind.Note, "BARRA_PRETENSIONADA", $"Barra marcada como montada com pré-tensão: fora do limite L/r ≤ 300 (L/r = {slender.Ratio:0}). Condição: a barra deve ser efetivamente tracionada na montagem (esticador, porca ou luva), e isso precisa constar no projeto.", Nbr8800.Ref("5.2.8.1"));
         if (slender is { Exempt: false } sl)
@@ -1388,7 +1392,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 Id = "nbr8800.esbeltez",
                 Title = "Esbeltez da barra tracionada",
                 Formula = "L/r ≤ (L/r)_lim, r = d/4",
-                Symbols = [new("L/r", sl.Ratio, "", "índice de esbeltez"), new("(L/r)_lim", sl.Limit, "", "limite da norma")],
+                Symbols = [new("L/r", sl.Ratio, "", "índice de esbeltez"), new("(L/r)_lim", sl.Limit, "", sl.Reference.Item is "5.2.8.3" or "5.3.7.2" ? "limite adotado pelo responsável técnico" : "limite recomendado pela norma")],
                 Value = sl.Ratio,
                 Norm = sl.Reference,
                 Verdict = new TrailVerdict(sl.Ratio <= sl.Limit, sl.Ratio / sl.Limit),
@@ -1432,7 +1436,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Cantoneira simples laminada: esbeltez, tração (5.2) e compressão como cantoneira conectada por uma aba (5.3.5.4),
     /// pelo comprimento da barra. Flexão não é verificada: com momento, a barra volta como não verificada.
     /// </summary>
-    private static MemberCheckResult SingleAngle(Member m, CatalogProfile profile, AngleSection a, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, bool byName, double length, INetSections? net)
+    private static MemberCheckResult SingleAngle(Member m, CatalogProfile profile, AngleSection a, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, bool byName, double length, INetSections? net, IReadOnlyDictionary<string, string> options)
     {
         if (combinations.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
@@ -1457,14 +1461,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var compression = all.MinBy(t => t.F.N);
         double? nt = null, nc = null;
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, p.Rmin, design, length) is { Exempt: false } sl)
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, p.Rmin, design, length, SlendernessLimit(options, SlendernessKeys.Tension), SlendernessLimit(options, SlendernessKeys.Compression)) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
                 Id = "nbr8800.esbeltez",
                 Title = sl.Compression ? "Esbeltez da barra comprimida" : "Esbeltez da barra tracionada",
                 Formula = "L/r ≤ (L/r)_lim",
-                Symbols = [new("L/r", sl.Ratio, "", "maior índice de esbeltez da barra"), new("(L/r)_lim", sl.Limit, "", "limite da norma")],
+                Symbols = [new("L/r", sl.Ratio, "", "maior índice de esbeltez da barra"), new("(L/r)_lim", sl.Limit, "", sl.Reference.Item is "5.2.8.3" or "5.3.7.2" ? "limite adotado pelo responsável técnico" : "limite recomendado pela norma")],
                 Value = sl.Ratio,
                 Norm = sl.Reference,
                 Verdict = new TrailVerdict(sl.Ratio <= sl.Limit, sl.Ratio / sl.Limit),

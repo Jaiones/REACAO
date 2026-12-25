@@ -58,6 +58,16 @@ public static class CriteriaKeys
     public const string CheckOnly = "checkOnly";
 }
 
+/// <summary>Limites de esbeltez do responsável técnico no lugar dos recomendados (NBR 8800:2024, 5.2.8.3 e 5.3.7.2), nas opções do critério.</summary>
+public static class SlendernessKeys
+{
+    /// <summary>Limite de L/r da barra tracionada; vazio = 300.</summary>
+    public const string Tension = "slenderness.tension";
+
+    /// <summary>Limite de L/r da barra comprimida; vazio = 200.</summary>
+    public const string Compression = "slenderness.compression";
+}
+
 /// <summary>Chaves das opções do critério só para formados a frio (NBR 14762), fora dos campos de <see cref="MemberDesign"/>.</summary>
 public static class ColdFormedKeys
 {
@@ -209,6 +219,14 @@ public static class CriteriaFields
                 Encased(CompositeColumnKeys.BarCover, "eixo das barras de canto à face", "corner bar axis to the face"),
             ]
             : [];
+        // Os limites de esbeltez da NBR 8800 são recomendações: 5.2.8.3 e 5.3.7.2 deixam outro limite ao responsável técnico.
+        CriteriaField Slender(string key, string pt, string en, double value, string item) => new(key, new(pt, en, null), CriteriaFieldKind.Number, string.Empty, null,
+            new($"Limite de L/r que o responsável técnico adota no lugar do recomendado ({value:0}). Vazio: {value:0}.",
+                $"L/r limit adopted by the engineer of record instead of the recommended one ({value:0}). Empty: {value:0}.", Nbr8800.Ref(item)));
+        CriteriaField[] slender = code == SteelDesignCode.Nbr8800
+            ? [Slender(SlendernessKeys.Tension, "Esbeltez da barra tracionada: limite de L/r", "Tension member slenderness: L/r limit", 300, "5.2.8.3"),
+                Slender(SlendernessKeys.Compression, "Esbeltez da barra comprimida: limite de L/r", "Compression member slenderness: L/r limit", 200, "5.3.7.2")]
+            : [];
         var by = Buckling(CriteriaKeys.BucklingY, "y");
         var bz = Buckling(CriteriaKeys.BucklingZ, "z");
         var top = new CriteriaField(DeflectionKeys.ColumnTopRatio, new("Topo do pilar: n de H/n", "Column top: n of H/n", null), CriteriaFieldKind.Number, string.Empty, null,
@@ -216,12 +234,12 @@ public static class CriteriaFields
                 "Horizontal displacement of the column top relative to its base in the serviceability combinations. Empty: H/300 for one storey; H/400 and h/500 between floors for two or more.", annexB));
         return role switch
         {
-            MemberRole.Column => [by, bz, skip, cb, top, .. filled, checkOnly],
+            MemberRole.Column => [by, bz, skip, cb, top, .. filled, .. slender, checkOnly],
             MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, checkOnly],
             MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, checkOnly],
-            MemberRole.Brace => [by, bz, skip, checkOnly],
-            MemberRole.Tie => [pretensioned, checkOnly],
-            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, checkOnly],
+            MemberRole.Brace => [by, bz, skip, .. slender, checkOnly],
+            MemberRole.Tie => [pretensioned, .. slender, checkOnly],
+            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, .. slender, checkOnly],
         };
     }
 }

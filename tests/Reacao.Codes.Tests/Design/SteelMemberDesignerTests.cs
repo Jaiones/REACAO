@@ -245,6 +245,35 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Limite_de_esbeltez_da_tracao_pode_vir_do_responsavel_tecnico()
+    {
+        // NBR 8800:2024, 5.2.8.1 recomenda L/r ≤ 300 e 5.2.8.3 deixa outro limite ao responsável técnico. W 460 x 52 tracionado
+        // de 12 m: L/r = 12/r_y passa de 300; com o limite de 400 do critério, o aproveitamento é (12/r_y)/400 (5.2.8.3).
+        StructuralModel Tie(Dictionary<string, string>? options)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 12, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Tie },
+                Criterion = options is null ? null : new CriterionLink("contravento") { Options = options },
+            });
+            return model;
+        }
+
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 50, 0, 0, 0, 0, 0), new(12, 50, 0, 0, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var ratio = 12 / Math.Sqrt(W460.Properties.Iy / W460.Properties.Area);
+        Assert.InRange(ratio, 300, 400);
+
+        var standard = Assert.Single(new SteelMemberDesigner().Check(Tie(null), forces)).Checks.Single(c => c.Id == "nbr8800.esbeltez");
+        Assert.Equal(ratio / 300, standard.Utilization, 6);
+        Assert.Equal("5.2.8.1", standard.Reference.Item);
+
+        var adopted = Assert.Single(new SteelMemberDesigner().Check(Tie(new() { [SlendernessKeys.Tension] = "400" }), forces)).Checks.Single(c => c.Id == "nbr8800.esbeltez");
+        Assert.Equal(ratio / 400, adopted.Utilization, 6);
+        Assert.Equal("5.2.8.3", adopted.Reference.Item);
+    }
+
+    [Fact]
     public void Viga_mista_com_compressao_residual_nao_reprova_na_esbeltez_do_eixo_fraco()
     {
         // NBR 8800:2024, 5.3.4 e Anexo L: W 460 x 52 mista, 9 m. Sem a laje, L/r_y = 9/0,0306 ≈ 294 > 200 reprovaria a
