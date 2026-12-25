@@ -56,12 +56,13 @@ public class ConnectionFemChecksTests
         Assert.Contains(checks, c => c.Part == -2 && c.Title.Contains("pressão de contato"));
         Assert.Equal(new[] { -4, -2, -1, 2 }, checks.Where(c => c.Title.StartsWith("Tensão")).Select(c => c.Part).Order());
 
-        // A solda leva toda a cortante; o pior elo passa da média V/ℓ num filete (F_w,Rd por metro = 0,6·0,7·d_w·f_w/γ_w2).
+        // A solda leva toda a cortante; a pior janela de ±50 mm fica acima da média dos dois cordões, V/2 por cordão de ℓ
+        // (F_w,Rd por metro = 0,6·0,7·d_w·f_w/γ_w2), e abaixo do dobro de V/ℓ num cordão só.
         var welds = fem.WeldLinks.Select(w => (w, f: fem.Result.MemberEnd(w.Member), m: fem.Mesh.Members.First(x => x.Id == w.Member))).ToList();
         var vertical = welds.Sum(x => { var r = x.m.LocalAxes(); return r[0, 2] * x.f.FxJ + r[1, 2] * x.f.FyJ + r[2, 2] * x.f.FzJ; });
         Assert.Equal(v, Math.Abs(vertical), v * 0.02);
         var average = v / sp.Weld.Length / (0.6 * 0.7 * sp.Weld.Leg * sp.Weld.ElectrodeStrength / 1.35);
-        Assert.InRange(checks.Single(c => c.Part == 4).Utilization, 0.9 * average, 2 * average);
+        Assert.InRange(checks.Single(c => c.Part == 4).Utilization, 0.5 * average, 2 * average);
 
         // Mola do parafuso (8.8b): o deslocamento entre os dois lados é F/k, k = 1/(d_M16/(8·d²·f_ub) + Σ d_M16/(22,5·t·d·f_u))
         // (relatório de cálculo do CYPE Connect, 2022, eqs. 1.7 e 1.10; EN 1993-1-8, tabela 6.11), chapa de 9,5 mm em

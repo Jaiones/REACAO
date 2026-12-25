@@ -40,8 +40,11 @@ public static class ConnectionDefaults
         var beam = model.Members.FirstOrDefault(m => m.Id == supportedMember);
         var depth = (beam is null ? null : ConnectionChecks.Dimension(beam, "d")) ?? 0.300;
         var flange = (beam is null ? null : ConnectionChecks.Dimension(beam, "bf")) ?? 0.150;
+        var tf = (beam is null ? null : ConnectionChecks.Dimension(beam, "tf")) ?? 0;
+        // A chapa tem a altura da viga: a alma vai soldada na altura livre toda (SCI P358: na chapa de extremidade, a solda da alma vai na altura da chapa),
+        // senão a alma junto à solda governa a viga pesada (prédio de 8 pavimentos, 22/12).
         return new(id, node, supportingMember, supportedMember, face, new ConnectionPlate(Plate, Math.Max(flange + 0.020, 0.180), depth, Steel), bolts,
-            Weld with { Length = flange }, Weld with { Length = Height(bolts) });
+            Weld with { Length = flange }, Weld with { Length = Math.Max(Height(bolts), depth - 2 * tf) });
     }
 
     /// <summary>

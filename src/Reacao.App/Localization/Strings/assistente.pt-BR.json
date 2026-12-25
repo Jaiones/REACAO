@@ -92,6 +92,7 @@
   "gen.shed.summary.girts": "Mais {0} longarinas de fechamento.",
   "gen.shed.invalid": "Medidas do galpão: digite números (módulos como nos eixos, 5x6).",
   "gen.shed.done": "Galpão gerado: {0} barras. Dá para desfazer (Ctrl+Z).",
+  "gen.shed.roofLive": "Sobrecarga de 0,25 kN/m² nos panos da cobertura (NBR 8800, Anexo B); ajuste no caso se precisar.",
   "gen.shed.panels": "Panos de carga nas paredes e na cobertura (para o vento e cargas de área)",
   "gen.kind.space": "Prédio (pórtico espacial)",
   "gen.spansY": "Vãos ao longo de Y (m)",

@@ -93,7 +93,7 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
         Assert.True(g.IsShed);
         Assert.StartsWith("U", g.PurlinSection!.Name, StringComparison.Ordinal);
-        Assert.StartsWith("L", g.BraceSection!.Name, StringComparison.Ordinal);
+        Assert.Equal("Redondo 12,70", g.BraceSection!.Name); // X de barra redonda no galpão (a cantoneira reprovava na esbeltez)
 
         // 20 m de vão, 5 módulos de 6 m, pilar 6 m, cumeeira 7,5 m, 4 trechos por água: as mesmas linhas do Editor.
         var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4);

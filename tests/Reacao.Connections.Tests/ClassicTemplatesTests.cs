@@ -86,7 +86,7 @@ public class ClassicTemplatesTests
         Assert.Contains(checks, x => x.Part == 3);
 
         // Dimensionamento: o filete sobe com o momento até as soldas e os enrijecedores passarem.
-        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -100), new Vector3(0, -150, 0)) };
+        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -150), new Vector3(0, -225, 0)) };
         var sized = ConnectionSizing.SizeByFem(model, ClassicTemplates.WeldLegs.Select(leg => ClassicTemplates.WeldedBeam(model, 1, 1, 1, 2, leg)), loads, 0.06);
         Assert.True(sized.Operations.OfType<WeldOperation>().First().Weld.Leg > 0.006);
         Assert.All(ConnectionFem.Check(model, sized, ConnectionFem.Analyze(model, sized, loads, 0.06)).Where(x => x.Part > 0), x => Assert.True(x.Ok, x.Title));
@@ -388,8 +388,8 @@ public class ClassicTemplatesTests
         var model = Portal();
         var c = ClassicTemplates.ApexHaunch(model, 1, 2, 2, 3, thickness: 0.0125);
         var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(3, new Vector3(0, 0, -40), new Vector3(0, -60, 0)) }, 0.025);
-        // Solda chapa–mesas de cada lado (op. 5 na viga 2 e op. 15 na viga 3): elos junto à mesa de cima (z ≈ 7 + 0,225 m).
-        foreach (var op in new[] { 5, 15 })
+        // Solda chapa–mesas de cada lado (op. 5 na viga 2 e op. 16 na viga 3): elos junto à mesa de cima (z ≈ 7 + 0,225 m).
+        foreach (var op in new[] { 5, 16 })
         {
             Assert.Contains(r.WeldLinks, w => w.Operation == op && w.Point.Z > 7.17);
         }
