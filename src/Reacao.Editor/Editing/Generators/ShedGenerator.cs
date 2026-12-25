@@ -14,7 +14,7 @@ public static partial class GeneratorEdits
     /// os pilaretes de oitão (função de pilar, girados para o vento no oitão).
     /// </summary>
     public readonly record struct ShedLine(Vec3 Start, Vec3 End, MemberRole Role, int Piece = -1, bool SagRod = false, bool Girt = false,
-        bool Post = false, bool Mezzanine = false, bool SlottedEnd = false, bool Crane = false);
+        bool Post = false, bool Mezzanine = false, bool SlottedEnd = false, bool Crane = false, bool Strut = false);
 
 /// <summary>
 /// Ponte rolante do galpão: em cada nave, um caminho de rolamento junto a cada fila de pilares, na altura
@@ -80,6 +80,21 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             }
 
             pieces += nave.Where(l => l.Piece >= 0).Select(l => l.Piece + 1).DefaultIfEmpty(0).Max();
+        }
+
+        // Fila de pilares do meio, sem parede: escora longitudinal a meia altura em todos os módulos e X nos módulos das
+        // pontas, como nas paredes. Sem ela o pilar fica livre na altura toda fora do plano do pórtico.
+        var ys = Cumulative(bays).ToList();
+        for (var k = 1; k < naves; k++)
+        {
+            Vec3 At(double y, double z) => origin + new Vec3(span * k, y, z);
+            for (var i = 0; i + 1 < ys.Count; i++)
+                lines.Add(new(At(ys[i], eave / 2), At(ys[i + 1], eave / 2), MemberRole.Brace, Strut: true));
+            foreach (var i in new[] { 0, ys.Count - 2 }.Distinct())
+            {
+                lines.Add(new(At(ys[i], 0), At(ys[i + 1], eave), MemberRole.Tie));
+                lines.Add(new(At(ys[i], eave), At(ys[i + 1], 0), MemberRole.Tie));
+            }
         }
 
         if (crane)
@@ -165,10 +180,12 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         {
             foreach (var right in new[] { false, true })
             {
-                // Pilar sem parede (fila do meio entre naves) se divide nas longarinas do oitão, nos pórticos das pontas.
-                var wall = (right ? rightWall : leftWall) || gableEnds && (k == 0 || k == frames.Count - 1);
+                // Pilar sem parede (fila do meio entre naves) se divide na escora longitudinal a meia altura e, nos pórticos
+                // das pontas, também nas longarinas do oitão.
+                var outer = right ? rightWall : leftWall;
+                var wall = outer || gableEnds && (k == 0 || k == frames.Count - 1);
                 // O pilar da esquerda se divide também na viga do mezanino; os dois, no consolo da ponte rolante.
-                var heights = (wall ? girts : []).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
+                var heights = (wall ? girts : []).Concat(outer ? [] : [eave / 2]).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
                     .Distinct().Order().Prepend(0.0).Append(eave).ToList();
                 for (var h = 0; h + 1 < heights.Count; h++)
                     lines.Add(new(Base(frames[k], right) + new Vec3(0, 0, heights[h]), Base(frames[k], right) + new Vec3(0, 0, heights[h + 1]),
@@ -344,6 +361,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                     MemberRole.Purlin when l.Girt => girt ?? purlin,
                     MemberRole.Purlin => purlin,
                     _ when l.SagRod => sagRod ?? brace,
+                    _ when l.Strut => girt ?? purlin,
                     _ => brace,
                 };
                 var id = d.NextMemberId;
