@@ -88,6 +88,13 @@ public sealed class IfcPhysicalTests
         Assert.Equal("C25", MaterialOf(footing));
         Assert.Equal("steel", ((IfcMaterial)elements["Barra 1"].HasAssociations.OfType<IfcRelAssociatesMaterial>().Single().RelatingMaterial).Category);
 
+        // Tipo predefinido em cada classe, e contorno fechado pelo mesmo ponto (regra GEM111 do validador da buildingSMART).
+        Assert.Equal(IfcColumnTypeEnum.COLUMN, ((IfcColumn)elements["Barra 1"]).PredefinedType);
+        Assert.Equal(IfcBeamTypeEnum.BEAM, ((IfcBeam)elements["Barra 2"]).PredefinedType);
+        Assert.Equal(IfcSlabTypeEnum.FLOOR, ((IfcSlab)elements["Laje L1"]).PredefinedType);
+        Assert.Equal(IfcWallTypeEnum.SOLIDWALL, ((IfcWall)elements["Parede 2"]).PredefinedType);
+        Assert.All(db.OfType<IfcPolyline>(), l => Assert.Same(l.Points[0], l.Points[^1]));
+
         // O analítico não muda: nenhuma peça física nele.
         Assert.DoesNotContain("IFCBEAM(", IfcExporter.Export(Frame()).Text, StringComparison.Ordinal);
     }
@@ -214,5 +221,31 @@ public sealed class IfcPhysicalTests
         var solid = (IfcExtrudedAreaSolid)beam.Representation.Representations.Single().Items.Single();
         Assert.Equal(6 - 0.02, solid.Depth, 12);
         Assert.Equal(0.02, ((IfcAxis2Placement3D)((IfcLocalPlacement)beam.ObjectPlacement).RelativePlacement).Location.Coordinates[0], 12);
+    }
+
+    /// <summary>
+    /// Função da barra decide a classe (a diagonal inclinada com função de viga é viga), e a armadura adotada vai como texto
+    /// no elemento, com aviso: o modelo não guarda a posição das barras.
+    /// </summary>
+    [Fact]
+    public void Role_sets_the_class_and_adopted_reinforcement_goes_as_text()
+    {
+        var model = Frame();
+        var rafter = model.FindMember(3)!;
+        model.ReplaceMember(new Member(3, rafter.Start, rafter.End, rafter.Section, rafter.Material) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.Reinforcements = [new MemberReinforcement(2) { Bottom = new BarSet(3, 0.016), Stirrups = new StirrupSet(0.0063, 0.15) }];
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.008, 0.15) }];
+        var export = IfcPhysicalExporter.Export(model, I);
+        Assert.Contains(export.Warnings, w => w.StartsWith("2 armadura(s)", StringComparison.Ordinal));
+        var db = new DatabaseIfc(new StringReader(export.Text));
+        var elements = db.OfType<IfcBuiltElement>().ToDictionary(e => e.Name);
+        Assert.IsType<IfcBeam>(elements["Barra 3"]);
+
+        string? Value(string element, string name) => elements[element].IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>()
+            .Where(x => x.Name == IfcNames.ReinforcementSet).SelectMany(x => x.HasProperties.Values).OfType<IfcPropertySingleValue>()
+            .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value as string;
+        Assert.Equal("3 Ø 16 mm", Value("Barra 2", "Inferior"));
+        Assert.Equal("Ø 6,3 mm c/ 15 cm, 2 ramos", Value("Barra 2", "Estribos"));
+        Assert.Equal("Ø 8 mm c/ 15 cm", Value("Laje L1", "Inferior X"));
     }
 }
