@@ -70,6 +70,41 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Armadura_editada_confere_as_duas_faces_e_o_estribo_com_torcao()
+    {
+        // Viga 20 × 50 com 120 kN·m no vão e −100 kN·m no apoio: 4 φ16 embaixo atendem e 2 φ10 em cima não. Antes só a face
+        // da flexão que governa (a de baixo) era comparada, e a viga saía "atende".
+        SectionForces[] stations = [new(0, 0, 0, 100, 0, -100, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -100, 0, 0, 0)];
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(4, 0.016), Top = new BarSet(2, 0.010) }];
+        var need = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 100, new ConcreteDesignParameters(30)).As;
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces(stations)));
+        Assert.Equal(need / (2 * Math.PI * 0.01 * 0.01 / 4), r.Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization, 9);
+        Assert.Equal(CheckStatus.Fails, r.Status);
+
+        // Estribo φ6,3 c/ 15 de dois ramos: chega para a cortante e não para ela com 12 kN·m de torção.
+        model.Reinforcements = [new MemberReinforcement(1) { Stirrups = new StirrupSet(0.0063, 0.15) }];
+        double Hoops(double t) => Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces(stations.Select(f => f with { T = t }).ToArray())))
+            .Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization;
+        Assert.True(Hoops(0) < 1);
+        var c = new ConcreteDesignParameters(30);
+        var branch = BeamShear.ModelI(0.20, 0.455, 100, c).AswPerS / 2 + BeamTorsion.Design(0.20, 0.50, 0.045, 12, c).A90PerS;
+        Assert.Equal(branch / (Math.PI * 0.0063 * 0.0063 / 4 / 0.15), Hoops(12), 9);
+        Assert.True(Hoops(12) > 1);
+    }
+
+    [Fact]
+    public void Torcao_soma_com_a_cortante_da_pior_ponta()
+    {
+        // Torção constante e cortante maior na ponta final: V/VRd2 + T/TRd2 vale lá, qualquer que seja o sentido da barra.
+        SectionForces[] stations = [new(0, 0, 0, 40, 10, 0, 0), new(5, 0, 0, -160, 10, 0, 0)];
+        var c = new ConcreteDesignParameters(30);
+        var u = 160 / BeamShear.ModelI(0.20, 0.455, 160, c).VRd2 + 10 / BeamTorsion.Design(0.20, 0.50, 0.045, 10, c).TRd2;
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), new Forces(stations)));
+        Assert.Equal(u, r.Checks.Single(k => k.Id == "TORCAO").Utilization, 9);
+    }
+
+    [Fact]
     public void TeeBeamUsesTheFlangeForPositiveMomentAndTheWebForNegative()
     {
         // T 20x60 mesa 80x12 do catálogo, C30: M+ = 200 kN·m com a mesa comprimida, M− = −150 kN·m no retângulo 20 × 60.
