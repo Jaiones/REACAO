@@ -873,6 +873,7 @@ public static class PanelMesher
                 Design = m.Design,
                 Criterion = m.Criterion,
                 Placement = m.Placement,
+                WindExtraWidth = m.WindExtraWidth,
             };
             pieces.Add(model.AddMember(piece));
             parts.Add((piece, t0, t1));
