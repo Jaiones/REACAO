@@ -44,6 +44,7 @@ public static class ModelScan
                 "CASCAS" => d.Shells.Count + d.Plates.Count, // as lajes viram cascas no cálculo
                 "SOLIDOS" => d.Solids.Count,
                 "RESTRICOES" => d.RigidBodies.Count + d.EqualConstraints.Count,
+                "ESTACAS" => d.PileGroups.Count,
                 "DIAFRAGMAS" => d.Diaphragms.Count,
                 "CARGAS" => d.LoadCases.Sum(x => x.Loads.Count),
                 _ => null,
