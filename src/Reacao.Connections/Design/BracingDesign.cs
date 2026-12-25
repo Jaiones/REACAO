@@ -221,7 +221,7 @@ public static class BracingDesign
     /// Verifica a ligação da diagonal na cartela para a tração e a compressão de cálculo (kN, valores positivos).
     /// Devolve a trilha; o passo raiz traz o veredito e o maior aproveitamento.
     /// </summary>
-    /// <param name="shear">Cortante na ponta, no plano da cartela (kN, valor absoluto): vai aos parafusos.</param>
+    /// <param name="shear">Cortante na ponta, no plano da cartela (kN, valor absoluto): vai aos parafusos ou aos cordões do tubo soldado no rasgo.</param>
     /// <param name="moment">Momento na ponta, no plano da cartela (kN·m, valor absoluto): com o da cortante até o centro dos
     /// parafusos, vai a eles pelo método elástico.</param>
     public static CalcStep Check(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
@@ -361,7 +361,37 @@ public static class BracingDesign
         {
             var cords = s.Tube ? 4 * tabs : 2 * legs;
             var what = tabbed ? $"Solda da{(sandwich ? "s chapas" : " chapa")} no rasgo do tubo, por cordão" : s.Tube ? "Solda do tubo na cartela, por cordão" : "Solda da diagonal na cartela, por cordão";
-            root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(l.WeldLength, l.WeldLeg), Fw, force: n / cords).Trail.Titled(what));
+            var cord = n / cords;
+            if (s.Tube && l.Welded && (shear > 0 || moment > 0) && l.WeldLength > 0)
+            {
+                // Tubo no rasgo: quatro cordões ao longo do eixo, dois em cada parede, a ±a do eixo no plano da cartela. Método elástico
+                // do grupo de linhas: momento no centro dos cordões, M + V·e, com I_p = 4·(L³/12 + L·a²) por unidade de garganta.
+                // shortcut: a = metade da largura do catálogo (tubo quadrado ou circular); no retangular deitado vale a outra face.
+                var (lw, a) = (l.WeldLength, s.Width / 2);
+                var e = g.TubeEnd + lw / 2;
+                var mc = moment + shear * e;
+                var ip = 4 * (lw * lw * lw / 12 + lw * a * a);
+                var fx = n / (4 * lw) + mc * a / ip;
+                var fy = shear / (4 * lw) + mc * (lw / 2) / ip;
+                cord = Math.Sqrt(fx * fx + fy * fy) * lw;
+                root.Add(new CalcStep
+                {
+                    Id = Prefix + ".solda-resultante",
+                    Title = "Força no cordão mais solicitado (normal, cortante e momento no plano da cartela)",
+                    Formula = "F = L·√[(N/4L + (M + V·e)·a/I_p)² + (V/4L + (M + V·e)·(L/2)/I_p)²], I_p = 4·(L³/12 + L·a²)",
+                    Symbols = new[]
+                    {
+                        new TrailSymbol("N", n, "kN", "normal"), new TrailSymbol("V", shear, "kN", "cortante no plano"),
+                        new TrailSymbol("M", moment, "kN·m", "momento no plano, na ponta"), new TrailSymbol("e", e, "m", "da ponta ao centro dos cordões"),
+                        new TrailSymbol("L", lw, "m", "cordão"), new TrailSymbol("a", a, "m", "do eixo ao cordão"),
+                    },
+                    Value = cord,
+                    Unit = "kN",
+                    Books = new[] { new BookReference("pfeil-2009", "Ligações excêntricas por solda, método elástico") },
+                });
+            }
+
+            root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(l.WeldLength, l.WeldLeg), Fw, force: cord).Trail.Titled(what));
             if (s.Tube)
             {
                 var wall = cords * l.WeldLength * s.Thickness;
@@ -1449,7 +1479,7 @@ public static class BracingDesign
             {
                 // Parafusos em linha levam a cortante e o momento no plano da cartela; o resto segue em "Esforços não verificados".
                 var supportMember = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
-                var planes = braces.Where(b => supportMember is not null && b.Brace.Id != supportMember.Id && !b.Layout.Welded && b.Layout.Bolts >= 2
+                var planes = braces.Where(b => supportMember is not null && b.Brace.Id != supportMember.Id && (b.Layout.Welded ? b.Section.Tube : b.Layout.Bolts >= 2)
                         && b.Section.Shape != BraceShape.ISection)
                     .ToDictionary(b => b.Brace.Id, b => BracingTemplates.GussetNormal(model, c.Node, b.Brace, supportMember!));
                 var checks = braces.Select(brace =>

@@ -68,4 +68,29 @@ public class GussetSupportTests
         var shear = trail.All().Single(x => x.Title == "Parafuso, corte simples");
         Assert.Equal(f.Value / shear.Value, shear.Verdict!.Utilization, 6);
     }
+
+    /// <summary>
+    /// Tubo soldado no rasgo com cortante e momento no plano da cartela, conta fechada pelo método elástico do grupo de linhas:
+    /// quatro cordões de L = 0,12 m a a = d/2 do eixo, começando em 0,2 m da ponta (centro a e = 0,26 m), N = 80 kN, V = 4 kN e
+    /// M = 1,5 kN·m. M_c = 1,5 + 4·0,26 = 2,54 kN·m; I_p = 4·(L³/12 + L·a²); f_x = N/4L + M_c·a/I_p, f_y = V/4L + M_c·(L/2)/I_p;
+    /// F = L·√(f_x² + f_y²) no cordão mais solicitado.
+    /// </summary>
+    [Fact]
+    public void Tubo_soldado_no_rasgo_leva_cortante_e_momento_aos_cordoes()
+    {
+        var tube = new Member(1, new Node(1, 0, 0, 0), new Node(2, 1, 0, 0), BracingDesignTests.Profile(ProfileShape.CircularTube, 80, 120, "d"),
+            Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial());
+        var s = BracingDesign.Section(tube)!;
+        var l = new BraceLayout(0, 0, 0, 0, 0.0095, 0.006, 0.12, 0.006);
+        var g = new BraceGeometry(0.15, 0.2, 0.3, 0.2, 0.2, 0.15, 0.3, 0.05);
+        var trail = BracingDesign.Check(s, l, g, tube.Material, 80, 0, 1, shear: 4, moment: 1.5);
+        var (lw, a) = (0.12, s.Width / 2);
+        var mc = 1.5 + 4 * (0.2 + lw / 2);
+        var ip = 4 * (lw * lw * lw / 12 + lw * a * a);
+        var expected = lw * Math.Sqrt(Math.Pow(80 / (4 * lw) + mc * a / ip, 2) + Math.Pow(4 / (4 * lw) + mc * (lw / 2) / ip, 2));
+        Assert.Equal(expected, trail.All().Single(x => x.Id.EndsWith(".solda-resultante", StringComparison.Ordinal)).Value, 6);
+        var plain = BracingDesign.Check(s, l, g, tube.Material, 80, 0, 1).All().Single(x => x.Title == "Solda do tubo na cartela, por cordão");
+        var weld = trail.All().Single(x => x.Title == "Solda do tubo na cartela, por cordão");
+        Assert.Equal(expected / 20, weld.Verdict!.Utilization / plain.Verdict!.Utilization, 6);
+    }
 }
