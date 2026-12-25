@@ -126,13 +126,23 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
 
         IsBusy = true;
         Message = _l.Format("optgroups.progress", 1);
-        var progress = new Progress<string>(n => { if (!run.IsCancellationRequested) Message = _l.Format("optgroups.progress", n); });
+        // O Progress entrega na thread do pool, e um aviso atrasado chegava depois do fim e apagava a mensagem final.
+        var gate = new object();
+        var finished = false;
+        var progress = new Progress<string>(n =>
+        {
+            lock (gate)
+                if (!finished && !run.IsCancellationRequested)
+                    Message = _l.Format("optgroups.progress", n);
+        });
         try
         {
             var analyze = _analyze ?? (Linear is { HasResults: true } linear && !SecondOrder
                 ? d => ReferenceEquals(d, _document) ? new Reacao.Editor.Results.ResultDesignForces(linear) : GroupOptimizer.Analyze(d)
                 : null);
             var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio, secondOrder: SecondOrder), run.Token);
+            lock (gate)
+                finished = true;
             foreach (var g in result.Groups)
                 Rows.Add(new GroupOptimizeRow(g));
             Totals = _l.Format("optgroups.totals", result.MassBefore.ToString("N0", _l.Culture), result.MassAfter.ToString("N0", _l.Culture),
@@ -143,7 +153,7 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
                     ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))
                     : "")
                 // A troca termina na P-Delta; quando ela não fecha todas as combinações, o resultado é de 1ª ordem e a tela avisa.
-                + (result.SecondOrder ? "" : " " + _l["optgroups.firstOrder"])
+                + (result.SecondOrder ? "" : " " + _l[SecondOrder ? "optgroups.pDeltaLost" : "optgroups.firstOrder"])
                 + (result.ConnectionsLost.Count > 0 ? " " + _l.Format("optgroups.connectionsLost", string.Join(", ", result.ConnectionsLost)) : "")
                 + (result.JointGroups.Count > 0 ? " " + _l.Format("optgroups.jointGroups", string.Join(", ", result.JointGroups)) : "");
         }

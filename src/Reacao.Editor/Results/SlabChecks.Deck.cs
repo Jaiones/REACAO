@@ -56,7 +56,10 @@ public static partial class SlabChecks
             // A faixa já leva a flexão da laje mista inteira (a capa em casca fica só com a membrana, ADR 00199).
             return (Result: Nbr8800CompositeSlabStrip.Check(id, sys, data, span, forces), Span: span);
         }).ToList();
-        foreach (var (r, span) in checkedStrips)
+        // Faixa sem verificação (sem esforços) vem antes das que passam: a laje não sai "atende" com parte dela sem conta.
+        if (checkedStrips.FirstOrDefault(x => x.Result.Checks.Count == 0) is { Result: not null } unread)
+            worst = unread;
+        else foreach (var (r, span) in checkedStrips)
         {
             if (worst is null || r.Utilization > worst.Value.Result.Utilization)
                 worst = (r, span);

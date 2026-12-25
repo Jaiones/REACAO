@@ -30,6 +30,9 @@ public interface IDialogs
 
     /// <summary>Quadro do cálculo anterior ao lado do atual.</summary>
     Task ShowRunComparisonAsync(string title, IReadOnlyList<ViewModels.RunComparisonRow> rows) => Task.CompletedTask;
+
+    /// <summary>Pergunta de sim ou não; verdadeiro só quando o usuário escolhe <paramref name="yes"/>.</summary>
+    Task<bool> AskYesNoAsync(string title, string message, string yes, string no) => Task.FromResult(false);
 }
 
 /// <summary>Seleção de arquivos .reacao. Devolve nulo se o usuário cancelar.</summary>

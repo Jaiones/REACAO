@@ -99,6 +99,14 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         return choice;
     }
 
+    public async Task<bool> AskYesNoAsync(string title, string message, string yes, string no)
+    {
+        var answer = false;
+        var dialog = Build(title, message, (yes, true, () => answer = true), (no, false, () => answer = false));
+        await Escapable(dialog).ShowDialog(owner);
+        return answer;
+    }
+
     public async Task ShowErrorAsync(string title, string message)
     {
         var dialog = Build(title, message, (l["dialog.ok"], true, () => { }));

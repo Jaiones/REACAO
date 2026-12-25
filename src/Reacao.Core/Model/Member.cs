@@ -331,6 +331,12 @@ public sealed class Member
     /// </summary>
     public SectionPlacement? Placement { get; init; }
 
+    /// <summary>
+    /// Largura somada à da seção só na área exposta ao vento (m, ≥ 0; formato 45, ADR 0269): cordão de luzes, cabos
+    /// presos, revestimento. Não muda rigidez nem peso.
+    /// </summary>
+    public double WindExtraWidth { get; init; }
+
     /// <summary>Cópia da barra com outras ligações nas pontas (o resto igual).</summary>
     public Member WithConnections(EndConnection atStart, EndConnection atEnd) => Copy(atStart, atEnd, Modifiers);
 
@@ -355,6 +361,7 @@ public sealed class Member
             Design = Design,
             Criterion = Criterion,
             Placement = Placement,
+            WindExtraWidth = WindExtraWidth,
         };
 
     /// <summary>Posição da extremidade inicial da barra deformável (nó + trecho rígido).</summary>

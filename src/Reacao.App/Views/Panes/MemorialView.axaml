@@ -19,6 +19,7 @@
     <TextBlock Text="{l:Tr memorial.levels.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
     <StackPanel Orientation="Horizontal" Spacing="10">
       <Button Content="{l:Tr memorial.generate}" Command="{Binding GenerateCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}" />
+      <Button Content="{l:Tr memorial.generatePdf}" Command="{Binding GeneratePdfCommand}" IsEnabled="{Binding !IsBusy}" />
       <TextBlock Text="{Binding Message}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" />
     </StackPanel>
   </StackPanel>

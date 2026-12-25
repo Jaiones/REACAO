@@ -13,6 +13,7 @@
   "checks.col.combination": "Combinação",
   "checks.col.status": "Situação",
   "checks.status.Ok": "atende",
+  "checks.status.OkWarning": "atende, com aviso",
   "checks.status.Fails": "não atende",
   "checks.status.NotChecked": "não verificada",
   "checks.trail": "Trilha de cálculo",

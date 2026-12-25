@@ -25,6 +25,9 @@ public static class RhsJointDesign
     private static readonly NormReference K = new("EN 1993-1-8", "2005", "7.5.2.1", "Tabela 7.10");
     private static readonly NormReference T = new("EN 1993-1-8", "2005", "7.5.2.1", "Tabela 7.11");
 
+    /// <summary>Id do passo de aviso: resistência limitada por calibração própria, fora do texto da norma.</summary>
+    public const string WarningId = Prefix + ".aviso";
+
     /// <summary>k_n = 1,3 − 0,4·n/β ≤ 1 com o banzo comprimido (n &gt; 0); 1 tracionado.</summary>
     public static double Kn(double n, double beta) => n > 0 ? Math.Min(1, 1.3 - 0.4 * n / beta) : 1;
 
@@ -136,6 +139,24 @@ public static class RhsJointDesign
             Verdict = new TrailVerdict(worst == 0, worst),
         });
 
+        // Ponte OpenSees (25/12): dentro do domínio da tabela 7.8, com β < 0,6 e b₀/t₀ > 15 o modelo de cascas colapsou (3% de
+        // b₀) a até 0,76 da tabela 7.10. Decisão do João (25/12): a face fica limitada também por 1/3 da tabela 7.10 + 2/3 da 7.11.
+        var calibrated = k && beta < 0.6 && b0 / t0 > 15;
+        if (calibrated)
+        {
+            root.Add(new CalcStep
+            {
+                Id = WarningId,
+                Title = "Face do banzo limitada por 1/3 da tabela 7.10 e 2/3 da 7.11 (calibração do Reação)",
+                Symbols = new[] { new TrailSymbol("β", beta, "", "< 0,6"), new TrailSymbol("b₀/t₀", b0 / t0, "", "> 15") },
+                Norm = K,
+                Comment = "Nó K/N dentro do domínio da tabela 7.8, mas na faixa β < 0,6 com b₀/t₀ > 15 a conferência com elementos finitos de casca "
+                    + "(OpenSees, colapso a 3% de b₀) achou a tabela 7.10 acima do colapso (até 1/0,76). Nessa faixa a plastificação da face é o "
+                    + "menor entre a tabela 7.10 e (N_7.10 + 2·N_7.11)/3, com a do nó T/Y da tabela 7.11 (colapso/resistência de 0,97 ou mais em todos os casos conferidos, inclusive os de canto). "
+                    + "Essa limitação é calibração do Reação, não é da norma.",
+            });
+        }
+
         var n = chordCompression / chordArea / fy0;
         var kn = Kn(n, beta);
         foreach (var b in braces)
@@ -158,6 +179,11 @@ public static class RhsJointDesign
             if (k)
             {
                 var face = round * 8.9 * kn * fy0 * t0 * t0 * Math.Sqrt(gamma) / sin * (braces.Sum(x => x.B + x.H) / (2 * braces.Count * b0)) / g;
+                var tee = round * kn * fy0 * t0 * t0 / ((1 - beta) * sin) * (2 * (b.H / b0) / sin + 4 * Math.Sqrt(1 - beta)) / g;
+                if (calibrated)
+                {
+                    face = Math.Min(face, (face + 2 * tee) / 3);
+                }
                 if (kt)
                 {
                     // KT (tabela 7.13): as componentes normais das diagonais de mesmo sinal somam contra a da barra i,
@@ -177,7 +203,9 @@ public static class RhsJointDesign
                 }
                 else
                 {
-                    Add("Plastificação da face do banzo", "N_i,Rd = 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·(b₁ + b₂ + h₁ + h₂)/(4·b₀)/γ_a1", face, K,
+                    Add("Plastificação da face do banzo", calibrated
+                            ? "N_i,Rd = mín(N_7.10; (N_7.10 + 2·N_7.11)/3), N_7.10 = 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·(b₁ + b₂ + h₁ + h₂)/(4·b₀)/γ_a1"
+                            : "N_i,Rd = 8,9·k_n·f_y0·t₀²·√γ/sen θ_i·(b₁ + b₂ + h₁ + h₂)/(4·b₀)/γ_a1", face, K,
                         new TrailSymbol("k_n", kn, "", $"n = {n:0.000}"), new TrailSymbol("γ", gamma, "", "b₀/(2·t₀)"));
                 }
 

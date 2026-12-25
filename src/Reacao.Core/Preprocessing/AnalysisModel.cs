@@ -1107,6 +1107,7 @@ public sealed class AnalysisModel
                         Design = m.Design,
                         Criterion = m.Criterion,
                         Placement = m.Placement,
+                        WindExtraWidth = m.WindExtraWidth,
                     };
                 }
 
@@ -1192,5 +1193,6 @@ public sealed class AnalysisModel
             Design = m.Design,
             Criterion = m.Criterion,
             Placement = m.Placement,
+            WindExtraWidth = m.WindExtraWidth,
         };
 }
