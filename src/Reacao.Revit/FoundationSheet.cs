@@ -152,8 +152,8 @@ public static class FoundationSheet
         // No bloco, a cota passa das setas dos cortes, no meio dos lados.
         var (halfA, halfB) = (PaperOf(sizeA) / 2, PaperOf(sizeB) / 2);
         var (x, y) = (Left + halfA, area.Height - Top - halfB);
-        Dimension(doc, plan, corners, faces, right, up, cap ? 25 : 9, style, "lado a", warnings);
-        Dimension(doc, plan, corners, faces, up, -right, cap ? 25 : 9, style, "lado b", warnings);
+        Dimension(doc, plan, host, corners, faces, right, up, cap ? 25 : 9, style, "lado a", warnings);
+        Dimension(doc, plan, host, corners, faces, up, -right, cap ? 25 : 9, style, "lado b", warnings);
         var piles = ModelReader.Piles(doc, foundation);
         PileSpacing(doc, plan, corners, piles, right, up, style, warnings);
         PileSpacing(doc, plan, corners, piles, up, -right, style, warnings);
@@ -206,7 +206,7 @@ public static class FoundationSheet
             }
 
             var sloped = host is FamilyInstance;
-            Dimension(doc, view, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9, style, "altura", warnings);
+            Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9, style, "altura", warnings);
             if (sloped)
                 EdgeHeight(doc, view, corners, (FamilyInstance)host, faces, style, warnings);
             var center = next + 20 + half;
@@ -289,32 +289,10 @@ public static class FoundationSheet
         var (side, wanted) = (view.RightDirection, host.Symbol.LookupParameter("h1").AsDouble());
         var bottom = faces.Where(f => f.Normal.Z < -0.9999).OrderBy(f => f.Origin.Z).Select(f => f.Reference).FirstOrDefault();
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(9) * view.Scale);
-        foreach (var plane in bottom is null ? [] : host.GetReferences(FamilyInstanceReferenceType.WeakReference))
-        {
-            // Os planos de pé não se cotam na vertical.
-            using var attempt = new SubTransaction(doc);
-            attempt.Start();
-            try
-            {
-                var references = new ReferenceArray();
-                references.Append(bottom);
-                references.Append(plane);
-                using var line = Line.CreateBound(origin - XYZ.BasisZ, origin + XYZ.BasisZ);
-                var dimension = doc.Create.NewDimension(view, line, references, style);
-                doc.Regenerate();
-                if (dimension.Value is { } value && Math.Abs(value - wanted) < ModelReader.ToFeet(0.0005))
-                {
-                    attempt.Commit();
-                    return;
-                }
-            }
-            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
-            {
-            }
-
-            attempt.RollBack();
-        }
-
+        using var line = Line.CreateBound(origin - XYZ.BasisZ, origin + XYZ.BasisZ);
+        // Os planos de pé não se cotam na vertical.
+        if (bottom is not null && host.GetReferences(FamilyInstanceReferenceType.WeakReference).Any(plane => Measures(doc, view, line, bottom, plane, style, wanted)))
+            return;
         warnings.Add("Cota da altura da borda: a família da sapata não tem plano nessa altura.");
     }
 

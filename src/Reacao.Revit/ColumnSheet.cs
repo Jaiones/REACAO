@@ -70,8 +70,8 @@ public static class ColumnSheet
         var (wide, high) = (Width(section), PaperOf(Extent(corners, section.UpDirection), section));
         var x = Left + 14 + wide / 2;
         Place(doc, sheet, area, section, Middle(corners), x, up - 30 - high / 2, "A", wide / 2, high / 2 + SectionMargin + 13);
-        Dimension(doc, section, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
-        Dimension(doc, section, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
+        Dimension(doc, section, column, corners, faces, section.RightDirection, section.UpDirection, 7, style, "largura", warnings);
+        Dimension(doc, section, column, corners, faces, section.UpDirection, -section.RightDirection, 7, style, "comprimento", warnings);
         var next = x + wide / 2 + SectionMargin + 2;
         foreach (var shape in transverse.GroupBy(MarkOf).OrderBy(g => IsTie(g.First())).ThenBy(g => g.Key, StringComparer.Ordinal))
         {
@@ -101,11 +101,13 @@ public static class ColumnSheet
             next += 16;
         }
 
+        // Os dois títulos ficam na mesma linha: o da H, com o balão, precisa de uns 50 mm.
+        next = Math.Max(next, 55 - half);
         half = Width(sideB) / 2;
         center += next + half;
         var placeB = Place(doc, sheet, area, sideB, foot, center, down, "B", half + 3, 16);
         Zones(doc, sideB, corners, transverse.Where(r => !IsTie(r)).ToList(), XYZ.BasisZ, sideB.RightDirection, 8, style, warnings);
-        Dimension(doc, sideB, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
+        Dimension(doc, sideB, column, corners, faces, XYZ.BasisZ, sideB.RightDirection, 24, style, "altura", warnings);
         // Na vista de montagem só há a montagem: sem recorte ela cresce sozinha com o pilar, e a cota de altura não some.
         (sideH.CropBoxActive, sideB.CropBoxActive) = (false, false);
         doc.Regenerate();

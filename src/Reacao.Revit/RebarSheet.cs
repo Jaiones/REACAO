@@ -346,26 +346,56 @@ internal static class RebarSheet
         }
     }
 
-    /// <summary>Cota entre as duas faces mais afastadas na direção, a <paramref name="away"/> mm da peça no papel, do lado pedido.</summary>
-    internal static void Dimension(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, XYZ along, XYZ side,
+    /// <summary>
+    /// Cota da peça de ponta a ponta na direção, a <paramref name="away"/> mm dela no papel, do lado pedido. A laje e o pilar unidos
+    /// recortam a viga, e a face de recorte não aceita cota: aí ela se prende aos planos da família. Só fica a que dá a medida dos cantos.
+    /// </summary>
+    internal static void Dimension(Document doc, View view, Element host, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, XYZ along, XYZ side,
         double away, DimensionType style, string name, List<string> warnings)
     {
-        var across = faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).OrderBy(f => f.Origin.DotProduct(along)).ToList();
+        var (low, high) = (corners.Min(p => p.DotProduct(along)), corners.Max(p => p.DotProduct(along)));
+        List<Reference> At(double end) => faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999 && Math.Abs(f.Origin.DotProduct(along) - end) < ModelReader.ToFeet(0.001))
+            .Select(f => f.Reference).Take(1).ToList();
+        List<Reference> Planes(params FamilyInstanceReferenceType[] types) => host is FamilyInstance f ? types.SelectMany(f.GetReferences).ToList() : [];
+        IEnumerable<(Reference From, Reference To)> Pairs(List<Reference> from, List<Reference> to) => from.SelectMany(a => to.Select(b => (a, b)));
+
+        var (start, end) = (At(low), At(high));
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
+        using var line = Line.CreateBound(origin - along, origin + along);
+        var pairs = Pairs(start, end)
+            .Concat(Pairs(Planes(FamilyInstanceReferenceType.Bottom), Planes(FamilyInstanceReferenceType.Top)))
+            .Concat(Pairs(Planes(FamilyInstanceReferenceType.Left), Planes(FamilyInstanceReferenceType.Right)))
+            .Concat(Pairs(Planes(FamilyInstanceReferenceType.Front), Planes(FamilyInstanceReferenceType.Back)))
+            .Concat(Pairs([.. start, .. end], Planes(FamilyInstanceReferenceType.StrongReference, FamilyInstanceReferenceType.WeakReference)));
+        if (!pairs.Any(p => Measures(doc, view, line, p.From, p.To, style, high - low)))
+            warnings.Add($"Cota de {name} em {view.Name}: outra peça unida recorta a ponta, e a família não tem plano ali. Ponha essa cota à mão.");
+    }
+
+    /// <summary>Cria a cota entre as duas referências, só se ela der a medida pedida.</summary>
+    internal static bool Measures(Document doc, View view, Line line, Reference from, Reference to, DimensionType style, double wanted)
+    {
+        using var attempt = new SubTransaction(doc);
+        attempt.Start();
         try
         {
-            if (across.Count < 2)
-                throw new InvalidOperationException("a peça não tem as duas faces planas nessa direção");
             var references = new ReferenceArray();
-            references.Append(across[0].Reference);
-            references.Append(across[^1].Reference);
-            using var line = Line.CreateBound(origin - along, origin + along);
-            doc.Create.NewDimension(view, line, references, style);
+            references.Append(from);
+            references.Append(to);
+            var dimension = doc.Create.NewDimension(view, line, references, style);
+            doc.Regenerate();
+            if (dimension.Value is { } value && Math.Abs(value - wanted) < ModelReader.ToFeet(0.001))
+            {
+                attempt.Commit();
+                return true;
+            }
         }
         catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
         {
-            warnings.Add($"Cota de {name} em {view.Name}: {e.Message}.");
+            // Referência que não se cota nesta direção: tenta a próxima.
         }
+
+        attempt.RollBack();
+        return false;
     }
 
     /// <summary>Estilo de cota em cm e cinza, copiado do padrão do projeto na primeira vez.</summary>
@@ -474,7 +504,9 @@ internal static class RebarSheet
     internal static XYZ At(RevitSheetArea area, double x, double y) => new(Paper(area.X + x), Paper(area.Y + y), 0);
 
     /// <summary>Sólidos da peça; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
-    internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options)
+    internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options) => Solids(host.get_Geometry(options), Transform.Identity);
+
+    private static List<(Solid Solid, Transform At)> Solids(GeometryElement drawn, Transform placed)
     {
         IEnumerable<(Solid, Transform)> In(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
         {
@@ -482,7 +514,7 @@ internal static class RebarSheet
             Solid s => [(s, at)],
             _ => [],
         });
-        return In(host.get_Geometry(options), Transform.Identity).ToList();
+        return In(drawn, placed).ToList();
     }
 
     /// <summary>
@@ -501,6 +533,18 @@ internal static class RebarSheet
     {
         using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint)).ToList();
+    }
+
+    /// <summary>
+    /// Pontos das arestas da viga com a seção inteira, sem o recorte da laje unida a ela; o comprimento é o que sobra entre os apoios.
+    /// </summary>
+    internal static List<XYZ> WholeCorners(FamilyInstance beam, XYZ along)
+    {
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        var cut = Corners(beam);
+        var (from, to) = (cut.Min(p => p.DotProduct(along)), cut.Max(p => p.DotProduct(along)));
+        return [.. cut, .. Solids(beam.GetOriginalGeometry(options), beam.GetTransform()).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint))
+            .Select(p => p + along * (Math.Clamp(p.DotProduct(along), from, to) - p.DotProduct(along)))];
     }
 
     internal static XYZ Middle(List<XYZ> points) => (new XYZ(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z))
