@@ -1085,7 +1085,8 @@ public sealed class AnalysisModel
                 var piece = Copy(m, i == 0 ? m.Id : nextId++, n0, n1,
                     i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
                     i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
-                    Offset(t0), Offset(t1), foundation);
+                    Offset(t0), Offset(t1), foundation,
+                    m.WebOpeningsBetween(t0 * deformable, t1 * deformable, i + 2 == stations.Count));
                 if (!m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
                 {
                     // A barra deformável é linear em t (trechos rígidos interpolados), então a posição nela é t·L.
@@ -1108,6 +1109,7 @@ public sealed class AnalysisModel
                         Criterion = m.Criterion,
                         Placement = m.Placement,
                         WindExtraWidth = m.WindExtraWidth,
+                        WebOpenings = m.WebOpeningsBetween(x0, x1, i + 2 == stations.Count),
                     };
                 }
 
@@ -1175,7 +1177,7 @@ public sealed class AnalysisModel
 
     private static Member Copy(
         Member m, int id, Node start, Node end, EndConnection atStart, EndConnection atEnd, Vector3 offsetAtStart, Vector3 offsetAtEnd,
-        ElasticFoundation? foundation) =>
+        ElasticFoundation? foundation, IReadOnlyList<MemberWebOpening>? openings = null) =>
         new(id, start, end, m.Section, m.Material, m.Behavior)
         {
             RollAngle = m.RollAngle,
@@ -1194,5 +1196,6 @@ public sealed class AnalysisModel
             Criterion = m.Criterion,
             Placement = m.Placement,
             WindExtraWidth = m.WindExtraWidth,
+            WebOpenings = openings ?? m.WebOpenings,
         };
 }

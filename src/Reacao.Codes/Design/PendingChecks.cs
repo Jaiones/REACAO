@@ -1,3 +1,5 @@
+using Reacao.Core.Model;
+
 namespace Reacao.Codes.Design;
 
 /// <summary>
@@ -31,7 +33,27 @@ public static class PendingChecks
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
         "MADEIRA_AREA_LIQUIDA_PENDENTE", // ligação de madeira na ponta sem os dados para a área líquida
+        WebOpeningsNote, // barra com furo na alma que a norma da barra ainda não verifica
     };
+
+    /// <summary>Nota de pendência da barra com furo na alma (formato 47) sem verificação do furo.</summary>
+    public const string WebOpeningsNote = "FURO_NA_ALMA_NAO_VERIFICADO";
+
+    /// <summary>Prefixo do código da verificação do furo: a fachada que verifica o furo dá a ela um código com ele.</summary>
+    public const string WebOpeningCheckPrefix = "FURO";
+
+    /// <summary>
+    /// A barra com furo na alma não sai "atende" em silêncio: sem verificação com código que comece por
+    /// <see cref="WebOpeningCheckPrefix"/>, o resultado ganha a nota de pendência. Cada fachada a tira ao verificar o furo.
+    /// </summary>
+    internal static MemberCheckResult WithWebOpenings(Member member, MemberCheckResult result) =>
+        member.WebOpenings.Count == 0 || result.Checks.Any(c => c.Id.StartsWith(WebOpeningCheckPrefix, StringComparison.Ordinal))
+            ? result
+            : result with
+            {
+                Notes = [.. result.Notes, new(CriteriaIssueKind.Note, WebOpeningsNote,
+                    $"{member.WebOpenings.Count} furo(s) na alma não verificado(s): as demais verificações valem para a seção cheia.")],
+            };
 
     public static bool IsPending(CriteriaIssue note) => note.Kind == CriteriaIssueKind.Note && Codes.Contains(note.Id);
 

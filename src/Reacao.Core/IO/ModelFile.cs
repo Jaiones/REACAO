@@ -166,6 +166,10 @@ namespace Reacao.Core.IO;
 /// Versão 46 (ADR 0270): atrito das coberturas isoladas (<c>wind.isolatedFriction</c>), nulo = o valor da edição.
 /// </para>
 /// <para>
+/// Versão 47 (ADR 0271): furos na alma da barra (<c>members[].webOpenings</c>: posição, deslocamento no z local, largura,
+/// altura, forma, raio do canto e reforço), omitidos quando não há.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -173,7 +177,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 46;
+    public const int FormatVersion = 47;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -247,6 +251,7 @@ public static class ModelFile
                 Criterion = LinkDto(model, m.Criterion),
                 Placement = PlacementDto.From(m.Placement),
                 WindExtraWidth = m.WindExtraWidth > 0 ? m.WindExtraWidth : null,
+                WebOpenings = m.WebOpenings.Count > 0 ? m.WebOpenings : null,
             }).ToList(),
             Supports = model.Supports.OrderBy(s => s.Node.Id).Select(s => new SupportDto
             {
@@ -569,7 +574,15 @@ public static class ModelFile
                     Criterion = link,
                     Placement = m.Placement?.ToPlacement(),
                     WindExtraWidth = m.WindExtraWidth ?? 0,
+                    WebOpenings = m.WebOpenings ?? [],
                 });
+                if (m.WebOpenings is { Count: > 0 } openings)
+                {
+                    var added = model.GetMember(m.Id);
+                    foreach (var o in openings)
+                        if (o?.Problem(added.Length, added.Section.Bounds) is { } problem)
+                            throw new InvalidDataException($"Barra {m.Id}: {(o is null ? "furo vazio" : problem)}.");
+                }
             }
 
             foreach (var s in file.Supports)
@@ -2152,6 +2165,9 @@ public static class ModelFile
 
         /// <summary>Largura extra só ao vento, em m (formato 45).</summary>
         public double? WindExtraWidth { get; set; }
+
+        /// <summary>Furos na alma (formato 47).</summary>
+        public IReadOnlyList<MemberWebOpening>? WebOpenings { get; set; }
     }
 
     private sealed record StationDto(double Position, int Section);

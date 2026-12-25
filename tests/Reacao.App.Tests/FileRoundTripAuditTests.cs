@@ -98,6 +98,8 @@ public sealed class FileRoundTripAuditTests
         m.SetMemberGroup(new MemberGroup("G1", [a.Id, column.Id]));
         m.SetPiece(new MemberPiece("P1", [a.Id, b.Id]));
         m.SetDeflectionGroup(new DeflectionGroup("D1", [a.Id, b.Id], new DeflectionLimits()));
+        m.ReplaceMember(b.WithWebOpenings([new MemberWebOpening(b.Length / 2, 0, 0.1, 0.1, WebOpeningShape.Circle),
+            new MemberWebOpening(b.Length / 4, 0, 0.12, 0.06, WebOpeningShape.Rectangle, 0.01, new WebOpeningReinforcement(0.04, 0.006, 0.05, true))]));
 
         var plate = m.Plates.First();
         var panel = m.LoadPanels.First();
