@@ -560,6 +560,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     private void ClearParts()
     {
+        BaseWithLug = null;
         SelectedPart = null;
         PartResults.Clear();
         TypeMaxima.Clear();
@@ -962,6 +963,23 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             r.Combination ?? "", r.Shear.ToString("0.0", _l.Culture), (worst?.Utilization ?? 0).ToString("0.00", _l.Culture));
         CheckResult = r.Trail.ToText();
         ShowParts(c, r.Trail);
+        if (c is ColumnBaseConnection b && SpliceBaseSizing.SuggestLug(set.Model, forces, b) is { Lug: { } lug } need)
+            BaseWithLug = SpliceBaseSizing.WithLug(b, lug, need.PlateThickness);
+    }
+
+    /// <summary>A base escolhida com o dente de cisalhamento que falta, depois de verificar; nulo quando não precisa.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAddLug))]
+    private ColumnBaseConnection? _baseWithLug;
+
+    public bool CanAddLug => BaseWithLug is not null;
+
+    /// <summary>Grava o dente de cisalhamento sugerido (e a placa que ele pede) na base e, se marcado, nas iguais a ela.</summary>
+    [RelayCommand]
+    private void AddLug()
+    {
+        if (BaseWithLug is { } b && ReplaceCurrent(() => b))
+            BaseWithLug = null;
     }
 
     /// <summary>Quanto de cada barra aparece na vista 3D, a partir do nó (m).</summary>
