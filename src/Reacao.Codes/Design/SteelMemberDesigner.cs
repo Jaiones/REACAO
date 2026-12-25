@@ -1355,11 +1355,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             if (together)
             {
                 var (ix, iy) = m.Section.AxisOnLocalY == SectionAxis.Y ? (m.Section.InertiaZ, m.Section.InertiaY) : (m.Section.InertiaY, m.Section.InertiaZ);
-                shape = shape with { Global = new(m.Section.Area / 2, ix / 2, iy / 2, m.Section.TorsionConstant / 2, m.Section.WarpingConstant / 2) };
+                shape = shape with { Global = new(m.Section.Area / 2, ix / 2, iy / 2, m.Section.TorsionConstant / 2, m.Section.WarpingConstant / 2), Closed = m.Section.Profile.Arrangement == nameof(CompositeArrangement.DoubleBox) };
             }
 
             notes.Add(new(CriteriaIssueKind.Note, "NBR14762_DOIS_U", "Dois U iguais: cada peça verificada com metade dos esforços; "
-                + (together ? "flambagem global e FLT pela seção composta soldada, local e distorcional pela peça." : "ligação descontínua: flambagem e FLT da peça sozinha, sem o trabalho conjunto, a favor da segurança.")
+                + (together ? shape.Closed ? "flambagem global e FLT pela seção fechada, local pela peça; sem modo distorcional, porque a solda contínua prende os enrijecedores um no outro." : "flambagem global e FLT pela seção composta soldada, local e distorcional pela peça." : "ligação descontínua: flambagem e FLT da peça sozinha, sem o trabalho conjunto, a favor da segurança.")
                 + " Os valores solicitantes e resistentes são os de uma peça."));
         }
 
