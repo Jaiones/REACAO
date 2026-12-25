@@ -262,13 +262,13 @@ internal static class ColdFormedMemberDesigner
             var lengths = new UnbracedLengths(
                 (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length),
                 BucklingLengths.WeakAxis(design, length),
-                length);
+                BucklingLengths.Torsion(design, length));
             EffectiveSectionData? mse = null;
             if (shape.AxialOnly)
             {
                 // Os eixos principais da cantoneira não são os eixos locais da barra: o maior K·L nos dois.
                 var kl0 = Math.Max(lengths.Lx, lengths.Ly);
-                lengths = new UnbracedLengths(kl0, kl0, length);
+                lengths = lengths with { Lx = kl0, Ly = kl0 };
             }
             else
             {
@@ -537,9 +537,9 @@ internal static class ColdFormedMemberDesigner
                 // Z: sem FLT em M_z. Fletida em torno do eixo de menor inércia a barra não flamba lateralmente (9.8.2.2 não
                 // dá M_e para esse caso), como na flexão em y das seções I.
                 double? me = shape.MinorJ is { } jz
-                    ? Nbr14762Members.MonosymmetricLateralMoment(new CompressionSection(p.Area, p.Iy, p.Ix, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, Y0: section.X0), lx, length, steel, jz, right == scRight)
+                    ? Nbr14762Members.MonosymmetricLateralMoment(new CompressionSection(p.Area, p.Iy, p.Ix, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, Y0: section.X0), lx, BucklingLengths.Torsion(design, length), steel, jz, right == scRight)
                     : shape.Lateral == LateralBucklingShape.PointSymmetricZ ? null
-                    : Nbr14762Members.ElasticLateralMoment(swapped, lx, length, steel, LateralBucklingShape.Symmetric);
+                    : Nbr14762Members.ElasticLateralMoment(swapped, lx, BucklingLengths.Torsion(design, length), steel, LateralBucklingShape.Symmetric);
                 double? dist = shape.D > 0 && sig.Distortional is { } dm ? dm.CriticalStress * wcStrip : null;
                 var r = Nbr14762Members.Flexure(p.Wy, wc, local.CriticalStress * wcStrip, me, dist, steel, Math.Abs(mz.F.Mz));
                 if (worst is null || r.Resistance < worst.Value.Rd)
