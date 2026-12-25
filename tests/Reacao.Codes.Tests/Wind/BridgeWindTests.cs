@@ -1,5 +1,6 @@
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Wind;
+using Reacao.Core.Model;
 
 namespace Reacao.Codes.Tests.Wind;
 
@@ -56,5 +57,43 @@ public class BridgeWindTests
         Assert.Equal(1.25 * mean, B.RequiredCriticalSpeed(BridgeInstability.Galloping, 40, 1, 1.11, TerrainCategory.II, 30), 9);
         Assert.True(B.VortexCheckPasses(5.0, 1, 40, 1, 1.11, TerrainCategory.II, 30));
         Assert.False(B.VortexCheckPasses(2.0, 1.25 * mean, 40, 1, 1.11, TerrainCategory.II, 30));
+    }
+
+    private static readonly Material Steel = new("aço", 200e6, 0, 77e6);
+    private static readonly Section Girder = Section.Plane("longarina", 1e-2, 1e-4);
+
+    private static Member Bar(int id, double x0, double y0, double x1, double y1) =>
+        new(id, new Node(2 * id, x0, y0, 0), new Node(2 * id + 1, x1, y1, 0), Girder, Steel);
+
+    /// <summary>
+    /// Casos no tabuleiro por estática: duas longarinas ao longo de X em y = ±3 m e uma transversina (fica de fora), forças
+    /// por metro Fx 2, Fz +1 / −3, torção 4, Fy 0,5. Vento para +Y com sustentação para cima: cada longarina leva Fy = 2/2
+    /// em Y e 0,5/2 em X; a torção (−4, sustentação a barlavento em y = −3) vira binário f = T·e/Σe² = −4·(±3)/18, então
+    /// Fz = 0,5 ∓ 0,667: soma 1, momento Σ y·Fz = −4. Uma longarina só: momento distribuído no eixo.
+    /// </summary>
+    [Fact]
+    public void Casos_no_tabuleiro_pelas_longarinas()
+    {
+        var loads = new BridgeDeckLoads(0, 0, 0, 2, 1, -3, 4, 0.5);
+        var bars = new[] { Bar(1, 0, 3, 10, 3), Bar(2, 0, -3, 10, -3), Bar(3, 5, -3, 5, 3) };
+        var cases = BridgeWind.DeckCases("Ponte", bars, loads);
+        Assert.Equal(4, cases.Count);
+        Assert.Contains(cases[0].Warnings, w => w.StartsWith("1 barra"));
+        var c = cases[0].Case;
+        double L(int id, LoadDirection d) => c.UniformLoads.Where(l => l.Member.Id == id && l.Direction == d).Sum(l => l.Value);
+        Assert.Equal(1, L(1, LoadDirection.GlobalY), 9);
+        Assert.Equal(0.25, L(2, LoadDirection.GlobalX), 9);
+        Assert.Equal(0.5 - 4.0 * 3 / 18, L(1, LoadDirection.GlobalZ), 9);
+        Assert.Equal(0.5 + 4.0 * 3 / 18, L(2, LoadDirection.GlobalZ), 9);
+        Assert.Empty(c.UniformLoads.Where(l => l.Member.Id == 3));
+        // vento para −Y com sustentação para baixo a barlavento (y = +3): Fx em −Y; torção = −lado·sinal(Fz)·T = −(−1)(−1)·4 = −4.
+        var d = cases[3].Case;
+        Assert.Equal(-1, d.UniformLoads.Where(l => l.Member.Id == 1 && l.Direction == LoadDirection.GlobalY).Sum(l => l.Value), 9);
+        var fz = d.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalZ).ToDictionary(l => l.Member.Id, l => l.Value);
+        Assert.Equal(-3, fz[1] + fz[2], 9);
+        Assert.Equal(-4, 3 * fz[1] - 3 * fz[2], 9);
+
+        var single = BridgeWind.DeckCases("Ponte", [Bar(1, 0, 0, 10, 0)], loads)[0].Case;
+        Assert.Equal(-4, Assert.Single(single.DistributedMoments).StartValue, 9);
     }
 }

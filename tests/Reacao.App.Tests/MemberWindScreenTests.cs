@@ -49,4 +49,33 @@ public sealed class MemberWindScreenTests : IDisposable
         t.GenerateMemberWindCommand.Execute(null);
         Assert.Equal(before + 2, _s.Vm.Session.Document.LoadCases.Count);
     }
+
+    // Ponte (Seção 11): as forças por metro viram quatro casos nas vigas selecionadas, no grupo alternativo, com desfazer.
+    [Fact]
+    public void Bridge_deck_forces_become_wind_cases_on_the_selected_girders()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        Assert.True(_s.Vm.Generators!.Generate());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var t = _s.Vm.Wind!.Tools;
+        _s.Vm.Session.History.Execute(WindEdits.Set(new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3] }));
+        // Vigas horizontais de uma mesma direção fazem o papel das longarinas.
+        var beams = _s.Vm.Session.Document.Members.Values.Where(m => m.Start.Z == m.End.Z).ToList();
+        var dir = beams.GroupBy(m => Math.Abs(m.End.X - m.Start.X) > Math.Abs(m.End.Y - m.Start.Y)).OrderByDescending(g => g.Count()).First().Select(m => m.Id).ToList();
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: dir);
+        var before = _s.Vm.Session.Document.LoadCases.Count;
+        t.ApplyBridgeCommand.Execute(null);
+
+        var d = _s.Vm.Session.Document;
+        var cases = d.LoadCases.Where(c => c.Name.StartsWith("Vento na ponte", StringComparison.Ordinal)).ToList();
+        Assert.True(cases.Count == 4, t.BridgeResult);
+        Assert.All(cases, c => Assert.Equal(LoadNature.Wind, c.Nature));
+        Assert.All(cases, c => Assert.StartsWith("NBR 6123, 11.3", c.Description));
+        Assert.Equal(cases.Select(c => c.Key), d.LoadGroups.Single(g => g.Name == WindEdits.MemberGroupName).CaseKeys);
+        Assert.Contains("4 casos lançados", t.BridgeResult);
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(before, _s.Vm.Session.Document.LoadCases.Count);
+    }
 }

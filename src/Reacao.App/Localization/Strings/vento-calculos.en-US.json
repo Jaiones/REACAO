@@ -114,5 +114,9 @@
   "windtools.bridge.structure.CableStayedConcrete": "Cable-stayed, concrete",
   "windtools.bridge.structure.CableStayedSteel": "Cable-stayed, steel",
   "windtools.bridge.structure.SuspensionConcrete": "Suspension, concrete",
-  "windtools.bridge.structure.SuspensionSteel": "Suspension, steel"
+  "windtools.bridge.structure.SuspensionSteel": "Suspension, steel",
+  "windtools.bridge.apply": "Apply to selected members",
+  "windtools.bridge.case": "Bridge wind",
+  "windtools.bridge.caseDescription": "NBR 6123, 11.3: Fx = {0} kN/m, Fz = {1} / {2} kN/m, torsion = {3} kN·m/m, Fy = {4} kN/m (per metre of deck, shared among the girders)",
+  "windtools.bridge.applied": "{0} cases applied to the selected members, in the member-wind alternative group: {1}"
 }
