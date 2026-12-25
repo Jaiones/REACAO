@@ -82,22 +82,30 @@ public static partial class ConnectionFem
         }
     }
 
+    /// <summary>Meia janela (m) em que o pico de força do filete se espalha.</summary>
+    internal const double WeldSpread = 0.050;
+
     /// <summary>
-    /// Cada elo leva a força da faixa de cordão em volta dele (metade da distância aos dois vizinhos mais próximos); o
-    /// pior elo governa, como um filete de comprimento igual à faixa (θ = 0, do lado seguro).
+    /// Cada elo leva a força da faixa de cordão em volta dele (metade da distância aos dois vizinhos mais próximos). O
+    /// filete é dúctil e redistribui o pico da análise linear (canto reentrante, ponta da mísula) ao longo do cordão:
+    /// cada elo é verificado pela soma das forças e das faixas dos elos a até <see cref="WeldSpread"/> dele, como um
+    /// filete desse comprimento (θ = 0, do lado seguro).
     /// </summary>
     private static PartCheck WeldCheck(GenericConnection c, Solver.AnalysisResult r, int op, IReadOnlyList<FemWeldLink> links)
     {
         var w = c.Operations.OfType<WeldOperation>().First(o => o.Id == op).Weld;
-        var worst = 0.0;
-        foreach (var l in links)
+        var each = links.Select(l =>
         {
             var near = links.Where(x => x != l).Select(x => (x.Point - l.Point).Length).Order().Take(2).ToList();
-            // shortcut: faixa pela média das duas menores distâncias; média ao longo do cordão (como a do programa de referência) se os picos de canto pesarem.
-            var strip = near.Count == 0 ? w.Length : near.Average();
             var f = r.MemberEnd(l.Member);
-            var force = Math.Sqrt(f.FxJ * f.FxJ + f.FyJ * f.FyJ + f.FzJ * f.FzJ);
-            worst = Math.Max(worst, force / Nbr8800Connections.FilletWeld(w.Leg, strip, w.ElectrodeStrength).Resistance);
+            return (l.Point, Force: Math.Sqrt(f.FxJ * f.FxJ + f.FyJ * f.FyJ + f.FzJ * f.FzJ), Strip: near.Count == 0 ? w.Length : near.Average());
+        }).ToList();
+        var worst = 0.0;
+        foreach (var l in each)
+        {
+            // shortcut: janela fixa de ±50 mm (em linha reta, pode pegar elo de outro cordão a menos disso); trocar por análise plástica da solda quando houver.
+            var window = each.Where(x => (x.Point - l.Point).Length <= WeldSpread + 1e-9).ToList();
+            worst = Math.Max(worst, window.Sum(x => x.Force) / Nbr8800Connections.FilletWeld(w.Leg, window.Sum(x => x.Strip), w.ElectrodeStrength).Resistance);
         }
 
         return Part(op, $"Solda {op}: filete pelas forças da malha", worst);

@@ -130,7 +130,7 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         // 2 × 20 m com 10 m de pé-direito: sem a escora da fila do meio o pilar central ficava com 10 m livres fora do plano.
         Optimized(Shed(20, 6, 4, 10, 0.10, 0.50, naves: 2), 2 * 20 * 24, 40);
 
-    internal void Optimized(ModelDocument doc, double area, double maxRate)
+    internal OptimizeResult Optimized(ModelDocument doc, double area, double maxRate)
     {
         var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, driftRatio: 300, cancellationToken: TestContext.Current.CancellationToken);
         foreach (var g in r.Groups)
@@ -151,5 +151,6 @@ public sealed class ShedSweepTests(ITestOutputHelper output)
         output.WriteLine($"{mass:0} kg, {mass / area:0.0} kg/m², {bad.Count} barras não atendem");
         Assert.Empty(bad);
         Assert.InRange(mass / area, 8, maxRate);
+        return r;
     }
 }

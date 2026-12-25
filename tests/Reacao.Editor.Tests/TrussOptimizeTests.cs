@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
@@ -82,5 +83,51 @@ public sealed class TrussOptimizeTests(ITestOutputHelper output)
             // A flecha da treliça inteira entrou na verificação do banzo inferior.
             Assert.All(h.Current.DeflectionGroups[0].Members, id => Assert.Contains(results.Single(x => x.MemberId == id).Checks, c => c.Id.Contains("flecha")));
         }
+    }
+
+    [Fact]
+    public void Troca_nao_perde_as_ligacoes_soldadas_que_atendiam()
+    {
+        // Achado da IA: a troca só olhava as barras e afinava o banzo de tubo; nos nós soldados quem governa é a parede do
+        // banzo e das diagonais (RhsJointDesign), e as ligações 1, 13 e 20 passavam a reprovar. Com o cálculo único do nó
+        // (TubeJoints.Check) os grupos sobem até os nós atenderem de novo, e o aviso de ConnectionsLost fica vazio.
+        var doc = Truss(TrussPattern.Pratt, "Tubo 100 x 100 x 6,35", "Tubo 60 x 60 x 3,00");
+        var joints = Reacao.Connections.Design.ConnectionGenerator.GeneratePreferred(ModelBridge.ToModel(doc), new Reacao.Connections.Design.ConnectionPreference(Welded: true));
+        Assert.NotEmpty(joints.Connections);
+        doc = ConnectionEdits.AddAll(joints.Connections).Apply(doc);
+
+        var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, cancellationToken: TestContext.Current.CancellationToken);
+        foreach (var g in r.Groups)
+            output.WriteLine($"{g.Name}: {g.Before} -> {g.After}");
+        output.WriteLine($"grupos limitados pelos nós: {string.Join(", ", r.JointGroups)}");
+        Assert.NotEmpty(r.JointGroups);
+        Assert.Empty(r.ConnectionsLost);
+        Assert.True(r.MassAfter < r.MassBefore);
+    }
+
+    [Fact]
+    public void Troca_nao_afina_o_banzo_alem_do_que_o_no_soldado_aguenta()
+    {
+        // Pedido da thread de contraventamentos: com o cálculo único do nó (TubeJoints.Check), a saída "banzo de parede mais
+        // grossa" vira piso do grupo do banzo, e a troca não devolve um banzo que faz reprovar um nó que atendia. Os 2 nós
+        // das pontas da Warren já reprovam antes, pelo domínio de validade (afastamento), que parede nenhuma resolve.
+        var doc = Truss(TrussPattern.Warren, "Tubo 100 x 100 x 6,35", "Tubo 60 x 60 x 3,00");
+        var before = TubeJoints.Check(ModelBridge.ToModel(doc), GroupOptimizer.Analyze(doc)!, remedies: false);
+        var passing = before.Where(j => j.Utilization <= 1).Select(j => j.Node).ToHashSet();
+        output.WriteLine($"nós antes: {before.Count}, {passing.Count} atendem");
+
+        var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, cancellationToken: TestContext.Current.CancellationToken);
+        foreach (var g in r.Groups)
+            output.WriteLine($"{g.Name}: {g.Before} -> {g.After} {g.Utilization:P0}");
+        output.WriteLine($"grupos limitados pelos nós: {string.Join(", ", r.JointGroups)}; análises {r.Analyses}, convergiu {r.Converged}");
+        Assert.All(r.Groups, g => Assert.True(g.Ok, g.Name));
+        Assert.NotEmpty(r.JointGroups);
+
+        var after = new DocumentHistory(doc);
+        Assert.True(after.Execute(r.Edit));
+        var joints = TubeJoints.Check(ModelBridge.ToModel(after.Current), GroupOptimizer.Analyze(after.Current)!, remedies: false);
+        foreach (var j in joints.Where(j => j.Utilization > 1))
+            output.WriteLine($"  nó {j.Node} banzo {j.Chord}: {j.Utilization:P0}");
+        Assert.All(joints.Where(j => passing.Contains(j.Node)), j => Assert.True(j.Utilization <= 1 + 1e-9, $"nó {j.Node}: {j.Utilization:P0}"));
     }
 }

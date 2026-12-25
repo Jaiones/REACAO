@@ -68,9 +68,12 @@ public static partial class SlabChecks
 {
     private const double Bar = 0.010; // bitola de referência da laje para a altura útil (eixo da 1ª camada a φ/2 do cobrimento)
 
-    /// <summary>Lajes de concreto do documento com cascas no cálculo (as treliçadas e alveolares ficam de fora).</summary>
+    /// <summary>
+    /// Lajes de concreto do documento com cascas no cálculo (as treliçadas e alveolares ficam de fora, e as com cabos vão
+    /// para <see cref="PrestressedUltimate"/>: nas cascas delas o isostático do cabo entra como carga).
+    /// </summary>
     public static IReadOnlyList<SlabFlexureRow> Flexure(StructuralModel document, ResultSet set) =>
-        Slabs(document).Select(p => FlexureOf(document, set, p, out _)).Select(r => r.Ok && document.SlabReinforcements.FirstOrDefault(x => x.Plate == r.Plate) is { } saved
+        Reinforced(document).Select(p => FlexureOf(document, set, p, out _)).Select(r => r.Ok && document.SlabReinforcements.FirstOrDefault(x => x.Plate == r.Plate) is { } saved
             ? r with { MeshUtilization = new[] { (saved.BottomX, r.AsBottomX), (saved.BottomY, r.AsBottomY), (saved.TopX, r.AsTopX), (saved.TopY, r.AsTopY) }
                 .Where(x => x.Item1 is not null).Select(x => x.Item2 / (Math.PI * x.Item1!.Diameter * x.Item1.Diameter / 4 / x.Item1.Spacing)).DefaultIfEmpty(0).Max() }
             : r).ToList();
@@ -321,6 +324,9 @@ public static partial class SlabChecks
 
         return list;
     }
+
+    /// <summary>Lajes de concreto armado: as maciças sem cabos.</summary>
+    private static IEnumerable<Plate> Reinforced(StructuralModel document) => Slabs(document).Where(p => p.Tendons is not { Count: > 0 });
 
     private static IEnumerable<Plate> Slabs(StructuralModel document) =>
         document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && ConcreteMemberDesigner.IsConcrete(p.Material))
