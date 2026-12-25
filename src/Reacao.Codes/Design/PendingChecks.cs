@@ -27,6 +27,7 @@ public static class PendingChecks
         "ENRIJECEDOR_NECESSARIO", // forças localizadas (5.7): atende só com o par de enrijecedores indicado
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, que não entram no detalhamento
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
+        "MADEIRA_AREA_LIQUIDA_PENDENTE", // ligação de madeira na ponta sem os dados para a área líquida
     };
 
     public static bool IsPending(CriteriaIssue note) => note.Kind == CriteriaIssueKind.Note && Codes.Contains(note.Id);
