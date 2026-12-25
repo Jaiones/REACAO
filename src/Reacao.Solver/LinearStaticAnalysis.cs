@@ -2787,6 +2787,11 @@ public static class LinearStaticAnalysis
             For(pm.Member).AddPoint(pm.Position, ToLocal(axes, GlobalVector(axes, pm.Direction, pm.Value)), isMoment: true);
         }
 
+        foreach (var loads in result.Values)
+        {
+            loads.Trim();
+        }
+
         return result;
     }
 

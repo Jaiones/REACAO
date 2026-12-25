@@ -3,6 +3,7 @@
   "checks.title": "Member checks",
   "checks.running": "Checking members…",
   "checks.noCombinations": "Run with at least one ultimate combination (ULS) to check the members.",
+  "checks.combinationsNotGenerated": "Nothing was checked: the NBR 8681 combinations were not generated because they exceeded the limit in the criteria. Group load cases, reduce the families or raise the limit in the criteria.",
   "checks.summary": "{0} pass, {1} fail, {2} not checked.",
   "checks.col.member": "Member",
   "checks.col.section": "Section",

@@ -29,7 +29,7 @@ jobs:
         id: opensees
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade openseespy
+          python -m pip install --upgrade openseespy numpy
           echo "python=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_OUTPUT"
           echo "versao=$(python -c 'from importlib.metadata import version; print(version("openseespy"))')" >> "$GITHUB_OUTPUT"
       - run: dotnet restore

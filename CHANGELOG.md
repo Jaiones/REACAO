@@ -22,6 +22,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
 - Sapata com arrancamento e momento: pressão no solo com solução fechada, peso da sapata nas bielas e barras sugeridas mais econômicas; gravar a fundação não esconde os resultados.
+- Sapata isolada ganha a verificação de tombamento no ELU, com aproveitamento finito, inclusive com o pilar tracionado (antes a sapata que tombava saía como biela infinita, e com o pilar tracionado o tombamento não era visto no ELU). Confira de novo as sapatas de galpões leves.
 - Verificação de terças de chapa dobrada em segundos (galpão treliçado: de mais de 4 minutos para 3 s) e lançamento de panos dez vezes mais rápido.
 - Tabela de combinações mostra o nome inteiro dos casos de vento; editar um fator não troca mais o caso.
 - Gerador mantém as escolhas depois de gerar e usa seção de concreto com material de concreto.
@@ -42,7 +43,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Corrigido: os casos de ponte rolante do gerador entram nas combinações com ψ0 = 1,0 (NBR 8681:2025, Tabela 6), não mais com 0,8.
 - Corrigido: na laje protendida, o cabo na divisa entre a faixa de pilar e a central conta metade em cada uma; faixas simétricas agora saem iguais.
 - Mais rápido: análise modal de galpões com muitas peças iguais (330 s para 5 s num galpão de 3 naves) e P-Delta de prédios com laje (cerca de 30 % menos tempo), sem mudar os números.
-- Galpões com ponte rolante e tirantes calculam mais rápido (1.315 casos e combinações: linear de 28 para 17 s, P-Delta de 88 para 62 s), sem mudar os números; os avisos do modelo aparecem uma vez só no painel, e não de novo em cada combinação (de 13 mil para 2,6 mil mensagens).
+- Galpões com ponte rolante e tirantes calculam mais rápido (1.315 casos e combinações: linear de 28 para 17 s, P-Delta de 88 para 52 s) e com cerca de 40% menos memória, sem mudar os números; os avisos do modelo aparecem uma vez só no painel, e não de novo em cada combinação (de 13 mil para 2,6 mil mensagens).
 - Verificação e troca de perfis de chapa dobrada mais rápidas: a curva de flambagem de cada perfil sai três vezes mais rápido e é calculada uma vez só (85 perfis Ue de 23 para 9 s), com os mesmos resultados.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16); em galpão sem diafragma, γz e B2 por pórtico.

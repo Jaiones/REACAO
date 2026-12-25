@@ -113,6 +113,33 @@ public static partial class FoundationDesigner
                 Sym("0,9·W", 0.9 * weight, "kN", "peso como ação favorável")));
     }
 
+    /// <summary>
+    /// Tombamento da sapata isolada no ELU: a resultante de Nd com o peso favorável 0,9·W (ABNT NBR 8681:2003, 5.1.4.2)
+    /// fica dentro da base, e ≤ a/2 e e ≤ b/2. Entram também as combinações que tracionam o pilar sem levantar a sapata; as que
+    /// a levantam (Nd + 0,9·W ≤ 0) ficam com o arrancamento. Nulo sem momento na base.
+    /// </summary>
+    private static MemberCheck? Overturning(FootingData f, IReadOnlyList<FoundationLoad> loads)
+    {
+        var worst = loads.Where(l => l.Ultimate && l.N + 0.9 * f.Weight > 0).MaxBy(l => Eccentricity(f, l));
+        if (worst is null || Eccentricity(f, worst) is var u && u < 1e-9)
+            return null;
+        var (ma, mb) = worst.AtBase(f.H);
+        var n = worst.N + 0.9 * f.Weight;
+        return new MemberCheck("TOMBAMENTO", "Tombamento da sapata", new NormReference("ABNT NBR 8681", "2003") { Item = "5.1.4.2" }, worst.Combination, 0, u,
+            Step("TOMBAMENTO", "Resultante dentro da base", "e ≤ a/2 e e ≤ b/2", u,
+                Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("0,9·W", 0.9 * f.Weight, "kN", "peso da sapata e do aterro como ação favorável"),
+                Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"), Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"),
+                Sym("ea", Math.Abs(ma) / n, "m", "excentricidade na direção de a"), Sym("a/2", f.A / 2, "m", "limite na direção de a"),
+                Sym("eb", Math.Abs(mb) / n, "m", "excentricidade na direção de b"), Sym("b/2", f.B / 2, "m", "limite na direção de b")));
+    }
+
+    // Excentricidade da resultante no ELU como fração da meia base, a maior das duas direções: 1 é a borda. Exige Nd + 0,9·W > 0.
+    private static double Eccentricity(FootingData f, FoundationLoad l)
+    {
+        var (ma, mb) = l.AtBase(f.H);
+        return 2 / (l.N + 0.9 * f.Weight) * Math.Max(Math.Abs(ma) / f.A, Math.Abs(mb) / f.B);
+    }
+
     public static MemberCheckResult Footing(int nodeId, FootingData f, IReadOnlyList<FoundationLoad> loads)
     {
         ArgumentNullException.ThrowIfNull(f);
@@ -144,22 +171,26 @@ public static partial class FoundationDesigner
                         Sym("contato", p?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
             })));
 
+        if (Overturning(f, loads) is { } overturning)
+            checks.Add(overturning);
+
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+        // Combinação que tomba não tem pressão no solo que dê bielas: ela reprova no tombamento, não aqui.
+        var standing = ultimate.Where(l => Eccentricity(f, l) < 1).ToList();
         if (ultimate.Count == 0)
             notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
-        else
-            checks.Add(Worst(ultimate.Select(l =>
+        else if (standing.Count > 0)
+            checks.Add(Worst(standing.Select(l =>
             {
                 // Com momento, toma-se a pressão máxima em toda a base: Nd,eq = σmáx·a·b (a favor da segurança). O peso da
                 // sapata (0,9·W, favorável) segura a base no chão e desce direto ao solo: entra no equilíbrio e sai da
                 // pressão que chega às bielas. Sem ele, o pilar leve de galpão com vento "tombava" sempre.
                 var (ma, mb) = l.AtBase(f.H);
                 var w = 0.9 * f.Weight;
-                var p = SpreadFooting.SoilPressureBiaxial(l.N + w, ma, mb, f.A, f.B);
-                var ndEq = p is { } q ? Math.Max(l.N, q.Max * f.A * f.B - w) : double.PositiveInfinity;
-                var (tauSd, tauRd2) = double.IsFinite(ndEq) ? SpreadFooting.ColumnFaceShear(ndEq, f.A, f.B, f.Ap, f.Bp, f.D, concrete) : (double.PositiveInfinity, 1);
-                var ta = double.IsFinite(ndEq) ? SpreadFooting.Tie(ndEq, f.A, f.Ap, f.D) : null;
-                var tb = double.IsFinite(ndEq) ? SpreadFooting.Tie(ndEq, f.B, f.Bp, f.D) : null;
+                var ndEq = Math.Max(l.N, SpreadFooting.SoilPressureBiaxial(l.N + w, ma, mb, f.A, f.B)!.Value.Max * f.A * f.B - w);
+                var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(ndEq, f.A, f.B, f.Ap, f.Bp, f.D, concrete);
+                var ta = SpreadFooting.Tie(ndEq, f.A, f.Ap, f.D);
+                var tb = SpreadFooting.Tie(ndEq, f.B, f.Bp, f.D);
                 var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
                 return new MemberCheck("BIELA_PILAR", "Bielas junto ao pilar e tirantes", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                     Step("BIELA_PILAR", "Compressão diagonal junto ao pilar", "τSd ≤ τRd2", u,
@@ -244,7 +275,7 @@ public static partial class FoundationDesigner
             : null;
 
     // shortcut: sem μ na fundação (formato 42), e na divisa, associada e bloco, o deslizamento (NBR 6122) fica como nota; virar verificação quando essas fachadas usarem μ.
-    // O tombamento já aparece: resultante fora da base dá aproveitamento infinito no solo ou nas estacas.
+    // O tombamento já aparece: TOMBAMENTO na sapata isolada; nas outras, resultante fora da base dá aproveitamento infinito.
     internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
         r.Notes.Any(n => n.Id == "DESLIZAMENTO") || r.Checks.Any(k => k.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
             ? r

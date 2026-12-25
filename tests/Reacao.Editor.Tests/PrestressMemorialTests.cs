@@ -56,6 +56,7 @@ public sealed class PrestressMemorialTests
         Assert.Equal(["L1", "C1", "P", "2, 4, 0/0"], row.Take(4));
         Assert.Equal("25", row[7]);
         Assert.Equal("limitada", row[10]);
+        Assert.Single(Assert.Single(Assert.Single(doc.Chapters, c => c.Title == "Lajes e punção").Tables, t => t.Title.StartsWith("Lajes protendidas: flecha", StringComparison.Ordinal)).Rows);
         Assert.Empty(SlabChecks.Flexure(m, set));
         Assert.Empty(SlabChecks.Serviceability(m, set));
     }

@@ -95,7 +95,7 @@ public static partial class ProjectMemorial
     /// conclusão. Nada é calculado de novo: sai dos elementos já verificados e das reações das combinações últimas.
     /// </summary>
     internal static MemorialChapter Summary(StructuralModel document, IReadOnlyList<ApostilaElement> elements, IReadOnlySet<string> ultimate,
-        IReadOnlyList<SupportEnvelope> supports, int pendingLines)
+        IReadOnlyList<SupportEnvelope> supports, int pendingLines, string? incomplete = null)
     {
         var text = new List<string>();
         var tables = new List<MemorialTable>();
@@ -172,7 +172,8 @@ public static partial class ProjectMemorial
 
         var anyFail = elements.Any(e => e.Status == CheckStatus.Fails);
         var notChecked = elements.Count(e => e.Status == CheckStatus.NotChecked);
-        text.Add("Conclusão: " + (checkedOnes.Count == 0 ? "nenhum elemento foi verificado."
+        text.Add("Conclusão: " + (incomplete is not null ? (incomplete.StartsWith("Nada foi verificado", StringComparison.Ordinal) ? incomplete : "a verificação não está completa. " + incomplete)
+            : checkedOnes.Count == 0 ? "nenhum elemento foi verificado."
             : anyFail ? "há elementos que não atendem (em vermelho no quadro de aproveitamentos); o projeto precisa ser revisto."
             : notChecked > 0 ? $"os elementos verificados atendem; {notChecked} elemento(s) ficaram sem verificação."
             : "todos os elementos verificados atendem.") +
