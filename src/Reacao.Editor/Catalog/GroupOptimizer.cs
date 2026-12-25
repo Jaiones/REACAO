@@ -157,7 +157,7 @@ public static class GroupOptimizer
             var forces = new CachedDesignForces(raw);
             firstForces ??= forces;
             var model = ModelBridge.ToModel(current);
-            drift = driftRatio is { } n ? Drift(model, raw, n) : null;
+            drift = driftRatio is { } n ? Drift(model, raw, n, DriftCombinations(model)) : null;
             for (var i = 0; i < work.Count; i++)
                 // shortcut: deslocamento ∝ 1/I com pilares e vigas mudando juntos; a análise seguinte confere.
                 minInertia[i] = frame[i] && drift is { } r ? chosen[i].ToCoreSection(work[i].Axis).InertiaY * r : 0;
@@ -288,10 +288,25 @@ public static class GroupOptimizer
     }
 
     /// <summary>
+    /// Combinações de serviço do deslocamento do topo, as mesmas da verificação (<c>ColumnDrift</c>): a Tabela B.1 não
+    /// fixa qual; fechamento em telha é estado-limite reversível (ABNT NBR 8800:2024, B.2.3, e 4.8.7.3) e vale a frequente;
+    /// com a chave <c>deflection.columnTopRare</c> num pilar (alvenaria, B.2.4), todas as de serviço. Sem combinação
+    /// frequente gerada, todas (nulo).
+    /// </summary>
+    private static IReadOnlySet<string>? DriftCombinations(StructuralModel model)
+    {
+        if (model.Members.Any(m => model.EffectiveDesign(m).Role == MemberRole.Column
+            && model.EffectiveDesignOptions(m).TryGetValue(DeflectionKeys.ColumnTopRare, out var t) && bool.TryParse(t, out var rare) && rare))
+            return null;
+        var names = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        return names.Count > 0 ? names : null;
+    }
+
+    /// <summary>
     /// Maior razão entre o deslocamento horizontal do topo de cada pilar (peça ou barra sozinha) em relação à base e o
     /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela B.1: H/300 no topo dos pilares de galpão).
     /// </summary>
-    private static double? Drift(StructuralModel model, IDesignForces forces, double n)
+    private static double? Drift(StructuralModel model, IDesignForces forces, double n, IReadOnlySet<string>? only)
     {
         if (forces is not ResultDesignForces result)
             return null;
@@ -309,7 +324,7 @@ public static class GroupOptimizer
             var h = top.Z - bottom.Z;
             if (h <= 0)
                 continue;
-            foreach (var c in result.Combinations.Where(c => !c.Ultimate))
+            foreach (var c in result.Combinations.Where(c => !c.Ultimate && (only is null || only.Contains(c.Name))))
                 if (result.NodeDisplacement(top.Id, c.Name) is { } ut && result.NodeDisplacement(bottom.Id, c.Name) is { } ub)
                     worst = Math.Max(worst ?? 0, Math.Sqrt(Math.Pow(ut.X - ub.X, 2) + Math.Pow(ut.Y - ub.Y, 2)) / (h / n));
         }
