@@ -141,8 +141,8 @@ public static partial class ProjectMemorial
     }
 
     // As linhas da cobertura terminam com as ferramentas do assistente "(gerar_ligacoes e reacao_ligacoes)": servem à IA,
-    // não a quem assina o memorial.
-    private static string WithoutTools(string line) =>
+    // não a quem assina o memorial nem a quem lê a tela.
+    public static string WithoutTools(string line) =>
         System.Text.RegularExpressions.Regex.Replace(line, @" \((?:proposta \w+|gerar_\w+) e reacao_\w+\)(?=\.$)", "");
 
     // Valores das opções dos critérios como a tela da Configuração os mostra (configuracao.pt-BR.json, criteria.value.*): o
