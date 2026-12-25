@@ -75,6 +75,9 @@ public sealed partial class MainWindowViewModel
             RememberRecent(path);
             if (CatalogLinkMessage() is { Length: > 0 } links)
                 Message = links;
+            // Vento gravado por um gerador mais antigo, ou com a geometria mudada fora do programa: avisa já na abertura.
+            if (Reacao.Editor.Editing.WindEdits.StaleCases(Session.Document) is { Count: > 0 } stale)
+                Message = (Message + " " + _l.Format("wind.staleOnOpen", string.Join(", ", stale.Take(6)) + (stale.Count > 6 ? "…" : ""))).Trim();
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {

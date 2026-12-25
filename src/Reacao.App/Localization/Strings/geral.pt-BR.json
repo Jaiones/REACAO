@@ -367,5 +367,6 @@
   "tip.model.generators": "Gera um pórtico plano por vãos e alturas, com esboço ao vivo; entra como um passo do desfazer.",
   "start.locked": "Comece um projeto novo, abra um arquivo ou o exemplo na aba Arquivo.",
   "project.eye.tip": "Mostrar ou ocultar nas vistas (só a tela; o modelo não muda)",
-  "file.olderBackup": "O arquivo estava num formato anterior: o original ficou guardado como {0}, na mesma pasta."
+  "file.olderBackup": "O arquivo estava num formato anterior: o original ficou guardado como {0}, na mesma pasta.",
+  "wind.staleOnOpen": "O vento gravado difere do que o gerador dá hoje (casos {0}): gere de novo na janela de vento."
 }

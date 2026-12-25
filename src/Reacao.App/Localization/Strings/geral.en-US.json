@@ -367,5 +367,6 @@
   "tip.model.generators": "Generates a plane frame from spans and heights, with a live sketch; one undo step.",
   "start.locked": "Start a new project, open a file or the example from the File tab.",
   "project.eye.tip": "Show or hide in the views (display only; the model does not change)",
-  "file.olderBackup": "The file was in an older format: the original was kept as {0}, in the same folder."
+  "file.olderBackup": "The file was in an older format: the original was kept as {0}, in the same folder.",
+  "wind.staleOnOpen": "The stored wind differs from what the generator gives today (cases {0}): generate it again in the wind window."
 }

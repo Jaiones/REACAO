@@ -88,11 +88,17 @@ public static class WindEdits
     /// módulo, subir o pé-direito, apagar um pano). O vento depende de h, a e b, então fica velho sem aviso se ninguém
     /// gerar de novo (revisão do galpão, 25/12). Falso sem dados de vento ou sem casos gerados.
     /// </summary>
-    public static bool IsStale(ModelDocument d)
+    public static bool IsStale(ModelDocument d) => StaleCases(d).Count > 0;
+
+    /// <summary>
+    /// Nomes dos casos de vento gravados que não batem com o que o gerador dá hoje, pela geometria ou por mudança do
+    /// próprio gerador (ao abrir um arquivo antigo). Se a quantidade de casos mudou ou o gerador recusa o modelo, todos.
+    /// </summary>
+    public static IReadOnlyList<string> StaleCases(ModelDocument d)
     {
         var stored = d.LoadCases.Where(c => c.WindOrigin is not null).ToList();
         if (d.Wind is null || stored.Count == 0)
-            return false;
+            return [];
         IReadOnlyList<LoadCase> generated;
         try
         {
@@ -100,15 +106,15 @@ public static class WindEdits
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
-            return true;
+            return [.. stored.Select(c => c.Name)];
         }
 
         if (generated.Count != stored.Count)
-            return true;
+            return [.. stored.Select(c => c.Name)];
         static string Text(IEnumerable<object> loads) => string.Join(";", loads.OfType<PanelLoad>()
             .OrderBy(l => l.Panel).ThenBy(l => l.Direction).Select(l => $"{l.Panel}:{l.Direction}:{Math.Round(l.Value, 3)}"));
-        return generated.Any(g => stored.FirstOrDefault(c => c.WindOrigin == g.WindOrigin) is not { } s
-            || Text(s.Loads) != Text(ModelBridge.LoadsOf(g)));
+        return [.. stored.Where(s => generated.FirstOrDefault(g => g.WindOrigin == s.WindOrigin) is not { } g
+            || Text(s.Loads) != Text(ModelBridge.LoadsOf(g))).Select(s => s.Name)];
     }
 
     /// <summary>Nome do grupo alternativo dos casos de vento nas barras (Seção 8).</summary>
