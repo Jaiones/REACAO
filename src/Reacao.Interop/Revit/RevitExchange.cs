@@ -181,13 +181,24 @@ public static class RevitExchange
             used.Add(m);
         }
 
+        var slabs = model.Plates.Where(IsSolidSlab).ToList();
         var ignored = new (int Count, string Name)[]
         {
-            (model.Plates.Count, "placas"), (model.Shells.Count, "cascas"), (model.Solids.Count, "sólidos"), (model.LoadCases.Count, "casos de carga"),
-            (model.Foundations.Count, "fundações"),
+            (model.Plates.Count - slabs.Count, "placas (só vão as lajes maciças de concreto na horizontal)"), (model.Shells.Count, "cascas"), (model.Solids.Count, "sólidos"), (model.LoadCases.Count, "casos de carga"),
         };
         if (ignored.Any(i => i.Count > 0))
             warnings.Add($"Não vão para o Revit: {string.Join(", ", ignored.Where(i => i.Count > 0).Select(i => $"{i.Count} {i.Name}"))}.");
+
+        if (slabs.Where(p => p.Regions is { Count: > 0 }).Select(p => p.Id).ToList() is { Count: > 0 } regions)
+            warnings.Add($"Capitéis, rebaixos e regiões maciças não vão para o Revit; lajes: {string.Join(", ", regions)}.");
+
+        var concrete = new Dictionary<int, Material>();
+        foreach (var f in model.Foundations)
+            concrete[f.Id] = Concrete.FromFck(f.Fck / 1000).ToCoreMaterial();
+        if (model.Foundations.Where(f => f.Kind == FoundationKind.EdgeFooting).Select(f => f.Id).ToList() is { Count: > 0 } levers)
+            warnings.Add($"A viga alavanca não vai para o Revit; fundações: {string.Join(", ", levers)}.");
+        if (model.Foundations.Any(f => f.Piles is { Count: > 0 }))
+            warnings.Add("O Reação não guarda o comprimento das estacas: elas saem com o da família; acerte no Revit.");
 
         return new RevitExportResult(
             new RevitPackage
@@ -196,13 +207,44 @@ public static class RevitExchange
                 Levels = model.Levels.Select(l => new RevitLevel(l.Name, l.Elevation)).ToList(),
                 Grids = model.GridAxes.Select(g => new RevitGrid(g.Name, g.StartX, g.StartY, g.EndX, g.EndY)).ToList(),
                 Sections = used.DistinctBy(m => NameOf(m.Section)).Select(m => SectionTo(m.Section)).ToList(),
-                Materials = used.DistinctBy(m => m.Material.Name).Select(m => MaterialTo(m.Material)).ToList(),
+                Materials = used.Select(m => m.Material).Concat(concrete.Values).Concat(slabs.Select(p => p.Material)).DistinctBy(m => m.Name).Select(MaterialTo).ToList(),
                 Bars = bars,
+                Slabs = [.. model.Foundations.Select(f => SlabOf(model, f, concrete[f.Id].Name)), .. slabs.Select(SlabOf)],
                 Supports = model.Supports.Select(s => new RevitSupport(PointOf(s.Node), s.Fixes)).ToList(),
                 LastNumber = model.Members.Select(m => m.Id).DefaultIfEmpty(0).Max(),
                 Warnings = warnings,
             },
             warnings);
+    }
+
+    private static bool IsSolidSlab(Plate p) => p is { Kind: PlateKind.Slab, System: null or { Type: SlabType.Solid } }
+        && p.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && p.Outline.All(q => Math.Abs(q.Z - p.Outline[0].Z) < 1e-3);
+
+    /// <summary>A placa do modelo é o plano médio, como no IFC.</summary>
+    private static RevitSlab SlabOf(Plate p)
+    {
+        List<RevitPoint> Top(IReadOnlyList<Vector3> loop) => loop.Select(q => new RevitPoint(q.X, q.Y, p.Outline[0].Z + p.Thickness / 2)).ToList();
+        return new RevitSlab(p.Id, Foundation: false, Top(p.Outline), p.Thickness, p.Material.Name) { Openings = (p.Openings ?? []).Select(Top).ToList() };
+    }
+
+    private static RevitSlab SlabOf(StructuralModel model, Foundation f, string material)
+    {
+        // O nó do primeiro pilar fica na face de cima; a armadura usa a mesma posição (ConcreteMemberDesigner.FoundationRebars).
+        var node = model.GetNode(f.Columns[0].Node);
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        RevitPoint At(double a, double b, double z) => new(node.X + f.OffsetX + a * cos - b * sin, node.Y + f.OffsetY + a * sin + b * cos, node.Z + z);
+        var (halfA, halfB) = (f.A / 2, f.B / 2);
+        // O pilar nos eixos da sapata; sem folga gravada, a padrão da ADR 0267.
+        var (ca, cb) = (-f.OffsetX * cos - f.OffsetY * sin, f.OffsetX * sin - f.OffsetY * cos);
+        var margin = f.TopMargin ?? 0.025;
+        var (ta, tb) = (f.Columns[0].Ap / 2 + margin, f.Columns[0].Bp / 2 + margin);
+        return new RevitSlab(f.Id, Foundation: true, [At(-halfA, -halfB, 0), At(halfA, -halfB, 0), At(halfA, halfB, 0), At(-halfA, halfB, 0)], f.H, material)
+        {
+            Piles = f.Kind == FoundationKind.PileCap ? (f.Piles ?? []).Select(p => At(p.X, p.Y, -f.H)).ToList() : [],
+            PileDiameter = f.PileDiameter ?? 0,
+            EdgeThickness = f.IsSloped ? f.EdgeHeight!.Value : 0,
+            Plateau = f.IsSloped ? [At(ca - ta, cb - tb, 0), At(ca + ta, cb - tb, 0), At(ca + ta, cb + tb, 0), At(ca - ta, cb + tb, 0)] : [],
+        };
     }
 
     /// <summary>Níveis e eixos; nome repetido ou eixo sem comprimento fica de fora com aviso.</summary>

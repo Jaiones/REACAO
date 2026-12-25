@@ -468,7 +468,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         f = f with { SoilPressure = v[7] };
         if (!IsPair)
-            return f;
+        {
+            // A janela ainda não edita a rampa (formato 43): a da sapata escolhida fica enquanto couber nas medidas novas.
+            var sloped = SelectedSaved?.Value is { EdgeHeight: not null } old ? f with { EdgeHeight = old.EdgeHeight, TopMargin = old.TopMargin } : f;
+            return sloped.Validate().Count == 0 ? sloped : f;
+        }
 
         // Divisa e associada: o eixo a vai do pilar 1 ao 2 em planta; o centro sai do pilar 1 ao longo dele.
         if (!(int.TryParse(Node2.Trim(), out var node2) && node2 != node && _document.Supports.ContainsKey(node2)

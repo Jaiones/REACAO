@@ -9,7 +9,7 @@ namespace Reacao.Editor.Assistant;
 /// seção, distância entre as rodas de um lado (m, 0 = uma roda), cargas máxima e mínima por roda sem impacto, carga içada,
 /// peso do trole e, nas pontes de cabine, peso total (kN). Impacto (C.1), força transversal (C.2, Tabela C.1) e
 /// longitudinal (C.2) saem da ABNT NBR 6120:2019; a flecha limite é L/600 abaixo de 200 kN içados e L/800 a partir deles
-/// (ABNT NBR 8800:2024, Tabela C.1). <c>Operacao</c>: pendente (controle pendente ou remoto) ou cabine.
+/// (ABNT NBR 8800:2024, Tabela B.1). <c>Operacao</c>: pendente (controle pendente ou remoto) ou cabine.
 /// </summary>
 public sealed record PonteRolante(double Altura, string SecaoViga, double DistanciaRodas, double CargaMaxRoda, double CargaMinRoda,
     double CargaIcada, double PesoTrole, double? PesoTotal = null, string Operacao = "pendente", double Afastamento = 0.5, double? Passo = null)

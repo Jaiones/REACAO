@@ -20,7 +20,8 @@ public sealed record BaseForces(string Combination, double Compression, double T
 /// Base articulada de pilar tubular (CHS ou RHS) pelo método da área efetiva do SCI P358 (2014) cap. 7, verificações 1 a
 /// 4 (exemplos 3 e 4 do item 7), com as resistências da NBR 8800:2024: concreto pela pressão de contato (6.6.5, sem
 /// contar o bloco: A₂ = A₁), espessura mínima com γ_a1, filete (6.2.5) e chumbadores à tração e ao corte (6.3.3). A
-/// tração (arrancamento) vai toda para os chumbadores; a flexão da placa na tração e a ancoragem no concreto ficam de fora.
+/// tração (arrancamento) vai toda para os chumbadores, passa à placa por flexão (<see cref="UpliftThickness"/>) e ao tubo
+/// pelo filete; a ancoragem no concreto fica de fora.
 /// </summary>
 public static class TubeBaseDesign
 {
@@ -56,6 +57,47 @@ public static class TubeBaseDesign
 
     /// <summary>Espessura mínima da placa (P358 7, verificação 3): c·√(3·f_jd·γ/f_y).</summary>
     public static double MinThickness(double c, double fjd, double fy, double gamma) => c * Math.Sqrt(3 * fjd * gamma / fy);
+
+    /// <summary>
+    /// Espessura mínima da placa no arrancamento, t = √(4·M·γ_a1/(b·f_y)), a maior de duas linhas de flexão, sem efeito de
+    /// alavanca nos chumbadores:
+    /// <list type="bullet">
+    /// <item>reta de borda a borda, como no caso T1 da NBR 8800 6.7.2.2 (base de perfil I), com os dois chumbadores do lado
+    /// e a linha a 0,95·h do tubo retangular ou 0,80·d do circular;</item>
+    /// <item>tangente ao tubo em frente a cada chumbador (a placa dobra no canto), com a carga dele espraiada a 45° até a
+    /// linha, sem passar da borda da placa nem da faixa do chumbador vizinho.</item>
+    /// </list>
+    /// </summary>
+    /// <param name="tension">Arrancamento total na base (kN), dividido pelos quatro chumbadores.</param>
+    public static double UpliftThickness(BraceSection s, TubeBaseLayout l, double tension, double fy, double gamma)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(l);
+        var each = tension / 4;
+        var round = s.Shape == BraceShape.CircularTube;
+        var (h, b) = round ? (s.Width, s.Width) : (s.Width, s.Depth);
+        var (z, y) = (l.Length / 2 - l.Edge, l.Width / 2 - l.Edge);
+        var line = round ? 0.80 : 0.95;
+        double Thickness(double moment, double width) => Math.Sqrt(4 * moment * gamma / (width * fy));
+        var straight = Math.Max(Thickness(2 * each * Math.Max(z - line * h / 2, 0), l.Width), Thickness(2 * each * Math.Max(y - line * b / 2, 0), l.Length));
+
+        // Do ponto do tubo mais perto do chumbador até ele: distância e direção (nz, ny).
+        var (dz, dy) = round ? (z, y) : (Math.Max(z - h / 2, 0), Math.Max(y - b / 2, 0));
+        var norm = Math.Sqrt(dz * dz + dy * dy);
+        var lever = round ? norm - s.Width / 2 : norm;
+        if (lever <= 0)
+        {
+            return straight;
+        }
+
+        var (nz, ny) = (dz / norm, dy / norm);
+        var (footZ, footY) = (z - lever * nz, y - lever * ny);
+        // Ao longo da linha, até a borda da placa de um lado e do outro.
+        double ToEdge(double uz, double uy) => Math.Min(uz > 1e-9 ? (l.Length / 2 - footZ) / uz : double.MaxValue, uy > 1e-9 ? (l.Width / 2 - footY) / uy : double.MaxValue);
+        var reach = Math.Min(lever, round ? s.Width / 2 : Math.Min(h, b) / Math.Sqrt(2));
+        var width = Math.Min(reach, ToEdge(-ny, nz)) + Math.Min(reach, ToEdge(ny, -nz));
+        return Math.Max(straight, Thickness(each * lever, width));
+    }
 
     /// <summary>Verifica a base para os esforços dados.</summary>
     public static CalcStep Check(BraceSection s, TubeBaseLayout l, double compression, double tension, double shear, int id = 0)
@@ -107,14 +149,41 @@ public static class TubeBaseDesign
             Verdict = new TrailVerdict(l.Plate >= tmin - 1e-9, tmin / l.Plate),
         });
 
+        if (tension > 0)
+        {
+            var uplift = UpliftThickness(s, l, tension, plate.Fy, Nbr8800.GammaA1);
+            root.Add(new CalcStep
+            {
+                Id = Prefix + ".espessura-arrancamento",
+                Title = "Espessura da placa no arrancamento",
+                Formula = "t_p ≥ √(4·M_Sd·γ_a1/(b·f_y)), a maior entre a linha reta (caso T1) e a tangente ao tubo em cada chumbador (45°)",
+                Symbols = new[] { new TrailSymbol("T_Sd", tension, "kN", "arrancamento nos quatro chumbadores"), new TrailSymbol("t_p", l.Plate, "m", "placa"), new TrailSymbol("f_y", plate.Fy, "kN/m²", BracingDesign.Steel) },
+                Value = uplift,
+                Unit = "m",
+                Norm = Nbr8800.Ref("6.7.2.2"),
+                Verdict = new TrailVerdict(l.Plate >= uplift - 1e-9, uplift / l.Plate),
+            });
+        }
+
         // 4. Solda: a cortante num quarto do contorno de cada lado (CHS) ou nos dois lados b (RHS), como no P358.
         var weld = s.Shape == BraceShape.CircularTube ? 2 * Math.PI * s.Width / 4 : 2 * (b - 2 * l.WeldLeg);
-        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, weld, BracingDesign.Fw, force: shear).Trail.Titled("Solda do tubo na placa, à cortante"));
+        // O arrancamento se reparte no contorno todo; no trecho da cortante, a resultante dos dois.
+        var perimeter = s.Shape == BraceShape.CircularTube ? Math.PI * s.Width : 2 * (h + b);
+        var pull = tension * weld / perimeter;
+        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, weld, BracingDesign.Fw, force: Math.Sqrt(shear * shear + pull * pull)).Trail
+            .Titled(tension > 0 ? "Solda do tubo na placa, à cortante e ao arrancamento" : "Solda do tubo na placa, à cortante"));
 
         // Chumbadores: tração dividida pelos quatro; cortante também.
         var rod = BoltMaterial.Rod(ConnectionMaterials.Steel(AnchorSteel));
-        root.Add(Nbr8800Connections.BoltTension(l.Anchor, rod, anchorRod: true, force: tension / 4).Trail.Titled("Chumbador à tração"));
-        root.Add(Nbr8800Connections.BoltShear(l.Anchor, rod, force: shear / 4).Trail.Titled("Chumbador ao corte"));
+        var pulled = Nbr8800Connections.BoltTension(l.Anchor, rod, anchorRod: true, force: tension / 4);
+        var sheared = Nbr8800Connections.BoltShear(l.Anchor, rod, force: shear / 4);
+        root.Add(pulled.Trail.Titled("Chumbador à tração"));
+        root.Add(sheared.Trail.Titled("Chumbador ao corte"));
+        if (tension > 0 && shear > 0)
+        {
+            root.Add(Nbr8800Connections.BoltInteraction(tension / 4, pulled.Resistance, shear / 4, sheared.Resistance).Titled("Chumbador à tração e ao corte"));
+        }
+
         return Parts.Close(root);
     }
 
@@ -122,7 +191,8 @@ public static class TubeBaseDesign
     /// Escada: placa com 100 a 250 mm além do tubo de cada lado, espessura de 12,5 a 50 mm e chumbadores de 16 a 32 mm,
     /// nessa ordem de prioridade (primeiro a espessura, depois o chumbador, por último o tamanho da placa).
     /// </summary>
-    public static IEnumerable<TubeBaseLayout> Ladder(BraceSection s, double fck = 25e3)
+    /// <param name="weldLeg">Perna do filete do tubo na placa.</param>
+    public static IEnumerable<TubeBaseLayout> Ladder(BraceSection s, double fck = 25e3, double weldLeg = 0.006)
     {
         ArgumentNullException.ThrowIfNull(s);
         var (h, b) = s.Shape == BraceShape.CircularTube ? (s.Width, s.Width) : (s.Width, s.Depth);
@@ -133,19 +203,22 @@ public static class TubeBaseDesign
             {
                 foreach (var t in new[] { 0.0125, 0.016, 0.019, 0.0224, 0.025, 0.0315, 0.0375, 0.0445, 0.050 })
                 {
-                    yield return new TubeBaseLayout(Round(h + 2 * margin), Round(b + 2 * margin), t, d, Math.Max(0.05, 2 * d), 0.006, fck);
+                    yield return new TubeBaseLayout(Round(h + 2 * margin), Round(b + 2 * margin), t, d, Math.Max(0.05, 2 * d), weldLeg, fck);
                 }
             }
         }
     }
 
-    /// <summary>O primeiro degrau que passa; se nenhum passar, o de menor aproveitamento.</summary>
+    /// <summary>
+    /// O primeiro degrau que passa, com filete de 6 mm e, se nenhum passar, de 8, 10 e 12 mm; se nem assim, o de menor
+    /// aproveitamento.
+    /// </summary>
     public static TubeBaseLayout Size(BraceSection s, BaseForces f)
     {
         ArgumentNullException.ThrowIfNull(f);
         TubeBaseLayout? best = null;
         var lowest = double.MaxValue;
-        foreach (var l in Ladder(s))
+        foreach (var l in new[] { 0.006, 0.008, 0.010, 0.012 }.SelectMany(leg => Ladder(s, weldLeg: leg)))
         {
             var v = Check(s, l, f.Compression, f.Tension, f.Shear).Verdict!;
             if (v.Ok)
@@ -160,6 +233,27 @@ public static class TubeBaseDesign
         }
 
         return best!;
+    }
+
+    /// <summary>
+    /// Os esforços que a placa de base de <paramref name="column"/> passa ao apoio: a soma das forças de todas as barras do
+    /// nó (a diagonal presa no pé do pilar entra), no eixo do pilar e na perpendicular, nas combinações últimas.
+    /// </summary>
+    public static BaseForces AtSupport(StructuralModel model, IDesignForces forces, Member column, int node)
+    {
+        var (name, max) = ("", -1.0);
+        double compression = 0, tension = 0, shear = 0;
+        foreach (var e in ConnectionForces.AtSupport(model, forces, column, node))
+        {
+            var (n, v) = (e.Forces.N, Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz));
+            (compression, tension, shear) = (Math.Max(compression, -n), Math.Max(tension, n), Math.Max(shear, v));
+            if (Math.Abs(n) + v > max)
+            {
+                (name, max) = (e.Combination, Math.Abs(n) + v);
+            }
+        }
+
+        return new BaseForces(name, compression, tension, shear);
     }
 
     /// <summary>Maior compressão, tração e cortante resultante na ponta do pilar no nó, nas combinações últimas.</summary>

@@ -14,6 +14,8 @@
   "stability.storeys": "Storeys (above the base):",
   "stability.summary": "{0} rows (ultimate combinations per direction with horizontal force).",
   "stability.withImperfection": "Computed with the initial geometric imperfection.",
+  "stability.withoutImperfection": "No initial imperfection: for steel design forces, choose the h/333 out-of-plumb (NBR 8800, 4.10.7).",
+  "stability.reducedStiffness": "Some combination exceeds small sway: use second-order forces with EI and EA reduced to 80% (member stiffness modifiers); the reduction is not automatic.",
   "stability.noLevels": "No storeys: the model has no horizontal members or slabs above the base.",
   "stability.noHorizontal": "No computed ultimate combination has horizontal force, or the results came from another engine.",
   "stability.gammaZ.FixedNodes": "braced (fixed nodes)",

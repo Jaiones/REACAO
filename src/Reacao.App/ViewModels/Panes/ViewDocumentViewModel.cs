@@ -858,7 +858,17 @@ public sealed partial class ViewDocumentViewModel : Document
         if (h.Kind == PickKind.Node && _document.Nodes.TryGetValue(h.Id, out var n))
             return _l.Format("hover.node", h.Id, FormatPoint(new Vec3(n.X, n.Y, n.Z)));
         if (h.Kind == PickKind.Member && _scene.Members.FirstOrDefault(m => m.Id == h.Id) is { } m)
-            return _l.Format("hover.member", h.Id, m.SectionName, ((m.End - m.Start).Length).ToString("0.00", _l.Culture));
+        {
+            var text = _l.Format("hover.member", h.Id, m.SectionName, ((m.End - m.Start).Length).ToString("0.00", _l.Culture));
+            // Quanto a barra recebe dos panos no caso ativo: a mesma repartição que a vista desenha (pontos no meio de 25 trechos).
+            var panels = _scene.PanelBeamLoads.Where(p => p.MemberId == h.Id).ToList();
+            if (panels.Count == 0)
+                return text;
+            var length = (m.End - m.Start).Length;
+            var total = panels.Aggregate(Vec3.Zero, (sum, p) => sum + p.Direction * (p.Values.Sum() * length / p.Values.Count));
+            return _l.Format("hover.member.panel", text, total.Length.ToString("0.##", _l.Culture));
+        }
+
         return "";
     }
 
