@@ -141,7 +141,8 @@ public static class SlabSheet
         var views = new List<ViewPlan>();
         foreach (var (top, title, bars) in faces)
         {
-            var view = Plan(doc, floors, $"{name} - {title}", title);
+            var heights = corners.ConvertAll(p => p.Z);
+            var view = Plan(doc, (Level)doc.GetElement(floors[0].LevelId), heights.Min(), heights.Max(), $"{name} - {title}", title);
             views.Add(view);
             Only(doc, view, Partition(floors[0], top));
         }
@@ -218,13 +219,12 @@ public static class SlabSheet
     }
 
     /// <summary>Planta estrutural do nível, cortada logo acima da laje: os pilares que seguem aparecem cortados e as vigas, tracejadas.</summary>
-    private static ViewPlan Plan(Document doc, List<Floor> floors, string name, string title)
+    internal static ViewPlan Plan(Document doc, Level level, double low, double high, string name, string title)
     {
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>().ToList();
         var type = types.Find(t => t.ViewFamily == ViewFamily.StructuralPlan) ?? types.Find(t => t.ViewFamily == ViewFamily.FloorPlan)
             ?? throw new InvalidOperationException("O projeto não tem tipo de vista de planta.");
-        var level = (Level)doc.GetElement(floors[0].LevelId);
         var view = ViewPlan.Create(doc, type.Id, level.Id);
         view.ViewTemplateId = ElementId.InvalidElementId;
         (view.Name, view.DetailLevel, view.Discipline) = (name, ViewDetailLevel.Fine, ViewDiscipline.Structural);
@@ -234,12 +234,11 @@ public static class SlabSheet
         var cuts = new ElementId(BuiltInCategory.OST_Sections);
         if (view.CanCategoryBeHidden(cuts))
             view.SetCategoryHidden(cuts, true);
-        var heights = floors.SelectMany(OutlineOf).Select(p => p.Z).ToList();
         using var range = view.GetViewRange();
         foreach (var plane in new[] { PlanViewPlane.TopClipPlane, PlanViewPlane.CutPlane, PlanViewPlane.BottomClipPlane, PlanViewPlane.ViewDepthPlane })
         {
             range.SetLevelId(plane, level.Id);
-            var at = plane is PlanViewPlane.TopClipPlane or PlanViewPlane.CutPlane ? heights.Max() + ModelReader.ToFeet(0.10) : heights.Min() - ModelReader.ToFeet(0.10);
+            var at = plane is PlanViewPlane.TopClipPlane or PlanViewPlane.CutPlane ? high + ModelReader.ToFeet(0.10) : low - ModelReader.ToFeet(0.10);
             range.SetOffset(plane, at - level.ProjectElevation);
         }
 
@@ -268,7 +267,7 @@ public static class SlabSheet
         view.SetFilterVisibility(filter.Id, false);
     }
 
-    private static ElementId? SlabTag(Document doc, List<string> warnings)
+    internal static ElementId? SlabTag(Document doc, List<string> warnings)
     {
         var types = TagTypes(doc, BuiltInCategory.OST_FloorTags, TagFamily);
         var type = types.Find(t => t.FamilyName == TagFamily) ?? types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_FloorTags))) ?? types.FirstOrDefault();
@@ -288,7 +287,7 @@ public static class SlabSheet
         .Select(l => l.Cast<Curve>().SelectMany(c => c.Tessellate()).ToList()).OrderByDescending(l => Extent(l, XYZ.BasisX) * Extent(l, XYZ.BasisY)).ToList();
 
     /// <summary>Cantos do contorno na face de baixo e na de cima.</summary>
-    private static List<XYZ> OutlineOf(Floor floor)
+    internal static List<XYZ> OutlineOf(Floor floor)
     {
         var top = ((Level)floor.Document.GetElement(floor.LevelId)).ProjectElevation + floor.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM).AsDouble();
         var bottom = top - floor.get_Parameter(BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM).AsDouble();
@@ -296,10 +295,10 @@ public static class SlabSheet
     }
 
     /// <summary>Encurta os eixos do projeto em volta do desenho, só nesta vista, e esconde os que não passam por ele.</summary>
-    private static void Grids(Document doc, View view, List<XYZ> corners, List<string> warnings)
+    internal static void Grids(Document doc, View view, List<XYZ> corners, List<string> warnings, double beyond = 10)
     {
         using var collector = new FilteredElementCollector(doc, view.Id);
-        var (middle, margin) = (Middle(corners), Paper(10) * view.Scale);
+        var (middle, margin) = (Middle(corners), Paper(beyond) * view.Scale);
         var hidden = new List<ElementId>();
         foreach (var grid in collector.OfClass(typeof(Grid)).Cast<Grid>().ToList())
         {
@@ -479,7 +478,7 @@ public static class SlabSheet
         }
     }
 
-    private static List<Floor> OnLevel(Document doc, ElementId level) => ModelReader.Slabs(doc).Where(f => !ModelReader.IsFoundation(f) && f.LevelId == level).ToList();
+    internal static List<Floor> OnLevel(Document doc, ElementId level) => ModelReader.Slabs(doc).Where(f => !ModelReader.IsFoundation(f) && f.LevelId == level).ToList();
 
     private static string NameOf(Floor floor) => $"Lajes {floor.Document.GetElement(floor.LevelId).Name}";
 

@@ -106,6 +106,21 @@ public class TimberMemberDesignerTests
         Assert.Contains(r[1].Notes, n => n.Id == "SECAO_NAO_MACICA");
     }
 
+    // Madeira criada fora do catálogo: a classe numa palavra do nome vale como a do catálogo.
+    [Fact]
+    public void Classe_numa_palavra_do_nome_vale_como_a_do_catalogo()
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 3, 0, 0);
+        model.AddMember(new Member(1, a, b, Rectangle(0.1, 0.2), TimberClasses.D40.ToCoreMaterial(9e5)));
+        model.AddMember(new Member(2, a, b, Rectangle(0.1, 0.2), TimberClasses.D40.ToCoreMaterial(9e5) with { Name = "Eucalipto (D40)" }));
+        var r = new TimberMemberDesigner().Check(model, new Forces([new(0, -10, 0, 0, 0, 0, 0)]));
+
+        Assert.NotEmpty(r[1].Checks);
+        Assert.Equal(r[0].Checks.Select(c => c.Utilization), r[1].Checks.Select(c => c.Utilization));
+    }
+
     [Fact]
     public void Criterio_le_as_classes_e_recusa_valor_invalido()
     {

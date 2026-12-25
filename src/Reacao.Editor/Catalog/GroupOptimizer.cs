@@ -96,6 +96,7 @@ public static class GroupOptimizer
         int maxAnalyses = 6, IProgress<string>? progress = null, CancellationToken cancellationToken = default, double? driftRatio = null,
         bool secondOrder = false)
     {
+        using var profileScope = ProfileScope.For(document);
         // Com secondOrder, cada análise é a P-Delta: o perfil mais leve é escolhido com os efeitos de 2ª ordem (a verificação
         // não os amplifica: ESFORCOS_DA_ANALISE).
         // Perfis iniciais fracos podem perder a rigidez na P-Delta: enquanto nenhuma P-Delta fechou, o passo usa a 1ª ordem

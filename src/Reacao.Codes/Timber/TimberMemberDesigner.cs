@@ -32,6 +32,14 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         });
     }
 
+    /// <summary>
+    /// Classe da madeira pelo nome do material: o nome inteiro ("D40") ou uma palavra dele ("Eucalipto D40"); nula se
+    /// nenhuma palavra for classe da NBR 7190-1.
+    /// </summary>
+    internal static TimberClass? ClassOf(Material material) =>
+        TimberClasses.Find(material.Name)
+        ?? material.Name.Split([' ', '_', '-', '/', '(', ')', ','], StringSplitOptions.RemoveEmptyEntries).Select(TimberClasses.Find).FirstOrDefault(c => c is not null);
+
     private static MemberCheckResult Refuse(Member m, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, null, [], [new CriteriaIssue(kind, id, message)]);
 
@@ -107,8 +115,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var design = model.EffectiveDesign(m);
         if (design.ExcludeFromDesign)
             return Refuse(m, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
-        if (TimberClasses.Find(m.Material.Name) is not { } timber)
-            return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não é uma classe da NBR 7190-1 (D20 a D60, C14 a C50): sem f_c0,k e f_v0,k.");
+        if (ClassOf(m.Material) is not { } timber)
+            return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não diz a classe da NBR 7190-1 (D20 a D60, C14 a C50), então faltam f_c0,k e f_v0,k. Ponha a classe no nome do material, por exemplo \"Ipê D60\".");
         // Peça composta do modelo (formato 40): a viga vai ao método γ; a coluna de peças afastadas usa a seção das n peças
         // juntas (b = n·b_1, h = h_1, com h na direção z local) e a esbeltez efetiva de 6.8.2 em torno de z.
         var builtUp = model.TimberBuiltUps.FirstOrDefault(b => b.Member == m.Id);
