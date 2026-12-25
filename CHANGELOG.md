@@ -27,6 +27,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
   - punção: pilar desenhado de cima para baixo e laje de transição empurrada para baixo tomavam força zero; pilar de aço ou madeira direto na laje, pilar sem dimensões ou sem esforços aparece como "punção não verificada". Ao abrir um arquivo gravado por versão anterior com um desses pilares, o programa pede para verificar a punção de novo;
   - sapata associada: a combinação que traciona um dos dois pilares era descartada;
   - lajes e ligações cuja peça ficou sem esforços numa combinação última aparecem como não verificadas.
+  - laje protendida sem resultado e estaca sem reação aparecem como não verificadas, e nó de tubos com diagonal sem esforço fica de fora (antes saía com aproveitamento zero); um teste geral passa por todas as verificações e falha se alguma atender sem ter recebido esforço.
+- Base de pilar I cuja cortante passa do atrito: a verificação dimensiona o dente de cisalhamento e, se preciso, a placa mais grossa, e um botão na janela Ligações grava os dois.
 - Base de pilar I que reprova só pela cortante mostra o motivo e o aproveitamento V_Sd/V_Rd do atrito (antes aparecia "não atende" com aproveitamento abaixo de 1,00 e nenhuma linha reprovada).
 - Sapata com arrancamento e momento: pressão no solo com solução fechada, peso da sapata nas bielas e barras sugeridas mais econômicas; gravar a fundação não esconde os resultados.
 - Sapata isolada ganha a verificação de tombamento no ELU, com aproveitamento finito, inclusive com o pilar tracionado (antes a sapata que tombava saía como biela infinita, e com o pilar tracionado o tombamento não era visto no ELU). Confira de novo as sapatas de galpões leves.
