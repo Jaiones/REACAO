@@ -211,6 +211,39 @@ public static class AnalysisRunner
         return info.MemoryLoadBytes >= 0.75 * info.TotalAvailableMemoryBytes;
     };
 
+    /// <summary>
+    /// Combinações resolvidas uma a uma (tirantes, base que descola, P-Delta) guardam cada uma os seus deslocamentos e
+    /// esforços: ~110 B por nó, ~420 B por barra e ~820 B por casca do modelo calculado, mais ~50 kB fixos (medido no
+    /// galpão com ponte rolante e no prédio de aço com laje mista, já com as cargas dos casos compartilhadas). Se não
+    /// couberem em 80% da memória livre, devolve a mensagem que impede o cálculo; senão, nulo. Melhor avisar antes do
+    /// que o computador travar no meio do cálculo.
+    /// </summary>
+    internal static ResultMessage? CombinationMemory(StructuralModel model, int combinations, long freeBytes)
+    {
+        var each = 110L * model.Nodes.Count + 420L * model.Members.Count + 820L * model.Shells.Count + 50_000;
+        var need = each * combinations;
+        if (need <= 0.8 * freeBytes)
+            return null;
+        return new ResultMessage(MessageSeverity.Error, "MEMORIA_INSUFICIENTE",
+            $"As {combinations} combinações, resolvidas uma a uma (tirantes, base que descola ou 2ª ordem), precisam de cerca de " +
+            $"{need / 1e9:0.0} GB para guardar os resultados, e há {freeBytes / 1e9:0.0} GB livres. Nada foi calculado. Feche outros " +
+            "programas ou reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas).", []);
+    }
+
+    /// <summary>Memória física livre agora (bytes).</summary>
+    private static long FreeMemory()
+    {
+        // Os números são os da última coleta: sem nenhuma ainda, viriam zerados.
+        var info = GC.GetGCMemoryInfo();
+        if (info.Index == 0)
+        {
+            GC.Collect(0);
+            info = GC.GetGCMemoryInfo();
+        }
+
+        return info.TotalAvailableMemoryBytes <= 0 ? long.MaxValue : Math.Max(0, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes);
+    }
+
     /// <summary>Só a verificação do modelo, sem calcular.</summary>
     public static IReadOnlyList<ResultMessage> Verify(ModelDocument document)
     {
@@ -393,6 +426,13 @@ public static class AnalysisRunner
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
+        if ((oneWay || secondOrder) && model.Combinations.Count > 0 &&
+            CombinationMemory(model, model.Combinations.Count, FreeMemory()) is { } tooBig)
+        {
+            messages.Add(tooBig);
+            return new ResultSet(version, model, [], messages) { Sway = sway, Plumb = prepared };
+        }
+
         var total = model.LoadCases.Count + model.Combinations.Count;
         var done = 0;
         var gate = new object();
