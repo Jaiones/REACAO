@@ -41,6 +41,15 @@ public sealed partial class MainWindowViewModel
             {
                 var r = IfcImporter.Import(text);
                 (model, warnings) = (r.Model, r.Warnings);
+                // Nós no meio das barras (grelha gravada sem dividir as vigas): o usuário decide se divide.
+                if (r.NodesOnMembers > 0 && await Dialogs.AskYesNoAsync(_l["exchange.ifc.split.title"],
+                        _l.Format("exchange.ifc.split.message", r.NodesOnMembers), _l["exchange.ifc.split.yes"], _l["exchange.ifc.split.no"]))
+                {
+                    // shortcut: a divisão olha todo nó contra toda barra; em modelo de dezenas de milhares de barras leva tempo.
+                    var split = Reacao.Core.Meshing.PanelMesher.SplitMembersAtNodes(model, IfcImporter.OnAxis);
+                    warnings = [_l.Format("exchange.ifc.split.done", split.Count, split.Values.Sum(p => p.Count)),
+                        .. warnings.Where(w => !w.Contains("sem dividi-las", StringComparison.Ordinal))];
+                }
             }
             else if (extension == "dxf")
             {
