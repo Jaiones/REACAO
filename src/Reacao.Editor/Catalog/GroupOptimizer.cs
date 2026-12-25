@@ -174,7 +174,7 @@ public static class GroupOptimizer
                 cancellationToken.ThrowIfCancellationRequested();
                 var (group, profiles, axis, _) = work[i];
                 var like = document.Members[group.Members[0]].Section;
-                var demand = Demand(current, group.Members, forces);
+                var demand = Demand(current, model, group.Members, forces);
                 next[i] = chosen[i];
                 ok[i] = false;
                 // Do mais leve ao mais pesado, em lotes paralelos; vale o mais leve do primeiro lote com algum que atende.
@@ -446,12 +446,16 @@ public static class GroupOptimizer
         }
     }
 
-    private static GroupDemand Demand(ModelDocument document, IReadOnlyList<int> members, IDesignForces forces)
+    private static GroupDemand Demand(ModelDocument document, StructuralModel model, IReadOnlyList<int> members, IDesignForces forces)
     {
         double n = 0, my = 0, mz = 0, fy = double.PositiveInfinity;
         foreach (var id in members)
         {
             var m = document.Members[id];
+            // Viga ou pilar misto: a laje ou o concreto somam resistência além de Z·f_y do aço.
+            if (model.FindMember(id) is { } sm && model.EffectiveDesignOptions(sm) is var o
+                && (Filled(o, CompositeBeamKeys.SlabThickness) || Filled(o, CompositeColumnKeys.Fck)))
+                return default;
             var grade = SteelGrades.Of(m.Material);
             var f = Math.Max(m.Material.Fy ?? 0, grade?.Fy ?? 0);
             if (f <= 0 || m.Material.Kind is not (MaterialKind.Steel or MaterialKind.Unspecified))
@@ -469,6 +473,9 @@ public static class GroupOptimizer
         }
 
         return new GroupDemand(n, my, mz, double.IsFinite(fy) ? fy : 0);
+
+        static bool Filled(IReadOnlyDictionary<string, string> o, string key) =>
+            o.TryGetValue(key, out var t) && !string.IsNullOrWhiteSpace(t) && t.Trim() is not ("0" or "0.0");
     }
 
     /// <summary>
