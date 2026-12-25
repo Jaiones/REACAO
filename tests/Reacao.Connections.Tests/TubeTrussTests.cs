@@ -96,17 +96,31 @@ public class TubeTrussTests
         Assert.DoesNotContain(RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, wide, "MR250").All(), x => x.Id == RhsJointDesign.WarningId);
     }
 
-    /// <summary>Diagonais grossas demais para o banzo se sobrepõem (g &lt; t₁ + t₂): o nó sai reprovado pelo domínio, com o motivo.</summary>
+    /// <summary>
+    /// Diagonais grossas demais para afastar o nó (excentricidade acima de 0,25·d₀): banzo Ø 114,3 × 6, diagonais Ø 101,6 × 4
+    /// a 53,13° (sen = 0,8). Com os eixos no eixo do banzo, g = 57,15·0,96/0,64 − 2·50,8/0,8 = −41,3 mm e o pé mede
+    /// p = 101,6/0,8 = 127 mm: λ_ov = 32,5 %, nó com sobreposição (EN 1993-1-8, tabela 7.1), k_g com g negativo e sem punção.
+    /// Se a diagonal menor (a que sobrepõe) for mais grossa que a outra (t_i/t_j &gt; 1), o nó reprova pelo domínio.
+    /// </summary>
     [Fact]
-    public void Diagonais_sobrepostas_reprovam_pelo_dominio()
+    public void Diagonais_sobrepostas_viram_no_com_sobreposicao()
     {
         var theta = Math.Atan2(4, 3);
         var braces = new[] { new TubeBrace(1, 0.1016, 0.004, theta, 10, 0, 0.005), new TubeBrace(2, 0.1016, 0.004, theta, 0, 10, 0.005) };
         var trail = TubeJointDesign.Check(0.1143, 0.006, 0.002, "MR250", 0, braces, "MR250");
         var range = trail.All().Single(x => x.Title == "Domínio de validade do nó");
-        Assert.False(range.Verdict!.Ok);
-        Assert.Contains("sobrepõem", range.Comment);
-        Assert.False(trail.Verdict!.Ok);
+        Assert.True(range.Verdict!.Ok, range.Comment);
+        var g = 0.1143 / 2 * Math.Sin(2 * theta) / 0.64 - 0.1016 / 0.8;
+        Assert.Equal(-g / (0.1016 / 0.8) * 100, range.Symbols!.Single(x => x.Name == "λ_ov (%)").Value, 6);
+        var kg = trail.All().First(x => x.Title == "Plastificação da face do banzo (barra 1)").Symbols!.Single(x => x.Name == "k_g");
+        Assert.Equal(TubeJointDesign.Kg(0.1143 / 0.012, g, 0.006), kg.Value, 9);
+        Assert.DoesNotContain(trail.All(), x => x.Title.StartsWith("Punção", StringComparison.Ordinal));
+
+        var thick = new[] { braces[0] with { Diameter = 0.1, Thickness = 0.005 }, braces[1] };
+        var bad = TubeJointDesign.Check(0.1143, 0.006, 0.002, "MR250", 0, thick, "MR250");
+        var range2 = bad.All().Single(x => x.Title == "Domínio de validade do nó");
+        Assert.False(range2.Verdict!.Ok);
+        Assert.Contains("sobreposição", range2.Comment);
     }
 
     /// <summary>

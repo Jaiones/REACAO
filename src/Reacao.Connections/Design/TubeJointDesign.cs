@@ -87,6 +87,25 @@ public static class TubeJointDesign
         return Math.Ceiling(e / 0.001 - 1e-9) * 0.001;
     }
 
+    /// <summary>
+    /// Nó K com sobreposição (EN 1993-1-8, 1.5(1) e tabela 7.1): com os eixos no eixo do banzo, a diagonal menor (ou a mais fina)
+    /// sobrepõe a outra em λ_ov = q/p, q = −g e p = d_i/sen θ_i o comprimento do pé dela. Nula se os pés não se sobrepõem ou se
+    /// λ_ov sai de 25 % a 60 %.
+    /// </summary>
+    internal static (TubeBrace Over, TubeBrace Under, double Ratio)? Overlap(double d0, IReadOnlyList<TubeBrace> braces)
+    {
+        var g0 = Gap(d0, braces[0], braces[1]);
+        if (g0 >= 0)
+        {
+            return null;
+        }
+
+        var over = braces.OrderBy(b => b.Diameter).ThenBy(b => b.Thickness).First();
+        var under = braces.First(b => b != over);
+        var ratio = -g0 / (over.Diameter / Math.Sin(over.Angle));
+        return ratio is >= 0.25 and <= 0.60 ? (over, under, ratio) : null;
+    }
+
     /// <summary>Passo do domínio de validade para a excentricidade: −0,55·d₀ ≤ e ≤ 0,25·d₀ (EN 1993-1-8, 5.1.5(5)).</summary>
     internal static (string Name, double Value, double Min, double Max) EccentricityLimit(double e, double d0, string symbol) => ($"e/{symbol}", e / d0, -0.55, 0.25);
 
@@ -152,13 +171,26 @@ public static class TubeJointDesign
         var k = braces.Count == 2;
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: nó soldado de tubo circular ({(k ? "K/N" : "T/Y")})" };
 
-        // Domínio de validade (tabela 7.1).
+        // Domínio de validade (tabela 7.1). Pés sobrepostos: o fabricante afasta o nó (excentricidade até 0,25·d₀); se nem
+        // assim, e os pés se sobrepõem de 25 % a 60 % com os eixos no eixo do banzo, fica nó com sobreposição (a diagonal menor
+        // apoiada na maior, k_g com g negativo).
         var e = k ? Offset(x => [Gap(d0 + 2 * x, braces[0], braces[1])], braces[0].Thickness + braces[1].Thickness) : 0;
+        var lap = k && (e > 0.25 * d0 || (e == 0 && Gap(d0, braces[0], braces[1]) < braces[0].Thickness + braces[1].Thickness)) ? Overlap(d0, braces) : null;
+        if (lap is not null)
+        {
+            e = 0;
+        }
+
         var gap = k ? Gap(d0 + 2 * e, braces[0], braces[1]) : double.NaN;
         var limits = new List<(string Name, double Value, double Min, double Max)> { ("d₀/t₀", d0 / t0, 10, 50) };
         limits.AddRange(braces.Select(b => ($"d_{b.Member}/d₀", b.Diameter / d0, 0.2, 1.0d)));
         limits.AddRange(braces.Select(b => ($"θ_{b.Member} (°)", b.Angle * 180 / Math.PI, 30d, 90d)));
-        if (k)
+        if (lap is { } ov)
+        {
+            limits.Add(("λ_ov (%)", ov.Ratio * 100, 25, 60));
+            limits.Add(($"t_{ov.Over.Member}/t_{ov.Under.Member}", ov.Over.Thickness / ov.Under.Thickness, 0, 1));
+        }
+        else if (k)
         {
             limits.Add(("g/(t₁ + t₂)", gap / (braces[0].Thickness + braces[1].Thickness), 1, double.PositiveInfinity));
             limits.Add(EccentricityLimit(e, d0, "d₀"));
@@ -173,7 +205,9 @@ public static class TubeJointDesign
             Symbols = limits.Select(x => new TrailSymbol(x.Name, x.Value, "", double.IsPositiveInfinity(x.Max) ? $"≥ {x.Min}" : $"{x.Min} a {x.Max}")).ToArray(),
             Value = worst,
             Norm = Range,
-            Comment = OffsetComment(e, d0, gap, k && gap < braces[0].Thickness + braces[1].Thickness, "Fora do domínio as equações da tabela 7.2 não valem."),
+            Comment = lap is { } o
+                ? $"Nó com sobreposição: a barra {o.Over.Member} apoia na {o.Under.Member} (λ_ov = {o.Ratio * 100:0} %), com os eixos no eixo do banzo. A barra que sobrepõe é soldada na outra; a costura escondida da que fica por baixo não precisa de solda até 60 %."
+                : OffsetComment(e, d0, gap, k && gap < braces[0].Thickness + braces[1].Thickness, "Fora do domínio as equações da tabela 7.2 não valem."),
             Verdict = new TrailVerdict(worst == 0, worst == 0 ? 0 : worst),
         });
 
@@ -218,7 +252,7 @@ public static class TubeJointDesign
                 Symbols = new[]
                 {
                     new TrailSymbol("γ", gamma, "", "d₀/(2·t₀)"), new TrailSymbol("k_p", kp, "", $"n_p = {np:0.000}"),
-                    new TrailSymbol("k_g", kg, "", k ? $"g = {gap * 1000:0.0} mm" : "só no nó K/N"), new TrailSymbol("N_Sd", demand, "kN", "diagonal"),
+                    new TrailSymbol("k_g", kg, "", k ? $"g = {gap * 1000:0.0} mm{(lap is null ? "" : " (sobreposição)")}" : "só no nó K/N"), new TrailSymbol("N_Sd", demand, "kN", "diagonal"),
                 },
                 Value = face,
                 Unit = "kN",
@@ -226,8 +260,8 @@ public static class TubeJointDesign
                 Verdict = new TrailVerdict(demand <= face, demand / face),
             });
 
-            // Punção: só se a diagonal cabe dentro do banzo (d_i ≤ d₀ − 2·t₀).
-            if (b.Diameter <= d0 - 2 * t0)
+            // Punção: só se a diagonal cabe dentro do banzo (d_i ≤ d₀ − 2·t₀); a tabela 7.2 não a pede no nó com sobreposição.
+            if (b.Diameter <= d0 - 2 * t0 && lap is null)
             {
                 var punch = fy0 * t0 * Math.PI * b.Diameter * (1 + sin) / (2 * sin * sin) / Math.Sqrt(3) / g;
                 root.Add(new CalcStep
