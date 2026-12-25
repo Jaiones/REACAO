@@ -15,6 +15,12 @@ public class LocalizationTests
         Assert.Empty(en.Except(pt));
     }
 
+    // EN-US completo (v1.0): nenhum texto em inglês ficou em português; só o nome do programa leva acento.
+    [Fact]
+    public void English_texts_are_not_left_in_portuguese() =>
+        Assert.All(Localizer.TableOf("en-US"), kv =>
+            Assert.False(System.Text.RegularExpressions.Regex.IsMatch(kv.Value.Replace("Reação", ""), "[ãõçÃÕÇ]|ção|ções"), $"en-US: {kv.Key} = {kv.Value}"));
+
     [Fact]
     public void No_text_is_empty()
     {

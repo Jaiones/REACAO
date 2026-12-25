@@ -118,6 +118,7 @@
   "connections.template.Cleat": "Purlin on cleat",
   "connections.template.Lap": "Lapped purlins",
   "connections.template.Splice": "Purlin splice",
+  "connections.error.value": "{0}: invalid value \"{1}\".",
   "connections.class.beamColumn": "Beam to column",
   "connections.class.beamBeam": "Beam to beam",
   "connections.class.splices": "Splices",

@@ -24,6 +24,8 @@ public sealed partial class QuantitiesViewModel : Document
     private ConnectionTakeoff _connections = new([], [], [], []);
     private IReadOnlyList<PieceLine> _pieces = [];
     private double _steelMass, _planArea;
+    private double _rateArea; // lajes de todos os pavimentos ou, sem laje, a planta (a CSV segue com a planta)
+    private bool _slabArea;
 
     public QuantitiesViewModel(Localizer l)
     {
@@ -59,6 +61,7 @@ public sealed partial class QuantitiesViewModel : Document
         _pieces = Quantities.Pieces(model.Members, model.Pieces.Select(p => p.Members));
         _steelMass = Quantities.SteelMass(model.Members);
         _planArea = Quantities.PlanArea(model.Members);
+        (_rateArea, _slabArea) = Reacao.Editor.Reports.ProjectMemorial.RateArea(model);
         var c = _l.Culture;
         string N(double v, string f = "0.##") => v.ToString(f, c);
         Members.Clear();
@@ -84,8 +87,8 @@ public sealed partial class QuantitiesViewModel : Document
             Welds.Add(new QuantityRow(N(w.Leg * 1000, "0.#"), N(w.Length), N(w.Mass, "0.##"), "", "", "", ""));
 
         Message = _l.Format("quantities.summary", N(_members.Sum(q => q.Mass), "0"), N(_connections.SteelMass, "0"), _connections.Bolts.Sum(b => b.Count))
-            + (_planArea > 0 && _steelMass + _connections.SteelMass > 0
-                ? " " + _l.Format("quantities.rate", N(_steelMass + _connections.SteelMass, "0"), N(_planArea, "0.#"), N((_steelMass + _connections.SteelMass) / _planArea, "0.0"))
+            + (_rateArea > 0 && _steelMass + _connections.SteelMass > 0
+                ? " " + _l.Format(_slabArea ? "quantities.rate.slabs" : "quantities.rate", N(_steelMass + _connections.SteelMass, "0"), N(_rateArea, "0.#"), N((_steelMass + _connections.SteelMass) / _rateArea, "0.0"))
                 : "")
             + (_connections.Skipped.Count == 0 ? "" : " " + _l.Format("quantities.skipped", string.Join(", ", _connections.Skipped.Select(s => s.Connection))));
     }

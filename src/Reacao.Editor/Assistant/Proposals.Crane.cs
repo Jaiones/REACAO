@@ -8,7 +8,7 @@ namespace Reacao.Editor.Assistant;
 /// Ponte rolante do <c>gerar_galpao</c>, com os mesmos dados da tela do gerador: altura do eixo da viga de rolamento (m),
 /// seção, distância entre as rodas de um lado (m, 0 = uma roda), cargas máxima e mínima por roda sem impacto, carga içada,
 /// peso do trole e, nas pontes de cabine, peso total (kN). Impacto (C.1), força transversal (C.2, Tabela C.1) e
-/// longitudinal (C.2) saem da ABNT NBR 6120:2019; a flecha limite é L/600 abaixo de 200 kN içados e L/800 a partir deles
+/// longitudinal (C.2) saem da ABNT NBR 6120:2019; a flecha limite é L/750, a dos regimes leve e moderado
 /// (ABNT NBR 8800:2024, Tabela B.1). <c>Operacao</c>: pendente (controle pendente ou remoto) ou cabine.
 /// </summary>
 public sealed record PonteRolante(double Altura, string SecaoViga, double DistanciaRodas, double CargaMaxRoda, double CargaMinRoda,
@@ -35,7 +35,7 @@ public sealed record PonteRolante(double Altura, string SecaoViga, double Distan
         double[] offsets = DistanciaRodas > 0 ? [0.0, DistanciaRodas] : [0.0];
         var wheels = new CraneWheels(offsets, CargaMaxRoda, CargaMinRoda, annexes.CraneVerticalImpact(Mode),
             annexes.CraneTransverseForce(Mode, CargaIcada, PesoTrole, PesoTotal ?? 0).Force, annexes.CraneLongitudinalForce(offsets.Length * CargaMaxRoda));
-        return new GeneratorEdits.ShedCrane(Altura, beam, wheels, Afastamento, Passo, DeflectionRatio: CargaIcada < 200 ? 600 : 800);
+        return new GeneratorEdits.ShedCrane(Altura, beam, wheels, Afastamento, Passo, DeflectionRatio: 750);
     }
 
     private void Check()

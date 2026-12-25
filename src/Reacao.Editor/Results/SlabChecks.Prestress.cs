@@ -25,7 +25,11 @@ public sealed record PrestressedSlabRow(int Plate, string Name, string Combinati
 public sealed record PrestressedUltimateRow(int Plate, string Name, string Combination, char Direction, double Station, double Width,
     bool Top, double Md, double Miso, double Ap, PrestressedFlexure Result, string Strip = "laje", double From = 0, double To = 0)
 {
-    public bool Ok => Result.Ok;
+    /// <summary>Cálculo atende e, com malha gravada (formato 34) na face e direção, ela cobre a passiva necessária.</summary>
+    public bool Ok => Result.Ok && !(Result.As > (AdoptedAs ?? double.PositiveInfinity) + 1e-12);
+
+    /// <summary>Passiva da malha gravada na faixa (m², a camada da face tracionada na direção); nula sem malha gravada.</summary>
+    public double? AdoptedAs { get; init; }
 
     public double AsPerMeter => Result.As / Width;
 
@@ -166,6 +170,7 @@ public static partial class SlabChecks
             if (Fck(plate.Material) is not { } fck)
                 continue;
             var concrete = new ConcreteDesignParameters(fck);
+            var saved = Reacao.Codes.Concrete.ConcreteMemberDesigner.SlabLayers(document, plate.Id); // só as gravadas
             var h = plate.Thickness;
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
@@ -273,7 +278,15 @@ public static partial class SlabChecks
 
                             var r = PrestressedSlabFlexure.Design(m, width, d, dp, ap, sigmaPd, concrete);
                             var row = new PrestressedUltimateRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name), combination, direction, station, width, top, m, miso, ap, r,
-                                band.Kind, band.From, band.To) { Span = span, Dp = dp };
+                                band.Kind, band.From, band.To)
+                            {
+                                Span = span,
+                                Dp = dp,
+                                AdoptedAs = (direction, top) switch
+                                {
+                                    ('x', false) => saved.BottomX, ('y', false) => saved.BottomY, ('x', true) => saved.TopX, _ => saved.TopY,
+                                } is { } layer ? layer.AreaPerMeter * width : null,
+                            };
                             var same = rows.FindIndex(x => x.Plate == plate.Id && x.Direction == direction && x.Top == top && x.Combination == combination
                                 && x.From == band.From && x.To == band.To);
                             if (same < 0)

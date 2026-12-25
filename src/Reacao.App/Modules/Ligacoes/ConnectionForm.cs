@@ -64,13 +64,15 @@ internal static class ConnectionForm
     }
 
     /// <summary>Monta a ligação a partir dos campos; número inválido ou medida recusada lança <see cref="ArgumentException"/>.</summary>
-    public static SteelConnection Build(string kind, int id, int node, int supporting, int supported, SupportFace face, IReadOnlyDictionary<string, string> v)
+    /// <param name="invalid">Mensagem do valor inválido (campo, texto), no idioma da tela.</param>
+    public static SteelConnection Build(string kind, int id, int node, int supporting, int supported, SupportFace face, IReadOnlyDictionary<string, string> v,
+        Func<string, string, string>? invalid = null)
     {
         double Num(string key)
         {
             var text = v.TryGetValue(key, out var t) ? t.Trim().Replace(',', '.') : "";
             return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.IsFinite(x)
-                ? x : throw new ArgumentException($"Valor inválido em {key}: \"{text}\".");
+                ? x : throw new ArgumentException(invalid?.Invoke(key, text) ?? $"Valor inválido em {key}: \"{text}\".");
         }
 
         double M(string key) => Num(key) / 1000;
