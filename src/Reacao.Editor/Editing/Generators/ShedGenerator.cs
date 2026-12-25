@@ -465,7 +465,16 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 for (var k = 0; k < naves; k++)
                     foreach (var (outline, i) in ShedPanels(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge).Select((o, i) => (o, i)))
                         if (!(i == 0 && k > 0) && !(i == 1 && k < naves - 1)) // sem pano de parede entre naves
-                            d = PanelEdits.Add(outline, PanelDistribution.TwoWay, null, null, 0).Apply(d);
+                        {
+                            // A telha vence o vão entre terças (ou longarinas) e só se apoia nelas: numa direção, ao longo da
+                            // água ou na vertical, a carga não vai direto às vigas e pilares, que são paralelos a ela. Parede
+                            // sem longarina leva a carga aos pilares (duas direções). Tirantes ficam sempre de fora.
+                            Vec3? along = i >= 4 ? outline[3] - outline[0] : girtSpaces > 0 ? new Vec3(0, 0, 1) : null;
+                            d = PanelEdits.Add(outline, along is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, along, null, 0).Apply(d);
+                            var id = d.LoadPanels.Keys.Max();
+                            var label = new[] { "Parede esquerda", "Parede direita", "Oitão frontal", "Oitão do fundo", "Cobertura, água esquerda", "Cobertura, água direita" }[i];
+                            d = d with { LoadPanels = d.LoadPanels.SetItem(id, d.LoadPanels[id] with { Name = naves > 1 && i >= 2 ? $"{label} (nave {k + 1})" : label }) };
+                        }
             return d;
         }, lines.Count);
     }
