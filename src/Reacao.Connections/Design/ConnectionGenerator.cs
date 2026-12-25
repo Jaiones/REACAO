@@ -98,14 +98,13 @@ public static class ConnectionGenerator
         // O dimensionamento pelos elementos finitos (o que pesa) fica para depois e roda em paralelo, uma ligação por núcleo.
         // Ligações do mesmo tipo entre os mesmos perfis e na mesma face saem iguais: a escada roda só na de maior esforço
         // do grupo, e as outras pegam o mesmo degrau.
-        var sizing = new Dictionary<int, (string Group, double Weight, Func<int, GenericConnection> Rung, int Rungs, IReadOnlyList<MemberLoad> Loads, IReadOnlyList<IReadOnlyList<MemberLoad>> Also)>();
+        var sizing = new Dictionary<int, (string Group, double Weight, Func<int, GenericConnection> Rung, int Rungs, IReadOnlyList<MemberLoad> Loads, IReadOnlyList<IReadOnlyList<MemberLoad>> Also, GenericConnection First, IReadOnlyList<string> Combinations)>();
         GenericConnection Later(int id, string group, GenericConnection first, IReadOnlyList<MemberLoad> loads, bool byShear, IReadOnlyList<Func<GenericConnection>> ladder)
         {
             var weight = loads.Sum(l => byShear ? l.Force.Length : l.Moment.Length + 1e-3 * l.Force.Length);
             // Rígidas: também as combinações de maior cortante e maior normal, que a verificação roda (ConnectionChecks.ByFem).
-            IReadOnlyList<IReadOnlyList<MemberLoad>> also = byShear || forces is null ? []
-                : [.. ConnectionSizing.GoverningLoadSets(model, forces, first).Skip(1).Select(x => x.Loads)];
-            sizing[id] = (group, weight, i => ladder[i](), ladder.Count, loads, also);
+            var sets = byShear || forces is null ? [] : ConnectionSizing.GoverningLoadSets(model, forces, first);
+            sizing[id] = (group, weight, i => ladder[i](), ladder.Count, loads, [.. sets.Skip(1).Select(x => x.Loads)], first, [.. sets.Select(x => x.Combination)]);
             return first;
         }
 
@@ -196,9 +195,19 @@ public static class ConnectionGenerator
                     .SelectMany(g =>
                     {
                         var lead = g.MaxBy(x => x.Value.Weight).Value;
+                        // As combinações que governam as outras do grupo (pórtico de ponta, sucção) entram na de maior
+                        // esforço, com os esforços dela nessas combinações (galpão de 30 m, 22/12).
+                        var also = lead.Also;
+                        if (forces is not null)
+                        {
+                            var ends = ConnectionForces.At(model, forces, lead.First, ForceFilter.All);
+                            also = [.. also, .. g.SelectMany(x => x.Value.Combinations).Distinct().Except(lead.Combinations)
+                                .Select(name => ConnectionFem.LoadsFrom(model, lead.First, ends.Where(e => e.Combination == name)))];
+                        }
+
                         // A norma (método dos componentes e montagem) filtra antes dos elementos finitos.
                         var rung = ConnectionSizing.Rung(model, [.. Enumerable.Range(0, lead.Rungs).Select(lead.Rung)], lead.Loads, femMesh, width,
-                            forces is null ? null : c => ConnectionSizing.NormUtilization(model, forces, c), lead.Also);
+                            forces is null ? null : c => ConnectionSizing.NormUtilization(model, forces, c), also);
                         return g.Select(x => (x.Key, rung));
                     })
                     .ToDictionary(x => x.Key, x => x.rung);
@@ -337,8 +346,10 @@ public static class ConnectionGenerator
                 var lead = loads.MaxBy(x => x.Loads!.Sum(l => l.Moment.Length))!;
                 GenericConnection Make(GenericConnection c, int i) =>
                     ClassicTemplates.ApexHaunch(model, c.Id, c.Node, c.SupportingMember, c.SupportedMember, ConnectionSizing.PlateRungs[i].Thickness, ConnectionSizing.PlateRungs[i].Diameter);
+                // As outras combinações que governam (sucção do vento inverte o momento): o degrau passa em todas.
+                var also = ConnectionSizing.GoverningLoadSets(model, forces, lead.c).Skip(1).Select(x => x.Loads).ToList();
                 var rung = ConnectionSizing.Rung(model, [.. Enumerable.Range(0, ConnectionSizing.PlateRungs.Length).Select(i => Make(lead.c, i))], lead.Loads!, femMesh, 1,
-                    c => ConnectionSizing.NormUtilization(model, forces, c));
+                    c => ConnectionSizing.NormUtilization(model, forces, c), also);
                 return apex.Select(c => (SteelConnection)Make(c, rung));
             }).ToDictionary(c => c.Id);
             created = [.. created.Select(c => sized.GetValueOrDefault(c.Id, c))];
