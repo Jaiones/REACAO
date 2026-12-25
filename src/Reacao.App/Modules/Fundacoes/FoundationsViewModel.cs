@@ -245,7 +245,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     private int? _selectedNode;
 
     // De onde vieram as reações da aba Cargas; nulo quando as linhas são só digitadas.
-    private (string Node, ResultSet Results)? _loadsFrom;
+    private (string Node, WeakReference<ResultSet> Results)? _loadsFrom;
 
     partial void OnSelectedSavedChanged(Choice<Foundation>? value)
     {
@@ -534,7 +534,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         Loads.Clear();
         ClearChecks();
-        _loadsFrom = (Node.Trim(), set);
+        _loadsFrom = (Node.Trim(), new(set));
         foreach (var c in forces.Combinations)
         {
             if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
@@ -589,7 +589,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
         }
 
-        if (_loadsFrom is { } from && !ReferenceEquals(from.Results, _results()))
+        if (_loadsFrom is { } from && !(from.Results.TryGetTarget(out var used) && ReferenceEquals(used, _results())))
             Notes.Add(_l["foundations.note.oldResults"]);
 
         // Divisa e associada: o pré-dimensionamento vem antes e já preenche a largura b que vai ao registro.

@@ -86,7 +86,14 @@ public sealed partial class MemberChecksViewModel : Document
     }
 
     /// <summary>Cálculo da última verificação (a comparação de cálculos lê o maior aproveitamento dele).</summary>
-    public ResultSet? Set { get; private set; }
+    public ResultSet? Set
+    {
+        get => _set.TryGetTarget(out var set) ? set : null;
+        private set => _set.SetTarget(value!);
+    }
+
+    // Fraco: o Dock guarda a tela depois de fechada, e o cálculo de um prédio passa de 1 GB.
+    private readonly WeakReference<ResultSet> _set = new(null!);
 
     [ObservableProperty]
     private MemberCheckRow? _selected;

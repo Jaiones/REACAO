@@ -26,6 +26,9 @@ public sealed class DocumentSession
     /// <summary>Disparado depois de qualquer mudança: documento, arquivo ou situação de salvamento.</summary>
     public event EventHandler? Changed;
 
+    /// <summary>Outro projeto vai entrar no lugar do atual (novo ou aberto): hora de soltar o que era só dele.</summary>
+    public event EventHandler? Replacing;
+
     public DocumentHistory History { get; }
 
     public ModelDocument Document => History.Current;
@@ -42,6 +45,7 @@ public sealed class DocumentSession
     /// <summary>Projeto novo, vazio.</summary>
     public void New(ModelSpace space = ModelSpace.Space, Func<ModelDocument, ModelDocument>? start = null)
     {
+        Replacing?.Invoke(this, EventArgs.Empty);
         FilePath = null;
         Profiles.SetFromFile([]);
         var empty = ModelDocument.Empty(space);
@@ -148,6 +152,7 @@ public sealed class DocumentSession
 
     private void Load(ModelDocument document, string? path)
     {
+        Replacing?.Invoke(this, EventArgs.Empty);
         FilePath = path;
         History.Reset(document);
         _savedVersion = History.Version;
